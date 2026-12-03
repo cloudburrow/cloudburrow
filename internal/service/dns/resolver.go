@@ -12,6 +12,7 @@ import (
 
 	mdns "github.com/miekg/dns"
 
+	"github.com/cloudburrow/cloudburrow/internal/locations"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
@@ -55,6 +56,10 @@ type ResolverOptions struct {
 	// Cluster is the Kubernetes Engine cluster (projects/P/locations/L/
 	// clusters/C) whose kind cluster is kind, and its network.
 	Cluster func(kind string) (name, network string, ok bool)
+	// PodZone is the Google Cloud zone of the node of cluster's pod ip
+	// (#2350, round 7): whose zonal Cloud DNS service the pod's queries
+	// see. "" when it is not known.
+	PodZone func(cluster string, ip net.IP) string
 	// Upstream are the servers (host:port) a private query no private zone
 	// answers is forwarded to; empty reads /etc/resolv.conf.
 	Upstream []string
@@ -101,6 +106,9 @@ type PodInfo struct {
 	// IPv6Only is a VM whose interface has no IPv4 address, which DNS64
 	// applies to.
 	IPv6Only bool
+	// GKECluster is a Kubernetes Engine pod's cluster (round 7), "" for
+	// any other asker.
+	GKECluster string
 }
 
 // Resolver serves the zones over DNS.
@@ -225,6 +233,9 @@ type identity struct {
 	// query's DO bit.
 	region string
 	do     bool
+	// zone is a Kubernetes Engine pod's node's Google Cloud zone, whose
+	// zonal Cloud DNS service it sees (zonal.go), "" for none.
+	zone string
 }
 
 func (r *Resolver) identify(req *mdns.Msg) identity {
@@ -233,25 +244,43 @@ func (r *Resolver) identify(req *mdns.Msg) identity {
 		return identity{source: "internet"}
 	}
 	var ecs net.IP
+	view := ""
 	for _, o := range opt.Option {
 		switch v := o.(type) {
 		case *mdns.EDNS0_LOCAL:
 			if v.Code == ViewOption && strings.HasPrefix(string(v.Data), GKEView) {
-				id := identity{private: true, viaCluster: true, source: "gce-vm"}
-				if r.opts.Cluster != nil {
-					if name, network, ok := r.opts.Cluster(strings.TrimPrefix(string(v.Data), GKEView)); ok {
-						id.cluster, id.network = name, network
-						if p := strings.Split(name, "/"); len(p) > 3 {
-							id.region = regionOf(p[3])
-						}
-					}
-				}
-				id.project = projectOf(id.network)
-				return id
+				view = strings.TrimPrefix(string(v.Data), GKEView)
 			}
 		case *mdns.EDNS0_SUBNET:
 			ecs = v.Address
 		}
+	}
+	if view != "" {
+		id := identity{private: true, viaCluster: true, source: "gce-vm"}
+		if r.opts.Cluster != nil {
+			if name, network, ok := r.opts.Cluster(view); ok {
+				id.cluster, id.network = name, network
+				if p := strings.Split(name, "/"); len(p) > 3 {
+					id.region = regionOf(p[3])
+					if isZonalLocation(p[3]) {
+						id.zone = p[3]
+					}
+				}
+				// A pod's node's zone, from the pod's address the
+				// node's DNS adds (cluster scope's data plane).
+				if ecs != nil && r.opts.PodZone != nil {
+					if z := r.opts.PodZone(name, ecs); z != "" {
+						id.zone = z
+					}
+				}
+				if ecs != nil {
+					id.srcIP = ecs.String()
+				}
+				id.pod = PodInfo{Network: network, Zone: id.zone, Project: projectOf(name), GKECluster: name}
+			}
+		}
+		id.project = projectOf(id.network)
+		return id
 	}
 	if ecs == nil {
 		return identity{source: "internet"}
@@ -433,13 +462,32 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 	}
 	lname := strings.ToLower(name)
 	if id.cluster != "" {
+		// The zonal service of the pod's node's zone first (#2350, round
+		// 7): its response policy, then the most specific of its and the
+		// global service's private zones, the zonal one on a tie
+		// (UNVERIFIED, re-read 2026-12-02: zones-overview does not give
+		// the order between a zonal and a global resource).
+		zsn := r.zonalSnapshot(id)
+		if zsn != nil {
+			if rp := zsn.rpByCluster[id.cluster]; rp != nil {
+				if res, ok := r.byRule(ctx, zsn, id, rp, name, qtype, depth); ok {
+					return res
+				}
+			}
+		}
 		if rp := sn.rpByCluster[id.cluster]; rp != nil {
 			if res, ok := r.byRule(ctx, sn, id, rp, name, qtype, depth); ok {
 				return res
 			}
 		}
-		if z := mostSpecific(sn.zonesOf("", id.cluster), lname); z != nil {
-			return r.fromZone(ctx, sn, id, z, name, qtype, depth)
+		gz := mostSpecific(sn.zonesOf("", id.cluster), lname)
+		if zsn != nil {
+			if zz := mostSpecific(zsn.zonesOf("", id.cluster), lname); zz != nil && (gz == nil || len(zz.apex) >= len(gz.apex)) {
+				return r.fromZone(ctx, zsn, id, zz, name, qtype, depth)
+			}
+		}
+		if gz != nil {
+			return r.fromZone(ctx, sn, id, gz, name, qtype, depth)
 		}
 	}
 	if id.network != "" {
@@ -466,9 +514,24 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 		if z != nil {
 			return r.fromZone(ctx, sn, id, z, name, qtype, depth)
 		}
+		// An unbound automated record (automated.go): a public cluster's
+		// name for a network it is not connected to; NXDOMAIN for a
+		// private cluster's.
+		if uz := mostSpecific(sn.unbound, lname); uz != nil {
+			if uz.anyNet {
+				return r.fromZone(ctx, sn, id, uz, name, qtype, depth)
+			}
+			return resolution{handled: true, rcode: mdns.RcodeNameError, targetType: "private-zone", target: uz.name}
+		}
 		// 4. Compute Engine's internal DNS.
 		if res, ok := r.internal(id, lname, qtype, false); ok {
 			return res
+		}
+	}
+	// The instance's own pods, on no network: unbound automated records.
+	if id.network == "" && id.cluster == "" {
+		if uz := mostSpecific(sn.unbound, lname); uz != nil {
+			return r.fromZone(ctx, sn, id, uz, name, qtype, depth)
 		}
 	}
 	if z := mostSpecific(sn.public, lname); z != nil {
@@ -480,6 +543,34 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 		return res
 	}
 	return resolution{}
+}
+
+// zonalSnapshot is the snapshot of the zonal service a cluster's pod
+// sees: its node's zone's; when the node's zone is not known (a node not
+// on the network), the first zone of the cluster's region whose service
+// has a zone or response policy bound to the cluster. Nil for none.
+func (r *Resolver) zonalSnapshot(id identity) *snapshot {
+	if id.zone != "" {
+		if zs := r.s.zonalIfAny(id.zone); zs != nil {
+			return zs.snapshot()
+		}
+		return nil
+	}
+	p := strings.Split(id.cluster, "/")
+	if len(p) < 4 {
+		return nil
+	}
+	for _, loc := range locations.Zones(regionOf(p[3])) {
+		zs := r.s.zonalIfAny(loc)
+		if zs == nil {
+			continue
+		}
+		sn := zs.snapshot()
+		if sn.rpByCluster[id.cluster] != nil || len(sn.zonesOf("", id.cluster)) > 0 {
+			return sn
+		}
+	}
+	return nil
 }
 
 // byRule answers from rp's rule for name, if one applies and is not a

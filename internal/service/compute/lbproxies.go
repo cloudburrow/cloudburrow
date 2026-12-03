@@ -232,11 +232,14 @@ func buildStreamProxy(tls bool) func(s *Server, x lbCtx, b, old obj) (obj, error
 		}
 		o["proxyHeader"] = ph
 		copyFields(o, b, "proxyBind")
-		if x.region != "" {
-			o["loadBalancingScheme"] = str(b, "loadBalancingScheme")
-			if o["loadBalancingScheme"] == "" {
-				o["loadBalancingScheme"] = "INTERNAL_MANAGED"
-			}
+		// A regional target TCP proxy's loadBalancingScheme is returned
+		// only when it was given: hashicorp/google's
+		// google_compute_region_target_tcp_proxy has it Optional and
+		// ForceNew, not Computed (8.12.0, read 2026-12-02), so a scheme
+		// Google filled in would replace every proxy made without one on
+		// its next plan (#1578).
+		if v := str(b, "loadBalancingScheme"); x.region != "" && v != "" {
+			o["loadBalancingScheme"] = v
 		}
 		if !tls {
 			return o, nil
@@ -279,7 +282,7 @@ func (s *Server) poolInstanceRef(x lbCtx, field, ref string) (string, error) {
 	if regionOfZone(p[3]) != x.region {
 		return "", invalid("Invalid value for field '%s': '%s'. The instance must be in region '%s'.", field, ref, x.region)
 	}
-	if _, ok := s.res[rel]; !ok {
+	if _, ok := s.instanceObjLocked(rel); !ok {
 		return "", notFound(rel)
 	}
 	return rel, nil

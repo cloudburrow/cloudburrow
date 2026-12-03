@@ -37,6 +37,11 @@ type Scope struct {
 	// than as a picker over the list: Google's Buckets page holds "Soft
 	// deleted buckets only" there (#1843).
 	ViewOptions bool `json:"viewOptions,omitempty"`
+	// Custom, on a SectionPicker, makes its "custom" option a range of
+	// its own: choosing it shows Start and End, and Apply sends
+	// "custom:START/END" (RFC 3339, UTC), which Selected then holds, as
+	// AlloyDB's advanced query insights' Custom range (#2353).
+	Custom bool `json:"custom,omitempty"`
 }
 
 // ScopeOption is one choice in a Scope.

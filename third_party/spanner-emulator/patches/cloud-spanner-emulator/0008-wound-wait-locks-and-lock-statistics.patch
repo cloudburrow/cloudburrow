@@ -1,0 +1,883 @@
+CloudBurrow patch 8 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). Numbered after 0006
+(#2343) and 0007 (#2346); it applies with or without them.
+
+Upstream files: backend/locking/{BUILD,handle.h,handle.cc,manager.h,
+manager.cc,manager_test.cc,request.h}, backend/transaction/{BUILD,
+transaction_store.cc}, frontend/server/{BUILD,handler.h}.
+
+Why (cloudburrow/cloudburrow#2388; Google's documentation re-read
+2026-12-02: <https://docs.cloud.google.com/spanner/docs/transactions>,
+<https://docs.cloud.google.com/spanner/docs/introspection/lock-statistics>):
+- Spanner's read-write transactions wait for each other's locks ("Spanner
+  uses the standard wound-wait algorithm": an older transaction wounds a
+  younger one that holds a lock it needs, a younger one waits), and Spanner
+  can abort a transaction that holds its locks idle. The emulator, which
+  runs one read-write transaction at a time, aborted every other ("The
+  emulator only supports one transaction at a time."), so no transaction
+  ever waited. A read-write transaction that wants the lock now waits for
+  it (the first attempt's start orders them, as the emulator's priorities
+  already did); an older one wounds an idle holder at once, a younger one
+  after 10 seconds' wait; the free lock goes to the oldest waiter; a waiter
+  still blocked by a busy holder after 60 seconds is aborted. Schema changes
+  and read-only transactions keep upstream's behaviour.
+- SPANNER_SYS.LOCK_STATS needs each lock wait: the row key where the
+  waiting request conflicted with a lock the holder took, how long it
+  waited and the conflicting requests (column, lock mode, transaction).
+  Lock requests now carry their table's and columns' names and the start
+  of their key range; a wait whose request conflicts with a held lock
+  (ReaderShared, WriterShared, Exclusive, per Google's table of lock modes)
+  is returned with the call, in an x-cloudburrow-lock-wait-bin trailing
+  metadata entry (a JSON object), which CloudBurrow's front reads and
+  strips. The emulator's one lock also makes non-conflicting transactions
+  wait; those waits are not lock conflicts and are not reported.
+
+diff --git a/backend/locking/BUILD b/backend/locking/BUILD
+index 3163024..6fda190 100644
+--- a/backend/locking/BUILD
++++ b/backend/locking/BUILD
+@@ -48,6 +48,7 @@ cc_library(
+         "@com_google_absl//absl/status",
+         "@com_google_absl//absl/status:statusor",
+         "@com_google_absl//absl/strings",
++        "@com_google_absl//absl/strings:str_format",
+         "@com_google_absl//absl/synchronization",
+         "@com_google_absl//absl/time",
+         "@com_google_googlesql//googlesql/base:ret_check",
+@@ -63,6 +64,7 @@ cc_test(
+         "//tests/common:proto_matchers",
+         "@com_github_google_benchmark//:benchmark",
+         "@com_github_grpc_grpc//:grpc++",
++        "@com_google_absl//absl/status",
+         "@com_google_absl//absl/time",
+         "@com_google_googlesql//googlesql/base/testing:status_matchers",
+         "@com_google_googletest//:gtest_main",
+diff --git a/backend/locking/handle.cc b/backend/locking/handle.cc
+index 954db2b..d314c11 100644
+--- a/backend/locking/handle.cc
++++ b/backend/locking/handle.cc
+@@ -85,6 +85,11 @@ absl::Status LockHandle::TryAbortTransaction(const absl::Status& status) {
+   return error::CouldNotObtainLockHandleMutex(tid_);
+ }
+ 
++bool LockHandle::CanBeWounded() {
++  absl::MutexLock lock(mu_);
++  return try_abort_transaction_fn_ != nullptr;
++}
++
+ void LockHandle::Reset() {
+   absl::MutexLock lock(mu_);
+   status_ = absl::OkStatus();
+diff --git a/backend/locking/handle.h b/backend/locking/handle.h
+index 0075aa8..a263142 100644
+--- a/backend/locking/handle.h
++++ b/backend/locking/handle.h
+@@ -115,6 +115,10 @@ class LockHandle {
+ 
+   // Aborts the requests made by this handle (and puts it in a final state).
+   void Abort(const absl::Status& status) ABSL_LOCKS_EXCLUDED(mu_);
++
++  // CloudBurrow: whether the handle is a read-write transaction's, which
++  // takes part in wound-wait (LockManager::WaitForLock).
++  bool CanBeWounded() ABSL_LOCKS_EXCLUDED(mu_);
+   // Tries to abort this transaction. This is a best effort attempt and returns
+   // OK only if the transaction could successfully be aborted.
+   absl::Status TryAbortTransaction(const absl::Status& status)
+diff --git a/backend/locking/manager.cc b/backend/locking/manager.cc
+index e15f582..331149c 100644
+--- a/backend/locking/manager.cc
++++ b/backend/locking/manager.cc
+@@ -17,17 +17,28 @@
+ #include "backend/locking/manager.h"
+ 
+ #include <functional>
++#include <map>
+ #include <memory>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
+ 
+ #include "absl/memory/memory.h"
+ #include "absl/random/random.h"
+ #include "absl/random/uniform_int_distribution.h"
+ #include "absl/status/status.h"
+ #include "absl/status/statusor.h"
++#include "absl/strings/str_cat.h"
++#include "absl/strings/str_format.h"
++#include "absl/strings/string_view.h"
+ #include "absl/strings/substitute.h"
+ #include "absl/synchronization/mutex.h"
++#include "absl/time/clock.h"
+ #include "absl/time/time.h"
+ #include "backend/common/ids.h"
++#include "backend/datamodel/key_range.h"
++#include "backend/locking/request.h"
+ #include "common/config.h"
+ #include "common/errors.h"
+ #include "googlesql/base/ret_check.h"
+@@ -37,12 +48,237 @@ namespace spanner {
+ namespace emulator {
+ namespace backend {
+ 
++namespace {
++
++// CloudBurrow (wound-wait): how long a younger read-write transaction waits
++// for a holder before wounding it as idle (Spanner aborts a transaction
++// that holds its locks idle), how long it waits at most for a holder that
++// is busy throughout, and how often a waiter that may wound looks again.
++constexpr absl::Duration kIdleWound = absl::Seconds(10);
++constexpr absl::Duration kMaxLockWait = absl::Seconds(60);
++constexpr absl::Duration kWoundPoll = absl::Milliseconds(10);
++
++// SAMPLE_LOCK_REQUESTS keeps at most 20 requests.
++constexpr int kMaxLockSamples = 20;
++
++thread_local std::vector<LockWait> thread_lock_waits;
++
++bool RangesOverlap(const KeyRange& a, const KeyRange& b) {
++  KeyRange x = a.ToClosedOpen();
++  KeyRange y = b.ToClosedOpen();
++  return x.start_key() < y.limit_key() && y.start_key() < x.limit_key();
++}
++
++// The lock mode LOCK_STATS names: a read takes ReaderShared, a write
++// WriterShared, and a transaction that read and wrote a cell holds it
++// Exclusive.
++std::string ModeName(bool read, bool write) {
++  if (read && write) return "Exclusive";
++  if (write) return "WriterShared";
++  return "ReaderShared";
++}
++
++// Whether two lock modes conflict (lock-statistics' table of lock modes).
++bool ModesConflict(const std::string& a, const std::string& b) {
++  if (a == "Exclusive" || b == "Exclusive") return true;
++  return a != b;
++}
++
++// The columns of a request, by id and name; an empty request locks the row:
++// its "_exists" column.
++std::map<ColumnID, std::string> RequestColumns(const LockRequest& r) {
++  std::map<ColumnID, std::string> out;
++  const auto& ids = r.column_ids();
++  const auto& names = r.column_names();
++  for (int i = 0; i < ids.size(); ++i) {
++    out[ids[i]] = i < names.size() ? names[i] : ids[i];
++  }
++  if (out.empty()) out[""] = "_exists";
++  return out;
++}
++
++// The lock wait of a request waiting for the holder's locks, when one of
++// them conflicts with it.
++std::optional<LockWait> ConflictOf(const LockRequest& request,
++                                   TransactionID waiter,
++                                   const std::vector<LockRequest>& held,
++                                   TransactionID holder) {
++  if (request.table_name().empty()) return std::nullopt;
++  std::map<ColumnID, std::string> want = RequestColumns(request);
++  std::string waiter_mode =
++      ModeName(request.mode() == LockMode::kShared,
++               request.mode() == LockMode::kExclusive);
++  // the holder's modes on the columns the request wants
++  std::map<std::string, std::pair<bool, bool>> holder_modes;
++  std::string key;
++  for (const LockRequest& h : held) {
++    if (h.table_id() != request.table_id() || h.table_name().empty() ||
++        !RangesOverlap(h.key_range(), request.key_range())) {
++      continue;
++    }
++    std::map<ColumnID, std::string> has = RequestColumns(h);
++    bool any = false;
++    for (const auto& [id, name] : want) {
++      if (id.empty() || has.count("") > 0 || has.count(id) > 0) {
++        auto& m = holder_modes[name];
++        (h.mode() == LockMode::kShared ? m.first : m.second) = true;
++        any = true;
++      }
++    }
++    if (any && key.empty()) {
++      // the conflict's row: the later of the two ranges' starts
++      key = request.key_range().ToClosedOpen().start_key() <
++                    h.key_range().ToClosedOpen().start_key()
++                ? h.row_range_start_key()
++                : request.row_range_start_key();
++    }
++  }
++  LockWait wait;
++  wait.row_range_start_key = key;
++  std::vector<LockWaitSample> holders;
++  for (const auto& [name, modes] : holder_modes) {
++    std::string holder_mode = ModeName(modes.first, modes.second);
++    if (!ModesConflict(waiter_mode, holder_mode)) continue;
++    std::string column = absl::StrCat(request.table_name(), ".", name);
++    wait.samples.push_back({column, waiter_mode, waiter});
++    holders.push_back({column, holder_mode, holder});
++  }
++  if (wait.samples.empty()) return std::nullopt;
++  wait.samples.insert(wait.samples.end(), holders.begin(), holders.end());
++  if (wait.samples.size() > kMaxLockSamples) {
++    wait.samples.resize(kMaxLockSamples);
++  }
++  return wait;
++}
++
++void JsonString(std::string* out, absl::string_view s) {
++  out->push_back('"');
++  for (unsigned char c : s) {
++    switch (c) {
++      case '"':
++        out->append("\\\"");
++        break;
++      case '\\':
++        out->append("\\\\");
++        break;
++      default:
++        if (c < 0x20) {
++          absl::StrAppend(out, absl::StrFormat("\\u%04x", c));
++        } else {
++          out->push_back(c);
++        }
++    }
++  }
++  out->push_back('"');
++}
++
++}  // namespace
++
++void ResetLockWaitsForThisThread() { thread_lock_waits.clear(); }
++
++std::vector<LockWait> TakeLockWaitsForThisThread() {
++  std::vector<LockWait> out;
++  out.swap(thread_lock_waits);
++  return out;
++}
++
++std::string LockWaitToJson(const LockWait& wait) {
++  std::string out = absl::StrCat("{\"wait_seconds\":",
++                                 absl::StrFormat("%.9f", wait.wait_seconds),
++                                 ",\"row_range_start_key\":");
++  JsonString(&out, wait.row_range_start_key);
++  out.append(",\"samples\":[");
++  for (int i = 0; i < wait.samples.size(); ++i) {
++    const LockWaitSample& s = wait.samples[i];
++    if (i > 0) out.push_back(',');
++    out.append("{\"column\":");
++    JsonString(&out, s.column);
++    out.append(",\"lock_mode\":");
++    JsonString(&out, s.lock_mode);
++    absl::StrAppend(&out, ",\"transaction_id\":\"", s.transaction_id, "\"}");
++  }
++  out.append("]}");
++  return out;
++}
++
+ std::unique_ptr<LockHandle> LockManager::CreateHandle(
+     TransactionID tid, const std::function<absl::Status()>& abort_fn,
+     TransactionPriority priority) {
+   return absl::WrapUnique(new LockHandle(this, tid, abort_fn, priority));
+ }
+ 
++void LockManager::Grant(LockHandle* handle) {
++  active_handle_ = handle;
++  held_requests_.clear();
++}
++
++void LockManager::WaitForLock(LockHandle* handle, const LockRequest* request) {
++  absl::Time start = absl::Now();
++  std::optional<LockWait> conflict;
++  if (request != nullptr && active_handle_ != nullptr) {
++    conflict = ConflictOf(*request, handle->tid(), held_requests_,
++                          active_handle_->tid());
++  }
++  TransactionID holder =
++      active_handle_ == nullptr ? TransactionID(0) : active_handle_->tid();
++  absl::Time holder_since = start;
++  waiters_[handle->tid()] = handle->priority();
++  bool granted = false;
++  while (true) {
++    if (handle->IsAborted()) break;
++    absl::Time now = absl::Now();
++    if (active_handle_ == nullptr) {
++      // the free lock goes to the oldest waiter
++      bool oldest = true;
++      for (const auto& [tid, priority] : waiters_) {
++        if (priority < handle->priority() ||
++            (priority == handle->priority() && tid < handle->tid())) {
++          oldest = false;
++          break;
++        }
++      }
++      if (oldest) {
++        Grant(handle);
++        granted = true;
++        break;
++      }
++    } else {
++      if (active_handle_->tid() != holder) {
++        holder = active_handle_->tid();
++        holder_since = now;
++      }
++      // Wound-wait: an older transaction wounds the holder; a younger one
++      // waits, and wounds a holder it has waited kIdleWound for. A holder
++      // that is running a call cannot be wounded until it returns.
++      bool older = handle->priority() < active_handle_->priority();
++      if ((older || now - holder_since >= kIdleWound) &&
++          active_handle_->CanBeWounded() &&
++          active_handle_
++              ->TryAbortTransaction(error::AbortCurrentTransaction(
++                  active_handle_->tid(), handle->tid()))
++              .ok()) {
++        active_handle_ = nullptr;
++        held_requests_.clear();
++        lock_released_cvar_.SignalAll();
++        continue;
++      }
++      if (now - start >= kMaxLockWait) {
++        handle->Abort(error::AbortConcurrentTransaction(
++            handle->tid(), active_handle_->tid()));
++        break;
++      }
++    }
++    lock_released_cvar_.WaitWithTimeout(&mu_, kWoundPoll);
++  }
++  waiters_.erase(handle->tid());
++  lock_released_cvar_.SignalAll();
++  absl::Duration waited = absl::Now() - start;
++  if (granted && conflict.has_value() && waited > absl::ZeroDuration()) {
++    conflict->wait_seconds = absl::ToDoubleSeconds(waited);
++    thread_lock_waits.push_back(*std::move(conflict));
++  }
++}
++
+ void LockManager::EnqueueLock(LockHandle* handle, const LockRequest& request) {
+   absl::MutexLock lock(mu_);
+ 
+@@ -51,14 +287,29 @@ void LockManager::EnqueueLock(LockHandle* handle, const LockRequest& request) {
+     return;
+   }
+ 
+-  // If there is no transaction holding the lock, we grant it.
+-  if (active_handle_ == nullptr) {
+-    active_handle_ = handle;
++  bool waits = handle->CanBeWounded();
++
++  // If there is no transaction holding the lock (or waiting for it, for a
++  // read-write transaction), we grant it.
++  if (active_handle_ == nullptr && (!waits || waiters_.empty())) {
++    Grant(handle);
++    held_requests_.push_back(request);
+     return;
+   }
+ 
+   // If the requesting transaction is already holding the lock, we grant it.
+-  if (active_handle_->tid() == handle->tid()) {
++  if (active_handle_ != nullptr && active_handle_->tid() == handle->tid()) {
++    held_requests_.push_back(request);
++    return;
++  }
++
++  // CloudBurrow: a read-write transaction waits for another's lock
++  // (wound-wait), as Spanner's do, instead of being aborted.
++  if (waits && (active_handle_ == nullptr || active_handle_->CanBeWounded())) {
++    WaitForLock(handle, &request);
++    if (active_handle_ != nullptr && active_handle_->tid() == handle->tid()) {
++      held_requests_.push_back(request);
++    }
+     return;
+   }
+ 
+@@ -72,7 +323,8 @@ void LockManager::EnqueueLock(LockHandle* handle, const LockRequest& request) {
+     auto could_be_aborted = active_handle_->TryAbortTransaction(
+         error::AbortCurrentTransaction(active_handle_->tid(), handle->tid()));
+     if (could_be_aborted.ok()) {
+-      active_handle_ = handle;
++      Grant(handle);
++      held_requests_.push_back(request);
+       return;
+     }
+   }
+@@ -94,6 +346,8 @@ void LockManager::UnlockAll(LockHandle* handle) {
+ 
+   // Clear the active transaction if it holds the lock.
+   active_handle_ = nullptr;
++  held_requests_.clear();
++  lock_released_cvar_.SignalAll();
+   handle->Reset();
+ }
+ 
+@@ -101,15 +355,29 @@ absl::StatusOr<absl::Time> LockManager::ReserveCommitTimestamp(
+     LockHandle* handle) {
+   absl::MutexLock lock(mu_);
+ 
++  bool waits = handle->CanBeWounded();
+   // If there is no transaction holding the lock, we grant it to the transaction
+   // requesting commit timestamp. This can happen if transaction has empty
+   // mutations and write locks weren't thus acquired yet.
+-  if (active_handle_ == nullptr) {
+-    active_handle_ = handle;
+-  } else if (active_handle_->tid() != handle->tid()) {
+-    // There is another active transaction, abort this transaction.
+-    return error::AbortConcurrentTransaction(handle->tid(),
+-                                             active_handle_->tid());
++  if (active_handle_ == nullptr && (!waits || waiters_.empty())) {
++    Grant(handle);
++  } else if (active_handle_ == nullptr ||
++             active_handle_->tid() != handle->tid()) {
++    if (!waits || (active_handle_ != nullptr &&
++                   !active_handle_->CanBeWounded())) {
++      // There is another active transaction, abort this transaction.
++      return error::AbortConcurrentTransaction(handle->tid(),
++                                               active_handle_->tid());
++    }
++    // CloudBurrow: wait for the lock (wound-wait).
++    WaitForLock(handle, nullptr);
++    if (active_handle_ == nullptr || active_handle_->tid() != handle->tid()) {
++      absl::Status s = handle->Wait();
++      if (!s.ok()) return s;
++      return error::AbortConcurrentTransaction(
++          handle->tid(),
++          active_handle_ == nullptr ? TransactionID(0) : active_handle_->tid());
++    }
+   }
+ 
+   pending_commit_timestamp_ = clock_->Now();
+diff --git a/backend/locking/manager.h b/backend/locking/manager.h
+index 3eec731..d44a964 100644
+--- a/backend/locking/manager.h
++++ b/backend/locking/manager.h
+@@ -17,7 +17,10 @@
+ #ifndef THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_LOCKING_MANAGER_H_
+ #define THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_LOCKING_MANAGER_H_
+ 
++#include <map>
+ #include <memory>
++#include <string>
++#include <vector>
+ 
+ #include "absl/base/thread_annotations.h"
+ #include "absl/status/status.h"
+@@ -43,6 +46,31 @@ namespace backend {
+ // We currently only implement a whole-database lock. The interface is generic
+ // to avoid irreversibly baking the single-lock assumption into the rest of the
+ // system.
++// CloudBurrow: a lock wait, as SPANNER_SYS.LOCK_STATS records one: the row
++// key (range) where the waiting request conflicted with a held lock, how long
++// the request waited, and the conflicting requests (the waiter's and the
++// holder's), each a column, its lock mode and the transaction that made it.
++struct LockWaitSample {
++  std::string column;
++  std::string lock_mode;
++  TransactionID transaction_id;
++};
++
++struct LockWait {
++  double wait_seconds = 0;
++  std::string row_range_start_key;
++  std::vector<LockWaitSample> samples;
++};
++
++// The lock waits of the calling thread's requests since the last reset: the
++// frontend resets them before a call and takes them after it, to return them
++// with the call (frontend/server/handler.h).
++void ResetLockWaitsForThisThread();
++std::vector<LockWait> TakeLockWaitsForThisThread();
++
++// A lock wait as one JSON object.
++std::string LockWaitToJson(const LockWait& wait);
++
+ class LockManager {
+  public:
+   explicit LockManager(Clock* clock) : clock_(clock) {}
+@@ -68,6 +96,28 @@ class LockManager {
+   absl::Status MarkCommitted(LockHandle* handle) ABSL_LOCKS_EXCLUDED(mu_);
+   void WaitForSafeRead(absl::Time read_time) ABSL_LOCKS_EXCLUDED(mu_);
+ 
++  // CloudBurrow: wound-wait between read-write transactions. handle, a
++  // read-write transaction that wants the lock another read-write
++  // transaction holds, takes it when it is free; an older transaction (a
++  // lower priority value: the first attempt's start) wounds (aborts) the
++  // holder, and a younger one waits for it, wounding it once it has waited
++  // kIdleWound (Spanner aborts a transaction that holds locks idle). request
++  // is what it asked for (null at commit), recorded as a lock wait when it
++  // conflicts with a lock the holder took (LOCK_STATS).
++  void WaitForLock(LockHandle* handle, const LockRequest* request)
++      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
++  void Grant(LockHandle* handle) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
++
++  // The requests the active transaction made, for LOCK_STATS.
++  std::vector<LockRequest> held_requests_ ABSL_GUARDED_BY(mu_);
++
++  // The waiting transactions' priorities, by id: a free lock goes to the
++  // oldest.
++  std::map<TransactionID, TransactionPriority> waiters_ ABSL_GUARDED_BY(mu_);
++
++  // Signalled whenever the lock is released or changes hands.
++  absl::CondVar lock_released_cvar_;
++
+   // Mutex to guard state below.
+   absl::Mutex mu_;
+ 
+diff --git a/backend/locking/manager_test.cc b/backend/locking/manager_test.cc
+index 7a8dd95..b8de4de 100644
+--- a/backend/locking/manager_test.cc
++++ b/backend/locking/manager_test.cc
+@@ -17,6 +17,7 @@
+ #include "backend/locking/manager.h"
+ 
+ #include <atomic>
++#include <string>
+ #include <map>
+ #include <memory>
+ #include <thread>  // NOLINT
+@@ -26,6 +27,7 @@
+ #include "gtest/gtest.h"
+ #include "googlesql/base/testing/status_matchers.h"
+ #include "tests/common/proto_matchers.h"
++#include "absl/status/status.h"
+ #include "absl/time/clock.h"
+ #include "backend/common/ids.h"
+ 
+@@ -189,6 +191,115 @@ TEST_F(LockManagerTest, EnsuresSerializationWithParallelTransactions) {
+   EXPECT_EQ(n * k, GetValue(absl::InfiniteFuture()));
+ }
+ 
++// CloudBurrow: wound-wait between read-write transactions (handles with an
++// abort function).
++
++LockRequest Labeled(LockMode mode, const std::string& column) {
++  LockRequest r(mode, "t1", KeyRange::All(), {column});
++  r.SetLabel("Singers", {column}, "Singers(+)");
++  return r;
++}
++
++TEST_F(LockManagerTest, YoungerTransactionWaitsForOlderOne) {
++  // The holder is busy: it cannot be wounded.
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  older->EnqueueLock(Labeled(LockMode::kExclusive, "SingerInfo"));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++
++  std::atomic<bool> granted(false);
++  std::vector<LockWait> waits;
++  std::thread waiter([&]() {
++    ResetLockWaitsForThisThread();
++    younger->EnqueueLock(Labeled(LockMode::kShared, "SingerInfo"));
++    granted = younger->Wait().ok();
++    waits = TakeLockWaitsForThisThread();
++  });
++  absl::SleepFor(absl::Milliseconds(200));
++  EXPECT_FALSE(granted);
++  EXPECT_FALSE(younger->IsAborted());
++  older->UnlockAll();
++  waiter.join();
++  EXPECT_TRUE(granted);
++  ASSERT_EQ(waits.size(), 1);
++  EXPECT_GE(waits[0].wait_seconds, 0.2);
++  EXPECT_EQ(waits[0].row_range_start_key, "Singers(+)");
++  ASSERT_EQ(waits[0].samples.size(), 2);
++  EXPECT_EQ(waits[0].samples[0].column, "Singers.SingerInfo");
++  EXPECT_EQ(waits[0].samples[0].lock_mode, "ReaderShared");
++  EXPECT_EQ(waits[0].samples[0].transaction_id, 2);
++  EXPECT_EQ(waits[0].samples[1].lock_mode, "WriterShared");
++  EXPECT_EQ(waits[0].samples[1].transaction_id, 1);
++  EXPECT_THAT(LockWaitToJson(waits[0]),
++              testing::HasSubstr("\"column\":\"Singers.SingerInfo\""));
++  younger->UnlockAll();
++}
++
++TEST_F(LockManagerTest, OlderTransactionWoundsYoungerOne) {
++  std::atomic<int> wounded(0);
++  auto idle = [&]() {
++    ++wounded;
++    return absl::OkStatus();
++  };
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), idle, TransactionPriority(2));
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), idle, TransactionPriority(1));
++  younger->EnqueueLock(Labeled(LockMode::kShared, "SingerInfo"));
++  GOOGLESQL_EXPECT_OK(younger->Wait());
++  older->EnqueueLock(Labeled(LockMode::kExclusive, "SingerInfo"));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  EXPECT_EQ(wounded, 1);
++  EXPECT_THAT(younger->Wait(),
++              googlesql_base::testing::StatusIs(absl::StatusCode::kAborted));
++  older->UnlockAll();
++}
++
++TEST_F(LockManagerTest, ReadersWaitWithoutALockConflict) {
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  older->EnqueueLock(Labeled(LockMode::kShared, "SingerInfo"));
++  std::vector<LockWait> waits;
++  std::thread waiter([&]() {
++    ResetLockWaitsForThisThread();
++    younger->EnqueueLock(Labeled(LockMode::kShared, "SingerInfo"));
++    waits = TakeLockWaitsForThisThread();
++  });
++  absl::SleepFor(absl::Milliseconds(50));
++  older->UnlockAll();
++  waiter.join();
++  GOOGLESQL_EXPECT_OK(younger->Wait());
++  // ReaderShared does not conflict with ReaderShared: no lock wait.
++  EXPECT_TRUE(waits.empty());
++  younger->UnlockAll();
++}
++
++TEST_F(LockManagerTest, CommitWaitsForTheLock) {
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  older->EnqueueLock(Labeled(LockMode::kExclusive, "SingerInfo"));
++  std::atomic<bool> reserved(false);
++  std::thread committer([&]() {
++    reserved = younger->ReserveCommitTimestamp().ok();
++  });
++  absl::SleepFor(absl::Milliseconds(50));
++  EXPECT_FALSE(reserved);
++  older->UnlockAll();
++  committer.join();
++  EXPECT_TRUE(reserved);
++  GOOGLESQL_EXPECT_OK(younger->MarkCommitted());
++  younger->UnlockAll();
++}
++
+ }  // namespace
+ 
+ }  // namespace backend
+diff --git a/backend/locking/request.h b/backend/locking/request.h
+index 70c262b..27b60e7 100644
+--- a/backend/locking/request.h
++++ b/backend/locking/request.h
+@@ -17,6 +17,8 @@
+ #ifndef THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_LOCKING_REQUEST_H_
+ #define THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_LOCKING_REQUEST_H_
+ 
++#include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include "backend/common/ids.h"
+@@ -39,6 +41,28 @@ class LockRequest {
+   LockRequest(LockMode mode, TableID table_id, const KeyRange& key_range,
+               const std::vector<ColumnID>& column_ids);
+ 
++  LockMode mode() const { return mode_; }
++  const TableID& table_id() const { return table_id_; }
++  const KeyRange& key_range() const { return key_range_; }
++  const std::vector<ColumnID>& column_ids() const { return column_ids_; }
++
++  // CloudBurrow: what the request locks, by name, for SPANNER_SYS.LOCK_STATS
++  // (the table's name, its columns' names, in column_ids' order, and the
++  // start of the key range as LOCK_STATS' ROW_RANGE_START_KEY writes it).
++  void SetLabel(std::string table_name, std::vector<std::string> column_names,
++                std::string row_range_start_key) {
++    table_name_ = std::move(table_name);
++    column_names_ = std::move(column_names);
++    row_range_start_key_ = std::move(row_range_start_key);
++  }
++  const std::string& table_name() const { return table_name_; }
++  const std::vector<std::string>& column_names() const {
++    return column_names_;
++  }
++  const std::string& row_range_start_key() const {
++    return row_range_start_key_;
++  }
++
+  private:
+   // The mode in which we want to acquire the lock.
+   LockMode mode_;
+@@ -51,6 +75,11 @@ class LockRequest {
+ 
+   // The columns in this range that we want to lock.
+   std::vector<ColumnID> column_ids_;
++
++  // CloudBurrow: the request's label (SetLabel).
++  std::string table_name_;
++  std::vector<std::string> column_names_;
++  std::string row_range_start_key_;
+ };
+ 
+ }  // namespace backend
+diff --git a/backend/transaction/BUILD b/backend/transaction/BUILD
+index 07971bb..fa2467d 100644
+--- a/backend/transaction/BUILD
++++ b/backend/transaction/BUILD
+@@ -326,6 +326,7 @@ cc_library(
+         "@com_google_absl//absl/log:check",
+         "@com_google_absl//absl/status",
+         "@com_google_absl//absl/status:statusor",
++        "@com_google_absl//absl/strings",
+         "@com_google_absl//absl/time",
+         "@com_google_absl//absl/types:span",
+         "@com_google_googlesql//googlesql/base:status",
+diff --git a/backend/transaction/transaction_store.cc b/backend/transaction/transaction_store.cc
+index 79da18b..b80f323 100644
+--- a/backend/transaction/transaction_store.cc
++++ b/backend/transaction/transaction_store.cc
+@@ -19,6 +19,7 @@
+ #include <algorithm>
+ #include <map>
+ #include <memory>
++#include <string>
+ #include <utility>
+ #include <variant>
+ #include <vector>
+@@ -29,6 +30,8 @@
+ #include "absl/log/check.h"
+ #include "absl/status/status.h"
+ #include "absl/status/statusor.h"
++#include "absl/strings/str_cat.h"
++#include "absl/strings/str_join.h"
+ #include "absl/time/time.h"
+ #include "absl/types/span.h"
+ #include "backend/actions/ops.h"
+@@ -72,21 +75,63 @@ void ResetInvalidValuesToNull(absl::Span<const Column* const> columns,
+   }
+ }
+ 
++// CloudBurrow: a key value as SPANNER_SYS.LOCK_STATS' ROW_RANGE_START_KEY
++// writes it ("users(3, 2020-11-01 12:34:56.426426+00:00)").
++std::string LockKeyValue(const googlesql::Value& v) {
++  if (!v.is_valid()) return "";
++  if (v.is_null()) return "NULL";
++  if (v.type_kind() == googlesql::TYPE_STRING) return v.string_value();
++  if (v.type_kind() == googlesql::TYPE_TIMESTAMP) {
++    return absl::FormatTime("%Y-%m-%d %H:%M:%E6S+00:00", v.ToTime(),
++                            absl::UTCTimeZone());
++  }
++  return v.DebugString();
++}
++
++// CloudBurrow: a lock request's ROW_RANGE_START_KEY: the table and the key
++// ("songs(2,1,5)"), a + after the start of a range ("songs(2,1,5+)").
++std::string RowRangeStartKey(const Table* table, const KeyRange& range) {
++  const Key& start = range.start_key();
++  bool point = range.start_type() == EndpointType::kClosed &&
++               range.limit_type() == EndpointType::kOpen &&
++               start.NumColumns() == table->primary_key().size() &&
++               range.limit_key() == start.ToPrefixLimit();
++  std::vector<std::string> parts;
++  for (int i = 0; i < start.NumColumns(); ++i) {
++    parts.push_back(LockKeyValue(start.ColumnValue(i)));
++  }
++  return absl::StrCat(table->Name(), "(", absl::StrJoin(parts, ","),
++                      point ? "" : "+", ")");
++}
++
++LockRequest LabeledLockRequest(LockMode mode, const Table* table,
++                               const KeyRange& key_range,
++                               absl::Span<const Column* const> columns) {
++  LockRequest request(mode, table->id(), key_range, GetColumnIDs(columns));
++  std::vector<std::string> names;
++  for (const Column* column : columns) {
++    names.push_back(column->Name());
++  }
++  request.SetLabel(table->Name(), std::move(names),
++                   RowRangeStartKey(table, key_range));
++  return request;
++}
++
+ }  // namespace
+ 
+ absl::Status TransactionStore::AcquireReadLock(
+     const Table* table, const KeyRange& key_range,
+     absl::Span<const Column* const> columns) const {
+-  lock_handle_->EnqueueLock(LockRequest(LockMode::kShared, table->id(),
+-                                        key_range, GetColumnIDs(columns)));
++  lock_handle_->EnqueueLock(
++      LabeledLockRequest(LockMode::kShared, table, key_range, columns));
+   return lock_handle_->Wait();
+ }
+ 
+ absl::Status TransactionStore::AcquireWriteLock(
+     const Table* table, const KeyRange& key_range,
+     absl::Span<const Column* const> columns) const {
+-  lock_handle_->EnqueueLock(LockRequest(LockMode::kExclusive, table->id(),
+-                                        key_range, GetColumnIDs(columns)));
++  lock_handle_->EnqueueLock(
++      LabeledLockRequest(LockMode::kExclusive, table, key_range, columns));
+   return lock_handle_->Wait();
+ }
+ 
+diff --git a/frontend/server/BUILD b/frontend/server/BUILD
+index 3f581e4..0865c56 100644
+--- a/frontend/server/BUILD
++++ b/frontend/server/BUILD
+@@ -60,6 +60,7 @@ cc_library(
+     hdrs = ["handler.h"],
+     deps = [
+         ":request_context",
++        "//backend/locking:manager",
+         "//common:config",
+         "@com_github_grpc_grpc//:grpc++",
+         "@com_google_absl//absl/container:flat_hash_map",
+diff --git a/frontend/server/handler.h b/frontend/server/handler.h
+index fdda2e5..0042353 100644
+--- a/frontend/server/handler.h
++++ b/frontend/server/handler.h
+@@ -17,8 +17,11 @@
+ #ifndef THIRD_PARTY_CLOUD_SPANNER_EMULATOR_FRONTEND_SERVER_HANDLER_H_
+ #define THIRD_PARTY_CLOUD_SPANNER_EMULATOR_FRONTEND_SERVER_HANDLER_H_
+ 
++#include <vector>
++
+ #include "googlesql/base/logging.h"
+ #include "absl/status/status.h"
++#include "backend/locking/manager.h"
+ #include "common/config.h"
+ #include "frontend/server/request_context.h"
+ #include "grpcpp/grpcpp.h"
+@@ -53,6 +56,21 @@ class ServerStream {
+ };
+ 
+ // Base class for gRPC handlers.
++// CloudBurrow: returns the lock waits of a call (backend/locking/manager.h)
++// in its trailing metadata, one x-cloudburrow-lock-wait-bin entry (a JSON
++// object) each, for the CloudBurrow front's SPANNER_SYS.LOCK_STATS.
++inline void AddLockWaitTrailers(RequestContext* ctx) {
++  std::vector<backend::LockWait> waits =
++      backend::TakeLockWaitsForThisThread();
++  if (ctx == nullptr || ctx->grpc() == nullptr) {
++    return;
++  }
++  for (const backend::LockWait& wait : waits) {
++    ctx->grpc()->AddTrailingMetadata("x-cloudburrow-lock-wait-bin",
++                                     backend::LockWaitToJson(wait));
++  }
++}
++
+ class GRPCHandlerBase {
+  public:
+   GRPCHandlerBase(const std::string& service_name,
+@@ -88,7 +106,9 @@ class UnaryGRPCHandler final : public GRPCHandlerBase {
+       ABSL_LOG(INFO) << "Request[" << service_name() << "." << method_name() << "]\n"
+                 << request->DebugString();
+     }
++    backend::ResetLockWaitsForThisThread();
+     absl::Status status = fn_(ctx, request, response);
++    AddLockWaitTrailers(ctx);
+     if (config::should_log_requests()) {
+       ABSL_LOG(INFO) << "Response[" << service_name() << "." << method_name()
+                 << "]\n"
+@@ -123,7 +143,9 @@ class ServerStreamingGRPCHandler final : public GRPCHandlerBase {
+                 << request->DebugString();
+     }
+     ServerStream<ResponseT> stream(writer);
++    backend::ResetLockWaitsForThisThread();
+     absl::Status status = fn_(ctx, request, &stream);
++    AddLockWaitTrailers(ctx);
+     if (config::should_log_requests()) {
+       ABSL_LOG(INFO) << "Response[" << service_name() << "." << method_name()
+                 << "]\n"

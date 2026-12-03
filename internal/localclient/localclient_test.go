@@ -6,6 +6,8 @@ import (
 
 	"cloud.google.com/go/bigtable"
 	"cloud.google.com/go/spanner"
+	spannerdriver "github.com/googleapis/go-sql-spanner"
+	"google.golang.org/api/option"
 )
 
 func TestSpannerConfigDisablesNativeMetrics(t *testing.T) {
@@ -44,5 +46,24 @@ func TestSpannerLocalOnly(t *testing.T) {
 	SpannerLocalOnly("127.0.0.1:1")
 	if got := os.Getenv("SPANNER_EMULATOR_HOST"); got != "127.0.0.1:9010" {
 		t.Errorf("SPANNER_EMULATOR_HOST = %q, want the one already set", got)
+	}
+}
+
+// SpannerSQL's connector turns the metrics off after the caller's
+// Configurator, so one that turns them on cannot.
+func TestSpannerSQLDisablesNativeMetrics(t *testing.T) {
+	var seen *spanner.ClientConfig
+	_, err := SpannerSQL(spannerdriver.ConnectorConfig{Host: "127.0.0.1:1", Project: "p", Instance: "i", Database: "d",
+		Params: map[string]string{"usePlainText": "true", "disableNativeMetrics": "false"},
+		Configurator: func(c *spanner.ClientConfig, _ *[]option.ClientOption) {
+			c.DisableNativeMetrics = false
+			c.NumChannels = 3
+			seen = c
+		}})
+	if err != nil {
+		t.Fatalf("SpannerSQL: %v", err)
+	}
+	if seen == nil || !seen.DisableNativeMetrics || seen.NumChannels != 3 {
+		t.Fatalf("the connector's client config is %+v; want the metrics off and the caller's NumChannels", seen)
 	}
 }

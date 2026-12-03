@@ -130,7 +130,7 @@ func (s *Server) instanceGroups(c call, l igLoc) (obj, error) {
 		var items []obj
 		state := strings.ToUpper(str(c.body, "instanceState"))
 		for _, m := range s.groupInstancesLocked(g) {
-			vm := s.res[m]
+			vm, _ := s.instanceObjLocked(m)
 			if state == "RUNNING" && str(vm, "status") != stRunning {
 				continue
 			}
@@ -154,7 +154,7 @@ func (s *Server) instanceGroups(c call, l igLoc) (obj, error) {
 		for i, e := range listOf(c.body["instances"]) {
 			im, _ := e.(map[string]any)
 			ir := Rel(str(im, "instance"), c.project)
-			vm, ok := s.res[ir]
+			vm, ok := s.instanceObjLocked(ir)
 			if !ok || !strings.Contains(ir, "/instances/") {
 				return nil, notFound(ir)
 			}
@@ -260,7 +260,7 @@ func (s *Server) groupInstancesLocked(g obj) []string {
 	}
 	var out []string
 	for _, m := range groupMembersLocked(g) {
-		if _, ok := s.res[m]; ok {
+		if _, ok := s.instanceObjLocked(m); ok {
 			out = append(out, m)
 		}
 	}
@@ -399,6 +399,8 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		return s.perInstanceConfigsLocked(c, l, rel, m, verb)
 	case post && verb == "createInstances":
 		return s.createInstancesLocked(c, l, rel, m)
+	case post && verb == "setTargetPools":
+		return s.setTargetPoolsLocked(c, l, rel, m)
 	case n == 4 && del:
 		for _, vm := range s.managedLocked(rel) {
 			if o := s.res[vm]; o["deletionProtection"] == true {
@@ -466,6 +468,14 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 				"version": obj{"instanceTemplate": instanceTemplateOf(o)}}
 			if la := lastAttemptOf(pendingEntry(m, vm)); la != nil {
 				mi["lastAttempt"] = la
+			}
+			// The all-instances configuration it has (#2319).
+			if r := str(o, "_aicRev"); r != "" && aicRevision(m) != "" {
+				mi["allInstancesConfig"] = obj{"revision": r}
+			}
+			// The machine type its instance flexibility gave it (#2319).
+			if flexSelections(m) != nil {
+				mi["propertiesFromFlexibilityPolicy"] = obj{"machineType": lastSeg(str(o, "machineType"))}
 			}
 			if ih := s.instanceHealthLocked(m, vm); ih != nil {
 				mi["instanceHealth"] = ih
@@ -645,7 +655,9 @@ var servedManagerVerbs = map[string]bool{"resize": true, "setInstanceTemplate": 
 	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true, "abandonInstances": true,
 	// Stateful groups (#2319).
 	"listPerInstanceConfigs": true, "updatePerInstanceConfigs": true, "patchPerInstanceConfigs": true, "deletePerInstanceConfigs": true,
-	"createInstances": true}
+	"createInstances": true,
+	// Target pools (#2319, migtargetpools.go).
+	"setTargetPools": true}
 
 func instanceTemplateOf(o obj) string {
 	for _, it := range listOf(vmMetadataItems(o)) {
@@ -786,6 +798,14 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	if len(healing) > 0 {
 		m["autoHealingPolicies"] = healing
 	}
+	// Target pools its VMs join as they are made (#2319).
+	pools, err := s.checkManagerTargetPoolsLocked(c.project, l.region, "resource.targetPools", b["targetPools"])
+	if err != nil {
+		return nil, err
+	}
+	if len(pools) > 0 {
+		m["targetPools"] = pools
+	}
 	// Stateful groups (#2319).
 	if v, ok := b["statefulPolicy"]; ok {
 		sp, err := mergeStatefulPolicy(nil, v)
@@ -798,6 +818,19 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 		if sp != nil {
 			m["statefulPolicy"] = sp
 		}
+	}
+	// The all-instances configuration (#2319, migaic.go).
+	if v, ok := b["allInstancesConfig"]; ok {
+		aic, changed, err := s.mergeAIC(m, v)
+		if err != nil {
+			return nil, err
+		}
+		s.setAICLocked(m, aic, changed && aic != nil)
+	}
+	// Instance flexibility and the target size policy (#2319,
+	// migflex.go).
+	if err := s.checkFlexInsertLocked(l, b, m); err != nil {
+		return nil, err
 	}
 	g := obj{"kind": "compute#instanceGroup", "id": newID(), "name": name, locKey: locVal, "selfLink": group,
 		"creationTimestamp": s.stamp(), "size": size, "fingerprint": newFingerprint(), "_manager": rel}
@@ -889,10 +922,25 @@ func (s *Server) victimLocked(m obj, have []string) string {
 		count[zoneOfRel(vm)]++
 	}
 	sorted := append([]string(nil), have...)
+	regional := str(m, "region") != ""
 	sort.SliceStable(sorted, func(i, j int) bool {
 		a, b := s.res[sorted[i]], s.res[sorted[j]]
+		// BALANCED, ANY and ANY_SINGLE_ZONE delete the VMs that are not
+		// running first (#2319, regional-mig-distribution-shape).
+		if regional && targetShapeOf(m) != "EVEN" {
+			if ra, rb := str(a, "status") == stRunning, str(b, "status") == stRunning; ra != rb {
+				return !ra
+			}
+		}
 		if ca, cb := count[zoneOfRel(sorted[i])], count[zoneOfRel(sorted[j])]; ca != cb && str(m, "region") != "" {
 			return ca > cb
+		}
+		// Instance flexibility: the lower-ranked machine types first
+		// (#2319).
+		if flexSelections(m) != nil {
+			if ra, rb := flexRank(m, lastSeg(str(a, "machineType"))), flexRank(m, lastSeg(str(b, "machineType"))); ra != rb {
+				return ra > rb
+			}
 		}
 		if ta, tb := str(a, "creationTimestamp"), str(b, "creationTimestamp"); ta != tb {
 			return ta > tb
@@ -911,10 +959,22 @@ func (s *Server) insertManagedVMFromLocked(project, zone, rel string, m obj, nam
 	if md == nil {
 		md = map[string]any{}
 	}
-	items := listOf(md["items"])
+	// The all-instances configuration's metadata over the template's
+	// (#2319, migaic.go).
+	items := applyAICToMetadata(m, listOf(md["items"]))
 	items = append(items, map[string]any{"key": "created-by", "value": rel}, map[string]any{"key": "instance-template", "value": tpl})
 	md["items"] = items
 	body := obj{"name": name, "metadata": md}
+	if aicRevision(m) != "" {
+		if l := s.aicLabels(m, tpl); l != nil {
+			body["labels"] = l
+		}
+	}
+	vmRel0 := zoneRel(project, zone, "instances", name)
+	// The machine type its instance flexibility picks (#2319, migflex.go).
+	if mt := s.flexMachineTypeLocked(m, vmRel0); mt != "" {
+		body["machineType"] = "zones/" + zone + "/machineTypes/" + mt
+	}
 	// The state it is preserved with (#2319, migstateful.go).
 	vmRel := zoneRel(project, zone, "instances", name)
 	if err := s.statefulBodyLocked(m, vmRel, tpl, body); err != nil {
@@ -927,7 +987,12 @@ func (s *Server) insertManagedVMFromLocked(project, zone, rel string, m obj, nam
 	}
 	if o := s.res[vmRel]; o != nil {
 		mgrAction(o, "CREATING")
+		if r := aicRevision(m); r != "" {
+			o["_aicRev"] = r
+		}
 		s.statefulMadeLocked(m, vmRel)
+		// It joins the group's target pools (#2319).
+		s.joinManagerPoolsLocked(m, vmRel)
 	}
 	return str(op, "selfLink"), nil
 }
@@ -960,6 +1025,9 @@ func (s *Server) deleteManagedNowLocked(project, vm string) error {
 	// Deleted for good: its stateful disks and IPs follow their autoDelete,
 	// its config goes (#2319).
 	s.permanentDeleteLocked(s.res[managerOfVM(o)], vm, o)
+	// "removes the compute instance from any target pools of which they
+	// are a member" (add-remove-vms-in-mig, #2319).
+	s.leaveAllPoolsLocked(s.res[managerOfVM(o)], vm)
 	if _, err := s.deleteInstance(project, "zones/"+lastSeg(str(o, "zone")), vm, o); err != nil {
 		return err
 	}
@@ -1010,6 +1078,8 @@ func (s *Server) resizeToLocked(project, rel string, m obj) error {
 			continue
 		}
 		name, vmRel := newName(zone)
+		// A BULK group's scale out is all or nothing (#2319, migflex.go).
+		bulkAddLocked(m, vmRel)
 		// A creation that fails is retried (#2220), so the resize
 		// itself succeeds, as Google's does.
 		s.createManagedLocked(project, rel, m, zone, name, s.newVMTemplateLocked(rel, m), "CREATING")
@@ -1105,6 +1175,7 @@ func (s *Server) refreshManagerLocked(m obj) {
 	if m["instanceLifecyclePolicy"] == nil {
 		m["instanceLifecyclePolicy"] = lifecycleDefaults()
 	}
+	s.pruneFlexLocked(m, s.membersLocked(rel, m))
 	for _, f := range []string{"targetStoppedSize", "targetSuspendedSize"} {
 		if m[f] == nil {
 			m[f] = 0.0
@@ -1124,11 +1195,18 @@ func (s *Server) refreshManagerLocked(m obj) {
 	if configsBusy(m) {
 		stable = false // applying a per-instance config (#2319)
 	}
-	st := obj{"isStable": stable, "versionTarget": obj{"isReached": reached}, "allInstancesConfig": obj{"effective": true},
+	// The all-instances configuration (#2319): a PROACTIVE group is not
+	// stable until each VM has it.
+	aic := s.aicStatus(m, s.liveManagedLocked(rel))
+	if aic["effective"] == false && str(up, "type") == "PROACTIVE" {
+		stable = false
+	}
+	st := obj{"isStable": stable, "versionTarget": obj{"isReached": reached}, "allInstancesConfig": aic,
 		"stateful": obj{"hasStatefulConfig": hasStatefulConfigLocked(m), "perInstanceConfigs": obj{"allEffective": allConfigsEffective(m)}}}
 	if a := s.autoscalerOfLocked(rel); a != nil {
 		st["autoscaler"] = str(a, "selfLink")
 	}
+	s.bulkStatusLocked(m, st)
 	m["status"] = st
 }
 
@@ -1161,6 +1239,11 @@ func (s *Server) recreateManagedFromNowLocked(project, mgr string, m obj, vm str
 	if instanceTemplateOf(o) == tpl && !statefulVMLocked(m, vm) {
 		if _, err := s.recreateLocked(project, "zones/"+lastSeg(str(o, "zone")), vm, o); err != nil {
 			return err
+		}
+		// "When you re-create a VM in a MIG, the MIG applies any updated
+		// configuration that has not yet been applied to that VM" (#2319).
+		if aicPending(m, o) {
+			s.refreshManagedLocked(mgr, o, tpl)
 		}
 		mgrAction(o, "RECREATING")
 		return nil

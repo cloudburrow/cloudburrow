@@ -100,22 +100,22 @@ func checkPooling(in *alloydbpb.Instance) error {
 	return nil
 }
 
-// stampPooling sets connection_pool_config's output fields: pooler_count,
-// the instance's vCPUs / 4, at least 1 (UNVERIFIED: Google's sizing,
-// POOLER_MACHINE_SIZED; Cloud SQL documents this one).
-// (re-read 2026-11-23: docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling.)
+// stampPooling sets connection_pool_config's output field pooler_count:
+// the poolers running on the instance (Google: "The number of running
+// poolers per instance"), one a serving node here (a primary's active
+// node, each node of a read pool), whose statistics consoles are
+// alloydb_mcp_stats_1 to alloydb_mcp_stats_{pooler_count} (#2386, statsconsole.go).
+// UNVERIFIED (re-read 2026-12-02: docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling):
+// how many poolers Google runs on a node (its pooler_scaling_type); the
+// page says only that the IDs run from 1 to the number running.
 func stampPooling(in *alloydbpb.Instance) {
 	pc := in.GetConnectionPoolConfig()
 	if pc == nil {
 		return
 	}
 	pc.PoolerCount = 0
-	if pc.GetEnabled() {
-		n := in.GetMachineConfig().GetCpuCount() / 4
-		if n < 1 {
-			n = 1
-		}
-		pc.PoolerCount = n
+	if poolerOf(in) != nil {
+		pc.PoolerCount = int32(nodeCount(in))
 	}
 }
 

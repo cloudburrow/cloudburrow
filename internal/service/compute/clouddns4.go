@@ -57,6 +57,9 @@ func (v vmNet) searchDomains(global bool) string {
 // Zone and Name set), or another pod of the network (all empty).
 type InternalAsker struct {
 	Project, Zone, Name string
+	// GKEPod is a Kubernetes Engine pod's query through its node's Cloud
+	// DNS data plane (#2350, round 7).
+	GKEPod bool
 }
 
 // InternalGlobalHost is the address of the VM whose global internal name

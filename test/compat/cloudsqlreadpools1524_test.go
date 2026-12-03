@@ -14,6 +14,7 @@ import (
 	"cloud.google.com/go/cloudsqlconn"
 	cloudsqlmysql "cloud.google.com/go/cloudsqlconn/mysql/mysql"
 	"cloud.google.com/go/cloudsqlconn/postgres/pgxv5"
+	"google.golang.org/api/googleapi"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 )
 
@@ -307,8 +308,10 @@ func TestCloudSQLReadPools(t *testing.T) {
 // closed, and the scale-in cooldown passed (clock:advance, a CloudBurrow
 // extension), it scales in to 1. The scale-out writes a system event
 // audit log entry of cloudsql.instances.readPoolAutoScale with the old and
-// new node counts, read with the official Logging client (#2345).
-// covers: sql.instances.insert, sql.instances.get, sql.operations.list, sql.instances.delete, google.logging.v2.LoggingServiceV2/ListLogEntries
+// new node counts, read with the official Logging client (#2345). While
+// the scale-out runs, a patch of the primary and a user's insert on it
+// are 409, and once it is done the primary's patch runs (#2345).
+// covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.users.insert, sql.operations.list, sql.instances.delete, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestCloudSQLReadPoolAutoscaling(t *testing.T) {
 	h := New(t)
 	if os.Getenv(EnvCloudSQL) == "" {
@@ -357,6 +360,10 @@ func TestCloudSQLReadPoolAutoscaling(t *testing.T) {
 		}
 		held = append(held, c)
 	}
+	// While the scale-out runs, the primary is blocked (#2345): "All other
+	// operations on the read pool and the primary instance are blocked
+	// until read pool autoscaling completes" (read-pool-autoscaling).
+	t.Run("PrimaryBlocked", func(t *testing.T) { wantPrimaryBlockedWhileAutoscaling(t, svc, project, primary, pool) })
 	waitReadPool(t, svc, project, pool, "scaled out to 2 nodes by 25 connections", 4*time.Minute, func(in *sqladmin.DatabaseInstance) bool {
 		return in.NodeCount == 2 && len(in.Nodes) == 2 && in.Nodes[1].State == "RUNNABLE" && in.State == "RUNNABLE"
 	})
@@ -370,6 +377,13 @@ func TestCloudSQLReadPoolAutoscaling(t *testing.T) {
 	// Its system event audit log entry (#2345), where Cloud Logging is
 	// served.
 	t.Run("AuditLog", func(t *testing.T) { wantReadPoolAutoScaleAudit(t, h.For(t), project, pool, 1, 2) })
+	// The scale done, the primary's changes run again.
+	op, err = svc.Instances.Patch(project, primary, &sqladmin.DatabaseInstance{
+		Settings: &sqladmin.Settings{UserLabels: map[string]string{"scaled": "yes"}}}).Do()
+	if err != nil {
+		t.Fatalf("a patch of the primary after the scale-out: %v", err)
+	}
+	waitSQLOp(t, svc, project, op)
 	for _, c := range held {
 		_ = c.Close()
 	}
@@ -431,4 +445,39 @@ func TestGcloudSQLReadPools(t *testing.T) {
 	}
 	g.must("sql", "instances", "delete", pool, "--project", g.project, "--quiet")
 	g.must("sql", "instances", "delete", primary, "--project", g.project, "--quiet")
+}
+
+// wantPrimaryBlockedWhileAutoscaling waits for the autoscaler's UPDATE of
+// pool to be running and checks that a patch of primary and a user's
+// insert on it are refused meanwhile with 409, "Operation failed because
+// another operation was already in progress" (#2345).
+func wantPrimaryBlockedWhileAutoscaling(t *testing.T, svc *sqladmin.Service, project, primary, pool string) {
+	t.Helper()
+	for end := time.Now().Add(4 * time.Minute); ; time.Sleep(time.Second) {
+		if time.Now().After(end) {
+			t.Fatal("the autoscaler's UPDATE operation was never seen running")
+		}
+		ops, err := svc.Operations.List(project).Instance(pool).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ops.Items) > 0 && ops.Items[0].OperationType == "UPDATE" {
+			if ops.Items[0].Status == "DONE" {
+				t.Fatal("the scale-out finished before the primary could be tried: no window to check")
+			}
+			break
+		}
+	}
+	_, err := svc.Instances.Patch(project, primary, &sqladmin.DatabaseInstance{
+		Settings: &sqladmin.Settings{UserLabels: map[string]string{"blocked": "yes"}}}).Do()
+	if ge, ok := err.(*googleapi.Error); !ok || ge.Code != 409 || !strings.Contains(ge.Message, "another operation was already in progress") {
+		t.Errorf("a patch of the primary while its pool autoscales: %v, want 409", err)
+	}
+	_, err = svc.Users.Insert(project, primary, &sqladmin.User{Name: "blocked", Password: "Blocked-pass1"}).Do()
+	if ge, ok := err.(*googleapi.Error); !ok || ge.Code != 409 {
+		t.Errorf("a user's insert on the primary while its pool autoscales: %v, want 409", err)
+	}
+	if in, err := svc.Instances.Get(project, primary).Do(); err != nil || in.State != "RUNNABLE" {
+		t.Errorf("a read of the primary while its pool autoscales: %v", err)
+	}
 }

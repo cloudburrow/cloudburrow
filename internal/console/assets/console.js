@@ -270,18 +270,30 @@ const COMPUTE_METADATA_TABS = ["/compute/metadata", "/compute/metadata/sshKeys"]
 const VPC_NETWORK_TABS = ["/networking/networks/list", "/networking/subnets/list"];
 const VPC_FIREWALL_TABS = ["/networking/firewalls/list", "/net-security/firewall-manager/firewall-policies/list",
   "/net-security/firewall-manager/firewall-policies/hierarchical"];
-const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list"];
+// The Routes page's tabs, and its policy-based routes (#2400) at an
+// UNVERIFIED path (re-read 2026-12-02: vpc/docs/create-policy-based-routes).
+const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list", "/networking/routes/policyBased"];
+// Network Connectivity Center's tabs (#2400): its hubs and Spokes, the
+// Spokes tab's path UNVERIFIED (re-read 2026-12-02: working-with-hubs-spokes).
+const NCC_TABS = ["/hybrid/hubs/list", "/hybrid/hubs/spokes"];
 const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/internal"];
 // Private Service Connect's tabs (#2140): Connected endpoints and
 // Published services (vpc/docs/configure-private-service-connect-apis,
 // configure-private-service-connect-producer, read 2026-11-22).
 // Connection Policies (#2141) is its third; Connected endpoints is at
 // Google's path, /net-services/psc/list/consumers.
-const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/policies"];
+const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/networkAttachments", "/net-services/psc/list/policies"];
 // Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
 // policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
 const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies", "/net-services/dns/outbound-endpoints"];
+// Cloud VPN's tabs (#2383, network-connectivity/docs/vpn/how-to/viewing-tunnel-details):
+// Cloud VPN tunnels, Cloud VPN gateways and Peer VPN gateways. The paths are
+// UNVERIFIED (re-read 2026-12-02).
+const VPN_TABS = ["/hybrid/vpn/list/tunnels", "/hybrid/vpn/list/gateways", "/hybrid/vpn/list/peerGateways"];
+// Cloud Interconnect's tabs (#2383): Physical connections and VLAN
+// attachments, at UNVERIFIED paths (re-read 2026-12-02).
+const INTERCONNECT_TABS = ["/hybrid/interconnects/list/connections", "/hybrid/interconnects/list/attachments"];
 // Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
 // Services and Namespaces, at Google's paths.
 const SD_TABS = ["/net-services/service-directory/services", "/net-services/service-directory/namespaces"];
@@ -415,12 +427,13 @@ const ROUTES = [
   { path: "/kubernetes/storage", service: "k8sstorage", title: "Storage", tabTitle: "Persistent volume claims", kind: "Persistent volume claim", pageTabs: GKE_STORAGE, section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
   { path: "/kubernetes/storage-classes", service: "k8sstorageclasses", icon: "k8sstorage", title: "Storage", tabTitle: "Storage classes", kind: "Storage class", navHidden: true, navAs: "/kubernetes/storage", pageTabs: GKE_STORAGE, section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
   { path: "/kubernetes/object-browser", service: "k8sobjects", title: "Object Browser", kind: "Resource type", icon: "k8s", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
+  { path: "/kubernetes/features", service: "gkefeatures", icon: "k8s", title: "Feature Manager", kind: "Feature", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
   { path: "/kubernetes/backup", screen: "unavailable", icon: "k8s", title: "Backup for GKE", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
     unavailable: "Backup for GKE's backup plans, backups and restores are the Backup for GKE API's (gkebackup.googleapis.com), which CloudBurrow does not serve. A persistent volume's data stays in the instance's state directory." },
   { path: "/kubernetes/config-management", screen: "unavailable", icon: "k8s", title: "Config", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
-    unavailable: "Config Sync is a GKE Enterprise fleet feature (the GKE Hub API), which CloudBurrow does not serve. Apply manifests to this instance's cluster with kubectl." },
+    unavailable: "Config Sync is a GKE Enterprise fleet feature that this instance's GKE Hub API does not serve (it serves Service Directory's, on Feature Manager). Apply manifests to this instance's cluster with kubectl." },
   { path: "/kubernetes/policy", screen: "unavailable", icon: "k8s", title: "Policy", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
-    unavailable: "Policy Controller is a GKE Enterprise fleet feature (the GKE Hub API), which CloudBurrow does not serve." },
+    unavailable: "Policy Controller is a GKE Enterprise fleet feature that this instance's GKE Hub API does not serve (it serves Service Directory's, on Feature Manager)." },
   { path: "/kubernetes/security", screen: "unavailable", icon: "k8s", title: "Security", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
     unavailable: "GKE security posture (workload configuration and vulnerability scanning) reads the Container Security API, which CloudBurrow does not serve." },
   // CloudBurrow's pages that Google reaches from elsewhere.
@@ -713,6 +726,10 @@ const ROUTES = [
     section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/managedkafka/connect-clusters", service: "managedkafka-connect", icon: "managedkafka", title: "Connect clusters", kind: "Connect cluster",
     section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
+  // Schema registries (#2358 round 6): a registry's subjects and their
+  // versions, Create subject.
+  { path: "/managedkafka/schema-registries", service: "managedkafka-schemaregistry", icon: "managedkafka", title: "Schema registries", kind: "Schema registry",
+    section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/tasks/queues",  service: "tasks",  title: "Cloud Tasks", navTitle: "Queues", kind: "Queue",
     section: "Integration services" },
   { path: "/scheduler/jobs", service: "scheduler", title: "Cloud Scheduler", navTitle: "Jobs", kind: "Job",
@@ -837,6 +854,13 @@ const ROUTES = [
     navHidden: true, navAs: "/networking/routes/list", pageTabs: VPC_ROUTE_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
   { path: "/networking/routes/list", service: "vpc-routes", icon: "vpc", title: "Routes", tabTitle: "Route management", kind: "Route",
     pageTabs: VPC_ROUTE_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
+  // Policy-based routes (#2400, vpc/docs/policy-based-routes).
+  { path: "/networking/routes/policyBased", service: "vpc-routes-pbr", icon: "vpc", title: "Routes", tabTitle: "Policy-based routes", kind: "Policy-based route",
+    navHidden: true, navAs: "/networking/routes/list", pageTabs: VPC_ROUTE_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
+  // Internal ranges (#2400, vpc/docs/create-use-internal-ranges): VPC
+  // network's Internal ranges page, at an UNVERIFIED path (re-read 2026-12-02).
+  { path: "/networking/internalranges/list", service: "vpc-internal-ranges", icon: "vpc", title: "Internal ranges", kind: "Internal range",
+    section: "Networking", product: "vpc", productTitle: "VPC network" },
   // IP addresses' tabs (#2140): External IP addresses and Internal IP
   // addresses (vpc/docs/reserve-static-external-ip-address,
   // reserve-static-internal-ip-address, read 2026-11-22).
@@ -864,6 +888,23 @@ const ROUTES = [
   // Connectivity's Cloud Routers page.
   { path: "/hybrid/routers/list", service: "hybrid-routers", icon: "vpc", title: "Cloud Routers", kind: "Cloud Router",
     section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Network Connectivity Center (#2400, network-connectivity/docs/network-connectivity-center).
+  { path: "/hybrid/hubs/list", service: "ncc-hubs", icon: "vpc", title: "Network Connectivity Center", tabTitle: "Hubs", kind: "Hub",
+    pageTabs: NCC_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/hubs/spokes", service: "ncc-spokes", icon: "vpc", title: "Network Connectivity Center", tabTitle: "Spokes", kind: "Spoke",
+    navHidden: true, navAs: "/hybrid/hubs/list", pageTabs: NCC_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Cloud VPN (#2383): Network Connectivity's VPN page and its tabs.
+  { path: "/hybrid/vpn/list/tunnels", service: "hybrid-vpn-tunnels", icon: "vpc", title: "VPN", tabTitle: "Cloud VPN tunnels", kind: "VPN tunnel",
+    pageTabs: VPN_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/vpn/list/gateways", service: "hybrid-vpn-gateways", icon: "vpc", title: "VPN", tabTitle: "Cloud VPN gateways", kind: "Cloud VPN gateway",
+    navHidden: true, navAs: "/hybrid/vpn/list/tunnels", pageTabs: VPN_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/vpn/list/peerGateways", service: "hybrid-vpn-peer-gateways", icon: "vpc", title: "VPN", tabTitle: "Peer VPN gateways", kind: "Peer VPN gateway",
+    navHidden: true, navAs: "/hybrid/vpn/list/tunnels", pageTabs: VPN_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Cloud Interconnect (#2383): Network Connectivity's Interconnect page.
+  { path: "/hybrid/interconnects/list/connections", service: "hybrid-interconnects", icon: "vpc", title: "Interconnect", tabTitle: "Physical connections", kind: "Interconnect connection",
+    pageTabs: INTERCONNECT_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/interconnects/list/attachments", service: "hybrid-interconnect-attachments", icon: "vpc", title: "Interconnect", tabTitle: "VLAN attachments", kind: "VLAN attachment",
+    navHidden: true, navAs: "/hybrid/interconnects/list/connections", pageTabs: INTERCONNECT_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
   // Cloud NAT (#2140, nat/docs/set-up-manage-network-address-translation):
   // Network services' Cloud NAT page.
   { path: "/net-services/nat/list", service: "netservices-nat", icon: "vpc", title: "Cloud NAT", kind: "Cloud NAT gateway",
@@ -890,6 +931,10 @@ const ROUTES = [
   { path: "/net-services/psc/list/consumers", service: "netservices-psc-endpoints", icon: "vpc", title: "Private Service Connect", tabTitle: "Connected endpoints", kind: "Endpoint",
     pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   { path: "/net-services/psc/published", service: "netservices-psc-published", icon: "vpc", title: "Private Service Connect", tabTitle: "Published services", kind: "Published service",
+    navHidden: true, navAs: "/net-services/psc/list/consumers", pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  // Network attachments (#2257 round 6), for Private Service Connect
+  // interfaces.
+  { path: "/net-services/psc/list/networkAttachments", service: "netservices-psc-attachments", icon: "vpc", title: "Private Service Connect", tabTitle: "Network attachments", kind: "Network attachment",
     navHidden: true, navAs: "/net-services/psc/list/consumers", pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
 
   // Cloud Load Balancing (#2153): Network services' Load balancing page
@@ -1297,6 +1342,9 @@ const ROUTES = [
   { path: "/settings/compute/create", service: null, screen: "compute-create", title: "Create VM" },
   { path: "/settings/compute/operation", service: null, screen: "compute-operation", title: "Operation" },
   { path: "/compute-capacity", service: null, screen: "compute-capacity", title: "Compute capacity", section: "Management tools" },
+  // On-premises sites (#2383): local networks behind VPN routers that Cloud
+  // VPN tunnels reach. CloudBurrow's own page: Google has none.
+  { path: "/onprem-sites", service: "onprem-sites", icon: "vpc", title: "On-premises sites", kind: "On-premises site", section: "Management tools" },
   // Mail (#2214): what the local mail sink received, Cloud Monitoring's
   // and Model Monitoring's email notifications among it. CloudBurrow's own
   // page, also reached from Settings and utilities.
@@ -4743,8 +4791,10 @@ async function renderDetail(view, route, resourcePath) {
 
   // A section's server filter (#1868: Dataform's Files pane's "Type to
   // search") is in the address as sfilter.SECTION and goes with the read.
+  // So are a section's pickers' choices (#2388: Query insights' Databases
+  // list and time range), as spick.KEY.
   const sectionFilters = [...new URLSearchParams(location.search)]
-    .filter(([k, v]) => k.startsWith("sfilter.") && v)
+    .filter(([k, v]) => (k.startsWith("sfilter.") || k.startsWith("spick.")) && v)
     .map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("");
   const path = `/api/detail/${route.service}?project=${encodeURIComponent(project)}` +
                segments.map((sg) => `&name=${encodeURIComponent(sg)}`).join("") + sectionFilters;
@@ -4933,6 +4983,12 @@ async function renderDetail(view, route, resourcePath) {
           unavailable: a.unavailable, run: run(a) })), `the ${section.label} tab`) : null);
       note = note ? el("div", {}, bar, note) : bar;
     }
+    // Section.Pickers (#2388): lists over the tab that choose what it
+    // shows, as Spanner's Query insights has Databases and a time range.
+    if ((section.pickers || []).length) {
+      const bar = sectionPickers(section, reload);
+      note = note ? el("div", {}, bar, note) : bar;
+    }
     // Section.Edit (#1864): a form drawn in the tab itself, as Google's
     // service account Details tab has its Name box and Save.
     if (section.edit) {
@@ -5026,6 +5082,10 @@ async function renderDetail(view, route, resourcePath) {
       case "graph":
         // A Dataflow job's graph (#2215).
         return setChildren(panel, note, pipelineGraph(section.jobGraph || {}, section.label));
+      case "spannerplan":
+        // Query insights' sampled plan (#2388), in Spanner Studio's
+        // query plan visualizer.
+        return setChildren(panel, note, spannerExplanation(section.spannerPlan || {}));
       case "result": {
         // An action's answer on a page of its own (#2084): Document AI's
         // analysis page, drawn as its result dialog draws it.
@@ -5175,6 +5235,12 @@ async function renderDetail(view, route, resourcePath) {
         return setChildren(into, note, list.serverFilter.error ? null
           : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
+    }
+    // A section's own picker (#2353): AlloyDB's advanced query insights
+    // dashboard's time range, in the address as sfilter.KEY.
+    if (list.sectionPicker) {
+      const picker = sectionPicker(section.id, list.sectionPicker, reload);
+      note = note ? el("div", {}, note, picker) : picker;
     }
     // Auto-refresh (#2353): AlloyDB's Active queries view reloads every
     // 60 seconds until it is turned off, which the page remembers while
@@ -5954,14 +6020,30 @@ function openActionForm(route, segments, action, onDone, title = null, host = nu
     announce(`${heading} form`);
     return;
   }
-  dialog.append(el("form", { class: "modal-body", novalidate: true, onsubmit: submit },
+  const form = el("form", { class: "modal-body", novalidate: true, onsubmit: submit },
     // Google's title where it is not the action's label (Action.Title,
     // #1860): Cloud SQL's Create database opens "New database".
     el("h2", { id: "action-title", text: action.title || (segments.length ? `${action.label} for ${name}` : action.label) }),
     error,
     ...actionSteps.nodes,
-    el("div", { class: "modal-actions" }, cancel, primary)));
+    el("div", { class: "modal-actions" }, cancel, primary));
+  dialog.append(form);
+  followSubmitCount(form, primary, action.submitCount);
   fields.focusFirst();
+}
+
+// followSubmitCount keeps a submit label on how many of the form's
+// checkboxes named count.prefix… are checked (Action.SubmitCount, #2299):
+// Dataform's New commit ends in "Commit All changes" with no file
+// selected, else "Commit X changes".
+function followSubmitCount(form, button, count) {
+  if (!count) return;
+  const label = () => {
+    const n = [...form.querySelectorAll('input[type="checkbox"]')].filter((b) => (b.id || "").startsWith("f-" + count.prefix) && b.checked).length;
+    button.textContent = n === 0 ? count.none : n === 1 ? count.one : count.many.replace("%d", String(n));
+  };
+  form.addEventListener("change", label);
+  label();
 }
 
 // actionThen is an Action.Then route with each {field} replaced by the
@@ -7404,6 +7486,31 @@ function serverFilterBox(spec, reload) {
     spec.error ? el("p", { class: "form-error", id: "server-filter-error", role: "alert", text: spec.error }) : null);
 }
 
+// sectionPickers are a detail section's pickers (#2388): each a labelled
+// list whose choice goes in the address as spick.KEY (its default left
+// out), keeping the tab, and the page reads again.
+function sectionPickers(section, reload) {
+  return el("div", { class: "section-pickers actions", id: `section-pickers-${section.id}`,
+                     role: "group", "aria-label": `${section.label} options` },
+    ...section.pickers.map((p) => {
+      const id = `section-pick-${section.id}-${p.key}`;
+      const select = el("select", { id, name: `spick.${p.key}` },
+        ...(p.options || []).map((o) =>
+          el("option", { value: o.id, text: o.label || o.id, selected: o.id === p.selected })));
+      select.addEventListener("change", () => {
+        const params = new URLSearchParams(location.search);
+        const key = `spick.${p.key}`;
+        if (select.value && select.value !== (p.default || "")) params.set(key, select.value);
+        else params.delete(key);
+        params.set("tab", section.id);
+        history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+        announce(`${p.label} ${select.options[select.selectedIndex].text}`);
+        reload();
+      });
+      return el("label", { for: id, class: "section-picker" }, el("span", { text: p.label }), " ", select);
+    }));
+}
+
 // sectionFilterBox is a detail section's filter box (#1868), the list
 // screen's serverFilterBox for one tab: its text goes in the address as
 // sfilter.SECTION and the page reads again; a refusal is shown under it.
@@ -7432,6 +7539,63 @@ function sectionFilterBox(id, spec, reload) {
                                   text: "Clear", onclick: () => apply("") }) : null),
     spec.help ? el("p", { class: "form-help", id: `${base}-help`, text: spec.help }) : null,
     spec.error ? el("p", { class: "form-error", id: `${base}-error`, role: "alert", text: spec.error }) : null);
+}
+
+// sectionPicker is a detail section's list (#2353): its choice goes in
+// the address as sfilter.KEY (left out at its default), the section
+// stays chosen, and the page reads again. With spec.custom its "custom"
+// option shows Start and End, and Apply sends "custom:START/END" (UTC).
+function sectionPicker(sectionID, spec, reload) {
+  const key = `sfilter.${spec.key}`;
+  const id = `section-picker-${spec.key}`;
+  const selected = spec.selected || "";
+  const isCustom = spec.custom && selected.startsWith("custom:");
+  const select = el("select", { id, name: key },
+    ...(spec.options || []).map((o) =>
+      el("option", { value: o.id, text: o.label || o.id, selected: o.id === (isCustom ? "custom" : selected) })));
+  const apply = (value) => {
+    const params = new URLSearchParams(location.search);
+    if (value && value !== spec.default) params.set(key, value);
+    else params.delete(key);
+    // The section stays chosen: a tab's own, or one inside another's
+    // (subtab, as Query insights' dimensions are).
+    const tab = params.get("tab");
+    if (tab && tab !== sectionID) params.set("subtab", sectionID); else params.set("tab", sectionID);
+    history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+    reload();
+  };
+  // A custom range's Start and End, in the viewer's time zone.
+  let custom = null;
+  if (spec.custom) {
+    const local = (iso) => {
+      const d = new Date(iso);
+      if (isNaN(d)) return "";
+      const p = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    const [from, to] = isCustom ? selected.slice("custom:".length).split("/") : ["", ""];
+    const start = el("input", { type: "datetime-local", id: `${id}-start`, value: local(from) });
+    const end = el("input", { type: "datetime-local", id: `${id}-end`, value: local(to) });
+    const err = el("p", { class: "form-error", id: `${id}-error`, role: "alert" });
+    const utc = (v) => { const d = new Date(v); return isNaN(d) ? "" : d.toISOString().replace(/\.\d{3}Z$/, "Z"); };
+    custom = el("form", { class: "section-picker-custom", hidden: !isCustom,
+                          onsubmit: (e) => {
+                            e.preventDefault();
+                            const s = utc(start.value), f = utc(end.value);
+                            if (!s || !f || s >= f) { err.textContent = "Choose a start before an end."; return; }
+                            apply(`custom:${s}/${f}`);
+                          } },
+      el("label", { for: start.id, text: "Start" }), start,
+      el("label", { for: end.id, text: "End" }), end,
+      el("button", { type: "submit", class: "secondary", id: `${id}-apply`, text: "Apply" }), err);
+  }
+  select.addEventListener("change", () => {
+    if (custom && select.value === "custom") { custom.hidden = false; return; }
+    apply(select.value);
+  });
+  return el("div", { class: "server-filter section-picker" },
+    el("label", { for: id, text: spec.label || spec.key }),
+    el("div", { class: "server-filter-row" }, select), custom);
 }
 
 // propertyValue is a property's <dd>: its value, as a link when the
@@ -8777,15 +8941,25 @@ function buildCreateForm(spec) {
   for (const entry of entries) {
     const f = entry.field;
     if (!(f.optionsWhen || []).length || entry.control.tagName !== "SELECT") continue;
+    // The first fill keeps the field's default when the options it
+    // gets offer it: Edit Git connection's Default remote branch name
+    // opens on the repository's branch, though the field's own options
+    // (Another branch alone) did not hold it (#2299).
+    let first = true;
     const refresh = () => {
       const match = f.optionsWhen.find((o) => holds(o.when));
       const options = (match ? match.options : f.options) || [];
-      const before = entry.control.value;
+      const before = first && f.default !== undefined && options.includes(f.default) ? f.default : entry.control.value;
+      first = false;
       const now = [...entry.control.options].map((o) => o.value);
-      if (now.length === options.length && now.every((v, i) => v === options[i])) return;
+      if (now.length === options.length && now.every((v, i) => v === options[i])) {
+        if (entry.control.value !== before) { entry.control.value = before; entry.control.dispatchEvent(new Event("change")); }
+        return;
+      }
+      const was = entry.control.value;
       setChildren(entry.control, ...options.map((o) => el("option", { value: o, text: (f.optionLabels || {})[o] || o || "None" })));
       entry.control.value = options.includes(before) ? before : (options.includes(f.default) ? f.default : (options[0] || ""));
-      if (entry.control.value !== before) entry.control.dispatchEvent(new Event("change"));
+      if (entry.control.value !== was) { entry.control.dispatchEvent(new Event("change")); return; }
     };
     const names = new Set(f.optionsWhen.flatMap((o) => o.when.split("&").map((t) => t.split("=")[0])));
     for (const n of names) {
@@ -9014,7 +9188,12 @@ function buildCreateForm(spec) {
     ? [el("section", { class: "form-section" },
         el("h3", { class: "form-section-title", text: g.name }),
         ...formTabs(g.name, g.entries))]
-    : g.entries.map((e) => e.slot).filter(Boolean));
+    // A form without sections still draws its subsections' fieldsets
+    // (#2299: Dataform's New commit lists the uncommitted files under
+    // their note).
+    : g.entries.some((e) => e.field.subsection) && !g.entries.some((e) => e.field.tab)
+      ? formTabs("", g.entries)
+      : g.entries.map((e) => e.slot).filter(Boolean));
 
   // Stated once, not once per field: the marker means nothing until something
   // says what it means.
@@ -9040,7 +9219,9 @@ function buildCreateForm(spec) {
     // no-op, which left focus on the page behind the dialog, where its
     // Escape handler never hears the key (#700, measured in #765's CI).
     focusFirst() {
-      const e = entries.find((x) => !x.control.disabled);
+      // A field hidden by its showWhen cannot take focus: Connect with
+      // Git's URL while Developer Connect is the protocol (#2299).
+      const e = entries.find((x) => !x.control.disabled && !(x.node && x.node.closest && x.node.closest("[hidden]")));
       if (e) { (e.focus || (() => e.control.focus()))(); return; }
       // Every field immutable, as a GKE cluster's Connect shows only its
       // command (#1857): focus the dialog's first button, so focus is in
@@ -14122,6 +14303,7 @@ async function renderInstance(view) {
   };
   setChildren(view, header(),
     instanceComputeCard(refused),
+    instanceEmulatorsCard(),
     instanceSaveCard(info, refused),
     instanceLoadCard(info, instance, refused),
     instanceResetCard(info, refused),
@@ -14347,11 +14529,34 @@ function instanceComputeCard(refused) {
   const error = el("p", { class: "form-error", role: "alert", id: "instance-compute-error", hidden: true });
   const button = el("button", { id: "instance-compute-reconnect", text: "Reconnect", hidden: true });
   const row = (label, value, id) => [el("dt", { text: label }), el("dd", { id, text: value })];
+  // The volumes on the host that hold paths of this machine containers
+  // mount (#2209): Spark's event logs, Dataproc clusters' directories and
+  // disks, models.
+  const mountsLabel = (m) => {
+    const n = (m && m.volumes) || 0;
+    if (!n) return "none";
+    return `${n} ${n === 1 ? "volume" : "volumes"}, ${formatBytes((m && m.bytes) || 0)} from this machine`;
+  };
+  // The compute host's NVIDIA GPUs in the cluster (#2209 round 8), as
+  // `up` set them up: what Model Garden's and Cloud Run's GPU workloads get.
+  const gpusLabel = (g) => {
+    const counts = new Map();
+    for (const x of (g.gpus || [])) counts.set(x.name, (counts.get(x.name) || 0) + 1);
+    const summary = [...counts].map(([n, k]) => `${k} × ${n}`).join(", ");
+    switch (g.state) {
+      case "ready": return `${summary}, schedulable as nvidia.com/gpu`;
+      case "setting-up": return `${summary}: setting up NVIDIA's container toolkit and device plugin`;
+      case "failed": return `Not available: ${g.message || "the setup failed"}. GPU workloads run on CPU`;
+      default: return `Not available: ${g.message || "unknown"}`;
+    }
+  };
+  const gpuRow = (c) => (c.gpus ? row("GPUs in the cluster", gpusLabel(c.gpus), "instance-compute-gpus") : []);
   const fill = (c) => {
     if (c.location !== "ssh") {
       setChildren(body, el("dl", { class: "info-fields", id: "instance-compute-details" },
         ...row("Location", "This machine", "instance-compute-location"),
-        ...row("Runs on", "This machine's Docker", "instance-compute-target")));
+        ...row("Runs on", "This machine's Docker", "instance-compute-target"),
+        ...gpuRow(c)));
       button.hidden = true;
       return;
     }
@@ -14363,7 +14568,9 @@ function instanceComputeCard(refused) {
       ...row("System", [h.os, h.arch, h.dockerVersion ? `Docker ${h.dockerVersion}` : ""].filter(Boolean).join(", "), "instance-compute-system"),
       ...row("Connection", c.connected ? "Connected" : `Reconnecting${c.lastError ? `: ${c.lastError}` : ""}`, "instance-compute-state"),
       ...row("Reconnects", String(c.reconnects || 0), "instance-compute-reconnects"),
-      ...row("Forwarded ports", (c.published || []).join(", ") || "none", "instance-compute-ports")));
+      ...row("Forwarded ports", (c.published || []).join(", ") || "none", "instance-compute-ports"),
+      ...row("Paths of this machine on the host", mountsLabel(c.mounts), "instance-compute-mounts"),
+      ...gpuRow(c)));
     button.hidden = false;
   };
   const load = async () => {
@@ -14401,6 +14608,57 @@ function instanceComputeCard(refused) {
     error,
     el("div", { class: "form-actions" }, button),
     result);
+}
+
+// instanceEmulatorsCard says which build of each emulator CloudBurrow
+// builds an image for this instance runs (#2392): CloudBurrow's patched
+// build, or Google's stock image when the CLI embeds none, with the
+// archive that is missing and the command that fetches it, as
+// cloudburrow status says. It needs no admin token.
+function instanceEmulatorsCard() {
+  const body = el("div", { id: "instance-emulators-body" }, el("p", { class: "muted", text: "Loading…" }));
+  const names = { spanner: "Spanner", bigquery: "BigQuery" };
+  const fill = (data) => {
+    const builds = data.emulators || [];
+    if (!data.attached) {
+      setChildren(body, el("p", { class: "muted", id: "instance-emulators-none", text: "This console is not attached to a running instance." }));
+      return;
+    }
+    if (!builds.length) {
+      setChildren(body, el("p", { class: "muted", id: "instance-emulators-none",
+        text: "No emulator built from an embedded archive runs on this instance (Spanner and BigQuery are not enabled, or are still starting)." }));
+      return;
+    }
+    setChildren(body, el("dl", { class: "info-fields", id: "instance-emulators-details" },
+      ...builds.flatMap((b) => {
+        const stock = b.build === "stock";
+        const value = stock
+          ? el("dd", { id: `instance-emulator-${b.service}`, "data-build": "stock" },
+              el("strong", { text: `Stock: Google's image ${b.image}` }),
+              el("p", { class: "form-error", role: "alert", id: `instance-emulator-${b.service}-warning`,
+                text: `Not CloudBurrow's patched build: this CLI embeds no usable ${b.archive}${b.reason ? ` (${b.reason})` : ""}. ${b.breaks || ""}` }),
+              el("p", {}, "Fix: install a release CLI, or in a CloudBurrow checkout run ",
+                el("code", { id: `instance-emulator-${b.service}-fetch`, text: b.fetch || "" }),
+                " and rebuild, then restart the instance."))
+          : el("dd", { id: `instance-emulator-${b.service}`, "data-build": "patched",
+              text: `Patched ${b.version}${b.arch ? ` (linux/${b.arch})` : ""}, image ${b.image}` });
+        return [el("dt", { text: names[b.service] || b.service }), value];
+      })));
+  };
+  (async () => {
+    try {
+      const res = await fetch("/api/instance/emulators", { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error(`/api/instance/emulators responded ${res.status}`);
+      fill(await res.json());
+    } catch (err) {
+      setChildren(body, el("p", { class: "form-error", text: `Which emulator builds run is unknown: ${err.message}` }));
+    }
+  })();
+  return el("section", { class: "card", id: "instance-emulators-card", "aria-labelledby": "instance-emulators-title" },
+    el("h2", { id: "instance-emulators-title", text: "Emulator builds" }),
+    el("p", { text: "Which build of each emulator CloudBurrow builds an image for this instance runs: CloudBurrow's patched build, " +
+      "or Google's stock image when this CLI embeds none, as cloudburrow status reports it." }),
+    body);
 }
 
 // instanceResult is a card's outcome line.
@@ -21026,6 +21284,8 @@ const METAL_LABEL = "Apple GPU (Metal), local";
 // stands for, or none.
 function hfAccelerator(d) {
   if (!d) return "—";
+  // The cluster's NVIDIA GPUs (#2209 round 8): "NVIDIA L4 (CUDA)".
+  if (d.gpus) return `${d.device} in the cluster (${d.acceleratorType} × ${d.gpus})`;
   if (d.device) return `${METAL_LABEL}: ${d.device} (${d.acceleratorType} × ${d.acceleratorCount || 1})`;
   if (d.acceleratorType) return `${d.acceleratorType} × ${d.acceleratorCount || 1}, served on CPU`;
   return "None (CPU)";
@@ -21114,7 +21374,7 @@ async function renderHFEndpoints(view) {
       ep.deployed ? el("dt", { text: "Machine type" }) : null,
       ep.deployed ? el("dd", { class: "mono", id: "hf-endpoint-machine", text: ep.deployed.machineType }) : null,
       ep.deployed ? el("dt", { text: "Accelerator type" }) : null,
-      ep.deployed ? el("dd", { id: "hf-endpoint-accelerator", text: ep.deployed.device
+      ep.deployed ? el("dd", { id: "hf-endpoint-accelerator", text: ep.deployed.gpus ? hfAccelerator(ep.deployed) : ep.deployed.device
         ? `${METAL_LABEL} (${ep.deployed.device}), as ${ep.deployed.acceleratorType}` : ep.deployed.acceleratorType || "None" }) : null,
       ep.deployed && ep.deployed.acceleratorType ? el("dt", { text: "Accelerator count" }) : null,
       ep.deployed && ep.deployed.acceleratorType ? el("dd", { id: "hf-endpoint-accelerator-count", text: String(ep.deployed.acceleratorCount || 1) }) : null,
@@ -21431,18 +21691,30 @@ async function renderHFHubModel(view, id) {
   // Apple GPU, which CloudBurrow serves as NVIDIA_L4, or none (CPU).
   const acc = r.accelerators || { metal: false, default: "none", metalType: "NVIDIA_L4", cpuMachine: "local-cpu", metalMachine: "local-metal",
     metalNote: "this instance runs no host runtime" };
+  // Or, on a GPU compute host (#2209 round 8), the cluster's NVIDIA GPU,
+  // which a runtime with a CUDA build (vLLM, TEI, llama.cpp) runs on.
+  const gpuAvailable = acc.metal || acc.cuda;
+  const gpuLabel = acc.metal || !acc.cuda
+    ? `${METAL_LABEL}${acc.device ? " · " + acc.device : ""} (as ${acc.metalType})`
+    : `NVIDIA GPU in the cluster · ${acc.cudaDevice} (as ${acc.metalType})`;
   const accSelect = el("select", { id: "hf-accelerator", name: "hf-accelerator", "aria-describedby": "hf-accelerator-note" },
-    el("option", { value: acc.metalType, disabled: acc.metal ? null : true,
-      text: `${METAL_LABEL}${acc.device ? " · " + acc.device : ""} (as ${acc.metalType})` }),
+    el("option", { value: acc.metalType, disabled: gpuAvailable ? null : true, text: gpuLabel }),
     el("option", { value: "none", text: "None (CPU)" }));
-  accSelect.value = acc.metal && acc.default !== "none" ? acc.metalType : "none";
+  accSelect.value = gpuAvailable && acc.default !== "none" ? acc.metalType : "none";
   const accNote = el("p", { class: "unavailable", id: "hf-accelerator-note", role: "status" });
   const machineDD = el("dd", { class: "mono", id: "hf-machine-type" });
   const countDD = el("dd", { id: "hf-accelerator-count" });
   const onAcc = () => {
     const gpu = accSelect.value !== "none";
-    machineDD.textContent = gpu && acc.engineMetal ? acc.metalMachine : acc.cpuMachine;
     countDD.textContent = gpu ? "1" : "0";
+    if (!acc.metal && acc.cuda) {
+      machineDD.textContent = gpu && acc.engineCUDA ? acc.cudaMachine : acc.cpuMachine;
+      accNote.textContent = !gpu ? "Runs on CPU in the instance's cluster."
+        : acc.engineCUDA ? `Runs on the cluster's ${acc.cudaDevice} with ${r.engineTitle || "the runtime"}'s CUDA build.`
+          : `${r.engineTitle || "This runtime"} has no CUDA build here, so it runs on CPU in the instance's cluster; vLLM, Text Embeddings Inference and llama.cpp run on the GPU.`;
+      return;
+    }
+    machineDD.textContent = gpu && acc.engineMetal ? acc.metalMachine : acc.cpuMachine;
     accNote.textContent = !acc.metal
       ? `The Apple GPU is not available: ${acc.metalNote}.`
       : gpu && !acc.engineMetal
@@ -30035,8 +30307,18 @@ function renderAssetInventory(view) {
 
   // Resource: search, type filter, results, details and history.
   const query = el("input", { id: "asset-query", type: "search", placeholder: "Search resources", "aria-label": "Search resources",
-    title: "Google's query syntax: name:my-vm, labels.env:prod, location:us-central1, NOT state:ACTIVE, free text" });
+    title: "Google's query syntax: name:my-vm, labels.env:prod, location:us-central1, tagKeys:env, effectiveTagValues:prod*, relationships:INSTANCE_TO_INSTANCEGROUP, NOT state:ACTIVE, free text" });
   const types = el("select", { id: "asset-type-filter", "aria-label": "Resource type" }, el("option", { value: "", text: "All resource types" }));
+  // Sort (searchAllResources' orderBy) and the fields asked for: the
+  // default fields and the relationships, which Google returns only when
+  // asked (#2361).
+  const order = el("select", { id: "asset-order", "aria-label": "Sort by" },
+    ...[["", "Sort: relevance"], ["name", "Name"], ["displayName", "Display name"], ["assetType", "Resource type"], ["location", "Location"],
+      ["createTime DESC", "Newest created"], ["updateTime DESC", "Recently updated"], ["state", "State"]]
+      .map(([value, text]) => el("option", { value, text })));
+  const searchMask = "name,assetType,project,folders,organization,displayName,description,location,labels,tags,effectiveTags," +
+    "networkTags,kmsKeys,createTime,updateTime,state,additionalAttributes,parentFullResourceName,parentAssetType,relationships";
+  const tagText = (t) => t.tagValue || t.tagValueId || "";
   const resError = el("p", { class: "form-error", role: "alert", hidden: true });
   const resResults = el("div", { id: "asset-results", "aria-live": "polite" });
   const details = el("div", { id: "asset-details" });
@@ -30059,6 +30341,10 @@ function renderAssetInventory(view) {
         ...row("State", r.state), ...row("Parent", r.parentFullResourceName), ...row("Created", r.createTime), ...row("Updated", r.updateTime),
         ...row("Labels", Object.entries(r.labels || {}).map(([k, v]) => `${k}: ${v}`).join(", ")),
         ...row("Network tags", (r.networkTags || []).join(", ")),
+        ...row("Tags", (r.tags || []).map(tagText).join(", ")),
+        ...row("Effective tags", (r.effectiveTags || []).map((g) => `${(g.effectiveTags || []).map(tagText).join(", ")} (from ${g.attachedResource})`).join("; ")),
+        ...row("Relationships", Object.entries(r.relationships || {}).map(([t, rr]) =>
+          `${t}: ${((rr || {}).relatedResources || []).map((x) => x.fullResourceName).join(", ")}`).join("; ")),
         ...row("Additional attributes", r.additionalAttributes ? JSON.stringify(r.additionalAttributes) : "")),
       el("h3", { text: "Change history" }),
       histErr ? failure(histErr) : hist.length ? el("table", { class: "table", id: "asset-history" },
@@ -30080,7 +30366,8 @@ function renderAssetInventory(view) {
       setChildren(resResults, loadingState(5, { what: "resources" }));
     }
     try {
-      const r = await iamCall("asset-search", { scope, query: query.value.trim(), assetTypes: types.value ? [types.value] : [], pageToken: append ? resToken : "" });
+      const r = await iamCall("asset-search", { scope, query: query.value.trim(), assetTypes: types.value ? [types.value] : [],
+        orderBy: order.value, readMask: searchMask, pageToken: append ? resToken : "" });
       if (seq !== resSeq) return;
       const rows = r.results || [];
       for (const x of rows) {
@@ -30115,9 +30402,10 @@ function renderAssetInventory(view) {
   };
   more.addEventListener("click", () => runSearch(true));
   types.addEventListener("change", () => runSearch(false));
+  order.addEventListener("change", () => runSearch(false));
   panels.resource = el("div", { id: "asset-resource", role: "tabpanel", "aria-labelledby": "asset-tab-resource", hidden: true },
     el("form", { class: "card", id: "asset-search-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); runSearch(false); } },
-      el("div", { class: "filter-bar" }, query, types, el("button", { type: "submit", class: "primary", id: "asset-search", text: "Search" }))),
+      el("div", { class: "filter-bar" }, query, types, order, el("button", { type: "submit", class: "primary", id: "asset-search", text: "Search" }))),
     resError, resResults, more, details);
 
   // IAM Policy: the scope's policies, searched.
@@ -30243,6 +30531,8 @@ function renderAssetInventory(view) {
     ct.value = (feed && feed.contentType) || "";
     const types = el("input", { id: "feed-types", class: "mono", value: ((feed && feed.assetTypes) || []).join(", ") });
     const names = el("input", { id: "feed-names", class: "mono", value: ((feed && feed.assetNames) || []).join(", ") });
+    const relTypes = el("input", { id: "feed-relationship-types", class: "mono", value: ((feed && feed.relationshipTypes) || []).join(", "),
+      placeholder: "INSTANCE_TO_INSTANCEGROUP" });
     const topic = el("input", { id: "feed-topic", class: "mono", required: true,
       value: (((feed || {}).feedOutputConfig || {}).pubsubDestination || {}).topic || (project ? `projects/${project}/topics/` : "") });
     const cond = el("input", { id: "feed-condition", class: "mono", value: ((feed || {}).condition || {}).expression || "",
@@ -30255,12 +30545,13 @@ function renderAssetInventory(view) {
       err.hidden = true;
       const f = { assetTypes: csv(types.value), assetNames: csv(names.value), feedOutputConfig: { pubsubDestination: { topic: topic.value.trim() } } };
       if (ct.value) f.contentType = ct.value;
+      f.relationshipTypes = csv(relTypes.value);
       if (cond.value.trim()) f.condition = { expression: cond.value.trim(), title: condTitle.value.trim() || undefined };
       setBusy(save, true);
       try {
         if (editing) {
           f.name = feed.name;
-          await assetApi("PATCH", feed.name, {}, { feed: f, updateMask: "assetNames,assetTypes,contentType,feedOutputConfig,condition" });
+          await assetApi("PATCH", feed.name, {}, { feed: f, updateMask: "assetNames,assetTypes,contentType,feedOutputConfig,condition,relationshipTypes" });
           notify(`Saved feed ${feedID(feed)}`);
         } else {
           await assetApi("POST", `${scope}/feeds`, {}, { feedId: id.value.trim(), feed: f });
@@ -30278,6 +30569,7 @@ function renderAssetInventory(view) {
       field("feed-content", "Content type", ct),
       field("feed-types", "Asset types", types, "Comma-separated; a feed needs asset types or asset names."),
       field("feed-names", "Asset names", names, "Comma-separated full resource names."),
+      field("feed-relationship-types", "Relationship types", relTypes, "Comma-separated; content type Relationship only. Empty publishes every relationship of the asset types."),
       field("feed-topic", "Pub/Sub topic", topic, "projects/PROJECT_ID/topics/TOPIC_ID"),
       field("feed-condition", "Condition (CEL)", cond),
       field("feed-condition-title", "Condition title", condTitle),
@@ -31259,7 +31551,15 @@ function btSaveDialog({ title, label, value, regions, submit }) {
 // latency, CPU time and row count chips, Rows returned, and Latency and CPU
 // time with bars; an Expanded/Compact selector and Download JSON; and the
 // information panel: the Query summary, Prominent operators, and the
-// selected card's Iterator information.
+// selected card's Iterator information. Since #2029's tenth round, as the
+// page also has it (read 2026-12-02): "The thickness of lines connecting
+// each node represents the row count", the count shown "when you hold the
+// pointer over a connector"; the zoom control ("how much of the plan you
+// see at any one time"); the execution plan mini-map ("a zoomed-out view
+// of the full plan", "Drag directly on the mini-map or click where you'd
+// like to focus"); and the timeline's machine groups ("Selecting a machine
+// group in the timeline highlights on the visual plan what part of the
+// query was executed on that group").
 
 // spannerOpName is an operator's name as the visualizer writes it: "Table
 // scan", "Stream aggregate", "Distributed union".
@@ -31300,6 +31600,10 @@ function spannerExplanation(r) {
   const totalCPU = rel.reduce((s, n) => s + num(n.stats && n.stats.cpu), 0) || 1;
   let compact = false;
   let selected = null;
+  // the timeline's selected machine group: the root group ran every
+  // operator (one split), so it highlights the whole plan
+  let group = null;
+  let zoom = 1;
   const cards = new Map();
   const info = el("section", { class: "spanner-plan-info", id: "spanner-plan-info", "aria-label": "Information panel" });
   const graph = el("div", { class: "spanner-plan-graph", id: "spanner-plan-graph", role: "tree", "aria-label": "Query plan" });
@@ -31334,12 +31638,22 @@ function spannerExplanation(r) {
     cards.set(n, c);
     return c;
   };
-  const subtree = (n, type) => {
+  // the connector from a node up to its parent: as thick as the rows it
+  // passes (a plan with no statistics draws them all alike), its count in
+  // its tooltip
+  const connector = (n) => {
+    const rows = n.stats ? num(n.stats.rows) : -1;
+    const width = rows < 0 ? 4 : Math.min(16, 2 + Math.round(3 * Math.log10(rows + 1)));
+    return el("span", { class: "spanner-plan-edge", "data-rows": rows < 0 ? "" : String(rows), style: `width:${width}px;margin-left:-${width / 2}px`,
+      title: rows < 0 ? `${spannerOpName(n)} to its parent` : `${rows} ${rows === 1 ? "row" : "rows"}` });
+  };
+  const subtree = (n, type, child) => {
     const kids = visibleKids(n);
     return el("li", { class: "spanner-plan-node" },
+      child ? connector(n) : null,
       type ? el("span", { class: "spanner-plan-link", text: type }) : null,
       card(n),
-      kids.length ? el("ul", { role: "group" }, ...kids.map((k) => subtree(k.node, k.type))) : null);
+      kids.length ? el("ul", { role: "group" }, ...kids.map((k) => subtree(k.node, k.type, true))) : null);
   };
   const st = r.stats || {};
   // Query execution timeline: how long each machine group ran its part of
@@ -31355,8 +31669,10 @@ function spannerExplanation(r) {
     const groups = [{ name: "Root", start: 0, end: total }];
     return el("section", { class: "spanner-query-timeline", id: "spanner-query-timeline", "aria-label": "Query execution timeline" },
       el("h4", { text: "Query execution timeline" }),
-      el("ol", { class: "spanner-timeline-rows" }, ...groups.map((g) => el("li", { class: "spanner-timeline-row" },
-        el("span", { class: "spanner-timeline-name", text: g.name }),
+      el("ol", { class: "spanner-timeline-rows" }, ...groups.map((g) => el("li", { class: "spanner-timeline-row" + (group === g.name ? " is-selected" : "") },
+        el("button", { type: "button", class: "link-button spanner-timeline-name", "aria-pressed": group === g.name ? "true" : "false",
+          "aria-label": `Machine group ${g.name}: highlight its part of the plan`, text: g.name,
+          onclick: () => { group = group === g.name ? null : g.name; draw(); } }),
         el("span", { class: "spanner-timeline-track", "aria-hidden": "true" },
           el("span", { class: "spanner-plan-bar", style: `margin-left:${total ? Math.round(100 * g.start / total) : 0}%;width:${Math.max(4, total ? Math.round(100 * (g.end - g.start) / total) : 100)}%` })),
         el("span", { class: "mono spanner-timeline-span", text: `${ms(g.start)} to ${ms(g.end)}` })))));
@@ -31418,14 +31734,84 @@ function spannerExplanation(r) {
       el("button", { type: "button", class: "link-button", text: "Back to the query summary", onclick: () => { selected = null; draw(); } }));
   };
   const select = (n) => { selected = n; draw(); const c = cards.get(n); if (c) c.focus(); };
+  // the zoom control
+  const zoomLabel = el("span", { class: "spanner-plan-zoom-level", id: "spanner-plan-zoom-level", "aria-live": "polite", text: "100%" });
+  const zoomTo = (z) => { zoom = Math.round(Math.min(2, Math.max(0.25, z)) * 100) / 100; draw(); };
+  const zoomBar = el("div", { class: "spanner-plan-zoom", role: "group", "aria-label": "Zoom" },
+    el("button", { type: "button", class: "secondary icon-text", id: "spanner-plan-zoom-out", "aria-label": "Zoom out", text: "−", onclick: () => zoomTo(zoom - 0.25) }),
+    zoomLabel,
+    el("button", { type: "button", class: "secondary icon-text", id: "spanner-plan-zoom-in", "aria-label": "Zoom in", text: "+", onclick: () => zoomTo(zoom + 0.25) }),
+    el("button", { type: "button", class: "secondary", id: "spanner-plan-zoom-reset", text: "Reset zoom", onclick: () => zoomTo(1) }));
+  // the execution plan mini-map: the whole plan drawn small, the part the
+  // graph shows framed; a click or a drag moves the graph there, and the
+  // arrow keys move it too
+  const mapPlan = el("div", { class: "spanner-plan-map-plan", "aria-hidden": "true" });
+  const mapView = el("span", { class: "spanner-plan-map-view", "aria-hidden": "true" });
+  const map = el("div", { class: "spanner-plan-map", id: "spanner-plan-map", role: "slider", tabindex: "0",
+    "aria-label": "Execution plan mini-map: click or drag to move the plan, or use the arrow keys" }, mapPlan, mapView);
+  const MAP_W = 180, MAP_H = 120;
+  let mapScale = 1;
+  function drawMap() {
+    if (!graph.firstElementChild) return;
+    const w = Math.max(graph.scrollWidth, 1), h = Math.max(graph.scrollHeight, 1);
+    // the whole plan fits the mini-map's box: a box for each card, where
+    // the card is in the graph
+    mapScale = Math.min(MAP_W / w, MAP_H / h);
+    const g = graph.getBoundingClientRect();
+    setChildren(mapPlan, ...[...cards.values()].map((c) => {
+      const r = c.getBoundingClientRect();
+      return el("span", { class: "spanner-plan-map-box" + (c.classList.contains("is-full-scan") ? " is-full-scan" : ""),
+        style: `left:${Math.round((r.left - g.left + graph.scrollLeft) * mapScale)}px;top:${Math.round((r.top - g.top + graph.scrollTop) * mapScale)}px;` +
+          `width:${Math.max(2, Math.round(r.width * mapScale))}px;height:${Math.max(2, Math.round(r.height * mapScale))}px` });
+    }));
+    map.style.height = `${Math.max(40, Math.round(h * mapScale))}px`;
+    map.style.width = `${Math.max(40, Math.round(w * mapScale))}px`;
+    placeView();
+  }
+  const placeView = () => {
+    mapView.style.left = `${Math.round(graph.scrollLeft * mapScale)}px`;
+    mapView.style.top = `${Math.round(graph.scrollTop * mapScale)}px`;
+    mapView.style.width = `${Math.max(6, Math.round(Math.min(graph.clientWidth, graph.scrollWidth) * mapScale))}px`;
+    mapView.style.height = `${Math.max(6, Math.round(Math.min(graph.clientHeight, graph.scrollHeight) * mapScale))}px`;
+    const xs = Math.max(1, graph.scrollWidth - graph.clientWidth);
+    map.setAttribute("aria-valuenow", String(Math.round(100 * graph.scrollLeft / xs)));
+  };
+  map.setAttribute("aria-valuemin", "0");
+  map.setAttribute("aria-valuemax", "100");
+  const focusAt = (ev) => {
+    const r = map.getBoundingClientRect();
+    graph.scrollLeft = (ev.clientX - r.left) / mapScale - graph.clientWidth / 2;
+    graph.scrollTop = (ev.clientY - r.top) / mapScale - graph.clientHeight / 2;
+    placeView();
+  };
+  let dragging = false;
+  map.addEventListener("pointerdown", (ev) => { dragging = true; try { map.setPointerCapture(ev.pointerId); } catch { /* synthetic */ } focusAt(ev); });
+  map.addEventListener("pointermove", (ev) => { if (dragging) focusAt(ev); });
+  map.addEventListener("pointerup", () => { dragging = false; });
+  map.addEventListener("pointercancel", () => { dragging = false; });
+  map.addEventListener("keydown", (ev) => {
+    const step = 60;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+    if (!d) return;
+    ev.preventDefault();
+    graph.scrollLeft += d[0];
+    graph.scrollTop += d[1];
+    placeView();
+  });
+  graph.addEventListener("scroll", placeView);
   const modes = el("div", { class: "segmented spanner-plan-mode", role: "radiogroup", "aria-label": "View" });
   const draw = () => {
     cards.clear();
     setChildren(modes, ...[["Expanded", false], ["Compact", true]].map(([label, v]) => el("button", { type: "button", role: "radio",
       class: "segment" + (compact === v ? " is-selected" : ""), "aria-checked": compact === v ? "true" : "false", text: label,
       id: `spanner-plan-${label.toLowerCase()}`, onclick: () => { compact = v; draw(); } })));
-    setChildren(graph, el("ul", { class: "spanner-plan-tree" + (compact ? " is-compact" : "") }, subtree(nodes[0], "")));
-    for (const [n, c] of cards) if (n === selected) c.classList.add("is-selected");
+    setChildren(graph, el("ul", { class: "spanner-plan-tree" + (compact ? " is-compact" : ""), style: `zoom:${zoom}` }, subtree(nodes[0], "", false)));
+    for (const [n, c] of cards) {
+      if (n === selected) c.classList.add("is-selected");
+      if (group) c.classList.add("is-in-group");
+    }
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    requestAnimationFrame(drawMap);
     setChildren(info, selected ? iterator(selected) : summary());
   };
   const download = el("button", { type: "button", class: "primary", id: "spanner-plan-download", text: "Download JSON",
@@ -31439,7 +31825,7 @@ function spannerExplanation(r) {
     el("div", { class: "spanner-plan-bar-top" },
       r.elapsed ? el("span", { class: "spanner-plan-completed", text: `Statement completed (${r.elapsed} elapsed)` }) : null),
     el("div", { class: "spanner-plan-layout" },
-      el("div", { class: "spanner-plan-main" }, modes, graph),
+      el("div", { class: "spanner-plan-main" }, el("div", { class: "spanner-plan-controls" }, modes, zoomBar, map), graph),
       el("aside", { class: "spanner-plan-side" }, download, info)));
 }
 
@@ -31463,6 +31849,48 @@ function renderSpannerStudio(panel, route, segments, project) {
   let current = 0;
   const save = () => { try { sessionStorage.setItem(key, JSON.stringify(tabs)); } catch { /* per-tab only */ } };
 
+  // The Current role (fine-grained access control, #2343), as Google's
+  // database Overview has it (https://docs.cloud.google.com/spanner/docs/access-with-fgac,
+  // read 2026-12-02): "click the Change database role (pencil) icon
+  // adjacent to the Current role field. In the Change database role
+  // dialog, select another role from the list of available roles. Click
+  // Update. The Current role field shows the new role." Run and Explain
+  // then run as that role, refused what it lacks. Google shows the field
+  // only to a principal without database-level IAM permissions; here,
+  // where the console holds them, it starts on those, and returning to
+  // them is a choice of the dialog.
+  const roleKey = `cb.spanner.studio.role.${project}.${instance}.${database}`;
+  let currentRole = "";
+  try { currentRole = sessionStorage.getItem(roleKey) || ""; } catch { /* per-tab only */ }
+  let knownRoles = [];
+  const IAM_ROLE = "Database-level IAM permissions";
+  const roleValue = el("span", { class: "mono", id: "spanner-current-role", text: currentRole || IAM_ROLE });
+  const changeRole = () => {
+    const { dialog, close } = openModal({ labelledBy: "spanner-role-title" });
+    const select = el("select", { id: "spanner-role-select" },
+      el("option", { value: "", text: IAM_ROLE }),
+      ...knownRoles.map((r) => el("option", { value: r, text: r })));
+    select.value = currentRole;
+    dialog.append(el("form", { class: "modal-body", onsubmit: (e) => {
+      e.preventDefault();
+      currentRole = select.value;
+      try { sessionStorage.setItem(roleKey, currentRole); } catch { /* per-tab only */ }
+      roleValue.textContent = currentRole || IAM_ROLE;
+      close();
+    } },
+      el("h2", { id: "spanner-role-title", text: "Change database role" }),
+      el("label", { for: "spanner-role-select", text: "Database role" }), select,
+      el("p", { class: "form-help", text: "Queries run with the privileges granted to this role. The system role public is every role's." }),
+      el("div", { class: "modal-actions" },
+        el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => close() }),
+        el("button", { type: "submit", class: "primary", id: "spanner-role-update", text: "Update" }))));
+    select.focus();
+  };
+  const roleBar = el("div", { class: "spanner-current-role", id: "spanner-role-bar" },
+    el("span", { text: "Current role: " }), roleValue,
+    el("button", { type: "button", class: "icon-button", id: "spanner-change-role", "aria-label": "Change database role",
+      title: "Change database role", text: "✎", onclick: changeRole }));
+
   const explorer = el("nav", { class: "spanner-explorer", id: "spanner-explorer", "aria-label": "Explorer" },
     el("h3", { text: "Explorer" }), loadingState(3, { what: "explorer" }));
   const strip = el("div", { class: "tab-strip spanner-editor-tabs", role: "tablist", "aria-label": "Editor tabs" });
@@ -31477,11 +31905,20 @@ function renderSpannerStudio(panel, route, segments, project) {
   try { runMode = sessionStorage.getItem(modeKey) || "both"; } catch { /* per-page only */ }
   const runModes = [["both", "Results and explanation"], ["results", "Results only"], ["explanation", "Explanation only"]];
   if (!runModes.some(([id]) => id === runMode)) runMode = "both";
+  // "Highlighting something in the editor changes the Run command to Run
+  // selected" (tune-query-with-visualizer, read 2026-12-02): Run, Explain
+  // and Run's options then take the selected text alone.
+  const selectedSQL = () => editor.value.slice(editor.selectionStart, editor.selectionEnd).trim();
+  const runLabel = () => {
+    const verb = selectedSQL() ? "Run selected" : "Run";
+    run.textContent = runMode === "both" ? verb : `${verb} (${runModes.find(([id]) => id === runMode)[1].toLowerCase()})`;
+  };
   const setRunMode = (m) => {
     runMode = m;
     try { sessionStorage.setItem(modeKey, m); } catch { /* per-page only */ }
-    run.textContent = m === "both" ? "Run" : `Run (${runModes.find(([id]) => id === m)[1].toLowerCase()})`;
+    runLabel();
   };
+  for (const ev of ["select", "keyup", "mouseup", "input"]) editor.addEventListener(ev, runLabel);
   const runMenu = bqMenu("Run options", runModes.map(([id, label]) => ({ label, checked: () => runMode === id, run: () => setRunMode(id) })));
   {
     const b = runMenu.querySelector("button");
@@ -31557,27 +31994,30 @@ function renderSpannerStudio(panel, route, segments, project) {
   };
   editor.addEventListener("input", () => { tabs[current].sql = editor.value; save(); });
 
-  const execute = async (write = false) => {
-    const sql = editor.value.trim();
+  // the statement to run: the selected text, else the editor's
+  const statementText = () => selectedSQL() || editor.value.trim();
+  const execute = async (write = false, chosen = "") => {
+    const sql = chosen || statementText();
     if (!sql) return;
     if (runMode === "explanation" && !write) { last.results = null; return explainQuery(run); }
     setBusy(run, true);
     resultTab = "results"; drawResultTabs();
     setChildren(results, el("p", { class: "unavailable" }, spinner("Running"), " Running…"));
     try {
-      const res = await call("run", { sql, write, mode: runMode === "results" ? "results" : "" });
+      const res = await call("run", { sql, write, mode: runMode === "results" ? "results" : "", role: currentRole });
       if (res.confirm) {
         setBusy(run, false);
         setChildren(results);
-        if (await bqConfirmWrite(sql, res.confirm)) return execute(true);
+        if (await bqConfirmWrite(sql, res.confirm)) return execute(true, sql);
         last.results = null; drawResults();
         return;
       }
       last.results = res;
       // Run is PROFILE mode: its plan and statistics are the Explanation
-      // tab's.
+      // tab's. A plan pasted after PROTO: is the Explanation tab's too.
       if (res.kind === "query") last.explanation = runMode === "results" ? null : res;
-      if (res.kind !== "query") loadExplorer();
+      if (res.kind === "plan") last.explanation = res;
+      if (res.kind !== "query" && res.kind !== "plan") loadExplorer();
       announce(res.kind === "query" ? `Query complete: ${(res.rows || []).length} rows` : (res.message || "Done"));
     } catch (err) {
       last.results = { error: err.message };
@@ -31590,11 +32030,11 @@ function renderSpannerStudio(panel, route, segments, project) {
   // Explain, and Run set to Explanation only: the query's plan (PLAN
   // mode), on the Explanation tab.
   const explainQuery = async (button) => {
-    const sql = editor.value.trim();
+    const sql = statementText();
     if (!sql) return;
     setBusy(button, true);
     try {
-      last.explanation = await call("explain", { sql });
+      last.explanation = await call("explain", { sql, role: currentRole });
       announce("Explanation ready");
     } catch (err) {
       last.explanation = { error: err.message };
@@ -31660,6 +32100,7 @@ function renderSpannerStudio(panel, route, segments, project) {
   const loadExplorer = async () => {
     try {
       const cat = await call("explorer");
+      knownRoles = cat.roles || [];
       // A table's columns and its Indexes and keys (#2342): its primary
       // key (PRIMARY_KEY), its indexes and its foreign keys, each with its
       // key columns.
@@ -31825,6 +32266,7 @@ function renderSpannerStudio(panel, route, segments, project) {
   setChildren(panel, el("div", { class: "spanner-studio" },
     explorer,
     el("div", { class: "spanner-workspace" },
+      roleBar,
       strip,
       editor,
       el("div", { class: "action-bar spanner-editor-actions" }, el("span", { class: "spanner-run-split" }, run, runMenu), explain, saveButton, clear),
@@ -32882,6 +33324,10 @@ function apisNeedProject(view, title) {
 }
 
 const apisNumber = (n) => Number(n || 0).toLocaleString("en-US");
+// quotaNumber is a quota's value: -1, Cloud Quotas' unlimited (Service
+// Directory's quotas with no preference, #2357 round 4), reads Unlimited,
+// as Google's console shows it.
+const quotaNumber = (n) => Number(n) < 0 ? "Unlimited" : apisNumber(n);
 const apisErrors = (t) => !t.measured ? "Not counted" : t.requests ? `${((t.errors / t.requests) * 100).toFixed(1)}%` : "0%";
 const apisLatency = (v, t) => !t.measured ? "Not counted" : v === null || v === undefined ? "—" : `${v.toFixed(1)} ms`;
 
@@ -33103,7 +33549,7 @@ function quotasBlock(service, redraw) {
         service ? null : el("td", { class: "mono", text: r.service }),
         el("td", {}, el("span", { text: r.name }), el("br"), el("span", { class: "form-help mono", text: r.metric })),
         el("td", { text: dims(r.dimensions) }),
-        el("td", { text: apisNumber(r.value) + (r.value !== r.default ? ` (default ${apisNumber(r.default)})` : "") }),
+        el("td", { text: quotaNumber(r.value) + (r.value !== r.default ? ` (default ${quotaNumber(r.default)})` : "") }),
         el("td", { text: r.adjustable ? "Yes" : "No" }),
         el("td", { text: r.enforced ? "Yes" : "No" }),
         el("td", {}, r.adjustable ? el("button", { type: "button", class: "secondary", text: "Edit quota",
@@ -33136,10 +33582,10 @@ function quotaEdit(r, after) {
   const region = (r.dimensions || {}).region || "";
   mrForm({
     id: "quota-edit", title: "Edit quotas", label: "Submit request",
-    note: `${r.name} (${r.service})${region ? `, region ${region}` : ""}: current value ${r.value}. A local instance grants the new value at once; ` +
+    note: `${r.name} (${r.service})${region ? `, region ${region}` : ""}: current value ${quotaNumber(r.value)}. A local instance grants the new value at once; ` +
       "a decrease below current usage, or by more than 10%, is refused as Google's safety checks refuse it.",
     fields: [
-      { name: "value", label: "New value", type: "text", required: true, default: String(r.value) },
+      { name: "value", label: "New value", type: "text", required: true, default: r.value < 0 ? "" : String(r.value) },
       ...(r.dimensionKeys && r.dimensionKeys.includes("region") && !region ? [{ name: "region", label: "Region (empty for every region)", type: "text" }] : []),
       { name: "justification", label: "Request description", type: "textarea" },
     ],

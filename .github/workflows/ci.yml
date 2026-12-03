@@ -319,7 +319,7 @@ jobs:
           # oci-tools.sh, bigquery-engine-soak.sh, remote-compute-standin.sh,
           # remote-compute-shard.sh and spanner-emulator-binaries.sh are bash,
           # and checked as bash below.
-          find scripts -maxdepth 1 -name '*.sh' ! -name compat-env.sh ! -name compat-shards.sh ! -name verify-local.sh ! -name bigquery-engine-soak.sh ! -name endpoint-inventory.sh ! -name localai-models.sh ! -name oci-tools.sh ! -name remote-compute-standin.sh ! -name remote-compute-shard.sh ! -name spanner-emulator-binaries.sh -exec shellcheck -s sh {} +
+          find scripts -maxdepth 1 -name '*.sh' ! -name compat-env.sh ! -name compat-shards.sh ! -name verify-local.sh ! -name bigquery-engine-soak.sh ! -name endpoint-inventory.sh ! -name localai-models.sh ! -name oci-tools.sh ! -name remote-compute-standin.sh ! -name remote-compute-shard.sh ! -name spanner-emulator-binaries.sh ! -name kind-egress-block.sh -exec shellcheck -s sh {} +
           # Bash helpers the workflows source (#675), and the compat
           # environment generator (#711), checked as bash.
           shellcheck -s bash .github/scripts/*.sh scripts/compat-env.sh
@@ -330,6 +330,8 @@ jobs:
           shellcheck -s bash scripts/bigquery-engine-soak.sh scripts/localai-models.sh scripts/oci-tools.sh scripts/remote-compute-standin.sh scripts/remote-compute-shard.sh scripts/spanner-emulator-binaries.sh
           # The endpoint inventory of the pinned tools (#1975), as bash.
           shellcheck -s bash scripts/endpoint-inventory.sh
+          # The kind nodes' network-layer egress block (#2390), as bash.
+          shellcheck -s bash scripts/kind-egress-block.sh
           # The compat job's shards and their local run (#705), as bash.
           shellcheck -x -s bash scripts/compat-shards.sh scripts/verify-local.sh
           # The test-race parts (scripts/race-shards.sh) and the job-time
@@ -1179,6 +1181,12 @@ jobs:
           # (CLOUDBURROW_TEST_TOOLS_PREBUILT, test/compat/toolscontainer_test.go).
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
+          # The cage every test binary runs in (test/tools/gocage, #2389):
+          # test_bin runs compat.test and browser.test behind its block.
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/gocage" ./test/tools/gocage
+          # The box the Python and Node.js suites run in (test/tools/sdkbox,
+          # #2174), which `make compat-python`/`compat-node` run as SDKBOX.
+          go build -o "$RUNNER_TEMP/test-binaries/sdkbox" ./test/tools/sdkbox
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-binaries
@@ -1320,13 +1328,20 @@ jobs:
           path: ${{ runner.temp }}/test-binaries
       - name: Put the binaries in place
         run: |
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes"
-          echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test" >> "$GITHUB_ENV"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
+          {
+            echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            # test_bin runs the test binaries only behind the cage's block
+            # (test/tools/gocage, #2389): a cgroup whose sockets reach the
+            # loopback and the private ranges and nothing else.
+            echo "GOCAGE=$RUNNER_TEMP/test-binaries/gocage"
+            # The Python storage suite against the builtin server (#516)
+            # runs in its box (test/tools/sdkbox, #2174), never on the
+            # host: no setup-python for it.
+            echo "SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+          } >> "$GITHUB_ENV"
           ./bin/cloudburrow version
-      # For the Python storage suite against the builtin server (#516).
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
 
       # The builtin Cloud Storage server (#485) through the official Go
       # client, with no cluster: `cloudburrow storage-server` alone.
@@ -1496,6 +1511,16 @@ jobs:
       - name: go mod verify
         run: go mod verify
 
+      # Memory (measured 2026-12-03 with /usr/bin/time -l, govulncheck
+      # v1.8.0, warm caches, one whole-module run): main peaked at about
+      # 10 GB RSS; Landing 181 at 27 GB (84 s), which shut down one 16 GB
+      # ubuntu-latest runner and timed out the next, the cost of
+      # github.com/hamba/avro/v2 (#2358's schema registry, whose three called
+      # vulnerabilities GO-2026-5046/-5047/-5048 had no fix). With hamba/avro
+      # replaced by internal/service/managedkafka/sravro.go the run peaks at
+      # 10.9-11.5 GB (about 5 s warm), under the ~12 GB budget, so ./... stays
+      # one run. A new dependency that pushes it past ~12 GB must split the
+      # run into package groups covering every package, not drop any.
       - name: govulncheck
         run: |
           # Pinned: dependencies.json toolchain.govulncheck (#695).
@@ -1745,12 +1770,20 @@ jobs:
       - name: Put the binaries in place
         run: |
           if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
           ./bin/cloudburrow version
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            # test_bin runs the test binaries only behind the cage's block
+            # (test/tools/gocage, #2389): a cgroup whose sockets reach the
+            # loopback and the private ranges and nothing else.
+            echo "GOCAGE=$RUNNER_TEMP/test-binaries/gocage"
             echo "BROWSER_TEST=$RUNNER_TEMP/test-binaries/browser.test"
             echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+            # The Python and Node.js suites' box (#2174): `make
+            # compat-python`/`compat-node` (SDKBOX) and its self-test.
+            echo "SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
+            echo "CLOUDBURROW_TEST_SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
           } >> "$GITHUB_ENV"
 
       # This part's share of the shard (compat_part_items): its compat
@@ -1790,9 +1823,12 @@ jobs:
           if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then alloydb=true; fi
           # The parts whose instance serves Cloud Run (and acceptance's,
           # whose test/k8s deploys Knative services) deploy the sample
-          # images, which they preload (tools/sampleimage, #2339).
+          # images, which they preload (tools/sampleimage, #2339); and,
+          # since every node is behind the egress block (#2390), so do those
+          # whose instance serves Kubernetes Engine, whose pods run the
+          # workload images (test/sampleimage.Workloads).
           sample=false
-          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,run,*) true ;; *) false ;; esac); then sample=true; fi
+          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,run,*|*,gke,*) true ;; *) false ;; esac); then sample=true; fi
           {
             echo "first=$first"
             echo "instance=$instance"
@@ -1801,6 +1837,7 @@ jobs:
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
+            echo "iamalone=$(grep -qx alone "$d/x" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
@@ -1933,21 +1970,10 @@ jobs:
           install_only: true
           version: v0.33.0
 
-      # For the Python SDK suite (#287). 3.12, the version the lock resolves.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: matrix.shard == 'storage'
-        with:
-          python-version: "3.12"
-
-      # For the Node.js client suite (#589), in the shards that serve its
-      # services: an exact version, no dependency cache, and `make
-      # compat-node` installs from the committed lock with `npm ci
-      # --ignore-scripts`.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.shard == 'storage' || matrix.shard == 'emulators'
-        with:
-          node-version: "24.21.0"
-          package-manager-cache: false
+      # No setup-python or setup-node for the Python (#287) and Node.js
+      # (#589) suites: they run only in their box (test/tools/sdkbox,
+      # #2174), on an internal Docker network, whose images hold Python 3.12
+      # and Node.js 24.21.0 with the clients from the committed locks.
 
       # Artifact Registry's vulnerability scanning (#1912) in the run shard,
       # so TestArtifactRegistryVulnerabilityScanning and
@@ -2192,6 +2218,26 @@ jobs:
           path: ${{ runner.temp }}/sample-image
           key: sample-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/sampleimage/sampleimage.go') }}
 
+      # The network-layer egress block round the instance's kind nodes
+      # (#2390, test/tools/kindblock): every pod of the instance's cluster
+      # and of its Kubernetes Engine clusters, and each node's containerd and
+      # kubelet, reaches only the private ranges (the cluster, the kind
+      # network, the emulated VPCs, the host's gateway where the instance
+      # listens); every other connection, and every DNS query but the
+      # cluster's, goes to a sink on the node that logs and refuses it. Started
+      # before `up`, so the instance's first pod is behind it; checked by the
+      # last step, which fails the job on any attempt to reach a Google
+      # host. The product does not block its workloads' egress: this is the
+      # harness's opt-in. Not the remotehosts shard, whose cluster is on the
+      # stand-in host's Docker.
+      - name: Block the instance's kind nodes' egress
+        if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        run: |
+          # And the workload images tools/sampleimage caches, below, into
+          # each Kubernetes Engine node as it starts.
+          scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci "$RUNNER_TEMP/sample-image"
+          echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+
       - name: Start an instance and run the compatibility suite
         if: steps.part.outputs.instance == 'true'
         env:
@@ -2213,6 +2259,10 @@ jobs:
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
+          # The escape probe of compat.test's own cage (test/tools/gocage,
+          # #2389): TestGoClientsBlockedAtTheNetworkLayer2389 runs here, in
+          # the storage shard, and nowhere else, never on a developer's host.
+          if [ "$SHARD" = storage ]; then export CLOUDBURROW_TEST_GOCAGE_PROBE=1; fi
           # One set of flags for every command, so up, wait, env, status and
           # stop all name the same instance. Control, Storage and Pub/Sub are
           # OS-assigned on purpose: a fixed port hid the #269 regression.
@@ -2221,6 +2271,18 @@ jobs:
             --services "$SERVICES" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"})
           RUNTIME="$RUNNER_TEMP/cb/ci/up.json"
 
+          # Every image the instance runs, into its state directory's cache,
+          # which `up` (and the restarts below and the browser step's) then
+          # imports into its nodes: behind the egress block above, a node's
+          # containerd pulls nothing from outside the machine (#2390).
+          # prefetch pulls in a throwaway kind cluster of its own, which the
+          # block does not cover, as kind's containerd pulled in the
+          # instance's node before.
+          if [ "$SHARD" != remotehosts ]; then
+            echo "== $(date -u +%T) prefetch the instance's images"
+            ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+            tail -3 prefetch.log
+          fi
           # up --detach returns only once /readyz is 200, and exits non-zero
           # with the log's tail otherwise (#278). Bounded: an external
           # cluster's readiness cannot be hurried.
@@ -2280,10 +2342,12 @@ jobs:
           fi
           # The sample images into the instance's nodes before any test
           # deploys them (#2339): imported from the restored archives, or,
-          # on a miss, pulled once in the node and archived for the Save
-          # step. The tool checks each node's CRI has each digest.
+          # on a miss, pulled once in a throwaway kind cluster (the
+          # instance's nodes are behind the egress block, #2390) and
+          # archived for the Save step. The tool checks each node's CRI has
+          # each digest.
           if [ "$SAMPLE" = true ]; then
-            go run ./tools/sampleimage -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
+            go run ./tools/sampleimage -pull-in-throwaway -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
             [ "$SAMPLE_HIT" = true ] || echo "SAMPLE_IMAGE_STORED=1" >> "$GITHUB_ENV"
           fi
 
@@ -2324,9 +2388,12 @@ jobs:
               done
               [ -z "$bad" ]
             }
-            env "${ACCEPTANCE_ENV[@]}" go test -tags=e2e -count=1 -timeout "$(left)" -v ./test/e2e/... | tee e2e.log
+            # Both test binaries run behind the cage's block, as test_bin
+            # runs compat.test (test/tools/gocage, #2389): test/e2e builds
+            # the official Storage and Pub/Sub clients in process.
+            env "${ACCEPTANCE_ENV[@]}" GOCAGE_MODE=require go test -tags=e2e -exec "$GOCAGE" -count=1 -timeout "$(left)" -v ./test/e2e/... | tee e2e.log
             all_passed e2e.log e2e ./test/e2e/... || { echo "the acceptance workflow did not pass"; exit 1; }
-            env "${ACCEPTANCE_ENV[@]}" go test -tags=integration -count=1 -timeout "$(left)" -v ./test/k8s/... | tee k8s.log
+            env "${ACCEPTANCE_ENV[@]}" GOCAGE_MODE=require go test -tags=integration -exec "$GOCAGE" -count=1 -timeout "$(left)" -v ./test/k8s/... | tee k8s.log
             all_passed k8s.log integration ./test/k8s/... || { echo "a test/k8s test did not pass"; exit 1; }
             echo "== acceptance: $(grep -c -- '^--- PASS' e2e.log) e2e and $(grep -c -- '^--- PASS' k8s.log) test/k8s tests passed"
           else
@@ -2551,6 +2618,42 @@ jobs:
             fi
             echo "== restart probes retried: $(grep -h '^RETRIED:' restart.log | sed 's/RETRIED: //' | tr '\n' ' ')"
           fi
+
+      # The iam shard's alone step (#2393, scripts/compat-shards.sh): with
+      # --iam-enforcement=on, Spanner's and Bigtable's fronts were given
+      # the host's evaluator only beside BigQuery, Cloud Storage or Pub/Sub,
+      # and the shard's instance always serves Cloud Storage. Each runs here
+      # on an instance that serves it alone, one after the other, in a part
+      # of its own that starts no instance of the shard; each test must
+      # pass, not skip (it skips on any instance serving another of them).
+      - name: IAM enforcement on single-service instances
+        if: matrix.shard == 'iam' && steps.part.outputs.iamalone == 'true'
+        run: |
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          compat_shard "$SHARD"
+          set -o pipefail
+          : > iam-alone.log
+          for svc in spanner:SPANNER:TestIAMEnforcementSpannerAlone2393 bigtable:BIGTABLE:TestIAMEnforcementBigtableAlone2393; do
+            IFS=: read -r name var test <<< "$svc"
+            ONE=(--name "iam-$name" --state-dir "$RUNNER_TEMP/cb-alone" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
+              --port-control 0 --services "$name")
+            echo "== $(date -u +%T) up --services $name ${UP_FLAGS[*]}"
+            ./bin/cloudburrow up --detach --detach-timeout 10m "${ONE[@]}"
+            ./bin/cloudburrow wait --timeout 1m "${ONE[@]}"
+            ./bin/cloudburrow env "${ONE[@]}" --format json > "env-$name.json"
+            # The variables every instance has, the service's, Resource
+            # Manager (every instance serves it) and the enforcement switch.
+            ONE_ENV=$(scripts/compat-env.sh --strict --only "CREDENTIALS,KUBECONFIG,CLUSTER,CONTROL,METADATA,CONSOLE,ADMIN_TOKEN,CLI,CLI_ARGS,$var,RESOURCEMANAGER,IAM_ENFORCEMENT" \
+              --env-json "env-$name.json" --cli "$PWD/bin/cloudburrow" -- "${ONE[@]}")
+            ( eval "$ONE_ENV"; test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run "^$test\$" ) | tee -a iam-alone.log || true
+            ./bin/cloudburrow stop "${ONE[@]}"
+            grep -q -- "^--- PASS: $test (" iam-alone.log ||
+              { echo "$test did not pass: $(grep -- "^--- [A-Z]*: $test (" iam-alone.log || echo 'no result')"; exit 1; }
+          done
 
       - name: Save the sample images
         if: always() && env.SAMPLE_IMAGE_STORED == '1' && steps.sample-cache.outputs.cache-hit != 'true'
@@ -2779,6 +2882,14 @@ jobs:
           [ "$rc" = 0 ] || { echo "the console browser suite did not pass"; exit 1; }
           echo "== browser ($SHARD): $(grep -c -- '^--- PASS' browser.log) console tests passed in $("$CHROME" --version)"
 
+      # The egress block's verdict (#2390): every attempt the instance's
+      # kind nodes made to leave the machine, refused and logged; a Google
+      # host among them, a node whose block failed or a watch that died
+      # fails the job. After the browser step, whose instance is the same.
+      - name: Check the kind nodes' egress block
+        if: always() && steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'managedkafka' || matrix.shard == 'remotehosts')
         with:
@@ -2809,7 +2920,12 @@ jobs:
             k8s.log
             node.log
             standin.log
+            iam-alone.log
             walk.log
+            prefetch.log
+            kindblock-check.log
+            ${{ runner.temp }}/kindblock/*.log
+            ${{ runner.temp }}/kindblock/watch.out
           retention-days: 7
           if-no-files-found: ignore
 

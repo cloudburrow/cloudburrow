@@ -157,3 +157,93 @@ func TestConsoleAlloyDBOmniCheckbox(t *testing.T) {
 		t.Errorf("the PostgreSQL label: %q", got)
 	}
 }
+
+// An Omni server's ML agent gets the model relay (#2290): Google's names
+// resolve to the relay's cluster IP, its key and the CA are written by an
+// init container of Omni's image into a memory volume, owned by postgres
+// with the key's mode 600, and Google's two settings name the key. A
+// PostgreSQL server, and an Omni one when the relay's Service is not
+// published, are unchanged.
+func TestAlloyDBOmniServerGetsTheModelRelay2290(t *testing.T) {
+	e := newAlloyDBEngine(config.Config{}, nil)
+	var asked []string
+	e.omniML = func(_ context.Context, spec alloydb.ServerSpec) (components.AlloyDBOmniML, error) {
+		asked = append(asked, spec.Server)
+		return components.AlloyDBOmniML{RelayIP: "10.96.0.77", Names: alloydb.OmniRelayNames(),
+			Key:   []byte(`{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"}`),
+			CAPEM: "-----BEGIN CERTIFICATE-----\nBBBB\n-----END CERTIFICATE-----\n"}, nil
+	}
+	spec := alloydb.ServerSpec{Server: "alloydb-abc", Version: "POSTGRES_16", Flags: map[string]string{}}
+	pg := e.backend(spec)
+	if b := e.withOmniML(context.Background(), pg, spec); len(b.HostAliases) != 0 || len(b.Files) != 0 || len(asked) != 0 {
+		t.Errorf("a PostgreSQL server got the relay: %+v", b)
+	}
+	spec.Omni = &alloydb.OmniAcceptance{AcceptedBy: "dev", AcceptedAt: "2026-12-02T00:00:00Z", Via: alloydb.OmniViaFlag}
+	b := e.withOmniML(context.Background(), e.backend(spec), spec)
+	if len(asked) != 1 {
+		t.Fatalf("the settings were asked for %v", asked)
+	}
+	m := b.Manifest("ns", "inst")
+	for _, want := range []string{
+		`- ip: "10.96.0.77"`, `"oauth2.googleapis.com"`, `"aiplatform.googleapis.com"`, `"us-central1-aiplatform.googleapis.com"`,
+		"initContainers:\n        - name: files\n          image: " + components.AlloyDBOmni16Image,
+		`chmod 600 '/etc/cloudburrow-ml/private-key.json'`, `chown 'postgres' '/etc/cloudburrow-ml/private-key.json'`,
+		`chmod 644 '/etc/cloudburrow-ml/ca.pem'`, "runAsUser: 0",
+		"- name: files\n              mountPath: /etc/cloudburrow-ml\n              readOnly: true",
+		"- name: files\n          emptyDir:\n            medium: Memory",
+		`"omni_enable_ml_agent_process=on"`, `"omni_google_cloud_private_key_file_path=/etc/cloudburrow-ml/private-key.json"`,
+		"- name: SSL_CERT_FILE\n              value: \"/etc/cloudburrow-ml/ca.pem\"",
+		"- name: GRPC_DEFAULT_SSL_ROOTS_FILE_PATH\n              value: \"/etc/cloudburrow-ml/ca.pem\"",
+		"- name: CB_FILE_0\n              value: \"{\\\"type\\\":\\\"service_account\\\"",
+	} {
+		if !strings.Contains(m, want) {
+			t.Errorf("the Omni server's manifest has no %q", want)
+		}
+	}
+	// Omni's preloads and the rest of its arguments are kept.
+	if a := strings.Join(b.Args, " "); !strings.Contains(a, "shared_preload_libraries="+components.AlloyDBOmniPreload) {
+		t.Errorf("args %q", a)
+	}
+	// No relay Service: the server runs as before.
+	e.omniML = func(context.Context, alloydb.ServerSpec) (components.AlloyDBOmniML, error) {
+		return components.AlloyDBOmniML{}, nil
+	}
+	if b := e.withOmniML(context.Background(), e.backend(spec), spec); len(b.HostAliases) != 0 || len(b.Files) != 0 {
+		t.Errorf("without the relay's Service: %+v", b.HostAliases)
+	}
+	// POSTGRES_14 has no Omni image: PostgreSQL, unchanged.
+	spec.Version = "POSTGRES_14"
+	e.omniML = func(context.Context, alloydb.ServerSpec) (components.AlloyDBOmniML, error) {
+		t.Error("asked for a POSTGRES_14 server")
+		return components.AlloyDBOmniML{}, nil
+	}
+	_ = e.withOmniML(context.Background(), e.backend(spec), spec)
+}
+
+// The Omni model relay is published on a Service of its own at port 443
+// (#2290): the cloudburrow-host Service gives 443 to Managed Kafka
+// Connect's relay.
+func TestClusterHostDedicatedServiceForTheOmniRelay2290(t *testing.T) {
+	m := clusterHostManifest("ns", "inst", "192.168.65.254", map[string]int{"alloydb": 9063, managedKafkaRelayService: 41000, alloyDBOmniRelayService: 41001})
+	docs := strings.Split(m, "---\n")
+	if len(docs) != 4 {
+		t.Fatalf("%d documents:\n%s", len(docs), m)
+	}
+	if !strings.Contains(docs[0], "name: "+ClusterHostService+"\n") || strings.Contains(docs[0], alloyDBOmniRelayService) ||
+		!strings.Contains(docs[0], "- name: "+managedKafkaRelayService+"\n      port: 443\n      targetPort: 41000") {
+		t.Errorf("the cloudburrow-host Service:\n%s", docs[0])
+	}
+	svc := ClusterHostService + "-" + alloyDBOmniRelayService
+	if !strings.Contains(docs[2], "kind: Service\nmetadata:\n  name: "+svc+"\n") ||
+		!strings.Contains(docs[2], "- name: "+alloyDBOmniRelayService+"\n      port: 443\n      targetPort: 41001") {
+		t.Errorf("the relay's Service:\n%s", docs[2])
+	}
+	if !strings.Contains(docs[3], "kubernetes.io/service-name: "+svc) || !strings.Contains(docs[3], `addresses: ["192.168.65.254"]`) ||
+		!strings.Contains(docs[3], "port: 41001") {
+		t.Errorf("the relay's EndpointSlice:\n%s", docs[3])
+	}
+	h := &clusterHost{cfg: config.Config{Cluster: config.Cluster{Namespace: "ns"}}, ports: map[string]int{alloyDBOmniRelayService: 41001}}
+	if got := h.InCluster(alloyDBOmniRelayService); got != svc+".ns.svc.cluster.local:443" {
+		t.Errorf("InCluster = %q", got)
+	}
+}

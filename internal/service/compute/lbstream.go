@@ -64,12 +64,12 @@ func (s *Server) serveStream(rule, kind string, port int, c net.Conn) {
 		s.mu.Lock()
 		set, _ = s.backendSetLocked(str(to, "service"))
 		s.mu.Unlock()
-		up, ep, err = s.dialSet(ctx, set, streamKey(set.bs, c), 0, false)
+		up, ep, err = s.dialSet(ctx, set, streamKey(set.bs, c), 0, false, nil)
 	case str(ro, "backendService") != "":
 		s.mu.Lock()
 		set, _ = s.backendSetLocked(str(ro, "backendService"))
 		s.mu.Unlock()
-		up, ep, err = s.dialSet(ctx, set, streamKey(set.bs, c), port, true)
+		up, ep, err = s.dialSet(ctx, set, streamKey(set.bs, c), port, true, s.flowOf(rule, ro, c, port, "tcp"))
 	case strings.Contains(target, "/targetInstances/"):
 		s.mu.Lock()
 		e, ok := s.instanceEndpointLocked(str(to, "instance"), port, "")
@@ -82,7 +82,7 @@ func (s *Server) serveStream(rule, kind string, port int, c net.Conn) {
 			up, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		}
 	case strings.Contains(target, "/targetPools/"):
-		up, err = s.dialPool(ctx, target, c, port)
+		up, err = s.dialPool(ctx, target, c, port, s.flowOf(rule, ro, c, port, "tcp"))
 	default:
 		return
 	}
@@ -114,8 +114,10 @@ func streamKey(bs obj, c net.Conn) string {
 }
 
 // dialSet connects to an endpoint of set, on port (or the endpoint's own
-// port when 0), trying the others when one refuses.
-func (s *Server) dialSet(ctx context.Context, set lbBackendSet, key string, port int, failOpen bool) (net.Conn, lbEndpoint, error) {
+// port when 0), trying the others when one refuses. f is a passthrough
+// load balancer's flow, which a Kubernetes Engine node's firewall decides
+// (gkelb.go); a denied one is tried on no other endpoint.
+func (s *Server) dialSet(ctx context.Context, set lbBackendSet, key string, port int, failOpen bool, f *l4Flow) (net.Conn, lbEndpoint, error) {
 	tried := map[string]bool{}
 	for range 8 {
 		ep, ok := s.lb.bal.pick(set, key, tried, failOpen)
@@ -126,6 +128,17 @@ func (s *Server) dialSet(ctx context.Context, set lbBackendSet, key string, port
 		p := ep.port
 		if port != 0 {
 			p = port
+		}
+		if ep.kind == "gkenode" {
+			c, err := s.dialGKENode(ctx, ep, f, p)
+			if err == nil {
+				return c, ep, nil
+			}
+			s.lb.bal.done(ep)
+			if errors.Is(err, errGKENodeFirewall) {
+				return nil, lbEndpoint{}, err
+			}
+			continue
 		}
 		addr, err := s.dialAddr(ctx, ep, p)
 		if err == nil {
@@ -140,7 +153,7 @@ func (s *Server) dialSet(ctx context.Context, set lbBackendSet, key string, port
 }
 
 // dialPool connects to a target pool's instance.
-func (s *Server) dialPool(ctx context.Context, poolRel string, c net.Conn, port int) (net.Conn, error) {
+func (s *Server) dialPool(ctx context.Context, poolRel string, c net.Conn, port int, f *l4Flow) (net.Conn, error) {
 	ip, cport, _ := net.SplitHostPort(c.RemoteAddr().String())
 	for depth := 0; depth < 2; depth++ {
 		s.mu.Lock()
@@ -183,7 +196,7 @@ func (s *Server) dialPool(ctx context.Context, poolRel string, c net.Conn, port 
 			key = hashKey(ip, cport)
 		}
 		set := lbBackendSet{rel: poolRel, bs: obj{}, groups: []lbGroup{{backend: obj{"group": poolRel}, endpoints: cands, healthy: cands}}}
-		up, ep, err := s.dialSet(ctx, set, key, port, false)
+		up, ep, err := s.dialSet(ctx, set, key, port, false, f)
 		if err == nil {
 			s.lb.bal.done(ep)
 		}

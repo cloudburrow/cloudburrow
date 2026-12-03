@@ -203,7 +203,13 @@ func (a *nodeAddrs) hostsLines() []string {
 // writeHostsLocked rewrites the hosts file in place (the same inode, which
 // the containers' bind mounts keep).
 func (c *Cluster) writeHostsLocked() error {
-	return os.WriteFile(c.addrs.hosts, []byte(strings.Join(c.addrs.hostsLines(), "\n")+"\n"), 0o644)
+	data := []byte(strings.Join(c.addrs.hostsLines(), "\n") + "\n")
+	if err := os.WriteFile(c.addrs.hosts, data, 0o644); err != nil {
+		return err
+	}
+	// On a remote compute host the containers mount the file of the
+	// cluster's volume there, rewritten the same way (#2209).
+	return c.writeRemoteHosts(data)
 }
 
 // hostsMount mounts the cluster's hosts file as a container's /etc/hosts:

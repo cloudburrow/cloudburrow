@@ -102,7 +102,7 @@ func unsupportedJob(job *runpb.Job) error {
 		"an execution is started only by RunJob")
 	tt := job.GetTemplate().GetTemplate()
 	gaps = append(gaps, podTemplateGaps("template.template", tt)...)
-	add(tt.GpuZonalRedundancyDisabled != nil, "template.template.gpuZonalRedundancyDisabled", "there is one kind node and no GPU")
+	add(tt.GpuZonalRedundancyDisabled != nil && gpusServed() == 0, "template.template.gpuZonalRedundancyDisabled", noGPUGap)
 	for _, c := range tt.GetContainers() {
 		// A task serves nothing, and Cloud Run probes a job's containers
 		// for no purpose this adapter maps.
@@ -113,7 +113,7 @@ func unsupportedJob(job *runpb.Job) error {
 	if len(gaps) > 0 {
 		return apierror.Unimplemented("unsupported Cloud Run configuration: %s", strings.Join(gaps, "; "))
 	}
-	return nil
+	return checkGPU("template.template", tt, false)
 }
 
 // checkJob validates a job as given, before defaults.

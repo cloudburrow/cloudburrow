@@ -35,6 +35,8 @@ type zoneView struct {
 	aliasTTL uint32
 	// sig signs a DNSSEC zone's answers; nil for an unsigned zone.
 	sig *signer
+	// unbound and anyNet are an unbound automated record's (automated.go).
+	unbound, anyNet bool
 }
 
 // snapshotLocked is a view of z.

@@ -57,7 +57,7 @@ application pods get no host mounts, no Docker socket and no privileged mode by 
 | `wait` | Wait until a running instance is ready. **Changes nothing.** |
 | `logs` | Print emulator, component and Cloud Run workload logs. **Changes nothing.** |
 | `state save <file>` / `state load <file>` | Save the running instance's Cloud Storage, Cloud Tasks, Cloud Scheduler, Secret Manager, project and Cloud SQL (PostgreSQL) state to an archive, or replace it with one. See [compatibility.md](compatibility.md#state-snapshots) for what is captured. **The archive holds secret values.** |
-| `status` | Report the configured instance, its endpoints, and per-service persistence. `--format json` for a script (below). |
+| `status` | Report the configured instance, its endpoints, per-service persistence, and the emulator builds it runs (patched, or Google's stock Spanner emulator, #2392). `--format json` for a script (below). |
 | `stop` | End the running `up`, if any, then stop the cluster **without destroying it.** State a backend persists survives. The images CloudBurrow built into the host's Docker for the instance are removed ([Docker images and volumes](#docker-images-and-volumes)). |
 | `reset` | Destroy CloudBurrow-managed state, **keeping the cluster.** Cancels work before deleting state. With an `up` running it goes through the [admin API](#admin-api) (`--service`, `--project`, `--reseed`), so pods and port-forwards stay up; with none running it deletes the managed namespace. |
 | `seed <file>` | Create the resources in a [seed document](#admin-api) in the running `up`. `--if-not-exists` skips resources that exist. |
@@ -141,7 +141,13 @@ so, when the instance is not running. `--follow` streams until interrupted and e
   components it is waiting for;
 - the per-component readiness from `/readyz`;
 - `allow_unconfined_containers`: whether the instance was started with
-  `--allow-unconfined-containers` (#2162).
+  `--allow-unconfined-containers` (#2162);
+- `emulators`, for a running instance (#2392): the build of each emulator CloudBurrow builds an
+  image for, `"build": "patched"` with its `version` and `image`, or `"build": "stock"` when the CLI
+  embeds no patched Spanner emulator and its pod runs Google's image, with the missing `archive`,
+  the `fetch` command, the `reason` and what `breaks`. The human `status` prints the same under
+  `emulators`, and, with no instance running, what `up` would run with this CLI
+  ([install.md](install.md#the-spanner-emulator-is-stock)).
 
 `schema_version` changes when a field is removed, renamed or changes meaning. A new optional
 field, such as `hooks`, is added without changing it. It is `2` since the cluster's versions were
@@ -663,7 +669,7 @@ video decoder images, which `prefetch` builds for offline use and every instance
 | `--appengine-url` | `CLOUDBURROW_APPENGINE_URL` | `appEngineUrl` | none | Base URL (`http://` or `https://`) of a local HTTP server standing in for the App Engine app, such as `http://localhost:8080` (#1506). Cloud Tasks (`appEngineHttpRequest`) and Cloud Scheduler (`appEngineHttpTarget`) deliver an App Engine target's request there, at its `relative_uri`, with the `Host` its `AppEngineRouting` computes (`service.project.appspot.com`, ...) and the headers Google documents (`X-AppEngine-QueueName`, `X-AppEngine-TaskName`, ..., `X-CloudScheduler`). There is no App Engine runtime: whatever serves that URL is the app, for every service and version. Unset, every App Engine attempt fails HTTP 404 (`NOT_FOUND`), as for an app that does not exist. |
 | `--compute` | `CLOUDBURROW_COMPUTE` | `compute` | empty (this machine's Docker) | Where the instance's Docker runs (#2209): empty for this machine's, or `ssh://[user@]host[:port]` for a remote Linux host. Its kind cluster and every container CloudBurrow starts run there, reached over one supervised SSH connection with CloudBurrow's own key (made under `<state-dir>/<name>/remote/`, mode `0600`, and installed once with your ssh agent and config); the CLI, console, metadata server and every endpoint stay here, the host's published ports are forwarded back to this machine's loopback, and workloads reach this machine's listeners through reverse forwards. `up` records the host in the instance directory (`compute-host.json`), so `status`, `stop`, `reset`, `delete` and `doctor` reach it without the flag; another host than the recorded one is refused until `delete`. A discovered `./cloudburrow.json` cannot set it. The host needs Docker usable by the account, cgroup v2 and sshd's `GatewayPorts clientspecified`; `doctor` checks each. See [remote-compute.md](remote-compute.md). |
 | `--cloudsql-connector` | `CLOUDBURROW_CLOUDSQL_CONNECTOR` | `cloudsqlConnector` | `<bind address>:3307` | `host:port` the Cloud SQL connectors' TLS listener binds (#1364); `connect.get` reports its host as the instance's address. The connectors dial that address at port `3307`, a constant in each, so `--port-base` does not move it. A second instance with `cloudsql` or `cloudsql-mysql` takes another loopback address on Linux (`127.0.0.2:3307`), or on macOS another port, which the application's dialer must redirect to. Loopback only, unless `--allow-remote`. See [cloudsql.md](cloudsql.md#running-two-instances-with-the-connectors). |
-| `--alloydb-connector` | `CLOUDBURROW_ALLOYDB_CONNECTOR` | `alloydbConnector` | `<bind address>:5433`; with a port range, a port of it | `host:port` the AlloyDB connectors' TLS listener (the server-side proxy) binds (#2376); `GetConnectionInfo` reports its host as the instances' address. The connectors dial that address at port `5433`, a constant in each. Unset, an instance with a port range (`--port-base` or `--port-range`) takes a port of its range instead, the same one again after a restart while it is free, and one without listens on `5433`, or on a free port when another instance holds it. Whenever the port is not `5433`, `env` exports the address as `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` for a dialer that redirects. A second instance on Linux takes `127.0.0.2:5433`, which needs no redirect. Loopback only, unless `--allow-remote`. See [alloydb.md](alloydb.md#connecting). |
+| `--alloydb-connector` | `CLOUDBURROW_ALLOYDB_CONNECTOR` | `alloydbConnector` | `<bind address>:5433`; with `--port-base`, `<bind address>:<port base + 85>` when free, else a port of the range; with `--port-range`, a port of it | `host:port` the AlloyDB connectors' TLS listener (the server-side proxy) binds (#2376, #2386); `GetConnectionInfo` reports its host as the address of an instance without one of its own. The connectors (and the AlloyDB Auth Proxy) dial port `5433`, a constant in each. Unset, an instance at the default layout listens on `5433`, or on a free port when another program holds it; one with `--port-base` alone takes the base + 85, its place in the layout, so two instances do not collide, or another port of its range when that is taken; one with `--port-range` takes a port of the range; each takes the same port again after a restart while it is free. Whenever the port is not `5433`, the application's dialer redirects the connectors' dial (`WithDialFunc`) to `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT`, which `cloudburrow env` exports. A second instance on Linux takes `127.0.0.2:5433`, which needs no redirect. Loopback only, unless `--allow-remote`. See [alloydb.md](alloydb.md#connecting). |
 | `--port-base` | `CLOUDBURROW_PORT_BASE` | `portBase` | `0` (the defaults, from `9000`) | Moves every fixed default port so the layout starts here: control at the base, each `900x`/`901x` port the same distance above it, ingress at base+80, console at base+90. A port set explicitly by flag, environment or `endpoints.*` is not moved; an OS-assigned one (`0`, and Local AI's by default) stays OS-assigned. `1024`–`65445`; keep the block below the OS's ephemeral port range (Linux `32768`, macOS `49152`), which `doctor` and `up` warn about. See [Running two instances](#running-two-instances). |
 | `--port-range` | `CLOUDBURROW_PORT_RANGE` | `portRange` | with `--port-base`, base to base+999, leaving out the layouts of instances 100, 200, ... 900 ports above; without, unset | `LO-HI`: the range every port the instance chooses for itself comes from (#2376) — each `--port-*` set to `0`, the local mail sink, the Local AI endpoint, the tunnels' `kubectl port-forward` ports, the helpers' published container ports (Dataproc's relays, Model Garden's engines, Workbench's relay, the build registry), the relays and in-process listeners of VMs, load balancers and Cloud DNS, the AlloyDB connectors' listener, and the kind nodes' API servers (the instance's, and each Kubernetes Engine cluster's) — never one of the instance's fixed ports, and never one already handed out. Every fixed port must lie in it, or validation names the endpoint. Unset and without `--port-base` these are the OS's choice, as before. When the range has no free port left, the listener that needed one fails with `no free port left in the instance's port range`; widen it. See [Confining an instance to a port range](#confining-an-instance-to-a-port-range). |
 | `--port-control` | `CLOUDBURROW_PORT_CONTROL` | `endpoints.control` | `9000` | Health, readiness and admin. Always loopback. |
@@ -709,6 +715,7 @@ video decoder images, which `prefetch` builds for offline use and every instance
 | `--port-dataproc` | `CLOUDBURROW_PORT_DATAPROC` | `endpoints.dataproc` | `9066` | The Dataproc API's serverless surface (`dataproc.googleapis.com` v1, #2156): Serverless for Apache Spark's batches, interactive sessions and session templates, gRPC and JSON on one port, with the Spark Connect bridge to its sessions; bound when `dataproc` is enabled (with `bigquery`, whose Spark runner it runs on). Exported as `CLOUDBURROW_DATAPROC_ENDPOINT`. Moves with `--port-base`. See [dataproc.md](dataproc.md). |
 | `--port-parametermanager` | `CLOUDBURROW_PORT_PARAMETERMANAGER` | `endpoints.parameterManager` | `9047` | Parameter Manager v1 (`parametermanager.googleapis.com`, #2054): gRPC and JSON on one port, global and regional parameters alike, bound when `parametermanager` is enabled. Exported as `CLOUDBURROW_PARAMETERMANAGER_ENDPOINT` and `CLOUDSDK_API_ENDPOINT_OVERRIDES_PARAMETERMANAGER`; `cloudburrow terraform` gives it to the provider as `parameter_manager_custom_endpoint` and `parameter_manager_regional_custom_endpoint`. Moves with `--port-base`. See [parametermanager.md](parametermanager.md). |
 | `--port-clouddns` | `CLOUDBURROW_PORT_CLOUDDNS` | `endpoints.cloudDNS` | `9077` | Cloud DNS's own DNS server (#2350), UDP and TCP, bound when `compute` is enabled: its public zones answered authoritatively (`dig @127.0.0.1 -p 9077 www.example.com`), and its private zones to the CoreDNS of the instance's cluster and of each Kubernetes Engine cluster, which forward the zones' names to it. The API, `dns.googleapis.com`, is on the Compute Engine port. Exported as `CLOUDBURROW_CLOUDDNS_SERVER`. Moves with `--port-base`. See [clouddns.md](clouddns.md). |
+| `--port-servicedirectory` | `CLOUDBURROW_PORT_SERVICEDIRECTORY` | `endpoints.serviceDirectory` | `9079` | Service Directory (`servicedirectory.googleapis.com`, #2357), gRPC and JSON (`/v1/`, `/v1beta1/`), bound when `compute` is enabled, as Google serves it at a host of its own: gRPC Locations here are always Service Directory's. The Compute Engine port answers it too (JSON under `/servicedirectory/`, gRPC by its `servicedirectory.googleapis.com` authority). Exported as `CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT`; gcloud-setup's `servicedirectory` override and Terraform's `service_directory_custom_endpoint` point here. Moves with `--port-base`. See [servicedirectory.md](servicedirectory.md). |
 | `--port-apphub` | `CLOUDBURROW_PORT_APPHUB` | `endpoints.appHub` | `9048` | App Hub v1 (`apphub.googleapis.com`, #2110): gRPC and JSON on one port, bound when `apphub` is enabled; it discovers the instance's Cloud Run services and jobs and Kubernetes Engine clusters. Exported as `CLOUDBURROW_APPHUB_ENDPOINT` and `CLOUDSDK_API_ENDPOINT_OVERRIDES_APPHUB`; `cloudburrow terraform` gives it to the provider as `apphub_custom_endpoint`. Moves with `--port-base`. See [compatibility.md](compatibility.md#app-hub--googlecloudapphubv1). |
 | `--port-alloydb` | `CLOUDBURROW_PORT_ALLOYDB` | `endpoints.alloydb` | `9063` | AlloyDB for PostgreSQL (`alloydb.googleapis.com` v1, v1beta and v1alpha, #2191): gRPC and JSON on one port, bound when `alloydb` is enabled. Each instance is a PostgreSQL server in the cluster; the AlloyDB connectors and Auth Proxy dial the server-side proxy on `<bind address>:5433`, a constant in each connector that `--port-base` does not move. Exported as `CLOUDBURROW_ALLOYDB_ENDPOINT` and `CLOUDSDK_API_ENDPOINT_OVERRIDES_ALLOYDB`; `cloudburrow terraform` gives it to the provider as `alloydb_custom_endpoint`. Moves with `--port-base`. See [alloydb.md](alloydb.md). |
 | `--port-filestore` | `CLOUDBURROW_PORT_FILESTORE` | `endpoints.filestore` | `9071` | Filestore v1 (`file.googleapis.com`, #2192): gRPC and JSON on one port, bound when `filestore` is enabled; each instance is an NFS server in Docker on the `kind` network, mounted from VMs and Kubernetes Engine pods at its address. Exported as `CLOUDBURROW_FILESTORE_ENDPOINT` and `CLOUDSDK_API_ENDPOINT_OVERRIDES_FILE`. Moves with `--port-base`. See [compatibility.md](compatibility.md#filestore--googlecloudfilestorev1). |
@@ -874,9 +881,37 @@ Outside the range stay only the ports a setting names: the Cloud SQL connectors'
 (`--cloudsql-connector`), an explicit `--alloydb-connector`, and an explicit `--port-*`. Without
 `--port-base` or `--port-range` the self-chosen ports are the OS's, as before, and the AlloyDB
 connectors' listener binds `5433`. `TestEveryListenerIsInThePortRange` starts an instance with
-`--port-base` and AlloyDB and fails on any listening socket of its processes, or published port of
-its kind nodes, outside the range; then it creates and deletes a Kubernetes Engine cluster and fails
-unless the ports handed out are the same set after as before.
+`--port-base`, AlloyDB, Compute Engine, and every `--port-*` its help lists set to `0` (all but
+`--port-resourcemanager`, whose `0` fails `up`, #2399), and fails on any listening socket of its
+processes, or published port of its kind nodes, outside the range, both at start and once a
+firewall rule and a TCP and a UDP forwarding rule exist; then it creates and deletes a Kubernetes
+Engine cluster and fails unless the ports handed out are the same set after as before. Until round 3 of #2376, Compute Engine's API with
+`--port-compute 0`, Managed Kafka's mTLS listener with `--port-managedkafka-mtls 0`, and the
+cluster host's check that it can bind the kind gateway still took the OS's choice of port (in its
+ephemeral range, such as `54066`). `TestEveryHostListenerTakesItsPortFromTheRange` (`test/repo`)
+fails when code under `cmd/` or `internal/` binds a socket itself (`net.Listen`, `ListenPacket`,
+`ListenConfig`, `ListenAndServe`, an `httptest` server) rather than through `internal/portrange`,
+unless the file is listed with its reason: binaries that run in the instance's pods, addresses the
+user names, and unix sockets. Since round 4 it has two companions. `TestNoLibraryListensOnAPortOfItsOwn`
+reads every package the CLI links from outside `cmd/` and `internal/` and fails on one that binds
+a socket unless it is listed with its reason; a listed library whose listener nothing reaches also
+names the packages through which code would reach it, and a file that imports one fails. The one
+library listener an instance does open is MSAL's redirect listener during a BYOC Azure sign-in,
+which now takes a port of the range (`public.WithRedirectURI`) instead of the OS's.
+`TestEveryForwardAndPublishTakesItsPortFromTheRange` fails on a `kubectl port-forward` started
+anywhere but `k8s.Runner.PortForward`, which refuses a local port of `0` or none (kubectl would
+take the OS's choice), and on a Docker `-p`/`--publish` value written out without a host port
+(`127.0.0.1::8080`, `0:8080`, `8080`) or `--publish-all`, which leave the port to Docker.
+
+Measured on a build of Landing 180 (#2376 round 3): an instance at `--port-base 27300` with every
+service (`--services` with all 32) listened on 78 sockets at start, 90 with a Memorystore, Cloud
+SQL, AlloyDB, Filestore and Spanner instance, a VM and a Managed Kafka cluster, and 88 after a stop
+and a warm `up`, every one inside 27300–28299, as were the ports Docker published for its kind node.
+Measured again for round 4 on `fix/2376-port-range-3`: at `--port-base 25400` with all 32 services
+and every `--port-*` but `--port-resourcemanager` set to `0`, 77 sockets at start and 89 to 90 with
+a VM, firewall rules, a target pool and forwarding rule, an Autopilot Kubernetes Engine cluster
+(and a `LoadBalancer` Service in it), a Memorystore and a Cloud SQL instance and a Managed Kafka
+cluster, all inside 25400–26399, sampled every 2 s; so were both kind clusters' published ports.
 
 ### Running two instances
 
@@ -917,6 +952,12 @@ connectors dial port `3307`, so a second instance with `cloudsql` or `cloudsql-m
 application. Without it the second instance still starts, and `connect.get` answers 503 naming the
 instance that holds `127.0.0.1:3307`. See
 [cloudsql.md](cloudsql.md#running-two-instances-with-the-connectors).
+
+**The AlloyDB connector listener moves with `--port-base`** (#2386): from `5433`, the port the
+AlloyDB connectors dial, to the base + 85, so a second instance's listener does not collide with
+the first's. The application's dialer then redirects the connectors to it
+(`CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` from `cloudburrow env`); `--alloydb-connector` sets it
+outright, for example `127.0.0.2:5433` on Linux, where no redirect is needed.
 
 **The node image must be pinned.** An untagged reference resolves to a mutable `latest`, which
 ADR-0005 forbids in anything reproducible, so validation rejects it.

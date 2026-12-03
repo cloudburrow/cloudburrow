@@ -160,6 +160,16 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 			r.Waits = append(r.Waits, monitoring.AlloyDBWait{User: w.User, Database: w.Database, LockType: w.LockType, Sessions: w.Sessions})
 		}
 	}
+	// Managed connection pooling's poolers (#2261).
+	if pools, err := srv.NodePoolStats(ctx, mi.Name, i); err == nil {
+		for _, p := range pools {
+			for _, d := range p.Databases {
+				r.Pools = append(r.Pools, monitoring.AlloyDBPool{Pooler: p.Pooler, Database: d.Database, Pools: d.Pools,
+					ClientActive: d.ClientActive, ClientWaiting: d.ClientWaiting, ServerActive: d.ServerActive,
+					ServerIdle: d.ServerIdle, AvgWaitUs: d.AvgWaitUs})
+			}
+		}
+	}
 	t := srv.NodeTelemetry(mi.Name, i)
 	alloyDBTelemetryInto(r, t)
 	if t.Reading && strings.EqualFold(mi.Flags["alloydb.enable_pgaudit"], "on") {

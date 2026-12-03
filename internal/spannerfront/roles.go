@@ -24,9 +24,8 @@ import (
 // UpdateDatabaseDdl to the emulator and keeps, per database, the role
 // statements the emulator accepted: GetDatabaseDdl answers with them after
 // the emulator's own, as Google's does, ListDatabaseRoles lists the roles
-// with Google's system roles, and a backup carries them. Roles are not
-// enforced, as the emulator does not enforce fine-grained access control
-// (ADR-0006).
+// with Google's system roles, and a backup carries them. The front
+// enforces them on the sessions created with a role (fgac.go, #2343).
 //
 // The privileges are kept as Google describes them: a REVOKE takes back
 // what a GRANT gave, so a GRANT whose privileges were all revoked is no
@@ -112,10 +111,24 @@ func grantFacts(st string, pg bool) (facts []string, to []string, grant bool, ok
 		}
 		to = grantees(m[4], pg)
 		for _, priv := range splitCommas(m[2]) {
-			priv = strings.ToUpper(spaces.ReplaceAllString(priv, ""))
-			for _, obj := range splitCommas(objs) {
-				for _, g := range to {
-					facts = append(facts, priv+"|"+kind+":"+roleIdent(obj, pg)+"|"+g)
+			// a column list's privilege is one per column, so that a
+			// REVOKE of some columns keeps the others (fgac.go, #2343)
+			var privs []string
+			if name, cols, ok := strings.Cut(priv, "("); ok {
+				name = strings.ToUpper(strings.TrimSpace(name))
+				for _, c := range splitCommas(strings.TrimSuffix(strings.TrimSpace(cols), ")")) {
+					if c != "" {
+						privs = append(privs, name+"("+roleIdent(c, pg)+")")
+					}
+				}
+			} else {
+				privs = []string{strings.ToUpper(spaces.ReplaceAllString(priv, ""))}
+			}
+			for _, priv := range privs {
+				for _, obj := range splitCommas(objs) {
+					for _, g := range to {
+						facts = append(facts, priv+"|"+kind+":"+roleIdent(obj, pg)+"|"+g)
+					}
 				}
 			}
 		}
@@ -301,7 +314,15 @@ func (s *Instances) dropRoles(database string) {
 			delete(s.roleStmts, name)
 		}
 	}
+	for name := range s.sessionRoles {
+		if strings.HasPrefix(name, database+"/") {
+			delete(s.sessionRoles, name)
+		}
+	}
 	s.dropOptimizer(database)
+	s.stats.drop(database)
+	s.forgetSchema(database)
+	s.dropLeasesLocked(database)
 }
 
 // roles are database's roles: Google's system roles and those created.
@@ -321,12 +342,64 @@ func (s *Instances) roles(database string) map[string]bool {
 // createDatabaseRe is a CREATE DATABASE statement, and the database's ID.
 var createDatabaseRe = regexp.MustCompile("(?is)^\\s*CREATE\\s+DATABASE\\s+[`\"]?([^`\"\\s]+)")
 
+// columnPrivilege is a privilege's column list in a GRANT or REVOKE.
+var columnPrivilege = regexp.MustCompile(`\s*\([^)]*\)`)
+
+// forEmulator are stmts as the emulator takes them: Google's emulator
+// refuses a GoogleSQL GRANT or REVOKE with a column list ("Emulator does
+// not yet support column level access controls"), which Google serves
+// (#2343), so the emulator is given the statement on the whole table (it
+// keeps no grant: roles.go keeps the statement as written, and fgac.go
+// enforces the columns). nil when no statement changes.
+func forEmulator(stmts []string, pg bool) []string {
+	if pg {
+		return nil
+	}
+	var out []string
+	for i, st := range stmts {
+		m := privilegeGrant.FindStringSubmatch(st)
+		if m == nil || !strings.Contains(m[2], "(") {
+			continue
+		}
+		if out == nil {
+			out = append([]string(nil), stmts...)
+		}
+		seen := map[string]bool{}
+		var privs []string
+		for _, p := range splitCommas(columnPrivilege.ReplaceAllString(m[2], "")) {
+			if k := strings.ToUpper(strings.TrimSpace(p)); !seen[k] {
+				seen[k] = true
+				privs = append(privs, strings.TrimSpace(p))
+			}
+		}
+		out[i] = m[1] + " " + strings.Join(privs, ", ") + " ON " + m[3] + map[bool]string{true: " TO ", false: " FROM "}[strings.EqualFold(m[1], "GRANT")] + m[4]
+	}
+	return out
+}
+
 func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDatabaseRequest) (*longrunningpb.Operation, error) {
 	if err := d.s.checkEditionDDL("CreateDatabase", req.GetParent(), req.GetExtraStatements()); err != nil {
 		return nil, err
 	}
 	if err := d.s.checkPlacementDDL(ctx, "CreateDatabase", req.GetParent(), req.GetExtraStatements()); err != nil {
 		return nil, err
+	}
+	// geo-partitioning's limits and read_lease_regions (placements2346.go)
+	if err := d.s.checkPlacementRules("CreateDatabase", req.GetParent(), nil, req.GetExtraStatements()); err != nil {
+		return nil, err
+	}
+	if err := d.s.checkLeases(ctx, "CreateDatabase", req.GetParent(), req.GetExtraStatements()); err != nil {
+		return nil, err
+	}
+	allExtra := req.GetExtraStatements()
+	if fwd, leases := takeLeases(allExtra); leases != nil {
+		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
+		req.ExtraStatements = fwd
+		defer func() {
+			if m := createDatabaseRe.FindStringSubmatch(req.GetCreateStatement()); m != nil {
+				d.s.keepLeases(context.WithoutCancel(ctx), req.GetParent()+"/databases/"+m[1], leases, nil)
+			}
+		}()
 	}
 	if m := createDatabaseRe.FindStringSubmatch(req.GetCreateStatement()); m != nil {
 		db := &databasepb.Database{Name: req.GetParent() + "/databases/" + m[1]}
@@ -368,6 +441,11 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
 		req.ExtraStatements = fwd
 	}
+	asWritten := req.GetExtraStatements()
+	if fwd := forEmulator(req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); fwd != nil {
+		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
+		req.ExtraStatements = fwd
+	}
 	op, err := d.s.emuDB.CreateDatabase(ctx, req)
 	if err != nil {
 		return nil, err
@@ -381,7 +459,7 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 	d.s.trackEmuOp(op.GetName())
 	if m := createDatabaseRe.FindStringSubmatch(req.GetCreateStatement()); m != nil {
 		d.s.dropRoles(req.GetParent() + "/databases/" + m[1])
-		d.s.trackRoles(req.GetParent()+"/databases/"+m[1], req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL)
+		d.s.trackRoles(req.GetParent()+"/databases/"+m[1], asWritten, req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL)
 		// AUTOMATIC's default backup schedule (editions.go, #1949).
 		if op.GetError() == nil {
 			name := req.GetParent() + "/databases/" + m[1]
@@ -411,10 +489,38 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 		if err := d.s.checkPlacementDDL(ctx, "UpdateDatabaseDdl", m[1], req.GetStatements()); err != nil {
 			return nil, err
 		}
+		// geo-partitioning's limits and read_lease_regions (placements2346.go)
+		if placementRelevant(req.GetStatements()) {
+			existing, err := d.s.emuDB.GetDatabaseDdl(ctx, &databasepb.GetDatabaseDdlRequest{Database: req.GetDatabase()})
+			if err != nil {
+				return nil, err
+			}
+			if err := d.s.checkPlacementRules("UpdateDatabaseDdl", req.GetDatabase(), existing.GetStatements(), req.GetStatements()); err != nil {
+				return nil, err
+			}
+			if err := d.s.checkLeases(ctx, "UpdateDatabaseDdl", m[1], req.GetStatements()); err != nil {
+				return nil, err
+			}
+		}
+	}
+	d.s.placementTables.forget(req.GetDatabase())
+	defer d.s.placementTables.forget(req.GetDatabase())
+	all := req.GetStatements()
+	if fwd, leases := takeLeases(all); leases != nil || hasDropPlacement(all) {
+		if leases != nil {
+			req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)
+			req.Statements = fwd
+		}
+		defer func() { d.s.keepLeases(context.WithoutCancel(ctx), req.GetDatabase(), leases, all) }()
 	}
 	pg := d.s.isPG(ctx, req.GetDatabase())
 	if err := d.s.checkRoles(req.GetDatabase(), req.GetStatements(), pg); err != nil {
 		return nil, err
+	}
+	asWritten := req.GetStatements()
+	if fwd := forEmulator(req.GetStatements(), pg); fwd != nil {
+		req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)
+		req.Statements = fwd
 	}
 	// optimizer options and statistics statements (optimizer2369.go)
 	if hasOptimizerDDL(req.GetStatements()) {
@@ -426,9 +532,11 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 	if err != nil {
 		return nil, err
 	}
+	// the schema the statistics name read columns by (sysstatsrecord2388.go)
+	d.s.forgetSchema(req.GetDatabase())
 	d.s.trackEmuOp(op.GetName())
 	if op.GetError() == nil {
-		d.s.trackRoles(req.GetDatabase(), req.GetStatements(), pg)
+		d.s.trackRoles(req.GetDatabase(), asWritten, pg)
 	}
 	return op, nil
 }
@@ -441,6 +549,7 @@ func (d databases) GetDatabaseDdl(ctx context.Context, req *databasepb.GetDataba
 	if o := d.s.optimizerOf(req.GetDatabase(), false); o != nil && (o.Version != 0 || o.Package != "") {
 		resp.Statements = optimizerDDL(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), o, resp.Statements)
 	}
+	resp.Statements = d.s.withLeases(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), resp.Statements)
 	resp.Statements = append(resp.Statements, d.s.roleDDL(req.GetDatabase())...)
 	return resp, nil
 }

@@ -347,8 +347,21 @@ func TestHierarchicalFirewallPoliciesThroughTheGoClient(t *testing.T) {
 	if got, _ := fps.Get(ctx, &computepb.GetFirewallPolicyRequest{FirewallPolicy: fpol.GetName()}); got.GetParent() != "folders/300" {
 		t.Fatalf("moved: %v", got)
 	}
-	if _, err := fps.GetIamPolicy(ctx, &computepb.GetIamPolicyFirewallPolicyRequest{Resource: id}); code(err) != 501 {
-		t.Fatalf("org IAM: %v", err)
+	// A hierarchical policy keeps its own allow policy.
+	ipol, err := fps.SetIamPolicy(ctx, &computepb.SetIamPolicyFirewallPolicyRequest{Resource: id,
+		GlobalOrganizationSetPolicyRequestResource: &computepb.GlobalOrganizationSetPolicyRequest{Policy: &computepb.Policy{
+			Bindings: []*computepb.Binding{{Role: proto.String("roles/compute.orgFirewallPolicyUser"), Members: []string{"user:a@example.com"}}}}}})
+	if err != nil {
+		t.Fatalf("org setIamPolicy: %v", err)
+	}
+	igot, err := fps.GetIamPolicy(ctx, &computepb.GetIamPolicyFirewallPolicyRequest{Resource: id})
+	if err != nil || len(igot.GetBindings()) != 1 || igot.GetEtag() != ipol.GetEtag() {
+		t.Fatalf("org getIamPolicy: %v %v", igot, err)
+	}
+	perms, err := fps.TestIamPermissions(ctx, &computepb.TestIamPermissionsFirewallPolicyRequest{Resource: id,
+		TestPermissionsRequestResource: &computepb.TestPermissionsRequest{Permissions: []string{"compute.firewallPolicies.get"}}})
+	if err != nil || len(perms.GetPermissions()) != 1 {
+		t.Fatalf("org testIamPermissions: %v %v", perms, err)
 	}
 	wait(fps.RemoveAssociation(ctx, &computepb.RemoveAssociationFirewallPolicyRequest{FirewallPolicy: id, Name: proto.String("folder-200")}))
 	wait(fps.Delete(ctx, &computepb.DeleteFirewallPolicyRequest{FirewallPolicy: id}))

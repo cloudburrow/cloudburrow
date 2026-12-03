@@ -208,6 +208,11 @@ var gcloudVerified = []gcloudEndpoint{
 	// TestGcloudContainerClusters drives clusters create, list, describe,
 	// get-credentials and delete.
 	{config.ServiceGKE, "container", "/", false, false},
+	// The GKE Hub (fleet) API (#2357), on the Kubernetes Engine port under
+	// /gkehub/: gcloud container fleet appends v1/, v1beta/ or v1alpha/.
+	// TestGcloudFleetServiceDirectory drives memberships and the
+	// service-directory feature.
+	{config.ServiceGKE, "gkehub", "/gkehub/", false, false},
 	// Cloud Monitoring (#1964): gcloud monitoring appends v3/ (policies,
 	// channels, uptime, snoozes) and v1/ (dashboards) to the one JSON port.
 	// TestGcloudMonitoring drives dashboards, channels and policies.
@@ -221,10 +226,16 @@ var gcloudVerified = []gcloudEndpoint{
 	// override with its version. TestGcloudDNS drives managed-zones,
 	// record-sets and record-sets transaction.
 	{config.ServiceCompute, "dns", "/dns/v1/", false, false},
-	// Service Directory (#2357), on the Compute port: gcloud
-	// service-directory appends v1/ (or v1beta1/ for its beta commands).
-	// TestGcloudServiceDirectory drives namespaces, services and endpoints.
-	{config.ServiceCompute, "servicedirectory", "/servicedirectory/", false, false},
+	// Service Directory (#2357), at its own port since round 4, as Google
+	// serves it at a host of its own: gcloud service-directory appends v1/
+	// (or v1beta1/ for its beta commands). TestGcloudServiceDirectory
+	// drives namespaces, services, endpoints and locations. The Compute
+	// port's /servicedirectory/ answers it too.
+	{serviceDirectoryEndpoint, "servicedirectory", "/", false, false},
+	// The Network Connectivity API (#2400), on the Compute port: gcloud
+	// network-connectivity appends v1/. TestGcloudNetworkConnectivity2400
+	// drives hubs, spokes, internal ranges and policy-based routes.
+	{config.ServiceCompute, "networkconnectivity", "/", false, false},
 	// Workflows (#1986): gcloud workflows calls both APIs on one port and
 	// appends v1/. TestGcloudWorkflows drives deploy, run, executions
 	// describe and list.
@@ -293,6 +304,10 @@ const localAIEndpoint config.Service = "aiplatform"
 // second port, served when Spanner is.
 const spannerRESTEndpoint config.Service = "spanner-rest"
 
+// serviceDirectoryEndpoint keys Service Directory's own port (#2357
+// round 4), served when Compute Engine is.
+const serviceDirectoryEndpoint config.Service = "servicedirectory"
+
 // gcloudFamilies is the gcloud-setup help's list of what it writes, from
 // gcloudVerified, so the help names every override (#708).
 func gcloudFamilies() string {
@@ -343,7 +358,8 @@ func gcloudPorts(cfg config.Config) map[config.Service]int {
 		config.ServiceBigtable: cfg.Endpoints.Bigtable, spannerRESTEndpoint: cfg.Endpoints.SpannerREST,
 		config.ServiceFirestore: cfg.Endpoints.Firestore, config.ServicePrivateCA: cfg.Endpoints.PrivateCA, config.ServiceDatastore: cfg.Endpoints.Datastore,
 		config.ServiceGKE: cfg.Endpoints.GKE, config.ServiceMonitoring: cfg.Endpoints.Monitoring, config.ServiceCompute: cfg.Endpoints.Compute,
-		config.ServiceWorkflows: cfg.Endpoints.Workflows, config.ServiceParameterManager: cfg.Endpoints.ParameterManager,
+		serviceDirectoryEndpoint: cfg.Endpoints.ServiceDirectory,
+		config.ServiceWorkflows:  cfg.Endpoints.Workflows, config.ServiceParameterManager: cfg.Endpoints.ParameterManager,
 		config.ServiceAppHub: cfg.Endpoints.AppHub, config.ServiceDataproc: cfg.Endpoints.Dataproc, config.ServiceAlloyDB: cfg.Endpoints.AlloyDB, config.ServiceFilestore: cfg.Endpoints.Filestore, config.ServiceDataflow: cfg.Endpoints.Dataflow, config.ServiceDataMigration: cfg.Endpoints.DataMigration, config.ServiceManagedKafka: cfg.Endpoints.ManagedKafka, localAIEndpoint: cfg.Endpoints.LocalAI, storageTransferService: cfg.Endpoints.StorageTransfer,
 		storageBatchService: cfg.Endpoints.StorageBatchOperations, storageInsightsService: cfg.Endpoints.StorageInsights}
 }
@@ -393,6 +409,10 @@ func gcloudOverrideOn(cfg config.Config, v gcloudEndpoint) bool {
 	}
 	if v.service == localAIEndpoint {
 		on = serviceEnabled(cfg, config.ServiceRun)
+	}
+	// Service Directory's own port, served with Compute Engine.
+	if v.service == serviceDirectoryEndpoint {
+		on = computeEnabled(cfg)
 	}
 	if v.service == storageTransferService || v.service == storageBatchService || v.service == storageInsightsService {
 		on = storageJobsEnabled(cfg)

@@ -43,20 +43,21 @@ func TestAlloyDBExtBuild2302(t *testing.T) {
 }
 
 // TestWithAlloyDBExtensions2302: the image's libraries are preloaded
-// after the server's, once each, with their flags on.
+// after the server's, once each, with their flags on (auto_explain's
+// alloydb.enable_auto_explain among them, #2311 round 5).
 func TestWithAlloyDBExtensions2302(t *testing.T) {
 	b := Backend{Args: []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "work_mem=4MB"}}
 	got := WithAlloyDBExtensions(b, "dev.local/x:1", "POSTGRES_17", []SQLInstanceFlag{{Name: "alloydb.enable_pg_cron", Value: "on"},
-		{Name: "alloydb.enable_pglogical", Value: "off"}, {Name: "alloydb.logical_decoding", Value: "ON"}})
+		{Name: "alloydb.enable_pglogical", Value: "off"}, {Name: "alloydb.logical_decoding", Value: "ON"}, {Name: "alloydb.enable_auto_explain", Value: "on"}})
 	if got.Image != "dev.local/x:1" || got.PullPolicy != "Never" ||
-		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm "+
+		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,auto_explain,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain "+
 			"-c cron.host=/var/run/postgresql -c wal_level=logical -c "+alloyDBOutputPlugins+" -c "+alloyDBNoAutoprewarm {
 		t.Errorf("%s %v", got.Image, got.Args)
 	}
 	// #2311: the hook and pg_squeeze, and the output plugins, with no
 	// flags too.
 	if got := WithAlloyDBExtensions(Backend{}, "dev.local/x:1", "POSTGRES_14", nil); got.Image != "dev.local/x:1" ||
-		strings.Join(got.Args, " ") != "postgres -c shared_preload_libraries=alloydb_extensions,pg_squeeze,pg_prewarm -c "+alloyDBOutputPlugins+" -c "+alloyDBNoAutoprewarm {
+		strings.Join(got.Args, " ") != "postgres -c shared_preload_libraries=alloydb_extensions,pg_squeeze,pg_prewarm,alloydb_insights_explain -c "+alloyDBOutputPlugins+" -c "+alloyDBNoAutoprewarm {
 		t.Errorf("14 with no flags: %v", got.Args)
 	}
 }

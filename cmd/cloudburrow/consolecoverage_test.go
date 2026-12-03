@@ -63,19 +63,19 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceAlloyDB:          {Providers: []string{"alloydb", "alloydb-backups"}},
 	config.ServiceFilestore:        {Providers: []string{"filestore", "filestore-backups", "filestore-snapshots"}},
 	config.ServiceDataflow:         {Providers: []string{"dataflow", "dataflow-snapshots"}},
-	config.ServiceManagedKafka:     {Providers: []string{"managedkafka", "managedkafka-connect"}},
+	config.ServiceManagedKafka:     {Providers: []string{"managedkafka", "managedkafka-connect", "managedkafka-schemaregistry"}},
 	config.ServiceDataMigration:    {Providers: []string{"datamigration", "datamigration-conversion", "datamigration-profiles", "datamigration-private"}},
 	config.ServiceTrace:            {Providers: []string{"trace-explorer"}},
 	config.ServiceDataproc:         {Providers: []string{"dataproc-batches", "dataproc-sessions", "dataproc-templates", "dataproc-clusters", "dataproc-jobs", "dataproc-workflows", "dataproc-autoscaling"}},
 	// The Kubernetes Engine API (#1913): its clusters are on Kubernetes
 	// clusters, beside the instance's own.
-	config.ServiceGKE: {Providers: []string{"gkeclusters"}},
+	config.ServiceGKE: {Providers: []string{"gkeclusters", "gkefeatures"}},
 	config.ServiceMonitoring: {Providers: []string{"monitoring-explorer", "monitoring-metrics", "monitoring-alerting", "monitoring-incidents",
 		"monitoring-channels", "monitoring-uptime", "monitoring-dashboards", "monitoring-groups", "monitoring-services", "monitoring-snoozes"}},
 	// VPC network (#1936): the Compute Engine API's networking.
 	config.ServiceCompute: {Providers: []string{"vpc-networks", "vpc-firewalls", "vpc-network-firewall-policies", "vpc-hierarchical-firewall-policies", "vpc-routes", "vpc-addresses",
 		"compute-instances", "compute-disks", "compute-snapshots", "compute-images", "compute-machinetypes", "compute-metadata",
-		"vpc-subnets", "vpc-peering", "hybrid-routers", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-dns-outbound", "vpc-addresses-internal", "vpc-routes-effective",
+		"vpc-subnets", "vpc-peering", "hybrid-routers", "hybrid-vpn-tunnels", "hybrid-vpn-gateways", "hybrid-vpn-peer-gateways", "onprem-sites", "hybrid-interconnects", "hybrid-interconnect-attachments", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "netservices-psc-attachments", "psc-policies", "ncc-hubs", "ncc-spokes", "vpc-internal-ranges", "vpc-routes-pbr", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-dns-outbound", "vpc-addresses-internal", "vpc-routes-effective",
 		"compute-instance-schedules", "compute-snapshot-schedules", "compute-asyncreplication", "compute-consistencygroups", "compute-instance-templates", "compute-instance-groups",
 		"compute-machine-images", "compute-ssh-keys",
 		// Cloud Load Balancing (#2153).

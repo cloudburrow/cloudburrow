@@ -43,8 +43,11 @@ func (f *fakeOracleBuild) n() int {
 }
 
 // oracleTestEngine is an engine whose every image build is fake: the
-// extensions and PostGIS images are "built" by tag, loads succeed, and the
-// oracle_fdw build is f's.
+// extensions, PostGIS and plv8 and rdkit images are "built" by tag, loads
+// succeed, and the oracle_fdw build is f's. None asks this machine's Docker
+// which images it has (#2397): the plv8 and rdkit build, left unset, did,
+// so the server's image was the PostGIS one only while that image was not
+// built here.
 func oracleTestEngine(cfg config.Config, f *fakeOracleBuild) *alloyDBEngine {
 	e := newAlloyDBEngine(cfg, nil)
 	e.buildExt = func(_ context.Context, v string) (string, error) {
@@ -55,9 +58,20 @@ func oracleTestEngine(cfg config.Config, f *fakeOracleBuild) *alloyDBEngine {
 		tag, _, _ := components.AlloyDBPostGISBuild(v, base)
 		return tag, nil
 	}
+	e.buildPLV8RDKit = func(_ context.Context, v, base string) (string, error) {
+		tag, _, _ := components.AlloyDBPLV8RDKitBuild(v, base, alloyDBRDKitTag())
+		return tag, nil
+	}
 	e.loadImage = func(context.Context, string) error { return nil }
 	e.buildOracle = f.build
 	return e
+}
+
+// alloyDBRDKitTag is RDKit's libraries' image's tag, from which a plv8 and rdkit
+// image's tag is made.
+func alloyDBRDKitTag() string {
+	tag, _ := components.AlloyDBRDKitBuild("")
+	return tag
 }
 
 // TestOracleFDWAcceptancePlumbedToTheBuild: the acceptance travels from
@@ -66,7 +80,7 @@ func oracleTestEngine(cfg config.Config, f *fakeOracleBuild) *alloyDBEngine {
 // servers' spec, to the oracle_fdw image's build, whose arguments pin
 // Instant Client and oracle_fdw; there it stops, at the fake that stands
 // in for the download. The server then runs that image. Without an
-// acceptance nothing is built, and the server runs its PostGIS image as
+// acceptance nothing is built, and the server runs its plv8 and rdkit image as
 // before.
 func TestOracleFDWAcceptancePlumbedToTheBuild(t *testing.T) {
 	state := t.TempDir()
@@ -114,8 +128,9 @@ func TestOracleFDWAcceptancePlumbedToTheBuild(t *testing.T) {
 	base := e.backend(spec).Image
 	ext17, _, _ := components.AlloyDBExtBuild("POSTGRES_17")
 	gis17, _, _ := components.AlloyDBPostGISBuild("POSTGRES_17", ext17)
-	if base != gis17 {
-		t.Fatalf("before the oracle_fdw build: %s, want the PostGIS image %s", base, gis17)
+	chem17, _, _ := components.AlloyDBPLV8RDKitBuild("POSTGRES_17", gis17, alloyDBRDKitTag())
+	if base != chem17 {
+		t.Fatalf("before the oracle_fdw build: %s, want the plv8 and rdkit image %s", base, chem17)
 	}
 	for i := 0; i < 2; i++ {
 		e.ensureOracleFDW(context.Background(), spec)
@@ -144,8 +159,8 @@ func TestOracleFDWAcceptancePlumbedToTheBuild(t *testing.T) {
 	if b.Image != want || b.PullPolicy != "Never" {
 		t.Errorf("the server's image: %s %s, want %s", b.Image, b.PullPolicy, want)
 	}
-	// Its preloads are the PostGIS image's: oracle_fdw needs none.
-	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,auto_explain" {
+	// Its preloads are the plv8 and rdkit image's: oracle_fdw needs none.
+	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain" {
 		t.Errorf("preloads %s", got)
 	}
 
@@ -154,8 +169,8 @@ func TestOracleFDWAcceptancePlumbedToTheBuild(t *testing.T) {
 	for _, a := range []*alloydb.OracleAcceptance{nil, {}, {AcceptedBy: "dev"}, {AcceptedAt: "now"}} {
 		plain.OracleFDW = a
 		e.ensureOracleFDW(context.Background(), plain)
-		if b := e.backend(plain); b.Image != gis17 {
-			t.Errorf("acceptance %+v: %s, want the PostGIS image", a, b.Image)
+		if b := e.backend(plain); b.Image != chem17 {
+			t.Errorf("acceptance %+v: %s, want the plv8 and rdkit image", a, b.Image)
 		}
 	}
 	if f.n() != 1 {

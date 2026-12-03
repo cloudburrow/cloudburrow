@@ -545,3 +545,34 @@ END`
 			"EXEC msdb.sys.sp_executesql N'GRANT EXECUTE ON dbo.gcloudsql_drop_tde_user_certificate TO [sqlserver]'",
 	}
 }
+
+// msCDCProcStatements install msdb.dbo.gcloudsql_cdc_enable_db and
+// gcloudsql_cdc_disable_db, which the sqlserver user runs to turn change
+// data capture on and off in a database (Google's "Enable change data
+// capture" for Cloud SQL sources, read 2026-12-02: EXEC
+// msdb.dbo.gcloudsql_cdc_enable_db 'DATABASE_NAME'). They run as msdb's
+// owner, as msTDEProcStatements' procedure does. UNVERIFIED (re-read 2026-12-02):
+// the parameter's name and the errors' wording, which Google does not
+// publish (#2257 round 7).
+func msCDCProcStatements() []string {
+	var out []string
+	for _, p := range []struct{ name, proc string }{
+		{"gcloudsql_cdc_enable_db", "sp_cdc_enable_db"},
+		{"gcloudsql_cdc_disable_db", "sp_cdc_disable_db"},
+	} {
+		proc := `CREATE OR ALTER PROCEDURE dbo.` + p.name + ` @db_name sysname
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+	SET NOCOUNT ON;
+	IF DB_ID(@db_name) IS NULL OR DB_ID(@db_name) <= 4
+		THROW 50000, N'Change data capture is enabled only in a user database: give its name.', 1;
+	DECLARE @proc nvarchar(300) = QUOTENAME(@db_name) + N'.sys.` + p.proc + `';
+	EXEC @proc;
+END`
+		out = append(out, "EXEC msdb.sys.sp_executesql "+msString(proc),
+			"IF EXISTS (SELECT 1 FROM msdb.sys.database_principals WHERE name = N'sqlserver') "+
+				"EXEC msdb.sys.sp_executesql N'GRANT EXECUTE ON dbo."+p.name+" TO [sqlserver]'")
+	}
+	return out
+}

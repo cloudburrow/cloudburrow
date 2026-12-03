@@ -106,6 +106,67 @@ Round 3:
     response policies and their rules (#2366).
     The name format is UNVERIFIED (re-read 2026-12-02: https://cloud.google.com/asset-inventory/docs/resource-name-format).
 
+- Round 6 (#2350):
+  - Cloud DNS for GKE (kubernetes-engine/docs/how-to/cloud-dns and .../concepts/about-cloud-dns,
+    re-read 2026-12-02). A Kubernetes Engine cluster's `networkConfig.dnsConfig` takes
+    `clusterDns` (`CLOUD_DNS`, `KUBE_DNS`, `PLATFORM_DEFAULT`), `clusterDnsScope`
+    (`CLUSTER_SCOPE`, the default with Cloud DNS, or `VPC_SCOPE` with `clusterDnsDomain`) and
+    `additiveVpcScopeDnsDomain` (beside cluster scope). Autopilot clusters get Cloud DNS's
+    cluster scope; VPC scope is refused on Autopilot, additive VPC scope in a Shared VPC service
+    project. A Standard cluster moves from kube-dns to Cloud DNS (and back from cluster scope),
+    and turns additive VPC scope on or off, with `desired_dns_config`; the scope and the domains
+    cannot change once set (`FAILED_PRECONDITION`). gcloud's `--cluster-dns`,
+    `--cluster-dns-scope`, `--cluster-dns-domain`, `--additive-vpc-scope-dns-domain` and
+    `--disable-additive-vpc-scope`, and Terraform's `dns_config`, are tested.
+  - With a VPC scope, Cloud DNS keeps the cluster's Services in a private zone of its network,
+    `gke-CLUSTER_NAME-CLUSTER_HASH-dns` (VPC scope) or `...-dns-vpc` (additive VPC scope, headless
+    Services only), and their PTRs as rules of the network's response policy
+    `gke-NETWORK_NAME_HASH-rp`. A ClusterIP Service is `SERVICE.NAMESPACE.svc.DOMAIN` to its
+    virtual addresses, with an SRV record per named port; a headless Service is its ready pods'
+    addresses, and each pod `HOSTNAME.SERVICE.NAMESPACE.svc.DOMAIN` (its hostname, or its address
+    with hyphens); an ExternalName Service a CNAME. The network's VMs and the cluster's pods
+    resolve them. The records follow the cluster within 5 seconds, a manual change of the zone is
+    put back, and the zone and rules go with the cluster or its VPC scope. A cluster whose network
+    is bound to a response policy of another name is refused (`FAILED_PRECONDITION`).
+  - `resourceRecordSets.list`'s `filter` (AIP-160, as the v1 API documents it):
+    `name="NAME"` or `name=has_suffix("SUFFIX")`, optionally `AND type="TYPE"`; with `name` or
+    `type` parameters, or without a name, `400 invalid`.
+  - The console's Kubernetes Engine Create cluster has **DNS provider**, **Cloud DNS scope** and
+    **Custom domain** (Standard), and the cluster's Details show **DNS provider** and **Cloud DNS
+    scope**.
+
+- Round 7 (#2350):
+  - Zonal Cloud DNS (dns/docs/zones/zones-overview#zonal_zones and
+    .../configure-zonal-cluster-scopes, re-read 2026-12-02). The v2 API
+    (`/dns/v2/projects/P/locations/LOCATION/...`, and the same joined to the v1 override, as
+    gcloud's `--location` sends it) serves managed zones, record sets, changes, response
+    policies and their rules in each Google Cloud zone: a service of the zone's own, whose
+    resources only the pods of clusters on nodes in that zone see. A zonal zone must be private
+    and scoped to Kubernetes Engine clusters of the zone's region (forwarding or not); a public,
+    network-scoped, peering, managed reverse lookup or Service Directory zone, a server policy
+    and a network-scoped response policy are refused (`400 invalid`). The location `global` is
+    the v1 API's. Go: `google.golang.org/api/dns/v2`; gcloud: `gcloud dns managed-zones list
+    --location=ZONE`. Terraform's `google_dns_managed_zone` has no location.
+  - Cloud DNS for GKE's cluster scope (kubernetes-engine/docs/concepts/about-cloud-dns, re-read
+    2026-12-02). A cluster with `CLOUD_DNS` and cluster scope gets, in each zone of its region, a
+    zonal private zone `gke-CLUSTER_NAME-CLUSTER_HASH-dns` of `cluster.local` and a response
+    policy `gke-CLUSTER_NAME-CLUSTER_HASH-rp` of its PTRs, both scoped to the cluster. Its
+    pods' `resolv.conf` names the metadata server, `169.254.169.254` (Autopilot's NodeLocal
+    DNSCache `169.254.20.10`), with `ZONE.c.PROJECT.internal c.PROJECT.internal google.internal`
+    after Kubernetes' own search domains; a VPC scope's pods search its domain. Each node
+    answers that address with a hostNetwork DaemonSet (`kube-system/cloud-dns-node`, the
+    cluster's own CoreDNS image), which sends every query to Cloud DNS marked with the cluster
+    and the pod's address; Cloud DNS answers from the zone's service of the pod's node, then
+    the cluster's global resources, then the network's, then the internet's.
+  - The kube-dns ConfigMap's `stubDomains` and `upstreamNameservers` (Standard, cluster scope)
+    become global forwarding zones of the cluster, `gke-CLUSTER_NAME-CLUSTER_HASH-DOMAIN_HASH`
+    and `...-upstream` (of `.`), whose targets Cloud DNS forwards to as any forwarding zone's.
+  - A headless Service's records hold at most 3,500 IPv4 and 2,000 IPv6 pod addresses.
+  - A `LoadBalancer` Service of a Kubernetes Engine cluster gets its load balancer from the
+    GKE load balancer controller (#2365, [gke.md](gke.md#loadbalancer-services)), which writes
+    the address in the Service's `status.loadBalancer.ingress`. Cloud DNS for GKE adds the PTR
+    of that address to the Service's name (round 7), and removes it with the Service.
+
 What is still open is in [gaps.md](gaps.md#cloud-dns).
 
 ## Resolution
@@ -165,6 +226,10 @@ addresses map to their egress network.
   network.
 - In a Kubernetes Engine cluster, the block adds an EDNS local option naming the cluster. Cloud
   DNS answers from the zones bound to the cluster's network or to the cluster itself.
+- In a Kubernetes Engine cluster with Cloud DNS (round 7), the pods ask the node's
+  `cloud-dns-node` server at the metadata server's address instead of CoreDNS; it adds the
+  cluster's option and the pod's address (EDNS Client Subnet), from which Cloud DNS finds the
+  pod's node and its zone.
 
 When nothing in Cloud DNS answers a query, Cloud DNS closes the TCP connection without a reply,
 and CoreDNS asks its next upstream, the machine's own resolver, as a VM would resolve the name on
@@ -224,8 +289,9 @@ resolves them. The console shows it on the policy's In use by tab.
 
 ## State
 
-Zones (with their DNSSEC keys and IAM policies), record sets, changes, operations, server
-policies, response policies, outbound endpoints and location operations are kept in
+Zones (with their DNSSEC keys and IAM policies, and the cluster of a Cloud DNS for GKE zone),
+record sets, changes, operations, server policies, response policies, outbound endpoints and
+location operations are kept in
 `clouddns.json` in the instance's state
-directory. In persistent mode they survive `stop` and `up`. `cloudburrow reset` (with Compute
+directory; each zonal service's (round 7) in `clouddns-zonal-ZONE.json` beside it. In persistent mode they survive `stop` and `up`. `cloudburrow reset` (with Compute
 Engine) deletes them.

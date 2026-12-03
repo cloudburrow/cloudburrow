@@ -81,8 +81,29 @@ func TestAlloyDBConnectorPoolerTrustsOnlyLoopback(t *testing.T) {
 		if f[len(f)-1] == "trust" && f[3] != "127.0.0.1/32" && f[3] != "::1/128" {
 			t.Errorf("rule %q trusts beyond loopback", l)
 		}
+		// Only the stats user's console reads go unchecked (#2261).
+		if f[len(f)-1] == "trust" && (f[1] != "pgbouncer" || f[2] != "${CLOUDSQL_POOLER_STATS_USER}") {
+			t.Errorf("rule %q trusts more than the stats user's console", l)
+		}
 	}
 	if !strings.HasSuffix(strings.TrimSpace(connectorPoolerHBA), "host all all ::/0 reject") {
 		t.Error("the connectors' hba does not end refusing every other address")
+	}
+}
+
+// TestPoolerStatsUsersKeepTheMetricsUser (#2386): AlloyDB's stats_users
+// flag names the database users who read the poolers' statistics console;
+// PgBouncer's stats_users line it becomes keeps PoolerStatsUser first, or
+// the database/conn_pool metrics could no longer be read. Left empty, the
+// script's own line stands.
+func TestPoolerStatsUsersKeepTheMetricsUser(t *testing.T) {
+	for _, s := range AlloyDBPoolers(map[string]string{"stats_users": "alice,bob", "pool_mode": "transaction"}) {
+		if got := s.Env["CLOUDSQL_POOLER_SETTINGS"]; !strings.Contains(got, "stats_users = "+PoolerStatsUser+",alice,bob\n") &&
+			!strings.HasSuffix(got, "stats_users = "+PoolerStatsUser+",alice,bob") {
+			t.Errorf("%s's settings %q: want stats_users = %s,alice,bob", s.Name, got, PoolerStatsUser)
+		}
+	}
+	if got := CloudSQLPooler(6432, map[string]string{"stats_users": ""}).Env["CLOUDSQL_POOLER_SETTINGS"]; strings.Contains(got, "stats_users") {
+		t.Errorf("an empty stats_users is written: %q", got)
 	}
 }

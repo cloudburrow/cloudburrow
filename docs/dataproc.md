@@ -450,6 +450,28 @@ service must be on):
     `YARN ResourceManager` link. With RANGER, each ResourceManager loads
     Ranger's YARN plugin, auditing to `-m-0`'s Solr. The MapReduce
     JobHistory and YARN Timeline Servers run on `-m-0`.
+  - Job drivers on a High Availability cluster (#2296): a Jobs API job's
+    driver runs on a master, as on Google's clusters, whose High
+    Availability page says such jobs "will still be terminated on failure
+    of the master node that runs the corresponding job driver programs":
+    in the network of the first of `-m-0`, `-m-1` and `-m-2` that is
+    running (`spark.driver.host` is that master), so a job submitted while
+    `-m-0` is stopped runs on `-m-1`. When the driver's master stops, the
+    driver ends and the job is `ERROR` ("Driver received SIGTERM/SIGKILL
+    signal and exited with 137 code", the form of Dataproc's message for a
+    driver a signal ended; UNVERIFIED, re-read 2026-12-02:
+    <https://docs.cloud.google.com/dataproc/docs/support/troubleshoot-oom-errors>: Google documents the
+    termination, not the message). A restartable job
+    (`scheduling.maxFailuresPerHour`/`maxFailuresTotal`) is
+    `ATTEMPT_FAILURE` and runs again on a running master, and a job "without
+    a synchronous driver" (`spark.submit.deployMode=cluster` with
+    `spark.yarn.submit.waitAppCompletion=false`) is `DONE` once submitted,
+    its YARN application going on across the master's stop. Which master
+    Google's agent picks is not documented (UNVERIFIED,
+    re-read 2026-12-02: <https://docs.cloud.google.com/dataproc/docs/concepts/configuring-clusters/high-availability>). A job
+    placed on a driver node group runs on that node, and ends when it
+    stops; a standard cluster's drivers run in a container of their own on
+    the cluster's network (gaps.md).
   - Local SSDs (#2188), as [Google's local SSDs
     page](https://docs.cloud.google.com/dataproc/docs/concepts/compute/dataproc-local-ssds)
     has them: a node's `disk_config.num_local_ssds` (0 to 8;

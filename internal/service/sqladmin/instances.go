@@ -244,6 +244,11 @@ type created struct {
 	// scaling is set while a read pool's nodes are added or removed
 	// (#1524): it stays RUNNABLE, its other nodes serving.
 	scaling bool
+	// autoScaling is set, with scaling, while the autoscaler scales a
+	// read pool (#2345): "All other operations on the read pool and the
+	// primary instance are blocked until read pool autoscaling completes"
+	// (read-pool-autoscaling, read 2026-12-02; primaryBusyRefusal).
+	autoScaling bool
 	// repairing is set while a read pool's nodes are repaired (#2345,
 	// readpoolrepair2345.go): it stays RUNNABLE too.
 	repairing bool
@@ -1046,6 +1051,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	if err != nil {
 		return nil, err
 	}
+	if err := checkReconcilePSC(r); err != nil {
+		return nil, err
+	}
 	b, err := decodeInstance(r)
 	if err != nil {
 		return nil, err
@@ -1272,13 +1280,6 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	if next.Stopped() && next.MasterInstanceName != "" {
 		s.emu.Unlock()
 		return nil, replicaNeverErr()
-	}
-	if next.Regional() && next.External != nil && !c.spec.Regional() {
-		// A REGIONAL replica of a source representation instance (#2257)
-		// is created so and stays so; a REGIONAL read replica of a Cloud
-		// SQL instance (#1524) may be made so by a patch.
-		s.emu.Unlock()
-		return nil, regionalExternalReplicaErr()
 	}
 	// Turning high availability on adds the standby, and off removes it
 	// (#1408); either is a change the provisioner applies.
@@ -1644,6 +1645,15 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 		}
 	}
 	bc["kind"], bc["enabled"] = "sql#backupConfiguration", spec.BackupEnabled
+	// transactionalLogStorageState is output only (#1524): a MySQL or
+	// PostgreSQL instance with point-in-time recovery keeps its log on the
+	// server's volume beside its data (cmd/cloudburrow/sqlpitr.go), Cloud
+	// SQL's DISK; without it the state is unset ("PITR is disabled",
+	// configure-pitr, re-read 2026-12-02).
+	delete(bc, "transactionalLogStorageState")
+	if spec.PITREnabled() && !IsSQLServer(spec.DatabaseVersion) {
+		bc["transactionalLogStorageState"] = "DISK"
+	}
 	if _, ok := bc["transactionLogRetentionDays"]; !ok {
 		bc["transactionLogRetentionDays"] = transactionLogDays(spec)
 	}

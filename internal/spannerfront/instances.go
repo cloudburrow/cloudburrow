@@ -98,9 +98,27 @@ type Instances struct {
 	schedules map[string]*schedule
 	// roleStmts are each database's role statements (roles.go).
 	roleStmts map[string][]string
+	// sessionRoles are the database roles sessions were created with
+	// (creator_role), by session name (fgac.go, #2343).
+	sessionRoles map[string]string
 	// optimizers are each database's optimizer options and statistics
 	// packages (optimizer2369.go).
 	optimizers map[string]*dbOptimizer
+	// stats are the query, read and transaction statistics, txns the
+	// read-write transactions they follow, and schemas the schemas that
+	// name the columns a transaction reads (#2388, sysstats2388.go)
+	stats    *sysStats
+	txns     *txnTracker
+	schemaMu sync.Mutex
+	schemas  map[string]cachedPlanSchema
+	// leases are each database's placements' read_lease_regions, by
+	// placement name in lower case (placements2346.go).
+	leases map[string]map[string]string
+	// placeTxns are the read-write transactions' placement statements
+	// (placementdml2346.go); placementTables each database's placement
+	// tables, cached.
+	placeTxns       placementTxns
+	placementTables placementTableCache
 	// emuOpNames are the emulator's database operations, for listing.
 	emuOpNames []string
 	// configs are the custom instance configurations (configs.go), and
@@ -134,16 +152,26 @@ func New(emulator string) (*Instances, error) { return newWith(emulator) }
 // served through ServeHTTP: grpchttp's, so Stop waits for every call's
 // handler (#1804).
 func newWith(emulator string, opts ...grpc.ServerOption) (*Instances, error) {
-	conn, err := grpc.NewClient(emulator, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// the emulator's lock waits come back with its answers
+	// (sysstatslocks2388.go): read off every data call
+	var s *Instances
+	conn, err := grpc.NewClient(emulator, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			return s.lockUnary(ctx, method, req, reply, cc, invoker, opts...)
+		}),
+		grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+			return s.lockStream(ctx, desc, cc, method, streamer, opts...)
+		}))
 	if err != nil {
 		return nil, err
 	}
-	s := &Instances{emu: instancepb.NewInstanceAdminClient(conn), emuDB: databasepb.NewDatabaseAdminClient(conn),
+	s = &Instances{emu: instancepb.NewInstanceAdminClient(conn), emuDB: databasepb.NewDatabaseAdminClient(conn),
 		emuOps: longrunningpb.NewOperationsClient(conn), data: spannerpb.NewSpannerClient(conn), now: func() time.Time { return time.Now().UTC() },
 		changes: map[string]*change{}, ops: map[string]*longrunningpb.Operation{}, protected: map[string]bool{}, policies: map[string]*iampolicy.Stored{},
 		backups: map[string]*backup{}, restored: map[string]*databasepb.RestoreInfo{}, schedules: map[string]*schedule{},
-		roleStmts: map[string][]string{}, optimizers: map[string]*dbOptimizer{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
-		splitPoints: map[string][]*databasepb.SplitPoints{}, dbKeys: map[string]*dbKey{}}
+		roleStmts: map[string][]string{}, sessionRoles: map[string]string{}, optimizers: map[string]*dbOptimizer{}, leases: map[string]map[string]string{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
+		splitPoints: map[string][]*databasepb.SplitPoints{}, dbKeys: map[string]*dbKey{},
+		stats: newSysStats(), txns: newTxnTracker(), schemas: map[string]cachedPlanSchema{}}
 	s.grpc = grpchttp.NewServer(append([]grpc.ServerOption{grpc.ChainUnaryInterceptor(s.persistAfter)}, opts...)...)
 	instancepb.RegisterInstanceAdminServer(s.grpc, s)
 	databasepb.RegisterDatabaseAdminServer(s.grpc, databases{s: s})
@@ -184,13 +212,21 @@ func (s *Instances) Claims(r *http.Request) bool {
 		if r.URL.Path == getOperation || r.URL.Path == fetchCacheUpdate {
 			return true
 		}
-		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery") {
-			// For the query mode (querymode.go) and the optimizer hints
-			// (optimizer2369.go).
+		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery" ||
+			m == "Read" || m == "StreamingRead" || m == "BeginTransaction" || m == "Commit" || m == "Rollback") {
+			// For the query mode (querymode.go), the optimizer hints
+			// (sysstatsdata2388.go) and the placement table rules
+			// (placementdml2346.go): Read and StreamingRead for their
+			// inline begin too.
 			return true
 		}
+		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "CreateSession" || m == "BatchCreateSessions") {
+			// For the session's database role (fgac.go), once a database
+			// has a role: one without can have no session with a role.
+			return s.hasRoles() || s.hasDatabaseKeys()
+		}
 		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && keyedDataMethods[m] {
-			return s.hasDatabaseKeys()
+			return s.hasDatabaseKeys() || s.fgacOn()
 		}
 		if m, ok := strings.CutPrefix(r.URL.Path, databaseService); ok {
 			return databaseClaimed[m] || iamMethods[m]
@@ -198,7 +234,10 @@ func (s *Instances) Claims(r *http.Request) bool {
 		m, ok := strings.CutPrefix(r.URL.Path, instanceService)
 		return ok && (claimed[m] || iamMethods[m])
 	}
-	if claimsRESTQuery(r) || claimsRESTHinted(r) {
+	if r.URL.Path == SysStatsPath || claimsRESTQuery(r) || claimsRESTHinted(r) || claimsRESTData(r) || s.claimsRESTPlacement(r) {
+		return true
+	}
+	if s.claimsRESTFGAC(r) {
 		return true
 	}
 	if restDataDatabase(r) != "" {
@@ -244,12 +283,34 @@ func (s *Instances) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.grpc.ServeHTTP(w, r)
 		return
 	}
-	if restExecuteSQL.MatchString(r.URL.Path) && claimsRESTQuery(r) {
+	// a refused data call is refused before its body is read
+	if restDataDatabase(r) != "" && s.restDataRefusal(r) != nil {
+		s.serveRESTDataRefusal(w, r)
+		return
+	}
+	if restExecuteSQL.MatchString(r.URL.Path) && (claimsRESTQuery(r) || s.claimsRESTPlacement(r)) {
 		s.serveRESTQuery(w, r)
 		return
 	}
-	if claimsRESTHinted(r) {
+	if claimsRESTHinted(r) || s.claimsRESTPlacement(r) {
 		s.serveRESTHinted(w, r)
+		return
+	}
+	if r.URL.Path == SysStatsPath {
+		s.serveSysStats(w, r)
+		return
+	}
+	if s.claimsRESTFGAC(r) {
+		// a CMEK refusal first, as for any REST data call (cmekrest.go)
+		if s.restDataRefusal(r) != nil {
+			s.serveRESTDataRefusal(w, r)
+			return
+		}
+		s.serveRESTFGAC(w, r)
+		return
+	}
+	if claimsRESTData(r) {
+		s.serveRESTData(w, r)
 		return
 	}
 	if restDataDatabase(r) != "" {

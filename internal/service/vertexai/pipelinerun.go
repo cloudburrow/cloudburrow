@@ -208,6 +208,7 @@ type pipelineRun struct {
 	jobUUID  string
 	root     string // the pipeline root, no trailing slash
 	labels   map[string]string
+	started  time.Time // when the job started running
 	failFast bool
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -223,6 +224,18 @@ type pipelineRun struct {
 }
 
 func (r *pipelineRun) now() *timestamppb.Timestamp { return timestamppb.New(r.st.now()) }
+
+// systemLabels are the labels VERTEX_AI_PIPELINES_RUN_LABELS gives a
+// task: the run's billing ID label. Whether Google's variable holds more
+// (the run's own labels) is not documented (UNVERIFIED, re-read 2026-12-02:
+// https://docs.cloud.google.com/vertex-ai/docs/pipelines/gcpc-label-propagation); GCPC
+// merges a resource's own labels over these, so they are the system's.
+func (r *pipelineRun) systemLabels() map[string]string {
+	if id := r.labels[PipelineBillingLabel]; id != "" {
+		return map[string]string{PipelineBillingLabel: id}
+	}
+	return nil
+}
 
 func (r *pipelineRun) isStopped() bool {
 	select {
@@ -370,8 +383,9 @@ func (s *Server) runPipeline(ctx context.Context, e *pipelineEntry, k *kfpSpec, 
 		return
 	}
 	rootDetail, _ := r.newDetail(k.PipelineInfo.Name, k.PipelineInfo.Name, 0)
+	r.started = st.now()
 	st.setPipeline(e, func(j *aiplatformpb.PipelineJob) {
-		j.State, j.StartTime = aiplatformpb.PipelineState_PIPELINE_STATE_RUNNING, timestamppb.New(st.now())
+		j.State, j.StartTime = aiplatformpb.PipelineState_PIPELINE_STATE_RUNNING, timestamppb.New(r.started)
 	})
 	r.setState(rootDetail, aiplatformpb.PipelineTaskDetail_RUNNING, nil)
 	in := nodeIn{params: params, arts: rootArts}
@@ -1010,9 +1024,12 @@ func (r *pipelineRun) runResolver(d *aiplatformpb.PipelineTaskDetail, c kfpCompo
 
 // ---- containers
 
-// expandPlaceholders expands one command or arg: KFP's {{$...}}
-// placeholders, and the JSON {"Concat": [...]} and {"IfPresent": {...}}
-// placeholders, which may expand to no args or several.
+// expandArg expands one command or arg: KFP's {{$...}} placeholders, and
+// the JSON {"Concat": [...]} and {"IfPresent": {...}} placeholders, which
+// may expand to no args or several. An IfPresent's Then and Else are a
+// list or one element: kfp compiles IfPresentPlaceholder(then=Concat...)
+// inside a ConcatPlaceholder as "Then": {"Concat": [...]}, as GCPC's
+// ModelBatchPredictOp payload has it (#2387).
 func expandArg(a string, expand func(string) string, present func(string) bool) ([]string, error) {
 	t := strings.TrimSpace(a)
 	if !strings.HasPrefix(t, "{\"Concat\"") && !strings.HasPrefix(t, "{\"IfPresent\"") {
@@ -1021,10 +1038,20 @@ func expandArg(a string, expand func(string) string, present func(string) bool) 
 	var p struct {
 		Concat    []json.RawMessage `json:"Concat"`
 		IfPresent *struct {
-			InputName string            `json:"InputName"`
-			Then      []json.RawMessage `json:"Then"`
-			Else      []json.RawMessage `json:"Else"`
+			InputName string          `json:"InputName"`
+			Then      json.RawMessage `json:"Then"`
+			Else      json.RawMessage `json:"Else"`
 		} `json:"IfPresent"`
+	}
+	elements := func(raw json.RawMessage) []json.RawMessage {
+		if len(raw) == 0 || string(raw) == "null" {
+			return nil
+		}
+		var list []json.RawMessage
+		if json.Unmarshal(raw, &list) == nil {
+			return list
+		}
+		return []json.RawMessage{raw}
 	}
 	if err := json.Unmarshal([]byte(t), &p); err != nil {
 		return []string{expand(a)}, nil
@@ -1046,9 +1073,9 @@ func expandArg(a string, expand func(string) string, present func(string) bool) 
 	}
 	if p.IfPresent != nil {
 		if present(p.IfPresent.InputName) {
-			return sub(p.IfPresent.Then)
+			return sub(elements(p.IfPresent.Then))
 		}
-		return sub(p.IfPresent.Else)
+		return sub(elements(p.IfPresent.Else))
 	}
 	parts, err := sub(p.Concat)
 	if err != nil {
@@ -1242,6 +1269,12 @@ func (r *pipelineRun) runContainer(name string, c kfpComponent, ex *kfpContainer
 		return nil, substErr
 	}
 	envVars := map[string]string{"CLOUD_ML_PROJECT_ID": r.project, "GOOGLE_CLOUD_PROJECT": r.project, "NO_GCE_CHECK": "True"}
+	// The run's system labels, which a component adds to the resources it
+	// creates (#2362).
+	if sl := r.systemLabels(); len(sl) > 0 {
+		b, _ := json.Marshal(sl)
+		envVars[pipelineRunLabelsEnv] = string(b)
+	}
 	for _, e := range ex.Env {
 		envVars[e.Name] = expand(e.Value)
 	}
@@ -1255,7 +1288,7 @@ func (r *pipelineRun) runContainer(name string, c kfpComponent, ex *kfpContainer
 	runCtx, cancel := context.WithTimeout(r.ctx, maxTaskRunTime)
 	if mod := gcpcLauncher(ex.Image, cmd); mod != "" {
 		// Google Cloud Pipeline Components' launchers run here (gcpc.go).
-		err = r.runGCPC(runCtx, mod, args, outDir, execInput, ins)
+		err = r.runGCPC(runCtx, mod, append(gcpcCommandArgs(cmd), args...), outDir, execInput, ins)
 	} else {
 		err = r.runner.RunContainer(runCtx, PipelineContainer{Key: r.jobID + "-" + name + "-" + taskUUID[:8], Image: ex.Image, Command: cmd, Args: args,
 			Env: envVars, Mounts: map[string]string{"/gcs": gcsDir, "/cb-outputs": outDir}, Labels: labels})

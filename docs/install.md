@@ -270,6 +270,45 @@ make build
 ./bin/cloudburrow up
 ```
 
+`make build` embeds CloudBurrow's patched Spanner emulator (#2029): it fetches the build
+[`third_party/spanner-emulator/prebuilt.json`](../third_party/spanner-emulator/prebuilt.json) pins
+for the Docker server's architecture from this repository's GitHub release, checks its SHA-256, and
+writes it to `internal/spannerimage/bin/spanner-emulator-<version>-linux-<arch>.tar.gz`
+(`make spanner-emulator`, [`scripts/spanner-emulator-ensure.sh`](../scripts/spanner-emulator-ensure.sh),
+#2392). The download needs [`gh`](https://cli.github.com/) signed in to GitHub, `jq` and `tar`; the
+archive is about 50 MB and is fetched once. When it cannot be fetched, `make build` fails and prints
+the command to run:
+
+```sh
+sh scripts/spanner-emulator-fetch.sh -arch arm64 -repo cloudburrow/cloudburrow   # or -arch amd64
+```
+
+`make build SPANNER_EMULATOR=optional` builds without it on purpose: that CLI's `up` runs Google's
+stock emulator image and says so (see [The Spanner emulator is stock](#the-spanner-emulator-is-stock)).
+`SPANNER_ARCH=amd64` fetches another architecture's build. In GitHub Actions the default is
+`optional`, since the workflows put the archive in place themselves or run without it.
+
+### The Spanner emulator is stock
+
+Google's stock Spanner emulator returns a GQL `RETURN ... ORDER BY` out of order, refuses
+`PROPERTY_EXISTS`, `COUNT` of a group variable and `ANY CHEAPEST`, and has none of CloudBurrow's
+other emulator patches (PostgreSQL placements and roles, placement routing, graphs in named
+schemas), so those fail with the emulator's own errors. A CLI runs it only when it embeds no
+patched build for the node's architecture: a plain `go build` or `go install`, or `make build
+SPANNER_EMULATOR=optional`. It is never silent (#2392):
+
+- `up` warns, naming the missing archive and the fetch command, in its output and again after its
+  startup summary; `up --detach` prints the warning on the terminal that waited for it.
+- `cloudburrow status` lists the emulator builds under `emulators`: `spanner  STOCK (Google's
+  gcr.io/cloud-spanner-emulator/emulator@sha256:…)`, with why and the fetch command, or `patched
+  1.5.58-cb.<hash>`. `status --format json` has the same in `emulators` (`"build": "stock"` or
+  `"patched"`).
+- The console's Instance page (`/instance`) has an **Emulator builds** card that says the same.
+- `cloudburrow doctor`'s `embedded spanner` row warns (it does not block).
+
+To fix it, run the fetch command above in the checkout, rebuild, and restart the instance
+(`cloudburrow stop`, then `up`), or install a release, which always embeds both architectures.
+
 ## Before the first run
 
 ```sh
@@ -308,7 +347,10 @@ builds from goccy/bigquery-emulator's source with patches (#1061,
 enabled and no build for the node, the row fails and `up` refuses before it creates a cluster; `make
 build` (or `make bigquery-binaries` before `go build`) and releases embed both architectures. The
 two emulator builds make a CLI about 86 MB larger (compressed; 44.1 MB for linux/amd64 and 41.7 MB
-for linux/arm64, dependencies.json `bigqueryEmulator.measured`).
+for linux/arm64, dependencies.json `bigqueryEmulator.measured`). Its `embedded spanner` row says
+whether the CLI embeds CloudBurrow's patched Spanner emulator for the node (#2392); without one it
+warns rather than fails, because `up` then runs Google's stock emulator, and names the fetch command
+([The Spanner emulator is stock](#the-spanner-emulator-is-stock)).
 
 | Level | Meaning |
 |---|---|
@@ -460,6 +502,7 @@ Bigtable, like the others, starts from its pinned image with no network access (
 | `cloudburrow seed <file>` | Create the resources in a seed document in the running `up` |
 | `cloudburrow events` | Print the running `up`'s recent admin events |
 | `cloudburrow delete` | Destroy the cluster |
+| `cloudburrow onprem` | List, create (`apply -f site.json`), show and delete the on-premises sites Cloud VPN tunnels reach, each a router and hosts on this machine ([compute.md](compute.md#on-premises-sites)) |
 | `cloudburrow cloud` | Run the compute on a VM in your own AWS or Azure account: `connect`, `create`, `status`, `scale`, `start`, `stop`, `delete`, `resources`, `disconnect` ([byoc.md](byoc.md)) |
 | `cloudburrow gc` | List, and with `--yes` remove, the Docker images and volumes past CloudBurrow builds left ([configuration.md](configuration.md#docker-images-and-volumes)) |
 | `cloudburrow storage-server` | Run the builtin Cloud Storage server alone, without a cluster |

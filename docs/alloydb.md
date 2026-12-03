@@ -4,13 +4,14 @@
 (default `9063`), gRPC and JSON on one port, for v1, v1beta and v1alpha (#2191). Its clusters'
 instances are PostgreSQL servers in the instance's cluster, and the AlloyDB connectors (the Go,
 Java and Python connectors and the AlloyDB Auth Proxy) reach them through the connectors'
-server-side proxy on port 5433. `env` exports:
+server-side proxy on port 5433 (`--alloydb-connector` moves it; with `--port-base` it is at the
+base + 85, #2386). `env` exports:
 
 | Variable | For |
 |---|---|
 | `CLOUDBURROW_ALLOYDB_ENDPOINT` | the client libraries' `WithEndpoint` (`http://` + it for REST), and the connectors' admin API endpoint |
 | `CLOUDSDK_API_ENDPOINT_OVERRIDES_ALLOYDB` | `gcloud alloydb` |
-| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when the connectors' listener is not on port 5433 (`--alloydb-connector` named another port, the instance has a port range, or another instance holds 5433): its address, for a dialer that redirects |
+| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when the connectors' listener is not on port 5433 (`--alloydb-connector` named another port, the instance has a port base or port range, or another instance holds 5433): its address, for a dialer that redirects |
 | `CLOUDBURROW_ALLOYDB_TLS_ENDPOINT` | the same API over TLS, for the Java and Python connectors, which open only TLS channels |
 | `CLOUDBURROW_ALLOYDB_CA_FILE` | the certificate authority of the TLS endpoint and of the clusters' servers, PEM |
 
@@ -59,8 +60,9 @@ one of two engines (#2207):
   flags (`google_columnar_engine.*`, `google_db_advisor.enabled`, `google_ml_integration.*`) take
   effect as Omni's settings. Its container's shared memory is sized for the columnar engine's store
   (`google_columnar_engine.memory_size_in_mb`, 1024 MB by default, plus 256 MB), and it asks for the
-  2 GB of memory Google's requirements name. Calling remote models needs network access and
-  credentials this instance does not give the server.
+  2 GB of memory Google's requirements name. Its `google_ml_integration`'s Vertex AI calls go to
+  CloudBurrow's model relay, never to Google, and are counted
+  ([below](#on-the-alloydb-omni-engine-2290)).
 
 ### Accepting the terms
 
@@ -662,6 +664,30 @@ the prewarming worker with `autoprewarm_start_worker()`, so every server preload
 `autoprewarm_start_worker()` answers "autoprewarm is disabled". UNVERIFIED (re-read 2026-12-02 at
 docs.cloud.google.com/alloydb/docs/reference/extensions): how AlloyDB itself keeps it off.
 
+**auto_explain (round 5).** The page lists `auto_explain` 1.0: "Before you can use the LOAD
+command to enable this extension, you must first set the database flag
+`alloydb.enable_auto_explain` to the value on", or a member of alloydbsuperuser can `LOAD
+'auto_explain'` "for one session" (re-read 2026-12-02). The flags page says the flag "Controls the
+availability of the auto_explain extension" and restarts the instance, and lists twelve
+`auto_explain.*` flags that do not: `log_analyze`, `log_buffers`, `log_format`, `log_level`,
+`log_min_duration`, `log_nested_statements`, `log_settings`, `log_timing`, `log_triggers`,
+`log_verbose`, `log_wal` and `sample_rate`, with PostgreSQL's types and bounds (the page gives
+none). With `alloydb.enable_auto_explain` on, the server preloads `auto_explain`; the instance's
+`auto_explain.*` flags are its settings, and the plans it logs go to `postgres.log` as the server
+writes them. With the flag off, they apply in a member's session that loads it.
+Query insights' plans used to come from `auto_explain` itself, with its settings fixed on the
+server's command line (#2253, #2261), which would have overridden your flags. The extensions image
+now builds that instrument as a library of its own, `alloydb_insights_explain`: PostgreSQL's
+`contrib/auto_explain/auto_explain.c` of the server's release (14.24, 15.19, 16.15, 17.11, 18.6,
+pinned by SHA256), with its settings named `alloydb_insights_explain.*` and its log line "insights
+plan:", which the collector reads and never sends to Cloud Logging. A server older CloudBurrow
+releases started has `auto_explain.log_min_duration` and `sample_rate` in its
+`postgresql.auto.conf`; the collector resets them once. An Omni server
+([the engine](#the-engine-postgresql-or-alloydb-omni)) keeps Query insights on Omni's own
+`auto_explain`. UNVERIFIED (re-read 2026-12-02 at docs.cloud.google.com/alloydb/docs/reference/database-flags):
+whether AlloyDB itself preloads `auto_explain` for the flag or loads it in every session, and the
+flags' types and bounds, which Google does not give.
+
 Not built: `oracle_fdw` 1.2 unless you accept Oracle Instant Client's terms
 ([below](#oracle_fdw-on-your-acceptance-of-oracle-instant-clients-terms-2316)); otherwise
 `CREATE EXTENSION oracle_fdw` answers that it is not available. AlloyDB's own extensions
@@ -976,10 +1002,72 @@ the token savings estimate (four characters a token of the prompt the LLM would 
 `ai.forecast`'s output columns (BigQuery's `AI.FORECAST`'s), its request (Model Garden's TimesFM
 container's `{"input", "horizon"}` instance), its interval from the deciles and its timestamps' step.
 
-Not built yet (docs/gaps.md): counting
-calls on the Omni engine (#2290), whose image has Google's own extension, which calls Google and
-not the gateway: Omni runs only under the end user's acceptance of Google's terms and never in
-tests, so nothing there could be verified, and nothing was built.
+### On the AlloyDB Omni engine (#2290)
+
+An Omni server runs Google's own `google_ml_integration`, which does not call the model gateway:
+with `omni_enable_ml_agent_process` on, its ML agent signs in with the service account key that
+`omni_google_cloud_private_key_file_path` names and calls Vertex AI (Google's steps, re-read
+2026-12-02: <https://docs.cloud.google.com/alloydb/omni/containers/current/docs/install-with-alloydb-ai>).
+CloudBurrow gives each Omni server what those steps give it, pointed at a relay in the CloudBurrow
+process instead of Google:
+
+- a service account key of its own, `<server>@<project>.iam.gserviceaccount.com`, a 2048-bit RSA
+  key in the IAM API's key file format, which only the relay accepts: kept in the instance's
+  `alloydb-ml-keys/<server>.json` (0600; `env` names the directory as
+  `CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR`), and written into the server's container at
+  `/etc/cloudburrow-ml/private-key.json`, owned by `postgres` with mode 600, by an init container of
+  Omni's image, before the server starts. Every server has one, whichever its engine, so a node's
+  calls are told apart; only an Omni server is given it, and it goes when the server does;
+- `-c omni_enable_ml_agent_process=on -c omni_google_cloud_private_key_file_path=...`;
+- `/etc/hosts` entries sending `oauth2.googleapis.com`, `discoveryengine.googleapis.com`,
+  `aiplatform.googleapis.com` and every region's `REGION-aiplatform.googleapis.com` to the relay's
+  Service, `cloudburrow-host-alloydb-googleapis`, at port 443 (a Service of its own: the
+  `cloudburrow-host` Service's 443 is Managed Kafka Connect's relay);
+- the AlloyDB CA (`CLOUDBURROW_ALLOYDB_CA_FILE`), which signs the relay's certificates, as
+  `/etc/cloudburrow-ml/ca.pem`, named by `SSL_CERT_FILE`, `CURL_CA_BUNDLE` and
+  `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`.
+
+The relay (`CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT` on this machine; TLS only, the name sent as SNI,
+any other name refused at the handshake):
+
+- answers the key's JWT-bearer grant at `oauth2.googleapis.com/token` (audience the key's
+  `token_uri`, at most an hour, signed by the key) with an hour's access token, and Google's errors
+  (`invalid_grant`, `unsupported_grant_type`, `invalid_scope`) otherwise; it takes the key's
+  self-signed JWT in place of a token, as Google's APIs do;
+- serves a Vertex AI call that carries one from the instance's local Agent Platform endpoint, as the
+  gateway serves the PostgreSQL engine's Vertex AI URLs: REST and gRPC (`PredictionService`) alike,
+  the same answer the official client gets there, a model the endpoint does not serve its
+  `NOT_FOUND`, generation under `v1beta1` for REST; with no local endpoint, `UNAVAILABLE` and
+  nothing sent;
+- refuses a call without a token, or with one it did not issue, as Google's front end does
+  (`UNAUTHENTICATED`, 401), and a request with an `Origin` (403);
+- answers the Discovery Engine ranking API (the semantic rankers) `UNIMPLEMENTED` (501): it is not
+  served locally, and CloudBurrow never calls Google;
+- counts each call it sends as the server's `node/mlintegration/model_call_count` (`provider`
+  `google`, `model_qualified_name` the model's ID or `endpoints/ID`, `model_type` a pre-registered
+  model's, else the call's: generation `llm`, `:rank` `reranking`, an embedding model's
+  `text_embedding` or `multimodal_embedding`, else `generic`), and its failure as
+  `model_error_count`, a gRPC status by its HTTP code (`RESOURCE_EXHAUSTED` is `ERROR_QUOTA`).
+
+`TestAlloyDBOmniModelRelay2290` (the alloydbai shard) checks the relay with the official Go clients
+standing in for Omni's agent, as no test runs Omni: a primary's key file, read by
+`golang.org/x/oauth2/google`, gets a token from the relay; the official Vertex AI client embeds
+(the local endpoint's vector, unchanged) and generates through it over gRPC, a self-signed JWT
+embeds over REST, a call without a token is `UNAUTHENTICATED`; Cloud Monitoring's client reads the
+calls and the `NOT_FOUND` as the node's series; and the server's pod reaches the relay's Service at
+443. `TestOmniRelayServesTheOfficialClients2290` checks the same against a stand-in endpoint, and
+the error counts.
+
+UNVERIFIED (re-read 2026-12-02; Google's Omni pages above, re-read 2026-12-02, do not say, and no test runs
+Omni, whose terms only the end user accepts): that Omni's ML agent reads the key from that path with
+the settings on the command line, trusts the CA through those variables, dials these names at port
+443 and sends these requests (REST or gRPC, `v1` or `v1beta1`) to them; and the `model_type` and
+`model_qualified_name` values it would label a call with.
+
+Not counted on Omni (docs/gaps.md, #2290): what Google's extension reports only inside the server
+(`prediction_function_call_count`, `prediction_function_latencies`, `registered_models`, and #2286's
+auto embeddings and optimized functions series), and calls of other providers' models (`custom`,
+`open_ai`, `anthropic`, `hugging_face`), which Omni's extension sends to their URLs itself.
 
 ## Managed connection pooling
 
@@ -990,10 +1078,68 @@ Proxy are pooled too, in a pool of their own. Google's pooling flags (`pool_mode
 `max_pool_size`, `min_pool_size`, `max_client_connections`, `client_connection_idle_timeout`,
 `server_connection_idle_timeout`, `query_wait_timeout`, `max_prepared_statements`,
 `ignore_startup_parameters`, `server_lifetime`, `stats_users`) are checked against Google's
-ranges and become PgBouncer's settings; `pooler_count` is the machine's vCPUs / 4, at least one.
+ranges and become PgBouncer's settings; `pooler_count` is the poolers running on the instance, one
+a serving node (a primary's active node, each node of a read pool; #2386).
 Changing the configuration restarts the instance. A secondary instance is not pooled.
 
+Its metrics (#2261), as Google's "Monitor managed connection pooling" lists them (docs re-read
+2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), on the
+`alloydb.googleapis.com/Database` resource, each GAUGE labelled with its `pooler`, and seen in
+Metrics explorer: `database/conn_pool/client_connections` (`status` `ACTIVE`, `WAITING`: PgBouncer's
+`SHOW POOLS` `cl_active` and `cl_waiting`, summed over the database's pools),
+`server_connections` (`ACTIVE`, `IDLE`: `sv_active`, and `sv_idle` plus `sv_used`), `num_pools`
+(the database's rows in `SHOW POOLS`, a pool a user) and `client_connections_avg_wait_time`
+(`SHOW STATS` `avg_wait_time`, microseconds, over PgBouncer's last 60-second stats period). Each
+node runs two poolers, the direct clients' and the connectors' and Auth Proxy's, with Google's
+pooler IDs (#2386): node `i`'s are `i+1` and `authproxy_pooler{i+1}`, each the `pooler` label of
+its series; a database appears once a client has used it through that pooler.
+UNVERIFIED (re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), because Google does not show them: the Auth Proxy pooler's
+`pooler` label (its statistics database's ID here) and the case of the `status` values (Google's
+descriptions list them in capitals).
+
+### The statistics console (#2386)
+
+As Google's "Monitor managed connection pooling" describes it (re-read 2026-12-02:
+<https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), each pooler
+keeps its figures in a database of its own: `alloydb_mcp_stats_{pooler_id}` on port 6432, the IDs
+running from `1` to `pooler_count`, and `alloydb_mcp_stats_authproxy_pooler1` for the Auth Proxy
+pooler, reached only through the Auth Proxy or the connectors. No user may read them until the
+`stats_users` flag lists it (gcloud's `--connection-pooling-stats-users`; the console's Edit
+instance has Connection pooling stats users); a listed user signs in with its own password and runs
+PgBouncer's `SHOW` commands, `SHOW STATS`, `SHOW POOLS`, `SHOW CLIENTS` and the rest of PgBouncer's
+list, over the simple query protocol, as with psql:
+
+```sh
+psql "host=127.0.0.2 port=6432 user=statsreader dbname=alloydb_mcp_stats_1 sslmode=require" -c 'SHOW POOLS;'
+```
+
+Each pooler here is PgBouncer, whose console is its database `pgbouncer`, and `stats_users` is its
+`stats_users`. A sign-in to a statistics database reaches that pooler's console whichever node the
+connection landed on (node `i`'s for ID `i+1`), and the console's rows name the database as the
+client did. A user `stats_users` does not list is refused with PgBouncer's `not allowed` (SQLSTATE
+08P01) once its password is checked (a wrong password is PgBouncer's `SASL authentication failed`,
+08P01, against a SCRAM secret), and a command a stats user may not run (`RELOAD`, `PAUSE`,
+`SHOW FDS` and PgBouncer's other admin commands) with `admin access needed`. Another pooler's or
+the other side's statistics database is not a console: the sign-in goes on to the server, which
+answers `database "…" does not exist` (3D000), as does `pgbouncer`, PgBouncer's own name. Verified
+by `TestAlloyDBPoolerStatsConsole2386` (the official Go client and connector, and pgx) and
+`TestAlloyDBPoolerStatsUsersThroughThePage2386` (browser).
+UNVERIFIED (re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>): Google documents no error of the console, so these are
+PgBouncer's; how many poolers Google runs on a node. A client's address in `SHOW CLIENTS` is the
+pooler's port-forward's here, not the client's, and a database named `pgbouncer` cannot be
+reached through a pooler.
+
 ## Connecting
+
+The connectors' server-side proxy listens on `<bind address>:5433`, the port every AlloyDB
+connector and the Auth Proxy dial. With `--port-base` it moves with the instance's other ports, to
+the base + 85, and `--alloydb-connector host:port` puts it anywhere (#2386,
+[configuration.md](configuration.md)): two instances on one machine then do not collide. At any
+port but 5433, `env` exports `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT`, and the application redirects
+the connectors' dial to it (the Go connector's `WithDialFunc`), as Cloud SQL's connectors do with
+`--cloudsql-connector`; on Linux `--alloydb-connector 127.0.0.2:5433` needs no redirect. Verified
+by `TestEnvReportsTheAlloyDBConnector`, `TestAlloyDBConnectorAddress`, and the compat suite run
+against an instance whose listener `--alloydb-connector` moved.
 
 `GetConnectionInfo` gives every instance this host's address (or none, with its PSC DNS name, in a
 Private Service Connect cluster), and `GenerateClientCertificate` signs the connector's key with
@@ -1157,7 +1303,8 @@ chosen instance, with Google's Database and User filters. Its Edit sets `query_i
 Each PostgreSQL server CloudBurrow runs for an instance (not an Omni one) starts with
 `logging_collector` writing csvlog files it rotates every minute, `log_min_duration_statement=0`,
 `compute_query_id=on`, and `auto_explain` (JSON, with ANALYZE and BUFFERS) preloaded beside
-`pg_stat_statements`. Every second CloudBurrow, as the cluster's management role, with its own
+`pg_stat_statements`: on the extensions image its copy `alloydb_insights_explain`, so your own
+`auto_explain` and its flags stay yours ([auto_explain](#the-pages-other-extensions-contrib-versions-and-alloydbsuperuser-2311), #2311 round 5). Every second CloudBurrow, as the cluster's management role, with its own
 session's logging off:
 
 - samples `pg_stat_activity`: each client backend's wait event while it is active, as
@@ -1174,8 +1321,9 @@ session's logging off:
   `log_min_duration_statement` would log it, is written to Cloud Logging as `projects/P/logs/alloydb.googleapis.com%2Fpostgres.log` on the
   `alloydb.googleapis.com/Instance` resource, which System insights' Log errors counts (severity
   ERROR and above, the last day) and opens in Logs Explorer;
-- has auto_explain log every top-level execution's plan (`auto_explain.sample_rate` 1 and
-  `log_min_duration` 0, with `ALTER SYSTEM` and a reload, #2261): each execution's rows (the top
+- has auto_explain (`alloydb_insights_explain` on the extensions image) log every top-level
+  execution's plan (`sample_rate` 1 and `log_min_duration` 0, with `ALTER SYSTEM` and a reload,
+  #2261): each execution's rows (the top
   node's, or for an INSERT, UPDATE, DELETE or MERGE without RETURNING the rows it wrote: ON
   CONFLICT's and MERGE's tuples, else its subplan's rows), its shared blocks hit and read and its
   IO read and write time (with the instance's `track_io_timing` flag on, as PostgreSQL counts it),
@@ -1221,7 +1369,8 @@ labelled with the secondary's project, location, cluster and instance, its `appl
 a STRING gauge of its cluster's `database_version`, and `instance/postgres/average_connections`,
 its connections over its serving nodes; each node has `node/postgres/written_tuples_count`.
 Transparent query forwarding's `node/postgres/workload/distributed/tqf_query_count` is
-[its own section's](#transparent-query-forwarding-2354).
+[its own section's](#transparent-query-forwarding-2354), and managed connection pooling's
+`database/conn_pool/*` [its](#managed-connection-pooling).
 
 ## Advanced query insights (#2353)
 
@@ -1247,14 +1396,30 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
   PostgreSQL 18 instance, which does not restart, takes a new length at its next restart:
   PostgreSQL itself only reads it at start; until then the texts shown are cut to the length.
 - **What they change.** While on, they replace standard Query insights' query length, plan
-  sampling and application tags (`query_insights_config`'s are kept, and used again once off).
+  sampling and application tags (`query_insights_config`'s are kept, and used again once off),
+  and, when it is set, v1beta's `track_client_address` decides whether each execution's client
+  address is recorded ("Enable to track client IP addresses and analyze that data"); unset, Store
+  client IP addresses stays `query_insights_config.record_client_address`'s. The console's Store
+  client IP addresses sets both. v1beta's `track_client_address` and
+  `assistive_experiences_enabled` are kept (v1 has neither: they travel as v1's unknown fields
+  and are saved beside the instance), each settable by its own update mask path
+  (`observability_config.track_client_address`); `assistive_experiences_enabled` ("enables
+  assistive experiences to collect enhanced telemetry for monitoring and troubleshooting", Gemini
+  Cloud Assist's) has no effect: Google's hosted model is never called.
   Query texts lose their comments unless Store query comments is on; constants are shown as
   `$n`. Wait event analysis off leaves wait events out of the load. The standard Query insights
   metrics are still published; Google documents no Cloud Monitoring metric of advanced query
   insights' own, and none is published.
 - **Dashboard.** The telemetry collector's one-second `pg_stat_activity` samples (#2253) are
-  kept per minute for the last hour by database, user, query, wait event type and wait event (CPU
-  when a backend waits on nothing), each sample one second of load. Query insights' view of the
+  kept by database, user, query, wait event type and wait event (CPU when a backend waits on
+  nothing), each sample one second of load: per minute for the last day and per hour for the last
+  30 days. The dashboard's Time range is 1 hour (the default), 6 hours, 1 day, 7 days or 30 days
+  (Google's page names "1 or 6 hours, or a custom time"; the other entries and the chart's steps,
+  1, 5 and 15 minutes over the minutes, 1 and 6 hours over the hours, are CloudBurrow's,
+  UNVERIFIED, re-read 2026-12-02 at docs.cloud.google.com/alloydb/docs/using-advanced-query-insights), or a Custom range: its
+  Start and End (the viewer's time zone), held within the 30 days kept and now, the step by its
+  span and the hours read when it reaches back past a day. The choice is kept in the address
+  (`sfilter.qi-<instance>-range`, `custom:START/END` in UTC for a custom one) for every tab. Query insights' view of the
   instance becomes Google's Database load chart by Query, Wait event type, Wait event, Database
   or User (the top ten, or the top nine and Others when there are more, beside CPU capacity) and
   its Top dimensions by database load table with Google's columns for each (Queries: Avg Exec
@@ -1275,14 +1440,19 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
   own connections (its admin user and its insights sampler) are not listed and cannot be
   terminated.
 - **Tools.** gcloud's `alloydb instances update --[no-]observability-config-enabled` and its
-  `--observability-config-*` flags; Terraform's `observability_config` block, which only
+  `--observability-config-*` flags, and `gcloud beta`'s `--observability-config-track-client-address`
+  and `--observability-config-assistive-experiences-enabled`; Terraform's `observability_config` block, which only
   `hashicorp/google-beta` has, which `cloudburrow terraform` points at v1beta, google-beta's own base
   path (v1's JSON refuses v1beta's fields), as it points google at v1
   (`TestTerraformAlloyDBObservability2353`).
 
-Not built: the Edit dialog's Enable index advisor (AlloyDB's index advisor, with
-`google_db_advisor`, #2317), v1beta's `track_client_address` and `assistive_experiences_enabled`
-(kept as given through v1beta, but acted on by nothing), and dashboard ranges longer than the last hour.
+Query insights' Edit also has Google's Enable index advisor ("Surface index creation
+recommendations on a cluster's query insights page"), with Enable recommendations and the refresh
+frequency (#2317 round 3): the API has no field of its own for it, so the Edit sets its database
+flags, `google_db_advisor.enabled`, `google_db_advisor.enable_auto_advisor` and
+`google_db_advisor.auto_advisor_schedule`, which `UpdateInstance`'s `database_flags`, gcloud's
+`--database-flags` and Terraform's `database_flags` set as well (see AlloyDB's own extensions
+above).
 
 ## Transparent query forwarding (#2354)
 
@@ -1310,8 +1480,13 @@ does the forwarding inside PostgreSQL:
   query's cost, so index lookups stay on the primary. Inside a transaction block ("limited
   support") only a `READ COMMITTED` transaction that has written nothing yet forwards. Only the
   simple query protocol's queries are forwarded (a prepared or extended-protocol statement runs on
-  the primary), and only a built-in user's: an IAM user's sessions through the connectors are
-  marked and not forwarded ("IAM-based authentication isn't supported").
+  the primary), and only a built-in user's ("IAM-based authentication isn't supported"): each IAM
+  user's role carries `cloudburrow.iam_authenticated = on` as its own setting (`ALTER ROLE ...
+  SET`, when the user is created, when a primary's roles are set up, and by the collector for a
+  role made before), so its sessions are never forwarded however they sign in, through the
+  connectors, the managed connection pooler (PgBouncer signs in to the server as the client's
+  role) or AlloyDB Studio. The setting is superuser-only: the role cannot `SET` it off (42501).
+  It shows in `pg_db_role_setting`, which Google's servers would not have.
 - **EXPLAIN.** An eligible query's plan, with the setting on, ends with `Query Forwarding:
   Eligible. (overhead=1250.02)`; an ineligible one's has no such line. The overhead is 1250 plus
   two `cpu_tuple_cost` a row returned, and a query is eligible when it is at most a tenth of the
@@ -1333,7 +1508,8 @@ does the forwarding inside PostgreSQL:
   resource (`TestAlloyDBQueryForwardingThroughThePage2354`).
 
 `TestAlloyDBQueryForwarding2354` (alloydbmetrics shard) checks all of it through the official
-AlloyDB and Cloud Monitoring clients and the Go connector, on PostgreSQL 17.
+AlloyDB and Cloud Monitoring clients and the Go connector, on PostgreSQL 17, an IAM user's
+sessions through the connector and through the managed connection pooler included.
 
 ## Customer-managed encryption keys (#2313)
 

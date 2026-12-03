@@ -43,6 +43,9 @@ type managedKafkaService struct {
 	requests  func(rest.Request)
 	// wrapJSON wraps the JSON API (IAM enforcement); nil is none.
 	wrapJSON func(http.Handler) http.Handler
+	// registryCheck checks the schema registry's JSON calls as interpose
+	// checks gRPC's (IAM enforcement); nil is none.
+	registryCheck grpc.UnaryServerInterceptor
 	// creds are the instance's credentials, whose access tokens the
 	// front accepts.
 	creds *metadata.Credentials
@@ -79,13 +82,15 @@ type managedKafkaService struct {
 	relay  *managedkafka.APIRelay
 	prov   *managedKafkaProvisioner
 	cancel context.CancelFunc
+	// net are the clusters' addresses in their subnets (managedkafkanet.go).
+	net *kafkaNet
 }
 
 func newManagedKafkaService(cfg config.Config) *managedKafkaService {
 	if !managedKafkaEnabled(cfg) {
 		return nil
 	}
-	return &managedKafkaService{cfg: cfg}
+	return &managedKafkaService{cfg: cfg, net: newKafkaNet(managedKafkaNetPath(cfg.InstanceDir(), cfg.Mode == config.ModePersistent))}
 }
 
 // managedKafkaEnabled is whether `up` binds the Managed Service for Apache
@@ -130,7 +135,7 @@ func (s *managedKafkaService) MTLSAddr() string {
 // #2358 round 3) to the instance's Cloud Logging, on the cluster's
 // monitored resource, managedkafka.googleapis.com/Cluster. The log's name
 // is UNVERIFIED: Google names the messages, not the log (docs
-// re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS).
+// re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS).
 func (s *managedKafkaService) writeLog(cluster, severity, message string) {
 	if s.platformLog == nil {
 		return
@@ -189,10 +194,7 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	s.prov.host = s.host
 	managedkafka.InternalNamespace = s.cfg.Cluster.Namespace
 	// A public cluster's external address is the front's (#2358 round 4).
-	managedkafka.External = s.cfg.BindAddress
-	if ip := net.ParseIP(s.cfg.BindAddress); ip == nil || ip.IsUnspecified() {
-		managedkafka.External = "127.0.0.1"
-	}
+	managedkafka.External = managedKafkaExternal(s.cfg)
 	opts := managedkafka.Options{Provisioner: s.prov, ConnectProvisioner: s.prov, Secrets: s.secrets, State: state,
 		Logf: s.logf, Log: s.writeLog}
 	if s.sqladmin != nil {
@@ -228,6 +230,22 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 				return "", apierror.NotFound("The subnetwork %s was not found", subnet)
 			}
 			return network, nil
+		}
+		opts.SubnetRange = func(subnet string) (string, bool) {
+			api := s.compute()
+			if api == nil {
+				return "", false
+			}
+			p := strings.Split(subnet, "/")
+			if len(p) != 6 {
+				return "", false
+			}
+			for _, si := range api.ListSubnetworks(p[1]) {
+				if si.Name == subnet {
+					return si.IPCIDRRange, si.IPCIDRRange != ""
+				}
+			}
+			return "", false
 		}
 	}
 	api, err := managedkafka.NewServer(opts)
@@ -272,6 +290,9 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	}
 	s.relay = relay
 	api.Restore()
+	if s.compute != nil {
+		go s.netLoop(bg)
+	}
 	go func() {
 		if s.prov.waitCluster(bg) {
 			s.prov.tidy(bg, append(api.Servers(), api.ConnectServers()...))
@@ -285,7 +306,11 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	for _, i := range s.interpose {
 		s.server.Interpose(i)
 	}
-	var jsonAPI http.Handler = managedkafka.NewRESTHandler(api)
+	var checks []grpc.UnaryServerInterceptor
+	if s.registryCheck != nil {
+		checks = append(checks, s.registryCheck)
+	}
+	var jsonAPI http.Handler = managedkafka.NewRESTHandler(api, checks...)
 	if s.wrapJSON != nil {
 		jsonAPI = s.wrapJSON(jsonAPI)
 	}
@@ -411,4 +436,56 @@ func (s *managedKafkaService) metadataAccount(label string) (string, bool) {
 		return "", false
 	}
 	return s.prov.metadataAccount(label)
+}
+
+// netLoop keeps the clusters' endpoint addresses in their subnets every
+// 2 seconds (managedkafkanet.go).
+func (s *managedKafkaService) netLoop(ctx context.Context) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	for {
+		if api := s.compute(); api != nil {
+			s.net.reconcile(s.api, api)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// kafkaNetwork is the endpoints, nil before Start.
+func (s *managedKafkaService) kafkaNetwork() *kafkaNet {
+	if s == nil {
+		return nil
+	}
+	return s.net
+}
+
+// managedKafkaExternal is a public cluster's external address: the
+// front's bind address, or 127.0.0.1 for an unspecified one.
+func managedKafkaExternal(cfg config.Config) string {
+	if ip := net.ParseIP(cfg.BindAddress); ip == nil || ip.IsUnspecified() {
+		return "127.0.0.1"
+	}
+	return cfg.BindAddress
+}
+
+// useIAMEnforcementManagedKafka checks Managed Service for Apache Kafka's
+// callers (#2358): its clients' connections at the front, and since round
+// 6 each method's permission (iameval.ManagedKafka) over gRPC and JSON.
+// The schema registry's JSON API is checked by its transcoder, whose
+// "**" bindings the JSON matcher does not take as the transcoder does.
+func useIAMEnforcementManagedKafka(e *iameval.Enforcer, s *managedKafkaService) {
+	if s == nil || e == nil {
+		return
+	}
+	s.enforcer = e
+	check := e.Interceptor(iameval.ManagedKafka)
+	s.interpose = append(s.interpose, check)
+	s.registryCheck = check
+	m := rest.NewMatcher([]string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect"},
+		managedkafka.Mixins())
+	s.wrapJSON = func(next http.Handler) http.Handler { return e.HTTP(iameval.ManagedKafka, m, next) }
 }

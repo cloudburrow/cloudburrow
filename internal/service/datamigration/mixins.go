@@ -332,6 +332,11 @@ func NewRESTHandler(s *Server) http.Handler {
 		if s.ServeJobJSON(w, r) {
 			return
 		}
+		r, err := validateOnlyQuery(r)
+		if err != nil {
+			rest.WriteError(w, err)
+			return
+		}
 		t.ServeHTTP(w, r)
 	})
 }

@@ -57,6 +57,7 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 		tStr  = descriptorpb.FieldDescriptorProto_TYPE_STRING
 		tBool = descriptorpb.FieldDescriptorProto_TYPE_BOOL
 		tI32  = descriptorpb.FieldDescriptorProto_TYPE_INT32
+		tI64  = descriptorpb.FieldDescriptorProto_TYPE_INT64
 		pkg   = ".google.cloud.clouddms.v1."
 	)
 	byName := map[string]*descriptorpb.DescriptorProto{}
@@ -108,6 +109,18 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 				"OBJECTS_SELECTION_TYPE_UNSPECIFIED", "ALL_OBJECTS", "SPECIFIED_OBJECTS")}},
 			&descriptorpb.DescriptorProto{Name: proto.String("MigrationJobObjectsConfig"), Field: []*descriptorpb.FieldDescriptorProto{
 				overlayField("source_objects_config", "sourceObjectsConfig", 1, tMsg, pkg+"SourceObjectsConfig"),
+			}},
+			// A private connection's Private Service Connect interface
+			// (#2257 round 6): pscInterfaceConfig.networkAttachment, and
+			// gcloud's reserved public IP addresses (reservedPublicIpConfig,
+			// refused), as the REST reference and the discovery document
+			// have them (read 2026-12-02).
+			&descriptorpb.DescriptorProto{Name: proto.String("PscInterfaceConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("network_attachment", "networkAttachment", 1, tStr, ""),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("ReservedPublicIpConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("nat_ips_count", "natIpsCount", 1, tI32, ""),
+				repeated(overlayField("egress_public_ips", "egressPublicIps", 2, tStr, "")),
 			}})
 		// SQL Server homogeneous migrations (#2257, sqlserver.go): the
 		// connection profile's sqlserver and the job's
@@ -157,14 +170,43 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 				overlayField("use_diff_backup", "useDiffBackup", 3, tBool, ""),
 				overlayField("promote_when_ready", "promoteWhenReady", 4, tBool, ""),
 				overlayField("dag_config", "dagConfig", 5, tMsg, pkg+"SqlServerDagConfig"),
+			}},
+			// A heterogeneous SQL Server to PostgreSQL job's settings
+			// (#2257 round 7; the REST reference, read 2026-12-02).
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerSourceConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("skip_full_dump", "skipFullDump", 1, tBool, ""),
+				overlayField("cdc_start_position", "cdcStartPosition", 2, tStr, ""),
+				overlayField("max_concurrent_cdc_connections", "maxConcurrentCdcConnections", 3, tI32, ""),
+				overlayField("max_concurrent_full_dump_connections", "maxConcurrentFullDumpConnections", 4, tI32, ""),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("PostgresDestinationConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("max_concurrent_connections", "maxConcurrentConnections", 1, tI32, ""),
+				overlayField("transaction_timeout", "transactionTimeout", 2, tMsg, ".google.protobuf.Duration"),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerToPostgresConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("sqlserver_source_config", "sqlserverSourceConfig", 1, tMsg, pkg+"SqlServerSourceConfig"),
+				overlayField("postgres_destination_config", "postgresDestinationConfig", 2, tMsg, pkg+"PostgresDestinationConfig"),
 			}})
 	}
 	add("ConnectionProfile", overlayField("role", "role", 1001, tStr, ""),
-		overlayField("sqlserver", "sqlserver", 1002, tMsg, pkg+"SqlServerConnectionProfile"))
+		overlayField("sqlserver", "sqlserver", 1002, tMsg, pkg+"SqlServerConnectionProfile"),
+		overlayField("satisfies_pzs", "satisfiesPzs", 1003, tBool, ""),
+		overlayField("satisfies_pzi", "satisfiesPzi", 1004, tBool, ""))
+	// "Output only. Reserved for future use." (the REST reference, read
+	// 2026-12-02): never set here.
+	add("MigrationJob", overlayField("satisfies_pzs", "satisfiesPzs", 1101, tBool, ""),
+		overlayField("satisfies_pzi", "satisfiesPzi", 1102, tBool, ""))
+	add("PrivateConnection", overlayField("psc_interface_config", "pscInterfaceConfig", 1001, tMsg, pkg+"PscInterfaceConfig"),
+		overlayField("reserved_public_ip_config", "reservedPublicIpConfig", 1002, tMsg, pkg+"ReservedPublicIpConfig"),
+		overlayField("satisfies_pzs", "satisfiesPzs", 1003, tBool, ""),
+		overlayField("satisfies_pzi", "satisfiesPzi", 1004, tBool, ""))
 	// Request fields Google's v1 has and clouddmspb v1.16.1 lacks, which
 	// gcloud sends (its generated datamigration_v1 messages): resume's
 	// skipValidation, promote's failback, restart's restartFailedObjects.
 	add("ResumeMigrationJobRequest", overlayField("skip_validation", "skipValidation", 1001, tBool, ""))
+	// "For PSC Interface only - get the tenant project before creating the
+	// resource" (the discovery document's validateOnly, 2026-12-02).
+	add("CreatePrivateConnectionRequest", overlayField("validate_only", "validateOnly", 1001, tBool, ""))
 	add("PromoteMigrationJobRequest", overlayField("failback", "failback", 1001, tBool, ""),
 		overlayField("objects_filter", "objectsFilter", 1002, tMsg, pkg+"MigrationJobObjectsConfig"))
 	add("RestartMigrationJobRequest", overlayField("restart_failed_objects", "restartFailedObjects", 1001, tBool, ""),
@@ -180,7 +222,41 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 		overlayField("private_service_connect_connectivity", "privateServiceConnectConnectivity", 1002, tMsg, pkg+"PrivateServiceConnectConnectivity"),
 		overlayField("static_service_ip_connectivity", "staticServiceIpConnectivity", 1003, tMsg, pkg+"StaticServiceIpConnectivity"),
 		overlayField("forward_ssh_connectivity", "forwardSshConnectivity", 1004, tMsg, pkg+"ForwardSshTunnelConnectivity"))
-	add("CloudSqlSettings", overlayField("database_version_name", "databaseVersionName", 1001, tStr, ""))
+	// A Cloud SQL destination's data cache and Hyperdisk Balanced
+	// provisioning (#2257 round 7), as the REST reference has them
+	// ("Data cache is an optional feature available for Cloud SQL for
+	// MySQL Enterprise Plus edition only"; "This field is only used for
+	// hyperdisk-balanced disk types", read 2026-12-02): passed to the
+	// Cloud SQL instance, whose API checks them.
+	if _, ok := byName["CloudSqlSettings"]; ok {
+		f.MessageType = append(f.MessageType, &descriptorpb.DescriptorProto{Name: proto.String("DataCacheConfig"),
+			Field: []*descriptorpb.FieldDescriptorProto{overlayField("data_cache_enabled", "dataCacheEnabled", 1, tBool, "")}})
+	}
+	add("CloudSqlSettings", overlayField("database_version_name", "databaseVersionName", 1001, tStr, ""),
+		overlayField("data_cache_config", "dataCacheConfig", 1002, tMsg, pkg+"DataCacheConfig"),
+		overlayField("data_disk_provisioned_iops", "dataDiskProvisionedIops", 1003, tI64, ""),
+		overlayField("data_disk_provisioned_throughput", "dataDiskProvisionedThroughput", 1004, tI64, ""))
+	if cs := byName["CloudSqlSettings"]; cs != nil {
+		for _, e := range cs.GetEnumType() {
+			if e.GetName() != "SqlDataDiskType" {
+				continue
+			}
+			have := map[string]bool{}
+			for _, v := range e.GetValue() {
+				have[v.GetName()] = true
+			}
+			// google/cloud/clouddms/v1/clouddms_resources.proto:
+			// OBSOLETE_LOCAL_SSD = 3, HYPERDISK_BALANCED = 4.
+			for _, v := range []struct {
+				name string
+				num  int32
+			}{{"OBSOLETE_LOCAL_SSD", 3}, {"HYPERDISK_BALANCED", 4}} {
+				if !have[v.name] {
+					e.Value = append(e.Value, &descriptorpb.EnumValueDescriptorProto{Name: proto.String(v.name), Number: proto.Int32(v.num)})
+				}
+			}
+		}
+	}
 	add("AlloyDbSettings", overlayField("database_version", "databaseVersion", 1001, tStr, ""))
 	// The primary's network (#2257): PrimaryInstanceSettings'
 	// instanceNetworkConfig, which gcloud's `connection-profiles create
@@ -221,7 +297,8 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 		overlayField("purpose", "purpose", 1004, tStr, ""),
 		overlayField("objects_config", "objectsConfig", 1005, tMsg, pkg+"MigrationJobObjectsConfig"),
 		overlayField("sqlserver_homogeneous_migration_job_config", "sqlserverHomogeneousMigrationJobConfig", 1006, tMsg,
-			pkg+"SqlServerHomogeneousMigrationJobConfig"))
+			pkg+"SqlServerHomogeneousMigrationJobConfig"),
+		overlayField("sqlserver_to_postgres_config", "sqlserverToPostgresConfig", 1007, tMsg, pkg+"SqlServerToPostgresConfig"))
 	// MigrationJob.Phase's PREPARING_THE_DUMP (5) and READY_FOR_PROMOTE (6),
 	// which a SQL Server migration enters once its databases' final log
 	// backups are restored (#2257).
@@ -396,4 +473,33 @@ func enumOfField(m proto.Message, field protoreflect.Name) protoreflect.EnumNumb
 // setEnum sets an added enum field of m.
 func setEnum(m proto.Message, field protoreflect.Name, n protoreflect.EnumNumber) {
 	_ = overlay.Set(m, field, protoreflect.ValueOfEnum(n))
+}
+
+// int64Field is an added int64 field of m, 0 when unset.
+func int64Field(m proto.Message, field protoreflect.Name) int64 {
+	if v, ok := overlay.Get(m, field); ok {
+		return v.Int()
+	}
+	return 0
+}
+
+// CloudSQLStorage is a Cloud SQL destination's data cache (nil when
+// dataCacheConfig is unset) and Hyperdisk Balanced provisioning (#2257
+// round 7), and its data disk type's name (HYPERDISK_BALANCED, which
+// clouddmspb v1.16.1 does not name; "" when unset).
+func CloudSQLStorage(s *dmspb.CloudSqlSettings) (dataCache *bool, iops, throughput int64, diskType string) {
+	if has(s, "data_cache_config") {
+		on := nestedBool(s, "data_cache_config", "data_cache_enabled")
+		dataCache = &on
+	}
+	switch d := s.GetDataDiskType(); d {
+	case dmspb.CloudSqlSettings_SQL_DATA_DISK_TYPE_UNSPECIFIED:
+	case 3:
+		diskType = "OBSOLETE_LOCAL_SSD"
+	case 4:
+		diskType = "HYPERDISK_BALANCED"
+	default:
+		diskType = d.String()
+	}
+	return dataCache, int64Field(s, "data_disk_provisioned_iops"), int64Field(s, "data_disk_provisioned_throughput"), diskType
 }

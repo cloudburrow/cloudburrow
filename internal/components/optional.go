@@ -1455,6 +1455,9 @@ func CloudSQLServerBackend(name, version, pid, saPassword string, eulaAccepted b
 		Env: map[string]string{
 			"MSSQL_PID":         pid,
 			"MSSQL_SA_PASSWORD": saPassword,
+			// SQL Server Agent runs, as on Cloud SQL, where change data
+			// capture's capture and cleanup jobs need it (#2257 round 7).
+			"MSSQL_AGENT_ENABLED": "true",
 		},
 		Persistent: true,
 		MountPath:  "/var/opt/mssql",

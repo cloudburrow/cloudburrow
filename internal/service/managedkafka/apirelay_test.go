@@ -97,3 +97,52 @@ func TestAPIRelay(t *testing.T) {
 		t.Errorf("h2 pipe: %q, %v", buf, err)
 	}
 }
+
+// TestAPIRelayConnectPath: the socket factory's Admin API path names its
+// Connect cluster; the relay takes it off and sends the cluster's
+// networks (#2358 round 5), and drops a header a worker sent itself.
+func TestAPIRelayConnectPath(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, nil)
+	f, err := NewFront(s, "127.0.0.1:0", FrontOptions{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	sql := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.URL.Path+" ["+r.Header.Get(connectNetworksHeader)+"]")
+	}))
+	t.Cleanup(sql.Close)
+	r, err := NewAPIRelay(f, "127.0.0.1:0", func(string) string { return sql.Listener.Addr().String() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(f.CAPEM())
+	dial := func(network, _ string) (net.Conn, error) { return net.Dial(network, r.Addr()) }
+	cl := &http.Client{Transport: &http.Transport{Dial: dial, TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	get := func(url string, spoof bool) string {
+		req, _ := http.NewRequest(http.MethodGet, url, nil)
+		if spoof {
+			req.Header.Set(connectNetworksHeader, "projects/x/global/networks/y")
+		}
+		resp, err := cl.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	// A Connect cluster that does not exist has no networks.
+	if got := get("https://sqladmin.googleapis.com/cloudburrow/connect/p/us-central1/cc/sql/v1beta4/projects/p/instances/i/connectSettings", true); got != "/sql/v1beta4/projects/p/instances/i/connectSettings []" {
+		t.Errorf("the connect path: %q", got)
+	}
+	if got := get("https://sqladmin.googleapis.com/cloudburrow/connect/p/us-central1/cc/projects/p/instances/i/connectSettings", false); got != "/sql/v1beta4/projects/p/instances/i/connectSettings []" {
+		t.Errorf("the connect path without the version: %q", got)
+	}
+	if got := get("https://sqladmin.googleapis.com/sql/v1beta4/projects/p/instances/i/connectSettings", true); got != "/sql/v1beta4/projects/p/instances/i/connectSettings []" {
+		t.Errorf("Google's path: %q", got)
+	}
+}

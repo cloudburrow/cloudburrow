@@ -24,6 +24,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
+	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
@@ -64,6 +66,14 @@ type computeService struct {
 	// encryption keys (#2206); nil when kms is not in --services.
 	kms *kmsService
 	api *compute.Server
+	// onprem are the on-premises sites Cloud VPN reaches (#2383,
+	// onprem.go); set once Compute Engine starts.
+	onprem *onPremSites
+	// gkeLB are Kubernetes Engine's LoadBalancer Services' routes to the
+	// nodes and gkeLBFile where their loop keeps what it made
+	// (gkeservicelb.go, #2365).
+	gkeLB     *gkeLBRoutes
+	gkeLBFile string
 	// vpcAccess is Serverless VPC Access (vpcaccess.googleapis.com,
 	// #2140), served on this port beside /compute/v1/, as its connectors
 	// live in the networks served here.
@@ -97,6 +107,11 @@ type computeService struct {
 	// sdAuthorize checks a forwarding rule's Service Directory
 	// permissions (#2357 round 3); nil when IAM is not enforced.
 	sdAuthorize compute.SDAuthorizer
+	// sdLn, sdSrv and sdGRPC are Service Directory's own port (#2357
+	// round 4, startServiceDirectoryPort).
+	sdLn   net.Listener
+	sdSrv  *http.Server
+	sdGRPC *grpc.Server
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -120,6 +135,9 @@ type computeService struct {
 	tokens    compute.GuestTokens
 	// relayAt is the VM relay's in-cluster address (#2160), set by up.
 	relayAt func() string
+	// nodeRelayAt is the relay's address as a Kubernetes Engine node
+	// reaches it (clusterHost.HostAddr, #2365 round 5), set by up.
+	nodeRelayAt func() string
 	// firewallLog writes Firewall Rules Logging records to this
 	// instance's Cloud Logging (#2180), set by up when it is served.
 	firewallLog func(compute.FirewallLogEntry)
@@ -155,10 +173,19 @@ type computeService struct {
 	// vectors is the Agent Platform endpoint, whose Vector Search private
 	// endpoints the VPC networks reach (#2364); nil without it.
 	vectors func() *vertexai.Server
+	// kafkaEndpoints are Managed Service for Apache Kafka's endpoints on a
+	// network, kafkaReserved its addresses in a subnet, and kafkaRecords
+	// its Cloud DNS records (#2358 round 5, managedkafkanet.go); set by up,
+	// nil without it.
+	kafkaEndpoints func(network string) []compute.PrivateService
+	kafkaReserved  func(subnet string) map[string]string
+	kafkaRecords   func() []dns.AutoRecord
 	// nc is the Network Connectivity API (#2141), served on this port,
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server
 	ncGRPC *grpc.Server
+	// ncStop stops Network Connectivity Center's data plane sync (#2400).
+	ncStop chan struct{}
 	// registry is the project registry, for Shared VPC's organization
 	// rule (#2140); nil allows every project.
 	registry func() *resourcemanager.Registry
@@ -288,14 +315,21 @@ func (s *computeService) Start(ctx context.Context) error {
 	}
 	s.netSvc = nsv
 	s.vms.opsAgentHosts = s.telemetryHosts
+	s.gkeLB, s.gkeLBFile = newGKELBRoutes(), dir("gke-service-lbs.json")
 	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, VMs: s.vms,
 		PrivateServices: s.privateServices, ServiceAttachment: s.serviceAttachment,
+		ReservedAddresses: func(subnet string) map[string]string {
+			if s.kafkaReserved == nil {
+				return nil
+			}
+			return s.kafkaReserved(subnet)
+		},
 		ProjectOrganization: s.projectOrganization, ReadObject: imageObjectReader(func() string {
 			if s.storage == nil {
 				return ""
 			}
 			return s.storage()
-		}), LB: &computeLB{cfg: s.cfg, vms: s.vms},
+		}), LB: &computeLB{cfg: s.cfg, vms: s.vms, gke: s.gkeLB},
 		CertMaps: cm, IAP: computeIAPGate{svc: s}, NetSec: computeNetSec{ns: ns, cm: cm, endpoints: xdsEndpointPolicies(nsv)}, XDSCredentialDir: xdsCredDir, SourceTags: s.sourceTags,
 		CheckParent: s.checkFirewallPolicyParent, NodeAncestry: s.nodeAncestry, FirewallTag: s.firewallTag,
 		RelayBind: s.cfg.BindAddress, FirewallLog: func(e compute.FirewallLogEntry) {
@@ -313,6 +347,14 @@ func (s *computeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.api = api
+	// The firewall policy quotas' usage, for Cloud Quotas' check that a
+	// decrease stays above it (#2359).
+	for _, id := range []string{compute.FPQuotaOrgRuleAttributes, compute.FPQuotaUnassociatedOrgPolicies, compute.FPQuotaGlobalRuleAttributes,
+		compute.FPQuotaRegionRuleAttributes, compute.FPQuotaGlobalPolicies, compute.FPQuotaRegionPolicies} {
+		quotalimit.RegisterUsage("compute.googleapis.com", id, func(container string, dims map[string]string) (int64, error) {
+			return api.FirewallPolicyQuotaUsage(container, id, dims), nil
+		})
+	}
 	// diskEncryptionKey.kmsKeyName (#2206) wraps a disk's data key with
 	// this instance's Cloud KMS, in process.
 	if s.kms != nil {
@@ -323,6 +365,12 @@ func (s *computeService) Start(ctx context.Context) error {
 			return ""
 		}
 		return s.relayAt()
+	})
+	api.UseNodeRelayAddress(func() string {
+		if s.nodeRelayAt == nil {
+			return ""
+		}
+		return s.nodeRelayAt()
 	})
 	cm.UseIssuer(api)
 	cm.UseTargets(func(project string) []certificatemanager.Target { return certMapTargets(api, project) })
@@ -356,7 +404,20 @@ func (s *computeService) Start(ctx context.Context) error {
 	// Cloud Router's BGP sessions with router appliances (#2140,
 	// computebgp.go).
 	s.startRouterBGP(bg)
-	ln, err := net.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Compute)))
+	// Cloud VPN's on-premises sites and its endpoints' dials (#2383,
+	// round 2, onprem.go).
+	ofile := ""
+	if state != "" {
+		ofile = filepath.Join(s.cfg.InstanceDir(), "onprem.json")
+	}
+	s.onprem = newOnPremSites(s, ofile)
+	api.UseOnPremSites(s.onprem.computeSites)
+	api.UseEndpointDial(s.endpointDial)
+	if s.vms != nil {
+		s.onprem.start(bg)
+	}
+	// --port-compute 0 takes a port of the instance's range (#2376).
+	ln, err := portrange.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Compute)))
 	if err != nil {
 		return fmt.Errorf("compute: %w", err)
 	}
@@ -392,6 +453,13 @@ func (s *computeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.cloudDNS = cd
+	extra := func() []dns.AutoRecord {
+		if s.kafkaRecords == nil {
+			return nil
+		}
+		return s.kafkaRecords()
+	}
+	cd.extra.Store(&extra)
 	cd.setRunRefresh(s.runRefresh)
 	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
 	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {
@@ -400,6 +468,9 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		return s.natLogs(ctx, req)
 	}
+	// Service Directory for GKE (#2357): a fleet's member clusters'
+	// Services, while its servicedirectory feature exists.
+	startFleetSD(bg, s.cfg, sd, s.gke, s.logw)
 	// Forwarding rules' serviceDirectoryRegistrations (#2357).
 	api.UseServiceDirectory(computeSD{sd: sd, dns: cd.api})
 	if s.sdAuthorize != nil {
@@ -526,6 +597,11 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		s.tunnel.ServeHTTP(w, r)
 	})), ReadHeaderTimeout: 10 * time.Second, Protocols: &protos}
+	// Service Directory's own port (#2357 round 4).
+	if err := s.startServiceDirectoryPort(sd); err != nil {
+		_ = ln.Close()
+		return err
+	}
 	go func() { _ = s.srv.Serve(ln) }()
 	return nil
 }
@@ -544,6 +620,7 @@ func (s *computeService) Stop(ctx context.Context) error {
 		s.vms.stopAll()
 	}
 	s.cloudDNS.stop(ctx)
+	s.stopServiceDirectoryPort(ctx)
 	if s.cancel != nil {
 		s.cancel()
 	}

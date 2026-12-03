@@ -571,6 +571,26 @@ func (b *computeVMs) CPUUsage(ctx context.Context, vm compute.VMSpec) (float64, 
 	return cpuStatSeconds(out)
 }
 
+// fwLogSetName is the form of a firewall policy log set's name
+// (compute.fpLogSetName and its family).
+var fwLogSetName = regexp.MustCompile(`^fpl[0-9a-f]{8}[46]$`)
+
+// FirewallLogSets implements compute.VMFirewallLog: each set's `nft -j
+// list set` in the VM's guest (#2359), a set it has not made yet left out.
+func (b *computeVMs) FirewallLogSets(ctx context.Context, vm compute.VMSpec, sets []string) (string, error) {
+	var names []string
+	for _, n := range sets {
+		if fwLogSetName.MatchString(n) {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	script := "for s in " + strings.Join(names, " ") + "; do nft -j list set inet cloudburrow $s 2>/dev/null; echo; done"
+	return b.kubectl(ctx, "exec", vm.Key, "-c", "vm", "--", "sh", "-c", script)
+}
+
 // cpuStatSeconds is cpu.stat's usage_usec in seconds.
 func cpuStatSeconds(stat string) (float64, error) {
 	for _, line := range strings.Split(stat, "\n") {

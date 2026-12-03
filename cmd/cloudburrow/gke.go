@@ -20,8 +20,11 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
+	"github.com/cloudburrow/cloudburrow/internal/locations"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/service/dns"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
+	"github.com/cloudburrow/cloudburrow/internal/service/gkehub"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
 	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
@@ -48,13 +51,28 @@ type gkeService struct {
 	// kind makes the clusters; its nodes join their networks (#2365,
 	// computegkenodes.go).
 	kind *cluster.GKE
+	// hub is the GKE Hub (fleet) API (#2357), served on this port under
+	// /gkehub/; hubAuthorize checks its calls under IAM enforcement (nil:
+	// none), and hubKick wakes Service Directory for GKE's loop
+	// (fleetsd.go) when a feature changes.
+	hub          *gkehub.Server
+	hubAuthorize gkehub.Authorize
+	hubKick      chan struct{}
 }
 
 func newGKEService(cfg config.Config) *gkeService {
 	if !gkeEnabled(cfg) {
 		return nil
 	}
-	return &gkeService{cfg: cfg}
+	return &gkeService{cfg: cfg, hubKick: make(chan struct{}, 1)}
+}
+
+// Hub is the GKE Hub API, available after Start.
+func (s *gkeService) Hub() *gkehub.Server {
+	if s == nil {
+		return nil
+	}
+	return s.hub
 }
 
 // gkeEnabled is whether `up` binds the Kubernetes Engine API's port.
@@ -131,6 +149,14 @@ type gkeBackend struct{ g *cluster.GKE }
 func (b gkeBackend) Create(ctx context.Context, kind, image string, standard bool) (gke.Access, error) {
 	a, err := b.g.Create(ctx, kind, image, standard)
 	return gke.Access(a), err
+}
+
+// SetNodeDNS gives a cluster's nodes Cloud DNS for GKE's data plane
+// (#2350, round 7): their DNS server forwards to Cloud DNS's server as
+// they reach it, once Cloud DNS has started.
+func (b gkeBackend) SetNodeDNS(ctx context.Context, kind string, d gke.NodeDNS, existing bool) error {
+	return b.g.SetNodeDNS(ctx, kind, cluster.NodeDNS{Addr: d.Addr, Domain: d.Domain, Project: d.Project,
+		View: dns.GKEView + kind, Target: cloudDNSNodeTarget()}, existing)
 }
 
 // SetPodRange is the pod range a cluster is made with (#2365).
@@ -285,10 +311,35 @@ func (s *gkeService) Start(ctx context.Context) error {
 	for _, i := range s.interpose {
 		s.server.Interpose(i)
 	}
-	var jsonAPI http.Handler = gke.NewRESTHandler(api)
+	var containerJSON http.Handler = gke.NewRESTHandler(api)
 	if s.wrapJSON != nil {
-		jsonAPI = s.wrapJSON(jsonAPI)
+		containerJSON = s.wrapJSON(containerJSON)
 	}
+	// The GKE Hub (fleet) API (#2357): its memberships are the clusters
+	// registered to a fleet, and its servicedirectory feature.
+	hubState := ""
+	if s.cfg.Mode == config.ModePersistent {
+		hubState = filepath.Join(s.cfg.InstanceDir(), "gkehub.json")
+	}
+	hub, err := gkehub.New(gkehub.Options{State: hubState, Members: api.FleetMembers, Regions: locations.ComputeRegions,
+		Changed: func() {
+			select {
+			case s.hubKick <- struct{}{}:
+			default:
+			}
+		}})
+	if err != nil {
+		return err
+	}
+	s.hub = hub
+	hubJSON := gkehub.NewRESTHandler(hub, s.hubAuthorize)
+	var jsonAPI http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gkehub.Handles(r) {
+			hubJSON.ServeHTTP(w, r)
+			return
+		}
+		containerJSON.ServeHTTP(w, r)
+	})
 	if s.requests != nil {
 		jsonAPI = rest.Observe(jsonAPI, s.requests)
 	}
@@ -330,6 +381,11 @@ func (r *gkeResetter) ResetProject(ctx context.Context, project string) error {
 	if api == nil {
 		return errors.New("the Kubernetes Engine API has not started")
 	}
+	if hub := r.svc.Hub(); hub != nil {
+		if err := hub.ResetProject(project); err != nil {
+			return err
+		}
+	}
 	return api.DeleteAll(ctx, project)
 }
 
@@ -359,5 +415,6 @@ func deleteGKEClusters(ctx context.Context, cfg config.Config, stdout io.Writer)
 		fmt.Fprintf(stdout, "deleted Kubernetes Engine cluster %s\n", e.Name())
 	}
 	_ = os.Remove(filepath.Join(cfg.InstanceDir(), "gke.json"))
+	_ = os.Remove(filepath.Join(cfg.InstanceDir(), "gkehub.json"))
 	return errors.Join(errs...)
 }

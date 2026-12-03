@@ -27,7 +27,7 @@ Round 1 sources:
 | BigQuery | `Dataset`, `Table`, `Routine` (the BigQuery engine's one project) |
 | IAM | `ServiceAccount`, `Role` |
 | Cloud SQL | `Instance`, `BackupRun` |
-| Kubernetes Engine | `Cluster`, `NodePool` |
+| Kubernetes Engine | `Cluster`, `NodePool`, and each cluster's Kubernetes objects (below) |
 | Cloud Run | `Service`, `Revision` (Knative v1 representation, as Google's), `Job` |
 | Cloud KMS | `KeyRing`, `CryptoKey`, `CryptoKeyVersion`, `ImportJob`, `EkmConnection` |
 
@@ -79,15 +79,62 @@ Round 3 sources (#2366):
 | Managed Service for Apache Kafka | `Cluster`, `ConnectCluster` |
 | Vertex AI | `BatchPredictionJob`, `CachedContent`, `CustomJob`, `DataLabelingJob`, `Dataset`, `DeploymentResourcePool`, `Endpoint`, `FeatureGroup`, `FeatureOnlineStore`, `Featurestore`, `HyperparameterTuningJob`, `Index`, `IndexEndpoint`, `MetadataStore`, `Model`, `ModelDeploymentMonitoringJob`, `NasJob`, `NotebookExecutionJob`, `NotebookRuntime`, `NotebookRuntimeTemplate`, `PipelineJob`, `ReasoningEngine`, `SpecialistPool`, `Tensorboard`, `TrainingPipeline`, `TuningJob` |
 
-Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
+Round 4 sources (#2366):
+
+| Product | Asset types |
+|---|---|
+| IAM | `WorkforcePool`, `WorkforcePoolProvider`, `WorkforcePoolProviderKey`: an organization's, named `//iam.googleapis.com/locations/global/workforcePools/POOL` (beside round 3's) |
+| Cloud DNS | `ResourceRecordSet`, `ResponsePolicy`, `ResponsePolicyRule` (beside round 3's) |
+| Backup and DR | `ManagementServer` (beside round 3's) |
+
+Round 5 sources (#2366, names read 2026-12-02 from Google's resource name format page):
+
+| Product | Asset types |
+|---|---|
+| Certificate Manager | `Certificate`, `CertificateMap`, `CertificateMapEntry`, `DnsAuthorization`, `CertificateIssuanceConfig`, `TrustConfig` |
+| Network Security | `AddressGroup` (by project number), `AuthorizationPolicy`, `AuthzPolicy`, `ClientTlsPolicy`, `ServerTlsPolicy`, `TlsInspectionPolicy`, `GatewaySecurityPolicy`, `GatewaySecurityPolicyRule`, `UrlList` |
+| Network Services | `Gateway`, `AuthzExtension`, `EndpointPolicy` |
+| Serverless VPC Access | `Connector` (by project number) |
+| BigQuery sharing (Analytics Hub) | `DataExchange`, `Listing` |
+| BigQuery Data Transfer Service | `TransferConfig` (by project number) |
+| API Keys | `Key`: named by project ID, though the API names it by number |
+| Service Usage | `Service`: each enabled service, by project number |
+| Cloud Monitoring | `NotificationChannel`, `Snooze`, `UptimeCheckConfig`, `Dashboard` (by project number) |
+| Cloud Build | `WorkerPool` (by project number), and 2nd-gen `Connection` and `Repository` |
+| Cloud Run | `WorkerPool` |
+| Eventarc | `MessageBus`, `Pipeline`, `Enrollment`, `GoogleApiSource`, `ChannelConnection` |
+| Artifact Registry | `Rule` (by project number), `MavenArtifact`, `NpmPackage`, `PythonPackage` |
+
+Every one of them is in `listAssets`, `searchAllResources`, `queryAssets`, export, feeds and history, with its IAM policy where the product has one.
+
+Round 6 sources (#2366, names read 2026-12-02 from Google's resource name format page):
+
+| Product | Asset types |
+|---|---|
+| Spanner | `InstanceConfig` (the project's own, user-managed configurations only), `InstancePartition` |
+| Cloud SQL | `Backup` (a project-level backup, `//cloudsql.googleapis.com/projects/PROJECT_ID/backups/B`) |
+| Document AI | `Processor`, `ProcessorVersion` (by project number) |
+| Vertex AI Workbench | `notebooks.googleapis.com/Instance` |
+| Cloud Build | `Build` (by project number; every location's, from `projects/P/builds`) |
+| Storage Transfer Service | `TransferJob` (`projects/PROJECT_NUMBER/transferJobs/J`; a deleted job is left out) |
+| Eventarc | `GoogleChannelConfig` (a location's, once it has been set) |
+| Network Security | `AddressGroup` of an organization (`organizations/O/locations/L/addressGroups/N`), an asset of the organization |
+| GKE Hub | `Membership` (a cluster registered to the fleet), `Feature` |
+| Network Connectivity | `Hub`, `Spoke`, `InternalRange`, `PolicyBasedRoute`: their methods answer 501, so the source lists nothing until they are served |
+
+Google keeps Cloud Build's `Build` out of the search APIs, and so does CloudBurrow.
+
+Dataform has no list method for folders or team folders, so their source reads a location's team folders with `teamFolders:search` and its folders through `:queryUserRootContents`, each team folder's `:queryContents` and each folder's `:queryFolderContents`, at any depth. Bigtable's instances and clusters are paged by page token alone (their list methods have no page size), and Dataproc's collections are listed region by region (Dataproc has no `-` region).
+
+Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`); its `ResourceRecordSet` is `projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE` and its `ResponsePolicy` `projects/NUMBER/locations/global/responsePolicies/NAME`, with rules under it (UNVERIFIED, re-read 2026-12-02: Google's page lists these types without their name formats). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
 
 Google's supported asset types page keeps some types out of some APIs, and so does CloudBurrow:
 - `Lien`: not in `listAssets`, export (`exportAssets`, `queryAssets`) or feeds. `batchGetAssetsHistory` and the console's change history still have it.
-- `TagBinding` and Managed Kafka's `ConnectCluster`: not in `searchAllResources` or `searchAllIamPolicies`.
+- `TagBinding`, Managed Kafka's `ConnectCluster` and Cloud Build's `Build`: not in `searchAllResources` or `searchAllIamPolicies`.
 
-Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Cloud DNS's response policies and policies, Managed Kafka's Connect clusters and Backup and DR's management servers answer 501 on main (their rounds are open), so their sources list nothing until those land.
+Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Vertex AI types whose products CloudBurrow does not serve (feature stores, Tensorboard, specialist pools, deployment resource pools, reasoning engines, tuning jobs) and Developer Connect's `InsightsConfig` (UNIMPLEMENTED) have sources that list nothing, as nothing can make one; Vertex AI's `DataLabelingJob` is FAILED_PRECONDITION, as Google has shut data labeling down.
 
-A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. The sources read their products eight at a time, each for at most 30 seconds.
+A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. BigQuery sharing refuses `locations/-` and has no `ListLocations`, so it is listed at `us`, `eu` and each of Google's regions; the Data Transfer Service answers `locations/-` with nothing, so it is listed at each location its `ListLocations` answers. The sources read their products eight at a time, each for at most 30 seconds.
 
 Relationships: `COMPUTE_INSTANCE_USE_DISK` and `COMPUTE_DISK_USED_BY_INSTANCE`, `PUBSUB_TOPIC_TO_SUBSCRIPTION` and `PUBSUB_SUBSCRIPTION_TO_TOPIC`, and `GKE_CLUSTER_TO_NODE_POOL` and `GKE_NODE_POOL_TO_CLUSTER`. A product that is not running contributes nothing. The asset types still without a source are listed in [gaps.md](gaps.md#cloud-asset-inventory).
 
@@ -110,6 +157,49 @@ A feed publishes to a Pub/Sub topic of the instance:
 - After that, each change of a matching asset is published as a `TemporalAsset` JSON message with `priorAsset`, `priorAssetState` and `window`.
 - A change matches by `assetNames`, `assetTypes` (RE2) and an optional CEL `condition` over `temporal_asset`.
 - Feeds live on a project, folder or organization, at most 200 per parent.
+- A condition is at most 3,000 characters, as Google documents; a longer one is INVALID_ARGUMENT.
+- A RELATIONSHIP feed publishes one message for each relationship of a matching asset that starts (`priorAssetState` `DOES_NOT_EXIST`) or ends (`deleted`, `priorAssetState` `PRESENT`), each with its `relatedAsset`, and the condition is applied to each (UNVERIFIED, re-read 2026-12-02: Google does not document whether a relationship feed message carries one relationship or the asset's whole set).
+
+## Kubernetes objects
+
+Each running Kubernetes Engine cluster's Kubernetes objects are assets too (#2395), under the asset types Google's supported asset types page lists for Google Kubernetes Engine and the names its resource name format page gives them (read 2026-12-02):
+- `k8s.io/`: `Namespace`, `Node`, `Pod`, `Service`, `ServiceAccount`, `Secret`, `Endpoints`, `PersistentVolume`, `PersistentVolumeClaim`, `PodTemplate`, `ReplicationController`, `ResourceQuota`.
+- `apps.k8s.io/` `DaemonSet`, `Deployment`, `ReplicaSet`, `StatefulSet`; `batch.k8s.io/` `Job`, `CronJob`; `autoscaling.k8s.io/HorizontalPodAutoscaler`; `policy.k8s.io/PodDisruptionBudget`.
+- `rbac.authorization.k8s.io/` `Role`, `RoleBinding`, `ClusterRole`, `ClusterRoleBinding`; `networking.k8s.io/` `Ingress`, `NetworkPolicy`; `extensions.k8s.io/Ingress`; `storage.k8s.io/StorageClass`; `admissionregistration.k8s.io/` `MutatingWebhookConfiguration`, `ValidatingWebhookConfiguration`.
+- `gateway.networking.k8s.io/` `Gateway`, `GatewayClass`, `HTTPRoute`, `ReferenceGrant`, for a cluster that serves the Gateway API's CRDs.
+
+A name is the cluster's followed by `k8s/` and the object's path: `//container.googleapis.com/projects/P/locations/L/clusters/C/k8s/namespaces/NS/apps/deployments/D`, `.../k8s/nodes/N`, `.../k8s/rbac.authorization.k8s.io/clusterroles/R`. `resource.data` is the object the cluster's Kubernetes API returns, `version` its API version, `discoveryName` Kubernetes' OpenAPI name (`io.k8s.api.apps.v1.Deployment`) and `discoveryDocumentUri` Kubernetes' OpenAPI document, as Google's own example record shows them; a namespaced object's parent is its namespace, any other's the cluster.
+
+The source reads a cluster through its own endpoint and client certificate (`masterAuth`), never a kubeconfig on the machine. It never lists a cluster per request: the first request that wants a type starts a watch of that type alone in that cluster, and every request after reads the watch's cache. A cluster's watches stop when it is deleted or has not been read for ten minutes; a cluster that is reconciling keeps its last objects, and one whose objects cannot be read yet fails the listing rather than being recorded as deleted in the history.
+
+Choices Google does not document (UNVERIFIED, re-read 2026-12-02: <https://docs.cloud.google.com/asset-inventory/docs/supported-asset-types>, resource-name-format and Google Security Operations' <https://docs.cloud.google.com/chronicle/docs/ingestion/cloud/context-parsers/gcp-kubernetes-context>):
+- `resource.location` is the cluster's location (Google's example record shows none).
+- `managedFields` are left out of `data`, and a `Secret`'s `data`, `stringData` and `kubectl.kubernetes.io/last-applied-configuration` annotation too.
+- `extensions.k8s.io/Ingress` is each `networking.k8s.io/v1` Ingress again, named `.../extensions/ingresses/I`, since Kubernetes no longer serves the extensions API and Google's `K8S_NAMESPACE_TO_EXTENSIONS_INGRESS` names the type. `extensions.k8s.io/DaemonSet`, whose name format is zonal only, is not reported.
+- The Gateway API's `discoveryName` is its OpenAPI name, `io.k8s.networking.gateway.v1.Gateway`.
+
+`k8s.io/Secret` is never found by `searchAllResources`, as Google notes ("Not available in the analysis and search APIs").
+
+## Relationships
+
+The RELATIONSHIP content type (`listAssets`, `exportAssets`, `batchGetAssetsHistory`, feeds) and the search's `relationships` field are read from the instance's real state (#2361):
+- Compute Engine: an instance's disks, its instance groups, managed instance groups and target pools; a disk's image or snapshot; the load balancing chain of forwarding rules, target proxies, URL maps, backend services, backend buckets, network endpoint groups and SSL certificates, each way; target instances, target pools and their backup pools, and Classic VPN's gateways and tunnels.
+- A Cloud Storage bucket and the backend buckets that serve it, each way.
+- Pub/Sub: a topic's subscriptions and a subscription's topic.
+- Kubernetes Engine: a cluster's node pools and a node pool's cluster.
+- Kubernetes objects (#2395): a cluster's namespaces, nodes, cluster roles and cluster role bindings, each way (`GKE_CLUSTER_TO_K8S_*`, `NAMESPACE_TO_CLUSTER`, `NODE_TO_CLUSTER`, `K8S_AUTHORIZATION_RBAC_CLUSTER_ROLE*_TO_GKE_CLUSTER`); a namespace's Services, Ingresses, Roles and RoleBindings, each way; and a node pool's node and its Compute Engine instance, each way (`NODE_TO_COMPUTE_INSTANCE`, `COMPUTE_INSTANCE_TO_K8S_NODE`). A Kubernetes Engine node's instance (`projects/P/zones/Z/instances/NODE`, on its cluster's network) is a `compute.googleapis.com/Instance` asset.
+- Bigtable: an instance's clusters, tables and app profiles, each way.
+
+The catalogue is Google's 96 relationship types. The rules for `relationshipTypes` are the proto's: each type given must be a relationship of the requested asset types, and each requested asset type must be the source of one of them; with none given, every requested asset type must have relationships. A type of the catalogue whose product is not served (App Engine, GKE Hub memberships, Anthos connected clusters) is accepted and lists nothing.
+
+## Search
+
+`searchAllResources` and `searchAllIamPolicies` take Google's query language: `field:value` (word or prefix with `*`), `field=value` (exact), quoted phrases, `(a OR b)` value groups, `AND`, `OR`, `NOT` and `-`, `field:*` (exists), and `createTime`/`updateTime` compared to a date, a date-time or seconds since the epoch. Free text matches every searchable field.
+- Resources: the search's fields and Google's `readMask` (its default fields, named fields, or `*` for every field, `versionedResources` among them; `attachedResources` is empty, as no source reads Google's attached resources such as OS inventory). `orderBy` takes `name`, `assetType`, `project`, `displayName`, `description`, `location`, `createTime`, `updateTime`, `state`, `parentFullResourceName` and `parentAssetType`, each `DESC` or not; any other field is INVALID_ARGUMENT.
+- Tags: `tags` and the deprecated `tagKeys`, `tagValues` and `tagValueIds` are the resource's own tag bindings; `effectiveTags` adds those it inherits, grouped by the resource each is attached to, nearest first. The `tagKeys`, `tagValues`, `tagValueIds`, `effectiveTagKeys`, `effectiveTagValues` and `effectiveTagValueIds` query fields match them.
+- Relationships: the search carries the ten relationship types Google lists for it (`INSTANCE_TO_INSTANCEGROUP`, `COMPUTE_INSTANCE_IS_IN_TARGET_POOL` and the App Engine, managed instance group and Kubernetes ones), returned when `readMask` names `relationships` and matched by `relationships:TYPE` and `relationships.TYPE:value` (UNVERIFIED, re-read 2026-12-02: Google's field reference names the field and its examples, not the full list).
+- IAM policies: `policy`, `policy.role.permissions`, `roles`, `memberTypes`, `resource` and free text; `NOT` and `policy=` are INVALID_ARGUMENT, as Google documents. `orderBy` takes `resource`, `assetType` and `project`.
+- A page token holds the request's other parameters; a token given with a different query, asset types, order or read mask is INVALID_ARGUMENT (UNVERIFIED, re-read 2026-12-02: Google documents that they must be identical, not the error's wording). The page size may change between pages.
 
 ## Export
 
@@ -160,12 +250,12 @@ These content types return 501 with the reason, from every method that takes the
 
 IAM & Admin > **Asset Inventory** has Google's three tabs:
 - **Overview**: the scope's resources counted by type and by location.
-- **Resource**: Google's query syntax, a resource-type filter, and a resource's details with its change history.
+- **Resource**: Google's query syntax, a resource-type filter, a sort order (`orderBy`), and a resource's details with its tags, effective tags, relationships and change history (#2361). A cluster's Kubernetes objects are found and shown there like any other resource (#2395).
 - **IAM Policy**: the scope's allow-policy bindings, searched by principal, role or permission.
 
 and, since #2366:
 - **Assets**: `listAssets` by content type, asset types and read time, and an asset's JSON.
-- **Feeds**: create, view, edit and delete feeds.
+- **Feeds**: create, view, edit and delete feeds, with their relationship types (#2361).
 - **Export**: to a Cloud Storage object or prefix, or a BigQuery table, followed to the end.
 - **Query**: `queryAssets`, paged by its job reference or saved to a BigQuery table.
 - **Effective policies**: `effectiveIamPolicies:batchGet`.

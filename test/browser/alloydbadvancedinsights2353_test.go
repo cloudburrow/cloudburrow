@@ -29,7 +29,11 @@ import (
 //     waits on (blocking 1, waiting), the three scorecards, the Database
 //     and User filters, Auto-refresh every 60 seconds;
 //   - a transaction's Terminate connection, confirmed, ends the blocker's
-//     connection, and the waiting statement then runs.
+//     connection, and the waiting statement then runs;
+//   - the dashboard's Time range: 1 hour, 6 hours, 1 day, 7 days, 30
+//     days and Custom range; 7 days keeps the tab and reads the load kept
+//     by hour (a point an hour, 168); a custom range of the last two
+//     hours, from its Start and End, has five-minute points.
 //
 // Every screen meets WCAG 2.1 AA.
 func TestAlloyDBAdvancedInsightsThroughThePage2353(t *testing.T) {
@@ -255,4 +259,111 @@ func TestAlloyDBAdvancedInsightsThroughThePage2353(t *testing.T) {
 			auditScreens(t, []a11yPage{{"Advanced query insights, " + dim.chart, path, settled + ` && document.querySelector("#view tbody tr") !== null`, ""}})
 		}
 	}
+
+	// The Time range: Google's longer ranges, the load kept past the hour.
+	path := clusterPath + "&tab=query-insights&subtab=qi-primary-queries"
+	p.navigate(path)
+	picker := `document.querySelector("#view select[name='sfilter.qi-primary-range']")`
+	p.waitFor(picker + ` !== null && document.querySelector("#view tbody tr") !== null`)
+	var ranges []string
+	p.eval(`[...`+picker+`.options].map((o) => o.textContent.trim())`, &ranges)
+	if got := strings.Join(ranges, "|"); got != "1 hour|6 hours|1 day|7 days|30 days|Custom range" {
+		t.Errorf("the Time range list is %q", got)
+	}
+	p.eval(`(() => { const s = `+picker+`; s.value = "7d"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`, nil)
+	p.waitFor(`location.search.includes("sfilter.qi-primary-range=7d") && ` + picker + ` !== null && ` + picker + `.value === "7d" && document.querySelector("#view tbody tr") !== null`)
+	var subtab string
+	p.eval(`new URLSearchParams(location.search).get("subtab")`, &subtab)
+	if subtab != "qi-primary-queries" {
+		t.Errorf("after choosing 7 days the subtab is %q", subtab)
+	}
+	var listed bool
+	p.eval(`document.querySelector("#view").textContent.includes("FROM aqi_items WHERE name LIKE")`, &listed)
+	if !listed {
+		t.Error("over 7 days the Queries table has no aqi_items query")
+	}
+	// The chart over 7 days: a point an hour, 168.
+	q := url.Values{"project": {project}, "name": {cluster}, "sfilter.qi-primary-range": {"7d"}}
+	code, body := consoleDo(t, http.MethodGet, "/api/detail/alloydb?"+q.Encode(), "")
+	if code != http.StatusOK || !strings.Contains(body, `"selected":"7d"`) {
+		t.Fatalf("the detail over 7 days = %d: %.300s", code, body)
+	}
+	if n := alloyDBLoadPoints(t, body, "qi-primary-queries"); n != 168 {
+		t.Errorf("over 7 days the Database load chart has %d points, want 168", n)
+	}
+	auditScreens(t, []a11yPage{{"Advanced query insights over 7 days", path + "&sfilter.qi-primary-range=7d",
+		settled + ` && document.querySelector("#view tbody tr") !== null`, ""}})
+
+	// A custom range: Custom range shows Start and End; Apply reads the
+	// last two hours (five-minute steps), the query still listed.
+	p.navigate(path)
+	p.waitFor(picker + ` !== null && document.querySelector("#view tbody tr") !== null`)
+	p.eval(`(() => { const s = `+picker+`; s.value = "custom"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`, nil)
+	p.waitFor(`(() => { const f = document.querySelector("#view .section-picker-custom"); return f !== null && !f.hidden; })()`)
+	p.eval(`(() => {
+		const p = (n) => String(n).padStart(2, "0");
+		const local = (d) => d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+		const now = new Date();
+		document.querySelector("#section-picker-qi-primary-range-start").value = local(new Date(now.getTime() - 2 * 3600e3));
+		document.querySelector("#section-picker-qi-primary-range-end").value = local(new Date(now.getTime() + 60e3));
+		document.querySelector("#section-picker-qi-primary-range-apply").click();
+		return true; })()`, nil)
+	p.waitFor(`location.search.includes("sfilter.qi-primary-range=custom") && ` + picker + ` !== null && ` + picker + `.value === "custom" && document.querySelector("#view tbody tr") !== null`)
+	p.eval(`document.querySelector("#view").textContent.includes("FROM aqi_items WHERE name LIKE")`, &listed)
+	if !listed {
+		t.Error("over a custom range of the last two hours the Queries table has no aqi_items query")
+	}
+	var custom string
+	p.eval(`new URLSearchParams(location.search).get("sfilter.qi-primary-range")`, &custom)
+	q = url.Values{"project": {project}, "name": {cluster}, "sfilter.qi-primary-range": {custom}}
+	code, body = consoleDo(t, http.MethodGet, "/api/detail/alloydb?"+q.Encode(), "")
+	if n := alloyDBLoadPoints(t, body, "qi-primary-queries"); code != http.StatusOK || n < 24 || n > 26 {
+		t.Errorf("over the custom range %s the chart has %d points (%d), want 25 five-minute steps", custom, n, code)
+	}
+	var customPath string
+	p.eval(`location.pathname + location.search`, &customPath)
+	auditScreens(t, []a11yPage{{"Advanced query insights over a custom range", customPath,
+		settled + ` && document.querySelector("#view tbody tr") !== null && document.querySelector("#view .section-picker-custom") !== null`, ""}})
+}
+
+// alloyDBLoadPoints is the number of points of the CPU capacity line of
+// the detail's section id.
+func alloyDBLoadPoints(t *testing.T, body, id string) int {
+	t.Helper()
+	var d struct {
+		Sections []json.RawMessage `json:"sections"`
+	}
+	if err := json.Unmarshal([]byte(body), &d); err != nil {
+		t.Fatal(err)
+	}
+	type sec struct {
+		ID     string `json:"id"`
+		Series []struct {
+			Label  string            `json:"label"`
+			Points []json.RawMessage `json:"points"`
+		} `json:"series"`
+		Tabs []json.RawMessage `json:"tabs"`
+	}
+	var walk func([]json.RawMessage) int
+	walk = func(raw []json.RawMessage) int {
+		for _, r := range raw {
+			var s sec
+			if json.Unmarshal(r, &s) != nil {
+				continue
+			}
+			if s.ID == id {
+				for _, sv := range s.Series {
+					if sv.Label == "CPU capacity" {
+						return len(sv.Points)
+					}
+				}
+				return -1
+			}
+			if n := walk(s.Tabs); n != 0 {
+				return n
+			}
+		}
+		return 0
+	}
+	return walk(d.Sections)
 }

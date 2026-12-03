@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"cloud.google.com/go/asset/apiv1/assetpb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
@@ -172,10 +173,27 @@ func (a iamAnalysis) checkFeed(f *assetpb.Feed, parent string) error {
 	if err := checkContent(f.GetContentType(), parent, f.GetRelationshipTypes()); err != nil {
 		return err
 	}
-	if _, err := checkRelationships(f.GetContentType(), f.GetRelationshipTypes(), want); err != nil {
+	// The asset names' types count as asset types do: a known asset's
+	// type must have the relationships asked for (Feed.relationship_types).
+	relTypes := append([]string(nil), f.GetAssetTypes()...)
+	if f.GetContentType() == assetpb.ContentType_RELATIONSHIP && len(f.GetAssetNames()) > 0 {
+		if hist, err := a.history(); err == nil {
+			for _, n := range f.GetAssetNames() {
+				if t, err := hist.Type(n); err == nil && t != "" {
+					relTypes = append(relTypes, regexp.QuoteMeta(t))
+				}
+			}
+		}
+	}
+	if _, err := checkRelationships(f.GetContentType(), f.GetRelationshipTypes(), relTypes, want); err != nil {
 		return err
 	}
 	if e := f.GetCondition().GetExpression(); e != "" {
+		// "Condition expressions are limited to 3,000 characters."
+		// (monitor-asset-changes, read 2026-12-02).
+		if n := utf8.RuneCountInString(e); n > assetinv.MaxConditionLength {
+			return apierror.InvalidArgument("Invalid condition expression: it is %d characters long; condition expressions are limited to %d characters.", n, assetinv.MaxConditionLength)
+		}
 		if _, err := assetinv.CompileCondition(e); err != nil {
 			return apierror.InvalidArgument("%v", err)
 		}
@@ -441,7 +459,7 @@ func (a iamAnalysis) deliverFeed(ctx context.Context, hist *assetinv.History, f 
 		return cursor, false
 	}
 	for _, e := range log {
-		if msg := a.feedMessage(hist, f, s, e); msg != nil {
+		for _, msg := range a.feedMessages(hist, f, s, e) {
 			if err := a.publish(ctx, f.GetFeedOutputConfig().GetPubsubDestination().GetTopic(), msg); err != nil {
 				return cursor, false
 			}
@@ -475,6 +493,141 @@ func (a iamAnalysis) feedTypes(hist *assetinv.History, f *assetpb.Feed) *assetin
 		fs = append(fs, assetinv.ForTypes(types, nil))
 	}
 	return assetinv.Union(fs...)
+}
+
+// feedMessages are a change's TemporalAsset JSON messages when the feed
+// selects it, none when not: one for every content type but
+// RELATIONSHIP, whose records are one per relationship (as ListAssets
+// gives them), so a change publishes one message for each relationship it
+// adds (prior DOES_NOT_EXIST) or ends (deleted, the relationship as its
+// prior asset). Google does not say how a relationship feed splits a
+// change into messages (UNVERIFIED, re-read 2026-12-02:
+// https://docs.cloud.google.com/asset-inventory/docs/monitor-asset-changes).
+func (a iamAnalysis) feedMessages(hist *assetinv.History, f *assetpb.Feed, s assetScope, e assetinv.LogEntry) [][]byte {
+	if f.GetContentType() == assetpb.ContentType_RELATIONSHIP {
+		return a.relationshipMessages(hist, f, s, e)
+	}
+	if m := a.feedMessage(hist, f, s, e); m != nil {
+		return [][]byte{m}
+	}
+	return nil
+}
+
+// feedVersion is the change's version of the asset, and its index in
+// vs, when the feed selects the asset; i < 0 when not.
+func (a iamAnalysis) feedVersion(hist *assetinv.History, f *assetpb.Feed, s assetScope, e assetinv.LogEntry) ([]assetinv.Version, int, *assetpb.Asset) {
+	vs, err := hist.Versions(e.Name)
+	if err != nil {
+		return nil, -1, nil
+	}
+	i := -1
+	for j := len(vs) - 1; j >= 0; j-- {
+		if vs[j].Start.Equal(e.At) {
+			i = j
+			break
+		}
+	}
+	if i < 0 {
+		return nil, -1, nil
+	}
+	cur, err := vs[i].Decode()
+	if err != nil || !inScope(cur.GetAncestors(), s) || !assetinv.Monitored(cur.GetAssetType()) {
+		return nil, -1, nil
+	}
+	named := false
+	for _, n := range f.GetAssetNames() {
+		if canonicalAssetName(a, n) == e.Name {
+			named = true
+		}
+	}
+	if !named {
+		if len(f.GetAssetTypes()) == 0 {
+			return nil, -1, nil
+		}
+		want, err := assetinv.ParseTypes(f.GetAssetTypes(), nil)
+		if err != nil || !want.Matches(cur.GetAssetType()) {
+			return nil, -1, nil
+		}
+	}
+	return vs, i, cur
+}
+
+func feedRelTypes(f *assetpb.Feed) map[string]bool {
+	if len(f.GetRelationshipTypes()) == 0 {
+		return nil
+	}
+	rels := map[string]bool{}
+	for _, r := range f.GetRelationshipTypes() {
+		rels[r] = true
+	}
+	return rels
+}
+
+// relationshipMessages are a RELATIONSHIP feed's messages for a change:
+// the relationships it adds and ends, each its own TemporalAsset.
+func (a iamAnalysis) relationshipMessages(hist *assetinv.History, f *assetpb.Feed, s assetScope, e assetinv.LogEntry) [][]byte {
+	vs, i, cur := a.feedVersion(hist, f, s, e)
+	if i < 0 {
+		return nil
+	}
+	rels := feedRelTypes(f)
+	key := func(x *assetpb.Asset) string {
+		r := x.GetRelatedAsset()
+		return r.GetRelationshipType() + "\x00" + r.GetAsset()
+	}
+	var prior []*assetpb.Asset
+	if i > 0 && !vs[i-1].Deleted {
+		if p, err := vs[i-1].Decode(); err == nil {
+			prior = assetinv.Content(p, assetpb.ContentType_RELATIONSHIP, rels)
+		}
+	}
+	var now []*assetpb.Asset
+	if !vs[i].Deleted {
+		now = assetinv.Content(cur, assetpb.ContentType_RELATIONSHIP, rels)
+	}
+	had := map[string]bool{}
+	for _, x := range prior {
+		had[key(x)] = true
+	}
+	has := map[string]bool{}
+	for _, x := range now {
+		has[key(x)] = true
+	}
+	var tas []*assetpb.TemporalAsset
+	at := timestamppb.New(vs[i].Start)
+	for _, x := range now {
+		if !had[key(x)] {
+			x.UpdateTime = at
+			tas = append(tas, &assetpb.TemporalAsset{Window: &assetpb.TimeWindow{StartTime: at}, Asset: x,
+				PriorAssetState: assetpb.TemporalAsset_DOES_NOT_EXIST})
+		}
+	}
+	for _, x := range prior {
+		if !has[key(x)] {
+			gone := proto.Clone(x).(*assetpb.Asset)
+			gone.UpdateTime = at
+			tas = append(tas, &assetpb.TemporalAsset{Window: &assetpb.TimeWindow{StartTime: at}, Asset: gone, Deleted: true,
+				PriorAssetState: assetpb.TemporalAsset_PRESENT, PriorAsset: x})
+		}
+	}
+	var cond *assetinv.Condition
+	if e := f.GetCondition().GetExpression(); e != "" {
+		c, err := assetinv.CompileCondition(e)
+		if err != nil {
+			return nil
+		}
+		cond = c
+	}
+	var out [][]byte
+	for _, ta := range tas {
+		if cond != nil && !cond.Eval(ta) {
+			continue
+		}
+		if b, err := protojson.Marshal(ta); err == nil {
+			out = append(out, []byte(assetinv.Canonical(b)))
+		}
+	}
+	return out
 }
 
 // feedMessage is a change's TemporalAsset JSON when the feed selects it,

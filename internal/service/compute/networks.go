@@ -226,6 +226,13 @@ func (s *Server) deleteNetwork(project, name string) (obj, error) {
 	if users := s.networkUsersLocked(rel); len(users) > 0 {
 		return nil, inUse("network", rel, users[0])
 	}
+	// "The network cannot be deleted if there are any reserved internal
+	// ranges referring to it" (InternalRange.network, #2400).
+	for _, r := range s.internalRanges {
+		if r.Network == rel {
+			return nil, inUse("network", rel, r.Name)
+		}
+	}
 	for _, sl := range strs(o, "subnetworks") {
 		s.removeSubnetLocked(sl)
 	}
@@ -256,6 +263,11 @@ func (s *Server) networkUsersLocked(rel string) []string {
 			}
 		case strings.Contains(k, "/global/firewalls/"), strings.Contains(k, "/addresses/"), strings.Contains(k, "/forwardingRules/"):
 			if addressNetwork(r) == rel {
+				users = append(users, k)
+			}
+		case strings.Contains(k, "/vpnGateways/"), strings.Contains(k, "/targetVpnGateways/"):
+			// A Cloud VPN gateway (#2383) keeps its network.
+			if str(r, "network") == rel {
 				users = append(users, k)
 			}
 		case strings.Contains(k, "/routers/"):

@@ -71,7 +71,7 @@ func checkInstance(in *runpb.Instance) error {
 	add(ingress != runpb.IngressTraffic_INGRESS_TRAFFIC_UNSPECIFIED && ingress != runpb.IngressTraffic_INGRESS_TRAFFIC_ALL, "ingress",
 		"only INGRESS_TRAFFIC_ALL is mapped; every instance is reachable from the host and the cluster")
 	add(in.GetIapEnabled(), "iapEnabled", "no Identity-Aware Proxy exists locally")
-	add(in.GpuZonalRedundancyDisabled != nil, "gpuZonalRedundancyDisabled", "there is one kind node and no GPU")
+	add(in.GpuZonalRedundancyDisabled != nil && gpusServed() == 0, "gpuZonalRedundancyDisabled", noGPUGap)
 	add(in.GetEncryptionKeyRevocationAction() != runpb.EncryptionKeyRevocationAction_ENCRYPTION_KEY_REVOCATION_ACTION_UNSPECIFIED ||
 		in.GetEncryptionKeyShutdownDuration() != nil, "encryptionKeyRevocationAction", "no encryption key is used")
 	gaps = append(gaps, podTemplateGaps("instance", noExecEnv{in})...)
@@ -81,6 +81,9 @@ func checkInstance(in *runpb.Instance) error {
 	}
 	if len(in.GetContainers()) == 0 {
 		return apierror.InvalidArgument("instance requires containers")
+	}
+	if err := checkGPU("instance", noExecEnv{in}, false); err != nil {
+		return err
 	}
 	if err := checkVolumes(noExecEnv{in}); err != nil {
 		return err

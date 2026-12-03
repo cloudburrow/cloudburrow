@@ -241,6 +241,33 @@ func (p colabPipelines) DataflowREST(ctx context.Context, method, path string, b
 	return resp.StatusCode, b, err
 }
 
+// GoogleREST is vertexai.PipelineGoogleAPIs: a call to a googleapis.com
+// REST URL as GCPC's launchers make it, sent to this instance's own
+// endpoint of that API through internal/egress (never to Google), as the
+// run's identity (#2362).
+func (p colabPipelines) GoogleREST(ctx context.Context, method, rawURL string, body []byte) (int, []byte, error) {
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "google-cloud-pipeline-components")
+	if tok := vertexai.RunAsToken(ctx); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := egress.Client(&http.Client{}).Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	return resp.StatusCode, b, err
+}
+
 // RunDataflowPython is vertexai.PipelineDataflow: GCPC's Dataflow
 // launcher's program, run by the instance's Dataflow launcher.
 func (p colabPipelines) RunDataflowPython(ctx context.Context, prog vertexai.DataflowPython, line func(string) bool) error {
@@ -248,7 +275,7 @@ func (p colabPipelines) RunDataflowPython(ctx context.Context, prog vertexai.Dat
 		return fmt.Errorf("Dataflow is not served on this instance (start with --services including dataflow)")
 	}
 	err := p.dataflow.docker.RunProgram(ctx, beamrun.Program{Project: prog.Project, Files: prog.Files,
-		Requirements: prog.Requirements, Command: prog.Command}, line)
+		Requirements: prog.Requirements, Command: prog.Command, IndexHosts: prog.IndexHosts}, line)
 	var rerr *beamrun.RequirementsError
 	if errors.As(err, &rerr) {
 		return &vertexai.DataflowRequirementsError{Status: rerr.Status}

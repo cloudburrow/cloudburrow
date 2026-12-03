@@ -40,7 +40,7 @@ func TestAlloyDBTQF2354(t *testing.T) {
 	}
 	for _, s := range []string{`"alloydb.enable_query_forwarding"`, "PGC_USERSET", `"Query Forwarding: Eligible. (overhead=%.2f)\n"`,
 		`"cloudburrow.query_forwarding_nodes"`, `"cloudburrow.query_forwarding_counts"`, `"cloudburrow.iam_authenticated"`,
-		"completed=", "fallback=", "disqualified=", "SQLValueFunction", "RELPERSISTENCE_PERMANENT", "rowMarks", "typsend", "typreceive",
+		"PGC_SUSET, GUC_NO_SHOW_ALL", "completed=", "fallback=", "disqualified=", "SQLValueFunction", "RELPERSISTENCE_PERMANENT", "rowMarks", "typsend", "typreceive",
 		"XACT_READ_COMMITTED", "cplan == NULL", "RecoveryInProgress", "pg_last_wal_replay_lsn"} {
 		if !strings.Contains(alloyDBTQFSource, s) {
 			t.Errorf("alloydbtqf.c.in lacks %s", s)

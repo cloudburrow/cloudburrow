@@ -15,6 +15,11 @@ var unavailable = map[string]map[string]bool{
 	// "Not available in the analysis and search APIs."
 	"cloudresourcemanager.googleapis.com/TagBinding": {"search": true},
 	"managedkafka.googleapis.com/ConnectCluster":     {"search": true},
+	// "Effective tags aren't supported. Not available in the analysis
+	// and search APIs." (#2366 round 6)
+	"cloudbuild.googleapis.com/Build": {"search": true},
+	// A Kubernetes Engine cluster's Secrets (#2395).
+	"k8s.io/Secret": {"search": true},
 }
 
 // Listed is whether listAssets reports a type.

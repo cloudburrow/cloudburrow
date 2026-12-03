@@ -71,22 +71,62 @@ func (d cacheData) ExecuteSql(ctx context.Context, req *spannerpb.ExecuteSqlRequ
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.execute(ctx, req)
+	// the placement table rules (placementdml2346.go)
+	note, err := d.s.checkPlacementStatements(ctx, req.GetSession(), req.GetTransaction(), []string{req.GetSql()})
+	if err != nil {
+		return nil, err
+	}
+	rs, err := d.execute(ctx, req)
+	if err == nil {
+		note(rs.GetMetadata().GetTransaction().GetId())
+	}
+	return rs, err
 }
 
-// execute answers ExecuteSql once its caller is checked.
+// execute answers ExecuteSql once its caller is checked, measuring it
+// for the statistics tables (sysstats2388.go).
 func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest) (*spannerpb.ResultSet, error) {
+	// a session's database role (fgac.go)
+	if err := d.s.authorizeSQL(ctx, req.GetSession(), req.GetSql(), req.GetParams(), req.GetParamTypes()); err != nil {
+		return nil, err
+	}
+	rec := d.s.startQuery(ctx, req)
+	rs, err := d.executeMeasured(ctx, req, rec)
+	if err != nil {
+		rec.done(ctx, err, 0, 0)
+		return nil, err
+	}
+	rows, bytes := rowsBytes(rs.GetRows(), rs.GetMetadata())
+	rec.done(ctx, nil, rows, bytes)
+	return rs, nil
+}
+
+func (d cacheData) executeMeasured(ctx context.Context, req *spannerpb.ExecuteSqlRequest, rec *queryRecord) (*spannerpb.ResultSet, error) {
 	// the optimizer hints, options and views (optimizer2369.go)
 	orig := req.GetSql()
+	mode := req.GetQueryMode()
 	req, eff, err := d.s.prepareQuery(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	eff.sql = orig
 	ctx = withOptimizer(ctx, eff)
-	if planModes[req.GetQueryMode()] {
+	rec.optimizer(eff)
+	// the statistics tables and functions (sysstatsviews2388.go)
+	req, viewed, err := d.s.withStatsViews(ctx, req, false)
+	if err != nil {
+		return nil, err
+	}
+	sample := d.s.sampleNow(ctx, req, rec)
+	if planModes[mode] || sample != nil {
+		preq := req
+		if sample != nil {
+			preq = sample
+		}
 		var rs *spannerpb.ResultSet
-		stats, err := d.s.servePlanned(ctx, req, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
+		ran := false
+		stats, err := d.s.servePlanned(ctx, preq, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
+			ran = true
 			out, err := d.s.data.ExecuteSql(ctx, r)
 			if err != nil {
 				return nil, nil, err
@@ -100,17 +140,36 @@ func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest
 			rs = out
 			return out.GetStats(), out.GetMetadata().GetTransaction().GetId(), nil
 		})
+		if err != nil && sample != nil && !ran {
+			// a query the planner does not plan: run as asked, unsampled
+			return d.executeUnsampled(ctx, req, rec, mode, orig, viewed)
+		}
 		if err != nil {
 			return nil, err
+		}
+		rec.began(rs.GetMetadata().GetTransaction())
+		rec.engineStats(stats)
+		d.s.keepSample(rec, stats)
+		if sample != nil {
+			stats = stripStats(mode, stats)
 		}
 		rs.Stats = stats
 		return rs, nil
 	}
-	req, strip := emulatorMode(req)
-	rs, err := d.s.data.ExecuteSql(ctx, req)
+	return d.executeUnsampled(ctx, req, rec, mode, orig, viewed)
+}
+
+// executeUnsampled runs req in its own mode (PROFILE behind NORMAL and
+// WITH_STATS, measureMode).
+func (d cacheData) executeUnsampled(ctx context.Context, req *spannerpb.ExecuteSqlRequest, rec *queryRecord, mode spannerpb.ExecuteSqlRequest_QueryMode, orig string, viewed bool) (*spannerpb.ResultSet, error) {
+	if rec != nil {
+		rec.sampled = false
+	}
+	mreq, strip := rec.measureMode(req)
+	rs, err := d.s.data.ExecuteSql(ctx, mreq)
 	// Refused for a view or view column the emulator lacks (infoschema.go):
 	// run again with it added.
-	for i, r := 0, req; i < maxInfoSchemaRewrites; i++ {
+	for i, r := 0, mreq; i < maxInfoSchemaRewrites; i++ {
 		next, ok := d.s.withInfoSchemaColumns(ctx, r, err)
 		if !ok {
 			break
@@ -118,32 +177,92 @@ func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest
 		r = next
 		rs, err = d.s.data.ExecuteSql(ctx, r)
 	}
-	if err == nil && strip {
-		withoutPlan(rs.GetStats())
+	// Refused for a distribution argument of the other type
+	// (sysstatsdist2388.go): run again with it read as that type.
+	if err != nil && viewed && status.Code(err) == codes.InvalidArgument {
+		if r, ok, _ := d.s.withStatsViews(ctx, &spannerpb.ExecuteSqlRequest{Session: req.GetSession(), Sql: orig}, true); ok && r.GetSql() != req.GetSql() {
+			retry := proto.Clone(mreq).(*spannerpb.ExecuteSqlRequest)
+			retry.Sql = r.GetSql()
+			if out, rerr := d.s.data.ExecuteSql(ctx, retry); rerr == nil {
+				rs, err = out, nil
+			}
+		}
 	}
-	return rs, err
+	if err != nil {
+		return nil, err
+	}
+	rec.began(rs.GetMetadata().GetTransaction())
+	if strip {
+		rec.engineStats(rs.GetStats())
+		rs.Stats = stripStats(mode, rs.GetStats())
+	} else {
+		rec.engineStats(rs.GetStats())
+	}
+	return rs, nil
 }
 
 func (d cacheData) ExecuteStreamingSql(req *spannerpb.ExecuteSqlRequest, stream spannerpb.Spanner_ExecuteStreamingSqlServer) error {
 	if err := d.check(stream.Context(), req.GetSession()); err != nil {
 		return err
 	}
-	return d.executeStreaming(stream.Context(), req, stream.Send)
+	// the placement table rules (placementdml2346.go)
+	note, err := d.s.checkPlacementStatements(stream.Context(), req.GetSession(), req.GetTransaction(), []string{req.GetSql()})
+	if err != nil {
+		return err
+	}
+	first := true
+	return d.executeStreaming(stream.Context(), req, func(m *spannerpb.PartialResultSet) error {
+		if first {
+			first = false
+			note(m.GetMetadata().GetTransaction().GetId())
+		}
+		return stream.Send(m)
+	})
 }
 
-// executeStreaming answers ExecuteStreamingSql once its caller is checked.
+// executeStreaming answers ExecuteStreamingSql once its caller is checked,
+// measuring it for the statistics tables (sysstats2388.go).
 func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteSqlRequest, send func(*spannerpb.PartialResultSet) error) error {
+	// a session's database role (fgac.go)
+	if err := d.s.authorizeSQL(ctx, req.GetSession(), req.GetSql(), req.GetParams(), req.GetParamTypes()); err != nil {
+		return err
+	}
+	rec := d.s.startQuery(ctx, req)
+	count := &streamCount{}
+	err := d.executeStreamingMeasured(ctx, req, rec, func(m *spannerpb.PartialResultSet) error {
+		count.add(m)
+		return send(m)
+	})
+	rec.done(ctx, err, count.rows(), count.bytes)
+	return err
+}
+
+func (d cacheData) executeStreamingMeasured(ctx context.Context, req *spannerpb.ExecuteSqlRequest, rec *queryRecord, send func(*spannerpb.PartialResultSet) error) error {
 	// the optimizer hints, options and views (optimizer2369.go)
 	orig := req.GetSql()
+	mode := req.GetQueryMode()
 	req, eff, err := d.s.prepareQuery(ctx, req)
 	if err != nil {
 		return err
 	}
 	eff.sql = orig
 	ctx = withOptimizer(ctx, eff)
-	if planModes[req.GetQueryMode()] {
+	rec.optimizer(eff)
+	// the statistics tables and functions (sysstatsviews2388.go)
+	req, viewed, err := d.s.withStatsViews(ctx, req, false)
+	if err != nil {
+		return err
+	}
+	sample := d.s.sampleNow(ctx, req, rec)
+	if planModes[mode] || sample != nil {
+		preq := req
+		if sample != nil {
+			preq = sample
+		}
 		var last *spannerpb.PartialResultSet
-		stats, err := d.s.servePlanned(ctx, req, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
+		ran := false
+		stats, err := d.s.servePlanned(ctx, preq, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
+			ran = true
 			in, err := d.s.data.ExecuteStreamingSql(ctx, r)
 			if err != nil {
 				return nil, nil, err
@@ -167,6 +286,7 @@ func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteS
 						m.Metadata.Transaction = began
 					}
 					beganID = m.GetMetadata().GetTransaction().GetId()
+					rec.began(m.GetMetadata().GetTransaction())
 				}
 				if last != nil {
 					if err := send(last); err != nil {
@@ -177,17 +297,35 @@ func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteS
 			}
 			return last.GetStats(), beganID, nil
 		})
+		if err != nil && sample != nil && !ran {
+			// a query the planner does not plan: run as asked, unsampled
+			return d.executeStreamingUnsampled(ctx, req, rec, mode, orig, viewed, send)
+		}
 		if err != nil {
 			return err
 		}
 		if last == nil {
 			last = &spannerpb.PartialResultSet{}
 		}
+		rec.engineStats(stats)
+		d.s.keepSample(rec, stats)
+		if sample != nil {
+			stats = stripStats(mode, stats)
+		}
 		last.Stats = stats
 		return send(last)
 	}
-	req, strip := emulatorMode(req)
-	in, err := d.s.data.ExecuteStreamingSql(ctx, req)
+	return d.executeStreamingUnsampled(ctx, req, rec, mode, orig, viewed, send)
+}
+
+// executeStreamingUnsampled streams req in its own mode (PROFILE behind
+// NORMAL and WITH_STATS, measureMode).
+func (d cacheData) executeStreamingUnsampled(ctx context.Context, req *spannerpb.ExecuteSqlRequest, rec *queryRecord, mode spannerpb.ExecuteSqlRequest_QueryMode, orig string, viewed bool, send func(*spannerpb.PartialResultSet) error) error {
+	if rec != nil {
+		rec.sampled = false
+	}
+	mreq, strip := rec.measureMode(req)
+	in, err := d.s.data.ExecuteStreamingSql(ctx, mreq)
 	if err != nil {
 		return err
 	}
@@ -198,7 +336,7 @@ func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteS
 		}
 		// Refused before any result for a view or view column the emulator
 		// lacks (infoschema.go): run again with it added.
-		for i, r := 0, req; !sent && i < maxInfoSchemaRewrites; i++ {
+		for i, r := 0, mreq; !sent && i < maxInfoSchemaRewrites; i++ {
 			next, ok := d.s.withInfoSchemaColumns(ctx, r, err)
 			if !ok {
 				break
@@ -209,14 +347,33 @@ func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteS
 			}
 			m, err = in.Recv()
 		}
+		// Refused for a distribution argument of the other type
+		// (sysstatsdist2388.go): run again with it read as that type.
+		if !sent && err != nil && viewed && status.Code(err) == codes.InvalidArgument {
+			if r, ok, _ := d.s.withStatsViews(ctx, &spannerpb.ExecuteSqlRequest{Session: req.GetSession(), Sql: orig}, true); ok && r.GetSql() != req.GetSql() {
+				retry := proto.Clone(mreq).(*spannerpb.ExecuteSqlRequest)
+				retry.Sql = r.GetSql()
+				if in2, rerr := d.s.data.ExecuteStreamingSql(ctx, retry); rerr == nil {
+					if m2, rerr := in2.Recv(); rerr == nil || rerr == io.EOF {
+						in, m, err = in2, m2, rerr
+					}
+				}
+			}
+		}
 		if err == io.EOF {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if strip {
-			withoutPlan(m.GetStats())
+		if !sent {
+			rec.began(m.GetMetadata().GetTransaction())
+		}
+		if m.GetStats() != nil {
+			rec.engineStats(m.GetStats())
+			if strip {
+				m.Stats = stripStats(mode, m.GetStats())
+			}
 		}
 		if err := send(m); err != nil {
 			return err
@@ -267,12 +424,13 @@ func restQueryMode(r *http.Request) (mode spannerpb.ExecuteSqlRequest_QueryMode,
 	return spannerpb.ExecuteSqlRequest_NORMAL, optimizer, true
 }
 
-// claimsRESTQuery says whether the front answers a REST query call: one
-// in a mode with a plan, or WITH_STATS, or one that sets an optimizer
-// version, which the front checks (optimizer.go).
+// claimsRESTQuery says whether the front answers a REST query call: every
+// one, as it measures each for the statistics tables (#2388,
+// sysstats2388.go), besides a mode with a plan, WITH_STATS and the
+// optimizer version it checks (optimizer.go).
 func claimsRESTQuery(r *http.Request) bool {
-	m, optimizer, ok := restQueryMode(r)
-	return ok && (planModes[m] || m == spannerpb.ExecuteSqlRequest_WITH_STATS || optimizer)
+	_, _, ok := restQueryMode(r)
+	return ok
 }
 
 // serveRESTQuery answers a REST query call claimsRESTQuery claimed, as the
@@ -296,6 +454,12 @@ func (s *Instances) serveRESTQuery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	// the placement table rules (placementdml2346.go)
+	note, err := s.checkPlacementStatements(ctx, req.GetSession(), req.GetTransaction(), []string{req.GetSql()})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	var out []byte
 	if m[2] == "executeSql" {
 		rs, err := d.execute(ctx, req)
@@ -303,6 +467,7 @@ func (s *Instances) serveRESTQuery(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
+		note(rs.GetMetadata().GetTransaction().GetId())
 		out, err = protojson.Marshal(rs)
 		if err != nil {
 			writeError(w, status.Errorf(codes.Internal, "encoding the response: %v", err))
@@ -311,6 +476,9 @@ func (s *Instances) serveRESTQuery(w http.ResponseWriter, r *http.Request) {
 	} else {
 		parts := []json.RawMessage{}
 		err := d.executeStreaming(ctx, req, func(prs *spannerpb.PartialResultSet) error {
+			if len(parts) == 0 {
+				note(prs.GetMetadata().GetTransaction().GetId())
+			}
 			j, err := protojson.Marshal(prs)
 			if err != nil {
 				return status.Errorf(codes.Internal, "encoding the response: %v", err)

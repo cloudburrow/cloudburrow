@@ -57,6 +57,7 @@ import (
 	bqreservation "google.golang.org/api/bigqueryreservation/v1"
 	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 	dnsv1 "google.golang.org/api/dns/v1"
+	gkehubv1 "google.golang.org/api/gkehub/v1"
 	observabilityv1 "google.golang.org/api/observability/v1"
 	runv1 "google.golang.org/api/run/v1"
 	sitev1 "google.golang.org/api/siteverification/v1"
@@ -117,6 +118,7 @@ import (
 	_ "cloud.google.com/go/kms/inventory/apiv1/inventorypb"
 	_ "cloud.google.com/go/logging/apiv2/loggingpb"
 	_ "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
+	_ "cloud.google.com/go/managedkafka/schemaregistry/apiv1/schemaregistrypb"
 	_ "cloud.google.com/go/memorystore/apiv1/memorystorepb"
 	_ "cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	_ "cloud.google.com/go/monitoring/dashboard/apiv1/dashboardpb"
@@ -399,6 +401,11 @@ var areas = []area{
 	// Engine port under /dns/v1/. Its methods are the official generated
 	// client's (google.golang.org/api/dns/v1).
 	{Key: "dns", Title: "Cloud DNS API (v1)", Own: true, Methods: discoveryMethods("dns", reflect.TypeOf(dnsv1.Service{}))},
+	// The GKE Hub API (#2357 round 5): CloudBurrow's own, JSON only, on the
+	// Kubernetes Engine port under /gkehub/: memberships from clusters'
+	// fleet registrations and the servicedirectory feature. Its methods are
+	// the official generated client's (google.golang.org/api/gkehub/v1).
+	{Key: "gkehub", Title: "GKE Hub API (v1)", Own: true, Methods: discoveryMethods("gkehub", reflect.TypeOf(gkehubv1.Service{}))},
 	// Workload Identity Federation (#1941): the IAM API's workload
 	// identity pools, JSON only, on Resource Manager's port, and the
 	// Security Token Service's token method on the metadata port. Its
@@ -439,7 +446,8 @@ var areas = []area{
 	{Key: "datamigration", Title: "Database Migration Service (v1)", Own: true, Services: []string{"google.cloud.clouddms.v1.DataMigrationService"}},
 	// Managed Service for Apache Kafka (#2358): CloudBurrow's own, gRPC and
 	// JSON on one port; Connect and ACLs refused until round 2.
-	{Key: "managedkafka", Title: "Managed Service for Apache Kafka (v1)", Own: true, Services: []string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect"}},
+	{Key: "managedkafka", Title: "Managed Service for Apache Kafka (v1)", Own: true, Services: []string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect",
+		"google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry"}},
 	// App Hub (#2110): CloudBurrow's own, gRPC and JSON on one port; its
 	// Locations, Operations and IAM mixins are other areas' rows.
 	{Key: "apphub", Title: "App Hub (v1)", Own: true, Services: []string{"google.cloud.apphub.v1.AppHub"}},

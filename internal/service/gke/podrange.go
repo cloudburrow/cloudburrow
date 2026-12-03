@@ -107,6 +107,33 @@ type NodeNetwork struct {
 	// pool AutopilotPool's node, in the zone AutopilotZone.
 	Autopilot                    bool
 	AutopilotPool, AutopilotZone string
+	// Region is the cluster's region, where its Services' load balancers
+	// are; ClusterID its ID, which cloud-provider's load balancer names
+	// carry (k8s-ig--ID, k8s-ID-node: GKE's 16 hexadecimal characters;
+	// UNVERIFIED, re-read 2026-12-02, kubernetes-engine/docs/concepts/firewall-rules:
+	// that it is the cluster's own ID, as Google documents neither).
+	Region, ClusterID string
+	// L4Subsetting is GKE subsetting for internal LoadBalancer Services:
+	// networkConfig.enableL4ilbSubsetting, or a control plane of 1.36 or
+	// later, where it "is automatically enabled"
+	// (kubernetes-engine/docs/concepts/service-load-balancer, read
+	// 2026-12-02).
+	L4Subsetting bool
+	// MasterVersion is the control plane's version, which chooses the
+	// form of a mixed-protocol Service's load balancer (#2365, round 5).
+	MasterVersion string
+}
+
+// subsettingByDefault is whether a control plane of version v has GKE
+// subsetting without asking: 1.36 and later.
+func subsettingByDefault(v string) bool {
+	p := strings.SplitN(v, ".", 3)
+	if len(p) < 2 {
+		return false
+	}
+	major, err1 := strconv.Atoi(p[0])
+	minor, err2 := strconv.Atoi(p[1])
+	return err1 == nil && err2 == nil && (major > 1 || minor >= 36)
 }
 
 // AutopilotPool is the node pool an Autopilot cluster's node is reported
@@ -143,7 +170,9 @@ func (s *Server) NodeNetworks() []NodeNetwork {
 		nn := NodeNetwork{Kind: e.kind, Cluster: name, Project: e.project, Network: relName(nc.GetNetwork()), Subnetwork: relName(nc.GetSubnetwork()),
 			PodRange: c.GetClusterIpv4Cidr(), NodeTag: nodeTag(c), Pools: map[string]PoolNetwork{},
 			FirewallPrefix: firewallPrefix(c), MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(),
-			IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock()}
+			IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock(), Region: regionOf(c.GetLocation()), ClusterID: c.GetId(),
+			L4Subsetting:  c.GetNetworkConfig().GetEnableL4IlbSubsetting() || subsettingByDefault(c.GetCurrentMasterVersion()),
+			MasterVersion: c.GetCurrentMasterVersion()}
 		nodeRange := ""
 		if s.opts.Networks != nil {
 			if l, ok := s.opts.Networks().(SubnetLister); ok {

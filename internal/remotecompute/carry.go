@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
@@ -1237,6 +1238,15 @@ func (c *Carry) create(ctx context.Context, ct containerInfo, image string) erro
 			args = append(args, "--mount", spec)
 		}
 	}
+	// A kind node going to a host whose Docker runs the NVIDIA runtime by
+	// default gets the GPU devices mount it would have had if it had been
+	// made there (#2209 round 8): `up` on the target then sets its GPUs up.
+	// A node leaving such a host keeps its mount, which nothing reads
+	// without the runtime.
+	if ct.kindNode() && !ct.mounts(cluster.GPUDevicesMount) && c.targetGPUs(ctx) {
+		c.progress("container", "%s gets the target's GPUs", name)
+		args = append(args, "-v", "/dev/null:"+cluster.GPUDevicesMount)
+	}
 	// The first network at create, the rest connected after, each with its
 	// address.
 	nets := make([]string, 0, len(ct.NetworkSettings.Networks))
@@ -1327,6 +1337,23 @@ func (ct containerInfo) addresses(n string) (ip4, ip6 string) {
 }
 
 // kindNode reports whether the container is a kind cluster's node.
+// mounts says ct has a mount at dst.
+func (ct containerInfo) mounts(dst string) bool {
+	for _, m := range ct.Mounts {
+		if m.Destination == dst {
+			return true
+		}
+	}
+	return false
+}
+
+// targetGPUs says the target's Docker runs the NVIDIA runtime by default,
+// which gives a node with the GPU devices mount the host's GPUs.
+func (c *Carry) targetGPUs(ctx context.Context) bool {
+	out, err := c.run(ctx, c.o.To, "info", "--format", "{{.DefaultRuntime}}")
+	return err == nil && strings.TrimSpace(out) == "nvidia"
+}
+
 func (ct containerInfo) kindNode() bool {
 	return ct.Config.Labels["io.x-k8s.kind.cluster"] != ""
 }

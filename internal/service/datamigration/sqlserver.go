@@ -331,8 +331,8 @@ func (s *Server) checkSQLServerProfile(p *dmspb.ConnectionProfile, v ssProfile) 
 		}
 		return nil
 	case v.Host != "" || str(p, "role") == "SOURCE":
-		return unimplemented("a SQL Server source reached at a host",
-			"a SQL Server source at a host is a distributed availability group migration's or a heterogeneous migration's, which needs a running SQL Server source: give its backups in Cloud Storage (backups.gcs_bucket) instead (docs/gaps.md)")
+		// A heterogeneous migration's source (#2257 round 7, hetero.go).
+		return s.checkSQLServerSource(p, v)
 	case v.CloudSQLID == "":
 		return apierror.InvalidArgument("connection_profile.sqlserver: give backups.gcs_bucket for a source or cloud_sql_id for a destination")
 	}
@@ -360,7 +360,30 @@ func (s *Server) createSQLServerProfile(parent, name, requestID string, p *dmspb
 	}
 	now := ts(s.now())
 	p.Name, p.CreateTime, p.UpdateTime, p.Error, p.State = name, now, now, nil, dmspb.ConnectionProfile_READY
-	if v.Backups == nil {
+	if _, hetero := hsSource(p); hetero {
+		if v.CloudSQLID != "" {
+			// The source's Cloud SQL for SQL Server instance, checked to
+			// be there and to run SQL Server.
+			if s.opts.Backend == nil || !s.opts.CloudSQL {
+				return nil, failedPrecondition("a Cloud SQL for SQL Server source needs Cloud SQL: start the instance with --services including cloudsql")
+			}
+			m := profileRE.FindStringSubmatch(name)
+			project := v.CloudSQLProjectID
+			if project == "" {
+				project = m[1]
+			}
+			ver, err := s.opts.Backend.Existing(context.Background(), Target{CloudSQL: true, Existing: true, Project: project, Location: m[2], ID: v.CloudSQLID})
+			if err != nil {
+				return nil, err
+			}
+			if !strings.HasPrefix(ver, "SQLSERVER_") {
+				return nil, apierror.InvalidArgument("the Cloud SQL instance %s runs %s, not SQL Server", v.CloudSQLID, ver)
+			}
+		}
+		if p.Provider == dmspb.DatabaseProvider_DATABASE_PROVIDER_UNSPECIFIED && v.CloudSQLID != "" {
+			p.Provider = dmspb.DatabaseProvider_CLOUDSQL
+		}
+	} else if v.Backups == nil {
 		t, _ := s.targetOf(p)
 		if s.opts.Backend == nil {
 			return nil, failedPrecondition("this server runs no destinations")

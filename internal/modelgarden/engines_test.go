@@ -31,6 +31,23 @@ func TestEngineImagesMatchDependencies(t *testing.T) {
 			t.Errorf("dependencies.json %s = %s (%s); the engine runs %s", key, got, e.License, want)
 		}
 	}
+	// The CUDA builds (#2209 round 8).
+	cuda := map[string]string{"modelGardenVLLMCUDA": VLLMCUDAImage, "modelGardenLlamaCppCUDA": LlamaCppCUDAImage,
+		"modelGardenTEICUDATuring": teiCUDAImages["7.5"], "modelGardenTEICUDAAmpere80": teiCUDAImages["8.0"],
+		"modelGardenTEICUDAAmpere86": teiCUDAImages["8.6"], "modelGardenTEICUDAAda": teiCUDAImages["8.9"],
+		"modelGardenTEICUDAHopper": teiCUDAImages["9.0"]}
+	if len(teiCUDAImages) != 5 {
+		t.Errorf("teiCUDAImages has %d builds; dependencies.json records 5", len(teiCUDAImages))
+	}
+	for key, want := range cuda {
+		var e struct{ Image, Digest string }
+		if err := json.Unmarshal(d.Components.LocalAI[key], &e); err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		if got := e.Image + "@" + e.Digest; got != want {
+			t.Errorf("dependencies.json %s = %s; the engine runs %s", key, got, want)
+		}
+	}
 }
 
 func TestEngineForTask(t *testing.T) {

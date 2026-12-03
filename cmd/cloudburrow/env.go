@@ -695,9 +695,17 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 				envVar{"CLOUDBURROW_ALLOYDB_CA_FILE", alloyDBCAFile(cfg),
 					"the certificate authority of AlloyDB's TLS endpoint and of its clusters: gRPC's GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or a JVM trust store"})
 		}
-		if c := recordedAlloyDBConnector(cfg); c != "" {
+		if a := recordedAlloyDBOmniRelay(cfg); a != "" {
+			vars = append(vars,
+				envVar{"CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT", a,
+					"the AlloyDB Omni engine's model relay (#2290): oauth2.googleapis.com and *aiplatform.googleapis.com over TLS (send that name as SNI), " +
+						"which an Omni server's ML agent signs in to with its key and calls Vertex AI through; trust CLOUDBURROW_ALLOYDB_CA_FILE"},
+				envVar{"CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR", alloyDBOmniKeysDir(cfg),
+					"each AlloyDB server's service account key, <server>.json, which only the model relay accepts"})
+		}
+		if c := alloyDBConnectorEndpoint(cfg); c != "" {
 			vars = append(vars, envVar{"CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT", c,
-				"the AlloyDB connectors' TLS listener, off port 5433 (--alloydb-connector, the instance's port range, or another instance holding 5433); the connectors dial 5433 at the address GetConnectionInfo reports, so only a dialer that redirects reads this"})
+				"the AlloyDB connectors' TLS listener, off port 5433 (--alloydb-connector, --port-base or the instance's port range, or another program holding 5433); the connectors dial 5433 at the address GetConnectionInfo reports, so only a dialer that redirects reads this"})
 		}
 	}
 	if appHubEnabled(cfg) && cfg.Endpoints.AppHub != 0 {
@@ -803,10 +811,21 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			// option.WithEndpoint("http://"+CLOUDBURROW_COMPUTE_ENDPOINT),
 			// Terraform's google_dns_* through dns_custom_endpoint.
 			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_DNS", "http://" + ce + "/dns/v1/", "read by gcloud; gcloud dns managed-zones, record-sets and record-sets transaction"},
-			// Service Directory (#2357), on the Compute port under
-			// /servicedirectory/: gcloud appends v1/; the Go client's gRPC
-			// dials CLOUDBURROW_COMPUTE_ENDPOINT.
-			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SERVICEDIRECTORY", "http://" + ce + "/servicedirectory/", "read by gcloud; gcloud service-directory namespaces, services and endpoints"})
+			// The Network Connectivity API (#2400), on the Compute port:
+			// gcloud network-connectivity appends v1/.
+			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_NETWORKCONNECTIVITY", "http://" + ce + "/", "read by gcloud; gcloud network-connectivity hubs, spokes, internal-ranges and policy-based-routes"},
+		)
+		// Service Directory (#2357 round 4) at its own port, as Google
+		// serves it at a host of its own: gcloud appends v1/; the Go
+		// clients dial CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT, gRPC or REST.
+		// The Compute port's /servicedirectory/ answers it too.
+		if sd := cfg.Endpoints.ServiceDirectory; sd != 0 {
+			a := addr(sd)
+			vars = append(vars,
+				envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SERVICEDIRECTORY", "http://" + a + "/", "read by gcloud; gcloud service-directory namespaces, services, endpoints and locations"},
+				envVar{cliEndpointVar("servicedirectory"), a,
+					"Service Directory v1 and v1beta1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint (gRPC), or http://" + a + " (REST)"})
+		}
 		if cfg.Endpoints.CloudDNS > 0 {
 			vars = append(vars, envVar{"CLOUDBURROW_CLOUDDNS_SERVER", addr(cfg.Endpoints.CloudDNS),
 				"Cloud DNS's DNS server, UDP and TCP: its public zones answered authoritatively (dig @HOST -p PORT)"})
@@ -1052,6 +1071,7 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 		"firebaserules":          &e.FirebaseRules,
 		"compute":                &e.Compute,
 		"clouddns":               &e.CloudDNS,
+		"servicedirectory":       &e.ServiceDirectory,
 		"analyticshub":           &e.AnalyticsHub,
 		"workflows":              &e.Workflows,
 		"parametermanager":       &e.ParameterManager,

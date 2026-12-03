@@ -1,0 +1,4 @@
+# The box image (Dockerfile) needs the lock alone.
+*
+!Dockerfile
+!requirements.lock

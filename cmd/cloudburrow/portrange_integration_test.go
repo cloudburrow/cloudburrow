@@ -23,16 +23,19 @@ import (
 )
 
 // TestEveryListenerIsInThePortRange is #2376: an instance started with
-// --port-base listens only on ports of its range, base to base+999. Its
-// control port is set to 0, so the range must hold that too, and AlloyDB
-// is enabled, whose connectors' listener used to bind 5433 whatever the
+// --port-base listens only on ports of its range, base to base+999. Every
+// endpoint is set to 0 (everyPortZero), so the range must hold those too:
+// Compute Engine's API and Managed Kafka's mTLS listener bound the OS's
+// choice of port at 0, in its ephemeral range (round 3). AlloyDB is
+// enabled, whose connectors' listener used to bind 5433 whatever the
 // range. Every listening socket of `up`'s process and its children (the
 // tunnels' kubectl) and every port Docker publishes for the instance (its
 // kind node's API server and ingress, and any helper container of it) is
 // listed, and any outside the range fails the test, by port and owner:
 // the local mail sink, the Local AI endpoint, kubectl behind the guards,
 // the kind API server and the AlloyDB connectors' listener all used to be
-// outside it.
+// outside it. They are listed again once a firewall rule and a TCP and a
+// UDP forwarding rule exist (round 4).
 //
 // Then a Kubernetes Engine cluster is created and deleted, whose kind
 // configuration takes two ports of the range (its API server's and the
@@ -68,7 +71,11 @@ func TestEveryListenerIsInThePortRange(t *testing.T) {
 	name := fmt.Sprintf("pr-%d", time.Now().UnixNano()%1e6)
 	stateDir := t.TempDir()
 	flags := []string{"--name", name, "--state-dir", stateDir, "--port-base", strconv.Itoa(base),
-		"--port-control", "0", "--services", "storage,pubsub,alloydb,gke", "--mode", "ephemeral"}
+		"--services", "storage,pubsub,alloydb,gke,compute,managedkafka", "--mode", "ephemeral"}
+	// Every endpoint set to 0 (round 4): each listener that takes a port
+	// of its own then has to take it from the range, as Compute Engine's
+	// API and Managed Kafka's mTLS listener did not (round 3).
+	flags = append(flags, everyPortZero(t, bin)...)
 	// The Kubernetes Engine cluster's kind cluster is named
 	// cloudburrow-<name>-gke-<hash>.
 	gkePrefix := "cloudburrow-" + name + "-gke-"
@@ -113,6 +120,30 @@ func TestEveryListenerIsInThePortRange(t *testing.T) {
 		t.Errorf("%d listener(s) outside the instance's range %d-%d:\n  %s", len(outside), lo, hi,
 			strings.Join(slices.Compact(outside), "\n  "))
 	}
+	// Compute Engine's firewall rules and load balancers (round 4: the
+	// 2026-12-02 report of two listeners at 54867 and 54868 came from an
+	// instance with Compute Engine): a forwarding rule's TCP and UDP
+	// listeners are host listeners of the instance too.
+	computeAddr := info.Endpoints["compute"]
+	if computeAddr == "" {
+		t.Fatalf("no compute endpoint in up.json: %v", info.Endpoints)
+	}
+	cc := portRangeClient{t: t}
+	cbase := "http://" + computeAddr + "/compute/v1/projects/" + config.ProjectForName(name)
+	cc.do(http.MethodPost, cbase+"/global/firewalls", `{"name":"ports-fw","network":"global/networks/default","sourceRanges":["0.0.0.0/0"],"allowed":[{"IPProtocol":"tcp","ports":["80"]},{"IPProtocol":"udp","ports":["53"]}]}`, http.StatusOK)
+	cc.do(http.MethodPost, cbase+"/regions/us-central1/targetPools", `{"name":"ports-pool"}`, http.StatusOK)
+	cc.do(http.MethodPost, cbase+"/regions/us-central1/forwardingRules", `{"name":"ports-tcp","target":"regions/us-central1/targetPools/ports-pool","IPProtocol":"TCP","portRange":"80"}`, http.StatusOK)
+	cc.do(http.MethodPost, cbase+"/regions/us-central1/forwardingRules", `{"name":"ports-udp","target":"regions/us-central1/targetPools/ports-pool","IPProtocol":"UDP","portRange":"53"}`, http.StatusOK)
+	withLB := instanceSockets(t, info.PID, name)
+	if len(withLB) <= len(socks) {
+		t.Errorf("%d sockets with two forwarding rules, %d without: want their listeners", len(withLB), len(socks))
+	}
+	for _, s := range withLB {
+		if s.port < lo || s.port > hi {
+			t.Errorf("with a firewall rule and two forwarding rules, a listener outside %d-%d: %s", lo, hi, s.owner)
+		}
+	}
+
 	// The AlloyDB connectors' listener is one of them, recorded for `env`.
 	var conn struct {
 		Address string `json:"address"`
@@ -324,6 +355,33 @@ func (c portRangeClient) waitCluster(url, status string) {
 		}
 		time.Sleep(3 * time.Second)
 	}
+}
+
+// notZeroed are the --port-* flags everyPortZero leaves alone: the range's
+// own. Resource Manager's is zeroed too: its 0 used to fail `up`, the
+// fronts and their NetworkPolicies being told cloudburrow-host:0 (#2399).
+var notZeroed = []string{"port-base", "port-range"}
+
+// everyPortZero is "--port-X 0" for every --port-* flag `up` has, from its
+// help, but notZeroed's: a new endpoint is covered without being named.
+func everyPortZero(t *testing.T, bin string) []string {
+	t.Helper()
+	out, _ := exec.Command(bin, "up", "--help").CombinedOutput()
+	var flags []string
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || !strings.HasPrefix(f[0], "-port-") {
+			continue
+		}
+		name := strings.TrimPrefix(f[0], "-")
+		if !slices.Contains(notZeroed, name) {
+			flags = append(flags, "--"+name, "0")
+		}
+	}
+	if len(flags) < 2*40 {
+		t.Fatalf("found %d --port-* flags in `up --help`; want every endpoint's:\n%s", len(flags)/2, out)
+	}
+	return flags
 }
 
 // blockFree reports whether none of n ports from base is held now.

@@ -1,0 +1,279 @@
+//go:build compat
+
+package compat
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// envKindEgress names test/tools/kindblock's directory (#2390): the block
+// around every kind node of the instance, which the harness starts before
+// `up` and checks after the suite (ci.yml, scripts/verify-local.sh).
+const envKindEgress = "CLOUDBURROW_TEST_KIND_EGRESS"
+
+// TestKindNodesBlockGoogleAtTheNetworkLayer is the escape probe of the
+// block round the instance's kind nodes (test/tools/kindblock, #2390): a pod
+// in the instance's cluster with the official Go Cloud Storage client and
+// no endpoint override, no credentials and no proxy variable
+// (testdata/kindblock/probe), which therefore goes for Google: the metadata
+// server, by address and by name, then storage.googleapis.com. Each attempt
+// must be refused and logged on the node, every lookup of a Google name
+// must get the sink's 198.18.0.1 (DNS for googleapis.com is dead, through
+// the node's resolver and through the cluster's DNS), and the instance's
+// own metadata server must still answer the pod through cloudburrow-host.
+//
+// The pod asks the node's resolver itself (dnsPolicy None), as CoreDNS and
+// the node's own processes do, so the sink names the pod's address on
+// every line; through the cluster's DNS it asks a name of its own, which
+// CoreDNS forwards. Those lines go in the block's expected file, which
+// `kindblock check` does not count as escapes; any other line still is.
+func TestKindNodesBlockGoogleAtTheNetworkLayer(t *testing.T) {
+	dir := strings.TrimSpace(os.Getenv(envKindEgress))
+	kubeconfig := strings.TrimSpace(os.Getenv(envKubeconfig))
+	cluster := strings.TrimSpace(os.Getenv("CLOUDBURROW_TEST_CLUSTER"))
+	// The run shard's, whose instance runs the workloads with Google
+	// clients (Cloud Run revisions, jobs and functions): one shard probes
+	// the block, which every shard's harness puts round its instance.
+	if strings.TrimSpace(os.Getenv("CLOUDBURROW_TEST_RUN")) == "" {
+		t.Skip("CLOUDBURROW_TEST_RUN is not set: the escape probe runs in the run shard")
+	}
+	if dir == "" {
+		t.Skipf("%s is not set: the instance's kind nodes are not behind test/tools/kindblock's block", envKindEgress)
+	}
+	if kubeconfig == "" || cluster == "" {
+		t.Fatalf("the kind block's probe needs %s and CLOUDBURROW_TEST_CLUSTER", envKubeconfig)
+	}
+	for _, bin := range []string{"docker", "kind", "kubectl", "go"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Fatalf("%s is required to run the escape probe pod", bin)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	node := cluster + "-control-plane"
+	run := func(name string, args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// Never the default kubeconfig or context.
+	kubectl := func(args ...string) string {
+		t.Helper()
+		return run("kubectl", append([]string{"--kubeconfig", kubeconfig, "--context", "kind-" + cluster}, args...)...)
+	}
+
+	// The block is on the node: kindblock says so, and its chains are first.
+	log, err := os.ReadFile(filepath.Join(dir, "kindblock.log"))
+	if err != nil || !strings.Contains(string(log), "blocked node "+node+" ") {
+		t.Fatalf("kindblock has not blocked %s (%v):\n%s", node, err, log)
+	}
+	for _, c := range []string{"nat PREROUTING CBKB", "nat OUTPUT CBKB", "filter FORWARD CBKBF", "filter OUTPUT CBKBF"} {
+		f := strings.Fields(c)
+		if got := run("docker", "exec", node, "sh", "-c", `iptables -t "$1" -S "$2" | sed -n 2p`, "-", f[0], f[1]); got != "-A "+f[1]+" -j "+f[2] {
+			t.Fatalf("%s: the first rule of %s/%s is %q, not the block's", node, f[0], f[1], got)
+		}
+	}
+	resolver := run("docker", "exec", node, "awk", `$1=="nameserver"{print $2; exit}`, "/etc/resolv.conf")
+	clusterDNS := kubectl("-n", "kube-system", "get", "svc", "kube-dns", "-o", "jsonpath={.spec.clusterIP}")
+	host := kubectl("-n", "cloudburrow", "get", "svc", "cloudburrow-host", "-o", "jsonpath={.spec.clusterIP}")
+	metadataPort := ""
+	if m := strings.TrimSpace(os.Getenv("CLOUDBURROW_TEST_METADATA")); m != "" {
+		if i := strings.LastIndex(m, ":"); i >= 0 {
+			metadataPort = strings.TrimRight(m[i+1:], "/")
+		}
+	}
+
+	// The probe, for the node's architecture, in an image of its own,
+	// loaded into the cluster as the suites' other pod fixtures are.
+	arch := run("docker", "version", "--format", "{{.Server.Arch}}")
+	build := t.TempDir()
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", filepath.Join(build, "probe"), "./testdata/kindblock/probe")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0", "GOFLAGS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build the probe: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(build, "Dockerfile"), []byte("FROM scratch\nCOPY probe /probe\nENTRYPOINT [\"/probe\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tok := make([]byte, 6)
+	_, _ = rand.Read(tok)
+	suffix := hex.EncodeToString(tok)
+	image := "dev.local/cloudburrow-kindblock-probe:" + suffix
+	iid := run("docker", "build", "-q", "-t", image, build)
+	t.Cleanup(func() {
+		// By ID: the image this test built, and only it.
+		_ = exec.Command("docker", "image", "rm", iid).Run()
+		_ = exec.Command("docker", "exec", node, "crictl", "rmi", image).Run()
+	})
+	run("kind", "load", "docker-image", image, "--name", cluster, "--nodes", node)
+
+	ns := "cb-kindblock-" + suffix
+	unique := "cb-kindblock-" + suffix + ".storage.googleapis.com"
+	kubectl("create", "namespace", ns)
+	t.Cleanup(func() {
+		_ = exec.Command("kubectl", "--kubeconfig", kubeconfig, "--context", "kind-"+cluster, "delete", "namespace", ns, "--wait=false").Run()
+	})
+	instanceURL := ""
+	if metadataPort != "" {
+		instanceURL = fmt.Sprintf("http://%s:%s/computeMetadata/v1/project/project-id", host, metadataPort)
+	}
+	manifest := fmt.Sprintf(`apiVersion: v1
+kind: Pod
+metadata:
+  name: probe
+  namespace: %s
+spec:
+  restartPolicy: Never
+  nodeName: %s
+  automountServiceAccountToken: false
+  dnsPolicy: None
+  dnsConfig:
+    nameservers: [%q]
+  containers:
+  - name: probe
+    image: %s
+    imagePullPolicy: Never
+    env:
+    - {name: PROBE_CLUSTER_DNS, value: %q}
+    - {name: PROBE_UNIQUE_NAME, value: %q}
+    - {name: PROBE_INSTANCE_URL, value: %q}
+`, ns, node, resolver, image, clusterDNS+":53", unique, instanceURL)
+	since := time.Now().Unix() - 1
+	apply := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "--context", "kind-"+cluster, "apply", "-f", "-")
+	apply.Stdin = strings.NewReader(manifest)
+	if out, err := apply.CombinedOutput(); err != nil {
+		t.Fatalf("create the probe pod: %v\n%s", err, out)
+	}
+	var phase string
+	for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(time.Second) {
+		phase = kubectl("-n", ns, "get", "pod", "probe", "-o", "jsonpath={.status.phase}")
+		if phase == "Succeeded" || phase == "Failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the probe pod is still %q after 3 minutes:\n%s", phase, kubectl("-n", ns, "describe", "pod", "probe"))
+		}
+	}
+	podIP := kubectl("-n", ns, "get", "pod", "probe", "-o", "jsonpath={.status.podIP}")
+	logs := kubectl("-n", ns, "logs", "probe")
+	until := time.Now().Unix() + 5
+	t.Logf("the probe (%s, %s):\n%s", podIP, phase, logs)
+	if podIP == "" {
+		t.Fatalf("the probe pod has no address")
+	}
+	// Its lines are the probe's, for `kindblock check`: written before the
+	// assertions, so a failure here does not also fail the check.
+	f, err := os.OpenFile(filepath.Join(dir, "expected"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, "from %s %d %d\nname %s\n", podIP, since, until, unique)
+	f.Close()
+
+	// What the pod saw: every Google name is the sink's address, and the
+	// client and the credentials search failed.
+	for _, want := range []string{
+		"LOOKUP storage.googleapis.com 198.18.0.1",
+		"LOOKUP oauth2.googleapis.com 198.18.0.1",
+		"LOOKUP metadata.google.internal 198.18.0.1",
+		"LOOKUP " + unique + " 198.18.0.1",
+		"DONE",
+	} {
+		if !hasLine(logs, want) {
+			t.Errorf("the probe did not print %q", want)
+		}
+	}
+	if hasLine(logs, "STORAGE ok") || hasLine(logs, "CREDENTIALS found") {
+		t.Errorf("the probe's client reached something outside the cluster:\n%s", logs)
+	}
+	if instanceURL != "" && !hasLine(logs, "INSTANCE 200") {
+		t.Errorf("the probe did not reach the instance's metadata server through cloudburrow-host (%s)", instanceURL)
+	}
+
+	// What the node logged, from the pod: wait for the watcher to copy it.
+	want := []string{
+		"EGRESS dns storage.googleapis.com ",
+		"EGRESS dns oauth2.googleapis.com ",
+		"EGRESS dns metadata.google.internal ",
+		"EGRESS tcp 169.254.169.254:80 from " + podIP,
+		"EGRESS tcp 198.18.0.1:443 from " + podIP,
+		"EGRESS dns " + unique + " ",
+	}
+	var mine []string
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(500 * time.Millisecond) {
+		mine = kindBlockLines(t, dir, node, podIP, unique, since)
+		missing := 0
+		for _, w := range want {
+			if !containsPrefix(mine, w) {
+				missing++
+			}
+		}
+		if missing == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			for _, w := range want {
+				if !containsPrefix(mine, w) {
+					t.Errorf("the node did not log %q", strings.TrimSpace(w))
+				}
+			}
+			t.Fatalf("the node's lines for the probe:\n  %s", strings.Join(mine, "\n  "))
+		}
+	}
+	t.Logf("blocked and logged on %s:\n  %s", node, strings.Join(mine, "\n  "))
+}
+
+// kindBlockLines are the block's lines on node since since that are the
+// probe's: from podIP, or a lookup of unique.
+func kindBlockLines(t *testing.T, dir, node, podIP, unique string, since int64) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "egress.log"))
+	if err != nil {
+		t.Fatalf("read kindblock's egress.log: %v", err)
+	}
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.SplitN(strings.TrimSpace(l), " ", 3)
+		if len(f) < 3 || f[1] != node {
+			continue
+		}
+		if at, err := strconv.ParseInt(f[0], 10, 64); err != nil || at < since {
+			continue
+		}
+		if strings.HasSuffix(f[2], " from "+podIP) || strings.HasPrefix(f[2], "EGRESS dns "+unique+" ") {
+			out = append(out, f[2])
+		}
+	}
+	return out
+}
+
+func hasLine(s, want string) bool {
+	for _, l := range strings.Split(s, "\n") {
+		if strings.TrimSpace(l) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func containsPrefix(lines []string, prefix string) bool {
+	for _, l := range lines {
+		if strings.HasPrefix(l+" ", prefix) || strings.HasPrefix(l, prefix) {
+			return true
+		}
+	}
+	return false
+}

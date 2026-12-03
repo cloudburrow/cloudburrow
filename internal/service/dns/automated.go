@@ -31,34 +31,66 @@ const AutoZoneName = "cloud-sql-psc-automation"
 
 // AutoRecord is one automated A or AAAA record: Name resolves to IP for
 // the VMs and pods of Network (projects/P/global/networks/N).
+//
+// Managed Service for Apache Kafka's records (#2358 round 5) add three
+// kinds, each with Network "": Unbound answers the askers of the
+// instance's own cluster that are on no network (its pods, as the
+// cluster's CoreDNS rule answered them before), and with AnyNetwork also
+// an asker on a network that has no record of the name (a public
+// cluster's split-horizon DNS: "clients in other networks resolve the
+// public endpoints"); an asker on any other network is answered NXDOMAIN
+// for an Unbound name, so it never reaches the internet's resolvers.
+// Public is public DNS: the name as the internet resolves it.
 type AutoRecord struct {
 	Network, Project, Name, IP string
+	// Zone is the records' zone name in query logs; AutoZoneName when "".
+	Zone string
+	// Unbound, AnyNetwork and Public are as above.
+	Unbound, AnyNetwork, Public bool
 }
 
-// autoViews are the automated records as private zone views: one a name,
-// bound to the networks that have it.
-func autoViews(auto []AutoRecord) []*zoneView {
+// autoViews are the automated records as zone views: one a name and kind.
+// Bound ones are private zones bound to the networks that have them;
+// public ones are public zones; unbound ones are returned apart.
+func autoViews(auto []AutoRecord) (zones, unbound []*zoneView) {
 	byName := map[string]*zoneView{}
 	var names []string
 	for _, a := range auto {
 		ip := net.ParseIP(a.IP)
-		if ip == nil || a.Network == "" {
+		kind := "bound"
+		switch {
+		case a.Public:
+			kind = "public"
+		case a.Unbound:
+			kind = "unbound"
+		}
+		if ip == nil || (kind == "bound") != (a.Network != "") {
 			continue
 		}
 		name := strings.ToLower(strings.TrimSuffix(a.Name, ".")) + "."
 		if _, ok := mdns.IsDomainName(name); !ok {
 			continue
 		}
-		v := byName[name]
+		key := kind + " " + name
+		v := byName[key]
 		if v == nil {
-			v = &zoneView{name: AutoZoneName, project: a.Project, apex: name, rrs: map[string]map[uint16][]mdns.RR{},
-				routed: map[string]map[uint16]*routedSet{}}
-			soa, _ := parseRR(name, "SOA", AutoTTL, soaData(PrivateNameServer))
+			zn := a.Zone
+			if zn == "" {
+				zn = AutoZoneName
+			}
+			v = &zoneView{name: zn, project: a.Project, apex: name, rrs: map[string]map[uint16][]mdns.RR{},
+				routed: map[string]map[uint16]*routedSet{}, public: kind == "public", anyNet: a.AnyNetwork, unbound: kind == "unbound"}
+			ns := PrivateNameServer
+			if v.public {
+				ns = publicNameServers(0)[0]
+			}
+			soa, _ := parseRR(name, "SOA", AutoTTL, soaData(ns))
 			v.rrs[name] = map[uint16][]mdns.RR{mdns.TypeSOA: {soa}}
-			byName[name] = v
-			names = append(names, name)
+			byName[key] = v
+			names = append(names, key)
 		}
-		has := false
+		v.anyNet = v.anyNet || a.AnyNetwork
+		has := a.Network == ""
 		for _, n := range v.nets {
 			has = has || n == a.Network
 		}
@@ -75,11 +107,14 @@ func autoViews(auto []AutoRecord) []*zoneView {
 		}
 	}
 	sort.Strings(names)
-	out := make([]*zoneView, 0, len(names))
 	for _, n := range names {
-		out = append(out, byName[n])
+		if v := byName[n]; v.unbound {
+			unbound = append(unbound, v)
+		} else {
+			zones = append(zones, v)
+		}
 	}
-	return out
+	return zones, unbound
 }
 
 func appendUnique(rrs []mdns.RR, rr mdns.RR) []mdns.RR {

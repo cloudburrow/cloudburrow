@@ -13,9 +13,13 @@
 // loads it into kind. Its tag is the content hash of the archive and the
 // Dockerfile, so the same CLI always yields the same image.
 //
-// A CLI built without the archive (a plain `go build`, or `make build`,
-// which does not run the hours-long C++ build) runs Google's prebuilt
-// image instead, with a warning naming what it gets wrong.
+// `make build` fetches the pinned archive for the Docker server's
+// architecture (scripts/spanner-emulator-fetch.sh), or fails naming that
+// command (#2392). A CLI built without it (a plain `go build`, or
+// `make build SPANNER_EMULATOR=optional`) runs Google's prebuilt image
+// instead: `up` warns, naming the missing archive, the fetch command and
+// what the stock image gets wrong, and `status` and the console's Instance
+// page say the emulator is stock.
 package spannerimage
 
 import (
@@ -44,7 +48,7 @@ const Upstream = "1.5.58"
 // PatchHash is the first 12 hex digits of the SHA-256 of the patches'
 // bytes, concatenated in sources.json's order (emulator's, then
 // GoogleSQL's), as the build script computes it.
-const PatchHash = "b9016d8b27b1"
+const PatchHash = "2678087c37e0"
 
 // Version names a build: the upstream release and the patches.
 const Version = Upstream + "-cb." + PatchHash
@@ -86,9 +90,24 @@ func ArchiveName(arch string) string {
 	return "spanner-emulator-" + Version + "-linux-" + arch + ".tar.gz"
 }
 
+// ArchivePath is arch's archive in a CloudBurrow checkout, where a CLI
+// built from source embeds it from.
+func ArchivePath(arch string) string { return "internal/spannerimage/bin/" + ArchiveName(arch) }
+
+// FetchRepo is the repository whose release spanner-emulator-<Version>
+// holds the archives (third_party/spanner-emulator/prebuilt.json).
+const FetchRepo = "cloudburrow/cloudburrow"
+
+// FetchCommand is the command, run at the top of a CloudBurrow checkout,
+// that downloads and checks arch's pinned archive into ArchivePath; a
+// `make build` (or go build) after it embeds the archive.
+func FetchCommand(arch string) string {
+	return "sh scripts/spanner-emulator-fetch.sh -arch " + arch + " -repo " + FetchRepo
+}
+
 // ErrNotEmbedded means this CLI has no patched build for an architecture.
 var ErrNotEmbedded = errors.New("this cloudburrow embeds no patched Spanner emulator " +
-	"(install a release, or run make spanner-binaries before go build)")
+	"(install a release, or run make build, which fetches it, or scripts/spanner-emulator-fetch.sh before go build)")
 
 // NotEmbeddedError is why one architecture's build is unusable.
 type NotEmbeddedError struct {

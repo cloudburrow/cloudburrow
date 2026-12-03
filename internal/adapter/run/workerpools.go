@@ -78,7 +78,7 @@ func unsupportedWorkerPool(wp *runpb.WorkerPool) error {
 	gaps = append(gaps, podTemplateGaps("template", noExecEnv{t})...)
 	gaps = append(gaps, storedSettingGaps("template", noExecEnv{t})...)
 	add(t.GetServiceMesh() != nil, "template.serviceMesh", "no service mesh exists locally")
-	add(t.GpuZonalRedundancyDisabled != nil, "template.gpuZonalRedundancyDisabled", "there is one kind node and no GPU")
+	add(t.GpuZonalRedundancyDisabled != nil && gpusServed() == 0, "template.gpuZonalRedundancyDisabled", noGPUGap)
 	add(t.GetEncryptionKeyRevocationAction() != runpb.EncryptionKeyRevocationAction_ENCRYPTION_KEY_REVOCATION_ACTION_UNSPECIFIED ||
 		t.GetEncryptionKeyShutdownDuration() != nil, "template.encryptionKeyRevocationAction", "no encryption key is used")
 	for _, c := range t.GetContainers() {
@@ -87,7 +87,7 @@ func unsupportedWorkerPool(wp *runpb.WorkerPool) error {
 	if len(gaps) > 0 {
 		return apierror.Unimplemented("unsupported Cloud Run configuration: %s", strings.Join(gaps, "; "))
 	}
-	return nil
+	return checkGPU("template", noExecEnv{t}, false)
 }
 
 // checkWorkerPool validates a worker pool as given.

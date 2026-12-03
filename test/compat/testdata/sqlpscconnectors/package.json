@@ -1,0 +1,12 @@
+{
+  "name": "cloudsql-node-psc-probe",
+  "private": true,
+  "description": "The Cloud SQL Node.js connector for TestCloudSQLConnectorsPSCJavaPythonNode* (#2348)",
+  "type": "module",
+  "dependencies": {
+    "@google-cloud/cloud-sql-connector": "1.13.1",
+    "google-auth-library": "11.3.4",
+    "mysql2": "3.26.0",
+    "pg": "8.23.1"
+  }
+}

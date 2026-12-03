@@ -23,8 +23,8 @@ import (
 //     advertisements (advertisedGroups ALL_SUBNETS, advertisedIpRanges)
 //     need advertiseMode CUSTOM; keepaliveInterval is 20 to 60 seconds.
 //   - an interface links at most one of a VPN tunnel, an Interconnect
-//     attachment or a subnetwork (a router appliance). Cloud VPN and
-//     Interconnect are not served, so the first two are refused 501; a
+//     attachment or a subnetwork (a router appliance). A tunnel's and an
+//     attachment's must use the router (#2383, vpn.go, interconnect.go); a
 //     subnetwork interface is checked against the router's network and
 //     region. A BGP peer names an existing interface, a peer ASN, and on a
 //     subnetwork interface the router appliance VM it peers with.
@@ -168,6 +168,15 @@ func (s *Server) deleteRouter(project, region, name string) (obj, error) {
 	if !ok {
 		return nil, notFound(rel)
 	}
+	// A VPN tunnel or VLAN attachment that uses the router keeps it
+	// (#2383).
+	for _, coll := range []string{"/vpnTunnels/", "/interconnectAttachments/"} {
+		for _, k := range s.sortedKeysLocked(coll) {
+			if str(s.res[k], "router") == rel {
+				return nil, inUse("router", rel, k)
+			}
+		}
+	}
 	s.claimNatIPsLocked(rel, o, nil)
 	delete(s.res, rel)
 	return s.done(project, "regions/"+region, "delete", rel, o["id"])
@@ -216,6 +225,15 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 	if l := sliceOf(b["md5AuthenticationKeys"]); len(l) > 0 {
 		var keys []any
 		for i, e := range l {
+			// A null element is no key. hashicorp/google's
+			// google_compute_router_peer appends one to the router's keys
+			// on every update of a peer without MD5 authentication
+			// (resourceComputeRouterBgpPeerPatchUpdateEncoder, 8.12.0, read
+			// 2026-12-02), which its own update tests run against Google,
+			// so Google does not refuse it (#1578).
+			if e == nil {
+				continue
+			}
 			m, _ := e.(map[string]any)
 			f := "resource.md5AuthenticationKeys[" + strconv.Itoa(i) + "]"
 			if err := checkName(f+".name", str(m, "name")); err != nil {
@@ -231,7 +249,9 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 			// The key is write-only: Google never returns it.
 			keys = append(keys, obj{"name": str(m, "name"), "_key": k})
 		}
-		r["md5AuthenticationKeys"] = keys
+		if len(keys) > 0 {
+			r["md5AuthenticationKeys"] = keys
+		}
 	}
 	var asn float64
 	if bgp, ok := b["bgp"].(map[string]any); ok && len(bgp) > 0 {
@@ -242,7 +262,7 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 		asn, _ = out["asn"].(float64)
 		r["bgp"] = out
 	}
-	ifaces, err := s.checkInterfaces(project, region, nwRel, sliceOf(b["interfaces"]))
+	ifaces, err := s.checkInterfaces(project, region, nwRel, name, sliceOf(b["interfaces"]))
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +376,7 @@ func maskBits(n *net.IPNet) int {
 	return o
 }
 
-func (s *Server) checkInterfaces(project, region, network string, l []any) ([]any, error) {
+func (s *Server) checkInterfaces(project, region, network, router string, l []any) ([]any, error) {
 	var out []any
 	seen := map[string]bool{}
 	for i, e := range l {
@@ -380,11 +400,43 @@ func (s *Server) checkInterfaces(project, region, network string, l []any) ([]an
 		if linked > 1 {
 			return nil, invalid("Invalid value for field '%s': an interface links only one of linkedVpnTunnel, linkedInterconnectAttachment and subnetwork.", f)
 		}
-		if str(m, "linkedVpnTunnel") != "" {
-			return nil, unimplemented("%s.linkedVpnTunnel: Cloud VPN tunnels are not served, so a router interface cannot link one", f)
+		if lt := str(m, "linkedVpnTunnel"); lt != "" {
+			// A Cloud VPN tunnel of the router's (#2383): its BGP sessions
+			// run over the tunnel (vpnpath.go).
+			tr := Rel(lt, project)
+			if !strings.Contains(tr, "/") {
+				tr = "projects/" + project + "/regions/" + region + "/vpnTunnels/" + tr
+			}
+			to, ok := s.res[tr]
+			if !ok || !strings.Contains(tr, "/vpnTunnels/") {
+				return nil, notFound(tr)
+			}
+			if regionOfScope(scopeOf(tr)) != region || s.tunnelNetworkLocked(to) != network {
+				return nil, invalid("Invalid value for field '%s.linkedVpnTunnel': '%s'. The VPN tunnel must be in the router's region and network.", f, lt)
+			}
+			if rt := str(to, "router"); rt != "" && rt != routerRel(project, region, router) {
+				// UNVERIFIED wording (re-read 2026-12-02).
+				return nil, invalid("Invalid value for field '%s.linkedVpnTunnel': '%s'. The VPN tunnel uses router '%s'.", f, lt, lastSeg(rt))
+			}
+			o["linkedVpnTunnel"] = tr
 		}
-		if str(m, "linkedInterconnectAttachment") != "" {
-			return nil, unimplemented("%s.linkedInterconnectAttachment: Cloud Interconnect is not served, so a router interface cannot link a VLAN attachment", f)
+		if la := str(m, "linkedInterconnectAttachment"); la != "" {
+			// A VLAN attachment of the router's (#2383, interconnect.go).
+			ar := Rel(la, project)
+			if !strings.Contains(ar, "/") {
+				ar = "projects/" + project + "/regions/" + region + "/interconnectAttachments/" + ar
+			}
+			ao, ok := s.res[ar]
+			if !ok || !strings.Contains(ar, "/interconnectAttachments/") {
+				return nil, notFound(ar)
+			}
+			if regionOfScope(scopeOf(ar)) != region || str(ao, "router") != routerRel(project, region, router) {
+				return nil, invalid("Invalid value for field '%s.linkedInterconnectAttachment': '%s'. The VLAN attachment must use this router.", f, la)
+			}
+			o["linkedInterconnectAttachment"] = ar
+			if mt := str(m, "managementType"); mt == "MANAGED_BY_ATTACHMENT" {
+				o["managementType"] = mt
+			}
 		}
 		if ir := str(m, "ipRange"); ir != "" {
 			ip, _, err := net.ParseCIDR(ir)
@@ -422,6 +474,9 @@ func (s *Server) checkInterfaces(project, region, network string, l []any) ([]an
 			o["redundantInterface"] = ri
 		}
 		out = append(out, o)
+	}
+	if err := s.autoInterfaceRangesLocked(project, region, router, out); err != nil {
+		return nil, err
 	}
 	for i, e := range out {
 		if ri := str(e.(obj), "redundantInterface"); ri != "" && !seen[ri] {
@@ -517,6 +572,17 @@ func (s *Server) checkPeers(project, region, network string, asn float64, ifaces
 			o["ipAddress"] = str(iface, "privateIpAddress")
 		} else if ip == "" && ifaceIP != "" {
 			o["ipAddress"] = ifaceIP
+		}
+		if str(o, "peerIpAddress") == "" && str(iface, "linkedVpnTunnel") != "" && ipRange != nil && maskBits(ipRange) == 30 {
+			// A VPN tunnel's peer at the /30's other address, as Google
+			// sets it when none is given (#2383; UNVERIFIED, re-read 2026-12-02).
+			if own := net.ParseIP(str(o, "ipAddress")).To4(); own != nil {
+				base, other := ip4(ipRange.IP), ip4(ipRange.IP)+1
+				if ip4(own) == base+1 {
+					other = base + 2
+				}
+				o["peerIpAddress"] = fromU32(other).String()
+			}
 		}
 		if ra := str(m, "routerApplianceInstance"); ra != "" {
 			vm := Rel(ra, project)
@@ -1216,6 +1282,11 @@ func (s *Server) routerStatus(project, region, name string) (obj, error) {
 				ps[k] = v
 			}
 		}
+		for _, ie := range sliceOf(r["interfaces"]) {
+			if i := objOf(ie); str(i, "name") == str(m, "interfaceName") && str(i, "linkedVpnTunnel") != "" {
+				ps["linkedVpnTunnel"] = str(i, "linkedVpnTunnel")
+			}
+		}
 		if str(m, "enable") != "FALSE" {
 			s.peerStatusLocked(rel, r, m, ps)
 			// The routes it is advertised (once the session is up).
@@ -1294,6 +1365,8 @@ func (s *Server) advertisedLocked(r obj) []string {
 			out = append(out, str(o, "ipCidrRange"))
 		}
 	}
+	// A hybrid spoke's hub ranges (#2400, ncc.go).
+	out = append(out, s.nccAdvertisedLocked(r)...)
 	sort.Strings(out)
 	return out
 }
@@ -1414,4 +1487,60 @@ func routerUsesSubnet(r obj, sub string) bool {
 		}
 	}
 	return false
+}
+
+// autoInterfaceRangesLocked gives each interface linking a VPN tunnel or a
+// VLAN attachment without an ipRange one: an attachment's interface its
+// cloudRouterIpAddress, a tunnel's the first /30 of 169.254.0.0/16 no
+// interface of the region's routers holds, as Google chooses one when
+// none is given (network-connectivity/docs/router/how-to/
+// configure-bgp-sessions-vpn, read 2026-12-02; which /30 Google picks is
+// UNVERIFIED, re-read 2026-12-02).
+func (s *Server) autoInterfaceRangesLocked(project, region, router string, ifaces []any) error {
+	used := map[uint32]bool{}
+	mark := func(ir string) {
+		if ip, n, err := net.ParseCIDR(ir); err == nil && ip.To4() != nil {
+			used[ip4(n.IP)&^3] = true
+		}
+	}
+	self := routerRel(project, region, router)
+	for k, r := range s.res {
+		if strings.Contains(k, "/regions/"+region+"/routers/") && k != self {
+			for _, e := range sliceOf(r["interfaces"]) {
+				mark(str(objOf(e), "ipRange"))
+			}
+		}
+	}
+	for _, e := range ifaces {
+		mark(str(e.(obj), "ipRange"))
+	}
+	for _, e := range ifaces {
+		o := e.(obj)
+		if str(o, "ipRange") != "" {
+			continue
+		}
+		if a := str(o, "linkedInterconnectAttachment"); a != "" {
+			if c := str(s.res[a], "cloudRouterIpAddress"); c != "" {
+				o["ipRange"], o["ipVersion"] = c, "IPV4"
+			}
+			continue
+		}
+		if str(o, "linkedVpnTunnel") == "" {
+			continue
+		}
+		lo := ip4(linkLocal.IP)
+		found := false
+		for v := lo; v < lo+rangeSize(linkLocal); v += 4 {
+			if !used[v] && fromU32(v)[2] != 169 {
+				used[v] = true
+				o["ipRange"], o["ipVersion"] = fromU32(v+1).String()+"/30", "IPV4"
+				found = true
+				break
+			}
+		}
+		if !found {
+			return invalid("Invalid value for field 'resource.interfaces': no free link-local /30 is left in 169.254.0.0/16.")
+		}
+	}
+	return nil
 }

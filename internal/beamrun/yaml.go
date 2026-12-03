@@ -460,12 +460,24 @@ var yamlJars = []JavaJar{
 		mavenBeamJar("beam-sdks-java-io-expansion-service"),
 		"fd84e9f3c4107044b8f8df44426b8e22fd3c96b849e55b217484dbb15e221ccb", "Apache-2.0",
 		[]string{"IcebergAddFiles", "ReadFromIcebergCDC", "ReadFromKafka", "ReadFromMongoDB", "ReadFromTFRecord",
-			"WriteToDatadog", "WriteToKafka", "WriteToMongoDB", "WriteToSplunk", "WriteToTFRecord"}},
+			"WriteToDatadog", "WriteToKafka", "WriteToMongoDB", "WriteToSplunk", "WriteToTFRecord",
+			// Beam YAML's Python ReadFromIceberg, WriteToIceberg and
+			// ReadFromDelta (yaml_io.py) are Managed I/O transforms,
+			// which the Python SDK expands with this jar (managed.py's
+			// expansion service targets), as does Google's
+			// WriteToLakehouse (job_builder_util_transforms'
+			// write_to_lakehouse.py, a write_to_iceberg) (#2256).
+			"ReadFromIceberg", "WriteToIceberg", "ReadFromDelta", "WriteToLakehouse"}},
 	{"sdks:java:extensions:schemaio-expansion-service:shadowJar", "beam-sdks-java-extensions-schemaio-expansion-service-2.78.0.jar",
 		mavenBeamJar("beam-sdks-java-extensions-schemaio-expansion-service"),
 		"65712d8a2e5522f93074fd2087b82adc1f1f74f1c794b4fc6fddc770b2aa2539", "Apache-2.0",
 		[]string{"ReadFromJdbc", "ReadFromMySql", "ReadFromOracle", "ReadFromPostgres", "ReadFromSqlServer",
-			"WriteToCsv", "WriteToJdbc", "WriteToJson", "WriteToMySql", "WriteToOracle", "WriteToPostgres", "WriteToSqlServer"}},
+			"WriteToCsv", "WriteToJdbc", "WriteToJson", "WriteToMySql", "WriteToOracle", "WriteToPostgres", "WriteToSqlServer",
+			// Beam YAML's Java WindowInto (yaml_provider.py's
+			// java_window_into, window_into_strategy:v1), which it picks
+			// over the Python one when the window's input is a Java
+			// transform's (Kafka_To_Spanner_Yaml's ReadFromKafka).
+			"WindowInto"}},
 }
 
 // YAMLJavaJars are the pinned expansion services.
@@ -474,12 +486,20 @@ func YAMLJavaJars() []JavaJar { return append([]JavaJar(nil), yamlJars...) }
 // yamlTypeRE is a Beam YAML transform's type (`type: ReadFromKafka`).
 var yamlTypeRE = regexp.MustCompile(`(?m)\btype:\s*['"]?([A-Za-z][A-Za-z0-9_]*)`)
 
+// yamlWindowingRE is a windowing key (`windowing:`).
+var yamlWindowingRE = regexp.MustCompile(`(?m)^\s*windowing:`)
+
 // YAMLJarsFor are the pinned expansion services whose transforms
 // pipeline (a Beam YAML pipeline's text) names, by yamlJars' order.
 func YAMLJarsFor(pipeline string) []JavaJar {
 	types := map[string]bool{}
 	for _, m := range yamlTypeRE.FindAllStringSubmatch(pipeline, -1) {
 		types[m[1]] = true
+	}
+	// A transform's or a pipeline's windowing is a WindowInto Beam YAML
+	// adds (yaml_transform.py's preprocess_windowing).
+	if yamlWindowingRE.MatchString(pipeline) {
+		types["WindowInto"] = true
 	}
 	var out []JavaJar
 	for _, j := range yamlJars {

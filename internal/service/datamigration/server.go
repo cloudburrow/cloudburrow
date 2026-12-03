@@ -107,6 +107,10 @@ type Source struct {
 	// SSH is the profile's forward SSH tunnel (#2257): the destinations'
 	// servers reach Host:Port through it, as its SSH host does.
 	SSH *SSHTunnel
+	// Database is a SQL Server source's database (#2257 round 7), and
+	// CloudSQLInstance its Cloud SQL for SQL Server instance
+	// (project:instance) when the profile names one.
+	Database, CloudSQLInstance string
 }
 
 // SSHTunnel is a source's forwardSshConnectivity.
@@ -272,6 +276,15 @@ type Options struct {
 	// generateSshScript's gcloud on this instance (#2257); nil answers it
 	// FAILED_PRECONDITION.
 	ScriptEnv func() ([]string, error)
+	// NetworkAttachment connects a private connection's Private Service
+	// Connect interface (#2257 round 6) to a Compute Engine network
+	// attachment as the producer project producer, adding it to the
+	// attachment's accepted projects, under key (the private
+	// connection's name); it returns the interface's address. nil checks
+	// the attachment's name only.
+	NetworkAttachment func(link, producer, key string) (string, error)
+	// ReleaseNetworkAttachment closes key's interface; nil does nothing.
+	ReleaseNetworkAttachment func(link, key string)
 }
 
 // Server serves google.cloud.clouddms.v1.DataMigrationService.
@@ -608,6 +621,7 @@ func (s *Server) ResetProject(project string) error {
 	}
 	for k := range s.privates {
 		if strings.HasPrefix(k, prefix) {
+			s.releaseInterface(s.privates[k])
 			delete(s.privates, k)
 			delete(s.policies, k)
 		}

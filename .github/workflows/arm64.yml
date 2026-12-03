@@ -235,10 +235,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/compat"
           go test -c -tags=compat -o "$RUNNER_TEMP/compat/compat.test" ./test/compat/
+          # The cage test_bin runs compat.test in (test/tools/gocage,
+          # #2389) and its sink, for arm64.
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/compat/gocage" ./test/tools/gocage
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/compat/sink" ./test/compat/testdata/egress/sink
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arm64-compat-test
-          path: ${{ runner.temp }}/compat/compat.test
+          path: ${{ runner.temp }}/compat
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -272,7 +276,11 @@ jobs:
         with:
           name: arm64-compat-test
           path: ${{ runner.temp }}/compat
-      - run: chmod +x bin/cloudburrow "$RUNNER_TEMP/compat/compat.test"
+      # test_bin runs compat.test behind the cage's block (test/tools/gocage,
+      # #2389), with the compat-binary job's arm64 sink.
+      - run: |
+          chmod +x bin/cloudburrow "$RUNNER_TEMP/compat/compat.test" "$RUNNER_TEMP/compat/gocage" "$RUNNER_TEMP/compat/sink"
+          { echo "GOCAGE=$RUNNER_TEMP/compat/gocage"; echo "GOCAGE_SINK=$RUNNER_TEMP/compat/sink"; } >> "$GITHUB_ENV"
 
       # ci.yml's version, for arm64. jq is on the x64 images ci.yml uses;
       # installed here in case the arm64 image lacks it.
@@ -287,6 +295,15 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
+
+      # The network-layer egress block round the instance's kind nodes
+      # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
+      # before `up`, checked after the suite; it fails the job on any
+      # attempt to reach a Google host from them.
+      - name: Block the instance's kind nodes' egress
+        run: |
+          scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
+          echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
 
       - name: Start an instance and run the SDK subset
         shell: bash
@@ -306,6 +323,10 @@ jobs:
             --port-control 0 --port-storage 0 --port-pubsub 0
             --services "storage,pubsub")
 
+          # Every image the instance runs, into its state directory's cache, which
+          # `up` imports: behind the egress block, a node's containerd pulls
+          # nothing from outside the machine (#2390, as in ci.yml's compat job).
+          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           # up --detach returns only once /readyz is 200, and exits non-zero
           # with the log's tail otherwise (#278).
           ./bin/cloudburrow up --detach --detach-timeout 8m "${CB[@]}"
@@ -347,6 +368,10 @@ jobs:
           echo "== arm64 compat: $(grep -c -- '^--- PASS' compat.log) passed"
 
           ./bin/cloudburrow stop "${CB[@]}"
+
+      - name: Check the kind nodes' egress block
+        if: always()
+        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

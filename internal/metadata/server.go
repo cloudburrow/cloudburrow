@@ -84,6 +84,9 @@ type Server struct {
 	ln   net.Listener
 	srv  *http.Server
 	done chan struct{}
+	// held is a listener already bound to the server's address
+	// (UseListener), which Start serves instead of binding it.
+	held net.Listener
 }
 
 // NewServer returns a metadata server for the given credentials.
@@ -516,11 +519,27 @@ func (s *Server) text(w http.ResponseWriter, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
+// UseListener makes Start serve ln, already bound to the server's address,
+// rather than bind that address itself: the caller that chose an
+// OS-assigned port before anything named it (#2399) holds it from then on.
+// It is used once; a later Start binds the address again.
+func (s *Server) UseListener(ln net.Listener) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.held = ln
+}
+
 // Start binds the listener and begins serving. It does not block.
 func (s *Server) Start(ctx context.Context) error {
-	ln, err := portrange.ListenContext(ctx, "tcp", net.JoinHostPort(s.host, fmt.Sprint(s.port)))
-	if err != nil {
-		return fmt.Errorf("bind metadata port %d: %w", s.port, err)
+	s.mu.Lock()
+	ln := s.held
+	s.held = nil
+	s.mu.Unlock()
+	if ln == nil {
+		var err error
+		if ln, err = portrange.ListenContext(ctx, "tcp", net.JoinHostPort(s.host, fmt.Sprint(s.port))); err != nil {
+			return fmt.Errorf("bind metadata port %d: %w", s.port, err)
+		}
 	}
 
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}

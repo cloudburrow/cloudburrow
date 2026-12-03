@@ -302,3 +302,90 @@ func TestManagedKafkaCMEKAndMTLSThroughThePage(t *testing.T) {
 		{"Managed Service for Apache Kafka cluster with a key and mTLS", clusterPath, settled, ""},
 	})
 }
+
+// TestManagedKafkaSchemaRegistryThroughThePage (#2358 round 6), in the
+// managedkafka shard; no Kafka cluster is made. From Managed Service for
+// Apache Kafka's menu: Schema registries, Create schema registry on one
+// page (its ID and region); the registry's page with Create subject (an
+// Avro schema in the default context), the Subjects tab listing it; the
+// subject's page with its version and schema, Add version with a
+// compatible schema, and Edit setting its compatibility. The console API
+// reads each result back. Every screen meets WCAG 2.1 AA and is walked by
+// keyboard.
+func TestManagedKafkaSchemaRegistryThroughThePage(t *testing.T) {
+	needService(t, "managedkafka")
+	project := uniqueProject(t)
+	detail := func(path ...string) string {
+		t.Helper()
+		q := url.Values{"project": {project}, "name": path}
+		code, body := consoleDo(t, http.MethodGet, "/api/detail/managedkafka-schemaregistry?"+q.Encode(), "")
+		if code != http.StatusOK {
+			t.Fatalf("read %v through the console API = %d: %s", path, code, body)
+		}
+		return body
+	}
+	const reg = "us-central1/browser_registry"
+	t.Cleanup(func() {
+		consoleDo(t, http.MethodDelete, "/api/resources/managedkafka-schemaregistry?project="+url.QueryEscape(project)+"&name="+url.QueryEscape(reg), "")
+	})
+	p := open(t)
+	p.navigateByDrawer("Integration services", "/managedkafka/clusters", "Managed Service for Apache Kafka")
+	p.navigate("/managedkafka/schema-registries?project=" + project)
+	p.clickText("#view button, #view a", "Create schema registry")
+	p.submitForm(map[string]string{"schemaRegistryId": "browser_registry"}, "schemaRegistryId")
+	p.waitForWithin(`location.pathname === "/managedkafka/schema-registries" &&
+		[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes("browser_registry"))`, time.Minute)
+	if got := detail(reg); !strings.Contains(got, "BACKWARD") || !strings.Contains(got, "READWRITE") {
+		t.Fatalf("the registry reads back as %s", got)
+	}
+	openRow := func(list, text string) string {
+		t.Helper()
+		if list != "" {
+			p.navigate(list)
+		}
+		find := fmt.Sprintf(`[...document.querySelectorAll("#view tbody a")].find((a) => a.textContent.includes(%q) && a.getClientRects().length)`, text)
+		p.waitForWithin(find+` !== undefined`, time.Minute)
+		var href string
+		p.eval(find+`.getAttribute("href")`, &href)
+		p.navigate(href)
+		var path string
+		p.eval(`location.pathname + location.search`, &path)
+		return path
+	}
+	regPath := openRow("/managedkafka/schema-registries?project="+project, "browser_registry")
+	p.waitFor(`document.querySelector("#view").textContent.includes("Create subject")`)
+	p.clickText("#view button", "Create subject")
+	p.submitForm(map[string]string{"subject": "users-value",
+		"schema": `{"type":"record","name":"User","fields":[{"name":"name","type":"string"}]}`}, "subject")
+	deadline := time.Now().Add(time.Minute)
+	for !strings.Contains(detail(reg), "users-value") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the subject never appeared: %s", detail(reg))
+		}
+		time.Sleep(time.Second)
+	}
+	p.navigate(regPath)
+	p.clickText("#view [role=tab]", "Subjects")
+	subjectPath := openRow("", "users-value")
+	p.waitFor(`document.querySelector("#view").textContent.includes("Schema definition")`)
+	p.clickText("#view button", "Add version")
+	p.submitForm(map[string]string{"schema": `{"type":"record","name":"User","fields":[{"name":"name","type":"string"},{"name":"age","type":"int","default":0}]}`}, "schema")
+	p.waitForWithin(`document.querySelector(".modal") === null`, time.Minute)
+	if got := detail(reg, "subjects", "users-value"); !strings.Contains(got, `"age"`) && !strings.Contains(got, `\"age\"`) {
+		t.Errorf("the subject's version 2 reads back as %s", got)
+	}
+	p.navigate(subjectPath)
+	p.clickText("#view button", "Edit")
+	p.submitForm(map[string]string{"compatibility": "FULL"}, "compatibility")
+	p.waitForWithin(`document.querySelector(".modal") === null`, time.Minute)
+	if got := detail(reg, "subjects", "users-value"); !strings.Contains(got, "FULL") {
+		t.Errorf("after Edit, the subject reads back as %s", got)
+	}
+
+	auditScreens(t, []a11yPage{
+		screen("Managed Service for Apache Kafka schema registries", "/managedkafka/schema-registries", project),
+		screen("create a Managed Service for Apache Kafka schema registry", "/managedkafka/schema-registries/create", project),
+		{"Managed Service for Apache Kafka schema registry", regPath, settled, ""},
+		{"Managed Service for Apache Kafka schema registry subject", subjectPath, settled, ""},
+	})
+}

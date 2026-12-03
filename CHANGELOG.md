@@ -19,6 +19,15 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Terraform for Compute Engine networking and load balancing (#1578): firewalls, routes, VPC
+  peering, Cloud Router with its interfaces, BGP peers and Cloud NAT, and the global and regional
+  load balancers' health checks, backend buckets, URL maps, target proxies, SSL certificates and
+  policies, Cloud Armor policies and rules, network endpoint groups, target pools and unmanaged
+  instance groups now apply, plan clean, update, import and destroy with hashicorp/google 8.12.0.
+  Fixed along the way: a router peer added without MD5 keys no longer fails, URL map and forwarding
+  rule links to backend services and buckets come back in Google's form, NAT addresses come back as
+  full URLs, and regional TCP proxies, regional Cloud Armor policies and regional internet NEGs no
+  longer show a change on every plan.
 - Compute Engine's VM images build more reliably: apt's and curl's fetches from the distribution
   archives and Google's package repository time out and retry on every error, and a build that still
   fails runs again, up to three times. `go run ./tools/vmimages` builds them ahead of an instance and
@@ -95,9 +104,31 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Spanner fine-grained access control is enforced in both dialects (#2343): a session's database
+  role (the Go client's `DatabaseRole`, go-sql-spanner's `database_role`, gcloud's
+  `--database-role`) is checked on every query, DML statement, read, mutation, batch and partition,
+  with column-level privileges, role inheritance, `public`, invoker's and definer's rights views,
+  change stream read functions, sequences, named schemas, `spanner_sys_reader` and the row-filtered
+  `INFORMATION_SCHEMA` role views; IAM checks `spanner.databases.useRoleBasedAccess` and
+  `spanner.databaseRoles.use` (with conditions on a database role) under `--iam-enforcement=on`;
+  Spanner Studio has Change database role. Needs the patched emulator release
+  `1.5.58-cb.87fe3706d951` (patch 0006).
 - Spanner for PostgreSQL databases: roles (`CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE`) and
   placements (`CREATE PLACEMENT ... WITH (...)`, `DROP PLACEMENT`, `PLACEMENT KEY` columns), on
   the patched emulator release `1.5.58-cb.b9016d8b27b1` (#2343, #2346).
+- Spanner geo-partitioning's limits (part of #2346): `read_lease_regions` on placements, `ALTER
+  PLACEMENT` refused, 50 placements a database, no named schemas, multi-region instance partitions
+  of at least one node and one per base configuration, partitions in use kept, no incremental
+  backups or backup copies of a geo-partitioned database, and the placement-table transaction rules
+  (an `INSERT` or `DELETE` alone in its transaction, `WHERE` on primary keys in read-write
+  transactions). The console's Instance partitions tab shows each partition's placement rows.
+- Spanner geo-partitioning, round 3 (part of #2346): the automatically-managed root placement table
+  (`auto_managed_root_placement_table_name`, both dialects) and remote indexes interleaved in it,
+  placement keys that can't be added or dropped, placement tables dropped only once empty and past
+  the version retention period, backups listing their instance partitions (which can't be deleted
+  while a backup uses them), restores that keep `read_lease_regions` and need the backup's instance
+  partitions, and the placement-table `WHERE` rule in transactions a read began. Needs the patched
+  emulator `1.5.58-cb.287c815268f4` (patch 0007).
 - Cloud SQL (part of #1524): `settings.connectorEnforcement` `REQUIRED`, REGIONAL read replicas and
   their failover, switchover with a REGIONAL primary, cross-project read replicas and
   point-in-time restore, IAM groups' database roles, and a replica of a replica of the server
@@ -135,6 +166,23 @@ section and add its link at the bottom.
   rows in `SPANNER_SYS.SUPPORTED_OPTIMIZER_VERSIONS`, and statistics packages (`ANALYZE`,
   `INFORMATION_SCHEMA.SPANNER_STATISTICS`, `ALTER STATISTICS ... SET OPTIONS (allow_gc = ...)`),
   with the hint, query option and database option taking precedence in that order (#2369).
+- Spanner's statistics tables, in both dialects: `SPANNER_SYS.QUERY_STATS_*`, `READ_STATS_*`,
+  `TXN_STATS_*` and `LOCK_STATS_*` (TOP and TOTAL, a minute, 10 minutes and an hour), filled by every
+  query, DML statement, batch, read and read-write transaction the instance runs, with Google's
+  columns, intervals, retention, TOP rows and fingerprints, and `SPANNER_SYS.DISTRIBUTION_PERCENTILE`
+  and `SPANNER_SYS.DISTRIBUTION_AGG`. The console's Query insights tab draws them: the CPU graphs, the
+  TopN queries and tags table, each query's Query Details page and its sampled plans in the query
+  plan visualizer (#2388). Round 2: the patched emulator makes a read-write transaction wait for a
+  conflicting lock as Spanner's wound-wait does (patch 0008) instead of aborting it, and the waits fill
+  `LOCK_STATS_*` and a read's `AVG_LOCKING_DELAY_SECONDS`; `AVG_QUERY_PLAN_CREATION_TIME_SECS` is
+  measured; `DISTRIBUTION_PERCENTILE(DISTRIBUTION_AGG(...))` works in one SELECT; the console's
+  Query insights is the instance's, with its Databases list, time ranges and the index advisor's
+  Recommendation, and Lock insights is local (#2388).
+- Spanner Studio's query plan visualizer gains the rest of Google's tools: Run selected, connectors as
+  thick as the rows they pass (the count on hover), a zoom control, the execution plan mini-map,
+  machine groups in the Query execution timeline that highlight their part of the plan, and
+  `PROTO:` to view a plan saved with Download JSON again. Spanner's query modes are verified through
+  Google's `database/sql` driver (go-sql-spanner) too (part of #2029).
 - Cloud SQL IAM group authentication: `CLOUD_IAM_GROUP` users on PostgreSQL and MySQL 8.0+, whose
   Cloud Identity group members sign in with their own tokens and get their accounts and roles
   from the groups (part of #1524).
@@ -165,8 +213,11 @@ section and add its link at the bottom.
   bigquery_fdw, google_plan_management, parameterized secure views and external_search_fdw.
 - AlloyDB oracle_fdw as an end-user opt-in: built only once you accept Oracle Instant Client's terms
   (part of #2316).
-- AlloyDB transparent query forwarding (part of #2354), advanced query insights and Active queries
-  (part of #2353), and replication, version and connection metrics in insights (part of #2261).
+- AlloyDB transparent query forwarding (#2354), advanced query insights and Active queries
+  (#2353), and replication, version and connection metrics in insights (part of #2261). An IAM
+  user's sessions are never forwarded, the managed connection pooler's included; v1beta's
+  `track_client_address` records client addresses; the dashboard's Time range reaches 30 days, or a
+  custom range.
 - Spanner Studio's Explorer: search, indexes and keys, placements, named schemas' sequences, change
   streams and models, Models and Roles (part of #2304, #2342); saved queries are the project's and
   managed from every database Studio (part of #2347).
@@ -192,6 +243,16 @@ section and add its link at the bottom.
   workspace is behind its branch, Push only while it has commits to push, neither when it is in sync
   ("Workspace is up to date"); Push is disabled with uncommitted changes, Pull with uncommitted
   changes or unpushed commits.
+- More Google-provided Dataflow templates (#2256 round 5): the classic templates CSV Files to
+  BigQuery, Cloud Storage Text to BigQuery and to Pub/Sub (Stream), Pub/Sub to Pub/Sub, Pub/Sub to
+  Avro, Datastore and Firestore to and from Text Files, their Bulk Delete, BigQuery to Datastore
+  (hidden), Bigtable to and from Avro and SequenceFile, Bigtable to Parquet and JSON, and the Spanner
+  and Bigtable vector embeddings exports; and the YAML templates Pub/Sub to Spanner, Bigtable,
+  BigQuery (subscription and topic) and Pub/Sub, Cloud Storage Text and CSV to BigQuery, Word Count,
+  Pub/Sub to Iceberg and Iceberg to Bigtable (a Hadoop catalog in Cloud Storage). Beam YAML's
+  Iceberg transforms run; a YAML field of Python type Any no longer fails the job at a grouping, and
+  Java clients that keep their own trust store (Cloud Storage's Hadoop connector) reach the instance
+  from a job.
 - More Google-provided Dataflow templates (part of #2266): `Sourcedb_to_Spanner_Flex` (Cloud SQL
   for MySQL and PostgreSQL into Spanner, with its Avro files) and `Avro_to_Spanner_Data_Validator`
   (its validation tables in BigQuery); `Spanner_to_SourceDb` (reverse replication through a Spanner
@@ -314,6 +375,9 @@ section and add its link at the bottom.
   sealed with a Cloud KMS key, and the SDK's `find_neighbors` on public endpoints.
 - Agent Platform Pipelines run Google Cloud Pipeline Components' Dataflow components on the
   instance's Dataflow (part of #2362).
+- Agent Platform Pipelines run Google Cloud Pipeline Components' Endpoint, Model, Dataset and
+  Dataproc Serverless components on the instance's own services, and `VertexNotificationEmailOp`
+  mails the local mail sink (part of #2362).
 
 ### Developer tools
 
@@ -355,6 +419,11 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Dataflow: a streaming pipeline's write to Spanner (Beam's SpannerIO) now writes on the local
+  runner; it wrote nothing, its mutations waiting forever for the database's schema (#2396). The
+  Google-provided template Kafka to Spanner (`Kafka_To_Spanner_Yaml`) is now offered: it writes a
+  Kafka topic's JSON messages, from a broker on a Compute Engine VM of the job's network, to a
+  Spanner table.
 - BigQuery: a table made with no schema (`tables.insert` without `schema`, `bq mk --table` with
   none, or a Terraform `google_bigquery_table` without `schema`) can be deleted again (#2368).
   `tables.delete`, `DROP TABLE` and `datasets.delete` with its contents answered "no such table",

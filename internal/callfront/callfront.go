@@ -518,6 +518,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if gate != nil {
 			gate.Services = append(gate.Services, iamgate.Spanner)
+			iamgate.SpannerSessionRole = si.SessionRole
 			gate.Own = si.OwnPolicies
 		}
 		if *stateDir != "" {

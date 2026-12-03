@@ -22,7 +22,12 @@ package vertexai
 //     fails); a cancelled pipeline job cancels the Dataflow job, as the
 //     launcher's SIGTERM handler does (jobs.update with requestedState
 //     JOB_STATE_CANCELLED).
-// Each error is the launcher's text.
+// Each error is the launcher's text. The run's system labels
+// (VERTEX_AI_PIPELINES_RUN_LABELS: its billing ID label) go on each job as
+// the launchers put them: --labels K=V ahead of the program's arguments,
+// and launch_parameter.environment.additional_user_labels. The launcher
+// has no route to PyPI: a requirements file's pip index that is an
+// Artifact Registry Python repository is the instance's (Program.IndexHosts).
 
 import (
 	"context"
@@ -31,11 +36,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,7 +71,30 @@ type DataflowPython struct {
 	Requirements string
 	// Command is python3 -u FILE and its arguments, in container paths.
 	Command []string
+	// IndexHosts are the Artifact Registry Python repository hosts the
+	// requirements files name, which the launcher resolves to the
+	// instance's Artifact Registry.
+	IndexHosts []string
 }
+
+// pythonIndexHosts are the Artifact Registry Python repository hosts
+// ({location}-python.pkg.dev) the staged files reqs (container paths
+// under /gcpc, dir on the host) name, sorted.
+func pythonIndexHosts(dir string, reqs []string) []string {
+	seen := map[string]bool{}
+	for _, r := range reqs {
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(r, "/gcpc/"))))
+		if err != nil {
+			continue
+		}
+		for _, m := range pyIndexHostRE.FindAllStringSubmatch(strings.ToLower(string(b)), -1) {
+			seen[m[1]] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+var pyIndexHostRE = regexp.MustCompile(`https://([a-z0-9-]+-python\.pkg\.dev)(?:[/:\s]|$)`)
 
 // DataflowRequirementsError is pip's failure to install the requirements.
 type DataflowRequirementsError struct{ Status int }
@@ -144,7 +174,14 @@ func (g *gcpcRun) dataflowPython(ctx context.Context, project, location string) 
 			return err
 		}
 	}
+	// get_system_label_args_list: the run's system labels, each as
+	// --labels K=V, ahead of the arguments, so a user's --labels of the
+	// same key comes later and wins.
 	var list []string
+	sl := g.r.systemLabels()
+	for _, k := range slices.Sorted(maps.Keys(sl)) {
+		list = append(list, "--labels", k+"="+sl[k])
+	}
 	if a := g.args["args"]; a != "" {
 		var raw []any
 		if err := json.Unmarshal([]byte(a), &raw); err != nil {
@@ -163,6 +200,10 @@ func (g *gcpcRun) dataflowPython(ctx context.Context, project, location string) 
 	if err != nil {
 		return err
 	}
+	reqs := []string{}
+	if p.Requirements != "" {
+		reqs = append(reqs, p.Requirements)
+	}
 	for i, a := range list {
 		if !gcpcStagedArgs[a] {
 			continue
@@ -173,7 +214,15 @@ func (g *gcpcRun) dataflowPython(ctx context.Context, project, location string) 
 		if list[i+1], err = stage(list[i+1]); err != nil {
 			return err
 		}
+		if a == "--requirements_file" {
+			reqs = append(reqs, list[i+1])
+		}
 	}
+	// The Artifact Registry Python repositories the requirements files
+	// name (pip's --index-url and --extra-index-url, or a requirement's
+	// URL): the launcher's pip, and the SDK's stager's pip download, read
+	// them from the instance's Artifact Registry.
+	p.IndexHosts = pythonIndexHosts(dir, reqs)
 	p.Command = append([]string{"python3", "-u", file, "--runner", "DataflowRunner", "--project", project, "--region", location,
 		"--temp_location", g.args["temp_location"]}, list...)
 	var jobID, jobLoc string
@@ -209,16 +258,27 @@ func (g *gcpcRun) dataflowFlexTemplate(ctx context.Context, project, location st
 	if err := json.Unmarshal([]byte(g.args["payload"]), &spec); err != nil {
 		return fmt.Errorf("Failed to decode JSON from payload: %s", g.args["payload"])
 	}
-	// insert_system_labels_into_payload: the structure is made; the run
-	// has no system labels (VERTEX_AI_PIPELINES_RUN_LABELS) to add.
+	// insert_system_labels_into_payload: the run's system labels under
+	// launch_parameter.environment.additional_user_labels, the payload's
+	// own labels winning a key both have (attach_system_labels).
 	lp, _ := spec["launch_parameter"].(map[string]any)
 	if lp == nil {
 		lp = map[string]any{}
 		spec["launch_parameter"] = lp
 	}
-	if env, _ := lp["environment"].(map[string]any); env == nil {
-		lp["environment"] = map[string]any{"additional_user_labels": map[string]any{}}
+	env, _ := lp["environment"].(map[string]any)
+	if env == nil {
+		env = map[string]any{}
+		lp["environment"] = env
 	}
+	labels := map[string]any{}
+	for k, v := range g.r.systemLabels() {
+		labels[k] = v
+	}
+	if own, ok := env["additional_user_labels"].(map[string]any); ok {
+		maps.Copy(labels, own)
+	}
+	env["additional_user_labels"] = labels
 	spec, _ = removeEmpty(spec).(map[string]any)
 	// check_if_job_exists: a retried task whose gcp_resources is written.
 	if p := g.args["gcp_resources"]; p != "" {

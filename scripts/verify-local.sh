@@ -54,6 +54,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 # shellcheck source=scripts/compat-shards.sh
 . scripts/compat-shards.sh
+# compat.test, browser.test and the e2e and test/k8s binaries run through
+# test/tools/gocage (go test -exec, #2389): behind its network-layer block
+# on a Linux host with cgroup v2 and sudo -n, as ci.yml runs them; as they
+# are elsewhere (macOS), with a line saying so.
+if [ -z "${GOCAGE:-}" ]; then
+  go build -o "$ROOT/bin/gocage" ./test/tools/gocage
+  GOCAGE=$ROOT/bin/gocage
+fi
 
 shards=${COMPAT_SHARDS// /,} port_base=41000 out=verify-local
 build=1 sdk=1 browser=1 keep_images="" names=""
@@ -386,9 +394,9 @@ run_shard() {
       "CLOUDBURROW_TEST_INGRESS=$(jq -r '.CLOUDBURROW_INGRESS // empty | sub("^.*:"; "")' "$WORK/env.json")"
     )
     log "$shard: test/e2e and test/k8s"
-    env "${ACCEPTANCE_ENV[@]}" go test -tags=e2e -count=1 -timeout 20m -v ./test/e2e/... > "$dir/e2e.log" 2>&1 || true
+    env "${ACCEPTANCE_ENV[@]}" go test -tags=e2e -exec "$GOCAGE" -count=1 -timeout 20m -v ./test/e2e/... > "$dir/e2e.log" 2>&1 || true
     go_suite e2e "$dir/e2e.log" "" strict
-    env "${ACCEPTANCE_ENV[@]}" go test -tags=integration -count=1 -timeout 20m -v ./test/k8s/... > "$dir/k8s.log" 2>&1 || true
+    env "${ACCEPTANCE_ENV[@]}" go test -tags=integration -exec "$GOCAGE" -count=1 -timeout 20m -v ./test/k8s/... > "$dir/k8s.log" 2>&1 || true
     go_suite k8s "$dir/k8s.log" "" strict
   else
     log "$shard: compat suite"
@@ -407,9 +415,9 @@ run_shard() {
     # The sql shard skips the replica tests, which sqlreplicas runs, and
     # the AlloyDB and Database Migration Service tests, which alloydb runs.
     [ -n "$COMPAT_SKIP" ] && select_run+=(-skip "$COMPAT_SKIP")
-    go test -tags=compat -count=1 -timeout "$COMPAT_TIMEOUT" -v ${select_run[@]+"${select_run[@]}"} ./test/compat/... > "$dir/compat.log" 2>&1 || rc=$?
+    go test -tags=compat -exec "$GOCAGE" -count=1 -timeout "$COMPAT_TIMEOUT" -v ${select_run[@]+"${select_run[@]}"} ./test/compat/... > "$dir/compat.log" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
-      retry_flaky "$dir/compat.log" go test -tags=compat -count=1 -timeout 10m -v ./test/compat/... > "$dir/retry.out" 2>&1 || true
+      retry_flaky "$dir/compat.log" go test -tags=compat -exec "$GOCAGE" -count=1 -timeout 10m -v ./test/compat/... > "$dir/retry.out" 2>&1 || true
       settle_retries "$dir/compat.log"
     fi
     go_suite compat "$dir/compat.log"
@@ -449,7 +457,7 @@ run_shard() {
 
   if [ -n "$SETUP_TESTS" ]; then
     compat_setup_exports "$shard" "$RUNNER_TEMP"
-    go test -tags=compat -count=1 -v -run "^($(echo "$SETUP_TESTS" | tr ' ' '|'))$" ./test/compat/ > "$dir/probe-setup.log" 2>&1 || true
+    go test -tags=compat -exec "$GOCAGE" -count=1 -v -run "^($(echo "$SETUP_TESTS" | tr ' ' '|'))$" ./test/compat/ > "$dir/probe-setup.log" 2>&1 || true
     go_suite "restart probe setup" "$dir/probe-setup.log"
   fi
 
@@ -490,12 +498,12 @@ run_shard() {
         for v in ${TEST_VARS//,/ }; do unset "CLOUDBURROW_TEST_$v"; done
         for line in "${PENV[@]}"; do export "${line?}"; done
       }
-      ( probe_vars; go test -tags=compat -count=1 -v -run "$PROBE_RUN" ./test/compat/ ) > "$dir/probe-$expect.log" 2>&1 || true
+      ( probe_vars; go test -tags=compat -exec "$GOCAGE" -count=1 -v -run "$PROBE_RUN" ./test/compat/ ) > "$dir/probe-$expect.log" 2>&1 || true
       if grep -q -- '^--- FAIL: ' "$dir/probe-$expect.log"; then
         # A subshell, not env(1): retry_flaky is a shell function.
         (
           probe_vars
-          retry_flaky "$dir/probe-$expect.log" go test -tags=compat -count=1 -v ./test/compat/ > "$dir/probe-$expect.retry" 2>&1
+          retry_flaky "$dir/probe-$expect.log" go test -tags=compat -exec "$GOCAGE" -count=1 -v ./test/compat/ > "$dir/probe-$expect.retry" 2>&1
         ) || true
         settle_retries "$dir/probe-$expect.log"
       fi
@@ -597,7 +605,7 @@ browser_suite() {  # <shard> <dir> <flags...>
     # As in CI: what the restarted instance needs before its tests (#1985).
     compat_browser_prepare "$shard" 2>> "$dir/browser-prepare.err" || true
     export CLOUDBURROW_TEST_CHROME="$chrome" CLOUDBURROW_TEST_SCREENSHOTS="$dir/browser-screenshots"
-    go test -tags=browser -count=1 -timeout "$timeout" -v "${select[@]}" ./test/browser/ > "$dir/browser.log" 2>&1 || true
+    go test -tags=browser -exec "$GOCAGE" -count=1 -timeout "$timeout" -v "${select[@]}" ./test/browser/ > "$dir/browser.log" 2>&1 || true
     # As in CI: the remotehosts shard's walk-through, on its own
     # instance and stand-ins (#2259), its results with the suite's: each of
     # its phases (BROWSER_OWN_INSTANCE's tests) on an instance of its own.

@@ -124,6 +124,12 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if plan.BigQuery && plan.BigQueryImage == "" {
 		return fmt.Errorf("the BigQuery emulator image: %w", bigqueryimage.ErrNotEmbedded)
 	}
+	// Without the patched Spanner emulator the plan stores Google's image,
+	// which up would then run: said, not silent (#2392).
+	if serviceEnabled(cfg, config.ServiceSpanner) && plan.SpannerImage == "" {
+		_, why := spannerimage.TagFor(plan.Arch)
+		fmt.Fprint(stderr, spannerFallbackWarning(plan.Arch, why))
+	}
 	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
 	fmt.Fprintf(stdout, "prefetching into %s for services %s\n", cache.Dir, servicesList(cfg))
 	p := &prefetch.Prefetcher{

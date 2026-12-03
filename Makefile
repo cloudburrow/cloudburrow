@@ -68,8 +68,9 @@ bigquery-binaries:
 # Google's emulator v1.5.58 and the GoogleSQL it builds, with the patches in
 # third_party/spanner-emulator, for SPANNER_ARCH (default: the Docker
 # server's), into internal/spannerimage/bin; the next go build embeds it.
-# Not part of make build: GoogleSQL alone takes over an hour on 8 Docker
-# CPUs, and a CLI without it runs Google's image, with a warning. BAZEL_JOBS
+# Not part of make build, which fetches the published build instead
+# (make spanner-emulator): GoogleSQL alone takes over an hour on 8 Docker
+# CPUs. BAZEL_JOBS
 # (default 4) bounds the compilers' memory; an interrupted build resumes.
 # SPANNER_PATCH_TESTS=1 also runs the patches' C++ regression tests.
 SPANNER_ARCH ?= $(shell docker version --format '{{.Server.Arch}}' 2>/dev/null)
@@ -106,9 +107,23 @@ bigquery-patch-tests:
 		awk '$$1 == "start" { s[$$2] = 1 } $$1 == "end" { delete s[$$2] } END { for (n in s) print "\t" n }' build/googlesqlite-test-trace.txt; \
 		exit 1; }
 
-## build: Build the binary into bin/, with the Linux storage server and BigQuery emulator embedded
+## spanner-emulator: Put the pinned patched Spanner emulator the CLI embeds in place, fetching it (#2392)
+# make build's step: without the archive in internal/spannerimage/bin, `up`
+# runs Google's stock emulator, so make build fetches the build
+# third_party/spanner-emulator/prebuilt.json pins for SPANNER_ARCH
+# (scripts/spanner-emulator-fetch.sh, needs gh signed in) or fails naming
+# the command. SPANNER_EMULATOR=optional builds without it, with a warning;
+# it is the default in GitHub Actions, whose jobs put the archive in place
+# themselves (ci.yml's build job, release.yml) or run without it.
+SPANNER_EMULATOR ?= $(if $(GITHUB_ACTIONS),optional,fetch)
+SPANNER_REPO     ?= cloudburrow/cloudburrow
+.PHONY: spanner-emulator
+spanner-emulator:
+	sh scripts/spanner-emulator-ensure.sh -arch "$(SPANNER_ARCH)" -mode $(SPANNER_EMULATOR) -repo $(SPANNER_REPO)
+
+## build: Build the binary into bin/, with the Linux storage server, the BigQuery emulator and the patched Spanner emulator embedded
 .PHONY: build
-build: storage-binaries logging-agent-binaries bigquery-binaries
+build: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulator
 	@mkdir -p $(BIN_DIR)
 	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY) ./cmd/$(BINARY)
 	@echo "built $(BIN_DIR)/$(BINARY) ($(VERSION))"
@@ -148,7 +163,7 @@ TOKENIZERS_SHA256_linux-amd64 := 72556cdca798dd4ea7cdaba308e5f0d68a8cb93b67c96ed
 TOKENIZERS_SHA256_linux-arm64 := e96545ad05930c26f51f63d932ee6d3bbd32bbed149e102c5290d587a2293067
 TOKENIZERS_LIB_DIR ?= $(BIN_DIR)/tokenizers/$(TOKENIZERS_VERSION)/$(TOKENIZERS_PLATFORM)
 .PHONY: build-onnx
-build-onnx: storage-binaries logging-agent-binaries bigquery-binaries onnx-compile
+build-onnx: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulator onnx-compile
 	@echo "built $(BIN_DIR)/$(BINARY)-onnx ($(VERSION)); run it with ONNXRUNTIME_LIB=/path/to/libonnxruntime"
 
 # ONNX_PKGS are the packages the onnx tag changes: those with a file under
@@ -194,35 +209,37 @@ $(BIN_DIR)/tokenizers/$(TOKENIZERS_VERSION)/%/libtokenizers.a:
 
 ## install: Install the binary into GOBIN
 .PHONY: install
-install: storage-binaries logging-agent-binaries bigquery-binaries
+install: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulator
 	go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/$(BINARY)
 
-## compat-python: Run the official Python SDK suite against a running instance (CLOUDBURROW_ARGS names it)
+## compat-python: Run the official Python SDK suite against a running instance (CLOUDBURROW_ARGS names it), in its box
+# Both suites run only in their box (test/tools/sdkbox, #2174): a container
+# on an internal Docker network with no route out, whose nat table sends
+# loopback connections to the instance on the host and logs and refuses
+# every other attempt, which fails the run. Never on the host: the suites'
+# own guards patch sockets in the process, which Python's gRPC (C) and any
+# subprocess get round. The image holds the clients from the committed
+# lock; SDKBOX is ci.yml's prebuilt runner (test-binaries).
 .PHONY: compat-python
-PYTHON ?= python3
-COMPAT_PY_VENV ?= .venv-compat-python
+SDKBOX ?= go run ./test/tools/sdkbox
 COMPAT_PY_TESTS ?= test/compat-python
 compat-python: build
-	$(PYTHON) -m venv $(COMPAT_PY_VENV)
-	$(COMPAT_PY_VENV)/bin/pip install --quiet --require-hashes -r test/compat-python/requirements.lock
 	CLOUDBURROW_BIN=$(abspath $(BIN_DIR)/$(BINARY)) CLOUDBURROW_ARGS="$(CLOUDBURROW_ARGS)" \
-		$(COMPAT_PY_VENV)/bin/python -m pytest -p no:cacheprovider -v $(COMPAT_PY_TESTS)
+		$(SDKBOX) -suite python -- python -m pytest -p no:cacheprovider -v $(COMPAT_PY_TESTS)
 
-## compat-node: Run the official Node.js client suite against a running instance (CLOUDBURROW_ARGS names it)
+## compat-node: Run the official Node.js client suite against a running instance (CLOUDBURROW_ARGS names it), in its box
 .PHONY: compat-node
-NPM ?= npm
-NODE ?= node
-COMPAT_NODE_DIR ?= test/compat-node
 COMPAT_NODE_TESTS ?= *.test.mjs
 # Extra node --test flags, such as --test-name-pattern or --test-skip-pattern.
 COMPAT_NODE_FLAGS ?=
 # --test-force-exit: a test that times out leaves its SDK's streams open and
 # retrying, which kept the emulators shard's test file running until the
 # job's 90-minute limit (main run 44645694075); the file now ends with it.
+# The command runs in the box's copy of test/compat-node, through bash so
+# COMPAT_NODE_TESTS's globs expand there.
 compat-node: build
-	cd $(COMPAT_NODE_DIR) && $(NPM) ci --ignore-scripts --no-audit --no-fund
-	cd $(COMPAT_NODE_DIR) && CLOUDBURROW_BIN=$(abspath $(BIN_DIR)/$(BINARY)) CLOUDBURROW_ARGS="$(CLOUDBURROW_ARGS)" \
-		$(NODE) --import ./guard.mjs --test --test-concurrency=1 --test-timeout=300000 --test-force-exit --test-reporter=spec $(COMPAT_NODE_FLAGS) $(COMPAT_NODE_TESTS)
+	CLOUDBURROW_BIN=$(abspath $(BIN_DIR)/$(BINARY)) CLOUDBURROW_ARGS="$(CLOUDBURROW_ARGS)" \
+		$(SDKBOX) -suite node -- bash -c 'exec node --import ./guard.mjs --test --test-concurrency=1 --test-timeout=300000 --test-force-exit --test-reporter=spec $(COMPAT_NODE_FLAGS) $(COMPAT_NODE_TESTS)'
 
 ## cloud-sql-proxy: Fetch Google's pinned Cloud SQL Auth Proxy binary, checked against its SHA-256, for the compat test (#1421)
 # The release the Cloud Run adapter's sidecar image is (internal/adapter/run
@@ -378,15 +395,33 @@ test-integration:
 test-upstream:
 	go test -tags=upstream -timeout $(UPSTREAM_TIMEOUT) ./test/upstream/...
 
-## test-e2e: Run the acceptance workflow against a running instance (build tag: e2e)
-.PHONY: test-e2e
-test-e2e:
-	go test -tags=e2e -timeout $(E2E_TIMEOUT) -v ./test/e2e/...
+## gocage: Build the cage the compat, browser and e2e test binaries run in (test/tools/gocage, #2389)
+# The test binaries build Google's official Go clients in process, on the
+# host. go test -exec $(GOCAGE) runs each in a cgroup whose sockets reach
+# only the loopback and the private ranges, every other attempt logged by
+# the sink and refused, and counted against the run (Linux with cgroup v2
+# and sudo -n; GOCAGE_MODE=require fails without it). On macOS, which has no
+# per-process filter, it says so and runs the binary as it is.
+.PHONY: gocage
+GOCAGE ?= $(abspath $(BIN_DIR)/gocage)
+gocage:
+	go build -o $(BIN_DIR)/gocage ./test/tools/gocage
 
-## test-compat: Run official-SDK compatibility tests (build tag: compat)
+## test-e2e: Run the acceptance workflow against a running instance (build tag: e2e), through $(GOCAGE)
+.PHONY: test-e2e
+test-e2e: gocage
+	go test -tags=e2e -exec $(GOCAGE) -timeout $(E2E_TIMEOUT) -v ./test/e2e/...
+
+## test-compat: Run official-SDK compatibility tests (build tag: compat), through $(GOCAGE)
 .PHONY: test-compat
-test-compat:
-	go test -tags=compat -timeout $(COMPAT_TIMEOUT) ./test/...
+test-compat: gocage
+	go test -tags=compat -exec $(GOCAGE) -timeout $(COMPAT_TIMEOUT) ./test/...
+
+## test-browser: Run the console's browser tests against a running instance (build tag: browser), through $(GOCAGE)
+.PHONY: test-browser
+BROWSER_TIMEOUT ?= 60m
+test-browser: gocage
+	go test -tags=browser -exec $(GOCAGE) -timeout $(BROWSER_TIMEOUT) -v ./test/browser/
 
 ## oracle-kms: Compare Cloud KMS against a SHA-pinned fakekms, in its own module (#419; not part of check)
 .PHONY: oracle-kms

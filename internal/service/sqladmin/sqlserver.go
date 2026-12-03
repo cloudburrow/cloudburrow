@@ -39,6 +39,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"fmt"
 	"net"
@@ -555,6 +556,7 @@ func SetupStatements(rootPassword string, flags []Flag) ([]string, error) {
 	}
 	// msdb.dbo.gcloudsql_drop_tde_user_certificate (sqlservertde.go).
 	stmts = append(stmts, msTDEProcStatements()...)
+	stmts = append(stmts, msCDCProcStatements()...)
 	fs, err := flagStatements(flags)
 	if err != nil {
 		return nil, err
@@ -772,3 +774,22 @@ func sqlServerFlagDefs() []flagDef {
 }
 
 func init() { documentedFlags = append(documentedFlags, sqlServerFlagDefs()...) }
+
+// SQLServerConnector connects to Cloud SQL for SQL Server instance name's
+// database as user (#2257 round 7): a Database Migration Service
+// heterogeneous migration's source, reached through the instance's
+// tunnel as the sqlserver user's connections are.
+func (s *Server) SQLServerConnector(name, user, password, database string) (driver.Connector, error) {
+	s.emu.RLock()
+	var m *SQLServer
+	if s.writes != nil {
+		if c := s.writes.byName[name]; c != nil {
+			m, _ = c.engine.(*SQLServer)
+		}
+	}
+	s.emu.RUnlock()
+	if m == nil {
+		return nil, Errorf(http.StatusNotFound, "The Cloud SQL instance %s is not a running SQL Server instance.", name)
+	}
+	return m.connector(user, password, database)
+}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,26 +20,24 @@ func Handles(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, Prefix) || strings.HasPrefix(r.URL.Path, v2Prefix)
 }
 
-// v2Prefix is Cloud DNS v2's path, whose managed zones' IAM methods
-// (projects/P/locations/global/managedZones/Z:getIamPolicy, setIamPolicy
-// and testIamPermissions) gcloud beta dns managed-zones get-iam-policy and
-// set-iam-policy call: GA gcloud has no IAM commands for zones. With the
-// dns endpoint override pointing at /dns/v1/, gcloud joins the v2 path
-// to it (/dns/v1/dns/v2/...), so that form is served too.
+// v2Prefix is Cloud DNS v2's path: projects/P/locations/L/..., the
+// global service at location global, as v1's paths, and a zonal service
+// at a Google Cloud zone (zonal.go, #2350 round 7). gcloud beta dns
+// managed-zones get-iam-policy and set-iam-policy call it, and gcloud's
+// dns commands with --location. With the dns endpoint override pointing
+// at /dns/v1/, gcloud joins the v2 path to it (/dns/v1/dns/v2/...), so
+// that form is served too.
 const v2Prefix = "/dns/v2/"
 
-var v2ZoneIAM = regexp.MustCompile(`^(?:/dns/v1)?/dns/v2/projects/([^/]+)/locations/([^/]+)/managedZones/([^/:]+):(getIamPolicy|setIamPolicy|testIamPermissions)$`)
-
-// V1Path is the v1 path of a v2 managed zone IAM method's path, false for
-// any other path. A location other than global is answered 404 by the v1
-// path's zone lookup failing: the v2 location is kept out of the zone's
-// name, so it is refused here instead.
+// V1Path is the v1 path of a v2 path below a location (global or a
+// zone), false for any other path: the path IAM is checked on. A zonal
+// path's resources are the zonal service's, which serve answers.
 func V1Path(path string) (string, bool) {
-	m := v2ZoneIAM.FindStringSubmatch(path)
-	if m == nil || m[2] != "global" {
+	m := v2Path.FindStringSubmatch(path)
+	if m == nil {
 		return "", false
 	}
-	return Prefix + "projects/" + m[1] + "/managedZones/" + m[3] + ":" + m[4], true
+	return Prefix + "projects/" + m[1] + "/" + m[3], true
 }
 
 // User names the caller of a request, for an operation's user; nil, or
@@ -58,11 +55,23 @@ func NewRESTHandler(s *Server, user User) http.Handler {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, user User) error {
 	path := r.URL.EscapedPath()
-	if v1, ok := V1Path(r.URL.Path); ok {
-		path = v1
+	if m := v2Path.FindStringSubmatch(path); m != nil {
+		path = Prefix + "projects/" + m[1] + "/" + m[3]
+		if m[2] != "global" {
+			zs, err := s.Zonal(m[2])
+			if err != nil {
+				return err
+			}
+			return zs.servePath(w, r, user, path)
+		}
 	} else if strings.HasPrefix(r.URL.Path, v2Prefix) || strings.HasPrefix(r.URL.Path, Prefix+"dns/v2/") {
 		return errf(http.StatusNotFound, "notFound", "The requested URL %s was not found on this server.", r.URL.Path)
 	}
+	return s.servePath(w, r, user, path)
+}
+
+// servePath serves r as the v1 path path.
+func (s *Server) servePath(w http.ResponseWriter, r *http.Request, user User, path string) error {
 	rest := strings.TrimPrefix(path, Prefix)
 	raw := strings.Split(rest, "/")
 	parts := make([]string, len(raw))
@@ -95,7 +104,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, user User) error 
 		}
 		writeJSON(w, s.Project(project))
 		return nil
-	case len(parts) >= 3 && parts[2] == "locations":
+	case len(parts) >= 3 && parts[2] == "locations" && s.location == "":
 		s.serveLocations(w, r, project, parts[3:])
 		return nil
 	case len(parts) >= 3 && parts[2] == "policies":

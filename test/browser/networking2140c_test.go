@@ -21,8 +21,8 @@ func TestPrivateServiceConnectAndSharedVPCThroughTheBrowser2140(t *testing.T) {
 	q := "?project=" + url.QueryEscape(project)
 	p := open(t)
 	for _, c := range []struct{ path, want string }{
-		{"/net-services/psc/list/consumers", "Connected endpoints*,Published services,Connection Policies"},
-		{"/net-services/psc/published", "Connected endpoints,Published services*,Connection Policies"},
+		{"/net-services/psc/list/consumers", "Connected endpoints*,Published services,Network attachments,Connection Policies"},
+		{"/net-services/psc/published", "Connected endpoints,Published services*,Network attachments,Connection Policies"},
 	} {
 		p.navigate(c.path + q)
 		p.waitFor(settled + ` && document.querySelector("#view nav.page-tabs") !== null`)

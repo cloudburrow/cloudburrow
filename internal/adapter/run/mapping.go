@@ -36,6 +36,9 @@ func Unsupported(svc *runpb.Service) error {
 	if len(gaps) > 0 {
 		return apierror.Unimplemented("unsupported Cloud Run configuration: %s", strings.Join(gaps, "; "))
 	}
+	if tmpl := svc.GetTemplate(); tmpl != nil {
+		return checkGPU("template", tmpl, true)
+	}
 	return nil
 }
 
@@ -57,8 +60,8 @@ type podTemplate interface {
 // "template.template" for a job.
 func podTemplateGaps(prefix string, tmpl podTemplate) []string {
 	var gaps []string
-	if tmpl.GetNodeSelector() != nil {
-		gaps = append(gaps, prefix+".nodeSelector: there is one kind node and no GPU")
+	if tmpl.GetNodeSelector() != nil && gpusServed() == 0 {
+		gaps = append(gaps, prefix+".nodeSelector: "+noGPUGap)
 	}
 	for _, c := range tmpl.GetContainers() {
 		add := func(set bool, field, why string) {
@@ -389,8 +392,22 @@ func renderContainers(b *strings.Builder, containers []*runpb.Container, o conta
 			for _, k := range sortedKeys(r.GetLimits()) {
 				fmt.Fprintf(b, "              %s: %q\n", k, r.GetLimits()[k])
 			}
-			if req, ok := cpuRequest(r.GetLimits()["cpu"]); ok {
-				fmt.Fprintf(b, "            requests:\n              cpu: %q\n", req)
+			req, ok := cpuRequest(r.GetLimits()["cpu"])
+			_, gpu := r.GetLimits()[gpuResource]
+			gpu = gpu && r.GetLimits()["memory"] != ""
+			if ok || gpu {
+				b.WriteString("            requests:\n")
+			}
+			if ok {
+				fmt.Fprintf(b, "              cpu: %q\n", req)
+			}
+			if gpu {
+				// A GPU instance's memory (16 GiB at least, Cloud Run's
+				// rule) is its limit, not a reservation: a GPU VM's own
+				// memory is about that (an AWS g6.xlarge has 16 GiB), and
+				// a request of the limit would never be scheduled there
+				// (#2209 round 8).
+				fmt.Fprintf(b, "              memory: %q\n", gpuMemoryRequest)
 			}
 		}
 	}
@@ -410,6 +427,9 @@ func renderContainers(b *strings.Builder, containers []*runpb.Container, o conta
 // host, so the request is small and the limit, which the CPU driver reads
 // and the kernel enforces, stays the instance's CPU.
 const instanceCPURequest = "10m"
+
+// gpuMemoryRequest is the memory a GPU instance asks the node to reserve.
+const gpuMemoryRequest = "256Mi"
 
 // cpuRequest is the CPU request rendered beside a CPU limit: the smaller of
 // instanceCPURequest and the limit, which Kubernetes requires a request not

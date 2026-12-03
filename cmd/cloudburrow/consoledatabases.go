@@ -1299,6 +1299,15 @@ func (p spannerProvider) Detail(ctx context.Context, project string, path []stri
 			return p.spannerConfigDetail(ctx, project, path[0], path[2])
 		}
 		return p.spannerTableDetail(ctx, project, path[0], path[1], path[2])
+	case 4, 5:
+		// Query insights' Query Details page and a sampled plan (#2388)
+		if path[2] == spannerInsightsPath {
+			return p.spannerQueryDetails(ctx, project, path[0], path[1], path)
+		}
+		// Lock insights' Sample lock requests (#2388 round 2)
+		if path[2] == spannerInsightsLocks && len(path) == 4 {
+			return p.spannerLockDetails(ctx, project, path[0], path[1], path[3])
+		}
 	}
 	return console.DeeperThan(3, path), nil
 }
@@ -1415,6 +1424,10 @@ func (p spannerProvider) instanceDetail(ctx context.Context, project, instanceID
 			spannerNotLocal("import-export", "Import/Export", "Spanner's imports and exports are Dataflow jobs that read and write Avro or CSV files in Cloud Storage, and CloudBurrow runs no Dataflow. Copy data with Spanner Studio's DML, or a backup's restore."),
 			spannerNotLocal("monitoring", "Monitoring", "an instance's charts (CPU utilization, latency, throughput, storage) are Cloud Monitoring metrics, which the Spanner emulator does not report. The console's Monitoring page charts the requests this instance served."),
 			spannerNotLocal("system-insights", "System insights", "system insights are Cloud Monitoring dashboards over Spanner's metrics, which the emulator does not report."),
+			// Query insights and Lock insights, an instance's, with their
+			// Databases list (#2388 round 2)
+			p.spannerQueryInsights(ctx, project, instanceID, spannerDatabaseIDs(databases), ""),
+			p.spannerLockInsights(ctx, project, instanceID, spannerDatabaseIDs(databases), ""),
 			partitions,
 			operations,
 			backupSections[1],
@@ -1429,6 +1442,15 @@ func (p spannerProvider) instanceDetail(ctx context.Context, project, instanceID
 			spannerConfigOperationsSection(ctx, instAdmin, project),
 		},
 	}, nil
+}
+
+// spannerDatabaseIDs are an instance's Overview listing's databases.
+func spannerDatabaseIDs(l console.Listing) []string {
+	out := make([]string, 0, len(l.Items))
+	for _, it := range l.Items {
+		out = append(out, it.Name)
+	}
+	return out
 }
 
 // databaseDetail is a database's page, with Google's left-hand menu
@@ -1543,8 +1565,8 @@ func (p spannerProvider) databaseDetail(ctx context.Context, project, instanceID
 				Actions: []console.Action{spannerCreateDatabaseBackupAction()}},
 			dbSections[0],
 			spannerNotLocal("import-export", "Import/Export", "Spanner's imports and exports are Dataflow jobs that read and write Avro or CSV files in Cloud Storage, and CloudBurrow runs no Dataflow."),
-			spannerNotLocal("query-insights", "Query insights", "query insights read SPANNER_SYS query statistics, which the Spanner emulator does not keep."),
-			spannerNotLocal("lock-insights", "Lock insights", "lock insights read SPANNER_SYS lock statistics, which the Spanner emulator does not keep: it runs one transaction at a time."),
+			p.spannerQueryInsights(ctx, project, instanceID, nil, dbID),
+			p.spannerLockInsights(ctx, project, instanceID, nil, dbID),
 			spannerNotLocal("key-visualizer", "Key Visualizer", "Key Visualizer draws Spanner's key-access heatmaps, which the emulator does not record."),
 			ddl,
 			{

@@ -4264,6 +4264,114 @@
         "notes": "Release b12211 (2026-11-08), resolved 2026-11-22 with `docker buildx imagetools inspect` (linux/amd64, linux/arm64, linux/s390x). Served bartowski/SmolLM2-135M-Instruct-GGUF (Q4_K_M) on a kind v1.36.4 arm64 node the same day.",
         "skipDiscovery": "GHCR tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server-b<build>`."
       },
+      "modelGardenVLLMCUDA": {
+        "$comment": "vLLM's CUDA build (#2209 round 8, internal/modelgarden VLLMCUDAImage): the same release as modelGardenVLLM, run on the instance's cluster when it schedules NVIDIA GPUs (a bring-your-own-cloud GPU VM).",
+        "image": "docker.io/vllm/vllm-openai:v0.34.0",
+        "digest": "sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+        "version": "v0.34.0",
+        "source": "https://github.com/vllm-project/vllm",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "docker-hub-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Multi-arch index resolved 2026-12-02. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenVLLM.",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect vllm/vllm-openai:<tag>`."
+      },
+      "modelGardenLlamaCppCUDA": {
+        "$comment": "llama.cpp's server built with CUDA (#2209 round 8, internal/modelgarden LlamaCppCUDAImage): the same release as modelGardenLlamaCpp, every layer offloaded to the cluster's NVIDIA GPU.",
+        "image": "ghcr.io/ggml-org/llama.cpp:server-cuda-b12211",
+        "digest": "sha256:f28803153f5ce48a6c8deaef694f58fca09b5dd79baca75fced670ec23b7bd71",
+        "version": "b12211",
+        "source": "https://github.com/ggml-org/llama.cpp",
+        "license": "MIT",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Multi-arch index resolved 2026-12-02. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenLlamaCpp."
+      },
+      "modelGardenTEICUDATuring": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 7.5 (T4) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:turing-1.9",
+        "digest": "sha256:f78d17832f00f59f7d52e4b3b8495264257de3c18b773357a00ee341b2af852d",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAAmpere80": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 8.0 (A100) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:1.9",
+        "digest": "sha256:02864b69c15e4f247b8306b0be8801d6800fed97702185fb19d98170e956fab1",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAAmpere86": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 8.6 (A10, A40) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:86-1.9",
+        "digest": "sha256:bee0bdb887096229add91b6fdfcf95258c12eb9180e90dc86f3b4b25b86fc613",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAAda": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 8.9 (L4, L40S) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:89-1.9",
+        "digest": "sha256:1a284d9ca1adcc20b78c261d4d052c06057f0a3cb49a15c5d2c00930f710fce2",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAHopper": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 9.0 (H100) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:hopper-1.9",
+        "digest": "sha256:b1f4a9555fd393ff2ec59e89cdcb69476f723c80b773760fae15c99ed211db30",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
       "hostLlamaCpp": {
         "$comment": "llama.cpp's official macOS arm64 release archive, built with Metal (#2155, internal/hostai LlamaCppArchive and LlamaCppSHA256): the host runtime for GGUF models deployed on the Apple GPU. Docker Desktop's Linux VM gives containers no GPU, so llama-server runs as a supervised host process on 127.0.0.1, reached by the cluster through a selector-less Service.",
         "version": "b12211",
@@ -4391,6 +4499,23 @@
         "verification": "image-digest",
         "notes": "Multi-arch OCI index, resolved 2026-11-20 with docker buildx imagetools inspect.",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect node:24.11.1-bookworm-slim`."
+      },
+      "compatNodeBoxBase": {
+        "$comment": "test/compat-node/Dockerfile builds FROM this digest (#2174): the box the official Node.js suite runs in (test/tools/sdkbox, `make compat-node`), on an internal Docker network with no route out.",
+        "image": "node:24.21.0-bookworm-slim",
+        "digest": "sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "MIT (Node.js) and DFSG-free Debian packages (see /usr/share/doc/*/copyright)",
+        "redistribution": "not published: built locally by `make compat-node` only",
+        "scope": "test-only",
+        "usedBy": "test/compat-node/Dockerfile (#2174)",
+        "updateFeed": "docker-hub-tag-list",
+        "verification": "image-digest",
+        "notes": "Multi-arch OCI index, resolved 2026-12-03 with docker buildx imagetools inspect. Node 24.21.0, CI's setup-node version.",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect node:24.21.0-bookworm-slim`."
       },
       "compatToolsBase": {
         "$comment": "test/compat/testdata/tools/Dockerfile builds FROM this digest: the tools container (#2174), where every gcloud, gsutil, bq, Terraform and OpenTofu command of the compat tests runs, on an --internal Docker network. The build adds Terraform 1.16.6 (releases.hashicorp.com, sha256 38034b38d03096399a7a1264a14561a8029b2b496fd1f169452656e53968f1b7, from its SHA256SUMS), OpenTofu 1.12.6 (sha256 50a6106fa4de523d09c87af85f3db1dd47535fc005727fdca6852146476b88ec) and, into a filesystem mirror, hashicorp/google 8.12.0 for Terraform (eddf30f5..., a zh: hash of testdata/terraform/.terraform.lock.hcl) and OpenTofu (3d9eee56..., likewise) and hashicorp/google-beta 8.12.0 (e40ea7bc09cee810da2fe997dbb126916f23c86413234624dd46da1aa9c2cbcf, from its SHA256SUMS), each checked against its pinned SHA-256.",
@@ -4636,6 +4761,42 @@
         "updateFeed": "none",
         "skipDiscovery": "Frozen: 7.10.2 is the last Elasticsearch release under Apache-2.0 (7.11 and later are Elastic License/SSPL, and the OSS distribution ended), so there is no newer version to adopt."
       },
+      "apicurioRegistry": {
+        "image": "apicurio/apicurio-registry:3.1.2",
+        "version": "3.1.2",
+        "digest": "sha256:b9cee57da3c87321a5e960b61a1a7d7bbb19a2faab3cc584feb87236a9b32bc1",
+        "source": "https://hub.docker.com/r/apicurio/apicurio-registry",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Apicurio Registry); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's Kafka schema registry test, which copies the image's whole file system into a debian-12 Compute Engine VM with gcloud compute scp and runs its launcher there with chroot; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowkafkaregistry2266_test.go (#2266): the schema registry (its Confluent-compatible ccompat API) on a VM of a Dataflow job's network that Google's Kafka_to_BigQuery_Flex reads AVRO_CONFLUENT_WIRE_FORMAT schemas from; Confluent's own registry is under the Confluent Community License",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect apicurio/apicurio-registry:<version>`."
+      },
+      "cassandra": {
+        "image": "cassandra:4.1.12",
+        "version": "4.1.12",
+        "digest": "sha256:bd831e795776ac75bf993529c4edd83424c29fb7ba578e44c4ffd65c57d0e2e0",
+        "source": "https://hub.docker.com/_/cassandra",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Apache Cassandra, the Docker official image); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's Cassandra template test, which copies the image's whole file system into a debian-12 Compute Engine VM with gcloud compute scp and runs its entrypoint there with chroot; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowcassandra2266_test.go (#2266): the Cassandra node on a VM of a Dataflow job's network that Google's Cassandra_To_Cloud_Bigtable template reads; Google serves no Cassandra",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect cassandra:<version>`; 4.1 is the line whose native protocol v4 the template's DataStax driver 3.6.0 speaks."
+      },
       "clickhouseServer": {
         "image": "clickhouse/clickhouse-server:25.8.33.6",
         "version": "25.8.33.6",
@@ -4827,7 +4988,7 @@
         "notes": "SHA-256s are the release's osv-scanner_SHA256SUMS entries, which match the assets' GitHub digests. Run as `scan image --archive --offline --all-packages` with OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY at the prefetched snapshot and every proxy variable at 127.0.0.1:9."
       },
       "osvDatabase": {
-        "version": "2026-11-28",
+        "version": "2026-12-02",
         "source": "https://google.github.io/osv.dev/data/#data-dumps",
         "license": "mixed: each OSV record keeps its source database's licence (for example CC-BY-4.0 for the GitHub Advisory Database, the Go vulnerability database and PyPA's advisory database); the distributions' trackers (Alpine secdb, Debian security tracker, Ubuntu CVE tracker) set their own terms",
         "redistribution": "Alpine, Debian, Go, Maven, npm and PyPI are mirrored unmodified as release assets osv-db-<ecosystem>-<sha256 prefix>.zip (#1917), with osv-mirror-NOTICE.txt naming the sources and their licences; Ubuntu (820 MB) is fetched from OSV's bucket only. Prefetch tries the CloudBurrow release first and OSV's bucket after",
@@ -4837,39 +4998,39 @@
         "digest": null,
         "snapshots": {
           "Alpine": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Alpine/all.zip?generation=1795858394727045",
-            "sha256": "sha256:942cfb6c2a10e9d73f84722fee2b3268b19859b60da73eead13307bae3ccccc5",
-            "size": 9406934
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Alpine/all.zip?generation=1796150018749454",
+            "sha256": "sha256:56cf8078ad954c5ac96366f683aaf6e204e71049f0a943b30ee883a1505527e8",
+            "size": 9419176
           },
           "Debian": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Debian/all.zip?generation=1795863810661635",
-            "sha256": "sha256:7ef5be42f73b20be890de69011e527c816f7702d81084ba98aea9a81570004af",
-            "size": 85349541
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Debian/all.zip?generation=1796169828072555",
+            "sha256": "sha256:bee44579bff43d843857b414db2e88582a752d03c26ad7cddba159766feff002",
+            "size": 88299030
           },
           "Go": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip?generation=1795763942849664",
-            "sha256": "sha256:af38a17002c6cab2b3b556a361dfaadfcf8c42251776c56b91a4efb54074bdd7",
-            "size": 13110345
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip?generation=1796160827909498",
+            "sha256": "sha256:2f3a2e6c7caa62695596ac396544e50c31c9f0109f96683adae10a2aab823c4e",
+            "size": 13127342
           },
           "Maven": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip?generation=1795773815093347",
-            "sha256": "sha256:d55fcc55fda1605f26bdd0a732d0cbb69532e5f8ad35c1721ee4f662e9168ee2",
-            "size": 10568622
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip?generation=1796147319848469",
+            "sha256": "sha256:c3238c1a75b365e6885376bd089807cf6a08b686aa2ee148b0dc5c947d6c5622",
+            "size": 10582133
           },
           "PyPI": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip?generation=1795810708299481",
-            "sha256": "sha256:e91cee19bf60b28a17eee9e8d2cf1b25dd2018ef9b58af050ef3e87c1ef620e0",
-            "size": 38352902
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip?generation=1796168016923399",
+            "sha256": "sha256:3f0c3db00bad17b958cf92bf2ca2554a677605454d6201d990cd8b900055af1f",
+            "size": 38394773
           },
           "npm": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip?generation=1795829623396163",
-            "sha256": "sha256:96e9f7a7fd3143cd84c1f7afd2c372a90656db5d35ef2628597b04be785628b4",
-            "size": 222687805
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip?generation=1796168920756687",
+            "sha256": "sha256:3cfbb13321d869b6fec539089614913e9bb56ef5d43d44e2499ccd1fa97f12e8",
+            "size": 222990052
           },
           "Ubuntu": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Ubuntu/all.zip?generation=1795853905398784",
-            "sha256": "sha256:1c75f5a7ce7ec8734cd9d5ac2b03f9d80fdff21569a52706a60ab091a9b35798",
-            "size": 846880213
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Ubuntu/all.zip?generation=1796057313446212",
+            "sha256": "sha256:cc47d770d7f9933af7aeb99a0f92e1486325f71915f18667421bb5ca5e36e3fd",
+            "size": 846974083
           }
         }
       }
@@ -4935,7 +5096,23 @@
         "source": "https://nvidia.github.io/libnvidia-container/stable/deb",
         "license": "Apache-2.0",
         "verification": "apt signature; key fingerprint C95B321B61E88C1809C4F759DDCAE044F796ECB0 checked",
-        "notes": "GPU presets only: nvidia-container-toolkit, -base, libnvidia-container-tools and libnvidia-container1 at this version, held; set as Docker's default runtime."
+        "notes": "GPU presets only: nvidia-container-toolkit, -base, libnvidia-container-tools and libnvidia-container1 at this version, held; set as Docker's default runtime. Round 8 (2026-12-02): the same version, with the same key, is installed inside the instance's kind node on a GPU VM (internal/cluster/gpu.go, NVIDIA's nvkind recipe), so containerd there runs NVIDIA's runtime; the node fetches it from the source named."
+      },
+      "nvidiaDevicePlugin": {
+        "$comment": "NVIDIA's Kubernetes device plugin (#2209 round 8, internal/cluster DevicePluginImage): a static DaemonSet on the instance's kind node when the compute host has NVIDIA GPUs, advertising them as nvidia.com/gpu. Applied by `up` on a GPU host only; the node pulls it.",
+        "image": "nvcr.io/nvidia/k8s-device-plugin:v0.20.2",
+        "digest": "sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463",
+        "version": "v0.20.2",
+        "source": "https://github.com/NVIDIA/k8s-device-plugin",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled from NVIDIA's registry by the cluster's node on a GPU host",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Multi-arch index resolved 2026-12-02 with `docker buildx imagetools inspect`. Running it against a real GPU is UNVERIFIED (re-read 2026-12-02): no NVIDIA GPU here.",
+        "skipDiscovery": "NVIDIA registry; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect nvcr.io/nvidia/k8s-device-plugin:<tag>`."
       }
     }
   },

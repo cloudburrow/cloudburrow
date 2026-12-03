@@ -377,9 +377,22 @@ func (s *Server) checkAttachment(project, region string, b, o obj, create bool) 
 	if v, ok := b["consumerRejectLists"]; ok {
 		o["consumerRejectLists"] = sliceOf(v)
 	}
-	for _, k := range []string{"enableProxyProtocol", "description", "domainNames", "reconcileConnections"} {
+	for _, k := range []string{"enableProxyProtocol", "description", "domainNames", "reconcileConnections", "natIpsPerEndpoint", "propagatedConnectionLimit"} {
 		if v, ok := b[k]; ok {
 			o[k] = v
+		}
+	}
+	// "If not specified, the default value is 1" (natIpsPerEndpoint) and
+	// "the default propagated connection limit is 250" (the v1
+	// serviceAttachments reference, read 2026-12-02): Google returns both,
+	// and hashicorp/google's nat_ips_per_endpoint defaults to 1, so an
+	// attachment without them planned a change on every plan (#1578).
+	if create {
+		if _, ok := o["natIpsPerEndpoint"]; !ok {
+			o["natIpsPerEndpoint"] = 1
+		}
+		if _, ok := o["propagatedConnectionLimit"]; !ok {
+			o["propagatedConnectionLimit"] = 250
 		}
 	}
 	return nil
@@ -499,6 +512,8 @@ func (s *Server) pscUsersLocked(rel string) []string {
 			}
 		}
 	}
+	// Network attachments (#2257) hold their subnet and network.
+	out = append(out, s.networkAttachmentUsersLocked(rel)...)
 	sort.Strings(out)
 	return out
 }

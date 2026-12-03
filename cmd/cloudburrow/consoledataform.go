@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -342,12 +343,13 @@ func dataformEnabledText(disabled bool) string {
 	return "Enabled"
 }
 
-// dataformState is an API state word as the console shows it.
+// dataformState is an API state word as the console shows it: a file's
+// HAS_CONFLICTS reads Has conflicts (#2299).
 func dataformState(s string) string {
 	if s == "" || strings.HasSuffix(s, "UNSPECIFIED") {
 		return "—"
 	}
-	return strings.ToUpper(s[:1]) + strings.ToLower(s[1:])
+	return strings.ToUpper(s[:1]) + strings.ReplaceAll(strings.ToLower(s[1:]), "_", " ")
 }
 
 func dataformInvocationSource(inv *dfpb.WorkflowInvocation) string {
@@ -746,12 +748,80 @@ func (p dataformProvider) workspaceDetail(ctx context.Context, s *dataform.Serve
 				Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
 				{ID: "movedir", Label: "Rename directory", Menu: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true},
 					{Name: "newPath", Label: "New path", Type: "text", Required: true}}},
-				{ID: "removedir", Label: "Delete directory", Menu: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}}}},
+				{ID: "removedir", Label: "Delete directory", Menu: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
+				dataformRevertAction(false)}},
 			{ID: "graph", Label: "Compiled graph", Listing: graph},
 			{ID: "errors", Label: "Compilation errors", Listing: errs},
 			{ID: "changes", Label: "Uncommitted changes", Listing: changes},
 		}, append(branches, history)...),
 	}
+}
+
+// dataformUncommittedPaths are a workspace's files with uncommitted
+// changes, in the API's order.
+func dataformUncommittedPaths(ctx context.Context, s *dataform.Server, ws string) []string {
+	resp, err := s.FetchFileGitStatuses(ctx, &dfpb.FetchFileGitStatusesRequest{Name: ws})
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, c := range resp.GetUncommittedFileChanges() {
+		out = append(out, c.GetPath())
+	}
+	return out
+}
+
+// dataformCommitAction is Google's New commit dialog
+// (dataform/docs/version-control, read 2026-12-02): "Dataform displays
+// the uncommitted changes"; Add a commit message; the changed files to
+// select, none selected at first; and Commit All changes, or Commit X
+// changes once X are selected: "If you don't select any files, Dataform
+// commits all local changes." The files the dialog was drawn with go back
+// in the hidden paths field, so a file box names what it showed.
+func dataformCommitAction(changed []string) console.Action {
+	paths, _ := json.Marshal(changed)
+	fields := []console.Field{
+		{Name: "message", Label: "Add a commit message", Type: "textarea", Required: true},
+		{Name: "paths", Type: "hidden", Default: string(paths)},
+	}
+	for i, p := range changed {
+		fields = append(fields, console.Field{Name: fmt.Sprintf("file%d", i), Label: p, Type: "checkbox",
+			Subsection: "Uncommitted changes", SubsectionNote: dataformCommitNote})
+	}
+	fields = append(fields,
+		console.Field{Name: "authorName", Label: "Author name", Type: "text", Required: true, Default: "CloudBurrow user"},
+		console.Field{Name: "authorEmail", Label: "Author email", Type: "text", Required: true, Default: "user@example.com"})
+	return console.Action{ID: "commit", Label: "Commit", Title: "New commit", Submit: "Commit All changes", Fields: fields,
+		SubmitCount: &console.SubmitCount{Prefix: "file", None: "Commit All changes", One: "Commit 1 change", Many: "Commit %d changes"}}
+}
+
+const dataformCommitNote = "Select the changed files that you want to commit. If you don't select any files, Dataform commits all local changes."
+
+// dataformCommitPaths are the files a New commit selected: none commits
+// every change.
+func dataformCommitPaths(values map[string]string) ([]string, error) {
+	var shown []string
+	if v := values["paths"]; v != "" {
+		if err := json.Unmarshal([]byte(v), &shown); err != nil {
+			return nil, fmt.Errorf("the dialog's file list: %w", err)
+		}
+	}
+	var out []string
+	for i, p := range shown {
+		if values[fmt.Sprintf("file%d", i)] == "true" {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// dataformRevertAction is Revert to last commit: in the Files pane's
+// More menu, as Google's console has it ("Above the Files pane, click the
+// More menu, and then select Revert to last commit"), and Linked among the
+// page's actions so the action route knows it.
+func dataformRevertAction(linked bool) console.Action {
+	return console.Action{ID: "reset", Label: "Revert to last commit", Destructive: true, ConfirmStyle: console.DeleteConfirmClick,
+		Confirm: "Every uncommitted change in the workspace is discarded, and a merge in progress is abandoned.", Menu: !linked, Linked: linked}
 }
 
 func (dataformProvider) createFileAction() console.Action {
@@ -962,22 +1032,27 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 	}
 	switch {
 	case pth[1] == "workspaces" && len(pth) == 3:
+		changed := dataformUncommittedPaths(ctx, s, name)
 		acts := []console.Action{
 			{ID: "compile", Label: "Compile"},
 			{ID: "execute", Label: "Start execution", Title: "Execute", Submit: "Start execution", Fields: dataformSelectionFields(nil)},
-			{ID: "commit", Label: "Commit", Submit: "Commit", Fields: []console.Field{
-				{Name: "message", Label: "Commit message", Type: "textarea", Required: true},
-				{Name: "authorName", Label: "Author name", Type: "text", Required: true, Default: "CloudBurrow user"},
-				{Name: "authorEmail", Label: "Author email", Type: "text", Required: true, Default: "user@example.com"}}},
-			{ID: "reset", Label: "Revert all changes", Destructive: true, ConfirmStyle: console.DeleteConfirmClick, Confirm: "Every uncommitted change in the workspace is discarded."},
-			p.createFileAction(),
-			{ID: "createdir", Label: "Create directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
-			{ID: "movedir", Label: "Rename directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true},
-				{Name: "newPath", Label: "New path", Type: "text", Required: true}}},
-			{ID: "removedir", Label: "Delete directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
-			{ID: "install", Label: "Install packages", Confirm: "npm installs the packages package.json names into the workspace's node_modules."},
-			{ID: "deleteworkspace", Label: "Delete", Destructive: true, Leaves: true, Confirm: "The workspace's uncommitted changes are lost."},
 		}
+		// Google's console offers Commit only while the workspace has
+		// uncommitted changes (dataform/docs/version-control).
+		if len(changed) > 0 {
+			acts = append(acts, dataformCommitAction(changed))
+		}
+		nGit := len(acts)
+		acts = append(acts,
+			dataformRevertAction(true),
+			p.createFileAction(),
+			console.Action{ID: "createdir", Label: "Create directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
+			console.Action{ID: "movedir", Label: "Rename directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true},
+				{Name: "newPath", Label: "New path", Type: "text", Required: true}}},
+			console.Action{ID: "removedir", Label: "Delete directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
+			console.Action{ID: "install", Label: "Install packages", Confirm: "npm installs the packages package.json names into the workspace's node_modules."},
+			console.Action{ID: "deleteworkspace", Label: "Delete", Destructive: true, Leaves: true, Confirm: "The workspace's uncommitted changes are lost."},
+		)
 		// Push and Pull are shown as Google shows them (dataformGitSync).
 		g := dataformGitState(ctx, s, name)
 		var git []console.Action
@@ -987,7 +1062,7 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 		if g.showPull() {
 			git = append(git, console.Action{ID: "pull", Label: dataformPullLabel(ctx, s, repo, name), Unavailable: g.pullUnavailable()})
 		}
-		acts = append(acts[:3], append(git, acts[3:]...)...)
+		acts = append(acts[:nGit], append(git, acts[nGit:]...)...)
 		return append(acts, dataformBranchActions(ctx, s, name)...)
 	case pth[1] == "workspaces" && len(pth) == 5 && pth[3] == "files":
 		resp, err := s.ReadFile(ctx, &dfpb.ReadFileRequest{Workspace: name, Path: pth[4]})
@@ -1044,34 +1119,70 @@ func (dataformProvider) settingsAction(repo *dfpb.Repository) console.Action {
 		{Name: "tablePrefix", Label: "Table prefix", Type: "text", Default: ov.GetTablePrefix()}}}
 }
 
-func (dataformProvider) connectGitAction(ctx context.Context, s *dataform.Server, repo *dfpb.Repository) console.Action {
+func (p dataformProvider) connectGitAction(ctx context.Context, s *dataform.Server, repo *dfpb.Repository) console.Action {
 	g := repo.GetGitRemoteSettings()
 	branch := g.GetEffectiveDefaultBranch()
 	if branch == "" {
 		branch = "main"
 	}
 	auth, secret := "https", g.GetAuthenticationTokenSecretVersion()
-	if c := g.GetSshAuthenticationConfig(); c != nil {
-		auth, secret = "ssh", c.GetUserPrivateKeySecretVersion()
+	connector := ""
+	switch ac := dataformAccountConnector(ctx, s, repo.GetName()); {
+	case g.GetSshAuthenticationConfig() != nil:
+		auth, secret = "ssh", g.GetSshAuthenticationConfig().GetUserPrivateKeySecretVersion()
+	case ac != "":
+		auth, connector = "account", ac
+	case g.GetGitRepositoryLink() != "":
+		auth = dataformDevConnect
+	}
+	// Developer Connect (#2299): its repository and default branch, or
+	// why it cannot be chosen here.
+	dcFields, dcUnavailable := p.dataformDevConnectFields(ctx, strings.Split(repo.GetName(), "/")[1], g.GetGitRepositoryLink(), g.GetEffectiveDefaultBranch())
+	var unavailable map[string]string
+	if dcUnavailable != "" {
+		unavailable = map[string]string{dataformDevConnect: dcUnavailable}
+	}
+	// The URL and branch fields are the HTTPS, SSH and personal
+	// authentication choices'; Developer Connect's link names the URL.
+	const notDC = "auth=https|ssh|account"
+	branchFields := dataformBranchFields(ctx, s, repo, branch)
+	if auth == dataformDevConnect {
+		// The other choices start from a typed branch: this one's remote
+		// is the link's.
+		branchFields = []console.Field{{Name: "branch", Label: "Default remote branch name", Type: "text", Required: true, Default: branch,
+			Help: "The remote's main development branch, such as main."}}
+	}
+	for i := range branchFields {
+		if branchFields[i].ShowWhen == "" {
+			branchFields[i].ShowWhen = notDC
+		} else {
+			branchFields[i].ShowWhen = notDC + "&" + branchFields[i].ShowWhen
+		}
 	}
 	act := console.Action{ID: "connectgit", Label: "Connect with Git", Title: "Link to remote repository", Submit: "Link"}
 	if g != nil {
 		act.Label, act.Submit = "Edit Git connection", "Update"
 	}
+	url := g.GetUrl()
+	if auth == dataformDevConnect {
+		url = ""
+	}
 	act.Fields = append([]console.Field{
-		{Name: "url", Label: "Remote Git repository URL", Type: "text", Required: true, Default: g.GetUrl(),
+		{Name: "url", Label: "Remote Git repository URL", Type: "text", Required: true, Default: url, ShowWhen: notDC,
 			Help: "HTTPS: a Secure Source Manager repository of this instance (its git_https URI). SSH: ssh://USER@HOST:PORT/PATH or USER@HOST:PATH, on any git host you can reach, with its public host key."},
-	}, append(dataformBranchFields(ctx, s, repo, branch), []console.Field{
-		{Name: "auth", Label: "Authentication method", Type: "radio", Default: auth, Options: []string{"https", "ssh", "account"},
-			OptionLabels: map[string]string{"https": "HTTPS", "ssh": "SSH", "account": "Personal authentication (Developer Connect account connector)"}},
+	}, append(branchFields, append([]console.Field{
+		{Name: "auth", Label: "Remote Git repository protocol", Type: "radio", Default: auth, Options: []string{"https", "ssh", "account", dataformDevConnect},
+			OptionLabels: map[string]string{"https": "HTTPS", "ssh": "SSH", "account": "Personal authentication (Developer Connect account connector)",
+				dataformDevConnect: "Developer Connect"}, UnavailableOptions: unavailable},
 		{Name: "secret", Label: "Secret", Type: "text", ShowWhen: "auth=https", Default: secret,
 			Help: "The Secret Manager secret version holding the access token: projects/PROJECT/secrets/SECRET/versions/VERSION."},
 		{Name: "sshSecret", Label: "Secret", Type: "text", ShowWhen: "auth=ssh", Default: secret,
 			Help: "The Secret Manager secret version holding the SSH private key: projects/PROJECT/secrets/SECRET/versions/VERSION."},
 		{Name: "hostKey", Label: "SSH public host key value", Type: "textarea", ShowWhen: "auth=ssh", Default: g.GetSshAuthenticationConfig().GetHostPublicKey(),
 			Help: "The Git host's public key, as in known_hosts: TYPE BASE64 (for example ssh-ed25519 AAAA…)."},
-		{Name: "connector", Label: "Account connector", Type: "text", ShowWhen: "auth=account",
-			Help: "projects/PROJECT/locations/LOCATION/accountConnectors/CONNECTOR: each user connects their account in Developer Connect, and Git runs with their own token."}}...)...)
+		{Name: "connector", Label: "Account connector", Type: "text", ShowWhen: "auth=account", Default: connector,
+			Help: "projects/PROJECT/locations/LOCATION/accountConnectors/CONNECTOR: each user connects their account in Developer Connect, and Git runs with their own token."}},
+		dcFields...)...)...)
 	return act
 }
 
@@ -1246,6 +1357,17 @@ func (p dataformProvider) actOnRepository(ctx context.Context, s *dataform.Serve
 		}
 		g := &b1pb.Repository_GitRemoteSettings{Url: strings.TrimSpace(values["url"]), DefaultBranch: branch}
 		switch values["auth"] {
+		case dataformDevConnect:
+			// Developer Connect (#2299): the link's clone URI, git with
+			// its read-write token, the branch chosen from its branches.
+			link, uri, err := p.devConnectRemote(ctx, strings.Split(name, "/")[1], values)
+			if err != nil {
+				return err
+			}
+			g.Url, g.GitRepositoryLink = uri, proto.String(link)
+			if g.DefaultBranch = strings.TrimSpace(values["dcBranch"]); g.DefaultBranch == "" {
+				g.DefaultBranch = strings.TrimSpace(values["dcOtherBranch"])
+			}
 		case "ssh":
 			g.SshAuthenticationConfig = &b1pb.Repository_GitRemoteSettings_SshAuthenticationConfig{
 				UserPrivateKeySecretVersion: strings.TrimSpace(values["sshSecret"]), HostPublicKey: strings.TrimSpace(values["hostKey"])}
@@ -1295,7 +1417,11 @@ func (p dataformProvider) actOnWorkspace(ctx context.Context, s *dataform.Server
 			CompilationSource: &dfpb.WorkflowInvocation_CompilationResult{CompilationResult: c.GetName()}, InvocationConfig: ic}})
 		return err
 	case "commit":
-		_, err := s.CommitWorkspaceChanges(ctx, &dfpb.CommitWorkspaceChangesRequest{Name: ws, CommitMessage: values["message"],
+		paths, err := dataformCommitPaths(values)
+		if err != nil {
+			return err
+		}
+		_, err = s.CommitWorkspaceChanges(ctx, &dfpb.CommitWorkspaceChangesRequest{Name: ws, CommitMessage: values["message"], Paths: paths,
 			Author: &dfpb.CommitAuthor{Name: strings.TrimSpace(values["authorName"]), EmailAddress: strings.TrimSpace(values["authorEmail"])}})
 		return err
 	case "push":

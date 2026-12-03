@@ -44,6 +44,25 @@
 // own address, and an answer from a wildcard socket would leave from that
 // address too, match no redirected flow, and be caught as a new datagram.
 //
+// Across a whole kind node (test/tools/kindblock, #2390), it runs in the
+// node's network namespace, where the node's nat table sends it what the
+// node's pods and its own processes (containerd, the kubelet) try to send
+// off the machine: -tcp-listen, -udp-listen and -dns-listen move its
+// listeners to the node's address, -dns-tcp answers a query over TCP as
+// over UDP (CoreDNS asks the node's resolver over TCP once a Cloud DNS
+// forward sets force_tcp) rather than logging the connection, and
+// -log-from ends each line with " from IP", the pod or process that tried
+// (CoreDNS's, for a name a pod looked up through the cluster's DNS), and
+// -dns-upstream relays the names that never leave the machine to the
+// node's own resolver (Docker's), unlogged, on a socket with -mark: a
+// single-label name (a container's on the kind network, which Docker's
+// resolver does not send out under the node's ndots:0) and a name under
+// one of -dns-upstream-suffixes (docker.internal: the host's gateway).
+//
+// Around compat.test itself (test/tools/gocage, #2389), on the host rather
+// than in a container, it listens on the host's loopback only, on ports
+// the cage picks: -dns-listen, -tcp-listen and -udp-listen.
+//
 // Standard library only: it is built for linux by the test.
 package main
 
@@ -73,7 +92,27 @@ var (
 	// -dns-forward and -mark.
 	fwdSuffix, fwdServer string
 	fwdMark              int
+
+	// -dns-upstream and -dns-upstream-suffixes.
+	upServer   string
+	upSuffixes []string
+
+	// -log-from: each line names the address the attempt came from.
+	logFrom bool
 )
+
+// fromSuffix is " from IP" under -log-from, for a line about an attempt
+// from addr.
+func fromSuffix(addr net.Addr) string {
+	if !logFrom || addr == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return ""
+	}
+	return " from " + host
+}
 
 func egress(format string, args ...any) {
 	mu.Lock()
@@ -95,14 +134,27 @@ func main() {
 	dnsForward := flag.String("dns-forward", "", "suffix=server: relay queries for names under suffix to server, unlogged")
 	mark := flag.Int("mark", 0, "the SO_MARK of the sockets -dns-forward relays on")
 	dnsListen := flag.String("dns-listen", ":53", "the resolver's address, UDP and TCP")
+	dnsTCP := flag.Bool("dns-tcp", false, "answer queries over TCP too, rather than log the connection")
+	dnsUpstream := flag.String("dns-upstream", "", "a resolver to relay single-label names and -dns-upstream-suffixes' to, unlogged")
+	dnsUpstreamSuffixes := flag.String("dns-upstream-suffixes", "", "comma-separated suffixes -dns-upstream also relays")
+	tcpListen := flag.String("tcp-listen", ":9999", "where redirected TCP connections arrive")
+	udpListen := flag.String("udp-listen", ":9998", "where redirected UDP datagrams arrive")
+	flag.BoolVar(&logFrom, "log-from", false, "end each line with the address the attempt came from")
 	flag.Parse()
+	upServer = *dnsUpstream
+	for _, s := range strings.Split(*dnsUpstreamSuffixes, ",") {
+		if s = strings.ToLower(strings.Trim(strings.TrimSpace(s), ".")); s != "" {
+			upSuffixes = append(upSuffixes, s)
+		}
+	}
+	fwdMark = *mark
 	if *dnsForward != "" {
 		suffix, server, ok := strings.Cut(*dnsForward, "=")
 		if !ok || suffix == "" || server == "" {
 			fmt.Fprintln(os.Stderr, "bad -dns-forward", *dnsForward)
 			os.Exit(2)
 		}
-		fwdSuffix, fwdServer, fwdMark = strings.ToLower(strings.Trim(suffix, ".")), server, *mark
+		fwdSuffix, fwdServer = strings.ToLower(strings.Trim(suffix, ".")), server
 	}
 
 	if *logPath != "" {
@@ -147,24 +199,32 @@ func main() {
 		os.Exit(1)
 	}
 	go serveDNS(dns)
-	dnsTCP, err := net.Listen("tcp", *dnsListen)
+	dnsTCPLn, err := net.Listen("tcp", *dnsListen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	go catchTCP(dnsTCP, "dns-tcp")
-	tcp, err := net.Listen("tcp", ":9999")
+	if *dnsTCP {
+		go serveDNSTCP(dnsTCPLn)
+	} else {
+		go catchTCP(dnsTCPLn, "dns-tcp")
+	}
+	tcp, err := net.Listen("tcp", *tcpListen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	go catchTCP(tcp, "tcp")
-	udp, err := net.ListenPacket("udp", ":9998")
+	udp, err := net.ListenPacket("udp", *udpListen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	go catchUDP(udp)
+	if logFrom {
+		go catchUDPOrig(udp.(*net.UDPConn))
+	} else {
+		go catchUDP(udp)
+	}
 
 	if *ready != "" {
 		if err := os.WriteFile(*ready, []byte("ready\n"), 0o644); err != nil {
@@ -251,7 +311,7 @@ func catchTCP(ln net.Listener, kind string) {
 		if err != nil {
 			continue
 		}
-		egress("%s %s", kind, originalDst(c))
+		egress("%s %s%s", kind, originalDst(c), fromSuffix(c.RemoteAddr()))
 		c.Close()
 	}
 }
@@ -264,6 +324,20 @@ func catchUDP(pc net.PacketConn) {
 			continue
 		}
 		egress("udp %d bytes from %s", n, from)
+	}
+}
+
+// catchUDPOrig is catchUDP under -log-from. A DNATed datagram's original
+// destination is in the node's conntrack table, not the socket's, so the
+// line names only where it came from.
+func catchUDPOrig(c *net.UDPConn) {
+	buf := make([]byte, 65536)
+	for {
+		n, from, err := c.ReadFrom(buf)
+		if err != nil {
+			continue
+		}
+		egress("udp %d bytes%s", n, fromSuffix(from))
 	}
 }
 
@@ -298,64 +372,129 @@ func originalDst(c net.Conn) string {
 
 // serveDNS logs every question and answers A with 198.18.0.1, anything
 // else with no records; a localhost name is answered 127.0.0.1, unlogged.
+// A name -dns-forward or -dns-upstream relays is relayed instead.
 func serveDNS(pc net.PacketConn) {
 	buf := make([]byte, 1500)
 	for {
 		n, from, err := pc.ReadFrom(buf)
-		if err != nil || n < 12 {
+		if err != nil {
 			continue
 		}
-		q := buf[:n]
-		name, end, ok := questionName(q, 12)
-		if !ok || end+4 > n {
-			continue
+		q := append([]byte(nil), buf[:n]...)
+		resp, server := answerDNS(q, from)
+		switch {
+		case server != "":
+			go func() {
+				if a := relayDNS("udp", server, q); a != nil {
+					_, _ = pc.WriteTo(a, from)
+				}
+			}()
+		case resp != nil:
+			_, _ = pc.WriteTo(resp, from)
 		}
-		qtype := binary.BigEndian.Uint16(q[end:])
-		// localhost and every name under it are the loopback (RFC 6761
-		// 6.3), as on the host, where a tool reaches the instance by
-		// <service>.localhost: no query that leaves the machine.
-		lower := strings.ToLower(strings.TrimSuffix(name, "."))
-		local := lower == "localhost" || strings.HasSuffix(lower, ".localhost")
-		if fwdSuffix != "" && !local {
-			switch {
-			case lower == fwdSuffix || strings.HasSuffix(lower, "."+fwdSuffix):
-				go forwardDNS(pc, from, append([]byte(nil), q...))
-				continue
-			case strings.Contains(lower, "."+fwdSuffix+"."):
-				_, _ = pc.WriteTo(nxdomain(q, end), from)
-				continue
-			}
-		}
-		if !local {
-			egress("dns %s type %d", name, qtype)
-		}
-		answer := []byte{198, 18, 0, 1}
-		if local {
-			answer = []byte{127, 0, 0, 1}
-		}
-
-		resp := make([]byte, 0, end+4+16)
-		resp = append(resp, q[0], q[1])
-		resp = append(resp, 0x81, 0x80) // response, recursion desired and available, NOERROR
-		resp = append(resp, 0, 1)       // one question
-		if qtype == 1 {
-			resp = append(resp, 0, 1)
-		} else {
-			resp = append(resp, 0, 0)
-		}
-		resp = append(resp, 0, 0, 0, 0)
-		resp = append(resp, q[12:end+4]...)
-		if qtype == 1 {
-			resp = append(resp, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 5, 0, 4)
-			resp = append(resp, answer...)
-		}
-		_, _ = pc.WriteTo(resp, from)
 	}
 }
 
-// forwardDNS relays one query to -dns-forward's server, on a socket with
-// -mark, and its answer back.
-func forwardDNS(pc net.PacketConn, from net.Addr, q []byte) {
+// serveDNSTCP is serveDNS over TCP (-dns-tcp): each message is preceded by
+// its two-byte length (RFC 1035 4.2.2), and a connection may carry several.
+func serveDNSTCP(ln net.Listener) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			continue
+		}
+		go func() {
+			defer c.Close()
+			for {
+				_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+				var l [2]byte
+				if _, err := io.ReadFull(c, l[:]); err != nil {
+					return
+				}
+				q := make([]byte, binary.BigEndian.Uint16(l[:]))
+				if _, err := io.ReadFull(c, q); err != nil {
+					return
+				}
+				resp, server := answerDNS(q, c.RemoteAddr())
+				if server != "" {
+					resp = relayDNS("tcp", server, q)
+				}
+				if resp == nil {
+					return
+				}
+				out := binary.BigEndian.AppendUint16(nil, uint16(len(resp)))
+				if _, err := c.Write(append(out, resp...)); err != nil {
+					return
+				}
+			}
+		}()
+	}
+}
+
+// answerDNS is the answer to the query q from from, or the server to relay it to
+// (unlogged), or neither for a message that is not a query.
+func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
+	n := len(q)
+	if n < 12 {
+		return nil, ""
+	}
+	name, end, ok := questionName(q, 12)
+	if !ok || end+4 > n {
+		return nil, ""
+	}
+	qtype := binary.BigEndian.Uint16(q[end:])
+	// localhost and every name under it are the loopback (RFC 6761
+	// 6.3), as on the host, where a tool reaches the instance by
+	// <service>.localhost: no query that leaves the machine.
+	lower := strings.ToLower(strings.TrimSuffix(name, "."))
+	local := lower == "localhost" || strings.HasSuffix(lower, ".localhost")
+	if fwdSuffix != "" && !local {
+		switch {
+		case lower == fwdSuffix || strings.HasSuffix(lower, "."+fwdSuffix):
+			return nil, fwdServer
+		case strings.Contains(lower, "."+fwdSuffix+"."):
+			return nxdomain(q, end), ""
+		}
+	}
+	if upServer != "" && !local && lower != "" {
+		if !strings.Contains(lower, ".") {
+			return nil, upServer
+		}
+		for _, s := range upSuffixes {
+			if lower == s || strings.HasSuffix(lower, "."+s) {
+				return nil, upServer
+			}
+		}
+	}
+	if !local {
+		egress("dns %s type %d%s", name, qtype, fromSuffix(from))
+	}
+	answer := []byte{198, 18, 0, 1}
+	if local {
+		answer = []byte{127, 0, 0, 1}
+	}
+
+	resp = make([]byte, 0, end+4+16)
+	resp = append(resp, q[0], q[1])
+	resp = append(resp, 0x81, 0x80) // response, recursion desired and available, NOERROR
+	resp = append(resp, 0, 1)       // one question
+	if qtype == 1 {
+		resp = append(resp, 0, 1)
+	} else {
+		resp = append(resp, 0, 0)
+	}
+	resp = append(resp, 0, 0, 0, 0)
+	resp = append(resp, q[12:end+4]...)
+	if qtype == 1 {
+		resp = append(resp, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 5, 0, 4)
+		resp = append(resp, answer...)
+	}
+	return resp, ""
+}
+
+// relayDNS relays one query to server over network (udp or tcp), on a
+// socket with -mark, and returns its answer, or nil.
+func relayDNS(network, server string, q []byte) []byte {
 	d := net.Dialer{Timeout: 3 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
 		var serr error
 		if err := c.Control(func(fd uintptr) {
@@ -367,22 +506,37 @@ func forwardDNS(pc net.PacketConn, from net.Addr, q []byte) {
 		}
 		return serr
 	}}
-	u, err := d.Dial("udp", fwdServer)
+	u, err := d.Dial(network, server)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "dns-forward:", err)
-		return
+		fmt.Fprintln(os.Stderr, "dns relay:", err)
+		return nil
 	}
 	defer u.Close()
 	_ = u.SetDeadline(time.Now().Add(3 * time.Second))
+	if network == "tcp" {
+		msg := binary.BigEndian.AppendUint16(nil, uint16(len(q)))
+		if _, err := u.Write(append(msg, q...)); err != nil {
+			return nil
+		}
+		var l [2]byte
+		if _, err := io.ReadFull(u, l[:]); err != nil {
+			return nil
+		}
+		a := make([]byte, binary.BigEndian.Uint16(l[:]))
+		if _, err := io.ReadFull(u, a); err != nil {
+			return nil
+		}
+		return a
+	}
 	if _, err := u.Write(q); err != nil {
-		return
+		return nil
 	}
 	buf := make([]byte, 65535)
 	n, err := u.Read(buf)
 	if err != nil {
-		return
+		return nil
 	}
-	_, _ = pc.WriteTo(buf[:n], from)
+	return buf[:n]
 }
 
 // nxdomain is the NXDOMAIN answer to the query q, whose question ends at

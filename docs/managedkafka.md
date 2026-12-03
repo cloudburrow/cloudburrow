@@ -32,6 +32,12 @@ The Connect clusters page (`/managedkafka/connect-clusters`) creates Connect clu
 cluster's page lists its connectors, with Create connector; a connector's page pauses, resumes,
 stops, restarts, edits and deletes it.
 
+The Schema registries page (`/managedkafka/schema-registries`) creates schema registries. A
+registry's page lists its subjects, with Create subject (subject name, context, Avro or Protocol
+Buffer, the definition and its references), and edits the registry's compatibility and mode; a
+subject's page lists its versions with their schemas, adds a version, deletes one (soft, then
+permanent), edits the subject's compatibility and mode, and deletes it.
+
 ## Clusters
 
 Google's rules apply. A cluster needs at least 3 vCPUs and 3 GiB of memory, with 1 to 8 GiB per
@@ -54,7 +60,7 @@ its share of the cluster's vCPUs and memory. Brokers are never removed, as on Go
 - every broker keeps at least 1 vCPU and 1 GiB;
 - an upscale that adds brokers may not lower the average vCPU or memory per broker by more than
   10%, unless `update_options.allow_broker_downscale_on_cluster_upscale` is set
-  (`INVALID_ARGUMENT` otherwise; the wording is UNVERIFIED, docs re-read 2026-12-01:
+  (`INVALID_ARGUMENT` otherwise; the wording is UNVERIFIED, docs re-read 2026-12-02:
   <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/update-cluster>);
 - the brokers restart one at a time, each back in sync before the next, so producers and
   consumers carry on; new brokers join after.
@@ -69,7 +75,7 @@ the instance's cluster runs on (Docker's memory and CPUs):
 
 Google's smallest cluster (3 vCPUs, 3 GiB) is three brokers of 768 MiB. A 46-vCPU cluster is
 four brokers. A Connect cluster is three workers, as Google spreads its workers over at least three
-zones (the count is UNVERIFIED: Google does not say how it grows with the capacity, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>).
+zones (the count is UNVERIFIED: Google does not say how it grows with the capacity, docs re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>).
 Each worker has a third of the Connect cluster's memory, at least 768 MiB and at most 1/16 of the
 machine's, and a third of its vCPUs, at most half the machine's.
 
@@ -119,6 +125,32 @@ leads to the same front. A pod connects with the bootstrap address as Google giv
 and the CA in its trust store, with no dial rule. CoreDNS picks up the rule within 30 seconds of
 the first cluster's creation.
 
+### From VMs on the cluster's subnets
+
+With `compute` served, a cluster reaches its connected subnets as Google's does. Google "creates a
+Private Service Connect endpoint for the bootstrap address and one endpoint for each broker" in
+each connected network, with addresses "allocated in each subnet" and "DNS entries ... created in
+the corresponding VPC networks"
+([networking-kafka](https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/networking-kafka),
+read 2026-12-02). Here:
+
+- Each subnet in `network_configs` gets one address for the bootstrap name and one for each
+  broker's name, taken from the subnet's range. VMs and forwarding rules never get them. A new
+  broker gets its address within 2 seconds, and a deleted cluster's addresses are freed.
+- A VM's connection to one of those addresses, on 9092 or the mTLS port 9192, goes to the brokers'
+  front, which picks the cluster and broker by the TLS server name.
+- Cloud DNS answers the names (automated records in the zone `managedkafka`):
+  - A VM or pod on a connected network gets its subnet's address.
+  - The instance's own pods get the host service, as before.
+  - Another network gets `NXDOMAIN` for a private cluster's names. For a public cluster, it gets
+    the host service.
+  - The internet gets a public cluster's external address, and its discovery DNS records.
+
+A VM connects with the bootstrap address as Google gives it, SASL_SSL and the instance's CA, with no
+dial rule (`TestManagedKafkaFromVMs`, with franz-go on the VM). The zone's name and its records'
+TTL are UNVERIFIED (docs re-read 2026-12-02: Google says only "You can find the actual broker IP
+addresses and URLs in Cloud DNS").
+
 With franz-go, for example (the compat test `TestManagedKafkaClusterTopicsAndGroups` does this):
 
 ```go
@@ -164,7 +196,7 @@ As on Google, a resource no ACL matches is open to every authenticated principal
 `UpdateAcl` replaces the entries and needs the ACL's current `etag`; a stale one is `ABORTED`.
 `AddAclEntry` creates a missing ACL (`acl_created`), and `RemoveAclEntry` of the last entry deletes
 it (`acl_deleted`). The error codes for a duplicate entry (`ALREADY_EXISTS`) and a stale etag are
-UNVERIFIED: Google documents none (docs re-read 2026-12-01:
+UNVERIFIED: Google documents none (docs re-read 2026-12-02:
 <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls>).
 
 ## Managed Kafka Connect
@@ -180,6 +212,15 @@ with the connector plugins Google offers, each pinned by checksum in `dependenci
 | Cloud Storage Sink | Aiven's `gcs-sink-connector-for-apache-kafka` 3.4.4 (Apache-2.0) |
 | BigQuery Sink | Aiven's `bigquery-connector-for-apache-kafka` 2.15.0 (Apache-2.0) |
 | Cloud SQL for PostgreSQL Source, Generic PostgreSQL Source | Debezium's `debezium-connector-postgres` 3.4.3.Final (Apache-2.0), with Google's Cloud SQL socket factory (`postgres-socket-factory` 1.31.1, Apache-2.0) and its dependencies, each jar pinned |
+
+With `compute` served, each worker subnet (`network_configs[].primary_subnet`) must follow
+[create-connect-cluster](https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster)
+(read 2026-12-02), or the request is `INVALID_ARGUMENT`
+(wording UNVERIFIED, docs re-read 2026-12-02):
+
+- it is in the VPC network of one of the Kafka cluster's subnets;
+- its range is at least `/22` (1024 addresses);
+- its range is outside `172.16.0.0/14`.
 
 The workers join the primary Kafka cluster as its service agent. They reach the instance's
 Pub/Sub, Cloud Storage and BigQuery at Google's own names (`pubsub.googleapis.com`,
@@ -197,7 +238,7 @@ Google's required configurations are checked when a connector is created. A conn
 Google does not offer is `INVALID_ARGUMENT`, Debezium's MySQL connector among them: Google
 documents no MySQL source for Managed Kafka Connect. Google's limits
 apply: at most 20 connectors in a Connect cluster (`RESOURCE_EXHAUSTED`) and 200 tasks in a
-connector (`tasks.max`, `INVALID_ARGUMENT`); their codes and wording are UNVERIFIED (docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-kafka-connect>).
+connector (`tasks.max`, `INVALID_ARGUMENT`); their codes and wording are UNVERIFIED (docs re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/troubleshoot-kafka-connect>).
 
 A BigQuery Sink with Google's example configuration (StringConverter keys, JsonConverter values
 without schemas, `defaultDataset`) streams the records into the table named after the topic in the
@@ -229,6 +270,14 @@ a placeholder host. The socket factory asks the instance's Cloud SQL Admin API a
 `sqladmin.googleapis.com` (the workers' API relay) for the instance's addresses and an ephemeral
 certificate, signs in with the service agent's token (IAM database authentication), and dials the
 instance's connector. A `PRIVATE` address is served when the instance has one, else `PUBLIC`.
+Workers "can reach any network destination that is accessible from the subnet's VPC network"
+([create-connect-cluster](https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster),
+read 2026-12-02), so a `PRIVATE` address is reachable only when the instance's private network
+is one of the Connect cluster's networks. The socket factory's Admin API path
+(`driver.cloudSqlAdminServicePath`, which the workers set) names the Connect cluster. On any
+other network, connect.get answers the instance's real private IP, which a worker cannot reach,
+and the connection times out, as on Google. With `driver.ipTypes=PRIVATE,PUBLIC`, the socket
+factory takes the first address, `PRIVATE`.
 To a worker the address is the instance's DNS name, `INSTANCE.PROJECT.REGION.sql.cloudburrow.internal`,
 which the cluster's DNS resolves to the connector: the socket factory sends no TLS server name for
 an IP address, and the name, sent as SNI, is what picks the instance on the shared listener.
@@ -254,7 +303,9 @@ The workers keep their configurations, offsets and statuses in Google's topics,
 clusters become `DETACHED` and stop for good, as on Google; they can still be deleted.
 
 `secret_paths` mounts Secret Manager versions (exact versions, as on Google) in the workers at
-`/var/secrets/PROJECT-SECRET-VERSION`, for configurations such as `${file:...}`. The task restart
+`/var/secrets/PROJECT-SECRET-VERSION`, each file holding the version's bytes as they are (no
+newline added; round 6 fixed workers that stopped at start when a secret was mounted), for
+configurations such as `${file:...}` and `${directory:...}`. The task restart
 policy (`task_restart_policy`) restarts failed tasks with Google's exponential backoff, 60
 seconds to 12 hours by default; `taskRetryDisabled` (gcloud's `--task-retry-disabled`) turns it off.
 
@@ -293,7 +344,7 @@ name of the wrong form, more than 10 pools and a duplicate pool are `INVALID_ARG
 The trust store's refreshes write Google's messages to the instance's Cloud Logging when it is
 served: `Managed Service for Apache Kafka updated the mTLS trust store`, `Added root CA certificate
 to trust store.`, and `Managed Service for Apache Kafka failed to fetch certificates from CA pool
-POOL. Error: ERR.` (their log name, `managedkafka.googleapis.com/mtls`, is UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS>).
+POOL. Error: ERR.` (their log name, `managedkafka.googleapis.com/mtls`, is UNVERIFIED, docs re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS>).
 
 ## Public clusters and the brokers' disk
 
@@ -306,8 +357,21 @@ them, as on Google.
 - `gcp_config.access_config.public_cluster_config.allowed_source_ip_ranges` (gcloud's
   `--public-cluster --allowed-source-ip-ranges=...`; `--no-public-cluster` clears it; Terraform's
   `public_cluster_config`): IPv4 CIDR ranges, each `/16` to `/32`, publicly routable and not
-  overlapping, at most 500, and at least one. `public_cluster_details.external_ip_addresses` is the
-  instance's bind address. The brokers' front applies the ranges: a client at a publicly routable
+  overlapping, at most 500, and at least one. "Private IP ranges, such as 10.0.0.0/8 (RFC
+  1918), are rejected" (networking-kafka, read 2026-12-02). The following ranges are refused,
+  because VPC lists them as private or they are reserved:
+  - RFC 1918;
+  - `100.64.0.0/10`, `192.0.0.0/24`, `192.88.99.0/24`, `198.18.0.0/15` and `240.0.0.0/4`;
+  - `0.0.0.0/8`, `127.0.0.0/8`, `169.254.0.0/16` and `224.0.0.0/4`.
+
+  RFC 5737's documentation ranges are accepted, as Google's own examples use them (UNVERIFIED,
+  docs re-read 2026-12-02). `public_cluster_details.external_ip_addresses` is the instance's bind
+  address. `discovery_dns_records` are Google's: one record, holding the bootstrap address, for 29
+  or fewer brokers, and one more for every further 30. The first is
+  `discovery-1.CLUSTER.LOCATION.managedkafka.PROJECT.cloud.goog`, and the next `discovery-2...`
+  (the further names are UNVERIFIED, docs re-read 2026-12-02: Google shows only the first).
+  Cloud DNS answers them to the
+  internet with the external address. The brokers' front applies the ranges: a client at a publicly routable
   address (an instance started with `--bind-address` and `--allow-remote`) gets in only to a public
   cluster whose ranges hold its address. Clients on the machine or on a private network are the
   private path, which works whatever the setting, as a VPC's clients reach Google's private
@@ -316,8 +380,19 @@ them, as on Google.
   `broker_capacity_config`): at least 100 GiB for each vCPU of a broker and at most 32768 GiB. It
   cannot be lowered or removed once set. Without it, each broker has 100 GiB a vCPU, never
   lowered. `effective_capacity_config` (the broker count and each broker's disk) is in the
-  `CLUSTER_VIEW_FULL` view. The size is recorded and checked; a broker's volume is the machine's
-  disk, whatever the size.
+  `CLUSTER_VIEW_FULL` view. Each broker's log directory is an ext4 file system of that size (a
+  sparse image on the cluster's node, which uses disk only for the blocks written), so Kafka's
+  `DescribeLogDirs` reports it (`TestManagedKafkaPublicClusterAndDisk`). A broker whose disk fills
+  stops, as Kafka does when its only log directory fails. Producers then see
+  `NotEnoughReplicasException`, as in Google's
+  [troubleshooting](https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-clusters)
+  (read 2026-12-02). A larger `disk_size_gib` grows every broker's file system in place and
+  restarts a stopped broker, as Google says increasing the disk makes "the cluster operational".
+  The machine's own disk must have the room: a broker's image can fill it first. Clusters made
+  before round 5 keep their volumes.
+
+  The cluster defaults are Google's: `min.insync.replicas=2` and `default.replication.factor=3`
+  (create-topic, read 2026-12-02).
 
 The rules' error wording is UNVERIFIED (docs re-read 2026-12-02:
 <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/brokers/configure-disk-size>).
@@ -347,6 +422,49 @@ describes it:
 
 The cluster's page shows the key, the version in use and whether the key can be used. The brokers'
 volumes are not themselves encrypted with the data key, as Cloud SQL's are not.
+
+## Schema registry
+
+The schema registry (Google's `google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry`,
+in Preview) is served on the same port, over gRPC and JSON (#2358 round 6). Its JSON API is the
+Confluent Schema Registry REST API under a registry's name, so a Confluent-compatible serializer
+uses the registry as Google's quickstart configures one, with `managedkafka.googleapis.com`
+replaced by the local endpoint:
+
+```
+schema.registry.url=http://$CLOUDBURROW_MANAGEDKAFKA_ENDPOINT/v1/projects/PROJECT/locations/REGION/schemaRegistries/REGISTRY
+bearer.auth.credentials.source=CUSTOM
+```
+
+What it does, as Google documents it:
+
+- a registry's ID starts with a letter and has letters, digits and underscores (at most 63); it is
+  created at once (not an operation) with its default context `.`;
+- subjects hold versions of AVRO (the default) and PROTOBUF schemas, with references to other
+  subjects' versions (a `.proto` import names the reference); JSON Schema is refused, as Google
+  refuses it;
+- registering a schema equal to one of the subject's versions answers that version's ID; a schema
+  is parsed and checked first (an invalid Avro or `.proto` is `INVALID_ARGUMENT`);
+- compatibility `BACKWARD` (the default), `BACKWARD_TRANSITIVE`, `FORWARD`,
+  `FORWARD_TRANSITIVE`, `FULL`, `FULL_TRANSITIVE` and `NONE`, at the registry and per subject;
+  Avro schemas are checked with Avro's schema resolution rules, Protocol Buffers with the
+  wire-compatibility rules Confluent's registry applies (a field's number reused with another
+  kind, a removed message, a field moved into a oneof, ...); `CheckCompatibility` answers the
+  reasons with `verbose`;
+- modes `READWRITE` (the default), `READONLY` (no new versions or configuration changes) and
+  `IMPORT` (versions with their own IDs and version numbers, unchecked), at the registry and per
+  subject;
+- contexts: a subject in a context (`.../contexts/CONTEXT/subjects/S`, or `:.CONTEXT:S` as
+  Confluent's clients name it) has the context's own schema IDs; a registry's subject listing
+  names other contexts' subjects qualified;
+- soft deletes, then hard (`permanent`) deletes, of versions and subjects; a version another
+  schema references cannot be deleted;
+- not supported, as Google documents: `DeleteSchemaMode` (`UNIMPLEMENTED`), `normalize` in a
+  config, `READONLY_OVERRIDE`.
+
+Registries are kept beside the clusters' state and survive restarts; `cloudburrow reset` deletes a
+project's. They need no Kafka cluster: a serializer's records carry the schema ID in Confluent's
+wire format, which any cluster stores as bytes.
 
 ## Not built yet
 

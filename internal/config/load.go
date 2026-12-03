@@ -235,6 +235,7 @@ type rawFlags struct {
 	workflows        int
 	parameterManager int
 	cloudDNS         int
+	serviceDirectory int
 	dataform         int
 	dataproc         int
 	appHub           int
@@ -315,7 +316,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.StringVar(&r.bindAddress, "bind-address", "", "IP address to publish host endpoints on")
 	fs.StringVar(&r.computeTarget, "compute", "", "where the instance's Docker (its kind cluster and every container) runs: empty for this machine, or ssh://[user@]host[:port] for a remote Linux host reached over SSH (docs/remote-compute.md)")
 	fs.StringVar(&r.cloudsqlConn, "cloudsql-connector", "", "host:port the Cloud SQL connectors' TLS listener binds; they dial port 3307, so a second instance takes another loopback address (default: bind address, port 3307)")
-	fs.StringVar(&r.alloydbConn, "alloydb-connector", "", "host:port the AlloyDB connectors' TLS listener binds; they dial port 5433, so a second instance takes another loopback address (default: bind address, port 5433; with a port range, a port from it)")
+	fs.StringVar(&r.alloydbConn, "alloydb-connector", "", "host:port the AlloyDB connectors' TLS listener binds; they dial port 5433, so a second instance takes another loopback address (default: bind address, port 5433; with --port-base, base+85 when free, else a port of the range; with --port-range, a port from it)")
 	fs.BoolVar(&r.allowRemote, "allow-remote", false, "permit binding a non-loopback address (unsafe)")
 	fs.StringVar(&r.portRange, "port-range", "", "LO-HI: every port the instance chooses itself (each --port-* set to 0, the local mail sink, the tunnels' and helpers' internal ports, the kind node's API server) comes from this range, and every fixed port must lie in it (default: with --port-base, base to base+999, leaving out the layouts of instances 100, 200, ... ports above; without, the OS chooses)")
 	fs.IntVar(&r.portBase, "port-base", 0, "move every fixed default port so the layout starts here (control here, ingress +80, console +90); explicit --port-* flags still win (0 = the defaults, from 9000)")
@@ -344,6 +345,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.firebaseRules, "port-firebaserules", 0, "Firebase Rules API host port, served with Firestore (0 = OS-assigned; default 9043)")
 	fs.IntVar(&r.workflows, "port-workflows", 0, "Workflows and Workflow Executions API host port (0 = OS-assigned; default 9038)")
 	fs.IntVar(&r.parameterManager, "port-parametermanager", 0, "Parameter Manager API host port (0 = OS-assigned; default 9047)")
+	fs.IntVar(&r.serviceDirectory, "port-servicedirectory", 0, "Service Directory API (servicedirectory.googleapis.com) host port, gRPC and JSON, with compute (0 = OS-assigned; default 9079)")
 	fs.IntVar(&r.cloudDNS, "port-clouddns", 0, "Cloud DNS's DNS server host port, UDP and TCP, with compute (0 = OS-assigned; default 9077)")
 	fs.IntVar(&r.dataform, "port-dataform", 0, "Dataform API host port (0 = OS-assigned; default 9058)")
 	fs.IntVar(&r.dataproc, "port-dataproc", 0, "Dataproc API (Serverless for Apache Spark) host port (0 = OS-assigned; default 9066)")
@@ -615,6 +617,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_WORKFLOWS", &cfg.Endpoints.Workflows},
 		{"PORT_PARAMETERMANAGER", &cfg.Endpoints.ParameterManager},
 		{"PORT_CLOUDDNS", &cfg.Endpoints.CloudDNS},
+		{"PORT_SERVICEDIRECTORY", &cfg.Endpoints.ServiceDirectory},
 		{"PORT_DATAFORM", &cfg.Endpoints.Dataform},
 		{"PORT_DATAPROC", &cfg.Endpoints.Dataproc},
 		{"PORT_APPHUB", &cfg.Endpoints.AppHub},
@@ -854,6 +857,7 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-workflows", raw.workflows, &cfg.Endpoints.Workflows},
 		{"port-parametermanager", raw.parameterManager, &cfg.Endpoints.ParameterManager},
 		{"port-clouddns", raw.cloudDNS, &cfg.Endpoints.CloudDNS},
+		{"port-servicedirectory", raw.serviceDirectory, &cfg.Endpoints.ServiceDirectory},
 		{"port-dataform", raw.dataform, &cfg.Endpoints.Dataform},
 		{"port-dataproc", raw.dataproc, &cfg.Endpoints.Dataproc},
 		{"port-apphub", raw.appHub, &cfg.Endpoints.AppHub},

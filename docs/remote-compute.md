@@ -148,6 +148,8 @@ starts with a path of this machine goes through `internal/hostmount` instead:
 | `internal/tfconvert` (the TensorFlow converter and predictor) | the SavedModel at `/model`; the converter's `/out` | read-only; read-write, a scratch volume per run |
 | `internal/videodecode` | the request's video at `/in/video` | read-only, removed with the request |
 | `internal/sparkproc` (BigQuery's Spark procedures) | the job's directory at `/cb` (relay and Spark), the connector jar, a custom image's Spark and Java trees | read-only and read-write scratch per job; read-only |
+| `internal/sparkproc` (Dataproc batches and sessions) | the instance's Spark event logs at `/cb-history`, the ones its History Server reads (the Spark UI) | tree, shared with the History Server; synced back after each batch and session |
+| `internal/sparkproc` (Dataproc clusters: `cluster.go`, `yarn.go`, `hdfs.go`, `ecosystem.go`, `lake.go`, `ranger.go`, `zeppelin.go`) | the cluster's directory (scripts, configuration, TLS, jobs, warehouse, shared, notebooks) and its hosts file at `/etc/hosts`; its event logs; each node's disk and local SSDs; the jars and components' files elsewhere here | tree, the hosts file written in place; tree, synced back after each job; cache, removed with the node or the cluster; read-only (cache where writable) |
 | `cmd/cloudburrow/dataform.go` (Dataform's compiler and npm) | the npm cache; the CLI's install; a workspace at `/ws`; a core version's warm-up | cache; read-write; read-write scratch; cache scratch |
 
 With local compute `hostmount` returns the bind mount as before. With remote compute the path's
@@ -171,6 +173,26 @@ volume (`--mount type=volume,…`; a single file with `volume-subpath`, Docker 2
 - Nothing else about the container changes: its network (`--network none`, the `--internal`
   networks), user and read-only root stay as they were, so egress is exactly as with local
   compute.
+- **Trees** (round 7, a Dataproc cluster's directory and the Spark event logs): a directory this
+  machine keeps writing while containers on the host use it is one writable volume
+  (`hostmount.Tree`), kept between uses. `internal/sparkproc` rewrites each `docker run` (and
+  `create`) of a cluster's or batch's container as it is made: every `-v` of a path in a tree
+  mounts that entry of the volume (`volume-subpath`), a path under the disk root a cache volume
+  of its own, any other path of this machine a read-only volume (a cache one when writable); and
+  before every `run`, `create` and `exec` the trees are pushed, so a container sees this
+  machine's files as they are now (a decommission's `nodes_exclude` before `dfsadmin
+  -refreshNodes`). The cluster's `/etc/hosts`, which nodes keep open while the cluster grows and
+  shrinks, is never pushed (that would replace the file): it is rewritten in place through a
+  helper (`cat >`, keeping the inode), and bound from the volume's directory on the host
+  (Docker 27 refuses a `volume-subpath` mount at `/etc/hosts`). The event logs come back here
+  (`Sync`: push, then mirror the volume, removing here only what the volume held) after each
+  batch, session and cluster job, so the Dataproc API reads and uploads them as before, and a
+  Persistent History Server's copies written here are sent there. A Spark Connect session's
+  and Jupyter kernel's published ports are waited for until the mirror forwards them. Deleting a
+  cluster removes the volumes of every path under its directory (`hostmount.DropUnder`, by the
+  `cloudburrow.dev/mount-path` label), and removing a node's or cluster's disks removes theirs.
+  The Compute card's *Paths of this machine on the host* shows how many volumes the instance
+  keeps there and the bytes they hold from here.
 
 ### Metal and other host processes
 
@@ -351,6 +373,13 @@ the network.
   tests run the same volumes against this machine's Docker: a 0600 file readable by another user,
   a change and a removal sent alone, a read-only mount refusing writes, a container's writes and
   removals mirrored back, a single file, and a refill after the volume is gone.
+- `TestStandInSparkTreesFollowThisMachine2209` runs a Dataproc node's mounts on the stand-in
+  (Docker 27.5.1): its `/etc/hosts` follows a rewrite here while it runs, a configuration file
+  added here is there after a push, an event log written there comes back and a Persistent
+  History Server's copy written here goes there, and the deleted cluster's volumes leave the
+  host. `TestTreeOnTheHost2209` (`internal/hostmount`) does the same against this machine's
+  Docker, and `internal/sparkproc`'s `TestRemoteArgsMountTheClustersTrees2209` checks each kind
+  of mount a node's `docker run` gets, with a fake docker CLI.
 - `TestStandInMoveRoundTripKeepsData` carries an instance's container (its own network at a fixed
   address, a labelled volume, an anonymous volume, a bind mount of a path here, a published port)
   to the stand-in and back, checking the data, hostname and address at each end and that the

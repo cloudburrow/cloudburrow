@@ -29,8 +29,10 @@ import (
 // Paths are [region, namespace] for a namespace, [region, namespace,
 // service] for a service, and [region, namespace, service, endpoint] for
 // an endpoint's row. Both tabs open the same pages. The lists' columns,
-// and the namespace page's services list, are UNVERIFIED (re-read 2026-12-01:
-// https://docs.cloud.google.com/service-directory/docs/configuring-service-directory).
+// and the namespace page's services list, are UNVERIFIED (re-read 2026-12-02:
+// https://docs.cloud.google.com/service-directory/docs/configuring-service-directory,
+// which names only Create namespace, Register Service, Add endpoint and
+// Delete).
 
 const serviceDirectoryNote = "Services are resolved through the API's ResolveService and, from the VMs and Kubernetes Engine pods of a " +
 	"private Cloud DNS zone's networks, through the zone a namespace is bound to (A, AAAA and SRV records). The IAM policies are stored, " +
@@ -165,10 +167,31 @@ func sdEndpointEdit(e *servicedirectory.Endpoint) console.Action {
 // sdEndpointActions are an endpoint's row actions: none for one a
 // forwarding rule registered, which only the rule changes.
 func sdEndpointActions(e *servicedirectory.Endpoint) []console.Action {
+	if strings.HasPrefix(e.Owner, servicedirectory.GKEOwnerPrefix) {
+		return sdGKEActions(sdEndpointEdit(e), sdEndpointDelete(sdSplit(e.Name)[3]))
+	}
 	if e.Owner != "" {
 		return nil
 	}
 	return []console.Action{sdEndpointEdit(e), sdEndpointDelete(sdSplit(e.Name)[3])}
+}
+
+// sdGKENote is why what Service Directory for GKE registered (#2357
+// round 5) cannot be changed here: "You can not modify the Service
+// Directory entities registered using this integration".
+const sdGKENote = "Registered by Service Directory for GKE: change the GKE Service it was imported from, and the change propagates here."
+
+// sdGKEActions are actions offered disabled with sdGKENote.
+func sdGKEActions(actions ...console.Action) []console.Action {
+	for i := range actions {
+		actions[i].Unavailable = sdGKENote
+	}
+	return actions
+}
+
+// sdGKEService is whether Service Directory for GKE registered v.
+func sdGKEService(v *servicedirectory.Service) bool {
+	return v.Owner == servicedirectory.GKEOwnerPrefix
 }
 
 func sdServiceEdit(v *servicedirectory.Service) console.Action {
@@ -186,7 +209,14 @@ func sdServiceRow(sd *servicedirectory.Server, v *servicedirectory.Service) cons
 	eps, _ := sd.ListEndpoints(v.Name)
 	return console.Resource{Name: path[2], Opens: path, Target: path,
 		Fields:  map[string]string{"Namespace": path[1], "Region": path[0], "Endpoints": strconv.Itoa(len(eps)), "Annotations": sdPairs(v.Annotations)},
-		Actions: []console.Action{sdServiceDelete(path[2])}}
+		Actions: sdServiceRowActions(v, path[2])}
+}
+
+func sdServiceRowActions(v *servicedirectory.Service, id string) []console.Action {
+	if sdGKEService(v) {
+		return sdGKEActions(sdServiceDelete(id))
+	}
+	return []console.Action{sdServiceDelete(id)}
 }
 
 // ---- Services tab ----
@@ -397,8 +427,12 @@ func (p sdScreen) detail(project string, path []string) (console.Detail, error) 
 		endpoints.Total = len(endpoints.Items)
 		props := []console.Property{{Label: "Service name", Value: path[2]}, {Label: "Namespace", Value: path[1]}, {Label: "Region", Value: path[0]},
 			{Label: "Annotations", Value: sdPairs(v.Annotations)}, {Label: "UID", Value: v.UID}, {Label: "Name", Value: v.Name}}
+		add := []console.Action{sdAddEndpoint(p.networkNames(context.Background(), project))}
+		if sdGKEService(v) {
+			add = sdGKEActions(add...)
+		}
 		return console.Detail{Title: path[2], Heading: "Service details", Sections: []console.Section{
-			{ID: "endpoints", Label: "Endpoints", Listing: endpoints, Note: serviceDirectoryNote, Actions: []console.Action{sdAddEndpoint(p.networkNames(context.Background(), project))}},
+			{ID: "endpoints", Label: "Endpoints", Listing: endpoints, Note: serviceDirectoryNote, Actions: add},
 			{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
 		}}, nil
 	}
@@ -426,7 +460,11 @@ func (p sdScreen) detailActions(project string, path []string) []console.Action 
 		}
 		del := sdServiceDelete(path[2])
 		del.Leaves = true
-		return []console.Action{sdAddEndpoint(p.networkNames(context.Background(), project)), sdServiceEdit(v), del}
+		out := []console.Action{sdAddEndpoint(p.networkNames(context.Background(), project)), sdServiceEdit(v), del}
+		if sdGKEService(v) {
+			return sdGKEActions(out...)
+		}
+		return out
 	case 4:
 		e, err := sd.GetEndpoint(sdPath(project, path))
 		if err != nil {

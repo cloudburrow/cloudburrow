@@ -123,14 +123,33 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 		if err != nil {
 			continue
 		}
-		for _, p := range rulePorts(rule) {
-			add(netip.AddrPortFrom(ip, uint16(p)), kind == "udp")
+		if o["_lb"] != true {
+			for _, p := range rulePorts(rule) {
+				add(netip.AddrPortFrom(ip, uint16(p)), kind == "udp")
+			}
+			continue
+		}
+		for _, p := range s.lbRulePortsLocked(k, rule) {
+			add(netip.AddrPortFrom(ip, uint16(p.port)), p.udp)
 		}
 	}
 	if g := s.opts.Gateways; g != nil {
 		for n := range reach {
 			for _, a := range g.RelayAddresses(n) {
 				add(a, false)
+			}
+		}
+	}
+	// The relayed ports of Private Service Connect endpoints of its own
+	// network: a Cloud SQL instance's 3307 (#2348).
+	for _, ps := range s.pscEndpointsLocked(self.network, regionOfZone(self.zone)) {
+		ip, err := netip.ParseAddr(ps.IP)
+		if err != nil {
+			continue
+		}
+		for _, f := range ps.Forwards {
+			if f.Relay != nil && f.Port > 0 {
+				add(netip.AddrPortFrom(ip, uint16(f.Port)), false)
 			}
 		}
 	}
@@ -280,14 +299,35 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 			break
 		}
 	}
-	if inst == nil || str(inst, "status") != stRunning {
-		s.mu.Unlock()
-		return netip.AddrPort{}, nil, errors.New("the guest token is no running instance's")
-	}
-	self, ok := vmNetOf(str(inst, "selfLink"), inst)
-	if !ok || self.ip != h.Src.Addr().String() {
-		s.mu.Unlock()
-		return netip.AddrPort{}, nil, fmt.Errorf("the source %s is not the instance's internal IP", h.Src.Addr())
+	var self vmNet
+	if inst == nil {
+		// An on-premises network's query to an inbound forwarding entry
+		// point, through a Cloud VPN tunnel's endpoint (#2383, round 2,
+		// vpnipsec.go).
+		if sp, ok := s.speakerByTokenLocked(h.Token); ok && sp.Tunnel != "" && sp.IP == h.Src.Addr().String() {
+			return s.relayVPNEntryPointLocked(sp, h)
+		}
+		// A Kubernetes Engine node's relay (gkenoderelay.go), for the
+		// node or one of its pods.
+		var err error
+		if inst, self, err = s.gkeNodeRelayIdentityLocked(h.Token, h.Src.Addr()); err != nil {
+			s.mu.Unlock()
+			if errors.Is(err, errNoToken) {
+				return netip.AddrPort{}, nil, errors.New("the guest token is no running instance's")
+			}
+			return netip.AddrPort{}, nil, err
+		}
+	} else {
+		if str(inst, "status") != stRunning {
+			s.mu.Unlock()
+			return netip.AddrPort{}, nil, errors.New("the guest token is no running instance's")
+		}
+		var ok bool
+		self, ok = vmNetOf(str(inst, "selfLink"), inst)
+		if !ok || self.ip != h.Src.Addr().String() {
+			s.mu.Unlock()
+			return netip.AddrPort{}, nil, fmt.Errorf("the source %s is not the instance's internal IP", h.Src.Addr())
+		}
 	}
 	reach := map[string]bool{self.network: true}
 	for _, n := range s.peeredNetworksLocked(self.network) {
@@ -326,12 +366,28 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 			}
 			continue
 		}
-		if !s.ruleReachableLocked(o, reach) || (s.ruleKindLocked(o) == "udp") != h.UDP {
+		if !s.ruleReachableLocked(o, reach) {
 			continue
 		}
-		for _, p := range rulePorts(target) {
-			if p == int(h.Dst.Port()) {
+		for _, p := range s.lbRulePortsLocked(rk, target) {
+			if p.port == int(h.Dst.Port()) && p.udp == h.UDP {
 				rule, src = rk, h.Src
+			}
+		}
+	}
+	// A relayed port of a Private Service Connect endpoint of the
+	// instance's own network (#2348): handed to its receiver once the
+	// egress firewall allows it.
+	var pscRelay func(net.Conn) bool
+	if rule == "" && !h.UDP {
+		for _, ps := range s.pscEndpointsLocked(self.network, regionOfZone(self.zone)) {
+			if ps.IP != h.Dst.Addr().String() {
+				continue
+			}
+			for _, f := range ps.Forwards {
+				if f.Relay != nil && f.Port == int(h.Dst.Port()) {
+					pscRelay, rule = f.Relay, ps.Name
+				}
 			}
 		}
 	}
@@ -359,7 +415,10 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 		return netip.AddrPort{}, nil, errors.New("nothing the instance reaches is at " + h.Dst.Addr().String() + ":" +
 			strconv.Itoa(int(h.Dst.Port())) + "/" + h.Proto())
 	}
-	if nics := sliceOf(inst["networkInterfaces"]); len(nics) > 0 && !h.Dst.Addr().IsPrivate() && !inRanges(h.Dst.Addr(), PrivateRanges) {
+	// A Kubernetes Engine node reaches the internet as its own traffic
+	// does here (gkenodes.go: under its egress rules, whatever its
+	// access configs), so only a VM needs an external IP or Cloud NAT.
+	if nics := sliceOf(inst["networkInterfaces"]); len(nics) > 0 && !isGKENodeObj(inst) && !h.Dst.Addr().IsPrivate() && !inRanges(h.Dst.Addr(), PrivateRanges) {
 		nic, _ := nics[0].(map[string]any)
 		if len(sliceOf(nic["accessConfigs"])) == 0 && !s.natInternetLocked(inst) {
 			s.mu.Unlock()
@@ -367,8 +426,22 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 		}
 	}
 	fw := s.egressFirewallLocked(inst, self, h.Src, h.Dst, h.Proto())
+	// Firewall policy rules that target an internal Application Load
+	// Balancer's or internal proxy Network Load Balancer's forwarding rule
+	// (#2359, fwpolicylb.go), once the client's egress allows it.
+	var lb fpLBDecision
+	if fr, ok := s.res[rule]; ok && fw.allow && !h.UDP && str(fr, "loadBalancingScheme") == "INTERNAL_MANAGED" && src == h.Src {
+		lb = s.fpLBDecideLocked(fr, inst, self, h.Src, h.Dst)
+	} else {
+		lb.allow = true
+	}
 	s.mu.Unlock()
 	s.writeFirewallLog(fw.log)
+	s.writeFirewallLog(lb.log)
+	if !lb.allow {
+		return netip.AddrPort{}, nil, fmt.Errorf("the rule of priority %v of firewall policy %s denies %s %s to load balancer %s",
+			lb.rule["priority"], fpLabel(lb.policy), self.name, h.Proto(), h.Dst)
+	}
 	if !fw.allow && fw.policy != nil {
 		return netip.AddrPort{}, nil, fmt.Errorf("the rule of priority %v of firewall policy %s denies %s %s to %s",
 			fw.rule["priority"], fpLabel(fw.policy), self.name, h.Proto(), h.Dst)
@@ -376,6 +449,9 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	if !fw.allow {
 		return netip.AddrPort{}, nil, fmt.Errorf("the egress firewall rule %s (priority %v) denies %s %s to %s",
 			str(fw.rule, "name"), fw.rule["priority"], self.name, h.Proto(), h.Dst)
+	}
+	if pscRelay != nil {
+		return src, pscRelay, nil
 	}
 	if gwNet != "" {
 		g := s.opts.Gateways
@@ -391,9 +467,9 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	p := s.lb
 	p.mu.Lock()
 	var inj *vmrelay.Listener
-	if rl := p.listeners[rule]; rl != nil && rl.kind != "udp" {
+	if rl := p.listeners[rule]; rl != nil {
 		for _, l := range rl.ls {
-			if l.rulePort == int(h.Dst.Port()) {
+			if l.rulePort == int(h.Dst.Port()) && l.inj != nil {
 				inj = l.inj
 			}
 		}

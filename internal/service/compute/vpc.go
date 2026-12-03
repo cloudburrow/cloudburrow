@@ -197,12 +197,35 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	for _, n := range peered {
 		reach[n] = true
 	}
+	// The subnets on-link: the network's and its peers', then the ranges
+	// it imports through a Network Connectivity Center hub (#2400,
+	// ncc.go), as its spokes' export filters leave them; a hybrid spoke's
+	// endpoint routes the ranges of the VPC spokes it carries routes for.
+	subnets, subnets6 := s.vpcSubnetsLocked(self.network, reach)
+	ncc4, ncc6 := s.nccImportedRangesLocked(self.network)
+	subnets, subnets6 = append(subnets, ncc4...), append(subnets6, ncc6...)
+	_, isSpeaker := inst["_speaker"].(string)
+	if isSpeaker {
+		subnets = append(subnets, s.nccHybridRangesLocked(self.network)...)
+	}
+	sort.Strings(subnets)
+	sort.Strings(subnets6)
+	// A hub's VPC spokes reach each other's VMs, as peers do.
+	for _, n := range s.nccImportedNetworksLocked(self.network) {
+		reach[n] = true
+	}
 	members, reachable := s.vpcPeersLocked(self.network, reach)
 	_, isGateway := inst["_gateway"].(string)
 	natKey, isNAT := inst["_natGateway"].(string)
 	self.gateway = isGateway || isNAT
-	_, self.speaker = inst["_speaker"].(string)
-	subnets, subnets6 := s.vpcSubnetsLocked(self.network, reach)
+	self.speaker = isSpeaker
+	// And the next hops of the hub's dynamic routes, or, on such a next
+	// hop, the VMs it carries them for (ncc.go).
+	for _, v := range s.nccHybridPeersLocked(self) {
+		if !hasVMNet(reachable, v.rel) {
+			reachable = append(reachable, v)
+		}
+	}
 	mtu := 1460
 	if v, ok := nw["mtu"].(float64); ok && v > 0 {
 		mtu = int(v)
@@ -219,6 +242,8 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		b.WriteString(s.routeViaLocked(self))
 		// Kubernetes Engine nodes' pod ranges (gkenodes.go).
 		b.WriteString(s.gkePodRoutesLocked(self, reach))
+		// Policy-based routes (#2400, ncc.go).
+		b.WriteString(s.pbrLinesLocked(self, inst))
 	}
 	fmt.Fprintf(&b, "mac %s\n", self.mac())
 	selfGlobal := s.globalDNSLocked(self.project, inst)
@@ -290,6 +315,16 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			table = workerGatewayNFT(self, members, peerPods, s.firewallsOfLocked(self.network))
 		}
 		hook = "prerouting"
+	} else if vpn, _ := inst["_vpn"].(string); self.speaker && vpn != "" {
+		// A Cloud VPN tunnel's endpoint (#2383, vpnpath.go).
+		var lines string
+		if sp, ok := s.speakerOfKeyLocked(vpn); ok {
+			lines, table = s.vpnEndpointConfigLocked(sp, peerPods)
+		} else {
+			table = vpnEndpointNFT(peerPods, "")
+		}
+		b.WriteString(lines)
+		hook = ""
 	} else if self.speaker {
 		table = speakerNFT(peerPods)
 	} else {
@@ -319,7 +354,7 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			eps = s.opts.PrivateServices(self.network)
 		}
 		eps = append(eps, s.pscEndpointsLocked(self.network, regionOfZone(self.zone))...)
-		table = withPrivateServices(table, eps)
+		table = withPrivateServices(table, eps, relayText != "")
 		// The DNS records Cloud SQL's automation makes for its automatic
 		// endpoints in the network (#2348), in the same /etc/hosts block
 		// as the internal DNS names.
@@ -444,7 +479,8 @@ func (s *Server) peeredNetworksLocked(network string) []string {
 }
 
 // segmentIDLocked is the ID the VXLAN segment of network's peering group
-// is numbered by: the network's own when it has no ACTIVE peering, else
+// (with the networks of its Network Connectivity Center hub, #2400) is
+// numbered by: the network's own when it has no ACTIVE peering, else
 // that of the group's first network by name, so every network of the group
 // shares one segment.
 func (s *Server) segmentIDLocked(network, own string) string {
@@ -453,7 +489,7 @@ func (s *Server) segmentIDLocked(network, own string) string {
 	for len(queue) > 0 {
 		n := queue[0]
 		queue = queue[1:]
-		for _, p := range s.peeredNetworksLocked(n) {
+		for _, p := range append(s.peeredNetworksLocked(n), s.nccHubNeighborsLocked(n)...) {
 			if !seen[p] {
 				if _, ok := s.res[p]; ok {
 					seen[p] = true
@@ -627,6 +663,7 @@ func firewallStagesNFT(self vmNet, members []vmNet, inStages, egStages []fwStage
 // fwPolicyChainsNFT writes the firewall policies' chains of the ingress
 // and egress steps.
 func fwPolicyChainsNFT(b *strings.Builder, self vmNet, inStages, egStages []fwStage) {
+	b.WriteString(fpLogSetsNFT(self, append(append([]fwStage{}, inStages...), egStages...)))
 	for i, st := range inStages {
 		if st.policy != nil {
 			b.WriteString(fpChainNFT(self, st, "INGRESS", fpChainName("INGRESS", i)))
@@ -756,7 +793,10 @@ func writeEgressRules(b *strings.Builder, self vmNet, eg []fwRule, prefix string
 // guest's ruleset (#2141): a connection to an endpoint's address and port
 // is sent on to its target, over the VM's pod interface, before the
 // firewall's egress chain sees it.
-func withPrivateServices(fw string, eps []PrivateService) string {
+//
+// With relayed set (the guest has the VM relay), a forward with a Relay is
+// left to the relay's chain (relayVIPsLocked) and not translated here.
+func withPrivateServices(fw string, eps []PrivateService, relayed bool) string {
 	var lines []string
 	targets := map[string]bool{}
 	for _, e := range eps {
@@ -771,7 +811,7 @@ func withPrivateServices(fw string, eps []PrivateService) string {
 		}
 		targets[e.TargetIP] = true
 		for _, f := range e.Forwards {
-			if f.Port <= 0 || f.TargetPort <= 0 || net.ParseIP(f.TargetIP).To4() == nil {
+			if f.Port <= 0 || f.TargetPort <= 0 || net.ParseIP(f.TargetIP).To4() == nil || (relayed && f.Relay != nil) {
 				continue
 			}
 			lines = append(lines, fmt.Sprintf("    ip daddr %s tcp dport %d dnat ip to %s:%d comment %q\n", e.IP, f.Port, f.TargetIP, f.TargetPort, e.Name))
@@ -880,4 +920,14 @@ func (s *Server) VMAddresses() []VMAddress {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PodIP < out[j].PodIP })
 	return out
+}
+
+// hasVMNet is whether l has the member rel.
+func hasVMNet(l []vmNet, rel string) bool {
+	for _, v := range l {
+		if v.rel == rel {
+			return true
+		}
+	}
+	return false
 }

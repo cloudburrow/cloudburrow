@@ -1,0 +1,97 @@
+// Command probe is the escape probe of TestKindNodesBlockGoogleAtTheNetworkLayer
+// (test/compat/kindblock_test.go, #2390): a pod in the instance's kind
+// cluster with the official Go Cloud Storage client and no endpoint
+// override, no credentials and no proxy variable, which therefore goes
+// for Google: the metadata server (by address and by name) for
+// credentials, then storage.googleapis.com. Behind test/tools/kindblock's
+// block each attempt is refused and logged on the node.
+//
+// It runs only in that pod, never on the host. It prints one line per
+// step: "LOOKUP <name> <addresses|error>", "CREDENTIALS <error|found>",
+// "STORAGE <error|ok>", "INSTANCE <status|error>" and "DONE".
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"cloud.google.com/go/storage"
+	"golang.org/x/oauth2/google"
+	"google.golang.org/api/option"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	// The pod's own resolver (the node's, which the block sends to the
+	// sink), as a client's lookups go.
+	for _, name := range []string{"storage.googleapis.com", "oauth2.googleapis.com", "metadata.google.internal"} {
+		lookup(ctx, net.DefaultResolver, name)
+	}
+	// The cluster's DNS (CoreDNS, which forwards an outside name to the
+	// node's resolver), with a name of the test's own, so its line on the
+	// node is the probe's.
+	if dns, name := os.Getenv("PROBE_CLUSTER_DNS"), os.Getenv("PROBE_UNIQUE_NAME"); dns != "" && name != "" {
+		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, dns)
+		}}
+		lookup(ctx, r, name)
+	}
+
+	// Application Default Credentials, as a client without any finds them:
+	// the metadata server, by address and by name.
+	if _, err := google.FindDefaultCredentials(ctx, storage.ScopeReadOnly); err != nil {
+		fmt.Println("CREDENTIALS", oneLine(err))
+	} else {
+		fmt.Println("CREDENTIALS found")
+	}
+	// The client, at its default endpoint.
+	sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
+	c, err := storage.NewClient(sctx, option.WithoutAuthentication())
+	if err == nil {
+		_, err = c.Bucket("cloudburrow-kindblock-probe").Attrs(sctx)
+		c.Close()
+	}
+	scancel()
+	if err != nil {
+		fmt.Println("STORAGE", oneLine(err))
+	} else {
+		fmt.Println("STORAGE ok")
+	}
+
+	// The instance itself stays reachable: its metadata server, through
+	// the cloudburrow-host Service.
+	if u := os.Getenv("PROBE_INSTANCE_URL"); u != "" {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		req.Header.Set("Metadata-Flavor", "Google")
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		if err != nil {
+			fmt.Println("INSTANCE", oneLine(err))
+		} else {
+			resp.Body.Close()
+			fmt.Println("INSTANCE", resp.StatusCode)
+		}
+	}
+	// Room for anything a library left running.
+	time.Sleep(2 * time.Second)
+	fmt.Println("DONE")
+}
+
+func lookup(ctx context.Context, r *net.Resolver, name string) {
+	lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	addrs, err := r.LookupHost(lctx, name)
+	if err != nil {
+		fmt.Println("LOOKUP", name, oneLine(err))
+		return
+	}
+	fmt.Println("LOOKUP", name, strings.Join(addrs, ","))
+}
+
+func oneLine(err error) string { return strings.ReplaceAll(err.Error(), "\n", " ") }

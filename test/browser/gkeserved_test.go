@@ -150,6 +150,12 @@ func TestGKEServedClusterThroughTheBrowser(t *testing.T) {
 	p.setField("#f-name", name)
 	p.setField("#f-zone", zone)
 	p.setField("#f-nodes", "1")
+	// Fleet registration (#2357): the cluster joins this project's fleet.
+	var fleetOn bool
+	p.eval(`(() => { const c = document.querySelector("#f-fleet"); if (!c || c.disabled) return false; c.click(); return c.checked; })()`, &fleetOn)
+	if !fleetOn {
+		t.Error("Create cluster's Register to the fleet of this project is not offered")
+	}
 	// A second node pool, made with the cluster (#1857): Google's Create
 	// cluster lists default-pool and its Add node pool.
 	p.clickText("form.create-page button", "Add node pool")
@@ -174,6 +180,19 @@ func TestGKEServedClusterThroughTheBrowser(t *testing.T) {
 	}
 	if !hasPool {
 		t.Error("Create cluster did not make pool-c with one node")
+	}
+	fleet := ""
+	for _, s := range created.Sections {
+		for _, g := range s.Groups {
+			for _, pr := range g.Properties {
+				if pr.Label == "Fleet registration" {
+					fleet = pr.Value
+				}
+			}
+		}
+	}
+	if want := "Registered to the fleet of " + project + " as projects/"; !strings.HasPrefix(fleet, want) || !strings.HasSuffix(fleet, "/locations/us-central1/memberships/"+name) {
+		t.Errorf("the cluster's Fleet registration = %q, want %q...", fleet, want)
 	}
 
 	// The cluster's page: Google's tabs, Nodes holding Node pools and

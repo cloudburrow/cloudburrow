@@ -104,6 +104,17 @@ var compatEnvExceptions = map[string]string{
 	// The tools shim and sink, built once by ci.yml's test-binaries job
 	// rather than in every compat part; an instance has no binaries.
 	"CLOUDBURROW_TEST_TOOLS_PREBUILT": "host fixture: a directory with the prebuilt tools shim and sink",
+	// The SDK suites' box (test/tools/sdkbox, #2174), built once by
+	// test-binaries; an instance has no binaries.
+	"CLOUDBURROW_TEST_SDKBOX": "host fixture: the prebuilt test/tools/sdkbox runner",
+	// The block round the instance's kind nodes (test/tools/kindblock,
+	// #2390): its directory, which the harness starts before up.
+	"CLOUDBURROW_TEST_KIND_EGRESS": "host fixture: test/tools/kindblock's directory (its logs and expected file)",
+	// compat.test's own cage (test/tools/gocage, #2389): the sink's log,
+	// which only the cage sets, and the escape probe's switch, which only
+	// ci.yml's storage shard sets; an instance has neither.
+	"CLOUDBURROW_TEST_GOCAGE_LOG":   "set by test/tools/gocage inside its cage: the sink's log",
+	"CLOUDBURROW_TEST_GOCAGE_PROBE": "opt-in switch: ci.yml's storage shard runs the cage's escape probe",
 }
 
 var compatVarRE = regexp.MustCompile(`CLOUDBURROW_TEST_[A-Z0-9_]*[A-Z0-9]`)
@@ -291,6 +302,7 @@ func compatEnvFixture(t *testing.T, edit func(env map[string]string)) (dir, envF
 		"CLOUDBURROW_MONITORING_ENDPOINT":             "127.0.0.1:9033",
 		"CLOUDBURROW_COMPUTE_ENDPOINT":                "127.0.0.1:9031",
 		"CLOUDBURROW_CLOUDDNS_SERVER":                 "127.0.0.1:9077",
+		"CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT":       "127.0.0.1:9079",
 		"CLOUDBURROW_BIGQUERY_ENDPOINT":               "http://127.0.0.1:9014",
 		"CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT":       "127.0.0.1:9015",
 		"CLOUDBURROW_ANALYTICSHUB_ENDPOINT":           "127.0.0.1:9042",
@@ -305,6 +317,8 @@ func compatEnvFixture(t *testing.T, edit func(env map[string]string)) (dir, envF
 		"CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT":      "127.0.0.1:55433",
 		"CLOUDBURROW_ALLOYDB_TLS_ENDPOINT":            "127.0.0.1:55463",
 		"CLOUDBURROW_ALLOYDB_CA_FILE":                 "/state/ct/alloydb-ca.pem",
+		"CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT":     "127.0.0.1:55464",
+		"CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR":           "/state/ct/alloydb-ml-keys",
 		"CLOUDBURROW_FILESTORE_ENDPOINT":              "127.0.0.1:9071",
 		"CLOUDBURROW_MANAGEDKAFKA_ENDPOINT":           "127.0.0.1:9078",
 		"CLOUDBURROW_MANAGEDKAFKA_BROKERS":            "127.0.0.1:9092",
@@ -446,6 +460,8 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"ALLOYDB_CONNECTOR":        "127.0.0.1:55433",
 		"ALLOYDB_TLS":              "127.0.0.1:55463",
 		"ALLOYDB_CA":               "/state/ct/alloydb-ca.pem",
+		"ALLOYDB_OMNI_RELAY":       "127.0.0.1:55464",
+		"ALLOYDB_OMNI_KEYS":        "/state/ct/alloydb-ml-keys",
 		"FILESTORE":                "127.0.0.1:9071",
 		"MANAGEDKAFKA":             "127.0.0.1:9078",
 		"MANAGEDKAFKA_BROKERS":     "127.0.0.1:9092",
@@ -454,6 +470,7 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"TRACE":                    "127.0.0.1:9052",
 		"COMPUTE":                  "127.0.0.1:9031",
 		"CLOUDDNS":                 "127.0.0.1:9077",
+		"SERVICEDIRECTORY":         "127.0.0.1:9079",
 		"DATATRANSFER":             "127.0.0.1:9034",
 		"FIREBASERULES":            "127.0.0.1:9043",
 		"BIGQUERY":                 "http://127.0.0.1:9014",

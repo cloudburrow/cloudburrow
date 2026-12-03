@@ -83,3 +83,5 @@ __pycache__/
 # written by scripts/spanner-emulator-binaries.sh (make spanner-binaries).
 /third_party/spanner-emulator/build/
 /internal/spannerimage/bin/spanner-emulator-*
+# scripts/spanner-emulator-fetch.sh's sum file, beside the archive make build fetches (#2392).
+/internal/spannerimage/bin/SHA256SUMS-*

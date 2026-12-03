@@ -669,7 +669,10 @@ func alloyDBEditInsightsAction(c *alloydbpb.Cluster, in *alloydbpb.Instance) con
 	fields := []console.Field{{Name: "instance", Type: "hidden", Default: id}}
 	fields = append(fields, adv[:4]...)
 	fields = append(fields,
-		console.Field{Name: "recordClientAddress", Label: "Store client IP addresses", Type: "checkbox", Default: bstr(q.GetRecordClientAddress())},
+		// With advanced query insights on, it is their client address
+		// tracking (v1beta's track_client_address) when set (#2353).
+		console.Field{Name: "recordClientAddress", Label: "Store client IP addresses", Type: "checkbox",
+			Default: bstr(alloydb.EffectiveInsights(in).GetRecordClientAddress()), Help: "Enable to track client IP addresses and analyze that data."},
 		adv[4],
 		console.Field{Name: "recordApplicationTags", Label: "Store application tags", Type: "checkbox", Default: bstr(q.GetRecordApplicationTags()),
 			ShowWhen: "!advanced"})
@@ -895,14 +898,20 @@ func alloyDBInstanceEdit(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 		pooling := strconv.FormatBool(in.GetConnectionPoolConfig().GetEnabled())
 		var pf []string
 		for k, v := range in.GetConnectionPoolConfig().GetFlags() {
-			pf = append(pf, k+"="+v)
+			if k != "stats_users" {
+				pf = append(pf, k+"="+v)
+			}
 		}
 		sort.Strings(pf)
 		fields = append(fields,
 			console.Field{Name: "pooling", Label: "Enable Managed Connection Pooling", Type: "checkbox", Section: advanced, Default: pooling,
 				Help: "A pooler beside the instance, on port 6432; the connectors and the Auth Proxy are pooled too."},
 			console.Field{Name: "poolFlags", Label: "Connection pooling flags", Type: "text", Section: advanced, ShowWhen: "pooling", Default: strings.Join(pf, ","),
-				Help: "name=value pairs, separated by commas: pool_mode, max_pool_size, min_pool_size, max_client_connections, ..."})
+				Help: "name=value pairs, separated by commas: pool_mode, max_pool_size, min_pool_size, max_client_connections, ..."},
+			// The stats_users flag (#2386), a list of its own.
+			console.Field{Name: "poolStatsUsers", Label: "Connection pooling stats users", Type: "text", Section: advanced, ShowWhen: "pooling",
+				Default: in.GetConnectionPoolConfig().GetFlags()["stats_users"],
+				Help:    "Database users who may read the poolers' statistics console: the alloydb_mcp_stats_{pooler_id} databases on port 6432 (SHOW STATS, SHOW POOLS, SHOW CLIENTS), separated by commas. None by default."})
 	}
 	a := console.Action{ID: "edit", Label: "Edit", Title: "Edit " + alloyDBInstanceType(in.GetInstanceType()) + " instance " + lastSegment(in.GetName()),
 		Submit: "Update instance", Fields: fields}
@@ -960,6 +969,7 @@ func (p alloyDBProvider) editInstanceRow(ctx context.Context, s *alloydb.Server,
 				next.ConnectionPoolConfig.Flags[strings.TrimSpace(k)] = strings.TrimSpace(v)
 			}
 		}
+		withPoolStatsUsers(next.ConnectionPoolConfig.Flags, values["poolStatsUsers"])
 		paths = append(paths, "connection_pool_config")
 	}
 	pool := in.GetInstanceType() == alloydbpb.Instance_READ_POOL
@@ -1041,4 +1051,18 @@ func alloyDBUpdateBackupLabels(ctx context.Context, s *alloydb.Server, name stri
 		return err
 	}
 	return alloyDBWait(ctx, s, op, 10*time.Second)
+}
+
+// withPoolStatsUsers sets flags' stats_users (#2386) from the console's
+// list, its names separated by commas, unless the list is empty.
+func withPoolStatsUsers(flags map[string]string, list string) {
+	var users []string
+	for _, u := range strings.Split(list, ",") {
+		if u = strings.TrimSpace(u); u != "" {
+			users = append(users, u)
+		}
+	}
+	if len(users) > 0 {
+		flags["stats_users"] = strings.Join(users, ",")
+	}
 }

@@ -72,6 +72,14 @@ func TestGcloudManagedKafkaPublicClusterAndDisk(t *testing.T) {
 	if out := gc("managed-kafka", "clusters", "describe", id, loc, "--format=value(gcpConfig.accessConfig.publicClusterConfig.allowedSourceIpRanges)"); !strings.Contains(out, "203.0.113.0/24") {
 		t.Errorf("describe = %q", out)
 	}
+	// Round 5: the discovery DNS record, as view-cluster shows it.
+	if out := gc("managed-kafka", "clusters", "describe", id, loc, "--format=value(publicClusterDetails.discoveryDnsRecords)"); strings.TrimSpace(out) != "discovery-1."+id+".us-central1.managedkafka."+project+".cloud.goog" {
+		t.Errorf("describe's discoveryDnsRecords = %q", out)
+	}
+	// And a private range is refused.
+	if out, err := run("managed-kafka", "clusters", "update", id, loc, "--allowed-source-ip-ranges=100.64.0.0/16"); err == nil {
+		t.Errorf("--allowed-source-ip-ranges=100.64.0.0/16: no error\n%s", out)
+	}
 	gc("managed-kafka", "clusters", "update", id, loc, "--allowed-source-ip-ranges=198.51.100.0/24", "--broker-disk=300")
 	js = mkFullJSON(t, ctx, h, name)
 	if !strings.Contains(js, `"allowedSourceIpRanges":["198.51.100.0/24"]`) || !strings.Contains(js, `"brokerDiskSizeGib":"300"`) || !strings.Contains(js, `"networkConfigs"`) {
@@ -133,6 +141,9 @@ resource "google_managed_kafka_cluster" "c" {
 output "external" {
   value = google_managed_kafka_cluster.c.public_cluster_details[0].external_ip_addresses
 }
+output "discovery" {
+  value = google_managed_kafka_cluster.c.public_cluster_details[0].discovery_dns_records
+}
 `, m.project, id, m.project, ranges, disk)
 	}
 	t.Cleanup(func() {
@@ -151,6 +162,10 @@ output "external" {
 	}
 	if out := m.stdout("output", "-json", "external"); !strings.Contains(out, ".") {
 		t.Errorf("public_cluster_details external_ip_addresses = %s", out)
+	}
+	// Round 5: Google's discovery DNS record.
+	if out := m.stdout("output", "-json", "discovery"); !strings.Contains(out, `"discovery-1.`+id+`.us-central1.managedkafka.`+m.project+`.cloud.goog"`) {
+		t.Errorf("public_cluster_details discovery_dns_records = %s", out)
 	}
 	m.planClean()
 	m.write(module(`"203.0.113.0/24", "198.51.100.0/24"`, 300))

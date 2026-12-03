@@ -136,6 +136,31 @@ func (m *Manager) runCluster(ctx context.Context, project, location string, p Pr
 		return apierror.FailedPrecondition("the instance's cluster cannot run the model: %v", err)
 	}
 	image := eng.ImageFor(arch)
+	// On the cluster's NVIDIA GPUs (#2209 round 8): the engine's CUDA
+	// build, the GPUs requested. A deployment made on a GPU that is gone
+	// (the instance moved to a CPU host) runs on CPU, noted.
+	m.mu.Lock()
+	var gpus int32
+	if ep := m.endpoints[key(project, location, p.Endpoint)]; ep != nil && ep.Deployed != nil {
+		gpus = ep.Deployed.GPUs
+	}
+	m.mu.Unlock()
+	if gpus > 0 {
+		g := m.clusterGPUs(ctx)
+		cuda := eng.CUDAImage(arch, g.ComputeCapability)
+		if g.Count >= int(gpus) && cuda != "" {
+			image = cuda
+		} else {
+			gpus = 0
+			m.mu.Lock()
+			if ep := m.endpoints[key(project, location, p.Endpoint)]; ep != nil && ep.Deployed != nil {
+				ep.Deployed.AcceleratorNote = fmt.Sprintf("Served on CPU: the instance's cluster no longer has the %s it was deployed on",
+					strings.TrimSuffix(ep.Deployed.Device, " (CUDA)"))
+				ep.Deployed.GPUs, ep.Deployed.Device, ep.Deployed.MachineType = 0, "", CPUMachineType
+			}
+			m.mu.Unlock()
+		}
+	}
 	plan := Plan{HFID: model.HFModelID, Revision: model.Revision, Task: model.PipelineTag, File: model.File}
 	if eng.Name == EngineVLLM || (eng.Name == EngineLlamaCpp && model.File != "") {
 		if b, err := m.Models.ReadFile(ctx, model.HFModelID, model.Revision, "config.json", p.token, 1<<20); err == nil {
@@ -143,12 +168,15 @@ func (m *Manager) runCluster(ctx context.Context, project, location string, p Pr
 		}
 	}
 	pod := eng.Pod(plan)
+	if gpus > 0 {
+		pod.Args = append(pod.Args, cudaArgs(eng.Name, gpus)...)
+	}
 	m.mu.Lock()
 	model.Image, model.Args, model.Env = image, append(append([]string{}, pod.Command...), pod.Args...), pod.Env
 	m.save()
 	m.mu.Unlock()
 	w := Workload{Name: name, Image: image, Command: pod.Command, Args: pod.Args, Env: pod.Env, Files: pod.Files,
-		ShmSize: eng.ShmSize, HealthRoute: eng.HealthRoute, Labels: map[string]string{
+		ShmSize: eng.ShmSize, HealthRoute: eng.HealthRoute, GPUs: int(gpus), Labels: map[string]string{
 			"cloudburrow.dev/modelgarden-endpoint": p.Endpoint, "cloudburrow.dev/modelgarden-model": p.Model}}
 	if err := m.Cluster.Apply(ctx, w, p.token); err != nil {
 		return apierror.FailedPrecondition("%s", scrub(err.Error(), p.token))

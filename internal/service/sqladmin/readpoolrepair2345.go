@@ -19,12 +19,17 @@ package sqladmin
 // afresh, a SQL Server node seeded again from its primary's log chain.
 // The pool stays RUNNABLE, its other nodes serving, as while it scales.
 //
+// A SQL Server node's log shipping has no running thread to read: its
+// replication is broken when the primary's log cycles failed to restore
+// the log on it msShipBrokenAfter times in a row (msShipBroken), a
+// single failure being retried, the node seeded again, by the next cycle
+// (sqlserverlog.go).
+//
 // UNVERIFIED (re-read 2026-12-02: sqlserver/about-read-pools, postgres/
 // about-read-pools; neither says): how soon Google repairs, whether it
-// restarts or rebuilds a node, and that a SQL Server node's broken log
-// shipping is noticed (here only a node that is down is, as log shipping
-// has no running thread to read; a restore that fails is the log cycle's
-// error).
+// restarts or rebuilds a node, and how it sees a SQL Server node's
+// replication broken (Google's nodes are Read Scale availability group
+// replicas, not log shipping).
 
 import (
 	"context"
@@ -173,6 +178,9 @@ func (s *Server) repairTick(ctx context.Context) {
 			key := poolNodeServer(p.spec.ServerName(), i)
 			seen[key] = true
 			f := nodeHealth(ctx, p.pe.node(i))
+			if f == nodeHealthy && IsSQLServer(p.spec.DatabaseVersion) && s.msShipBroken(poolNodeName(p.name, i)) {
+				f = nodeReplicationBroken
+			}
 			s.asMu.Lock()
 			if s.unhealthy == nil {
 				s.unhealthy = map[string]int{}

@@ -173,6 +173,7 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	}
 	mkpb.RegisterManagedKafkaServer(srv, mk)
 	mkpb.RegisterManagedKafkaConnectServer(srv, mk.Connect())
+	mk.Registry().Register(srv)
 	// App Hub alone (#2110): its mixins are other services' rows.
 	ah, err := apphub.NewServer("", apphub.Options{})
 	if err != nil {
@@ -373,6 +374,9 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 			// Cloud DNS's (#2350) is dns.MethodStatuses, its 501s checked
 			// through the official client by TestEveryUnservedMethodIs501.
 			strings.HasPrefix(m, "dns.") ||
+			// The GKE Hub API's (#2357 round 5), its 501s checked over HTTP
+			// by TestUnimplementedMethodsAnswer501 (internal/service/gkehub).
+			strings.HasPrefix(m, "gkehub.") ||
 			strings.HasPrefix(m, "storagebatchoperations.") ||
 			strings.HasPrefix(m, "storageinsights.") || strings.HasPrefix(m, "storagetransfer.") ||
 			// Workload Identity Federation's (#1941) is

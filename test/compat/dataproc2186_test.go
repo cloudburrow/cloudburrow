@@ -11,29 +11,34 @@ import (
 
 	dataproc "cloud.google.com/go/dataproc/v2/apiv1"
 	"cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
+	"cloud.google.com/go/storage"
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
-// TestDataprocHDFS (#2186): a Dataproc cluster's HDFS, as a Dataproc image
-// runs it, through the official Go client: the NameNode on the master
-// (fs.defaultFS hdfs://CLUSTER-m) and a DataNode on each of three primary workers,
-// each DataNode's capacity the workers' boot disk (diskConfig), with the
-// cluster's hdfs: properties in hdfs-site.xml (dfs.blocksize) and
-// dfs.replication 2. A Hadoop MapReduce job writes its word count to
-// HDFS, Hadoop's FsShell (a Hadoop job's main class) reads it back, a
-// PySpark job writes and reads Parquet in HDFS, and a Hive table is in
-// the HDFS warehouse (/user/hive/warehouse). The Component Gateway serves
-// the NameNode's web UI ("HDFS NameNode"). HDFS keeps its data across
-// StopCluster and StartCluster and across a scale down (the removed
-// worker's DataNode decommissioned first), and loses it when the cluster
-// is deleted: a cluster made again under the same name has none of it.
-//
-// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.ClusterController/StopCluster, google.cloud.dataproc.v1.ClusterController/StartCluster, google.cloud.dataproc.v1.ClusterController/UpdateCluster, google.cloud.dataproc.v1.ClusterController/DeleteCluster, google.cloud.dataproc.v1.JobController/SubmitJob
-func TestDataprocHDFS(t *testing.T) {
+// hdfsCluster is a Dataproc cluster for the HDFS tests (#2186): a
+// 3-worker image 2.2 cluster named prefix-SUFFIX with the hdfs: property
+// dfs.blocksize 64m, 100 GB worker boot disks and the Component Gateway,
+// with the clients and a bucket for its jobs. run submits a job to it and
+// fails the test unless it ends in want; fsShell runs Hadoop's FsShell as
+// a Hadoop job's main class.
+type hdfsCluster struct {
+	ctx             context.Context
+	h               *Harness
+	cc              *dataproc.ClusterControllerClient
+	sc              *storage.Client
+	bh              *storage.BucketHandle
+	project, region string
+	name            string
+	run             func(want dataprocpb.JobStatus_State, j *dataprocpb.Job) string
+	fsShell         func(want dataprocpb.JobStatus_State, files []string, args ...string) string
+}
+
+func newHDFSCluster(t *testing.T, prefix string) *hdfsCluster {
+	t.Helper()
 	h, addr, project := dataprocEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
-	defer cancel()
+	t.Cleanup(cancel)
 	grpcOpts := append(dataprocGRPC(), option.WithEndpoint(addr))
 	cc, err := dataproc.NewClusterControllerClient(ctx, grpcOpts...)
 	if err != nil {
@@ -46,43 +51,71 @@ func TestDataprocHDFS(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = jc.Close() })
 	sc := storageClient(t, h)
-	bh := bucket(t, h, sc)
-	const region = "us-central1"
+	c := &hdfsCluster{ctx: ctx, h: h, cc: cc, sc: sc, bh: bucket(t, h, sc), project: project, region: "us-central1"}
 	suffix := dataprocSuffix(h, 30)
-	name := "hdfs-" + suffix
-	dataprocClusterUp(t, ctx, h, cc, project, region, &dataprocpb.Cluster{ProjectId: project, ClusterName: name,
+	c.name = prefix + "-" + suffix
+	dataprocClusterUp(t, ctx, h, cc, project, c.region, &dataprocpb.Cluster{ProjectId: project, ClusterName: c.name,
 		Config: &dataprocpb.ClusterConfig{
 			SoftwareConfig: &dataprocpb.SoftwareConfig{ImageVersion: "2.2", Properties: map[string]string{"hdfs:dfs.blocksize": "64m"}},
 			WorkerConfig: &dataprocpb.InstanceGroupConfig{NumInstances: 3,
 				DiskConfig: &dataprocpb.DiskConfig{BootDiskSizeGb: 100}},
 			EndpointConfig: &dataprocpb.EndpointConfig{EnableHttpPortAccess: true}}})
-	place := &dataprocpb.JobPlacement{ClusterName: name}
+	place := &dataprocpb.JobPlacement{ClusterName: c.name}
 	n := 0
-	output := func(j *dataprocpb.Job) string { return dataprocGSText(t, ctx, sc, j.GetDriverOutputResourceUri()) }
-	run := func(want dataprocpb.JobStatus_State, j *dataprocpb.Job) string {
+	c.run = func(want dataprocpb.JobStatus_State, j *dataprocpb.Job) string {
 		t.Helper()
 		n++
 		j.Placement = place
-		j.Reference = &dataprocpb.JobReference{JobId: fmt.Sprintf("hdfs%d-%s", n, suffix)}
-		done := dataprocRunJob(t, ctx, jc, project, region, j)
-		out := output(done)
+		j.Reference = &dataprocpb.JobReference{JobId: fmt.Sprintf("%s%d-%s", prefix, n, suffix)}
+		done := dataprocRunJob(t, ctx, jc, project, c.region, j)
+		out := dataprocGSText(t, ctx, sc, done.GetDriverOutputResourceUri())
 		if done.GetStatus().GetState() != want {
 			t.Fatalf("job %s: %v; want %v\n%s", j.Reference.JobId, done.GetStatus(), want, out)
 		}
 		return out
 	}
-	fsShell := func(want dataprocpb.JobStatus_State, files []string, args ...string) string {
+	c.fsShell = func(want dataprocpb.JobStatus_State, files []string, args ...string) string {
 		t.Helper()
-		return run(want, &dataprocpb.Job{TypeJob: &dataprocpb.Job_HadoopJob{HadoopJob: &dataprocpb.HadoopJob{
+		return c.run(want, &dataprocpb.Job{TypeJob: &dataprocpb.Job_HadoopJob{HadoopJob: &dataprocpb.HadoopJob{
 			Driver: &dataprocpb.HadoopJob_MainClass{MainClass: "org.apache.hadoop.fs.FsShell"}, Args: args, FileUris: files}}})
 	}
+	return c
+}
+
+// wordCountToHDFS runs the examples jar's word count on dataprocWords in
+// Cloud Storage, writing /data/wc-out in HDFS (a path without a scheme is
+// fs.defaultFS's), and returns the input's gs:// URI.
+func (c *hdfsCluster) wordCountToHDFS(t *testing.T) string {
+	t.Helper()
+	in := dataprocPut(t, c.ctx, c.bh, "in/words.txt", dataprocWords)
+	c.run(dataprocpb.JobStatus_DONE, &dataprocpb.Job{TypeJob: &dataprocpb.Job_HadoopJob{HadoopJob: &dataprocpb.HadoopJob{
+		Driver: &dataprocpb.HadoopJob_MainJarFileUri{MainJarFileUri: "file:///usr/lib/hadoop-mapreduce/hadoop-mapreduce-examples.jar"},
+		Args:   []string{"wordcount", strings.TrimSuffix(in, "words.txt"), "/data/wc-out"}}}})
+	return in
+}
+
+// TestDataprocHDFS (#2186): a Dataproc cluster's HDFS, as a Dataproc image
+// runs it, through the official Go client: the NameNode on the master
+// (fs.defaultFS hdfs://CLUSTER-m) and a DataNode on each of three primary workers,
+// each DataNode's capacity the workers' boot disk (diskConfig), with the
+// cluster's hdfs: properties in hdfs-site.xml (dfs.blocksize) and
+// dfs.replication 2. A Hadoop MapReduce job writes its word count to
+// HDFS, Hadoop's FsShell (a Hadoop job's main class) reads it back, a
+// PySpark job writes and reads Parquet in HDFS, and a Hive table is in
+// the HDFS warehouse (/user/hive/warehouse). The Component Gateway serves
+// the NameNode's web UI ("HDFS NameNode"). TestDataprocHDFSLifecycle, on a
+// cluster of its own, has HDFS across stop, start, a scale down and
+// delete: one test of both ran 477 to 551 s in the nightly's spark parts,
+// past their 480 s (#2254).
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
+func TestDataprocHDFS(t *testing.T) {
+	c := newHDFSCluster(t, "hdfs")
+	ctx, cc, bh, project, region, name, run, fsShell := c.ctx, c.cc, c.bh, c.project, c.region, c.name, c.run, c.fsShell
 
 	// A MapReduce job reads Cloud Storage and writes HDFS (a path without
 	// a scheme is fs.defaultFS's); FsShell reads it back by hdfs:///.
-	in := dataprocPut(t, ctx, bh, "in/words.txt", dataprocWords)
-	run(dataprocpb.JobStatus_DONE, &dataprocpb.Job{TypeJob: &dataprocpb.Job_HadoopJob{HadoopJob: &dataprocpb.HadoopJob{
-		Driver: &dataprocpb.HadoopJob_MainJarFileUri{MainJarFileUri: "file:///usr/lib/hadoop-mapreduce/hadoop-mapreduce-examples.jar"},
-		Args:   []string{"wordcount", strings.TrimSuffix(in, "words.txt"), "/data/wc-out"}}}})
+	in := c.wordCountToHDFS(t)
 	if out := fsShell(dataprocpb.JobStatus_DONE, nil, "-cat", "hdfs:///data/wc-out/part-r-00000"); !strings.Contains(out, "apple\t3") || !strings.Contains(out, "banana\t2") {
 		t.Errorf("the word count in HDFS: %s", out)
 	}
@@ -150,6 +183,24 @@ func TestDataprocHDFS(t *testing.T) {
 			t.Errorf("the NameNode's live DataNodes have no %s:\n%.1500s", w, info)
 		}
 	}
+}
+
+// TestDataprocHDFSLifecycle (#2186): a Dataproc cluster's HDFS, through
+// the official Go client, keeps its data across StopCluster and
+// StartCluster and across a scale down (the removed worker's DataNode
+// decommissioned first), and loses it when the cluster is deleted: a
+// cluster made again under the same name has none of it. Split from
+// TestDataprocHDFS, on a cluster of its own, for the nightly's 480 s parts
+// (#2254).
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.ClusterController/StopCluster, google.cloud.dataproc.v1.ClusterController/StartCluster, google.cloud.dataproc.v1.ClusterController/UpdateCluster, google.cloud.dataproc.v1.ClusterController/DeleteCluster, google.cloud.dataproc.v1.JobController/SubmitJob
+func TestDataprocHDFSLifecycle(t *testing.T) {
+	c := newHDFSCluster(t, "hdfsl")
+	ctx, h, cc, project, region, name, fsShell := c.ctx, c.h, c.cc, c.project, c.region, c.name, c.fsShell
+	// The data the cluster keeps: the word count in /data/wc-out and a
+	// file a job put at /data/keep.txt.
+	in := c.wordCountToHDFS(t)
+	fsShell(dataprocpb.JobStatus_DONE, []string{in}, "-put", "-f", "words.txt", "/data/keep.txt")
 
 	// Stop and start: HDFS keeps its data.
 	sop, err := cc.StopCluster(ctx, &dataprocpb.StopClusterRequest{ProjectId: project, Region: region, ClusterName: name})

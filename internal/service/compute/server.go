@@ -84,6 +84,13 @@ type Options struct {
 	// instance's private IP (#2141), which the network's VMs reach. It is
 	// called with the server's lock held, and must not call back into it.
 	PrivateServices func(network string) []PrivateService
+	// ReservedAddresses are the addresses of a subnetwork
+	// (projects/P/regions/R/subnetworks/S) another service's endpoints
+	// hold, each with what holds it: Managed Service for Apache Kafka's
+	// bootstrap and broker addresses (#2358 round 5), which no VM or
+	// address may take. It is called with the server's lock held, and
+	// must not call back into it.
+	ReservedAddresses func(subnetwork string) map[string]string
 	// ServiceAttachment resolves a Private Service Connect endpoint's
 	// target (#2141); nil serves no endpoint.
 	ServiceAttachment ServiceAttachmentFunc
@@ -94,6 +101,9 @@ type Options struct {
 	// AutoscaleEvery is how often the VMs' CPU is read and the autoscalers
 	// run; 15 seconds when zero.
 	AutoscaleEvery time.Duration
+	// FirewallLogEvery is how often the VMs' firewall policy log sets are
+	// read (fwlog.go); 0 is every 3 seconds.
+	FirewallLogEvery time.Duration
 	// UpdateEvery is how often a managed instance group's PROACTIVE update
 	// takes its next step (#2139); 2s when zero.
 	UpdateEvery time.Duration
@@ -185,6 +195,10 @@ type PrivateService struct {
 	Port       int
 	TargetIP   string
 	TargetPort int
+	// EndpointLimit, when set, is how many endpoints the attachment
+	// accepts: one past it is PENDING until another goes. A Cloud SQL
+	// instance's 20 (#2348).
+	EndpointLimit int
 	// ExtraPorts are further ports of the endpoint, each sent on to the
 	// same port of the target: a Cloud SQL instance's managed connection
 	// pooler, on 6432 beside its server (#2141).
@@ -205,6 +219,13 @@ type PortForward struct {
 	Port       int
 	TargetIP   string
 	TargetPort int
+	// Relay, when set, takes the port's connections from a VM through the
+	// VM relay (vmrelay.go) instead of TargetIP: the receiver then knows
+	// which endpoint was dialled. A Cloud SQL instance's 3307 (#2348):
+	// a connector that sends no TLS server name (Google's Node.js
+	// connector) is served the instance whose endpoint it dialled, as
+	// Google's server-side proxy is. Without the relay, TargetIP serves.
+	Relay func(net.Conn) bool
 }
 
 // obj is one resource, as its JSON is kept: link fields hold relative
@@ -282,6 +303,12 @@ type Server struct {
 	// pods are the pod IPs the running VMs' guests last reported (#1968),
 	// by instance.
 	pods map[string]podSeen
+	// ncc is Network Connectivity Center's state (ncc.go, #2400).
+	ncc NCCState
+	// internalRanges are the Network Connectivity API's (ncc.go, #2400).
+	internalRanges []InternalRange
+	// policyRoutes are its policy-based routes, by priority.
+	policyRoutes []PolicyRoute
 	// natLow is, by NAT gateway key and VM IP, since when a VM of a gateway
 	// with dynamic port allocation has used few of its ports
 	// (natgateways.go), so its ports are halved after natShrinkAfter.
@@ -307,9 +334,23 @@ type Server struct {
 	// dnsInbound is Cloud DNS's inbound listener of a network
 	// (UseDNSEntryPoints, clouddns5.go).
 	dnsInbound func(network string) string
+	// onPremSites are the instance's on-premises sites' VPN routers
+	// (UseOnPremSites, vpnipsec.go), ikeStates what the Cloud VPN tunnel
+	// endpoints' IKE daemons reported, by tunnel, and endpointDial how a
+	// connection is made from inside a tunnel's endpoint
+	// (UseEndpointDial).
+	onPremSites  func() []OnPremSite
+	ikeStates    map[string]IKEState
+	endpointDial func(ctx context.Context, tunnel, source, addr string) (net.Conn, error)
+	// nodeRelayAt is the relay's address as Kubernetes Engine nodes
+	// reach it (UseNodeRelayAddress, gkenoderelay.go).
+	nodeRelayAt func() string
 	// fwDenied is when each denied relayed 5-tuple was last logged
 	// (relayfirewall.go).
 	fwDenied map[string]time.Time
+	// fwLogSeen are the 5-tuples the guests' firewall policy log sets
+	// noted, by VM, set and tuple (fwlog.go).
+	fwLogSeen map[string]fwLogSeen
 	// ca issues the vTPMs' EK and AK certificates (vtpm.go).
 	ca *vtpmCA
 	// gaRate is each instance's guest attribute writes (guestmetadata.go).
@@ -341,7 +382,8 @@ func (s *Server) Start(context.Context) error {
 	if s.opts.VMs != nil && s.stopLoop == nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		s.stopLoop = cancel
-		s.loops.Add(3)
+		s.loops.Add(4)
+		go func() { defer s.loops.Done(); s.fwLogLoop(ctx) }()
 		go func() { defer s.loops.Done(); s.RunSnapshotSchedules(ctx) }()
 		go func() { defer s.loops.Done(); s.autoscaleLoop(ctx) }()
 		go func() { defer s.loops.Done(); s.rollLoop(ctx) }()
@@ -588,7 +630,13 @@ var linkKeys = map[string]bool{"selfLink": true, "network": true, "subnetwork": 
 	// Workload policies on managed instance groups (#2206).
 	"workloadPolicy": true,
 	// Firewall policies' associations and rules (#2359).
-	"attachmentTarget": true, "targetResources": true}
+	"attachmentTarget": true, "targetResources": true,
+	// Managed instance groups' target pools (#2319).
+	"targetPools": true,
+	// A Cloud NAT gateway's addresses: "A list of URLs of the IP resources"
+	// (the API reference's Router.nats[].natIps), which hashicorp/google's
+	// google_compute_router_nat_address compares as given (#1578).
+	"natIps": true, "drainNatIps": true}
 
 // renderNested makes the link fields of objects inside lists and objects
 // absolute (an instance's disks and network interfaces).
@@ -632,13 +680,13 @@ func render(o obj, base string) obj {
 					out[k] = abs(t, googleBase)
 					continue
 				}
-				out[k] = abs(t, base)
+				out[k] = abs(t, linkBase(k, t, base))
 				continue
 			case []any:
 				l := make([]any, len(t))
 				for i, e := range t {
 					if es, ok := e.(string); ok {
-						l[i] = abs(es, base)
+						l[i] = abs(es, linkBase(k, es, base))
 					} else {
 						l[i] = e
 					}
@@ -664,6 +712,30 @@ func render(o obj, base string) obj {
 
 // googleBase is the base of Google's own Compute Engine links.
 const googleBase = "https://www.googleapis.com/compute/v1/"
+
+// linkBase is the base a link field k's value rel is made absolute under:
+// base, the endpoint that was called, but Google's own for the load
+// balancers' service links (a URL map's defaultService and service, a
+// weighted backend's, a mirror policy's and a forwarding rule's
+// backendService) and for any link to a backend bucket. Google names
+// every link under www.googleapis.com, and hashicorp/google's URL map and
+// forwarding rule expanders keep a link only when it starts with
+// "https://": any other value it reads back from the state is taken for a
+// global backend service's name (expandComputeUrlMapPathMatcherPathRuleService
+// and its siblings, expandComputeForwardingRuleBackendService, 8.12.0,
+// read 2026-12-02), so a backend bucket's link, or a regional backend
+// service's, under this instance's http:// endpoint became
+// global/backendServices/NAME on the next update, and NOT_FOUND (#1578).
+// Every caller reads these links by their path (Rel), as the console does.
+func linkBase(k, rel, base string) string {
+	switch {
+	case k == "defaultService" || k == "service" || k == "backendService":
+		return googleBase
+	case strings.Contains(rel, "/global/backendBuckets/"):
+		return googleBase
+	}
+	return base
+}
 
 // imageProjectLink reports whether rel names an image of a public image
 // project.

@@ -121,7 +121,7 @@ func TestRESTSourceTypesAreGoogles(t *testing.T) {
 	for _, x := range assetinv.GoogleTypes {
 		g[x] = true
 	}
-	for _, s := range append(append([]restSource(nil), restAssetSources...), restAssetSources3...) {
+	for _, s := range append(append(append([]restSource(nil), restAssetSources...), restAssetSources3...), restAssetSources5...) {
 		for _, ty := range s.types() {
 			if !g[ty] {
 				t.Errorf("%s reports %s, which GoogleTypes does not list", s.API, ty)

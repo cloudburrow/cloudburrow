@@ -146,6 +146,15 @@ END$$`}
 			return fmt.Errorf("set up the primary's roles: %w", pgError(err))
 		}
 	}
+	var iam []string
+	for _, u := range users {
+		if u.GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER {
+			iam = append(iam, roleName(u.GetName()[strings.LastIndex(u.GetName(), "/")+1:]))
+		}
+	}
+	if err := markIAMRoles(ctx, conn, iam, false); err != nil {
+		return fmt.Errorf("mark the IAM users' roles: %w", pgError(err))
+	}
 	return nil
 }
 
@@ -233,6 +242,12 @@ func (s *Server) CreateUser(ctx context.Context, req *alloydbpb.CreateUserReques
 	}
 	for _, st := range stmts {
 		if _, err := conn.Exec(ctx, st); err != nil {
+			return nil, pgError(err)
+		}
+	}
+	if u.GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER {
+		// Its sessions' queries are never forwarded (#2354).
+		if err := markIAMRoles(ctx, conn, []string{role}, false); err != nil {
 			return nil, pgError(err)
 		}
 	}

@@ -441,6 +441,19 @@ func (s *Server) FirewallAddressGroupItems(name string) (items []string, ok bool
 	return append([]string(nil), g.GetItems()...), true
 }
 
+// FirewallAddressGroupCapacity is the capacity of the address group
+// name, which a firewall policy rule's attribute count adds (#2359).
+func (s *Server) FirewallAddressGroupCapacity(name string) (int, bool) {
+	name = strings.TrimPrefix(name, "//networksecurity.googleapis.com/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, found := s.res[name].(*nspb.AddressGroup)
+	if !found {
+		return 0, false
+	}
+	return int(g.GetCapacity()), true
+}
+
 // AddressGroupItems are a group's items, for Cloud Armor's
 // evaluateAddressGroup; ok is false when there is no such group, or it is
 // not for Cloud Armor.

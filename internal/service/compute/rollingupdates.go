@@ -373,6 +373,29 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 	if err := s.checkStatefulGroupLocked(rel, sp, hasStatefulConfigLocked(obj{"_pics": m["_pics"]}), vtpls, up, l.regional()); err != nil {
 		return nil, err
 	}
+	// The all-instances configuration (#2319, migaic.go).
+	var aic obj
+	aicChanged := false
+	if v, ok := b["allInstancesConfig"]; ok {
+		if aic, aicChanged, err = s.mergeAIC(m, v); err != nil {
+			return nil, err
+		}
+	}
+	// Instance flexibility, the distribution shape and the target size
+	// policy (#2319, migflex.go).
+	fp, err := s.checkFlexPatchLocked(l, b, m, vs, up, standby)
+	if err != nil {
+		return nil, err
+	}
+	// Target pools (#2319, migtargetpools.go): the list given replaces the
+	// group's, an empty one clears it.
+	pools, poolsGiven := []any(nil), false
+	if v, ok := b["targetPools"]; ok {
+		if pools, err = s.checkManagerTargetPoolsLocked(c.project, l.region, "resource.targetPools", v); err != nil {
+			return nil, err
+		}
+		poolsGiven = true
+	}
 	resize := size != int(m["targetSize"].(float64)) || standby.stopped != vpcFloat(m["targetStoppedSize"]) || standby.suspended != vpcFloat(m["targetSuspendedSize"])
 	if _, ok := b["namedPorts"]; ok {
 		np, err := checkNamedPorts("resource.namedPorts", b["namedPorts"])
@@ -422,6 +445,11 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 		// Applied to the group's VMs at once, without disrupting them.
 		s.applyStatefulPolicyLocked(rel, m)
 	}
+	if poolsGiven {
+		s.setManagerTargetPoolsLocked(rel, m, pools)
+	}
+	s.setAICLocked(m, aic, aicChanged)
+	applyFlexPatch(m, fp)
 	m["fingerprint"] = newFingerprint()
 	if resize {
 		// A new targetSize or standby pool size (#2283).
@@ -554,6 +582,12 @@ func (s *Server) refreshManagedLocked(mgr string, o obj, tpl string) {
 		md = map[string]any{}
 	}
 	items := listOf(md["items"])
+	// The all-instances configuration's metadata and labels, over the
+	// template's (#2319, migaic.go).
+	if m, ok := s.res[mgr]; ok {
+		items = applyAICToMetadata(m, items)
+		s.refreshAICLabelsLocked(m, o, tpl)
+	}
 	items = append(items, map[string]any{"key": "created-by", "value": mgr}, map[string]any{"key": "instance-template", "value": tpl})
 	// Its stateful metadata, over the template's (#2319).
 	if m, ok := s.res[mgr]; ok {
@@ -623,6 +657,13 @@ func (s *Server) outdatedOrPendingLocked(rel string, m obj, minimal, most string
 		ca, pending := "NONE", false
 		if configs {
 			ca, pending = s.configActionLocked(m, vm, s.res[vm])
+			// The all-instances configuration, in place (#2319).
+			if aicPending(m, s.res[vm]) {
+				pending = true
+				if actionRank[ca] < actionRank["REFRESH"] {
+					ca = "REFRESH"
+				}
+			}
 		}
 		if have == want[vm] && !pending {
 			continue
@@ -842,8 +883,12 @@ func (s *Server) applyUpdatesLocked(c call, l igLoc, rel string, m obj) (obj, er
 	for _, vm := range targets {
 		have := instanceTemplateOf(s.res[vm])
 		a := s.requiredAction(have, want[vm])
-		// A pending per-instance config is applied too (#2319).
+		// A pending per-instance config is applied too (#2319), and the
+		// all-instances configuration, in place.
 		ca, pending := s.configActionLocked(m, vm, s.res[vm])
+		if aicPending(m, s.res[vm]) && actionRank[ca] < actionRank["REFRESH"] {
+			ca = "REFRESH"
+		}
 		if actionRank[ca] > actionRank[a] {
 			a = ca
 		}
@@ -886,12 +931,21 @@ func (s *Server) rollOnce() {
 	if s.finishAbandonsLocked() {
 		changed = true
 	}
+	// BULK groups' scale outs, all or nothing (#2319, migflex.go).
+	if s.bulkOnceLocked() {
+		changed = true
+	}
 	// Autohealing (#2225).
 	if s.autohealLocked() {
 		changed = true
 	}
 	// Standby pools' VMs past their initial delay (#2283).
 	if s.standbyOnceLocked() {
+		changed = true
+	}
+	// Managed VMs made again by name stay in their groups' target pools
+	// (#2319).
+	if s.syncAllManagerPoolsLocked() {
 		changed = true
 	}
 	for k, m := range s.res {

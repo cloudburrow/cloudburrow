@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 )
 
 // tokenInstance is an InstanceSource whose admin API accepts one token.
@@ -98,5 +100,44 @@ func TestComputePlacement(t *testing.T) {
 	if code, v := do(rs, http.MethodPost, "/api/instance/compute/reconnect", "good"); code != http.StatusServiceUnavailable ||
 		!strings.Contains(v["error"].(string), "connection refused") {
 		t.Fatalf("a failed reconnect = %d %v", code, v)
+	}
+}
+
+// TestEmulatorBuilds (#2392): GET /api/instance/emulators says which build
+// of each emulator the instance runs, with no admin token, and says the
+// console is not attached when no instance started it.
+func TestEmulatorBuilds(t *testing.T) {
+	get := func(s *Server) map[string]any {
+		t.Helper()
+		srv := httptest.NewServer(s.Handler())
+		defer srv.Close()
+		res, err := http.Get(srv.URL + "/api/instance/emulators")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&out) != nil {
+			t.Fatalf("GET /api/instance/emulators = %d", res.StatusCode)
+		}
+		return out
+	}
+	if v := get(New("127.0.0.1:0", nil)); v["attached"] != false || len(v["emulators"].([]any)) != 0 {
+		t.Errorf("unattached: %v", v)
+	}
+	s := New("127.0.0.1:0", nil)
+	s.SetEmulatorBuilds(func() []emulatorbuild.Build {
+		return []emulatorbuild.Build{{Service: "spanner", Kind: emulatorbuild.Stock, Image: "gcr.io/cloud-spanner-emulator/emulator",
+			Archive: "internal/spannerimage/bin/a.tar.gz", Fetch: "sh scripts/spanner-emulator-fetch.sh -arch arm64 -repo cloudburrow/cloudburrow"}}
+	})
+	v := get(s)
+	list, _ := v["emulators"].([]any)
+	if v["attached"] != true || len(list) != 1 {
+		t.Fatalf("attached: %v", v)
+	}
+	b := list[0].(map[string]any)
+	if b["service"] != "spanner" || b["build"] != "stock" || b["fetch"] != "sh scripts/spanner-emulator-fetch.sh -arch arm64 -repo cloudburrow/cloudburrow" ||
+		b["archive"] != "internal/spannerimage/bin/a.tar.gz" {
+		t.Errorf("the build = %v", b)
 	}
 }

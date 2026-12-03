@@ -60,6 +60,8 @@ package vertexai
 
 import (
 	"context"
+	cryptorand "crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -708,6 +710,29 @@ func (p *pipelineService) CreatePipelineJob(ctx context.Context, req *aiplatform
 	return j, nil
 }
 
+// PipelineBillingLabel is the label Agent Platform Pipelines attaches to
+// each pipeline run, whose value is the run's billing ID, and propagates
+// to the resources its components create (Google's pipeline run costs and
+// resource labeling pages, docs/pipelines/understand-pipeline-cost-labels
+// and docs/pipelines/gcpc-label-propagation, read 2026-12-02). The ID's form is not documented: here it is a 19-digit
+// decimal number, the form third-party readers of Google's jobs match
+// (UNVERIFIED, re-read 2026-12-02:
+// https://docs.cloud.google.com/vertex-ai/docs/pipelines/gcpc-label-propagation).
+const PipelineBillingLabel = "vertex-ai-pipelines-run-billing-id"
+
+// pipelineRunLabelsEnv is the variable a pipeline task's container reads
+// its run's system labels from, as JSON key-value pairs (Google's resource
+// labeling page; GCPC's gcp_labels_util.SYSTEM_LABEL_ENV_VAR).
+const pipelineRunLabelsEnv = "VERTEX_AI_PIPELINES_RUN_LABELS"
+
+// newPipelineBillingID is a run's billing ID: 19 decimal digits.
+func newPipelineBillingID() string {
+	var b [8]byte
+	_, _ = cryptorand.Read(b[:])
+	n := binary.BigEndian.Uint64(b[:]) % 8_000_000_000_000_000_000
+	return strconv.FormatUint(1_000_000_000_000_000_000+n, 10)
+}
+
 // createPipelineJob records a pipeline job and starts it; schedule names
 // the schedule that made it, runAs the account it runs as.
 func (s *Server) createPipelineJob(parent, id string, in *aiplatformpb.PipelineJob, schedule, runAs string) (*aiplatformpb.PipelineJob, error) {
@@ -760,6 +785,12 @@ func (s *Server) createPipelineJob(parent, id string, in *aiplatformpb.PipelineJ
 		j.RuntimeConfig = &aiplatformpb.PipelineJob_RuntimeConfig{}
 	}
 	j.RuntimeConfig.GcsOutputDirectory = pipelineRoot(j, k)
+	// The run's billing ID label (#2362): PipelineJob.labels' reserved
+	// key, whose value a user's is overwritten with.
+	if j.Labels == nil {
+		j.Labels = map[string]string{}
+	}
+	j.Labels[PipelineBillingLabel] = newPipelineBillingID()
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &pipelineEntry{Job: j, cancel: cancel, runAs: strings.TrimPrefix(runAs, "serviceAccount:")}
 	st.pipelines[name] = e

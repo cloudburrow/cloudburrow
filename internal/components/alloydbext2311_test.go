@@ -145,11 +145,48 @@ func TestExtReleaseURL2311(t *testing.T) {
 }
 
 // TestAlloyDBMorePreloads2311: the hook and pg_squeeze always; anon,
-// pg_bigm and pg_wait_sampling with their flags on; pg_prewarm always (#2311 round 4).
+// pg_bigm and pg_wait_sampling with their flags on; pg_prewarm always (#2311 round 4);
+// Query insights' alloydb_insights_explain last, always (round 5).
 func TestAlloyDBMorePreloads2311(t *testing.T) {
 	libs, _ := AlloyDBExtPreloads("POSTGRES_15", []SQLInstanceFlag{{Name: "alloydb.enable_anon", Value: "on"},
 		{Name: "alloydb.enable_pg_bigm", Value: "off"}, {Name: "alloydb.enable_pg_wait_sampling", Value: "on"}, {Name: "alloydb.enable_pg_squeeze", Value: "off"}})
-	if got := strings.Join(libs, ","); got != "alloydb_extensions,anon,pg_wait_sampling,pg_squeeze,pg_prewarm" {
+	if got := strings.Join(libs, ","); got != "alloydb_extensions,anon,pg_wait_sampling,pg_squeeze,pg_prewarm,alloydb_insights_explain" {
 		t.Errorf("preloads %s", got)
+	}
+}
+
+// TestAlloyDBInsightsExplain2311: every version's image builds Query
+// insights' library from its own release's auto_explain.c, pinned, with
+// the names and the plan line changed and each change checked (#2311
+// round 5).
+func TestAlloyDBInsightsExplain2311(t *testing.T) {
+	for v, tag := range map[string]string{"POSTGRES_14": "REL_14_24", "POSTGRES_15": "REL_15_19", "POSTGRES_16": "REL_16_15",
+		"POSTGRES_17": "REL_17_11", "POSTGRES_18": "REL_18_6"} {
+		_, args, ok := AlloyDBExtBuild(v)
+		if !ok {
+			t.Fatalf("%s: no build", v)
+		}
+		want := "ALLOYDB_INSIGHTS_EXPLAIN=https://raw.githubusercontent.com/postgres/postgres/" + tag + "/contrib/auto_explain/auto_explain.c@" +
+			alloyDBAutoExplainSources[v].SHA256
+		n := 0
+		for _, a := range args {
+			if a == want {
+				n++
+			}
+		}
+		if n != 1 || len(alloyDBAutoExplainSources[v].SHA256) != 64 {
+			t.Errorf("%s: %d of %s in %v", v, n, want, args)
+		}
+	}
+	for _, want := range []string{"ARG ALLOYDB_INSIGHTS_EXPLAIN\n", `sha256sum -c -; \`, `'s/"auto_explain/"alloydb_insights_explain/g'`,
+		`'s/ms  plan:\\n/ms  insights plan:\\n/'`, `test "$(grep -c '"auto_explain' "$f")" = 0`, `grep -q 'ms  insights plan:' "$f"`,
+		"MODULES = alloydb_insights_explain", "rm -rf /tmp/alloydb_insights_explain;"} {
+		if !strings.Contains(AlloyDBExtDockerfile, want) {
+			t.Errorf("the Dockerfile lacks %q", want)
+		}
+	}
+	// Built while the build tools are installed.
+	if i, j := strings.Index(AlloyDBExtDockerfile, "MODULES = alloydb_insights_explain"), strings.Index(AlloyDBExtDockerfile, "apk del --no-network .alloydb-ext2311-build"); i < 0 || j < 0 || i > j {
+		t.Error("alloydb_insights_explain is not built before the build tools are removed")
 	}
 }

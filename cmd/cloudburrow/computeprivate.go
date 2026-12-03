@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,11 @@ func sqlEnginePort(version string) int {
 // deployed indexes' addresses (#2364).
 func (s *computeService) privateServices(network string) []compute.PrivateService {
 	out := s.vectorPrivateServices(network)
+	// Managed Service for Apache Kafka's endpoints in the network's
+	// subnets (#2358 round 5, managedkafkanet.go).
+	if s.kafkaEndpoints != nil {
+		out = append(out, s.kafkaEndpoints(network)...)
+	}
 	if s.sql == nil {
 		return out
 	}
@@ -158,17 +164,30 @@ func (s *computeService) serviceAttachment(link, consumer string) (compute.Priva
 	port := sqlEnginePort(ep.DatabaseVersion)
 	ps := compute.PrivateService{Name: "cloudsql " + ep.Instance, Port: port, TargetPort: port,
 		TargetIP: s.svcIPs.get(components.SQLInstancePrefix + ep.Server), ExtraPorts: poolerPorts(ep),
-		DNSNames: ep.AutoDNSNames}
+		DNSNames: ep.AutoDNSNames,
+		// "You can set up to 20 Private Service Connect endpoints that
+		// connect to the service attachment of a Cloud SQL instance"
+		// (configure-private-service-connect; what happens past it is
+		// not said: PENDING here, UNVERIFIED, re-read 2026-12-02).
+		EndpointLimit: sqlPSCEndpointLimit}
 	// Port 3307 is the server-side proxy's, which the connectors' PSC
 	// option dials (#2348): the connector listener pods reach, which
-	// picks the instance by the TLS server name.
+	// picks the instance by the TLS server name. A VM's connections go
+	// through the VM relay, which hands them to the connector with the
+	// endpoint's instance, served to a connector that names none (Google's
+	// Node.js connector sends no server name).
 	if s.sqlConnector != nil {
 		if ip := s.sqlConnector(); ip != "" {
-			ps.Forwards = []compute.PortForward{{Port: sqladmin.ConnectorPort, TargetIP: ip, TargetPort: sqladmin.ConnectorPort}}
+			ps.Forwards = []compute.PortForward{{Port: sqladmin.ConnectorPort, TargetIP: ip, TargetPort: sqladmin.ConnectorPort,
+				Relay: func(c net.Conn) bool { return srv.ServePSCConnector(link, c) }}}
 		}
 	}
 	return ps, accepted, true
 }
+
+// sqlPSCEndpointLimit is how many endpoints a Cloud SQL instance's
+// service attachment accepts (#2348).
+const sqlPSCEndpointLimit = 20
 
 // poolerPorts are the ports an instance's private endpoints serve beside
 // its server's: its managed connection pooler's, 6432, as Google's

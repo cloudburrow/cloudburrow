@@ -73,6 +73,9 @@ type DeployedModel struct {
 	AcceleratorCount int32  `json:"acceleratorCount,omitempty"`
 	Device           string `json:"device,omitempty"`
 	AcceleratorNote  string `json:"acceleratorNote,omitempty"`
+	// GPUs is the nvidia.com/gpu its workload requests on the cluster's
+	// NVIDIA GPUs (#2209 round 8), 0 on CPU.
+	GPUs int32 `json:"gpus,omitempty"`
 }
 
 // OnCluster reports whether the deployed model is a cluster workload.
@@ -339,7 +342,7 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	if m.Models == nil {
 		return Prepared{}, apierror.FailedPrecondition("Hugging Face models are not available on this instance")
 	}
-	accel, err := m.resolveAccelerator(r)
+	accel, err := m.resolveAccelerator(ctx, r)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -357,10 +360,18 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 		case accel.Metal:
 			accel.Metal, accel.Note = false, "Served on CPU in the cluster: "+eng.Title+" has no Metal build; "+
 				"the Apple GPU serves GGUF (llama.cpp) and MLX (mlx-lm) models"
+		case accel.CUDA:
+			if arch, _ := m.Cluster.Arch(ctx); eng.CUDAImage(arch, accel.GPU.ComputeCapability) == "" {
+				accel.CUDA, accel.Note = false, "Served on CPU in the cluster: "+eng.Title+" has no CUDA build here for the "+
+					accel.GPU.Name+"; vLLM, Text Embeddings Inference and llama.cpp run on the cluster's NVIDIA GPUs"
+			}
 		}
 	} else {
 		if accel.Metal {
 			accel.Metal, accel.Note = false, "Served on CPU: a model downloaded to the host runs in Docker, which has no access to the Apple GPU"
+		}
+		if accel.CUDA {
+			accel.CUDA, accel.Note = false, "Served on CPU: a model downloaded to the host runs in Docker beside the cluster, not on the cluster's GPUs"
 		}
 		_, local, ok := m.Models.Downloaded(r.HFModelID)
 		if !ok {
@@ -421,6 +432,9 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 		if runtime == RuntimeHost {
 			machine = MetalMachineType
 		}
+		if accel.CUDA {
+			machine = CUDAMachineType
+		}
 	}
 	publisher, google := PublisherModel(r.HFModelID), ""
 	if r.Publisher.Model != "" {
@@ -448,6 +462,9 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	}
 	if runtime == RuntimeHost {
 		ep.Deployed.Device = m.Host.Device() + " GPU (Metal)"
+	}
+	if accel.CUDA {
+		ep.Deployed.Device, ep.Deployed.GPUs = accel.GPU.Name+" (CUDA)", accel.Count
 	}
 	m.models[key(r.Project, r.Location, modelID)] = model
 	m.endpoints[key(r.Project, r.Location, epID)] = ep

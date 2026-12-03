@@ -227,6 +227,7 @@ func (s *Server) dropMapLocked(name string) {
 	m.ConsumerPscConfigs, m.ProducerPscConfigs = nil, nil
 	s.reconcileLocked()
 	delete(s.maps, name)
+	s.dropAutoPoliciesLocked(name)
 	s.reconcileLocked()
 }
 

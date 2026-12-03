@@ -273,6 +273,15 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := s.checkDisk(); err != nil {
 		return nil, err
 	}
+	// The DNS provider (dnsconfig.go, #2350), checked against the
+	// network before the Server's lock: Cloud DNS takes its own.
+	dnsCfg, err := normalizeDNSConfig("cluster.network_config.dns_config", c.GetNetworkConfig().GetDnsConfig(), autopilot)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDNSNetwork(dnsCfg, p.project, clusterNetworkName(c, p.project)); err != nil {
+		return nil, err
+	}
 
 	name := resourceName(p.project, p.location, c.Name)
 	s.mu.Lock()
@@ -284,6 +293,10 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		return nil, err
 	}
 	if err := s.checkDualStack(c, p.project, p.location); err != nil {
+		return nil, err
+	}
+	// The fleet registration (fleet.go, #2357).
+	if err := s.registerFleetLocked(c, name, p.location, in.GetFleet()); err != nil {
 		return nil, err
 	}
 	if len(s.clusters) >= MaxClusters {
@@ -346,6 +359,7 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		}
 	}
 	c.NetworkConfig.Network, c.NetworkConfig.Subnetwork = relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
+	c.NetworkConfig.DnsConfig = dnsCfg
 	// The control plane's access: authorized networks, global access,
 	// GKE's peering or the Private Service Connect endpoint's subnet
 	// (controlplane.go, #2365).
@@ -415,6 +429,11 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		s.mu.Lock()
 		e.access = access
 		s.mu.Unlock()
+		// Cloud DNS for GKE's data plane, before the pools' nodes join
+		// (dnsconfig.go, #2350 round 7).
+		if err := s.setNodeDNS(ctx, kind, dnsCfg, autopilot, p.project, true); err != nil {
+			return err
+		}
 		for _, np := range pools {
 			// A pool made on an older version than the control plane's
 			// (node_pools[].version) runs that version's nodes.
@@ -602,6 +621,9 @@ var supportedUpdates = map[string]bool{
 	"desired_control_plane_endpoints_config":    true,
 	"desired_private_cluster_config":            true,
 	"desired_enable_private_endpoint":           true,
+	"desired_fleet":                             true,
+	// Cloud DNS for GKE (dnsconfig.go, #2350 round 6).
+	"desired_dns_config": true,
 }
 
 // UpdateCluster applies a ClusterUpdate: versions (to one served), the
@@ -631,6 +653,13 @@ func (s *Server) UpdateCluster(ctx context.Context, req *containerpb.UpdateClust
 		sort.Strings(unsupported)
 		return nil, status.Errorf(codes.Unimplemented, "Not available locally: updating %s.", strings.Join(unsupported, ", "))
 	}
+	// The fleet registration (fleet.go, #2357): its own change.
+	if u.GetDesiredFleet() != nil {
+		if !isFleetOnly(set) {
+			return nil, status.Error(codes.InvalidArgument, "desired_fleet must be the only change of its update.")
+		}
+		return s.fleetUpdate(p, u)
+	}
 	// Logging and monitoring, as gcloud's --logging and --monitoring send
 	// them (telemetry.go): their own change.
 	if ch, err := telemetryUpdate(u, set); err != nil || ch != nil {
@@ -638,6 +667,13 @@ func (s *Server) UpdateCluster(ctx context.Context, req *containerpb.UpdateClust
 			return nil, err
 		}
 		return s.changeTelemetry(p, ch)
+	}
+	// The DNS provider (dnsconfig.go, #2350): its own change.
+	if dc := u.GetDesiredDnsConfig(); dc != nil {
+		if len(set) != 1 {
+			return nil, status.Error(codes.InvalidArgument, "desired_dns_config must be the only change of its update.")
+		}
+		return s.updateDNSConfig(p, dc)
 	}
 	// The zones, as gcloud's --node-locations sends them (#2100).
 	if len(u.GetDesiredLocations()) > 0 {
@@ -916,4 +952,20 @@ func (s *Server) ClusterAccess(name string) (Access, bool) {
 		return Access{}, false
 	}
 	return e.access, true
+}
+
+// clusterNetworkName is the relative name of the network c is made on, as
+// CreateCluster sets networkConfig.network.
+func clusterNetworkName(c *containerpb.Cluster, project string) string {
+	if n := c.GetNetworkConfig().GetNetwork(); n != "" {
+		return relName(n)
+	}
+	n := c.GetNetwork()
+	if n == "" {
+		n = "default"
+	}
+	if rel := relName(n); strings.HasPrefix(rel, "projects/") {
+		return rel
+	}
+	return "projects/" + project + "/global/networks/" + lastPathSeg(n)
 }

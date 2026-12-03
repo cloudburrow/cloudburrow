@@ -99,6 +99,12 @@ func TestPrivateServiceConnectThroughTheGoClient(t *testing.T) {
 	if err := attach("manual", "ACCEPT_MANUAL", "psc-nat"); err != nil {
 		t.Fatal(err)
 	}
+	// Google's defaults, returned though not given (#1578): one NAT IP per
+	// endpoint and a propagated connection limit of 250.
+	if a, err := sas.Get(ctx, &computepb.GetServiceAttachmentRequest{Project: producer, Region: region, ServiceAttachment: "auto"}); err != nil ||
+		a.GetNatIpsPerEndpoint() != 1 || a.GetPropagatedConnectionLimit() != 250 {
+		t.Fatalf("attachment defaults = %v, %v", a, err)
+	}
 	consume := func(name, att string) error {
 		return wait(fr.Insert(ctx, &computepb.InsertForwardingRuleRequest{Project: consumer, Region: region, ForwardingRuleResource: &computepb.ForwardingRule{
 			Name: proto.String(name), Network: proto.String(net), Subnetwork: proto.String("regions/" + region + "/subnetworks/default"),

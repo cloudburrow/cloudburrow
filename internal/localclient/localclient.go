@@ -24,6 +24,12 @@
 //     is passed or STORAGE_EMULATOR_HOST_GRPC is set (grpc_client.go,
 //     newGRPCStorageClient). The JSON client has none unless
 //     GCP_STORAGE_GO_ENABLE_OTEL_METRICS asks for them.
+//   - github.com/googleapis/go-sql-spanner v1.28.0, the database/sql
+//     driver: each connector makes one cloud.google.com/go/spanner client
+//     with spanner.NewClientWithConfig (driver.go, increaseConnCount), so
+//     the metrics above, unless usePlainText or a DSN's
+//     disableNativeMetrics turns them off; ConnectorConfig.Configurator is
+//     applied last (driver.go, createConnector), which SpannerSQL uses.
 //   - cloud.google.com/go/pubsub/v2 v2.7.0 has no exporter of its own: its
 //     tracing (ClientConfig.EnableOpenTelemetryTracing, off by default) uses
 //     the process's global OpenTelemetry provider, so it needs nothing here.
@@ -31,11 +37,13 @@ package localclient
 
 import (
 	"context"
+	"database/sql/driver"
 	"os"
 
 	"cloud.google.com/go/bigtable"
 	"cloud.google.com/go/spanner"
 	"cloud.google.com/go/storage"
+	spannerdriver "github.com/googleapis/go-sql-spanner"
 	"google.golang.org/api/option"
 )
 
@@ -54,6 +62,20 @@ func SpannerWithConfig(ctx context.Context, database string, cfg spanner.ClientC
 func SpannerConfig(cfg spanner.ClientConfig) spanner.ClientConfig {
 	cfg.DisableNativeMetrics = true
 	return cfg
+}
+
+// SpannerSQL is go-sql-spanner's database/sql connector (open it with
+// sql.OpenDB) whose Spanner client has the built-in metrics off, whatever
+// cfg, its Params or its Configurator say.
+func SpannerSQL(cfg spannerdriver.ConnectorConfig) (driver.Connector, error) {
+	theirs := cfg.Configurator
+	cfg.Configurator = func(c *spanner.ClientConfig, opts *[]option.ClientOption) {
+		if theirs != nil {
+			theirs(c, opts)
+		}
+		*c = SpannerConfig(*c)
+	}
+	return spannerdriver.CreateConnector(cfg)
 }
 
 // Bigtable is bigtable.NewClient with the built-in metrics and the Direct

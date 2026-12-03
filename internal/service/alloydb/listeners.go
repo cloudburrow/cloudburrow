@@ -346,6 +346,15 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 		pipe(client, io.MultiReader(bytes.NewReader(startup), r), addr)
 		return
 	}
+	// A pooler's statistics console (#2386, statsconsole.go).
+	startup, addr, console, refusal := s.statsConsole(startup, addr)
+	if refusal != nil {
+		_, _ = client.Write(refusal)
+		return
+	}
+	if console != "" {
+		psv = false
+	}
 	var messages io.Reader = r
 	if psv {
 		messages = newPSVFrontend(r)
@@ -354,7 +363,7 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 	iam := s.isIAMRole(cluster, user)
 	if !iam && autoEmail == "" {
 		_ = raw.SetDeadline(time.Time{})
-		pipe(client, io.MultiReader(bytes.NewReader(startup), messages), addr)
+		pipeConsole(client, io.MultiReader(bytes.NewReader(startup), messages), addr, console)
 		return
 	}
 	email := autoEmail
@@ -386,19 +395,20 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 	defer backend.Close()
 	br := bufio.NewReader(backend)
 	_ = backend.SetDeadline(time.Now().Add(30 * time.Second))
-	// An IAM user's session: transparent query forwarding does not
-	// forward its queries (#2354). PgBouncer refuses a startup parameter
-	// it does not know, so a pooled connection is left as it is (the
-	// pooler's own connections to the server are a built-in role's).
-	if !s.isPoolerAddr(addr) {
-		startup = IAMStartup(startup)
-	}
+	// An IAM user's session: its role's own setting
+	// (cloudburrow.iam_authenticated, markIAMRoles) keeps transparent
+	// query forwarding from forwarding its queries, through the pooler
+	// too (#2354).
 	if err := pgwire.SignIn(backend, br, startup, user, s.iamRolePassword(user), client); err != nil {
 		return
 	}
 	_ = backend.SetDeadline(time.Time{})
 	_ = raw.SetDeadline(time.Time{})
-	splice(client, messages, backend, br)
+	var answers io.Reader = br
+	if console != "" {
+		answers = consoleReader(br, console)
+	}
+	splice(client, messages, backend, answers)
 }
 
 // isIAMRole is whether role is the role of one of cluster's IAM users.
@@ -415,13 +425,21 @@ func (s *Server) isIAMRole(cluster, role string) bool {
 }
 
 // pipe copies between client (read through r) and the server at addr.
-func pipe(client net.Conn, r io.Reader, addr string) {
+func pipe(client net.Conn, r io.Reader, addr string) { pipeConsole(client, r, addr, "") }
+
+// pipeConsole is pipe, with the server's answers a pooler's statistics
+// console's, named console (consoleReader), unless console is "".
+func pipeConsole(client net.Conn, r io.Reader, addr, console string) {
 	backend, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		return
 	}
 	defer backend.Close()
-	splice(client, r, backend, backend)
+	var answers io.Reader = backend
+	if console != "" {
+		answers = consoleReader(backend, console)
+	}
+	splice(client, r, backend, answers)
 }
 
 // splice copies between client (read through r) and backend (read

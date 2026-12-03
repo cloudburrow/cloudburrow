@@ -1,0 +1,697 @@
+package datamigration
+
+// Heterogeneous SQL Server to PostgreSQL migrations (#2257 round 7): a
+// conversion workspace's SOURCE tree read from a SQL Server database, its
+// DRAFT tree converted from it, and the DDL an apply runs on the
+// PostgreSQL destination. Google's guides (sqlserver-to-csql-pgsql/ and
+// sqlserver-to-alloydb/: scenario-overview, about-conversion-workspaces,
+// configure-source-database, create-conversion-workspace, convert-sql,
+// create-migration-job, known-limitations; read 2026-12-02) describe the
+// flow and its limits but not their conversion engine's output, which
+// Google does not publish: the type mapping, the identifiers' case and
+// every issue's wording below are CloudBurrow's (UNVERIFIED, re-read 2026-12-02). T-SQL code
+// (procedures, functions, triggers) is not converted: those DRAFT
+// entities carry an ERROR issue and an apply skips them; a view's SELECT
+// is converted for the constructs listed in convertTSQL.
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	dmspb "cloud.google.com/go/clouddms/apiv1/clouddmspb"
+	"google.golang.org/protobuf/types/known/structpb"
+)
+
+// MSCatalog is a SQL Server database's user objects, as a heterogeneous
+// migration's source reads them.
+type MSCatalog struct {
+	Schemas    []string
+	Tables     []MSTable
+	Views      []MSModule
+	Sequences  []MSSequence
+	Procedures []MSModule
+	Functions  []MSModule
+}
+
+// MSTable is a SQL Server table.
+type MSTable struct {
+	Schema, Name string
+	Columns      []MSColumn
+	// PrimaryKey is the primary key constraint (nil none).
+	PrimaryKey  *MSKey
+	Uniques     []MSKey
+	ForeignKeys []MSForeignKey
+	Checks      []MSCheck
+	Indexes     []MSIndex
+	Triggers    []MSModule
+	// CaptureInstance is the table's change data capture instance (""
+	// when CDC is not enabled on it).
+	CaptureInstance string
+	// Temporal, MemoryOptimized and ColumnStore are kinds Google's
+	// known-limitations does not replicate.
+	Temporal, MemoryOptimized, ColumnStore bool
+}
+
+// MSColumn is a SQL Server column.
+type MSColumn struct {
+	Name string
+	// Type is the system type's name: int, nvarchar, datetime2, ...
+	Type string
+	// MaxLength is the declared length in characters (-1 is max);
+	// Precision and Scale are the numeric and time types'.
+	MaxLength        int64
+	Precision, Scale int32
+	Nullable         bool
+	// Identity is an IDENTITY column, with its seed and increment.
+	Identity                        bool
+	IdentitySeed, IdentityIncrement int64
+	// Default is its default constraint's definition, "" none.
+	Default string
+	// Computed is a computed column's definition, "" none.
+	Computed  string
+	Sparse    bool
+	Collation string
+	Position  int32
+}
+
+// MSKey is a primary key or unique constraint.
+type MSKey struct {
+	Name    string
+	Columns []string
+}
+
+// MSForeignKey is a foreign key constraint.
+type MSForeignKey struct {
+	Name                string
+	Columns             []string
+	RefSchema, RefTable string
+	RefColumns          []string
+	OnDelete, OnUpdate  string
+}
+
+// MSCheck is a check constraint.
+type MSCheck struct{ Name, Definition string }
+
+// MSIndex is an index that no constraint owns.
+type MSIndex struct {
+	Name    string
+	Type    string // CLUSTERED, NONCLUSTERED, ...
+	Unique  bool
+	Columns []string
+}
+
+// MSModule is a view, procedure, function or trigger with its T-SQL.
+type MSModule struct {
+	Schema, Name, Definition string
+	// Events are a trigger's (INSERT, UPDATE, DELETE); InsteadOf is an
+	// INSTEAD OF trigger.
+	Events    []string
+	InsteadOf bool
+}
+
+// MSSequence is a SQL Server sequence.
+type MSSequence struct {
+	Schema, Name               string
+	Start, Min, Max, Increment int64
+	Cache                      int64
+	Cycle                      bool
+}
+
+// msName is a source entity's full name, schema.name.
+func msName(schema, name string) string { return schema + "." + name }
+
+// pgIdent is a SQL Server identifier as the DRAFT tree names it: lower
+// case (UNVERIFIED, re-read 2026-12-02: Google's SQL Server conversions keep no documented
+// rule; their Oracle ones fold to lower case).
+func pgIdent(s string) string { return strings.ToLower(s) }
+
+// msSourceTree is a catalog's SOURCE tree: its schemas, tables (columns,
+// constraints, indexes and triggers in their bodies), views, sequences,
+// procedures and functions, named as SQL Server names them.
+func msSourceTree(c *MSCatalog) []*dmspb.DatabaseEntity {
+	tree := dmspb.DatabaseEntity_SOURCE
+	var out []*dmspb.DatabaseEntity
+	for _, sc := range c.Schemas {
+		out = append(out, &dmspb.DatabaseEntity{ShortName: sc, Tree: tree, EntityType: dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_SCHEMA,
+			EntityBody: &dmspb.DatabaseEntity_Schema{Schema: &dmspb.SchemaEntity{}}})
+	}
+	for _, t := range c.Tables {
+		body := &dmspb.TableEntity{}
+		for _, col := range t.Columns {
+			c := &dmspb.ColumnEntity{Name: col.Name, DataType: col.Type, Length: col.MaxLength,
+				Precision: col.Precision, Scale: col.Scale, Nullable: col.Nullable, AutoGenerated: col.Identity || col.Computed != "",
+				Collation: col.Collation, OrdinalPosition: col.Position, DefaultValue: col.Default}
+			if col.Identity {
+				setFeature(c, featIdentity, []any{float64(col.IdentitySeed), float64(col.IdentityIncrement)})
+			}
+			if col.Computed != "" {
+				setFeature(c, featComputed, col.Computed)
+			}
+			if col.Sparse {
+				setFeature(c, featSparse, true)
+			}
+			body.Columns = append(body.Columns, c)
+		}
+		table := msName(t.Schema, t.Name)
+		if k := t.PrimaryKey; k != nil {
+			body.Constraints = append(body.Constraints, &dmspb.ConstraintEntity{Name: k.Name, Type: "PRIMARY_KEY", TableColumns: k.Columns, TableName: table})
+		}
+		for _, k := range t.Uniques {
+			body.Constraints = append(body.Constraints, &dmspb.ConstraintEntity{Name: k.Name, Type: "UNIQUE", TableColumns: k.Columns, TableName: table})
+		}
+		for _, f := range t.ForeignKeys {
+			k := &dmspb.ConstraintEntity{Name: f.Name, Type: "FOREIGN_KEY", TableColumns: f.Columns,
+				ReferenceTable: msName(f.RefSchema, f.RefTable), ReferenceColumns: f.RefColumns, TableName: table}
+			if f.OnDelete != "" || f.OnUpdate != "" {
+				k.CustomFeatures, _ = structpb.NewStruct(map[string]any{"onDelete": f.OnDelete, "onUpdate": f.OnUpdate})
+			}
+			body.Constraints = append(body.Constraints, k)
+		}
+		for _, k := range t.Checks {
+			cf, _ := structpb.NewStruct(map[string]any{"definition": k.Definition})
+			body.Constraints = append(body.Constraints, &dmspb.ConstraintEntity{Name: k.Name, Type: "CHECK", TableName: table, CustomFeatures: cf})
+		}
+		for _, i := range t.Indexes {
+			body.Indices = append(body.Indices, &dmspb.IndexEntity{Name: i.Name, Type: i.Type, TableColumns: i.Columns, Unique: i.Unique})
+		}
+		for _, tg := range t.Triggers {
+			when := "AFTER"
+			if tg.InsteadOf {
+				when = "INSTEAD OF"
+			}
+			body.Triggers = append(body.Triggers, &dmspb.TriggerEntity{Name: tg.Name, TriggeringEvents: tg.Events, TriggerType: when + " STATEMENT", SqlCode: tg.Definition})
+		}
+		if t.CaptureInstance != "" {
+			body.CustomFeatures, _ = structpb.NewStruct(map[string]any{"captureInstance": t.CaptureInstance})
+		}
+		out = append(out, &dmspb.DatabaseEntity{ShortName: t.Name, ParentEntity: t.Schema, Tree: tree,
+			EntityType: dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_TABLE, EntityBody: &dmspb.DatabaseEntity_Table{Table: body}})
+	}
+	for _, v := range c.Views {
+		out = append(out, &dmspb.DatabaseEntity{ShortName: v.Name, ParentEntity: v.Schema, Tree: tree,
+			EntityType: dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_VIEW, EntityBody: &dmspb.DatabaseEntity_View{View: &dmspb.ViewEntity{SqlCode: v.Definition}}})
+	}
+	for _, q := range c.Sequences {
+		out = append(out, &dmspb.DatabaseEntity{ShortName: q.Name, ParentEntity: q.Schema, Tree: tree,
+			EntityType: dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_SEQUENCE,
+			EntityBody: &dmspb.DatabaseEntity_Sequence{Sequence: &dmspb.SequenceEntity{Increment: q.Increment, StartValue: []byte(strconv.FormatInt(q.Start, 10)),
+				MinValue: []byte(strconv.FormatInt(q.Min, 10)), MaxValue: []byte(strconv.FormatInt(q.Max, 10)), Cycle: q.Cycle, Cache: q.Cache}}})
+	}
+	for _, p := range c.Procedures {
+		out = append(out, &dmspb.DatabaseEntity{ShortName: p.Name, ParentEntity: p.Schema, Tree: tree,
+			EntityType: dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_STORED_PROCEDURE,
+			EntityBody: &dmspb.DatabaseEntity_StoredProcedure{StoredProcedure: &dmspb.StoredProcedureEntity{SqlCode: p.Definition}}})
+	}
+	for _, f := range c.Functions {
+		out = append(out, &dmspb.DatabaseEntity{ShortName: f.Name, ParentEntity: f.Schema, Tree: tree,
+			EntityType: dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_FUNCTION,
+			EntityBody: &dmspb.DatabaseEntity_DatabaseFunction{DatabaseFunction: &dmspb.FunctionEntity{SqlCode: f.Definition}}})
+	}
+	sortEntities(out)
+	return out
+}
+
+func sortEntities(out []*dmspb.DatabaseEntity) {
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.GetParentEntity() != b.GetParentEntity() {
+			return a.GetParentEntity() < b.GetParentEntity()
+		}
+		if a.GetEntityType() != b.GetEntityType() {
+			return a.GetEntityType() < b.GetEntityType()
+		}
+		return a.GetShortName() < b.GetShortName()
+	})
+}
+
+// pgType is a SQL Server column's PostgreSQL type, and an issue's message
+// when the type has no faithful conversion ("" none). Google's
+// known-limitations: "SQL_VARIANT, HIERARCHYID, GEOMETRY, and GEOGRAPHY
+// aren't supported, and aren't replicated to the destination"; the rest
+// is CloudBurrow's mapping (UNVERIFIED, re-read 2026-12-02).
+func pgType(c *dmspb.ColumnEntity) (string, string) {
+	n := c.GetLength()
+	p, s := c.GetPrecision(), c.GetScale()
+	switch strings.ToLower(c.GetDataType()) {
+	case "bit":
+		return "boolean", ""
+	case "tinyint", "smallint":
+		return "smallint", ""
+	case "int":
+		return "integer", ""
+	case "bigint":
+		return "bigint", ""
+	case "decimal", "numeric":
+		if p > 0 {
+			return fmt.Sprintf("numeric(%d,%d)", p, s), ""
+		}
+		return "numeric", ""
+	case "money":
+		return "numeric(19,4)", ""
+	case "smallmoney":
+		return "numeric(10,4)", ""
+	case "float":
+		if p > 0 && p <= 24 {
+			return "real", ""
+		}
+		return "double precision", ""
+	case "real":
+		return "real", ""
+	case "date":
+		return "date", ""
+	case "time":
+		return fmt.Sprintf("time(%d) without time zone", min(s, 6)), ""
+	case "datetime":
+		return "timestamp(3) without time zone", ""
+	case "smalldatetime":
+		return "timestamp(0) without time zone", ""
+	case "datetime2":
+		return fmt.Sprintf("timestamp(%d) without time zone", min(s, 6)), ""
+	case "datetimeoffset":
+		return fmt.Sprintf("timestamp(%d) with time zone", min(s, 6)), ""
+	case "char", "nchar":
+		if n <= 0 {
+			return "character(1)", ""
+		}
+		return fmt.Sprintf("character(%d)", n), ""
+	case "varchar", "nvarchar":
+		if n < 0 {
+			return "text", ""
+		}
+		return fmt.Sprintf("character varying(%d)", n), ""
+	case "text", "ntext", "sysname":
+		return "text", ""
+	case "binary", "varbinary", "image", "timestamp", "rowversion":
+		return "bytea", ""
+	case "uniqueidentifier":
+		return "uuid", ""
+	case "xml":
+		return "xml", ""
+	case "sql_variant", "hierarchyid", "geometry", "geography":
+		return "text", "SQL Server data type " + strings.ToUpper(c.GetDataType()) + " isn't supported: its values aren't replicated to the destination"
+	}
+	return "text", "SQL Server data type " + c.GetDataType() + " has no PostgreSQL conversion: converted to text"
+}
+
+var (
+	msBracketRE  = regexp.MustCompile(`\[([^\]]*)\]`)
+	msNStringRE  = regexp.MustCompile(`(?i)\bN'`)
+	msTopRE      = regexp.MustCompile(`(?is)^\s*SELECT\s+(DISTINCT\s+)?TOP\s*\(?\s*(\d+)\s*\)?\s+(.*)$`)
+	msFuncReList = []struct {
+		re  *regexp.Regexp
+		out string
+	}{
+		{regexp.MustCompile(`(?i)\bgetdate\s*\(\s*\)`), "CURRENT_TIMESTAMP"},
+		{regexp.MustCompile(`(?i)\bsysdatetime\s*\(\s*\)`), "CURRENT_TIMESTAMP"},
+		{regexp.MustCompile(`(?i)\bgetutcdate\s*\(\s*\)`), "(now() AT TIME ZONE 'utc')"},
+		{regexp.MustCompile(`(?i)\bsysutcdatetime\s*\(\s*\)`), "(now() AT TIME ZONE 'utc')"},
+		{regexp.MustCompile(`(?i)\bsysdatetimeoffset\s*\(\s*\)`), "now()"},
+		{regexp.MustCompile(`(?i)\bnewid\s*\(\s*\)`), "gen_random_uuid()"},
+		{regexp.MustCompile(`(?i)\bnewsequentialid\s*\(\s*\)`), "gen_random_uuid()"},
+		{regexp.MustCompile(`(?i)\bisnull\s*\(`), "coalesce("},
+		{regexp.MustCompile(`(?i)\blen\s*\(`), "length("},
+		{regexp.MustCompile(`(?i)\bsuser_sname\s*\(\s*\)`), "CURRENT_USER"},
+	}
+)
+
+// convertTSQL converts a T-SQL expression or SELECT to PostgreSQL's
+// syntax: [quoted] identifiers become lower-case quoted ones, N” strings
+// plain ones, GETDATE() and its kin CURRENT_TIMESTAMP, NEWID()
+// gen_random_uuid(), ISNULL coalesce, LEN length, a leading TOP n a
+// LIMIT, and the source's schema-qualified names their DRAFT names. What
+// else T-SQL has is left as it is, for an apply to accept or refuse.
+func convertTSQL(code string) string {
+	out := msBracketRE.ReplaceAllStringFunc(code, func(m string) string {
+		return quotePGName(pgIdent(m[1 : len(m)-1]))
+	})
+	out = msNStringRE.ReplaceAllString(out, "'")
+	for _, f := range msFuncReList {
+		out = f.re.ReplaceAllString(out, f.out)
+	}
+	if m := msTopRE.FindStringSubmatch(out); m != nil {
+		out = "SELECT " + m[1] + strings.TrimRight(strings.TrimSpace(m[3]), ";") + " LIMIT " + m[2]
+	}
+	return out
+}
+
+// msDefault is a SQL Server default constraint's PostgreSQL expression,
+// "" when it has none here: SQL Server wraps each default in
+// parentheses, ((0)) and ('x') included.
+func msDefault(def string) string {
+	d := strings.TrimSpace(def)
+	for len(d) >= 2 && d[0] == '(' && d[len(d)-1] == ')' && balanced(d[1:len(d)-1]) {
+		d = strings.TrimSpace(d[1 : len(d)-1])
+	}
+	if d == "" {
+		return ""
+	}
+	return convertTSQL(d)
+}
+
+// balanced reports whether s's parentheses balance.
+func balanced(s string) bool {
+	n := 0
+	for _, r := range s {
+		switch r {
+		case '(':
+			n++
+		case ')':
+			n--
+			if n < 0 {
+				return false
+			}
+		}
+	}
+	return n == 0
+}
+
+// msViewSelect is a view's SELECT, its CREATE VIEW ... AS head dropped.
+var msViewHeadRE = regexp.MustCompile(`(?is)^\s*CREATE\s+(?:OR\s+ALTER\s+)?VIEW\s+.*?\bAS\b\s*`)
+
+func msViewSelect(def string) string {
+	return strings.TrimRight(strings.TrimSpace(msViewHeadRE.ReplaceAllString(def, "")), ";")
+}
+
+// issue is a DRAFT entity's conversion issue.
+func issue(id string, sev dmspb.EntityIssue_IssueSeverity, code, msg string, t dmspb.DatabaseEntityType) *dmspb.EntityIssue {
+	return &dmspb.EntityIssue{Id: id, Type: dmspb.EntityIssue_ISSUE_TYPE_CONVERT, Severity: sev, Code: code, Message: msg, EntityType: t}
+}
+
+// convertSQLServer converts a SOURCE tree from SQL Server into the DRAFT
+// tree with the workspace's rules (applyRules), each DRAFT entity with
+// its mappings to its SOURCE entity, its DDL and its issues.
+func convertSQLServer(source []*dmspb.DatabaseEntity, rules []*dmspb.MappingRule) []*dmspb.DatabaseEntity {
+	var draft []*dmspb.DatabaseEntity
+	for _, e := range source {
+		d := clone(e)
+		d.Tree = dmspb.DatabaseEntity_DRAFT
+		d.Mappings, d.EntityDdl, d.Issues = nil, nil, nil
+		d.ShortName, d.ParentEntity = pgIdent(e.GetShortName()), pgIdent(e.GetParentEntity())
+		if t := d.GetTable(); t != nil {
+			for _, c := range t.GetColumns() {
+				setFeature(c, featSource, c.GetName())
+				c.Name = pgIdent(c.GetName())
+			}
+			for _, k := range t.GetConstraints() {
+				k.TableColumns, k.ReferenceColumns = lowerAll(k.GetTableColumns()), lowerAll(k.GetReferenceColumns())
+			}
+			for _, x := range t.GetIndices() {
+				x.TableColumns = lowerAll(x.GetTableColumns())
+			}
+		}
+		draft = append(draft, d)
+	}
+	// The rules first change names, schemas and columns; then each
+	// entity is converted with its final names.
+	applyRules(source, draft, rules)
+	names := map[string]string{} // a source table's full name → its draft's
+	for i, d := range draft {
+		if d.GetEntityType() == dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_TABLE {
+			names[strings.ToLower(fullName(source[i]))] = fullName(d)
+		}
+	}
+	for i, d := range draft {
+		s := source[i]
+		convertEntity(s, d, names)
+	}
+	var out []*dmspb.DatabaseEntity
+	for _, d := range draft {
+		if d != nil {
+			out = append(out, d)
+		}
+	}
+	sortEntities(out)
+	return out
+}
+
+// fullName is an entity's full name: parent.short, or short for a root.
+func fullName(e *dmspb.DatabaseEntity) string {
+	if e.GetParentEntity() == "" {
+		return e.GetShortName()
+	}
+	return e.GetParentEntity() + "." + e.GetShortName()
+}
+
+func qualified(e *dmspb.DatabaseEntity) string {
+	if e.GetParentEntity() == "" {
+		return quotePGName(e.GetShortName())
+	}
+	return quotePGName(e.GetParentEntity()) + "." + quotePGName(e.GetShortName())
+}
+
+func qualifiedName(full string) string {
+	if i := strings.Index(full, "."); i >= 0 {
+		return quotePGName(full[:i]) + "." + quotePGName(full[i+1:])
+	}
+	return quotePGName(full)
+}
+
+func mapping(s, d *dmspb.DatabaseEntity, sourceName, draftName string, st, dt dmspb.DatabaseEntityType) *dmspb.EntityMapping {
+	return &dmspb.EntityMapping{SourceEntity: sourceName, DraftEntity: draftName, SourceType: st, DraftType: dt}
+}
+
+// convertEntity fills d, the DRAFT entity of SOURCE entity s: its body's
+// types, its mappings, DDL and issues.
+func convertEntity(s, d *dmspb.DatabaseEntity, tables map[string]string) {
+	et := d.GetEntityType()
+	d.Mappings = append(d.Mappings, mapping(s, d, fullName(s), fullName(d), s.GetEntityType(), et))
+	ddl := func(kind, code string) {
+		d.EntityDdl = append(d.EntityDdl, &dmspb.EntityDdl{DdlType: kind, Entity: fullName(d), Ddl: code, EntityType: et})
+	}
+	n := 0
+	addIssue := func(sev dmspb.EntityIssue_IssueSeverity, code, msg string) string {
+		n++
+		id := fmt.Sprintf("%s-%d", strings.ReplaceAll(fullName(d), ".", "-"), n)
+		d.Issues = append(d.Issues, issue(id, sev, code, msg, et))
+		return id
+	}
+	switch et {
+	case dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_SCHEMA:
+		ddl("CREATE SCHEMA", "CREATE SCHEMA IF NOT EXISTS "+quotePGName(d.GetShortName()))
+	case dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_TABLE:
+		convertTable(s, d, tables, ddl, addIssue)
+	case dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_VIEW:
+		sel := convertTSQL(msViewSelect(s.GetView().GetSqlCode()))
+		for src, dst := range tables {
+			sel = replaceTableName(sel, src, dst)
+		}
+		code := "CREATE OR REPLACE VIEW " + qualified(d) + " AS\n" + sel
+		d.EntityBody = &dmspb.DatabaseEntity_View{View: &dmspb.ViewEntity{SqlCode: code}}
+		ddl("CREATE VIEW", code)
+		addIssue(dmspb.EntityIssue_ISSUE_SEVERITY_WARNING, "CB-VIEW-1",
+			"The view's T-SQL was converted by name and function substitution only: review it before you apply it")
+	case dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_SEQUENCE:
+		q := s.GetSequence()
+		code := fmt.Sprintf("CREATE SEQUENCE IF NOT EXISTS %s AS bigint INCREMENT BY %d MINVALUE %s MAXVALUE %s START WITH %s", qualified(d),
+			q.GetIncrement(), q.GetMinValue(), q.GetMaxValue(), q.GetStartValue())
+		if q.GetCache() > 0 {
+			code += fmt.Sprintf(" CACHE %d", q.GetCache())
+		}
+		if q.GetCycle() {
+			code += " CYCLE"
+		}
+		ddl("CREATE SEQUENCE", code)
+	case dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_STORED_PROCEDURE, dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_FUNCTION:
+		addIssue(dmspb.EntityIssue_ISSUE_SEVERITY_ERROR, "CB-CODE-1",
+			"T-SQL code is not converted to PL/pgSQL here (Google's conversion engine is not published): write the PostgreSQL code yourself on the destination")
+	}
+}
+
+// replaceTableName replaces a source table's two-part name (schema.table,
+// lower case, quoted or not) in converted code with its DRAFT name.
+func replaceTableName(code, src, dst string) string {
+	i := strings.Index(src, ".")
+	if i < 0 {
+		return code
+	}
+	sc, tb := regexp.QuoteMeta(src[:i]), regexp.QuoteMeta(src[i+1:])
+	re := regexp.MustCompile(`(?i)(?:"` + sc + `"|\b` + sc + `\b)\s*\.\s*(?:"` + tb + `"|\b` + tb + `\b)`)
+	return re.ReplaceAllString(code, qualifiedName(dst))
+}
+
+func convertTable(s, d *dmspb.DatabaseEntity, tables map[string]string, ddl func(string, string), addIssue func(dmspb.EntityIssue_IssueSeverity, string, string) string) {
+	body := d.GetTable()
+	srcBody := s.GetTable()
+	srcCols := map[string]*dmspb.ColumnEntity{}
+	for _, c := range srcBody.GetColumns() {
+		srcCols[strings.ToLower(c.GetName())] = c
+	}
+	var defs []string
+	for _, c := range body.GetColumns() {
+		sc := srcCols[strings.ToLower(columnSource(c))]
+		if sc == nil {
+			sc = c
+		}
+		if !typeChanged(c) {
+			t, why := pgType(sc)
+			if why != "" {
+				addIssue(dmspb.EntityIssue_ISSUE_SEVERITY_WARNING, "CB-TYPE-1", "Column "+c.GetName()+": "+why)
+			}
+			c.DataType = t
+			c.Length, c.Precision, c.Scale = 0, 0, 0
+		}
+		d.Mappings = append(d.Mappings, mapping(s, d, fullName(s)+"."+sc.GetName(), fullName(d)+"."+c.GetName(),
+			dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_COLUMN, dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_COLUMN))
+		def := quotePGName(c.GetName()) + " " + c.GetDataType()
+		switch {
+		case sc.GetAutoGenerated() && sc.GetDefaultValue() == "" && identityOf(sc) != nil:
+			id := identityOf(sc)
+			def += fmt.Sprintf(" GENERATED BY DEFAULT AS IDENTITY (START WITH %d INCREMENT BY %d)", id[0], id[1])
+		case sc.GetDefaultValue() != "":
+			if v := msDefault(sc.GetDefaultValue()); v != "" {
+				def += " DEFAULT " + v
+				c.DefaultValue = v
+			}
+		}
+		if !c.GetNullable() {
+			def += " NOT NULL"
+		}
+		if comp, _ := sc.GetCustomFeatures().AsMap()[featComputed].(string); comp != "" {
+			addIssue(dmspb.EntityIssue_ISSUE_SEVERITY_INFO, "CB-COMPUTED-1",
+				"Column "+c.GetName()+" is computed on the source ("+comp+"): it is a plain column here, its values copied")
+		}
+		if sp, _ := sc.GetCustomFeatures().AsMap()[featSparse].(bool); sp {
+			addIssue(dmspb.EntityIssue_ISSUE_SEVERITY_WARNING, "CB-SPARSE-1",
+				"Column "+c.GetName()+" is sparse: sparse columns aren't supported, and Database Migration Service populates them with NULL values")
+		}
+		c.CustomFeatures, c.AutoGenerated = nil, c.GetAutoGenerated() && identityOf(sc) != nil
+		defs = append(defs, def)
+	}
+	for _, k := range body.GetConstraints() {
+		cols := quoteAll(k.GetTableColumns())
+		switch k.GetType() {
+		case "PRIMARY_KEY":
+			defs = append(defs, "CONSTRAINT "+quotePGName(pgIdent(k.GetName()))+" PRIMARY KEY ("+cols+")")
+		case "UNIQUE":
+			defs = append(defs, "CONSTRAINT "+quotePGName(pgIdent(k.GetName()))+" UNIQUE ("+cols+")")
+		case "CHECK":
+			def, _ := k.GetCustomFeatures().AsMap()["definition"].(string)
+			defs = append(defs, "CONSTRAINT "+quotePGName(pgIdent(k.GetName()))+" CHECK "+convertTSQL(def))
+		}
+		k.Name, k.TableName = pgIdent(k.GetName()), fullName(d)
+	}
+	ddl("CREATE TABLE", "CREATE TABLE "+qualified(d)+" (\n  "+strings.Join(defs, ",\n  ")+"\n)")
+	if !hasPrimaryKey(body) {
+		addIssue(dmspb.EntityIssue_ISSUE_SEVERITY_WARNING, "CB-PK-1",
+			"The table has no primary key: Database Migration Service migrates only tables that have primary keys (add one with a set_table_primary_key rule)")
+	}
+	for _, k := range body.GetConstraints() {
+		if k.GetType() != "FOREIGN_KEY" {
+			continue
+		}
+		ref := k.GetReferenceTable()
+		if dst, ok := tables[strings.ToLower(ref)]; ok {
+			ref = dst
+		} else {
+			ref = pgIdent(ref)
+		}
+		k.ReferenceTable = ref
+		ddl("ALTER TABLE", "ALTER TABLE "+qualified(d)+" ADD CONSTRAINT "+quotePGName(k.GetName())+" FOREIGN KEY ("+quoteAll(k.GetTableColumns())+
+			") REFERENCES "+qualifiedName(ref)+" ("+quoteAll(k.GetReferenceColumns())+")"+fkActions(k))
+	}
+	for _, i := range body.GetIndices() {
+		i.Name = pgIdent(i.GetName())
+		u := ""
+		if i.GetUnique() {
+			u = "UNIQUE "
+		}
+		i.Type = "BTREE"
+		ddl("CREATE INDEX", "CREATE "+u+"INDEX "+quotePGName(i.GetName())+" ON "+qualified(d)+" ("+quoteAll(i.GetTableColumns())+")")
+	}
+	for _, tg := range body.GetTriggers() {
+		tg.Name = pgIdent(tg.GetName())
+		addIssue(dmspb.EntityIssue_ISSUE_SEVERITY_ERROR, "CB-CODE-1",
+			"Trigger "+tg.GetName()+": T-SQL code is not converted to PL/pgSQL here (Google's conversion engine is not published)")
+	}
+	body.Triggers = nil
+}
+
+// quoteAll quotes columns, joined by commas.
+func quoteAll(cols []string) string {
+	q := make([]string, len(cols))
+	for i, c := range cols {
+		q[i] = quotePGName(c)
+	}
+	return strings.Join(q, ", ")
+}
+
+func hasPrimaryKey(t *dmspb.TableEntity) bool {
+	for _, k := range t.GetConstraints() {
+		if k.GetType() == "PRIMARY_KEY" {
+			return true
+		}
+	}
+	return false
+}
+
+// A DRAFT column's own features: its SOURCE column's name (after a
+// rename), and whether a rule set its type.
+const (
+	featSource      = "sourceColumn"
+	featTypeChanged = "typeChangedByRule"
+	featIdentity    = "identity"
+	featComputed    = "computed"
+	featSparse      = "sparse"
+)
+
+func lowerAll(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = pgIdent(s)
+	}
+	return out
+}
+
+func columnSource(c *dmspb.ColumnEntity) string {
+	if v, ok := c.GetCustomFeatures().AsMap()[featSource].(string); ok && v != "" {
+		return v
+	}
+	return c.GetName()
+}
+
+func typeChanged(c *dmspb.ColumnEntity) bool {
+	v, _ := c.GetCustomFeatures().AsMap()[featTypeChanged].(bool)
+	return v
+}
+
+func setFeature(c *dmspb.ColumnEntity, k string, v any) {
+	m := c.GetCustomFeatures().AsMap()
+	if m == nil {
+		m = map[string]any{}
+	}
+	m[k] = v
+	c.CustomFeatures, _ = structpb.NewStruct(m)
+}
+
+// identityOf is a SOURCE column's IDENTITY seed and increment, nil when
+// it is not one.
+func identityOf(c *dmspb.ColumnEntity) []int64 {
+	v, ok := c.GetCustomFeatures().AsMap()[featIdentity].([]any)
+	if !ok || len(v) != 2 {
+		return nil
+	}
+	a, _ := v[0].(float64)
+	b, _ := v[1].(float64)
+	return []int64{int64(a), int64(b)}
+}
+
+// fkActions are a foreign key's ON DELETE and ON UPDATE actions, as SQL
+// Server's sys.foreign_keys names them (NO_ACTION, CASCADE, SET_NULL,
+// SET_DEFAULT).
+func fkActions(k *dmspb.ConstraintEntity) string {
+	m := k.GetCustomFeatures().AsMap()
+	out := ""
+	for _, a := range []struct{ key, clause string }{{"onDelete", " ON DELETE "}, {"onUpdate", " ON UPDATE "}} {
+		v, _ := m[a.key].(string)
+		if v != "" && v != "NO_ACTION" {
+			out += a.clause + strings.ReplaceAll(v, "_", " ")
+		}
+	}
+	return out
+}

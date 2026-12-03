@@ -46,6 +46,9 @@ func (s *Server) verify(ctx context.Context, jc jobContext, fresh bool) []*dmspb
 	if _, ok := ssConfigOf(jc.job); ok {
 		return s.ssVerify(ctx, jc)
 	}
+	if jc.src.Engine == sqlServerEngine {
+		return s.hsVerify(ctx, jc)
+	}
 	srcEngine := jc.src.Engine
 	dstMySQL := jc.target.MySQL()
 	if (srcEngine == dmspb.DatabaseEngine_MYSQL) != dstMySQL || (!jc.target.CloudSQL && srcEngine != dmspb.DatabaseEngine_POSTGRESQL) {

@@ -1412,6 +1412,7 @@ type consoleInventory struct {
 	Query       string   `json:"query"`
 	AssetTypes  []string `json:"assetTypes"`
 	OrderBy     string   `json:"orderBy"`
+	ReadMask    string   `json:"readMask"`
 	PageToken   string   `json:"pageToken"`
 	Name        string   `json:"name"`
 	ContentType string   `json:"contentType"`
@@ -1502,6 +1503,7 @@ func consoleAssetRequest(ctx context.Context, project, call string, body json.Ra
 		case "asset-search":
 			set("query", inv.Query)
 			set("orderBy", inv.OrderBy)
+			set("readMask", inv.ReadMask)
 			set("pageToken", inv.PageToken)
 			set("pageSize", "100")
 			for _, t := range inv.AssetTypes {

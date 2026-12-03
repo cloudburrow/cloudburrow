@@ -30,6 +30,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
@@ -55,6 +56,9 @@ type dataMigrationService struct {
 	sql *sqladmin.Server
 	// alloy is AlloyDB, nil without it.
 	alloy *alloyDBService
+	// compute is Compute Engine (its network attachments, #2257), nil
+	// without it.
+	compute func() *compute.Server
 
 	server *grpctransport.Server
 	api    *datamigration.Server
@@ -106,6 +110,24 @@ func (s *dataMigrationService) Start(ctx context.Context) error {
 	b := &dmsBackend{cfg: s.cfg, sql: s.sql, alloy: s.alloy}
 	opts := datamigration.Options{Backend: b, CloudSQL: s.sql != nil, AlloyDB: s.alloy != nil, StaticIPs: b.staticIPs,
 		ServiceAttachment: b.serviceAttachment, ScriptEnv: b.scriptEnv}
+	if s.compute != nil {
+		// Private Service Connect interfaces (#2257 round 6): a private
+		// connection connects to the consumer's network attachment.
+		get := s.compute
+		opts.NetworkAttachment = func(link, producer, key string) (string, error) {
+			c := get()
+			if c == nil {
+				return "", errors.New("Compute Engine has not started")
+			}
+			conn, err := c.ConnectNetworkAttachment(link, producer, key, true, 1)
+			return conn.IP, err
+		}
+		opts.ReleaseNetworkAttachment = func(link, key string) {
+			if c := get(); c != nil {
+				_ = c.DisconnectNetworkAttachment(link, key)
+			}
+		}
+	}
 	api, err := datamigration.NewServer(state, opts)
 	if err != nil {
 		return err
@@ -330,8 +352,20 @@ func (b *dmsBackend) CreateCloudSQL(ctx context.Context, t datamigration.Target,
 	if n := st.GetDataDiskSizeGb().GetValue(); n > 0 {
 		settings["dataDiskSizeGb"] = strconv.FormatInt(n, 10)
 	}
-	if d := st.GetDataDiskType(); d != dmspb.CloudSqlSettings_SQL_DATA_DISK_TYPE_UNSPECIFIED {
-		settings["dataDiskType"] = d.String()
+	cache, iops, throughput, disk := datamigration.CloudSQLStorage(st)
+	if disk != "" {
+		settings["dataDiskType"] = disk
+	}
+	// The data cache and Hyperdisk Balanced provisioning (#2257 round 7),
+	// which Cloud SQL's API checks.
+	if cache != nil {
+		settings["dataCacheConfig"] = map[string]any{"dataCacheEnabled": *cache}
+	}
+	if iops > 0 {
+		settings["dataDiskProvisionedIops"] = strconv.FormatInt(iops, 10)
+	}
+	if throughput > 0 {
+		settings["dataDiskProvisionedThroughput"] = strconv.FormatInt(throughput, 10)
 	}
 	if e := st.GetEdition(); e != dmspb.CloudSqlSettings_EDITION_UNSPECIFIED {
 		settings["edition"] = e.String()

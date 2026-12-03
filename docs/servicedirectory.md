@@ -7,24 +7,28 @@ serves the API in the CLI process. Cloud DNS's Service Directory zones answer fr
 
 ## Endpoints
 
+Google serves the API at a host of its own, `servicedirectory.googleapis.com`. CloudBurrow gives it a
+port of its own too (since round 4), and the Compute Engine port keeps answering it.
+
 | What | Where |
 |---|---|
-| gRPC, v1 and v1beta1 | the Compute Engine port (`--port-compute`, default `9031`), beside the other networking APIs; its `google.cloud.location.Locations` for the `servicedirectory.googleapis.com` authority (below) |
-| JSON, v1 and v1beta1 | the Compute Engine port under `/servicedirectory/` (`/servicedirectory/v1/...`, `/servicedirectory/v1beta1/...`) |
+| gRPC and JSON, v1 and v1beta1 | its own port (`--port-servicedirectory`, default `9079`, exported as `CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT`): JSON at `/v1/...` and `/v1beta1/...`, the paths Google's host takes; gRPC Locations here are always Service Directory's |
+| gRPC, v1 and v1beta1, on the Compute Engine port | `--port-compute` (default `9031`), beside the other networking APIs; its `google.cloud.location.Locations` for the `servicedirectory.googleapis.com` authority only (below) |
+| JSON, v1 and v1beta1, on the Compute Engine port | under `/servicedirectory/` (`/servicedirectory/v1/...`, `/servicedirectory/v1beta1/...`) |
 
-- Go, gRPC: `servicedirectory.NewRegistrationClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_COMPUTE_ENDPOINT")), option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))`
+- Go, gRPC: `servicedirectory.NewRegistrationClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")), option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))`
   with `cloud.google.com/go/servicedirectory/apiv1`. `NewLookupClient` works the same way, and so
-  do the `apiv1beta1` clients.
-- Go, gRPC Locations: Network Security serves Locations on the same port, and Google tells the
-  two apart only by host. Add `option.WithGRPCDialOption(grpc.WithAuthority("servicedirectory.googleapis.com"))`
-  for Service Directory's own list. A client that reaches the port as `servicedirectory.googleapis.com`
-  sends that authority anyway.
-- Go, REST: `servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_COMPUTE_ENDPOINT")+"/servicedirectory"), option.WithoutAuthentication())`.
-- gcloud: `cloudburrow gcloud-setup` writes the `servicedirectory` override
-  (`http://HOST:PORT/servicedirectory/`, to which gcloud appends `v1/`). `gcloud service-directory`
-  can then manage `namespaces`, `services`, `endpoints` and `locations`, including resolve and the
-  IAM commands.
-- Terraform: `cloudburrow terraform` sets `service_directory_custom_endpoint`. It covers
+  do the `apiv1beta1` clients. Its Locations are Service Directory's whatever the authority.
+- Go, REST: `servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")), option.WithoutAuthentication())`.
+- On the Compute Engine port, Network Security serves gRPC Locations too, and the call's
+  `:authority` picks the API, as Google's hosts do: add
+  `option.WithGRPCDialOption(grpc.WithAuthority("servicedirectory.googleapis.com"))` there for
+  Service Directory's list. Its REST is `http://HOST:PORT/servicedirectory`.
+- gcloud: `cloudburrow gcloud-setup` writes the `servicedirectory` override at its own port
+  (`http://HOST:9079/`, to which gcloud appends `v1/`). `gcloud service-directory` can then manage
+  `namespaces`, `services`, `endpoints` and `locations`, including resolve and the IAM commands.
+- Terraform: `cloudburrow terraform` sets `service_directory_custom_endpoint` to its own port's
+  `/v1/`. It covers
   `google_service_directory_namespace`, `_service` and `_endpoint`, and their namespace and
   service IAM resources. It also covers google-beta's `google_dns_managed_zone`
   `service_directory_config`.
@@ -77,17 +81,45 @@ Directory", "Query DNS" and quotas pages, read 2026-12-01.
 - **v1beta1** reads and writes the same records as v1, and adds `create_time` and `update_time`.
   Its workloads (`.../workloads/...`) have only `getIamPolicy`, `setIamPolicy` and
   `testIamPermissions`, and no API makes one, so each answers `NOT_FOUND`.
-- **Locations** are Compute Engine's regions, with no `global`. Over JSON they are under
-  `/servicedirectory/v1/projects/P/locations`. Over gRPC, the call's `:authority` picks the API,
-  as Google's hosts do. `servicedirectory.googleapis.com` (with or without `:443`, and the
-  `.mtls.` host) gets Service Directory's list. `networksecurity.googleapis.com`, or the port's
-  own address, gets Network Security's list, which has `global` too. The Go clients of both APIs
+- **Locations** are Compute Engine's regions, with no `global`. On its own port they are
+  Service Directory's over gRPC and JSON (`/v1/projects/P/locations`), whatever the authority.
+  On the Compute Engine port, JSON's are under `/servicedirectory/v1/projects/P/locations`, and
+  over gRPC the call's `:authority` picks the API, as Google's hosts do:
+  `servicedirectory.googleapis.com` (with or without `:443`, and the `.mtls.` host) gets Service
+  Directory's list, and `networksecurity.googleapis.com`, or the port's own address, gets Network
+  Security's list, which has `global` too. The Go clients of both APIs
   send the same method, the same `name=projects/P` routing header and an `x-goog-api-client` that
   names no API (checked 2026-12-02 in `cloud.google.com/go/servicedirectory` 1.19.1 and
   `networksecurity` 0.21.1), so the host is the only thing that tells them apart.
 
-Quotas are not enforced: Google's quotas page names them but gives no numbers (re-read
-2026-12-02).
+## Quotas
+
+Google's quotas page names five quotas (re-read 2026-12-02:
+<https://docs.cloud.google.com/service-directory/quotas>). It gives no value for any of them: the
+values are on the console's Quotas page only. So each is a Cloud Quotas quota of
+`servicedirectory.googleapis.com` with no default (`-1`, unlimited, which the console's Quotas &
+System Limits shows as Unlimited), and a granted `QuotaPreference` is enforced, as on Google a
+preference sets the value enforced.
+
+| Quota ID | Google's name | Counted |
+|---|---|---|
+| `NAMESPACES-per-project-region` | Namespaces per project per region | a project's namespaces in the region, at `CreateNamespace` |
+| `SERVICES-per-namespace` | Services per namespace | the namespace's services, at `CreateService` |
+| `ENDPOINTS-per-service` | Endpoints per service | the service's endpoints, at `CreateEndpoint` |
+| `REGISTRATION-REQUESTS-per-minute-per-project-region` | Registration requests per minute per region | every `RegistrationService` call (v1 and v1beta1, IAM methods included) naming the region, per calendar minute |
+| `LOOKUP-REQUESTS-per-minute-per-project-region` | Lookup requests per minute per region | every `ResolveService` call naming the region, per calendar minute |
+
+- Each has a `region` dimension: a preference may be for one region or for every region (a
+  region's wins). A project's ID and number count as one project.
+- A call past the value is refused with `RESOURCE_EXHAUSTED`, "Quota exceeded for quota metric
+  'M' and limit 'L' of service 'servicedirectory.googleapis.com' for consumer 'project_number:N'.",
+  with an `ErrorInfo` naming the quota. Over JSON its status is HTTP 413, as the page says ("With
+  an API request, the response is HTTP status 413 Request Entity Too Large"); gRPC has no 413.
+- The quota IDs and metric names, and the message, are UNVERIFIED (re-read 2026-12-02): Google
+  publishes neither. A forwarding rule's registrations are not counted against them.
+- The limits Google publishes as part of the API are enforced since round 1 (above): 64 labels
+  of at most 63 characters, 2,000 characters of a service's annotations and 512 of an
+  endpoint's, the address's 45 characters, and the port's range.
 
 ## Forwarding rules' registrations
 
@@ -137,7 +169,10 @@ Google does not say which APIs an endpoint for Google APIs registers, the regist
 ID and port, or the automatic zone's name. CloudBurrow registers `bigquery`, `cloudkms`,
 `compute`, `container`, `iam`, `logging`, `monitoring`, `pubsub`, `run`, `secretmanager`,
 `sqladmin` and `storage`, as `default` on 443, and names the zone after the namespace
-(UNVERIFIED, re-read 2026-12-01: <https://docs.cloud.google.com/vpc/docs/about-accessing-google-apis-endpoints>).
+(UNVERIFIED, re-read 2026-12-02: <https://docs.cloud.google.com/vpc/docs/about-accessing-google-apis-endpoints>
+and configure-private-service-connect-apis, which name `storage-xyz` and `compute-xyz` and
+"other commonly used APIs in the API bundle", and records "only for a subset" of the APIs whose
+names end in `googleapis.com`).
 
 **IAM.** With `up --iam-enforcement=on`, a rule's creation and deletion also check the Service
 Directory and Cloud DNS permissions Google's pages list for the task, beside the rule's own
@@ -159,8 +194,9 @@ registered or deleted.
 - Google's pages list these permissions for the whole task, not for each call. Which are checked
   only when a namespace or zone is made, and the denial's wording, are
   UNVERIFIED (re-read 2026-12-02).
-- `servicedirectory.services.bind` is for Network Services' service bindings, which are not
-  served ([gaps.md](gaps.md#service-directory)). No forwarding rule checks it.
+- `servicedirectory.services.bind` is for Cloud Service Mesh's service bindings (Network
+  Services' `serviceBindings`), which are not served ([gaps.md](gaps.md#service-directory)): no
+  forwarding rule checks it.
 
 ## DNS
 
@@ -175,7 +211,8 @@ relative.
 
 Only endpoints with an address are answered, and annotations are never answered. Google manages the
 TTL, priority and weight, and does not publish them. CloudBurrow answers a TTL of 300, priority 0
-and weight 0 (UNVERIFIED, re-read 2026-12-01: <https://docs.cloud.google.com/service-directory/docs/query-dns>).
+and weight 0 (UNVERIFIED, re-read 2026-12-02: <https://docs.cloud.google.com/service-directory/docs/query-dns>
+and the quotas page's system limits, which say only that Service Directory manages them).
 
 The zone has these rules:
 
@@ -189,13 +226,89 @@ zone does. An endpoint added through the API is answered at once.
 Deleting the namespace leaves the zone. Its names then answer NXDOMAIN, and its
 `serviceDirectoryConfig.namespace.deletionTime` says when the namespace went.
 
+## Service Directory for GKE
+
+Service Directory for GKE (Preview at Google) registers a fleet's clusters' Kubernetes Services in
+Service Directory (#2357 round 5). It works as "Service Directory for GKE overview" and "Configure
+Service Directory for GKE" describe it (read 2026-12-02:
+<https://docs.cloud.google.com/service-directory/docs/sd-gke-overview>,
+<https://docs.cloud.google.com/service-directory/docs/configuring-sd-for-gke>).
+
+To set it up:
+
+1. Register the cluster to a fleet. Create it with `fleet.project` (`--fleet-project`, or the
+   console's **Register to the fleet of this project**), or update it with `desiredFleet`. See
+   [gkehub.md](gkehub.md).
+2. Enable the fleet's `servicedirectory` feature. Use `gcloud alpha container fleet
+   service-directory enable`, Terraform's `google_gke_hub_feature` named `servicedirectory` at
+   `global`, or `features.create` in the GKE Hub API.
+3. In each Kubernetes namespace, apply a `networking.gke.io/v1alpha1`
+   `ServiceDirectoryRegistrationPolicy` named `default`. Each entry in its `spec.resources` has:
+   - `kind: Service`;
+   - a label `selector` (an empty one selects nothing);
+   - `annotationsToSync`, the annotation keys copied to the endpoints.
+
+The feature installs the policy's CustomResourceDefinition in every member cluster. While the
+feature exists, the cluster is read every five seconds, and the selected Services are registered
+as follows:
+
+- The namespace is in the fleet project and the cluster's region, named after the Kubernetes
+  namespace. The service is named after the Kubernetes Service.
+- A ClusterIP Service gets one endpoint, at its cluster IP and service port.
+- A NodePort Service gets one endpoint for each node running a ready pod of it, at the node's
+  internal address and the node port.
+- A LoadBalancer Service gets one endpoint, at its load balancer ingress address and service port.
+- Each endpoint is named `CLUSTER-NNNNN` and has the cluster's network, in Service Directory's
+  `projects/NUMBER/locations/global/networks/NAME` form.
+- Clusters of one fleet that register the same Service each add their own endpoints to one
+  shared service.
+
+What the integration registers is read-only:
+
+- The API cannot change or delete those services and endpoints, nor add endpoints to them
+  (`FAILED_PRECONDITION`), as Google says the entities "can't be modified through the API".
+- The console draws their actions disabled.
+- A namespace holding them cannot be deleted.
+
+A Service that is unlabelled, or whose policy goes, is withdrawn. So are a cluster's Services
+when it leaves the fleet or is deleted, and every Service when the feature is disabled. A
+service made through the API under the same name is never taken over: it is reported in the
+member's state. The namespace stays.
+
+A Service Directory zone on the namespace answers pods and VMs with the Services' addresses
+([DNS](#dns)). Each member's outcome is its state in the feature (`OK`, `WARNING` naming what was
+left out, or `ERROR`).
+
+Driven by:
+
+- `TestGKEServicesRegisteredInServiceDirectory2357` (compat, gke shard);
+- `TestGcloudFleetServiceDirectory2357`;
+- `TestTerraformFleetServiceDirectoryFeature2357`;
+- `TestGKEServedClusterThroughTheBrowser` (the console's fleet registration).
+
+UNVERIFIED (re-read 2026-12-02: the two pages above give one example of each and say no more):
+
+- a headless Service's endpoints (here each ready pod's address and port);
+- a Service with several ports (here one endpoint per port);
+- the endpoint ID's number (here five digits from a hash of the address and port);
+- an ExternalName Service (not registered here);
+- whether the namespace goes with its last service (it stays here).
+
 ## Not served
 
 These are listed in [gaps.md](gaps.md#service-directory):
 
-- A gRPC Locations call to the port's own address (no `servicedirectory.googleapis.com`
-  authority) gets Network Security's list, with `global`.
-- Quotas are not enforced.
+- On the Compute Engine port, a gRPC Locations call to the port's own address (no
+  `servicedirectory.googleapis.com` authority) gets Network Security's list, with `global`. Service
+  Directory's own port answers its own.
+- No quota has a default: Google publishes none, so only a granted preference is enforced.
+- Cloud Service Mesh's service bindings (`servicedirectory.services.bind`): Network Services'
+  `serviceBindings` are not served, and Google is retiring them ("Creating new service binding
+  resources will be disabled", re-read 2026-12-02).
 - Service connectivity automation's endpoints register nothing, and a Cloud SQL instance's
   service attachment has no domain name, so its endpoints get no producer-domain zone. Google's
   pages document neither.
+- Service Directory for GKE is served for this instance's own clusters only. The GKE Hub API serves
+  memberships (made through `Cluster.fleet`) and the `servicedirectory` feature, and answers 501
+  for its other features, scopes, fleets and IAM methods ([gkehub.md](gkehub.md)). A policy's
+  `status` is not written.

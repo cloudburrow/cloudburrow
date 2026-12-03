@@ -95,7 +95,7 @@ func (a iamAnalysis) exportAssets(r *http.Request, parent string) (any, error) {
 	if err := checkContent(req.GetContentType(), s.canon, req.GetRelationshipTypes()); err != nil {
 		return nil, err
 	}
-	if j.rels, err = checkRelationships(req.GetContentType(), req.GetRelationshipTypes(), j.want); err != nil {
+	if j.rels, err = checkRelationships(req.GetContentType(), req.GetRelationshipTypes(), req.GetAssetTypes(), j.want); err != nil {
 		return nil, err
 	}
 	if t := req.GetReadTime(); t != nil {

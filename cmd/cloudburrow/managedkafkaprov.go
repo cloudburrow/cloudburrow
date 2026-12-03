@@ -153,7 +153,11 @@ func (p *managedKafkaProvisioner) Provision(ctx context.Context, spec managedkaf
 	p.ensureDNS(ctx)
 	var backends []components.Backend
 	for i := 0; i < spec.Count(); i++ {
-		backends = append(backends, p.broker(ctx, spec, i))
+		b, err := p.brokerOnDisk(ctx, spec, i)
+		if err != nil {
+			return nil, "", err
+		}
+		backends = append(backends, b)
 	}
 	if err := p.installer.InstallBackends(ctx, backends, managedKafkaReadyTimeout); err != nil {
 		return nil, "", err
@@ -177,7 +181,10 @@ func (p *managedKafkaProvisioner) Roll(ctx context.Context, spec managedkafka.Sp
 	if !p.waitCluster(ctx) {
 		return "", ctx.Err()
 	}
-	b := p.broker(ctx, spec, n)
+	b, err := p.brokerOnDisk(ctx, spec, n)
+	if err != nil {
+		return "", err
+	}
 	if err := p.installer.InstallBackends(ctx, []components.Backend{b}, managedKafkaReadyTimeout); err != nil {
 		return "", err
 	}
@@ -215,7 +222,29 @@ func (p *managedKafkaProvisioner) Remove(ctx context.Context, spec managedkafka.
 	}
 	_, err := p.installer.Kubectl(ctx, append(append([]string{"-n", p.cfg.Cluster.Namespace, "delete"}, objects...),
 		"--ignore-not-found", "--wait=false")...)
-	return err
+	if err != nil {
+		return err
+	}
+	if spec.SizedDisk {
+		for i := 0; i < spec.Count(); i++ {
+			if err := p.removeDisk(ctx, spec.BrokerName(i)); err != nil {
+				return fmt.Errorf("delete broker %d's disk: %w", i, err)
+			}
+		}
+	}
+	return nil
+}
+
+// brokerOnDisk is broker n's backend on its disk (managedkafkadisk.go),
+// mounted first.
+func (p *managedKafkaProvisioner) brokerOnDisk(ctx context.Context, spec managedkafka.Spec, n int) (components.Backend, error) {
+	b := p.broker(ctx, spec, n)
+	dir, err := p.openDisk(ctx, spec, n)
+	if err != nil {
+		return b, err
+	}
+	b.HostDataPath = dir
+	return b, nil
 }
 
 // connectImage builds the workers' image and loads it into the cluster,

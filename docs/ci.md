@@ -172,14 +172,33 @@ not fit is split:
   `-tags onnx` CLI for `localai` and `localaispeech` (`make onnx-binary`; `onnx.yml` still vets it).
   `test-binaries` compiles `compat.test` and `browser.test` (`go test -c`) and their test lists,
   and the tools container's shim and sink, which `compat.test`'s `TestMain` otherwise compiled in
-  every part with no build cache (`CLOUDBURROW_TEST_TOOLS_PREBUILT`). `TestMain` prints the time of
+  every part with no build cache (`CLOUDBURROW_TEST_TOOLS_PREBUILT`). It also builds
+  `test/tools/sdkbox`, the box the Python and Node.js suites run in (#2174). The parts and
+  `builtin-storage` pass that box to `make` as `SDKBOX`, and to its self-test as
+  `CLOUDBURROW_TEST_SDKBOX`. `TestMain` prints the time of
   each step of its setup ("compat: ..." lines) and takes that time from `-timeout`: `testing` starts
   the timeout's alarm only after `TestMain`'s setup, so a 3.7-minute setup on a slow runner (main
   run 46636109120, `gke` 4/9) had moved the part's deadline past the job's 15 minutes, and the
   job was cancelled with no stack of the test it was in.
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
+  `test-binaries` also builds `test/tools/gocage` (#2389), and every job that sources
+  `test-bin.sh` sets `GOCAGE` to it (`arm64.yml` builds its own, with an arm64 sink, in
+  `compat-binary`), so `test_bin` runs `compat.test` and `browser.test` as `gocage -mode require`:
+  in a cgroup of their own whose sockets iptables lets reach only the loopback and the private
+  ranges, every DNS query and every other connection logged by the sink and refused. Any such
+  attempt fails the step, after the binary's own result; the cage's lines ("gocage: ...") are on
+  stderr. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
+  `remote-compute-shard.sh` its walk-through browser tests through `$GOCAGE`. The go command the
+  tests run inside fetches modules through the cage's GOPROXY relay. Putting the block up and
+  taking it down takes about a second a run. The storage shard alone sets
+  `CLOUDBURROW_TEST_GOCAGE_PROBE=1`, which runs the escape probe
+  (`TestGoClientsBlockedAtTheNetworkLayer2389`, 30 s estimated). `TestCompatBinariesRunOnlyInTheCage2389`
+  (test/repo) keeps every workflow, the Makefile and `verify-local.sh` on the cage.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+  They run their suites only in their box, on an internal Docker network, never on the runner
+  (test/compat/README.md). So no job sets up Python or Node.js for them. The box builds its image
+  from the suite's committed lock, which takes about 40 to 50 s per image on a cold Docker.
   `remotehosts-binaries` compiles the remotehosts shard's stand-in tests' binaries (#2309):
   `internal/remotecompute`'s and `cmd/cloudburrow`'s (`go test -c -ldflags='-s -w'`, stripped
   for size, since `cmd/cloudburrow`'s is about 400 MB), in a job of its own so the other parts do
@@ -195,7 +214,7 @@ not fit is split:
   fetch) and `run` (`tools/osvmirror`).
   Restoring it took a median 21 to 34 s a part, and once 4m53s, which ran a `storage` part past
   15 minutes (main run 46370230558); `TestCompatGoCacheOnlyWhereGoCompiles` keeps the list
-  matched to the steps that compile Go. `setup-node` already restores no npm cache.
+  matched to the steps that compile Go.
   AlloyDB's server images are built in two jobs a PostgreSQL version (`go run
   ./tools/alloydbimages`, #2302, #2310, #2311). `alloydb-ext-images` builds each version's
   extensions image (`-stage ext`), and `alloydb-images` loads it and builds the PostGIS image over
@@ -321,7 +340,12 @@ fails, naming the pin and `spanner-emulator-publish.yml`, instead of skipping; t
 still reports. A pull request that changes the patches therefore needs the publish run and the new
 pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
 holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
-`TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome.
+`TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome. Outside
+GitHub Actions `make build` fetches the archive itself, or fails naming the fetch command (#2392,
+`make spanner-emulator`); in Actions its default is `SPANNER_EMULATOR=optional`, which embeds the
+archive the job put in place and otherwise warns and builds without it, so the `build` job's own
+fetch above, and the other workflows that run `make build` without the patched emulator, are
+unchanged (`TestMakeBuildEnsuresTheSpannerEmulator`, `TestSpannerEmulatorEnsure`).
 
 **The sample images.** The compat, browser and test/k8s suites deploy two helloworld-go images,
 pinned by digest in `test/sampleimage`. A digest spares Knative's tag resolution, but a node's
@@ -562,6 +586,28 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   the scanner 0.2, and the emulator binaries, LiteRT-LM image and ISO's files under 0.1 each. A
   branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
   `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
+
+### The kind nodes' egress block
+
+Every job that starts an instance (ci.yml's compat parts but remotehosts', functions.yml,
+arm64.yml and the Cloud SQL ephemeral, spark and dataflow nightlies) runs
+`scripts/kind-egress-block.sh start` before `up` and `check` as its last step but the uploads
+(#2390, test/compat/README.md). The nodes of the instance's kind cluster and of its Kubernetes
+Engine clusters then reach only the loopback, the private ranges and the host's gateway; every
+other attempt, and every outside DNS query, is logged and refused on the node, and an attempt at
+a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
+are in the part's `compat-log-*` artifact.
+
+Since a node pulls nothing from outside the machine, the job runs `cloudburrow prefetch` before
+`up`: it pulls the instance's images in a throwaway kind cluster, outside the block, into
+`$RUNNER_TEMP/cb`'s cache, and `up` and the restarts import them from there. The sample images
+and the workload images the tests run in a pod (`busybox:1.36`) are pulled the same way
+(`tools/sampleimage -pull-in-throwaway`) on a cache miss, now also in the parts whose instance
+serves Kubernetes Engine, and the watch imports the workload images into each Kubernetes
+Engine node as it starts. That costs each
+part the throwaway cluster's start and the export and import, on top of the pulls the node made
+before; the prefetched images are not kept in the Actions cache (the budget below has no room
+for them).
 
 ### The upgrade test
 

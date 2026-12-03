@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 )
 
 // Where the instance's compute runs (#2209): this machine's Docker, or a
@@ -55,4 +57,26 @@ func (s *Server) handleComputeReconnect(w http.ResponseWriter, r *http.Request) 
 	}
 	done(nil, "reconnected")
 	s.handleCompute(w, r)
+}
+
+// SetEmulatorBuilds attaches what reports which build each emulator `up`
+// builds an image for runs (#2392): CloudBurrow's patched build, or
+// Google's stock image when the CLI embeds none.
+func (s *Server) SetEmulatorBuilds(builds func() []emulatorbuild.Build) { s.emulatorBuilds = builds }
+
+// handleEmulatorBuilds is GET /api/instance/emulators. Like the compute
+// placement it needs no admin token: it says which images run, nothing
+// more. attached is false on a console no instance started.
+func (s *Server) handleEmulatorBuilds(w http.ResponseWriter, _ *http.Request) {
+	out := struct {
+		Attached  bool                  `json:"attached"`
+		Emulators []emulatorbuild.Build `json:"emulators"`
+	}{Emulators: []emulatorbuild.Build{}}
+	if s.emulatorBuilds != nil {
+		out.Attached = true
+		if b := s.emulatorBuilds(); b != nil {
+			out.Emulators = b
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

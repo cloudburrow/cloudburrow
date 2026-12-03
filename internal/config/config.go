@@ -451,6 +451,13 @@ type Endpoints struct {
 	// itself, dns.googleapis.com, is on the Compute Engine port, beside
 	// the other networking APIs. Bound only with Compute Engine served.
 	CloudDNS int `json:"cloudDNS"`
+	// ServiceDirectory is the host port of Service Directory
+	// (servicedirectory.googleapis.com, #2357 round 4): gRPC and JSON on
+	// one port, v1 and v1beta1, as Google serves it at a host of its own.
+	// Served with Compute Engine, whose port also answers it (JSON under
+	// /servicedirectory/, gRPC by its servicedirectory.googleapis.com
+	// authority).
+	ServiceDirectory int `json:"serviceDirectory"`
 	// Dataform is the host port of Dataform (dataform.googleapis.com,
 	// #2105): gRPC and JSON on one port.
 	Dataform int `json:"dataform"`
@@ -583,6 +590,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"workflows", &e.Workflows},
 		{"parametermanager", &e.ParameterManager},
 		{"clouddns", &e.CloudDNS},
+		{"servicedirectory", &e.ServiceDirectory},
 		{"dataform", &e.Dataform},
 		{"dataproc", &e.Dataproc},
 		{"apphub", &e.AppHub},
@@ -906,9 +914,10 @@ type Config struct {
 	// listener (the server-side proxy, #2191) binds, and whose host
 	// GetConnectionInfo reports as the instances' address. Empty means
 	// bindAddress:5433, the port the connectors dial, or, when the
-	// instance has a port range (ListenerRange), a port from it (#2376),
-	// which only a dialer that redirects reaches
-	// (CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT).
+	// instance has a port range (ListenerRange), a port from it (#2376):
+	// with a PortBase and no PortRange, PortBase+85 when the range has it
+	// free (AlloyDBConnectorAddr, #2386). Any other port only a dialer
+	// that redirects reaches (CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT).
 	AlloyDBConnector string `json:"alloydbConnector,omitempty"`
 
 	// Compute is where the instance's Docker runs (#2209): empty for this
@@ -1278,6 +1287,10 @@ func Default() Config {
 			// instance at base+100 would be. Pods still reach the
 			// brokers' names at 9192.
 			ManagedKafkaMTLS: 9093,
+			// Service Directory (#2357 round 4): 9078 is Managed Kafka's
+			// (#2358), and 9079 is free on main and every open branch
+			// (2026-12-02).
+			ServiceDirectory: 9079,
 			// The Spark procedure runner (#2104): the next free port after
 			// App Hub's 9048.
 			Spark: 9049,
@@ -1468,6 +1481,31 @@ func (c Config) CloudSQLConnectorAddr() string {
 		return c.CloudSQLConnector
 	}
 	return net.JoinHostPort(c.BindAddress, strconv.Itoa(DefaultCloudSQLConnectorPort))
+}
+
+// DefaultAlloyDBConnectorPort is the port the AlloyDB connectors dial:
+// serverProxyPort in cloud.google.com/go/alloydbconn, and the same
+// constant in the Java and Python connectors and the Auth Proxy.
+const DefaultAlloyDBConnectorPort = 5433
+
+// AlloyDBConnectorPortOffset is the AlloyDB connectors' listener's place
+// in a PortBase layout: PortBase+85, a port no default endpoint takes.
+const AlloyDBConnectorPortOffset = 85
+
+// AlloyDBConnectorAddr is the address the AlloyDB connectors' listener
+// binds: AlloyDBConnector; or bindAddress at port 5433, the connectors'
+// own, with the default layout, as every fixed default is at the default
+// base; or, with another PortBase, at PortBase+85, so a second instance's
+// listener moves with the rest of its ports.
+func (c Config) AlloyDBConnectorAddr() string {
+	if c.AlloyDBConnector != "" {
+		return c.AlloyDBConnector
+	}
+	port := DefaultAlloyDBConnectorPort
+	if c.PortBase != 0 && c.PortBase != DefaultPortBase {
+		port = c.PortBase + AlloyDBConnectorPortOffset
+	}
+	return net.JoinHostPort(c.BindAddress, strconv.Itoa(port))
 }
 
 // IsLoopback reports whether BindAddress is a loopback address.

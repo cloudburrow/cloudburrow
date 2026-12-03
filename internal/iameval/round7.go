@@ -144,7 +144,8 @@ func computeDeny(permission, resource string) error {
 // firewall patch's compute.networks.updatePolicy, natIP's
 // compute.addresses.use and an INTERNAL address's createInternal are the
 // thirteenth round's (cmd/cloudburrow/iamenforce13.go).
-// VM instances, disks, snapshots and subnetworks keep their own allow
+// VM instances, disks, snapshots, subnetworks and firewall policies
+// (hierarchical, global and regional, #2359) keep their own allow
 // policies (#2112; a subnet's is Shared VPC's Individual subnets, #2140;
 // internal/service/compute/iam.go), which apply beside
 // the project's and its ancestors'; nothing else served keeps one. Their
@@ -157,14 +158,15 @@ var Compute = &Service{
 	Name: "compute.googleapis.com",
 	Deny: computeDeny,
 	Types: map[string]string{"instances": "compute.googleapis.com/Instance", "disks": "compute.googleapis.com/Disk",
-		"snapshots": "compute.googleapis.com/Snapshot", "subnetworks": "compute.googleapis.com/Subnetwork"},
-	PolicyCollections: []string{"instances", "disks", "snapshots", "subnetworks"},
+		"snapshots": "compute.googleapis.com/Snapshot", "subnetworks": "compute.googleapis.com/Subnetwork",
+		"firewallPolicies": "compute.googleapis.com/FirewallPolicy"},
+	PolicyCollections: []string{"instances", "disks", "snapshots", "subnetworks", "firewallPolicies"},
 }
 
 // ComputeIAMTest is the resource a Compute testIamPermissions call names
-// (an instance's, disk's, snapshot's or subnetwork's), "" for any other
-// path.
-var ComputeIAMTest = regexp.MustCompile(`^/compute/v1/(projects/[^/]+/(?:zones/[^/]+/(?:instances|disks)|global/snapshots|regions/[^/]+/(?:subnetworks|disks))/[^/]+)/testIamPermissions$`)
+// (an instance's, disk's, snapshot's, subnetwork's or firewall policy's),
+// "" for any other path.
+var ComputeIAMTest = regexp.MustCompile(`^/compute/v1/(projects/[^/]+/(?:zones/[^/]+/(?:instances|disks)|global/(?:snapshots|firewallPolicies)|regions/[^/]+/(?:subnetworks|disks|firewallPolicies))/[^/]+|locations/global/firewallPolicies/[^/]+)/testIamPermissions$`)
 
 // ComputeJSON are Compute's served methods by path, under /compute/v1/:
 // the group each pattern captures is the resource checked, the project
@@ -210,15 +212,19 @@ var ComputeJSON = func() []JSONMethod {
 	// Network firewall policies (#2359): global ones are
 	// compute.firewallPolicies.*, regional ones
 	// compute.regionFirewallPolicies.* (the IAM permissions reference); a
-	// rule's or association's change updates the policy. Hierarchical
-	// policies (locations/global/firewallPolicies) are not checked here
-	// (docs/gaps.md).
+	// rule's change updates the policy, an association's uses it (and
+	// sets the network's, cmd/cloudburrow's computeFirewallPolicyChecks),
+	// as the methods' pages name them (re-read 2026-12-02). Hierarchical
+	// policies (locations/global/firewallPolicies), whose methods name
+	// their parent in the query, are ComputeHierarchicalPolicyChecks'.
 	add("GET", `(`+p+`)`+region+`/firewallPolicies/getEffectiveFirewalls`, "compute.networks.getRegionEffectiveFirewalls")
 	for scope, kind := range map[string]string{global: "firewallPolicies", region: "regionFirewallPolicies"} {
 		verbs := map[string]string{"PATCH": "compute." + kind + ".update"}
-		for _, v := range []string{"addRule", "patchRule", "removeRule", "addAssociation", "removeAssociation", "patchAssociation", "cloneRules"} {
+		for _, v := range []string{"addRule", "patchRule", "removeRule", "patchAssociation", "cloneRules"} {
 			verbs[v] = "compute." + kind + ".update"
 		}
+		verbs["addAssociation"] = "compute." + kind + ".use"
+		verbs["removeAssociation"] = "compute." + kind + ".use"
 		coll(scope, "firewallPolicies", kind, false, verbs)
 		one := `(` + p + scope + `/firewallPolicies/[^/]+)`
 		add("GET", one+`/getRule`, "compute."+kind+".get")
@@ -251,6 +257,8 @@ var ComputeJSON = func() []JSONMethod {
 	coll(global, "forwardingRules", "globalForwardingRules", false, map[string]string{"setLabels": "compute.globalForwardingRules.setLabels"})
 	coll(region, "forwardingRules", "forwardingRules", true, map[string]string{"setLabels": "compute.forwardingRules.setLabels"})
 	coll(region, "serviceAttachments", "serviceAttachments", true, map[string]string{"PATCH": "compute.serviceAttachments.update"})
+	// Network attachments (#2257).
+	coll(region, "networkAttachments", "networkAttachments", true, map[string]string{"PATCH": "compute.networkAttachments.update"})
 	instanceVerbs := map[string]string{}
 	for _, v := range []string{"attachDisk", "detachDisk", "reset", "resume", "setDeletionProtection", "setLabels", "setMachineType",
 		"setMetadata", "setTags", "start", "stop", "suspend"} {
@@ -510,4 +518,87 @@ func (e *Enforcer) HoldsAny(ctx context.Context, svc *Service, bearer string, pe
 		}
 	}
 	return false, nil
+}
+
+// ComputeHierarchicalPolicyPath is a hierarchical firewall policy method's
+// path: the collection (insert, list, listAssociations) or one policy and
+// its verb.
+var ComputeHierarchicalPolicyPath = regexp.MustCompile(`^/compute/v1/locations/global/firewallPolicies(?:/([^/]+)(?:/([^/]+))?)?$`)
+
+// ComputeHierarchicalPolicyCheck is one check of a hierarchical firewall
+// policy's method: permission on resource.
+type ComputeHierarchicalPolicyCheck struct{ Permission, Resource string }
+
+// ComputeHierarchicalPolicyChecks are the checks of a call of a
+// hierarchical firewall policy's method (firewallPolicies reference,
+// re-read 2026-12-02), by its HTTP method, the policy and verb its path
+// names (ComputeHierarchicalPolicyPath) and its query and body fields:
+//
+//   - insert: compute.firewallPolicies.create on parentId; list:
+//     compute.firewallPolicies.list on parentId;
+//   - listAssociations: compute.organizations.listAssociations and
+//     compute.organizations.setFirewallPolicy on targetResource;
+//   - get, getRule, getAssociation: compute.firewallPolicies.get;
+//     delete: .delete; patch: .get and .update; addRule, patchRule,
+//     removeRule: .update;
+//   - cloneRules: compute.firewallPolicies.copyRules on the policy and
+//     .get on sourceFirewallPolicy;
+//   - addAssociation, removeAssociation: compute.firewallPolicies.use on
+//     the policy and compute.organizations.setFirewallPolicy on the
+//     association's attachmentTarget (target, the body's for an add and
+//     the association's own for a removal);
+//   - move: compute.firewallPolicies.move on the policy and .create on
+//     parentId;
+//   - getIamPolicy, setIamPolicy: .getIamPolicy and .setIamPolicy;
+//     testIamPermissions answers what the caller holds.
+//
+// ok is false for a path it does not check.
+func ComputeHierarchicalPolicyChecks(method, id, verb string, q func(string) string, target string) (checks []ComputeHierarchicalPolicyCheck, ok bool) {
+	rel := "locations/global/firewallPolicies/" + id
+	c := func(perm, res string) {
+		if res != "" {
+			checks = append(checks, ComputeHierarchicalPolicyCheck{perm, res})
+		}
+	}
+	switch {
+	case id == "" && method == "POST":
+		c("compute.firewallPolicies.create", q("parentId"))
+	case id == "" && method == "GET":
+		c("compute.firewallPolicies.list", q("parentId"))
+	case id == "listAssociations" && verb == "" && method == "GET":
+		c("compute.organizations.listAssociations", q("targetResource"))
+		c("compute.organizations.setFirewallPolicy", q("targetResource"))
+	case verb == "" && method == "GET", verb == "getRule", verb == "getAssociation":
+		c("compute.firewallPolicies.get", rel)
+	case verb == "" && method == "DELETE":
+		c("compute.firewallPolicies.delete", rel)
+	case verb == "" && method == "PATCH":
+		c("compute.firewallPolicies.get", rel)
+		c("compute.firewallPolicies.update", rel)
+	case verb == "addRule", verb == "patchRule", verb == "removeRule":
+		c("compute.firewallPolicies.update", rel)
+	case verb == "cloneRules":
+		c("compute.firewallPolicies.copyRules", rel)
+		if src := q("sourceFirewallPolicy"); src != "" {
+			if i := strings.Index(src, "locations/global/firewallPolicies/"); i >= 0 {
+				src = src[i:]
+			} else {
+				src = "locations/global/firewallPolicies/" + src
+			}
+			c("compute.firewallPolicies.get", src)
+		}
+	case verb == "addAssociation", verb == "removeAssociation":
+		c("compute.firewallPolicies.use", rel)
+		c("compute.organizations.setFirewallPolicy", target)
+	case verb == "move":
+		c("compute.firewallPolicies.move", rel)
+		c("compute.firewallPolicies.create", q("parentId"))
+	case verb == "getIamPolicy":
+		c("compute.firewallPolicies.getIamPolicy", rel)
+	case verb == "setIamPolicy":
+		c("compute.firewallPolicies.setIamPolicy", rel)
+	default:
+		return nil, false
+	}
+	return checks, true
 }

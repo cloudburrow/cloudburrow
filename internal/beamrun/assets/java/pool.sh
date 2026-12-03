@@ -19,9 +19,18 @@ if [ -f /cb/tls/ca.pem ]; then
   keytool -importcert -noprompt -alias cloudburrow-dataflow -file /cb/tls/ca.pem \
     -keystore /tmp/cb-trust.jks -storepass changeit >/dev/null 2>&1
   TRUST="-Djavax.net.ssl.trustStore=/tmp/cb-trust.jks -Djavax.net.ssl.trustStorePassword=changeit"
+  # google-api-client's GoogleUtils trusts only its own google.p12, a
+  # classpath resource, whatever the JVM's trust store: Cloud Storage's
+  # Hadoop connector (an Iceberg Hadoop catalog's gs:// warehouse, #2256)
+  # dials storage.googleapis.com with it. The one first on the classpath
+  # holds the JDK's roots and the job's CA (its password GoogleUtils').
+  mkdir -p /tmp/cbtrust/com/google/api/client/googleapis
+  keytool -importkeystore -noprompt -srckeystore /tmp/cb-trust.jks -srcstorepass changeit \
+    -destkeystore /tmp/cbtrust/com/google/api/client/googleapis/google.p12 -deststoretype PKCS12 \
+    -deststorepass notasecret >/dev/null 2>&1
 fi
 PIPELINE_OPTIONS="$(cat /cb/java/options.json)"
 export PIPELINE_OPTIONS
 # shellcheck disable=SC2086
 exec java -Xmx2g -XX:+UseParallelGC $TRUST -javaagent:/opt/apache/beam/jars/open-module-agent.jar \
-  -cp "/opt/apache/beam/jars/*:/tmp/cbcred:/cb/java/jars/*" CbWorkerService
+  -cp "/tmp/cbtrust:/opt/apache/beam/jars/*:/tmp/cbcred:/cb/java/jars/*" CbWorkerService

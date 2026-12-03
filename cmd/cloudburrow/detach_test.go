@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(hermeticMain(m)) // never this machine's Docker (#2397)
 }
 
 // slowComponent stands in for the cluster: it becomes ready after a delay, or
@@ -87,7 +87,7 @@ func fakeUp(args []string, delay string) int {
 		_ = coord.Stop(context.Background())
 		return 1
 	}
-	_ = runtime.Publish(map[string]string{"storage": "127.0.0.1:41999", "control": control.Addr()}, nil)
+	_ = runtime.Publish(map[string]string{"storage": "127.0.0.1:41999", "control": control.Addr()}, nil, nil)
 	fmt.Println("press Ctrl-C to stop")
 	<-ctx.Done()
 	_ = coord.Stop(context.Background())

@@ -79,6 +79,14 @@ func (s *Server) checkJob(project, location string, j *dmspb.MigrationJob) error
 			return apierror.InvalidArgument("connection profile %s must be in projects/%s/locations/%s", n, project, location)
 		}
 	}
+	if _, ok := hsSource(src); ok || j.GetConversionWorkspace().GetName() != "" || has(j, "sqlserver_to_postgres_config") {
+		// A heterogeneous migration through a conversion workspace (#2257
+		// round 7, hetero.go): from SQL Server; Oracle's is not run.
+		if src.GetOracle() != nil {
+			return unimplemented("a migration from Oracle", "an Oracle source needs an Oracle server, which runs only under a licence someone must accept (docs/gaps.md)")
+		}
+		return s.checkHeteroJob(project, location, j, src, dst)
+	}
 	if _, ok := sqlServerOf(src); ok || has(j, "sqlserver_homogeneous_migration_job_config") {
 		// A SQL Server migration from backup files (#2257, sqlserver.go).
 		return s.checkSQLServerJob(j, src, dst)
@@ -96,11 +104,8 @@ func (s *Server) checkJob(project, location string, j *dmspb.MigrationJob) error
 		return apierror.InvalidArgument("the destination %s was created as a replica of %s, not of the job's source %s",
 			j.GetDestination(), c.GetSettings().GetSourceId(), j.GetSource())
 	}
-	if j.GetConversionWorkspace().GetName() != "" || j.GetFilter() != "" {
-		// A conversion workspace (served since #2257) migrates a
-		// heterogeneous source, Oracle or SQL Server, which is not run.
-		return unimplemented("migration_job.conversion_workspace and filter",
-			"a conversion workspace's migration job is a heterogeneous migration from Oracle or SQL Server, whose sources are not run (docs/gaps.md)")
+	if j.GetFilter() != "" {
+		return apierror.InvalidArgument("migration_job.filter selects a conversion workspace's entities: it is a heterogeneous migration's")
 	}
 	if err := checkDump(j, src.GetMysql() != nil); err != nil {
 		return err
@@ -259,7 +264,9 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 			next.PerformanceConfig = in.GetPerformanceConfig()
 		case "type", "source", "destination", "static_ip_connectivity", "staticIpConnectivity",
 			"vpc_peering_connectivity", "vpcPeeringConnectivity", "reverse_ssh_connectivity", "reverseSshConnectivity",
-			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig", "dump_type", "dumpType":
+			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig", "dump_type", "dumpType",
+			"conversion_workspace", "conversionWorkspace", "filter", "sqlserver_to_postgres_config", "sqlserverToPostgresConfig",
+			"cmek_key_name", "cmekKeyName":
 			if !editable {
 				return nil, failedPrecondition("migration job %s is %s: %s can be changed before it starts", cur.GetName(), cur.State, p)
 			}
@@ -278,6 +285,14 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 				copyOverlay(next, in, "objects_config")
 			case "dump_type", "dumpType":
 				copyOverlay(next, in, "dump_type")
+			case "conversion_workspace", "conversionWorkspace":
+				next.ConversionWorkspace = in.GetConversionWorkspace()
+			case "filter":
+				next.Filter = in.GetFilter()
+			case "sqlserver_to_postgres_config", "sqlserverToPostgresConfig":
+				copyOverlay(next, in, "sqlserver_to_postgres_config")
+			case "cmek_key_name", "cmekKeyName":
+				next.CmekKeyName = in.GetCmekKeyName()
 			default:
 				next.Connectivity = in.GetConnectivity()
 			}
@@ -507,6 +522,9 @@ func (s *Server) begin(ctx context.Context, jc jobContext, skip bool) (dmspb.Mig
 	if _, ok := ssConfigOf(jc.job); ok {
 		return s.ssBegin(ctx, jc, skip)
 	}
+	if jc.src.Engine == sqlServerEngine {
+		return s.hsBegin(ctx, jc, skip)
+	}
 	if jc.target.Existing && !jc.demoted {
 		// The console demotes before it starts; a job started without it
 		// has a destination that replicates from nothing (UNVERIFIED: the
@@ -687,9 +705,11 @@ func (s *Server) StopMigrationJob(_ context.Context, req *dmspb.StopMigrationJob
 	}
 	return s.transition(req.GetName(), "stop", []dmspb.MigrationJob_State{dmspb.MigrationJob_RUNNING}, dmspb.MigrationJob_STOPPING, 0,
 		func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
-			if _, ok := ssConfigOf(jc.job); ok {
+			if _, ok := ssConfigOf(jc.job); ok || jc.src.Engine == sqlServerEngine {
 				// A SQL Server job's restores stop; resume picks them up
-				// where they were (#2257).
+				// where they were (#2257). A heterogeneous job's runner
+				// stops; resumed in its CDC phase, it replicates again from
+				// its last LSN (round 7).
 				s.stopRunner(jc.name)
 				return dmspb.MigrationJob_STOPPED, phase, nil
 			}
@@ -724,6 +744,14 @@ func (s *Server) ResumeMigrationJob(_ context.Context, req *dmspb.ResumeMigratio
 			func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
 				s.ssRun(jc)
 				return dmspb.MigrationJob_RUNNING, phase, nil
+			})
+	}
+	if err == nil && s.isHeteroJob(j) && j.State == dmspb.MigrationJob_STOPPED && j.Phase == dmspb.MigrationJob_CDC {
+		s.mu.Unlock()
+		return s.transition(req.GetName(), "resume", []dmspb.MigrationJob_State{dmspb.MigrationJob_STOPPED}, dmspb.MigrationJob_RESUMING, 0,
+			func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
+				s.hsRun(jc, false)
+				return dmspb.MigrationJob_RUNNING, dmspb.MigrationJob_CDC, nil
 			})
 	}
 	if err == nil && j.State == dmspb.MigrationJob_STOPPED && j.Phase != dmspb.MigrationJob_CDC {
@@ -774,6 +802,10 @@ func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrat
 		s.mu.Unlock()
 		return s.ssPromote(req.GetName(), filter, partial)
 	}
+	hetero := err == nil && s.isHeteroJob(j)
+	if err == nil && partial && hetero {
+		err = apierror.InvalidArgument("objects_filter: a heterogeneous migration job migrates one database, promoted with the job")
+	}
 	if err == nil && partial {
 		err = s.checkFilterTarget(j, "promote")
 	}
@@ -794,6 +826,19 @@ func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrat
 	allowed := []dmspb.MigrationJob_State{dmspb.MigrationJob_RUNNING, dmspb.MigrationJob_STOPPED, dmspb.MigrationJob_FAILED}
 	return s.transition(req.GetName(), "promote", allowed, dmspb.MigrationJob_RUNNING, dmspb.MigrationJob_PROMOTE_IN_PROGRESS,
 		func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
+			if hetero {
+				// A heterogeneous job stops replicating; the destination
+				// was never a replica (#2257 round 7).
+				if err := s.hsPromote(ctx, jc); err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
+				}
+				s.mu.Lock()
+				if cur := s.jobs[jc.name]; cur != nil {
+					cur.EndTime = ts(s.now())
+				}
+				s.mu.Unlock()
+				return dmspb.MigrationJob_COMPLETED, dmspb.MigrationJob_PHASE_UNSPECIFIED, nil
+			}
 			dbs, err := s.migrating(ctx, jc)
 			if err != nil {
 				return dmspb.MigrationJob_FAILED, 0, err
@@ -881,9 +926,13 @@ func (s *Server) RestartMigrationJob(_ context.Context, req *dmspb.RestartMigrat
 	s.mu.Lock()
 	j, err := s.jobLocked(req.GetName())
 	isSS := err == nil && s.isSQLServerJob(j)
+	hetero := err == nil && s.isHeteroJob(j)
 	s.mu.Unlock()
 	if isSS {
 		return s.ssRestart(req.GetName(), filter, partial, boolField(req, "restart_failed_objects"), skip)
+	}
+	if hetero && partial {
+		return nil, apierror.InvalidArgument("objects_filter: a heterogeneous migration job migrates one database, restarted with the job")
 	}
 	if partial {
 		s.mu.Lock()
@@ -927,6 +976,10 @@ func (s *Server) RestartMigrationJob(_ context.Context, req *dmspb.RestartMigrat
 				return s.begin(ctx, jc, skip)
 			}
 			s.stopRunner(jc.name)
+			if hetero {
+				// The full dump empties each table it copies again.
+				return s.begin(ctx, jc, skip)
+			}
 			// "It resets the destination and restarts from scratch."
 			if err := s.resetTarget(ctx, jc); err != nil {
 				return dmspb.MigrationJob_FAILED, 0, err
@@ -1014,7 +1067,7 @@ func (s *Server) DeleteMigrationJob(_ context.Context, req *dmspb.DeleteMigratio
 		// replica still (#2257).
 		replicating = replicating || s.demoted[name] && j.State != dmspb.MigrationJob_COMPLETED
 	}
-	isSS := s.isSQLServerJob(j)
+	isSS := s.isSQLServerJob(j) || s.isHeteroJob(j)
 	j.State = dmspb.MigrationJob_DELETING
 	op, err := s.startOp(parentOf(name), "delete", name, req.GetRequestId())
 	if err != nil {
@@ -1089,10 +1142,14 @@ func (s *Server) GenerateTcpProxyScript(context.Context, *dmspb.GenerateTcpProxy
 // restarted.
 func (s *Server) Resume() {
 	s.mu.Lock()
-	var copying, ssJobs []jobContext
+	var copying, ssJobs, hsJobs []jobContext
 	for _, k := range sortedKeys(s.jobs, "") {
 		j := s.jobs[k]
 		switch {
+		case j.State == dmspb.MigrationJob_RUNNING && s.isHeteroJob(j):
+			if jc, err := s.contextLocked(j); err == nil {
+				hsJobs = append(hsJobs, jc)
+			}
 		case j.State == dmspb.MigrationJob_RUNNING && s.isSQLServerJob(j):
 			if jc, err := s.contextLocked(j); err == nil {
 				ssJobs = append(ssJobs, jc)
@@ -1116,6 +1173,11 @@ func (s *Server) Resume() {
 	for _, jc := range ssJobs {
 		// A SQL Server job's restores go on where they were (#2257).
 		s.ssRun(jc)
+	}
+	for _, jc := range hsJobs {
+		// A heterogeneous job copies again, or replicates from its LSN
+		// (#2257 round 7).
+		s.hsRun(jc, jc.job.GetPhase() == dmspb.MigrationJob_FULL_DUMP)
 	}
 	for _, jc := range copying {
 		jc := jc

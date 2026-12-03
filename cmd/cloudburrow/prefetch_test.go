@@ -209,11 +209,11 @@ func TestOfflinePlanIncludesTheTerminalImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := offlinePlan(context.Background(), cfg, prefetch.ExecRunner{}).Terminal; got != terminal.Image {
+	if got := offlinePlan(context.Background(), cfg, fixedArchRunner("arm64")).Terminal; got != terminal.Image {
 		t.Errorf("plan.Terminal = %q, want %q", got, terminal.Image)
 	}
 	cfg.Endpoints.Console = -1
-	if got := offlinePlan(context.Background(), cfg, prefetch.ExecRunner{}).Terminal; got != "" {
+	if got := offlinePlan(context.Background(), cfg, fixedArchRunner("arm64")).Terminal; got != "" {
 		t.Errorf("with no console, plan.Terminal = %q", got)
 	}
 }

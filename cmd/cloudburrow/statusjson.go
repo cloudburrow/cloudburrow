@@ -15,6 +15,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hooks"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
@@ -84,6 +85,11 @@ type statusReport struct {
 	// how (#2316): for every new cluster at `up`, and per cluster whose
 	// servers have oracle_fdw.
 	OracleTerms *oracleTermsStatus `json:"alloydb_oracle_instant_client_terms,omitempty"`
+	// Emulators are the builds of the emulators CloudBurrow builds images
+	// for that the running instance runs (#2392): build "patched", or
+	// "stock" (Google's image) with the missing archive and the command
+	// that fetches it. A new field, which keeps the schema version.
+	Emulators []emulatorbuild.Build `json:"emulators,omitempty"`
 }
 
 type statusCluster struct {
@@ -213,6 +219,7 @@ func buildStatusReport(cfg config.Config, live *liveState, clusterState, kuberne
 			r.ConsoleURL = "http://" + a
 		}
 		r.Hooks = live.info.Hooks
+		r.Emulators = live.info.Emulators
 		code, r.State = statusExitNotReady, "starting"
 		if rd := live.readiness; rd != nil {
 			ready, r.Components, r.Error = rd.Components, rd.Components, rd.Error

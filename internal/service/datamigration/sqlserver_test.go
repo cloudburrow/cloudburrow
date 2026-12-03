@@ -173,7 +173,8 @@ func TestSQLServerProfilesAndJobChecks(t *testing.T) {
 	}{
 		{"no bucket", `{"role":"SOURCE","sqlserver":{"backups":{}}}`, 400},
 		{"backups and host", `{"sqlserver":{"host":"10.0.0.1","port":1433,"backups":{"gcsBucket":"b"}}}`, 400},
-		{"a source at a host", `{"role":"SOURCE","sqlserver":{"host":"10.0.0.1","port":1433,"username":"sa","password":"x"}}`, 501},
+		// A heterogeneous source at a host names its database (round 7).
+		{"a source at a host without its database", `{"role":"SOURCE","sqlserver":{"host":"10.0.0.1","port":1433,"username":"sa","password":"x"}}`, 400},
 		{"a Cloud SQL source", `{"role":"SOURCE","sqlserver":{"cloudSqlId":"mssql","backups":{"gcsBucket":"b"}}}`, 501},
 		{"backups of a destination", `{"role":"DESTINATION","sqlserver":{"backups":{"gcsBucket":"b"}}}`, 400},
 		{"a PostgreSQL instance", `{"role":"DESTINATION","sqlserver":{"cloudSqlId":"pg","username":"sqlserver","password":"pw"}}`, 400},

@@ -206,6 +206,8 @@ func (s *Instances) takeBackup(ctx context.Context, name, database string, versi
 		State: databasepb.Backup_READY, DatabaseDialect: snap.dialect,
 		MaxExpireTime:   timestamppb.New(read.AsTime().Add(maxBackupLife)),
 		BackupSchedules: schedules, OldestVersionTime: read,
+		// the partitions its placements use (placements2346c.go)
+		InstancePartitions: backupPartitions(database[:strings.Index(database, "/databases/")], snap.ddl),
 	}
 	setBackupEncryption(b, sealed)
 	stored := &backup{pb: b, snap: snap, sealed: sealed}
@@ -269,6 +271,11 @@ func (d databases) CopyBackup(ctx context.Context, req *databasepb.CopyBackupReq
 	}
 	if err := s.checkExpire("CopyBackup", req.GetExpireTime(), src.GetMaxExpireTime().AsTime()); err != nil {
 		return nil, err
+	}
+	// "You can't create incremental backups or copy the backup" of a
+	// geo-partitioned database (placements2346.go).
+	if snap, err := s.openSnapshot(ctx, "CopyBackup", req.GetSourceBackup(), srcBackup); err == nil && snap != nil && len(placementsFromDDL(snap.ddl)) > 0 {
+		return nil, geoPartitionedBackup("CopyBackup", "copying a backup", src.GetDatabase())
 	}
 	start := s.now()
 	name := req.GetParent() + "/backups/" + req.GetBackupId()
@@ -516,6 +523,10 @@ func (d databases) RestoreDatabase(ctx context.Context, req *databasepb.RestoreD
 	if err := s.checkKeyLocations(ctx, "RestoreDatabase", req.GetParent(), keys); err != nil {
 		return nil, err
 	}
+	// the backup's instance partitions (placements2346c.go)
+	if err := s.checkRestorePartitions(ctx, req.GetParent(), b); err != nil {
+		return nil, err
+	}
 	record, err := s.databaseKeyRecord(ctx, "RestoreDatabase", name, keys)
 	if err != nil {
 		return nil, err
@@ -559,8 +570,10 @@ func (s *Instances) snapshot(ctx context.Context, database string, version *time
 	if err != nil {
 		return nil, nil, err
 	}
-	// the optimizer options too (optimizer2369.go), which restore runs
-	stmts := optimizerDDL(database, db.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL, s.optimizerOf(database, false), ddl.GetStatements())
+	// the optimizer options too (optimizer2369.go), which restore runs,
+	// and the placements' read_lease_regions (placements2346c.go)
+	dbPG := db.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL
+	stmts := optimizerDDL(database, dbPG, s.optimizerOf(database, false), s.withLeases(database, dbPG, ddl.GetStatements()))
 	snap := &snapshot{dialect: db.GetDatabaseDialect(), ddl: append(stmts, s.roleDDL(database)...)}
 	if snap.dialect == databasepb.DatabaseDialect_DATABASE_DIALECT_UNSPECIFIED {
 		snap.dialect = databasepb.DatabaseDialect_GOOGLE_STANDARD_SQL
@@ -604,9 +617,15 @@ func (s *Instances) snapshot(ctx context.Context, database string, version *time
 	}
 	byTable := map[string]*tableRows{}
 	var order []string
+	// the root placement table's rows are Spanner's: a restore's schema
+	// makes them again (placements2346c.go)
+	root := rootPlacementTableOf(snap.ddl)
 	for _, r := range cols.GetRows() {
 		v := r.GetValues()
 		schema, table, col := v[0].GetStringValue(), v[1].GetStringValue(), v[2].GetStringValue()
+		if root != "" && (schema == "" || schema == "public") && table == root {
+			continue
+		}
 		name := table
 		if schema != "" && schema != "public" {
 			name = schema + "." + table
@@ -701,6 +720,8 @@ func (s *Instances) restore(ctx context.Context, instance, id string, snap *snap
 		s.optimizers[name] = o
 		s.mu.Unlock()
 	}
+	// the placements' read_lease_regions are the front's (placements2346.go)
+	ddl, leases := takeLeases(ddl)
 	if len(ddl) > 0 {
 		op, err := s.emuDB.UpdateDatabaseDdl(ctx, &databasepb.UpdateDatabaseDdlRequest{Database: name, Statements: ddl})
 		if err != nil {
@@ -710,6 +731,7 @@ func (s *Instances) restore(ctx context.Context, instance, id string, snap *snap
 			return s.undoRestore(ctx, name, err)
 		}
 		s.trackRoles(name, ddl, pg)
+		s.keepLeases(ctx, name, leases, ddl)
 	}
 	sess, err := s.data.CreateSession(ctx, &spannerpb.CreateSessionRequest{Database: name})
 	if err != nil {
@@ -754,6 +776,9 @@ func (s *Instances) restore(ctx context.Context, instance, id string, snap *snap
 func (s *Instances) undoRestore(ctx context.Context, name string, err error) error {
 	_, _ = s.emuDB.DropDatabase(context.WithoutCancel(ctx), &databasepb.DropDatabaseRequest{Database: name})
 	s.dropRoles(name)
+	s.mu.Lock()
+	s.dropLeasesLocked(name)
+	s.mu.Unlock()
 	return status.Errorf(status.Code(err), "restoring %s: %v", name, status.Convert(err).Message())
 }
 

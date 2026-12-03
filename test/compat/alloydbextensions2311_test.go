@@ -73,26 +73,47 @@ func alloyDB2311Want(version alloydbpb.DatabaseVersion) map[string]string {
 // works; wal2json and decoderbufs decode a logical slot's changes; a
 // user the API made with alloydbsuperuser creates an extension only
 // PostgreSQL's superuser may otherwise, and LOADs auto_explain and
-// pg_hint_plan, where a user without it is refused both.
+// pg_hint_plan, where a user without it is refused both. Each primary has
+// auto_explain's flags (alloyDB2311AutoExplain) and, but 16's until
+// UpdateInstance, alloydb.enable_auto_explain on, and its plans are read
+// back from postgres.log (alloyDBCheckAutoExplain).
 func alloyDBCheck2311(t *testing.T, h *Harness, version alloydbpb.DatabaseVersion, gated bool) {
 	c := alloyDBClients(t, h)["grpc"]
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 	major := strings.TrimPrefix(version.String(), "POSTGRES_")
 	cl := alloyDBNewCluster(ctx, t, h, c, fmt.Sprintf("ext%s-%d", major, time.Now().UnixNano()%1e6), version)
-	on := map[string]string{"alloydb.logical_decoding": "on"}
+	// auto_explain's flags from the start, alloydb.enable_auto_explain with
+	// the others (#2311 round 5).
+	on := map[string]string{"alloydb.logical_decoding": "on", "alloydb.enable_auto_explain": "on"}
 	for _, f := range alloyDB2311Flags {
 		on[f] = "on"
+	}
+	for k, v := range alloyDB2311AutoExplain {
+		on[k] = v
 	}
 	flags := on
 	if gated {
 		flags = map[string]string{"alloydb.logical_decoding": "on"}
+		for k, v := range alloyDB2311AutoExplain {
+			flags[k] = v
+		}
 	}
 	primary := alloyDBNewPrimary(ctx, t, c, cl.GetName(), flags)
 	d := alloyDBDialer(t, h)
 	pg := alloyDBConn(ctx, t, d, primary.GetName(), "postgres", "burrow-pw")
 	if v := alloyDBScalar(ctx, t, pg, "SHOW server_version_num"); !strings.HasPrefix(v, major) {
 		t.Fatalf("server_version_num %s, want %s", v, major)
+	}
+	// auto_explain's marks: logged where it is loaded, by the instance's
+	// auto_explain flags; with alloydb.enable_auto_explain off (16 before
+	// UpdateInstance), only in a member's session that LOADs it.
+	var explained, unexplained []string
+	if gated {
+		loader := alloyDBConn(ctx, t, d, primary.GetName(), "postgres", "burrow-pw")
+		explained = append(explained, alloyDBAutoExplainQuery(ctx, t, loader, "load", true))
+		_ = loader.Close(ctx)
+		unexplained = append(unexplained, alloyDBAutoExplainQuery(ctx, t, pg, "off", false))
 	}
 
 	if gated {
@@ -116,6 +137,7 @@ func alloyDBCheck2311(t *testing.T, h *Harness, version alloydbpb.DatabaseVersio
 		}
 		pg = alloyDBConn(ctx, t, d, primary.GetName(), "postgres", "burrow-pw")
 	}
+	explained = append(explained, alloyDBAutoExplainQuery(ctx, t, pg, "on", false))
 
 	want := alloyDB2311Want(version)
 	rows, err := pg.Query(ctx, "SELECT name, version FROM pg_available_extension_versions")
@@ -333,6 +355,12 @@ func alloyDBCheck2311(t *testing.T, h *Harness, version alloydbpb.DatabaseVersio
 	// Round 4: the page's extensions alone, each contrib module at work,
 	// and pg_prewarm's and shared_preload_libraries' limits.
 	t.Run("page-only", func(t *testing.T) { alloyDBCheckPageOnly(ctx, t, c, pg, primary.GetName(), version) })
+	// Round 5: auto_explain's plans, as its flags have it write them, in
+	// postgres.log.
+	t.Run("auto_explain", func(t *testing.T) {
+		h := h.For(t)
+		alloyDBCheckAutoExplain(t, h, explained, unexplained)
+	})
 }
 
 // alloyDBRows are q's rows of two text columns.
@@ -392,32 +420,32 @@ func alloyDBVersionAfter(a, b string) bool {
 
 // TestAlloyDBExtensions2311Postgres14 (#2311): PostgreSQL 14's page
 // extensions, contrib versions, plugins and CREATE EXTENSION rights.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
+// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestAlloyDBExtensions2311Postgres14(t *testing.T) {
 	alloyDBCheck2311(t, New(t), alloydbpb.DatabaseVersion_POSTGRES_14, false)
 }
 
 // TestAlloyDBExtensions2311Postgres15 (#2311): PostgreSQL 15's.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
+// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestAlloyDBExtensions2311Postgres15(t *testing.T) {
 	alloyDBCheck2311(t, New(t), alloydbpb.DatabaseVersion_POSTGRES_15, false)
 }
 
 // TestAlloyDBExtensions2311Postgres16 (#2311): PostgreSQL 16's, the
 // flagged extensions refused until UpdateInstance sets their flags.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
+// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestAlloyDBExtensions2311Postgres16(t *testing.T) {
 	alloyDBCheck2311(t, New(t), alloydbpb.DatabaseVersion_POSTGRES_16, true)
 }
 
 // TestAlloyDBExtensions2311Postgres17 (#2311): PostgreSQL 17's.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
+// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestAlloyDBExtensions2311Postgres17(t *testing.T) {
 	alloyDBCheck2311(t, New(t), alloydbpb.DatabaseVersion_POSTGRES_17, false)
 }
 
 // TestAlloyDBExtensions2311Postgres18 (#2311): PostgreSQL 18's.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
+// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestAlloyDBExtensions2311Postgres18(t *testing.T) {
 	alloyDBCheck2311(t, New(t), alloydbpb.DatabaseVersion_POSTGRES_18, false)
 }

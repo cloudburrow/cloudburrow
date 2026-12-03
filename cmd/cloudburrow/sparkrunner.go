@@ -272,9 +272,12 @@ const sparkLogID = "bigquery.googleapis.com%2Fspark"
 func (s *sparkRunnerService) Name() string { return "spark-runner" }
 
 func (s *sparkRunnerService) Start(context.Context) error {
-	ln, err := portrange.Listen("tcp", s.addr)
-	if err != nil {
-		return fmt.Errorf("spark runner: listen on %s: %w", s.addr, err)
+	ln := takeHeldPort(s.addr) // pinEarlyPorts's (#2399)
+	if ln == nil {
+		var err error
+		if ln, err = portrange.Listen("tcp", s.addr); err != nil {
+			return fmt.Errorf("spark runner: listen on %s: %w", s.addr, err)
+		}
 	}
 	s.ln = ln
 	// Loopback-only, but a rebound or cross-site page reaches loopback

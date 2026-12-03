@@ -5,7 +5,7 @@ package managedkafka
 // connect-distributed, Apache-2.0) in the instance's cluster, with the
 // connector plugins Google documents
 // (docs.cloud.google.com/managed-service-for-apache-kafka/docs/
-// connect-cluster/connectors-overview, read 2026-12-01):
+// connect-cluster/connectors-overview, read 2026-12-02):
 //
 //   - MirrorMaker 2's source, checkpoint and heartbeat connectors, which
 //     Kafka ships;
@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"sort"
@@ -97,10 +98,10 @@ type SecretLookup func(ctx context.Context, version string) ([]byte, error)
 
 // ConnectWorkers is how many workers a Connect cluster runs: Google
 // "distributes workers across a minimum of three zones"
-// (kafka-connect-overview, read 2026-12-01), so three, one a zone, each
+// (kafka-connect-overview, read 2026-12-02), so three, one a zone, each
 // with a third of the Connect cluster's capacity. Google does not say how
 // the count grows with the capacity: it stays three (UNVERIFIED, docs
-// re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview).
+// re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview).
 const ConnectWorkers = 3
 
 // Count is how many workers spec runs.
@@ -126,7 +127,7 @@ func (c ConnectSpec) Topic(kind string) string {
 }
 
 // Google's per-Connect-cluster limits (troubleshoot-kafka-connect, read
-// 2026-12-01): "A Connect Cluster can have a maximum of 20 connectors. A
+// 2026-12-02): "A Connect Cluster can have a maximum of 20 connectors. A
 // connector can have a maximum of 200 tasks."
 const (
 	maxConnectors = 20
@@ -240,7 +241,7 @@ const (
 )
 
 // required are each class's required configurations, as Google's guides
-// name them (create-*-connector, read 2026-12-01).
+// name them (create-*-connector, read 2026-12-02).
 var required = map[string][]string{
 	classMirrorSource:     {"source.cluster.alias", "target.cluster.alias", "source.cluster.bootstrap.servers", "target.cluster.bootstrap.servers"},
 	classMirrorCheckpoint: {"source.cluster.alias", "target.cluster.alias", "source.cluster.bootstrap.servers", "target.cluster.bootstrap.servers", "groups"},
@@ -255,7 +256,7 @@ var required = map[string][]string{
 // checkConnectorConfigs applies Google's documented rules to a
 // connector's configurations.
 // UNVERIFIED wording: Google publishes the required properties, not its
-// errors (docs re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/connectors-overview).
+// errors (docs re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/connectors-overview).
 func checkConnectorConfigs(c map[string]string) error {
 	class := c["connector.class"]
 	switch class {
@@ -316,6 +317,9 @@ func (s *Server) checkConnectGcp(ctx context.Context, region string, g *mkpb.Con
 			if _, err := s.opts.Subnets(ctx, nc.GetPrimarySubnet()); err != nil {
 				return err
 			}
+		}
+		if err := s.checkWorkerSubnet(i, nc.GetPrimarySubnet()); err != nil {
+			return err
 		}
 	}
 	if len(g.GetSecretPaths()) > 32 {
@@ -442,6 +446,9 @@ func (c *connectServer) CreateConnectCluster(ctx context.Context, req *mkpb.Crea
 	if in.GetKafkaCluster() == "" {
 		return nil, apierror.InvalidArgument("connect_cluster.kafka_cluster is required")
 	}
+	if err := s.checkWorkerVPC(ctx, in); err != nil {
+		return nil, err
+	}
 	if s.opts.ConnectProvisioner == nil {
 		return nil, apierror.Unimplemented("CreateConnectCluster needs the instance's Kubernetes cluster, which this instance does not run")
 	}
@@ -458,7 +465,7 @@ func (c *connectServer) CreateConnectCluster(ctx context.Context, req *mkpb.Crea
 	kr, ok := s.clusters[in.GetKafkaCluster()]
 	if !ok {
 		// UNVERIFIED code: Google documents the field, not this error.
-		// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster.
+		// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster.
 		return nil, apierror.NotFound("Resource '%s' was not found", in.GetKafkaCluster())
 	}
 	if _, exists := s.connect[name]; exists {
@@ -701,7 +708,7 @@ func (s *Server) connectREST(ctx context.Context, cluster, method, path string, 
 	addr, state, startErr := r.restAddr, r.C.GetState(), r.startErr
 	s.mu.Unlock()
 	if state != mkpb.ConnectCluster_ACTIVE {
-		// UNVERIFIED wording. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster.
+		// UNVERIFIED wording. Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster.
 		return nil, 0, apierror.FailedPrecondition("Connect cluster %s is %s, not ACTIVE", cluster, state)
 	}
 	if addr == "" {
@@ -968,7 +975,7 @@ func (c *connectServer) CreateConnector(ctx context.Context, req *mkpb.CreateCon
 	if cr.C.GetState() == connectDetached {
 		s.mu.Unlock()
 		// UNVERIFIED code and wording (troubleshoot-kafka-connect,
-		// re-read 2026-12-01, names the state, not the error).
+		// re-read 2026-12-02, names the state, not the error).
 		return nil, apierror.FailedPrecondition("Connect cluster %s is DETACHED: its Kafka cluster was deleted, and it is permanently stopped", req.GetParent())
 	}
 	if _, exists := s.connectors[name]; exists {
@@ -984,7 +991,7 @@ func (c *connectServer) CreateConnector(ctx context.Context, req *mkpb.CreateCon
 	s.mu.Unlock()
 	if count >= maxConnectors {
 		// UNVERIFIED code and wording: Google documents the limit only
-		// (troubleshoot-kafka-connect, re-read 2026-12-01).
+		// (troubleshoot-kafka-connect, re-read 2026-12-02).
 		return nil, &apierror.Error{Code: codes.ResourceExhausted, Message: fmt.Sprintf("Connect cluster %s has %d connectors: a Connect Cluster can have a maximum of %d connectors", req.GetParent(), count, maxConnectors)}
 	}
 	if err := s.putConnector(ctx, req.GetParent(), id, in.GetConfigs()); err != nil {
@@ -1220,7 +1227,7 @@ func (s *Server) watchConnectorsLocked() {
 }
 
 // Google's documented default task restart policy (connectors.Connector,
-// TaskRetryPolicy, read 2026-12-01): "a minimumBackoff of 60 seconds, and
+// TaskRetryPolicy, read 2026-12-02): "a minimumBackoff of 60 seconds, and
 // a maximumBackoff of 12 hours".
 const (
 	defaultMinBackoff = 60 * time.Second
@@ -1474,3 +1481,83 @@ func (s *Server) restoreConnectLocked() {
 // Connect is the ManagedKafkaConnect service, for in-process callers (the
 // console).
 func (s *Server) Connect() mkpb.ManagedKafkaConnectServer { return &connectServer{s: s} }
+
+// reservedWorkerRange is the range Google keeps for its own use, which a
+// worker subnet must not be in (create-connect-cluster, read 2026-12-02:
+// "The endpoint must not be in the 172.16.0.0/14 range").
+var reservedWorkerRange = netip.MustParsePrefix("172.16.0.0/14")
+
+// checkWorkerSubnet checks network_configs[i]'s worker subnet's primary
+// range (#2358 round 5): "The subnet CIDR range must have a minimum size
+// of /22 (1024 addresses)", outside reservedWorkerRange
+// (create-connect-cluster). UNVERIFIED wording, re-read 2026-12-02: Google
+// publishes the rules, not its errors:
+// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster.
+func (s *Server) checkWorkerSubnet(i int, subnet string) error {
+	if s.opts.SubnetRange == nil {
+		return nil
+	}
+	cidr, ok := s.opts.SubnetRange(subnet)
+	if !ok {
+		return nil
+	}
+	pfx, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return nil
+	}
+	if pfx.Bits() > 22 {
+		return apierror.InvalidArgument("gcp_config.access_config.network_configs[%d].primary_subnet %s: the subnet's range %s is smaller than the minimum of /22 (1024 addresses)", i, subnet, cidr)
+	}
+	if pfx.Overlaps(reservedWorkerRange) {
+		return apierror.InvalidArgument("gcp_config.access_config.network_configs[%d].primary_subnet %s: the subnet's range %s overlaps %s, which is reserved for internal use", i, subnet, cidr, reservedWorkerRange)
+	}
+	return nil
+}
+
+// checkWorkerVPC checks that each worker subnet is in the VPC network of
+// one of the Kafka cluster's subnets (#2358 round 5): "The subnet must be
+// in the same parent VPC as one of the primary Kafka cluster's connected
+// subnets" (create-connect-cluster). UNVERIFIED wording, re-read 2026-12-02:
+// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-connect-cluster.
+func (s *Server) checkWorkerVPC(ctx context.Context, in *mkpb.ConnectCluster) error {
+	if s.opts.Subnets == nil {
+		return nil
+	}
+	s.mu.Lock()
+	kr, ok := s.clusters[in.GetKafkaCluster()]
+	var kafkaSubnets []string
+	if ok {
+		for _, nc := range kr.C.GetGcpConfig().GetAccessConfig().GetNetworkConfigs() {
+			kafkaSubnets = append(kafkaSubnets, nc.GetSubnet())
+		}
+	}
+	s.mu.Unlock()
+	if !ok {
+		return nil // NOT_FOUND below
+	}
+	nets := map[string]bool{}
+	for _, sn := range kafkaSubnets {
+		if n, err := s.opts.Subnets(ctx, sn); err == nil {
+			nets[networkRel(n)] = true
+		}
+	}
+	for i, nc := range in.GetGcpConfig().GetAccessConfig().GetNetworkConfigs() {
+		n, err := s.opts.Subnets(ctx, nc.GetPrimarySubnet())
+		if err != nil {
+			return err
+		}
+		if !nets[networkRel(n)] {
+			return apierror.InvalidArgument("gcp_config.access_config.network_configs[%d].primary_subnet %s must be in the same VPC network as one of the Kafka cluster %s's subnets", i, nc.GetPrimarySubnet(), in.GetKafkaCluster())
+		}
+	}
+	return nil
+}
+
+// networkRel is a network's relative name (projects/P/global/networks/N)
+// from its URL or relative name.
+func networkRel(n string) string {
+	if i := strings.Index(n, "projects/"); i >= 0 {
+		return n[i:]
+	}
+	return n
+}

@@ -44,6 +44,9 @@ type clusterExtra struct {
 	RollbackSafe *rollbackSafeState `json:"rollbackSafe,omitempty"`
 	// Rotation is a credential or IP rotation in progress (rotation.go).
 	Rotation *rotationState `json:"rotation,omitempty"`
+	// FleetRegistered is when an update registered the cluster to a fleet
+	// (fleet.go); empty for one registered when it was made.
+	FleetRegistered string `json:"fleetRegistered,omitempty"`
 }
 
 // upgradeRecord is one upgrade of the control plane (Pool "") or a pool.

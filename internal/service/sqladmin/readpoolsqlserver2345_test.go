@@ -1,6 +1,9 @@
 package sqladmin
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -202,5 +205,124 @@ func TestSQLServerReadPool(t *testing.T) {
 	op, err = svc.Instances.Delete("proj", "rp").Do()
 	if msg := opErr(t, svc, op, err); msg != "" {
 		t.Fatal(msg)
+	}
+}
+
+// TestSQLServerReadPoolRepairBrokenLogShipping (#2345): a SQL Server read
+// pool node whose log shipping is broken is repaired, as Google repairs a
+// node "when the replication is broken" (sqlserver/about-read-pools, read
+// 2026-12-02), with no SQL Server image run. A cycle that fails to
+// restore the log on a node once is retried by the next and repairs
+// nothing; msShipBrokenAfter cycles in a row make the node's replication
+// broken, and repairAfter readings of it so rebuild it from the primary
+// in a REPAIR_READ_POOL operation: its server removed, started afresh and
+// seeded with the primary's databases and logins, the other node left
+// as it was.
+func TestSQLServerReadPoolRepairBrokenLogShipping(t *testing.T) {
+	srv, svc, prov, _ := msBackupServer(t)
+	pri := msInstance("pri", "SQLSERVER_2022_ENTERPRISE")
+	pri.Settings.Edition = "ENTERPRISE_PLUS"
+	msCreate(t, svc, pri, true)
+	pe := prov.engine("pri")
+	pe.set("app", "v1")
+	pe.logins = append(pe.logins, MSLogin{Name: "app", PasswordHash: "0x0200BB", SID: "0xAB"})
+	if msg, err := msPoolInsert(t, svc, msPool("rp", "pri", 2), true); err != nil || msg != "" {
+		t.Fatalf("create the pool: %v %s", err, msg)
+	}
+	ctx := context.Background()
+	n1, n2 := prov.engine(poolNodeServer("rp", 1)), prov.engine(poolNodeServer("rp", 2))
+	if n1 == nil || n2 == nil {
+		t.Fatal("the pool's nodes have no servers")
+	}
+
+	// One failed cycle, then a good one: not broken, nothing repaired.
+	n2.mu.Lock()
+	n2.failRestores = errors.New("RESTORE LOG is terminating abnormally")
+	n2.mu.Unlock()
+	pe.set("app", "v2")
+	srv.msLogTick(1, 6)
+	if srv.msShipBroken("rp-node-02") {
+		t.Error("one failed restore made the node's log shipping broken")
+	}
+	n2.mu.Lock()
+	n2.failRestores = nil
+	n2.mu.Unlock()
+	srv.msLogTick(1, 6)
+	for range repairAfter {
+		srv.repairTick(ctx)
+	}
+	if got := opTypes(t, svc, "rp"); slices.Contains(got, "REPAIR_READ_POOL") {
+		t.Errorf("a node whose log shipping recovered was repaired: %v", got)
+	}
+	if v, _ := n2.db("app"); v != "v2" {
+		t.Errorf("node 2 after its log shipping recovered: %q, want v2", v)
+	}
+
+	// Broken: every restore on node 2 fails.
+	n2.mu.Lock()
+	n2.failRestores = errors.New("RESTORE LOG is terminating abnormally")
+	n2.mu.Unlock()
+	pe.set("app", "v3")
+	for range msShipBrokenAfter {
+		srv.msLogTick(1, 6)
+	}
+	if !srv.msShipBroken("rp-node-02") || srv.msShipBroken("rp-node-01") {
+		t.Fatalf("after %d failed cycles: node 2 broken %v, node 1 broken %v", msShipBrokenAfter,
+			srv.msShipBroken("rp-node-02"), srv.msShipBroken("rp-node-01"))
+	}
+	if v, _ := n2.db("app"); v != "v2" {
+		t.Errorf("node 2 while its log shipping is broken: %q, want v2 still", v)
+	}
+	n1.mu.Lock()
+	n1Restores := len(n1.restores)
+	n1.mu.Unlock()
+	for range repairAfter - 1 {
+		srv.repairTick(ctx)
+	}
+	if got := opTypes(t, svc, "rp"); slices.Contains(got, "REPAIR_READ_POOL") {
+		t.Errorf("repaired before %d readings: %v", repairAfter, got)
+	}
+	srv.repairTick(ctx)
+	if got := opTypes(t, svc, "rp"); !slices.Contains(got, "REPAIR_READ_POOL") {
+		t.Fatalf("the pool's operations: %v, want a REPAIR_READ_POOL", got)
+	}
+	ops, err := svc.Operations.List("proj").Instance("rp").Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops.Items {
+		if op.OperationType == "REPAIR_READ_POOL" && (op.Status != "DONE" || op.Error != nil) {
+			t.Errorf("the repair: %s %+v", op.Status, op.Error)
+		}
+	}
+	if v, _ := n2.db("app"); v != "v3" || n2.dbState("app") != "STANDBY" {
+		t.Errorf("node 2 after its rebuild: %q %s, want v3 in STANDBY", v, n2.dbState("app"))
+	}
+	if len(n2.logins) != 2 || n2.logins[1].SID != "0xAB" {
+		t.Errorf("node 2's logins after its rebuild: %+v", n2.logins)
+	}
+	if srv.msShipBroken("rp-node-02") {
+		t.Error("node 2 is still broken after its rebuild")
+	}
+	n1.mu.Lock()
+	reseeded := false
+	for _, r := range n1.restores[n1Restores:] {
+		if r.Kind == "FULL" {
+			reseeded = true
+		}
+	}
+	n1.mu.Unlock()
+	if reseeded {
+		t.Error("node 1, whose log shipping was not broken, was seeded again")
+	}
+	if in, err := svc.Instances.Get("proj", "rp").Do(); err != nil || in.State != "RUNNABLE" || in.Nodes[1].State != "RUNNABLE" {
+		t.Errorf("the pool after the repair: %+v %v", in, err)
+	}
+
+	// Its log goes on reaching the rebuilt node.
+	pe.set("app", "v4")
+	srv.msLogTick(1, 6)
+	if v, _ := n2.db("app"); v != "v4" {
+		t.Errorf("node 2 after a cycle: %q, want v4", v)
 	}
 }

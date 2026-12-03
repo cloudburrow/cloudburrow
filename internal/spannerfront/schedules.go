@@ -92,6 +92,9 @@ func (d databases) CreateBackupSchedule(ctx context.Context, req *databasepb.Cre
 	if err := s.checkIncremental("CreateBackupSchedule", req.GetParent(), in); err != nil {
 		return nil, err
 	}
+	if in.GetIncrementalBackupSpec() != nil && s.hasPlacements(ctx, req.GetParent()) {
+		return nil, geoPartitionedBackup("CreateBackupSchedule", "an incremental backup schedule", req.GetParent())
+	}
 	in.Name = req.GetParent() + "/backupSchedules/" + req.GetBackupScheduleId()
 	s.normalize(in)
 	s.mu.Lock()
@@ -117,12 +120,15 @@ func (d databases) GetBackupSchedule(_ context.Context, req *databasepb.GetBacku
 	return proto.Clone(sc.pb).(*databasepb.BackupSchedule), nil
 }
 
-func (d databases) UpdateBackupSchedule(_ context.Context, req *databasepb.UpdateBackupScheduleRequest) (*databasepb.BackupSchedule, error) {
+func (d databases) UpdateBackupSchedule(ctx context.Context, req *databasepb.UpdateBackupScheduleRequest) (*databasepb.BackupSchedule, error) {
 	s := d.s
 	in := req.GetBackupSchedule()
 	paths := req.GetUpdateMask().GetPaths()
 	if len(paths) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "Invalid UpdateBackupSchedule request: update_mask must name at least one field.")
+	}
+	if i := strings.Index(in.GetName(), "/backupSchedules/"); i > 0 && in.GetIncrementalBackupSpec() != nil && s.hasPlacements(ctx, in.GetName()[:i]) {
+		return nil, geoPartitionedBackup("UpdateBackupSchedule", "an incremental backup schedule", in.GetName()[:i])
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

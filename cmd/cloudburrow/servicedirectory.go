@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,11 +16,16 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
+	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
+	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
 	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
+	"github.com/cloudburrow/cloudburrow/internal/sysparams"
+	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
 )
 
 // Service Directory (servicedirectory.googleapis.com, #2357), served on
@@ -28,9 +35,20 @@ import (
 
 // newServiceDirectory is the API, its records in state.
 func newServiceDirectory(state string, changed func()) (*servicedirectory.Server, error) {
-	return servicedirectory.New(servicedirectory.Options{State: state,
+	sd, err := servicedirectory.New(servicedirectory.Options{State: state,
 		ProjectNumber: func(project string) string { return strconv.FormatInt(resource.ProjectNumber(project), 10) },
 		Changed:       changed})
+	if err != nil {
+		return nil, err
+	}
+	// Its allocation quotas' usage (#2357 round 4), for Cloud Quotas'
+	// check that refuses a decrease below it.
+	for _, id := range []string{servicedirectory.QuotaNamespaces, servicedirectory.QuotaServices, servicedirectory.QuotaEndpoints} {
+		quotalimit.RegisterUsage(servicedirectory.ServiceName, id, func(project string, dims map[string]string) (int64, error) {
+			return sd.Usage(project, id, dims["region"]), nil
+		})
+	}
+	return sd, nil
 }
 
 // sdDirectory is the Service Directory as Cloud DNS's zones read it.
@@ -104,15 +122,69 @@ func forwardingRuleSDChecks(e *iameval.Enforcer) compute.SDAuthorizer {
 }
 
 // serviceDirectoryGRPC is the API's gRPC server, with IAM enforcement's
-// interceptor when it is on.
+// interceptor when it is on, then its quotas' (#2357 round 4).
 func (s *computeService) serviceDirectoryGRPC(sd *servicedirectory.Server) *grpc.Server {
-	var opts []grpc.ServerOption
+	ics := []grpc.UnaryServerInterceptor{}
 	if s.sdInterpose != nil {
-		opts = append(opts, grpc.ChainUnaryInterceptor(s.sdInterpose))
+		ics = append(ics, s.sdInterpose)
 	}
-	g := grpchttp.NewServer(opts...)
+	ics = append(ics, sd.QuotaInterceptor)
+	g := grpchttp.NewServer(grpc.ChainUnaryInterceptor(ics...))
 	sd.Register(g)
 	return g
+}
+
+// startServiceDirectoryPort serves Service Directory on a port of its
+// own (endpoints.serviceDirectory, #2357 round 4), as Google serves it at
+// servicedirectory.googleapis.com: gRPC (v1, v1beta1 and its own
+// Locations, whatever the authority) and JSON at /v1/ and /v1beta1/, the
+// paths Google's host takes. The Compute Engine port keeps answering it
+// too (/servicedirectory/, and gRPC by authority).
+func (s *computeService) startServiceDirectoryPort(sd *servicedirectory.Server) error {
+	if s.cfg.Endpoints.ServiceDirectory < 0 {
+		return nil
+	}
+	// --port-servicedirectory 0 takes a port of the instance's range (#2376).
+	ln, err := portrange.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ServiceDirectory)))
+	if err != nil {
+		return fmt.Errorf("servicedirectory: %w", err)
+	}
+	g := s.serviceDirectoryGRPC(sd)
+	var h http.Handler = s.serviceDirectoryREST(sd)
+	if s.requests != nil {
+		h = rest.Observe(h, s.requests)
+	}
+	jsonAPI := sysparams.Wrap(h, sysparams.Options{V1Errors: true})
+	var protos http.Protocols
+	protos.SetHTTP1(true)
+	protos.SetUnencryptedHTTP2(true)
+	srv := &http.Server{Handler: hostguard.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+			g.ServeHTTP(w, r)
+			return
+		}
+		jsonAPI.ServeHTTP(w, r)
+	}), "servicedirectory.googleapis.com"), ReadHeaderTimeout: 10 * time.Second, Protocols: &protos}
+	s.sdLn, s.sdSrv, s.sdGRPC = ln, srv, g
+	go func() { _ = srv.Serve(ln) }()
+	return nil
+}
+
+// ServiceDirectoryAddr is the Service Directory port's address, or "".
+func (s *computeService) ServiceDirectoryAddr() string {
+	if s == nil || s.sdLn == nil {
+		return ""
+	}
+	return s.sdLn.Addr().String()
+}
+
+// stopServiceDirectoryPort closes the port.
+func (s *computeService) stopServiceDirectoryPort(ctx context.Context) {
+	if s.sdSrv == nil {
+		return
+	}
+	s.sdGRPC.Stop()
+	_ = s.sdSrv.Shutdown(ctx)
 }
 
 // serviceDirectoryREST is the JSON API under /servicedirectory/.

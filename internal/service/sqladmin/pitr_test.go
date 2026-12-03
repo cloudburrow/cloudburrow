@@ -110,6 +110,10 @@ func TestPITRRetentionAndFailedBase(t *testing.T) {
 		in.Settings.BackupConfiguration.BackupRetentionSettings.RetainedBackups != 2 {
 		t.Fatalf("get: %v %+v", err, in.Settings.BackupConfiguration)
 	}
+	// The log is on the server's volume (#1524): Cloud SQL's DISK.
+	if got := in.Settings.BackupConfiguration.TransactionalLogStorageState; got != "DISK" {
+		t.Errorf("transactionalLogStorageState: %q, want DISK", got)
+	}
 	if d.count() != 1 {
 		t.Fatalf("bases after create: %d, want 1", d.count())
 	}

@@ -28,7 +28,17 @@ func (c *cloudDNS) automated() []dns.AutoRecord {
 func (c *cloudDNS) refreshAutomated() {
 	var recs []dns.AutoRecord
 	for _, r := range c.compute.AutomatedPSCRecords() {
+		if !dnsAPIEnabled(r.Project, "dns.googleapis.com") {
+			// "If the Cloud DNS API isn't enabled ... DNS automation can
+			// fail to create a per-instance DNS record" (configure-dns,
+			// #2348): Cloud SQL's instanceAutoDnsStatus says
+			// AUTO_DNS_FAILED meanwhile.
+			continue
+		}
 		recs = append(recs, dns.AutoRecord{Network: r.Network, Project: r.Project, Name: r.Name, IP: r.IP})
+	}
+	if f := c.extra.Load(); f != nil {
+		recs = append(recs, (*f)()...)
 	}
 	if old := c.auto.Load(); old != nil && reflect.DeepEqual(*old, recs) {
 		return
@@ -66,4 +76,11 @@ func googleInternal(name string, qtype uint16) ([]mdns.RR, int, bool) {
 	}
 	return []mdns.RR{&mdns.A{Hdr: mdns.RR_Header{Name: name, Rrtype: mdns.TypeA, Class: mdns.ClassINET, Ttl: 30},
 		A: net.IPv4(169, 254, 169, 254).To4()}}, mdns.RcodeSuccess, true
+}
+
+// dnsAPIEnabled reports whether api is enabled in project through the
+// instance's Service Usage, true when it does not run (#2348).
+func dnsAPIEnabled(project, api string) bool {
+	su := scanningServiceUsage.Load()
+	return su == nil || su.Enabled(project, api)
 }

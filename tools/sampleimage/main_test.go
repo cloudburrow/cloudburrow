@@ -138,7 +138,7 @@ func ociArchive(t *testing.T) []byte {
 func TestPreloadImportsTheDeployedDigestsFromTheCacheAndNeverPulls(t *testing.T) {
 	dir := t.TempDir()
 	c := prefetch.Cache{Dir: dir}
-	for _, ref := range sampleimage.Refs {
+	for _, ref := range sampleimage.All() {
 		p := c.Path(Artifact(ref))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -162,8 +162,8 @@ func TestPreloadImportsTheDeployedDigestsFromTheCacheAndNeverPulls(t *testing.T)
 	if strings.Contains(calls, "--digests") || strings.Contains(calls, "--all-platforms") {
 		t.Errorf("imported with a flag that breaks a digest-pinned image:\n%s", calls)
 	}
-	if n := strings.Count(calls, "docker exec --privileged cb-test-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs "); n != len(sampleimage.Refs) {
-		t.Errorf("%d imports, want %d:\n%s", n, len(sampleimage.Refs), calls)
+	if n := strings.Count(calls, "docker exec --privileged cb-test-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs "); n != len(sampleimage.All()) {
+		t.Errorf("%d imports, want %d:\n%s", n, len(sampleimage.All()), calls)
 	}
 	if !f.present[sampleimage.Ref] || !f.present[sampleimage.UpdateRef] {
 		t.Errorf("the node has %v, want %s and %s", f.present, sampleimage.Ref, sampleimage.UpdateRef)
@@ -194,7 +194,7 @@ func TestPreloadPullsAMissOnceAndCachesIt(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	calls := f.joined()
-	for _, ref := range sampleimage.Refs {
+	for _, ref := range sampleimage.All() {
 		want := "docker exec cb-test-control-plane ctr --namespace=k8s.io images pull --platform linux/amd64 " + ref
 		if !strings.Contains(calls, want) {
 			t.Errorf("no %q in:\n%s", want, calls)
@@ -215,7 +215,7 @@ func TestPreloadPullsAMissOnceAndCachesIt(t *testing.T) {
 	if calls := g.joined(); strings.Contains(calls, " pull") {
 		t.Errorf("a second instance pulled what the first cached:\n%s", calls)
 	}
-	for _, ref := range sampleimage.Refs {
+	for _, ref := range sampleimage.All() {
 		if !g.present[ref] {
 			t.Errorf("the second node lacks %s after importing the cached archive", ref)
 		}

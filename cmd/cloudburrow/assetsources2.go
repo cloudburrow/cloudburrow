@@ -70,6 +70,10 @@ type restCollection struct {
 	// Unpaged lists in one call with no page parameters, which the
 	// method refuses (IAM's serviceAccounts.keys.list).
 	Unpaged bool
+	// NoPageSize pages by pageToken alone: the method has no page size,
+	// and an unknown parameter is refused (Bigtable's instances.list and
+	// clusters.list).
+	NoPageSize bool
 	// ByNumber names the item's project by number, as Google's resource
 	// name format does for the type (Service Directory's namespaces,
 	// Logging's and Vertex AI's resources).
@@ -84,6 +88,21 @@ type restCollection struct {
 	// Version is the REST version of this collection where it differs
 	// from its source's (Dataform's v1beta1 types beside v1).
 	Version string
+	// AssetNameOf is the item's asset name (without the //host/) where
+	// it differs from the name its API's paths use, which its children
+	// are listed under: Cloud DNS names a zone by its number in the asset
+	// name, by its name in the API's paths (#2366 round 4). parentFull is
+	// the parent's full asset name, project the project's ID.
+	AssetNameOf func(item map[string]any, name, parentFull, project string) string
+	// Lister lists the collection at path (Path with its location) where
+	// the API has no list method of the collection: Dataform's folders
+	// and team folders, found by its search and query methods. It is
+	// called at each location, never at locations/-.
+	Lister func(ctx context.Context, l *restLister, c restCollection, path string) ([]map[string]any, bool)
+	// Keep is whether an item listed is an asset: Spanner's own instance
+	// configurations, not Google's; a transfer job not deleted; a Google
+	// channel configuration that was set (#2366 round 6). nil keeps all.
+	Keep func(item map[string]any) bool
 }
 
 // restSource is one product's REST API.
@@ -108,6 +127,9 @@ type restSource struct {
 	Base func(d assetDeps) string
 	// Top are the collections under projects/{project}.
 	Top []restCollection
+	// Locations are where its location collections are listed, where
+	// the API has no ListLocations (BigQuery sharing): nil asks the API.
+	Locations func() []string
 }
 
 // restAssetSources are the round 2 products.
@@ -141,9 +163,9 @@ var restAssetSources = []restSource{
 			}},
 	}},
 	{API: "bigtableadmin", Host: "bigtable.googleapis.com", PolicyHost: "bigtableadmin.googleapis.com", Version: "v2", Top: []restCollection{
-		{Type: "bigtableadmin.googleapis.com/Instance", Path: "instances", Items: "instances", Discovery: "Instance", Policy: true,
+		{Type: "bigtableadmin.googleapis.com/Instance", Path: "instances", Items: "instances", Discovery: "Instance", Policy: true, NoPageSize: true,
 			Children: []restCollection{
-				{Type: "bigtableadmin.googleapis.com/Cluster", Path: "clusters", Items: "clusters", Discovery: "Cluster",
+				{Type: "bigtableadmin.googleapis.com/Cluster", Path: "clusters", Items: "clusters", Discovery: "Cluster", NoPageSize: true,
 					Children: []restCollection{{Type: "bigtableadmin.googleapis.com/Backup", Path: "backups", Items: "backups", Discovery: "Backup", Policy: true}}},
 				{Type: "bigtableadmin.googleapis.com/Table", Path: "tables", Items: "tables", Discovery: "Table", Policy: true, Query: "view=FULL"},
 				{Type: "bigtableadmin.googleapis.com/AppProfile", Path: "appProfiles", Items: "appProfiles", Discovery: "AppProfile"},
@@ -169,18 +191,20 @@ var restAssetSources = []restSource{
 			}},
 	}},
 	{API: "dataproc", Host: "dataproc.googleapis.com", Version: "v1", Top: []restCollection{
-		{Type: "dataproc.googleapis.com/Cluster", Path: "regions/{loc}/clusters", Items: "clusters", Discovery: "Cluster",
+		// Dataproc has no "-" region or location: a list at one answers
+		// nothing (Google's refuses it), so each is listed by location.
+		{Type: "dataproc.googleapis.com/Cluster", Path: "regions/{loc}/clusters", Items: "clusters", Discovery: "Cluster", NoWildcard: true,
 			NameOf: func(item map[string]any, parent, loc string) string {
 				return parent + "/regions/" + loc + "/clusters/" + astr(item["clusterName"])
 			}},
-		{Type: "dataproc.googleapis.com/Job", Path: "regions/{loc}/jobs", Items: "jobs", Discovery: "Job",
+		{Type: "dataproc.googleapis.com/Job", Path: "regions/{loc}/jobs", Items: "jobs", Discovery: "Job", NoWildcard: true,
 			NameOf: func(item map[string]any, parent, loc string) string {
 				ref, _ := item["reference"].(map[string]any)
 				return parent + "/regions/" + loc + "/jobs/" + astr(ref["jobId"])
 			}},
-		{Type: "dataproc.googleapis.com/AutoscalingPolicy", Path: "regions/{loc}/autoscalingPolicies", Items: "policies", Discovery: "AutoscalingPolicy"},
-		{Type: "dataproc.googleapis.com/WorkflowTemplate", Path: "regions/{loc}/workflowTemplates", Items: "templates", Discovery: "WorkflowTemplate"},
-		{Type: "dataproc.googleapis.com/Batch", Path: "locations/{loc}/batches", Items: "batches", Discovery: "Batch"},
+		{Type: "dataproc.googleapis.com/AutoscalingPolicy", Path: "regions/{loc}/autoscalingPolicies", Items: "policies", Discovery: "AutoscalingPolicy", NoWildcard: true},
+		{Type: "dataproc.googleapis.com/WorkflowTemplate", Path: "regions/{loc}/workflowTemplates", Items: "templates", Discovery: "WorkflowTemplate", NoWildcard: true},
+		{Type: "dataproc.googleapis.com/Batch", Path: "locations/{loc}/batches", Items: "batches", Discovery: "Batch", NoWildcard: true},
 	}},
 	{API: "alloydb", Host: "alloydb.googleapis.com", Version: "v1", Top: []restCollection{
 		{Type: "alloydb.googleapis.com/Cluster", Path: "locations/{loc}/clusters", Items: "clusters", Discovery: "Cluster",
@@ -323,6 +347,18 @@ func (d assetDeps) restAssets(s restSource) func(ctx context.Context, project st
 
 // collection lists c under parent (a project, or a resource's name).
 func (l *restLister) collection(ctx context.Context, project, parent, parentFull string, c restCollection) []assetinv.Resource {
+	if c.Single && strings.Contains(c.Path, "{loc}") {
+		// A singleton per location (Eventarc's Google channel
+		// configuration): read at each location.
+		var out []assetinv.Resource
+		for _, loc := range l.locations(ctx, project) {
+			var item map[string]any
+			if l.get(ctx, l.url(c, parent+"/"+strings.ReplaceAll(c.Path, "{loc}", loc), nil), &item) {
+				out = append(out, l.wrap(ctx, project, parent, parentFull, loc, c, []map[string]any{item})...)
+			}
+		}
+		return out
+	}
 	if c.Single {
 		var item map[string]any
 		if !l.get(ctx, l.url(c, parent+"/"+c.Path, nil), &item) {
@@ -333,7 +369,7 @@ func (l *restLister) collection(ctx context.Context, project, parent, parentFull
 	if !strings.Contains(c.Path, "{loc}") {
 		return l.items(ctx, project, parent, parentFull, "", c, parent+"/"+c.Path)
 	}
-	if !c.NoWildcard {
+	if !c.NoWildcard && c.Lister == nil {
 		if out, ok := l.listKey(ctx, c, parent+"/"+strings.ReplaceAll(c.Path, "{loc}", "-")); ok {
 			return l.wrap(ctx, project, parent, parentFull, "", c, out)
 		}
@@ -346,7 +382,13 @@ func (l *restLister) collection(ctx context.Context, project, parent, parentFull
 }
 
 func (l *restLister) items(ctx context.Context, project, parent, parentFull, loc string, c restCollection, path string) []assetinv.Resource {
-	items, ok := l.listKey(ctx, c, path)
+	list := l.listKey
+	if c.Lister != nil {
+		list = func(ctx context.Context, c restCollection, path string) ([]map[string]any, bool) {
+			return c.Lister(ctx, l, c, path)
+		}
+	}
+	items, ok := list(ctx, c, path)
 	if !ok {
 		return nil
 	}
@@ -361,6 +403,9 @@ func (l *restLister) wrap(ctx context.Context, project, parent, parentFull, loc 
 		version = c.Version
 	}
 	for _, item := range items {
+		if c.Keep != nil && !c.Keep(item) {
+			continue
+		}
 		name := astr(item["name"])
 		if c.Knative {
 			md, _ := item["metadata"].(map[string]any)
@@ -385,6 +430,11 @@ func (l *restLister) wrap(ctx context.Context, project, parent, parentFull, loc 
 		}
 		if c.ByNumber {
 			assetName = projectByNumber(assetName, project)
+		}
+		if c.AssetNameOf != nil {
+			if assetName = c.AssetNameOf(item, name, parentFull, project); assetName == "" {
+				continue
+			}
 		}
 		full := "//" + l.s.Host + "/" + assetName
 		if !c.NotOwned {
@@ -485,6 +535,10 @@ func (l *restLister) locations(ctx context.Context, project string) []string {
 	if l.locs != nil {
 		return l.locs
 	}
+	if l.s.Locations != nil {
+		l.locs = l.s.Locations()
+		return l.locs
+	}
 	if items, ok := l.listKey(ctx, restCollection{Items: "locations"}, "projects/"+project+"/locations"); ok && len(items) > 0 {
 		for _, it := range items {
 			if id := astr(it["locationId"]); id != "" {
@@ -534,7 +588,9 @@ func (l *restLister) listKey(ctx context.Context, c restCollection, path string)
 				q.Set("continue", token)
 			}
 		} else if !c.Unpaged {
-			q.Set("pageSize", "1000")
+			if !c.NoPageSize {
+				q.Set("pageSize", "1000")
+			}
 			if token != "" {
 				q.Set("pageToken", token)
 			}
@@ -601,7 +657,7 @@ func restGet(ctx context.Context, u string, out any) (ok bool, err error) {
 }
 
 func registerRESTAssetSources(r *assetinv.Registry, d assetDeps) {
-	for _, s := range append(append([]restSource(nil), restAssetSources...), restAssetSources3...) {
+	for _, s := range append(append(append(append([]restSource(nil), restAssetSources...), restAssetSources3...), restAssetSources5...), restAssetSources6...) {
 		r.Register(assetinv.Source{Service: s.Host, Types: s.types(), ListErr: d.restAssets(s)})
 	}
 }

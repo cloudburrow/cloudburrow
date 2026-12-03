@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,6 +53,12 @@ type assetDeps struct {
 	// cfg is the instance's configuration, for a REST source gcloud-setup
 	// writes no override for (Dataform, assetsources3.go).
 	cfg *config.Config
+	// live is `up`'s bound addresses (localAPIs' live), for the ports
+	// cfg configures as 0 (#2366 round 5, terraformAttrBase).
+	live func() map[string]string
+	// k8s are the Kubernetes Engine clusters' watches (#2395,
+	// assetk8s.go), made with the sources.
+	k8s *k8sAssetCache
 }
 
 const discoveryBase = "https://www.googleapis.com/discovery/v1/apis/"
@@ -98,6 +105,9 @@ func assetLocation(name string) string {
 }
 
 func registerAssetSources(r *assetinv.Registry, d assetDeps) {
+	if d.gke != nil && d.k8s == nil {
+		d.k8s = newK8sAssetCache()
+	}
 	if d.compute != nil {
 		r.Register(assetinv.Source{Service: "compute.googleapis.com", Types: computeAssetTypes(), List: d.computeAssets})
 	}
@@ -115,11 +125,13 @@ func registerAssetSources(r *assetinv.Registry, d assetDeps) {
 		List: d.iamAssets})
 	if d.sql != nil {
 		r.Register(assetinv.Source{Service: "sqladmin.googleapis.com", Types: []string{"sqladmin.googleapis.com/Instance",
-			"sqladmin.googleapis.com/BackupRun"}, List: d.sqlAssets})
+			"sqladmin.googleapis.com/BackupRun", "sqladmin.googleapis.com/Backup"}, List: d.sqlAssets})
 	}
 	if d.gke != nil {
 		r.Register(assetinv.Source{Service: "container.googleapis.com", Types: []string{"container.googleapis.com/Cluster",
-			"container.googleapis.com/NodePool"}, List: d.gkeAssets})
+			"container.googleapis.com/NodePool"}, ListErr: d.gkeAssets})
+		// The clusters' Kubernetes objects (#2395, assetk8s.go).
+		r.Register(assetinv.Source{Service: "container.googleapis.com", Types: k8sAssetTypes(), ListWant: d.k8sAssets})
 	}
 	if d.run != nil {
 		r.Register(assetinv.Source{Service: "run.googleapis.com", Types: []string{"run.googleapis.com/Service",
@@ -196,7 +208,11 @@ func (d assetDeps) computeAssets(_ context.Context, project string) []assetinv.R
 		return nil
 	}
 	var out []assetinv.Resource
+	members := map[string][]string{}
 	for _, x := range api.AssetResources(project) {
+		if len(x.Members) > 0 {
+			members["//compute.googleapis.com/"+x.Rel] = x.Members
+		}
 		scope := "zones"
 		if x.Location == "global" {
 			scope = "global"
@@ -231,6 +247,11 @@ func (d assetDeps) computeAssets(_ context.Context, project string) []assetinv.R
 				}
 			}
 			r.Additional = instanceAttributes(x.Data)
+			if x.GKECluster != "" {
+				// A Kubernetes Engine node's instance (#2395).
+				r.Related["COMPUTE_INSTANCE_TO_K8S_NODE"] = []assetinv.Related{{AssetType: "k8s.io/Node",
+					Name: "//container.googleapis.com/" + x.GKECluster + "/k8s/nodes/" + lastSegment(x.Rel)}}
+			}
 		case "Disk":
 			if users, ok := x.Data["users"].([]any); ok {
 				r.Related = map[string][]assetinv.Related{}
@@ -244,6 +265,7 @@ func (d assetDeps) computeAssets(_ context.Context, project string) []assetinv.R
 		}
 		out = append(out, r)
 	}
+	relateCompute(out, members)
 	return out
 }
 
@@ -319,6 +341,18 @@ func (d assetDeps) storageAssets(ctx context.Context, project string) []assetinv
 		if token = page.NextPageToken; token == "" {
 			break
 		}
+	}
+	// A bucket a backend bucket serves (STORAGE_BUCKET_TO_COMPUTE_BACKEND_BUCKET).
+	if api := d.compute.API(); api != nil && len(out) > 0 {
+		bbs := map[string]string{}
+		for _, x := range api.AssetResources(project) {
+			if x.Collection == "backendBuckets" {
+				if b := astr(x.Data["bucketName"]); b != "" {
+					bbs["//compute.googleapis.com/"+x.Rel] = b
+				}
+			}
+		}
+		relateBucketsToBackendBuckets(out, bbs)
 	}
 	return out
 }
@@ -556,7 +590,13 @@ func (d assetDeps) iamAssets(_ context.Context, project string) []assetinv.Resou
 // sqlGet is a Cloud SQL Admin API v1beta4 GET, in process, with Google's
 // own links in its answer.
 func sqlGet(s *sqladmin.Server, path string, out any) bool {
-	req := httptest.NewRequest(http.MethodGet, "https://sqladmin.googleapis.com/sql/v1beta4/"+path, nil)
+	return sqlGetAt(s, "sql/v1beta4/"+path, out)
+}
+
+// sqlGetAt is sqlGet of a path under the API's root: the v1 Backups
+// API's projects/P/backups is not under sql/ (#2366 round 6).
+func sqlGetAt(s *sqladmin.Server, path string, out any) bool {
+	req := httptest.NewRequest(http.MethodGet, "https://sqladmin.googleapis.com/"+path, nil)
 	req.Host = "sqladmin.googleapis.com"
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, req)
@@ -579,6 +619,35 @@ func (d assetDeps) sqlAssets(_ context.Context, project string) []assetinv.Resou
 		return nil
 	}
 	var out []assetinv.Resource
+	// The project's backups (the Backups API, v1): on-demand, automated
+	// and final, each projects/P/backups/B, named under the project's ID
+	// in //cloudsql.googleapis.com as Google's format names a Backup.
+	var backups struct {
+		Backups       []map[string]any `json:"backups"`
+		NextPageToken string           `json:"nextPageToken"`
+	}
+	for page, tok := 0, ""; page < 100; page++ {
+		backups.Backups, backups.NextPageToken = nil, ""
+		path := "v1/projects/" + url.PathEscape(project) + "/backups?pageSize=1000"
+		if tok != "" {
+			path += "&pageToken=" + url.QueryEscape(tok)
+		}
+		if !sqlGetAt(s, path, &backups) {
+			break
+		}
+		for _, b := range backups.Backups {
+			name := astr(b["name"])
+			if name == "" {
+				continue
+			}
+			out = append(out, assetinv.Resource{Name: "//cloudsql.googleapis.com/" + name, AssetType: "sqladmin.googleapis.com/Backup",
+				Location: astr(b["location"]), Data: b, Version: "v1", DiscoveryName: "Backup", DiscoveryURI: discoveryURI("sqladmin", "v1"),
+				ResourceURL: "https://sqladmin.googleapis.com/v1/" + name})
+		}
+		if tok = backups.NextPageToken; tok == "" {
+			break
+		}
+	}
 	for _, inst := range list.Items {
 		name := astr(inst["name"])
 		rel := "projects/" + project + "/instances/" + name
@@ -628,16 +697,21 @@ func epochMillis(v any) time.Time {
 
 // ---- Kubernetes Engine ----
 
-func (d assetDeps) gkeAssets(ctx context.Context, project string) []assetinv.Resource {
+// gkeAssets are the project's clusters and node pools. A cluster relates
+// to its Kubernetes objects (#2395): a cluster whose objects cannot be
+// read yet fails the listing, so its relationships are not recorded as
+// ended.
+func (d assetDeps) gkeAssets(ctx context.Context, project string) ([]assetinv.Resource, error) {
 	api := d.gke.API()
 	if api == nil {
-		return nil
+		return nil, nil
 	}
 	resp, err := api.ListClusters(ctx, &containerpb.ListClustersRequest{Parent: "projects/" + project + "/locations/-"})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []assetinv.Resource
+	var errs []error
 	for _, c := range resp.GetClusters() {
 		rel := "projects/" + project + "/locations/" + c.GetLocation() + "/clusters/" + c.GetName()
 		cr := assetinv.Resource{Name: "//container.googleapis.com/" + rel, AssetType: "container.googleapis.com/Cluster",
@@ -655,9 +729,16 @@ func (d assetDeps) gkeAssets(ctx context.Context, project string) []assetinv.Res
 		if len(c.GetResourceLabels()) == 0 {
 			cr.Labels = nil
 		}
+		k8s, err := d.k8sClusterRelated(ctx, project, c)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for rel, xs := range k8s {
+			cr.Related[rel] = xs
+		}
 		out = append(out, cr)
 	}
-	return out
+	return out, errors.Join(errs...)
 }
 
 // ---- Cloud Run ----

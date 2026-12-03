@@ -62,12 +62,16 @@ type savedState struct {
 	Restored  map[string][]byte            `json:"restored,omitempty"`
 	Schedules map[string]savedSchedule     `json:"schedules,omitempty"`
 	RoleStmts map[string][]string          `json:"roleStmts,omitempty"`
+	// SessionRoles are the sessions' database roles (#2343).
+	SessionRoles map[string]string `json:"sessionRoles,omitempty"`
 	// Optimizers are each database's optimizer options and statistics
 	// packages (#2369).
-	Optimizers map[string]*dbOptimizer   `json:"optimizers,omitempty"`
-	EmuOpNames []string                  `json:"emuOpNames,omitempty"`
-	Configs    map[string][]byte         `json:"configs,omitempty"`
-	Partitions map[string]savedPartition `json:"partitions,omitempty"`
+	Optimizers map[string]*dbOptimizer `json:"optimizers,omitempty"`
+	// Leases are each database's placements' read_lease_regions (#2346).
+	Leases     map[string]map[string]string `json:"leases,omitempty"`
+	EmuOpNames []string                     `json:"emuOpNames,omitempty"`
+	Configs    map[string][]byte            `json:"configs,omitempty"`
+	Partitions map[string]savedPartition    `json:"partitions,omitempty"`
 	// SplitPoints are each database's split points (#1523), in their wire
 	// form.
 	SplitPoints map[string][][]byte `json:"splitPoints,omitempty"`
@@ -190,6 +194,17 @@ func (s *Instances) KeepState(ctx context.Context, dir string, logf func(string,
 }
 
 func (s *Instances) restoreState(st *frontstate.Store, in *savedState) error {
+	// the statistics tables' rows (sysstats2388.go): ones that cannot be
+	// read are dropped, not the rest of the state
+	if raw, err := st.ReadCopy(sysStatsCopy); err == nil {
+		if err := s.stats.decode(raw); err != nil {
+			if s.logf != nil {
+				s.logf("spanner front: the query statistics are unreadable, starting without them: %v", err)
+			}
+		} else {
+			st.MarkRead(sysStatsCopy, s.stats.restored())
+		}
+	}
 	changes := make(map[string]*change, len(in.Changes))
 	for name, c := range in.Changes {
 		inst := &instancepb.Instance{}
@@ -280,6 +295,16 @@ func (s *Instances) restoreState(st *frontstate.Store, in *savedState) error {
 	s.roleStmts = map[string][]string{}
 	for db, stmts := range in.RoleStmts {
 		s.roleStmts[db] = stmts
+	}
+	s.sessionRoles = map[string]string{}
+	for name, role := range in.SessionRoles {
+		s.sessionRoles[name] = role
+	}
+	s.leases = map[string]map[string]string{}
+	for db, l := range in.Leases {
+		if len(l) > 0 {
+			s.leases[db] = l
+		}
 	}
 	s.optimizers = map[string]*dbOptimizer{}
 	for db, o := range in.Optimizers {
@@ -407,6 +432,21 @@ func (s *Instances) snapshotState() (*savedState, map[string]frontstate.Copy, er
 			out.RoleStmts[db] = append([]string(nil), stmts...)
 		}
 	}
+	if len(s.sessionRoles) > 0 {
+		out.SessionRoles = make(map[string]string, len(s.sessionRoles))
+		for name, role := range s.sessionRoles {
+			out.SessionRoles[name] = role
+		}
+	}
+	if len(s.leases) > 0 {
+		out.Leases = make(map[string]map[string]string, len(s.leases))
+		for db, l := range s.leases {
+			out.Leases[db] = make(map[string]string, len(l))
+			for k, v := range l {
+				out.Leases[db][k] = v
+			}
+		}
+	}
 	if len(s.optimizers) > 0 {
 		out.Optimizers = make(map[string]*dbOptimizer, len(s.optimizers))
 		for db, o := range s.optimizers {
@@ -425,6 +465,11 @@ func (s *Instances) snapshotState() (*savedState, map[string]frontstate.Copy, er
 			return nil, nil, err
 		}
 		out.Partitions[name] = savedPartition{Partition: b, Paths: copyBools(p.paths)}
+	}
+	// the statistics tables' rows (sysstats2388.go), written at most every
+	// statsSaveEvery
+	if id := s.stats.toSave(s.now()); id != nil {
+		copies[sysStatsCopy] = frontstate.Copy{Data: id, Encode: s.stats.encode}
 	}
 	return out, copies, nil
 }
@@ -454,7 +499,9 @@ func (s *Instances) ResetState() error {
 	s.restored = map[string]*databasepb.RestoreInfo{}
 	s.schedules = map[string]*schedule{}
 	s.roleStmts = map[string][]string{}
+	s.sessionRoles = map[string]string{}
 	s.optimizers = map[string]*dbOptimizer{}
+	s.leases = map[string]map[string]string{}
 	s.emuOpNames = nil
 	s.configs = map[string]*instancepb.InstanceConfig{}
 	s.partitions = map[string]*partitionChange{}
@@ -462,6 +509,7 @@ func (s *Instances) ResetState() error {
 	s.dbKeys = map[string]*dbKey{}
 	st := s.state
 	s.mu.Unlock()
+	s.stats.reset()
 	if st == nil {
 		return nil
 	}

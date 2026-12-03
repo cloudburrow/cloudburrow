@@ -272,6 +272,26 @@ func (l *Loader) ImportArchive(ctx context.Context, archive, ref string) error {
 	return nil
 }
 
+// ImportArchiveInto is ImportArchive for one node of any kind cluster,
+// which it does not list: for a node that has just started, as the test
+// harness's egress block (test/tools/kindblock, #2390) imports the
+// workloads' images into each Kubernetes Engine node it blocks. A node
+// that already has ref is left alone.
+func (l *Loader) ImportArchiveInto(ctx context.Context, node, archive, ref string) error {
+	if l.NodeHas(ctx, node, ref) {
+		return nil
+	}
+	info, err := os.Stat(archive)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256([]byte(ref))
+	inNode := "/var/cloudburrow-import-" + hex.EncodeToString(sum[:8]) + ".tar"
+	err = l.importInto(ctx, node, archive, inNode, info.Size(), ref)
+	_, _ = l.Runner.Run(ctx, "docker", "exec", node, "rm", "-f", inNode)
+	return err
+}
+
 // criSync bounds the wait for the CRI to list an image ctr has imported:
 // the CRI plugin learns of an image from containerd's events, not from the
 // import itself.

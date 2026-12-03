@@ -740,12 +740,25 @@ func toV1Template(svc *runpb.Service) *runv1.RevisionTemplate {
 		}
 	}
 	ann = toV1CloudSQL(ann, tmpl.GetVolumes())
+	var nodeSelector map[string]string
+	if a := tmpl.GetNodeSelector().GetAccelerator(); a != "" {
+		// A GPU service (#2209 round 8): its type, and its CPU, which
+		// Cloud Run requires always allocated.
+		nodeSelector = map[string]string{v1AnnAccelerator: a}
+		idle := false
+		for _, c := range tmpl.GetContainers() {
+			idle = idle || c.GetResources().GetCpuIdle()
+		}
+		ann[v1AnnCPUThrottling] = strconv.FormatBool(idle)
+	}
+	gpuZonalAnnotation(ann, tmpl.GpuZonalRedundancyDisabled)
 	if len(ann) == 0 {
 		ann = nil
 	}
 	return &runv1.RevisionTemplate{
 		Metadata: &runv1.ObjectMeta{Labels: tmpl.GetLabels(), Annotations: ann},
 		Spec: &runv1.RevisionSpec{
+			NodeSelector:         nodeSelector,
 			ContainerConcurrency: int64(tmpl.GetMaxInstanceRequestConcurrency()),
 			TimeoutSeconds:       tmpl.GetTimeout().GetSeconds(),
 			Containers:           toV1Containers(tmpl.GetContainers(), tmpl.GetVolumes()),
@@ -942,6 +955,7 @@ func fromV1Service(in *runv1.Service, name string) (*runpb.Service, error) {
 		return nil, apierror.InvalidArgument("spec.template.spec.containers is required")
 	}
 	boost := false
+	var throttle *bool
 	sqlConns := ""
 	if tm := spec.Template.Metadata; tm != nil {
 		svc.Template.Labels = tm.Labels
@@ -978,6 +992,20 @@ func fromV1Service(in *runv1.Service, name string) (*runpb.Service, error) {
 				// Which tool deployed the revision: informational.
 			case v1StartupCPUBoost:
 				boost = v == "true" || v == "True"
+			case v1AnnCPUThrottling:
+				// CPU allocated during requests only, cpuIdle in v2: what
+				// a GPU service must turn off (#2209 round 8).
+				b, err := strconv.ParseBool(v)
+				if err != nil {
+					return nil, apierror.InvalidArgument("spec.template.metadata.annotations[%s]: %q is not true or false", k, v)
+				}
+				throttle = &b
+			case v1AnnGPUZonal:
+				b, err := strconv.ParseBool(v)
+				if err != nil {
+					return nil, apierror.InvalidArgument("spec.template.metadata.annotations[%s]: %q is not true or false", k, v)
+				}
+				svc.Template.GpuZonalRedundancyDisabled = &b
 			case v1CloudSQLInstances:
 				sqlConns = v
 			default:
@@ -1000,7 +1028,14 @@ func fromV1Service(in *runv1.Service, name string) (*runpb.Service, error) {
 	svc.Template.ServiceAccount = ts.ServiceAccountName
 	svc.Template.Volumes = fromV1Volumes(ts.Volumes, gap)
 	gap(len(ts.ImagePullSecrets) > 0, "spec.template.spec.imagePullSecrets")
-	gap(len(ts.NodeSelector) > 0, "spec.template.spec.nodeSelector")
+	for k, v := range ts.NodeSelector {
+		// run.googleapis.com/accelerator is the GPU type (#2209 round 8).
+		if k == v1AnnAccelerator {
+			svc.Template.NodeSelector = &runpb.NodeSelector{Accelerator: v}
+			continue
+		}
+		gap(true, "spec.template.spec.nodeSelector["+k+"]")
+	}
 	gap(ts.RuntimeClassName != "", "spec.template.spec.runtimeClassName")
 	gap(ts.EnableServiceLinks, "spec.template.spec.enableServiceLinks")
 	for _, c := range ts.Containers {
@@ -1016,6 +1051,12 @@ func fromV1Service(in *runv1.Service, name string) (*runpb.Service, error) {
 				out.Resources = &runpb.ResourceRequirements{}
 			}
 			out.Resources.StartupCpuBoost = true
+		}
+		if throttle != nil {
+			if out.Resources == nil {
+				out.Resources = &runpb.ResourceRequirements{}
+			}
+			out.Resources.CpuIdle = *throttle
 		}
 		for _, p := range c.Ports {
 			gap(p.Protocol != "" && p.Protocol != "TCP", "container.ports.protocol")

@@ -30,6 +30,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hfmodels"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
@@ -227,6 +228,12 @@ type Listing struct {
 	// Active queries view refreshes every 60 seconds unless Auto-refresh
 	// is turned off (#2353).
 	RefreshSeconds int `json:"refreshSeconds,omitempty"`
+	// SectionPicker, on a detail section's listing, is a list drawn over
+	// its rows whose choice travels as the section filter sfilter.<Key>
+	// (SectionFilter reads it), the Default left out of the address:
+	// AlloyDB's advanced query insights dashboard has its time range
+	// (#2353), one Key shared by its tabs.
+	SectionPicker *Scope `json:"sectionPicker,omitempty"`
 	// AlwaysStatus declares that this listing has a status column even when no
 	// row currently carries one.
 	//
@@ -431,6 +438,46 @@ func SectionFilter(ctx context.Context, id string) string {
 	return m[id]
 }
 
+// sectionPickPrefix starts the query parameter that carries a detail
+// section picker's choice: spick.range=6h (Section.Pickers).
+const sectionPickPrefix = "spick."
+
+type sectionPicksKey struct{}
+
+// withSectionPicks keeps a detail request's section picker choices.
+func withSectionPicks(ctx context.Context, q url.Values) context.Context {
+	m := map[string]string{}
+	for k, v := range q {
+		if key, ok := strings.CutPrefix(k, sectionPickPrefix); ok && key != "" && len(v) > 0 {
+			m[key] = strings.TrimSpace(v[0])
+		}
+	}
+	if len(m) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, sectionPicksKey{}, m)
+}
+
+// WithSectionPick is ctx carrying value as the section picker key's
+// choice, as a detail request with spick.KEY=value does.
+func WithSectionPick(ctx context.Context, key, value string) context.Context {
+	m := map[string]string{}
+	if prev, ok := ctx.Value(sectionPicksKey{}).(map[string]string); ok {
+		for k, v := range prev {
+			m[k] = v
+		}
+	}
+	m[key] = value
+	return context.WithValue(ctx, sectionPicksKey{}, m)
+}
+
+// SectionPick is the choice the page sent for the section picker key,
+// empty for its default.
+func SectionPick(ctx context.Context, key string) string {
+	m, _ := ctx.Value(sectionPicksKey{}).(map[string]string)
+	return m[key]
+}
+
 // FilterLister is a provider whose list screen takes a filter the service
 // evaluates (#1228). handleResources calls it instead of List, with the
 // screen's filter text, empty for none; it reports the filter on
@@ -455,6 +502,16 @@ type Provider interface {
 // accept it — a form offering something the API refuses is the working-looking
 // control the parity specification forbids.
 // Link is a document a Field names: its label and its https URL.
+// SubmitCount is an Action's submit label by how many of its checkboxes
+// named Prefix... are checked: None with none, One with one, and Many
+// with more, its "%d" the count.
+type SubmitCount struct {
+	Prefix string `json:"prefix"`
+	None   string `json:"none"`
+	One    string `json:"one"`
+	Many   string `json:"many"`
+}
+
 // ConditionalOptions are a select's options while When holds
 // (Field.OptionsWhen).
 type ConditionalOptions struct {
@@ -1284,6 +1341,10 @@ const (
 	// with its state and the elements it has output, as Google's Job graph
 	// tab draws them; choosing a step shows its properties.
 	KindGraph SectionKind = "graph"
+	// KindSpannerPlan is a Spanner query plan (Section.SpannerPlan, #2388):
+	// Query insights' sampled plan, drawn by the query plan visualizer
+	// Spanner Studio's Explanation tab draws a plan with.
+	KindSpannerPlan SectionKind = "spannerplan"
 )
 
 // PipelineGraph is a KindPipelineGraph section's run: its nodes and the
@@ -1398,6 +1459,14 @@ type Section struct {
 	Visualization string `json:"visualization,omitempty"`
 	// Media is the content when Kind is KindMedia.
 	Media *Media `json:"media,omitempty"`
+	// SpannerPlan is the content when Kind is KindSpannerPlan: Spanner
+	// Studio's result for a plan (its plan nodes, planJson and stats).
+	SpannerPlan json.RawMessage `json:"spannerPlan,omitempty"`
+	// Pickers are lists drawn over the section that choose what it shows,
+	// each choice in the address as spick.KEY and read by the provider
+	// with SectionPick: Spanner's Query insights has its Databases list
+	// and its time range (#2388). Choosing one reads the page again.
+	Pickers []*Scope `json:"pickers,omitempty"`
 	// JobGraph is the content when Kind is KindGraph (a Dataflow job's).
 	JobGraph *JobGraph `json:"jobGraph,omitempty"`
 	// Unavailable explains why this one section has no content, so a section
@@ -1963,6 +2032,11 @@ type Action struct {
 	// Submit is the dialog's submit label when it is not the action's own:
 	// Google's Manage traffic dialog ends in Save (#1852).
 	Submit string `json:"submit,omitempty"`
+	// SubmitCount, when set, makes the submit label follow how many of
+	// the form's checkboxes whose names start with its Prefix are checked,
+	// as Google's Dataform New commit ends in "Commit All changes" with no
+	// file selected and "Commit X changes" with X (#2299).
+	SubmitCount *SubmitCount `json:"submitCount,omitempty"`
 	// Href, when set, makes the action a link: it opens this console
 	// route instead of being performed, as a topic row's Create
 	// subscription opens the Create subscription page with the topic filled
@@ -2295,6 +2369,9 @@ type Server struct {
 	// computeSrc is where the instance's compute runs (#2209); nil is this
 	// machine's Docker.
 	computeSrc ComputeSource
+	// emulatorBuilds reports which emulator builds the instance runs
+	// (#2392); nil when the console is not attached to an instance.
+	emulatorBuilds func() []emulatorbuild.Build
 
 	// cloud is bring your own cloud (#2209): Settings > Compute and
 	// Compute capacity; nil offers no page. cloudAuth checks the admin
@@ -2383,6 +2460,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/operations", s.handleOperations)
 	mux.HandleFunc("GET /api/instance", s.handleInstance)
 	mux.HandleFunc("GET /api/instance/compute", s.handleCompute)
+	mux.HandleFunc("GET /api/instance/emulators", s.handleEmulatorBuilds)
 	mux.HandleFunc("POST /api/instance/compute/reconnect", s.handleComputeReconnect)
 	mux.HandleFunc("POST /api/instance/save", s.handleStateSave)
 	mux.HandleFunc("POST /api/instance/load", s.handleStateLoad)
@@ -3896,6 +3974,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
 	defer cancel()
 	ctx = withSectionFilters(ctx, r.URL.Query())
+	ctx = withSectionPicks(ctx, r.URL.Query())
 
 	detail, err := driller.Detail(ctx, r.URL.Query().Get("project"), path)
 	if err != nil {

@@ -68,8 +68,12 @@ jobs:
     strategy:
       matrix:
         include:
-          - { arch: amd64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
+          # arm64 at 2 Bazel jobs (2026-12-03): with patches 0006-0008 the
+          # arm runner's 16 GB ran out at 4 (killed, exit 137, compiling
+          # GoogleSQL's resolved_ast_rewrite_visitor_*.cc, run 47052245831
+          # twice); amd64 finished the same build at 4 in 1h32.
+          - { arch: amd64, runner: ubuntu-24.04, bazel_jobs: "4" }
+          - { arch: arm64, runner: ubuntu-24.04-arm, bazel_jobs: "2" }
     # Each architecture on its own runner: a C++ build under emulation
     # would not finish.
     runs-on: ${{ matrix.runner }}
@@ -85,7 +89,7 @@ jobs:
       - name: Build the emulator
         env:
           SPANNER_EMULATOR_BUILD_DIR: ${{ runner.temp }}/spanner-emulator-build
-          BAZEL_JOBS: "4"
+          BAZEL_JOBS: ${{ matrix.bazel_jobs }}
         run: |
           start=$(date +%s)
           bash scripts/spanner-emulator-binaries.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"

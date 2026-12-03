@@ -82,6 +82,9 @@ type GKENodeState struct {
 type gkeNode struct {
 	GKENodeState
 	id string
+	// token is the node's relay token (gkenoderelay.go), the node's own
+	// as a VM's guest token is its guest's.
+	token string
 }
 
 // rel is the node's instance's relative name.
@@ -127,7 +130,14 @@ func (s *Server) SetGKENodes(nodes []GKENode) []GKENodeState {
 		if st.IP == "" {
 			continue
 		}
-		s.gkeNodes[rel] = &gkeNode{GKENodeState: st, id: gkeNodeID(rel)}
+		tok := ""
+		if o, ok := old[rel]; ok {
+			tok = o.token
+		}
+		if tok == "" {
+			tok = newRelayToken()
+		}
+		s.gkeNodes[rel] = &gkeNode{GKENodeState: st, id: gkeNodeID(rel), token: tok}
 		if net.ParseIP(n.Underlay).To4() != nil {
 			// A node's underlay address is its own: there is no guest to
 			// report it.
@@ -295,9 +305,13 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 			fmt.Fprintf(&b, "extraaddr %s\n", m.IP)
 		}
 	}
+	// The node's relay (gkenoderelay.go): the load balancers its network
+	// reaches, for the node and its pods.
+	relayText, relayNFT := s.gkeNodeRelayLocked(n, self, reach)
+	b.WriteString(relayText)
 	b.WriteString("nft\n")
 	in, eg := gkeLogged(s.fwStagesLocked(self, "INGRESS", members)), gkeLogged(s.fwStagesLocked(self, "EGRESS", members))
-	b.WriteString(gkeNodeNFT(self, members, in, eg, n.PodRange, n.ClusterPodRange, x))
+	b.WriteString(strings.TrimSuffix(gkeNodeNFT(self, members, in, eg, n.PodRange, n.ClusterPodRange, x), "}\n") + relayNFT + "}\n")
 	return b.String(), true
 }
 
@@ -571,4 +585,25 @@ func isGKENodeObj(o obj) bool {
 	l, _ := o["labels"].(obj)
 	_, ok := l["goog-gke-node"]
 	return ok
+}
+
+// GKEPodZone is the zone of the node of cluster (projects/P/locations/L/
+// clusters/C) whose pod range holds ip, or whose own address ip is (a
+// host-network pod's): the zone whose zonal Cloud DNS service the pod
+// sees (#2350, round 7). "" when no node of the cluster has it.
+func (s *Server) GKEPodZone(cluster string, ip net.IP) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range s.gkeNodes {
+		if n.Cluster != cluster {
+			continue
+		}
+		if ip.Equal(net.ParseIP(n.IP)) || ip.Equal(net.ParseIP(n.Underlay)) {
+			return n.Zone
+		}
+		if _, r, err := net.ParseCIDR(n.PodRange); err == nil && r.Contains(ip) {
+			return n.Zone
+		}
+	}
+	return ""
 }

@@ -103,6 +103,41 @@ var Catalog = []Quota{
 		QuotaDisplayName: "Workflows per project", MetricUnit: "1/{project}", Default: 10000, Fixed: true, Enforced: true,
 		Source: "https://docs.cloud.google.com/workflows/quotas",
 	},
+	// Service Directory (#2357 round 4): the five quotas its page names
+	// (re-read 2026-12-02: https://docs.cloud.google.com/service-directory/quotas).
+	// The page gives no value for any of them, so the default is -1
+	// (unlimited, Cloud Quotas' form) and only a granted preference is
+	// enforced (internal/service/servicedirectory/quota.go).
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "NAMESPACES-per-project-region",
+		Metric: "servicedirectory.googleapis.com/namespaces", MetricDisplayName: "Namespaces",
+		QuotaDisplayName: "Namespaces per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "SERVICES-per-namespace",
+		Metric: "servicedirectory.googleapis.com/services", MetricDisplayName: "Services",
+		QuotaDisplayName: "Services per namespace", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "ENDPOINTS-per-service",
+		Metric: "servicedirectory.googleapis.com/endpoints", MetricDisplayName: "Endpoints",
+		QuotaDisplayName: "Endpoints per service", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "REGISTRATION-REQUESTS-per-minute-per-project-region",
+		Metric: "servicedirectory.googleapis.com/registration_requests", MetricDisplayName: "Registration requests",
+		QuotaDisplayName: "Registration requests per minute per region", MetricUnit: "1/min/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, RefreshInterval: "minute", Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "LOOKUP-REQUESTS-per-minute-per-project-region",
+		Metric: "servicedirectory.googleapis.com/lookup_requests", MetricDisplayName: "Lookup requests",
+		QuotaDisplayName: "Lookup requests per minute per region", MetricUnit: "1/min/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, RefreshInterval: "minute", Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
 	// Organization-level quotas (#2102): IAM's quotas page lists these per
 	// organization, read 2026-11-21.
 	{
@@ -134,6 +169,46 @@ var Catalog = []Quota{
 		Metric: "iam.googleapis.com/organization_custom_roles", MetricDisplayName: "Custom roles for an organization",
 		QuotaDisplayName: "Custom roles per organization", MetricUnit: "1/{organization}", Default: 300, Fixed: true, Enforced: true,
 		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/iam/quotas",
+	},
+	// Firewall policy quotas (#2359, internal/service/compute's
+	// fpSetRulesLocked and fpCheckPolicyCountLocked). Google's firewall
+	// quotas page names the metrics and gives no default (UNVERIFIED,
+	// re-read 2026-12-02): these defaults are CloudBurrow's.
+	{
+		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-HIERARCHICAL-FIREWALL-POLICY-per-organization",
+		Metric: "compute.googleapis.com/rule_attributes_per_hierarchical_firewall_policy", MetricDisplayName: "Rule attributes per hierarchical firewall policy",
+		QuotaDisplayName: "Rule attributes per hierarchical firewall policy", MetricUnit: "1/{organization}", Default: 2000, Enforced: true,
+		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "UNASSOCIATED-HIERARCHICAL-FIREWALL-POLICIES-per-organization",
+		Metric: "compute.googleapis.com/unassociated_hierarchical_firewall_policies_in_organization", MetricDisplayName: "Unassociated hierarchical firewall policies",
+		QuotaDisplayName: "Unassociated hierarchical firewall policies per organization", MetricUnit: "1/{organization}", Default: 1000, Enforced: true,
+		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-GLOBAL-NETWORK-FIREWALL-POLICY-per-project",
+		Metric: "compute.googleapis.com/rule_attributes_per_global_network_firewall_policy", MetricDisplayName: "Rule attributes per global network firewall policy",
+		QuotaDisplayName: "Rule attributes per global network firewall policy", MetricUnit: "1/{project}", Default: 2000, Enforced: true,
+		Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-REGIONAL-NETWORK-FIREWALL-POLICY-per-project-region",
+		Metric: "compute.googleapis.com/rule_attributes_per_regional_network_firewall_policy", MetricDisplayName: "Rule attributes per regional network firewall policy",
+		QuotaDisplayName: "Rule attributes per regional network firewall policy", MetricUnit: "1/{project}/{region}", Default: 2000, Enforced: true,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "NETWORK-FIREWALL-POLICIES-per-project",
+		Metric: "compute.googleapis.com/network_firewall_policies", MetricDisplayName: "Global network firewall policies",
+		QuotaDisplayName: "Global network firewall policies per project", MetricUnit: "1/{project}", Default: 1000, Enforced: true,
+		Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "REGIONAL-NETWORK-FIREWALL-POLICIES-per-project-region",
+		Metric: "compute.googleapis.com/regional_network_firewall_policies", MetricDisplayName: "Regional network firewall policies",
+		QuotaDisplayName: "Regional network firewall policies per project per region", MetricUnit: "1/{project}/{region}", Default: 1000, Enforced: true,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
 	},
 }
 

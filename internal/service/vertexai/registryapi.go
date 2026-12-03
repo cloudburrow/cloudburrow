@@ -472,6 +472,14 @@ func (s *Server) regUndeploy(ctx context.Context, r *registry, req *aiplatformpb
 func (es *endpointService) MutateDeployedModel(_ context.Context, req *aiplatformpb.MutateDeployedModelRequest) (*longrunningpb.Operation, error) {
 	r := es.s.regEndpoint(req.GetEndpoint())
 	if r == nil {
+		if p, l, id, err := parseChild("endpoint", "endpoints", req.GetEndpoint()); err == nil && es.s.gardenEndpoint(p, l, id) != nil {
+			// A Model Garden deployment (#1578 round 10, what
+			// google_vertex_ai_endpoint_with_model_garden_deployment's
+			// update of its replica counts sends): it was NOT_FOUND here.
+			return nil, grpcError(apierror.Unimplemented("MutateDeployedModel is not served for a Model Garden deployment: " +
+				"it runs one replica (min_replica_count and max_replica_count 1), whose resources cannot be changed in place; " +
+				"undeploy it and deploy again"))
+		}
 		return nil, grpcError(apierror.NotFound("Endpoint %s not found", req.GetEndpoint()))
 	}
 	dm, err := r.mutate(req, req.GetUpdateMask().GetPaths())

@@ -101,6 +101,12 @@ func TestConsoleDataflow(t *testing.T) {
 			offered[o] = true
 		}
 		for _, n := range beamrun.ProvidedNames {
+			if beamrun.ProvidedHidden[n] {
+				if offered[n] {
+					t.Errorf("Create job from template offers %s, which Google hides", n)
+				}
+				continue
+			}
 			if !offered[n] || f.OptionLabels[n] == "" {
 				t.Errorf("Create job from template does not offer %s by its name (%q)", n, f.OptionLabels[n])
 			}

@@ -244,6 +244,9 @@ func (s *Server) policyLocked(project, ref string) (*policyEntry, error) {
 // CreatePolicy is policies.create.
 func (s *Server) CreatePolicy(project string, p *dnsv1.Policy) (*dnsv1.Policy, error) {
 	const field = "entity.policy"
+	if s.location != "" {
+		return nil, zonalUnsupported(field, "a DNS server policy")
+	}
 	if p == nil {
 		return nil, required(field)
 	}

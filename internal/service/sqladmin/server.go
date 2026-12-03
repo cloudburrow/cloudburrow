@@ -154,6 +154,10 @@ type Server struct {
 	// autoConn makes Private Service Connect's automatic endpoints
 	// (autoconnect.go, #2141), nil for none; guarded by emu.
 	autoConn AutoConnector
+	// apiEnabled reports whether an API is enabled in a project (Service
+	// Usage), for DNS automation's status (#2348), nil for always; guarded
+	// by emu.
+	apiEnabled func(project, api string) bool
 	// tags binds DatabaseInstance.tags through Resource Manager (tags.go,
 	// #1524), nil for none; guarded by emu.
 	tags func() TagBinder
@@ -546,6 +550,9 @@ func (s *Server) route(r *http.Request, base string, p []string) (string, any, e
 		return "sql.instances", nil, err
 	}
 	if err := s.poolRefusal(c, r.Method, rest, verb); err != nil {
+		return "sql.instances", nil, err
+	}
+	if err := s.primaryBusyRefusal(c, r.Method, rest, verb); err != nil {
 		return "sql.instances", nil, err
 	}
 	if verb == "generateEphemeralCert" {

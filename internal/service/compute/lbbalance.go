@@ -28,7 +28,8 @@ import (
 type lbEndpoint struct {
 	id    string // stable key
 	group string // the backend group
-	// kind is vm, ip (hybrid), internet, serverless, psc.
+	// kind is vm, gkenode (a Kubernetes Engine node, gkelb.go), ip
+	// (hybrid), internet, serverless, psc.
 	kind     string
 	instance string // an instance's relative name
 	vm       VMSpec
@@ -42,6 +43,9 @@ type lbEndpoint struct {
 	// draining: the endpoint is leaving its group, and takes no new
 	// requests or connections (#2226).
 	draining bool
+	// node is a Kubernetes Engine node's name, for kind gkenode
+	// (gkelb.go).
+	node string
 }
 
 // namedPort is a group's port of that name, 0 when it has none.
@@ -59,6 +63,11 @@ func namedPort(g obj, name string) int {
 func (s *Server) instanceEndpointLocked(rel string, port int, group string) (lbEndpoint, bool) {
 	o, ok := s.res[rel]
 	if !ok {
+		// A Kubernetes Engine node's instance (#2365, round 4): a GKE
+		// load balancer's backend (gkelb.go).
+		if n, nok := s.gkeNodes[rel]; nok {
+			return s.gkeNodeEndpointLocked(rel, n, port, group), true
+		}
 		return lbEndpoint{}, false
 	}
 	v, _ := vmNetOf(rel, o)

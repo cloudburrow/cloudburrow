@@ -69,6 +69,38 @@ type gkeObjects struct {
 	cluster, ownNamespace string
 	// clusterColumn adds Google's Cluster column.
 	tabs func(d console.Detail, item map[string]any) console.Detail
+	// served are the project's Kubernetes Engine clusters (#2365), which
+	// the Cluster picker offers beside the instance's own; nil offers it
+	// alone.
+	served *gkeClustersProvider
+}
+
+// withServed offers the served clusters in the Cluster picker.
+func (p gkeObjects) withServed(c gkeClustersProvider) gkeObjects {
+	p.served = &c
+	return p
+}
+
+// scoped is p over the cluster the picker selected, and the picker's
+// options.
+func (p gkeObjects) scoped(ctx context.Context, project string) (gkeObjects, []console.ScopeOption) {
+	opts := []console.ScopeOption{{ID: p.cluster, Label: p.cluster}}
+	if p.served == nil {
+		return p, opts
+	}
+	sel := console.ScopeValue(ctx, gkeClusterScope)
+	out := p
+	for _, c := range p.served.served(ctx, project) {
+		if c.GetName() == p.cluster {
+			continue
+		}
+		opts = append(opts, console.ScopeOption{ID: c.GetName(), Label: c.GetName()})
+		if c.GetName() == sel {
+			out.kubeProvider.kubeconfig = p.served.kubeconfigOf(project, c)
+			out.cluster, out.ownNamespace = c.GetName(), ""
+		}
+	}
+	return out, opts
 }
 
 // gkeWorkloadsProvider is Workloads, the one Kubernetes object screen with a
@@ -84,6 +116,8 @@ func (p gkeObjects) ScopeKey() string     { return gkeClusterScope }
 func (p gkeObjects) FilterKeys() []string { return []string{gkeSystemFilter} }
 
 func (p gkeObjects) List(ctx context.Context, project string) (console.Listing, error) {
+	own := p.cluster
+	p, options := p.scoped(ctx, project)
 	out, err := kubectlJSON(ctx, p.kubeconfig, p.namespace, p.kind)
 	if err != nil {
 		return console.Listing{}, err
@@ -116,8 +150,8 @@ func (p gkeObjects) List(ctx context.Context, project string) (console.Listing, 
 	columns := append(append([]string{}, p.columns...), "Cluster")
 	return console.Listing{
 		Columns: columns, Items: items, Total: len(items), AlwaysStatus: p.alwaysStatus,
-		Scope: &console.Scope{Key: gkeClusterScope, Label: "Cluster", Selected: p.cluster, Default: p.cluster,
-			Options: []console.ScopeOption{{ID: p.cluster, Label: p.cluster}}},
+		Scope: &console.Scope{Key: gkeClusterScope, Label: "Cluster", Selected: p.cluster, Default: own,
+			Options: options},
 		Filters: []*console.Scope{{Key: gkeSystemFilter, Label: "Kubernetes system objects", Selected: map[bool]string{true: "shown", false: "hidden"}[showSystem],
 			Default: "hidden", Options: []console.ScopeOption{{ID: "hidden", Label: "Hidden"}, {ID: "shown", Label: "Shown"}}}},
 		Note: "Not scoped by project: these are the objects of this instance's own cluster, read from its Kubernetes API, " +
@@ -127,6 +161,7 @@ func (p gkeObjects) List(ctx context.Context, project string) (console.Listing, 
 }
 
 func (p gkeObjects) Detail(ctx context.Context, project string, path []string) (console.Detail, error) {
+	p, _ = p.scoped(ctx, project)
 	d, err := p.kubeProvider.Detail(ctx, project, path)
 	if err != nil || d.Unavailable != "" || p.tabs == nil {
 		return d, err
@@ -387,11 +422,56 @@ func gkeServices(kubeconfig, cluster, own string) gkeObjects {
 		if ports := servicePorts(spec); endpoint != "" && endpoint != "None" && len(ports) > 0 {
 			endpoint += ":" + strings.Join(ports, ", ")
 		}
-		return console.Resource{Name: str(m, "name"), Status: "OK", Fields: map[string]string{
-			"Type": gkeServiceType(str(spec, "type")), "Endpoints": endpoint, "Namespace": str(m, "namespace"),
+		typ := gkeServiceType(str(spec, "type"))
+		status := "OK"
+		if str(spec, "type") == "LoadBalancer" {
+			// A load balancer's endpoint is its address and the
+			// Service's ports, as Google's list shows it; until the
+			// address is there the Service is still being created.
+			if gkeInternalService(m) || str(spec, "loadBalancerClass") == gkeClassInternal {
+				typ = "Internal load balancer"
+			}
+			endpoint = gkeLoadBalancerEndpoint(item)
+			if endpoint == "" {
+				status = "Creating Service Endpoints"
+			}
+		}
+		return console.Resource{Name: str(m, "name"), Status: status, Fields: map[string]string{
+			"Type": typ, "Endpoints": endpoint, "Namespace": str(m, "namespace"),
 		}}, true
 	}
 	return gkeObjects{kubeProvider: base, cluster: cluster, ownNamespace: own, tabs: gkeServiceTabs}
+}
+
+// gkeInternalService is whether a Service's metadata asks GKE for an
+// internal load balancer (its spec's loadBalancerClass
+// networking.gke.io/l4-regional-internal does too, #2365 round 5).
+func gkeInternalService(m map[string]any) bool {
+	a := nested(m, "annotations")
+	return strings.EqualFold(str(a, "networking.gke.io/load-balancer-type"), "Internal") ||
+		strings.EqualFold(str(a, "cloud.google.com/load-balancer-type"), "Internal")
+}
+
+// gkeLoadBalancerEndpoint is a LoadBalancer Service's endpoints: its load
+// balancer's address with each port, "" before it has one.
+func gkeLoadBalancerEndpoint(item map[string]any) string {
+	ingress, _ := nested(item, "status", "loadBalancer")["ingress"].([]any)
+	ports, _ := nested(item, "spec")["ports"].([]any)
+	var out []string
+	for _, in := range ingress {
+		m, _ := in.(map[string]any)
+		ip := str(m, "ip")
+		if ip == "" {
+			continue
+		}
+		for _, p := range ports {
+			pm, _ := p.(map[string]any)
+			if n, ok := pm["port"].(float64); ok {
+				out = append(out, ip+":"+strconv.Itoa(int(n)))
+			}
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // gkeServiceType is a Service type as Google's list words it.
@@ -996,8 +1076,13 @@ func (p gkeClustersProvider) ActAt(ctx context.Context, project string, path []s
 // default-pool node pool. Both modes are drawn and refused with the reason.
 func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 	var refused map[string]string
+	// Fleet registration (#2357): the cluster's fleet.project, this
+	// project, whose memberships the GKE Hub API served with Kubernetes
+	// Engine answers.
+	fleetOff := ""
 	if p.gkeAPI() == nil {
 		refused = map[string]string{"Autopilot": gkeNoAPI, "Standard": gkeNoAPI}
+		fleetOff = gkeNoAPI
 	}
 	return "Create", []console.Field{
 		{Name: "mode", Label: "Cluster mode", Type: "radio", Options: []string{"Autopilot", "Standard"}, Default: "Autopilot",
@@ -1010,7 +1095,7 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 		{Name: "channel", Label: "Release channel", Type: "select", Options: []string{"Rapid channel", "Regular channel", "Stable channel", "Extended channel"}, Default: "Regular channel", Section: "Cluster basics"},
 		{Name: "version", Label: "Version", Type: "text", Section: "Cluster basics", Help: "The control plane version; the channel's default when empty."},
 		{Name: "fleet", Label: "Register to the fleet of this project", Type: "checkbox", Section: "Fleet registration",
-			Unavailable: "Not available locally: fleets are the GKE Hub API's, which CloudBurrow does not serve."},
+			Help: "Makes the cluster a member of this project's fleet, named as the cluster, in its region.", Unavailable: fleetOff},
 		{Name: "network", Label: "Network", Type: "text", Default: "default", Section: "Networking"},
 		{Name: "subnet", Label: "Node subnet", Type: "text", Default: "default", Section: "Networking"},
 		// Google's private cluster settings (kubernetes-engine/docs/how-to/
@@ -1030,6 +1115,18 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 			Help: "Only the listed ranges reach the control plane's external endpoint. Connections from this machine come from 127.0.0.1."},
 		{Name: "authCidrs", Label: "Authorized networks", Type: "text", Section: "Networking", ShowWhen: "authNets", Pattern: `^\s*([0-9.]+\/[0-9]+\s*(,\s*[0-9.]+\/[0-9]+\s*)*)?$`,
 			Help: "Comma-separated IPv4 ranges, at most 100, such as 127.0.0.1/32,10.0.0.0/8."},
+		// Google's DNS provider settings (kubernetes-engine/docs/how-to/
+		// cloud-dns, re-read 2026-12-02, #2350 round 6): Autopilot always
+		// uses Cloud DNS; a Standard cluster picks kube-dns or Cloud DNS
+		// and its scope. The layout is UNVERIFIED (2026-12-02).
+		{Name: "dns", Label: "DNS provider", Type: "radio", Options: []string{"Kube-dns", "Cloud DNS"}, Default: "Kube-dns", Section: "Networking",
+			ShowWhen: "mode=Standard"},
+		{Name: "dnsScope", Label: "Cloud DNS scope", Type: "radio", Options: []string{"Cluster scope", "Additive VPC scope", "VPC scope"}, Default: "Cluster scope",
+			Section: "Networking", ShowWhen: "mode=Standard&dns=Cloud DNS",
+			Help: "VPC scope and additive VPC scope keep the cluster's Services' records in a Cloud DNS private zone of the network, which its VMs resolve."},
+		{Name: "dnsDomain", Label: "Custom domain", Type: "text", Section: "Networking", ShowWhen: "mode=Standard&dns=Cloud DNS",
+			Pattern: `^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.?$|^$`,
+			Help:    "Required for VPC scope and additive VPC scope: the domain of the cluster's Services, unique in the network. It cannot be changed later."},
 		{Name: "nodes", Label: "Number of nodes", Type: "text", Default: "3", Section: "Node pools: default-pool", ShowWhen: "mode=Standard", Pattern: `^[0-9]+$`},
 		{Name: "machine", Label: "Machine type", Type: "text", Default: "e2-medium", Section: "Node pools: default-pool", ShowWhen: "mode=Standard"},
 		{Name: "pools", Label: "More node pools", Type: console.GroupFieldType, Section: "Node pools", ShowWhen: "mode=Standard",

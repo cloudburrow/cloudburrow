@@ -543,10 +543,15 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	}
 	jsArgs = append(jsArgs, "-v", userJava+":/cb-userjava:ro")
 	jobServer := JobServerImage
-	if job.SDK == "Java" {
+	{
 		// Its classes may be Java 17's (Google's templates are built with
-		// release 17), which the job server image's Java 11 cannot load:
-		// a Java job's job server runs on the Java 17 SDK image's JDK,
+		// release 17, and Beam's Iceberg I/O, which a Python or Go
+		// pipeline's Java transforms expand to, with Java 17: #2256's
+		// PubSub_To_Iceberg_Yaml failed in the job server with
+		// UnsupportedClassVersionError), which the job server image's
+		// Java 11 cannot load. The job server cannot tell before the
+		// launcher runs whether a pipeline has Java environments, so
+		// every job's runs on the Java 17 SDK image's JDK,
 		// with the module openings Flink's own scripts give Java 17
 		// (env.java.opts.all). Docker Engine 28 and later mount the JDK
 		// from that image; an older engine runs the job server image with
@@ -986,6 +991,10 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 			r := fmt.Sprintf("%d+tls@%s=%s", p, n, host[i])
 			if googleHTTPHosts[n] {
 				r += ";host"
+			} else if live[pyIndexHostKey+n] != "" {
+				// The registry answers by address with the repository's
+				// host first in the path, its links naming the host.
+				r += ";pkg"
 			} else if live[mongoHostKey+n] != "" {
 				// The instance's endpoint serves TLS only.
 				r += ";tls"
@@ -1308,8 +1317,21 @@ func googleHostTarget(live map[string]string, h string) string {
 	if svc, ok := googleHosts[h]; ok {
 		return live[svc]
 	}
+	if a := live[pyIndexHostKey+h]; a != "" {
+		return a
+	}
 	return live[mongoHostKey+h]
 }
+
+// pyIndexHostKey prefixes, in a job's live addresses, each Artifact
+// Registry Python repository host ({location}-python.pkg.dev) its
+// containers resolve to the relay (Program.IndexHosts):
+// live[pyIndexHostKey+HOST] is the instance's Artifact Registry, which
+// answers that host's name.
+const pyIndexHostKey = "python-index-host:"
+
+// pyIndexHost is an Artifact Registry Python repository's host.
+var pyIndexHost = regexp.MustCompile(`^[a-z0-9-]+-python\.pkg\.dev$`)
 
 // googleHTTPHosts are the googleHosts whose clients speak HTTP/1.1 to a
 // service that answers only its own names (internal/hostguard): the relay
@@ -1328,6 +1350,9 @@ func jobGoogleHosts(live map[string]string) []string {
 	}
 	for k, a := range live {
 		if h, ok := strings.CutPrefix(k, mongoHostKey); ok && a != "" {
+			out = append(out, h)
+		}
+		if h, ok := strings.CutPrefix(k, pyIndexHostKey); ok && a != "" {
 			out = append(out, h)
 		}
 	}

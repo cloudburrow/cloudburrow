@@ -267,6 +267,16 @@ func (s *Server) usedInSubnetLocked(sub string) map[string]string {
 		}
 	}
 	s.gkeReservedInLocked(sub, used)
+	// Private Service Connect interfaces' addresses (#2257).
+	s.attachmentEndpointsInLocked(sub, used)
+	// Other services' endpoints (Options.ReservedAddresses).
+	if s.opts.ReservedAddresses != nil {
+		for ip, by := range s.opts.ReservedAddresses(sub) {
+			if used[ip] == "" {
+				used[ip] = by
+			}
+		}
+	}
 	return used
 }
 
@@ -350,6 +360,11 @@ func (s *Server) freeExternalLocked(pool *net.IPNet) (string, error) {
 	for k, a := range s.res {
 		if strings.Contains(k, "/addresses/") {
 			used[str(a, "address")] = true
+		}
+		// A forwarding rule's ephemeral address (lbrules.go) is taken
+		// while the rule holds it.
+		if strings.Contains(k, "/forwardingRules/") {
+			used[str(a, "IPAddress")] = true
 		}
 	}
 	lo := ip4(pool.IP)

@@ -104,13 +104,3 @@ func (s *Server) failover(r *http.Request, base, project, name string) (any, err
 	})
 	return op, nil
 }
-
-// regionalExternalReplicaErr refuses turning high availability on, by a
-// patch, on a replica of a source representation instance: such a replica
-// is REGIONAL when it is created so (#2257), its standby streaming from its
-// own server; adding the standby later is not built (#1524).
-func regionalExternalReplicaErr() error {
-	return unimplemented("availabilityType REGIONAL set by a patch on a replica of a source representation instance",
-		"create the replica REGIONAL instead; "+
-			"a read replica of a Cloud SQL instance can be made REGIONAL by a patch")
-}

@@ -9,6 +9,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/faultgate"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -164,8 +165,22 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 	// The kind configuration is generated before the cluster is created,
 	// because extraPortMappings can only be applied at creation time.
-	kindConfig, err := cluster.WriteConfig(cfg.InstanceDir(), ingressMappings(cfg))
+	// So is the node's GPU devices mount, on a compute host whose Docker
+	// runs the NVIDIA runtime (#2209 round 8).
+	gpuHost := detectClusterGPUs(ctx, cfg, stdout)
+	clusterGPUs = clusterGPUsReader(cfg.KubeconfigPath())
+	runadapter.SetClusterGPUs(runGPUs(clusterGPUs))
+	clusterGPUDir = cfg.InstanceDir()
+	kindConfig, err := cluster.WriteConfigOptions(cfg.InstanceDir(), cluster.ConfigOptions{Mappings: ingressMappings(cfg), GPUs: gpuHost.Usable()})
 	if err != nil {
+		return err
+	}
+
+	// Every OS-assigned port something is told before its server binds
+	// (Resource Manager's, the metadata server's, ...) is chosen and held
+	// now, after the port checks above and before the credentials' token_uri
+	// and the components' arguments name it (#2399).
+	if err := pinEarlyPorts(&cfg); err != nil {
 		return err
 	}
 
@@ -181,6 +196,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	metaSrv := metadata.NewServer(creds, cfg.DefaultProject(), cfg.BindAddress, cfg.Endpoints.Metadata)
+	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.Metadata)); l != nil { // pinEarlyPorts's
+		metaSrv.UseListener(l)
+	}
 	// Secure Source Manager names a review's or a pull request's author
 	// from the request's bearer token (#1927).
 	runadapter.SetSourceManagerCaller(func(bearer string) (string, bool) { return creds.TokenAccount(bearer, time.Now()) }, creds.Email)
@@ -204,23 +222,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	comps.SetStorageSigningKeys(signingKeys)
 	comps.SetEarlierStorage(&earlierStorage{kubeconfig: cfg.KubeconfigPath(), namespace: cfg.Cluster.Namespace,
 		instance: cfg.InstanceDir(), project: cfg.DefaultProject(), out: stdout})
-	if serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		serviceEnabled(cfg, config.ServicePubSub) || (cfg.IAMEnforced() && serviceEnabled(cfg, config.ServiceRun)) {
-		// BigQuery's front reads a project's folders and organization
-		// from Resource Manager, through cloudburrow-host (#1392,
-		// INFORMATION_SCHEMA.JOBS_BY_FOLDER and JOBS_BY_ORGANIZATION),
-		// and the storage server a project's and a folder's parents, for
-		// Storage Intelligence inheritance (#1532).
-		comps.SetResourceManager(fmt.Sprintf("%s.%s.svc.cluster.local:%d", ClusterHostService, cfg.Cluster.Namespace,
-			cfg.Endpoints.ResourceManager))
-		// With --iam-enforcement=on the storage server (and Pub/Sub's
-		// front) ask the host's evaluator there (#1879), as Kourier does
-		// for run.routes.invoke, with or without storage and Pub/Sub.
-		comps.SetIAMCheck(cfg.IAMEnforced())
-		// Pub/Sub's front mints push subscriptions' OIDC tokens there
-		// (#2341), with a key derived from the instance's.
-		comps.SetPubSubPushTokenKey(pubsubPushTokenKey(creds))
-	}
+	// The pods that ask the host give it their address (#2393).
+	useHostCallers(comps, cfg, pubsubPushTokenKey(creds))
 	if serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS) && cfg.Endpoints.KMS > 0 {
 		// The Pub/Sub front checks CMEK topics' keys against Cloud KMS,
 		// through cloudburrow-host (#1874).
@@ -566,6 +569,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the instance's Cloud SQL instances and AlloyDB clusters, given below
 	// once they exist, and it is registered after them.
 	dataMigrationSvc := newDataMigrationService(cfg)
+	if dataMigrationSvc != nil && computeSvc != nil {
+		dataMigrationSvc.compute = computeSvc.API
+	}
 	// Managed Service for Apache Kafka (#2358), in process; its clusters'
 	// brokers run in the cluster, so it is registered after it.
 	managedKafkaSvc := newManagedKafkaService(cfg)
@@ -1173,10 +1179,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	useIAMEnforcementAppHub(iamEnforcer, appHubSvc)
 	useIAMEnforcementDataMigration(iamEnforcer, dataMigrationSvc)
 	// Managed Service for Apache Kafka's clients' connections (#2358):
-	// managedkafka.clusters.connect, checked at the front.
-	if managedKafkaSvc != nil {
-		managedKafkaSvc.enforcer = iamEnforcer
-	}
+	// managedkafka.clusters.connect, checked at the front; and its API's
+	// methods (round 6).
+	useIAMEnforcementManagedKafka(iamEnforcer, managedKafkaSvc)
 	// Log buckets' customer-managed keys (#1950).
 	if loggingSvc != nil {
 		keys := cmekKeys(kmsSvc, iamEnforcer)
@@ -1199,6 +1204,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// The images are built and loaded at the same time (#1588): neither
 	// needs the other, only the components after them need both.
 	var imageComps []lifecycle.Component
+	// Which build each emulator built from an embedded archive runs
+	// (#2392), for the runtime file, `status` and the Instance page.
+	emulatorBuilds := &emulatorbuild.Registry{}
 	if needsStorageImage(cfg) {
 		// Between the cluster and the components: the image must be in the
 		// cluster before its Deployment is (#514). BigQuery's front (#902)
@@ -1208,17 +1216,20 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if serviceEnabled(cfg, config.ServiceBigQuery) {
 		// The emulator's image, built from the patched build this CLI
 		// embeds (#1061), in the cluster before its Deployment.
-		imageComps = append(imageComps, newBigQueryImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, stdout))
+		imageComps = append(imageComps, newBigQueryImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, emulatorBuilds, stdout))
 	}
 	if serviceEnabled(cfg, config.ServiceSpanner) {
 		// The patched Spanner emulator this CLI embeds (#2029), or Google's image, with a warning.
-		imageComps = append(imageComps, newSpannerImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, stdout))
+		imageComps = append(imageComps, newSpannerImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, emulatorBuilds, stdout))
 	}
 	coord.RegisterConcurrent(imageComps...)
 	// `kind create` returns before its node is Ready (#1588), so the
 	// images above and Knative's manifests overlap the node's start; the
 	// backends are scheduled only once it is Ready, as with --wait.
 	coord.Register(clusterComp.NodesReady())
+	// The host's GPUs, once the node is Ready: before the backends, so a
+	// GPU deploy finds them (#2209 round 8).
+	coord.Register(newClusterGPUComponent(c, gpuHost, cfg.InstanceDir(), stdout))
 	coord.Register(comps)
 	// Once the cluster answers: Cloud KMS and Secret Manager drop what --mode
 	// says must not survive (#481, #483).
@@ -1313,6 +1324,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// console lists, so a project made through either is in both.
 	rmSrv := resourcemanager.NewServer(
 		net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.ResourceManager)), projects)
+	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.ResourceManager)); l != nil { // pinEarlyPorts's (#2399)
+		rmSrv.UseListener(l)
+	}
 	rmSrv.Observe(callEvents(recorder, requestMetrics, "resourcemanager"),
 		requestEvents(recorder, requestMetrics, "resourcemanager"))
 	rmSrv.ServerOptions(tracing.ServerOptions()...)
@@ -1503,6 +1517,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// pscAutoConnections, through the Network Connectivity API's
 			// service connection policies (#2141).
 			sqlAdminSrv.SetAutoConnector(sqlAutoConnections{svc: computeSvc})
+			// DNS automation's status follows the Cloud DNS API's
+			// enablement in the consumer project (#2348).
+			sqlAdminSrv.SetAPIEnabled(dnsAPIEnabled)
 		}
 		// DatabaseInstance.tags are Resource Manager's tag bindings (#1524).
 		sqlAdminSrv.SetTagBinder(func() sqladmin.TagBinder {
@@ -1622,7 +1639,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// inventory its resources, and the feeds publish their changes.
 	registerAssetSources(&assetOut.inventory().reg, assetDeps{out: assetOut, e: iamEnforcer,
 		reg: func() *resourcemanager.Registry { return projects }, compute: computeSvc, gke: gkeSvc, run: runSvc, kms: kmsSvc,
-		sql: func() *sqladmin.Server { return sqlAdminRef }, local: localAPIs(cfg, boundAddrs), cfg: assetConfig(cfg)})
+		sql: func() *sqladmin.Server { return sqlAdminRef }, local: localAPIs(cfg, boundAddrs), cfg: assetConfig(cfg), live: boundAddrs})
 	go iamAnalysis{e: iamEnforcer, reg: func() *resourcemanager.Registry { return projects }, out: assetOut}.runFeeds(ctx)
 	// IAM enforcement (#1879) of Backup and DR and the Cloud Storage
 	// companion APIs, inside the enablement gate.
@@ -1743,17 +1760,20 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	// Its BigQuery JupyterLab plugin lists projects with Resource Manager
 	// and reads the BigQuery API's state from Service Usage (#2198).
-	notebooks.ResourceManager = func() string { return loopbackPort(cfg.Endpoints.ResourceManager) }
-	notebooks.ServiceUsage = func() string { return loopbackPort(cfg.Endpoints.ServiceUsage) }
+	// The bound ports, so an OS-assigned (0) one is found too (#2399).
+	notebooks.ResourceManager = func() string {
+		return liveLoopback(boundAddrs, "resourcemanager", cfg.Endpoints.ResourceManager)
+	}
+	notebooks.ServiceUsage = func() string { return liveLoopback(boundAddrs, "serviceusage", cfg.Endpoints.ServiceUsage) }
 	notebooks.Compute = func() string {
 		if computeEnabled(cfg) {
-			return loopbackPort(cfg.Endpoints.Compute)
+			return liveLoopback(boundAddrs, "compute", cfg.Endpoints.Compute)
 		}
 		return ""
 	}
 	notebooks.KMS = func() string {
 		if serviceEnabled(cfg, config.ServiceKMS) {
-			return loopbackPort(cfg.Endpoints.KMS)
+			return liveLoopback(boundAddrs, "kms", cfg.Endpoints.KMS)
 		}
 		return ""
 	}
@@ -1793,6 +1813,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Model Monitoring's alerts (#2214) go to Cloud Monitoring's
 		// notification channels, and its emails to the local mail sink.
 		localAISrv.SetAlertNotifier(monitoringAlertNotifier{srv: monitoringServerOf(monitoringSvc), mail: mailSink})
+		// A pipeline's VertexNotificationEmailOp mails the local mail sink
+		// too, linking the run's console page (#2362).
+		if cfg.Endpoints.Console > 0 {
+			localAISrv.SetConsoleBase("http://" + net.JoinHostPort("localhost", strconv.Itoa(cfg.Endpoints.Console)))
+		}
 		// Their anomalies go to Cloud Logging too, when enable_logging asks
 		// (#2214), through its own WriteLogEntries.
 		if loggingSvc != nil && loggingSvc.api != nil {
@@ -1999,6 +2024,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// AlloyDB AI's model gateway, for the servers' pods (#2285).
 			live[alloyDBMLService] = a
 		}
+		if a := alloyDBSvc.OmniRelayAddr(); a != "" {
+			live[alloyDBOmniRelayService] = a
+		}
 		if a := filestoreSvc.Addr(); a != "" {
 			live["filestore"] = a
 		}
@@ -2036,6 +2064,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if computeSvc != nil {
 			if a := computeSvc.cloudDNS.Addr(); a != "" {
 				live["clouddns"] = a
+			}
+			// Service Directory's own port (#2357 round 4).
+			if a := computeSvc.ServiceDirectoryAddr(); a != "" {
+				live["servicedirectory"] = a
 			}
 		}
 		// The relay VMs reach load balancers and gateways through with
@@ -2113,8 +2145,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// With Pub/Sub, Resource Manager is published too: its front mints
 	// push subscriptions' OIDC tokens there (#2341), and asks its
 	// organization policies and, with enforcement on, its IAM checks.
-	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
+	// So is it whenever a pod asks the host's Resource Manager or, with
+	// enforcement on, its evaluator (clusterAsksHost, #2393).
+	if runEnabled || clusterAsksHost(cfg) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
 		managedKafkaSvc != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
@@ -2167,6 +2200,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// AlloyDB's servers call AlloyDB AI's model gateway (#2285).
 		if alloyDBSvc != nil {
 			published[alloyDBMLService] = true
+			// And AlloyDB Omni's ML agents reach its model relay (#2290).
+			published[alloyDBOmniRelayService] = true
 		}
 		// Pods reach Managed Service for Apache Kafka clusters at their
 		// bootstrap addresses, and Managed Kafka Connect's workers reach
@@ -2191,6 +2226,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		coord.Register(hostComp)
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }
+			// A cluster's endpoints in its subnets and their Cloud DNS
+			// records (#2358 round 5, managedkafkanet.go).
+			if computeSvc != nil {
+				computeSvc.useManagedKafka(managedKafkaSvc.kafkaNetwork(), hostComp.ClusterIP, managedKafkaExternal(cfg))
+			}
+		}
+		if alloyDBSvc != nil {
+			alloyDBSvc.host = func() *clusterHost { return hostComp }
 		}
 		if runEnabled {
 			// A revision's and a task's output in Cloud Logging, as Google
@@ -2226,6 +2269,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return ""
 		}
 		computeSvc.relayAt = func() string { return hostComp.InCluster("compute-relay") }
+		computeSvc.nodeRelayAt = func() string { return hostComp.HostAddr("compute-relay") }
 		computeSvc.opsAgentHosts = func() (string, string) {
 			return hostComp.InCluster("logging"), hostComp.InCluster("monitoring")
 		}
@@ -2299,6 +2343,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// never one the console holds (#553).
 		consoleSrv.SetInstance(newConsoleInstance(cfg, adminAPI), adminTokenPath(cfg))
 		consoleSrv.SetCompute(consoleCompute{})
+		// Which emulator builds run (#2392): patched, or Google's stock image.
+		consoleSrv.SetEmulatorBuilds(emulatorBuilds.All)
 		// Settings > Compute and Compute capacity (#2209): the same state and
 		// keychain items as `cloudburrow cloud`, behind the admin token.
 		if m, err := processCloudManager(cfg); err == nil {
@@ -2359,9 +2405,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	printStartup(stdout, cfg, control, clusterComp, forwarders, tasksSvc, runSvc, secretsSvc, kmsSvc, hostComp)
 	// Recorded once every address is bound, so `env` can export an
 	// OS-assigned port, which configuration alone cannot know.
-	if err := runtime.Publish(liveEndpoints(), hostComp.InClusterAll()); err != nil {
+	if err := runtime.Publish(liveEndpoints(), hostComp.InClusterAll(), emulatorBuilds.All()); err != nil {
 		fmt.Fprintf(stderr, "warning: could not record endpoints for `cloudburrow env`: %v\n", err)
 	}
+	// A stock emulator again, after the summary, where it is seen (#2392).
+	printStockEmulators(stderr, emulatorBuilds.All())
 
 	// Reported after the endpoint block, because it is the one address whose
 	// availability depends on how the cluster was created rather than on what
@@ -2699,6 +2747,7 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "  %-16s %s\n", s, note)
 	}
 	printStatusEndpoints(stdout, cfg, recorded)
+	printEmulatorBuilds(stdout, cfg, info, live)
 	printHookResults(stdout, cfg)
 	c, err := newCluster(cfg)
 	if err != nil {

@@ -81,7 +81,7 @@ func mkCreateWith(t *testing.T, h *Harness, project, id string, edit func(*mkpb.
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster INVALID_ARGUMENT: the wording of a key of another region
-// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/encryption.
+// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/encryption.
 func TestManagedKafkaCMEK(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvManagedKafkaBrokers)
@@ -373,7 +373,7 @@ func TestManagedKafkaMTLS(t *testing.T) {
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster, google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector, google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector
 // unverified: google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector INVALID_ARGUMENT: the wording of the 200-task limit
-// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-kafka-connect.
+// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/troubleshoot-kafka-connect.
 func TestManagedKafkaBigQuerySink(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvManagedKafkaBrokers)

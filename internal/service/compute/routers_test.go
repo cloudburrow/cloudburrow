@@ -59,7 +59,7 @@ func TestCloudRouterAndNATThroughTheGoClient(t *testing.T) {
 	} {
 		want := http.StatusBadRequest
 		if name == "vpn interface" {
-			want = http.StatusNotImplemented
+			want = http.StatusNotFound // no such tunnel (#2383)
 		}
 		if err := insert(r); code(err) != want {
 			t.Errorf("%s: err = %v, want %d", name, err, want)

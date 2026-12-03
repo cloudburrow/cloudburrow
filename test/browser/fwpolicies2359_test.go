@@ -3,6 +3,7 @@
 package browser
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -19,8 +20,11 @@ import (
 // its four predefined rules; its page's Create firewall rule adds a deny
 // rule and Associate attaches it to the default network, both listed on the
 // policy's page; the default network's page lists the policy under
-// Effective firewalls. The Hierarchical firewall policies tab offers the
-// organization as a parent. Its WCAG subtests check the rule form's controls
+// Effective firewalls. A rule made with an Intra-VPC source network
+// context and logs on lists its context. The Hierarchical firewall policies
+// tab offers the organization as a parent, and a hierarchical policy's
+// page has a Permissions tab whose Grant access writes the policy's own
+// allow policy (#2359). Its WCAG subtests check the rule form's controls
 // are named and its contrast in both themes, and the keyboard one opens
 // Create with Tab and Enter alone.
 func TestFirewallPoliciesThroughTheBrowser2359(t *testing.T) {
@@ -58,6 +62,10 @@ func TestFirewallPoliciesThroughTheBrowser2359(t *testing.T) {
 	if !containsAll(body, "deny", "10.0.0.0/8", "goto_next", "2147483647") {
 		t.Errorf("the policy's Firewall rules = %q", body)
 	}
+	p.clickText("#view button", "Create firewall rule")
+	p.submitForm(map[string]string{"priority": "101", "direction": "Ingress", "action": "Allow", "src": "10.0.0.0/8",
+		"srcNetworkContext": "Intra-VPC", "logs": "On", "l4": "tcp:23"}, "priority")
+	p.waitFor(`document.querySelector("#view").textContent.includes("Network context: Intra-VPC")`)
 	p.clickText("#view button", "Associate")
 	p.submitForm(map[string]string{"network": "default"}, "network")
 	// The Associations tab.
@@ -80,6 +88,35 @@ func TestFirewallPoliciesThroughTheBrowser2359(t *testing.T) {
 	p.eval(`[...document.querySelectorAll("#f-parent option")].map((o) => o.value).join(",")`, &parents)
 	if !strings.Contains(parents, "organizations/") {
 		t.Errorf("the hierarchical policy's parents = %q", parents)
+	}
+
+	// A hierarchical policy's Permissions tab.
+	code, made := consoleDo(t, http.MethodPost, "/api/resources/vpc-hierarchical-firewall-policies"+q, fmt.Sprintf(`{"shortName":%q}`, name+"-h"))
+	var created struct{ Name string }
+	if code != http.StatusOK || json.Unmarshal([]byte(made), &created) != nil || created.Name == "" {
+		t.Fatalf("create a hierarchical policy = %d: %s", code, made)
+	}
+	t.Cleanup(func() {
+		consoleDo(t, http.MethodDelete, "/api/resources/vpc-hierarchical-firewall-policies"+q+"&name="+created.Name, "")
+	})
+	p.navigate("/net-security/firewall-manager/firewall-policies/hierarchical/" + url.PathEscape(created.Name) + q)
+	p.clickText("#view .tab-strip .tab", "Permissions")
+	p.waitFor(`document.querySelector("#permissions-note") !== null`)
+	for _, u := range p.unnamedControls() {
+		t.Errorf("the hierarchical policy's Permissions: an unnamed %s", u)
+	}
+	p.clickText("#view #grant-access", "Grant access")
+	p.waitFor(`document.querySelector(".modal.is-open #f-members") !== null`)
+	for id, v := range map[string]string{"f-members": "user:fw-admin@example.com", "f-role": "roles/compute.orgFirewallPolicyUser"} {
+		p.eval(fmt.Sprintf(`(() => { const f = document.querySelector(".modal.is-open #%s"); f.value = %q;
+			f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`, id, v), nil)
+	}
+	p.run(chromedp.Click(chromedp.CSS(`.modal.is-open button[type="submit"]`)))
+	p.waitFor(`document.querySelector(".modal.is-open") === null`)
+	b, _ := json.Marshal(map[string]any{"Path": []string{created.Name}, "Read": map[string]any{}})
+	if code, got := consoleDo(t, http.MethodPost, "/api/permissions/vpc-hierarchical-firewall-policies"+q, string(b)); code != http.StatusOK ||
+		!strings.Contains(got, "fw-admin@example.com") || !strings.Contains(got, "roles/compute.orgFirewallPolicyUser") {
+		t.Errorf("after Grant access the hierarchical policy's policy reads %d %s", code, got)
 	}
 
 	openRuleForm := func(p *tab) {

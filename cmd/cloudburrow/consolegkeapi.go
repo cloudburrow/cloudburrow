@@ -142,6 +142,7 @@ func (p gkeClustersProvider) servedDetail(ctx context.Context, project string, c
 		{Label: "External endpoint", Value: unsetAs(c.GetEndpoint(), "—")},
 		{Label: "Created", Value: unsetAs(shortTime(c.GetCreateTime()), "—")},
 		{Label: "Labels", Value: gkeLabels(c.GetResourceLabels())},
+		{Label: "Fleet registration", Value: gkeFleetText(c)},
 	}}
 	if c.GetStatusMessage() != "" {
 		basics.Properties = append(basics.Properties, console.Property{Label: "Status message", Value: c.GetStatusMessage()})
@@ -151,7 +152,11 @@ func (p gkeClustersProvider) servedDetail(ctx context.Context, project string, c
 		{Label: "Cluster pod IPv4 range", Value: c.GetClusterIpv4Cidr()}, {Label: "Service IPv4 range", Value: c.GetServicesIpv4Cidr()},
 		{Label: "Network policy", Value: gkeEnabledText(enforcesNetworkPolicy(c)), Action: "netpolicy", ActionText: "Edit network policy"},
 		{Label: "Private cluster", Value: gkeEnabledText(c.GetPrivateClusterConfig().GetEnablePrivateNodes())},
+		{Label: "DNS provider", Value: gkeDNSProviderText(c.GetNetworkConfig().GetDnsConfig())},
 	}}
+	if dc := c.GetNetworkConfig().GetDnsConfig(); dc.GetClusterDns() == containerpb.DNSConfig_CLOUD_DNS {
+		networking.Properties = append(networking.Properties, console.Property{Label: "Cloud DNS scope", Value: gkeDNSScopeText(dc)})
+	}
 	if pc := c.GetPrivateClusterConfig(); pc.GetEnablePrivateNodes() {
 		networking.Properties = append(networking.Properties,
 			console.Property{Label: "Control plane address range", Value: unsetAs(pc.GetMasterIpv4CidrBlock(), "—")},
@@ -473,6 +478,10 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 	if v["authNets"] == "true" || v["authNets"] == "on" {
 		c.MasterAuthorizedNetworksConfig = gkeAuthorizedNetworks(true, v["authCidrs"])
 	}
+	if v["fleet"] == "true" || v["fleet"] == "on" {
+		// Fleet registration (#2357), as gcloud's --enable-fleet sends it.
+		c.Fleet = &containerpb.Fleet{Project: project}
+	}
 	if v["mode"] == "Standard" {
 		n, err := strconv.Atoi(strings.TrimSpace(v["nodes"]))
 		if err != nil {
@@ -495,6 +504,20 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 			}
 			c.NodePools = append(c.NodePools, &containerpb.NodePool{Name: pool, InitialNodeCount: int32(n),
 				Config: &containerpb.NodeConfig{MachineType: strings.TrimSpace(row["machine"]), ImageType: row["image"]}})
+		}
+		if v["dns"] == "Cloud DNS" {
+			dc := &containerpb.DNSConfig{ClusterDns: containerpb.DNSConfig_CLOUD_DNS, ClusterDnsScope: containerpb.DNSConfig_CLUSTER_SCOPE}
+			domain := strings.TrimSpace(v["dnsDomain"])
+			switch v["dnsScope"] {
+			case "VPC scope":
+				dc.ClusterDnsScope, dc.ClusterDnsDomain = containerpb.DNSConfig_VPC_SCOPE, domain
+			case "Additive VPC scope":
+				if domain == "" {
+					return "", fmt.Errorf("additive VPC scope needs a custom domain")
+				}
+				dc.AdditiveVpcScopeDnsDomain = domain
+			}
+			c.NetworkConfig = &containerpb.NetworkConfig{DnsConfig: dc}
 		}
 	} else {
 		c.Autopilot = &containerpb.Autopilot{Enabled: true}
@@ -539,4 +562,35 @@ func (p gkeClustersProvider) GKEClusters(ctx context.Context, project string) []
 // ApplyGKE applies a model's GKE manifests to a served cluster (#2148).
 func (p gkeClustersProvider) ApplyGKE(ctx context.Context, t console.GKETarget, plan modelgarden.GKEPlan, token string) error {
 	return modelgarden.ApplyGKE(ctx, t.Kubeconfig, plan, token)
+}
+
+// gkeFleetText is a cluster's fleet registration (#2357): its fleet host
+// project and membership, or that it has none.
+func gkeFleetText(c *containerpb.Cluster) string {
+	f := c.GetFleet()
+	if f.GetProject() == "" {
+		return "Not registered"
+	}
+	m := strings.TrimPrefix(f.GetMembership(), "//gkehub.googleapis.com/")
+	return "Registered to the fleet of " + f.GetProject() + " as " + m
+}
+
+// gkeDNSProviderText is the cluster's DNS provider as the details page
+// shows it (#2350, round 6).
+func gkeDNSProviderText(dc *containerpb.DNSConfig) string {
+	if dc.GetClusterDns() == containerpb.DNSConfig_CLOUD_DNS {
+		return "Cloud DNS"
+	}
+	return "Kube-dns"
+}
+
+// gkeDNSScopeText is a Cloud DNS cluster's scope and its domain.
+func gkeDNSScopeText(dc *containerpb.DNSConfig) string {
+	switch {
+	case dc.GetClusterDnsScope() == containerpb.DNSConfig_VPC_SCOPE:
+		return "VPC scope (" + dc.GetClusterDnsDomain() + ")"
+	case dc.GetAdditiveVpcScopeDnsDomain() != "":
+		return "Additive VPC scope (" + dc.GetAdditiveVpcScopeDnsDomain() + ")"
+	}
+	return "Cluster scope"
 }

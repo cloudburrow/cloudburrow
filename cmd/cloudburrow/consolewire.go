@@ -437,7 +437,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// Managed Service for Apache Kafka (#2358), in process: Clusters,
 	// Connect clusters.
 	if enabled[config.ServiceManagedKafka] && d.managedKafka != nil {
-		providers = append(providers, managedKafkaProvider{svc: d.managedKafka}, managedKafkaConnectProvider{svc: d.managedKafka})
+		providers = append(providers, managedKafkaProvider{svc: d.managedKafka}, managedKafkaConnectProvider{svc: d.managedKafka},
+			managedKafkaRegistryProvider{svc: d.managedKafka})
 	}
 	// Dataflow (#2215), in process: Jobs, Snapshots.
 	if enabled[config.ServiceDataflow] && d.dataflow != nil {
@@ -521,9 +522,17 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			computeSubnetsProvider{screen}, computePeeringProvider{screen},
 			// Cloud Router and Cloud NAT (#2140).
 			computeRoutersProvider{screen}, computeNATProvider{screen}, computeSharedVPCProvider{screen},
-			computePSCEndpointsProvider{screen}, computePSCPublishedProvider{screen},
+			// Cloud VPN and Cloud Interconnect (#2383, consolevpn2383.go).
+			computeVPNTunnelsProvider{screen}, computeVPNGatewaysProvider{screen}, computePeerVPNGatewaysProvider{screen},
+			// On-premises sites (#2383 round 2, consoleonprem2383.go).
+			onPremSitesProvider{screen},
+			computeInterconnectsProvider{screen}, computeAttachmentsProvider{screen},
+			computePSCEndpointsProvider{screen}, computePSCPublishedProvider{screen}, computeNetworkAttachmentsProvider{screen},
 			// Private Service Connect's Connection Policies tab (#2141).
 			ncPoliciesProvider{screen},
+			// Network Connectivity Center, internal ranges and policy-based
+			// routes (#2400, consolencc2400.go).
+			nccHubsProvider{screen}, nccSpokesProvider{screen}, nccRangesProvider{screen}, nccPBRProvider{screen},
 			// Cloud Load Balancing (#2153, consolecomputelb2153.go).
 			computeLBProvider{screen}, computeLBBackendsProvider{screen}, computeLBFrontendsProvider{screen},
 			computeHealthChecksProvider{screen}, computeNEGsProvider{screen}, computeLBCertsProvider{screen},
@@ -774,11 +783,13 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// keep their pages, reached from a workload, a cluster's Nodes tab and
 	// Object Browser.
 	cluster, own := d.cfg.ClusterName(), d.cfg.Cluster.Namespace
+	served := gkeClustersProvider{name: cluster, kubeconfig: kubeconfig, own: own, svc: d.gke, gkeDir: gkeDir(d.cfg)}
 	providers = append(providers,
-		gkeClustersProvider{name: cluster, kubeconfig: kubeconfig, own: own, svc: d.gke, gkeDir: gkeDir(d.cfg)},
+		served,
+		gkeFeaturesProvider{svc: d.gke},
 		gkeWorkloads(kubeconfig, cluster, own).withSeries(series),
 		podsProvider(kubeconfig, metrics, series),
-		gkeServices(kubeconfig, cluster, own),
+		gkeServices(kubeconfig, cluster, own).withServed(served),
 		jobsProvider(kubeconfig),
 		nodesProvider(kubeconfig),
 		gkeClaims(kubeconfig, cluster, own),

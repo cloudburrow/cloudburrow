@@ -121,7 +121,7 @@ func mkCreate(t *testing.T, h *Harness, c *managedkafka.Client, project, id stri
 // googleKafkaToken is the OAUTHBEARER token Google's
 // GcpLoginCallbackHandler sends (docs.cloud.google.com/
 // managed-service-for-apache-kafka/docs/authentication-kafka, its
-// open-source managed-kafka-auth-login-handler, read 2026-12-01):
+// open-source managed-kafka-auth-login-handler, read 2026-12-02):
 // base64url, unpadded, of {"typ":"JWT","alg":"GOOG_OAUTH2_TOKEN"}, of the
 // claims (exp, iat, iss "Google", sub the principal's email) and of the
 // access token itself.
@@ -220,7 +220,7 @@ func mkOAuth(t *testing.T) (sasl.Mechanism, string, oauth2.TokenSource) {
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/ListClusters, google.cloud.managedkafka.v1.ManagedKafka/ListAcls
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster INVALID_ARGUMENT: the limits' wording
-// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
+// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func TestManagedKafkaValidation(t *testing.T) {
 	h := New(t)
 	project := h.Project()
