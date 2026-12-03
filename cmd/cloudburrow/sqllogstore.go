@@ -10,7 +10,9 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -69,6 +71,16 @@ func (d *sqlDumper) copyIn(ctx context.Context, t sqladmin.DumpTarget, src strin
 			if err := d.toFile(ctx, t, tmp, `exec cat "$1/$2"`, src, n); err != nil {
 				_ = os.Remove(tmp)
 				return fmt.Errorf("ship %s: %w", n, err)
+			}
+			// Every byte, or not shipped (nor dropped from the spool).
+			var size bytes.Buffer
+			if err := d.sh(ctx, t, nil, &size, `wc -c < "$1/$2"`, src, n); err != nil {
+				_ = os.Remove(tmp)
+				return fmt.Errorf("ship %s: %w", n, err)
+			}
+			if st, err := os.Stat(tmp); err != nil || fmt.Sprint(st.Size()) != strings.TrimSpace(size.String()) {
+				_ = os.Remove(tmp)
+				return fmt.Errorf("ship %s: the copy is short of the server's %s bytes", n, strings.TrimSpace(size.String()))
 			}
 			if err := os.Rename(tmp, dst); err != nil {
 				return err
@@ -133,15 +145,61 @@ func (d *sqlDumper) pushStore(ctx context.Context, t sqladmin.DumpTarget, dir, t
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		f, err := os.Open(filepath.Join(dir, n))
-		if err != nil {
-			return err
-		}
-		err = d.sh(ctx, t, f, io.Discard, `cat > "$1/$2"`, to, n)
-		_ = f.Close()
-		if err != nil {
+		if err := d.pushFile(ctx, t, filepath.Join(dir, n), to, n); err != nil {
 			return fmt.Errorf("read %s from the store: %w", n, err)
 		}
+	}
+	return nil
+}
+
+// pushChunk is how much of a file one exec carries: the exec's stdin is
+// not binary-safe and is cut short past about 85 KB, so a file goes
+// compressed (a WAL segment switched out early is mostly zeros), as
+// base64 text, in chunks.
+const pushChunk = 64 << 10
+
+// pushFile copies the host file path into the server's dir/name, and
+// checks the server's copy has every byte.
+func (d *sqlDumper) pushFile(ctx context.Context, t sqladmin.DumpTarget, path, dir, name string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var z bytes.Buffer
+	zw := gzip.NewWriter(&z)
+	if _, err := zw.Write(raw); err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	b64 := []byte(base64.StdEncoding.EncodeToString(z.Bytes()))
+	if err := d.sh(ctx, t, nil, io.Discard, `: > "$1/.$2.b64"`, dir, name); err != nil {
+		return err
+	}
+	for off := 0; off < len(b64); off += pushChunk {
+		end := min(off+pushChunk, len(b64))
+		// kubectl exec -i can end before the whole of stdin has arrived:
+		// a chunk is appended only once all of it has, else sent again.
+		var ok bytes.Buffer
+		for try := 0; try < 5 && strings.TrimSpace(ok.String()) != "ok"; try++ {
+			ok.Reset()
+			if err := d.sh(ctx, t, bytes.NewReader(b64[off:end]), &ok, `cat > "$1/.$2.part"
+if [ "$(wc -c < "$1/.$2.part")" -eq "$3" ]; then cat "$1/.$2.part" >> "$1/.$2.b64"; echo ok; fi
+rm -f "$1/.$2.part"`, dir, name, fmt.Sprint(end-off)); err != nil {
+				return err
+			}
+		}
+		if strings.TrimSpace(ok.String()) != "ok" {
+			return fmt.Errorf("%s: a chunk at %d did not arrive whole in 5 tries", name, off)
+		}
+	}
+	var out bytes.Buffer
+	if err := d.sh(ctx, t, nil, &out, `base64 -d "$1/.$2.b64" | gzip -dc > "$1/$2" && rm -f "$1/.$2.b64" && wc -c < "$1/$2"`, dir, name); err != nil {
+		return err
+	}
+	if got := strings.TrimSpace(out.String()); got != fmt.Sprint(len(raw)) {
+		return fmt.Errorf("%s arrived with %s bytes of %d", name, got, len(raw))
 	}
 	return nil
 }

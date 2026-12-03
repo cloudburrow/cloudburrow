@@ -117,6 +117,10 @@ func TestSwitchTransactionLogsToCloudStorage(t *testing.T) {
 	// A replica's refusal is TestCloudSQLLogsToStorage's (test/compat): the
 	// fake provider's servers cannot be replicated.
 
+	// An advance before the switch does not count towards it.
+	if _, err := srv.Advance(3 * 24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	op, err := switchLogs("pit", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +158,8 @@ func TestSwitchTransactionLogsToCloudStorage(t *testing.T) {
 		t.Errorf("the recovery target's store: %+v", e)
 	}
 
-	// The switch completes once the retention window has passed it.
+	// The switch completes once the retention window has passed it, from
+	// when it was made: an advance before it does not count.
 	if _, err := srv.Advance(2*24*time.Hour + time.Second); err != nil {
 		t.Fatal(err)
 	}

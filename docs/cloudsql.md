@@ -457,7 +457,8 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `settings.readPoolAutoScaleConfig`, `nodeCount`, `nodes` | Read pools (#1524): see [Read pools](#read-pools). |
 | `settings.activeDirectoryConfig`, `advancedMachineFeatures`, `collation`, `entraidConfig`, `sqlServerAuditConfig`, `timeZone` | 400: SQL Server settings. |
 | `replicationCluster.failoverDrReplicaName` | Applied on a MySQL or PostgreSQL primary: see DR replicas and switchover. `drReplica` is answered on the DR replica; `psaWriteEndpoint`, a private services access DNS name, is never answered, as no instance has a private IP. |
-| `databaseCenterIntegrationEnabled`, `maintenanceVersion`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
+| `databaseCenterIntegrationEnabled`, `maintenanceVersion` | 501 when set, each saying what is not served. |
+| `switchTransactionLogsToCloudStorageEnabled` | Taken by `instances.patch`, alone in the request: the point-in-time recovery log moves into the backup store (#2422, [below](#point-in-time-recovery-1330)). |
 | `geminiConfig` | Ignored, as Cloud SQL ignores it (#1524): every field of `GeminiInstanceConfig` is output only in the reference (read 2026-12-01). `TestCloudSQLFieldsNeverSilentlyDropped` patches it. |
 | `tags` | Served (#1524), as `gcloud sql instances create --tags=tagKeys/1234=tagValues/5678` sends it ([manage-tags](https://docs.cloud.google.com/sql/docs/mysql/manage-tags), read 2026-11-30): `instances.insert` binds each value through Resource Manager on the instance's full resource name, `//sqladmin.googleapis.com/projects/PROJECT/instances/INSTANCE`, where `ListTagBindings` and `ListEffectiveTags` (and `gcloud resource-manager tags bindings list --parent=... --location=REGION`) read them, and tags are attached and detached there afterwards. A key is a namespaced name or `tagKeys/N`, a value a short name, a namespaced name or `tagValues/N`; one that does not exist, or a value of another key, refuses the insert with 400 and nothing is made. The field is input only, so `instances.get` returns none, and immutable, so a `patch` or `update` with tags is 400 (wording UNVERIFIED, re-read 2026-11-30: manage-tags gives none). Deleting the instance removes its bindings. Source representation instances take tags too. Without Resource Manager they are 501, never dropped. The console's Create instance has a Tags field in Labels. Tests: `TestCloudSQLInstanceTags1524`, `TestGcloudSQLInstanceTags1524`. |
 | `databaseCenterIntegration` `ENABLED` | 501, as `databaseCenterIntegrationEnabled` `true` is: Database Center is not served. `DISABLED` and `DATABASE_CENTER_INTEGRATION_UNSPECIFIED` are taken (#1700). |
@@ -1140,8 +1141,30 @@ create`, `describe` showing `backupKind`, `restore`).
 `settings.backupConfiguration.transactionalLogStorageState` (output only) is `DISK` on a MySQL or
 PostgreSQL instance with point-in-time recovery (#1524, 2026-12-02): its logs stay on the
 instance's disk, as Google's instances created before the move to Cloud Storage keep them.
-`switchTransactionLogsToCloudStorageEnabled` stays 501: the logs would have to be shipped into
-the backup store as they are written.
+
+`instances.patch` with `switchTransactionLogsToCloudStorageEnabled: true` (`gcloud sql instances
+patch --switch-transaction-logs-to-cloud-storage`) switches them into the backup store, Cloud
+SQL's Cloud Storage (#2422; configure-pitr's "Switch transaction log storage to Cloud Storage",
+MySQL and PostgreSQL, read 2026-12-03). The state goes to `SWITCHING_TO_CLOUD_STORAGE` at once and
+to `SWITCHED_TO_CLOUD_STORAGE` once the retention clock has passed `transactionLogRetentionDays`
+after the switch ("takes approximately the duration of the transaction log retention period"),
+with no restart. Each closed log file is shipped into `<backup store>/transaction-logs/<instance>`
+at the switch, each minute, after each base and before each recovery: PostgreSQL's archived WAL
+segments are moved there, and a point-in-time clone's `restore_command` replays them from the
+store; MySQL's closed binary logs are copied there (Cloud SQL "still retains copies of binary logs
+on disk" for replication), and the clone's stop is found in the store's copies, the replay itself
+being MySQL's replication applier reading the server's copies (the image has no `mysqlbinlog`;
+#2422's follow-up). Prune drops the store's files with the bases they served. Refused, with
+Google's messages: SQL Server ("Switching the storage location of the transaction logs used for
+PITR is not supported for instances with database type %s."), a replica, an instance without the
+log ("PostgreSQL/MySQL transactional logging is not enabled on this instance."), one switching
+or switched, and the switch with any other update in the same request ("You can't make additional
+updates to the instance in the same request"; an empty `settings`, which gcloud sends, is not an
+update). `instances.insert` with it is 400 (UNVERIFIED, re-read 2026-12-03,
+https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/configure-pitr: Google documents the field for patch only). A clone or restored instance is a new server whose log is on its own disk (`DISK`).
+`CLOUD_STORAGE` (an instance created on, or upgraded to, Cloud Storage) is not produced:
+Enterprise Plus upgrades switching automatically is UNVERIFIED (re-read 2026-12-03,
+https://docs.cloud.google.com/sql/docs/mysql/backup-recovery/configure-pitr).
 
 A created instance with `settings.backupConfiguration.pointInTimeRecoveryEnabled`
 (PostgreSQL) or `binaryLogEnabled` (MySQL) keeps the engine's own transaction log beside its

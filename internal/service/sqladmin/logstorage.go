@@ -143,7 +143,9 @@ func (s *Server) switchLogs(base, project, name string, c *created, body map[str
 		s.emu.Unlock()
 		return nil, unimplemented("switching transaction logs to the backup store", "this server's backup store cannot ship a transaction log")
 	}
-	spec.LogStorage, spec.LogSwitchTime = logStorageSwitching, s.Clock().UTC().Format(time.RFC3339Nano)
+	// On the servers' clock, as retentionStart is: the log written after
+	// it ages from now, whatever the retention clock was advanced by before.
+	spec.LogStorage, spec.LogSwitchTime = logStorageSwitching, time.Now().UTC().Format(time.RFC3339Nano)
 	c.spec = spec
 	err := s.saveLocked()
 	s.emu.Unlock()

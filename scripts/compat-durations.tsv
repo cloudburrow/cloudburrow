@@ -2272,6 +2272,7 @@ sql	c	TestCloudSQLIAMDatabaseAuthentication	32
 sql	c	TestCloudSQLIAMGroupAuthentication	33
 sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLInstanceWrites	58
+sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	201
 sql	c	TestCloudSQLMySQL57	238
 sql	c	TestCloudSQLMySQLDataPlane	3
@@ -2311,6 +2312,7 @@ sql	c	TestGcloudSQLConnectInContainer	153
 sql	c	TestGcloudSQLDatabaseVersions	107
 sql	c	TestGcloudSQLImportAndExport	53
 sql	c	TestGcloudSQLInstances	25
+sql	c	TestGcloudSQLLogsToStorage	160
 sql	c	TestGcloudSQLOldPostgresVersion	43
 sql	c	TestGcloudSQLParallelExportAndBinlogClone	81
 sql	c	TestGcloudSQLPointInTimeClone	88
