@@ -899,8 +899,13 @@ availability (`REGIONAL`), read replicas and point-in-time recovery are 501: Clo
 a standby with `pg_promote()` and recovers to a point in time with `recovery.signal`, both new in
 PostgreSQL 12. Everything else (databases, users, backups, imports and exports, major version
 upgrades) is served, and an upgrade to 12 or later gives the instance the rest. `flags.list` for
-9.6 to 12 is 501: the flag table here is Cloud SQL's for 13 to 18; `databaseFlags` are passed to
-the server, which checks them.
+9.6 to 12 is served since #1524 round 5 (`TestSQLAdminFlagsOldPostgreSQL1524`): it is Google's flag
+table with its notes for those versions ("Supported in PostgreSQL 10 and later", "Supported only in
+PostgreSQL 9.6", ...) and the extensions page's versions (pg_cron from 10, pg_squeeze and pgvector
+from 11), less the server parameters a version's own server lacks (PostgreSQL's `guc.c` of
+REL9_6_STABLE to REL_12_STABLE: `max_parallel_workers` is 10's, `plan_cache_mode` 12's,
+`hash_mem_multiplier` 13's), as Google's table notes none of those; 175, 186, 193 and 196 flags.
+`databaseFlags` are passed to the server, which checks them.
 
 **MySQL 5.7 (#1524)** is in extended support on Cloud SQL. Its official image, `mysql:5.7`, was last
 built in 2023-12 (5.7.44), and only for linux/amd64. CloudBurrow pins that platform's manifest by
