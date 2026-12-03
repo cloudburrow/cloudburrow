@@ -394,6 +394,8 @@ func TestPrefetcherStoresEverythingOnce(t *testing.T) {
 		"docker save dev.local/cloudburrow-storage:abc",
 		"docker save dev.local/cloudburrow-bigquery:def",
 		"docker exec helper-node ctr --namespace=k8s.io images pull --platform linux/arm64 gcr.io/sdk@sha256:sdk",
+		// Every blob of the platform's image, for the export (#2456).
+		"docker exec helper-node ctr --namespace=k8s.io content fetch --platform linux/arm64 gcr.io/sdk@sha256:sdk",
 		"docker exec helper-node ctr --namespace=k8s.io images export --platform linux/arm64 " + nodeExport + " docker.io/envoyproxy/envoy:v1.37-latest",
 		"docker cp helper-node:" + nodeExport + " -",
 		"docker exec helper-node rm -f " + nodeExport,
