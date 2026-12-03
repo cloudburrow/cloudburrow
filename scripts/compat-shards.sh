@@ -383,6 +383,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (TestAlloyDBAdvancedQueryInsights2353, 400 s, took its parts to 460 s;
 # 5 plan at most 400 s); sql stays at 15
 # (TestAlloyDBAdvancedInsightsThroughThePage2353, 90 s: at most 434 s).
+# #2353 round 2 and #2354 round 2: alloydbmetrics stays at 5 parts with
+# TestAlloyDBTrackClientAddress2353 (300 s) and the query forwarding
+# test's IAM user through the pooler (120 s to 140 s): at most 460 s a
+# part.
 # #2354's transparent query forwarding: alloydbmetrics stays at 5 parts
 # (TestAlloyDBQueryForwarding2354, 120 s, joins the lightest: at most
 # 400 s, the autoscaling test alone) and sql at 15
@@ -677,7 +681,7 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # read pool and a secondary cluster's instance, three servers. And
 # advanced query insights (#2353): a PostgreSQL 16 primary restarted twice
 # and a secondary cluster.
-COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291|(Replication|Pool)Metrics2261|AdvancedQueryInsights2353|QueryForwarding2354|PoolerStatsConsole2386)$'
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291|(Replication|Pool)Metrics2261|AdvancedQueryInsights2353|TrackClientAddress2353|QueryForwarding2354|PoolerStatsConsole2386)$'
 # And alloydbai (#2287), an instance of the localai shard's build and
 # models with AlloyDB and Cloud Monitoring, for google_ml_integration's
 # calls of Agent Platform models, which CloudBurrow answers from that

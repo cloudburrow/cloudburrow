@@ -58,13 +58,16 @@ var alloyDBLoadDimensions = []struct {
 // show: the top ten, or nine and Others.
 const alloyDBTopLoad = 10
 
-// alloyDBLoadOf is an instance's load samples, every node's.
-func alloyDBLoadOf(s *alloydb.Server, in *alloydbpb.Instance) (alloydb.Telemetry, []alloydb.LoadSample) {
+// alloyDBLoadOf is an instance's load samples, every node's: by minute
+// (the last day) and by hour (the last 30 days).
+func alloyDBLoadOf(s *alloydb.Server, in *alloydbpb.Instance) (alloydb.Telemetry, []alloydb.LoadSample, []alloydb.LoadSample) {
 	t := s.TelemetryOf(in.GetName())
 	load := append([]alloydb.LoadSample{}, t.Load...)
+	hours := append([]alloydb.LoadSample{}, t.LoadHours...)
 	for i := 1; i < len(alloydb.NodeIDs(in)); i++ {
 		nt := s.NodeTelemetry(in.GetName(), i)
 		load = append(load, nt.Load...)
+		hours = append(hours, nt.LoadHours...)
 		for id, q := range nt.Queries {
 			if _, ok := t.Queries[id]; !ok {
 				if t.Queries == nil {
@@ -74,7 +77,131 @@ func alloyDBLoadOf(s *alloydb.Server, in *alloydbpb.Instance) (alloydb.Telemetry
 			}
 		}
 	}
-	return t, load
+	return t, load, hours
+}
+
+// alloyDBLoadRange is one of the dashboard's time ranges: its span, the
+// chart's step, and whether it reads the hourly load (past a day). A
+// custom range has its own Start and End; a listed one ends now.
+type alloyDBLoadRange struct {
+	ID, Label  string
+	Span, Step time.Duration
+	Hours      bool
+	Start, End time.Time
+}
+
+// alloyDBLoadRanges are the dashboard's time ranges, 1 hour by default,
+// and a custom one: Google's page names "1 or 6 hours, or a custom time"
+// (using-advanced-query-insights, re-read 2026-12-02); 1, 7 and 30 days
+// are Query insights' longer ranges. UNVERIFIED (re-read 2026-12-02): the
+// list's other entries and the chart's steps (1, 5 and 15 minutes, 1 and
+// 6 hours).
+var alloyDBLoadRanges = []alloyDBLoadRange{
+	{ID: "1h", Label: "1 hour", Span: time.Hour, Step: time.Minute},
+	{ID: "6h", Label: "6 hours", Span: 6 * time.Hour, Step: 5 * time.Minute},
+	{ID: "1d", Label: "1 day", Span: 24 * time.Hour, Step: 15 * time.Minute},
+	{ID: "7d", Label: "7 days", Span: 7 * 24 * time.Hour, Step: time.Hour, Hours: true},
+	{ID: "30d", Label: "30 days", Span: 30 * 24 * time.Hour, Step: 6 * time.Hour, Hours: true},
+}
+
+// alloyDBLoadKept is how far back the load is kept (by hour).
+const alloyDBLoadKept = 30 * 24 * time.Hour
+
+// alloyDBRangeOf is the range v chose at now: a listed one's ID, or
+// "custom:START/END" (RFC 3339 times) for a custom one, held within the
+// 30 days kept and now; 1 hour for none, with an error for one that is
+// not a range.
+func alloyDBRangeOf(v string, now time.Time) (alloyDBLoadRange, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return alloyDBLoadRanges[0], nil
+	}
+	for _, r := range alloyDBLoadRanges {
+		if r.ID == strings.ToLower(v) {
+			return r, nil
+		}
+	}
+	span, ok := strings.CutPrefix(v, "custom:")
+	from, to, ok2 := strings.Cut(span, "/")
+	if !ok || !ok2 {
+		return alloyDBLoadRanges[0], fmt.Errorf("%q is not a time range: 1h, 6h, 1d, 7d, 30d or custom:START/END", v)
+	}
+	start, err1 := time.Parse(time.RFC3339, from)
+	end, err2 := time.Parse(time.RFC3339, to)
+	if err1 != nil || err2 != nil || !start.Before(end) {
+		return alloyDBLoadRanges[0], fmt.Errorf("a custom range is a start before an end, both RFC 3339 times")
+	}
+	now = now.UTC()
+	if end.After(now) {
+		end = now
+	}
+	if oldest := now.Add(-alloyDBLoadKept); start.Before(oldest) {
+		start = oldest
+	}
+	if !start.Before(end) {
+		return alloyDBLoadRanges[0], fmt.Errorf("the custom range is outside the last 30 days")
+	}
+	r := alloyDBLoadRange{ID: "custom", Label: "Custom range", Start: start.UTC(), End: end.UTC(), Span: end.Sub(start)}
+	r.Hours = r.Span > 24*time.Hour || start.Before(now.Add(-24*time.Hour))
+	switch {
+	case r.Span <= time.Hour:
+		r.Step = time.Minute
+	case r.Span <= 6*time.Hour:
+		r.Step = 5 * time.Minute
+	case r.Span <= 24*time.Hour:
+		r.Step = 15 * time.Minute
+	case r.Span <= 7*24*time.Hour:
+		r.Step = time.Hour
+	default:
+		r.Step = 6 * time.Hour
+	}
+	if r.Hours && r.Step < time.Hour {
+		r.Step = time.Hour
+	}
+	return r, nil
+}
+
+// alloyDBRangePicker is the dashboard's Time range list, on every tab:
+// Selected is the address's value, a custom range's included.
+func alloyDBRangePicker(key string, r alloyDBLoadRange) *console.Scope {
+	sel := r.ID
+	if r.ID == "custom" {
+		sel = "custom:" + r.Start.Format(time.RFC3339) + "/" + r.End.Format(time.RFC3339)
+	}
+	sc := &console.Scope{Key: key, Label: "Time range", Selected: sel, Default: alloyDBLoadRanges[0].ID, Custom: true}
+	for _, x := range alloyDBLoadRanges {
+		sc.Options = append(sc.Options, console.ScopeOption{ID: x.ID, Label: x.Label})
+	}
+	sc.Options = append(sc.Options, console.ScopeOption{ID: "custom", Label: "Custom range"})
+	return sc
+}
+
+// window is r's chart at now: its first step's start, its end, and its
+// number of steps.
+func (r alloyDBLoadRange) window(now time.Time) (time.Time, time.Time, int) {
+	if r.ID == "custom" {
+		start := r.Start.Truncate(r.Step)
+		return start, r.End, int(r.End.Truncate(r.Step).Sub(start)/r.Step) + 1
+	}
+	n := int(r.Span / r.Step)
+	return now.UTC().Truncate(r.Step).Add(-time.Duration(n-1) * r.Step), now.UTC(), n
+}
+
+// alloyDBInRange is the samples of load (by minute, or by hour for a
+// range past a day) within r at now.
+func alloyDBInRange(load, hours []alloydb.LoadSample, r alloyDBLoadRange, now time.Time) []alloydb.LoadSample {
+	src := load
+	if r.Hours {
+		src = hours
+	}
+	start, end, _ := r.window(now)
+	var out []alloydb.LoadSample
+	for _, l := range src {
+		if !l.Minute.Before(start) && !l.Minute.After(end) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // alloyDBLoadValue is a load sample's value in one dimension.
@@ -122,10 +249,10 @@ func alloyDBRankLoad(dim string, load []alloydb.LoadSample) ([]string, map[strin
 }
 
 // alloyDBLoadChart is the Database load chart by one dimension over the
-// last hour, a point a minute: each value's average active sessions (its
+// range r, a point a step: each value's average active sessions (its
 // seconds of work a second), the top ten, or nine and Others, with the
 // machine's CPU capacity.
-func alloyDBLoadChart(dim string, load []alloydb.LoadSample, label func(string) string, cores float64, now time.Time) []console.ChartSeries {
+func alloyDBLoadChart(dim string, load []alloydb.LoadSample, label func(string) string, cores float64, now time.Time, r alloyDBLoadRange) []console.ChartSeries {
 	keys, _, _, _ := alloyDBRankLoad(dim, load)
 	top := keys
 	others := false
@@ -136,19 +263,18 @@ func alloyDBLoadChart(dim string, load []alloydb.LoadSample, label func(string) 
 	for i, k := range top {
 		shown[k] = i
 	}
-	end := now.UTC().Truncate(time.Minute)
-	start := end.Add(-(sqlChartWindow - 1) * time.Minute)
+	start, end, points := r.window(now)
 	n := len(top)
 	if others {
 		n++
 	}
 	sums := make([][]float64, n)
 	for i := range sums {
-		sums[i] = make([]float64, sqlChartWindow)
+		sums[i] = make([]float64, points)
 	}
 	for _, l := range load {
-		i := int(l.Minute.Sub(start) / time.Minute)
-		if i < 0 || i >= sqlChartWindow {
+		i := int(l.Minute.Sub(start) / r.Step)
+		if l.Minute.Before(start) || i >= points {
 			continue
 		}
 		v := alloyDBLoadValue(dim, l)
@@ -165,20 +291,15 @@ func alloyDBLoadChart(dim string, load []alloydb.LoadSample, label func(string) 
 		sums[j][i] += l.Us
 	}
 	span := func(i int) float64 {
-		at := start.Add(time.Duration(i) * time.Minute)
-		if at.Equal(end) {
-			// The minute under way, so far.
-			if sec := now.Sub(end).Seconds(); sec >= 1 {
-				return sec
-			}
-			return 1
-		}
-		return 60
+		// The last step, to the range's end (now: the step under way).
+		at := start.Add(time.Duration(i) * r.Step)
+		sec := min(end.Sub(at).Seconds(), r.Step.Seconds())
+		return max(sec, 1)
 	}
 	out := []console.ChartSeries{{Label: "CPU capacity"}}
-	for i := 0; i < sqlChartWindow; i++ {
+	for i := 0; i < points; i++ {
 		c := cores
-		out[0].Points = append(out[0].Points, console.ChartPoint{At: start.Add(time.Duration(i) * time.Minute).Format(time.RFC3339), Value: &c})
+		out[0].Points = append(out[0].Points, console.ChartPoint{At: start.Add(time.Duration(i) * r.Step).Format(time.RFC3339), Value: &c})
 	}
 	for j := 0; j < n; j++ {
 		name := "Others"
@@ -186,9 +307,9 @@ func alloyDBLoadChart(dim string, load []alloydb.LoadSample, label func(string) 
 			name = label(top[j])
 		}
 		sv := console.ChartSeries{Label: name}
-		for i := 0; i < sqlChartWindow; i++ {
+		for i := 0; i < points; i++ {
 			v := sums[j][i] / 1e6 / span(i)
-			sv.Points = append(sv.Points, console.ChartPoint{At: start.Add(time.Duration(i) * time.Minute).Format(time.RFC3339), Value: &v})
+			sv.Points = append(sv.Points, console.ChartPoint{At: start.Add(time.Duration(i) * r.Step).Format(time.RFC3339), Value: &v})
 		}
 		out = append(out, sv)
 	}
@@ -210,7 +331,12 @@ func alloyDBMs(us float64) string { return fmt.Sprintf("%.3f", us/1000) }
 // event analysis on).
 func alloyDBAdvancedTabs(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cluster, in *alloydbpb.Instance) []console.Section {
 	id := lastSegment(in.GetName())
-	t, load := alloyDBLoadOf(s, in)
+	t, minutes, hours := alloyDBLoadOf(s, in)
+	now := time.Now()
+	// The Time range, one for every tab (sfilter.qi-ID-range).
+	rangeKey := "qi-" + id + "-range"
+	rng, rangeErr := alloyDBRangeOf(console.SectionFilter(ctx, rangeKey), now)
+	load := alloyDBInRange(minutes, hours, rng, now)
 	stats, statsErr := s.QueryInsights(ctx, in.GetName())
 	type agg struct {
 		calls, rows int64
@@ -258,19 +384,21 @@ func alloyDBAdvancedTabs(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 	}
 	trackWaits := in.GetObservabilityConfig().GetTrackWaitEvents()
 	cores := float64(in.GetMachineConfig().GetCpuCount())
-	now := time.Now()
 	var tabs []console.Section
 	for _, d := range alloyDBLoadDimensions {
 		if d.Waits && !trackWaits {
 			continue
 		}
 		tab := console.Section{ID: "qi-" + id + "-" + d.ID, Label: d.Tab, SeriesTitle: "Database load by " + strings.ToLower(d.Chart)}
-		tab.Series = alloyDBLoadChart(d.ID, load, chartLabel(d.ID), cores, now)
+		tab.Series = alloyDBLoadChart(d.ID, load, chartLabel(d.ID), cores, now, rng)
 		keys, us, waits, total := alloyDBRankLoad(d.ID, load)
 		if len(keys) > alloyDBTopLoad {
 			keys = keys[:alloyDBTopLoad]
 		}
-		l := console.Listing{TableTitle: "Top dimensions by database load", Noun: strings.ToLower(d.Tab)}
+		l := console.Listing{TableTitle: "Top dimensions by database load", Noun: strings.ToLower(d.Tab), SectionPicker: alloyDBRangePicker(rangeKey, rng)}
+		if rangeErr != nil {
+			l.Note = rangeErr.Error() + "; the last hour is shown."
+		}
 		switch d.ID {
 		case "queries":
 			l.NameColumn = "Query"
@@ -335,8 +463,8 @@ func alloyDBAdvancedTabs(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 // alloyDBAdvancedNote is the dashboard's note: where its readings come
 // from.
 const alloyDBAdvancedNote = "Advanced query insights: the database load is the instance's active connections, sampled from " +
-	"pg_stat_activity every second since the dashboard was reset (when advanced query insights were turned on), over the last " +
-	"hour; each value's seconds of work a second, its CPU (CPU) or its wait event. The tab chosen is the Database Load by " +
+	"pg_stat_activity every second since the dashboard was reset (when advanced query insights were turned on), over the " +
+	"Time range chosen (kept by minute for a day and by hour for 30 days); each value's seconds of work a second, its CPU (CPU) or its wait event. The tab chosen is the Database Load by " +
 	"execution time choice. Times called, rows and execution time are pg_stat_statements'."
 
 // ---- Active queries ----
@@ -532,7 +660,10 @@ func alloyDBAdvancedConfig(values map[string]string) (*alloydbpb.Instance_Observ
 }
 
 // editAdvancedInsights saves Edit with advanced query insights on: their
-// settings, and Store client IP addresses, query_insights_config's.
+// settings, and Store client IP addresses as both their
+// track_client_address (v1beta's, which they follow) and
+// query_insights_config's, which standard query insights follow once
+// they are off.
 func (p alloyDBProvider) editAdvancedInsights(ctx context.Context, s *alloydb.Server, name string, obs *alloydbpb.Instance_ObservabilityInstanceConfig,
 	values map[string]string) error {
 	in, err := s.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name})
@@ -541,6 +672,11 @@ func (p alloyDBProvider) editAdvancedInsights(ctx context.Context, s *alloydb.Se
 	}
 	q := alloydb.EffectiveInsights(&alloydbpb.Instance{QueryInsightsConfig: in.GetQueryInsightsConfig()})
 	q.RecordClientAddress = proto.Bool(on(values["recordClientAddress"]))
+	alloydb.SetTrackClientAddress(obs, on(values["recordClientAddress"]))
+	if v, ok := alloydb.BetaObservabilityBool(in.GetObservabilityConfig(), alloydb.ObservabilityAssistive); ok {
+		// Kept as set through v1beta: the Edit has no such setting.
+		alloydb.SetBetaObservabilityBool(obs, alloydb.ObservabilityAssistive, &v)
+	}
 	op, err := s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: &alloydbpb.Instance{Name: name, QueryInsightsConfig: q,
 		ObservabilityConfig: obs}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"query_insights_config", "observability_config"}}})
 	if err != nil {

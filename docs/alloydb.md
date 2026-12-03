@@ -1396,14 +1396,30 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
   PostgreSQL 18 instance, which does not restart, takes a new length at its next restart:
   PostgreSQL itself only reads it at start; until then the texts shown are cut to the length.
 - **What they change.** While on, they replace standard Query insights' query length, plan
-  sampling and application tags (`query_insights_config`'s are kept, and used again once off).
+  sampling and application tags (`query_insights_config`'s are kept, and used again once off),
+  and, when it is set, v1beta's `track_client_address` decides whether each execution's client
+  address is recorded ("Enable to track client IP addresses and analyze that data"); unset, Store
+  client IP addresses stays `query_insights_config.record_client_address`'s. The console's Store
+  client IP addresses sets both. v1beta's `track_client_address` and
+  `assistive_experiences_enabled` are kept (v1 has neither: they travel as v1's unknown fields
+  and are saved beside the instance), each settable by its own update mask path
+  (`observability_config.track_client_address`); `assistive_experiences_enabled` ("enables
+  assistive experiences to collect enhanced telemetry for monitoring and troubleshooting", Gemini
+  Cloud Assist's) has no effect: Google's hosted model is never called.
   Query texts lose their comments unless Store query comments is on; constants are shown as
   `$n`. Wait event analysis off leaves wait events out of the load. The standard Query insights
   metrics are still published; Google documents no Cloud Monitoring metric of advanced query
   insights' own, and none is published.
 - **Dashboard.** The telemetry collector's one-second `pg_stat_activity` samples (#2253) are
-  kept per minute for the last hour by database, user, query, wait event type and wait event (CPU
-  when a backend waits on nothing), each sample one second of load. Query insights' view of the
+  kept by database, user, query, wait event type and wait event (CPU when a backend waits on
+  nothing), each sample one second of load: per minute for the last day and per hour for the last
+  30 days. The dashboard's Time range is 1 hour (the default), 6 hours, 1 day, 7 days or 30 days
+  (Google's page names "1 or 6 hours, or a custom time"; the other entries and the chart's steps,
+  1, 5 and 15 minutes over the minutes, 1 and 6 hours over the hours, are CloudBurrow's,
+  UNVERIFIED, re-read 2026-12-02 at docs.cloud.google.com/alloydb/docs/using-advanced-query-insights), or a Custom range: its
+  Start and End (the viewer's time zone), held within the 30 days kept and now, the step by its
+  span and the hours read when it reaches back past a day. The choice is kept in the address
+  (`sfilter.qi-<instance>-range`, `custom:START/END` in UTC for a custom one) for every tab. Query insights' view of the
   instance becomes Google's Database load chart by Query, Wait event type, Wait event, Database
   or User (the top ten, or the top nine and Others when there are more, beside CPU capacity) and
   its Top dimensions by database load table with Google's columns for each (Queries: Avg Exec
@@ -1424,14 +1440,19 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
   own connections (its admin user and its insights sampler) are not listed and cannot be
   terminated.
 - **Tools.** gcloud's `alloydb instances update --[no-]observability-config-enabled` and its
-  `--observability-config-*` flags; Terraform's `observability_config` block, which only
+  `--observability-config-*` flags, and `gcloud beta`'s `--observability-config-track-client-address`
+  and `--observability-config-assistive-experiences-enabled`; Terraform's `observability_config` block, which only
   `hashicorp/google-beta` has, which `cloudburrow terraform` points at v1beta, google-beta's own base
   path (v1's JSON refuses v1beta's fields), as it points google at v1
   (`TestTerraformAlloyDBObservability2353`).
 
-Not built: the Edit dialog's Enable index advisor (AlloyDB's index advisor, with
-`google_db_advisor`, #2317), v1beta's `track_client_address` and `assistive_experiences_enabled`
-(kept as given through v1beta, but acted on by nothing), and dashboard ranges longer than the last hour.
+Query insights' Edit also has Google's Enable index advisor ("Surface index creation
+recommendations on a cluster's query insights page"), with Enable recommendations and the refresh
+frequency (#2317 round 3): the API has no field of its own for it, so the Edit sets its database
+flags, `google_db_advisor.enabled`, `google_db_advisor.enable_auto_advisor` and
+`google_db_advisor.auto_advisor_schedule`, which `UpdateInstance`'s `database_flags`, gcloud's
+`--database-flags` and Terraform's `database_flags` set as well (see AlloyDB's own extensions
+above).
 
 ## Transparent query forwarding (#2354)
 
@@ -1459,8 +1480,13 @@ does the forwarding inside PostgreSQL:
   query's cost, so index lookups stay on the primary. Inside a transaction block ("limited
   support") only a `READ COMMITTED` transaction that has written nothing yet forwards. Only the
   simple query protocol's queries are forwarded (a prepared or extended-protocol statement runs on
-  the primary), and only a built-in user's: an IAM user's sessions through the connectors are
-  marked and not forwarded ("IAM-based authentication isn't supported").
+  the primary), and only a built-in user's ("IAM-based authentication isn't supported"): each IAM
+  user's role carries `cloudburrow.iam_authenticated = on` as its own setting (`ALTER ROLE ...
+  SET`, when the user is created, when a primary's roles are set up, and by the collector for a
+  role made before), so its sessions are never forwarded however they sign in, through the
+  connectors, the managed connection pooler (PgBouncer signs in to the server as the client's
+  role) or AlloyDB Studio. The setting is superuser-only: the role cannot `SET` it off (42501).
+  It shows in `pg_db_role_setting`, which Google's servers would not have.
 - **EXPLAIN.** An eligible query's plan, with the setting on, ends with `Query Forwarding:
   Eligible. (overhead=1250.02)`; an ineligible one's has no such line. The overhead is 1250 plus
   two `cpu_tuple_cost` a row returned, and a query is eligible when it is at most a tenth of the
@@ -1482,7 +1508,8 @@ does the forwarding inside PostgreSQL:
   resource (`TestAlloyDBQueryForwardingThroughThePage2354`).
 
 `TestAlloyDBQueryForwarding2354` (alloydbmetrics shard) checks all of it through the official
-AlloyDB and Cloud Monitoring clients and the Go connector, on PostgreSQL 17.
+AlloyDB and Cloud Monitoring clients and the Go connector, on PostgreSQL 17, an IAM user's
+sessions through the connector and through the managed connection pooler included.
 
 ## Customer-managed encryption keys (#2313)
 

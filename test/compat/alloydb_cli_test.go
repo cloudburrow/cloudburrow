@@ -15,7 +15,9 @@ import (
 // TestGcloudAlloyDB (#2191, #2291 for the default version): gcloud alloydb, through gcloud-setup's
 // alloydb override alone, creates a cluster and its primary instance,
 // lists and describes them, turns advanced query insights on and off with
-// the --observability-config-* flags (#2353), creates a user and an
+// the --observability-config-* flags (#2353; gcloud beta's
+// --observability-config-track-client-address and
+// --observability-config-assistive-experiences-enabled too), creates a user and an
 // on-demand backup, and deletes everything; the official client reads
 // back what gcloud made.
 func TestGcloudAlloyDB(t *testing.T) {
@@ -72,6 +74,22 @@ func TestGcloudAlloyDB(t *testing.T) {
 	if out := run("instances", "describe", "primary", "--cluster", id, "--region", "us-central1",
 		"--format", "value(observabilityConfig.enabled,observabilityConfig.maxQueryStringLength,observabilityConfig.trackWaitEventTypes)"); strings.Join(strings.Fields(out), " ") != "True 20000 True" {
 		t.Errorf("gcloud alloydb instances describe's observabilityConfig: %q", out)
+	}
+	// gcloud beta's Preview flags (v1beta's track_client_address and
+	// assistive_experiences_enabled), kept beside the others.
+	beta := func(a ...string) string {
+		t.Helper()
+		out, err := g.run(nil, append(append([]string{"beta", "alloydb"}, a...), "--project", g.project, "--quiet")...)
+		if err != nil {
+			t.Fatalf("gcloud beta alloydb %s: %v\n%s", strings.Join(a, " "), err, out)
+		}
+		return out
+	}
+	beta("instances", "update", "primary", "--cluster", id, "--region", "us-central1", "--async",
+		"--observability-config-track-client-address", "--observability-config-assistive-experiences-enabled")
+	if out := beta("instances", "describe", "primary", "--cluster", id, "--region", "us-central1",
+		"--format", "value(observabilityConfig.trackClientAddress,observabilityConfig.assistiveExperiencesEnabled,observabilityConfig.maxQueryStringLength)"); strings.Join(strings.Fields(out), " ") != "True True 20000" {
+		t.Errorf("gcloud beta alloydb instances describe's observabilityConfig: %q", out)
 	}
 	run("instances", "update", "primary", "--cluster", id, "--region", "us-central1", "--no-observability-config-enabled")
 	if in, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name + "/instances/primary"}); err != nil || in.GetObservabilityConfig().GetEnabled() ||

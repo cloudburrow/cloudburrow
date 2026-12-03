@@ -165,8 +165,11 @@ section and add its link at the bottom.
   bigquery_fdw, google_plan_management, parameterized secure views and external_search_fdw.
 - AlloyDB oracle_fdw as an end-user opt-in: built only once you accept Oracle Instant Client's terms
   (part of #2316).
-- AlloyDB transparent query forwarding (part of #2354), advanced query insights and Active queries
-  (part of #2353), and replication, version and connection metrics in insights (part of #2261).
+- AlloyDB transparent query forwarding (#2354), advanced query insights and Active queries
+  (#2353), and replication, version and connection metrics in insights (part of #2261). An IAM
+  user's sessions are never forwarded, the managed connection pooler's included; v1beta's
+  `track_client_address` records client addresses; the dashboard's Time range reaches 30 days, or a
+  custom range.
 - Spanner Studio's Explorer: search, indexes and keys, placements, named schemas' sequences, change
   streams and models, Models and Roles (part of #2304, #2342); saved queries are the project's and
   managed from every database Studio (part of #2347).

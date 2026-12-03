@@ -577,6 +577,11 @@ type diskState struct {
 	MLModels map[string]map[string][]MLModel `json:"mlModels,omitempty"`
 	// MLProxies are the servers' proxy models' function types (#2286).
 	MLProxies map[string]map[string][]string `json:"mlProxies,omitempty"`
+	// ObservabilityBeta are the instances' v1beta-only
+	// observability_config fields (track_client_address,
+	// assistive_experiences_enabled), which protojson leaves out of
+	// Instances: their wire bytes, by instance name (#2353).
+	ObservabilityBeta map[string][]byte `json:"observabilityBeta,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -634,6 +639,16 @@ func (s *Server) save() error {
 	st.MLModels = s.mlModels
 	st.MLProxies = s.mlProxies
 	st.DataKeys, st.KeyDown, st.VaultRestores = s.dataKeys, s.down, s.vaultRestores
+	for k, in := range s.instances {
+		if o := in.GetObservabilityConfig(); o == nil {
+			continue
+		} else if u := o.ProtoReflect().GetUnknown(); len(u) > 0 {
+			if st.ObservabilityBeta == nil {
+				st.ObservabilityBeta = map[string][]byte{}
+			}
+			st.ObservabilityBeta[k] = append([]byte(nil), u...)
+		}
+	}
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -669,6 +684,11 @@ func (s *Server) load() error {
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("alloydb state %s: %w", s.state, err)
+	}
+	for k, u := range st.ObservabilityBeta {
+		if in := s.instances[k]; in != nil && in.GetObservabilityConfig() != nil {
+			in.GetObservabilityConfig().ProtoReflect().SetUnknown(u)
+		}
 	}
 	for k, v := range st.Requests {
 		s.requests[k] = v

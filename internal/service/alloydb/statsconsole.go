@@ -220,3 +220,43 @@ func renameInRow(body []byte, cols []bool, from, to string) []byte {
 	}
 	return out
 }
+
+// withStartupParam is a startup message with key set to value (the
+// console's database, #2386; #2354 dropped its other caller).
+func withStartupParam(startup []byte, key, value string) []byte {
+	if len(startup) < 8 {
+		return startup
+	}
+	body := startup[8:]
+	var out []byte
+	out = append(out, startup[:8]...)
+	for len(body) > 0 && body[0] != 0 {
+		k, rest, ok := cutNul(body)
+		if !ok {
+			return startup
+		}
+		v, rest2, ok := cutNul(rest)
+		if !ok {
+			return startup
+		}
+		body = rest2
+		if k == key {
+			continue
+		}
+		out = append(append(append(append(out, k...), 0), v...), 0)
+	}
+	out = append(append(append(append(out, key...), 0), value...), 0)
+	out = append(out, 0)
+	n := len(out)
+	out[0], out[1], out[2], out[3] = byte(n>>24), byte(n>>16), byte(n>>8), byte(n)
+	return out
+}
+
+func cutNul(b []byte) (string, []byte, bool) {
+	for i, c := range b {
+		if c == 0 {
+			return string(b[:i]), b[i+1:], true
+		}
+	}
+	return "", nil, false
+}

@@ -228,6 +228,12 @@ type Listing struct {
 	// Active queries view refreshes every 60 seconds unless Auto-refresh
 	// is turned off (#2353).
 	RefreshSeconds int `json:"refreshSeconds,omitempty"`
+	// SectionPicker, on a detail section's listing, is a list drawn over
+	// its rows whose choice travels as the section filter sfilter.<Key>
+	// (SectionFilter reads it), the Default left out of the address:
+	// AlloyDB's advanced query insights dashboard has its time range
+	// (#2353), one Key shared by its tabs.
+	SectionPicker *Scope `json:"sectionPicker,omitempty"`
 	// AlwaysStatus declares that this listing has a status column even when no
 	// row currently carries one.
 	//

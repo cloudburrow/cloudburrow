@@ -669,7 +669,10 @@ func alloyDBEditInsightsAction(c *alloydbpb.Cluster, in *alloydbpb.Instance) con
 	fields := []console.Field{{Name: "instance", Type: "hidden", Default: id}}
 	fields = append(fields, adv[:4]...)
 	fields = append(fields,
-		console.Field{Name: "recordClientAddress", Label: "Store client IP addresses", Type: "checkbox", Default: bstr(q.GetRecordClientAddress())},
+		// With advanced query insights on, it is their client address
+		// tracking (v1beta's track_client_address) when set (#2353).
+		console.Field{Name: "recordClientAddress", Label: "Store client IP addresses", Type: "checkbox",
+			Default: bstr(alloydb.EffectiveInsights(in).GetRecordClientAddress()), Help: "Enable to track client IP addresses and analyze that data."},
 		adv[4],
 		console.Field{Name: "recordApplicationTags", Label: "Store application tags", Type: "checkbox", Default: bstr(q.GetRecordApplicationTags()),
 			ShowWhen: "!advanced"})

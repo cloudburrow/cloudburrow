@@ -36,8 +36,11 @@
  * EXPLAIN of an eligible query, with the setting on, ends its plan with
  * "Query Forwarding: Eligible. (overhead=N)"; an ineligible query's has
  * no such line. Only the simple query protocol's queries are forwarded,
- * by a built-in user's session (cloudburrow.iam_authenticated, which the
- * connectors' proxy sets on an IAM sign-in, is off), on a primary whose
+ * by a built-in user's session (cloudburrow.iam_authenticated, which
+ * CloudBurrow sets on each IAM user's role with ALTER ROLE ... SET, is
+ * off; superuser-only, so the role cannot turn it off, and in force
+ * however the session signs in, the managed connection pooler's
+ * included), on a primary whose
  * cluster has a read pool (cloudburrow.query_forwarding_nodes, which
  * CloudBurrow keeps to the read pools' serving nodes, host:vCPUs each).
  *
@@ -1037,8 +1040,8 @@ _PG_init(void)
 							 "Forwards eligible read-only queries to the cluster's read pool instances.",
 							 NULL, &tqf_enabled, false, PGC_USERSET, 0, NULL, NULL, NULL);
 	DefineCustomBoolVariable("cloudburrow.iam_authenticated",
-							 "Whether the session signed in with IAM database authentication.",
-							 NULL, &tqf_iam, false, PGC_BACKEND, GUC_NO_SHOW_ALL | GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+							 "Whether the session's role is an IAM user's.",
+							 NULL, &tqf_iam, false, PGC_SUSET, GUC_NO_SHOW_ALL | GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
 	DefineCustomStringVariable("cloudburrow.query_forwarding_nodes",
 							   "The read pool nodes queries are forwarded to, host:vCPUs each.",
 							   NULL, &tqf_nodes, "", PGC_SIGHUP,

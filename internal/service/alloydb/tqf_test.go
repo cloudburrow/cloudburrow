@@ -1,14 +1,9 @@
 package alloydb
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/binary"
 	"testing"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
-
-	"github.com/cloudburrow/cloudburrow/internal/pgwire"
 )
 
 // TestForwardingNodes2354: a primary forwards to its own cluster's serving
@@ -49,32 +44,10 @@ func TestParseTQFCounts2354(t *testing.T) {
 	}
 }
 
-// TestIAMStartup2354: an IAM user's startup message carries
-// cloudburrow.iam_authenticated=on, whatever the client sent for it,
-// beside its own parameters.
-func TestIAMStartup2354(t *testing.T) {
-	var body []byte
-	for _, kv := range []string{"user", "sa@p.iam", "database", "app", TQFIAMSetting, "off", "application_name", "x"} {
-		body = append(append(body, kv...), 0)
-	}
-	body = append(body, 0)
-	msg := make([]byte, 8, 8+len(body))
-	binary.BigEndian.PutUint32(msg[4:], 196608)
-	msg = append(msg, body...)
-	binary.BigEndian.PutUint32(msg, uint32(len(msg)))
-	out := IAMStartup(msg)
-	if int(binary.BigEndian.Uint32(out)) != len(out) || pgwire.Code(out) != 196608 {
-		t.Fatalf("length or code wrong: %v", out)
-	}
-	back, err := pgwire.ReadStartup(bufio.NewReader(bytes.NewReader(out)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := pgwire.StartupParams(back)
-	if p["user"] != "sa@p.iam" || p["database"] != "app" || p["application_name"] != "x" || p[TQFIAMSetting] != "on" || len(p) != 4 {
-		t.Errorf("params = %v", p)
-	}
-	if got := IAMStartup([]byte{1, 2}); !bytes.Equal(got, []byte{1, 2}) {
-		t.Errorf("a short message = %v, want it unchanged", got)
+// TestIAMRoleStatement2354: an IAM user's role is marked with its own
+// setting, its name quoted.
+func TestIAMRoleStatement2354(t *testing.T) {
+	if got := iamRoleStatement("sa@p.iam"); got != `ALTER ROLE "sa@p.iam" SET cloudburrow.iam_authenticated = on` {
+		t.Errorf("statement = %s", got)
 	}
 }

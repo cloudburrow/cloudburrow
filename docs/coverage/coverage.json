@@ -28861,7 +28861,8 @@
           "test/compat/alloydbpostgis2310_test.go:180 TestAlloyDBExtensionsPostgres17",
           "test/compat/alloydbpostgis2310_test.go:187 TestAlloyDBExtensionsPostgres18",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
+          "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
+          "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
@@ -28935,7 +28936,7 @@
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
-          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354"
+          "test/compat/alloydbtqf2354_test.go:100 TestAlloyDBQueryForwarding2354"
         ]
       },
       {
@@ -28996,7 +28997,8 @@
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
+          "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
+          "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
@@ -29124,7 +29126,8 @@
           "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses",
-          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
+          "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
+          "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
@@ -32003,7 +32006,7 @@
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
-          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
+          "test/compat/alloydbtqf2354_test.go:100 TestAlloyDBQueryForwarding2354",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",
           "test/compat/monitoring_test.go:242 TestMonitoringLogBasedMetrics",
           "test/compat/monitoring_test.go:365 TestTerraformMonitoringMetricDescriptor",
@@ -32047,7 +32050,8 @@
           "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
-          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
+          "test/compat/alloydbtqf2354_test.go:100 TestAlloyDBQueryForwarding2354",
+          "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
           "test/compat/firestorerules2050_test.go:187 TestFirestoreStreamMetrics",
           "test/compat/firestoreusage_test.go:20 TestFirestoreDocumentMetrics",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",

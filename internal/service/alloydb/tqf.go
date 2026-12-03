@@ -21,12 +21,19 @@ package alloydb
 //   - NodeStats reads the server's counts by status
 //     (cloudburrow.query_forwarding_counts), which
 //     node/postgres/workload/distributed/tqf_query_count publishes;
-//   - an IAM user's connection through the connectors' proxy carries
-//     cloudburrow.iam_authenticated=on (IAMStartup), as "IAM-based
-//     authentication isn't supported": its queries are not forwarded.
+//   - an IAM user's role has cloudburrow.iam_authenticated=on as its own
+//     setting (ALTER ROLE ... SET, markIAMRoles), as "IAM-based
+//     authentication isn't supported": its sessions' queries are not
+//     forwarded however they sign in, through the connectors' proxy, the
+//     managed connection pooler (PgBouncer signs in to the server as the
+//     client's role) or AlloyDB Studio. The setting is superuser-only
+//     (PGC_SUSET), so the role cannot turn it off; the role is marked when
+//     it is created, when a primary's roles are set up, and by the
+//     collector for a role made before (#2354).
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +49,7 @@ const (
 	tqfNodesSetting = "cloudburrow.query_forwarding_nodes"
 	// tqfCountsSetting is the server's counts by status.
 	tqfCountsSetting = "cloudburrow.query_forwarding_counts"
-	// TQFIAMSetting marks an IAM user's session.
+	// TQFIAMSetting marks an IAM user's role and so its sessions.
 	TQFIAMSetting = "cloudburrow.iam_authenticated"
 )
 
@@ -83,6 +90,10 @@ func (s *Server) syncForwarding(ctx context.Context, c *pgx.Conn, mi MetricInsta
 	}
 	if cur == nil {
 		return nil
+	}
+	// IAM users' roles made before their marking (#2354).
+	if err := markIAMRoles(ctx, c, s.iamRolesOf(fmt.Sprintf("projects/%s/locations/%s/clusters/%s", mi.Project, mi.Location, mi.Cluster)), true); err != nil {
+		return err
 	}
 	want := forwardingNodes(mi, s.MetricInstances(mi.Project))
 	if *cur == want {
@@ -130,72 +141,63 @@ func ParseTQFCounts(v string) (map[string]int64, bool) {
 	return out, true
 }
 
-// IAMStartup is an IAM user's startup message for the server: startup
-// with cloudburrow.iam_authenticated=on, any value the client sent for it
-// replaced.
-func IAMStartup(startup []byte) []byte {
-	return withStartupParam(startup, TQFIAMSetting, "on")
+// markIAMRoles gives each of roles cloudburrow.iam_authenticated=on as
+// its own setting, on a server with alloydb_tqf (17 and 18; others are
+// left alone). With missing set, only the roles that lack it are
+// altered (the collector's reconciliation).
+func markIAMRoles(ctx context.Context, c *pgx.Conn, roles []string, missing bool) error {
+	if len(roles) == 0 {
+		return nil
+	}
+	var cur *string
+	if err := c.QueryRow(ctx, "SELECT /* "+insightsMarker+" */ current_setting('"+TQFIAMSetting+"', true)").Scan(&cur); err != nil {
+		return err
+	}
+	if cur == nil {
+		return nil
+	}
+	todo := roles
+	if missing {
+		todo = nil
+		rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ r.rolname FROM pg_roles r WHERE r.rolname = ANY($1)
+			AND NOT EXISTS (SELECT 1 FROM pg_db_role_setting s WHERE s.setrole = r.oid AND s.setdatabase = 0
+			AND $2 = ANY(s.setconfig)) ORDER BY 1`, roles, TQFIAMSetting+"=on")
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var r string
+			if rows.Scan(&r) == nil {
+				todo = append(todo, r)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	for _, r := range todo {
+		if _, err := c.Exec(ctx, iamRoleStatement(r)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// withStartupParam is a startup message with key set to value.
-func withStartupParam(startup []byte, key, value string) []byte {
-	if len(startup) < 8 {
-		return startup
-	}
-	body := startup[8:]
-	var out []byte
-	out = append(out, startup[:8]...)
-	for len(body) > 0 && body[0] != 0 {
-		k, rest, ok := cutNul(body)
-		if !ok {
-			return startup
-		}
-		v, rest2, ok := cutNul(rest)
-		if !ok {
-			return startup
-		}
-		body = rest2
-		if k == key {
-			continue
-		}
-		out = append(append(append(append(out, k...), 0), v...), 0)
-	}
-	out = append(append(append(append(out, key...), 0), value...), 0)
-	out = append(out, 0)
-	n := len(out)
-	out[0], out[1], out[2], out[3] = byte(n>>24), byte(n>>16), byte(n>>8), byte(n)
-	return out
+// iamRoleStatement marks an IAM user's role.
+func iamRoleStatement(role string) string {
+	return "ALTER ROLE " + quoteIdent(role) + " SET " + TQFIAMSetting + " = on"
 }
 
-func cutNul(b []byte) (string, []byte, bool) {
-	for i, c := range b {
-		if c == 0 {
-			return string(b[:i]), b[i+1:], true
-		}
-	}
-	return "", nil, false
-}
-
-// isPoolerAddr is whether addr is a managed connection pooler's.
-func (s *Server) isPoolerAddr(addr string) bool {
-	if s.opts.Engine == nil {
-		return false
-	}
+// iamRolesOf are the roles of cluster's IAM users.
+func (s *Server) iamRolesOf(cluster string) []string {
 	s.mu.Lock()
-	var servers []string
-	for _, k := range sortedKeys(s.instances, "") {
-		if s.instances[k].GetConnectionPoolConfig().GetEnabled() {
-			servers = append(servers, serversOf(s.instances[k])...)
+	defer s.mu.Unlock()
+	var out []string
+	for _, k := range sortedKeys(s.users, cluster+"/users/") {
+		if s.users[k].GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER {
+			out = append(out, roleName(k[strings.LastIndex(k, "/")+1:]))
 		}
 	}
-	s.mu.Unlock()
-	for _, srv := range servers {
-		if a := s.opts.Engine.PoolerAddr(srv, false); a != "" && a == addr {
-			return true
-		}
-		if a := s.opts.Engine.PoolerAddr(srv, true); a != "" && a == addr {
-			return true
-		}
-	}
-	return false
+	return out
 }

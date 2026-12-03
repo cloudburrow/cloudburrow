@@ -397,9 +397,10 @@ type Telemetry struct {
 	QueryStringLength int
 	// Advanced is whether the instance has advanced query insights on,
 	// and Load then its database load by minute and dimension, the last
-	// hour's (#2353).
-	Advanced bool
-	Load     []LoadSample
+	// day's, and LoadHours by hour, the last 30 days' (#2353).
+	Advanced  bool
+	Load      []LoadSample
+	LoadHours []LoadSample
 	// AuditBytes and AuditEntries are the pgAudit records' bytes and
 	// entries processed, AuditBacklog the bytes of the server's log not
 	// read yet (#2278).
@@ -414,12 +415,15 @@ type telemetryState struct {
 	// (MetricInstance.effective).
 	eff *alloydbpb.Instance_QueryInsightsInstanceConfig
 	// load is the database load of the client backends doing work, by
-	// minute (its Unix time) and dimension, the last hour's: advanced
-	// query insights' dashboard (#2353).
-	load  map[int64]map[LoadKey]*LoadValue
-	conn  *pgx.Conn
-	busy  bool
-	ticks int
+	// minute (its Unix time) and dimension, the last day's, and loadHours
+	// by hour, the last 30 days': advanced query insights' dashboard
+	// (#2353). loadEntries counts the keys of both.
+	load        map[int64]map[LoadKey]*LoadValue
+	loadHours   map[int64]map[LoadKey]*LoadValue
+	loadEntries int
+	conn        *pgx.Conn
+	busy        bool
+	ticks       int
 	// files are the log files read, by name.
 	files map[string]*logFile
 	// primed is whether the first listing set the offsets (the lines
@@ -1508,6 +1512,7 @@ func (s *Server) NodeTelemetry(name string, node int) Telemetry {
 	}
 	out.AuditBytes, out.AuditEntries, out.AuditBacklog = st.auditBytes, st.auditEntries, st.auditBacklog
 	out.Load = st.loadSamples()
+	out.LoadHours = st.loadHourSamples()
 	return out
 }
 
