@@ -219,6 +219,11 @@ func startDockerRelay(dir, real, self string) (*dockerRelay, string, error) {
 	if err := os.Symlink(self, filepath.Join(bin, "docker")); err != nil {
 		return nil, "", err
 	}
+	// Beside bin, for a docker run with an environment of its own
+	// (shimConfig).
+	if err := os.WriteFile(filepath.Join(dir, realDockerFile), []byte(real+"\n"), 0o600); err != nil {
+		return nil, "", err
+	}
 	sock := filepath.Join(dir, "docker.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -325,11 +330,52 @@ func (r *dockerRelay) handle(c net.Conn) {
 	exit(status(cmd.Run()))
 }
 
+// realDockerFile, in the cage's directory beside bin and docker.sock,
+// names the real docker.
+const realDockerFile = "docker-real"
+
+// shimConfig is the real docker and the relay's socket for a docker shim
+// whose environment lost envDockerReal and envDockerSock: a test that runs
+// a command with an environment of its own (PATH, HOME and little else)
+// keeps the cage's PATH, so its docker is still this shim. They are found
+// from the bin directory on PATH whose docker links to this binary: its
+// parent holds realDockerFile and docker.sock. PR #2456's run 47207823942,
+// alloydb 16: TestDataMigrationGenerateSshScriptRuns runs Database
+// Migration Service's generated script with PATH, HOME and CLOUDSDK_CONFIG
+// alone, its gcloud is the tools shim's (docker exec), and the shim exited
+// 127.
+func shimConfig(path string) (real, sock string) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", ""
+	}
+	self, _ = filepath.EvalSymlinks(self)
+	for _, d := range filepath.SplitList(path) {
+		if d == "" {
+			continue
+		}
+		target, err := filepath.EvalSymlinks(filepath.Join(d, "docker"))
+		if err != nil || target != self {
+			continue
+		}
+		dir := filepath.Dir(d)
+		b, err := os.ReadFile(filepath.Join(dir, realDockerFile))
+		if err != nil {
+			continue
+		}
+		return strings.TrimSpace(string(b)), filepath.Join(dir, "docker.sock")
+	}
+	return "", ""
+}
+
 // dockerShim is this binary run as the cage's docker: a build goes to the
 // relay; anything else becomes the real docker, in the cage.
 func dockerShim() int {
 	args := os.Args[1:]
 	real, sock := os.Getenv(envDockerReal), os.Getenv(envDockerSock)
+	if real == "" {
+		real, sock = shimConfig(os.Getenv("PATH"))
+	}
 	if real == "" {
 		fmt.Fprintln(os.Stderr, "gocage: docker shim without "+envDockerReal)
 		return 127

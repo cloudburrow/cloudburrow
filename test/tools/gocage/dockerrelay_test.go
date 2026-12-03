@@ -132,3 +132,31 @@ func TestWithPathPutsTheShimFirst(t *testing.T) {
 		t.Errorf("withPath without PATH = %v", got)
 	}
 }
+
+// A docker shim run with an environment that lost the relay's variables
+// finds the real docker and the socket from its bin directory on PATH
+// (PR #2456's run 47207823942, alloydb 16: exit 127).
+func TestDockerShimFindsItsConfigFromPath(t *testing.T) {
+	dir, err := os.MkdirTemp("", "gs") // short: a Unix socket's path is limited
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, bin, err := startDockerRelay(dir, "/usr/bin/docker-real", self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.close)
+	other := t.TempDir()
+	real, sock := shimConfig(other + string(os.PathListSeparator) + bin + string(os.PathListSeparator) + "/usr/bin")
+	if real != "/usr/bin/docker-real" || sock != filepath.Join(dir, "docker.sock") {
+		t.Errorf("shimConfig = %q, %q; want the relay's", real, sock)
+	}
+	if real, sock := shimConfig(other); real != "" || sock != "" {
+		t.Errorf("shimConfig with no shim on PATH = %q, %q", real, sock)
+	}
+}

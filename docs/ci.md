@@ -684,7 +684,11 @@ containerd sends to the machine (the `hosts.toml` the instance writes for each
 `{location}-docker.pkg.dev`, CloudBurrow's own Artifact Registry) is local, not `UNPREFETCHED`.
 
 Inside `gocage` (#2389), a test's `docker build` goes through the cage's relay to the docker
-outside it, which fetches the base images (test/compat/README.md, "Image builds"). The media files
+outside it, which fetches the base images (test/compat/README.md, "Image builds"). A command a
+test runs with an environment of its own (only `PATH` and `HOME`, say) still finds the cage's
+`docker` on `PATH`; that shim then reads the real docker and the relay's socket from the cage's
+directory beside its `bin`, not from the variables the test left out (PR #2456's run 47207823942,
+alloydb 16: Database Migration Service's generated SSH script exited 127). The media files
 the tests read from outside the repository (`test/compat/testdata/media.tsv`) are fetched by the
 compat parts before the cage ("Fetch the tests' pinned media") into `CLOUDBURROW_TEST_MEDIA`.
 
