@@ -232,6 +232,10 @@ var gcloudVerified = []gcloudEndpoint{
 	// drives namespaces, services, endpoints and locations. The Compute
 	// port's /servicedirectory/ answers it too.
 	{serviceDirectoryEndpoint, "servicedirectory", "/", false, false},
+	// The Network Connectivity API (#2400), on the Compute port: gcloud
+	// network-connectivity appends v1/. TestGcloudNetworkConnectivity2400
+	// drives hubs, spokes, internal ranges and policy-based routes.
+	{config.ServiceCompute, "networkconnectivity", "/", false, false},
 	// Workflows (#1986): gcloud workflows calls both APIs on one port and
 	// appends v1/. TestGcloudWorkflows drives deploy, run, executions
 	// describe and list.

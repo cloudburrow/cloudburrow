@@ -45,6 +45,10 @@ func hermeticMain(m *testing.M) int {
 		return env
 	}
 	diagnoseRunner = fixedArchRunner("arm64")
+	// On-premises sites' loop (#2383) finds no site's containers.
+	onPremDocker = func(_ context.Context, args ...string) (string, error) {
+		return "", fmt.Errorf("docker %s: %w", strings.Join(args, " "), errNoHost)
+	}
 	// The stand-in shard's TestProvisionedCompute* (scripts/
 	// remote-compute-shard.sh) run docker against the stand-in host.
 	return nodocker.Main(m, "CLOUDBURROW_TEST_REMOTE_STANDIN")

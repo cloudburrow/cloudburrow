@@ -1365,6 +1365,8 @@ func (s *Server) advertisedLocked(r obj) []string {
 			out = append(out, str(o, "ipCidrRange"))
 		}
 	}
+	// A hybrid spoke's hub ranges (#2400, ncc.go).
+	out = append(out, s.nccAdvertisedLocked(r)...)
 	sort.Strings(out)
 	return out
 }

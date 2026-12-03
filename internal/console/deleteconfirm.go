@@ -326,6 +326,15 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	// described (docs re-read 2026-11-22:
 	// https://docs.cloud.google.com/vpc/docs/configure-service-connection-policies).
 	"psc-policies": unverified,
+	// Network Connectivity Center (#2400): Delete hub asks "Delete or
+	// Cancel" (working-with-hubs-spokes, re-read 2026-12-02); the spoke's,
+	// internal range's and policy-based route's dialogs are not described
+	// (UNVERIFIED, re-read 2026-12-02: the same page, create-use-internal-ranges,
+	// create-policy-based-routes).
+	"ncc-hubs":            {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/how-to/working-with-hubs-spokes", Verified: true},
+	"ncc-spokes":          unverified,
+	"vpc-internal-ranges": unverified,
+	"vpc-routes-pbr":      unverified,
 	// Compute Engine snapshots (#1965). UNVERIFIED: "Select one or more
 	// snapshots that you want to delete. At the top of the Snapshots page,
 	// click Delete." No dialog described (docs re-read 2026-11-20:

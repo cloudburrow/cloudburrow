@@ -811,6 +811,9 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			// option.WithEndpoint("http://"+CLOUDBURROW_COMPUTE_ENDPOINT),
 			// Terraform's google_dns_* through dns_custom_endpoint.
 			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_DNS", "http://" + ce + "/dns/v1/", "read by gcloud; gcloud dns managed-zones, record-sets and record-sets transaction"},
+			// The Network Connectivity API (#2400), on the Compute port:
+			// gcloud network-connectivity appends v1/.
+			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_NETWORKCONNECTIVITY", "http://" + ce + "/", "read by gcloud; gcloud network-connectivity hubs, spokes, internal-ranges and policy-based-routes"},
 		)
 		// Service Directory (#2357 round 4) at its own port, as Google
 		// serves it at a host of its own: gcloud appends v1/; the Go

@@ -500,8 +500,15 @@ func (m *onPremSites) start(ctx context.Context) {
 
 // docker runs docker on the host.
 func (m *onPremSites) docker(ctx context.Context, args ...string) (string, error) {
+	if onPremDocker != nil {
+		return onPremDocker(ctx, args...)
+	}
 	return vmDocker(ctx, args...)
 }
+
+// onPremDocker runs the sites' docker commands: nil is the host's. Unit
+// tests set a fake, so no site's loop reads this machine's Docker (#2397).
+var onPremDocker func(ctx context.Context, args ...string) (string, error)
 
 // sync makes each site's network, router and hosts, removes what no site
 // wants, and reads each router's state.

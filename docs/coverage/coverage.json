@@ -17745,7 +17745,9 @@
         "method": "compute.externalVpnGateways.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/vpn2383_test.go:562 TestGcloudVPNAndInterconnect2383"
+          "test/compat/vpn2383_test.go:562 TestGcloudVPNAndInterconnect2383",
+          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -19541,7 +19543,8 @@
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
           "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
-          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359",
+          "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
       },
       {
@@ -19558,7 +19561,8 @@
           "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
           "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359",
           "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
-          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
+          "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
       },
       {
@@ -19629,7 +19633,8 @@
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
           "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
           "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
-          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
+          "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
       },
       {
@@ -21125,7 +21130,9 @@
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT",
-          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -21171,9 +21178,13 @@
         "tests": [
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
           "test/compat/interconnect2383r3_test.go:377 TestGcloudInterconnectToAnOnPremSite2383",
+          "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT",
-          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383",
+          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -22154,7 +22165,8 @@
         "method": "compute.vpnGateways.getStatus",
         "status": "Verified",
         "tests": [
-          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
         ]
       },
       {
@@ -22196,21 +22208,26 @@
         "method": "compute.vpnTunnels.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
         ]
       },
       {
         "method": "compute.vpnTunnels.get",
         "status": "Verified",
         "tests": [
-          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
         ]
       },
       {
         "method": "compute.vpnTunnels.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+          "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -22271,8 +22288,8 @@
     "Key": "networkconnectivity",
     "Title": "Network Connectivity API (v1)",
     "counts": {
-      "Unimplemented": 44,
-      "Verified": 18
+      "Unimplemented": 12,
+      "Verified": 50
     },
     "rows": [
       {
@@ -22472,163 +22489,266 @@
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/AcceptHubSpoke",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/AcceptSpokeUpdate",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/CreateHub",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
+          "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/CreateSpoke",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
+          "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
+          "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/DeleteHub",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/DeleteSpoke",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
+          "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetGroup",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetHub",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetRouteTable",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetSpoke",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
+          "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListGroups",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListHubSpokes",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListHubs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListRouteTables",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListRoutes",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
+          "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListSpokes",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/QueryHubStatus",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/RejectHubSpoke",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/RejectSpokeUpdate",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/UpdateGroup",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/UpdateHub",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/UpdateSpoke",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.InternalRangeService/CreateInternalRange",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.InternalRangeService/DeleteInternalRange",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.InternalRangeService/GetInternalRange",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.InternalRangeService/ListInternalRanges",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.InternalRangeService/UpdateInternalRange",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.PolicyBasedRoutingService/CreatePolicyBasedRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.PolicyBasedRoutingService/DeletePolicyBasedRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.PolicyBasedRoutingService/GetPolicyBasedRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
+          "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.PolicyBasedRoutingService/ListPolicyBasedRoutes",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
+        ]
       }
     ]
   },
@@ -25082,7 +25202,8 @@
           "test/compat/dns2350e_test.go:34 TestCertificateManagerDNSAuthorizationCNAME2350",
           "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5",
           "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
-          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
+          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
+          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -25210,7 +25331,8 @@
         "tests": [
           "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
           "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
-          "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350"
+          "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
+          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -25263,7 +25385,8 @@
           "test/compat/dns2350d_test.go:607 TestCloudDNSRound3FromVMs2350",
           "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5",
           "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
-          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
+          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
+          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
       },
       {

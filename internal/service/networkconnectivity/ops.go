@@ -182,22 +182,11 @@ func (locationsServer) GetLocation(_ context.Context, req *locationpb.GetLocatio
 	return nil, apierror.NotFound("Location %s was not found", req.GetName())
 }
 
-// The services of the API that are not served: every method answers
-// UNIMPLEMENTED, over gRPC and JSON.
-type (
-	hubs struct {
-		ncpb.UnimplementedHubServiceServer
-	}
-	routing struct {
-		ncpb.UnimplementedPolicyBasedRoutingServiceServer
-	}
-	ranges struct {
-		ncpb.UnimplementedInternalRangeServiceServer
-	}
-	dataTransfer struct {
-		ncpb.UnimplementedDataTransferServiceServer
-	}
-)
+// dataTransfer is the service of the API that is not served: every method
+// answers UNIMPLEMENTED, over gRPC and JSON.
+type dataTransfer struct {
+	ncpb.UnimplementedDataTransferServiceServer
+}
 
 // Register serves the API, its operations and locations on g.
 func (s *Server) Register(g grpc.ServiceRegistrar) {
@@ -207,13 +196,14 @@ func (s *Server) Register(g grpc.ServiceRegistrar) {
 }
 
 // RegisterAPI registers the API's own services, without its Locations and
-// Operations mixins: CrossNetworkAutomationService, and the others, whose
-// every method answers UNIMPLEMENTED.
+// Operations mixins: CrossNetworkAutomationService, HubService (#2400),
+// PolicyBasedRoutingService, InternalRangeService, and
+// DataTransferService, whose every method answers UNIMPLEMENTED.
 func (s *Server) RegisterAPI(g grpc.ServiceRegistrar) {
 	ncpb.RegisterCrossNetworkAutomationServiceServer(g, s)
-	ncpb.RegisterHubServiceServer(g, hubs{})
-	ncpb.RegisterPolicyBasedRoutingServiceServer(g, routing{})
-	ncpb.RegisterInternalRangeServiceServer(g, ranges{})
+	ncpb.RegisterHubServiceServer(g, s)
+	ncpb.RegisterPolicyBasedRoutingServiceServer(g, s)
+	ncpb.RegisterInternalRangeServiceServer(g, s)
 	ncpb.RegisterDataTransferServiceServer(g, dataTransfer{})
 }
 

@@ -17,9 +17,12 @@
 // Cloud SQL Admin API for an instance (Producer). The endpoints are real:
 // a VM of the network reaches the producer through them (internal/service/compute).
 //
-// Network Connectivity Center (hubs and spokes), policy-based routes,
-// internal ranges and data transfer are not served: their methods answer
-// UNIMPLEMENTED.
+// Network Connectivity Center (#2400) is served too: hubs, their groups,
+// route tables and routes, and spokes (hubs.go, spokes.go), with what the
+// hubs exchange programmed on Compute Engine's VPC data plane
+// (topology.go, compute/ncc.go); and internal ranges (ranges.go) and
+// policy-based routes (pbr.go). Data transfer (DataTransferService)
+// answers UNIMPLEMENTED.
 //
 // Sources (re-read 2026-11-22): the REST reference
 // (https://docs.cloud.google.com/network-connectivity/docs/reference/networkconnectivity/rest/v1/projects.locations.serviceConnectionPolicies,
@@ -91,6 +94,9 @@ var ErrNoAddress = errors.New("no subnetwork of the policy has a free address")
 // automation.
 type Server struct {
 	ncpb.UnimplementedCrossNetworkAutomationServiceServer
+	ncpb.UnimplementedHubServiceServer
+	ncpb.UnimplementedPolicyBasedRoutingServiceServer
+	ncpb.UnimplementedInternalRangeServiceServer
 
 	state   string
 	now     func() time.Time
@@ -105,6 +111,17 @@ type Server struct {
 	// autoPolicies are the policies a producer's automation made for its
 	// consumers (#2348, autopolicy.go), by map and network.
 	autoPolicies map[string]AutoPolicy
+	// Network Connectivity Center (#2400): hubs, their groups and route
+	// tables, spokes, internal ranges and policy-based routes, by name;
+	// routeMeta the live routes' UIDs, left the networks that left a hub.
+	hubs        map[string]*ncpb.Hub
+	groups      map[string]*ncpb.Group
+	routeTables map[string]*ncpb.RouteTable
+	spokes      map[string]*ncpb.Spoke
+	ranges      map[string]*ncpb.InternalRange
+	pbrs        map[string]*ncpb.PolicyBasedRoute
+	routeMeta   map[string]routeMeta
+	left        map[string]left
 }
 
 // Options configure a Server.
@@ -139,6 +156,14 @@ func (s *Server) clear() {
 	s.tokens = map[string]*ncpb.ServiceConnectionToken{}
 	s.autoPolicies = map[string]AutoPolicy{}
 	s.ops = map[string]*longrunningpb.Operation{}
+	s.hubs = map[string]*ncpb.Hub{}
+	s.groups = map[string]*ncpb.Group{}
+	s.routeTables = map[string]*ncpb.RouteTable{}
+	s.spokes = map[string]*ncpb.Spoke{}
+	s.ranges = map[string]*ncpb.InternalRange{}
+	s.pbrs = map[string]*ncpb.PolicyBasedRoute{}
+	s.routeMeta = map[string]routeMeta{}
+	s.left = map[string]left{}
 }
 
 // computeAPI is Compute Engine, or nil.
@@ -158,6 +183,15 @@ type disk struct {
 	Ops      map[string]json.RawMessage `json:"operations,omitempty"`
 	// AutoPolicies are Server.autoPolicies.
 	AutoPolicies map[string]AutoPolicy `json:"autoPolicies,omitempty"`
+	// Network Connectivity Center (#2400).
+	Hubs        map[string]json.RawMessage `json:"hubs,omitempty"`
+	Groups      map[string]json.RawMessage `json:"groups,omitempty"`
+	RouteTables map[string]json.RawMessage `json:"routeTables,omitempty"`
+	Spokes      map[string]json.RawMessage `json:"spokes,omitempty"`
+	Ranges      map[string]json.RawMessage `json:"internalRanges,omitempty"`
+	PBRs        map[string]json.RawMessage `json:"policyBasedRoutes,omitempty"`
+	RouteMeta   map[string]routeMeta       `json:"routeMeta,omitempty"`
+	Left        map[string]left            `json:"left,omitempty"`
 }
 
 func encodeAll[T proto.Message](m map[string]T) (map[string]json.RawMessage, error) {
@@ -204,6 +238,12 @@ func (s *Server) restore() error {
 		decodeAll(d.Classes, func() *ncpb.ServiceClass { return &ncpb.ServiceClass{} }, s.classes),
 		decodeAll(d.Tokens, func() *ncpb.ServiceConnectionToken { return &ncpb.ServiceConnectionToken{} }, s.tokens),
 		decodeAll(d.Ops, func() *longrunningpb.Operation { return &longrunningpb.Operation{} }, s.ops),
+		decodeAll(d.Hubs, func() *ncpb.Hub { return &ncpb.Hub{} }, s.hubs),
+		decodeAll(d.Groups, func() *ncpb.Group { return &ncpb.Group{} }, s.groups),
+		decodeAll(d.RouteTables, func() *ncpb.RouteTable { return &ncpb.RouteTable{} }, s.routeTables),
+		decodeAll(d.Spokes, func() *ncpb.Spoke { return &ncpb.Spoke{} }, s.spokes),
+		decodeAll(d.Ranges, func() *ncpb.InternalRange { return &ncpb.InternalRange{} }, s.ranges),
+		decodeAll(d.PBRs, func() *ncpb.PolicyBasedRoute { return &ncpb.PolicyBasedRoute{} }, s.pbrs),
 	} {
 		if step != nil {
 			return fmt.Errorf("networkconnectivity: %s: %w", s.state, step)
@@ -211,6 +251,12 @@ func (s *Server) restore() error {
 	}
 	for k, v := range d.AutoPolicies {
 		s.autoPolicies[k] = v
+	}
+	for k, v := range d.RouteMeta {
+		s.routeMeta[k] = v
+	}
+	for k, v := range d.Left {
+		s.left[k] = v
 	}
 	return nil
 }
@@ -237,6 +283,22 @@ func (s *Server) saveLocked() error {
 		return err
 	}
 	d.AutoPolicies = s.autoPolicies
+	for _, step := range []struct {
+		out *map[string]json.RawMessage
+		f   func() (map[string]json.RawMessage, error)
+	}{
+		{&d.Hubs, func() (map[string]json.RawMessage, error) { return encodeAll(s.hubs) }},
+		{&d.Groups, func() (map[string]json.RawMessage, error) { return encodeAll(s.groups) }},
+		{&d.RouteTables, func() (map[string]json.RawMessage, error) { return encodeAll(s.routeTables) }},
+		{&d.Spokes, func() (map[string]json.RawMessage, error) { return encodeAll(s.spokes) }},
+		{&d.Ranges, func() (map[string]json.RawMessage, error) { return encodeAll(s.ranges) }},
+		{&d.PBRs, func() (map[string]json.RawMessage, error) { return encodeAll(s.pbrs) }},
+	} {
+		if *step.out, err = step.f(); err != nil {
+			return err
+		}
+	}
+	d.RouteMeta, d.Left = s.routeMeta, s.left
 	b, err := json.Marshal(d)
 	if err != nil {
 		return err
@@ -290,6 +352,21 @@ func (s *Server) ResetProject(project string) error {
 			delete(s.ops, k)
 		}
 	}
+	deleteIn(s.hubs, in)
+	deleteIn(s.groups, in)
+	deleteIn(s.routeTables, in)
+	deleteIn(s.spokes, in)
+	deleteIn(s.ranges, in)
+	deleteIn(s.pbrs, in)
+	deleteIn(s.routeMeta, in)
+	for k, l := range s.left {
+		if project == "" || strings.HasPrefix(k, prefix) || strings.HasPrefix(l.Hub, prefix) {
+			delete(s.left, k)
+		}
+	}
+	s.syncLocked()
+	s.syncRangesLocked()
+	s.syncPBRLocked()
 	s.reconcileLocked()
 	return s.saveLocked()
 }
@@ -410,3 +487,12 @@ func sortedKeys[T any](m map[string]T, prefix string) []string {
 }
 
 func clone[T proto.Message](m T) T { return proto.Clone(m).(T) }
+
+// deleteIn deletes m's keys in holds.
+func deleteIn[T any](m map[string]T, in func(string) bool) {
+	for k := range m {
+		if in(k) {
+			delete(m, k)
+		}
+	}
+}

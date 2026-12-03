@@ -290,7 +290,8 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350
   FirewallPolicyRuleFieldsThroughTheGoClient2359 FirewallPolicyContextsTagsLogsAndLBOnVMs2359
-  HAVPNCarriesVMTrafficThroughTheGoClient2383 ClassicVPNThroughTheGoClient2383"
+  HAVPNCarriesVMTrafficThroughTheGoClient2383 ClassicVPNThroughTheGoClient2383
+  NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -616,7 +617,15 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # vpcvms from 10 parts to 11 (2026-12-02, #2383 round 3): Cloud Interconnect's
 # three on-premises site tests (320, 60 and 60 s) and its browser test (60)
 # took its parts to 517 s at 10; at 11 none plans over 471 s.
-COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:11 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
+# Merged for #2400 (2026-12-02): each shard keeps the larger count of
+# its branches' (#2359 round 2, #2383 rounds 1-3, #2348).
+# vpcvms from 11 parts to 13 and served from 18 to 20 (2026-12-02, #2400):
+# Network Connectivity Center's VM traffic and hybrid spoke tests (460 and
+# 200 s) and its browser tests (30 each) took vpcvms's parts to 518 s at
+# 12; at 13 none plans over 478 s. served planned 530 s at 18 after the
+# merges (its gcloud and Terraform NCC tests add 100 s); at 20 none plans
+# over 477 s.
+COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -921,7 +930,8 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160
   FirewallPoliciesThroughTheBrowser2359
   VPNAndInterconnectThroughTheBrowser2383 VPNAndInterconnectMeetWCAG2383 OnPremSitesThroughTheBrowser2383
-  InterconnectSiteThroughTheBrowser2383"
+  InterconnectSiteThroughTheBrowser2383
+  NCCThroughTheBrowser2400 NCCMeetsWCAG2400"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need

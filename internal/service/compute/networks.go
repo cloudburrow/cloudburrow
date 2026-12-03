@@ -226,6 +226,13 @@ func (s *Server) deleteNetwork(project, name string) (obj, error) {
 	if users := s.networkUsersLocked(rel); len(users) > 0 {
 		return nil, inUse("network", rel, users[0])
 	}
+	// "The network cannot be deleted if there are any reserved internal
+	// ranges referring to it" (InternalRange.network, #2400).
+	for _, r := range s.internalRanges {
+		if r.Network == rel {
+			return nil, inUse("network", rel, r.Name)
+		}
+	}
 	for _, sl := range strs(o, "subnetworks") {
 		s.removeSubnetLocked(sl)
 	}

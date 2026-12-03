@@ -108,6 +108,9 @@ type SubnetInfo struct {
 	StackType, IPv6CIDRRange string
 	// Purpose is the subnet's purpose ("" or PRIVATE for a regular one).
 	Purpose string
+	// ReservedInternalRange is the internal range it uses (#2400), "" for
+	// none.
+	ReservedInternalRange string
 }
 
 // ListSubnetworks lists project's subnetworks, for Kubernetes Engine's
@@ -124,7 +127,8 @@ func (s *Server) ListSubnetworks(project string) []SubnetInfo {
 			continue
 		}
 		si := SubnetInfo{Name: rel, Network: Rel(str(o, "network"), project), IPCIDRRange: str(o, "ipCidrRange"),
-			StackType: str(o, "stackType"), IPv6CIDRRange: str(o, "ipv6CidrRange"), Purpose: str(o, "purpose")}
+			StackType: str(o, "stackType"), IPv6CIDRRange: str(o, "ipv6CidrRange"), Purpose: str(o, "purpose"),
+			ReservedInternalRange: str(o, "reservedInternalRange")}
 		l, _ := o["secondaryIpRanges"].([]any)
 		for _, r := range l {
 			m, _ := r.(obj)

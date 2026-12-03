@@ -150,11 +150,19 @@ func (s *Server) insertSubnetwork(project, region string, b obj) (obj, error) {
 		}
 		return s.done(project, "regions/"+region, "insert", rel, o["id"])
 	}
+	// An internal range it names gives it its range (#2400, ncc.go).
+	reserved, err := s.subnetInternalRangeLocked(nw, b)
+	if err != nil {
+		return nil, err
+	}
 	if str(b, "ipCidrRange") == "" {
 		return nil, required("resource.ipCidrRange")
 	}
 	n, err := checkSubnetRange("resource.ipCidrRange", str(b, "ipCidrRange"))
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkInternalRangesLocked(nw, n, reserved); err != nil {
 		return nil, err
 	}
 	if auto, _ := netObj["autoCreateSubnetworks"].(bool); auto && Overlaps(n, autoBlock) {
@@ -175,6 +183,9 @@ func (s *Server) insertSubnetwork(project, region string, b obj) (obj, error) {
 		if v, ok := b[k]; ok {
 			in[k] = v
 		}
+	}
+	if reserved != "" {
+		in["reservedInternalRange"] = reserved
 	}
 	o := s.addSubnetLocked(project, region, in, false)
 	for k, v := range v6 {
@@ -249,7 +260,7 @@ func (s *Server) addSubnetLocked(project, region string, in obj, auto bool) obj 
 	if l, _ := in["secondaryIpRanges"].([]any); len(l) > 0 {
 		o["secondaryIpRanges"] = l
 	}
-	for _, k := range []string{"purpose", "role", "logConfig"} {
+	for _, k := range []string{"purpose", "role", "logConfig", "reservedInternalRange"} {
 		if v, ok := in[k]; ok && v != nil && v != "" {
 			o[k] = v
 		}

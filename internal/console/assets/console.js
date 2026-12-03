@@ -270,7 +270,12 @@ const COMPUTE_METADATA_TABS = ["/compute/metadata", "/compute/metadata/sshKeys"]
 const VPC_NETWORK_TABS = ["/networking/networks/list", "/networking/subnets/list"];
 const VPC_FIREWALL_TABS = ["/networking/firewalls/list", "/net-security/firewall-manager/firewall-policies/list",
   "/net-security/firewall-manager/firewall-policies/hierarchical"];
-const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list"];
+// The Routes page's tabs, and its policy-based routes (#2400) at an
+// UNVERIFIED path (re-read 2026-12-02: vpc/docs/create-policy-based-routes).
+const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list", "/networking/routes/policyBased"];
+// Network Connectivity Center's tabs (#2400): its hubs and Spokes, the
+// Spokes tab's path UNVERIFIED (re-read 2026-12-02: working-with-hubs-spokes).
+const NCC_TABS = ["/hybrid/hubs/list", "/hybrid/hubs/spokes"];
 const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/internal"];
 // Private Service Connect's tabs (#2140): Connected endpoints and
 // Published services (vpc/docs/configure-private-service-connect-apis,
@@ -845,6 +850,13 @@ const ROUTES = [
     navHidden: true, navAs: "/networking/routes/list", pageTabs: VPC_ROUTE_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
   { path: "/networking/routes/list", service: "vpc-routes", icon: "vpc", title: "Routes", tabTitle: "Route management", kind: "Route",
     pageTabs: VPC_ROUTE_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
+  // Policy-based routes (#2400, vpc/docs/policy-based-routes).
+  { path: "/networking/routes/policyBased", service: "vpc-routes-pbr", icon: "vpc", title: "Routes", tabTitle: "Policy-based routes", kind: "Policy-based route",
+    navHidden: true, navAs: "/networking/routes/list", pageTabs: VPC_ROUTE_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
+  // Internal ranges (#2400, vpc/docs/create-use-internal-ranges): VPC
+  // network's Internal ranges page, at an UNVERIFIED path (re-read 2026-12-02).
+  { path: "/networking/internalranges/list", service: "vpc-internal-ranges", icon: "vpc", title: "Internal ranges", kind: "Internal range",
+    section: "Networking", product: "vpc", productTitle: "VPC network" },
   // IP addresses' tabs (#2140): External IP addresses and Internal IP
   // addresses (vpc/docs/reserve-static-external-ip-address,
   // reserve-static-internal-ip-address, read 2026-11-22).
@@ -872,6 +884,11 @@ const ROUTES = [
   // Connectivity's Cloud Routers page.
   { path: "/hybrid/routers/list", service: "hybrid-routers", icon: "vpc", title: "Cloud Routers", kind: "Cloud Router",
     section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Network Connectivity Center (#2400, network-connectivity/docs/network-connectivity-center).
+  { path: "/hybrid/hubs/list", service: "ncc-hubs", icon: "vpc", title: "Network Connectivity Center", tabTitle: "Hubs", kind: "Hub",
+    pageTabs: NCC_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/hubs/spokes", service: "ncc-spokes", icon: "vpc", title: "Network Connectivity Center", tabTitle: "Spokes", kind: "Spoke",
+    navHidden: true, navAs: "/hybrid/hubs/list", pageTabs: NCC_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
   // Cloud VPN (#2383): Network Connectivity's VPN page and its tabs.
   { path: "/hybrid/vpn/list/tunnels", service: "hybrid-vpn-tunnels", icon: "vpc", title: "VPN", tabTitle: "Cloud VPN tunnels", kind: "VPN tunnel",
     pageTabs: VPN_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },

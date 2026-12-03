@@ -197,12 +197,35 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	for _, n := range peered {
 		reach[n] = true
 	}
+	// The subnets on-link: the network's and its peers', then the ranges
+	// it imports through a Network Connectivity Center hub (#2400,
+	// ncc.go), as its spokes' export filters leave them; a hybrid spoke's
+	// endpoint routes the ranges of the VPC spokes it carries routes for.
+	subnets, subnets6 := s.vpcSubnetsLocked(self.network, reach)
+	ncc4, ncc6 := s.nccImportedRangesLocked(self.network)
+	subnets, subnets6 = append(subnets, ncc4...), append(subnets6, ncc6...)
+	_, isSpeaker := inst["_speaker"].(string)
+	if isSpeaker {
+		subnets = append(subnets, s.nccHybridRangesLocked(self.network)...)
+	}
+	sort.Strings(subnets)
+	sort.Strings(subnets6)
+	// A hub's VPC spokes reach each other's VMs, as peers do.
+	for _, n := range s.nccImportedNetworksLocked(self.network) {
+		reach[n] = true
+	}
 	members, reachable := s.vpcPeersLocked(self.network, reach)
 	_, isGateway := inst["_gateway"].(string)
 	natKey, isNAT := inst["_natGateway"].(string)
 	self.gateway = isGateway || isNAT
-	_, self.speaker = inst["_speaker"].(string)
-	subnets, subnets6 := s.vpcSubnetsLocked(self.network, reach)
+	self.speaker = isSpeaker
+	// And the next hops of the hub's dynamic routes, or, on such a next
+	// hop, the VMs it carries them for (ncc.go).
+	for _, v := range s.nccHybridPeersLocked(self) {
+		if !hasVMNet(reachable, v.rel) {
+			reachable = append(reachable, v)
+		}
+	}
 	mtu := 1460
 	if v, ok := nw["mtu"].(float64); ok && v > 0 {
 		mtu = int(v)
@@ -219,6 +242,8 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		b.WriteString(s.routeViaLocked(self))
 		// Kubernetes Engine nodes' pod ranges (gkenodes.go).
 		b.WriteString(s.gkePodRoutesLocked(self, reach))
+		// Policy-based routes (#2400, ncc.go).
+		b.WriteString(s.pbrLinesLocked(self, inst))
 	}
 	fmt.Fprintf(&b, "mac %s\n", self.mac())
 	selfGlobal := s.globalDNSLocked(self.project, inst)
@@ -454,7 +479,8 @@ func (s *Server) peeredNetworksLocked(network string) []string {
 }
 
 // segmentIDLocked is the ID the VXLAN segment of network's peering group
-// is numbered by: the network's own when it has no ACTIVE peering, else
+// (with the networks of its Network Connectivity Center hub, #2400) is
+// numbered by: the network's own when it has no ACTIVE peering, else
 // that of the group's first network by name, so every network of the group
 // shares one segment.
 func (s *Server) segmentIDLocked(network, own string) string {
@@ -463,7 +489,7 @@ func (s *Server) segmentIDLocked(network, own string) string {
 	for len(queue) > 0 {
 		n := queue[0]
 		queue = queue[1:]
-		for _, p := range s.peeredNetworksLocked(n) {
+		for _, p := range append(s.peeredNetworksLocked(n), s.nccHubNeighborsLocked(n)...) {
 			if !seen[p] {
 				if _, ok := s.res[p]; ok {
 					seen[p] = true
@@ -894,4 +920,14 @@ func (s *Server) VMAddresses() []VMAddress {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PodIP < out[j].PodIP })
 	return out
+}
+
+// hasVMNet is whether l has the member rel.
+func hasVMNet(l []vmNet, rel string) bool {
+	for _, v := range l {
+		if v.rel == rel {
+			return true
+		}
+	}
+	return false
 }
