@@ -27,9 +27,12 @@ import (
 
 const (
 	// lienOrigin is the origin of the lien Backup and DR places.
-	// UNVERIFIED: Google's pages show no Backup and DR lien's origin.
+	// UNVERIFIED (re-read 2026-12-03:
+	// https://docs.cloud.google.com/backup-disaster-recovery/docs/configuration/project-liens):
+	// Google's pages show no Backup and DR lien's origin.
 	lienOrigin = "backupdr.googleapis.com"
-	// lienReason is its reason. UNVERIFIED, as lienOrigin.
+	// lienReason is its reason. UNVERIFIED (re-read 2026-12-03, the same
+	// page): Google's pages show no Backup and DR lien's reason.
 	lienReason = "Backup and DR: a backup vault in this project holds backups protected by enforced retention."
 )
 
