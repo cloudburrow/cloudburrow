@@ -461,6 +461,18 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 			"--platform", p.Platform, name); err != nil {
 			return fmt.Errorf("pull %s: %w", a.Ref, err)
 		}
+		// The pull leaves the platform's layers out of the content store:
+		// kind's containerd discards a layer once unpacked
+		// (discard_unpacked_layers), and a pull that finds the image's
+		// snapshots in place (the node image's own kube-proxy) fetches no
+		// layer at all, so export failed on a missing blob (PR #2456's run
+		// 47223988165: "content digest sha256:443d6222...: not found").
+		// content fetch gets every blob of the platform's image the store
+		// lacks, and only those.
+		if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "content", "fetch",
+			"--platform", p.Platform, name); err != nil {
+			return fmt.Errorf("fetch %s's content: %w", a.Ref, err)
+		}
 		// An archive that comes out incomplete is exported and copied
 		// again; the pull is not repeated.
 		var err error
