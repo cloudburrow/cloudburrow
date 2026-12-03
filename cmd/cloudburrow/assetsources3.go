@@ -328,6 +328,9 @@ func registerContainerAssetSources(r *assetinv.Registry, d assetDeps) {
 	// resources of the organization (#2366 round 4).
 	r.Register(assetinv.Source{Service: "iam.googleapis.com", Types: []string{"iam.googleapis.com/WorkforcePool",
 		"iam.googleapis.com/WorkforcePoolProvider", "iam.googleapis.com/WorkforcePoolProviderKey"}, Container: d.workforceAssets})
+	// Network Security's organization address groups (#2366 round 6).
+	r.Register(assetinv.Source{Service: "networksecurity.googleapis.com", Types: []string{"networksecurity.googleapis.com/AddressGroup"},
+		Container: d.orgAddressGroupAssets})
 	if d.compute == nil {
 		return
 	}

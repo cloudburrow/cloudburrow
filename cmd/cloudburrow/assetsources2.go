@@ -94,6 +94,10 @@ type restCollection struct {
 	// and team folders, found by its search and query methods. It is
 	// called at each location, never at locations/-.
 	Lister func(ctx context.Context, l *restLister, c restCollection, path string) ([]map[string]any, bool)
+	// Keep is whether an item listed is an asset: Spanner's own instance
+	// configurations, not Google's; a transfer job not deleted; a Google
+	// channel configuration that was set (#2366 round 6). nil keeps all.
+	Keep func(item map[string]any) bool
 }
 
 // restSource is one product's REST API.
@@ -338,6 +342,18 @@ func (d assetDeps) restAssets(s restSource) func(ctx context.Context, project st
 
 // collection lists c under parent (a project, or a resource's name).
 func (l *restLister) collection(ctx context.Context, project, parent, parentFull string, c restCollection) []assetinv.Resource {
+	if c.Single && strings.Contains(c.Path, "{loc}") {
+		// A singleton per location (Eventarc's Google channel
+		// configuration): read at each location.
+		var out []assetinv.Resource
+		for _, loc := range l.locations(ctx, project) {
+			var item map[string]any
+			if l.get(ctx, l.url(c, parent+"/"+strings.ReplaceAll(c.Path, "{loc}", loc), nil), &item) {
+				out = append(out, l.wrap(ctx, project, parent, parentFull, loc, c, []map[string]any{item})...)
+			}
+		}
+		return out
+	}
 	if c.Single {
 		var item map[string]any
 		if !l.get(ctx, l.url(c, parent+"/"+c.Path, nil), &item) {
@@ -382,6 +398,9 @@ func (l *restLister) wrap(ctx context.Context, project, parent, parentFull, loc 
 		version = c.Version
 	}
 	for _, item := range items {
+		if c.Keep != nil && !c.Keep(item) {
+			continue
+		}
 		name := astr(item["name"])
 		if c.Knative {
 			md, _ := item["metadata"].(map[string]any)
@@ -630,7 +649,7 @@ func restGet(ctx context.Context, u string, out any) (ok bool, err error) {
 }
 
 func registerRESTAssetSources(r *assetinv.Registry, d assetDeps) {
-	for _, s := range append(append(append([]restSource(nil), restAssetSources...), restAssetSources3...), restAssetSources5...) {
+	for _, s := range append(append(append(append([]restSource(nil), restAssetSources...), restAssetSources3...), restAssetSources5...), restAssetSources6...) {
 		r.Register(assetinv.Source{Service: s.Host, Types: s.types(), ListErr: d.restAssets(s)})
 	}
 }
