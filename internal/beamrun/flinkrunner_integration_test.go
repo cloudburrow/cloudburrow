@@ -25,7 +25,12 @@ import (
 // and fire its timers, and the checkpointed state stop growing. First,
 // CbRedistributeBatchTest: the same transforms in a batch job, whose
 // translator does not run Redistribute natively, still bring every element
-// to the stateful DoFn.
+// to the stateful DoFn. Then (#2396) CbSchemaSideInputTest: SpannerIO's
+// streaming write's shape, a singleton view computed by an Impulse-fed
+// ParDo that reads another singleton view, read by a streaming main input;
+// Beam 2.78.0's runner lowered that ParDo's input watermark to the start of
+// time once its bundle finished with the element waiting for the side
+// input, so the view never fired and nothing was written.
 //
 // It runs in a container of the image on a Docker network of its own
 // with no route out (--internal), with the patches and the test's source
@@ -61,6 +66,7 @@ func TestFlinkStatefulSideInput(t *testing.T) {
 		"; javac -nowarn -d /tmp/cb-patch -cp 'jars/*' " + strings.Join(files, " ") +
 		"; javac -nowarn -d /tmp/cb-test -cp '/tmp/cb-patch:jars/*' /cb-test/*.java" +
 		"; java -Xmx3g -cp '/tmp/cb-test:/tmp/cb-patch:jars/*' org.apache.beam.runners.flink.CbRedistributeBatchTest" +
+		"; java -Xmx3g -cp '/tmp/cb-test:/tmp/cb-patch:jars/*' org.apache.beam.runners.flink.CbSchemaSideInputTest 120" +
 		"; exec java -Xmx3g -cp '/tmp/cb-test:/tmp/cb-patch:jars/*' org.apache.beam.runners.flink.CbStatefulSideInputTest 300"
 	out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "--name", name, "--network", network, "--memory", "4g",
 		"-v", patches+":/cb-patch:ro", "-v", src+":/cb-test:ro", "--entrypoint", "sh", JobServerImage, "-c", script).CombinedOutput()
@@ -70,8 +76,8 @@ func TestFlinkStatefulSideInput(t *testing.T) {
 			report = append(report, l)
 		}
 	}
-	if err != nil || strings.Count(string(out), "CBTEST PASS") != 2 {
-		t.Fatalf("CbRedistributeBatchTest and CbStatefulSideInputTest: %v\n%s\n%s", err, strings.Join(report, "\n"), lastLines(string(out), 40))
+	if err != nil || strings.Count(string(out), "CBTEST PASS") != 3 {
+		t.Fatalf("CbRedistributeBatchTest, CbSchemaSideInputTest and CbStatefulSideInputTest: %v\n%s\n%s", err, strings.Join(report, "\n"), lastLines(string(out), 40))
 	}
 	t.Log(strings.Join(report, "\n"))
 }

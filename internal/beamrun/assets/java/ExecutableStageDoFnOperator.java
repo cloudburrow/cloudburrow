@@ -49,6 +49,17 @@
  * itself: a read that stops only when the runner splits it (Bigtable change
  * streams' ReadChangeStreamPartitionDoFn) failed when its RPC's deadline
  * ran out.
+ *
+ * And (#2396): once a bundle finishes, finishBundleCallback processes the
+ * operator's own input watermark again (DoFnOperator's currentInputWatermark)
+ * instead of its effective input watermark, which the elements pushed back
+ * for a side input hold down. Beam's passed the effective one to
+ * processWatermark1, which made it the input watermark: a stage whose main
+ * input's final watermark had arrived while an element waited for a side
+ * input (an Impulse-fed ParDo with a side input, as SpannerIO.Write's "Read
+ * information schema") lowered its input watermark to the element's
+ * timestamp for good, so its output watermark never passed it and the
+ * singleton view computed from its output never fired.
  */
 package org.apache.beam.runners.flink.translation.wrappers.streaming;
 
@@ -58,6 +69,8 @@ import static org.apache.beam.runners.flink.translation.utils.FlinkPortableRunne
 import static org.apache.flink.util.Preconditions.checkNotNull;
 
 import java.io.IOException;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1052,6 +1065,32 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
     inputWatermarkBeforeBundleStart = getEffectiveInputWatermark();
   }
 
+  /**
+   * DoFnOperator's {@code currentInputWatermark}, the watermark its main input last sent, which it
+   * keeps private (CloudBurrow #2396).
+   */
+  private static final VarHandle CURRENT_INPUT_WATERMARK;
+
+  static {
+    try {
+      CURRENT_INPUT_WATERMARK =
+          MethodHandles.privateLookupIn(DoFnOperator.class, MethodHandles.lookup())
+              .findVarHandle(DoFnOperator.class, "currentInputWatermark", long.class);
+    } catch (ReflectiveOperationException e) {
+      throw new ExceptionInInitializerError(e);
+    }
+  }
+
+  /**
+   * The main input's watermark, not held by the elements pushed back for side inputs: processing
+   * it again (processWatermark1, which takes it as the new input watermark and applies the
+   * pushed-back hold itself) re-evaluates the output watermark without lowering the input's
+   * (CloudBurrow #2396; Beam's passed getEffectiveInputWatermark()).
+   */
+  private long currentInputWatermark() {
+    return (long) CURRENT_INPUT_WATERMARK.getVolatile((DoFnOperator<?, ?, ?>) this);
+  }
+
   private void finishBundleCallback() {
     minEventTimeTimerTimestampInLastBundle = minEventTimeTimerTimestampInCurrentBundle;
     minEventTimeTimerTimestampInCurrentBundle = Long.MAX_VALUE;
@@ -1061,9 +1100,9 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
           && minEventTimeTimerTimestampInLastBundle <= getEffectiveInputWatermark()) {
 
         scheduleForCurrentProcessingTime(
-            ts -> processWatermark1(new Watermark(getEffectiveInputWatermark())));
+            ts -> processWatermark1(new Watermark(currentInputWatermark())));
       } else {
-        processWatermark1(new Watermark(getEffectiveInputWatermark()));
+        processWatermark1(new Watermark(currentInputWatermark()));
       }
     } catch (Exception e) {
       throw new RuntimeException(

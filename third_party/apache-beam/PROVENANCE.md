@@ -75,6 +75,20 @@ operator's life, snapshots its checkpoint marks and finalizes them as Flink's ch
 Dataflow's streaming worker likewise keeps an unbounded source's reader across its work items and
 finalizes its checkpoint mark once the work is committed.
 
+And Beam's portable Flink runner never advanced the output watermark of a stage whose main input's
+final watermark arrives while its element waits for a side input: SpannerIO.Write's "Read
+information schema" (an Impulse-fed ParDo reading the dialect's singleton view) read the schema,
+but the schema's singleton view (a GroupByKey in the global window) never fired, so a streaming
+SpannerIO write wrote nothing (Google's Kafka_To_Spanner_Yaml, #2396). The operator's
+bundle-finished callback (`finishBundleCallback`) re-processed the watermark with
+`processWatermark1(getEffectiveInputWatermark())`, and `processWatermark1` takes its argument as the
+main input's watermark: the effective watermark is the input's held by the pushed-back elements'
+timestamps, so a bundle that finished while the impulse's element was pushed back (the operator
+starts a bundle for each main input element, pushed back or not) made the start of time the input
+watermark for good. The Impulse sends no other watermark, so once the side input came and the element
+was processed, the output watermark stayed at the start of time. The same shape without the side
+input passed. Beam's master (read 2026-12-02) has the same code.
+
 Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apache License asks):
 
 - `GreedyPCollectionFusers.java`: the Flatten URN's fusibility checker is `canFuseFlatten`, which
@@ -151,6 +165,12 @@ Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apac
   `SdkHarnessClient` gives a stage's bundles `BundleSplitHandler.unsupported()`, so its own
   `RemoteBundle.split` would drop the residuals; the request is therefore made beside the bundle,
   with Beam's own Fn API messages, and no other Beam class is patched.
+  And (#2396) `finishBundleCallback` processes the main input's own watermark again
+  (`DoFnOperator`'s private `currentInputWatermark`, read through a `VarHandle` from
+  `MethodHandles.privateLookupIn`, so that `DoFnOperator` itself is not copied), and
+  `processWatermark1` applies the pushed-back elements' hold to it as it does to any watermark.
+  `internal/beamrun/testdata/flinkrunner/CbSchemaSideInputTest.java` is SpannerIO.Write's shape:
+  it wrote nothing before (the schema read once, no element written in 90 s) and writes after.
 
 ## The Python SDK's Dataflow stager (#2266)
 
@@ -179,6 +199,7 @@ the Dataflow compat tests (`TestDataflowProvidedSpanner`, `TestDataflowProvided`
 `TestDataflowProvidedBigtableChangeStreamsToGCS` and `TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub` for the
 runner's checkpoints, `TestDataflowProvidedJmsToPubSub` and `TestGcloudDataflowProvidedPubSubToJmsAndMqtt` for the native
 unbounded reads, `TestDataflowProvidedCdcDataGeneratorSpanner` and `TestDataflowProvidedCdcDataGeneratorMySQL`
-for a stateful stage with a side input and no consumer and for Redistribute), and
+for a stateful stage with a side input and no consumer and for Redistribute,
+`TestDataflowProvidedKafkaToSpannerYaml` for a streaming SpannerIO write), and
 `go test -tags integration -run TestFlinkStatefulSideInput ./internal/beamrun/` (Docker), which runs
 `internal/beamrun/testdata/flinkrunner`'s pipelines in the job server image with the patched classes.

@@ -27556,6 +27556,7 @@
           "test/compat/dataflowkafkahidden2256_test.go:58 TestDataflowProvidedHiddenKafkaToBigQuery",
           "test/compat/dataflowkafkahidden2256_test.go:96 TestGcloudDataflowProvidedHiddenKafkaToGCS",
           "test/compat/dataflowkafkasecure2266_test.go:63 TestDataflowProvidedKafkaToBigQuerySecure",
+          "test/compat/dataflowkafkaspanner2396_test.go:33 TestDataflowProvidedKafkaToSpannerYaml",
           "test/compat/dataflowmanagedio2266_test.go:105 TestDataflowProvidedManagedIOConnectorsNotBuilt",
           "test/compat/dataflowmanagedio2266_test.go:42 TestDataflowProvidedManagedIOBigQueryToBigQuery",
           "test/compat/dataflowmanagedio2266_test.go:71 TestDataflowProvidedManagedIOBigQueryQuery",
