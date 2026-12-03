@@ -80,13 +80,7 @@ func TestConnectorDialsThroughTheListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.Write([]byte("SELECT 1\n")); err != nil {
-		t.Fatal(err)
-	}
-	line, err := bufio.NewReader(c).ReadString('\n')
-	if err != nil || line != "SELECT 1\n" {
-		t.Fatalf("echo through the connector: %q, %v", line, err)
-	}
+	echoPGStartup(t, c)
 
 	// The CA is kept, so a restart presents the same one.
 	if _, err := os.Stat(filepath.Join(dir, "cloudsql-pg-server-ca.json")); err != nil {
@@ -137,5 +131,29 @@ func TestParseDNSName(t *testing.T) {
 	}
 	if _, _, ok := parseDNSName("postgres.example.com"); ok {
 		t.Error("parseDNSName accepted a foreign name")
+	}
+}
+
+// echoPGStartup speaks the start of the PostgreSQL protocol through c, a
+// connector connection to the echo engine: an SSLRequest, which the
+// connector answers 'N' itself (its TLS is the encryption, #2348), then a
+// startup message, which reaches the engine and comes back.
+func echoPGStartup(t *testing.T, c net.Conn) {
+	t.Helper()
+	if _, err := c.Write([]byte{0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f}); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(c)
+	if b, err := r.ReadByte(); err != nil || b != 'N' {
+		t.Fatalf("SSLRequest answered %q, %v; want 'N'", b, err)
+	}
+	startup := append([]byte{0, 0, 0, 0, 0, 3, 0, 0}, "user\x00echo\x00\x00"...)
+	startup[3] = byte(len(startup))
+	if _, err := c.Write(startup); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(startup))
+	if _, err := io.ReadFull(r, got); err != nil || string(got) != string(startup) {
+		t.Fatalf("echo through the connector: %q, %v", got, err)
 	}
 }

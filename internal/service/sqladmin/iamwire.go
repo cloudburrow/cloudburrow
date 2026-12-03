@@ -73,19 +73,25 @@ func certTokenHash(tc *tls.Conn) string {
 // at addr: the client side to read from next, and the server's. An IAM
 // sign-in is checked and made here; a refused one is answered as the
 // server answers a failed sign-in, and returns an error.
+//
+// Whether or not IAM sign-in applies, the connector's TLS is the
+// connection's encryption, as Google's server-side proxy makes it: a
+// PostgreSQL client's SSLRequest is answered 'N', and a MySQL server's
+// greeting reaches the client without CLIENT_SSL, so a driver whose TLS
+// mode prefers TLS (pgJDBC's sslmode=prefer, Connector/J's
+// sslMode=PREFERRED, the defaults the Java connector's documented URLs
+// leave) goes on in the clear inside the connector's TLS (#2348).
 func (s *Server) iamSignIn(tc *tls.Conn, project string, e Engine, certHash, addr string) (net.Conn, net.Conn, error) {
-	if !s.iamFlagOn(project, e) {
-		up, err := net.DialTimeout("tcp", addr, 10*time.Second)
-		return tc, up, err
-	}
-	if _, ok := e.(iamUserEngine); !ok {
-		up, err := net.DialTimeout("tcp", addr, 10*time.Second)
-		return tc, up, err
-	}
+	_, iamEngine := e.(iamUserEngine)
+	iam := iamEngine && s.iamFlagOn(project, e)
 	if isMySQLEngine(e) {
-		return s.mysqlSignIn(tc, project, e, certHash, addr)
+		return s.mysqlSignIn(tc, project, e, certHash, addr, iam)
 	}
-	return s.pgSignIn(tc, project, e, certHash, addr)
+	if strings.HasPrefix(e.DatabaseVersion(), "POSTGRES") {
+		return s.pgSignIn(tc, project, e, certHash, addr, iam)
+	}
+	up, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	return tc, up, err
 }
 
 // --- PostgreSQL ---
@@ -166,7 +172,7 @@ func pgStartupParams(msg []byte) map[string]string {
 	return out
 }
 
-func (s *Server) pgSignIn(tc *tls.Conn, project string, e Engine, certHash, addr string) (net.Conn, net.Conn, error) {
+func (s *Server) pgSignIn(tc *tls.Conn, project string, e Engine, certHash, addr string, iam bool) (net.Conn, net.Conn, error) {
 	cr := bufio.NewReader(tc)
 	client := bufConn{cr, tc}
 	var startup []byte
@@ -205,7 +211,7 @@ func (s *Server) pgSignIn(tc *tls.Conn, project string, e Engine, certHash, addr
 	ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
 	defer cancel()
 	u, isIAM := User{}, false
-	if strings.Contains(user, "@") {
+	if iam && strings.Contains(user, "@") {
 		u, isIAM = iamLoginUser(ctx, e, user)
 	}
 	if !isIAM {
@@ -450,6 +456,25 @@ func parseMyHandshake(b []byte) (myHandshake, bool) {
 	return h, true
 }
 
+// myGreetingWithoutSSL is a HandshakeV10 with CLIENT_SSL cleared from its
+// capability flags (the two bytes after the version, connection id, first
+// nonce part and filler): inside the connector's TLS a client is not
+// offered TLS again.
+func myGreetingWithoutSSL(b []byte) []byte {
+	if len(b) < 1 || b[0] != 10 {
+		return b
+	}
+	_, rest, ok := cstring(b[1:])
+	if !ok || len(rest) < 4+8+1+2 {
+		return b
+	}
+	at := len(b) - len(rest) + 4 + 8 + 1
+	out := append([]byte{}, b...)
+	caps := binary.LittleEndian.Uint16(out[at:]) &^ uint16(myClientSSL)
+	binary.LittleEndian.PutUint16(out[at:], caps)
+	return out
+}
+
 func myScramble(plugin, password string, nonce []byte) []byte {
 	switch plugin {
 	case myNativePassword:
@@ -588,7 +613,7 @@ func (r myResponse) build(plugin string, auth []byte) []byte {
 	return append(out, r.attrs...)
 }
 
-func (s *Server) mysqlSignIn(tc *tls.Conn, project string, e Engine, certHash, addr string) (net.Conn, net.Conn, error) {
+func (s *Server) mysqlSignIn(tc *tls.Conn, project string, e Engine, certHash, addr string, iam bool) (net.Conn, net.Conn, error) {
 	up, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		return nil, nil, err
@@ -604,7 +629,7 @@ func (s *Server) mysqlSignIn(tc *tls.Conn, project string, e Engine, certHash, a
 	if err != nil {
 		return fail(err)
 	}
-	if _, err := tc.Write(myPacket(seq, greeting)); err != nil {
+	if _, err := tc.Write(myPacket(seq, myGreetingWithoutSSL(greeting))); err != nil {
 		return fail(err)
 	}
 	hs, okHS := parseMyHandshake(greeting)
@@ -616,7 +641,7 @@ func (s *Server) mysqlSignIn(tc *tls.Conn, project string, e Engine, certHash, a
 	ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
 	defer cancel()
 	u, isIAM := User{}, false
-	if okHS && okResp && len(resp) < myMaxHandshakeResponseLen {
+	if iam && okHS && okResp && len(resp) < myMaxHandshakeResponseLen {
 		u, isIAM = iamLoginUser(ctx, e, r.user)
 	}
 	if !isIAM {

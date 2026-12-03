@@ -185,6 +185,10 @@ type PrivateService struct {
 	Port       int
 	TargetIP   string
 	TargetPort int
+	// EndpointLimit, when set, is how many endpoints the attachment
+	// accepts: one past it is PENDING until another goes. A Cloud SQL
+	// instance's 20 (#2348).
+	EndpointLimit int
 	// ExtraPorts are further ports of the endpoint, each sent on to the
 	// same port of the target: a Cloud SQL instance's managed connection
 	// pooler, on 6432 beside its server (#2141).
@@ -205,6 +209,13 @@ type PortForward struct {
 	Port       int
 	TargetIP   string
 	TargetPort int
+	// Relay, when set, takes the port's connections from a VM through the
+	// VM relay (vmrelay.go) instead of TargetIP: the receiver then knows
+	// which endpoint was dialled. A Cloud SQL instance's 3307 (#2348):
+	// a connector that sends no TLS server name (Google's Node.js
+	// connector) is served the instance whose endpoint it dialled, as
+	// Google's server-side proxy is. Without the relay, TargetIP serves.
+	Relay func(net.Conn) bool
 }
 
 // obj is one resource, as its JSON is kept: link fields hold relative

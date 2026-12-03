@@ -12,7 +12,7 @@ func TestWithPrivateServicesExtraPorts(t *testing.T) {
 	fw := withPrivateServices("table inet cloudburrow {\n}\n", []PrivateService{
 		{Name: "cloudsql a", IP: "10.1.0.5", Port: 5432, TargetIP: "10.96.0.9", TargetPort: 5432, ExtraPorts: []int{6432}},
 		{Name: "psc ep", IP: "10.128.0.7", Port: 3306, TargetIP: "10.96.0.10", TargetPort: 3306},
-	})
+	}, false)
 	for _, want := range []string{
 		"ip daddr 10.1.0.5 tcp dport 5432 dnat ip to 10.96.0.9:5432",
 		"ip daddr 10.1.0.5 tcp dport 6432 dnat ip to 10.96.0.9:6432",

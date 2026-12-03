@@ -57,7 +57,7 @@ func TestPSCEndpointDNSAndConnectorPort(t *testing.T) {
 	if want := "host " + auto.IP + " " + name + "\n"; hosts != want {
 		t.Errorf("the network's DNS records: %q, want %q (the automatic endpoint's alone)", hosts, want)
 	}
-	fw := withPrivateServices("table inet cloudburrow {\n}\n", eps)
+	fw := withPrivateServices("table inet cloudburrow {\n}\n", eps, false)
 	for _, ip := range []string{manual.GetIPAddress(), auto.IP} {
 		for _, want := range []string{
 			"ip daddr " + ip + " tcp dport 5432 dnat ip to 10.96.7.7:5432",

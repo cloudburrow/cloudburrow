@@ -21,7 +21,12 @@ const CloudSQLServiceClass = "google-cloud-sql"
 // Consumer is one requested automatic endpoint: a consumer network
 // (projects/P/global/networks/N) and the project the endpoint is made in
 // ("" is the network's).
-type Consumer struct{ Network, Project string }
+// With CreatePolicy (Cloud SQL's pscAutoConnectionPolicyEnabled, #2348)
+// a network without a policy for the class is given one (autopolicy.go).
+type Consumer struct {
+	Network, Project string
+	CreatePolicy     bool
+}
 
 // AutoConnection is one automatic endpoint's state, as Cloud SQL answers
 // it: the endpoint's address, its connection state (status: ACTIVE,
@@ -69,10 +74,16 @@ func (s *Server) SetProducer(class, attachment, instanceProject, instance string
 	m.UpdateTime = timestamppb.New(s.now())
 	m.Etag = newEtag()
 	m.ConsumerPscConfigs = nil
+	region := strings.Split(attachment, "/")[3]
 	for _, c := range consumers {
 		net, ok := networkRel(c.Network)
 		if !ok {
 			continue
+		}
+		if c.CreatePolicy {
+			s.ensureAutoPolicyLocked(name, class, net, region)
+		} else {
+			delete(s.autoPolicies, autoPolicyKey(name, net))
 		}
 		project := c.Project
 		if project == "" {

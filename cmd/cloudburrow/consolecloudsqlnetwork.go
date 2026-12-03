@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	sqladminapi "google.golang.org/api/sqladmin/v1"
@@ -113,6 +114,7 @@ func sqlZoneFields(section, region, primary, secondary string, regional bool) []
 func sqlPrivateIPFields(section string, nets []string, ranges map[string][]string, cur *sqladminapi.IpConfiguration) []console.Field {
 	private, method, network, rng, path := "false", sqlPrivatePSA, "", "", "false"
 	projects := ""
+	autoDNS, writeDNS, autoPolicy := "false", "false", "false"
 	if cur != nil {
 		if cur.PrivateNetwork != "" {
 			private, network, rng = "true", cur.PrivateNetwork, cur.AllocatedIpRange
@@ -123,6 +125,8 @@ func sqlPrivateIPFields(section string, nets []string, ranges map[string][]strin
 		if cur.PscConfig != nil && cur.PscConfig.PscEnabled {
 			private, method = "true", sqlPrivatePSC
 			projects = strings.Join(cur.PscConfig.AllowedConsumerProjects, ", ")
+			autoDNS, writeDNS = strconv.FormatBool(cur.PscConfig.PscAutoDnsEnabled), strconv.FormatBool(cur.PscConfig.PscWriteEndpointDnsEnabled)
+			autoPolicy = strconv.FormatBool(cur.PscConfig.PscAutoConnectionPolicyEnabled)
 		}
 		if cur.EnablePrivatePathForGoogleCloudServices {
 			path = "true"
@@ -180,6 +184,16 @@ func sqlPrivateIPFields(section string, nets []string, ranges map[string][]strin
 			VisibleWhen: map[string]string{"privateIp": "true", "privateMethod": sqlPrivatePSC},
 			Help:        "The consumer projects allowed to connect to the instance's service attachment, separated by commas (pscConfig.allowedConsumerProjects)."},
 		sqlAutoEndpointsField(section, nets, netLabels, cur),
+		// DNS automation and the automatic policy (#2348).
+		{Name: "pscAutoConnectionPolicy", Label: "Create a service connection policy automatically", Type: "checkbox", Section: section, Default: autoPolicy,
+			VisibleWhen: map[string]string{"privateIp": "true", "privateMethod": sqlPrivatePSC},
+			Help:        "Cloud SQL creates the google-cloud-sql service connection policy of an endpoint's network when it has none (pscConfig.pscAutoConnectionPolicyEnabled)."},
+		{Name: "pscAutoDns", Label: "Enable DNS automation", Type: "checkbox", Section: section, Default: autoDNS,
+			VisibleWhen: map[string]string{"privateIp": "true", "privateMethod": sqlPrivatePSC},
+			Help:        "Records the instance's sql-psc.goog name in every network with an endpoint above (pscConfig.pscAutoDnsEnabled)."},
+		{Name: "pscWriteEndpointDns", Label: "Enable the write endpoint", Type: "checkbox", Section: section, Default: writeDNS,
+			VisibleWhen: map[string]string{"privateIp": "true", "privateMethod": sqlPrivatePSC, "pscAutoDns": "true"},
+			Help:        "A global DNS name that always points to the primary (pscConfig.pscWriteEndpointDnsEnabled; Enterprise Plus)."},
 	}
 }
 
@@ -263,6 +277,9 @@ func sqlPrivateIPConfig(ic *sqladminapi.IpConfiguration, v map[string]string) er
 			return err
 		}
 		pc.PscAutoConnections = auto
+		pc.PscAutoConnectionPolicyEnabled = v["pscAutoConnectionPolicy"] == "true"
+		pc.PscAutoDnsEnabled = v["pscAutoDns"] == "true"
+		pc.PscWriteEndpointDnsEnabled = pc.PscAutoDnsEnabled && v["pscWriteEndpointDns"] == "true"
 		ic.PscConfig = pc
 		return nil
 	}

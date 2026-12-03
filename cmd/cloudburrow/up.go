@@ -1504,6 +1504,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// pscAutoConnections, through the Network Connectivity API's
 			// service connection policies (#2141).
 			sqlAdminSrv.SetAutoConnector(sqlAutoConnections{svc: computeSvc})
+			// DNS automation's status follows the Cloud DNS API's
+			// enablement in the consumer project (#2348).
+			sqlAdminSrv.SetAPIEnabled(dnsAPIEnabled)
 		}
 		// DatabaseInstance.tags are Resource Manager's tag bindings (#1524).
 		sqlAdminSrv.SetTagBinder(func() sqladmin.TagBinder {

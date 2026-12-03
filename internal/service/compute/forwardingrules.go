@@ -126,14 +126,27 @@ func (s *Server) pscStatusLocked(o obj) {
 	status := "CLOSED"
 	if s.opts.ServiceAttachment != nil {
 		project := strings.Split(str(o, "selfLink"), "/")[1]
-		if _, accepted, ok := s.opts.ServiceAttachment(t, project); ok {
+		if ps, accepted, ok := s.opts.ServiceAttachment(t, project); ok {
 			status = "PENDING"
-			if accepted {
+			if accepted && (ps.EndpointLimit <= 0 || s.acceptedEndpointsLocked(t, str(o, "selfLink")) < ps.EndpointLimit) {
 				status = "ACCEPTED"
 			}
 		}
 	}
 	o["pscConnectionStatus"] = status
+}
+
+// acceptedEndpointsLocked counts the ACCEPTED endpoints of attachment
+// other than self (a selfLink).
+func (s *Server) acceptedEndpointsLocked(attachment, self string) int {
+	n := 0
+	for k, o := range s.res {
+		if strings.Contains(k, "/forwardingRules/") && str(o, "target") == attachment && str(o, "selfLink") != self &&
+			str(o, "pscConnectionStatus") == "ACCEPTED" {
+			n++
+		}
+	}
+	return n
 }
 
 // pscEndpointsLocked are the accepted Private Service Connect endpoints
@@ -155,6 +168,12 @@ func (s *Server) pscEndpointsLocked(network, region string) []PrivateService {
 		t, accepted, ok := s.opts.ServiceAttachment(str(o, "target"), project)
 		if !ok || !accepted {
 			continue
+		}
+		// One past the attachment's endpoint limit is PENDING (#2348).
+		if t.EndpointLimit > 0 {
+			if s.pscStatusLocked(o); str(o, "pscConnectionStatus") != "ACCEPTED" {
+				continue
+			}
 		}
 		t.Name, t.IP = "psc "+lastSeg(k), str(o, "IPAddress")
 		// DNS automation records its names for the producer's own

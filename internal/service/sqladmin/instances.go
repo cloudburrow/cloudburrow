@@ -1051,6 +1051,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	if err != nil {
 		return nil, err
 	}
+	if err := checkReconcilePSC(r); err != nil {
+		return nil, err
+	}
 	b, err := decodeInstance(r)
 	if err != nil {
 		return nil, err
