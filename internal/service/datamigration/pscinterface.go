@@ -39,7 +39,7 @@ import (
 // in its connectionEndpoints; a source profile names the private
 // connection in privateConnectivity, and its server is reached over the
 // instance's network as through a VPC peering private connection.
-// CloudBurrow's choices (UNVERIFIED, 2026-12-02): the tenant project's ID
+// CloudBurrow's choices (UNVERIFIED, re-read 2026-12-02): the tenant project's ID
 // (tenantProject), validateOnly's answer (the tenant project in the
 // operation's statusMessage, nothing created), and the errors' wording.
 

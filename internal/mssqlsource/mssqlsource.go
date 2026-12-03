@@ -5,7 +5,7 @@
 // every value as PostgreSQL's text input of it.
 //
 // The source is the user's SQL Server; CloudBurrow runs none of its own
-// for this. UNVERIFIED (2026-12-02): no test here ran against a SQL
+// for this. UNVERIFIED (re-read 2026-12-02): no test here ran against a SQL
 // Server; TestDataMigrationSQLServerToPostgres runs it only with
 // CLOUDBURROW_ACCEPT_MSSQL_EULA=Y.
 package mssqlsource

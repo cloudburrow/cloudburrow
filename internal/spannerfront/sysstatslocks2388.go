@@ -141,8 +141,8 @@ func topLocks(iv *statsInterval) []*lockAcc {
 }
 
 // lockEntry is a SAMPLE_LOCK_REQUESTS entry as the row writes it: a NULL
-// transaction_tag for a transaction without one. UNVERIFIED (docs re-read
-// 2026-12-02): Google's example shows tagged requests only.
+// transaction_tag for a transaction without one. UNVERIFIED
+// (docs re-read 2026-12-02): Google's example shows tagged requests only.
 type lockEntry struct {
 	Column string  `json:"column"`
 	Mode   string  `json:"lock_mode"`

@@ -18,7 +18,7 @@ package datamigration
 // no licence. A job reads it from this server through the backend
 // (SQLServerSourceBackend) and writes the destination through its
 // PostgreSQL server. Nothing here ran against a real SQL Server for this
-// round (UNVERIFIED, 2026-12-02): TestDataMigrationSQLServerToPostgres
+// round (UNVERIFIED, re-read 2026-12-02): TestDataMigrationSQLServerToPostgres
 // runs only with CLOUDBURROW_ACCEPT_MSSQL_EULA=Y, its source a Cloud SQL
 // for SQL Server instance.
 
@@ -324,7 +324,7 @@ func applyOrder(t dmspb.DatabaseEntityType) int {
 // applyDraft runs the DRAFT tree's DDL (those filter selects) on the
 // destination, as applyOrder orders it: an entity with an ERROR issue
 // (T-SQL code) is skipped, and a statement the destination refuses
-// becomes an ISSUE_TYPE_APPLY issue of its entity (UNVERIFIED: Google
+// becomes an ISSUE_TYPE_APPLY issue of its entity (UNVERIFIED, re-read 2026-12-02: Google
 // documents only that the converted schema is applied). It answers the
 // entities' new issues by full name.
 func (s *Server) applyDraft(ctx context.Context, t Target, db string, draft []*dmspb.DatabaseEntity, filter string) (map[string][]*dmspb.EntityIssue, error) {
@@ -407,7 +407,7 @@ func (s *Server) isHeteroJob(j *dmspb.MigrationJob) bool {
 }
 
 // lsnRE is a SQL Server log sequence number as a CDC start position:
-// 0x and 20 hex digits, or three colon-separated hex parts (UNVERIFIED:
+// 0x and 20 hex digits, or three colon-separated hex parts (UNVERIFIED, re-read 2026-12-02:
 // gcloud's --sqlserver-cdc-start-position says only "SQL Server LSN").
 var lsnRE = regexp.MustCompile(`^(?:0[xX][0-9A-Fa-f]{20}|[0-9A-Fa-f]{8}:[0-9A-Fa-f]{8}:[0-9A-Fa-f]{4})$`)
 
@@ -420,7 +420,7 @@ func normalLSN(s string) string {
 // checkHeteroJob validates a heterogeneous job; the caller holds mu.
 func (s *Server) checkHeteroJob(project, location string, j *dmspb.MigrationJob, src, dst *dmspb.ConnectionProfile) error {
 	// The request's own fields first (INVALID_ARGUMENT), then the
-	// resources it names (UNVERIFIED, 2026-12-02: Google's order).
+	// resources it names (UNVERIFIED, re-read 2026-12-02: Google's order).
 	if j.GetFilter() != "" {
 		if _, err := aipfilter.List(j.GetFilter(), "", []*dmspb.DatabaseEntity(nil)); err != nil {
 			return apierror.InvalidArgument("migration_job.filter: %v", err)

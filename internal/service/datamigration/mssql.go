@@ -9,7 +9,7 @@ package datamigration
 // create-migration-job, known-limitations; read 2026-12-02) describe the
 // flow and its limits but not their conversion engine's output, which
 // Google does not publish: the type mapping, the identifiers' case and
-// every issue's wording below are CloudBurrow's (UNVERIFIED). T-SQL code
+// every issue's wording below are CloudBurrow's (UNVERIFIED, re-read 2026-12-02). T-SQL code
 // (procedures, functions, triggers) is not converted: those DRAFT
 // entities carry an ERROR issue and an apply skips them; a view's SELECT
 // is converted for the constructs listed in convertTSQL.
@@ -124,7 +124,7 @@ type MSSequence struct {
 func msName(schema, name string) string { return schema + "." + name }
 
 // pgIdent is a SQL Server identifier as the DRAFT tree names it: lower
-// case (UNVERIFIED: Google's SQL Server conversions keep no documented
+// case (UNVERIFIED, re-read 2026-12-02: Google's SQL Server conversions keep no documented
 // rule; their Oracle ones fold to lower case).
 func pgIdent(s string) string { return strings.ToLower(s) }
 
@@ -231,7 +231,7 @@ func sortEntities(out []*dmspb.DatabaseEntity) {
 // when the type has no faithful conversion ("" none). Google's
 // known-limitations: "SQL_VARIANT, HIERARCHYID, GEOMETRY, and GEOGRAPHY
 // aren't supported, and aren't replicated to the destination"; the rest
-// is CloudBurrow's mapping (UNVERIFIED).
+// is CloudBurrow's mapping (UNVERIFIED, re-read 2026-12-02).
 func pgType(c *dmspb.ColumnEntity) (string, string) {
 	n := c.GetLength()
 	p, s := c.GetPrecision(), c.GetScale()

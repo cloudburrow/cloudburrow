@@ -310,11 +310,10 @@ func TestSpannerPostgreSQLPlacementsDatabaseSQL2346(t *testing.T) {
 	spannerPartition(t, f, "eur3-partition", "projects/"+f.project+"/instanceConfigs/eur3")
 	name := spannerPGDatabase(t, f, "placepgsql")
 	instanceID := strings.TrimPrefix(f.instance, "projects/"+f.project+"/instances/")
-	connector, err := spannerdriver.CreateConnector(spannerdriver.ConnectorConfig{
+	connector, err := localclient.SpannerSQL(spannerdriver.ConnectorConfig{
 		Host: f.addr, Project: f.project, Instance: instanceID, Database: "placepgsql",
 		Params: map[string]string{"usePlainText": "true"},
-		Configurator: func(cfg *spanner.ClientConfig, opts *[]option.ClientOption) {
-			*cfg = localclient.SpannerConfig(*cfg)
+		Configurator: func(_ *spanner.ClientConfig, opts *[]option.ClientOption) {
 			*opts = append(*opts, spannerOpts(f.addr)...)
 		}})
 	if err != nil {

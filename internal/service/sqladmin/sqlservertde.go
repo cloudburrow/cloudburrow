@@ -551,7 +551,7 @@ END`
 // data capture on and off in a database (Google's "Enable change data
 // capture" for Cloud SQL sources, read 2026-12-02: EXEC
 // msdb.dbo.gcloudsql_cdc_enable_db 'DATABASE_NAME'). They run as msdb's
-// owner, as msTDEProcStatements' procedure does. UNVERIFIED (2026-12-02):
+// owner, as msTDEProcStatements' procedure does. UNVERIFIED (re-read 2026-12-02):
 // the parameter's name and the errors' wording, which Google does not
 // publish (#2257 round 7).
 func msCDCProcStatements() []string {

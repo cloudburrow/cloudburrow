@@ -18,6 +18,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -143,7 +144,8 @@ func (s *computeService) startServiceDirectoryPort(sd *servicedirectory.Server) 
 	if s.cfg.Endpoints.ServiceDirectory < 0 {
 		return nil
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ServiceDirectory)))
+	// --port-servicedirectory 0 takes a port of the instance's range (#2376).
+	ln, err := portrange.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ServiceDirectory)))
 	if err != nil {
 		return fmt.Errorf("servicedirectory: %w", err)
 	}

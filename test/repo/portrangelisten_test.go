@@ -38,6 +38,7 @@ var listensOutsideTheRange = map[string]string{
 	"internal/bigqueryfront/run.go":           "in-pod BigQuery front (--listen and --read-listen, fixed pod ports)",
 	"internal/redistlsfront/front.go":         "in-pod Memorystore TLS front (--listen, fixed pod ports)",
 	"internal/dmstunnel/dmstunnel.go":         "in-pod Database Migration Service tunnel (--listen, a fixed pod port)",
+	"internal/ipsec/main.go":                  "cloudburrow-ipsec, the Cloud VPN gateway's in-pod IKEv2 daemon (#2383): UDP 500 and 4500, fixed pod ports",
 	// Addresses the user names outright.
 	"internal/debugpprof/debugpprof.go": "CLOUDBURROW_DEBUG_PPROF's address, which the user names, port and all",
 	"internal/netfwd/gate.go":           "listenRetrying binds a published host port that was already chosen (from the range, or an explicit --port-*)",

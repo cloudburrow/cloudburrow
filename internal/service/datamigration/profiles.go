@@ -305,7 +305,7 @@ func (s *Server) checkCloudSQL(project, location string, c *dmspb.CloudSqlConnec
 	// REST reference's CloudSqlSettings, read 2026-12-02). Hyperdisk
 	// Balanced's provisioned IOPS and throughput are passed to Cloud SQL,
 	// whose API checks them ("only used for hyperdisk-balanced disk
-	// types"). The refusal's wording is CloudBurrow's (UNVERIFIED).
+	// types"). The refusal's wording is CloudBurrow's (UNVERIFIED, re-read 2026-12-02).
 	if cache, _, _, _ := CloudSQLStorage(st); cache != nil && *cache {
 		if !strings.HasPrefix(v, "MYSQL_") || st.GetEdition() != dmspb.CloudSqlSettings_ENTERPRISE_PLUS {
 			return apierror.InvalidArgument("connection_profile.cloudsql.settings.data_cache_config: data cache is available for Cloud SQL for MySQL Enterprise Plus edition only")

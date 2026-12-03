@@ -36,6 +36,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 
 	"github.com/cloudburrow/cloudburrow/internal/locations"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // AlloyDB AI on the AlloyDB Omni engine (#2290). Omni's image has Google's
@@ -152,7 +153,8 @@ func (s *Server) ServeOmniRelay(addr, keysDir string) (*OmniRelay, error) {
 	if err := r.load(); err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp", addr)
+	// A port 0 takes one of the instance's range (#2376).
+	ln, err := portrange.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}

@@ -21,7 +21,7 @@ import (
 // addresses, Edit of the subnetwork and the lists, and Delete. Accept
 // connections for selected service classes is not offered: no producer
 // here connects as a service class. The list's columns are not named in
-// the docs (UNVERIFIED, 2026-12-02).
+// the docs (UNVERIFIED, re-read 2026-12-02).
 type computeNetworkAttachmentsProvider struct{ computeScreen }
 
 func (computeNetworkAttachmentsProvider) ID() string    { return "netservices-psc-attachments" }

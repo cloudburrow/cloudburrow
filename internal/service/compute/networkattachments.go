@@ -54,7 +54,7 @@ func (s *Server) networkAttachments(c call, region string) (obj, error) {
 			if st := str(objOf(e), "status"); st == "ACCEPTED" || st == "PENDING" {
 				// "You cannot delete a network attachment if it has any open
 				// connections" (about-network-attachments); the wording is
-				// CloudBurrow's (UNVERIFIED, 2026-12-02).
+				// CloudBurrow's (UNVERIFIED, re-read 2026-12-02).
 				return nil, errf(http.StatusBadRequest, "resourceInUseByAnotherResource",
 					"The network attachment resource '%s' is already being used by the producer project '%s'", rel+"/"+p[3], str(objOf(e), "projectIdOrNum"))
 			}
@@ -78,7 +78,7 @@ func (s *Server) checkNetworkAttachment(project, region string, b, o obj, create
 		}
 		if !create && cp != str(o, "connectionPreference") {
 			// create-manage-network-attachments updates the description,
-			// the subnet and the lists only (wording UNVERIFIED, 2026-12-02).
+			// the subnet and the lists only (wording UNVERIFIED, re-read 2026-12-02).
 			return invalid("Invalid value for field 'resource.connectionPreference': '%s'. The connection preference of a network attachment cannot be changed.", cp)
 		}
 		o["connectionPreference"] = cp

@@ -35,7 +35,7 @@ import (
 // database option when a restore runs the schema, with its rows, so its rows
 // are not copied (the emulator refuses writes to it).
 //
-// UNVERIFIED (2026-12-02): Google documents the rules, not the codes or
+// UNVERIFIED (re-read 2026-12-02): Google documents the rules, not the codes or
 // messages of their refusals; a partition in use is refused
 // FAILED_PRECONDITION as the placement case is, a restore into an instance
 // without the partitions FAILED_PRECONDITION.
