@@ -282,6 +282,13 @@ const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/publish
 // policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
 const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies", "/net-services/dns/outbound-endpoints"];
+// Cloud VPN's tabs (#2383, network-connectivity/docs/vpn/how-to/viewing-tunnel-details):
+// Cloud VPN tunnels, Cloud VPN gateways and Peer VPN gateways. The paths are
+// UNVERIFIED (re-read 2026-12-02).
+const VPN_TABS = ["/hybrid/vpn/list/tunnels", "/hybrid/vpn/list/gateways", "/hybrid/vpn/list/peerGateways"];
+// Cloud Interconnect's tabs (#2383): Physical connections and VLAN
+// attachments, at UNVERIFIED paths (re-read 2026-12-02).
+const INTERCONNECT_TABS = ["/hybrid/interconnects/list/connections", "/hybrid/interconnects/list/attachments"];
 // Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
 // Services and Namespaces, at Google's paths.
 const SD_TABS = ["/net-services/service-directory/services", "/net-services/service-directory/namespaces"];
@@ -865,6 +872,18 @@ const ROUTES = [
   // Connectivity's Cloud Routers page.
   { path: "/hybrid/routers/list", service: "hybrid-routers", icon: "vpc", title: "Cloud Routers", kind: "Cloud Router",
     section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Cloud VPN (#2383): Network Connectivity's VPN page and its tabs.
+  { path: "/hybrid/vpn/list/tunnels", service: "hybrid-vpn-tunnels", icon: "vpc", title: "VPN", tabTitle: "Cloud VPN tunnels", kind: "VPN tunnel",
+    pageTabs: VPN_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/vpn/list/gateways", service: "hybrid-vpn-gateways", icon: "vpc", title: "VPN", tabTitle: "Cloud VPN gateways", kind: "Cloud VPN gateway",
+    navHidden: true, navAs: "/hybrid/vpn/list/tunnels", pageTabs: VPN_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/vpn/list/peerGateways", service: "hybrid-vpn-peer-gateways", icon: "vpc", title: "VPN", tabTitle: "Peer VPN gateways", kind: "Peer VPN gateway",
+    navHidden: true, navAs: "/hybrid/vpn/list/tunnels", pageTabs: VPN_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Cloud Interconnect (#2383): Network Connectivity's Interconnect page.
+  { path: "/hybrid/interconnects/list/connections", service: "hybrid-interconnects", icon: "vpc", title: "Interconnect", tabTitle: "Physical connections", kind: "Interconnect connection",
+    pageTabs: INTERCONNECT_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/interconnects/list/attachments", service: "hybrid-interconnect-attachments", icon: "vpc", title: "Interconnect", tabTitle: "VLAN attachments", kind: "VLAN attachment",
+    navHidden: true, navAs: "/hybrid/interconnects/list/connections", pageTabs: INTERCONNECT_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
   // Cloud NAT (#2140, nat/docs/set-up-manage-network-address-translation):
   // Network services' Cloud NAT page.
   { path: "/net-services/nat/list", service: "netservices-nat", icon: "vpc", title: "Cloud NAT", kind: "Cloud NAT gateway",

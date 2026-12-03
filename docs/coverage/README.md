@@ -49,7 +49,7 @@ Do not edit these files by hand.
 | [Service Usage API (v1)](serviceusage.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [API Keys API (v2)](apikeys.md) | 9 | 9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](firebaserules.md) | 11 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Compute Engine API (v1): VPC networking](compute.md) | 652 | 335 | 0 | 62 | 255 | 0 | 0 | 0 |
+| [Compute Engine API (v1): VPC networking](compute.md) | 708 | 479 | 0 | 71 | 158 | 0 | 0 | 0 |
 | [Network Connectivity API (v1)](networkconnectivity.md) | 62 | 18 | 0 | 44 | 0 | 0 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](backupdr.md) | 61 | 55 | 0 | 6 | 0 | 0 | 0 | 0 |
@@ -60,6 +60,7 @@ Do not edit these files by hand.
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Observability API (v1)](observability.md) | 45 | 45 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud DNS API (v1)](dns.md) | 51 | 51 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [GKE Hub API (v1)](gkehub.md) | 73 | 7 | 0 | 62 | 4 | 0 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 0 | 25 | 0 | 0 | 0 | 0 |
 | [Certificate Authority Service (v1)](privateca.md) | 29 | 29 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Parameter Manager (v1)](parametermanager.md) | 22 | 22 | 0 | 0 | 0 | 0 | 0 | 0 |

@@ -13,9 +13,10 @@ import (
 // cannot; a static route has one next hop: the default internet gateway or
 // an internal IP address in one of the network's subnets, or an instance
 // of the network (#2140); IPv6 routes take an IPv6 next hop or a
-// dual-stack instance (#2140). Next hops on VPN tunnels and load
-// balancers are not served (501). A static route's destination may not
-// match or fit within a subnet's range.
+// dual-stack instance (#2140), or a Classic VPN tunnel of the network
+// (#2383, vpnpath.go). Next hops on load balancers are not served (501).
+// A static route's destination may not match or fit within a subnet's
+// range.
 
 func routeRel(project, name string) string { return "projects/" + project + "/global/routes/" + name }
 
@@ -131,8 +132,28 @@ func (s *Server) insertRoute(project string, b obj) (obj, error) {
 		}
 		o["nextHopInstance"] = ir
 		o["nextHopNetwork"] = nw
+	case str(b, "nextHopVpnTunnel") != "":
+		// A Classic VPN tunnel of the route's network (#2383): HA VPN
+		// supports dynamic (BGP) routing only
+		// (network-connectivity/docs/vpn/concepts/topologies, read
+		// 2026-12-02). The wording of both refusals is UNVERIFIED (re-read 2026-12-02).
+		tr := Rel(str(b, "nextHopVpnTunnel"), project)
+		to, ok := s.res[tr]
+		if !ok || !strings.Contains(tr, "/vpnTunnels/") {
+			return nil, notFound(tr)
+		}
+		if s.tunnelNetworkLocked(to) != nw {
+			return nil, invalid("Invalid value for field 'resource.nextHopVpnTunnel': '%s'. The VPN tunnel must be in network '%s'.", str(b, "nextHopVpnTunnel"), lastSeg(nw))
+		}
+		if str(to, "vpnGateway") != "" {
+			return nil, invalid("Invalid value for field 'resource.nextHopVpnTunnel': '%s'. An HA VPN tunnel supports dynamic routing only: its routes are learned by its Cloud Router over BGP.", str(b, "nextHopVpnTunnel"))
+		}
+		if v6 {
+			return nil, invalid("Invalid value for field 'resource.destRange': '%s'. A Classic VPN tunnel carries IPv4 only.", dn)
+		}
+		o["nextHopVpnTunnel"] = tr
 	default:
-		return nil, unimplemented("a next hop on a VPN tunnel or internal load balancer: those resources are not served")
+		return nil, unimplemented("a next hop on an internal load balancer (nextHopIlb) is not served")
 	}
 	if ones, _ := dn.Mask.Size(); ones > 0 && v6 {
 		for _, r := range s.subnetV6RangesLocked(nw) {

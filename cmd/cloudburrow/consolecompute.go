@@ -1457,8 +1457,9 @@ func (computeRoutesProvider) CreateTitle() string { return "Create a route" }
 // Description, Network, Route type, IP version, Destination IPv4 range,
 // Priority, Instance tags and the Next hop: Default internet gateway,
 // Specify an instance, Specify IP address of an instance, Specify VPN
-// tunnel, Specify a forwarding rule of an internal passthrough Network Load
-// Balancer (the last two drawn unavailable: neither is served).
+// tunnel (a Classic VPN tunnel of the network, #2383), Specify a forwarding
+// rule of an internal passthrough Network Load Balancer (drawn unavailable:
+// not served).
 const (
 	hopGateway  = "Default internet gateway"
 	hopInstance = "Specify an instance"
@@ -1467,7 +1468,7 @@ const (
 	hopILB      = "Specify a forwarding rule of an internal passthrough Network Load Balancer"
 )
 
-func routeFields(networks, instances []string) []console.Field {
+func routeFields(networks, instances, tunnels []string) []console.Field {
 	netField := console.Field{Name: "network", Label: "Network", Type: "select", Required: true, Default: "default", Options: networks}
 	if len(networks) == 0 {
 		netField.Type = "text"
@@ -1476,6 +1477,11 @@ func routeFields(networks, instances []string) []console.Field {
 		VisibleWhen: map[string]string{"nextHop": hopInstance}, Help: "An instance of the route's network, as ZONE/NAME."}
 	if len(instances) == 0 {
 		instField.Type, instField.Help = "text", "An instance of the route's network, as ZONE/NAME: none exists yet."
+	}
+	tunField := console.Field{Name: "nextHopVpnTunnel", Label: "Next hop VPN tunnel", Type: "select", Required: true, Options: tunnels,
+		VisibleWhen: map[string]string{"nextHop": hopVPN}, Help: "A Classic VPN tunnel of the route's network, as REGION/NAME; HA VPN tunnels take dynamic routes over BGP."}
+	if len(tunnels) == 0 {
+		tunField.Type, tunField.Help = "text", "A Classic VPN tunnel of the route's network, as REGION/NAME: none exists yet."
 	}
 	return []console.Field{
 		{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp},
@@ -1491,9 +1497,10 @@ func routeFields(networks, instances []string) []console.Field {
 		{Name: "priority", Label: "Priority", Type: "text", Required: true, Default: "1000", Pattern: `^[0-9]{1,5}$`, Help: "Priority can be 0 - 65535; a lower number is preferred."},
 		{Name: "tags", Label: "Instance tags", Type: "text", Help: "Optional, comma-separated: the route applies only to instances with one of these tags; blank applies it to all instances."},
 		{Name: "nextHop", Label: "Next hop", Type: "select", Default: hopGateway,
-			Options: []string{hopGateway, hopInstance, hopIP, hopVPN, hopILB}, DisabledOptions: []string{hopVPN, hopILB},
-			Help: "VPN tunnels and internal passthrough Network Load Balancers are not served."},
+			Options: []string{hopGateway, hopInstance, hopIP, hopVPN, hopILB}, DisabledOptions: []string{hopILB},
+			Help: "Internal passthrough Network Load Balancers are not served."},
 		instField,
+		tunField,
 		{Name: "nextHopIp", Label: "Next hop IP address", Type: "text", Required: true, VisibleWhen: map[string]string{"nextHop": hopIP},
 			Help: "An internal address in one of the network's subnets, of the route's IP version."},
 	}
@@ -1514,11 +1521,11 @@ func (c computeScreen) instanceNames(project string) []string {
 }
 
 func (computeRoutesProvider) CreateForm() (string, []console.Field) {
-	return "Create route", routeFields(nil, nil)
+	return "Create route", routeFields(nil, nil, nil)
 }
 
 func (p computeRoutesProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
-	return routeFields(p.networkNames(ctx, project), p.instanceNames(project))
+	return routeFields(p.networkNames(ctx, project), p.instanceNames(project), p.regionalNames(project, "vpnTunnels"))
 }
 
 func (p computeRoutesProvider) Create(ctx context.Context, project string, values map[string]string) (string, error) {
@@ -1550,8 +1557,14 @@ func (p computeRoutesProvider) Create(ctx context.Context, project string, value
 			return "", fmt.Errorf("next hop instance: %q is not ZONE/NAME", values["nextHopInstance"])
 		}
 		b["nextHopInstance"] = "zones/" + zone + "/instances/" + name
-	case hopVPN, hopILB:
-		return "", fmt.Errorf("%s: VPN tunnels and internal passthrough Network Load Balancers are not served", values["nextHop"])
+	case hopVPN:
+		region, name, err := splitRegional(values["nextHopVpnTunnel"], "Next hop VPN tunnel")
+		if err != nil {
+			return "", err
+		}
+		b["nextHopVpnTunnel"] = "regions/" + region + "/vpnTunnels/" + name
+	case hopILB:
+		return "", fmt.Errorf("%s: internal passthrough Network Load Balancers are not served", values["nextHop"])
 	default:
 		b["nextHopGateway"] = "global/gateways/default-internet-gateway"
 	}

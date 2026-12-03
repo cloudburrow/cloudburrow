@@ -258,6 +258,11 @@ func (s *Server) networkUsersLocked(rel string) []string {
 			if addressNetwork(r) == rel {
 				users = append(users, k)
 			}
+		case strings.Contains(k, "/vpnGateways/"), strings.Contains(k, "/targetVpnGateways/"):
+			// A Cloud VPN gateway (#2383) keeps its network.
+			if str(r, "network") == rel {
+				users = append(users, k)
+			}
 		case strings.Contains(k, "/routers/"):
 			// A Cloud Router (#2140) keeps its network.
 			if str(r, "network") == rel {
