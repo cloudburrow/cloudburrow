@@ -7293,6 +7293,13 @@
         "status": "Verified",
         "tests": [
           "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining"
+        ],
+        "unverified": [
+          {
+            "code": "NOT_FOUND",
+            "case": "a custom job removed by a project-scoped /admin/reset",
+            "test": "test/compat/reset2407_test.go:259 TestVertexAIResetRemovesARunningCustomJob"
+          }
         ]
       },
       {
@@ -28701,6 +28708,13 @@
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
+        ],
+        "unverified": [
+          {
+            "code": "NOT_FOUND",
+            "case": "a cluster removed by a project-scoped /admin/reset during an autoscale",
+            "test": "test/compat/reset2407_test.go:146 TestAlloyDBResetDuringAnAutoscale"
+          }
         ]
       },
       {

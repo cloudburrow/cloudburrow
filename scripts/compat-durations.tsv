@@ -228,6 +228,10 @@
 # 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
 # browser step. Rows over their runs' times are kept.
+# #2407's reset tests, measured locally 2026-12-03 and given about 1.5 to 3
+# times that for CI: TestAlloyDBResetDuringAnAutoscale 265 s (400),
+# TestCloudSQLResetDuringAReadPoolReshape 45 s (70),
+# TestVertexAIResetRemovesARunningCustomJob 3 s (10).
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -262,6 +266,7 @@ alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	43
 alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	45
 alloydb	c	TestAlloyDBPasswordAuthentication	43
 alloydb	c	TestAlloyDBReadPoolNodes2277	80
+alloydb	c	TestAlloyDBResetDuringAnAutoscale	400
 alloydb	c	TestAlloyDBSecondaryClusters	43
 alloydb	c	TestAlloyDBUpgradePaths2291	119
 alloydb	c	TestBackupDRAlloyDBCMEKVault	64
@@ -1598,6 +1603,7 @@ scale	c	TestTerraformVertexAIEndpoint	12
 scale	c	TestTerraformVertexAIVectorSearch	45
 scale	c	TestVectorSearch	5
 scale	c	TestVertexAICustomTraining	64
+scale	c	TestVertexAIResetRemovesARunningCustomJob	10
 scale	c	TestVertexAIDatasets	6
 scale	c	TestVertexAIHyperparameterTuning	7
 scale	c	TestVertexAIHyperparameterTuningStopping	35
@@ -2056,6 +2062,7 @@ sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	138
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	41
 sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	127
 sqlreplicas	c	TestCloudSQLReadPoolSwitchover	76
+sqlreplicas	c	TestCloudSQLResetDuringAReadPoolReshape	70
 sqlreplicas	c	TestCloudSQLReadPools	210
 sqlreplicas	c	TestCloudSQLReadReplicas	72
 sqlreplicas	c	TestCloudSQLReadReplicasBeforePostgres12	49
