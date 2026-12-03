@@ -276,6 +276,10 @@ const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list
 // Network Connectivity Center's tabs (#2400): its hubs and Spokes, the
 // Spokes tab's path UNVERIFIED (re-read 2026-12-02: working-with-hubs-spokes).
 const NCC_TABS = ["/hybrid/hubs/list", "/hybrid/hubs/spokes"];
+// The Cloud Router page's tabs (#2412): Cloud Routers and BGP sessions
+// (network-connectivity/docs/router/how-to/list-routes); the second's path
+// is UNVERIFIED (re-read 2026-12-03).
+const ROUTER_TABS = ["/hybrid/routers/list", "/hybrid/routers/bgpSessions"];
 const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/internal"];
 // Private Service Connect's tabs (#2140): Connected endpoints and
 // Published services (vpc/docs/configure-private-service-connect-apis,
@@ -886,8 +890,13 @@ const ROUTES = [
 
   // Cloud Router (#2140, network-connectivity/docs/router): Network
   // Connectivity's Cloud Routers page.
-  { path: "/hybrid/routers/list", service: "hybrid-routers", icon: "vpc", title: "Cloud Routers", kind: "Cloud Router",
-    section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/routers/list", service: "hybrid-routers", icon: "vpc", title: "Cloud Routers", tabTitle: "Cloud Routers", kind: "Cloud Router",
+    pageTabs: ROUTER_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Its BGP sessions tab (#2412, network-connectivity/docs/router/how-to/list-routes:
+  // "On the Cloud Router page, click the BGP sessions tab"); a session opens
+  // its BGP session details page under its router's.
+  { path: "/hybrid/routers/bgpSessions", service: "hybrid-router-bgp-sessions", icon: "vpc", title: "Cloud Routers", tabTitle: "BGP sessions", kind: "BGP session",
+    navHidden: true, navAs: "/hybrid/routers/list", pageTabs: ROUTER_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
   // Network Connectivity Center (#2400, network-connectivity/docs/network-connectivity-center).
   { path: "/hybrid/hubs/list", service: "ncc-hubs", icon: "vpc", title: "Network Connectivity Center", tabTitle: "Hubs", kind: "Hub",
     pageTabs: NCC_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
