@@ -76,20 +76,33 @@ func (h Header) Proto() string {
 }
 
 // Encode is h as a PROXY protocol version 2 header (PROXY command, TCP
-// or UDP over IPv4), its token in a TLVToken TLV.
+// or UDP over IPv4, or over IPv6 when the destination is an IPv6 address:
+// a dual-stack VM's connection to an IPv6 forwarding rule, #2481), its
+// token in a TLVToken TLV.
 func Encode(h Header) []byte {
 	var b bytes.Buffer
 	b.Write(signature)
 	b.WriteByte(0x21) // version 2, PROXY
-	if h.UDP {
-		b.WriteByte(0x12) // AF_INET, DGRAM
-	} else {
-		b.WriteByte(0x11) // AF_INET, STREAM
+	v6 := h.Dst.Addr().Is6() && !h.Dst.Addr().Is4In6()
+	fam := byte(0x10) // AF_INET
+	if v6 {
+		fam = 0x20 // AF_INET6
 	}
-	src, dst := h.Src.Addr().As4(), h.Dst.Addr().As4()
-	body := make([]byte, 0, 12+3+len(h.Token))
-	body = append(body, src[:]...)
-	body = append(body, dst[:]...)
+	if h.UDP {
+		b.WriteByte(fam | 0x2) // DGRAM
+	} else {
+		b.WriteByte(fam | 0x1) // STREAM
+	}
+	body := make([]byte, 0, 36+3+len(h.Token))
+	if v6 {
+		src, dst := h.Src.Addr().As16(), h.Dst.Addr().As16()
+		body = append(body, src[:]...)
+		body = append(body, dst[:]...)
+	} else {
+		src, dst := h.Src.Addr().As4(), h.Dst.Addr().As4()
+		body = append(body, src[:]...)
+		body = append(body, dst[:]...)
+	}
 	body = binary.BigEndian.AppendUint16(body, h.Src.Port())
 	body = binary.BigEndian.AppendUint16(body, h.Dst.Port())
 	body = append(body, TLVToken)
@@ -101,7 +114,8 @@ func Encode(h Header) []byte {
 }
 
 // Read reads a PROXY protocol version 2 header from r. Only the PROXY
-// command over TCP or UDP and IPv4 with a token is accepted.
+// command over TCP or UDP, over IPv4 or IPv6 (#2481), with a token is
+// accepted.
 func Read(r *bufio.Reader) (Header, error) {
 	head := make([]byte, 16)
 	if _, err := io.ReadFull(r, head); err != nil {
@@ -113,23 +127,31 @@ func Read(r *bufio.Reader) (Header, error) {
 	if head[12] != 0x21 {
 		return Header{}, fmt.Errorf("PROXY header version and command 0x%02x, want 0x21", head[12])
 	}
-	if head[13] != 0x11 && head[13] != 0x12 {
-		return Header{}, fmt.Errorf("PROXY header family 0x%02x, want 0x11 or 0x12 (TCP or UDP over IPv4)", head[13])
+	alen := 12
+	switch head[13] {
+	case 0x11, 0x12:
+	case 0x21, 0x22:
+		alen = 36
+	default:
+		return Header{}, fmt.Errorf("PROXY header family 0x%02x, want 0x11, 0x12, 0x21 or 0x22 (TCP or UDP over IPv4 or IPv6)", head[13])
 	}
 	n := int(binary.BigEndian.Uint16(head[14:16]))
-	if n < 12 || 16+n > maxHeader {
+	if n < alen || 16+n > maxHeader {
 		return Header{}, fmt.Errorf("PROXY header length %d", n)
 	}
 	body := make([]byte, n)
 	if _, err := io.ReadFull(r, body); err != nil {
 		return Header{}, fmt.Errorf("the PROXY header: %w", err)
 	}
-	h := Header{
-		Src: netip.AddrPortFrom(netip.AddrFrom4([4]byte(body[0:4])), binary.BigEndian.Uint16(body[8:10])),
-		Dst: netip.AddrPortFrom(netip.AddrFrom4([4]byte(body[4:8])), binary.BigEndian.Uint16(body[10:12])),
-		UDP: head[13] == 0x12,
+	h := Header{UDP: head[13]&0xf == 0x2}
+	if alen == 36 {
+		h.Src = netip.AddrPortFrom(netip.AddrFrom16([16]byte(body[0:16])), binary.BigEndian.Uint16(body[32:34]))
+		h.Dst = netip.AddrPortFrom(netip.AddrFrom16([16]byte(body[16:32])), binary.BigEndian.Uint16(body[34:36]))
+	} else {
+		h.Src = netip.AddrPortFrom(netip.AddrFrom4([4]byte(body[0:4])), binary.BigEndian.Uint16(body[8:10]))
+		h.Dst = netip.AddrPortFrom(netip.AddrFrom4([4]byte(body[4:8])), binary.BigEndian.Uint16(body[10:12]))
 	}
-	for tlv := body[12:]; len(tlv) > 0; {
+	for tlv := body[alen:]; len(tlv) > 0; {
 		if len(tlv) < 3 {
 			return Header{}, errors.New("a truncated PROXY header TLV")
 		}

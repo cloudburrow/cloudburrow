@@ -173,9 +173,15 @@ const (
 // resources (kubernetes-engine/docs/concepts/firewall-rules, read
 // 2026-12-03: the -ipv6 rules exist "when one of the following is
 // enabled: GKE subsetting ... Backend service-based regional external
-// passthrough Network Load Balancer"); a mixed-protocol one needs the
-// L3_DEFAULT rules of MixedProtocolVersion, as the two-rule IPv4 form
-// is IPv4 only (ingress-gce's HoldExternalIPv4).
+// passthrough Network Load Balancer"); the others refuse it (#2481,
+// kubernetes-engine/docs/concepts/service-load-balancer, read
+// 2026-12-03: "External IPv6 LoadBalancer Services require a backend
+// service-based regional external passthrough Network Load Balancer" and
+// "IPv6 LoadBalancer Services always use GCE_VM_IP NEG backends", which
+// only GKE subsetting's internal load balancer has; the Event's wording
+// is CloudBurrow's); a mixed-protocol one needs the L3_DEFAULT rules of
+// MixedProtocolVersion, as the two-rule IPv4 form is IPv4 only
+// (ingress-gce's HoldExternalIPv4).
 func ipv6Err(c Cluster, s Service, m Mode) error {
 	if !s.IPv6() {
 		return nil
@@ -983,10 +989,11 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 			switch {
 			case shared:
 				// One rule for both load balancers' shared health checks
-				// (UNVERIFIED, re-read 2026-12-03 in
-				// kubernetes-engine/docs/concepts/firewall-rules: Google
-				// lists no IPv6 health check rule; this takes both probe
-				// ranges).
+				// (UNVERIFIED, re-read 2026-12-03 for #2481 in
+				// kubernetes-engine/docs/concepts/firewall-rules and
+				// .../service-load-balancer: Google lists no IPv6 health
+				// check rule, its health check rows name IPv4 ranges only;
+				// this takes both IPv6 probe ranges).
 				hcRanges = []any{ExternalIPv6HealthCheckRange, InternalIPv6HealthCheckRange}
 			case m == ModeILBSubsetting:
 				hcRanges = []any{InternalIPv6HealthCheckRange}

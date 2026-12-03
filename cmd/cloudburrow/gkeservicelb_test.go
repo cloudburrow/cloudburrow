@@ -36,9 +36,27 @@ func TestGKENodeSourceAndRelayScripts(t *testing.T) {
 		if src != "" {
 			a = netip.MustParseAddrPort(src)
 		}
-		if ip, port := gkeNodeSource(a); ip+" "+port != want {
+		if ip, port := gkeNodeSource(a, "172.18.0.3"); ip+" "+port != want {
 			t.Errorf("%s: %s %s", src, ip, port)
 		}
+	}
+	// An IPv6 rule's node address takes an IPv6 client (#2481); a client
+	// of the other family is the node's own.
+	for src, want := range map[string]string{"[2600:1900:4000:1::]:4000": "2600:1900:4000:1:: 4000", "[::1]:4000": " 0", "10.0.0.2:4000": " 0"} {
+		if ip, port := gkeNodeSource(netip.MustParseAddrPort(src), "fc00:f853:ccd:e793::3"); ip+" "+port != want {
+			t.Errorf("IPv6 %s: %s %s", src, ip, port)
+		}
+	}
+	if ip, _ := gkeNodeSource(netip.MustParseAddrPort("[2600:1900:4000:1::]:4000"), "172.18.0.3"); ip != "" {
+		t.Errorf("an IPv6 client of an IPv4 node address: %s", ip)
+	}
+	for _, want := range []string{"ip -6 rule add fwmark 0x2365/0x2365 lookup 2365", "ip -6 route replace local ::/0 dev lo table 2365", "table ip6 cloudburrow-lb6"} {
+		if !strings.Contains(gkeNodeScript, want) {
+			t.Errorf("the node script has no %s", want)
+		}
+	}
+	if !strings.Contains(gkeNodeSourceScript, "setsockopt($s,41,75,") {
+		t.Error("the source script does not set IPV6_TRANSPARENT")
 	}
 }
 

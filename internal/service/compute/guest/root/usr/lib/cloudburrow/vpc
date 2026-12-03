@@ -74,6 +74,8 @@ apply() {
   if [ -n "$addr6" ]; then
     echo 0 > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null
     echo 0 > /proc/sys/net/ipv6/conf/vpc0/disable_ipv6 2>/dev/null
+    # IPv6 forwarding rules' relays listen on ::1 (#2481).
+    echo 0 > /proc/sys/net/ipv6/conf/lo/disable_ipv6 2>/dev/null
   else
     echo 1 > /proc/sys/net/ipv6/conf/vpc0/disable_ipv6 2>/dev/null
   fi
@@ -418,7 +420,10 @@ relays() {
       printf '%s' "$hdr" | base64 -d > "$RUN/relay-$lp.hdr"
       # socat ends an address at an unescaped colon, so the inner
       # address's colons are escaped.
-      socat TCP-LISTEN:"$lp",bind=127.0.0.1,reuseaddr,fork \
+      # An IPv6 forwarding rule's (#2481) is redirected to ::1.
+      listen="TCP-LISTEN:$lp,bind=127.0.0.1"
+      case $ip in *:*) listen="TCP6-LISTEN:$lp,bind=[::1]" ;; esac
+      socat "$listen",reuseaddr,fork \
         SYSTEM:"cat $RUN/relay-$lp.hdr - | socat -t 30 - TCP\:$host\:$rport" </dev/null >/dev/null 2>&1 &
       echo $! >> "$RUN/relays.pids"
     done < "$RUN/relays.new"
@@ -428,7 +433,9 @@ relays() {
         log "cannot relay UDP to $ip:$port: no perl in this image"
         continue
       fi
-      perl /usr/lib/cloudburrow/udprelay "$lp" "$host" "$rport" "$RUN/relay-udp-$lp.hdr" </dev/null >/dev/null 2>&1 &
+      bind=127.0.0.1
+      case $ip in *:*) bind=::1 ;; esac
+      perl /usr/lib/cloudburrow/udprelay "$lp" "$host" "$rport" "$RUN/relay-udp-$lp.hdr" "$bind" </dev/null >/dev/null 2>&1 &
       echo $! >> "$RUN/relays.pids"
     done < "$RUN/relays-udp.new"
   fi

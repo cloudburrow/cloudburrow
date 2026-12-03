@@ -168,7 +168,9 @@ const gkeNodeSourceMark = 0x23650000
 
 // gkeNodeSourceScript connects (TCP, or a connected UDP socket for
 // "udp") inside a node to ARGV[1]:ARGV[2], the node's address (IPv4, or
-// IPv6 for an IPv6 rule, #2426) and a node port, from ARGV[3]:ARGV[4] when ARGV[3] is not "" (IP_TRANSPARENT and
+// IPv6 for an IPv6 rule, #2426) and a node port, from ARGV[3]:ARGV[4]
+// when ARGV[3] is not "" (IP_TRANSPARENT, or IPV6_TRANSPARENT for an
+// IPv6 client of an IPv6 rule (#2481), and
 // SO_MARK, so the pods see the client's address as kube-proxy passes it
 // on, #2365 round 5), and answers "+" once connected: a node that does
 // not take the connection is an error of the dial, and the load balancer
@@ -178,7 +180,11 @@ const gkeNodeSourceMark = 0x23650000
 const gkeNodeSourceScript = `use Socket; use IO::Select; binmode STDIN; binmode STDOUT; $|=1;
 my ($proto,$ip,$port,$sip,$sport)=@ARGV; my $udp=$proto eq "udp"; my $v6=$ip=~/:/;
 socket(my $s,$v6?Socket::PF_INET6():PF_INET,$udp?SOCK_DGRAM:SOCK_STREAM,0) or exit 1;
-if(defined $sip && $sip ne ""){
+if(defined $sip && $sip ne "" && $v6){
+ setsockopt($s,41,75,pack("i",1)) or exit 3; setsockopt($s,SOL_SOCKET,36,pack("i",0x23650000)) or exit 3;
+ my $a=Socket::inet_pton(Socket::AF_INET6(),$sip) or exit 3;
+ bind($s,Socket::pack_sockaddr_in6($sport,$a)) or bind($s,Socket::pack_sockaddr_in6(0,$a)) or exit 3;}
+elsif(defined $sip && $sip ne ""){
  setsockopt($s,0,19,pack("i",1)) or exit 3; setsockopt($s,SOL_SOCKET,36,pack("i",0x23650000)) or exit 3;
  bind($s,sockaddr_in($sport,inet_aton($sip))) or bind($s,sockaddr_in(0,inet_aton($sip))) or exit 3;}
 $SIG{ALRM}=sub{exit 1}; alarm 8;
@@ -196,9 +202,11 @@ while(my @r=$sel->can_read){for my $h(@r){my $d; my $n=sysread($h,$d,65536);
 func (l *computeLB) GKERulePorts(rule string) ([]int, []int) { return l.gke.GKERulePorts(rule) }
 
 // gkeNodeSource is the client address the pods are to see, "" for the
-// node's own: an IPv4 address that is not this machine's loopback.
-func gkeNodeSource(src netip.AddrPort) (string, string) {
-	if !src.IsValid() || !src.Addr().Is4() || src.Addr().IsLoopback() || src.Addr().IsUnspecified() {
+// node's own: an address of the node address ip's family (an IPv6 rule's
+// client is IPv6, #2481) that is not this machine's loopback.
+func gkeNodeSource(src netip.AddrPort, ip string) (string, string) {
+	to, err := netip.ParseAddr(ip)
+	if !src.IsValid() || err != nil || src.Addr().Unmap().Is4() != to.Is4() || src.Addr().IsLoopback() || src.Addr().IsUnspecified() {
 		return "", "0"
 	}
 	return src.Addr().String(), strconv.Itoa(int(src.Port()))
@@ -207,7 +215,7 @@ func gkeNodeSource(src netip.AddrPort) (string, string) {
 // gkeNodeExec starts the source script in node for proto to ip:port
 // from src, and waits for its "+".
 func gkeNodeExec(ctx context.Context, node, proto, ip string, port int, src netip.AddrPort) (inW *os.File, outR *os.File, cancel context.CancelFunc, err error) {
-	sip, sport := gkeNodeSource(src)
+	sip, sport := gkeNodeSource(src, ip)
 	inR, inW, err := os.Pipe()
 	if err != nil {
 		return nil, nil, nil, err
