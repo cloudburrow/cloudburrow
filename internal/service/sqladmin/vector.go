@@ -37,7 +37,7 @@ func IsVectorFlag(name string) bool {
 // keeps them in the settings: an index is searched exactly, every leaf,
 // so no index memory is held and a filtered search returns every
 // matching row up to its LIMIT, which iterative filtering approaches
-// (UNVERIFIED that Cloud SQL's results are the same).
+// (UNVERIFIED, re-read 2026-12-03, that Cloud SQL's results are the same).
 const vectorIterative = "cloudsql_vector_iterative_filtering"
 
 var vectorIntFlags = map[string]*[2]int64{

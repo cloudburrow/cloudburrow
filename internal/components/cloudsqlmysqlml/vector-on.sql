@@ -27,7 +27,7 @@ BEGIN
 	SET v_engine = (SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND TABLE_TYPE = 'BASE TABLE');
 	SET v_options = (SELECT CREATE_OPTIONS FROM information_schema.TABLES WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND TABLE_TYPE = 'BASE TABLE');
 	IF v_engine IS NULL THEN
-		SET v_msg = CONCAT('Table ''', v_db, '.', in_table, ''' doesn''t exist');
+		SET v_msg = LEFT(CONCAT('Table ''', v_db, '.', in_table, ''' doesn''t exist'), 128);
 		SIGNAL SQLSTATE '42S02' SET MYSQL_ERRNO = 1146, MESSAGE_TEXT = v_msg;
 	END IF;
 	IF v_engine <> 'InnoDB' THEN
@@ -40,18 +40,18 @@ BEGIN
 	SET v_len = (SELECT CHARACTER_OCTET_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND COLUMN_NAME = in_column);
 	SET v_extra = (SELECT EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND COLUMN_NAME = in_column);
 	IF v_type IS NULL THEN
-		SET v_msg = CONCAT('Key column ''', in_column, ''' doesn''t exist in table');
+		SET v_msg = LEFT(CONCAT('Key column ''', in_column, ''' doesn''t exist in table'), 128);
 		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1072, MESSAGE_TEXT = v_msg;
 	END IF;
-	IF v_type <> 'varbinary' OR v_extra LIKE '%GENERATED%' OR NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS tc JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA = v_db AND tc.TABLE_NAME = in_table AND tc.CONSTRAINT_TYPE = 'CHECK' AND cc.CHECK_CLAUSE = CONCAT('(octet_length(`', REPLACE(in_column, '`', '``'), '`) = ', v_len, ')')) THEN
-		SET v_msg = CONCAT('Column ''', in_column, ''' is not a vector embedding column: a vector index needs a VECTOR(n) USING VARBINARY column');
+	IF v_type <> 'varbinary' OR v_extra LIKE '%GENERATED%' OR NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS tc JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA = v_db AND tc.TABLE_NAME = in_table AND tc.CONSTRAINT_TYPE = 'CHECK' AND REPLACE(cc.CHECK_CLAUSE, ' ', '') LIKE CONCAT('%length(`', REPLACE(in_column, '`', '``'), '`)=', v_len, ')%')) THEN
+		SET v_msg = LEFT(CONCAT('Column ''', in_column, ''' is not a vector embedding column'), 128);
 		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
 	END IF;
 	IF NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND INDEX_NAME = 'PRIMARY') THEN
-		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1173, MESSAGE_TEXT = 'This table type requires a primary key: a vector index needs the table''s primary key';
+		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1173, MESSAGE_TEXT = 'This table type requires a primary key';
 	END IF;
 	IF EXISTS (SELECT 1 FROM information_schema.STATISTICS s JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = s.TABLE_SCHEMA AND c.TABLE_NAME = s.TABLE_NAME AND c.COLUMN_NAME = s.COLUMN_NAME WHERE s.TABLE_SCHEMA = v_db AND s.TABLE_NAME = in_table AND s.INDEX_NAME = 'PRIMARY' AND c.DATA_TYPE IN ('bit', 'binary', 'varbinary', 'json', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'tinytext', 'text', 'mediumtext', 'longtext', 'geometry', 'point', 'linestring', 'polygon', 'multipoint', 'multilinestring', 'multipolygon', 'geomcollection', 'geometrycollection')) THEN
-		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1235, MESSAGE_TEXT = 'This version of MySQL doesn''t yet support ''a vector index on a table whose primary key uses the BIT, BINARY, VARBINARY, JSON, BLOB, TEXT or a spatial data type''';
+		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1235, MESSAGE_TEXT = 'A vector index can''t use a primary key of type BIT, BINARY, VARBINARY, JSON, BLOB, TEXT or spatial data';
 	END IF;
 	IF EXISTS (SELECT 1 FROM mysql.cloudsql_innodb_all_vector_indexes WHERE TABLE_NAME = CONCAT(v_db, '.', in_table)) THEN
 		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1235, MESSAGE_TEXT = 'This version of MySQL doesn''t yet support ''more than one vector index per table''';
@@ -64,14 +64,14 @@ BEGIN
 	SET v_n = @cloudsql_vector_rows;
 	SET @cloudsql_vector_rows = NULL;
 	IF v_n < 1000 THEN
-		SET v_msg = CONCAT('Vector index creation needs at least 1000 rows with non-NULL embeddings in the base table; ', v_db, '.', in_table, ' has ', v_n);
+		SET v_msg = CONCAT('Vector index creation needs at least 1000 rows with non-NULL embeddings; the table has ', v_n);
 		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
 	END IF;
 	IF in_leaves IS NULL THEN
 		SET in_leaves = GREATEST(1, ROUND(SQRT(v_n)));
 	END IF;
 	IF in_leaves > v_n THEN
-		SET v_msg = CONCAT('NUM_LEAVES ', in_leaves, ' can''t be larger than the number of embeddings in the base table, ', v_n);
+		SET v_msg = CONCAT('NUM_LEAVES ', in_leaves, ' can''t be larger than the number of embeddings in the base table (', v_n, ')');
 		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
 	END IF;
 	SET @cloudsql_vector_q = CONCAT('ALTER TABLE `', REPLACE(v_db, '`', '``'), '`.`', REPLACE(in_table, '`', '``'), '` ADD INDEX `', REPLACE(in_index, '`', '``'), '` (`', REPLACE(in_column, '`', '``'), '`(4)) COMMENT ''cloudsql_vector SCANN ', in_measure, ''', LOCK=SHARED');

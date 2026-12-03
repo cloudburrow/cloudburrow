@@ -29,7 +29,7 @@ import (
 // SHOW INDEX lists it and DROP INDEX / ALTER TABLE ... DROP INDEX drop it
 // as Google's examples do. approx_distance searches it exactly, every
 // leaf (NUM_LEAVES_TO_SEARCH = NUM_LEAVES): its results are the exact
-// nearest neighbours, which a SCANN index approximates (UNVERIFIED that
+// nearest neighbours, which a SCANN index approximates (UNVERIFIED, re-read 2026-12-03, that
 // Cloud SQL's recall at these sizes is the same).
 
 // vectorIdent is a MySQL identifier, quoted or not.
@@ -229,7 +229,7 @@ func vectorTableName(q string) string {
 // MySQL's ER_CHECK_CONSTRAINT_DUP_NAME (check constraint names are unique
 // in a schema): Cloud SQL 8.0/8.4 "A table can only have one vector
 // embedding column", and "adds a COMMENT and a CONSTRAINT" to it (its
-// name and wording UNVERIFIED).
+// name and wording UNVERIFIED, re-read 2026-12-03).
 func vectorConstraint(table string) string {
 	if table == "" {
 		return ""
