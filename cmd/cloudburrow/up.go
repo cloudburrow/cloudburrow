@@ -205,23 +205,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	comps.SetStorageSigningKeys(signingKeys)
 	comps.SetEarlierStorage(&earlierStorage{kubeconfig: cfg.KubeconfigPath(), namespace: cfg.Cluster.Namespace,
 		instance: cfg.InstanceDir(), project: cfg.DefaultProject(), out: stdout})
-	if serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		serviceEnabled(cfg, config.ServicePubSub) || (cfg.IAMEnforced() && serviceEnabled(cfg, config.ServiceRun)) {
-		// BigQuery's front reads a project's folders and organization
-		// from Resource Manager, through cloudburrow-host (#1392,
-		// INFORMATION_SCHEMA.JOBS_BY_FOLDER and JOBS_BY_ORGANIZATION),
-		// and the storage server a project's and a folder's parents, for
-		// Storage Intelligence inheritance (#1532).
-		comps.SetResourceManager(fmt.Sprintf("%s.%s.svc.cluster.local:%d", ClusterHostService, cfg.Cluster.Namespace,
-			cfg.Endpoints.ResourceManager))
-		// With --iam-enforcement=on the storage server (and Pub/Sub's
-		// front) ask the host's evaluator there (#1879), as Kourier does
-		// for run.routes.invoke, with or without storage and Pub/Sub.
-		comps.SetIAMCheck(cfg.IAMEnforced())
-		// Pub/Sub's front mints push subscriptions' OIDC tokens there
-		// (#2341), with a key derived from the instance's.
-		comps.SetPubSubPushTokenKey(pubsubPushTokenKey(creds))
-	}
+	// The pods that ask the host give it their address (#2393).
+	useHostCallers(comps, cfg, pubsubPushTokenKey(creds))
 	if serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS) && cfg.Endpoints.KMS > 0 {
 		// The Pub/Sub front checks CMEK topics' keys against Cloud KMS,
 		// through cloudburrow-host (#1874).
@@ -2117,8 +2102,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// With Pub/Sub, Resource Manager is published too: its front mints
 	// push subscriptions' OIDC tokens there (#2341), and asks its
 	// organization policies and, with enforcement on, its IAM checks.
-	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
+	// So is it whenever a pod asks the host's Resource Manager or, with
+	// enforcement on, its evaluator (clusterAsksHost, #2393).
+	if runEnabled || clusterAsksHost(cfg) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
 		managedKafkaSvc != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.

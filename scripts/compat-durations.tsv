@@ -263,6 +263,10 @@
 # 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
 # TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
+# iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
+# Bigtable-only instance with --iam-enforcement=on and runs one test on each (under 1 s each,
+# and 12 to 44 s to start on a Mac), against spark's dockeroff step's 90 s for one start,
+# test and stop on a runner.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1114,6 +1118,7 @@ iam	c	TestIAMEnforcementWorkbench	2
 iam	c	TestIAMEnforcementWorkbenchProxyBearer	191
 iam	c	TestIAMEnforcementWorkforceIdentity	2
 iam	c	TestVMAccessScopesLimitTokens2179	154
+iam	x	alone	240
 localai	b	TestEmbeddingsPageEmbedsAnImage	55
 localai	b	TestEmbeddingsPageEmbedsAudioAndCloudStorage	10
 localai	b	TestEmbeddingsPageReadsAScannedPDFWithOCR	30

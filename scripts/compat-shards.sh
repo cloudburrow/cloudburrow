@@ -505,7 +505,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # sqlreplicas 477, alloydb 471, alloydbmetrics 345, iam 378, localai 427,
 # alloydbai 465, managedkafka 475; emulators (493), gkeupgrade (600),
 # localaispeech (513) and remotehosts (700) top out at a single test.
-COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:11 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
+# iam from 2 parts to 3 (#2393): its alone step (240 s, two single-service
+# instances) takes a part of its own, and the suite's 642 s of tests stay
+# split in two (about 330 s a part).
+COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -1228,7 +1231,15 @@ compat_shard() {
       # together.
       # And a VM's access scopes, which limit its service account's tokens
       # only where IAM is enforced (#2179, #2245).
-      COMPAT_RUN='^Test(IAMEnforcement|VMAccessScopesLimitTokens2179$|WorkloadIdentityFederationStorage$|WorkforceIdentityFederationStorage$|WorkforceIdentityFederationSAML$|WorkforcePoolIAMPolicy$|WorkforceScimProvisioning$|CloudAssetAnalyzeIamPolicyEveryAssetType$)' ;;
+      COMPAT_RUN='^Test(IAMEnforcement|VMAccessScopesLimitTokens2179$|WorkloadIdentityFederationStorage$|WorkforceIdentityFederationStorage$|WorkforceIdentityFederationSAML$|WorkforcePoolIAMPolicy$|WorkforceScimProvisioning$|CloudAssetAnalyzeIamPolicyEveryAssetType$)'
+      # And a step of its own (#2393), given a part as a test is: Spanner
+      # and Bigtable each on an instance that serves it alone, with
+      # enforcement on, where their fronts were once never given the
+      # host's evaluator (this instance always serves Cloud Storage, so it
+      # could not see that). ci.yml's step starts each instance and runs
+      # its test, which skips on this one, so the suite is not given them.
+      SHARD_STEPS=alone
+      STEP_TESTS="TestIAMEnforcementSpannerAlone2393 TestIAMEnforcementBigtableAlone2393" ;;
     spark|dataflow)
       # BigQuery's stored procedures for Apache Spark (#2104), nightly only
       # (nightly-sql-ephemeral.yml's spark job), not one of ci.yml's

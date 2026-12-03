@@ -12986,6 +12986,7 @@
           "test/compat/consolebigtableedit_test.go:105 TestConsoleBigtableFamiliesAndRowWrites",
           "test/compat/consolebigtablepicker_test.go:35 TestConsoleBigtableInstancePicker",
           "test/compat/consoledatabases_test.go:49 TestConsoleBigtableCreateAndDeleteTable",
+          "test/compat/iamenforcementalone2393_test.go:79 TestIAMEnforcementBigtableAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:292 TestIAMEnforcementBigtable",
           "test/compat/terraform_batch5_test.go:264 TestTerraformBigtableGCPolicy"
         ]
@@ -13151,6 +13152,7 @@
         "method": "google.bigtable.v2.Bigtable/MutateRow",
         "status": "Verified",
         "tests": [
+          "test/compat/iamenforcementalone2393_test.go:79 TestIAMEnforcementBigtableAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:292 TestIAMEnforcementBigtable",
           "test/compat/optional_test.go:199 TestBigtableTableAndRows"
         ]
@@ -13225,6 +13227,7 @@
           "test/compat/consolebigtableactions_test.go:39 TestConsoleBigtableTableAndCellActions",
           "test/compat/consolebigtableedit_test.go:105 TestConsoleBigtableFamiliesAndRowWrites",
           "test/compat/consolebigtablepicker_test.go:35 TestConsoleBigtableInstancePicker",
+          "test/compat/iamenforcementalone2393_test.go:79 TestIAMEnforcementBigtableAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:292 TestIAMEnforcementBigtable",
           "test/compat/optional_test.go:199 TestBigtableTableAndRows"
         ]
@@ -13353,6 +13356,7 @@
           "test/compat/consoledatabases_test.go:210 TestConsoleSpannerDML",
           "test/compat/consolespanneradmin_test.go:75 TestConsoleSpannerSchemaConfigurationsAndPartitions",
           "test/compat/gcloudspanneroptimizer2369_test.go:26 TestGcloudSpannerOptimizerOptions2369",
+          "test/compat/iamenforcementalone2393_test.go:68 TestIAMEnforcementSpannerAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
@@ -13718,6 +13722,7 @@
         "method": "google.spanner.v1.Spanner/Commit",
         "status": "Verified",
         "tests": [
+          "test/compat/iamenforcementalone2393_test.go:68 TestIAMEnforcementSpannerAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
@@ -13728,6 +13733,7 @@
         "method": "google.spanner.v1.Spanner/CreateSession",
         "status": "Verified",
         "tests": [
+          "test/compat/iamenforcementalone2393_test.go:68 TestIAMEnforcementSpannerAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
@@ -13778,6 +13784,7 @@
         "method": "google.spanner.v1.Spanner/ExecuteStreamingSql",
         "status": "Verified",
         "tests": [
+          "test/compat/iamenforcementalone2393_test.go:68 TestIAMEnforcementSpannerAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spannergraph2029c_test.go:140 TestSpannerGraphQueryPlansOfEveryStatement",
