@@ -456,6 +456,16 @@ type Provider interface {
 // accept it — a form offering something the API refuses is the working-looking
 // control the parity specification forbids.
 // Link is a document a Field names: its label and its https URL.
+// SubmitCount is an Action's submit label by how many of its checkboxes
+// named Prefix... are checked: None with none, One with one, and Many
+// with more, its "%d" the count.
+type SubmitCount struct {
+	Prefix string `json:"prefix"`
+	None   string `json:"none"`
+	One    string `json:"one"`
+	Many   string `json:"many"`
+}
+
 // ConditionalOptions are a select's options while When holds
 // (Field.OptionsWhen).
 type ConditionalOptions struct {
@@ -1964,6 +1974,11 @@ type Action struct {
 	// Submit is the dialog's submit label when it is not the action's own:
 	// Google's Manage traffic dialog ends in Save (#1852).
 	Submit string `json:"submit,omitempty"`
+	// SubmitCount, when set, makes the submit label follow how many of
+	// the form's checkboxes whose names start with its Prefix are checked,
+	// as Google's Dataform New commit ends in "Commit All changes" with no
+	// file selected and "Commit X changes" with X (#2299).
+	SubmitCount *SubmitCount `json:"submitCount,omitempty"`
 	// Href, when set, makes the action a link: it opens this console
 	// route instead of being performed, as a topic row's Create
 	// subscription opens the Create subscription page with the topic filled

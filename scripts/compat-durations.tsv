@@ -62,6 +62,11 @@
 # estimate, 6: 5.1 s on a Mac against a compute-only instance.
 # TestDataformRemoteBranchesThroughThePage2299 (crossservice, #2299) is an
 # estimate, 30: 11.5 s on a Mac, about twice that on CI's runners.
+# TestDataformNewCommitRevertAndConflictThroughThePage2299 and
+# TestDataformDeveloperConnectThroughThePage2299 (crossservice) and
+# TestDataformCommitPathsAndMergeConflicts2299 and
+# TestDataformDeveloperConnectBranchChoice2299 (run), #2299's second round,
+# are estimates, 32, 18, 8 and 6: twice their 16, 9, 3.7 and 2.8 s on a Mac.
 # The managedkafka rows (#2358) are estimates: twice their time on an
 # M-series Mac (47, 34, 40 and 64 s); re-time them from the first run.
 # Round 3's (2026-12-01) are estimates too: a cluster's create and delete
@@ -398,7 +403,9 @@ crossservice	b	TestDataformBigQueryStudioPipelineTaskTypesThroughThePage	52
 crossservice	b	TestDataformBigQueryStudioPipelineThroughThePage	161
 crossservice	b	TestDataformBigQueryStudioScheduledNotebookThroughThePage	167
 crossservice	b	TestDataformBranchesAndTriggersThroughThePage	34
+crossservice	b	TestDataformDeveloperConnectThroughThePage2299	18
 crossservice	b	TestDataformFileSearchThroughThePage1868	20
+crossservice	b	TestDataformNewCommitRevertAndConflictThroughThePage2299	32
 crossservice	b	TestDataformRemoteBranchesThroughThePage2299	30
 crossservice	b	TestDataformThroughThePage	80
 crossservice	b	TestDataformUnitTestsAndSSHThroughThePage	33
@@ -1489,9 +1496,11 @@ run	c	TestConsoleRunServiceLabelsAndSecrets	24
 run	c	TestConsoleRunStoredSettings	23
 run	c	TestConsoleRunVolumesAndServiceAccount	42
 run	c	TestConsoleRunWorkerPoolDeployEditScaleDelete	18
+run	c	TestDataformCommitPathsAndMergeConflicts2299	8
 run	c	TestDataformCompileAndInvoke	27
 run	c	TestDataformCustomerManagedKey	7
 run	c	TestDataformDataPreparationMergeValidationAndYAML	23
+run	c	TestDataformDeveloperConnectBranchChoice2299	6
 run	c	TestDataformInstallNpmPackages	19
 run	c	TestDataformInvocationRunOptions	29
 run	c	TestDataformLongRunningCompileAndCancel	21

@@ -35,7 +35,18 @@ c, err := dataform.NewClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_DAT
 - **Developer Connect links**: `git_remote_settings.git_repository_link`
   may name a link of the instance's Developer Connect (Cloud Run's port) to
   the Secure Source Manager repository; its read-write token then
-  authenticates the remote instead of a Secret Manager token.
+  authenticates the remote instead of a Secret Manager token. The console's
+  Connect with Git offers it as Google's does, under Remote Git repository
+  protocol, Developer Connect: a link, or Link new repository (through an
+  existing connection or a new one), then the default branch from the
+  linked repository's branches.
+- **Commits and merge conflicts**: `CommitWorkspaceChanges` with `paths`
+  commits those files only (the console's New commit, whose Commit All
+  changes commits everything). A pull that meets a conflict is
+  `FAILED_PRECONDITION` and leaves the files with conflict markers
+  (`HAS_CONFLICTS`); edit them and commit them to finish the merge. The
+  console offers Pull only without uncommitted changes or unpushed
+  commits, as Google's does.
 - **Cancelling** an invocation stops the running action's BigQuery job.
 - **Notebooks** (`notebook` actions in `definitions/actions.yaml`) run on
   the instance's notebook runtime, the Python kernel container BigQuery

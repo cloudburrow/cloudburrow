@@ -2234,6 +2234,7 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRefs",
         "status": "Verified",
         "tests": [
+          "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/developerconnect_test.go:47 TestDeveloperConnectSourceManagerTrigger"
         ]
       },
@@ -2241,6 +2242,7 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchLinkableGitRepositories",
         "status": "Verified",
         "tests": [
+          "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/developerconnect_test.go:47 TestDeveloperConnectSourceManagerTrigger"
         ]
       },
@@ -25524,7 +25526,15 @@
         "tests": [
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299"
+        ],
+        "unverified": [
+          {
+            "code": "FAILED_PRECONDITION",
+            "case": "a commit during a merge that leaves a conflicting file out",
+            "test": "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299"
+          }
         ]
       },
       {
@@ -25692,7 +25702,8 @@
         "method": "google.cloud.dataform.v1.Dataform/FetchFileGitStatuses",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit"
+          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
+          "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299"
         ]
       },
       {
@@ -25716,6 +25727,7 @@
         "tests": [
           "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
           "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
         ]
       },
@@ -25893,9 +25905,15 @@
           "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299",
           "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
         ],
         "unverified": [
+          {
+            "code": "FAILED_PRECONDITION",
+            "case": "a pull that meets a merge conflict (the files keep the conflict markers)",
+            "test": "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299"
+          },
           {
             "code": "FAILED_PRECONDITION",
             "case": "a remote_branch the remote does not have",
@@ -25916,6 +25934,7 @@
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke",
           "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299",
           "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
         ],
         "unverified": [
@@ -26013,7 +26032,8 @@
         "method": "google.cloud.dataform.v1.Dataform/ResetWorkspaceChanges",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit"
+          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
+          "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299"
         ]
       },
       {
@@ -26072,6 +26092,7 @@
         "tests": [
           "test/compat/dataform_terraform_test.go:22 TestTerraformDataformRepository",
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
+          "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
         ]
       },
