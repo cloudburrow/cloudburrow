@@ -1184,6 +1184,8 @@ gke	c	TestGKEDualStackIPv6AllRule2365	90
 gke	c	TestGKEAsset2395KubernetesObjects	120
 emulators	c	TestGcloudSpannerPlacements2346	14
 emulators	c	TestTerraformSpannerPlacements2346	28
+emulators	c	TestGcloudSpannerRootPlacementTable2346	9
+emulators	c	TestTerraformSpannerRootPlacementTable2346	25
 gke	c	TestGKEFilestoreBackupDRRoundTrip	119
 gke	c	TestGKEFilestoreCSIDriverProvisionsThroughTheServedAPI	189
 gke	c	TestGKEFilestoreDeleteTheInstanceBeforeThePodAndTheCluster	87

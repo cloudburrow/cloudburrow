@@ -36,10 +36,11 @@ import (
 // checked. A statement the parser doesn't understand is let through.
 // UNVERIFIED (re-read 2026-12-02): Google documents the rules, not the
 // refusals' code or message; both are refused INVALID_ARGUMENT here, as a
-// statement Spanner can't run in a transaction's mode is. Not checked: a
-// statement sent over REST, and a transaction begun by a Read call's inline
-// begin and then sent a query (an unknown transaction's DML is taken as
-// read-write, as DML can only be).
+// statement Spanner can't run in a transaction's mode is. REST executeSql,
+// executeStreamingSql and executeBatchDml are checked too
+// (claimsRESTPlacement). A transaction begun by a Read or StreamingRead
+// call's inline begin is known too (round 3: the front claims both calls);
+// an unknown transaction's DML is taken as read-write, as DML can only be.
 
 // placementTable is a table with a PLACEMENT KEY column: its columns and
 // primary key columns, in lower case.
@@ -428,6 +429,16 @@ func (t *placementTxns) note(id []byte, readWrite bool, stmts int, sole string) 
 		x.sole = sole
 	}
 	x.at = now
+}
+
+// noteReadBegin records a read-write transaction a Read or StreamingRead
+// call's inline begin (sel) began, tx as its answer names it: no statement
+// has run in it.
+func (s *Instances) noteReadBegin(sel *spannerpb.TransactionSelector, tx *spannerpb.Transaction) {
+	if sel.GetBegin().GetReadWrite() == nil || len(tx.GetId()) == 0 {
+		return
+	}
+	s.txns.note(tx.GetId(), true, 0, "")
 }
 
 // noteBegin records a transaction BeginTransaction began.

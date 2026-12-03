@@ -1,0 +1,1112 @@
+CloudBurrow patch 7 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). It applies after
+patch 5, and after patch 6 (#2343) where that is present: they touch
+different files.
+
+Upstream files: backend/actions/manager.cc,
+backend/query/information_schema_catalog.cc,
+backend/schema/builders/database_options_builder.h,
+backend/schema/catalog/{database_options.h,schema.cc},
+backend/schema/parser/ddl_parser.{h,cc}, backend/schema/printer/print_ddl.cc,
+backend/schema/updater/{BUILD,schema_updater.cc},
+backend/schema/validators/{database_options_validator.cc,placement_validator.cc},
+backend/schema/verifiers/column_value_verifiers.{h,cc},
+backend/storage/{storage.h,in_memory_storage.{h,cc}}, common/errors.{h,cc},
+third_party/spanner_pg/ddl/translation_utils.{h,cc} (the PostgreSQL parts are
+under the PostgreSQL licence, as upstream's).
+
+Why (cloudburrow/cloudburrow#2346, round 3; Google's documentation re-read
+2026-12-02: Global, local, and remote indexes
+<https://docs.cloud.google.com/spanner/docs/index-geo-partitioning>, Create
+and manage data placements
+<https://docs.cloud.google.com/spanner/docs/create-manage-data-placements>):
+- The automatically-managed root placement table: the database option
+  auto_managed_root_placement_table_name (GoogleSQL ALTER DATABASE ... SET
+  OPTIONS, PostgreSQL ALTER DATABASE ... SET
+  spanner.auto_managed_root_placement_table_name) creates the table
+  (location STRING(MAX) NOT NULL PLACEMENT KEY, PRIMARY KEY (location)) and
+  keeps one row for each placement INFORMATION_SCHEMA.PLACEMENTS lists,
+  inserted and deleted as placements are created and dropped. Users can't
+  write, alter or drop it; GetDatabaseDdl prints the option, not the table;
+  DATABASE_OPTIONS lists it. The emulator refused the option as unknown.
+- Remote indexes with geo-partitioning: an index of a placement table, or of
+  a table interleaved in one, interleaved in a table that is not its
+  ancestor is accepted only under the root placement table, only for a
+  table with a placement key, and only led by that key.
+- "You can't drop a placement key from a table. You also can't add a
+  placement key to a table after it has been created": ALTER TABLE ADD
+  COLUMN ... PLACEMENT KEY, ALTER COLUMN adding or losing PLACEMENT KEY and
+  DROP COLUMN of the key are refused (the emulator took them).
+- "Before you delete a table with a placement key, you must first: Delete
+  all rows in the placement table. Wait for the database's
+  version_retention_period to pass": DROP TABLE of a placement table is
+  refused while it has rows or until the retention period has passed since
+  its rows last changed (storage now reports a table's latest write).
+- ALTER DATABASE now keeps the options an earlier statement set (upstream
+  replaced them, so GetDatabaseDdl lost per_placement_routing_metadata once
+  another option was set).
+
+diff --git a/backend/actions/manager.cc b/backend/actions/manager.cc
+index 884b5c8..45c424e 100644
+--- a/backend/actions/manager.cc
++++ b/backend/actions/manager.cc
+@@ -18,6 +18,7 @@
+ 
+ #include <memory>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include "googlesql/public/types/type_factory.h"
+@@ -44,6 +45,7 @@
+ #include "backend/query/function_catalog.h"
+ #include "backend/schema/catalog/check_constraint.h"
+ #include "backend/schema/catalog/column.h"
++#include "backend/schema/catalog/database_options.h"
+ #include "backend/schema/catalog/foreign_key.h"
+ #include "backend/schema/catalog/index.h"
+ #include "backend/schema/catalog/placement.h"
+@@ -56,6 +58,37 @@ namespace spanner {
+ namespace emulator {
+ namespace backend {
+ 
++namespace {
++
++// CloudBurrow (#2346): "Spanner creates an internal table and automatically
++// inserts and deletes rows when you create or drop placement" (Global,
++// local, and remote indexes): users don't write the automatically-managed
++// root placement table. UNVERIFIED (2026-12-02): Google doesn't say what a
++// write to it returns; it is refused FAILED_PRECONDITION.
++class RootPlacementTableValidator : public Validator {
++ public:
++  explicit RootPlacementTableValidator(std::string table_name)
++      : table_name_(std::move(table_name)) {}
++
++ private:
++  absl::Status Validate(const ActionContext* ctx,
++                        const InsertOp& op) const override {
++    return error::RootPlacementTableManaged(table_name_);
++  }
++  absl::Status Validate(const ActionContext* ctx,
++                        const UpdateOp& op) const override {
++    return error::RootPlacementTableManaged(table_name_);
++  }
++  absl::Status Validate(const ActionContext* ctx,
++                        const DeleteOp& op) const override {
++    return error::RootPlacementTableManaged(table_name_);
++  }
++
++  std::string table_name_;
++};
++
++}  // namespace
++
+ absl::Status ActionRegistry::ExecuteValidators(const ActionContext* ctx,
+                                                const WriteOp& op) {
+   for (auto& validator : table_validators_[TableOf(op)]) {
+@@ -121,6 +154,13 @@ void ActionRegistry::BuildActionRegistry() {
+     table_validators_[table].emplace_back(
+         std::make_unique<ColumnValueValidator>(placements));
+ 
++    if (schema_->options() != nullptr &&
++        schema_->options()->auto_managed_root_placement_table_name().value_or(
++            "") == table->Name()) {
++      table_validators_[table].emplace_back(
++          std::make_unique<RootPlacementTableValidator>(table->Name()));
++    }
++
+     // Row existence checks for all tables.
+     table_validators_[table].emplace_back(
+         std::make_unique<RowExistenceValidator>());
+diff --git a/backend/query/information_schema_catalog.cc b/backend/query/information_schema_catalog.cc
+index a7f7fd3..d52690b 100644
+--- a/backend/query/information_schema_catalog.cc
++++ b/backend/query/information_schema_catalog.cc
+@@ -782,6 +782,22 @@ void InformationSchemaCatalog::FillDatabaseOptionsTable() {
+     rows.push_back(GetRowFromRowKVs(table, specific_kvs));
+   }
+ 
++  // CloudBurrow (#2346): the automatically-managed root placement table.
++  if (default_schema_->options() != nullptr &&
++      default_schema_->options()
++          ->auto_managed_root_placement_table_name()
++          .has_value()) {
++    specific_kvs.clear();
++    specific_kvs[kSchemaName] = DialectDefaultSchema();
++    specific_kvs[kOptionType] = String(
++        dialect_ == DatabaseDialect::POSTGRESQL ? kCharacterVarying : kString);
++    specific_kvs[kOptionName] =
++        String(ddl::kAutoManagedRootPlacementTableNameOptionName);
++    specific_kvs[kOptionValue] = String(*default_schema_->options()
++                                             ->auto_managed_root_placement_table_name());
++    rows.push_back(GetRowFromRowKVs(table, specific_kvs));
++  }
++
+   if (default_schema_->options() != nullptr &&
+       default_schema_->options()->default_time_zone().has_value()) {
+     specific_kvs.clear();
+diff --git a/backend/schema/builders/database_options_builder.h b/backend/schema/builders/database_options_builder.h
+index 928fe32..dd05d08 100644
+--- a/backend/schema/builders/database_options_builder.h
++++ b/backend/schema/builders/database_options_builder.h
+@@ -82,6 +82,12 @@ class DatabaseOptions::Builder {
+     return *this;
+   }
+ 
++  Builder& set_auto_managed_root_placement_table_name(
++      std::optional<std::string> name) {
++    instance_->auto_managed_root_placement_table_name_ = name;
++    return *this;
++  }
++
+  private:
+   std::unique_ptr<DatabaseOptions> instance_;
+ };
+@@ -125,6 +131,12 @@ class DatabaseOptions::Editor {
+     return *this;
+   }
+ 
++  Editor& set_auto_managed_root_placement_table_name(
++      std::optional<std::string> name) {
++    instance_->auto_managed_root_placement_table_name_ = name;
++    return *this;
++  }
++
+  private:
+   // Not owned.
+   DatabaseOptions* instance_;
+diff --git a/backend/schema/catalog/database_options.h b/backend/schema/catalog/database_options.h
+index 1c65530..4266540 100644
+--- a/backend/schema/catalog/database_options.h
++++ b/backend/schema/catalog/database_options.h
+@@ -61,6 +61,12 @@ class DatabaseOptions : public SchemaNode {
+ 
+   std::optional<int64_t> score_version() const { return score_version_; }
+ 
++  // CloudBurrow (#2346): the name of the automatically-managed root placement
++  // table remote indexes are interleaved in, once set.
++  std::optional<std::string> auto_managed_root_placement_table_name() const {
++    return auto_managed_root_placement_table_name_;
++  }
++
+   // SchemaNode interface implementation.
+   // ------------------------------------
+   std::optional<SchemaNameInfo> GetSchemaNameInfo() const override {
+@@ -113,6 +119,8 @@ class DatabaseOptions : public SchemaNode {
+   std::optional<std::string> version_retention_period_;
+   // Score version for the database.
+   std::optional<int64_t> score_version_;
++  // CloudBurrow (#2346): auto_managed_root_placement_table_name.
++  std::optional<std::string> auto_managed_root_placement_table_name_;
+ };
+ }  // namespace backend
+ }  // namespace emulator
+diff --git a/backend/schema/catalog/schema.cc b/backend/schema/catalog/schema.cc
+index 9a84618..7f68815 100644
+--- a/backend/schema/catalog/schema.cc
++++ b/backend/schema/catalog/schema.cc
+@@ -548,6 +548,11 @@ void DumpDatabaseOptions(const DatabaseOptions* database_option,
+                          ddl::AlterDatabase& alter_database) {
+   alter_database.set_db_name(database_option->Name());
+   for (const auto& option : database_option->options()) {
++    // CloudBurrow (#2346): dumped before the tables (Schema::Dump).
++    if (option.option_name() ==
++        ddl::kAutoManagedRootPlacementTableNameOptionName) {
++      continue;
++    }
+     ddl::SetOption* set_option =
+         alter_database.mutable_set_options()->add_options();
+     set_option->set_option_name(option.option_name());
+@@ -613,7 +618,30 @@ ddl::DDLStatementList Schema::Dump() const {
+                  *ddl_statements.add_statement()->mutable_create_sequence());
+   }
+ 
++  // CloudBurrow (#2346): the root placement table's option, before the
++  // tables, so the remote indexes interleaved in the table it creates come
++  // after it; the table itself is not dumped (see print_ddl.cc).
++  std::string root_placement_table;
++  if (database_options_ != nullptr &&
++      database_options_->auto_managed_root_placement_table_name()
++          .has_value()) {
++    root_placement_table =
++        *database_options_->auto_managed_root_placement_table_name();
++    ddl::AlterDatabase* alter_database =
++        ddl_statements.add_statement()->mutable_alter_database();
++    alter_database->set_db_name(database_options_->Name());
++    ddl::SetOption* set_option =
++        alter_database->mutable_set_options()->add_options();
++    set_option->set_option_name(
++        ddl::kAutoManagedRootPlacementTableNameOptionName);
++    set_option->set_string_value(root_placement_table);
++  }
++
+   for (const Table* table : tables_) {
++    if (!root_placement_table.empty() &&
++        table->Name() == root_placement_table) {
++      continue;
++    }
+     ddl::CreateTable* create_table =
+         ddl_statements.add_statement()->mutable_create_table();
+     create_table->set_table_name(table->Name());
+@@ -706,7 +734,19 @@ ddl::DDLStatementList Schema::Dump() const {
+         *ddl_statements.add_statement()->mutable_create_change_stream());
+   }
+ 
++  // CloudBurrow (#2346): not when the root placement table's option, dumped
++  // before the tables, is the only one (an ALTER DATABASE without options
++  // can't be printed).
++  bool other_database_options = false;
+   if (database_options_ != nullptr) {
++    for (const auto& option : database_options_->options()) {
++      if (option.option_name() !=
++          ddl::kAutoManagedRootPlacementTableNameOptionName) {
++        other_database_options = true;
++      }
++    }
++  }
++  if (other_database_options) {
+     DumpDatabaseOptions(
+         database_options_,
+         *ddl_statements.add_statement()->mutable_alter_database());
+diff --git a/backend/schema/parser/ddl_parser.cc b/backend/schema/parser/ddl_parser.cc
+index 95fc666..69e265b 100644
+--- a/backend/schema/parser/ddl_parser.cc
++++ b/backend/schema/parser/ddl_parser.cc
+@@ -98,6 +98,11 @@ const char kScoreVersionOptionName[] = "score_version";
+ // CloudBurrow (#2346): geo-partitioning's routing metadata option.
+ const char kPerPlacementRoutingMetadataOptionName[] =
+     "per_placement_routing_metadata";
++// CloudBurrow (#2346): "ALTER DATABASE DATABASE_NAME SET OPTIONS
++// (auto_managed_root_placement_table_name="TABLE_NAME")" (Global, local, and
++// remote indexes).
++const char kAutoManagedRootPlacementTableNameOptionName[] =
++    "auto_managed_root_placement_table_name";
+ const char kVectorIndexTreeDepth[] = "tree_depth";
+ const char kVectorIndexNumberOfLeaves[] = "num_leaves";
+ const char kVectorIndexNumberOfBranches[] = "num_branches";
+@@ -2300,6 +2305,12 @@ void VisitDatabaseOptionKeyValNode(const SimpleNode* node, OptionList* options,
+     SetOption* option = options->Add();
+     option->set_option_name(kPerPlacementRoutingMetadataOptionName);
+     VisitBoolOrNullOptionValNode(value_node, option, errors);
++  } else if (option_name == kAutoManagedRootPlacementTableNameOptionName) {
++    // CloudBurrow (#2346): the root placement table remote indexes are
++    // interleaved in (Global, local, and remote indexes).
++    SetOption* option = options->Add();
++    option->set_option_name(kAutoManagedRootPlacementTableNameOptionName);
++    VisitStringOrNullOptionValNode(value_node, option, errors);
+   } else {
+     errors->push_back(absl::StrCat("Option: ", option_name, " is unknown."));
+   }
+diff --git a/backend/schema/parser/ddl_parser.h b/backend/schema/parser/ddl_parser.h
+index d6becb6..7664e90 100644
+--- a/backend/schema/parser/ddl_parser.h
++++ b/backend/schema/parser/ddl_parser.h
+@@ -67,6 +67,8 @@ extern const char kColumnarPolicyOptionName[];
+ extern const char kFulltextDictionaryTableOptionName[];
+ extern const char kScoreVersionOptionName[];
+ extern const char kPerPlacementRoutingMetadataOptionName[];
++// CloudBurrow (#2346): the automatically-managed root placement table.
++extern const char kAutoManagedRootPlacementTableNameOptionName[];
+ 
+ extern const char kLocalityGroupOptionName[];
+ extern const char kLocalityGroupStorageOptionName[];
+diff --git a/backend/schema/printer/print_ddl.cc b/backend/schema/printer/print_ddl.cc
+index 2b0251a..a307bf8 100644
+--- a/backend/schema/printer/print_ddl.cc
++++ b/backend/schema/printer/print_ddl.cc
+@@ -988,6 +988,19 @@ absl::StatusOr<std::vector<std::string>> PrintDDLStatements(
+ 
+   // Print schema nodes while ensuring that dependencies are printed first.
+   absl::flat_hash_set<const SchemaNode*> visited;
++  // CloudBurrow (#2346): the automatically-managed root placement table is
++  // not printed: setting auto_managed_root_placement_table_name, printed
++  // above, creates it ("Automatically generated after you run the previous
++  // example. Don't put this in your schema explicitly.", Global, local, and
++  // remote indexes).
++  if (options != nullptr &&
++      options->auto_managed_root_placement_table_name().has_value()) {
++    if (const Table* root = schema->FindTableCaseSensitive(
++            *options->auto_managed_root_placement_table_name());
++        root != nullptr) {
++      visited.insert(root);
++    }
++  }
+   for (const NamedSchema* named_schema : schema->named_schemas()) {
+     TopologicalOrderSchemaNodes(named_schema, &visited, &statements);
+   }
+diff --git a/backend/schema/updater/BUILD b/backend/schema/updater/BUILD
+index bfb3aaa..9398a57 100644
+--- a/backend/schema/updater/BUILD
++++ b/backend/schema/updater/BUILD
+@@ -168,6 +168,7 @@ cc_library(
+         "//backend/schema/graph:schema_node",
+         "//backend/schema/parser:ddl_parser",
+         "//backend/schema/verifiers:check_constraint_verifiers",
++        "//backend/schema/verifiers:column_value_verifiers",
+         "//backend/schema/verifiers:foreign_key_verifiers",
+         "//backend/schema/verifiers:interleaving_verifiers",
+         "//backend/storage",
+diff --git a/backend/schema/updater/schema_updater.cc b/backend/schema/updater/schema_updater.cc
+index a429186..40006b0 100644
+--- a/backend/schema/updater/schema_updater.cc
++++ b/backend/schema/updater/schema_updater.cc
+@@ -116,6 +116,7 @@
+ #include "backend/schema/verifiers/check_constraint_verifiers.h"
+ #include "backend/schema/verifiers/foreign_key_verifiers.h"
+ #include "backend/schema/verifiers/interleaving_verifiers.h"
++#include "backend/schema/verifiers/column_value_verifiers.h"
+ #include "backend/storage/storage.h"
+ #include "common/constants.h"
+ #include "common/errors.h"
+@@ -578,6 +579,14 @@ class SchemaUpdaterImpl {
+       const Table* table);
+   absl::Status ValidateAlterDatabaseOptions(
+       const ::google::protobuf::RepeatedPtrField<ddl::SetOption>& set_options);
++  // CloudBurrow (#2346): whether table is the database's
++  // automatically-managed root placement table.
++  bool IsRootPlacementTable(const Table* table) const {
++    return table != nullptr && latest_schema_->options() != nullptr &&
++           latest_schema_->options()
++                   ->auto_managed_root_placement_table_name()
++                   .value_or("") == table->Name();
++  }
+   absl::Status AlterDatabase(const ddl::AlterDatabase& alter_database,
+                              const database_api::DatabaseDialect& dialect);
+   absl::Status AlterTable(const ddl::AlterTable& alter_table,
+@@ -1399,6 +1408,13 @@ absl::Status SchemaUpdaterImpl::SetDatabaseOptions(
+         modifier->set_score_version(std::nullopt);
+       }
+     }
++    // CloudBurrow (#2346): the automatically-managed root placement table.
++    if (option.option_name() ==
++            ddl::kAutoManagedRootPlacementTableNameOptionName &&
++        option.has_string_value()) {
++      modifier->set_auto_managed_root_placement_table_name(
++          option.string_value());
++    }
+     if (absl::StripPrefix(option.option_name(), "spanner.internal.minimum_") ==
+         ddl::kVersionRetentionPeriodOptionName) {
+       if (option.has_string_value()) {
+@@ -3753,6 +3769,37 @@ SchemaUpdaterImpl::CreateIndexDataTable(
+         return error::IndexKeysNotInterleavePrefix(index_name,
+                                                    parent_table->Name());
+       }
++      // CloudBurrow (#2346): "Using geo-partitioning, you can only
++      // interleave a remote index under the automatically-managed root
++      // placement table", and remote indexes "only support indexing columns
++      // in the placement table, and not in any columns in the interleaved
++      // child tables" (Global, local, and remote indexes).
++      const Column* placement_key = nullptr;
++      for (const Column* column : indexed_table->columns()) {
++        if (column->is_placement_key()) placement_key = column;
++      }
++      bool under_placement_table = false;
++      for (const Table* t = indexed_table->parent(); t != nullptr;
++           t = t->parent()) {
++        for (const Column* column : t->columns()) {
++          under_placement_table |= column->is_placement_key();
++        }
++      }
++      if (IsRootPlacementTable(parent_table)) {
++        if (placement_key == nullptr) {
++          return error::RemoteIndexOnNonPlacementTable(
++              index_name, indexed_table->Name(), parent_table->Name());
++        }
++        if (index_pk.empty() ||
++            !absl::EqualsIgnoreCase(index_pk[0].key_name(),
++                                    placement_key->Name())) {
++          return error::RemoteIndexNotLedByPlacementKey(index_name,
++                                                        placement_key->Name());
++        }
++      } else if (placement_key != nullptr || under_placement_table) {
++        return error::RemoteIndexNotUnderRootPlacementTable(
++            index_name, indexed_table->Name(), parent_table->Name());
++      }
+       GOOGLESQL_RETURN_IF_ERROR(CreateInterleaveConstraint(
+           parent_table,
+           /*on_delete=*/std::nullopt,
+@@ -5177,6 +5224,34 @@ absl::Status SchemaUpdaterImpl::ValidateAlterDatabaseOptions(
+       }
+       return error::DdlInvalidArgumentError(
+           "per_placement_routing_metadata must be a boolean or NULL.");
++    } else if (option_name ==
++               ddl::kAutoManagedRootPlacementTableNameOptionName) {
++      // CloudBurrow (#2346): the automatically-managed root placement table.
++      // Its name is a table name in the default schema; once set it names
++      // that table for good. UNVERIFIED (2026-12-02): Google documents
++      // neither a change nor a reset of the option; both are refused.
++      std::optional<std::string> current;
++      if (latest_schema_->options() != nullptr) {
++        current = latest_schema_->options()
++                      ->auto_managed_root_placement_table_name();
++      }
++      if (!option.has_string_value()) {
++        if (current.has_value()) {
++          return error::RootPlacementTableNameAlreadySet(*current);
++        }
++        return error::RootPlacementTableNameInvalid("NULL");
++      }
++      if (current.has_value()) {
++        if (*current == option.string_value()) {
++          continue;
++        }
++        return error::RootPlacementTableNameAlreadySet(*current);
++      }
++      if (option.string_value().empty() ||
++          absl::StrContains(option.string_value(), ".")) {
++        return error::RootPlacementTableNameInvalid(option.string_value());
++      }
++      continue;
+     } else if (option_name == ddl::kScoreVersionOptionName) {
+       if (option.has_int64_value() || option.has_null_value()) {
+         continue;
+@@ -5276,22 +5351,78 @@ absl::Status SchemaUpdaterImpl::AlterDatabase(
+   const auto& set_options = alter_database.set_options();
+   if (!set_options.options().empty()) {
+     GOOGLESQL_RETURN_IF_ERROR(ValidateAlterDatabaseOptions(set_options.options()));
++    // CloudBurrow (#2346): "After you create the root placement table,
++    // Spanner creates an internal table" (Global, local, and remote indexes):
++    // the table is created here, with the generated schema the page shows,
++    // and its rows are kept by SyncRootPlacementTable.
++    std::optional<std::string> new_root;
++    for (const ddl::SetOption& option : set_options.options()) {
++      if (option.option_name() ==
++              ddl::kAutoManagedRootPlacementTableNameOptionName &&
++          option.has_string_value() &&
++          (latest_schema_->options() == nullptr ||
++           !latest_schema_->options()
++                ->auto_managed_root_placement_table_name()
++                .has_value())) {
++        new_root = option.string_value();
++      }
++    }
++    if (new_root.has_value()) {
++      ddl::CreateTable root;
++      root.set_table_name(*new_root);
++      ddl::ColumnDefinition* location = root.add_column();
++      location->set_column_name("location");
++      location->set_type(ddl::ColumnDefinition::STRING);
++      location->set_not_null(true);
++      location->set_placement_key(true);
++      root.add_primary_key()->set_key_name("location");
++      GOOGLESQL_RETURN_IF_ERROR(CreateTable(root, dialect));
++    }
++    // CloudBurrow (#2346): an ALTER DATABASE sets the options it names and
++    // keeps the others (upstream kept only the last statement's options, so
++    // GetDatabaseDdl lost per_placement_routing_metadata once another option
++    // was set).
++    ::google::protobuf::RepeatedPtrField<ddl::SetOption> merged;
++    if (latest_schema_->options() != nullptr) {
++      merged = latest_schema_->options()->options();
++    }
++    for (const ddl::SetOption& option : set_options.options()) {
++      bool replaced = false;
++      for (int i = 0; i < merged.size(); ++i) {
++        if (merged.Get(i).option_name() == option.option_name()) {
++          if (option.has_null_value()) {
++            merged.DeleteSubrange(i, 1);
++          } else {
++            *merged.Mutable(i) = option;
++          }
++          replaced = true;
++          break;
++        }
++      }
++      if (!replaced && !option.has_null_value()) {
++        *merged.Add() = option;
++      }
++    }
+     const DatabaseOptions* database_options = latest_schema_->options();
+     if (database_options == nullptr) {
+       DatabaseOptions::Builder builder;
+       builder.set_db_name(alter_database.db_name());
+       GOOGLESQL_RETURN_IF_ERROR(
+           SetDatabaseOptions(set_options.options(), dialect, &builder));
++      builder.set_options(merged);
+       GOOGLESQL_RETURN_IF_ERROR(AddNode(builder.build()));
+     } else {
+       const ::google::protobuf::RepeatedPtrField<ddl::SetOption>& repeated_set_options =
+           set_options.options();
+       GOOGLESQL_RETURN_IF_ERROR(AlterNode<DatabaseOptions>(
+           database_options,
+-          [this, repeated_set_options,
+-           dialect](DatabaseOptions::Editor* editor) -> absl::Status {
++          [this, repeated_set_options, dialect,
++           merged](DatabaseOptions::Editor* editor) -> absl::Status {
+             // Set database options
+-            return SetDatabaseOptions(repeated_set_options, dialect, editor);
++            GOOGLESQL_RETURN_IF_ERROR(
++                SetDatabaseOptions(repeated_set_options, dialect, editor));
++            editor->set_options(merged);
++            return absl::OkStatus();
+           }));
+     }
+   }
+@@ -5463,6 +5594,9 @@ absl::Status SchemaUpdaterImpl::AlterTable(
+     }
+     return error::TableNotFound(alter_table.table_name());
+   }
++  if (IsRootPlacementTable(table)) {
++    return error::RootPlacementTableManaged(table->Name());
++  }
+ 
+   switch (alter_table.alter_type_case()) {
+     case ddl::AlterTable::kSetInterleaveClause: {
+@@ -5504,6 +5638,12 @@ absl::Status SchemaUpdaterImpl::AlterTable(
+           alter_table.add_column().existence_modifier() == ddl::IF_NOT_EXISTS) {
+         return absl::OkStatus();
+       }
++      // CloudBurrow (#2346): "You also can't add a placement key to a table
++      // after it has been created."
++      if (column_def.placement_key()) {
++        return error::PlacementKeyCannotBeAdded(table->Name(),
++                                                column_def.column_name());
++      }
+       GOOGLESQL_ASSIGN_OR_RETURN(const Column* new_column,
+                        CreateColumn(column_def, table, /*ddl_table=*/
+                                     nullptr, dialect));
+@@ -5621,6 +5761,17 @@ absl::Status SchemaUpdaterImpl::AlterTable(
+         }
+       } else {
+         const auto& column_def = alter_column.column();
++        // CloudBurrow (#2346): "You can't drop a placement key from a table.
++        // You also can't add a placement key to a table after it has been
++        // created."
++        if (column->is_placement_key() && !column_def.placement_key()) {
++          return error::PlacementKeyCannotBeDropped(table->Name(),
++                                                    column->Name());
++        }
++        if (!column->is_placement_key() && column_def.placement_key()) {
++          return error::PlacementKeyCannotBeAdded(table->Name(),
++                                                  column->Name());
++        }
+         GOOGLESQL_RETURN_IF_ERROR(AlterNode<Column>(
+             column,
+             [this, &column_def, &table,
+@@ -5636,6 +5787,11 @@ absl::Status SchemaUpdaterImpl::AlterTable(
+       if (column == nullptr) {
+         return error::ColumnNotFound(table->Name(), alter_table.drop_column());
+       }
++      // CloudBurrow (#2346): "You can't drop a placement key from a table."
++      if (column->is_placement_key()) {
++        return error::PlacementKeyCannotBeDropped(table->Name(),
++                                                  column->Name());
++      }
+       if (!column->change_streams_explicitly_tracking_column().empty()) {
+         std::vector<std::string> change_stream_names_list;
+         for (const ChangeStream* const change_stream :
+@@ -6190,6 +6346,20 @@ absl::Status SchemaUpdaterImpl::DropTable(const ddl::DropTable& drop_table) {
+     }
+     return error::TableNotFound(drop_table.table_name());
+   }
++  if (IsRootPlacementTable(table)) {
++    return error::RootPlacementTableManaged(table->Name());
++  }
++  // CloudBurrow (#2346): a placement table is dropped only once it has no
++  // rows and the version retention period has passed since they changed.
++  for (const Column* column : table->columns()) {
++    if (column->is_placement_key()) {
++      statement_context_->AddAction(
++          [table](const SchemaValidationContext* context) {
++            return VerifyPlacementTableDroppable(table, context);
++          });
++      break;
++    }
++  }
+   if (!table->change_streams_explicitly_tracking_table().empty()) {
+     absl::Span<const ChangeStream* const>
+         change_streams_explicitly_tracking_table =
+diff --git a/backend/schema/validators/database_options_validator.cc b/backend/schema/validators/database_options_validator.cc
+index b19ae59..0a96bd7 100644
+--- a/backend/schema/validators/database_options_validator.cc
++++ b/backend/schema/validators/database_options_validator.cc
+@@ -21,6 +21,7 @@
+ #include "backend/schema/ddl/operations.pb.h"
+ #include "backend/schema/updater/global_schema_names.h"
+ #include "backend/schema/updater/schema_validation_context.h"
++#include "backend/schema/verifiers/column_value_verifiers.h"
+ #include "googlesql/base/ret_check.h"
+ #include "googlesql/base/status_macros.h"
+ 
+@@ -36,6 +37,11 @@ absl::Status DatabaseOptionsValidator::Validate(
+   GOOGLESQL_RET_CHECK(!database_options->database_name_.empty());
+   GOOGLESQL_RETURN_IF_ERROR(GlobalSchemaNames::ValidateSchemaName(
+       "Database", database_options->database_name_));
++  // CloudBurrow (#2346): a new root placement table gets a row for each
++  // existing placement.
++  if (database_options->auto_managed_root_placement_table_name().has_value()) {
++    context->AddAction(SyncRootPlacementTable);
++  }
+   return absl::OkStatus();
+ }
+ 
+@@ -45,6 +51,11 @@ absl::Status DatabaseOptionsValidator::ValidateUpdate(
+     const DatabaseOptions* old_database_options,
+     SchemaValidationContext* context) {
+   GOOGLESQL_RET_CHECK_EQ(database_options->Name(), old_database_options->Name());
++  if (database_options->auto_managed_root_placement_table_name().has_value() &&
++      !old_database_options->auto_managed_root_placement_table_name()
++           .has_value()) {
++    context->AddAction(SyncRootPlacementTable);
++  }
+   return absl::OkStatus();
+ }
+ 
+diff --git a/backend/schema/validators/placement_validator.cc b/backend/schema/validators/placement_validator.cc
+index e823a29..e1af81b 100644
+--- a/backend/schema/validators/placement_validator.cc
++++ b/backend/schema/validators/placement_validator.cc
+@@ -23,6 +23,7 @@
+ #include "backend/schema/ddl/operations.pb.h"
+ #include "backend/schema/updater/global_schema_names.h"
+ #include "backend/schema/catalog/column.h"
++#include "backend/schema/catalog/database_options.h"
+ #include "backend/schema/catalog/schema.h"
+ #include "backend/schema/catalog/table.h"
+ #include "backend/schema/updater/schema_validation_context.h"
+@@ -42,6 +43,9 @@ absl::Status PlacementValidator::Validate(const Placement* placement,
+   GOOGLESQL_RET_CHECK(!placement->name_.empty());
+   GOOGLESQL_RETURN_IF_ERROR(
+       GlobalSchemaNames::ValidateSchemaName("Placement", placement->name_));
++  // CloudBurrow (#2346): the root placement table gets the new placement's
++  // row.
++  context->AddAction(SyncRootPlacementTable);
+   return absl::OkStatus();
+ }
+ 
+@@ -52,7 +56,15 @@ absl::Status PlacementValidator::ValidateUpdate(
+   // row data from the placement" (Create and manage data placements).
+   if (placement->is_deleted() && context->old_schema() != nullptr) {
+     const std::string name = old_placement->PlacementName();
++    const DatabaseOptions* options = context->old_schema()->options();
++    const std::string root =
++        options == nullptr
++            ? ""
++            : options->auto_managed_root_placement_table_name().value_or("");
+     for (const Table* table : context->old_schema()->tables()) {
++      // The root placement table's row of the placement is Spanner's, and
++      // goes with it.
++      if (!root.empty() && table->Name() == root) continue;
+       for (const Column* column : table->columns()) {
+         if (!column->is_placement_key()) continue;
+         context->AddAction(
+@@ -61,6 +73,9 @@ absl::Status PlacementValidator::ValidateUpdate(
+             });
+       }
+     }
++    // After the in-use checks, which run first and refuse the drop before
++    // anything is written.
++    context->AddAction(SyncRootPlacementTable);
+   }
+   return absl::OkStatus();
+ }
+diff --git a/backend/schema/verifiers/column_value_verifiers.cc b/backend/schema/verifiers/column_value_verifiers.cc
+index 134a868..e70ad89 100644
+--- a/backend/schema/verifiers/column_value_verifiers.cc
++++ b/backend/schema/verifiers/column_value_verifiers.cc
+@@ -20,6 +20,7 @@
+ #include <functional>
+ #include <memory>
+ #include <string>
++#include <vector>
+ 
+ #include "googlesql/public/functions/string.h"
+ #include "googlesql/public/type.pb.h"
+@@ -36,6 +37,9 @@
+ #include "backend/datamodel/types.h"
+ #include "backend/datamodel/value.h"
+ #include "backend/schema/catalog/column.h"
++#include "backend/schema/catalog/database_options.h"
++#include "backend/schema/catalog/placement.h"
++#include "backend/schema/catalog/schema.h"
+ #include "backend/schema/catalog/table.h"
+ #include "backend/schema/updater/schema_validation_context.h"
+ #include "backend/storage/in_memory_storage.h"
+@@ -269,6 +273,80 @@ absl::Status VerifyPlacementNotInUse(const Table* table, const Column* column,
+       });
+ }
+ 
++absl::Status SyncRootPlacementTable(const SchemaValidationContext* context) {
++  const Schema* schema = context->validated_new_schema();
++  if (schema == nullptr || schema->options() == nullptr ||
++      !schema->options()->auto_managed_root_placement_table_name().has_value()) {
++    return absl::OkStatus();
++  }
++  const Table* root = schema->FindTableCaseSensitive(
++      *schema->options()->auto_managed_root_placement_table_name());
++  if (root == nullptr || root->primary_key().size() != 1) {
++    return absl::OkStatus();
++  }
++  const Column* location = root->primary_key()[0]->column();
++  // INFORMATION_SCHEMA.PLACEMENTS lists the default placement once a
++  // database has placements of its own (patch 0005), so the root table does
++  // too.
++  absl::flat_hash_set<std::string> want;
++  for (const Placement* placement : schema->placements()) {
++    want.insert(placement->PlacementName());
++  }
++  if (!want.empty()) {
++    want.insert("default");
++  }
++  std::unique_ptr<StorageIterator> itr;
++  GOOGLESQL_RETURN_IF_ERROR(context->storage()->Read(
++      context->pending_commit_timestamp(), root->id(), KeyRange::All(),
++      {location->id()}, &itr));
++  absl::flat_hash_set<std::string> have;
++  std::vector<Key> stale;
++  while (itr->Next()) {
++    const googlesql::Value& value = itr->ColumnValue(0);
++    if (!value.is_valid() || value.is_null() || !value.type()->IsString()) {
++      continue;
++    }
++    if (want.contains(value.string_value())) {
++      have.insert(value.string_value());
++    } else {
++      stale.push_back(itr->Key());
++    }
++  }
++  for (const Key& key : stale) {
++    GOOGLESQL_RETURN_IF_ERROR(context->storage()->Delete(
++        context->pending_commit_timestamp(), root->id(),
++        KeyRange::Point(key).ToClosedOpen()));
++  }
++  for (const std::string& name : want) {
++    if (have.contains(name)) continue;
++    googlesql::Value value = googlesql::Value::String(name);
++    GOOGLESQL_RETURN_IF_ERROR(context->storage()->Write(
++        context->pending_commit_timestamp(), root->id(),
++        Key(std::vector<googlesql::Value>{value}), {location->id()},
++        {value}));
++  }
++  return absl::OkStatus();
++}
++
++absl::Status VerifyPlacementTableDroppable(
++    const Table* table, const SchemaValidationContext* context) {
++  std::unique_ptr<StorageIterator> itr;
++  GOOGLESQL_RETURN_IF_ERROR(context->storage()->Read(
++      context->pending_commit_timestamp(), table->id(), KeyRange::All(), {},
++      &itr));
++  if (itr->Next()) {
++    return error::PlacementTableNotEmpty(table->Name());
++  }
++  const absl::Duration retention = context->storage()->VersionRetentionPeriod();
++  const absl::Time latest = context->storage()->LatestWrite(table->id());
++  if (latest != absl::InfinitePast() &&
++      context->pending_commit_timestamp() < latest + retention) {
++    return error::PlacementTableWithinRetention(table->Name(), retention,
++                                                latest + retention);
++  }
++  return absl::OkStatus();
++}
++
+ absl::Status VerifyColumnLength(const Table* table, const Column* column,
+                                 int64_t new_max_length,
+                                 const SchemaValidationContext* context) {
+diff --git a/backend/schema/verifiers/column_value_verifiers.h b/backend/schema/verifiers/column_value_verifiers.h
+index 12eeabe..c35b402 100644
+--- a/backend/schema/verifiers/column_value_verifiers.h
++++ b/backend/schema/verifiers/column_value_verifiers.h
+@@ -17,6 +17,8 @@
+ #ifndef THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_SCHEMA_UPDATER_VERIFIERS_COLUMN_NULLNESS_VERIFIER_H_
+ #define THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_SCHEMA_UPDATER_VERIFIERS_COLUMN_NULLNESS_VERIFIER_H_
+ 
++#include <string>
++
+ #include "backend/schema/catalog/column.h"
+ #include "backend/schema/catalog/table.h"
+ #include "backend/schema/updater/schema_validation_context.h"
+@@ -62,6 +64,19 @@ absl::Status VerifyPlacementNotInUse(const Table* table, const Column* column,
+                                      const std::string& placement_name,
+                                      const SchemaValidationContext* context);
+ 
++// CloudBurrow (#2346): keeps the automatically-managed root placement table's
++// rows, one for each placement INFORMATION_SCHEMA.PLACEMENTS lists, as of the
++// new schema ("Spanner creates an internal table and automatically inserts
++// and deletes rows when you create or drop placement"). A no-op for a
++// database without one.
++absl::Status SyncRootPlacementTable(const SchemaValidationContext* context);
++
++// CloudBurrow (#2346): refuses to drop placement table `table` while it has
++// rows, or until the database's version retention period has passed since
++// its rows last changed.
++absl::Status VerifyPlacementTableDroppable(
++    const Table* table, const SchemaValidationContext* context);
++
+ }  // namespace backend
+ }  // namespace emulator
+ }  // namespace spanner
+diff --git a/backend/storage/in_memory_storage.cc b/backend/storage/in_memory_storage.cc
+index 96bec5e..e71a8b4 100644
+--- a/backend/storage/in_memory_storage.cc
++++ b/backend/storage/in_memory_storage.cc
+@@ -265,6 +265,28 @@ absl::Status InMemoryStorage::Delete(absl::Time timestamp,
+   return absl::OkStatus();
+ }
+ 
++absl::Time InMemoryStorage::LatestWrite(const TableID& table_id) const {
++  absl::MutexLock lock(mu_);
++  absl::Time latest = absl::InfinitePast();
++  auto table_itr = tables_.find(table_id);
++  if (table_itr == tables_.end()) {
++    return latest;
++  }
++  for (const auto& [key, row] : table_itr->second) {
++    for (const auto& [column_id, cell] : row) {
++      if (!cell.empty() && cell.rbegin()->first > latest) {
++        latest = cell.rbegin()->first;
++      }
++    }
++  }
++  return latest;
++}
++
++absl::Duration InMemoryStorage::VersionRetentionPeriod() const {
++  absl::MutexLock lock(version_retention_period_mu_);
++  return version_retention_period_;
++}
++
+ void InMemoryStorage::SetVersionRetentionPeriod(
+     const absl::Duration version_retention_period) {
+   absl::MutexLock lock(version_retention_period_mu_);
+diff --git a/backend/storage/in_memory_storage.h b/backend/storage/in_memory_storage.h
+index e41103f..0385994 100644
+--- a/backend/storage/in_memory_storage.h
++++ b/backend/storage/in_memory_storage.h
+@@ -65,6 +65,12 @@ class InMemoryStorage : public Storage {
+   void SetVersionRetentionPeriod(
+       absl::Duration version_retention_period) override;
+ 
++  absl::Time LatestWrite(const TableID& table_id) const override
++      ABSL_LOCKS_EXCLUDED(mu_);
++
++  absl::Duration VersionRetentionPeriod() const override
++      ABSL_LOCKS_EXCLUDED(version_retention_period_mu_);
++
+   void CleanUpDeletedTables(absl::Time timestamp) override
+       ABSL_LOCKS_EXCLUDED(mu_);
+ 
+diff --git a/backend/storage/storage.h b/backend/storage/storage.h
+index a8e0e08..bc4b13f 100644
+--- a/backend/storage/storage.h
++++ b/backend/storage/storage.h
+@@ -74,6 +74,18 @@ class Storage {
+   virtual absl::Status Delete(absl::Time timestamp, const TableID& table_id,
+                               const KeyRange& key_range) = 0;
+ 
++  // CloudBurrow (#2346): the latest timestamp at which any row of table_id
++  // was written or deleted, absl::InfinitePast() if none was.
++  virtual absl::Time LatestWrite(const TableID& table_id) const {
++    return absl::InfinitePast();
++  }
++
++  // CloudBurrow (#2346): the version retention period SetVersionRetentionPeriod
++  // last set.
++  virtual absl::Duration VersionRetentionPeriod() const {
++    return absl::Hours(1);
++  }
++
+   // Sets the version retention period from the database options.
+   // This is used to determine when to delete expired data from storage.
+   virtual void SetVersionRetentionPeriod(
+diff --git a/common/errors.cc b/common/errors.cc
+index 9be2fcf..179aaa0 100644
+--- a/common/errors.cc
++++ b/common/errors.cc
+@@ -2303,6 +2303,125 @@ absl::Status PerPlacementRoutingMetadataWithPlacements() {
+       "placements are created.");
+ }
+ 
++// CloudBurrow (#2346): the automatically-managed root placement table
++// ("To use remote indexes with geo-partitioning, create the root placement
++// table by setting the auto_managed_root_placement_table_name option in the
++// ALTER DATABASE DDL statement", Global, local, and remote indexes, re-read
++// 2026-12-02). UNVERIFIED (2026-12-02): Google documents the option and the
++// rules below, not the codes or messages of their refusals.
++absl::Status RootPlacementTableNameInvalid(absl::string_view name) {
++  return absl::Status(
++      absl::StatusCode::kInvalidArgument,
++      absl::Substitute("auto_managed_root_placement_table_name must name a "
++                       "table in the default schema; got '$0'.",
++                       name));
++}
++
++absl::Status RootPlacementTableNameAlreadySet(absl::string_view current) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("auto_managed_root_placement_table_name is already set "
++                       "to $0 and can't be changed or cleared.",
++                       current));
++}
++
++// "Spanner creates an internal table and automatically inserts and deletes
++// rows when you create or drop placement."
++absl::Status RootPlacementTableManaged(absl::string_view table_name) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Table $0 is the automatically-managed root placement "
++                       "table: Spanner maintains it, and it can't be changed, "
++                       "dropped or written.",
++                       table_name));
++}
++
++// "Using geo-partitioning, you can only interleave a remote index under the
++// automatically-managed root placement table."
++absl::Status RemoteIndexNotUnderRootPlacementTable(
++    absl::string_view index_name, absl::string_view indexed_table,
++    absl::string_view parent_table) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Cannot interleave index $0 of placement table $1 "
++                       "within table $2: a remote index on a placement table "
++                       "can only be interleaved in the automatically-managed "
++                       "root placement table.",
++                       index_name, indexed_table, parent_table));
++}
++
++// "They only support indexing columns in the placement table, and not in any
++// columns in the interleaved child tables."
++absl::Status RemoteIndexOnNonPlacementTable(absl::string_view index_name,
++                                            absl::string_view indexed_table,
++                                            absl::string_view root_table) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Cannot interleave index $0 of table $1 within the root "
++                       "placement table $2: remote indexes only index tables "
++                       "with a placement key, not tables interleaved in "
++                       "them.",
++                       index_name, indexed_table, root_table));
++}
++
++// "You can't drop a placement key from a table. You also can't add a
++// placement key to a table after it has been created." (Create and manage
++// data placements, re-read 2026-12-02). UNVERIFIED (2026-12-02): the codes and
++// messages.
++absl::Status PlacementKeyCannotBeAdded(absl::string_view table_name,
++                                       absl::string_view column_name) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Cannot add placement key $1 to table $0: a placement "
++                       "key can't be added to a table after it has been "
++                       "created.",
++                       table_name, column_name));
++}
++
++absl::Status PlacementKeyCannotBeDropped(absl::string_view table_name,
++                                         absl::string_view column_name) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Cannot drop placement key $1 from table $0: a "
++                       "placement key can't be dropped from a table.",
++                       table_name, column_name));
++}
++
++// "Before you delete a table with a placement key, you must first: Delete all
++// rows in the placement table. Wait for the database's
++// version_retention_period to pass." (Create and manage data placements,
++// re-read 2026-12-02). UNVERIFIED (2026-12-02): the codes and messages.
++absl::Status PlacementTableNotEmpty(absl::string_view table_name) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Cannot drop placement table $0: delete all of its rows "
++                       "first.",
++                       table_name));
++}
++
++absl::Status PlacementTableWithinRetention(absl::string_view table_name,
++                                           absl::Duration retention,
++                                           absl::Time until) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Cannot drop placement table $0 until the database's "
++                       "version_retention_period ($1) has passed since its "
++                       "rows were last changed, at $2.",
++                       table_name, absl::FormatDuration(retention),
++                       absl::FormatTime(absl::RFC3339_full, until,
++                                        absl::UTCTimeZone())));
++}
++
++absl::Status RemoteIndexNotLedByPlacementKey(absl::string_view index_name,
++                                             absl::string_view column_name) {
++  return absl::Status(
++      absl::StatusCode::kFailedPrecondition,
++      absl::Substitute("Index $0 is interleaved in the root placement table, "
++                       "so its first key column must be the placement key "
++                       "column $1.",
++                       index_name, column_name));
++}
++
+ absl::Status ModelNotFound(absl::string_view model_name) {
+   return absl::Status(absl::StatusCode::kNotFound,
+                       absl::StrCat("Model `", model_name, "` not found."));
+diff --git a/common/errors.h b/common/errors.h
+index 339917a..87d013d 100644
+--- a/common/errors.h
++++ b/common/errors.h
+@@ -519,6 +519,26 @@ absl::Status PlacementNotFound(absl::string_view placement_name);
+ absl::Status PlacementInUse(absl::string_view placement_name,
+                             absl::string_view table_name);
+ absl::Status PerPlacementRoutingMetadataWithPlacements();
++// CloudBurrow (#2346): the automatically-managed root placement table.
++absl::Status RootPlacementTableNameInvalid(absl::string_view name);
++absl::Status RootPlacementTableNameAlreadySet(absl::string_view current);
++absl::Status RootPlacementTableManaged(absl::string_view table_name);
++absl::Status RemoteIndexNotUnderRootPlacementTable(
++    absl::string_view index_name, absl::string_view indexed_table,
++    absl::string_view parent_table);
++absl::Status RemoteIndexOnNonPlacementTable(absl::string_view index_name,
++                                            absl::string_view indexed_table,
++                                            absl::string_view root_table);
++absl::Status RemoteIndexNotLedByPlacementKey(absl::string_view index_name,
++                                             absl::string_view column_name);
++absl::Status PlacementKeyCannotBeAdded(absl::string_view table_name,
++                                       absl::string_view column_name);
++absl::Status PlacementKeyCannotBeDropped(absl::string_view table_name,
++                                         absl::string_view column_name);
++absl::Status PlacementTableNotEmpty(absl::string_view table_name);
++absl::Status PlacementTableWithinRetention(absl::string_view table_name,
++                                           absl::Duration retention,
++                                           absl::Time until);
+ absl::Status ModelNotFound(absl::string_view model_name);
+ absl::Status TableValuedFunctionNotFound(absl::string_view tvf_name);
+ absl::Status SequenceNotFound(absl::string_view sequence_name);
+diff --git a/third_party/spanner_pg/ddl/translation_utils.cc b/third_party/spanner_pg/ddl/translation_utils.cc
+index c6ca72e..dae0304 100644
+--- a/third_party/spanner_pg/ddl/translation_utils.cc
++++ b/third_party/spanner_pg/ddl/translation_utils.cc
+@@ -150,6 +150,13 @@ static std::vector<PGAlterOption> GetOptionList() {
+       PGAlterOption(
+           PostgreSQLConstants::kSpangresColumnarPolicyOptionName, T_String,
+           PostgreSQLConstants::kInternalColumnarPolicyOptionName, T_String),
++      PGAlterOption(
++          PostgreSQLConstants::
++              kSpangresAutoManagedRootPlacementTableNameOptionName,
++          T_String,
++          PostgreSQLConstants::
++              kInternalAutoManagedRootPlacementTableNameOptionName,
++          T_String),
+   };
+ 
+   return options;
+diff --git a/third_party/spanner_pg/ddl/translation_utils.h b/third_party/spanner_pg/ddl/translation_utils.h
+index 09fc598..5bd38d5 100644
+--- a/third_party/spanner_pg/ddl/translation_utils.h
++++ b/third_party/spanner_pg/ddl/translation_utils.h
+@@ -221,6 +221,16 @@ struct PostgreSQLConstants {
+       "spanner.columnar_policy";
+   static constexpr absl::string_view kInternalColumnarPolicyOptionName =
+       "columnar_policy";
++
++  // CloudBurrow (#2346): "ALTER DATABASE DATABASE_NAME SET
++  // spanner.auto_managed_root_placement_table_name='TABLE_NAME'" (Global,
++  // local, and remote indexes).
++  static constexpr absl::string_view
++      kSpangresAutoManagedRootPlacementTableNameOptionName =
++          "spanner.auto_managed_root_placement_table_name";
++  static constexpr absl::string_view
++      kInternalAutoManagedRootPlacementTableNameOptionName =
++          "auto_managed_root_placement_table_name";
+ };
+ 
+ class PGAlterOption {

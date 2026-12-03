@@ -384,6 +384,12 @@ func (s *Instances) checkNewPartition(ctx context.Context, req *instancepb.Creat
 	if err != nil {
 		return err
 	}
+	// "You can't enable asymmetric read-only autoscaling on non-default
+	// instance partitions" (round 3; UpdateInstancePartition refuses it too,
+	// configs.go).
+	if len(in.GetAutoscalingConfig().GetAsymmetricAutoscalingOptions()) > 0 {
+		return status.Errorf(codes.InvalidArgument, "Invalid %s request: asymmetric autoscaling can't be enabled on instance partitions.", method)
+	}
 	if in.GetAutoscalingConfig() == nil {
 		if pu := partitionUnits(in); pu < minPartitionUnits || pu%1000 != 0 {
 			return status.Errorf(codes.InvalidArgument, "Invalid %s request: an instance partition's compute capacity must be at least one node (1000 processing units), in multiples of 1000; got %d processing units.", method, pu)

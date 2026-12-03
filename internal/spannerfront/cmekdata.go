@@ -171,6 +171,9 @@ func (d cacheData) Read(ctx context.Context, req *spannerpb.ReadRequest) (*spann
 	rs, err := d.s.data.Read(ctx, req)
 	if err == nil {
 		e.rows, e.bytes = rowsBytes(rs.GetRows(), rs.GetMetadata())
+		// a read-write transaction its inline begin began, for the placement
+		// table rules (placementdml2346.go)
+		d.s.noteReadBegin(req.GetTransaction(), rs.GetMetadata().GetTransaction())
 	}
 	d.s.doneRead(req, e, t, start, rs.GetMetadata().GetTransaction(), err, 0)
 	return rs, err
@@ -290,6 +293,11 @@ func (d cacheData) streamingRead(ctx context.Context, req *spannerpb.ReadRequest
 			}
 			if first {
 				tx = m.GetMetadata().GetTransaction()
+				if req.GetTransaction().GetBegin().GetReadWrite() != nil {
+					// a read-write transaction its inline begin began, for the
+					// placement table rules (placementdml2346.go)
+					d.s.noteReadBegin(req.GetTransaction(), tx)
+				}
 			}
 			count.add(m)
 			sent := time.Now()

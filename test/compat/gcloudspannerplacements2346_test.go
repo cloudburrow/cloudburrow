@@ -159,3 +159,117 @@ resource "google_spanner_database" "d" {
 		t.Error("the partition is still there after destroy")
 	}
 }
+
+// TestGcloudSpannerRootPlacementTable2346 (#2346, round 3), in the
+// emulators shard: the automatically-managed root placement table and a
+// remote index through gcloud over Spanner's REST API ("Global, local, and
+// remote indexes", re-read 2026-12-02): `ddl update` sets
+// auto_managed_root_placement_table_name and creates Google's remote index
+// in it, `ddl describe` prints the option and the index but not the table,
+// `execute-sql` reads the table's rows (one for each placement), and `ddl
+// update` refuses to drop it or to add a placement key to a table.
+//
+// covers: google.spanner.admin.database.v1.DatabaseAdmin/UpdateDatabaseDdl, google.spanner.admin.database.v1.DatabaseAdmin/GetDatabaseDdl, google.spanner.v1.Spanner/ExecuteSql
+func TestGcloudSpannerRootPlacementTable2346(t *testing.T) {
+	f := newSpannerAdmin(t, "gc-root2346", "gcroot2346") // skips without CLOUDBURROW_TEST_SPANNER
+	New(t).Endpoint(EnvSpannerREST)
+	spannerEnterprisePlus(t, f.ctx, f.inst, f.instance)
+	gc := gcloudAdminSession(t, f.project, "spanner")
+	gcloud := gcloudBinary(t)
+	gdir := t.TempDir()
+	name := gcloudSetup(t, os.Getenv(EnvCLI), gdir)
+	gcFails := func(args ...string) (string, bool) {
+		cmd := exec.Command(gcloud, append(args, "--project", f.project, "--quiet")...)
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name)
+		b, err := cmd.CombinedOutput()
+		return string(b), err != nil
+	}
+	inst := strings.TrimPrefix(f.instance, "projects/"+f.project+"/instances/")
+	db := f.database[strings.LastIndex(f.database, "/")+1:]
+
+	gc("spanner", "instance-partitions", "create", "eur3-part", "--instance="+inst, "--config=eur3", "--nodes=1", "--description=Europe")
+	gc("spanner", "databases", "ddl", "update", db, "--instance="+inst,
+		`--ddl=CREATE PLACEMENT europeplacement OPTIONS (instance_partition="eur3-part");`+
+			"ALTER DATABASE `"+db+"` SET OPTIONS (auto_managed_root_placement_table_name='root_placement_table');"+
+			"CREATE TABLE customer (customerId INT64 NOT NULL, email STRING(MAX), location STRING(MAX) NOT NULL PLACEMENT KEY) PRIMARY KEY (customerId);"+
+			"CREATE INDEX idx_customer_email_remote ON customer(location, email), INTERLEAVE IN root_placement_table")
+	desc := gc("spanner", "databases", "ddl", "describe", db, "--instance="+inst)
+	if !strings.Contains(desc, "auto_managed_root_placement_table_name = 'root_placement_table'") || !strings.Contains(desc, "INTERLEAVE IN root_placement_table") ||
+		strings.Contains(desc, "CREATE TABLE root_placement_table") {
+		t.Errorf("ddl describe:\n%s", desc)
+	}
+	if out := gc("spanner", "databases", "execute-sql", db, "--instance="+inst, "--sql=SELECT location FROM root_placement_table ORDER BY location"); !strings.Contains(out, "default") || !strings.Contains(out, "europeplacement") {
+		t.Errorf("execute-sql on the root placement table:\n%s", out)
+	}
+	if out, failed := gcFails("spanner", "databases", "ddl", "update", db, "--instance="+inst, "--ddl=DROP TABLE root_placement_table"); !failed || !strings.Contains(out, "root placement table") {
+		t.Errorf("DROP TABLE root_placement_table through gcloud = failed %v:\n%s", failed, out)
+	}
+	if out, failed := gcFails("spanner", "databases", "ddl", "update", db, "--instance="+inst,
+		"--ddl=ALTER TABLE Items ADD COLUMN Location STRING(MAX) NOT NULL PLACEMENT KEY"); !failed || !strings.Contains(out, "placement key") {
+		t.Errorf("ADD COLUMN ... PLACEMENT KEY through gcloud = failed %v:\n%s", failed, out)
+	}
+	got, err := f.db.GetDatabaseDdl(f.ctx, &databasepb.GetDatabaseDdlRequest{Database: f.database})
+	if err != nil || !strings.Contains(strings.Join(got.GetStatements(), "\n"), "idx_customer_email_remote") {
+		t.Errorf("the official client's GetDatabaseDdl = %v, %v", got.GetStatements(), err)
+	}
+}
+
+// TestTerraformSpannerRootPlacementTable2346 (#2346, round 3), in the
+// emulators shard: through `cloudburrow terraform` with the official
+// hashicorp/google provider, a google_spanner_database whose ddl sets
+// auto_managed_root_placement_table_name and creates a remote index in the
+// root placement table applies; the official admin client reads the option
+// and the index back, the plan is clean, and destroy removes it.
+//
+// covers: google.spanner.admin.database.v1.DatabaseAdmin/UpdateDatabaseDdl, google.spanner.admin.database.v1.DatabaseAdmin/GetDatabaseDdl
+func TestTerraformSpannerRootPlacementTable2346(t *testing.T) {
+	h := New(t)
+	h.Endpoint(EnvSpannerREST)                                // skips without the Spanner REST front
+	f := newSpannerAdmin(t, "tf-root-fixture", "fixroot2346") // the clients
+	m := newTFModule(t)
+	const id, db = "tf-root2346", "tfrootdb"
+	project := "projects/" + h.Project()
+	m.write(fmt.Sprintf(`
+resource "google_spanner_instance" "i" {
+  project      = %[1]q
+  name         = %[2]q
+  config       = "emulator-config"
+  display_name = "Root placements"
+  num_nodes    = 1
+  edition      = "ENTERPRISE_PLUS"
+}
+resource "google_spanner_instance_partition" "p" {
+  project      = google_spanner_instance.i.project
+  instance     = google_spanner_instance.i.name
+  name         = "tf-part"
+  config       = "projects/%[1]s/instanceConfigs/nam3"
+  display_name = "Placements partition"
+  node_count   = 1
+}
+resource "google_spanner_database" "d" {
+  project             = google_spanner_instance.i.project
+  instance            = google_spanner_instance.i.name
+  name                = %[3]q
+  deletion_protection = false
+  ddl = [
+    "CREATE PLACEMENT usplacement OPTIONS (instance_partition=\"tf-part\")",
+    "ALTER DATABASE %[3]s SET OPTIONS (auto_managed_root_placement_table_name='root_placement_table')",
+    "CREATE TABLE customer (customerId INT64 NOT NULL, email STRING(MAX), location STRING(MAX) NOT NULL PLACEMENT KEY) PRIMARY KEY (customerId)",
+    "CREATE INDEX idx_customer_email_remote ON customer(location, email), INTERLEAVE IN root_placement_table",
+  ]
+  depends_on = [google_spanner_instance_partition.p]
+}
+`, h.Project(), id, db))
+	m.must("init", "-input=false", "-no-color")
+	m.apply()
+	got, err := f.db.GetDatabaseDdl(f.ctx, &databasepb.GetDatabaseDdlRequest{Database: project + "/instances/" + id + "/databases/" + db})
+	if all := strings.Join(got.GetStatements(), "\n"); err != nil || !strings.Contains(all, "auto_managed_root_placement_table_name = 'root_placement_table'") ||
+		!strings.Contains(all, "INTERLEAVE IN root_placement_table") {
+		t.Errorf("the database's DDL = %v, %v; want the root placement table option and the remote index", got.GetStatements(), err)
+	}
+	m.planClean()
+	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
+	if _, err := f.db.GetDatabase(f.ctx, &databasepb.GetDatabaseRequest{Name: project + "/instances/" + id + "/databases/" + db}); err == nil {
+		t.Error("the database is still there after destroy")
+	}
+}

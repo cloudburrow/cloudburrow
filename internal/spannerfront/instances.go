@@ -207,7 +207,8 @@ func (s *Instances) Claims(r *http.Request) bool {
 			m == "Read" || m == "StreamingRead" || m == "BeginTransaction" || m == "Commit" || m == "Rollback") {
 			// For the query mode (querymode.go), the optimizer hints
 			// (sysstatsdata2388.go) and the placement table rules
-			// (placementdml2346.go).
+			// (placementdml2346.go): Read and StreamingRead for their
+			// inline begin too.
 			return true
 		}
 		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "CreateSession" || m == "BatchCreateSessions") {
