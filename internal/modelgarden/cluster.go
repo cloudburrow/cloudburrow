@@ -55,6 +55,8 @@ type Workload struct {
 	// Bare leaves out CloudBurrow's ownership labels (a GKE deployment's
 	// manifests, which are the user's).
 	Bare bool
+	// GPUs is the nvidia.com/gpu the container requests (#2209 round 8).
+	GPUs int
 }
 
 // Observation is a workload's state, read from its pod.
@@ -234,8 +236,19 @@ func (c *KubeCluster) Manifests(w Workload) (deployment, service []byte) {
 	if len(w.Command) > 0 {
 		container["command"] = w.Command
 	}
+	if w.GPUs > 0 {
+		container["resources"] = gpuResources(w.GPUs)
+	}
 	if w.Args == nil {
 		delete(container, "args")
+	}
+	podSpec := map[string]any{
+		"automountServiceAccountToken": false, "enableServiceLinks": false,
+		"containers": []map[string]any{container},
+		"volumes":    volumes,
+	}
+	if w.GPUs > 0 {
+		podSpec["tolerations"] = gpuTolerations()
 	}
 	d := map[string]any{
 		"apiVersion": "apps/v1", "kind": "Deployment",
@@ -245,11 +258,7 @@ func (c *KubeCluster) Manifests(w Workload) (deployment, service []byte) {
 			"selector": map[string]any{"matchLabels": selector},
 			"template": map[string]any{
 				"metadata": map[string]any{"labels": labels},
-				"spec": map[string]any{
-					"automountServiceAccountToken": false, "enableServiceLinks": false,
-					"containers": []map[string]any{container},
-					"volumes":    volumes,
-				},
+				"spec":     podSpec,
 			},
 		},
 	}
@@ -403,6 +412,9 @@ func (c *KubeCluster) observePod(ctx context.Context, name, node, phase string, 
 	if len(cs) == 0 {
 		for _, cd := range conds {
 			if cd.Type == "PodScheduled" && cd.Status == "False" {
+				if strings.Contains(cd.Message, "Insufficient "+gpuResource) {
+					return Observation{Phase: PhasePending, Message: "Waiting for a free NVIDIA GPU: the cluster's are in use by other deployments (" + cd.Message + ")"}
+				}
 				return Observation{Phase: PhasePending, Message: "Waiting for the cluster to schedule the serving pod: " + cd.Message}
 			}
 		}

@@ -258,9 +258,14 @@ func podConfigAnnotation(tmpl podTemplate) string {
 		ExecutionEnvironment: tmpl.GetExecutionEnvironment()}
 	if rt, ok := tmpl.(*runpb.RevisionTemplate); ok {
 		rec.SessionAffinity = rt.GetSessionAffinity()
+		rec.GpuZonalRedundancyDisabled = rt.GpuZonalRedundancyDisabled
 	}
+	// A GPU template's type (#2209 round 8), which picks no node here and so
+	// is in no Knative field.
+	rec.NodeSelector = tmpl.GetNodeSelector()
 	set := rec.ServiceAccount != "" || len(rec.Volumes) > 0 || rec.VpcAccess != nil || rec.EncryptionKey != "" ||
-		rec.ExecutionEnvironment != runpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_UNSPECIFIED || rec.SessionAffinity
+		rec.ExecutionEnvironment != runpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_UNSPECIFIED || rec.SessionAffinity ||
+		rec.NodeSelector != nil || rec.GpuZonalRedundancyDisabled != nil
 	for _, c := range tmpl.GetContainers() {
 		rec.Containers = append(rec.Containers, &runpb.Container{VolumeMounts: c.GetVolumeMounts()})
 		set = set || len(c.GetVolumeMounts()) > 0
@@ -288,6 +293,8 @@ func readPodConfig(ann map[string]string, into *runpb.RevisionTemplate) {
 	into.EncryptionKey = rec.GetEncryptionKey()
 	into.ExecutionEnvironment = rec.GetExecutionEnvironment()
 	into.SessionAffinity = rec.GetSessionAffinity()
+	into.NodeSelector = rec.GetNodeSelector()
+	into.GpuZonalRedundancyDisabled = rec.GpuZonalRedundancyDisabled
 	for i, c := range rec.GetContainers() {
 		if i < len(into.Containers) {
 			into.Containers[i].VolumeMounts = c.GetVolumeMounts()

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
@@ -216,7 +217,12 @@ func (s *Server) acceleratorChoices() map[string]any {
 	if def == "" {
 		def = "none"
 	}
+	// The cluster's NVIDIA GPUs (#2209 round 8), on a GPU compute host.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	g := s.garden.ClusterGPUs(ctx)
 	return map[string]any{"metal": ok, "metalNote": why, "device": device, "default": def,
 		"metalType": modelgarden.MetalAcceleratorType, "metalLabel": modelgarden.MetalLabel,
-		"metalMachine": modelgarden.MetalMachineType, "cpuMachine": modelgarden.CPUMachineType}
+		"metalMachine": modelgarden.MetalMachineType, "cpuMachine": modelgarden.CPUMachineType,
+		"cuda": g.Count > 0, "cudaDevice": g.Name, "cudaCount": g.Count, "cudaMachine": modelgarden.CUDAMachineType}
 }

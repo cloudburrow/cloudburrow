@@ -268,6 +268,49 @@ the page follows the move's progress (`<state>/<instance>/move.json`) across the
 the move runs in a process of its own (`cloudburrow cloud move`), so closing the page does not
 stop it.
 
+## 5. Use the VM's GPU
+
+On a GPU VM (the **GPU** size), the instance's cluster schedules the VM's NVIDIA GPUs, and
+Model Garden and Cloud Run run on them (#2209 round 8):
+
+- **The node.** `up` asks the compute host's Docker whether NVIDIA's runtime is its default (the
+  GPU presets make it so) and lists the GPUs with `nvidia-smi`. It then creates the kind node
+  with NVIDIA's device mount (`/dev/null` at `/var/run/nvidia-container-devices/all`, NVIDIA's
+  [nvkind](https://github.com/NVIDIA/nvkind) recipe), and once the node is Ready installs the
+  NVIDIA Container Toolkit `1.20.2` inside it (the same pin and key as the VM's), makes NVIDIA's
+  runtime containerd's default, labels the node (`cloudburrow.dev/gpu=NVIDIA-L4`,
+  `cloudburrow.dev/gpu-compute-capability`) and starts NVIDIA's device plugin `v0.20.2`, which
+  advertises the GPUs as `nvidia.com/gpu`. It prints `cluster gpus: 1 × NVIDIA L4 schedulable as
+  nvidia.com/gpu`. A failure is a warning, not fatal: the instance runs, its GPU workloads on CPU.
+  A move onto a GPU VM gives the carried node the mount (`cloudburrow cloud move`).
+- **Model Garden.** A deploy with an NVIDIA accelerator type, or with no machine spec (Model
+  Garden's default is an L4), runs on the cluster's GPU: vLLM and llama.cpp from their CUDA
+  builds (vLLM tensor-parallel over the GPUs asked for), Text Embeddings Inference from the
+  build for the GPU's compute capability (TEI publishes CUDA builds for amd64 only). The
+  endpoint's deployed model names the GPU (`NVIDIA L4 (CUDA)`). What cannot run there is served on
+  CPU with the reason on the deployed model: more GPUs than the cluster has, the Python runtimes
+  (Hugging Face's PyTorch container, ONNX Runtime, mlx-lm), a model downloaded to the host and
+  served by Docker, or a GPU gone by the time the deployment starts. A pod waiting for a GPU
+  another deployment holds says *Waiting for a free NVIDIA GPU*. The console's deploy form offers
+  *NVIDIA GPU in the cluster* as the Accelerator type.
+- **Cloud Run.** A service, job or worker pool with `nodeSelector.accelerator` (`nvidia-l4` or
+  `nvidia-rtx-pro-6000`) and an `nvidia.com/gpu` limit runs with the GPU (`gcloud run deploy
+  --gpu 1 --gpu-type nvidia-l4 --no-cpu-throttling` too), under Cloud Run's rules: one GPU on one
+  container, at least 4 CPU and 16 GiB with an L4 (20 CPU and 80 GiB with an RTX PRO 6000), CPU
+  always allocated. A template that breaks one is refused `INVALID_ARGUMENT`; on an instance
+  whose cluster has no GPU the selector is refused `UNIMPLEMENTED`, naming `cloud create --size
+  gpu`. Google documents no error text for these, so the messages are CloudBurrow's
+  (UNVERIFIED, re-read 2026-12-02). The GPU type selects no node: every GPU of the cluster is the VM's,
+  whatever its model (Azure's GPU size has an NVIDIA T4).
+- **The console.** Instance > Compute has a *GPUs in the cluster* row: the GPUs, or why they are
+  not available.
+
+UNVERIFIED (re-read 2026-12-02): no NVIDIA GPU is available here, so the toolkit inside the node, the
+device plugin and the CUDA images have not run on a real GPU. The tests check each step's commands
+and manifests, and a node advertising a GPU the way the device plugin does
+([How it is tested](#how-it-is-tested)). Row 18 of [Test it on your account](#test-it-on-your-account)
+is the first real run.
+
 ## What it costs
 
 You pay your cloud, at its on-demand prices, for:
@@ -472,6 +515,16 @@ never reach a real endpoint:
   Azure VM. `TestByocWalkThroughOnTheAzureVM` scales,
   stops and starts the Azure VM the instance runs on, and checks that it cannot be deleted, with
   the WCAG and keyboard subtests, then moves back and deletes both VMs.
+- **GPUs** (round 8): `internal/cluster`'s `TestDetectGPUs2209`, `TestSetupGPU2209` and its
+  failures check the detection, the node's mount, the toolkit script, the labels and the device
+  plugin against a scripted Docker and kubectl; `internal/remotecompute`'s
+  `TestCarryGivesANodeTheTargetsGPUs2209` a move's mount; `internal/modelgarden`'s
+  `TestDeployOnTheClustersNVIDIAGPU2209` and `TestCPUWhenTheGPUCannotServe2209` the CUDA
+  images, arguments, GPU requests and every fallback to CPU; `internal/adapter/run`'s
+  `TestRunGPURules2209` Cloud Run's rules. On the stand-in, whose node advertises a GPU the way
+  Kubernetes documents for an extended resource, `TestRemoteComputeServesACloudRunGPUService2209`
+  (compat) deploys and invokes a GPU service and checks its pod's `nvidia.com/gpu`, and
+  `TestRemoteComputeConsoleGPUs2209` (browser) the Compute card's row.
 - CI runs the stand-in tests and the walk-through in the compat job's `remotehosts` shard
   (`scripts/remote-compute-shard.sh`, [ci.md](ci.md#the-remotehosts-shard), #2259).
 - Moves are tested for real against the stand-ins: `TestStandInInterruptedMoveResumes` cuts a
@@ -511,6 +564,8 @@ open its console, and keep a terminal on `cloudburrow cloud status --name lab`.
 | 15 | **Delete** each VM (type its name) | Progress ends *Nothing tagged cloudburrow-instance=… is left*; in each cloud's console nothing tagged is left; Settings > Compute: **Disconnect** removes the keychain items. |
 | 16 | (Optional, an account with limited rights) **Permissions CloudBurrow needs** on each Connect card: **Download**, apply it as its steps say, then repeat rows 4 to 15 signed in as that account | The dialog lists the actions with why; after it is applied, Create VM's check says *Every permission CloudBurrow needs is granted.*, and every row behaves as above with nothing refused. A refusal names the action: report it. |
 | 17 | (Do this while the instance runs on a VM, before row 13.) **Dataproc > Clusters > Create cluster**, single node, image 2.2, **Create**; then **Submit job** (Spark, `org.apache.spark.examples.SparkPi`, jar `file:///usr/lib/spark/examples/jars/spark-examples.jar`); then **Batches > Create** a PySpark batch and its **View Spark UI**; finally **Delete** the cluster | The cluster turns *Running* (its containers on the VM: `cloudburrow cloud status` lists them); the job's output says *Pi is roughly 3.14*; its Spark UI and the cluster's Web interfaces open through this machine; the batch's Spark UI lists its jobs; Instance > Compute's *Paths of this machine on the host* counts the cluster's volumes, and after Delete they are gone from it (`docker volume ls` on the VM shows no `cb-mount-lab-…` volume of the cluster). UNVERIFIED (re-read 2026-12-02: needs a real VM): the stand-in tests run these mounts with busybox in place of the Spark images; no real cluster has run on a VM yet. |
+
+| 18 | (GPU quota needed, while the instance runs on a GPU VM) **Instance > Compute**; then **Model Garden**, deploy `bartowski/SmolLM2-135M-Instruct-GGUF` with Accelerator type *NVIDIA GPU in the cluster*; then deploy a Cloud Run service with `gcloud run deploy gpu --image ghcr.io/knative/helloworld-go:latest --gpu 1 --gpu-type nvidia-l4 --cpu 4 --memory 16Gi --no-cpu-throttling --max-instances 1` | *GPUs in the cluster: 1 × NVIDIA L4, schedulable as nvidia.com/gpu* (on Azure, a Tesla T4); the endpoint's deployed model reads *NVIDIA L4 (CUDA) in the cluster* and answers a chat; the service turns ready (`kubectl describe node` on the VM shows its pod holding `nvidia.com/gpu: 1`). UNVERIFIED (re-read 2026-12-02): never run on a real GPU. |
 
 Report each row that differs (a message, a step that took much longer, something left in a
 cloud) on #2209.
