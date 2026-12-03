@@ -812,6 +812,7 @@ type node_ struct {
 	hosts    []string     // the host's gateway: the resolver's address and host.docker.internal's
 	search   []string     // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
 	cluster  []string     // the cluster's pod and service ranges
+	attached map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
 	gen      string       // this application's log file suffix
 	refused  int          // the filter table's refusals counted so far
 }
@@ -1275,6 +1276,7 @@ true`, nodeDir)
 			continue
 		}
 		failures = 0
+		n.followAttached(ctx)
 		refused := 0
 		for _, l := range strings.Split(out, "\n") {
 			f := strings.Fields(l)
@@ -1291,6 +1293,138 @@ true`, nodeDir)
 			n.refused = refused
 		}
 	}
+}
+
+// networksFormat lists the Docker networks a container is connected to,
+// "<name> <address>/<bits>" a line.
+const networksFormat = `{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{$v.IPAddress}}/{{$v.IPPrefixLen}}{{"\n"}}{{end}}`
+
+// attachedSubnets are the subnets of the bridge networks other than the
+// kind network that a node is connected to (networksFormat's lines, and
+// each network's driver), which are neither private nor documentation
+// ranges already: a Docker bridge network is the host's own, so a packet
+// to an address on it never leaves the machine. TestCloudNATTranslatesVMTraffic2140's
+// echo target is such a network, in 198.18.0.0/15 (an --internal network
+// it connects every node to, "an address outside the VPC's private
+// ranges"); the block sent its connection to the sink (PR #2456's run
+// 47207823942, vpcvms 6 and 8). Any other driver (macvlan, ipvlan) can
+// reach a physical network and is left blocked.
+func attachedSubnets(networks, kindNet string, driver func(name string) string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range strings.Split(networks, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 2 || f[0] == kindNet {
+			continue
+		}
+		p, err := netip.ParsePrefix(f[1])
+		if err != nil || !p.Addr().Is4() || p.Bits() < 8 {
+			continue
+		}
+		c := p.Masked().String()
+		if seen[c] || inAny(p, private) || inAny(p, docRanges) || p.Contains(netip.MustParseAddr(metadataIP)) || driver(f[0]) != "bridge" {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// inAny reports whether prefix p lies inside one of cidrs.
+func inAny(p netip.Prefix, cidrs []string) bool {
+	for _, q := range cidrs {
+		if qq := netip.MustParsePrefix(q); qq.Bits() <= p.Bits() && qq.Contains(p.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
+// followAttached lets the node reach each bridge network a test connects
+// it to after its block went up (attachedSubnets), through that network's
+// interface alone: the filter chain accepts the subnet out of the
+// interface that holds it, so once the network is disconnected the
+// address routes out of eth0 again and is refused, and the rules are then
+// removed. They are inserted first in the nat and filter chains, never by
+// a re-application, which flushes the chains for a moment; a re-applied
+// node starts with none, and gets them again here.
+func (n *node_) followAttached(ctx context.Context) {
+	out, err := docker(ctx, "inspect", "-f", networksFormat, n.name)
+	if err != nil {
+		return
+	}
+	drivers := map[string]string{}
+	subnets := attachedSubnets(out, kindNetwork(), func(name string) string {
+		if d, ok := drivers[name]; ok {
+			return d
+		}
+		d, _ := docker(ctx, "network", "inspect", "-f", "{{.Driver}}", name)
+		drivers[name] = d
+		return d
+	})
+	want := map[string]string{}
+	if len(subnets) > 0 {
+		addrs, err := n.exec(ctx, "ip -4 -o addr show")
+		if err != nil {
+			return
+		}
+		for _, c := range subnets {
+			if dev := interfaceIn(addrs, c); dev != "" {
+				want[c] = dev
+			}
+		}
+	}
+	if n.attached == nil {
+		n.attached = map[string]string{}
+	}
+	for c, dev := range n.attached {
+		if want[c] == dev {
+			continue
+		}
+		_, _ = n.exec(ctx, `iptables -t nat -D CBKB -d "$1" -j RETURN; iptables -D CBKBF -d "$1" -o "$2" -j ACCEPT; true`, c, dev)
+		delete(n.attached, c)
+		n.w.logf("node %s: bridge network %s (%s) detached", n.name, c, dev)
+	}
+	for c, dev := range want {
+		if _, ok := n.attached[c]; ok {
+			continue
+		}
+		if o, err := n.exec(ctx, `iptables -I CBKBF 1 -d "$1" -o "$2" -j ACCEPT && iptables -t nat -I CBKB 1 -d "$1" -j RETURN`, c, dev); err != nil {
+			n.w.logf("ERROR node %s: let it reach its attached bridge network %s: %v %s", n.name, c, err, o)
+			continue
+		}
+		n.attached[c] = dev
+		n.w.logf("node %s: bridge network %s on %s, on this machine, is reachable", n.name, c, dev)
+	}
+}
+
+// interfaceIn is the interface `ip -4 -o addr show` lists with an address
+// in cidr, or "".
+func interfaceIn(addrs, cidr string) string {
+	p := netip.MustParsePrefix(cidr)
+	for _, l := range strings.Split(addrs, "\n") {
+		f := strings.Fields(l)
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] != "inet" {
+				continue
+			}
+			if a, err := netip.ParsePrefix(f[i+1]); err == nil && p.Contains(a.Addr()) {
+				dev, _, _ := strings.Cut(strings.TrimSuffix(f[1], ":"), "@")
+				return dev
+			}
+		}
+	}
+	return ""
+}
+
+// kindNetwork is the Docker network kind puts its nodes on.
+func kindNetwork() string {
+	if v := os.Getenv("KIND_EXPERIMENTAL_DOCKER_NETWORK"); v != "" {
+		return v
+	}
+	return "kind"
 }
 
 // clusterNames writes the cluster's Services, <service>.<namespace> a line,

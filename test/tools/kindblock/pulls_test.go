@@ -220,3 +220,24 @@ func TestCachedImagesAnswerARequestByTag(t *testing.T) {
 		}
 	}
 }
+
+// A bridge network a test connects the node to (TestCloudNATTranslatesVMTraffic2140's
+// echo target in 198.18.0.0/15) is the host's own; the kind network, a
+// private or documentation range, and any other driver are not added.
+func TestAttachedBridgeNetworksAreLocal(t *testing.T) {
+	networks := "kind 172.18.0.3/16\ncb-nat2140-1 198.18.216.2/24\nlan 192.168.88.2/24\ndoc 198.51.100.3/24\nphys 198.19.4.2/24\nbad x/y\n"
+	drivers := map[string]string{"cb-nat2140-1": "bridge", "lan": "bridge", "doc": "bridge", "phys": "macvlan"}
+	got := attachedSubnets(networks, "kind", func(n string) string { return drivers[n] })
+	if len(got) != 1 || got[0] != "198.18.216.0/24" {
+		t.Errorf("attachedSubnets = %v, want [198.18.216.0/24]", got)
+	}
+	addrs := "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever\n" +
+		"2: eth0    inet 172.18.0.3/16 brd 172.18.255.255 scope global eth0\\       valid_lft forever\n" +
+		"40: eth1    inet 198.18.216.2/24 brd 198.18.216.255 scope global eth1\\       valid_lft forever\n"
+	if dev := interfaceIn(addrs, "198.18.216.0/24"); dev != "eth1" {
+		t.Errorf("interfaceIn = %q, want eth1", dev)
+	}
+	if dev := interfaceIn(addrs, "198.18.217.0/24"); dev != "" {
+		t.Errorf("interfaceIn of an absent subnet = %q", dev)
+	}
+}
