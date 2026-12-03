@@ -101,7 +101,9 @@ func TestGKEDeleteGivesItsPortsBack(t *testing.T) {
 		t.Fatal("no free block of ports")
 	}
 	portrange.Configure(r, nil)
-	g := &GKE{Dir: t.TempDir(), Runner: &funcRunner{fn: func(string) (string, error) { return "", nil }}}
+	// LookPath: the runner is a fake, so the test must not need docker on
+	// PATH (CI's macOS runners have none).
+	g := &GKE{Dir: t.TempDir(), Runner: &funcRunner{fn: func(string) (string, error) { return "", nil }}, LookPath: dockerPresent}
 	kind := OwnerPrefix + "-x-gke-c1"
 	if _, err := WriteConfigPods(filepath.Join(g.Dir, kind), []PortMapping{{HostPort: 0, NodePort: spareAPIPort}}, ""); err != nil {
 		t.Fatal(err)

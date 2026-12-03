@@ -38,6 +38,8 @@ type GKE struct {
 	Dir string
 	// Runner executes kind, docker and kubectl; nil uses the real one.
 	Runner Runner
+	// LookPath resolves kind and docker on PATH; nil uses exec.LookPath.
+	LookPath func(string) (string, error)
 
 	podMu sync.Mutex
 	// podRanges are the pod ranges the next Create makes clusters with,
@@ -88,7 +90,7 @@ func (g *GKE) cluster(kind, image string) (*Cluster, error) {
 	if image == "" {
 		image = "unused:tag"
 	}
-	return New(Options{Name: kind, NodeImage: image, Kubeconfig: g.kubeconfig(kind), Runner: g.Runner})
+	return New(Options{Name: kind, NodeImage: image, Kubeconfig: g.kubeconfig(kind), Runner: g.Runner, LookPath: g.LookPath})
 }
 
 // GKEAccess is a cluster's API endpoint and certificates, base64 PEM as the
