@@ -151,6 +151,10 @@ import (
 	_ "google.golang.org/genproto/googleapis/cloud/location"
 	_ "google.golang.org/genproto/googleapis/devtools/containeranalysis/v1"
 	_ "google.golang.org/genproto/googleapis/grafeas/v1"
+
+	// The Redis Cluster v1beta1 descriptor, which no Go package publishes
+	// (#2414).
+	_ "github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 )
 
 // area is one generated page.
@@ -300,6 +304,9 @@ var areas = []area{
 	// server --services memorystore runs, and Memorystore for Redis
 	// Cluster and Memorystore for Valkey (#1519) on the same port.
 	{Key: "memorystore", Title: "Memorystore for Redis", Own: true, Services: []string{"google.cloud.redis.v1.CloudRedis", "google.cloud.redis.cluster.v1.CloudRedisCluster", "google.cloud.memorystore.v1.Memorystore"}},
+	// Redis Cluster's v1beta1 API, v1's renamed (#2414): a page of its
+	// own, its methods' names being v1's.
+	{Key: "redisclusterv1beta1", Title: "Memorystore for Redis Cluster v1beta1", Own: true, Services: []string{"google.cloud.redis.cluster.v1beta1.CloudRedisCluster"}},
 	// Pub/Sub's IAM (#1367) is the google.iam.v1.IAMPolicy mixin, which the
 	// kms area lists (mixin keys are global), served by the Pub/Sub front
 	// over gRPC and REST: its rows are named by the REST methods' discovery

@@ -34,7 +34,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Vertex AI | 10 | 2 | 4 | 4 | 0 |
 | BigQuery | 30 | 2 | 7 | 21 | 0 |
 | Spanner, Bigtable, Firestore, Datastore | 15 | 4 | 5 | 5 | 1 |
-| Cloud SQL, Memorystore | 15 | 6 | 3 | 6 | 0 |
+| Cloud SQL, Memorystore | 15 | 5 | 3 | 6 | 1 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 5 | 0 | 2 | 3 | 0 |
 | AlloyDB for PostgreSQL | 28 | 5 | 11 | 12 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 25 | 7 | 12 | 6 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **243** | **40** | **74** | **122** | **7** |
+| **Total** | **243** | **39** | **74** | **122** | **8** |
 
 ## Cloud Storage
 
@@ -422,7 +422,7 @@ Cloud Identity groups of this instance, nested groups through a parent; #1524, `
 | Cloud SQL and Backup and DR refusals left after #1524 round 4 (each re-read 2026-12-02): `flags.list` for PostgreSQL 9.6 to 12 is 501, as the flag table here is Google's for PostgreSQL 13 to 18 and MySQL 8.0 and 8.4, and Google's flags page gives no per-flag table for those versions' allowed values (an instance of them still takes `databaseFlags`, checked by its server); `replicaConfiguration.cascadableReplica` is 501: the reference makes it SQL Server's ("a SQL Server cross region replica that supports replica(s) under it"), and SQL Server replicas here are log-shipping ones, not Google's availability groups, so none can carry replicas; Backup and DR `dataSources.patch` with `allowMissing` is 501, as data sources are made by backup plan associations, and Google does not say what an upserted one protects; a Compute Engine restore's `instanceEncryptionKey`, storage pools, provisioned IOPS and throughput, reservations, confidential VMs and GPUs are 501: Compute Engine here serves no instance key, storage pool, reservation, confidential VM or GPU for a new VM either, and a Hyperdisk Balanced High Availability disk's provisioned IOPS and throughput, which it does serve, are not yet passed through a restore (disk keys and `clearOverridesFieldMask` are served since this round, [backupdr.md](backupdr.md)) (#1524) | not built yet | M |
 | Cloud SQL: `backupRuns.insert` with `backupKind` `PHYSICAL` is 501. Google documents only the enum value ("Physical backups"; the `BackupRun.backupKind` text says "PHYSICAL or DEFAULT_SNAPSHOT"), and not what one holds, which engines take one, how one is asked for (no gcloud flag) or how one restores (re-read 2026-12-01: <https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1/backupRuns>) (#1524) | not documented by Google | S |
 | Cloud SQL: `diskEncryptionConfiguration.confidentialMode` is 501: "Enables Confidential Mode for the instance's Hyperdisk Balanced volumes. Only supported for zonal C4A instances currently" (re-read 2026-12-01: <https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1/instances>), the volume's key held by the confidential VM's hardware; the server here runs on no C4A machine and no confidential VM (#1524) | no emulator support (no confidential VM) | S |
-| Memorystore for Redis Cluster: turning token auth on is served since #1524 by `UpdateCluster` (`TestMemorystoreRedisClusterTurnOnTokenAuth1524`), but not by the command Google's page gives, `gcloud beta redis clusters update --auth-mode=token-auth` (https://docs.cloud.google.com/memorystore/docs/cluster/manage-basic-auth, read 2026-12-01): `gcloud beta` calls `redis.googleapis.com/v1beta1`, which CloudBurrow does not serve, and GA's `gcloud redis clusters update --auth-mode` sends no update mask path for it (its GA request hooks lack `UpdateAuthMode`), so it is INVALID_ARGUMENT (`update_mask is required`) here; what Google answers to that GA request is UNVERIFIED (re-read 2026-12-01). The Valkey command, `gcloud memorystore instances update --authorization-mode=token-auth`, works (`TestGcloudMemorystoreTurnOnTokenAuth1524`) | not built yet (the Redis Cluster v1beta1 API) | S |
+| Memorystore for Redis Cluster: turning token auth on is served since #1524 by `UpdateCluster` (`TestMemorystoreRedisClusterTurnOnTokenAuth1524`), and since #2414 by the command Google's page gives, `gcloud beta redis clusters update --auth-mode=token-auth` (https://docs.cloud.google.com/memorystore/docs/cluster/manage-basic-auth, read 2026-12-01), over the Redis Cluster v1beta1 API, its update mask path `auth_mode` taken as `authorization_mode` (`TestGcloudBetaRedisCluster`). GA's `gcloud redis clusters update --auth-mode` sends no update mask path for it (its GA request hooks lack `UpdateAuthMode`), so it is INVALID_ARGUMENT (`update_mask is required`) here; what Google answers to that GA request is UNVERIFIED (re-read 2026-12-03) | needs live GCP (what Google answers to GA's maskless request) | S |
 
 ## Functions, credentials, tooling
 

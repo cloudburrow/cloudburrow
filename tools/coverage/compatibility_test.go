@@ -44,13 +44,14 @@ var compatSections = map[string]string{
 	// v1 REST and liens (#1296, #1295): rows of the same section, naming
 	// each Verified method by its whole discovery ID
 	// (`cloudresourcemanager.projects.getOrgPolicy`).
-	"resourcemanagerv1": "## Resource Manager — `google.cloud.resourcemanager.v3`",
-	"vertexai":          "## Vertex AI PredictionService — `google.cloud.aiplatform.v1`",
-	"workbench":         "## Vertex AI Workbench — `google.cloud.notebooks.v2`",
-	"speechv1":          "## Speech-to-Text v1 — `google.cloud.speech.v1`",
-	"documentaiv1beta3": "## Document AI v1beta3 datasets — `google.cloud.documentai.v1beta3`",
-	"vertexaiv1beta1":   "## Vertex AI PredictionService v1beta1 — `google.cloud.aiplatform.v1beta1`",
-	"memorystore":       "## Memorystore for Redis — `google.cloud.redis.v1`",
+	"resourcemanagerv1":   "## Resource Manager — `google.cloud.resourcemanager.v3`",
+	"vertexai":            "## Vertex AI PredictionService — `google.cloud.aiplatform.v1`",
+	"workbench":           "## Vertex AI Workbench — `google.cloud.notebooks.v2`",
+	"speechv1":            "## Speech-to-Text v1 — `google.cloud.speech.v1`",
+	"documentaiv1beta3":   "## Document AI v1beta3 datasets — `google.cloud.documentai.v1beta3`",
+	"vertexaiv1beta1":     "## Vertex AI PredictionService v1beta1 — `google.cloud.aiplatform.v1beta1`",
+	"memorystore":         "## Memorystore for Redis — `google.cloud.redis.v1`",
+	"redisclusterv1beta1": "## Memorystore for Redis Cluster v1beta1 — `google.cloud.redis.cluster.v1beta1`",
 	// The opt-in emulators share one section (#717). Its per-service rows
 	// only link their pages, so the section also has a table whose rows name
 	// each Verified RPC as Service.Method: the qualifier keeps Firestore's
