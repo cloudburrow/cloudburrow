@@ -21,15 +21,21 @@ import (
 // this index since server start", information-schema).
 //
 // The connector wraps the statement's first approx_distance call in
-// IF(cloudsql_vector_note(mysql.cloudsql_vector_search(...), warn) <> 0,
+// IF(cloudsql_vector_note(mysql.cloudsql_vector_search(...), 1) <> 0,
 // NULL, call). The server's function makes the decision; the loadable
 // function counts it once per execution, at the first row, and returns
 // 0, so the call's value is returned. mysqld 8.0.46 crashes when a
 // subquery or a DETERMINISTIC stored function is an argument of a
 // loadable function. A stored function's SIGNAL of a warning does not
 // reach the client, so the loadable function pushes the fallback's
-// warning itself through mysqld's push_warning (#2469), in a query only.
-// CloudBurrow searches exactly either way. UNVERIFIED (re-read 2026-12-03): the status variable's
+// warning itself through mysqld's push_warning (#2469): "All of these
+// cases push a warning to the client", so a data change that searches
+// (INSERT ... SELECT, UPDATE ... ORDER BY, CREATE TABLE ... AS SELECT)
+// pushes it too (#2474). Its code, 1105 (ER_UNKNOWN_ERROR), is not one of
+// those mysqld's strict sql_mode raises to an error (its
+// Strict_error_handler's list: truncations, out-of-range values,
+// division by zero, ...), so the statement succeeds with the warning, as
+// a query does. CloudBurrow searches exactly either way. UNVERIFIED (re-read 2026-12-03): the status variable's
 // capitalisation and the warning's wording and code (1105), which Google
 // does not document; the optimizer's own choice of KNN is not made here.
 
@@ -90,39 +96,8 @@ func rewriteApproxDistance(q string, code []bool) (string, bool) {
 	if m := approxOpts.FindStringSubmatch(args[2]); m != nil {
 		opts = m[1]
 	}
-	warn := 0
-	if approxQuery(q, code) {
-		warn = 1
-	}
-	decision := fmt.Sprintf("IF(cloudsql_vector_note(mysql.cloudsql_vector_search(DATABASE(), %s, %s, %s, %s, %d), %d) <> 0, NULL, ", db, table, opts, limit, len(calls), warn)
+	decision := fmt.Sprintf("IF(cloudsql_vector_note(mysql.cloudsql_vector_search(DATABASE(), %s, %s, %s, %s, %d), 1) <> 0, NULL, ", db, table, opts, limit, len(calls))
 	return q[:calls[0][0]] + decision + q[calls[0][0]:end+1] + ")" + q[end+1:], true
-}
-
-// approxQuery reports whether q is a query (SELECT, WITH, TABLE, VALUES
-// or a parenthesised one), whose fallback warning the server pushes
-// (#2469); a data change's is not, as a strict sql_mode would make it an
-// error.
-func approxQuery(q string, code []bool) bool {
-	for i := 0; i < len(q); i++ {
-		if !code[i] || q[i] == ' ' || q[i] == '\t' || q[i] == '\n' || q[i] == '\r' {
-			continue
-		}
-		if q[i] == '(' {
-			return true
-		}
-		rest := strings.ToUpper(q[i:])
-		for _, kw := range []string{"SELECT", "WITH", "TABLE", "VALUES"} {
-			if strings.HasPrefix(rest, kw) && (len(rest) == len(kw) || !isIdentByte(rest[len(kw)])) {
-				return true
-			}
-		}
-		return false
-	}
-	return false
-}
-
-func isIdentByte(c byte) bool {
-	return c == '_' || c == '$' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }
 
 // callArgs splits the arguments of the call whose '(' is at open, at its

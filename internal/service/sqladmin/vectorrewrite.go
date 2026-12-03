@@ -182,7 +182,8 @@ func copyVectorCommands(up io.Writer, client io.Reader, toClient io.Writer, caps
 }
 
 // copyVectorCommandsArmed is copyVectorCommands, which also sets armed
-// when it sends a vector index's creation (#2470), for copyVectorReplies.
+// when it sends a vector index's creation (#2470), a DROP INDEX or an
+// ALTER TABLE (#2475), for copyVectorReplies.
 func copyVectorCommandsArmed(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed *atomic.Bool) error {
 	if caps&myCompress != 0 {
 		_, err := io.Copy(up, client)
@@ -223,9 +224,9 @@ func copyVectorCommandsArmed(up io.Writer, client io.Reader, toClient io.Writer,
 				}
 				if changed && len(out)+off < myMaxPayload {
 					body = append(append([]byte{}, body[:off]...), out...)
-					if armed != nil && body[0] == myComQuery && isVectorIndexCall(out) {
-						armed.Store(true)
-					}
+				}
+				if armed != nil && body[0] == myComQuery && armsVectorTriggers(string(body[off:])) {
+					armed.Store(true)
 				}
 			}
 		}

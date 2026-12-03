@@ -3,9 +3,11 @@ package sqladmin
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"fmt"
 	"hash/fnv"
 	"io"
+	"regexp"
 	"strings"
 	"sync/atomic"
 )
@@ -25,8 +27,20 @@ import (
 // at 0 when the index is made. UNVERIFIED (re-read 2026-12-03): that Cloud
 // SQL counts rows rather than statements (Google's sample shows
 // MUTATIONS: 1 without its DML), and the triggers' names, which SHOW
-// TRIGGERS lists and a Cloud SQL table does not have. A trigger stays
-// after DROP INDEX, counting for no index, until the table is dropped.
+// TRIGGERS lists while the index exists and a Cloud SQL table does not
+// have.
+//
+// The triggers follow the indexes (#2475): EnsureVectorTriggers makes
+// those an index lacks and drops those of a table whose index is gone, or
+// whose indexed column is now another (a trigger naming a column the
+// table no longer has would fail every later change of it; the vector
+// column's CHECK constraint, #2453, refuses that column's own drop or
+// rename, MySQL error 3959). It runs
+// when a vector index is made through the connector, when the connector
+// passes on the OK of a DROP INDEX or an ALTER TABLE, and each time the
+// server starts with cloudsql_vector on, which gives an index made before
+// the triggers existed, or by a session that bypassed the connector, its
+// triggers.
 
 // vectorTriggerer is an engine that gives the indexed tables their
 // MUTATIONS triggers.
@@ -34,29 +48,86 @@ type vectorTriggerer interface {
 	EnsureVectorTriggers(ctx context.Context) error
 }
 
-// vectorTriggerSQL is the CREATE TRIGGER statements for the vector index
-// on db.tbl's column col.
-func vectorTriggerSQL(db, tbl, col string) []string {
+// vectorTriggerPrefix begins the name of every MUTATIONS trigger.
+const vectorTriggerPrefix = "cloudsql_vector_mutations_"
+
+// vectorTriggerEvents are the MUTATIONS triggers' suffixes, events and
+// the condition, on the indexed column, under which a row does not count.
+var vectorTriggerEvents = []struct{ suffix, event, skip string }{
+	{"i", "INSERT", "NEW.%[1]s IS NULL"},
+	{"u", "UPDATE", "OLD.%[1]s <=> NEW.%[1]s"},
+	{"d", "DELETE", "OLD.%[1]s IS NULL"},
+}
+
+func quoteIdent(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
+
+// vectorTriggerNames are the names of the MUTATIONS triggers of the
+// vector index on table tbl's column col: a hash of both, so the triggers
+// of an index on another column have other names.
+func vectorTriggerNames(tbl, col string) []string {
 	h := fnv.New32a()
 	h.Write([]byte(tbl))
-	qi := func(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
-	key := sqlString(db + "." + tbl)
-	count := "cloudsql_vector_counter('m', " + key + ", 1)"
+	h.Write([]byte{0})
+	h.Write([]byte(col))
 	var out []string
-	for _, ev := range []struct{ name, event, cond string }{
-		{"i", "INSERT", "NEW." + qi(col) + " IS NULL"},
-		{"u", "UPDATE", "OLD." + qi(col) + " <=> NEW." + qi(col)},
-		{"d", "DELETE", "OLD." + qi(col) + " IS NULL"},
-	} {
-		name := fmt.Sprintf("cloudsql_vector_mutations_%08x_%s", h.Sum32(), ev.name)
-		out = append(out, fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS %s.%s AFTER %s ON %s.%s FOR EACH ROW DO IF(%s, 0, %s)",
-			qi(db), qi(name), ev.event, qi(db), qi(tbl), ev.cond, count))
+	for _, ev := range vectorTriggerEvents {
+		out = append(out, fmt.Sprintf("%s%08x_%s", vectorTriggerPrefix, h.Sum32(), ev.suffix))
 	}
 	return out
 }
 
+// vectorTriggerSQL is the CREATE TRIGGER statements for the vector index
+// on db.tbl's column col.
+func vectorTriggerSQL(db, tbl, col string) []string {
+	count := "cloudsql_vector_counter('m', " + sqlString(db+"."+tbl) + ", 1)"
+	var out []string
+	for i, name := range vectorTriggerNames(tbl, col) {
+		ev := vectorTriggerEvents[i]
+		out = append(out, fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS %s.%s AFTER %s ON %s.%s FOR EACH ROW DO IF(%s, 0, %s)",
+			quoteIdent(db), quoteIdent(name), ev.event, quoteIdent(db), quoteIdent(tbl), fmt.Sprintf(ev.skip, quoteIdent(col)), count))
+	}
+	return out
+}
+
+// vectorIndexed is a table with a vector index, and the indexed column.
+type vectorIndexed struct{ db, tbl, col string }
+
+// vectorTrigger is an existing MUTATIONS trigger, in schema db.
+type vectorTrigger struct{ db, name string }
+
+// vectorTriggerPlan is the statements that make the MUTATIONS triggers
+// match the vector indexes: a DROP TRIGGER for each existing trigger no
+// index has, then the CREATE TRIGGER statements of each index whose
+// triggers are not all there.
+func vectorTriggerPlan(indexes []vectorIndexed, existing []vectorTrigger) []string {
+	have := map[vectorTrigger]bool{}
+	for _, tr := range existing {
+		have[tr] = true
+	}
+	want := map[vectorTrigger]bool{}
+	var creates []string
+	for _, ix := range indexes {
+		all := true
+		for _, name := range vectorTriggerNames(ix.tbl, ix.col) {
+			k := vectorTrigger{ix.db, name}
+			want[k] = true
+			all = all && have[k]
+		}
+		if !all {
+			creates = append(creates, vectorTriggerSQL(ix.db, ix.tbl, ix.col)...)
+		}
+	}
+	var out []string
+	for _, tr := range existing {
+		if !want[tr] {
+			out = append(out, "DROP TRIGGER IF EXISTS "+quoteIdent(tr.db)+"."+quoteIdent(tr.name))
+		}
+	}
+	return append(out, creates...)
+}
+
 // EnsureVectorTriggers gives every table with a vector index (#2470) its
-// MUTATIONS triggers.
+// MUTATIONS triggers, and drops the triggers no index has (#2475).
 func (m *MySQL) EnsureVectorTriggers(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, engineTimeout)
 	defer cancel()
@@ -65,25 +136,51 @@ func (m *MySQL) EnsureVectorTriggers(ctx context.Context) error {
 		return err
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, "SELECT v.db, v.tbl, v.column_name FROM mysql.cloudsql_vector_indexes v WHERE EXISTS "+
-		"(SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name)")
-	if err != nil {
-		return myError(err)
+	// The indexed column is the index's own (its key part), which a
+	// renamed column changes, not the one recorded when it was made.
+	var indexes []vectorIndexed
+	if err := myRows(ctx, db, func(r *sql.Rows) error {
+		var ix vectorIndexed
+		err := r.Scan(&ix.db, &ix.tbl, &ix.col)
+		indexes = append(indexes, ix)
+		return err
+	}, "SELECT DISTINCT s.TABLE_SCHEMA, s.TABLE_NAME, s.COLUMN_NAME FROM mysql.cloudsql_vector_indexes v JOIN information_schema.STATISTICS s "+
+		"ON s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name"); err != nil {
+		return err
 	}
-	var stmts []string
-	for rows.Next() {
-		var d, t, c string
-		if err := rows.Scan(&d, &t, &c); err != nil {
-			rows.Close()
-			return myError(err)
+	var existing []vectorTrigger
+	if err := myRows(ctx, db, func(r *sql.Rows) error {
+		var tr vectorTrigger
+		err := r.Scan(&tr.db, &tr.name)
+		if strings.HasPrefix(tr.name, vectorTriggerPrefix) {
+			existing = append(existing, tr)
 		}
-		stmts = append(stmts, vectorTriggerSQL(d, t, c)...)
+		return err
+	}, "SELECT TRIGGER_SCHEMA, TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_NAME LIKE 'cloudsql%'"); err != nil {
+		return err
 	}
-	rows.Close()
-	for _, s := range stmts {
+	for _, s := range vectorTriggerPlan(indexes, existing) {
 		if _, err := db.ExecContext(ctx, s); err != nil {
 			return myError(err)
 		}
+	}
+	return nil
+}
+
+// myRows runs query and calls scan on each of its rows.
+func myRows(ctx context.Context, db *sql.DB, scan func(*sql.Rows) error, query string) error {
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return myError(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := scan(rows); err != nil {
+			return myError(err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return myError(err)
 	}
 	return nil
 }
@@ -94,10 +191,23 @@ func isVectorIndexCall(q string) bool {
 	return strings.HasPrefix(q, "CALL mysql.cloudsql_vector_create_index(")
 }
 
+// vectorTriggersChange matches the statements after whose OK the
+// MUTATIONS triggers are made to follow the indexes again (#2475): DROP
+// INDEX, and ALTER TABLE, which can drop an index, or drop or rename its
+// column.
+var vectorTriggersChange = regexp.MustCompile(`(?is)^[\s(]*(?:DROP\s+INDEX|ALTER\s+(?:ONLINE\s+|IGNORE\s+)*TABLE)\b`)
+
+// armsVectorTriggers reports whether the OK of statement q, as sent to
+// the server, has the connector sync the MUTATIONS triggers.
+func armsVectorTriggers(q string) bool {
+	return isVectorIndexCall(q) || vectorTriggersChange.MatchString(blankComments(q))
+}
+
 // copyVectorReplies copies the server's packets from up to the client;
-// when armed (a vector index's creation was sent), a first reply packet
-// that is OK runs onIndex before it is passed on, so the triggers exist
-// before the client learns the index does (#2470). A compressed protocol
+// when armed (a vector index's creation, a DROP INDEX or an ALTER TABLE
+// was sent), a first reply packet that is OK runs onIndex before it is
+// passed on, so the triggers follow the indexes before the client learns
+// of the change (#2470, #2475). A compressed protocol
 // is copied unchanged.
 func copyVectorReplies(toClient io.Writer, up io.Reader, caps uint32, armed *atomic.Bool, onIndex func()) error {
 	if caps&myCompress != 0 {
