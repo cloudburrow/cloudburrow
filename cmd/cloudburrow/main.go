@@ -60,6 +60,8 @@ Commands:
               up running, through its admin API (--service, --project, --reseed)
   seed        Create resources from a seed document in a running up
               (seed <file> [--if-not-exists])
+  onprem      Manage on-premises sites Cloud VPN reaches on this machine
+              (onprem list|get|apply -f <file>|delete)
   events      Print a running up's recent admin events, newest first
               (--service, --kind, --since, --limit, --format json)
   delete      Destroy the cluster CloudBurrow created
@@ -153,6 +155,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return printCommandHelp(stdout, "seed")
 		}
 		return runSeed(args[1:], stdout, stderr)
+
+	case "onprem":
+		return runOnPrem(args[1:], stdout, stderr)
 
 	case "events":
 		if hasHelpFlag(args[1:]) {

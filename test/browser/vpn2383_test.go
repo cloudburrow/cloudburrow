@@ -117,3 +117,31 @@ func TestVPNAndInterconnectMeetWCAG2383(t *testing.T) {
 	pages = append(pages, listAndCreate("VLAN attachments", "/hybrid/interconnects/list/attachments", project)...)
 	auditScreens(t, pages)
 }
+
+// TestOnPremSitesThroughTheBrowser2383 (#2383, round 2): Management tools
+// > On-premises sites creates a site from its form (a static tunnel and a
+// host), lists it with its tunnel and network, opens its page with its
+// Tunnels and Hosts, and deletes it from its row's menu; the page and its
+// create page meet WCAG.
+func TestOnPremSitesThroughTheBrowser2383(t *testing.T) {
+	needService(t, "onprem-sites")
+	p := open(t)
+	p.navigate("/onprem-sites")
+	p.clickText("#view button", "Create on-premises site")
+	p.submitForm(map[string]string{"name": "browser-site", "interfaces": "198.51.100.240", "network": "192.168.240.0/24",
+		"tunnels": "t0 34.9.9.9 browser-site-secret 10.240.0.0/24", "hosts": "h1 192.168.240.10"}, "name")
+	p.waitFor(`location.pathname === "/onprem-sites" && ` + rowReady("browser-site"))
+	code, body := consoleDo(t, http.MethodGet, "/api/resources/onprem-sites", "")
+	if code != http.StatusOK || !strings.Contains(body, `"Network":"192.168.240.0/24"`) || !strings.Contains(body, "t0: ") ||
+		strings.Contains(body, "browser-site-secret") {
+		t.Errorf("the site made on the page reads %d %s", code, body)
+	}
+	code, body = consoleDo(t, http.MethodGet, "/api/detail/onprem-sites?name=browser-site", "")
+	if code != http.StatusOK || !strings.Contains(body, `"Tunnels"`) || !strings.Contains(body, `"h1"`) || strings.Contains(body, "browser-site-secret") {
+		t.Errorf("the site's page reads %d %s", code, body)
+	}
+	auditScreens(t, listAndCreate("On-premises sites", "/onprem-sites", ""))
+	p.navigate("/onprem-sites")
+	vmRowMenu(p, "browser-site", "Delete", nil, byButton)
+	p.waitFor(`!(` + rowReady("browser-site") + `)`)
+}

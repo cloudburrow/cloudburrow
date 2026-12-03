@@ -65,6 +65,10 @@ type tunnelState struct {
 	// peer is the paired tunnel, when paired.
 	peer   string
 	paired bool
+	// external is set when the peer is an on-premises site (vpnipsec.go),
+	// site its name.
+	external bool
+	site     string
 }
 
 // tunnelNetworkLocked is a tunnel's network: its gateway's.
@@ -96,6 +100,18 @@ func (s *Server) tunnelPairLocked(rel string, t obj) tunnelState {
 				break
 			}
 		}
+		if peer == "" {
+			// An on-premises site's router at peerIp (#2383, round 2).
+			if site, ok := s.siteOfIPLocked(str(t, "peerIp")); ok {
+				return tunnelState{status: "FIRST_HANDSHAKE", detail: detailHandshake, external: true, site: site.Name}
+			}
+		}
+	} else if str(t, "peerExternalGateway") != "" {
+		// An on-premises site's router at the external gateway
+		// interface's address (#2383, round 2, vpnipsec.go).
+		if site, ok := s.siteOfIPLocked(str(t, "peerIp")); ok {
+			return tunnelState{status: "FIRST_HANDSHAKE", detail: detailHandshake, external: true, site: site.Name}
+		}
 	} else if pg := str(t, "peerGcpGateway"); pg != "" {
 		for _, k := range s.sortedKeysLocked("/vpnTunnels/") {
 			u := s.res[k]
@@ -124,13 +140,35 @@ func (s *Server) tunnelPairLocked(rel string, t obj) tunnelState {
 // no data path), ALLOCATING_RESOURCES until then.
 func (s *Server) tunnelStateLocked(rel string, t obj) tunnelState {
 	st := s.tunnelPairLocked(rel, t)
+	if st.external {
+		// What the endpoint's IKE daemon found (vpnipsec.go); an IKEv1
+		// tunnel finds no IKEv1 peer at a site.
+		if ike, ok := s.ikeStateLocked(rel); ok && tunnelIPsec(t) {
+			st.status, st.detail = ike.Status, ikeDetail(ike.Status)
+		}
+		return st
+	}
 	if !st.paired {
 		return st
 	}
-	if s.opts.VMs == nil || (s.endpointFreshLocked(rel) && s.endpointFreshLocked(st.peer)) {
+	switch {
+	case s.opts.VMs == nil:
 		st.status, st.detail = "ESTABLISHED", detailEstablished
-	} else {
+	case !s.endpointFreshLocked(rel) || !s.endpointFreshLocked(st.peer):
 		st.status, st.detail = "ALLOCATING_RESOURCES", detailAllocating
+	case !tunnelIPsec(t):
+		// IKEv1: round 1's VXLAN link, up once both endpoints run.
+		st.status, st.detail = "ESTABLISHED", detailEstablished
+	default:
+		// IKEv2: up once both daemons have their SAs.
+		st.status, st.detail = "FIRST_HANDSHAKE", detailHandshake
+		a, okA := s.ikeStateLocked(rel)
+		b, okB := s.ikeStateLocked(st.peer)
+		if okA && okB && a.Status == "ESTABLISHED" && b.Status == "ESTABLISHED" {
+			st.status, st.detail = "ESTABLISHED", detailEstablished
+		} else if okA && a.Status != "ESTABLISHED" && a.Status != "FIRST_HANDSHAKE" {
+			st.status, st.detail = a.Status, ikeDetail(a.Status)
+		}
 	}
 	return st
 }
@@ -205,7 +243,7 @@ func (s *Server) tunnelAddrLocked(rel, peer string) string {
 		return str(iface, "ipRange")
 	}
 	a, b := rel, peer
-	if b < a {
+	if b < a && b != "" {
 		a, b = b, a
 	}
 	base := ip4(vpnTransferNet.IP) + (hash32(a+"|"+b)%(rangeSize(vpnTransferNet)/4))*4
@@ -224,11 +262,15 @@ func (s *Server) vpnSpeakersLocked() []BGPSpeaker {
 	for _, k := range s.sortedKeysLocked("/vpnTunnels/") {
 		t := s.res[k]
 		st := s.tunnelPairLocked(k, t)
-		if !st.paired || hops[k] == "" {
+		if (!st.paired && !st.external) || hops[k] == "" {
 			continue
 		}
 		sp := BGPSpeaker{Key: k, Tunnel: k, PeerTunnel: st.peer, Network: s.tunnelNetworkLocked(t),
-			Region: regionOfScope(scopeOf(k)), IP: hops[k], Token: bgpToken(k), ASN: 64512, Peers: map[string]string{}}
+			Region: regionOfScope(scopeOf(k)), IP: hops[k], Token: bgpToken(k), ASN: 64512, Peers: map[string]string{},
+			Site: st.site, IPsec: tunnelIPsec(t)}
+		if st.paired && !tunnelIPsec(s.res[st.peer]) {
+			sp.IPsec = false
+		}
 		sp.Local = s.tunnelAddrLocked(k, st.peer)
 		if ip, _, err := net.ParseCIDR(sp.Local); err == nil {
 			sp.NextHop = ip.String()
@@ -258,7 +300,15 @@ func (s *Server) vpnSpeakersLocked() []BGPSpeaker {
 			}
 		}
 		sp.Config, sp.Advertise = gobgpdConfig(sp, r, peers, keys, adv)
-		sp.Config = "# Cloud VPN tunnel " + k + " (peer " + st.peer + ", vpn0 " + sp.Local + ")\n" + sp.Config
+		mode := "VXLAN"
+		if sp.IPsec {
+			mode = "IPsec"
+		}
+		peerName := st.peer
+		if st.external {
+			peerName = "on-premises site " + st.site
+		}
+		sp.Config = "# Cloud VPN tunnel " + k + " (peer " + peerName + ", vpn0 " + sp.Local + ", " + mode + ")\n" + sp.Config
 		for _, p := range peers {
 			sp.Peers[str(p, "name")] = str(p, "peerIpAddress")
 		}
@@ -307,6 +357,11 @@ func (s *Server) vpnStaticRoutesLocked(network string) []obj {
 func (s *Server) vpnEndpointConfigLocked(sp BGPSpeaker, peerPods []string) (string, string) {
 	var b strings.Builder
 	b.WriteString("forward\n")
+	if sp.IPsec {
+		// IKEv2 and ESP (vpnipsec.go).
+		lines, table := s.ipsecEndpointConfigLocked(sp, peerPods)
+		return b.String() + lines, table
+	}
 	peerPod := s.endpointPodLocked(sp.PeerTunnel)
 	if peerPod != "" {
 		a, c := sp.Tunnel, sp.PeerTunnel

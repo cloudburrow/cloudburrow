@@ -1321,6 +1321,9 @@ const ROUTES = [
   { path: "/settings/compute/create", service: null, screen: "compute-create", title: "Create VM" },
   { path: "/settings/compute/operation", service: null, screen: "compute-operation", title: "Operation" },
   { path: "/compute-capacity", service: null, screen: "compute-capacity", title: "Compute capacity", section: "Management tools" },
+  // On-premises sites (#2383): local networks behind VPN routers that Cloud
+  // VPN tunnels reach. CloudBurrow's own page: Google has none.
+  { path: "/onprem-sites", service: "onprem-sites", icon: "vpc", title: "On-premises sites", kind: "On-premises site", section: "Management tools" },
   // Mail (#2214): what the local mail sink received, Cloud Monitoring's
   // and Model Monitoring's email notifications among it. CloudBurrow's own
   // page, also reached from Settings and utilities.
