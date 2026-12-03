@@ -165,6 +165,8 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		go c.health.loop(ctx)
 		go c.autoLoop(ctx)
 	}
+	// Cloud DNS for GKE's zones (clouddnsgke.go, #2350 round 6).
+	go c.gkeLoop(ctx)
 	return c, nil
 }
 

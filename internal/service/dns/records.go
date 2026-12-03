@@ -536,8 +536,18 @@ func (s *Server) DeleteRecordSet(project, ref, name, typ string) error {
 // ListRecordSets is resourceRecordSets.list, by name then type; name and
 // type narrow it to one name, or one record set.
 func (s *Server) ListRecordSets(project, ref, name, typ, filter string, maxResults int, pageToken string) (*dnsv1.ResourceRecordSetsListResponse, error) {
+	suffix := false
 	if filter != "" {
-		return nil, unimplemented("resourceRecordSets.list's filter is not served yet; use name and type")
+		// "Both the name and type parameters are not supported and must
+		// be omitted when you use filter" (the v1 discovery document).
+		if name != "" || typ != "" {
+			return nil, invalidValue("parameters.filter", filter)
+		}
+		f, err := parseRRFilter(filter)
+		if err != nil {
+			return nil, err
+		}
+		name, typ, suffix = f.name, f.typ, f.suffix
 	}
 	if typ != "" && name == "" {
 		return nil, required("parameters.name")
@@ -551,7 +561,10 @@ func (s *Server) ListRecordSets(project, ref, name, typ, filter string, maxResul
 	var keys []string
 	byKey := map[string]*dnsv1.ResourceRecordSet{}
 	for i, r := range z.sortedRrsets() {
-		if name != "" && !strings.EqualFold(r.Name, name) {
+		if name != "" && !suffix && !strings.EqualFold(r.Name, name) {
+			continue
+		}
+		if suffix && !hasDomainSuffix(r.Name, name) {
 			continue
 		}
 		if typ != "" && !strings.EqualFold(r.Type, typ) {
@@ -561,7 +574,7 @@ func (s *Server) ListRecordSets(project, ref, name, typ, filter string, maxResul
 		keys = append(keys, k)
 		byKey[k] = r
 	}
-	page, next, err := pageOf("rrsets/"+project+"/"+z.Zone.Name+"/"+name+"/"+typ, keys, pageToken, maxResults)
+	page, next, err := pageOf("rrsets/"+project+"/"+z.Zone.Name+"/"+name+"/"+typ+"/"+filter, keys, pageToken, maxResults)
 	if err != nil {
 		return nil, err
 	}

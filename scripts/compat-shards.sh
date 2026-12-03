@@ -214,7 +214,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
 # TestTerraformContainerAsset2395 (#2395): Cloud Asset Inventory's view of
 # a cluster's Kubernetes objects, through Terraform.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -635,6 +635,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # address, mixed-protocol and cross-cluster tests, gcloud and Terraform
 # (745 s by their estimates) take gke's 13 parts to at most 500 s of tests
 # by compat_part_items; gke goes to 14, at most 479 s.
+# #2350 round 6 (2026-12-02, Landing 181): Cloud DNS for GKE's Go client,
+# gcloud and Terraform tests (520 s by their estimates) leave gke's 12
+# parts at about 475 s of tests at most; its browser test (120 s) and the
+# record sets filter test take served from 18 parts to 19 (493 s at 18,
+# 468 at 19).
 COMPAT_SHARD_PARTS="storage:13 served:20 gke:14 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"

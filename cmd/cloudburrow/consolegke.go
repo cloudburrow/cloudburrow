@@ -1115,6 +1115,18 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 			Help: "Only the listed ranges reach the control plane's external endpoint. Connections from this machine come from 127.0.0.1."},
 		{Name: "authCidrs", Label: "Authorized networks", Type: "text", Section: "Networking", ShowWhen: "authNets", Pattern: `^\s*([0-9.]+\/[0-9]+\s*(,\s*[0-9.]+\/[0-9]+\s*)*)?$`,
 			Help: "Comma-separated IPv4 ranges, at most 100, such as 127.0.0.1/32,10.0.0.0/8."},
+		// Google's DNS provider settings (kubernetes-engine/docs/how-to/
+		// cloud-dns, re-read 2026-12-02, #2350 round 6): Autopilot always
+		// uses Cloud DNS; a Standard cluster picks kube-dns or Cloud DNS
+		// and its scope. The layout is UNVERIFIED (2026-12-02).
+		{Name: "dns", Label: "DNS provider", Type: "radio", Options: []string{"Kube-dns", "Cloud DNS"}, Default: "Kube-dns", Section: "Networking",
+			ShowWhen: "mode=Standard"},
+		{Name: "dnsScope", Label: "Cloud DNS scope", Type: "radio", Options: []string{"Cluster scope", "Additive VPC scope", "VPC scope"}, Default: "Cluster scope",
+			Section: "Networking", ShowWhen: "mode=Standard&dns=Cloud DNS",
+			Help: "VPC scope and additive VPC scope keep the cluster's Services' records in a Cloud DNS private zone of the network, which its VMs resolve."},
+		{Name: "dnsDomain", Label: "Custom domain", Type: "text", Section: "Networking", ShowWhen: "mode=Standard&dns=Cloud DNS",
+			Pattern: `^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.?$|^$`,
+			Help:    "Required for VPC scope and additive VPC scope: the domain of the cluster's Services, unique in the network. It cannot be changed later."},
 		{Name: "nodes", Label: "Number of nodes", Type: "text", Default: "3", Section: "Node pools: default-pool", ShowWhen: "mode=Standard", Pattern: `^[0-9]+$`},
 		{Name: "machine", Label: "Machine type", Type: "text", Default: "e2-medium", Section: "Node pools: default-pool", ShowWhen: "mode=Standard"},
 		{Name: "pools", Label: "More node pools", Type: console.GroupFieldType, Section: "Node pools", ShowWhen: "mode=Standard",

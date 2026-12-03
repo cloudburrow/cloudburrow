@@ -338,6 +338,10 @@
 # Round 5 (#2350), measured locally 2026-12-02: TestCloudDNSRound5FromVMs2350 109 s (given 220,
 # twice, for CI's runners), TestGcloudDNSRound5 8 s (given 15), TestTerraformDNSCrossProject2350
 # 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
+# Round 6 (#2350), measured locally 2026-12-02: TestGKECloudDNSVPCScope2350 76 s (given 190),
+# TestGcloudContainerCloudDNS2350 59 s (given 150), TestTerraformContainerCloudDNS2350 71 s (given 180),
+# TestCloudDNSRecordSetsFilter2350 under 1 s (given 5, served), TestGKEServedCloudDNSThroughTheBrowser2350
+# (served) 55 s (given 120, as the other GKE browser tests).
 # TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
 # iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
@@ -1214,6 +1218,7 @@ gke	c	TestGKEAutomaticFirewallRulesAndLogging2365	230
 gke	c	TestGKEAutopilotPrivateServiceConnectOnTheVPC2365	110
 gke	c	TestGKEClusterSettings	314
 gke	c	TestGKEClustersNodePoolsAndOperations	109
+gke	c	TestGKECloudDNSVPCScope2350	190
 gke	c	TestGKEDualStackIPv6AllRule2365	90
 gke	c	TestGKEAsset2395KubernetesObjects	120
 emulators	c	TestGcloudSpannerPlacements2346	14
@@ -1239,6 +1244,7 @@ gke	c	TestGKEPrivateControlPlaneOnTheVPC2365	330
 gke	c	TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365	175
 gke	c	TestGcloudContainerAsset2395	90
 gke	c	TestGKEServicesRegisteredInServiceDirectory2357	140
+gke	c	TestGcloudContainerCloudDNS2350	150
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -1254,6 +1260,7 @@ gke	c	TestGKELoadBalancerClientsUDPAndMixed2365	280
 gke	c	TestGKEInternalServiceFromAnotherCluster2365	115
 gke	c	TestGcloudContainerMixedProtocolService2365	130
 gke	c	TestTerraformContainerMixedProtocolService2365	220
+gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerClusterAndNodePool	125
 gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	174
@@ -1879,6 +1886,7 @@ served	b	TestGKEAuthorizedNetworksThroughTheBrowser2365	110
 served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedBlueGreenThroughTheBrowser	110
+served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	122
 served	b	TestGKEServedFeatureManagerThroughTheBrowser2357	12
 served	b	TestGKEServedRollbackThroughTheBrowser	136
@@ -1905,6 +1913,7 @@ served	c	TestCloudArmorAddressGroupsThroughTheGoClient	5
 served	c	TestCloudArmorBlocksRequestsThroughTheGoClient	5
 served	c	TestCloudAsset2366ShardSources	60
 served	c	TestCloudCDNCachesThroughTheGoClient	5
+served	c	TestCloudDNSRecordSetsFilter2350	5
 served	c	TestCloudDNSRound3ThroughTheGoClient2350	10
 served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127

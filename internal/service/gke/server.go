@@ -143,7 +143,10 @@ type Server struct {
 	backend Backend
 	bg      context.Context
 	stop    context.CancelFunc
-	wg      sync.WaitGroup
+	// dnsPolicyConflict finds a network's response policy that is not
+	// Cloud DNS for GKE's (dnsconfig.go); nil checks none.
+	dnsPolicyConflict func(network string) string
+	wg                sync.WaitGroup
 
 	mu       sync.Mutex
 	clusters map[string]*entry   // by projects/P/locations/L/clusters/C

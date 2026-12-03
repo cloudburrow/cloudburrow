@@ -25250,6 +25250,7 @@
         "method": "dns.managedZones.list",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -25426,6 +25427,8 @@
         "method": "dns.resourceRecordSets.list",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350g_test.go:439 TestCloudDNSRecordSetsFilter2350",
+          "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -25433,6 +25436,7 @@
         "method": "dns.resourceRecordSets.patch",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -25456,7 +25460,8 @@
         "method": "dns.responsePolicies.get",
         "status": "Verified",
         "tests": [
-          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
+          "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350"
         ]
       },
       {
@@ -25507,7 +25512,8 @@
         "method": "dns.responsePolicyRules.list",
         "status": "Verified",
         "tests": [
-          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
+          "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350"
         ]
       },
       {
@@ -32939,6 +32945,7 @@
         "method": "google.container.v1.ClusterManager/UpdateCluster",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
           "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",

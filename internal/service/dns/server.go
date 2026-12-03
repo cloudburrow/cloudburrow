@@ -141,6 +141,9 @@ type zone struct {
 	Salt    string       `json:"salt,omitempty"`
 	// Policy is the zone's IAM allow policy (iam.go), nil for none.
 	Policy *iampolicy.Stored `json:"policy,omitempty"`
+	// GKECluster is the Kubernetes Engine cluster whose Cloud DNS for GKE
+	// zone this is (gke.go), "" for any other zone.
+	GKECluster string `json:"gkeCluster,omitempty"`
 }
 
 // state is the persisted form.
