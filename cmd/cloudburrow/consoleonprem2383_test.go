@@ -22,7 +22,7 @@ func TestConsoleOnPremSites2383(t *testing.T) {
 	}
 	svc.onprem = newOnPremSites(svc, "")
 	_, fields := p.CreateForm()
-	if got := vpcFieldNames(fields); got != "name,interfaces,network,asn,advertise,tunnels,hosts" {
+	if got := vpcFieldNames(fields); got != "name,interfaces,network,asn,advertise,tunnels,crossConnects,attachments,hosts" {
 		t.Fatalf("fields = %s", got)
 	}
 	values := map[string]string{"name": "branch", "interfaces": "198.51.100.10, 198.51.100.11", "network": "192.168.50.0/24", "asn": "65010",
@@ -63,14 +63,14 @@ func TestConsoleOnPremSites2383(t *testing.T) {
 		t.Fatalf("row = %+v", r)
 	}
 	d, err := p.Detail(ctx, "", []string{"branch"})
-	if err != nil || d.Unavailable != "" || len(d.Sections) != 4 {
+	if err != nil || d.Unavailable != "" || len(d.Sections) != 5 {
 		t.Fatalf("detail: %+v %v", d, err)
 	}
 	tr := vpcRow(d.Sections[1].Listing, "t0")
 	if tr == nil || tr.Fields["Cloud VPN interface"] != "34.1.2.3" || tr.Fields["Learned routes"] != "10.1.0.0/24" || tr.Fields["IKE"] != "aes256gcm16-prfsha256-ecp256" {
 		t.Fatalf("tunnels = %+v", d.Sections[1].Listing)
 	}
-	if vpcRow(d.Sections[2].Listing, "10.1.0.0/24 dev vpn0") == nil || vpcRow(d.Sections[3].Listing, "db") == nil {
+	if vpcRow(d.Sections[3].Listing, "10.1.0.0/24 dev vpn0") == nil || vpcRow(d.Sections[4].Listing, "db") == nil {
 		t.Fatalf("routes and hosts: %+v", d.Sections)
 	}
 	if acts := p.DetailActions(ctx, "", []string{"branch"}); len(acts) != 1 || acts[0].ID != "delete" {
@@ -81,5 +81,47 @@ func TestConsoleOnPremSites2383(t *testing.T) {
 	}
 	if l, _ := p.List(ctx, ""); len(l.Items) != 0 {
 		t.Fatalf("after delete: %+v", l.Items)
+	}
+}
+
+// TestConsoleOnPremAttachments2383 (#2383, round 3): a site of VLAN
+// attachments only, made from the form (cross-connects, a Dedicated
+// attachment with BGP and a Layer 3 partner's with the partner ASN), lists
+// and shows its attachments' links; a malformed attachment line is refused.
+func TestConsoleOnPremAttachments2383(t *testing.T) {
+	ctx := context.Background()
+	svc := &computeService{cfg: config.Config{Name: "t"}}
+	p := onPremSitesProvider{computeScreen{svc: svc}}
+	svc.onprem = newOnPremSites(svc, "")
+	att := "projects/p/regions/us-central1/interconnectAttachments/ded"
+	values := map[string]string{"name": "dc", "network": "192.168.40.0/24", "asn": "65040",
+		"crossConnects": "projects/p/global/interconnects/ic",
+		"attachments": "a0 " + att + " 100 169.254.40.2/29 169.254.40.1 64514\n" +
+			"a1 projects/p/regions/us-central1/interconnectAttachments/par 2 169.254.41.2/29 169.254.41.1 16550 65100\n"}
+	if _, err := p.Create(ctx, "", values); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := svc.onprem.get("dc")
+	if len(st.Attachments) != 2 || st.Attachments[0].VLAN != 100 || st.Attachments[1].LocalASN != 65100 || len(st.CrossConnects) != 1 {
+		t.Fatalf("the site made: %+v", st.OnPremSiteSpec)
+	}
+	bad := map[string]string{"name": "x", "network": "192.168.71.0/24", "attachments": "a0 " + att + " vlan 169.254.40.2/29 169.254.40.1"}
+	if _, err := p.Create(ctx, "", bad); err == nil || !strings.Contains(err.Error(), "line 1") {
+		t.Fatalf("a malformed attachment line: %v", err)
+	}
+	svc.onprem.mu.Lock()
+	s := svc.onprem.sites["dc"]
+	s.status.State = "RUNNING"
+	s.status.Attachment = []OnPremTunnelStatus{{Name: "a0", Device: "ic0", BGP: "ESTABLISHED", Learned: []string{"10.1.0.0/24"}}, {Name: "a1", Device: "ic1"}}
+	s.status.Attachment[0].Status, s.status.Attachment[1].Status = "ESTABLISHED", "FIRST_HANDSHAKE"
+	svc.onprem.mu.Unlock()
+	l, _ := p.List(ctx, "")
+	if r := vpcRow(l, "dc"); r == nil || !strings.Contains(r.Fields["VLAN attachments"], "a0: Established, BGP Established") {
+		t.Fatalf("row = %+v", r)
+	}
+	d, _ := p.Detail(ctx, "", []string{"dc"})
+	ar := vpcRow(d.Sections[2].Listing, "a0")
+	if d.Sections[2].ID != "attachments" || ar == nil || ar.Status != "Up" || ar.Fields["VLAN ID"] != "100" || ar.Fields["VLAN attachment"] != att {
+		t.Fatalf("attachments = %+v", d.Sections[2])
 	}
 }

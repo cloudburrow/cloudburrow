@@ -18,7 +18,8 @@ import (
 const onPremUsage = `Usage: cloudburrow onprem list|get <site>|apply -f <file>|delete <site> [flags]
 
 On-premises sites (#2383): local networks, each behind a VPN router, that
-Cloud VPN tunnels reach without leaving the machine. A site's file is JSON:
+Cloud VPN tunnels and Interconnect VLAN attachments reach without leaving
+the machine. A site's file is JSON:
 
   {"name": "branch", "interfaces": ["198.51.100.10"], "network": "192.168.50.0/24",
    "asn": 65010, "tunnels": [{"name": "t0", "peerIp": "<HA VPN interface address>",
@@ -27,7 +28,16 @@ Cloud VPN tunnels reach without leaving the machine. A site's file is JSON:
    "hosts": [{"name": "db", "ip": "192.168.50.10"}]}
 
 An external VPN gateway whose interface is one of the site's interfaces
-reaches its router. See docs/compute.md, "On-premises sites".
+reaches its router. A site can also end Cloud Interconnect VLAN
+attachments, and be cross-connected to Dedicated connections:
+
+  "crossConnects": ["projects/P/global/interconnects/ic"],
+  "attachments": [{"name": "a0", "attachment":
+   "projects/P/regions/us-central1/interconnectAttachments/a0", "vlan": 100,
+   "insideIp": "169.254.40.2/29", "cloudRouterIp": "169.254.40.1",
+   "bgpPeerAsn": 64514}]
+
+See docs/compute.md, "On-premises sites".
 
   list           the sites and their tunnels' state
   get <site>     one site as JSON, with its tunnels, sessions and routes

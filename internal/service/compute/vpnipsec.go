@@ -52,6 +52,11 @@ type OnPremSite struct {
 	Name      string
 	PublicIPs []string
 	Addr      string
+	// CrossConnects are the Dedicated Interconnect connections whose
+	// links reach the site's router (#2383, round 3, interconnectpath.go),
+	// and Attachments the VLAN attachments the router is the customer
+	// (on-premises) router of, as relative names.
+	CrossConnects, Attachments []string
 }
 
 // UseOnPremSites sets where the on-premises sites come from. f is called
@@ -282,7 +287,10 @@ func (s *Server) ipsecEndpointConfigLocked(sp BGPSpeaker, peerPods []string) (st
 		tc.RemoteTS = l
 	}
 	peerAddr := ""
-	if sp.Site != "" {
+	if sp.Attachment {
+		// A VLAN attachment's emulated cross-connect (interconnectpath.go).
+		tc, peerAddr = s.attachmentIKEConfigLocked(sp)
+	} else if sp.Site != "" {
 		tc.RemoteID, tc.Initiator = str(t, "peerIp"), true
 		if site, ok := s.siteOfIPLocked(tc.RemoteID); ok {
 			peerAddr = site.Addr
@@ -459,6 +467,12 @@ func (s *Server) vpnSiteTargetLocked(network, ip string) (string, bool) {
 		}
 		st := s.tunnelStateLocked(k, t)
 		if st.status == "ESTABLISHED" && st.external && s.tunnelCarriesLocked(network, k, ip) {
+			return k, true
+		}
+	}
+	// Or a VLAN attachment whose link to the site is up (#2383, round 3).
+	for _, k := range s.linkAttachmentsLocked() {
+		if s.linkNetworkLocked(k) == network && s.attachmentLinkUpLocked(k) && s.tunnelCarriesLocked(network, k, ip) {
 			return k, true
 		}
 	}

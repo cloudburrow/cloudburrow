@@ -169,21 +169,23 @@ var parityRows = []parityRow{
 		Provider: "hybrid-vpn-peer-gateways", Offers: "The VPN page's Peer VPN gateways tab (/hybrid/vpn/list/peerGateways, #2383): each peer gateway with its interface count and IP addresses; Create peer VPN gateway (name, description, one, two or four interfaces and their IP addresses); Delete",
 		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383"}},
 	{Resource: "Interconnect connections", Service: "compute",
-		Methods:  []string{"compute.interconnects.insert", "compute.interconnects.list", "compute.interconnects.delete", "compute.interconnectLocations.list"},
-		Provider: "hybrid-interconnects", Offers: "Network Connectivity's Interconnect page, its Physical connections tab (/hybrid/interconnects/list/connections, #2383): each Dedicated connection with its location, type, capacity, status (Unprovisioned: no cross-connect is made locally) and VLAN attachments; Order connection (name, description, a location of interconnectLocations, capacity, number of circuits, company name, technical contact); Delete",
-		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383"}},
+		Methods: []string{"compute.interconnects.insert", "compute.interconnects.list", "compute.interconnects.get", "compute.interconnects.delete",
+			"compute.interconnects.getDiagnostics", "compute.interconnectLocations.list"},
+		Provider: "hybrid-interconnects", Offers: "Network Connectivity's Interconnect page, its Physical connections tab (/hybrid/interconnects/list/connections, #2383): each Dedicated connection with its location, type, capacity, status (Unprovisioned until an on-premises site is cross-connected to it, round 3) and VLAN attachments; Order connection (name, description, a location of interconnectLocations, capacity, number of circuits, company name, technical contact); a connection's page (round 3) with its status, operational status, requested and provisioned circuits, circuit IDs and bundle status, its Circuits (getDiagnostics: each circuit's status, demarc, LACP and light levels) and ARP table; Delete",
+		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestConsoleInterconnectDetail2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383",
+			"TestInterconnectSiteThroughTheBrowser2383"}},
 	{Resource: "VLAN attachments", Service: "compute",
 		Methods: []string{"compute.interconnectAttachments.insert", "compute.interconnectAttachments.get", "compute.interconnectAttachments.aggregatedList",
 			"compute.interconnectAttachments.patch", "compute.interconnectAttachments.delete"},
-		Provider: "hybrid-interconnect-attachments", Offers: "The Interconnect page's VLAN attachments tab (/hybrid/interconnects/list/attachments, #2383): each attachment with its region, type, connection (a Partner provider's name), Cloud Router, VLAN ID, status and pairing key; Add VLAN attachment (Partner or Dedicated Interconnect, name, description, Cloud Router, the edge availability domain or the connection and VLAN ID, MTU); an attachment's page with its bandwidth, BGP addresses, peer ASN and MTU, Activate for a Partner attachment its provider has completed (patch adminEnabled), and Delete",
+		Provider: "hybrid-interconnect-attachments", Offers: "The Interconnect page's VLAN attachments tab (/hybrid/interconnects/list/attachments, #2383): each attachment with its region, type, connection (a Partner provider's name), Cloud Router, VLAN ID, status and pairing key; Add VLAN attachment (Partner or Dedicated Interconnect, name, description, Cloud Router, the edge availability domain or the connection and VLAN ID, MTU); an attachment's page with its bandwidth, BGP addresses, peer ASN, MTU and operational status, Activate for a Partner attachment its provider has completed (patch adminEnabled), and Delete",
 		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383"}},
 	{Resource: "Cloud VPN and Interconnect API-only methods", Service: "compute",
 		Methods: []string{"compute.vpnTunnels.list", "compute.vpnTunnels.setLabels", "compute.vpnGateways.list", "compute.vpnGateways.setLabels",
 			"compute.vpnGateways.testIamPermissions", "compute.targetVpnGateways.list", "compute.targetVpnGateways.setLabels",
 			"compute.externalVpnGateways.get", "compute.externalVpnGateways.setLabels", "compute.externalVpnGateways.testIamPermissions",
-			"compute.interconnects.get", "compute.interconnects.patch", "compute.interconnects.setLabels", "compute.interconnects.getDiagnostics",
+			"compute.interconnects.patch", "compute.interconnects.setLabels",
 			"compute.interconnectAttachments.list", "compute.interconnectAttachments.setLabels", "compute.interconnectLocations.get"},
-		Excluded: "the VPN and Interconnect pages list with aggregatedList (every region at once) and show no labels (UNVERIFIED that Google's show none, re-read 2026-12-02: network-connectivity/docs/vpn/how-to/viewing-tunnel-details names no labels); setLabels, testIamPermissions, an interconnect's patch and getDiagnostics (its links' light levels and LACP, which no local cross-connect has) and a single location's get are API and gcloud surfaces here"},
+		Excluded: "the VPN and Interconnect pages list with aggregatedList (every region at once) and show no labels (UNVERIFIED that Google's show none, re-read 2026-12-02: network-connectivity/docs/vpn/how-to/viewing-tunnel-details names no labels); setLabels, testIamPermissions, an interconnect's patch and a single location's get are API and gcloud surfaces here"},
 	{Resource: "Cloud Router API-only methods", Service: "compute",
 		Methods: []string{"compute.routers.update", "compute.routers.preview", "compute.routers.getNatIpInfo", "compute.routers.getRoutePolicy",
 			"compute.routers.patchRoutePolicy"},
@@ -2979,9 +2981,10 @@ var parityRows = []parityRow{
 		Commands: []string{"onprem"},
 		Routes:   []string{"GET /admin/onprem/sites", "GET /admin/onprem/sites/{name}", "PUT /admin/onprem/sites/{name}", "DELETE /admin/onprem/sites/{name}"},
 		Screen:   "/onprem-sites", Offers: "On-premises sites (#2383, Management tools): each site with its status, public IP addresses, network range, router and its tunnels' status and BGP sessions; " +
-			"Create on-premises site (name, public IP addresses, network range, router ASN, advertised ranges, tunnels with BGP or static ranges, hosts); a site's page with its Details, " +
-			"Tunnels (status, Cloud VPN interface, BGP session, learned routes, IKE and ESP proposals, packets), Routes and Hosts; Delete. A host's command is the CLI's only",
-		Tests: []string{"TestConsoleOnPremSites2383", "TestOnPremSitesThroughTheBrowser2383"}},
+			"Create on-premises site (name, public IP addresses, network range, router ASN, advertised ranges, tunnels with BGP or static ranges, " +
+			"cross-connects to Dedicated Interconnect connections and VLAN attachments with their VLAN ID, addresses and ASNs (round 3), hosts); a site's page with its Details, " +
+			"Tunnels (status, Cloud VPN interface, BGP session, learned routes, IKE and ESP proposals, packets), VLAN attachments (link status, attachment, VLAN ID, BGP session, learned routes, packets), Routes and Hosts; Delete. A host's command is the CLI's only",
+		Tests: []string{"TestConsoleOnPremSites2383", "TestConsoleOnPremAttachments2383", "TestOnPremSitesThroughTheBrowser2383", "TestInterconnectSiteThroughTheBrowser2383"}},
 	{Resource: "Local mail sink",
 		Screen: "/mail", Offers: "Mail (#2214, Management tools and Settings and utilities): the local mail sink's SMTP address, its messages newest first " +
 			"(Subject, From, To, Sent by, Received), a message's headers, text and original, Delete and Delete all; Cloud Monitoring's email channels " +

@@ -145,3 +145,69 @@ func TestCBVPNDImage(t *testing.T) {
 		t.Fatal("no tunnel")
 	}
 }
+
+// TestOnPremSiteAttachments (#2383, round 3): a site with no tunnels ends
+// VLAN attachments: cbvpnd answers each attachment's endpoint with the
+// attachment's addresses as identities and the VLAN-keyed link key,
+// gobgpd peers with the Cloud Router at cloudRouterIp (as the partner's
+// ASN when given), the forward table covers the attachments' devices, and
+// Compute Engine is handed the cross-connects and attachments.
+func TestOnPremSiteAttachments(t *testing.T) {
+	att := "projects/p/regions/us-central1/interconnectAttachments/ded"
+	sp := OnPremSiteSpec{Name: "dc", Network: "192.168.40.0/24", ASN: 65040,
+		CrossConnects: []string{"projects/p/global/interconnects/ic"},
+		Attachments: []OnPremAttachmentSpec{
+			{Name: "ded", Attachment: att, VLAN: 100, InsideIP: "169.254.40.2/29", CloudRouterIP: "169.254.40.1", BGPPeerASN: 64514},
+			{Name: "par", Attachment: "projects/p/regions/us-central1/interconnectAttachments/par", VLAN: 2, InsideIP: "169.254.41.2/29",
+				CloudRouterIP: "169.254.41.1", BGPPeerASN: 16550, LocalASN: 65100}}}
+	if err := sp.validate(); err != nil {
+		t.Fatal(err)
+	}
+	files := routerFiles(sp)
+	var cfg ipsec.Config
+	if err := json.Unmarshal([]byte(files["cbvpn.json"]), &cfg); err != nil || len(cfg.Tunnels) != 2 {
+		t.Fatalf("cbvpn.json: %v\n%s", err, files["cbvpn.json"])
+	}
+	if c := cfg.Tunnels[0]; c.Initiator || c.LocalID != "169.254.40.2" || c.RemoteID != "169.254.40.1" || c.Device != "ic0" ||
+		c.PSK != compute.AttachmentLinkKey(att, 100) {
+		t.Fatalf("the Dedicated attachment's link: %+v", c)
+	}
+	g := files["gobgpd.toml"]
+	for _, want := range []string{`router-id = "192.168.40.254"`, `neighbor-address = "169.254.40.1"`, "peer-as = 64514", "peer-as = 16550",
+		"local-as = 65100", `local-address = "169.254.41.2"`} {
+		if !strings.Contains(g, want) {
+			t.Fatalf("gobgpd.toml lacks %q:\n%s", want, g)
+		}
+	}
+	if !strings.Contains(files["site.nft"], `iifname "ic*" ip daddr 192.168.40.0/24 accept`) {
+		t.Fatalf("site.nft:\n%s", files["site.nft"])
+	}
+	if st := provisioningSite(sp); len(st.Attachment) != 2 || st.Attachment[1].Device != "ic1" {
+		t.Fatalf("provisioning: %+v", st)
+	}
+	for _, bad := range []func(*OnPremSiteSpec){
+		func(s *OnPremSiteSpec) { s.Attachments[0].VLAN = 1 },
+		func(s *OnPremSiteSpec) { s.Attachments[0].Attachment = "ded" },
+		func(s *OnPremSiteSpec) { s.Attachments[1].Attachment = att },
+		func(s *OnPremSiteSpec) { s.Attachments[0].InsideIP = "10.0.0.2/29" },
+		func(s *OnPremSiteSpec) { s.Attachments[0].CloudRouterIP = "169.254.50.1" },
+		func(s *OnPremSiteSpec) { s.Attachments[1].Name = "ded" },
+		func(s *OnPremSiteSpec) { s.CrossConnects = []string{"ic"} },
+		func(s *OnPremSiteSpec) { s.Attachments = nil },
+		func(s *OnPremSiteSpec) {
+			s.Tunnels = []OnPremTunnelSpec{{Name: "t0", PeerIP: "34.1.2.3", SharedSecret: "x"}}
+		},
+	} {
+		s := sp
+		s.Attachments = append([]OnPremAttachmentSpec(nil), sp.Attachments...)
+		bad(&s)
+		if s.validate() == nil {
+			t.Fatalf("accepted %+v", s)
+		}
+	}
+	m := &onPremSites{sites: map[string]*onPremSite{"dc": {spec: sp, status: OnPremSiteStatus{Address: "172.18.0.9"}}}}
+	cs := m.computeSites()
+	if len(cs) != 1 || len(cs[0].CrossConnects) != 1 || len(cs[0].Attachments) != 2 || cs[0].Attachments[0] != att {
+		t.Fatalf("computeSites: %+v", cs)
+	}
+}

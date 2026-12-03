@@ -71,6 +71,10 @@ type BGPSpeaker struct {
 	// (vpnipsec.go), and Site on one whose peer is an on-premises site.
 	IPsec bool
 	Site  string
+	// Attachment is set on a VLAN attachment's endpoint (#2383, round 3,
+	// interconnectpath.go): Tunnel is then the attachment, and the link to
+	// the site is the emulated cross-connect.
+	Attachment bool
 }
 
 // BGPAddr is the address sp speaks BGP from: a tunnel endpoint's vpn0
@@ -476,6 +480,9 @@ func (s *Server) peerStatusLocked(rel string, r obj, m map[string]any, ps obj) b
 		if i := objOf(e); str(i, "name") == str(m, "interfaceName") && str(i, "linkedVpnTunnel") != "" {
 			// A Cloud VPN tunnel's endpoint speaks for it (#2383).
 			key = str(i, "linkedVpnTunnel")
+		} else if str(i, "name") == str(m, "interfaceName") && str(i, "linkedInterconnectAttachment") != "" {
+			// A VLAN attachment's endpoint (#2383, round 3).
+			key = str(i, "linkedInterconnectAttachment")
 		}
 	}
 	n, ok := s.bgpNeighborLocked(key, str(m, "peerIpAddress"))
@@ -525,7 +532,9 @@ func bgpUptime(d time.Duration) string {
 func (s *Server) routeObj(network string, lr learnedRoute) obj {
 	o := obj{"kind": "compute#route", "network": network, "destRange": lr.Prefix, "nextHopIp": lr.NextHop,
 		"priority": float64(lr.priority), "routeType": "BGP"}
-	if lr.tunnel != "" {
+	if isAttachment(lr.tunnel) {
+		o["nextHopInterconnectAttachment"] = lr.tunnel
+	} else if lr.tunnel != "" {
 		o["nextHopVpnTunnel"] = lr.tunnel
 	}
 	if len(lr.ASPath) > 0 {

@@ -19195,6 +19195,8 @@
         "method": "compute.interconnectAttachments.insert",
         "status": "Verified",
         "tests": [
+          "test/compat/interconnect2383r3_test.go:377 TestGcloudInterconnectToAnOnPremSite2383",
+          "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -19209,6 +19211,7 @@
         "method": "compute.interconnectAttachments.patch",
         "status": "Verified",
         "tests": [
+          "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -19254,6 +19257,7 @@
         "method": "compute.interconnects.get",
         "status": "Verified",
         "tests": [
+          "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -19261,6 +19265,8 @@
         "method": "compute.interconnects.getDiagnostics",
         "status": "Verified",
         "tests": [
+          "test/compat/interconnect2383r3_test.go:377 TestGcloudInterconnectToAnOnPremSite2383",
+          "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -19273,6 +19279,7 @@
         "method": "compute.interconnects.insert",
         "status": "Verified",
         "tests": [
+          "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -21113,6 +21120,7 @@
         "method": "compute.routers.getRouterStatus",
         "status": "Verified",
         "tests": [
+          "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
@@ -21162,6 +21170,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
+          "test/compat/interconnect2383r3_test.go:377 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT",
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
@@ -21190,6 +21199,7 @@
         "method": "compute.routers.update",
         "status": "Verified",
         "tests": [
+          "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
         ]
       },

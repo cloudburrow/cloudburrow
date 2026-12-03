@@ -85,6 +85,14 @@ type OnPremSiteSpec struct {
 	ESP []string `json:"esp,omitempty"`
 	// Tunnels are the Cloud VPN tunnels it answers.
 	Tunnels []OnPremTunnelSpec `json:"tunnels"`
+	// CrossConnects are the Dedicated Interconnect connections the site's
+	// router is cross-connected to (#2383, round 3), by relative name
+	// (projects/P/global/interconnects/N): each is provisioned while the
+	// site runs.
+	CrossConnects []string `json:"crossConnects,omitempty"`
+	// Attachments are the VLAN attachments the site's router is the
+	// customer router of.
+	Attachments []OnPremAttachmentSpec `json:"attachments,omitempty"`
 	// Hosts are containers on the site's network.
 	Hosts []OnPremHostSpec `json:"hosts,omitempty"`
 }
@@ -109,6 +117,37 @@ type OnPremTunnelSpec struct {
 	Routes []string `json:"routes,omitempty"`
 }
 
+// OnPremAttachmentSpec is one VLAN attachment the site's router ends
+// (#2383, round 3): configured as an on-premises router is for one, with
+// the attachment's VLAN ID, its customerRouterIpAddress and its Cloud
+// Router's address and ASN.
+type OnPremAttachmentSpec struct {
+	Name string `json:"name"`
+	// Attachment is the attachment's relative name
+	// (projects/P/regions/R/interconnectAttachments/N).
+	Attachment string `json:"attachment"`
+	// VLAN is the attachment's VLAN ID (vlanTag8021q): another one carries
+	// nothing, as on a real link.
+	VLAN int `json:"vlan"`
+	// InsideIP is the router's address on the attachment, with its prefix:
+	// the attachment's customerRouterIpAddress.
+	InsideIP string `json:"insideIp"`
+	// CloudRouterIP is the attachment's cloudRouterIpAddress (no prefix).
+	CloudRouterIP string `json:"cloudRouterIp"`
+	// BGPPeerASN is the Cloud Router's ASN; none is no BGP. LocalASN is
+	// the ASN the router speaks on this session (a Layer 3 partner's
+	// partnerAsn): the site's by default.
+	BGPPeerASN uint32 `json:"bgpPeerAsn,omitempty"`
+	LocalASN   uint32 `json:"localAsn,omitempty"`
+	// Routes are static routes through the attachment.
+	Routes []string `json:"routes,omitempty"`
+}
+
+var (
+	attachmentRel   = regexp.MustCompile(`^projects/[^/]+/regions/[^/]+/interconnectAttachments/[a-z]([-a-z0-9]*[a-z0-9])?$`)
+	interconnectRel = regexp.MustCompile(`^projects/[^/]+/global/interconnects/[a-z]([-a-z0-9]*[a-z0-9])?$`)
+)
+
 // OnPremHostSpec is a host on the site's network.
 type OnPremHostSpec struct {
 	Name string `json:"name"`
@@ -128,7 +167,9 @@ type OnPremSiteStatus struct {
 	Container string               `json:"container,omitempty"`
 	Address   string               `json:"address,omitempty"`
 	Tunnel    []OnPremTunnelStatus `json:"tunnelStatus,omitempty"`
-	HostState []OnPremHostStatus   `json:"hostStatus,omitempty"`
+	// Attachment is each VLAN attachment's link as the router sees it.
+	Attachment []OnPremTunnelStatus `json:"attachmentStatus,omitempty"`
+	HostState  []OnPremHostStatus   `json:"hostStatus,omitempty"`
 	// Routes are the routes the router has through the tunnels, each
 	// "PREFIX dev ...".
 	Routes []string `json:"routes,omitempty"`
@@ -159,8 +200,11 @@ func (sp *OnPremSiteSpec) validate() error {
 	if !onPremName.MatchString(sp.Name) {
 		return fmt.Errorf("name %q: lowercase letters, digits and hyphens, starting with a letter, at most 32", sp.Name)
 	}
-	if len(sp.Interfaces) == 0 {
-		return errors.New("interfaces: at least one public address the site's router claims")
+	if len(sp.Interfaces) == 0 && len(sp.Attachments) == 0 {
+		return errors.New("interfaces: at least one public address the site's router claims (or a VLAN attachment)")
+	}
+	if len(sp.Interfaces) == 0 && len(sp.Tunnels) > 0 {
+		return errors.New("tunnels: a tunnel needs one of the site's interfaces")
 	}
 	for _, a := range sp.Interfaces {
 		if ip, err := netip.ParseAddr(a); err != nil || !ip.Is4() {
@@ -229,8 +273,41 @@ func (sp *OnPremSiteSpec) validate() error {
 			}
 		}
 	}
-	if len(sp.Tunnels) > 16 {
-		return errors.New("tunnels: at most 16")
+	for i, c := range sp.CrossConnects {
+		if !interconnectRel.MatchString(c) {
+			return fmt.Errorf("crossConnects[%d] %q: an Interconnect connection's relative name, projects/P/global/interconnects/N", i, c)
+		}
+	}
+	atts := map[string]bool{}
+	for i := range sp.Attachments {
+		a := &sp.Attachments[i]
+		if !onPremName.MatchString(a.Name) || names[a.Name] {
+			return fmt.Errorf("attachments[%d].name %q: a unique lowercase name (none of the tunnels')", i, a.Name)
+		}
+		names[a.Name] = true
+		if !attachmentRel.MatchString(a.Attachment) || atts[a.Attachment] {
+			return fmt.Errorf("attachments[%d].attachment %q: a VLAN attachment's relative name, projects/P/regions/R/interconnectAttachments/N, once", i, a.Attachment)
+		}
+		atts[a.Attachment] = true
+		if a.VLAN < 2 || a.VLAN > 4093 {
+			return fmt.Errorf("attachments[%d].vlan %d: the attachment's VLAN ID, 2 to 4093", i, a.VLAN)
+		}
+		in, err := netip.ParsePrefix(a.InsideIP)
+		if err != nil || !in.Addr().Is4() || !in.Addr().IsLinkLocalUnicast() {
+			return fmt.Errorf("attachments[%d].insideIp %q: the attachment's customerRouterIpAddress, as 169.254.0.2/29", i, a.InsideIP)
+		}
+		cr, err := netip.ParseAddr(a.CloudRouterIP)
+		if err != nil || !in.Masked().Contains(cr) || cr == in.Addr() {
+			return fmt.Errorf("attachments[%d].cloudRouterIp %q: the attachment's cloudRouterIpAddress, in %s", i, a.CloudRouterIP, in.Masked())
+		}
+		for _, r := range a.Routes {
+			if _, err := netip.ParsePrefix(r); err != nil {
+				return fmt.Errorf("attachments[%d].routes: %q is not a range", i, r)
+			}
+		}
+	}
+	if len(sp.Tunnels)+len(sp.Attachments) > 16 {
+		return errors.New("tunnels and attachments: at most 16 together")
 	}
 	hosts := map[string]bool{}
 	for i := range sp.Hosts {
@@ -296,7 +373,12 @@ func (m *onPremSites) computeSites() []compute.OnPremSite {
 	defer m.mu.Unlock()
 	var out []compute.OnPremSite
 	for _, s := range m.sites {
-		out = append(out, compute.OnPremSite{Name: s.spec.Name, PublicIPs: append([]string(nil), s.spec.Interfaces...), Addr: s.status.Address})
+		cs := compute.OnPremSite{Name: s.spec.Name, PublicIPs: append([]string(nil), s.spec.Interfaces...), Addr: s.status.Address,
+			CrossConnects: append([]string(nil), s.spec.CrossConnects...)}
+		for _, a := range s.spec.Attachments {
+			cs.Attachments = append(cs.Attachments, a.Attachment)
+		}
+		out = append(out, cs)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -569,7 +651,7 @@ func (m *onPremSites) syncSite(ctx context.Context, sp OnPremSiteSpec) OnPremSit
 	// The router's tunnels, sessions and routes.
 	if err := m.readRouter(ctx, sp, &st); err != nil {
 		pending := provisioningSite(sp)
-		st.Tunnel, st.HostState, st.Error = pending.Tunnel, pending.HostState, err.Error()
+		st.Tunnel, st.Attachment, st.HostState, st.Error = pending.Tunnel, pending.Attachment, pending.HostState, err.Error()
 	}
 	st.State = "RUNNING"
 	return st
@@ -578,6 +660,32 @@ func (m *onPremSites) syncSite(ctx context.Context, sp OnPremSiteSpec) OnPremSit
 // tunnelDevice is the TUN device of the site's tunnel i.
 func tunnelDevice(i int) string { return "vpn" + strconv.Itoa(i) }
 
+// attachmentDevice is the TUN device of the site's VLAN attachment i.
+func attachmentDevice(i int) string { return "ic" + strconv.Itoa(i) }
+
+// siteLink is a tunnel or a VLAN attachment as the router's routes see it.
+type siteLink struct {
+	name, device, inside, bgpPeer string
+	routes                        []string
+	attachment                    bool
+}
+
+// links are the site's tunnels, then its attachments.
+func (sp OnPremSiteSpec) links() []siteLink {
+	var out []siteLink
+	for i, t := range sp.Tunnels {
+		out = append(out, siteLink{name: t.Name, device: tunnelDevice(i), inside: t.InsideIP, bgpPeer: t.BGPPeerIP, routes: t.Routes})
+	}
+	for i, a := range sp.Attachments {
+		peer := ""
+		if a.BGPPeerASN != 0 {
+			peer = a.CloudRouterIP
+		}
+		out = append(out, siteLink{name: a.Name, device: attachmentDevice(i), inside: a.InsideIP, bgpPeer: peer, routes: a.Routes, attachment: true})
+	}
+	return out
+}
+
 // routerFiles are the router's configuration files, by name.
 func routerFiles(sp OnPremSiteSpec) map[string]string {
 	cfg := ipsec.Config{}
@@ -585,10 +693,22 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 		cfg.Tunnels = append(cfg.Tunnels, ipsec.TunnelConfig{Name: t.Name, LocalID: t.Interface, RemoteID: t.PeerIP, PSK: t.SharedSecret,
 			Device: tunnelDevice(i), MTU: 1400, IKE: sp.IKE, ESP: sp.ESP})
 	}
+	// VLAN attachments (#2383, round 3): the emulated cross-connect, keyed
+	// by the attachment and the VLAN ID the administrator gives
+	// (compute.AttachmentLinkKey); the attachment's endpoint initiates.
+	for i, a := range sp.Attachments {
+		local, _, _ := strings.Cut(a.InsideIP, "/")
+		cfg.Tunnels = append(cfg.Tunnels, ipsec.TunnelConfig{Name: a.Name, LocalID: local, RemoteID: a.CloudRouterIP,
+			PSK: compute.AttachmentLinkKey(a.Attachment, a.VLAN), Device: attachmentDevice(i), MTU: 1400})
+	}
 	vpn, _ := json.MarshalIndent(cfg, "", "  ")
 	var bgp strings.Builder
 	q := strconv.Quote
-	fmt.Fprintf(&bgp, "[global.config]\n  as = %d\n  router-id = %s\n", sp.ASN, q(sp.Interfaces[0]))
+	routerID := sp.Router
+	if len(sp.Interfaces) > 0 {
+		routerID = sp.Interfaces[0]
+	}
+	fmt.Fprintf(&bgp, "[global.config]\n  as = %d\n  router-id = %s\n", sp.ASN, q(routerID))
 	for _, t := range sp.Tunnels {
 		if t.BGPPeerIP == "" {
 			continue
@@ -599,12 +719,27 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 		fmt.Fprintf(&bgp, "  [neighbors.timers.config]\n    keepalive-interval = 20\n    hold-time = 60\n    connect-retry = 5\n")
 		fmt.Fprintf(&bgp, "  [neighbors.transport.config]\n    local-address = %s\n", q(local))
 	}
+	for _, a := range sp.Attachments {
+		if a.BGPPeerASN == 0 {
+			continue
+		}
+		local, _, _ := strings.Cut(a.InsideIP, "/")
+		fmt.Fprintf(&bgp, "[[neighbors]]\n  [neighbors.config]\n    neighbor-address = %s\n    peer-as = %d\n", q(a.CloudRouterIP), a.BGPPeerASN)
+		if a.LocalASN != 0 {
+			fmt.Fprintf(&bgp, "    local-as = %d\n", a.LocalASN)
+		}
+		fmt.Fprintf(&bgp, "  [neighbors.timers.config]\n    keepalive-interval = 20\n    hold-time = 60\n    connect-retry = 5\n")
+		fmt.Fprintf(&bgp, "  [neighbors.transport.config]\n    local-address = %s\n", q(local))
+	}
 	nft := "table inet onprem {\n  chain forward {\n    type filter hook forward priority filter; policy drop;\n" +
 		"    oifname \"vpn*\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu\n" +
+		"    oifname \"ic*\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu\n" +
 		"    iifname \"lan0\" oifname \"lan0\" accept\n" +
 		"    iifname \"vpn*\" ip daddr " + sp.Network + " accept\n" +
+		"    iifname \"ic*\" ip daddr " + sp.Network + " accept\n" +
 		"    ip saddr " + sp.Network + " oifname \"vpn*\" accept\n" +
-		"    counter drop comment \"the site's router forwards between its network and its tunnels only\"\n  }\n}\n"
+		"    ip saddr " + sp.Network + " oifname \"ic*\" accept\n" +
+		"    counter drop comment \"the site's router forwards between its network and its tunnels and attachments only\"\n  }\n}\n"
 	run := `#!/bin/sh
 # An on-premises site's VPN router (CloudBurrow #2383): cbvpnd answers the
 # Cloud VPN tunnels; gobgpd speaks BGP over them and advertises the site.
@@ -692,7 +827,7 @@ func (m *onPremSites) makeRouter(ctx context.Context, sp OnPremSiteSpec, img, ki
 // and per static route of an ESTABLISHED tunnel, with the tunnels' inside
 // addresses on their devices.
 func (m *onPremSites) readRouter(ctx context.Context, sp OnPremSiteSpec, st *OnPremSiteStatus) error {
-	st.Tunnel, st.HostState = nil, nil
+	st.Tunnel, st.Attachment, st.HostState = nil, nil, nil
 	name := m.containerName(sp.Name)
 	raw, err := m.docker(ctx, "exec", name, "cat", "/run/cbvpn/state.json")
 	var vs ipsec.State
@@ -722,16 +857,16 @@ func (m *onPremSites) readRouter(ctx context.Context, sp OnPremSiteSpec, st *OnP
 	}
 	via := map[string][]string{}
 	var script strings.Builder
-	for i, t := range sp.Tunnels {
-		ts := OnPremTunnelStatus{Name: t.Name, Device: tunnelDevice(i), TunnelState: vs.Tunnels[t.Name]}
+	for _, t := range sp.links() {
+		ts := OnPremTunnelStatus{Name: t.name, Device: t.device, TunnelState: vs.Tunnels[t.name]}
 		if ts.Status == "" {
 			ts.Status = "FIRST_HANDSHAKE"
 		}
-		if t.InsideIP != "" {
-			fmt.Fprintf(&script, "ip link show %[1]s >/dev/null 2>&1 && ip addr replace %[2]s dev %[1]s && ip link set %[1]s up\n", ts.Device, t.InsideIP)
+		if t.inside != "" {
+			fmt.Fprintf(&script, "ip link show %[1]s >/dev/null 2>&1 && ip addr replace %[2]s dev %[1]s && ip link set %[1]s up\n", ts.Device, t.inside)
 		}
-		if t.BGPPeerIP != "" {
-			n, ok := sessions[t.BGPPeerIP]
+		if t.bgpPeer != "" {
+			n, ok := sessions[t.bgpPeer]
 			ts.BGP = "IDLE"
 			if ok {
 				ts.BGP = bgpStateName(n.State)
@@ -741,13 +876,17 @@ func (m *onPremSites) readRouter(ctx context.Context, sp OnPremSiteSpec, st *OnP
 			}
 		}
 		if ts.Status == "ESTABLISHED" {
-			for _, p := range append(append([]string(nil), ts.Learned...), t.Routes...) {
+			for _, p := range append(append([]string(nil), ts.Learned...), t.routes...) {
 				if !hasString(via[p], ts.Device) {
 					via[p] = append(via[p], ts.Device)
 				}
 			}
 		}
-		st.Tunnel = append(st.Tunnel, ts)
+		if t.attachment {
+			st.Attachment = append(st.Attachment, ts)
+		} else {
+			st.Tunnel = append(st.Tunnel, ts)
+		}
 	}
 	var prefixes []string
 	for p := range via {
@@ -768,7 +907,7 @@ func (m *onPremSites) readRouter(ctx context.Context, sp OnPremSiteSpec, st *OnP
 	}
 	// Stale routes through the tunnels go.
 	fmt.Fprintf(&script, "printf '%%s\\n' %s > /run/onprem/want\n", shellWords(prefixes))
-	script.WriteString(`for d in $(ip -o link show | sed -n 's/^[0-9]*: \(vpn[0-9]*\)[:@].*/\1/p'); do
+	script.WriteString(`for d in $(ip -o link show | sed -n 's/^[0-9]*: \(vpn[0-9]*\)[:@].*/\1/p;s/^[0-9]*: \(ic[0-9]*\)[:@].*/\1/p'); do
   ip -4 route show dev "$d" | while read -r cidr rest; do
     case "$rest" in *"proto kernel"*) continue ;; esac
     grep -qx "$cidr" /run/onprem/want || ip route del "$cidr" dev "$d"
@@ -890,6 +1029,9 @@ func provisioningSite(sp OnPremSiteSpec) OnPremSiteStatus {
 	st := OnPremSiteStatus{OnPremSiteSpec: sp, State: "PROVISIONING"}
 	for i, t := range sp.Tunnels {
 		st.Tunnel = append(st.Tunnel, OnPremTunnelStatus{Name: t.Name, Device: tunnelDevice(i), TunnelState: ipsec.TunnelState{Status: "PROVISIONING"}})
+	}
+	for i, a := range sp.Attachments {
+		st.Attachment = append(st.Attachment, OnPremTunnelStatus{Name: a.Name, Device: attachmentDevice(i), TunnelState: ipsec.TunnelState{Status: "PROVISIONING"}})
 	}
 	for _, h := range sp.Hosts {
 		st.HostState = append(st.HostState, OnPremHostStatus{Name: h.Name, IP: h.IP, Netns: h.Name, State: "PROVISIONING"})

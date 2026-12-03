@@ -313,6 +313,10 @@
 # 74 and 114 s (given 230), TestCloudDNSOverVPNToAnOnPremSite2383 103 and 174 s (given 280),
 # TestGcloudHAVPNToAnOnPremSite2383 40 s (given 80), TestTerraformHAVPNToAnOnPremSite2383
 # 42 s (given 85), TestOnPremSitesThroughTheBrowser2383 5 s (given 30, as the VPN pages').
+# Cloud VPN round 3 (#2383), measured locally 2026-12-02 against one instance (images built):
+# TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
+# TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
+# 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
@@ -2715,6 +2719,7 @@ vpcvms	b	TestCloudDNSMeetsWCAG2350	42
 vpcvms	b	TestCloudDNSRound3MeetsWCAG2350	15
 vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	12
+vpcvms	b	TestInterconnectSiteThroughTheBrowser2383	60
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
 vpcvms	b	TestServiceDirectoryQuotasThroughTheBrowser2357	4
@@ -2775,12 +2780,14 @@ vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
 vpcvms	c	TestGcloudDNSRound5	15
 vpcvms	c	TestGcloudFirewallPolicies2359	58
 vpcvms	c	TestGcloudHAVPNToAnOnPremSite2383	80
+vpcvms	c	TestGcloudInterconnectToAnOnPremSite2383	60
 vpcvms	c	TestGcloudStartIAPTunnel	82
 vpcvms	c	TestHAVPNCarriesVMTrafficThroughTheGoClient2383	300
 vpcvms	c	TestHAVPNToAnOnPremSiteThroughTheGoClient2383	230
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
+vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
@@ -2788,6 +2795,7 @@ vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestTerraformDNSCrossProject2350	40
 vpcvms	c	TestTerraformFirewallPolicies2359	54
 vpcvms	c	TestTerraformHAVPNToAnOnPremSite2383	85
+vpcvms	c	TestTerraformInterconnectToAnOnPremSite2383	60
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72
 crossservice	c	TestEventarcTriggerStartsAWorkflow	2
 emulators	b	TestBigQueryLoadFromAFileThroughTheForm	2

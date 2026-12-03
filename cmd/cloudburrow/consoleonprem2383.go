@@ -25,7 +25,8 @@ func (onPremSitesProvider) Title() string { return "On-premises sites" }
 
 const onPremNote = "CloudBurrow's own page: each site is a local network behind a VPN router that answers Cloud VPN tunnels " +
 	"with IKEv2 and ESP and speaks BGP with Cloud Router over them. An external VPN gateway whose interface is one of a site's " +
-	"interfaces reaches its router; nothing leaves this machine. Sites belong to the instance, not to a project."
+	"interfaces reaches its router; nothing leaves this machine. A site can also be cross-connected to Dedicated Interconnect connections, " +
+	"which are then provisioned, and end VLAN attachments by their VLAN ID. Sites belong to the instance, not to a project."
 
 func (p onPremSitesProvider) sites() (*onPremSites, error) {
 	if p.svc == nil || p.svc.onprem == nil {
@@ -35,8 +36,12 @@ func (p onPremSitesProvider) sites() (*onPremSites, error) {
 }
 
 func onPremTunnelsText(st OnPremSiteStatus) string {
+	return onPremLinksText(st.Tunnel)
+}
+
+func onPremLinksText(links []OnPremTunnelStatus) string {
 	var out []string
-	for _, t := range st.Tunnel {
+	for _, t := range links {
 		x := t.Name + ": " + tunnelStatusText(t.Status)
 		if t.BGP != "" {
 			x += ", BGP " + stateText(t.BGP)
@@ -52,7 +57,7 @@ func onPremDelete(name string) console.Action {
 }
 
 func (p onPremSitesProvider) List(ctx context.Context, project string) (console.Listing, error) {
-	listing := console.Listing{Columns: []string{"Status", "Interfaces", "Network", "Router", "Tunnels"}, Noun: "on-premises sites",
+	listing := console.Listing{Columns: []string{"Status", "Interfaces", "Network", "Router", "Tunnels", "VLAN attachments"}, Noun: "on-premises sites",
 		Note: onPremNote, AlwaysStatus: true}
 	m, err := p.sites()
 	if err != nil {
@@ -62,7 +67,7 @@ func (p onPremSitesProvider) List(ctx context.Context, project string) (console.
 		listing.Items = append(listing.Items, console.Resource{Name: st.Name, Target: []string{st.Name}, Status: stateText(st.State),
 			Actions: []console.Action{onPremDelete(st.Name)},
 			Fields: map[string]string{"Status": stateText(st.State), "Interfaces": strings.Join(st.Interfaces, ", "), "Network": st.Network,
-				"Router": vpcDash(st.Router), "Tunnels": onPremTunnelsText(st)}})
+				"Router": vpcDash(st.Router), "Tunnels": onPremTunnelsText(st), "VLAN attachments": onPremLinksText(st.Attachment)}})
 	}
 	listing.Total = len(listing.Items)
 	return listing, nil
@@ -76,15 +81,21 @@ func (onPremSitesProvider) CreateForm() (string, []console.Field) {
 	return "Create on-premises site", []console.Field{
 		{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,30}[a-z0-9])?$`,
 			Help: "Lowercase letters, numbers and hyphens, starting with a letter; at most 32 characters."},
-		{Name: "interfaces", Label: "Public IP addresses", Type: "text", Required: true,
-			Help: "The addresses the site's VPN router claims, comma-separated: a peer VPN gateway's interfaces name them."},
+		{Name: "interfaces", Label: "Public IP addresses", Type: "text",
+			Help: "The addresses the site's VPN router claims, comma-separated: a peer VPN gateway's interfaces name them. A site with VLAN attachments only needs none."},
 		{Name: "network", Label: "Network range", Type: "text", Required: true, Help: "The site's IPv4 range, as 192.168.50.0/24."},
 		{Name: "asn", Label: "Router ASN", Type: "text", Default: "65000"},
 		{Name: "advertise", Label: "Advertised ranges", Type: "text", Help: "Comma-separated; the network range when empty."},
-		{Name: "tunnels", Label: "Tunnels", Type: "textarea", Required: true,
+		{Name: "tunnels", Label: "Tunnels", Type: "textarea",
 			Help: "One per line: name, Cloud VPN interface IP, shared secret, then for BGP the router's inside address with its prefix, " +
 				"Cloud Router's BGP IP and ASN; or for a static tunnel, the ranges it routes. " +
 				"As: t0 34.1.2.3 s3cret 169.254.10.2/30 169.254.10.1 64514"},
+		{Name: "crossConnects", Label: "Cross-connects", Type: "text",
+			Help: "Dedicated Interconnect connections the router is cross-connected to, comma-separated, as projects/PROJECT/global/interconnects/NAME."},
+		{Name: "attachments", Label: "VLAN attachments", Type: "textarea",
+			Help: "One per line: name, the attachment as projects/PROJECT/regions/REGION/interconnectAttachments/NAME, its VLAN ID, " +
+				"its customer router address with prefix and its Cloud Router address, then for BGP the Cloud Router's ASN and, for a Layer 3 partner, the partner ASN. " +
+				"As: a0 projects/p/regions/us-central1/interconnectAttachments/a 100 169.254.40.2/29 169.254.40.1 64514"},
 		{Name: "hosts", Label: "Hosts", Type: "textarea", Help: "One per line: name and address in the network range."},
 	}
 }
@@ -120,6 +131,31 @@ func onPremSpecFromForm(values map[string]string) (OnPremSiteSpec, error) {
 			t.Routes = f[3:]
 		}
 		sp.Tunnels = append(sp.Tunnels, t)
+	}
+	sp.CrossConnects = vpcSplitList(values["crossConnects"])
+	for i, l := range strings.Split(values["attachments"], "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) < 5 || len(f) > 7 {
+			return sp, fmt.Errorf("VLAN attachments, line %d: a name, the attachment, its VLAN ID, the customer router and Cloud Router addresses, then the ASNs", i+1)
+		}
+		vlan, err := strconv.Atoi(f[2])
+		if err != nil {
+			return sp, fmt.Errorf("VLAN attachments, line %d: VLAN ID %q is not a number", i+1, f[2])
+		}
+		a := OnPremAttachmentSpec{Name: f[0], Attachment: f[1], VLAN: vlan, InsideIP: f[3], CloudRouterIP: f[4]}
+		for j, dst := range []*uint32{&a.BGPPeerASN, &a.LocalASN} {
+			if len(f) > 5+j {
+				n, err := strconv.ParseUint(f[5+j], 10, 32)
+				if err != nil {
+					return sp, fmt.Errorf("VLAN attachments, line %d: ASN %q is not a number", i+1, f[5+j])
+				}
+				*dst = uint32(n)
+			}
+		}
+		sp.Attachments = append(sp.Attachments, a)
 	}
 	for i, l := range strings.Split(values["hosts"], "\n") {
 		f := strings.Fields(l)
@@ -176,6 +212,7 @@ func (p onPremSitesProvider) Detail(ctx context.Context, project string, path []
 		{Label: "Public IP addresses", Value: strings.Join(st.Interfaces, ", ")}, {Label: "Network range", Value: st.Network},
 		{Label: "Router address", Value: vpcDash(st.Router)}, {Label: "Router ASN", Value: strconv.FormatUint(uint64(st.ASN), 10)},
 		{Label: "Advertised ranges", Value: vpcDash(strings.Join(st.Advertise, ", "))},
+		{Label: "Cross-connects", Value: vpcDash(strings.Join(st.CrossConnects, ", "))},
 		{Label: "Router container", Value: vpcDash(st.Container)}, {Label: "Router address on the cluster network", Value: vpcDash(st.Address)}}
 	if st.Error != "" {
 		props = append(props, console.Property{Label: "Last error", Value: st.Error})
@@ -195,6 +232,25 @@ func (p onPremSitesProvider) Detail(ctx context.Context, project string, path []
 				"Packets in / out": strconv.FormatUint(t.InPackets, 10) + " / " + strconv.FormatUint(t.OutPackets, 10)}})
 	}
 	tunnels.Total = len(tunnels.Items)
+	atts := console.Listing{Columns: []string{"Status", "VLAN attachment", "VLAN ID", "BGP session", "Learned routes", "Packets in / out"},
+		Noun: "VLAN attachments"}
+	for _, t := range st.Attachment {
+		var spec OnPremAttachmentSpec
+		for _, a := range st.Attachments {
+			if a.Name == t.Name {
+				spec = a
+			}
+		}
+		status := tunnelStatusText(t.Status)
+		if t.Status == "ESTABLISHED" {
+			status = "Up"
+		}
+		atts.Items = append(atts.Items, console.Resource{Name: t.Name, Status: status,
+			Fields: map[string]string{"Status": status, "VLAN attachment": vpcDash(spec.Attachment), "VLAN ID": strconv.Itoa(spec.VLAN),
+				"BGP session": vpcDash(stateText(t.BGP)), "Learned routes": vpcDash(strings.Join(t.Learned, ", ")),
+				"Packets in / out": strconv.FormatUint(t.InPackets, 10) + " / " + strconv.FormatUint(t.OutPackets, 10)}})
+	}
+	atts.Total = len(atts.Items)
 	routes := console.Listing{Columns: []string{"Route"}, Noun: "routes"}
 	for _, r := range st.Routes {
 		routes.Items = append(routes.Items, console.Resource{Name: r, Fields: map[string]string{"Route": r}})
@@ -209,6 +265,7 @@ func (p onPremSitesProvider) Detail(ctx context.Context, project string, path []
 		Sections: []console.Section{
 			{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
 			{ID: "tunnels", Label: "Tunnels", Listing: tunnels},
+			{ID: "attachments", Label: "VLAN attachments", Listing: atts},
 			{ID: "routes", Label: "Routes", Listing: routes},
 			{ID: "hosts", Label: "Hosts", Listing: hosts}}}, nil
 }
