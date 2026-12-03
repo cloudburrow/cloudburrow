@@ -1800,9 +1800,12 @@ jobs:
           if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then alloydb=true; fi
           # The parts whose instance serves Cloud Run (and acceptance's,
           # whose test/k8s deploys Knative services) deploy the sample
-          # images, which they preload (tools/sampleimage, #2339).
+          # images, which they preload (tools/sampleimage, #2339); and,
+          # since every node is behind the egress block (#2390), so do those
+          # whose instance serves Kubernetes Engine, whose pods run the
+          # workload images (test/sampleimage.Workloads).
           sample=false
-          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,run,*) true ;; *) false ;; esac); then sample=true; fi
+          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,run,*|*,gke,*) true ;; *) false ;; esac); then sample=true; fi
           {
             echo "first=$first"
             echo "instance=$instance"
@@ -2192,6 +2195,26 @@ jobs:
           path: ${{ runner.temp }}/sample-image
           key: sample-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/sampleimage/sampleimage.go') }}
 
+      # The network-layer egress block round the instance's kind nodes
+      # (#2390, test/tools/kindblock): every pod of the instance's cluster
+      # and of its Kubernetes Engine clusters, and each node's containerd and
+      # kubelet, reaches only the private ranges (the cluster, the kind
+      # network, the emulated VPCs, the host's gateway where the instance
+      # listens); every other connection, and every DNS query but the
+      # cluster's, goes to a sink on the node that logs and refuses it. Started
+      # before `up`, so the instance's first pod is behind it; checked by the
+      # last step, which fails the job on any attempt to reach a Google
+      # host. The product does not block its workloads' egress: this is the
+      # harness's opt-in. Not the remotehosts shard, whose cluster is on the
+      # stand-in host's Docker.
+      - name: Block the instance's kind nodes' egress
+        if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        run: |
+          # And the workload images tools/sampleimage caches, below, into
+          # each Kubernetes Engine node as it starts.
+          scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci "$RUNNER_TEMP/sample-image"
+          echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+
       - name: Start an instance and run the compatibility suite
         if: steps.part.outputs.instance == 'true'
         env:
@@ -2221,6 +2244,18 @@ jobs:
             --services "$SERVICES" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"})
           RUNTIME="$RUNNER_TEMP/cb/ci/up.json"
 
+          # Every image the instance runs, into its state directory's cache,
+          # which `up` (and the restarts below and the browser step's) then
+          # imports into its nodes: behind the egress block above, a node's
+          # containerd pulls nothing from outside the machine (#2390).
+          # prefetch pulls in a throwaway kind cluster of its own, which the
+          # block does not cover, as kind's containerd pulled in the
+          # instance's node before.
+          if [ "$SHARD" != remotehosts ]; then
+            echo "== $(date -u +%T) prefetch the instance's images"
+            ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+            tail -3 prefetch.log
+          fi
           # up --detach returns only once /readyz is 200, and exits non-zero
           # with the log's tail otherwise (#278). Bounded: an external
           # cluster's readiness cannot be hurried.
@@ -2280,10 +2315,12 @@ jobs:
           fi
           # The sample images into the instance's nodes before any test
           # deploys them (#2339): imported from the restored archives, or,
-          # on a miss, pulled once in the node and archived for the Save
-          # step. The tool checks each node's CRI has each digest.
+          # on a miss, pulled once in a throwaway kind cluster (the
+          # instance's nodes are behind the egress block, #2390) and
+          # archived for the Save step. The tool checks each node's CRI has
+          # each digest.
           if [ "$SAMPLE" = true ]; then
-            go run ./tools/sampleimage -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
+            go run ./tools/sampleimage -pull-in-throwaway -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
             [ "$SAMPLE_HIT" = true ] || echo "SAMPLE_IMAGE_STORED=1" >> "$GITHUB_ENV"
           fi
 
@@ -2815,6 +2852,14 @@ jobs:
           [ "$rc" = 0 ] || { echo "the console browser suite did not pass"; exit 1; }
           echo "== browser ($SHARD): $(grep -c -- '^--- PASS' browser.log) console tests passed in $("$CHROME" --version)"
 
+      # The egress block's verdict (#2390): every attempt the instance's
+      # kind nodes made to leave the machine, refused and logged; a Google
+      # host among them, a node whose block failed or a watch that died
+      # fails the job. After the browser step, whose instance is the same.
+      - name: Check the kind nodes' egress block
+        if: always() && steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'managedkafka' || matrix.shard == 'remotehosts')
         with:
@@ -2847,6 +2892,10 @@ jobs:
             standin.log
             iam-alone.log
             walk.log
+            prefetch.log
+            kindblock-check.log
+            ${{ runner.temp }}/kindblock/*.log
+            ${{ runner.temp }}/kindblock/watch.out
           retention-days: 7
           if-no-files-found: ignore
 

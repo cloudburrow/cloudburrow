@@ -752,6 +752,15 @@ jobs:
           install_only: true
           version: v0.33.0
 
+      # The network-layer egress block round the instance's kind nodes
+      # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
+      # before `up`, checked after the suite; it fails the job on any
+      # attempt to reach a Google host from them.
+      - name: Block the instance's kind nodes' egress
+        run: |
+          scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
+          echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+
       - name: Start an ephemeral instance and run the part's Cloud SQL tests
         run: |
           # The compat package's test binary, run as go test runs it, and
@@ -769,6 +778,10 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" --mode ephemeral "${FIXTURES[@]}"
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES")
+          # Every image the instance runs, into its state directory's cache, which
+          # `up` imports: behind the egress block, a node's containerd pulls
+          # nothing from outside the machine (#2390, as in ci.yml's compat job).
+          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
           ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
           # The running instance's own banner, a timestamp then "mode:", names its mode; `wait` can
@@ -827,6 +840,10 @@ jobs:
               { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" compat.log || echo 'no result')"; exit 1; }
           done
           ./bin/cloudburrow stop "${CB[@]}"
+
+      - name: Check the kind nodes' egress block
+        if: always()
+        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -995,6 +1012,15 @@ jobs:
           install_only: true
           version: v0.33.0
 
+      # The network-layer egress block round the instance's kind nodes
+      # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
+      # before `up`, checked after the suite; it fails the job on any
+      # attempt to reach a Google host from them.
+      - name: Block the instance's kind nodes' egress
+        run: |
+          scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
+          echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+
       - name: Start an instance and run the part's Spark tests
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
@@ -1027,6 +1053,10 @@ jobs:
           set -o pipefail
           : > compat.log
           if [ -s "$PART_DIR/c" ] || grep -qx hdfsrestart "$PART_DIR/x"; then
+            # Every image the instance runs, into its state directory's cache, which
+            # `up` imports: behind the egress block, a node's containerd pulls
+            # nothing from outside the machine (#2390, as in ci.yml's compat job).
+            ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
             ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
             ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
             instance_env "${CB[@]}"
@@ -1132,6 +1162,10 @@ jobs:
         run: |
           grep -h 'cloudburrow: fetching .*(https://repo1\.maven\.org/' "$RUNNER_TEMP"/cb/*/up.log 2>/dev/null | sort -u |
             while IFS= read -r l; do echo "::warning title=spark-jars::spark part $PART fetched from Maven Central, which spark-jars should have given it: $l"; done || true
+
+      - name: Check the kind nodes' egress block
+        if: always()
+        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -1279,6 +1313,15 @@ jobs:
           install_only: true
           version: v0.33.0
 
+      # The network-layer egress block round the instance's kind nodes
+      # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
+      # before `up`, checked after the suite; it fails the job on any
+      # attempt to reach a Google host from them.
+      - name: Block the instance's kind nodes' egress
+        run: |
+          scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
+          echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+
       - name: Start an instance and run the part's Dataflow tests
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
@@ -1290,6 +1333,10 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES")
+          # Every image the instance runs, into its state directory's cache, which
+          # `up` imports: behind the egress block, a node's containerd pulls
+          # nothing from outside the machine (#2390, as in ci.yml's compat job).
+          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
           ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
           ./bin/cloudburrow env "${CB[@]}" --format json > env.json
@@ -1311,6 +1358,10 @@ jobs:
           done < "$PART_DIR/c"
           [ -z "$bad" ] || exit 1
           echo "== all $(wc -l < "$PART_DIR/c") tests of the part passed"
+
+      - name: Check the kind nodes' egress block
+        if: always()
+        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

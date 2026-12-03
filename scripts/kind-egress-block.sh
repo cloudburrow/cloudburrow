@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# kind-egress-block.sh: the network-layer egress block round an instance's
+# kind nodes in a test or CI run (test/tools/kindblock, #2390), started
+# before `up` and checked after the suite, by ci.yml's compat job,
+# functions.yml, nightly-sql-ephemeral.yml, arm64.yml and
+# scripts/verify-local.sh. The product leaves its workloads' egress alone;
+# this is the harness's opt-in. Bash 3.2 compatible: macOS runs it.
+#
+#   scripts/kind-egress-block.sh start <dir> <kind cluster> [<sample image cache>]
+#   scripts/kind-egress-block.sh check <dir> <kind cluster>
+#   scripts/kind-egress-block.sh stop  <dir> <kind cluster>
+#
+# start builds test/tools/kindblock into <dir>, runs `kindblock watch` in
+# the background (it outlives this script, and a CI step: it blocks every
+# node of <kind cluster> and of its Kubernetes Engine clusters as Docker
+# starts it) and returns once the nodes already running are blocked. The
+# tests read the directory as CLOUDBURROW_TEST_KIND_EGRESS. With
+# tools/sampleimage's cache directory, the watch imports the workload images
+# cached there (test/sampleimage.Workloads) into each node it blocks: a
+# Kubernetes Engine cluster's nodes start mid-test and pull nothing.
+#
+# check fails on any attempt to reach a Google host from those nodes, on a
+# node whose block failed or is gone, and when the watch is not running;
+# it prints every blocked attempt. stop ends the watch and removes the
+# block from the nodes still running (a developer's instance is then as it
+# was). Run from the repository's root.
+set -euo pipefail
+
+cmd=${1:-} dir=${2:-} cluster=${3:-} images=${4:-}
+case $cmd in start|check|stop) ;; *) cmd="" ;; esac
+if [ -z "$cmd" ] || [ -z "$dir" ] || [ -z "$cluster" ]; then
+  echo "usage: $0 start|check|stop <dir> <kind cluster>" >&2
+  exit 2
+fi
+bin=$dir/kindblock
+
+case $cmd in
+start)
+  mkdir -p "$dir"
+  rm -f "$dir/ready"
+  go build -o "$bin" ./test/tools/kindblock
+  nohup "$bin" watch -cluster "$cluster" -dir "$dir" -images "$images" > "$dir/watch.out" 2>&1 < /dev/null &
+  pid=$!
+  for _ in $(seq 1 180); do
+    [ -e "$dir/ready" ] && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  if [ ! -e "$dir/ready" ]; then
+    echo "kindblock watch did not come up:" >&2
+    cat "$dir/watch.out" >&2
+    exit 1
+  fi
+  echo "kind-egress-block: watching $cluster's kind nodes (pid $pid, $dir)"
+  ;;
+check)
+  [ -x "$bin" ] || { echo "kind-egress-block: the block was never started ($bin)" >&2; exit 1; }
+  "$bin" check -cluster "$cluster" -dir "$dir"
+  ;;
+stop)
+  [ -x "$bin" ] || exit 0
+  "$bin" stop -cluster "$cluster" -dir "$dir"
+  ;;
+esac

@@ -205,6 +205,7 @@ neither list.
 | `CLOUDBURROW_TEST_FUNCTIONS` | `TestFunctionsFrameworkBuiltWithBuildpacks`, `TestFunctionsRebuildReusesLayers` and `TestFunctionsBuildBrokenModulePathFails`, which run only when it is `1` |
 | `CLOUDBURROW_TEST_STEP_IMAGE` | the Cloud Build arbitrary-step tests (#1382): the shell image their steps run, instead of `alpine:3.20`, for one already on the host |
 | `CLOUDBURROW_TEST_CLOUD_SQL_PROXY` | `TestCloudSQLAuthProxyBinary` (#1421): Google's `cloud-sql-proxy` binary, the linux/amd64 release pinned by SHA-256, as `make -s cloud-sql-proxy` downloads it and prints its path; it runs in the tools container, never on the host, and `TestCloudSQLAuthProxyEscapeIsCaught` checks that its attempt on Google's Admin API is blocked and counted (#2280); CI's sql shard sets it |
+| `CLOUDBURROW_TEST_KIND_EGRESS` | `TestKindNodesBlockGoogleAtTheNetworkLayer`: the directory of `test/tools/kindblock`'s watch (its logs and the probe's expected lines), which `scripts/kind-egress-block.sh start` makes. Unset, the probe skips (#2390) |
 | `CLOUDBURROW_TEST_TOOLS_PREBUILT` | `TestMain` and the tools container: a directory holding the tools shim (`toolshim`) and the sink (`sink`, linux/amd64), built ahead of the run, used instead of building them; ci.yml's `test-binaries` job builds them beside `compat.test`. Unset, they are built from `testdata/tools/shim` and `testdata/egress/sink` |
 | `CLOUDBURROW_TEST_SDKBOX` | `TestSDKBoxBlocksGoogleAtTheNetworkLayer` (#2174): the prebuilt `test/tools/sdkbox` runner, which ci.yml's `test-binaries` job builds beside `compat.test` (the same binary `make compat-python`/`compat-node` run as `SDKBOX`). Unset, the test builds it |
 | `CLOUDBURROW_TEST_OSV_REQUIRED` | `TestArtifactRegistryVulnerabilityScanning`, `TestGcloudArtifactsVulnerabilityScanning` (#1917), `TestArtifactRegistryLanguagePackageLicenses` (#2072), and the browser suite's `TestCloudRunArtifactRegistryVulnerabilitiesTabThroughThePage` and `TestCloudRunArtifactRegistryLanguageLicensesThroughThePage`: set, a scan that finds the scanner not prefetched fails the test instead of skipping it; CI's run shard sets it after `go run ./tools/osvmirror fetch -dir <state dir>/cache -ecosystems Alpine,Go,Maven,PyPI,npm`; a scan of an ecosystem whose snapshot is not prefetched is reported as not prefetched too |
@@ -407,6 +408,57 @@ registry, network and the `pack-cache-*` volumes they created.
 `TestPredictionStartupFailureIsReported` takes about **ten minutes**: Knative declares a
 revision failed only after its 600s progress deadline. That latency is the finding, not an
 accident — see [docs/prediction.md](../../docs/prediction.md).
+
+### The instance's kind nodes run behind a network-layer egress block (#2390)
+
+The workloads the tests deploy into the instance's kind cluster (Cloud Run revisions, Functions,
+Kubernetes Engine pods, the AI model servers) and the nodes themselves (containerd, kubelet) are
+behind a block of their own in every CI run that starts an instance, but the remotehosts
+shard's. It is the harness's opt-in, `scripts/kind-egress-block.sh` around `test/tools/kindblock`;
+the product leaves its workloads' egress as it was.
+
+- **Where.** In each kind node's network namespace: the instance's nodes and those of every
+  Kubernetes Engine cluster it makes (`cloudburrow-NAME`, `cloudburrow-NAME-gke-*`). The
+  watch blocks the nodes already running, then every node Docker starts or restarts.
+- **What passes.** The loopback, the private ranges (RFC 1918's: the kind network, every
+  cluster's pod and service ranges, the emulated VPCs and their Filestore and Compute Engine
+  addresses; RFC 6598's; the link's) and the host's gateway, where the instance listens. Not
+  the rest of Docker Desktop's 192.168.65.0/24 (its resolver and its HTTP proxy), and not
+  169.254.169.254.
+- **What does not.** Every other connection and datagram, and every DNS query but the
+  cluster's own (CoreDNS's, which forwards an outside name to the node's resolver), go to a
+  sink on the node (`testdata/egress/sink`). It logs each one and refuses it, answering a query
+  with 198.18.0.1, which is routed nowhere; only a single-label name and `*.docker.internal`
+  are answered from Docker's resolver. IPv6 off the link is refused.
+- **The verdict.** `scripts/kind-egress-block.sh check` runs last. It prints every blocked
+  attempt and fails the job on any attempt at a Google host (`*.googleapis.com`, `*.google.com`,
+  `gcr.io`, `*.pkg.dev`, `metadata.google.internal`, 169.254.169.254, Google's DNS and the
+  private access ranges, among others), on a node whose block failed or is gone, or if the
+  watch died. The escape probe's own attempts are listed as EXPECTED.
+- **Images.** A node pulls nothing from outside the machine. CI runs `cloudburrow prefetch`
+  before `up`, which pulls every image the instance runs in a throwaway kind cluster outside
+  the block, into the state directory's cache that `up` imports from; `tools/sampleimage
+  -pull-in-throwaway` does the same for the sample images and the workload images the tests
+  run in a pod (`test/sampleimage.Workloads`: `busybox:1.36`). A Kubernetes Engine cluster's
+  nodes start mid-test, so the watch (`start`'s fourth argument, the sample image cache)
+  imports the workload images into each node it blocks, with the import `up` runs
+  (`images.Loader`). Nothing runs `ctr images import` by hand.
+- **The escape probe.** `TestKindNodesBlockGoogleAtTheNetworkLayer` (`kindblock_test.go`,
+  run shard) runs a pod with the official Go Cloud Storage client and no endpoint override
+  (`testdata/kindblock/probe`). Its lookups of `storage.googleapis.com`, `oauth2.googleapis.com`
+  and `metadata.google.internal` get 198.18.0.1, the client fails, the instance's metadata
+  server through the cloudburrow-host Service answers, and the node logged each attempt.
+
+`CLOUDBURROW_TEST_KIND_EGRESS` names the watch's directory; the probe skips without it. On a
+developer's machine, with an instance named `dev`:
+
+```sh
+scripts/kind-egress-block.sh start "$PWD/.kindblock" cloudburrow-dev   # before `up`
+export CLOUDBURROW_TEST_KIND_EGRESS="$PWD/.kindblock"
+# ... cloudburrow prefetch, cloudburrow up, the tests ...
+scripts/kind-egress-block.sh check "$PWD/.kindblock" cloudburrow-dev
+scripts/kind-egress-block.sh stop  "$PWD/.kindblock" cloudburrow-dev   # the nodes as they were
+```
 
 ## Safety
 
