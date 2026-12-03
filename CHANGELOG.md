@@ -19,6 +19,15 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Terraform for Compute Engine networking and load balancing (#1578): firewalls, routes, VPC
+  peering, Cloud Router with its interfaces, BGP peers and Cloud NAT, and the global and regional
+  load balancers' health checks, backend buckets, URL maps, target proxies, SSL certificates and
+  policies, Cloud Armor policies and rules, network endpoint groups, target pools and unmanaged
+  instance groups now apply, plan clean, update, import and destroy with hashicorp/google 8.12.0.
+  Fixed along the way: a router peer added without MD5 keys no longer fails, URL map and forwarding
+  rule links to backend services and buckets come back in Google's form, NAT addresses come back as
+  full URLs, and regional TCP proxies, regional Cloud Armor policies and regional internet NEGs no
+  longer show a change on every plan.
 - Compute Engine's VM images build more reliably: apt's and curl's fetches from the distribution
   archives and Google's package repository time out and retry on every error, and a build that still
   fails runs again, up to three times. `go run ./tools/vmimages` builds them ahead of an instance and

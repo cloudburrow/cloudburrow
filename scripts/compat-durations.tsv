@@ -1992,6 +1992,10 @@ served	c	TestSecureWebProxyThroughTheGoClients	20
 served	c	TestServedClientsSendNothingOffTheMachine	99
 served	c	TestTerraformCertificateManager	40
 served	c	TestTerraformComputeConnectionDraining2226	17
+served	c	TestTerraformComputeFirewallRouteAndPeering	101
+served	c	TestTerraformComputeGlobalLoadBalancer	211
+served	c	TestTerraformComputeRegionalProxiesAndGroups	145
+served	c	TestTerraformComputeRouterAndNAT	94
 served	c	TestTerraformComputeDiskKeyAndSnapshotSchedule	111
 served	c	TestTerraformComputeInstanceScheduleAndCSEKDisk	156
 served	c	TestTerraformComputeMIGAutohealing2225	112
