@@ -214,7 +214,7 @@ func TestSpannerQueryInsights2388(t *testing.T) {
 	box("#section-pick-query-insights-from", now.Add(-3*time.Hour).Format(layout))
 	p.waitFor(`location.search.includes("spick.from=") && document.querySelector("#section-pick-query-insights-to") !== null`)
 	box("#section-pick-query-insights-to", now.Add(-2*time.Hour).Format(layout))
-	p.waitFor(fmt.Sprintf(`(() => { const v = (document.querySelector("#view") || {}).textContent || ""; return v.includes("No queries in ") && v.includes(" UTC") && !v.includes(%q); })()`, query))
+	p.waitFor(fmt.Sprintf(`(() => { const v = (document.querySelector("#view") || {}).textContent || ""; return v.includes("No queries") && v.includes(" UTC, which") && !v.includes(%q); })()`, query))
 	box("#section-pick-query-insights-to", now.Add(5*time.Minute).Format(layout))
 	p.waitFor(fmt.Sprintf(`(document.querySelector("#view") || {}).textContent?.includes(%q)`, query))
 

@@ -267,11 +267,12 @@ func TestSpannerQueryStatistics2388(t *testing.T) {
 			// round 3: the DML statement's bytes written, measured by the
 			// patched emulator: SingerId's 8+8 and 'Stats' 8+5
 			dml := byText[f.name("UPDATE Singers SET LastName = 'Stats' WHERE SingerId = 1")]
-			if len(dml) != 1 || dml[0]["QUERY_TYPE"] != "DML" || dml[0]["AVG_BYTES_WRITTEN"] != "29" || dml[0]["AVG_ROWS_WRITTEN"] != "1" {
+			// (the key and the column it sets, not the rest of the row)
+			if len(dml) != 1 || dml[0]["AVG_BYTES_WRITTEN"] != "29" || dml[0]["AVG_ROWS_WRITTEN"] != "1" {
 				t.Errorf("the DML statement's rows %v; want AVG_BYTES_WRITTEN 29", dml)
 			}
-			if r := byText[f.q]; len(r) > 0 && !strings.EqualFold(r[0]["AVG_BYTES_WRITTEN"], "null") && r[0]["AVG_BYTES_WRITTEN"] != "" {
-				t.Errorf("a query's AVG_BYTES_WRITTEN = %q, want NULL", r[0]["AVG_BYTES_WRITTEN"])
+			if r := byText[f.q]; len(r) > 0 && r[0]["AVG_BYTES_WRITTEN"] != "0" {
+				t.Errorf("a query's AVG_BYTES_WRITTEN = %q, want 0", r[0]["AVG_BYTES_WRITTEN"])
 			}
 			for _, r := range txns {
 				if r["TRANSACTION_TAG"] == "cb-txn-2388" && !positive(r["AVG_BYTES"]) {

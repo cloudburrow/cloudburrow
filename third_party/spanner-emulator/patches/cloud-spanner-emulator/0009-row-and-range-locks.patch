@@ -3,8 +3,9 @@ CloudBurrow patch 9 to the Cloud Spanner emulator v1.5.58
 a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). It applies after
 0008 (which it changes), with or without 0006 (#2343) and 0007 (#2346).
 
-Upstream files: backend/locking/{BUILD,manager.h,manager.cc,
-manager_test.cc}, backend/query/{BUILD,queryable_table.cc,
+Upstream files: backend/access/{write.h,write.cc},
+backend/locking/{BUILD,manager.h,manager.cc,manager_test.cc},
+backend/query/{BUILD,query_engine.cc,queryable_table.cc,
 query_engine_test.cc,queryable_table_test.cc},
 backend/transaction/{read_write_transaction.h,read_write_transaction.cc,
 read_write_transaction_test.cc}, frontend/entities/{BUILD,transaction.cc},
@@ -52,9 +53,11 @@ Why (cloudburrow/cloudburrow#2388; Google's documentation re-read
 - QUERY_STATS' AVG_BYTES_WRITTEN ("average number of bytes written by a
   DML statement"; query-statistics, re-read 2026-12-02): the front sees a
   DML statement's row count, not what it wrote. The transaction now adds
-  the bytes of each DML mutation it writes (each inserted or updated
-  value's size, counted as the front counts a mutation's bytes; a delete
-  writes none) to the statement's count, and the call's response trailer
+  the bytes of each DML mutation it writes to the statement's count: each
+  inserted value's size, counted as the front counts a mutation's bytes;
+  an UPDATE's key and the columns it sets (its mutation carries every
+  column of the row, so MutationOp gains statistics_columns); a delete
+  none; and the call's response trailer
   carries one count a statement (x-cloudburrow-dml-bytes-written-bin).
 - Upstream tests the patch-tests stage now runs: read_write_transaction_test's
   ConcurrentReadWriteTransactionsReturnsAborted expected a transaction that
@@ -64,6 +67,50 @@ Why (cloudburrow/cloudburrow#2388; Google's documentation re-read
   (GoogleSQL patch 0001 makes a GQL result keep its order); they now expect
   the same rows in order.
 
+diff --git a/backend/access/write.cc b/backend/access/write.cc
+index 30949b9..9e33f16 100644
+--- a/backend/access/write.cc
++++ b/backend/access/write.cc
+@@ -43,6 +43,12 @@ void Mutation::AddDeleteOp(const std::string& table, const KeySet& key_set) {
+   ops_.emplace_back(MutationOp(MutationOpType::kDelete, table, key_set));
+ }
+ 
++void Mutation::SetLastOpStatisticsColumns(std::vector<std::string> columns) {
++  if (!ops_.empty()) {
++    ops_.back().statistics_columns = std::move(columns);
++  }
++}
++
+ void Mutation::SetLastOpFallbackDefaultValues(
+     std::map<std::string, googlesql::Value> fallback_default_values) {
+   if (!ops_.empty()) {
+diff --git a/backend/access/write.h b/backend/access/write.h
+index 3939705..f6407a5 100644
+--- a/backend/access/write.h
++++ b/backend/access/write.h
+@@ -80,6 +80,11 @@ struct MutationOp {
+ 
+   // Whether the mutation was built from a DML statement or not.
+   bool origin_is_dml = false;
++
++  // CloudBurrow (#2388): the columns a DML UPDATE writes (its key and the
++  // columns it sets), when the op carries every column of the row; the
++  // statement's bytes written count only these. Empty: every column.
++  std::vector<std::string> statistics_columns;
+ };
+ 
+ // Streams a debug string representation of MutationOp to out.
+@@ -105,6 +110,10 @@ class Mutation {
+   void SetLastOpFallbackDefaultValues(
+       std::map<std::string, googlesql::Value> fallback_default_values);
+ 
++  // CloudBurrow (#2388): sets statistics_columns on the most recently
++  // added op.
++  void SetLastOpStatisticsColumns(std::vector<std::string> columns);
++
+  private:
+   std::vector<MutationOp> ops_;
+ };
 diff --git a/backend/locking/BUILD b/backend/locking/BUILD
 index 6fda190..c3aebea 100644
 --- a/backend/locking/BUILD
@@ -883,6 +930,40 @@ index 3e4a2a3..7573462 100644
          "@com_google_absl//absl/log",
          "@com_google_absl//absl/log:check",
          "@com_google_absl//absl/status",
+diff --git a/backend/query/query_engine.cc b/backend/query/query_engine.cc
+index b387b66..16939e3 100644
+--- a/backend/query/query_engine.cc
++++ b/backend/query/query_engine.cc
+@@ -483,9 +483,29 @@ std::pair<Mutation, int64_t> BuildUpdate(
+     }
+   }
+ 
++  // CloudBurrow (#2388): the op carries every column of each row; the
++  // statement writes its key and the columns it sets, which its bytes
++  // written count.
++  std::vector<std::string> statistics_columns;
++  // (a local: PrimaryKey() returns its offsets by value)
++  const std::optional<std::vector<int>> key_offsets = table->PrimaryKey();
++  if (key_offsets.has_value()) {
++    for (int i : *key_offsets) {
++      statistics_columns.push_back(table->GetColumn(i)->Name());
++    }
++  }
++  for (const std::string& name : column_names) {
++    bool key = false;
++    for (const std::string& k : statistics_columns) key = key || k == name;
++    if (!key && (updated_columns.contains(name) ||
++                 pending_ts_columns.contains(name))) {
++      statistics_columns.push_back(name);
++    }
++  }
+   Mutation mutation;
+   mutation.AddWriteOp(op_type, table->FullName(), column_names, values,
+                       /*origin_is_dml=*/true);
++  mutation.SetLastOpStatisticsColumns(std::move(statistics_columns));
+   return std::make_pair(mutation, values.size());
+ }
+ 
 diff --git a/backend/query/query_engine_test.cc b/backend/query/query_engine_test.cc
 index 019282c..65b1491 100644
 --- a/backend/query/query_engine_test.cc
@@ -1279,7 +1360,7 @@ index c2ff9e9..05cc0f2 100644
  
  }  // namespace backend
 diff --git a/backend/transaction/read_write_transaction.cc b/backend/transaction/read_write_transaction.cc
-index 7fbf226..c90e2d5 100644
+index 7fbf226..8ca3b9c 100644
 --- a/backend/transaction/read_write_transaction.cc
 +++ b/backend/transaction/read_write_transaction.cc
 @@ -16,6 +16,8 @@
@@ -1291,7 +1372,15 @@ index 7fbf226..c90e2d5 100644
  #include <functional>
  #include <map>
  #include <memory>
-@@ -83,6 +85,64 @@ namespace backend {
+@@ -35,6 +37,7 @@
+ #include "absl/status/status.h"
+ #include "absl/status/statusor.h"
+ #include "absl/strings/cord.h"
++#include "absl/strings/match.h"
+ #include "absl/strings/str_cat.h"
+ #include "absl/synchronization/mutex.h"
+ #include "absl/time/time.h"
+@@ -83,6 +86,74 @@ namespace backend {
  
  namespace {
  
@@ -1340,14 +1429,24 @@ index 7fbf226..c90e2d5 100644
 +  return kOverhead + v.DebugString().size();
 +}
 +
-+// The bytes a mutation's DML operations write: each inserted or updated
-+// value's; a delete writes none.
++// The bytes a mutation's DML operations write: each inserted value's, and
++// an UPDATE's key and set columns' (MutationOp::statistics_columns); a
++// delete writes none.
 +int64_t DmlBytesWritten(const Mutation& mutation) {
 +  int64_t bytes = 0;
 +  for (const MutationOp& op : mutation.ops()) {
 +    if (!op.origin_is_dml || op.type == MutationOpType::kDelete) continue;
++    std::vector<bool> counted(op.columns.size(),
++                              op.statistics_columns.empty());
++    for (size_t i = 0; i < op.columns.size(); ++i) {
++      for (const std::string& c : op.statistics_columns) {
++        if (absl::EqualsIgnoreCase(c, op.columns[i])) counted[i] = true;
++      }
++    }
 +    for (const ValueList& row : op.rows) {
-+      for (const googlesql::Value& v : row) bytes += StatisticsValueBytes(v);
++      for (size_t i = 0; i < row.size() && i < counted.size(); ++i) {
++        if (counted[i]) bytes += StatisticsValueBytes(row[i]);
++      }
 +    }
 +  }
 +  return bytes;
@@ -1356,7 +1455,7 @@ index 7fbf226..c90e2d5 100644
  // Flattens delete mutation to one write op for each key being deleted.
  absl::StatusOr<std::vector<WriteOp>> FlattenDeleteOp(
      const Table* table, const std::vector<KeyRange>& key_ranges,
-@@ -497,6 +557,13 @@ ReadWriteTransaction::ResolveNonDeleteMutationOp(const MutationOp& mutation_op,
+@@ -497,6 +568,13 @@ ReadWriteTransaction::ResolveNonDeleteMutationOp(const MutationOp& mutation_op,
  }
  
  absl::Status ReadWriteTransaction::Write(const Mutation& mutation) {
