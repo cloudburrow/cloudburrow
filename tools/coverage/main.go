@@ -57,6 +57,7 @@ import (
 	bqreservation "google.golang.org/api/bigqueryreservation/v1"
 	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 	dnsv1 "google.golang.org/api/dns/v1"
+	gkehubv1 "google.golang.org/api/gkehub/v1"
 	observabilityv1 "google.golang.org/api/observability/v1"
 	runv1 "google.golang.org/api/run/v1"
 	sitev1 "google.golang.org/api/siteverification/v1"
@@ -399,6 +400,11 @@ var areas = []area{
 	// Engine port under /dns/v1/. Its methods are the official generated
 	// client's (google.golang.org/api/dns/v1).
 	{Key: "dns", Title: "Cloud DNS API (v1)", Own: true, Methods: discoveryMethods("dns", reflect.TypeOf(dnsv1.Service{}))},
+	// The GKE Hub API (#2357 round 5): CloudBurrow's own, JSON only, on the
+	// Kubernetes Engine port under /gkehub/: memberships from clusters'
+	// fleet registrations and the servicedirectory feature. Its methods are
+	// the official generated client's (google.golang.org/api/gkehub/v1).
+	{Key: "gkehub", Title: "GKE Hub API (v1)", Own: true, Methods: discoveryMethods("gkehub", reflect.TypeOf(gkehubv1.Service{}))},
 	// Workload Identity Federation (#1941): the IAM API's workload
 	// identity pools, JSON only, on Resource Manager's port, and the
 	// Security Token Service's token method on the metadata port. Its

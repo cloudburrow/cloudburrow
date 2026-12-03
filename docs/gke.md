@@ -70,6 +70,16 @@ gcloud container operations cancel OPERATION_ID --zone us-central1-a
 gcloud container node-pools rollback default-pool --cluster demo --zone us-central1-a --respect-pdb=true
 ```
 
+## Fleets
+
+A cluster made with `fleet.project` (gcloud `--fleet-project`, the console's **Register to the
+fleet of this project**, Terraform's `fleet` block), or given one later with `desiredFleet`, is a
+membership of that project's fleet (#2357 round 5). The membership is named after the cluster, in
+its region, and `fleet.membership` names it. The GKE Hub API on this port under `/gkehub/` serves
+these memberships and the fleet's `servicedirectory` feature. That feature registers the clusters'
+Services in Service Directory; the console's **Feature Manager** enables it. See [gkehub.md](gkehub.md) and
+[servicedirectory.md](servicedirectory.md#service-directory-for-gke).
+
 ## Terraform
 
 `cloudburrow terraform` gives the provider `container_custom_endpoint`, and `compute_custom_endpoint` at the same port: the provider reads a node pool's size from its Compute Engine instance group managers, which this port answers for its own pools (every other Compute Engine call is 501). Google's recommended layout, a `google_container_cluster` with `remove_default_node_pool = true` and a separately managed `google_container_node_pool`, applies, plans clean and updates labels and `node_count` in place (`TestTerraformContainerClusterAndNodePool`). Set `deletion_protection = false` to destroy, as on Google.

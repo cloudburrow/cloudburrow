@@ -47,7 +47,7 @@ func TestKubernetesEnginePagesThroughTheBrowser(t *testing.T) {
 	p.waitFor(fmt.Sprintf(`[...document.querySelectorAll("#view tbody a")].some((a) => a.textContent === %q)`, cluster))
 	var menu string
 	p.eval(`[...document.querySelectorAll("#product-nav-pages a")].map((a) => a.textContent).join(",")`, &menu)
-	if want := "Clusters,Workloads,Applications,Secrets & ConfigMaps,Gateways, Services & Ingress,Storage,Object Browser,Backup for GKE,Config,Policy,Security"; menu != want {
+	if want := "Clusters,Workloads,Applications,Secrets & ConfigMaps,Gateways, Services & Ingress,Storage,Object Browser,Feature Manager,Backup for GKE,Config,Policy,Security"; menu != want {
 		t.Errorf("the menu is %q, want %q", menu, want)
 	}
 	var head string

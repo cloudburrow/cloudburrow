@@ -996,8 +996,13 @@ func (p gkeClustersProvider) ActAt(ctx context.Context, project string, path []s
 // default-pool node pool. Both modes are drawn and refused with the reason.
 func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 	var refused map[string]string
+	// Fleet registration (#2357): the cluster's fleet.project, this
+	// project, whose memberships the GKE Hub API served with Kubernetes
+	// Engine answers.
+	fleetOff := ""
 	if p.gkeAPI() == nil {
 		refused = map[string]string{"Autopilot": gkeNoAPI, "Standard": gkeNoAPI}
+		fleetOff = gkeNoAPI
 	}
 	return "Create", []console.Field{
 		{Name: "mode", Label: "Cluster mode", Type: "radio", Options: []string{"Autopilot", "Standard"}, Default: "Autopilot",
@@ -1010,7 +1015,7 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 		{Name: "channel", Label: "Release channel", Type: "select", Options: []string{"Rapid channel", "Regular channel", "Stable channel", "Extended channel"}, Default: "Regular channel", Section: "Cluster basics"},
 		{Name: "version", Label: "Version", Type: "text", Section: "Cluster basics", Help: "The control plane version; the channel's default when empty."},
 		{Name: "fleet", Label: "Register to the fleet of this project", Type: "checkbox", Section: "Fleet registration",
-			Unavailable: "Not available locally: fleets are the GKE Hub API's, which CloudBurrow does not serve."},
+			Help: "Makes the cluster a member of this project's fleet, named as the cluster, in its region.", Unavailable: fleetOff},
 		{Name: "network", Label: "Network", Type: "text", Default: "default", Section: "Networking"},
 		{Name: "subnet", Label: "Node subnet", Type: "text", Default: "default", Section: "Networking"},
 		// Google's private cluster settings (kubernetes-engine/docs/how-to/

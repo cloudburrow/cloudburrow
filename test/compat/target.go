@@ -272,6 +272,9 @@ var gcloudOverrides = []struct {
 	{"backupdr", []string{"BACKUPDR"}},
 	{"privateca", []string{"PRIVATECA"}},
 	{"container", []string{"GKE"}},
+	// GKE Hub (#2357 round 5): fleets and their servicedirectory feature, on
+	// the Kubernetes Engine port.
+	{"gkehub", []string{"GKE"}},
 	{"monitoring", []string{"MONITORING"}},
 	{"compute", []string{"COMPUTE"}},
 	// Cloud DNS (#2350), on the Compute port under /dns/v1/.

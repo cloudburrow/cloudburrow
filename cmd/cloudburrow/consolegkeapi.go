@@ -142,6 +142,7 @@ func (p gkeClustersProvider) servedDetail(ctx context.Context, project string, c
 		{Label: "External endpoint", Value: unsetAs(c.GetEndpoint(), "—")},
 		{Label: "Created", Value: unsetAs(shortTime(c.GetCreateTime()), "—")},
 		{Label: "Labels", Value: gkeLabels(c.GetResourceLabels())},
+		{Label: "Fleet registration", Value: gkeFleetText(c)},
 	}}
 	if c.GetStatusMessage() != "" {
 		basics.Properties = append(basics.Properties, console.Property{Label: "Status message", Value: c.GetStatusMessage()})
@@ -473,6 +474,10 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 	if v["authNets"] == "true" || v["authNets"] == "on" {
 		c.MasterAuthorizedNetworksConfig = gkeAuthorizedNetworks(true, v["authCidrs"])
 	}
+	if v["fleet"] == "true" || v["fleet"] == "on" {
+		// Fleet registration (#2357), as gcloud's --enable-fleet sends it.
+		c.Fleet = &containerpb.Fleet{Project: project}
+	}
 	if v["mode"] == "Standard" {
 		n, err := strconv.Atoi(strings.TrimSpace(v["nodes"]))
 		if err != nil {
@@ -539,4 +544,15 @@ func (p gkeClustersProvider) GKEClusters(ctx context.Context, project string) []
 // ApplyGKE applies a model's GKE manifests to a served cluster (#2148).
 func (p gkeClustersProvider) ApplyGKE(ctx context.Context, t console.GKETarget, plan modelgarden.GKEPlan, token string) error {
 	return modelgarden.ApplyGKE(ctx, t.Kubeconfig, plan, token)
+}
+
+// gkeFleetText is a cluster's fleet registration (#2357): its fleet host
+// project and membership, or that it has none.
+func gkeFleetText(c *containerpb.Cluster) string {
+	f := c.GetFleet()
+	if f.GetProject() == "" {
+		return "Not registered"
+	}
+	m := strings.TrimPrefix(f.GetMembership(), "//gkehub.googleapis.com/")
+	return "Registered to the fleet of " + f.GetProject() + " as " + m
 }

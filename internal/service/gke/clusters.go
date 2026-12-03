@@ -286,6 +286,10 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := s.checkDualStack(c, p.project, p.location); err != nil {
 		return nil, err
 	}
+	// The fleet registration (fleet.go, #2357).
+	if err := s.registerFleetLocked(c, name, p.location, in.GetFleet()); err != nil {
+		return nil, err
+	}
 	if len(s.clusters) >= MaxClusters {
 		return nil, status.Errorf(codes.ResourceExhausted,
 			"This CloudBurrow instance already runs %d Kubernetes Engine clusters, the most it runs at once. Delete one, then retry.", MaxClusters)
@@ -602,6 +606,7 @@ var supportedUpdates = map[string]bool{
 	"desired_control_plane_endpoints_config":    true,
 	"desired_private_cluster_config":            true,
 	"desired_enable_private_endpoint":           true,
+	"desired_fleet":                             true,
 }
 
 // UpdateCluster applies a ClusterUpdate: versions (to one served), the
@@ -630,6 +635,13 @@ func (s *Server) UpdateCluster(ctx context.Context, req *containerpb.UpdateClust
 	if len(unsupported) > 0 {
 		sort.Strings(unsupported)
 		return nil, status.Errorf(codes.Unimplemented, "Not available locally: updating %s.", strings.Join(unsupported, ", "))
+	}
+	// The fleet registration (fleet.go, #2357): its own change.
+	if u.GetDesiredFleet() != nil {
+		if !isFleetOnly(set) {
+			return nil, status.Error(codes.InvalidArgument, "desired_fleet must be the only change of its update.")
+		}
+		return s.fleetUpdate(p, u)
 	}
 	// Logging and monitoring, as gcloud's --logging and --monitoring send
 	// them (telemetry.go): their own change.

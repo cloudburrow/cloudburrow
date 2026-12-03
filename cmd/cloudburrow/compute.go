@@ -405,6 +405,9 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		return s.natLogs(ctx, req)
 	}
+	// Service Directory for GKE (#2357): a fleet's member clusters'
+	// Services, while its servicedirectory feature exists.
+	startFleetSD(bg, s.cfg, sd, s.gke, s.logw)
 	// Forwarding rules' serviceDirectoryRegistrations (#2357).
 	api.UseServiceDirectory(computeSD{sd: sd, dns: cd.api})
 	if s.sdAuthorize != nil {

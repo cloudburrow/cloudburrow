@@ -27,6 +27,9 @@ import (
 // ownedError is the refusal of a change to what a forwarding rule
 // registered.
 func ownedError(name, owner string) error {
+	if strings.HasPrefix(owner, GKEOwnerPrefix) {
+		return apierror.FailedPrecondition("%s is registered by %s: it changes only with the GKE service it was imported from", name, ownerDesc(owner))
+	}
 	return apierror.FailedPrecondition("%s is registered by forwarding rule %s: it changes only with the forwarding rule", name, owner)
 }
 

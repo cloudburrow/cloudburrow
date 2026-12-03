@@ -180,6 +180,14 @@ var terraformEndpoints = []terraformEndpoint{
 	// clean, update in place and destroy in
 	// TestTerraformContainerClusterAndNodePool.
 	{config.ServiceGKE, "container_custom_endpoint", "GOOGLE_CONTAINER_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// The GKE Hub (fleet) API's features (#2357), on the Kubernetes Engine
+	// port under /gkehub/: google_gke_hub_feature's servicedirectory feature
+	// applies, plans clean, changes its labels and destroys in
+	// TestTerraformFleetServiceDirectoryFeature2357. Its memberships
+	// (gke_hub_custom_endpoint, google_gke_hub_membership) are made by
+	// registering a cluster (google_container_cluster's fleet block), not
+	// through the API, so that argument stays refused.
+	{config.ServiceGKE, "gke_hub2_custom_endpoint", "GOOGLE_GKE_HUB2_CUSTOM_ENDPOINT", "/gkehub/v1/", true, ""},
 	// The BigQuery Data Transfer Service (#1948): a scheduled query's
 	// google_bigquery_data_transfer_config applies, plans clean, updates in
 	// place and destroys in TestTerraformBigQueryDataTransferConfig.

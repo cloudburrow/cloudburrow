@@ -65,6 +65,10 @@ func (s iamEnforced7) use(e *iameval.Enforcer) {
 	if s.gke != nil {
 		s.gke.interpose = append(s.gke.interpose, e.Interceptor(iameval.GKE))
 		s.gke.wrapJSON = jsonEnforcer(e, iameval.GKE, nil)
+		// The GKE Hub API on the same port (#2357) checks its own calls.
+		s.gke.hubAuthorize = func(r *http.Request, permission, resource string) error {
+			return e.Authorize(r.Context(), iameval.GKEHub, iameval.Bearer(r.Header.Get("Authorization")), permission, resource)
+		}
 	}
 	if s.compute != nil {
 		// Instances, disks, snapshots and subnetworks keep allow policies

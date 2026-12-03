@@ -140,9 +140,13 @@ type Service struct {
 	Create      time.Time         `json:"createTime"`
 	Update      time.Time         `json:"updateTime"`
 	// Owner is the forwarding rule that made the service (a Private
-	// Service Connect endpoint's, managed.go); empty for one made through
-	// the API.
+	// Service Connect endpoint's, managed.go), or GKEOwnerPrefix for one
+	// Service Directory for GKE made (gkesync.go); empty for one made
+	// through the API.
 	Owner string `json:"owner,omitempty"`
+	// GKEMembers are the fleet memberships whose clusters register the
+	// service, when Owner is GKEOwnerPrefix: it goes with the last.
+	GKEMembers []string `json:"gkeMembers,omitempty"`
 }
 
 // Endpoint is an endpoint as kept.
@@ -398,8 +402,13 @@ func copyMap(m map[string]string) map[string]string {
 }
 
 func (n *Namespace) clone() *Namespace { c := *n; c.Labels = copyMap(n.Labels); return &c }
-func (v *Service) clone() *Service     { c := *v; c.Annotations = copyMap(v.Annotations); return &c }
-func (e *Endpoint) clone() *Endpoint   { c := *e; c.Annotations = copyMap(e.Annotations); return &c }
+func (v *Service) clone() *Service {
+	c := *v
+	c.Annotations = copyMap(v.Annotations)
+	c.GKEMembers = append([]string(nil), v.GKEMembers...)
+	return &c
+}
+func (e *Endpoint) clone() *Endpoint { c := *e; c.Annotations = copyMap(e.Annotations); return &c }
 
 // ---- namespaces ----
 
@@ -662,6 +671,10 @@ func (s *Server) UpdateService(in *Service, mask []string) (*Service, error) {
 		s.mu.Unlock()
 		return nil, err
 	}
+	if strings.HasPrefix(v.Owner, GKEOwnerPrefix) {
+		s.mu.Unlock()
+		return nil, ownedError(v.Name, v.Owner)
+	}
 	v.Annotations = copyMap(in.Annotations)
 	v.Update = s.now()
 	err = s.saveLocked()
@@ -728,6 +741,10 @@ func (s *Server) CreateEndpoint(parent, id string, in *Endpoint) (*Endpoint, err
 	if err != nil {
 		s.mu.Unlock()
 		return nil, err
+	}
+	if v.Owner == GKEOwnerPrefix {
+		s.mu.Unlock()
+		return nil, ownedError(v.Name, v.Owner)
 	}
 	name := v.Name + "/endpoints/" + id
 	if _, ok := s.endpoints[name]; ok {
