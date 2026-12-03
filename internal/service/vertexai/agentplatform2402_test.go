@@ -401,3 +401,24 @@ func TestRAGEngine2402(t *testing.T) {
 	}
 	s.waitAgentPlatform()
 }
+
+// The Python SDK's upload_file sends the metadata part as str() of a dict.
+func TestRagUploadPythonLiteral2402(t *testing.T) {
+	in := `{'rag_file': {'display_name': "it's.txt", 'description': 'a\'b'}, 'upload_rag_file_config': {'rag_file_transformation_config': ` +
+		`{'rag_file_chunking_config': {'fixed_length_chunking': {'chunk_size': 64, 'chunk_overlap': 8}}}}, 'x': [True, False, None]}`
+	j, ok := pythonLiteralJSON([]byte(in))
+	if !ok {
+		t.Fatalf("not converted: %s", j)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(j, &m); err != nil {
+		t.Fatal(err)
+	}
+	f := m["rag_file"].(map[string]any)
+	if f["display_name"] != "it's.txt" || f["description"] != "a'b" || len(m["x"].([]any)) != 3 || m["x"].([]any)[0] != true {
+		t.Errorf("converted = %s", j)
+	}
+	if _, ok := pythonLiteralJSON([]byte(`{'open`)); ok {
+		t.Error("an unterminated string converted")
+	}
+}

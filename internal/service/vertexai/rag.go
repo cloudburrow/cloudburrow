@@ -42,9 +42,11 @@ package vertexai
 // default tier of a location never configured (Basic here).
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -707,7 +709,12 @@ func (s *Server) ragUpload(r *http.Request, parent string) (*aiplatformpb.Upload
 		switch part.FormName() {
 		case "metadata":
 			if err := lenient.Unmarshal(b, req); err != nil {
-				return nil, apierror.InvalidArgument("metadata: %v", err)
+				// The Python SDK's upload_file sends str() of a dict, a
+				// Python literal, which Google's upload accepts too.
+				j, ok := pythonLiteralJSON(b)
+				if !ok || lenient.Unmarshal(j, req) != nil {
+					return nil, apierror.InvalidArgument("metadata: %v", err)
+				}
 			}
 		case "file":
 			if len(b) > ragUploadMaxBytes {
@@ -753,6 +760,55 @@ func (s *Server) ragUpload(r *http.Request, parent string) (*aiplatformpb.Upload
 		return nil, err
 	}
 	return &aiplatformpb.UploadRagFileResponse{Result: &aiplatformpb.UploadRagFileResponse_RagFile{RagFile: out}}, nil
+}
+
+// pythonLiteralJSON converts a Python literal of dicts, lists, strings,
+// numbers, True, False and None (repr's form) to JSON.
+func pythonLiteralJSON(b []byte) ([]byte, bool) {
+	var out bytes.Buffer
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case c == '\'' || c == '"':
+			var sb strings.Builder
+			j := i + 1
+			for ; j < len(b) && b[j] != c; j++ {
+				if b[j] == '\\' && j+1 < len(b) {
+					j++
+					switch b[j] {
+					case 'n':
+						sb.WriteByte('\n')
+					case 't':
+						sb.WriteByte('\t')
+					case 'r':
+						sb.WriteByte('\r')
+					default:
+						sb.WriteByte(b[j])
+					}
+					continue
+				}
+				sb.WriteByte(b[j])
+			}
+			if j >= len(b) {
+				return nil, false
+			}
+			q, _ := json.Marshal(sb.String())
+			out.Write(q)
+			i = j
+		case bytes.HasPrefix(b[i:], []byte("True")):
+			out.WriteString("true")
+			i += 3
+		case bytes.HasPrefix(b[i:], []byte("False")):
+			out.WriteString("false")
+			i += 4
+		case bytes.HasPrefix(b[i:], []byte("None")):
+			out.WriteString("null")
+			i += 3
+		default:
+			out.WriteByte(c)
+		}
+	}
+	return out.Bytes(), json.Valid(out.Bytes())
 }
 
 // ---- RAG Engine config

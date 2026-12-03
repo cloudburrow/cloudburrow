@@ -43,6 +43,7 @@ const AP_DOCS = "https://docs.cloud.google.com/gemini-enterprise-agent-platform/
 const COLAB_TABS = ["notebooks", "runtimes", "runtime-templates", "executions", "schedules"].map((p) => `${AP}/colab/${p}`);
 // Agent Platform's Monitoring page's tabs (#2214).
 const VS_TABS = ["/agent-platform/matching-engine/indexes", "/agent-platform/matching-engine/index-endpoints"];
+const FS_TABS = ["/agent-platform/feature-store", "/agent-platform/feature-store/online-stores"];
 const MONITOR_TABS = ["/agent-platform/model-monitoring/model-monitors", "/agent-platform/model-monitoring/schedules", "/agent-platform/model-monitoring/deployment-jobs"];
 
 function agentPlatformRoutes() {
@@ -69,8 +70,13 @@ function agentPlatformRoutes() {
       "A catalogue of the agents, endpoints and MCP servers in an organization", AP_DOCS + "agents"),
     absent(`${AP}/evaluation`, "Evaluation", "Agent Builder", "the Gen AI evaluation service (Agent Platform Evals)",
       "Evaluate models and agents against datasets and metrics", AP_DOCS + "optimize/evaluation/evaluate-agents"),
-    absent(`${AP}/rag`, "RAG Engine", "Agent Builder", "projects.locations.ragCorpora",
-      "Corpora of your documents for retrieval-augmented generation", AP_DOCS + "build"),
+    // RAG Engine (#2402): its corpora, files imported from Cloud Storage and
+    // Test retrieval (https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-engine/rag-quickstart,
+    // read 2026-12-02).
+    page(`${AP}/rag`, "RAG Engine", "Agent Builder", { service: "vertex-rag-corpora", listedWhenOff: true, kind: "Corpus",
+      api: "projects.locations.ragCorpora", about: "Corpora of your documents for retrieval-augmented generation",
+      docs: "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-engine/rag-overview",
+      instead: "Start CloudBurrow with --services including run and storage, and pull a local embedding model." }),
     // Agent Studio.
     page(AP_PATHS.studio, "Studio", "Agent Studio", { service: "playground", screen: "playground", listedWhenOff: true }),
     page(AP_PATHS.embeddings, "Embeddings", "Agent Studio", { service: "ai-embed", screen: "embeddings", listedWhenOff: true }),
@@ -143,8 +149,19 @@ function agentPlatformRoutes() {
       api: "projects.locations.datasets", about: "Managed image, text, video and tabular datasets for training",
       docs: "https://docs.cloud.google.com/vertex-ai/docs/image-data/classification/create-dataset",
       instead: "Start CloudBurrow with --services including run and storage: a dataset imports its items from Cloud Storage." }),
-    absent(`${AP}/feature-store`, "Feature Store", "Model development", "projects.locations.featureOnlineStores",
-      "Feature groups and online stores", AP_DOCS + "machine-learning"),
+    // Feature Store (#2402): Feature groups and Online stores
+    // (https://docs.cloud.google.com/vertex-ai/docs/featurestore/latest/overview,
+    // read 2026-12-02).
+    page(`${AP}/feature-store`, "Feature Store", "Model development", { service: "vertex-feature-groups", listedWhenOff: true, tabTitle: "Feature groups",
+      pageTabs: FS_TABS, kind: "Feature group",
+      api: "projects.locations.featureGroups", about: "Feature groups and their features, registered on BigQuery tables",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/featurestore/latest/create-featuregroup",
+      instead: "Start CloudBurrow with --services including run and bigquery." }),
+    page(`${AP}/feature-store/online-stores`, "Feature Store", "Model development", { service: "vertex-feature-online-stores", listedWhenOff: true, tabTitle: "Online store",
+      navHidden: true, navAs: `${AP}/feature-store`, pageTabs: FS_TABS, kind: "Online store",
+      api: "projects.locations.featureOnlineStores", about: "Online stores, their feature views synced from BigQuery, and online serving",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/featurestore/latest/create-onlinestore",
+      instead: "Start CloudBurrow with --services including run and bigquery." }),
     // Training (#2210): "go to the Training pipelines page", whose Create
     // opens Train new model, and its Custom jobs tab
     // (https://docs.cloud.google.com/vertex-ai/docs/training/create-training-pipeline,
@@ -192,8 +209,15 @@ function agentPlatformRoutes() {
       api: "projects.locations.schedules", about: "Recurring pipeline runs, with Pause, Resume and Delete",
       docs: "https://docs.cloud.google.com/vertex-ai/docs/pipelines/schedule-pipeline-run",
       instead: "Start CloudBurrow with --services including run and storage." }),
-    absent(`${AP}/experiments`, "Experiments", "Model development", "projects.locations.metadataStores (experiments)",
-      "Experiment runs and their parameters and metrics", AP_DOCS + "machine-learning"),
+    // Experiments' TensorBoard instances (#2402): Create, and a TensorBoard's
+    // experiments, runs and time series
+    // (https://docs.cloud.google.com/vertex-ai/docs/experiments/tensorboard-setup,
+    // read 2026-12-02). The TensorBoard web app is not served.
+    page(`${AP}/experiments/tensorboard-instances`, "Experiments", "Model development", { service: "vertex-tensorboards", listedWhenOff: true,
+      tabTitle: "TensorBoard instances", kind: "TensorBoard instance",
+      api: "projects.locations.tensorboards", about: "TensorBoard instances and their experiments, runs and time series",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/experiments/tensorboard-introduction",
+      instead: "Start CloudBurrow with --services including run." }),
     // Vertex ML Metadata (#2205): "go to the Metadata page", which "lists
     // the artifacts that have been created in the default metadata store",
     // with a Region drop-down list

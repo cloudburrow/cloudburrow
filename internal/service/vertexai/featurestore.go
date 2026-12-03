@@ -666,7 +666,6 @@ func (s *Server) readSources(ctx context.Context, srcs []fvSource) (map[string]m
 	return out, nil
 }
 
-
 // entityKey is a row's entity ID: its ID columns' values joined, as the
 // key or composite key's parts name it.
 func entityKey(cols []string, r map[string]any) (string, error) {
@@ -1116,7 +1115,6 @@ func (f *featureOnlineService) SearchNearestEntities(_ context.Context, req *aip
 	}
 	return &aiplatformpb.SearchNearestEntitiesResponse{NearestNeighbors: out}, nil
 }
-
 
 func (f *featureOnlineService) GenerateFetchAccessToken(_ context.Context, req *aiplatformpb.GenerateFetchAccessTokenRequest) (*aiplatformpb.GenerateFetchAccessTokenResponse, error) {
 	return nil, grpcError(apierror.Unimplemented("GenerateFetchAccessToken is not served: an Optimized store's dedicated endpoint is this endpoint, " +

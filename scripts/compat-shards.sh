@@ -104,13 +104,17 @@
 # embedding runtime (#1985), which skip on every other shard's instance:
 # Vertex AI's generation and embeddings, BigQuery's AI and ML functions over
 # them, ML.ANNOTATE_IMAGE's MediaPipe models, Document AI's Tesseract and
-# Speech-to-Text's whisper.cpp, which the same endpoint serves, and BigQuery
+# Speech-to-Text's whisper.cpp, which the same endpoint serves, Agent
+# Platform's TensorBoard, Feature Store and RAG Engine (#2402: RAG corpora
+# embed with the local model, feature views sync from BigQuery), and BigQuery
 # ML's imported ONNX models, which only an onnx build runs. COMPAT_RUN is
 # that list alone, so the BigQuery and Cloud Storage suites, whose endpoints
 # these tests read too, stay in their shards. The model's path is
 # CLOUDBURROW_LOCALAI_MODEL, which ci.yml fetches by its pin
 # (scripts/localai-models.sh) and verify-local.sh requires.
 COMPAT_LOCALAI_TEST_NAMES="
+  AgentPlatformTensorboard2402 AgentPlatformFeatureStore2402 AgentPlatformRAGEngine2402
+  GcloudAgentPlatformTensorboards2402 TerraformAgentPlatform2402 PythonAgentPlatform2402
   BigQueryAIAgg BigQueryAICountTokens BigQueryAIEmbed BigQueryAIGenerate
   BigQueryAIGenerateStructured BigQueryAIManagedFunctions
   BigQueryAutonomousEmbeddingsAndAISearch
@@ -747,7 +751,7 @@ COMPAT_BROWSER_SQL_SHARD_TESTS='^Test(CloudSQL|BackupDR|PrivateCAKMS|ConnectionP
 # Speech-to-Text's workspace and playback (#2084), whose transcription needs
 # the local models (CLOUDBURROW_TEST_LOCALAI): its TestSpeech name matches
 # the run shard's pattern, which skips the localai shard's tests.
-COMPAT_BROWSER_LOCALAI_SHARD_TESTS='^Test(StudioManagesLocalModelsAndTestsEmbeddings|EmbeddingsPageEmbedsAnImage|EmbeddingsPageEmbedsAudioAndCloudStorage|EmbeddingsPageReadsAScannedPDFWithOCR|SpeechWorkspaceAndPlaybackThroughThePage)$'
+COMPAT_BROWSER_LOCALAI_SHARD_TESTS='^Test(AgentPlatformAPIsThroughThePages|StudioManagesLocalModelsAndTestsEmbeddings|EmbeddingsPageEmbedsAnImage|EmbeddingsPageEmbedsAudioAndCloudStorage|EmbeddingsPageReadsAScannedPDFWithOCR|SpeechWorkspaceAndPlaybackThroughThePage)$'
 # The nightly spark shard's browser tests (#2234), in
 # nightly-sql-ephemeral.yml's spark job, not ci.yml's compat job: the spark
 # shard is no COMPAT_SHARDS entry, so it is named in

@@ -104,7 +104,7 @@ func (s *Server) waitAgentPlatform() {
 }
 
 type apSaved struct {
-	Resources []apSavedRes         `json:"resources"`
+	Resources []apSavedRes       `json:"resources"`
 	Data      map[string]*apData `json:"data,omitempty"`
 }
 
