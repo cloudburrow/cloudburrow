@@ -22,6 +22,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/service/dns"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
 	"github.com/cloudburrow/cloudburrow/internal/service/gkehub"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
@@ -148,6 +149,14 @@ type gkeBackend struct{ g *cluster.GKE }
 func (b gkeBackend) Create(ctx context.Context, kind, image string, standard bool) (gke.Access, error) {
 	a, err := b.g.Create(ctx, kind, image, standard)
 	return gke.Access(a), err
+}
+
+// SetNodeDNS gives a cluster's nodes Cloud DNS for GKE's data plane
+// (#2350, round 7): their DNS server forwards to Cloud DNS's server as
+// they reach it, once Cloud DNS has started.
+func (b gkeBackend) SetNodeDNS(ctx context.Context, kind string, d gke.NodeDNS, existing bool) error {
+	return b.g.SetNodeDNS(ctx, kind, cluster.NodeDNS{Addr: d.Addr, Domain: d.Domain, Project: d.Project,
+		View: dns.GKEView + kind, Target: cloudDNSNodeTarget()}, existing)
 }
 
 // SetPodRange is the pod range a cluster is made with (#2365).

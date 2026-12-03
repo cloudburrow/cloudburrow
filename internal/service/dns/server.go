@@ -121,6 +121,12 @@ type Server struct {
 	endpoints map[string]*dnsv1.OutboundEndpoint
 	ops       map[string]*dnsv1.GoogleLongrunningOperation
 	opSeq     int
+
+	// location is a zonal service's Google Cloud zone, "" for the global
+	// service (zonal.go); zonal are the global service's zonal ones.
+	location string
+	zonalMu  sync.Mutex
+	zonal    map[string]*Server
 }
 
 // zone is a managed zone and what the API keeps beside it.
@@ -206,6 +212,11 @@ func New(opts Options) (*Server, error) {
 	for _, z := range s.zones {
 		if z.Rrsets == nil {
 			z.Rrsets = map[string]*dnsv1.ResourceRecordSet{}
+		}
+	}
+	if !strings.Contains(filepath.Base(opts.State), "-zonal-") {
+		if err := s.loadZonal(); err != nil {
+			return nil, err
 		}
 	}
 	return s, nil

@@ -55,6 +55,14 @@ type GKEZone struct {
 	// address's PTR target, by address.
 	Policy, PolicyDescription string
 	PTRs                      map[string]string
+	// ClusterBound binds the zone and the policy to the cluster rather
+	// than its network: cluster scope's zonal zone and response policy
+	// (round 7), and the stub domains' forwarding zones.
+	ClusterBound bool
+	// Forward, when set, makes the zone a forwarding zone to these IPv4
+	// addresses (the kube-dns ConfigMap's stubDomains and
+	// upstreamNameservers, round 7), with no records of its own.
+	Forward []string
 }
 
 // GKEClusterHash is the CLUSTER_HASH of a cluster's zone names: 8 hex
@@ -67,7 +75,7 @@ func GKEClusterHash(cluster string) string {
 }
 
 // GKENetworkHash is NETWORK_NAME_HASH, of a network's relative name
-// (UNVERIFIED, as GKEClusterHash).
+// (UNVERIFIED, re-read 2026-12-02, as GKEClusterHash).
 func GKENetworkHash(network string) string {
 	h := sha256.Sum256([]byte(network))
 	return hex.EncodeToString(h[:4])
@@ -82,6 +90,19 @@ func GKEZoneName(cluster string, additive bool) string {
 		n += "-vpc"
 	}
 	return n
+}
+
+// GKEClusterPolicyName is cluster scope's response policy name of a
+// cluster, gke-CLUSTER_NAME-CLUSTER_HASH-rp (round 7).
+func GKEClusterPolicyName(cluster string) string {
+	return strings.TrimSuffix(GKEZoneName(cluster, false), "-dns") + "-rp"
+}
+
+// GKEDomainHash is a stub domain's DOMAIN_NAME_HASH (UNVERIFIED, re-read 2026-12-02, as
+// GKEClusterHash).
+func GKEDomainHash(domain string) string {
+	h := sha256.Sum256([]byte(strings.TrimSuffix(strings.ToLower(domain), ".")))
+	return hex.EncodeToString(h[:4])
 }
 
 // GKEPolicyName is a network's response policy name, gke-NETWORK_NAME_HASH-rp.
@@ -219,9 +240,17 @@ func (s *Server) syncGKEZone(w GKEZone) error {
 	z, ok := s.zones[key]
 	s.mu.Unlock()
 	if !ok {
-		if _, err := s.CreateZone(w.Project, &dnsv1.ManagedZone{Name: w.Zone, DnsName: w.DNSName, Description: w.Description,
+		mz := &dnsv1.ManagedZone{Name: w.Zone, DnsName: w.DNSName, Description: w.Description,
 			Visibility: "private", PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{
-				Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: computeURL + w.Network}}}}); err != nil {
+				Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: computeURL + w.Network}}}}
+		if w.ClusterBound {
+			mz.PrivateVisibilityConfig = &dnsv1.ManagedZonePrivateVisibilityConfig{
+				GkeClusters: []*dnsv1.ManagedZonePrivateVisibilityConfigGKECluster{{GkeClusterName: w.Cluster}}}
+		}
+		if len(w.Forward) > 0 {
+			mz.ForwardingConfig = forwardingTo(w.Forward)
+		}
+		if _, err := s.createZone(w.Project, mz, true); err != nil {
 			return fmt.Errorf("zone %s: %w", w.Zone, err)
 		}
 		s.mu.Lock()
@@ -235,10 +264,43 @@ func (s *Server) syncGKEZone(w GKEZone) error {
 			return fmt.Errorf("zone %s was deleted while it was made", w.Zone)
 		}
 	}
+	if len(w.Forward) > 0 {
+		return s.syncGKEForward(z, w)
+	}
 	if err := s.syncGKERecords(z, w); err != nil {
 		return err
 	}
 	return s.syncGKERules(w)
+}
+
+// forwardingTo is a forwarding configuration to addrs, by default path.
+func forwardingTo(addrs []string) *dnsv1.ManagedZoneForwardingConfig {
+	fc := &dnsv1.ManagedZoneForwardingConfig{Kind: "dns#managedZoneForwardingConfig"}
+	for _, a := range addrs {
+		fc.TargetNameServers = append(fc.TargetNameServers, &dnsv1.ManagedZoneForwardingConfigNameServerTarget{
+			Kind: "dns#managedZoneForwardingConfigNameServerTarget", Ipv4Address: a})
+	}
+	return fc
+}
+
+// syncGKEForward puts a stub domain's forwarding zone's targets back to
+// w's, as the controller overwrites manual changes.
+func (s *Server) syncGKEForward(z *zone, w GKEZone) error {
+	s.mu.Lock()
+	var cur []string
+	if fc := z.Zone.ForwardingConfig; fc != nil {
+		for _, t := range fc.TargetNameServers {
+			cur = append(cur, t.Ipv4Address)
+		}
+	}
+	z.GKECluster = w.Cluster
+	s.mu.Unlock()
+	if strings.Join(cur, ",") == strings.Join(w.Forward, ",") {
+		return nil
+	}
+	_, err := s.UpdateZone(w.Project, w.Zone, &dnsv1.ManagedZone{ForwardingConfig: forwardingTo(w.Forward)},
+		map[string]bool{"forwardingConfig": true}, false, "")
+	return err
 }
 
 // syncGKERecords replaces the zone's record sets, other than its apex SOA
@@ -310,8 +372,13 @@ func (s *Server) syncGKERules(w GKEZone) error {
 		if len(w.PTRs) == 0 {
 			return nil
 		}
-		if _, err := s.CreateResponsePolicy(w.Project, &dnsv1.ResponsePolicy{ResponsePolicyName: w.Policy, Description: w.PolicyDescription,
-			Networks: []*dnsv1.ResponsePolicyNetwork{{NetworkUrl: computeURL + w.Network}}}); err != nil {
+		rp := &dnsv1.ResponsePolicy{ResponsePolicyName: w.Policy, Description: w.PolicyDescription,
+			Networks: []*dnsv1.ResponsePolicyNetwork{{NetworkUrl: computeURL + w.Network}}}
+		if w.ClusterBound {
+			rp.Networks = nil
+			rp.GkeClusters = []*dnsv1.ResponsePolicyGKECluster{{GkeClusterName: w.Cluster}}
+		}
+		if _, err := s.CreateResponsePolicy(w.Project, rp); err != nil {
 			return fmt.Errorf("response policy %s: %w", w.Policy, err)
 		}
 		s.mu.Lock()

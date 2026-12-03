@@ -17931,6 +17931,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/gkecontrolplanecli2365_test.go:200 TestGKEDualStackIPv6AllRule2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/gkeservicelb5_2365_test.go:282 TestGKELoadBalancerClientsUDPAndMixed2365",
@@ -18019,6 +18020,7 @@
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
+          "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
@@ -25221,6 +25223,7 @@
           "test/compat/dns2350e_test.go:34 TestCertificateManagerDNSAuthorizationCNAME2350",
           "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5",
           "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
+          "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
           "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
@@ -25236,6 +25239,7 @@
         "method": "dns.managedZones.get",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350h_test.go:72 TestZonalCloudDNS2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -25251,6 +25255,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
+          "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
+          "test/compat/dns2350h_test.go:72 TestZonalCloudDNS2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -25405,6 +25411,7 @@
           "test/compat/dns2350d_test.go:607 TestCloudDNSRound3FromVMs2350",
           "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5",
           "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
+          "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
           "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
@@ -25427,8 +25434,9 @@
         "method": "dns.resourceRecordSets.list",
         "status": "Verified",
         "tests": [
-          "test/compat/dns2350g_test.go:439 TestCloudDNSRecordSetsFilter2350",
+          "test/compat/dns2350g_test.go:450 TestCloudDNSRecordSetsFilter2350",
           "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
+          "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },

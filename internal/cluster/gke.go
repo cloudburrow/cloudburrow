@@ -318,6 +318,13 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 			return fail(fmt.Errorf("write node %s's kubelet settings: %w", name, err))
 		}
 	}
+	// Cloud DNS for GKE's data plane (gkeclouddns.go, #2350 round 7):
+	// the address and resolvConf file the kubelet-config ConfigMap names.
+	if d, ok := g.nodeDNS(kind); ok {
+		if err := g.configureNodeDNS(ctx, name, g.nodeZone(kind, pool, name), d, false); err != nil {
+			return fail(err)
+		}
+	}
 	if _, err := r.Run(ctx, "docker", "exec", name, "kubeadm", "join", "--config", "/kind/kubeadm.conf", "--skip-phases=preflight"); err != nil {
 		// Why the kubelet did not come up is in its journal, which goes
 		// with the node container: kept in the error.

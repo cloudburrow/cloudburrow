@@ -214,7 +214,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
 # TestTerraformContainerAsset2395 (#2395): Cloud Asset Inventory's view of
 # a cluster's Kubernetes objects, through Terraform.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350|CloudDNSClusterScope2350))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and

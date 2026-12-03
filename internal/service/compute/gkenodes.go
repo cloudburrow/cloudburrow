@@ -586,3 +586,24 @@ func isGKENodeObj(o obj) bool {
 	_, ok := l["goog-gke-node"]
 	return ok
 }
+
+// GKEPodZone is the zone of the node of cluster (projects/P/locations/L/
+// clusters/C) whose pod range holds ip, or whose own address ip is (a
+// host-network pod's): the zone whose zonal Cloud DNS service the pod
+// sees (#2350, round 7). "" when no node of the cluster has it.
+func (s *Server) GKEPodZone(cluster string, ip net.IP) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range s.gkeNodes {
+		if n.Cluster != cluster {
+			continue
+		}
+		if ip.Equal(net.ParseIP(n.IP)) || ip.Equal(net.ParseIP(n.Underlay)) {
+			return n.Zone
+		}
+		if _, r, err := net.ParseCIDR(n.PodRange); err == nil && r.Contains(ip) {
+			return n.Zone
+		}
+	}
+	return ""
+}

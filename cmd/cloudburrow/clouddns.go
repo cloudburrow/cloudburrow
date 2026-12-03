@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -134,6 +135,8 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 			InboundHost:     cfg.BindAddress,
 			Healthy:         c.health.healthy,
 			InternalFrom:    c.internalFrom,
+			// A Kubernetes Engine pod's node's zone (#2350, round 7).
+			PodZone: api.GKEPodZone,
 			Cluster: func(kind string) (string, string, bool) {
 				for _, cl := range c.clusters() {
 					if cl.Kind == kind {
@@ -146,6 +149,15 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		if err := c.resolver.Start(); err != nil {
 			return nil, err
 		}
+		// Cloud DNS for GKE's node data plane forwards here (#2350,
+		// round 7).
+		res0 := c.resolver
+		setCloudDNSNodeTarget(func() string {
+			if c.reach == nil {
+				return ""
+			}
+			return c.reach(res0.Addr())
+		})
 		// Cloud DNS answers the VMs' internal names (internal.go of the
 		// dns package): their /etc/hosts keeps their own.
 		api.SetInternalDNS(true)
@@ -230,7 +242,7 @@ func (c *cloudDNS) internal(network, name string, qtype uint16, anyAddress bool)
 // internalFrom is internal for asker: a VM's global names as its
 // VmDnsSetting says (#2350, round 4).
 func (c *cloudDNS) internalFrom(asker dns.PodInfo, network, name string, qtype uint16, anyAddress bool) ([]mdns.RR, int, bool) {
-	a := compute.InternalAsker{Project: asker.Project, Zone: asker.Zone, Name: asker.Instance}
+	a := compute.InternalAsker{Project: asker.Project, Zone: asker.Zone, Name: asker.Instance, GKEPod: asker.GKECluster != ""}
 	return c.internalAs(&a, network, name, qtype, anyAddress)
 }
 
@@ -256,9 +268,10 @@ func (c *cloudDNS) internalAs(asker *compute.InternalAsker, network, name string
 		return nil, 0, false
 	}
 	if name == "google.internal." || strings.HasSuffix(name, ".google.internal.") {
-		// A VM's search domain (clouddns4.go). Other pods (Cloud Run's,
-		// the console's) go on to the machine's resolver, as before.
-		if asker == nil || asker.Name == "" {
+		// A VM's search domain (clouddns4.go), and a Kubernetes Engine
+		// node's (round 7). Other pods (Cloud Run's, the console's) go on
+		// to the machine's resolver, as before.
+		if asker == nil || (asker.Name == "" && !asker.GKEPod) {
 			return nil, 0, false
 		}
 		return googleInternal(name, qtype)
@@ -500,6 +513,17 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 		kind := cl.Kind
 		names, root := c.api.ForwardPlan(map[string]bool{cl.Network: true}, cl.Name)
 		names = mergeZones(names, internal)
+		// The root is no CoreDNS server block of its own: Cloud DNS for
+		// GKE's upstream zone (round 7) is its node data plane's.
+		names = slices.DeleteFunc(names, func(z string) bool { return z == "." })
+		if c.gkeClusters.HasNodeDNS(kind) {
+			// Cloud DNS for GKE's node data plane (round 7): its DNS
+			// server forwards to target.
+			jobs = append(jobs, job{key: "gke-node/" + kind, fwd: cluster.DNSForward{Target: target},
+				set: func(ctx context.Context, f cluster.DNSForward) error {
+					return c.gkeClusters.SetNodeDNSTarget(ctx, kind, f.Target)
+				}})
+		}
 		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: names, Target: target, View: dns.GKEView + kind, Root: root},
 			set: func(ctx context.Context, f cluster.DNSForward) error {
 				return c.gkeClusters.SetDNSForwards(ctx, kind, f)

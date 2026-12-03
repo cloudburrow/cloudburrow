@@ -135,6 +135,38 @@ Round 3:
     **Custom domain** (Standard), and the cluster's Details show **DNS provider** and **Cloud DNS
     scope**.
 
+- Round 7 (#2350):
+  - Zonal Cloud DNS (dns/docs/zones/zones-overview#zonal_zones and
+    .../configure-zonal-cluster-scopes, re-read 2026-12-02). The v2 API
+    (`/dns/v2/projects/P/locations/LOCATION/...`, and the same joined to the v1 override, as
+    gcloud's `--location` sends it) serves managed zones, record sets, changes, response
+    policies and their rules in each Google Cloud zone: a service of the zone's own, whose
+    resources only the pods of clusters on nodes in that zone see. A zonal zone must be private
+    and scoped to Kubernetes Engine clusters of the zone's region (forwarding or not); a public,
+    network-scoped, peering, managed reverse lookup or Service Directory zone, a server policy
+    and a network-scoped response policy are refused (`400 invalid`). The location `global` is
+    the v1 API's. Go: `google.golang.org/api/dns/v2`; gcloud: `gcloud dns managed-zones list
+    --location=ZONE`. Terraform's `google_dns_managed_zone` has no location.
+  - Cloud DNS for GKE's cluster scope (kubernetes-engine/docs/concepts/about-cloud-dns, re-read
+    2026-12-02). A cluster with `CLOUD_DNS` and cluster scope gets, in each zone of its region, a
+    zonal private zone `gke-CLUSTER_NAME-CLUSTER_HASH-dns` of `cluster.local` and a response
+    policy `gke-CLUSTER_NAME-CLUSTER_HASH-rp` of its PTRs, both scoped to the cluster. Its
+    pods' `resolv.conf` names the metadata server, `169.254.169.254` (Autopilot's NodeLocal
+    DNSCache `169.254.20.10`), with `ZONE.c.PROJECT.internal c.PROJECT.internal google.internal`
+    after Kubernetes' own search domains; a VPC scope's pods search its domain. Each node
+    answers that address with a hostNetwork DaemonSet (`kube-system/cloud-dns-node`, the
+    cluster's own CoreDNS image), which sends every query to Cloud DNS marked with the cluster
+    and the pod's address; Cloud DNS answers from the zone's service of the pod's node, then
+    the cluster's global resources, then the network's, then the internet's.
+  - The kube-dns ConfigMap's `stubDomains` and `upstreamNameservers` (Standard, cluster scope)
+    become global forwarding zones of the cluster, `gke-CLUSTER_NAME-CLUSTER_HASH-DOMAIN_HASH`
+    and `...-upstream` (of `.`), whose targets Cloud DNS forwards to as any forwarding zone's.
+  - A headless Service's records hold at most 3,500 IPv4 and 2,000 IPv6 pod addresses.
+  - A `LoadBalancer` Service of a Kubernetes Engine cluster gets its load balancer from the
+    GKE load balancer controller (#2365, [gke.md](gke.md#loadbalancer-services)), which writes
+    the address in the Service's `status.loadBalancer.ingress`. Cloud DNS for GKE adds the PTR
+    of that address to the Service's name (round 7), and removes it with the Service.
+
 What is still open is in [gaps.md](gaps.md#cloud-dns).
 
 ## Resolution
@@ -194,6 +226,10 @@ addresses map to their egress network.
   network.
 - In a Kubernetes Engine cluster, the block adds an EDNS local option naming the cluster. Cloud
   DNS answers from the zones bound to the cluster's network or to the cluster itself.
+- In a Kubernetes Engine cluster with Cloud DNS (round 7), the pods ask the node's
+  `cloud-dns-node` server at the metadata server's address instead of CoreDNS; it adds the
+  cluster's option and the pod's address (EDNS Client Subnet), from which Cloud DNS finds the
+  pod's node and its zone.
 
 When nothing in Cloud DNS answers a query, Cloud DNS closes the TCP connection without a reply,
 and CoreDNS asks its next upstream, the machine's own resolver, as a VM would resolve the name on
@@ -257,5 +293,5 @@ Zones (with their DNSSEC keys and IAM policies, and the cluster of a Cloud DNS f
 record sets, changes, operations, server policies, response policies, outbound endpoints and
 location operations are kept in
 `clouddns.json` in the instance's state
-directory. In persistent mode they survive `stop` and `up`. `cloudburrow reset` (with Compute
+directory; each zonal service's (round 7) in `clouddns-zonal-ZONE.json` beside it. In persistent mode they survive `stop` and `up`. `cloudburrow reset` (with Compute
 Engine) deletes them.

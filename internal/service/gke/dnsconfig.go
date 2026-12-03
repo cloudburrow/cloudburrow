@@ -182,8 +182,11 @@ func (s *Server) updateDNSConfig(p parsed, want *containerpb.DNSConfig) (*contai
 		return nil, err
 	}
 	c := e.cluster
-	return s.startSettingLocked(p, e, containerpb.Operation_UPDATE_CLUSTER, func(context.Context) error { return nil },
-		func() { c.NetworkConfig.DnsConfig = next }), nil
+	kind, autopilot := e.kind, c.GetAutopilot().GetEnabled()
+	return s.startSettingLocked(p, e, containerpb.Operation_UPDATE_CLUSTER, func(ctx context.Context) error {
+		// kube-dns to Cloud DNS: the nodes made from now on use it.
+		return s.setNodeDNS(ctx, kind, next, autopilot, project, false)
+	}, func() { c.NetworkConfig.DnsConfig = next }), nil
 }
 
 // nextDNSConfig is the config want moves c to, and whether its network is
@@ -247,4 +250,60 @@ func (s *Server) ClusterGet(ctx context.Context, name, path string) ([]byte, err
 		return nil, notFound(name)
 	}
 	return ctl.Get(ctx, kind, path)
+}
+
+// NodeDNS is Cloud DNS for GKE's data plane on a cluster's nodes (#2350,
+// round 7): the name server its pods are given and the kubelet's cluster
+// domain.
+type NodeDNS struct {
+	// Addr is the name server: the metadata server's 169.254.169.254, or
+	// NodeLocal DNSCache's 169.254.20.10 on Autopilot ("Pods must be
+	// configured to use 169.254.20.10 as the name server", re-read
+	// 2026-12-02: https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-cloud-dns).
+	Addr string
+	// Domain is the cluster domain: cluster.local, or VPC scope's.
+	Domain string
+	// Project is the cluster's project.
+	Project string
+}
+
+// NodeDNSer is a Backend whose nodes can be given Cloud DNS's data plane.
+// existing also moves the nodes already there (a new cluster's); without
+// it only the nodes made from then on are, as an update on Google takes
+// effect when node pools are re-created.
+type NodeDNSer interface {
+	SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing bool) error
+}
+
+// nodeDNSOf is the data plane of a cluster with dnsConfig dc, false for
+// one on kube-dns.
+func nodeDNSOf(dc *containerpb.DNSConfig, autopilot bool, project string) (NodeDNS, bool) {
+	if dc.GetClusterDns() != containerpb.DNSConfig_CLOUD_DNS {
+		return NodeDNS{}, false
+	}
+	d := NodeDNS{Addr: "169.254.169.254", Domain: "cluster.local", Project: project}
+	if autopilot {
+		d.Addr = "169.254.20.10"
+	}
+	if dc.GetClusterDnsScope() == containerpb.DNSConfig_VPC_SCOPE && dc.GetClusterDnsDomain() != "" {
+		// VPC scope's Services are SERVICE.NAMESPACE.svc.DOMAIN, the
+		// cluster's domain (UNVERIFIED, re-read 2026-12-02: cloud-dns
+		// names the records, not the kubelet's cluster domain).
+		d.Domain = dc.GetClusterDnsDomain()
+	}
+	return d, true
+}
+
+// setNodeDNS gives the cluster's nodes Cloud DNS's data plane, when the
+// backend can and the cluster uses Cloud DNS.
+func (s *Server) setNodeDNS(ctx context.Context, kind string, dc *containerpb.DNSConfig, autopilot bool, project string, existing bool) error {
+	nd, ok := s.backend.(NodeDNSer)
+	d, cloud := nodeDNSOf(dc, autopilot, project)
+	if !ok || !cloud {
+		return nil
+	}
+	if err := nd.SetNodeDNS(ctx, kind, d, existing); err != nil {
+		return status.Errorf(codes.Internal, "Setting up Cloud DNS on the cluster's nodes failed: %v", err)
+	}
+	return nil
 }

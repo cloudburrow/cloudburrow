@@ -23,6 +23,8 @@ type DNSCluster struct {
 	// (Cloud DNS for GKE, dnsconfig.go), nil for none.
 	Project string
 	DNS     *containerpb.DNSConfig
+	// Autopilot is whether the cluster is Autopilot's.
+	Autopilot bool
 }
 
 // DNSClusters are the clusters, by name.
@@ -37,7 +39,7 @@ func (s *Server) DNSClusters() []DNSCluster {
 		}
 		out = append(out, DNSCluster{Name: name, Kind: e.kind, Network: e.cluster.GetNetworkConfig().GetNetwork(),
 			Running: e.cluster.GetStatus() == containerpb.Cluster_RUNNING,
-			Project: e.project, DNS: dc})
+			Project: e.project, DNS: dc, Autopilot: e.cluster.GetAutopilot().GetEnabled()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

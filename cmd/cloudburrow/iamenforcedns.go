@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -50,12 +51,23 @@ func useDNSEnforcement(e *iameval.Enforcer, c *computeService) {
 	}
 	prev := c.wrapJSON
 	c.wrapJSON = func(next http.Handler) http.Handler {
-		checked := e.HTTPPaths(iameval.DNS, iameval.DNSJSON, dnsBindChecks(e, api, e.HTTPPaths(iameval.DNS, iameval.DNSExtra, next)))
-		var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// A v2 managed zone IAM method (gcloud beta's) is checked as
-			// its v1 path is.
-			if v1, ok := dns.V1Path(r.URL.Path); ok {
+		// The handler itself gets the path as it was sent: a zonal
+		// service's (round 7) is served under its location.
+		restored := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if orig, ok := r.Context().Value(dnsV2PathKey{}).(*url.URL); ok {
 				r = r.Clone(r.Context())
+				r.URL.Path, r.URL.RawPath = orig.Path, orig.RawPath
+			}
+			next.ServeHTTP(w, r)
+		})
+		checked := e.HTTPPaths(iameval.DNS, iameval.DNSJSON, dnsBindChecks(e, api, e.HTTPPaths(iameval.DNS, iameval.DNSExtra, restored)))
+		var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// A v2 path below a location (gcloud's --location, gcloud
+			// beta's managed zone IAM methods) is checked as its v1 path
+			// is.
+			if v1, ok := dns.V1Path(r.URL.Path); ok {
+				orig := *r.URL
+				r = r.Clone(context.WithValue(r.Context(), dnsV2PathKey{}, &orig))
 				r.URL.Path, r.URL.RawPath = v1, ""
 			}
 			if m := iameval.DNSIAMTest.FindStringSubmatch(r.URL.Path); m != nil && r.Method == http.MethodPost && e.On != nil && e.On() {
@@ -106,3 +118,6 @@ func dnsBindChecks(e *iameval.Enforcer, api func() *dns.Server, next http.Handle
 		next.ServeHTTP(w, r)
 	})
 }
+
+// dnsV2PathKey holds a v2 request's own URL while its v1 path is checked.
+type dnsV2PathKey struct{}

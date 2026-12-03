@@ -342,6 +342,9 @@
 # TestGcloudContainerCloudDNS2350 59 s (given 150), TestTerraformContainerCloudDNS2350 71 s (given 180),
 # TestCloudDNSRecordSetsFilter2350 under 1 s (given 5, served), TestGKEServedCloudDNSThroughTheBrowser2350
 # (served) 55 s (given 120, as the other GKE browser tests).
+# Round 7 (#2350), measured locally 2026-12-02: TestGKECloudDNSClusterScope2350 84 and 91 s (given 220),
+# TestTerraformContainerCloudDNSClusterScope2350 69 s (given 180), TestGcloudContainerCloudDNS2350 now 67 s
+# (still given 150), TestZonalCloudDNS2350 under 1 s (given 5, served).
 # TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
 # iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
@@ -1218,6 +1221,7 @@ gke	c	TestGKEAutomaticFirewallRulesAndLogging2365	230
 gke	c	TestGKEAutopilotPrivateServiceConnectOnTheVPC2365	110
 gke	c	TestGKEClusterSettings	314
 gke	c	TestGKEClustersNodePoolsAndOperations	109
+gke	c	TestGKECloudDNSClusterScope2350	220
 gke	c	TestGKECloudDNSVPCScope2350	190
 gke	c	TestGKEDualStackIPv6AllRule2365	90
 gke	c	TestGKEAsset2395KubernetesObjects	120
@@ -1261,6 +1265,7 @@ gke	c	TestGKEInternalServiceFromAnotherCluster2365	115
 gke	c	TestGcloudContainerMixedProtocolService2365	130
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
+gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
 gke	c	TestTerraformContainerClusterAndNodePool	125
 gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	174
@@ -2882,3 +2887,4 @@ storage	b	TestStorageManagedFolderPermissionsThroughTheTab	2
 storage	b	TestStorageRequesterPaysAndWebsiteThroughTheBrowser1868	13
 storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	2
+served	c	TestZonalCloudDNS2350	5

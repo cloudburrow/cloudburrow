@@ -882,13 +882,15 @@ func TestOutboundEndpointsAndLocations(t *testing.T) {
 }
 
 // TestV2ZoneIAMPaths: gcloud beta's managed zone IAM methods on the v2
-// path, and the same joined to the v1 override, reach the v1 methods.
+// path, and the same joined to the v1 override, reach the v1 methods;
+// since round 7 every v2 path below a location (a zone's service's too)
+// is checked on its v1 path.
 func TestV2ZoneIAMPaths(t *testing.T) {
 	for path, want := range map[string]string{
 		"/dns/v2/projects/p/locations/global/managedZones/z:getIamPolicy":        "/dns/v1/projects/p/managedZones/z:getIamPolicy",
 		"/dns/v1/dns/v2/projects/p/locations/global/managedZones/z:setIamPolicy": "/dns/v1/projects/p/managedZones/z:setIamPolicy",
-		"/dns/v2/projects/p/locations/us-east1/managedZones/z:getIamPolicy":      "",
-		"/dns/v2/projects/p/locations/global/managedZones/z":                     "",
+		"/dns/v2/projects/p/locations/us-east1-b/managedZones/z:getIamPolicy":    "/dns/v1/projects/p/managedZones/z:getIamPolicy",
+		"/dns/v2/projects/p/locations/global/managedZones/z":                     "/dns/v1/projects/p/managedZones/z",
 		"/dns/v1/projects/p/managedZones/z:getIamPolicy":                         "",
 	} {
 		got, ok := V1Path(path)

@@ -288,7 +288,9 @@ spec:
 	}
 }
 
-// TestGcloudContainerCloudDNS2350 is Cloud DNS for GKE through gcloud:
+// TestGcloudContainerCloudDNS2350 is Cloud DNS for GKE through gcloud
+// (since round 7 cluster scope's zonal zone, by managed-zones list
+// --location):
 // `clusters create --cluster-dns=clouddns --cluster-dns-scope=cluster`,
 // `clusters update --additive-vpc-scope-dns-domain`, which makes the
 // gke-CLUSTER-HASH-dns-vpc zone `gcloud dns managed-zones list` shows,
@@ -340,6 +342,15 @@ func TestGcloudContainerCloudDNS2350(t *testing.T) {
 	}
 	if strings.Contains(list(), "gke-"+cluster+"-") {
 		t.Fatalf("cluster scope alone has a VPC-scoped zone:\n%s", list())
+	}
+	// Cluster scope's zones are zonal (#2350, round 7): listed with
+	// --location, the v2 API's.
+	if !dnsEventually(90*time.Second, func() bool {
+		out, err := run("dns", "managed-zones", "list", "--location="+zone, "--format=value(name,dnsName,visibility)")
+		return err == nil && strings.Contains(out, "gke-"+cluster+"-") && strings.Contains(out, "cluster.local.")
+	}) {
+		out, _ := run("dns", "managed-zones", "list", "--location="+zone, "--format=value(name,dnsName,visibility)")
+		t.Fatalf("gcloud dns managed-zones list --location=%s:\n%s", zone, out)
 	}
 	domain := "add" + sfx + ".gke.example"
 	gc("container", "clusters", "update", cluster, "--zone", zone, "--additive-vpc-scope-dns-domain="+domain)

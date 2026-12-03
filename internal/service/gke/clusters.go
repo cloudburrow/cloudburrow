@@ -429,6 +429,11 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		s.mu.Lock()
 		e.access = access
 		s.mu.Unlock()
+		// Cloud DNS for GKE's data plane, before the pools' nodes join
+		// (dnsconfig.go, #2350 round 7).
+		if err := s.setNodeDNS(ctx, kind, dnsCfg, autopilot, p.project, true); err != nil {
+			return err
+		}
 		for _, np := range pools {
 			// A pool made on an older version than the control plane's
 			// (node_pools[].version) runs that version's nodes.

@@ -421,6 +421,12 @@ func (s *Server) checkOverlapLocked(project string, mz *dnsv1.ManagedZone, self 
 
 // CreateZone is managedZones.create.
 func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.ManagedZone, error) {
+	return s.createZone(project, mz, false)
+}
+
+// createZone is CreateZone; root lets a forwarding zone be of the root
+// (.), as Cloud DNS for GKE's upstream name servers' zone is (gke.go).
+func (s *Server) createZone(project string, mz *dnsv1.ManagedZone, root bool) (*dnsv1.ManagedZone, error) {
 	const field = "entity.managedZone"
 	if mz == nil {
 		return nil, required(field)
@@ -432,8 +438,10 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 		// invalidFieldValue, as error-messages names a zone name's refusal.
 		return nil, errf(http.StatusBadRequest, "invalidFieldValue", "Invalid value for '%s.name': '%s'", field, mz.Name)
 	}
-	if err := checkDNSName(field+".dnsName", mz.DnsName); err != nil {
-		return nil, err
+	if !(root && mz.DnsName == "." && mz.ForwardingConfig != nil) {
+		if err := checkDNSName(field+".dnsName", mz.DnsName); err != nil {
+			return nil, err
+		}
 	}
 	if len(mz.Description) > 1024 {
 		return nil, invalidValue(field+".description", mz.Description)
@@ -445,6 +453,9 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 		return nil, err
 	}
 	if err := s.checkVisibility(field, project, mz); err != nil {
+		return nil, err
+	}
+	if err := s.checkZonalZone(field, mz); err != nil {
 		return nil, err
 	}
 	if err := s.checkZoneKind(field, project, mz); err != nil {
@@ -721,6 +732,9 @@ func (s *Server) UpdateZone(project, ref string, mz *dnsv1.ManagedZone, present 
 		}
 	}
 	next.ForceSendFields = []string{"Description"}
+	if err := s.checkZonalZone(field, next); err != nil {
+		return nil, err
+	}
 	key := zoneKey(project, cur.Name)
 	z.NextOp++
 	op := &dnsv1.Operation{Kind: "dns#operation", Id: strconv.Itoa(z.NextOp), StartTime: s.stamp(), Status: "done", Type: "update", User: user,
