@@ -6761,7 +6761,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/CreateDataset",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/pipelinesgcpc2362r3_test.go:296 TestPythonGCPCDatasets"
         ]
       },
       {
@@ -6796,7 +6797,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/ExportData",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/pipelinesgcpc2362r3_test.go:296 TestPythonGCPCDatasets"
         ]
       },
       {
@@ -6810,7 +6812,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/GetDataset",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/pipelinesgcpc2362r3_test.go:296 TestPythonGCPCDatasets"
         ]
       },
       {
@@ -6824,7 +6827,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/ImportData",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/pipelinesgcpc2362r3_test.go:296 TestPythonGCPCDatasets"
         ]
       },
       {
@@ -6838,7 +6842,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/ListDataItems",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/pipelinesgcpc2362r3_test.go:296 TestPythonGCPCDatasets"
         ]
       },
       {
@@ -6897,7 +6902,8 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -6909,7 +6915,8 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -6919,7 +6926,8 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -6933,7 +6941,8 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -6961,7 +6970,8 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -7732,7 +7742,8 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -7748,7 +7759,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
-          "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry"
+          "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -7761,7 +7773,8 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -7845,7 +7858,8 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -8014,7 +8028,8 @@
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
           "test/compat/pipelines2210_test.go:168 TestPythonGCPC",
-          "test/compat/pipelinesdataflow2362_test.go:171 TestPythonDataflowPipelineComponents"
+          "test/compat/pipelinesdataflow2362_test.go:171 TestPythonDataflowPipelineComponents",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -8047,7 +8062,8 @@
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
-          "test/compat/pipelines2210_test.go:168 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:168 TestPythonGCPC",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
       {
@@ -8154,6 +8170,7 @@
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
           "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints",
           "test/compat/predictiongrpc_test.go:63 TestPredictionClientReachesACustomEndpoint"
         ]
       },
@@ -27149,6 +27166,7 @@
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
           "test/compat/dataproc2162_test.go:725 TestDataprocJupyterNotebookAndSparkR",
           "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics",
+          "test/compat/pipelinesgcpc2362r3_test.go:432 TestDataprocPipelineBatchComponents",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
@@ -27167,6 +27185,7 @@
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
           "test/compat/dataproc2162_test.go:725 TestDataprocJupyterNotebookAndSparkR",
           "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics",
+          "test/compat/pipelinesgcpc2362r3_test.go:432 TestDataprocPipelineBatchComponents",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },

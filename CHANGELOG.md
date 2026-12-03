@@ -314,6 +314,9 @@ section and add its link at the bottom.
   sealed with a Cloud KMS key, and the SDK's `find_neighbors` on public endpoints.
 - Agent Platform Pipelines run Google Cloud Pipeline Components' Dataflow components on the
   instance's Dataflow (part of #2362).
+- Agent Platform Pipelines run Google Cloud Pipeline Components' Endpoint, Model, Dataset and
+  Dataproc Serverless components on the instance's own services, and `VertexNotificationEmailOp`
+  mails the local mail sink (part of #2362).
 
 ### Developer tools
 

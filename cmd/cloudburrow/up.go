@@ -1791,6 +1791,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Model Monitoring's alerts (#2214) go to Cloud Monitoring's
 		// notification channels, and its emails to the local mail sink.
 		localAISrv.SetAlertNotifier(monitoringAlertNotifier{srv: monitoringServerOf(monitoringSvc), mail: mailSink})
+		// A pipeline's VertexNotificationEmailOp mails the local mail sink
+		// too, linking the run's console page (#2362).
+		if cfg.Endpoints.Console > 0 {
+			localAISrv.SetConsoleBase("http://" + net.JoinHostPort("localhost", strconv.Itoa(cfg.Endpoints.Console)))
+		}
 		// Their anomalies go to Cloud Logging too, when enable_logging asks
 		// (#2214), through its own WriteLogEntries.
 		if loggingSvc != nil && loggingSvc.api != nil {

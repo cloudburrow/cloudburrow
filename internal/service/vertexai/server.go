@@ -33,7 +33,10 @@ type Server struct {
 	alertNotifier AlertNotifier
 	// anomalyLogger writes Model Monitoring's anomaly log entries.
 	anomalyLogger AnomalyLogger
-	aliases       map[string]string
+	// consoleBase is the web console's origin (http://HOST:PORT), which a
+	// pipeline's notification email links into; "" for none.
+	consoleBase string
+	aliases     map[string]string
 
 	// embedders serve :predict and :embedContent, by embedding model ID
 	// (EmbeddingGemma and EmbeddingGemma 2, #1454); a model with none

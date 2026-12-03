@@ -40,8 +40,13 @@ package vertexai
 //     (DataflowFlexTemplateJobOp) and wait_gcp_resources
 //     (WaitGcpResourcesOp), on the instance's Dataflow: gcpcdataflow.go
 //     (#2362).
-// A launcher this instance has no service for (dataproc, the AutoML,
-// model and endpoint launchers) fails the task naming it.
+//   - endpoint.*, model.* (the Endpoint and Model components),
+//     dataproc.create_*_batch (the Dataproc Serverless batch components),
+//     aiplatform.remote_runner (the dataset components) and
+//     vertex_notification_email (VertexNotificationEmailOp), #2362 round 3:
+//     gcpcvertex.go, gcpcdataproc.go, gcpcdatasets.go and gcpcnotify.go.
+// A launcher this instance has no service for (the AutoML training jobs,
+// which train Google's own models) fails the task naming it.
 //
 // The run's system labels (#2387; its vertex-ai-pipelines-run-billing-id
 // label, VERTEX_AI_PIPELINES_RUN_LABELS) go on each resource as the
@@ -116,8 +121,36 @@ func gcpcArgs(args []string) map[string]string {
 
 // removeEmpty is json_util.recursive_remove_empty: a dict's falsy values
 // (None, "", 0, false, {}, []) are dropped, a list's empty containers,
-// until nothing changes.
+// until nothing changes. As the launcher keeps it (b/245453693), a
+// top-level explanation_spec.metadata.outputs is put back even when empty.
 func removeEmpty(v any) any {
+	var outputs any
+	keep := false
+	if m, ok := v.(map[string]any); ok {
+		if es, ok := m["explanation_spec"].(map[string]any); ok {
+			if md, ok := es["metadata"].(map[string]any); ok {
+				outputs, keep = md["outputs"]
+			}
+		}
+	}
+	out := removeEmptyAll(v)
+	if m, ok := out.(map[string]any); ok && keep {
+		es, _ := m["explanation_spec"].(map[string]any)
+		if es == nil {
+			es = map[string]any{}
+			m["explanation_spec"] = es
+		}
+		md, _ := es["metadata"].(map[string]any)
+		if md == nil {
+			md = map[string]any{}
+			es["metadata"] = md
+		}
+		md["outputs"] = outputs
+	}
+	return out
+}
+
+func removeEmptyAll(v any) any {
 	for {
 		next := removeEmptyOnce(v)
 		a, _ := json.Marshal(next)
@@ -335,9 +368,43 @@ func (r *pipelineRun) runGCPC(ctx context.Context, module string, args []string,
 		return g.dataflowFlexTemplate(ctx, project, location)
 	case module == "wait_gcp_resources":
 		return g.waitGcpResources(ctx)
+	case module == "endpoint.create_endpoint":
+		return g.createEndpoint(ctx, project, location)
+	case module == "endpoint.deploy_model":
+		return g.deployModel(ctx)
+	case module == "endpoint.undeploy_model":
+		return g.undeployModel(ctx)
+	case module == "endpoint.delete_endpoint":
+		return g.deleteEndpoint(ctx)
+	case module == "model.upload_model":
+		return g.uploadModel(ctx, project, location)
+	case module == "model.delete_model":
+		return g.deleteModel(ctx)
+	case module == "model.export_model":
+		return g.exportModel(ctx)
+	case module == "model.get_model":
+		return g.getModel(ctx)
+	case gcpcDataprocTypes[module] != "":
+		return g.dataprocBatch(ctx, module, project, location)
+	case module == "aiplatform.remote_runner":
+		return g.aiplatformRunner(ctx, args)
+	case module == "vertex_notification_email.executor":
+		return g.notificationEmail(ctx)
 	}
 	return fmt.Errorf("Google Cloud Pipeline Components' %s launcher is not run on this instance: CustomJob, HyperparameterTuningJob, BatchPredictionJob, the BigQuery launchers, "+
-		"the Dataflow Python job and Flex Template launchers and WaitGcpResources are", module)
+		"the Dataflow Python job and Flex Template launchers, WaitGcpResources, the Endpoint, Model, Dataproc batch and dataset components "+
+		"and VertexNotificationEmail are", module)
+}
+
+// gcpcCommandArgs are the arguments a GCPC container's command gives after
+// its -m MODULE (remote_runner's --cls_name and --method_name).
+func gcpcCommandArgs(cmd []string) []string {
+	for i, c := range cmd {
+		if c == "-m" && i+1 < len(cmd) {
+			return cmd[i+2:]
+		}
+	}
+	return nil
 }
 
 func (g *gcpcRun) payload() (map[string]any, error) {
