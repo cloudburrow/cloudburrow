@@ -348,6 +348,7 @@
 # and job requests, a refused seed and gcloud calls, about 15 s and 18 s on a
 # Mac, about twice that on CI's runners; TestDataMigrationSQLServerToPostgres
 # runs only with the SQL Server licence accepted and skips on CI.
+# The #1578 round 9 Terraform tests (served TestTerraformCompute{ResourceIAM,ServiceAttachmentAndEdgeSecurity,SharedVPC,SnapshotTemplateAndTargetInstance} and TestTerraformMonitoringServicesSLOsAndSnoozes; run TestTerraformDataform{FoldersAndConfigs,RepositoryIAM}; crossservice TestTerraformRunInstance, TestTerraformRunInstanceIAM and TestTerraformAgentPlatformCustomJobAndPipeline) carry their times on a loaded Mac, 2026-12-02, as round 8's did.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -660,6 +661,7 @@ crossservice	c	TestStorageInsightsActivityViews	4
 crossservice	c	TestStorageInsightsLinkedDataset	6
 crossservice	c	TestTerraformCloudAsset2366Round5	45
 crossservice	c	TestTerraformCloudAsset2366Round6	30
+crossservice	c	TestTerraformAgentPlatformCustomJobAndPipeline	55
 crossservice	c	TestTerraformCloudFunctions2FunctionIAM	35
 crossservice	c	TestTerraformCloudFunctionsFunctionIAM	81
 crossservice	c	TestTerraformCloudRunDomainMapping	27
@@ -670,6 +672,8 @@ crossservice	c	TestTerraformEventarcTrigger	69
 crossservice	c	TestTerraformRun	42
 crossservice	c	TestTerraformRunCloudStorageVolume	77
 crossservice	c	TestTerraformRunIAM	89
+crossservice	c	TestTerraformRunInstance	76
+crossservice	c	TestTerraformRunInstanceIAM	66
 crossservice	c	TestTerraformRunNFSVolume	77
 crossservice	c	TestTerraformRunServiceCloudSQLVolume	39
 crossservice	c	TestTerraformRunVolumesAndServiceAccount	87
@@ -1723,7 +1727,9 @@ run	c	TestTerraformColabEnterprise	150
 run	c	TestTerraformContainerAnalysisNoteAndOccurrence	15
 run	c	TestTerraformDataSources	22
 run	c	TestTerraformDataSourcesBatch10	29
+run	c	TestTerraformDataformFoldersAndConfigs	97
 run	c	TestTerraformDataformRepository	15
+run	c	TestTerraformDataformRepositoryIAM	69
 run	c	TestTerraformDeveloperConnect	21
 run	c	TestTerraformDeveloperConnectAccountConnector	42
 run	c	TestTerraformLocationsIntercepted	10
@@ -2004,6 +2010,10 @@ served	c	TestTerraformComputeMIGTargetPools2319	50
 served	c	TestTerraformComputeNetworkAndSubnetwork	62
 served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
+served	c	TestTerraformComputeResourceIAM	135
+served	c	TestTerraformComputeServiceAttachmentAndEdgeSecurity	51
+served	c	TestTerraformComputeSharedVPC	62
+served	c	TestTerraformComputeSnapshotTemplateAndTargetInstance	164
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
 served	c	TestTerraformDNSPolicies2350	120
@@ -2033,6 +2043,7 @@ served	c	TestTerraformLoggingProjectSettings	13
 served	c	TestTerraformLoggingSavedQueryAndLogScope	13
 served	c	TestTerraformMonitoringAlerting	13
 served	c	TestTerraformMonitoringMetricDescriptor	50
+served	c	TestTerraformMonitoringServicesSLOsAndSnoozes	87
 served	c	TestTerraformNetworkConnectivityServiceConnectionPolicy	12
 served	c	TestTerraformNetworkSecurity	12
 served	c	TestTerraformNetworkSecurityAuthorizationPolicy	17

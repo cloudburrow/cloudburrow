@@ -583,6 +583,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # Engine Terraform tests (551 s) took its parts from 549 s of tests at 15,
 # already past the about 480 s a part may hold, to 585 s; at 18 the longest
 # plans 488 s, at 19 462 s (compat_part_items over compat-durations.tsv).
+# served from 19 parts to 20 (#1578 round 9, 2026-12-02): its five new
+# Terraform tests (Compute Engine snapshots, templates and target
+# instances, service attachments, Shared VPC and resource IAM, and Cloud
+# Monitoring services, SLOs and snoozes; 499 s) take its longest part to
+# 488 s at 19; at 20 it plans 465 s. The run and crossservice shards' new
+# Terraform tests leave their longest parts as they were (420 s and 452 s).
 COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
@@ -653,7 +659,9 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # TestCloudRunResolvesPrivateZones2350), and a Cloud Run job's (round 3,
 # TestCloudRunJobResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
 # schedules (#2173) and resolver and limits (#2205), whose tasks run in the pipeline task image ci.yml
-# pulls for this shard, on the Vertex AI endpoint Cloud Run starts.
+# pulls for this shard, on the Vertex AI endpoint Cloud Run starts, and
+# Agent Platform's custom and pipeline jobs through Terraform (#1578),
+# whose job and pipeline run in that image.
 # And Cloud Run's own tests (TestRun*) with gcloud's and Terraform's of
 # Cloud Run and Cloud Functions (about 1,430 s): main run 44905534820 cancelled the run
 # shard at its 90m, its suite at 4,021 s (3,157 s in 44858607986) and its
@@ -678,7 +686,8 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   CloudRunResolvesPrivateZones2350 CloudRunJobResolvesPrivateZones2350 CloudAsset2361ComputeRelationships
   CloudAsset2395KubernetesExportAndFeeds
   CloudAsset2366Round5 GcloudAsset2366Round5 TerraformCloudAsset2366Round5
-  CloudAsset2366Round6 GcloudAsset2366Round6 TerraformCloudAsset2366Round6 CloudAsset2366Packages"
+  CloudAsset2366Round6 GcloudAsset2366Round6 TerraformCloudAsset2366Round6 CloudAsset2366Packages
+  TerraformAgentPlatformCustomJobAndPipeline"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
