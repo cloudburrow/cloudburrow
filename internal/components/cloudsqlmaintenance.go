@@ -15,8 +15,8 @@ import "strings"
 // Here a release is one digest-pinned official image of the version's
 // engine: the minor version is the server's own, the date is the image's
 // build date (its config's created time, docker buildx imagetools inspect,
-// 2026-12-03), and the build number is 00_00. UNVERIFIED (Google's build
-// numbers name its own builds; CloudBurrow has none): the 00_00.
+// 2026-12-03), and the build number is 00_00. UNVERIFIED (re-read 2026-12-03:
+// Google's build numbers name its own builds; CloudBurrow has none): the 00_00.
 //
 // A version's releases are oldest first; the last is the image a new
 // instance of the version gets (CloudSQLVersionImages). An older release
