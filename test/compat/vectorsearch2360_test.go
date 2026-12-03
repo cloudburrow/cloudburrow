@@ -549,11 +549,13 @@ func TestGcloudAIVectorSearch(t *testing.T) {
 // covers: google.cloud.aiplatform.v1.IndexService/CreateIndex, google.cloud.aiplatform.v1.IndexService/GetIndex, google.cloud.aiplatform.v1.IndexService/UpdateIndex, google.cloud.aiplatform.v1.IndexService/DeleteIndex, google.cloud.aiplatform.v1.IndexEndpointService/CreateIndexEndpoint, google.cloud.aiplatform.v1.IndexEndpointService/GetIndexEndpoint, google.cloud.aiplatform.v1.IndexEndpointService/UpdateIndexEndpoint, google.cloud.aiplatform.v1.IndexEndpointService/DeleteIndexEndpoint, google.cloud.aiplatform.v1.IndexEndpointService/DeployIndex, google.cloud.aiplatform.v1.IndexEndpointService/UndeployIndex, google.cloud.aiplatform.v1.IndexEndpointService/MutateDeployedIndex
 //
 // TestTerraformVertexAIVectorSearch (#2360): google_vertex_ai_index (a
-// tree-AH index from a Cloud Storage folder), google_vertex_ai_index_endpoint
+// tree-AH index from a Cloud Storage folder, read back too through the
+// google_vertex_ai_index data source, #1578), google_vertex_ai_index_endpoint
 // (public) and google_vertex_ai_index_endpoint_deployed_index apply with
 // the official hashicorp/google provider through `cloudburrow terraform`,
 // read back through the official clients, plan clean, change the index's
-// and endpoint's labels and the deployment's replicas in place, and destroy.
+// and endpoint's labels and the deployment's replicas in place, import
+// (#1578 round 10) and destroy.
 func TestTerraformVertexAIVectorSearch(t *testing.T) {
 	h := New(t)
 	endpoint := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
@@ -616,8 +618,17 @@ resource "google_vertex_ai_index_endpoint_deployed_index" "d" {
   }
 }
 
+data "google_vertex_ai_index" "read" {
+  name   = google_vertex_ai_index.i.name
+  region = "us-central1"
+}
+
 output "index" {
   value = google_vertex_ai_index.i.id
+}
+
+output "index_read" {
+  value = "${data.google_vertex_ai_index.read.display_name} ${data.google_vertex_ai_index.read.labels.stage}"
 }
 
 output "endpoint" {
@@ -654,6 +665,10 @@ output "domain" {
 	if err != nil || len(ep.GetDeployedIndexes()) != 1 || ep.GetDeployedIndexes()[0].GetId() != deployed || !ep.GetPublicEndpointEnabled() {
 		t.Fatalf("the endpoint %s: %v %v", epName, err, ep)
 	}
+	// The data source (#1578 round 10) reads what the official client does.
+	if got := out("index_read"); got != ix.GetDisplayName()+" dev" {
+		t.Errorf("data.google_vertex_ai_index = %q; the API's display name %q", got, ix.GetDisplayName())
+	}
 	if d := out("domain"); d != ep.GetPublicEndpointDomainName() || !strings.HasSuffix(d, ".vdb.vertexai.goog") {
 		t.Errorf("public_endpoint_domain_name = %q, the API's %q", d, ep.GetPublicEndpointDomainName())
 	}
@@ -667,6 +682,18 @@ output "domain" {
 		len(ep.GetDeployedIndexes()) != 1 || ep.GetDeployedIndexes()[0].GetAutomaticResources().GetMaxReplicaCount() != 4 {
 		t.Errorf("the endpoint after the change: %v %v", err, ep)
 	}
+	m.planClean()
+	// Each imports with the provider's own ImportStateVerifyIgnore lists
+	// (resource_vertex_ai_index_generated_test.go, _index_endpoint_ and
+	// _index_endpoint_deployed_index_, 8.12.0; #1578 round 10), and the
+	// plan is clean after. The state is refreshed first: changing the
+	// deployed index after the endpoint moved the endpoint's update_time.
+	m.must("apply", "-refresh-only", "-auto-approve", "-input=false", "-no-color")
+	m.importVerify("google_vertex_ai_index.i", ixName, "etag", "labels", "metadata.0.config.0.feature_norm_type",
+		"metadata.0.contents_delta_uri", "metadata.0.is_complete_overwrite", "region", "terraform_labels", "deletion_policy")
+	m.importVerify("google_vertex_ai_index_endpoint.e", epName, "etag", "labels", "public_endpoint_enabled", "region", "terraform_labels", "deletion_policy")
+	m.importVerify("google_vertex_ai_index_endpoint_deployed_index.d", epName+"/deployedIndex/"+deployed, "index_endpoint", "region", "deletion_policy")
+	m.apply()
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	if _, err := ic.GetIndex(ctx, &aiplatformpb.GetIndexRequest{Name: ixName}); status.Code(err) != codes.NotFound {

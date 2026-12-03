@@ -268,9 +268,7 @@ func (s *Server) runTrainingPipeline(ctx context.Context, e *trainingEntry, pare
 			fail(ae.Code, "Model upload failed: "+ae.Message)
 			return
 		}
-		if uploaded, err = r.get(resp.GetModel() + "@" + resp.GetModelVersionId()); err != nil {
-			uploaded = &aiplatformpb.Model{Name: resp.GetModel(), VersionId: resp.GetModelVersionId()}
-		}
+		uploaded = uploadedModelToUpload(m, resp)
 	}
 	st.setTraining(e, func(t *aiplatformpb.TrainingPipeline) {
 		t.State, t.EndTime = aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED, timestamppb.New(st.now())
@@ -280,6 +278,24 @@ func (s *Server) runTrainingPipeline(ctx context.Context, e *trainingEntry, pare
 		}
 	})
 	_, _ = project, location
+}
+
+// uploadedModelToUpload is a succeeded pipeline's model_to_upload: the
+// Model as the pipeline was asked to upload it, with the uploaded model's
+// resource name and version populated. Google documents only that ("When
+// the Pipeline's state becomes PIPELINE_STATE_SUCCEEDED and the trained
+// Model had been uploaded into Vertex AI, then the model_to_upload's
+// resource name is populated", TrainingPipeline.model_to_upload, read
+// 2026-12-02), and the Agent Platform Python SDK (google-cloud-aiplatform) reads model_to_upload.name and
+// .version_id to find the model (training_jobs.py). Returning the uploaded
+// Model whole instead filled in artifact_uri (the job's model directory)
+// and empty lists the request did not have, so every Terraform plan of a
+// google_vertex_ai_training_pipeline that left artifact_uri to the job
+// replaced it (#1578, round 10).
+func uploadedModelToUpload(requested *aiplatformpb.Model, resp *aiplatformpb.UploadModelResponse) *aiplatformpb.Model {
+	out := proto.Clone(requested).(*aiplatformpb.Model)
+	out.Name, out.VersionId = resp.GetModel(), resp.GetModelVersionId()
+	return out
 }
 
 func (st *notebookStore) training(name string) (*trainingEntry, error) {
