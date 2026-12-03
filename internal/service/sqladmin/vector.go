@@ -52,7 +52,7 @@ func mysql8036(v string) bool {
 
 // vectorRefusal refuses cloudsql_vector before MySQL 8.0.36, and on
 // PostgreSQL and SQL Server, whose flags it is not. Its wording is
-// CloudBurrow's: Google documents none (UNVERIFIED, 2026-12-03).
+// CloudBurrow's: Google documents none (UNVERIFIED, re-read 2026-12-03).
 func vectorRefusal(spec Spec) error {
 	for _, f := range spec.Flags {
 		if f.Name != VectorFlag {

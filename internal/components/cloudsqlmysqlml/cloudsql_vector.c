@@ -117,7 +117,10 @@ char *string_to_vector(UDF_INIT *initid, UDF_ARGS *args, char *result, unsigned 
 		       unsigned char *error) {
 	(void)result;
 	const char *s = args->args[0];
-	if (!s) {
+	/* An empty string is NULL: mysqld evaluates the function once while
+	 * it prepares a statement whose argument is a parameter, with the
+	 * parameter not yet bound and empty. */
+	if (!s || args->lengths[0] == 0) {
 		*is_null = 1;
 		return NULL;
 	}
