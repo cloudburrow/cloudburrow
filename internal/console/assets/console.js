@@ -277,7 +277,7 @@ const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/i
 // configure-private-service-connect-producer, read 2026-11-22).
 // Connection Policies (#2141) is its third; Connected endpoints is at
 // Google's path, /net-services/psc/list/consumers.
-const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/policies"];
+const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/networkAttachments", "/net-services/psc/list/policies"];
 // Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
 // policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
@@ -891,6 +891,10 @@ const ROUTES = [
   { path: "/net-services/psc/list/consumers", service: "netservices-psc-endpoints", icon: "vpc", title: "Private Service Connect", tabTitle: "Connected endpoints", kind: "Endpoint",
     pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   { path: "/net-services/psc/published", service: "netservices-psc-published", icon: "vpc", title: "Private Service Connect", tabTitle: "Published services", kind: "Published service",
+    navHidden: true, navAs: "/net-services/psc/list/consumers", pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  // Network attachments (#2257 round 6), for Private Service Connect
+  // interfaces.
+  { path: "/net-services/psc/list/networkAttachments", service: "netservices-psc-attachments", icon: "vpc", title: "Private Service Connect", tabTitle: "Network attachments", kind: "Network attachment",
     navHidden: true, navAs: "/net-services/psc/list/consumers", pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
 
   // Cloud Load Balancing (#2153): Network services' Load balancing page

@@ -32,7 +32,7 @@ func (s *Server) privateLocked(name string) (*dmspb.PrivateConnection, error) {
 	return p, nil
 }
 
-func (s *Server) CreatePrivateConnection(_ context.Context, req *dmspb.CreatePrivateConnectionRequest) (*longrunningpb.Operation, error) {
+func (s *Server) CreatePrivateConnection(ctx context.Context, req *dmspb.CreatePrivateConnectionRequest) (*longrunningpb.Operation, error) {
 	if _, _, err := checkParent("parent", req.GetParent()); err != nil {
 		return nil, err
 	}
@@ -47,8 +47,25 @@ func (s *Server) CreatePrivateConnection(_ context.Context, req *dmspb.CreatePri
 		return nil, apierror.InvalidArgument("private_connection is required")
 	}
 	cfg := pc.GetVpcPeeringConfig()
-	if cfg == nil {
-		return nil, apierror.InvalidArgument("private_connection.vpc_peering_config is required")
+	kinds := 0
+	for _, on := range []bool{cfg != nil, has(pc, "psc_interface_config"), has(pc, "reserved_public_ip_config")} {
+		if on {
+			kinds++
+		}
+	}
+	switch {
+	case kinds == 0:
+		return nil, apierror.InvalidArgument("private_connection: one of vpc_peering_config, psc_interface_config and reserved_public_ip_config is required")
+	case kinds > 1:
+		return nil, apierror.InvalidArgument("private_connection: only one of vpc_peering_config, psc_interface_config and reserved_public_ip_config can be set")
+	case has(pc, "reserved_public_ip_config"):
+		return nil, unimplemented("a private connection of reserved public IP addresses (reserved_public_ip_config)",
+			"Google's guides do not describe it, only gcloud's --reserved-public-ip, and this instance's destinations connect from its own address (fetchStaticIps; docs/gaps.md)")
+	case cfg == nil:
+		return s.createInterface(req, pc, boolField(req, "validate_only") || validateOnlyOf(ctx))
+	}
+	if boolField(req, "validate_only") || validateOnlyOf(ctx) {
+		return nil, apierror.InvalidArgument("validate_only is for a Private Service Connect interface's private connection only")
 	}
 	vpc := cfg.GetVpcName()
 	if !strings.HasPrefix(vpc, "projects/") || !strings.Contains(vpc, "/global/networks/") {
@@ -132,6 +149,7 @@ func (s *Server) DeletePrivateConnection(_ context.Context, req *dmspb.DeletePri
 			return nil, failedPrecondition("private connection %s is used by the connection profile %s", p.GetName(), pr.GetName())
 		}
 	}
+	s.releaseInterface(p)
 	delete(s.privates, p.GetName())
 	delete(s.policies, p.GetName())
 	return s.done(parentOf(p.GetName()), "delete", p.GetName(), req.GetRequestId(), &emptyResp)

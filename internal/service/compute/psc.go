@@ -499,6 +499,8 @@ func (s *Server) pscUsersLocked(rel string) []string {
 			}
 		}
 	}
+	// Network attachments (#2257) hold their subnet and network.
+	out = append(out, s.networkAttachmentUsersLocked(rel)...)
 	sort.Strings(out)
 	return out
 }

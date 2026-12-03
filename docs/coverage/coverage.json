@@ -17141,8 +17141,8 @@
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
       "Implemented": 255,
-      "Unimplemented": 59,
-      "Verified": 329
+      "Unimplemented": 62,
+      "Verified": 335
     },
     "rows": [
       {
@@ -18948,6 +18948,71 @@
         "tests": [
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
+      },
+      {
+        "method": "compute.networkAttachments.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+        ]
+      },
+      {
+        "method": "compute.networkAttachments.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+        ]
+      },
+      {
+        "method": "compute.networkAttachments.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+        ]
+      },
+      {
+        "method": "compute.networkAttachments.getIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkAttachments.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+        ]
+      },
+      {
+        "method": "compute.networkAttachments.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+        ]
+      },
+      {
+        "method": "compute.networkAttachments.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+        ]
+      },
+      {
+        "method": "compute.networkAttachments.setIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkAttachments.testIamPermissions",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "compute.networkEdgeSecurityServices.aggregatedList",
@@ -27854,7 +27919,9 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -27905,7 +27972,9 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -27986,7 +28055,9 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -28031,7 +28102,8 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
         ]
       },
       {

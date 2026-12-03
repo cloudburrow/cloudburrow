@@ -217,6 +217,11 @@
 # of profile creates and gcloud calls, about twice that on CI's runners;
 # TestDataMigrationSQLServerMigration runs only with the SQL Server licence
 # accepted and skips on CI.
+# TestDataMigrationPSCInterface, TestDataMigrationNetworkAttachmentsGcloud and
+# TestDataMigrationPSCInterfaceTerraform (alloydb) and TestDataMigrationPSCInterfaceThroughThePage
+# (sql browser), #2257 round 6, are estimates, 20, 25, 45 and 30: 6 s, 9 s,
+# 19 s and 13 s on a Mac (2026-12-02, the tools container started), about
+# twice that on CI's runners.
 # TestAlloyDBOracleFDWRefusedWithoutAcceptance (alloydb, #2316) is an
 # estimate, 45: a POSTGRES_16 cluster and its primary on the shard's built
 # images, as TestAlloyDBOmniRefusedWithoutAcceptance's, plus a connection.
@@ -376,6 +381,9 @@ alloydb	c	TestDataMigrationMySQLDumpPath	120
 alloydb	c	TestDataMigrationMySQLExistingInstanceNoGTID	77
 alloydb	c	TestDataMigrationMySQLPhysical	220
 alloydb	c	TestDataMigrationMySQLToCloudSQL	110
+alloydb	c	TestDataMigrationNetworkAttachmentsGcloud	25
+alloydb	c	TestDataMigrationPSCInterface	20
+alloydb	c	TestDataMigrationPSCInterfaceTerraform	45
 alloydb	c	TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK	75
 alloydb	c	TestDataMigrationPostgresExistingAlloyDBObjects	74
 alloydb	c	TestDataMigrationPostgresToAlloyDB	36
@@ -2105,6 +2113,7 @@ sql	b	TestCloudSQLStudioThroughThePage	55
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	72
+sql	b	TestDataMigrationPSCInterfaceThroughThePage	30
 sql	b	TestDataMigrationPhysicalThroughThePage	170
 sql	b	TestDataMigrationRegionalPSCAndScriptThroughThePage	100
 sql	b	TestDataMigrationSQLServerThroughThePage	40

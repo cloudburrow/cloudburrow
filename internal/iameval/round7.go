@@ -251,6 +251,8 @@ var ComputeJSON = func() []JSONMethod {
 	coll(global, "forwardingRules", "globalForwardingRules", false, map[string]string{"setLabels": "compute.globalForwardingRules.setLabels"})
 	coll(region, "forwardingRules", "forwardingRules", true, map[string]string{"setLabels": "compute.forwardingRules.setLabels"})
 	coll(region, "serviceAttachments", "serviceAttachments", true, map[string]string{"PATCH": "compute.serviceAttachments.update"})
+	// Network attachments (#2257).
+	coll(region, "networkAttachments", "networkAttachments", true, map[string]string{"PATCH": "compute.networkAttachments.update"})
 	instanceVerbs := map[string]string{}
 	for _, v := range []string{"attachDisk", "detachDisk", "reset", "resume", "setDeletionProtection", "setLabels", "setMachineType",
 		"setMetadata", "setTags", "start", "stop", "suspend"} {

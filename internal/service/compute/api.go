@@ -412,6 +412,10 @@ func (s *Server) doLocked(c call) (obj, error) {
 			return s.forwardingRules(c, region)
 		case "serviceAttachments":
 			return s.serviceAttachments(c, region)
+		case "networkAttachments":
+			// Private Service Connect interfaces' network attachments
+			// (#2257, networkattachments.go).
+			return s.networkAttachments(c, region)
 		case "resourcePolicies":
 			return s.resourcePolicies(c, region)
 		case "disks":
@@ -584,6 +588,8 @@ func (s *Server) aggregated(c call, coll string) (obj, error) {
 		m, kind = s.res, "compute#autoscalerAggregatedList"
 	case "serviceAttachments":
 		m, kind = s.res, "compute#serviceAttachmentAggregatedList"
+	case "networkAttachments":
+		m, kind = s.res, "compute#networkAttachmentAggregatedList"
 	case "firewallPolicies":
 		// Network firewall policies, global and regional (#2359).
 		m, kind = s.res, "compute#networkFirewallPolicyAggregatedList"

@@ -558,6 +558,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the instance's Cloud SQL instances and AlloyDB clusters, given below
 	// once they exist, and it is registered after them.
 	dataMigrationSvc := newDataMigrationService(cfg)
+	if dataMigrationSvc != nil && computeSvc != nil {
+		dataMigrationSvc.compute = computeSvc.API
+	}
 	// Managed Service for Apache Kafka (#2358), in process; its clusters'
 	// brokers run in the cluster, so it is registered after it.
 	managedKafkaSvc := newManagedKafkaService(cfg)
