@@ -55,11 +55,7 @@ func TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365(t *testing.T) {
 		t.Skipf("no version served from 1.34.1-gke.2190000 below 1.36.2-gke.1498000: %v", sc.GetValidMasterVersions())
 	}
 	cname := fmt.Sprintf("glb6-%d", time.Now().UnixNano()%1e6)
-	t.Cleanup(func() {
-		if op, err := cg.DeleteCluster(context.Background(), &containerpb.DeleteClusterRequest{Name: czone + "/clusters/" + cname}); err == nil {
-			gkeWait(t, cg, h.Project(), zone, op)
-		}
-	})
+	t.Cleanup(func() { gkeDeleteCluster(t, cg, h.Project(), zone, cname) })
 	op, err := cg.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: czone, Cluster: &containerpb.Cluster{Name: cname, InitialNodeCount: 1,
 		InitialClusterVersion: version,
 		MasterAuth:            &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}}}})

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -9,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/gkelb"
+	"github.com/google/go-cmp/cmp"
+	corev1 "k8s.io/api/core/v1"
 )
 
 // The Events GKE records when a LoadBalancer Service's spec changes
@@ -22,61 +23,29 @@ import (
 // change (cloud-provider controllers/service/controller.go needsUpdate
 // only logs), so they get none.
 //
-// Not recorded (docs/gaps.md, 2026-12-03): SessionAffinityConfig, whose
-// messages print a pointer or a cmp.Diff, and the internal controller's
-// TrafficDistribution, a pointer printed with %v.
-
-// k8sServicePort is one of a Service's ports as the API serves it.
-type k8sServicePort struct {
-	Name        string
-	Protocol    string
-	AppProtocol *string
-	Port        int
-	TargetPort  json.RawMessage
-	NodePort    int
-}
-
-// goString is the port as Go's %v prints a v1.ServicePort value in a
-// slice: {Name Protocol AppProtocol Port TargetPort NodePort}, its
-// TargetPort an intstr.IntOrString {Type IntVal StrVal}, a nil
-// AppProtocol <nil>. A set AppProtocol is a pointer, which %v prints as
-// its address; its value is printed here instead (docs/gaps.md).
-func (p k8sServicePort) goString() string {
-	app := "<nil>"
-	if p.AppProtocol != nil {
-		app = *p.AppProtocol
-	}
-	target := "{0 0 }"
-	var n int
-	var str string
-	if json.Unmarshal(p.TargetPort, &n) == nil {
-		target = "{0 " + strconv.Itoa(n) + " }"
-	} else if json.Unmarshal(p.TargetPort, &str) == nil {
-		target = "{1 0 " + str + "}"
-	}
-	return fmt.Sprintf("{%s %s %s %d %s %d}", p.Name, p.Protocol, app, p.Port, target, p.NodePort)
-}
+// The messages are printed as the source prints them, from k8s.io/api's
+// own types (#2438): Ports with %v, a set appProtocol (a *string field)
+// as the address %v prints; the internal controller's
+// SessionAffinityConfig with %v (k8s.io/api's generated String: nil, or
+// &SessionAffinityConfig{ClientIP:&ClientIPConfig{TimeoutSeconds:*600,},})
+// and TrafficDistribution with %v (a *string: its address); the
+// external one's SessionAffinityConfig as "old -> new " and go-cmp's
+// cmp.Diff, whose spacing go-cmp varies on purpose.
 
 // portsString is a Service's ports as %v prints spec.ports.
-func portsString(ps []k8sServicePort) string {
-	parts := make([]string, len(ps))
-	for i, p := range ps {
-		parts[i] = p.goString()
-	}
-	return "[" + strings.Join(parts, " ") + "]"
-}
+func portsString(ps []corev1.ServicePort) string { return fmt.Sprintf("%v", ps) }
 
 // portsEqualForLB is ingress-gce's portsEqualForLBService (ports.go): the
 // same ports in order, by name, protocol, port, node port and target
 // port.
-func portsEqualForLB(a, b []k8sServicePort) bool {
+func portsEqualForLB(a, b []corev1.ServicePort) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
 		x, y := a[i], b[i]
 		if x.Name != y.Name || x.Protocol != y.Protocol || x.Port != y.Port || x.NodePort != y.NodePort ||
-			string(x.TargetPort) != string(y.TargetPort) {
+			x.TargetPort != y.TargetPort {
 			return false
 		}
 	}
@@ -215,6 +184,9 @@ func netLBChange(old, cur k8sService) ([2]string, bool) {
 	case o.SessionAffinity != n.SessionAffinity:
 		return [2]string{"SessionAffinity", o.SessionAffinity + " -> " + n.SessionAffinity}, true
 	}
+	if diff := cmp.Diff(o.SessionAffinityConfig, n.SessionAffinityConfig); diff != "" {
+		return [2]string{"SessionAffinityConfig", "old -> new " + diff}, true
+	}
 	if e, ok := ipChange(old, cur); ok {
 		return e, true
 	}
@@ -252,6 +224,8 @@ func ilbChange(old, cur k8sService) ([2]string, bool) {
 		// Two spaces before the last %v, as in the source.
 		return [2]string{"Ports/SessionAffinity", "Ports " + portsString(o.Ports) + ", SessionAffinity " + o.SessionAffinity +
 			" -> Ports " + portsString(n.Ports) + ", SessionAffinity  " + n.SessionAffinity}, true
+	case !reflect.DeepEqual(o.SessionAffinityConfig, n.SessionAffinityConfig):
+		return [2]string{"SessionAffinityConfig", fmt.Sprintf("%v -> %v", o.SessionAffinityConfig, n.SessionAffinityConfig)}, true
 	}
 	if e, ok := ipChange(old, cur); ok {
 		return e, true
@@ -266,6 +240,10 @@ func ilbChange(old, cur k8sService) ([2]string, bool) {
 		return [2]string{"ExternalTrafficPolicy", o.ExternalTrafficPolicy + " -> " + n.ExternalTrafficPolicy}, true
 	case o.HealthCheckNodePort != n.HealthCheckNodePort:
 		return [2]string{"HealthCheckNodePort", strconv.Itoa(o.HealthCheckNodePort) + " -> " + strconv.Itoa(n.HealthCheckNodePort)}, true
+	case o.TrafficDistribution != n.TrafficDistribution:
+		// The pointers, as the source compares them: two reads of a
+		// Service with one set always differ (#2438).
+		return [2]string{"TrafficDistribution", fmt.Sprintf("%v -> %v", o.TrafficDistribution, n.TrafficDistribution)}, true
 	case !reflect.DeepEqual(o.IPFamilies, n.IPFamilies):
 		return [2]string{"IPFamilies", listString(o.IPFamilies) + " -> " + listString(n.IPFamilies)}, true
 	}

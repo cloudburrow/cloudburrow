@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"regexp"
 	"testing"
 
 	"github.com/cloudburrow/cloudburrow/internal/gkelb"
+	corev1 "k8s.io/api/core/v1"
 )
 
 func svcOf(t *testing.T, js string) k8sService {
@@ -84,4 +86,84 @@ func TestGKEServiceChangeEvents2427(t *testing.T) {
 		edit(ilbBase, func(k *k8sService) { k.Spec.HealthCheckNodePort = 31000 })); ok {
 		t.Errorf("legacy internal: %+v, want none", e)
 	}
+}
+
+// The SessionAffinityConfig and TrafficDistribution Events and a set
+// appProtocol, printed as ingress-gce's source prints them (#2438): the
+// internal controller's SessionAffinityConfig with %v (k8s.io/api's
+// generated String: nil, or &SessionAffinityConfig{...}) and
+// TrafficDistribution with %v (a *string: its address), the external
+// one's SessionAffinityConfig as "old -> new " and cmp.Diff (whose
+// spacing go-cmp varies on purpose), and Ports' appProtocol as %v prints
+// a *string field: its address.
+func TestGKEServiceAffinityConfigTrafficDistributionEvents2438(t *testing.T) {
+	c := gkelb.Cluster{Subsetting: true, Version: "1.35.1-gke.1"}
+	rbsBase := `{"metadata":{"name":"s","namespace":"d","uid":"u1","annotations":{"cloud.google.com/l4-rbs":"enabled"}},
+		"spec":{"type":"LoadBalancer","externalTrafficPolicy":"Cluster","sessionAffinity":"ClientIP",
+		"ports":[{"name":"t","protocol":"TCP","port":80,"targetPort":8080,"nodePort":31234}]}}`
+	ilbBase := `{"metadata":{"name":"s","namespace":"d","uid":"u1","annotations":{"networking.gke.io/load-balancer-type":"Internal"}},
+		"spec":{"type":"LoadBalancer","externalTrafficPolicy":"Cluster","sessionAffinity":"ClientIP",
+		"ports":[{"protocol":"TCP","port":80,"targetPort":8080,"nodePort":31234}]}}`
+	withSAC := func(js string, secs int) k8sService {
+		k := svcOf(t, js)
+		if secs > 0 {
+			s := int32(secs)
+			k.Spec.SessionAffinityConfig = &corev1.SessionAffinityConfig{ClientIP: &corev1.ClientIPConfig{TimeoutSeconds: &s}}
+		}
+		return k
+	}
+	check := func(name string, e gkeEvent, ok bool, reason string, msg *regexp.Regexp) {
+		t.Helper()
+		if !ok || e.reason != reason || !msg.MatchString(e.message) || e.typ != "Normal" || e.component != gkeLBController {
+			t.Errorf("%s: %+v, want Normal %s matching %s", name, e, reason, msg)
+		}
+	}
+	// Internal: "%v -> %v" of two *SessionAffinityConfig.
+	e, ok := changeEvent(c, withSAC(ilbBase, 0), withSAC(ilbBase, 600))
+	check("ilb affinity config set", e, ok, "SessionAffinityConfig", regexp.MustCompile(`^nil -> &SessionAffinityConfig\{ClientIP:&ClientIPConfig\{TimeoutSeconds:\*600,\},\}$`))
+	e, ok = changeEvent(c, withSAC(ilbBase, 600), withSAC(ilbBase, 900))
+	check("ilb affinity config changed", e, ok, "SessionAffinityConfig", regexp.MustCompile(`^&SessionAffinityConfig\{ClientIP:&ClientIPConfig\{TimeoutSeconds:\*600,\},\} -> &SessionAffinityConfig\{ClientIP:&ClientIPConfig\{TimeoutSeconds:\*900,\},\}$`))
+	if e, ok := changeEvent(c, withSAC(ilbBase, 600), withSAC(ilbBase, 600)); ok {
+		t.Errorf("ilb same affinity config: %+v, want none (reflect.DeepEqual)", e)
+	}
+	// External: "old -> new " and cmp.Diff of the two.
+	e, ok = changeEvent(c, withSAC(rbsBase, 600), withSAC(rbsBase, 900))
+	check("netlb affinity config", e, ok, "SessionAffinityConfig",
+		regexp.MustCompile(`^old -> new [\s\x{a0}]*&v1\.SessionAffinityConfig\{\n-[\s\x{a0}]*ClientIP: &v1\.ClientIPConfig\{TimeoutSeconds: &600\},\n\+[\s\x{a0}]*ClientIP: &v1\.ClientIPConfig\{TimeoutSeconds: &900\},\n[\s\x{a0}]*\}\n$`))
+	if e, ok := changeEvent(c, withSAC(rbsBase, 600), withSAC(rbsBase, 600)); ok {
+		t.Errorf("netlb same affinity config: %+v, want none", e)
+	}
+	// Internal: TrafficDistribution, two *string compared and printed as
+	// pointers, so two reads of one value differ.
+	td := func(v string) k8sService {
+		k := svcOf(t, ilbBase)
+		if v != "" {
+			k.Spec.TrafficDistribution = &v
+		}
+		return k
+	}
+	e, ok = changeEvent(c, td(""), td("PreferClose"))
+	check("ilb traffic distribution set", e, ok, "TrafficDistribution", regexp.MustCompile(`^<nil> -> 0x[0-9a-f]+$`))
+	e, ok = changeEvent(c, td("PreferClose"), td("PreferClose"))
+	check("ilb traffic distribution reread", e, ok, "TrafficDistribution", regexp.MustCompile(`^0x[0-9a-f]+ -> 0x[0-9a-f]+$`))
+	if e, ok := changeEvent(c, td(""), td("")); ok {
+		t.Errorf("ilb no traffic distribution: %+v, want none", e)
+	}
+	// The external controller does not compare TrafficDistribution.
+	rtd := svcOf(t, rbsBase)
+	v := "PreferClose"
+	rtd.Spec.TrafficDistribution = &v
+	if e, ok := changeEvent(c, svcOf(t, rbsBase), rtd); ok {
+		t.Errorf("netlb traffic distribution: %+v, want none", e)
+	}
+	// A set appProtocol is a pointer field: %v prints its address.
+	app := svcOf(t, rbsBase)
+	h := "http"
+	app.Spec.Ports[0].AppProtocol = &h
+	moved := svcOf(t, rbsBase)
+	moved.Spec.Ports[0].AppProtocol = &h
+	moved.Spec.Ports[0].NodePort = 31235
+	e, ok = changeEvent(c, app, moved)
+	check("netlb ports with appProtocol", e, ok, "Ports",
+		regexp.MustCompile(`^\[\{t TCP 0x[0-9a-f]+ 80 \{0 8080 \} 31234\}\] -> \[\{t TCP 0x[0-9a-f]+ 80 \{0 8080 \} 31235\}\]$`))
 }

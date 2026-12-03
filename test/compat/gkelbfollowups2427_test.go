@@ -70,24 +70,7 @@ func TestGKELoadBalancerFollowUps2427(t *testing.T) {
 		t.Skipf("no 1.35 version served: %v", sc.GetValidMasterVersions())
 	}
 	cname := fmt.Sprintf("glb7-%d", time.Now().UnixNano()%1e6)
-	t.Cleanup(func() {
-		// The cluster may be running another operation, which a delete
-		// waits for, as on Google ("Cluster is running incompatible
-		// operation").
-		var op *containerpb.Operation
-		var err error
-		for end := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
-			op, err = cg.DeleteCluster(context.Background(), &containerpb.DeleteClusterRequest{Name: czone + "/clusters/" + cname})
-			if err == nil || !strings.Contains(err.Error(), "incompatible operation") || time.Now().After(end) {
-				break
-			}
-		}
-		if err != nil {
-			t.Errorf("DeleteCluster: %v", err)
-			return
-		}
-		gkeWait(t, cg, h.Project(), zone, op)
-	})
+	t.Cleanup(func() { gkeDeleteCluster(t, cg, h.Project(), zone, cname) })
 	op, err := cg.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: czone, Cluster: &containerpb.Cluster{Name: cname, InitialNodeCount: 1,
 		InitialClusterVersion: version,
 		MasterAuth:            &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}}}})

@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -80,4 +83,52 @@ func (g *GKE) CreateServiceEvent(ctx context.Context, kind string, e ServiceEven
 	defer os.Remove(path)
 	_, err = g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "create", "-f", path)
 	return err
+}
+
+// Streamer is a Runner that can also stream a command's output, as a
+// watch's is. A Runner that is not one streams through os/exec.
+type Streamer interface {
+	Stream(ctx context.Context, name string, args ...string) (io.ReadCloser, error)
+}
+
+// WatchServices streams the cluster's Services' watch events from
+// resourceVersion (#2438), as ingress-gce's informers watch them: one
+// JSON watch event ({"type":..., "object":...}) after another, until ctx
+// ends or the API server closes the watch. Closing the stream ends the
+// kubectl that reads it.
+func (g *GKE) WatchServices(ctx context.Context, kind, resourceVersion string) (io.ReadCloser, error) {
+	if !strings.HasPrefix(kind, OwnerPrefix) {
+		return nil, fmt.Errorf("%w: %q", ErrNotOwned, kind)
+	}
+	path := "/api/v1/services?watch=1&allowWatchBookmarks=true&resourceVersion=" + url.QueryEscape(resourceVersion)
+	args := []string{"--kubeconfig", g.kubeconfig(kind), "get", "--raw", path, "--request-timeout=0"}
+	if s, ok := g.Runner.(Streamer); ok {
+		return s.Stream(ctx, "kubectl", args...)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(ctx, "kubectl", args...)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, err
+	}
+	return &cmdStream{ReadCloser: out, cmd: cmd, cancel: cancel}, nil
+}
+
+// cmdStream is a running command's stdout; Close stops the command.
+type cmdStream struct {
+	io.ReadCloser
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
+}
+
+func (c *cmdStream) Close() error {
+	c.cancel()
+	_ = c.ReadCloser.Close()
+	_ = c.cmd.Wait()
+	return nil
 }
