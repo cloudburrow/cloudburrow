@@ -8,6 +8,7 @@ import (
 
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 
+	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
 )
 
@@ -188,4 +189,116 @@ func TestConsoleManagedKafkaPublicAndDisk(t *testing.T) {
 	if r, disk, _ := api.PublicAndDisk(full); r != nil || disk != 300 {
 		t.Fatalf("after public access off: %v, %d", r, disk)
 	}
+}
+
+// TestConsoleManagedKafkaSchemaRegistry (#2358 round 6): the Schema
+// registries page's provider: Create with the registry ID and region, a
+// refused ID; Create subject (Avro), one in a context, a Protocol Buffer
+// subject with a reference; the registry's page listing them with its
+// compatibility and mode; Add version, refused when incompatible; a
+// subject's Edit (NONE, READONLY) and Delete; the registry's Edit and
+// Delete.
+func TestConsoleManagedKafkaSchemaRegistry(t *testing.T) {
+	ctx := context.Background()
+	const project = "mk-console-sr"
+	api, err := managedkafka.NewServer(managedkafka.Options{Provisioner: consoleKafkaProvisioner{}, FakeBrokers: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer api.Close()
+	p := managedKafkaRegistryProvider{svc: &managedKafkaService{api: api}}
+	if _, err := p.Create(ctx, project, map[string]string{"schemaRegistryId": "1bad", "region": "us-central1"}); err == nil {
+		t.Fatal("a registry ID starting with a digit was accepted")
+	}
+	name, err := p.Create(ctx, project, map[string]string{"schemaRegistryId": "orders_registry", "region": "us-central1"})
+	if err != nil || name != "us-central1/orders_registry" {
+		t.Fatalf("Create: %q, %v", name, err)
+	}
+	if l, err := p.List(ctx, project); err != nil || len(l.Items) != 1 || l.Items[0].Name != name {
+		t.Fatalf("List: %+v, %v", l, err)
+	}
+	user := `{"type":"record","name":"User","fields":[{"name":"name","type":"string"}]}`
+	for _, v := range []map[string]string{
+		{"subject": "users-value", "context": ".", "schemaType": "AVRO", "schema": user},
+		{"subject": "users-value", "context": "teama", "schemaType": "AVRO", "schema": user},
+		{"subject": "money", "context": ".", "schemaType": "PROTOBUF", "schema": `syntax = "proto3"; message Money { int64 units = 1; }`},
+		{"subject": "orders", "context": ".", "schemaType": "PROTOBUF", "references": "money.proto=money:1",
+			"schema": `syntax = "proto3"; import "money.proto"; message Order { Money total = 1; }`},
+	} {
+		if err := p.ActAt(ctx, project, []string{name}, "subject", v); err != nil {
+			t.Fatalf("Create subject %v: %v", v, err)
+		}
+	}
+	d, err := p.Detail(ctx, project, []string{name})
+	text := registryPageText(d)
+	for _, want := range []string{"users-value", "teama", "Protocol Buffer", "BACKWARD", "READWRITE",
+		"https://managedkafka.googleapis.com/v1/projects/" + project + "/locations/us-central1/schemaRegistries/orders_registry"} {
+		if err != nil || !strings.Contains(text, want) {
+			t.Fatalf("the registry's page lacks %q: %s, %v", want, text, err)
+		}
+	}
+	sub := []string{name, "subjects", "users-value"}
+	bad := map[string]string{"schemaType": "AVRO", "schema": `{"type":"record","name":"User","fields":[{"name":"name","type":"string"},{"name":"email","type":"string"}]}`}
+	if err := p.ActAt(ctx, project, sub, "version", bad); err == nil || !strings.Contains(err.Error(), "incompatible") {
+		t.Fatalf("Add version of an incompatible schema: %v", err)
+	}
+	if err := p.ActAt(ctx, project, sub, "edit", map[string]string{"compatibility": "NONE"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ActAt(ctx, project, sub, "version", bad); err != nil {
+		t.Fatalf("Add version under NONE: %v", err)
+	}
+	if err := p.ActAt(ctx, project, sub, "edit", map[string]string{"compatibility": "NONE", "mode": "READONLY"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err = p.Detail(ctx, project, sub)
+	if text := registryPageText(d); err != nil || !strings.Contains(text, "READONLY") || !strings.Contains(text, "email") {
+		t.Fatalf("the subject's page: %s, %v", text, err)
+	}
+	if err := p.ActAt(ctx, project, sub, "version", map[string]string{"schemaType": "AVRO", "schema": `"string"`}); err == nil {
+		t.Fatal("a READONLY subject took a version")
+	}
+	if err := p.ActAt(ctx, project, sub, "edit", map[string]string{"mode": "READWRITE"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ActAt(ctx, project, sub, "deleteVersion", map[string]string{"version": "2"}); err != nil {
+		t.Fatalf("Delete version 2: %v", err)
+	}
+	if d, err := p.Detail(ctx, project, sub); err != nil || strings.Contains(registryPageText(d), "email") {
+		t.Fatalf("after Delete version 2: %s, %v", registryPageText(d), err)
+	}
+	if err := p.ActAt(ctx, project, []string{name, "subjects", "money"}, "deleteVersion", map[string]string{"version": "1"}); err == nil {
+		t.Fatal("a referenced version was deleted")
+	}
+	if err := p.ActAt(ctx, project, sub, "delete", nil); err != nil {
+		t.Fatalf("Delete subject: %v", err)
+	}
+	if err := p.ActAt(ctx, project, []string{name}, "edit", map[string]string{"compatibility": "FULL", "mode": "READONLY"}); err != nil {
+		t.Fatal(err)
+	}
+	// teama's users-value is left.
+	if d, err := p.Detail(ctx, project, []string{name}); err != nil || !strings.Contains(registryPageText(d), "FULL") || strings.Count(registryPageText(d), "users-value") != 1 {
+		t.Fatalf("after Edit: %s, %v", registryPageText(d), err)
+	}
+	if err := p.ActAt(ctx, project, []string{name}, "delete", nil); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := p.List(ctx, project); err != nil || len(l.Items) != 0 {
+		t.Fatalf("after Delete: %+v, %v", l, err)
+	}
+}
+
+// registryPageText is a page's properties and its listings' rows.
+func registryPageText(d console.Detail) string {
+	var b strings.Builder
+	b.WriteString(appHubPageText(d))
+	for _, s := range d.Sections {
+		for _, r := range s.Listing.Items {
+			b.WriteString(r.Name + "\n")
+			for _, v := range r.Fields {
+				b.WriteString(v + "\n")
+			}
+		}
+	}
+	return b.String()
 }

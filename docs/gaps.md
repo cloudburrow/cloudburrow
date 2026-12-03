@@ -41,14 +41,14 @@ tracks it; a closed issue is named only where it says what was built.
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 3 | 1 | 1 | 1 | 0 |
 | Database Migration Service | 15 | 3 | 4 | 8 | 0 |
-| Managed Service for Apache Kafka | 6 | 1 | 2 | 3 | 0 |
+| Managed Service for Apache Kafka | 6 | 0 | 2 | 4 | 0 |
 | Dataform | 9 | 1 | 2 | 6 | 0 |
 | Cloud DNS | 13 | 1 | 5 | 7 | 0 |
 | Service Directory | 13 | 2 | 1 | 10 | 0 |
 | Console | 24 | 7 | 11 | 6 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **237** | **41** | **72** | **117** | **7** |
+| **Total** | **237** | **40** | **72** | **118** | **7** |
 
 ## Cloud Storage
 
@@ -716,12 +716,33 @@ Round 5 (#2358) adds:
 - **Socket factory network.** The PostgreSQL source's socket factory reaches a private IP only
   from the Connect cluster's own network.
 
+Round 6 (#2358) adds:
+
+- **A full broker disk, end to end.** Two brokers' disks filled, Kafka refusing `acks=all`
+  produces, and the disk grown through the API with the brokers recovering
+  (`TestManagedKafkaFullDisk`).
+- **Debezium against a private IP.** The Generic PostgreSQL Source reaches a Cloud SQL
+  instance's private IP from a Connect cluster on its network, and not from one on another
+  network (`TestManagedKafkaDebeziumPrivateIP`).
+- **Mounted secrets fixed.** A Connect cluster with `secret_paths` stopped at start (the start
+  script ended on a missing variable) and its files had a newline added; each file now holds the
+  version's bytes, which `${directory:...}` passwords need.
+- **The schema registry.** `ManagedSchemaRegistry` over gRPC and the Confluent-compatible JSON
+  API: AVRO and PROTOBUF schemas with references, compatibility levels, modes, contexts and
+  soft and hard deletes; gcloud's `schema-registries` commands; the console's Schema registries
+  page.
+- **IAM for the API's methods.** Every method of the three services is checked with its
+  documented permission when IAM is enforced.
+- **Docs re-read (2026-12-02).** networking-kafka, view-cluster and create-cluster still name no
+  further discovery records, no DNS zone or TTL, and no list of publicly routable ranges: the
+  UNVERIFIED row below stands.
+
 | Gap | Why open | Size |
 |---|---|---|
 | Public clusters, the brokers' disk and `effective_capacity_config` are in the v1 REST discovery document but in no published v1 proto (googleapis and `cloud.google.com/go/managedkafka` v1.3.1, read 2026-12-02): the JSON API serves them, a gRPC client has no field numbers for them, as on Google until a proto publishes them (#2358) | not documented by Google | S |
 | Names that Google does not publish, each UNVERIFIED (2026-12-02). Google shows the first discovery DNS record, `discovery-1.CLUSTER.LOCATION.managedkafka.PROJECT.cloud.goog`, but not the names of the further ones (`discovery-2`, ...). It does not name the Cloud DNS zone (`managedkafka` here) or give its records' TTL. Which ranges count as publicly routable is not listed, so the RFC 5737 documentation ranges that Google's examples use are accepted. Sources, re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/networking-kafka>, view-cluster (#2358) | not documented by Google | S |
-| A broker's disk is a sparse image on the machine. Its size is applied and grown, and `DescribeLogDirs` reports it, but a 100 GiB disk is too large to fill in a test, so a full disk and its recovery are not run end to end. The machine's own disk can fill before a broker's does (#2358) | no emulator support | S |
-| The Cloud SQL for PostgreSQL Source gives a worker a reachable `PRIVATE` address only on the instance's private network (round 5). The path that carries the rule is run by `TestManagedKafkaDebeziumCloudSQL`, but the rule itself is unit-tested only. No compat test yet runs Debezium against a private-IP instance, from a Connect cluster on that instance's network or on another one (#2358) | not built yet | S |
+| Terraform has no schema registry resource: hashicorp/google 8.12.0 has `google_managed_kafka_cluster`, `_topic`, `_acl`, `_connect_cluster` and `_connector` only (provider schema read 2026-12-02), so Terraform cannot make a registry here or on Google until the provider adds one (#2358) | no emulator support | S |
+| Schema registry choices Google does not publish, each UNVERIFIED (docs re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/schema-registry/schema-registry-overview>, schema-lifecycle, create-subject-version-one): the codes and wording of an incompatible schema (`FAILED_PRECONDITION`, Confluent's message), a READONLY refusal and a missing subject; Protocol Buffers' compatibility rules (Confluent's wire-compatibility checks); schema IDs counted per context; `ListContexts`' answer (`[".", ".CONTEXT"]`); a subject with no mode set answering `NONE`; a false `is_compatible` left out of the JSON answer (proto3), and `GET .../config` answering Google's `compatibility` field, not Confluent's `compatibilityLevel`; query parameters a Confluent client sends that the proto has no field for (`fetchMaxId`, `format`) refused as unknown; which permission each method needs, matched to "Managed Service for Apache Kafka roles and permissions" by name (#2358) | not documented by Google | S |
 | A Connect cluster is three workers, whatever its vCPUs and memory (Google spreads its workers over at least three zones and does not say how many it runs, UNVERIFIED, docs re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>); a broker's or worker's container is fitted to the machine (docs/managedkafka.md, Sizing), so a large cluster's throughput is not reproduced | no emulator support | S |
 | Error texts Google publishes nowhere (re-read 2026-12-02: the create-cluster, update-cluster, create-topic, edit-consumer-group, Kafka ACL, Connect and authentication guides): the capacity, resize, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running, a duplicate ACL or entry and a stale etag, a connector's missing configuration, a PostgreSQL source's configuration errors, the allowed source range and disk size errors, the KMS key errors but the service agent's role, the Connect connector and task limits' codes and wording, the `KAFKA_STORAGE_ERROR` answer while a key cannot be used, and the mTLS log's name; each is marked `UNVERIFIED` where it is made (re-read 2026-12-02: encryption, troubleshoot-clusters, troubleshoot-mTLS and troubleshoot-kafka-connect) | not documented by Google | S |
 

@@ -10,6 +10,7 @@ import (
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/genproto/googleapis/api/annotations"
 	locationpb "google.golang.org/genproto/googleapis/cloud/location"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -44,11 +45,36 @@ func Transcoder() *rest.Transcoder {
 	return &rest.Transcoder{Packages: []string{"google.cloud.managedkafka.v1"}, Mixins: Mixins(), SnakeCaseMasks: true, Overlay: overlay}
 }
 
-// NewRESTHandler is the JSON API over s.
-func NewRESTHandler(s *Server) http.Handler {
+// RegistryTranscoder is the schema registry's JSON API, with nothing
+// registered: the Confluent Schema Registry's REST API under a registry's
+// name, whose methods answer its JSON (google.api.HttpBody) as their body,
+// whose "**" bindings (config/**, mode/**) take the registry's own
+// .../config and .../mode, and whose more specific bindings (schemas/types,
+// schemas/ids/N/versions) win over a "**" that also matches them.
+func RegistryTranscoder() *rest.Transcoder {
+	return &rest.Transcoder{Packages: []string{"google.cloud.managedkafka.schemaregistry.v1"}, SnakeCaseMasks: true,
+		HTTPBody: true, EmptyDoubleStar: true, BySpecificity: true}
+}
+
+// registryPathRE is a schema registry's JSON API path.
+var registryPathRE = regexp.MustCompile(`^/v1/projects/[^/]+/locations/[^/]+/schemaRegistries(/|$)`)
+
+// NewRESTHandler is the JSON API over s, the schema registry's with it.
+// interceptor, when set, checks the schema registry's calls as gRPC's
+// interceptors do (IAM enforcement).
+func NewRESTHandler(s *Server, interceptor ...grpc.UnaryServerInterceptor) http.Handler {
 	t := Transcoder()
 	s.Register(t)
+	rt := RegistryTranscoder()
+	if len(interceptor) > 0 {
+		rt.Interceptor = interceptor[0]
+	}
+	s.registry.Register(rt)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if registryPathRE.MatchString(r.URL.Path) {
+			rt.ServeHTTP(w, r)
+			return
+		}
 		if r.Method == http.MethodGet && r.URL.Query().Has("view") {
 			v, ok := views[r.URL.Query().Get("view")]
 			if !ok || !viewPathRE.MatchString(r.URL.Path) {

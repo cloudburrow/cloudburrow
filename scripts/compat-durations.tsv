@@ -1400,11 +1400,13 @@ localaispeech	c	TestSpeechV1Channels2131Recognize	180
 localaispeech	c	TestSpeechV1Channels2131Streaming	120
 managedkafka	b	TestManagedKafkaCMEKAndMTLSThroughThePage	150
 managedkafka	b	TestManagedKafkaConnectThroughThePage	300
+managedkafka	b	TestManagedKafkaSchemaRegistryThroughThePage	30
 managedkafka	b	TestManagedKafkaThroughThePage	100
 managedkafka	c	TestGcloudManagedKafka	100
 managedkafka	c	TestGcloudManagedKafkaAclsAndConnect	99
 managedkafka	c	TestGcloudManagedKafkaCMEKAndMTLS	150
 managedkafka	c	TestGcloudManagedKafkaPublicClusterAndDisk	60
+managedkafka	c	TestGcloudManagedKafkaSchemaRegistry	15
 managedkafka	c	TestManagedKafkaAclsAndAuth	135
 managedkafka	c	TestManagedKafkaAssetInventory	65
 managedkafka	c	TestManagedKafkaBigQuerySink	260
@@ -1412,10 +1414,13 @@ managedkafka	c	TestManagedKafkaCMEK	200
 managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	169
 managedkafka	c	TestManagedKafkaConnect	152
 managedkafka	c	TestManagedKafkaDebeziumCloudSQL	200
+managedkafka	c	TestManagedKafkaDebeziumPrivateIP	200
 managedkafka	c	TestManagedKafkaFromVMs	240
+managedkafka	c	TestManagedKafkaFullDisk	245
 managedkafka	c	TestManagedKafkaMTLS	200
 managedkafka	c	TestManagedKafkaPublicClusterAndDisk	80
 managedkafka	c	TestManagedKafkaResize	170
+managedkafka	c	TestManagedKafkaSchemaRegistrySerde	50
 managedkafka	c	TestTerraformManagedKafka	134
 managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	160
 managedkafka	c	TestTerraformManagedKafkaCMEKAndMTLS	150

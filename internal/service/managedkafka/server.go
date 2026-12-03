@@ -242,6 +242,8 @@ type Server struct {
 	// (cmek.go), and trust their mTLS trust stores (mtls.go).
 	keyBlocked map[string]bool
 	trust      map[string]*trustStore
+	// registry is the schema registry (schemaregistry.go), served beside.
+	registry *SchemaRegistryServer
 }
 
 type clusterRecord struct {
@@ -278,6 +280,12 @@ func NewServer(opts Options) (*Server, error) {
 			return nil, err
 		}
 	}
+	reg, err := NewSchemaRegistryServer(SchemaRegistryState(opts.State))
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	s.registry = reg
 	s.work.Add(2)
 	go func() { defer s.work.Done(); s.watchKeys() }()
 	go func() { defer s.work.Done(); s.watchTrust() }()
@@ -285,14 +293,18 @@ func NewServer(opts Options) (*Server, error) {
 }
 
 // Register adds the APIs to a gRPC server or the JSON transcoder: the
-// ManagedKafka service, ManagedKafkaConnect,
-// Operations and Locations.
+// ManagedKafka service, ManagedKafkaConnect, the schema registry
+// (ManagedSchemaRegistry), Operations and Locations.
 func (s *Server) Register(g grpc.ServiceRegistrar) {
 	mkpb.RegisterManagedKafkaServer(g, s)
 	mkpb.RegisterManagedKafkaConnectServer(g, &connectServer{s: s})
+	s.registry.Register(g)
 	longrunningpb.RegisterOperationsServer(g, &operationsServer{s: s})
 	locations.Register(g, &locationsServer{})
 }
+
+// Registry is the schema registry.
+func (s *Server) Registry() *SchemaRegistryServer { return s.registry }
 
 // Close stops the operations in progress and closes the admin clients.
 func (s *Server) Close() {
@@ -1600,6 +1612,9 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 	}
 	err := s.saveLocked()
 	s.mu.Unlock()
+	if rerr := s.registry.ResetProject(project); rerr != nil && err == nil {
+		err = rerr
+	}
 	if s.opts.Provisioner != nil {
 		for _, spec := range gone {
 			if rerr := s.opts.Provisioner.Remove(ctx, spec); rerr != nil && err == nil {

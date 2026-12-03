@@ -1168,10 +1168,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	useIAMEnforcementAppHub(iamEnforcer, appHubSvc)
 	useIAMEnforcementDataMigration(iamEnforcer, dataMigrationSvc)
 	// Managed Service for Apache Kafka's clients' connections (#2358):
-	// managedkafka.clusters.connect, checked at the front.
-	if managedKafkaSvc != nil {
-		managedKafkaSvc.enforcer = iamEnforcer
-	}
+	// managedkafka.clusters.connect, checked at the front; and its API's
+	// methods (round 6).
+	useIAMEnforcementManagedKafka(iamEnforcer, managedKafkaSvc)
 	// Log buckets' customer-managed keys (#1950).
 	if loggingSvc != nil {
 		keys := cmekKeys(kmsSvc, iamEnforcer)

@@ -726,6 +726,10 @@ const ROUTES = [
     section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/managedkafka/connect-clusters", service: "managedkafka-connect", icon: "managedkafka", title: "Connect clusters", kind: "Connect cluster",
     section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
+  // Schema registries (#2358 round 6): a registry's subjects and their
+  // versions, Create subject.
+  { path: "/managedkafka/schema-registries", service: "managedkafka-schemaregistry", icon: "managedkafka", title: "Schema registries", kind: "Schema registry",
+    section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/tasks/queues",  service: "tasks",  title: "Cloud Tasks", navTitle: "Queues", kind: "Queue",
     section: "Integration services" },
   { path: "/scheduler/jobs", service: "scheduler", title: "Cloud Scheduler", navTitle: "Jobs", kind: "Job",
