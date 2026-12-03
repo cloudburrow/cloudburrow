@@ -42,7 +42,7 @@ require (
 	cloud.google.com/go/kms v1.35.0
 	cloud.google.com/go/logging v1.20.0
 	cloud.google.com/go/longrunning v1.5.0
-	cloud.google.com/go/memorystore v1.7.0
+	cloud.google.com/go/memorystore v1.9.0
 	cloud.google.com/go/networkconnectivity v1.30.1
 	cloud.google.com/go/networksecurity v0.21.1
 	cloud.google.com/go/networkservices v1.8.1

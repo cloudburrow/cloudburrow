@@ -260,6 +260,7 @@
 # #2458 (2026-12-03, Valkey): TestValkeyMaintenanceVersions2458 (memorystore, c, 128 s) and TestValkeySelfServiceApplyThroughThePage2458 (memorystore, b, 45 s) carry twice their time on a Mac (one run each), until a CI run gives its own.
 # #2457, #2467 (2026-12-03): TestRedisInstanceTags2457 (memorystore, c, 33 s) and TestValkeyMaintenanceV1Beta2467 (memorystore, c, 116 s) carry twice their time on a Mac (one run each), until a CI run gives its own.
 # #2473 (2026-12-03): TestValkeyV1BetaMethods2473 (memorystore, c, 41 s) and TestGcloudBetaMemorystore2473 (memorystore, c, 36 s) carry twice their time on a Mac (one run each), until a CI run gives its own.
+# #2505 (2026-12-03): TestValkeyPscIPVersion2505 (memorystore, c, 76 s) carries twice its time on a Mac (one run), until a CI run gives its own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -1590,6 +1591,7 @@ memorystore	c	TestRedisInstanceTags2457	66
 memorystore	c	TestValkeyMaintenanceV1Beta2467	232
 memorystore	c	TestValkeyV1BetaMethods2473	82
 memorystore	c	TestGcloudBetaMemorystore2473	72
+memorystore	c	TestValkeyPscIPVersion2505	152
 memorystore	c	TestValkeyRescheduleMaintenance	53
 mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
 mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185
