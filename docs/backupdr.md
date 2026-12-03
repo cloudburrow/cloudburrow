@@ -319,7 +319,7 @@ protos lack, and gcloud) and `TestRestoreHyperdiskBalancedHAPerf2424` (unit).
   documents `force` as "any data source from this backup vault will also be deleted"). They do say a vault
   cannot be deleted until every backup in it is past its enforced retention
   (<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create>), which
-  `backupVaults.delete` with `force` does not enforce here yet (#2498). A restore whose backup's snapshot
+  `backupVaults.delete` enforces here, with or without `force` (#2498). A restore whose backup's snapshot
   goes before its copy reads it fails at once, NOT_FOUND with Compute Engine's
   "The resource '…/global/snapshots/…' was not found" (wording UNVERIFIED, re-read 2026-12-03: <https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults/delete>), and leaves no disk; a copy
   already reading it finishes. Before, such a copy waited out a 10-minute timeout.
@@ -341,6 +341,29 @@ with `force` or `ignoreInactiveDatasources`. `TestBackupDRDataSourceUpsert2413` 
 client) and `TestDataSourcePatchAllowMissing2413` (unit). gcloud has no command for it: Cloud SDK
 594.0.1's `backup-dr data-sources` has only `describe` and `list` (no `update`, no `--allow-missing`;
 checked 2026-12-03, #2491).
+
+## Enforced retention and the project lien (#2498, #2501)
+
+A backup inside its enforced retention (`enforcedRetentionEndTime` still ahead) cannot be deleted,
+and neither can its vault, even with `force` and `ignoreBackupPlanReferences`: "You cannot delete a
+backup vault until all contained backups meet their enforced retention and are expired or manually
+deleted" (<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create>).
+
+Its project cannot be deleted either. "Backup and DR automatically applies a project-level lien to any
+project containing a backup vault with backups protected by enforced retention" (same page): taking such
+a backup places a Resource Manager lien on the vault's project, restricting
+`resourcemanager.projects.delete`. `gcloud alpha resource-manager liens list --project=PROJECT` (or
+`liens.list`) shows it, and `gcloud projects delete` is refused with "A lien to prevent deletion was
+placed on the project by [backupdr.googleapis.com]. Remove the lien to allow deletion." If you delete the
+lien, the next backup with enforced retention places it again, as Google documents ("If you create a new
+backup with enforced retention in the project, Backup and DR re-applies the lien automatically",
+<https://docs.cloud.google.com/backup-disaster-recovery/docs/configuration/project-liens>).
+
+The lien is lifted once no backup in the project is inside its enforced retention: each was deleted,
+expired, or is past its `enforcedRetentionEndTime`. Google's pages don't say when Backup and DR lifts it,
+nor give the lien's origin or reason, so `backupdr.googleapis.com` and the reason here are UNVERIFIED
+(re-read 2026-12-03:
+<https://docs.cloud.google.com/backup-disaster-recovery/docs/configuration/project-liens>). A vault with a 0-day minimum enforced retention (the documented minimum) places no lien.
 
 ## What is refused
 

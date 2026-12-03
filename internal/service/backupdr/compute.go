@@ -453,6 +453,7 @@ func (s *Server) computeBackup(assocName, planName, ruleID string, onDemand bool
 	}
 	s.st.ComputeRuns[runID] = run
 	s.st.Backups[b.Name] = b
+	s.lienForLocked(b.Name)
 	if ruleID != "" {
 		if a := s.st.Associations[assocName]; a != nil {
 			a.LastBackup[ruleID] = lastBackup{State: "PENDING", Time: a.LastBackup[ruleID].Time}

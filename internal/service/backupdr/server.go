@@ -178,6 +178,11 @@ type Server struct {
 	compute func() Compute
 	// workloads are AlloyDB's and Filestore's (#1524), by resource type.
 	workloads map[string]func() Workload
+	// liens is Resource Manager's liens (#2501, liens.go), nil when none
+	// is given; lienPlace are the projects a backup inside its enforced
+	// retention was just taken in. mu guards both.
+	liens     Liens
+	lienPlace map[string]bool
 }
 
 // state is every record, as it is kept.
@@ -199,6 +204,8 @@ type state struct {
 	// policies, by the management server's name.
 	ManagementServers map[string]*managementServer `json:"managementServers,omitempty"`
 	Policies          map[string]map[string]any    `json:"policies,omitempty"`
+	// Liens are the projects this service placed its lien on (#2501).
+	Liens map[string]bool `json:"liens,omitempty"`
 }
 
 type vault struct {
@@ -360,6 +367,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	method, out, err := s.route(r)
+	// A backup taken, deleted or patched, or a vault deleted, places or
+	// lifts its project's lien (#2501).
+	s.syncLiens()
 	if err != nil {
 		s.fail(w, method, err)
 		return
