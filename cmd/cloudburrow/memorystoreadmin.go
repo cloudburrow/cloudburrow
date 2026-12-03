@@ -152,6 +152,15 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	if s.networks != nil {
 		s.api.SetNetworks(s.networks)
 	}
+	if s.registry != nil {
+		// Instance tags are Resource Manager's tag bindings (#2457).
+		s.api.SetTags(func() redisadmin.TagBinder {
+			if reg := s.registry(); reg != nil {
+				return reg
+			}
+			return nil
+		})
+	}
 	// CreateInstance (#1302): a server per instance, of its redis_version's
 	// image (memorystoreImages, #1386), kept across a
 	// restart in persistent mode, as the instance `up` runs keeps its data.
@@ -243,6 +252,7 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	valkey := redisadmin.NewMemorystoreServer(s.api)
 	registerValkey := func(g grpc.ServiceRegistrar) {
 		valkey.Register(g)
+		valkey.RegisterV1Beta(g) // #2467
 		ops.Register(g)
 		locs.Register(g)
 	}
@@ -271,7 +281,7 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 		jsonAPI = rest.Observe(jsonAPI, s.requests)
 	}
 	s.server.ServeHTTP(jsonAPI)
-	if err := s.server.Register(func(g *grpc.Server) { register(g); valkey.Register(g) }); err != nil {
+	if err := s.server.Register(func(g *grpc.Server) { register(g); valkey.Register(g); valkey.RegisterV1Beta(g) }); err != nil {
 		return err
 	}
 	return s.server.Start(ctx)

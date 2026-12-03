@@ -53,6 +53,7 @@ var compatSections = map[string]string{
 	"memorystore":         "## Memorystore for Redis — `google.cloud.redis.v1`",
 	"redisclusterv1beta1": "## Memorystore for Redis Cluster v1beta1 — `google.cloud.redis.cluster.v1beta1`",
 	"redisv1beta1":        "## Memorystore for Redis v1beta1 — `google.cloud.redis.v1beta1`",
+	"memorystorev1beta":   "## Memorystore for Valkey v1beta — `google.cloud.memorystore.v1beta`",
 	// The opt-in emulators share one section (#717). Its per-service rows
 	// only link their pages, so the section also has a table whose rows name
 	// each Verified RPC as Service.Method: the qualifier keeps Firestore's

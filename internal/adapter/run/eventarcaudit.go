@@ -83,6 +83,7 @@ var auditServiceNames = map[string]string{
 	"google.spanner.v1":                   "spanner.googleapis.com",
 	"google.cloud.redis.v1":               "redis.googleapis.com",
 	"google.cloud.memorystore.v1":         "memorystore.googleapis.com",
+	"google.cloud.memorystore.v1beta":     "memorystore.googleapis.com",
 	"google.cloud.resourcemanager.v3":     "cloudresourcemanager.googleapis.com",
 	"google.iam.admin.v1":                 "iam.googleapis.com",
 	"google.cloud.backupdr.v1":            "backupdr.googleapis.com",

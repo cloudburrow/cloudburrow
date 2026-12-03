@@ -65,8 +65,10 @@ func NewRESTHandler(register func(grpc.ServiceRegistrar)) http.Handler {
 // google.cloud.memorystore.v1 (#1519) for what register adds, with the
 // Operations and Locations mixins, its paths under MemorystoreRESTPrefix:
 // memorystore.googleapis.com's paths are the same as redis.googleapis.com's.
+// google.cloud.memorystore.v1beta (#2467) is served beside it, under
+// /v1beta/, when register adds it (MemorystoreServer.RegisterV1Beta).
 func NewMemorystoreRESTHandler(register func(grpc.ServiceRegistrar)) http.Handler {
-	t := &rest.Transcoder{Packages: []string{"google.cloud.memorystore.v1"}, Mixins: mixins, SnakeCaseMasks: true}
+	t := &rest.Transcoder{Packages: []string{memorystoreV1Package, MemorystoreV1BetaPackage}, Mixins: memorystoreMixins(), SnakeCaseMasks: true}
 	register(t)
-	return http.StripPrefix(MemorystoreRESTPrefix, t)
+	return http.StripPrefix(MemorystoreRESTPrefix, memorystoreV1BetaJSON(t))
 }

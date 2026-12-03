@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
+	memorystorepb "cloud.google.com/go/memorystore/apiv1/memorystorepb"
 	redispb "cloud.google.com/go/redis/apiv1/redispb"
 	redisbetapb "cloud.google.com/go/redis/apiv1beta1/redispb"
 	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
@@ -188,6 +189,10 @@ func v1beta1Typed(op *longrunningpb.Operation, md any) *longrunningpb.Operation 
 	case *clusterpb.OperationMetadata:
 		if m.GetApiVersion() == "v1beta1" {
 			return V1Beta1Operation(op)
+		}
+	case *memorystorepb.OperationMetadata:
+		if m.GetApiVersion() == "v1beta" { // #2467
+			return MemorystoreV1BetaOperation(op)
 		}
 	}
 	return op

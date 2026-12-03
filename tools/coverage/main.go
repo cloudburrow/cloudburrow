@@ -120,6 +120,7 @@ import (
 	_ "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	_ "cloud.google.com/go/managedkafka/schemaregistry/apiv1/schemaregistrypb"
 	_ "cloud.google.com/go/memorystore/apiv1/memorystorepb"
+	_ "cloud.google.com/go/memorystore/apiv1beta/memorystorepb"
 	_ "cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	_ "cloud.google.com/go/monitoring/dashboard/apiv1/dashboardpb"
 	_ "cloud.google.com/go/networkconnectivity/apiv1/networkconnectivitypb"
@@ -310,6 +311,9 @@ var areas = []area{
 	// The Redis instances v1beta1 API (#2433), v1's served under
 	// Google's published v1beta1 proto: a page of its own.
 	{Key: "redisv1beta1", Title: "Memorystore for Redis v1beta1", Own: true, Services: []string{"google.cloud.redis.v1beta1.CloudRedis"}},
+	// Memorystore for Valkey's v1beta API (#2467), v1's served under
+	// Google's published v1beta proto: a page of its own.
+	{Key: "memorystorev1beta", Title: "Memorystore for Valkey v1beta", Own: true, Services: []string{"google.cloud.memorystore.v1beta.Memorystore"}},
 	// Pub/Sub's IAM (#1367) is the google.iam.v1.IAMPolicy mixin, which the
 	// kms area lists (mixin keys are global), served by the Pub/Sub front
 	// over gRPC and REST: its rows are named by the REST methods' discovery

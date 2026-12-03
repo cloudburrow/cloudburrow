@@ -537,6 +537,10 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 	if err := extrasOf(ctx).applyInstance(in, true); err != nil {
 		return nil, err
 	}
+	var tags map[string]string
+	if e := extrasOf(ctx); e != nil {
+		tags = e.tags
+	}
 	release, err := createRelease(versionOr(in.GetRedisVersion()), in.GetMaintenanceVersion())
 	if err != nil {
 		return nil, err
@@ -547,6 +551,10 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 	name := req.GetParent() + "/instances/" + id
 	if name == s.inst.Name() {
 		return nil, apierror.AlreadyExists("Resource '%s' already exists", name)
+	}
+	// Tags whose keys or values do not exist refuse the create (#2457).
+	if err := s.checkInstanceTags(name, tags); err != nil {
+		return nil, err
 	}
 	loc := in.GetLocationId()
 	if loc == "" {
@@ -618,8 +626,16 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 		c.mu.Unlock()
 		return nil, err
 	}
+	// The tags are bound as the instance is made, once its name is known
+	// to be free (#2457); a binding made before a failure is taken back.
+	if err := s.bindInstanceTags(name, tags); err != nil {
+		c.mu.Unlock()
+		s.unbindInstanceTags(name)
+		return nil, err
+	}
 	if err := c.save(r); err != nil {
 		c.mu.Unlock()
+		s.unbindInstanceTags(name)
 		return nil, apierror.Internal(err, "keep instance %s", name)
 	}
 	c.byID[name] = r
@@ -915,6 +931,8 @@ func (s *Server) DeleteInstance(ctx context.Context, req *redispb.DeleteInstance
 			_ = c.ops.Fail(op, apierror.Internal(err, "delete instance %s", r.Name))
 			return
 		}
+		// Its tag bindings go with it (#2457).
+		s.unbindInstanceTags(r.Name)
 		c.finish(op, &emptypb.Empty{})
 	})
 }
