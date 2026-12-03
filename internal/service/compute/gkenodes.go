@@ -64,6 +64,9 @@ type GKENode struct {
 	// packets are sent; PodRange the node's pod range (an address range
 	// of the cluster's cluster_ipv4_cidr), ClusterPodRange the cluster's.
 	Underlay, PodRange, ClusterPodRange string
+	// PodRange6 is a dual-stack cluster's node's IPv6 pod range (a /112
+	// of the cluster's /96, gkenodesipv6.go, #2483), "" otherwise.
+	PodRange6 string
 	// Exempt are the addresses on Docker's network the node and its pods
 	// reach outside the firewall: its cluster's control plane, the
 	// instance's nodes (the VXLAN underlay and CloudBurrow's endpoints,
@@ -77,6 +80,9 @@ type GKENode struct {
 type GKENodeState struct {
 	GKENode
 	IP string
+	// IP6 is a dual-stack cluster's node's IPv6 address on its subnet
+	// (the start of its own /96, #2483), "" otherwise.
+	IP6 string
 }
 
 type gkeNode struct {
@@ -122,7 +128,7 @@ func (s *Server) SetGKENodes(nodes []GKENode) []GKENodeState {
 		rel := n.rel()
 		st := GKENodeState{GKENode: n}
 		if o, ok := old[rel]; ok && o.Subnetwork == n.Subnetwork {
-			st.IP = o.IP
+			st.IP, st.IP6 = o.IP, o.IP6
 		}
 		if st.IP == "" {
 			st.IP = s.gkeNodeIPLocked(n.Subnetwork)
@@ -130,6 +136,7 @@ func (s *Server) SetGKENodes(nodes []GKENode) []GKENodeState {
 		if st.IP == "" {
 			continue
 		}
+		st.IP6 = s.gkeNodeIPv6Locked(n, sub, st.IP6, old)
 		tok := ""
 		if o, ok := old[rel]; ok {
 			tok = o.token
@@ -186,6 +193,7 @@ func (s *Server) gkeNodeObjLocked(n *gkeNode) obj {
 	if n.PodRange != "" {
 		nic["aliasIpRanges"] = []any{obj{"ipCidrRange": n.PodRange, "subnetworkRangeName": "gke-pods"}}
 	}
+	s.gkeNodeNICv6Locked(n, nic)
 	tags := make([]any, 0, len(n.Tags))
 	for _, t := range n.Tags {
 		tags = append(tags, t)
@@ -238,6 +246,15 @@ func (s *Server) gkePodRoutesLocked(self vmNet, reach map[string]bool) string {
 		}
 		lines = append(lines, fmt.Sprintf("routevia %s %s\n", n.PodRange, n.IP))
 	}
+	if self.ip6 != "" && cluster != "" {
+		// Another dual-stack cluster's nodes' IPv6 pod ranges, through
+		// each node's IPv6 address (#2483): a node's config only.
+		for rel, n := range s.gkeNodes {
+			if rel != self.rel && reach[n.Network] && n.PodRange6 != "" && n.IP6 != "" && n.Cluster != cluster {
+				lines = append(lines, fmt.Sprintf("routevia6 %s %s\n", n.PodRange6, n.IP6))
+			}
+		}
+	}
 	sort.Strings(lines)
 	return strings.Join(lines, "")
 }
@@ -265,7 +282,7 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 		reach[p] = true
 	}
 	members, reachable := s.vpcPeersLocked(self.network, reach)
-	subnets, _ := s.vpcSubnetsLocked(self.network, reach)
+	subnets, subnets6 := s.vpcSubnetsLocked(self.network, reach)
 	mtu := 1460
 	if v, ok := nw["mtu"].(float64); ok && v > 0 {
 		mtu = int(v)
@@ -277,6 +294,15 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	}
 	b.WriteString(s.routeViaLocked(self))
 	b.WriteString(s.gkePodRoutesLocked(self, reach))
+	if self.ip6 != "" {
+		// A dual-stack cluster's node on the network's IPv6 too (#2483),
+		// as a dual-stack VM's guest (vpc.go): its address and the
+		// network's dual-stack /64s on-link.
+		fmt.Fprintf(&b, "addr6 %s\n", self.ip6)
+		for _, c := range subnets6 {
+			fmt.Fprintf(&b, "route6 %s\n", c)
+		}
+	}
 	now := s.opts.Now()
 	var peerPods []string
 	for _, m := range reachable {
@@ -285,6 +311,9 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 		}
 		if p, ok := s.pods[m.rel]; ok && now.Sub(p.seen) < podFresh {
 			fmt.Fprintf(&b, "peer %s %s %s\n", m.ip, m.mac(), p.ip)
+			if m.ip6 != "" && self.ip6 != "" {
+				fmt.Fprintf(&b, "peer6 %s %s %s\n", m.ip6, m.mac(), p.ip)
+			}
 			peerPods = append(peerPods, p.ip)
 		}
 	}

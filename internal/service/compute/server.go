@@ -281,6 +281,9 @@ type Server struct {
 	// endpoints' addresses, by cluster (gkemasters.go, #2365).
 	gkeMasters  map[string]*GKEMaster
 	gkeReserved map[string][2]string
+	// gkePodV6 are dual-stack clusters' pod IPv6 /96s, subnetwork and
+	// address by cluster (gkenodesipv6.go, #2483).
+	gkePodV6 map[string][2]string
 	// bgpStates are what Cloud Router's speakers reported, by speaker key
 	// (bgpspeakers.go).
 	bgpStates map[string]BGPState

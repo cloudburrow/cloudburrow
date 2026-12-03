@@ -77,14 +77,25 @@ func (s *Server) gkeNodeRelayLocked(n *gkeNode, self vmNet, reach map[string]boo
 	var b, out, pre strings.Builder
 	fmt.Fprintf(&b, "relayhost %s\nrelayport %s\n", host, port)
 	for _, v := range vips {
-		hdr := vmrelay.Encode(vmrelay.Header{Src: netip.AddrPortFrom(netip.IPv4Unspecified(), 0), Dst: v.dst, Token: n.token, UDP: v.udp})
+		// An IPv6 rule (a dual-stack cluster's node, #2483): its relay
+		// listens at the node's IPv6 address, and the header's source is
+		// IPv6 (:: for the relay to fill).
+		src, fam, at := netip.IPv4Unspecified(), "ip", self.ip
+		if v.dst.Addr().Is6() {
+			src, fam, at = netip.IPv6Unspecified(), "ip6", "["+self.ip6+"]"
+		}
+		hdr := vmrelay.Encode(vmrelay.Header{Src: netip.AddrPortFrom(src, 0), Dst: v.dst, Token: n.token, UDP: v.udp})
 		proto := "tcp"
 		if v.udp {
 			proto = "udp"
 		}
-		fmt.Fprintf(&b, "noderelay %d %s %s\n", v.local, proto, hex.EncodeToString(hdr))
-		fmt.Fprintf(&out, "    ip daddr %s %s dport %d dnat ip to %s:%d\n", v.dst.Addr(), proto, v.dst.Port(), self.ip, v.local)
-		fmt.Fprintf(&pre, "    ip daddr %s %s dport %d dnat ip to %s:%d\n", v.dst.Addr(), proto, v.dst.Port(), self.ip, v.local)
+		if v.dst.Addr().Is6() {
+			fmt.Fprintf(&b, "noderelay %d %s %s %s\n", v.local, proto, hex.EncodeToString(hdr), self.ip6)
+		} else {
+			fmt.Fprintf(&b, "noderelay %d %s %s\n", v.local, proto, hex.EncodeToString(hdr))
+		}
+		fmt.Fprintf(&out, "    %s daddr %s %s dport %d dnat %s to %s:%d\n", fam, v.dst.Addr(), proto, v.dst.Port(), fam, at, v.local)
+		fmt.Fprintf(&pre, "    %s daddr %s %s dport %d dnat %s to %s:%d\n", fam, v.dst.Addr(), proto, v.dst.Port(), fam, at, v.local)
 	}
 	// After kube-proxy's NAT (-100): a Service of the node's own cluster
 	// is already sent to its endpoints.
@@ -119,7 +130,7 @@ func (s *Server) gkeNodeRelayIdentityLocked(token string, src netip.Addr) (obj, 
 		if !ok {
 			return nil, vmNet{}, fmt.Errorf("node %s is not on its network", n.Name)
 		}
-		if src.String() == n.IP {
+		if src.String() == n.IP || gkeNodeOwnsV6(n, src) {
 			return inst, self, nil
 		}
 		if p, err := netip.ParsePrefix(n.PodRange); err == nil && p.Contains(src) {

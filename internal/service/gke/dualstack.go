@@ -46,17 +46,7 @@ func (s *Server) checkDualStack(c *containerpb.Cluster, project, location string
 	if !ok {
 		return nil
 	}
-	sub := c.GetNetworkConfig().GetSubnetwork()
-	if sub == "" {
-		sub = c.GetSubnetwork()
-	}
-	if sub == "" {
-		sub = "default"
-	}
-	sub = relName(sub)
-	if !strings.HasPrefix(sub, "projects/") {
-		sub = "projects/" + project + "/regions/" + regionOf(location) + "/subnetworks/" + lastPathSeg(sub)
-	}
+	sub := dualStackSubnet(c, project, location)
 	for _, sn := range l.UsableSubnetworks(strings.Split(sub, "/")[1]) {
 		if relName(sn.Subnetwork) != sub {
 			continue
@@ -66,6 +56,7 @@ func (s *Server) checkDualStack(c *containerpb.Cluster, project, location string
 				"Subnetwork %q is not dual-stack: a cluster of stack type IPV4_IPV6 needs a subnetwork of stack type IPV4_IPV6.", lastPathSeg(sub))
 		}
 		ip.SubnetIpv6CidrBlock = sn.IPv6CIDRRange
+		ip.ServicesIpv6CidrBlock = servicesIPv6Range(c, project, location)
 		return nil
 	}
 	return nil
@@ -109,4 +100,89 @@ func kindPodRange(c *containerpb.Cluster, podRange string) string {
 		return podRange
 	}
 	return podRange + "," + podIPv6Range(c)
+}
+
+// dualStackSubnet is the relative name of c's subnetwork.
+func dualStackSubnet(c *containerpb.Cluster, project, location string) string {
+	sub := c.GetNetworkConfig().GetSubnetwork()
+	if sub == "" {
+		sub = c.GetSubnetwork()
+	}
+	if sub == "" {
+		sub = "default"
+	}
+	sub = relName(sub)
+	if !strings.HasPrefix(sub, "projects/") {
+		sub = "projects/" + project + "/regions/" + regionOf(location) + "/subnetworks/" + lastPathSeg(sub)
+	}
+	return sub
+}
+
+// googleServicesIPv6 is the range GKE takes each dual-stack cluster's
+// Services' IPv6 /112 from (kubernetes-engine/docs/concepts/alias-ips,
+// read 2026-12-03: "GKE allocates each cluster a /112 IPv6 address range
+// for Services from the 2600:2D00:0:4::0:0/64 IPv6 address range", a
+// Google private range).
+const googleServicesIPv6 = "2600:2d00:0:4::/64"
+
+// servicesIPv6Range is a dual-stack cluster's Services' IPv6 /112 (#2483):
+// one of googleServicesIPv6's, chosen by the cluster's name, project and
+// location (which of them Google picks is not documented).
+func servicesIPv6Range(c *containerpb.Cluster, project, location string) string {
+	h := fnv.New64a()
+	h.Write([]byte(project + "|" + location + "|" + c.GetName()))
+	b := netip.MustParsePrefix(googleServicesIPv6).Addr().As16()
+	v := h.Sum64() & 0xffffffffffff
+	binary.BigEndian.PutUint16(b[8:10], uint16(v>>32))
+	binary.BigEndian.PutUint32(b[10:14], uint32(v))
+	return netip.PrefixFrom(netip.AddrFrom16(b), 112).String()
+}
+
+// PodIPv6Ranges is a Networks that reserves a dual-stack cluster's pod
+// IPv6 /96 of its subnet (#2483), so no later /96 of the subnet overlaps
+// it; internal/service/compute's Server, through cmd/cloudburrow's
+// adapter, is one.
+type PodIPv6Ranges interface {
+	// ReservePodIPv6Range takes a free /96 of subnetwork (a relative
+	// name) for cluster, the same one again for the same cluster.
+	ReservePodIPv6Range(cluster, subnetwork string) (string, error)
+	// ReleasePodIPv6Range frees it.
+	ReleasePodIPv6Range(cluster string)
+}
+
+// ServiceRanger is a Backend whose next Create of a dual-stack kind makes
+// its Services' IPv6 range the cluster's (#2483).
+type ServiceRanger interface {
+	SetServiceIPv6Range(kind, cidr string)
+}
+
+// podIPv6Ranges is the Networks' PodIPv6Ranges, nil without one.
+func (s *Server) podIPv6Ranges() PodIPv6Ranges {
+	if s.opts.Networks == nil {
+		return nil
+	}
+	r, _ := s.opts.Networks().(PodIPv6Ranges)
+	return r
+}
+
+// dualStackKindRanges sets what a dual-stack cluster's kind cluster is
+// made with (#2483): its pods' IPv6 /96, which Compute Engine reserves
+// in the subnet when it can (podIPv6Range's otherwise), and its
+// Services' IPv6 range. It returns kind's pod range.
+func (s *Server) dualStackKindRanges(c *containerpb.Cluster, name, kind, podRange, project, location string) (string, error) {
+	if podRange == "" || c.GetIpAllocationPolicy().GetStackType() != containerpb.StackType_IPV4_IPV6 {
+		return podRange, nil
+	}
+	if sr, ok := s.backend.(ServiceRanger); ok && c.GetIpAllocationPolicy().GetServicesIpv6CidrBlock() != "" {
+		sr.SetServiceIPv6Range(kind, c.GetIpAllocationPolicy().GetServicesIpv6CidrBlock())
+	}
+	r := s.podIPv6Ranges()
+	if r == nil || c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock() == "" {
+		return kindPodRange(c, podRange), nil
+	}
+	p6, err := r.ReservePodIPv6Range(name, dualStackSubnet(c, project, location))
+	if err != nil {
+		return "", err
+	}
+	return podRange + "," + p6, nil
 }

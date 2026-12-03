@@ -162,6 +162,10 @@ func (b gkeBackend) SetNodeDNS(ctx context.Context, kind string, d gke.NodeDNS, 
 // SetPodRange is the pod range a cluster is made with (#2365).
 func (b gkeBackend) SetPodRange(kind, cidr string) { b.g.SetPodRange(kind, cidr) }
 
+// SetServiceIPv6Range is a dual-stack cluster's Services' IPv6 range
+// (#2483).
+func (b gkeBackend) SetServiceIPv6Range(kind, cidr string) { b.g.SetServiceIPv6Range(kind, cidr) }
+
 // SetCertSANs is the addresses besides kind's a cluster's API server
 // certificate is made for: its private endpoint (#2365).
 func (b gkeBackend) SetCertSANs(kind string, sans []string) { b.g.SetCertSANs(kind, sans) }

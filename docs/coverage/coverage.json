@@ -17277,6 +17277,7 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
+          "test/compat/gkeipv6nodes_2483_test.go:35 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkeservicelb6_2365_test.go:33 TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365",
           "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
@@ -17288,6 +17289,7 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
+          "test/compat/gkeipv6nodes_2483_test.go:35 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT",
@@ -18936,6 +18938,7 @@
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
+          "test/compat/gkeipv6nodes_2483_test.go:35 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]

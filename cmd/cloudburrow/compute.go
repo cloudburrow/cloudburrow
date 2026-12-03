@@ -723,6 +723,9 @@ type gkeComputeNetworks struct{ *compute.Server }
 // It keeps Private Service Connect endpoints' addresses (#2365).
 var _ gke.ControlPlaneAddresses = gkeComputeNetworks{}
 
+// It reserves dual-stack clusters' pod IPv6 /96s (#2483).
+var _ gke.PodIPv6Ranges = gkeComputeNetworks{}
+
 func (n gkeComputeNetworks) UsableSubnetworks(project string) []gke.UsableSubnet {
 	var out []gke.UsableSubnet
 	for _, sn := range n.ListSubnetworks(project) {

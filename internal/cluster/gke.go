@@ -46,6 +46,21 @@ type GKE struct {
 	// certSANs are the API server certificate's extra addresses the next
 	// Create makes clusters with, by kind name (SetCertSANs).
 	certSANs map[string][]string
+	// serviceV6 are dual-stack clusters' Services' IPv6 ranges the next
+	// Create makes them with, by kind name (SetServiceIPv6Range, #2483).
+	serviceV6 map[string]string
+}
+
+// SetServiceIPv6Range is the Services' IPv6 range the next Create of a
+// dual-stack kind makes it with: the Kubernetes Engine cluster's
+// servicesIpv6CidrBlock (#2483).
+func (g *GKE) SetServiceIPv6Range(kind, cidr string) {
+	g.podMu.Lock()
+	defer g.podMu.Unlock()
+	if g.serviceV6 == nil {
+		g.serviceV6 = map[string]string{}
+	}
+	g.serviceV6[kind] = cidr
 }
 
 // SetCertSANs is the API server certificate's extra addresses the next
@@ -108,13 +123,14 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	// A second API server port, published unused, is the address a
 	// rotation moves the endpoint to (gkerotation.go).
 	g.podMu.Lock()
-	pods, sans := g.podRanges[kind], g.certSANs[kind]
+	pods, sans, svc6 := g.podRanges[kind], g.certSANs[kind], g.serviceV6[kind]
 	g.podMu.Unlock()
 	// A configuration left by an earlier attempt gives its ports back
 	// first (#2376).
 	portrange.FreeAll(ConfigPorts(filepath.Join(g.Dir, kind)))
 	// The internal port (internalAPIPort) is CloudBurrow's own way in.
-	cfg, err := WriteConfigPods(filepath.Join(g.Dir, kind), []PortMapping{{HostPort: 0, NodePort: spareAPIPort}, {HostPort: 0, NodePort: internalAPIPort}}, pods)
+	cfg, err := WriteConfigOptions(filepath.Join(g.Dir, kind), ConfigOptions{Mappings: []PortMapping{{HostPort: 0, NodePort: spareAPIPort}, {HostPort: 0, NodePort: internalAPIPort}},
+		PodSubnet: pods, ServiceSubnetIPv6: svc6})
 	if err != nil {
 		return GKEAccess{}, err
 	}
@@ -557,6 +573,8 @@ func (g *GKE) FreeBytes() (uint64, error) {
 // Docker's network.
 type NodeNet struct {
 	Name, Pool, Zone, PodCIDR, IP string
+	// PodCIDR6 is a dual-stack cluster's node's IPv6 pod range (#2483).
+	PodCIDR6 string
 }
 
 // ControlPlane is whether the node is the cluster's control plane
@@ -568,7 +586,7 @@ func (n NodeNet) ControlPlane() bool { return strings.HasSuffix(n.Name, "-contro
 // (NodeNet.ControlPlane, its pool and zone empty).
 func (g *GKE) NodeNets(ctx context.Context, kind string) ([]NodeNet, error) {
 	out, err := g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "nodes", "-o",
-		`jsonpath={range .items[*]}{.metadata.name}|{.metadata.labels.cloud\.google\.com/gke-nodepool}|{.metadata.labels.topology\.kubernetes\.io/zone}|{.spec.podCIDR}|{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}`)
+		`jsonpath={range .items[*]}{.metadata.name}|{.metadata.labels.cloud\.google\.com/gke-nodepool}|{.metadata.labels.topology\.kubernetes\.io/zone}|{.spec.podCIDR}|{.status.addresses[?(@.type=="InternalIP")].address}|{.spec.podCIDRs[*]}{"\n"}{end}`)
 	if err != nil {
 		return nil, err
 	}
@@ -579,14 +597,23 @@ func parseNodeNets(out string) []NodeNet {
 	var nodes []NodeNet
 	for _, l := range strings.Split(out, "\n") {
 		f := strings.Split(strings.TrimSpace(l), "|")
-		if len(f) != 5 || f[0] == "" || f[4] == "" {
+		if (len(f) != 5 && len(f) != 6) || f[0] == "" || f[4] == "" {
 			continue
 		}
 		cp := strings.HasSuffix(f[0], "-control-plane")
 		if !cp && (f[1] == "" || f[2] == "" || f[3] == "") {
 			continue
 		}
-		nodes = append(nodes, NodeNet{Name: f[0], Pool: f[1], Zone: f[2], PodCIDR: f[3], IP: strings.Fields(f[4])[0]})
+		n := NodeNet{Name: f[0], Pool: f[1], Zone: f[2], PodCIDR: f[3], IP: strings.Fields(f[4])[0]}
+		if len(f) == 6 {
+			// A dual-stack cluster's node's IPv6 pod range (#2483).
+			for _, c := range strings.Fields(f[5]) {
+				if strings.Contains(c, ":") {
+					n.PodCIDR6 = c
+				}
+			}
+		}
+		nodes = append(nodes, n)
 	}
 	return nodes
 }
