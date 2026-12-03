@@ -400,6 +400,7 @@ alloydb	c	TestAlloyDBCMEK	116
 alloydb	c	TestAlloyDBCMEKVolumeGrows	178
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	49
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	210
+alloydb	c	TestAlloyDBPrivateIPReachableFromAVM	200
 alloydb	c	TestAlloyDBDefaultVersion2291	48
 alloydb	c	TestAlloyDBExportAndImport	51
 alloydb	c	TestAlloyDBExtensions2311Postgres14	360
@@ -838,6 +839,7 @@ dataflow	c	TestDataflowProvidedPubSubIcebergBigtableYaml	400
 dataflow	c	TestDataflowProvidedMySQLIcebergYaml	280
 dataflow	c	TestDataflowProvidedPostgreSQLIcebergYaml	260
 dataflow	c	TestDataflowProvidedKafkaToIcebergYaml	400
+dataflow	c	TestDataflowProvidedIcebergToAlloyDBYaml	300
 emulators	b	TestBigQueryAnalysisRulesOnTheTablePage	2
 emulators	b	TestBigQueryAnalyticsHubEditThroughThePage	26
 emulators	b	TestBigQueryAnalyticsHubThroughThePage	16

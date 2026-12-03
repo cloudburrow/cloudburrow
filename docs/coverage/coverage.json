@@ -28635,6 +28635,7 @@
         "method": "google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbprivate2448_test.go:167 TestDataflowProvidedIcebergToAlloyDBYaml",
           "test/compat/dataflowcdcgen2256_test.go:108 TestDataflowProvidedCdcDataGeneratorMySQL",
           "test/compat/dataflowcdcgen2256_test.go:69 TestDataflowProvidedCdcDataGeneratorSpanner",
           "test/compat/dataflowclickhouse2266_test.go:109 TestGcloudDataflowProvidedBigQueryToClickHouse",
@@ -30244,6 +30245,7 @@
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
           "test/compat/alloydbpostgis2310_test.go:180 TestAlloyDBExtensionsPostgres17",
           "test/compat/alloydbpostgis2310_test.go:187 TestAlloyDBExtensionsPostgres18",
+          "test/compat/alloydbprivate2448_test.go:84 TestAlloyDBPrivateIPReachableFromAVM",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
           "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
@@ -30371,6 +30373,7 @@
         "tests": [
           "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL",
+          "test/compat/alloydbprivate2448_test.go:84 TestAlloyDBPrivateIPReachableFromAVM",
           "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses"
         ]
       },

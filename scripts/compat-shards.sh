@@ -1475,6 +1475,11 @@ compat_shard() {
       if [ "$1" = dataflow ]; then
         SERVICES+=,cloudsql,cloudsql-mysql,compute
         TEST_VARS+=,CLOUDSQL,CLOUDSQL_PASSWORD,MYSQL,MYSQL_PASSWORD,SQLADMIN,COMPUTE
+        # And AlloyDB (#2448): Google's Iceberg_To_AlloyDB_Yaml writes to
+        # an instance's private IP on the job's network
+        # (TestDataflowProvidedIcebergToAlloyDBYaml).
+        SERVICES+=,alloydb
+        TEST_VARS+=,ALLOYDB,ALLOYDB_CONNECTOR
       fi
       [ "$1" = dataflow ] || TEST_VARS+=,GKE
       # And Memorystore for Redis on the dataflow shard (#2266): Google's
