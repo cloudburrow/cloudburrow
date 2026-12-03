@@ -194,6 +194,9 @@ func (s *Server) CreateResponsePolicy(project string, p *dnsv1.ResponsePolicy) (
 	if err := s.checkResponsePolicy(field, project, p); err != nil {
 		return nil, err
 	}
+	if err := s.checkZonalResponsePolicy(field, p); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	key := policyKey(project, p.ResponsePolicyName)
 	if _, ok := s.respPolicies[key]; ok {
@@ -321,6 +324,9 @@ func (s *Server) UpdateResponsePolicy(project, ref string, p *dnsv1.ResponsePoli
 	}
 	s.mu.Unlock()
 	if err := s.checkResponsePolicy(field, project, next); err != nil {
+		return nil, err
+	}
+	if err := s.checkZonalResponsePolicy(field, next); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

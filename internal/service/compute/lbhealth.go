@@ -277,6 +277,13 @@ type hcBadResponse struct{ error }
 // dialEndpoint is a host address that reaches an instance or hybrid
 // endpoint's port.
 func (s *Server) dialAddr(ctx context.Context, ep lbEndpoint, port int) (string, error) {
+	if ep.kind == "gkenode" {
+		g, ok := s.opts.LB.(GKENodeBackends)
+		if !ok {
+			return "", fmt.Errorf("Kubernetes Engine node %s is not reached by this instance's load balancers", ep.instance)
+		}
+		return g.GKENodeAddr(ctx, ep.instance, ep.group, port)
+	}
 	if ep.kind == "vm" {
 		if !ep.running {
 			return "", fmt.Errorf("instance %s is not running", ep.instance)

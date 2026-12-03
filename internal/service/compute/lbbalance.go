@@ -59,6 +59,12 @@ func namedPort(g obj, name string) int {
 func (s *Server) instanceEndpointLocked(rel string, port int, group string) (lbEndpoint, bool) {
 	o, ok := s.res[rel]
 	if !ok {
+		// A Kubernetes Engine node (#2350, round 7): reached through its
+		// cluster (LBBackends' GKENodes).
+		if n, ok := s.gkeNodeLocked(rel); ok {
+			return lbEndpoint{id: rel + ":" + strconv.Itoa(port), group: group, kind: "gkenode", instance: rel, running: true,
+				ip: n.IP, port: port}, true
+		}
 		return lbEndpoint{}, false
 	}
 	v, _ := vmNetOf(rel, o)

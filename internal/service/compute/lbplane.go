@@ -50,6 +50,16 @@ type LBBackends interface {
 	LocalAPI(api string) string
 }
 
+// GKENodeBackends is an LBBackends that also reaches Kubernetes Engine
+// nodes as a target pool's instances (#2350, round 7): GKENodeAddr is a
+// host address reaching port of node (its instance's relative name) for
+// the load balancer whose target pool is group, as the node's kube-proxy
+// carries the load balancer's traffic to the Service of that address and
+// port.
+type GKENodeBackends interface {
+	GKENodeAddr(ctx context.Context, node, group string, port int) (string, error)
+}
+
 // lbBind is the host address the listeners are on.
 const lbBind = "127.0.0.1"
 

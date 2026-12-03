@@ -111,6 +111,16 @@ func (b *computeVMs) stopLBTunnels(ctx context.Context, vm compute.VMSpec) {
 	}
 }
 
+// GKENodeAddr reaches a Kubernetes Engine node of a LoadBalancer
+// Service's target pool (gkelb.go, #2350 round 7).
+func (l *computeLB) GKENodeAddr(ctx context.Context, node, group string, port int) (string, error) {
+	g := gkeLBs.Load()
+	if g == nil {
+		return "", fmt.Errorf("Kubernetes Engine's load balancers have not started")
+	}
+	return g.GKENodeAddr(ctx, node, group, port)
+}
+
 // Ingress is the Knative gateway's host address, "" without Cloud Run.
 func (l *computeLB) Ingress() string { return workflowsIngress(l.cfg) }
 

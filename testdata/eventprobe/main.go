@@ -79,6 +79,17 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
 	})
+	// The pod's resolver configuration (#2350, round 7: Cloud DNS for
+	// GKE's nameserver and search path).
+	http.HandleFunc("/resolvconf", func(w http.ResponseWriter, r *http.Request) {
+		b, err := os.ReadFile("/etc/resolv.conf")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write(b)
+	})
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST a CloudEvent", http.StatusMethodNotAllowed)

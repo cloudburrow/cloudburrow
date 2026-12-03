@@ -280,7 +280,11 @@ func (s *Server) poolInstanceRef(x lbCtx, field, ref string) (string, error) {
 		return "", invalid("Invalid value for field '%s': '%s'. The instance must be in region '%s'.", field, ref, x.region)
 	}
 	if _, ok := s.res[rel]; !ok {
-		return "", notFound(rel)
+		// A Kubernetes Engine node is a VM of the pool's region, as GKE's
+		// target pool "contains all nodes of the cluster" (#2350, round 7).
+		if _, ok := s.gkeNodeLocked(rel); !ok {
+			return "", notFound(rel)
+		}
 	}
 	return rel, nil
 }
