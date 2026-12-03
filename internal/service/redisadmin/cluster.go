@@ -222,6 +222,9 @@ type clusterRecord struct {
 	message         string
 	pendingShards   int32
 	pendingReplicas int32
+	// pendingNodeType is the node_type an update moves to while the
+	// cluster is UPDATING (UpdateInfo.targetNodeType, #2446).
+	pendingNodeType string
 	// primaryAddr and readerAddr are a CLUSTER_DISABLED instance's
 	// primary and reader endpoints' host addresses (valkeyfailover.go).
 	primaryAddr, readerAddr string
@@ -1870,6 +1873,9 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 	}
 	r.state, r.message = clusterpb.Cluster_UPDATING, "changing the cluster's shape"
 	r.pendingShards, r.pendingReplicas = shards, replicas
+	if set["node_type"] {
+		r.pendingNodeType = r.NodeType
+	}
 	c.busy[r.Name] = op
 	return s.api.launch(op, func() { c.reshape(r.Name, op, shards, replicas) })
 }
@@ -1932,7 +1938,7 @@ func (c *clusters) reshapeNodes(ctx context.Context, name string, shards, replic
 		}
 	}
 	c.mu.Lock()
-	r.pendingShards, r.pendingReplicas = 0, -1
+	r.pendingShards, r.pendingReplicas, r.pendingNodeType = 0, -1, ""
 	if err == nil {
 		r.Nodes, r.NextNode, r.ShardCount, r.ReplicaCount = snap.Nodes, snap.NextNode, shards, replicas
 		err = c.save(r)

@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	redispb "cloud.google.com/go/redis/apiv1/redispb"
 	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
@@ -145,7 +147,8 @@ func (s *Server) DiscoveryFields(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/v1beta1/") {
 			version = "v1beta1"
 		}
-		if !strings.Contains(r.URL.Path, "/clusters") && !strings.Contains(r.URL.Path, "/instances") && !strings.Contains(r.URL.Path, "/operations") {
+		if !strings.Contains(r.URL.Path, "/clusters") && !strings.Contains(r.URL.Path, "/instances") && !strings.Contains(r.URL.Path, "/operations") &&
+			!strings.Contains(r.URL.Path, "/backupCollections") && !strings.Contains(r.URL.Path, "/aclPolicies") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -263,6 +266,10 @@ func (s *Server) injectDiscovery(ctx context.Context, v any, version string) boo
 		if name, ok := t["name"].(string); ok {
 			if _, isCluster := t["shardCount"]; isCluster && clusterRE.MatchString(name) {
 				changed = s.injectCluster(name, t) || changed
+			} else if collectionRE.MatchString(name) {
+				changed = s.injectCollection(name, t) || changed
+			} else if _, isPolicy := t["rules"]; isPolicy && aclPolicyRE.MatchString(name) {
+				changed = s.injectAclPolicy(name, t) || changed
 			} else if _, isInstance := t["tier"]; isInstance && version == "v1beta1" && instanceRE.MatchString(name) {
 				changed = s.injectInstance(ctx, name, t) || changed
 			}
@@ -303,6 +310,112 @@ func (s *Server) injectCluster(name string, t map[string]any) bool {
 	if cr.AclPolicy != "" && cr.state == clusterpb.Cluster_ACTIVE {
 		t["aclPolicyInSync"] = true
 	}
+	injectPscPorts(t)
+	if cr.pendingNodeType != "" {
+		if si, ok := t["stateInfo"].(map[string]any); ok {
+			if ui, ok := si["updateInfo"].(map[string]any); ok {
+				ui["targetNodeType"] = cr.pendingNodeType
+			}
+		}
+	}
+	return true
+}
+
+// injectPscPorts sets each Private Service Connect connection's port
+// (#2446), which Google sets "for Primary/Reader or Discovery endpoint"
+// connections: every connection here is a discovery endpoint's, so its
+// port is the cluster's discovery endpoint's.
+func injectPscPorts(t map[string]any) {
+	des, _ := t["discoveryEndpoints"].([]any)
+	if len(des) == 0 {
+		return
+	}
+	de, _ := des[0].(map[string]any)
+	port, ok := de["port"].(float64)
+	if !ok {
+		return
+	}
+	set := func(c any) {
+		if m, ok := c.(map[string]any); ok {
+			if _, has := m["port"]; !has {
+				m["port"] = port
+			}
+		}
+	}
+	pcs, _ := t["pscConnections"].([]any)
+	for _, c := range pcs {
+		set(c)
+	}
+	eps, _ := t["clusterEndpoints"].([]any)
+	for _, e := range eps {
+		em, _ := e.(map[string]any)
+		conns, _ := em["connections"].([]any)
+		for _, c := range conns {
+			if cm, ok := c.(map[string]any); ok {
+				set(cm["pscConnection"])
+			}
+		}
+	}
+}
+
+// injectCollection answers a backup collection's createTime,
+// lastBackupTime, totalBackupCount and totalBackupSizeBytes (#2446),
+// which no published proto has, from its backups.
+func (s *Server) injectCollection(name string, t map[string]any) bool {
+	c := s.clusters
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadBackups()
+	col := c.collections[name]
+	if col == nil {
+		return false
+	}
+	t["createTime"] = col.Created.UTC().Format(time.RFC3339Nano)
+	var count, size int64
+	var last time.Time
+	for _, b := range c.backups {
+		if b.creating || !strings.HasPrefix(b.Name, name+"/backups/") {
+			continue
+		}
+		count++
+		for _, f := range b.Files {
+			size += f.Size
+		}
+		if b.Created.After(last) {
+			last = b.Created
+		}
+	}
+	// int64s are strings in JSON, as the discovery document's
+	// "format": "int64" has them; zero is left out, as Google's are.
+	if count > 0 {
+		t["totalBackupCount"] = strconv.FormatInt(count, 10)
+		t["lastBackupTime"] = last.UTC().Format(time.RFC3339Nano)
+	}
+	if size > 0 {
+		t["totalBackupSizeBytes"] = strconv.FormatInt(size, 10)
+	}
+	return true
+}
+
+// injectAclPolicy answers an ACL policy's deprecated version (#2446),
+// "used in drift resolution": its latest revision's number, which every
+// update advances.
+func (s *Server) injectAclPolicy(name string, t map[string]any) bool {
+	c := s.clusters
+	if c == nil {
+		return false
+	}
+	p := c.acl()
+	p.pmu.Lock()
+	defer p.pmu.Unlock()
+	r := p.byName[name]
+	if r == nil || len(r.Revisions) == 0 {
+		return false
+	}
+	t["version"] = strconv.FormatInt(r.Revisions[len(r.Revisions)-1].Number, 10)
 	return true
 }
 
