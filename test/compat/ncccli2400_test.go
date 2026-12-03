@@ -195,19 +195,18 @@ resource "google_network_connectivity_policy_based_route" "p" {
 	m.write(module("tf hub", "10.141.1.0/24"))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	ctx := h.Context()
 	g := "projects/" + m.project + "/locations/global"
-	hub, err := c.hub.GetHub(ctx, &ncpb.GetHubRequest{Name: g + "/hubs/" + n})
+	hub, err := c.hub.GetHub(h.Context(), &ncpb.GetHubRequest{Name: g + "/hubs/" + n})
 	if err != nil || hub.GetDescription() != "tf hub" {
 		t.Fatalf("GetHub = %v, %v", hub, err)
 	}
-	grp, err := c.hub.GetGroup(ctx, &ncpb.GetGroupRequest{Name: g + "/hubs/" + n + "/groups/default"})
+	grp, err := c.hub.GetGroup(h.Context(), &ncpb.GetGroupRequest{Name: g + "/hubs/" + n + "/groups/default"})
 	if err != nil || strings.Join(grp.GetAutoAccept().GetAutoAcceptProjects(), ",") != "tf-accepted-project" {
 		t.Fatalf("GetGroup = %v, %v", grp, err)
 	}
 	spoke := func() *ncpb.Spoke {
 		t.Helper()
-		sp, err := c.hub.GetSpoke(ctx, &ncpb.GetSpokeRequest{Name: g + "/spokes/" + n})
+		sp, err := c.hub.GetSpoke(h.Context(), &ncpb.GetSpokeRequest{Name: g + "/spokes/" + n})
 		if err != nil || sp.GetState() != ncpb.State_ACTIVE {
 			t.Fatalf("GetSpoke = %v, %v", sp, err)
 		}
@@ -216,17 +215,17 @@ resource "google_network_connectivity_policy_based_route" "p" {
 	if ex := spoke().GetLinkedVpcNetwork().GetExcludeExportRanges(); strings.Join(ex, ",") != "10.141.1.0/24" {
 		t.Errorf("the spoke's exclude ranges: %v", ex)
 	}
-	if r, err := c.ranges.GetInternalRange(ctx, &ncpb.GetInternalRangeRequest{Name: g + "/internalRanges/" + n}); err != nil || r.GetIpCidrRange() != "10.142.0.0/24" {
+	if r, err := c.ranges.GetInternalRange(h.Context(), &ncpb.GetInternalRangeRequest{Name: g + "/internalRanges/" + n}); err != nil || r.GetIpCidrRange() != "10.142.0.0/24" {
 		t.Fatalf("GetInternalRange = %v, %v", r, err)
 	}
-	if r, err := c.pbr.GetPolicyBasedRoute(ctx, &ncpb.GetPolicyBasedRouteRequest{Name: g + "/policyBasedRoutes/" + n}); err != nil || r.GetPriority() != 300 ||
+	if r, err := c.pbr.GetPolicyBasedRoute(h.Context(), &ncpb.GetPolicyBasedRouteRequest{Name: g + "/policyBasedRoutes/" + n}); err != nil || r.GetPriority() != 300 ||
 		r.GetNextHopOtherRoutes() != ncpb.PolicyBasedRoute_DEFAULT_ROUTING || strings.Join(r.GetVirtualMachine().GetTags(), ",") != "pbr" {
 		t.Fatalf("GetPolicyBasedRoute = %v, %v", r, err)
 	}
 	m.planClean()
 	m.write(module("tf hub edited", "10.141.0.0/24"))
 	m.apply()
-	if hub, _ = c.hub.GetHub(ctx, &ncpb.GetHubRequest{Name: g + "/hubs/" + n}); hub.GetDescription() != "tf hub edited" {
+	if hub, _ = c.hub.GetHub(h.Context(), &ncpb.GetHubRequest{Name: g + "/hubs/" + n}); hub.GetDescription() != "tf hub edited" {
 		t.Errorf("after the update the hub is %v", hub)
 	}
 	if ex := spoke().GetLinkedVpcNetwork().GetExcludeExportRanges(); strings.Join(ex, ",") != "10.141.0.0/24" {
@@ -234,10 +233,10 @@ resource "google_network_connectivity_policy_based_route" "p" {
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.hub.GetHub(ctx, &ncpb.GetHubRequest{Name: g + "/hubs/" + n}); status.Code(err) != codes.NotFound {
+	if _, err := c.hub.GetHub(h.Context(), &ncpb.GetHubRequest{Name: g + "/hubs/" + n}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetHub after destroy = %v; want NOT_FOUND", err)
 	}
-	if _, err := c.ranges.GetInternalRange(ctx, &ncpb.GetInternalRangeRequest{Name: g + "/internalRanges/" + n}); status.Code(err) != codes.NotFound {
+	if _, err := c.ranges.GetInternalRange(h.Context(), &ncpb.GetInternalRangeRequest{Name: g + "/internalRanges/" + n}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInternalRange after destroy = %v; want NOT_FOUND", err)
 	}
 }

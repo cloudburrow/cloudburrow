@@ -138,6 +138,12 @@ func (s *Server) checkSpokeLocked(sp *ncpb.Spoke, project, location string) erro
 		return apierror.InvalidArgument("spoke.hub is required")
 	}
 	sp.Hub = hubRel(sp.GetHub())
+	// A bare hub ID is a hub of the spoke's project, as gcloud's --hub=HUB
+	// sends it (gcloud network-connectivity spokes linked-vpc-network
+	// create, re-read 2026-12-02).
+	if !strings.Contains(sp.Hub, "/") {
+		sp.Hub = "projects/" + project + "/locations/global/hubs/" + sp.Hub
+	}
 	hub, ok := s.hubs[sp.Hub]
 	if !ok {
 		if !hubNameRE.MatchString(sp.Hub) {
@@ -180,7 +186,7 @@ func (s *Server) checkSpokeLocked(sp *ncpb.Spoke, project, location string) erro
 			return apierror.InvalidArgument("VPC spokes are global: create the spoke in projects/%s/locations/global", project)
 		}
 		l := sp.GetLinkedVpcNetwork()
-		net, ok := networkRel(l.GetUri())
+		net, ok := networkRel(spokeNetworkRef(l.GetUri(), project))
 		if !ok {
 			return apierror.InvalidArgument("linked_vpc_network.uri %q must be projects/{project}/global/networks/{network}", l.GetUri())
 		}
@@ -221,7 +227,7 @@ func (s *Server) checkSpokeLocked(sp *ncpb.Spoke, project, location string) erro
 			return apierror.InvalidArgument("producer VPC spokes are global: create the spoke in projects/%s/locations/global", project)
 		}
 		l := sp.GetLinkedProducerVpcNetwork()
-		net, ok := networkRel(l.GetNetwork())
+		net, ok := networkRel(spokeNetworkRef(l.GetNetwork(), project))
 		if !ok {
 			return apierror.InvalidArgument("linked_producer_vpc_network.network %q must be projects/{project}/global/networks/{network}", l.GetNetwork())
 		}
@@ -639,7 +645,14 @@ func (s *Server) RejectHubSpoke(_ context.Context, req *ncpb.RejectHubSpokeReque
 		s.left[spokeNetwork(sp)] = left{Hub: sp.GetHub(), When: s.now()}
 	}
 	sp.State = ncpb.State_INACTIVE
-	sp.Reasons = append(dropReason(sp.Reasons, ncpb.Spoke_StateReason_PENDING_REVIEW), &ncpb.Spoke_StateReason{
+	// A rejected spoke's earlier reviews are moot: its pending update, if
+	// any, goes with them.
+	if l := sp.GetLinkedVpcNetwork(); l != nil {
+		l.ProposedIncludeExportRanges, l.ProposedExcludeExportRanges = nil, nil
+	}
+	sp.FieldPathsPendingUpdate = nil
+	sp.Reasons = append(dropReason(sp.Reasons, ncpb.Spoke_StateReason_PENDING_REVIEW, ncpb.Spoke_StateReason_UPDATE_PENDING_REVIEW,
+		ncpb.Spoke_StateReason_UPDATE_REJECTED), &ncpb.Spoke_StateReason{
 		Code: ncpb.Spoke_StateReason_REJECTED, Message: "Spoke was rejected by the hub administrator.", UserDetails: req.GetDetails()})
 	sp.UpdateTime = timestamppb.New(s.now())
 	sp.Etag = randomHex(8)
@@ -703,4 +716,15 @@ func (s *Server) RejectSpokeUpdate(_ context.Context, req *ncpb.RejectSpokeUpdat
 	sp.Etag = randomHex(8)
 	s.syncLocked()
 	return s.opLocked(hubParent(req.GetName()), req.GetName(), "rejectSpokeUpdate", &ncpb.RejectSpokeUpdateResponse{Spoke: clone(sp)})
+}
+
+// spokeNetworkRef is a network reference with a bare name taken as a
+// network of the spoke's project, as gcloud's --vpc-network=NETWORK sends
+// it (gcloud network-connectivity spokes linked-vpc-network create,
+// re-read 2026-12-02).
+func spokeNetworkRef(ref, project string) string {
+	if r := strings.TrimSpace(ref); r != "" && !strings.Contains(r, "/") {
+		return "projects/" + project + "/global/networks/" + r
+	}
+	return ref
 }

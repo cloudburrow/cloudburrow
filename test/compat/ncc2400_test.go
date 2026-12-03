@@ -225,7 +225,7 @@ func TestNCCHubsThroughTheGoClient2400(t *testing.T) {
 	}
 	routes := nccRoutes(ctx, t, c.hub, hub+"/routeTables/default")
 	if r := routes["10.101.0.0/24"]; r == nil || r.GetType() != ncpb.RouteType_VPC_PRIMARY_SUBNET || r.GetNextHopVpcNetwork().GetUri() == "" ||
-		r.GetLocation() != "us-central1" {
+		r.GetLocation() != "projects/"+p+"/locations/us-central1" {
 		t.Fatalf("a's route: %v (all %v)", r, routes)
 	}
 	if routes["10.102.0.0/24"] == nil || routes["10.102.1.0/24"] != nil {
@@ -292,7 +292,7 @@ func TestNCCHubsThroughTheGoClient2400(t *testing.T) {
 	if _, ok := nccRoutes(ctx, t, c.hub, hub+"/routeTables/default")["10.103.0.0/24"]; ok {
 		t.Fatal("the accepted exclude range is still routed")
 	}
-	sp = propose("10.103.0.0/25")
+	sp = propose("10.200.0.0/24")
 	urop, err := c.hub.RejectSpokeUpdate(ctx, &ncpb.RejectSpokeUpdateRequest{Name: hub, SpokeUri: sq.GetName(), SpokeEtag: sp.GetEtag(), Details: "no"})
 	if err == nil {
 		_, err = urop.Wait(ctx)

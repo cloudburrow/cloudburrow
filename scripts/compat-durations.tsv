@@ -295,6 +295,12 @@
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
 # browser step. Rows over their runs' times are kept.
 # the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
+# Network Connectivity Center (#2400), measured locally 2026-12-02 against one instance
+# (images built), given about twice for CI's runners: TestNCCTrafficAcrossSpokes2400 228 s
+# (given 460), TestNCCHybridSpokeOverHAVPN2400 100 s (given 200), TestGcloudNetworkConnectivity2400
+# 22 s (given 45), TestTerraformNetworkConnectivityCenter2400 27 s (given 55),
+# TestNCCThroughTheBrowser2400 4 s and TestNCCMeetsWCAG2400 11 s (given 30 each);
+# TestNCCHubsThroughTheGoClient2400 is under 2 s.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1762,6 +1768,7 @@ served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
 served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudDNSRound3	15
+served	c	TestGcloudNetworkConnectivity2400	45
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudForwardingRuleServiceDirectory2357	40
 served	c	TestGcloudDNSPolicies2350	52
@@ -1864,6 +1871,7 @@ served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
 served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformDNSRound3	50
+served	c	TestTerraformNetworkConnectivityCenter2400	55
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformForwardingRuleServiceDirectory2357	220
 served	c	TestTerraformDNSPolicies2350	120
@@ -2521,6 +2529,8 @@ vpcvms	b	TestCloudDNSRound3MeetsWCAG2350	15
 vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	12
 vpcvms	b	TestInterconnectSiteThroughTheBrowser2383	60
+vpcvms	b	TestNCCMeetsWCAG2400	30
+vpcvms	b	TestNCCThroughTheBrowser2400	30
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
@@ -2590,6 +2600,8 @@ vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
+vpcvms	c	TestNCCHybridSpokeOverHAVPN2400	200
+vpcvms	c	TestNCCTrafficAcrossSpokes2400	460
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestTerraformDNSCrossProject2350	40

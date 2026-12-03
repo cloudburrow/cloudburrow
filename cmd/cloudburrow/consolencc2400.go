@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,7 +63,7 @@ func (p nccHubsProvider) nc() *networkconnectivity.Server { return p.svc.Network
 const nccHubNote = "A hub connects VPC networks and on-premises networks, through spokes, so that they reach each other."
 
 func (p nccHubsProvider) List(ctx context.Context, project string) (console.Listing, error) {
-	listing := console.Listing{Columns: []string{"Hub name", "Topology", "Spokes", "Route tables", "Description"}, NameColumn: "Hub name",
+	listing := console.Listing{Columns: []string{"Topology", "Spokes", "Route tables", "Description"}, NameColumn: "Hub name",
 		Noun: "hubs", Note: nccHubNote}
 	nc := p.nc()
 	if nc == nil {
@@ -148,7 +149,7 @@ func (p nccHubsProvider) Detail(ctx context.Context, project string, path []stri
 		sl.Items = append(sl.Items, row)
 	}
 	sl.Total = len(sl.Items)
-	routes := console.Listing{Columns: []string{"Route table", "IP range", "Type", "Next hop", "Spoke", "Location", "State"}, NameColumn: "IP range",
+	routes := console.Listing{Columns: []string{"Route table", "Type", "Next hop", "Spoke", "Location", "State"}, NameColumn: "IP range",
 		Noun: "routes", Note: "Each spoke group's routes: the subnets of its VPC spokes and the dynamic routes of its hybrid spokes the topology lets in."}
 	tables, err := nc.ListRouteTables(ctx, &ncpb.ListRouteTablesRequest{Parent: hub, PageSize: 1000})
 	if err != nil {
@@ -169,13 +170,13 @@ func (p nccHubsProvider) Detail(ctx context.Context, project string, path []stri
 			case r.GetNextHopRouterApplianceInstance() != nil:
 				hop = r.GetNextHopRouterApplianceInstance().GetUri()
 			}
-			routes.Items = append(routes.Items, console.Resource{Name: vpcLast(t.GetName()) + ":" + vpcLast(r.GetName()), Fields: map[string]string{
+			routes.Items = append(routes.Items, console.Resource{Name: r.GetIpCidrRange(), Fields: map[string]string{
 				"Route table": vpcLast(t.GetName()), "IP range": r.GetIpCidrRange(), "Type": nccTitle(r.GetType()), "Next hop": vpcLast(hop),
 				"Spoke": vpcLast(r.GetSpoke()), "Location": r.GetLocation(), "State": nccTitle(r.GetState())}})
 		}
 	}
 	routes.Total = len(routes.Items)
-	groups := console.Listing{Columns: []string{"Group", "Route table", "Auto-accepted projects"}, NameColumn: "Group", Noun: "spoke groups"}
+	groups := console.Listing{Columns: []string{"Route table", "Auto-accepted projects"}, NameColumn: "Group", Noun: "spoke groups"}
 	gl, err := nc.ListGroups(ctx, &ncpb.ListGroupsRequest{Parent: hub, PageSize: 1000})
 	if err != nil {
 		return console.Detail{}, err
@@ -266,7 +267,7 @@ func (nccSpokesProvider) Title() string { return "Network Connectivity Center" }
 func (p nccSpokesProvider) nc() *networkconnectivity.Server { return p.svc.NetworkConnectivity() }
 
 func nccSpokeColumns() []string {
-	return []string{"Spoke name", "Hub", "Spoke type", "Group", "Location", "Resources", "State"}
+	return []string{"Hub", "Spoke type", "Group", "Location", "Resources", "State"}
 }
 
 // nccSpokeResources are what a spoke links.
@@ -655,7 +656,7 @@ func (nccRangesProvider) Title() string { return "Internal ranges" }
 func (p nccRangesProvider) nc() *networkconnectivity.Server { return p.svc.NetworkConnectivity() }
 
 func (p nccRangesProvider) List(ctx context.Context, project string) (console.Listing, error) {
-	listing := console.Listing{Columns: []string{"Name", "Network", "IP range", "Usage", "Peering", "Overlaps", "Immutable", "Users"}, NameColumn: "Name",
+	listing := console.Listing{Columns: []string{"Network", "IP range", "Usage", "Peering", "Overlaps", "Immutable", "Users"}, NameColumn: "Name",
 		Noun: "internal ranges", Note: "An internal range reserves a block of a VPC network's internal IP addresses: subnets take addresses in it only by naming it."}
 	nc := p.nc()
 	if nc == nil {
@@ -781,7 +782,7 @@ func (p nccRangesProvider) Detail(ctx context.Context, project string, path []st
 	if err != nil {
 		return console.Detail{}, err
 	}
-	users := console.Listing{Columns: []string{"User"}, NameColumn: "User", Noun: "users", Note: "The subnets that take their range from this internal range."}
+	users := console.Listing{NameColumn: "User", Noun: "users", Note: "The subnets that take their range from this internal range."}
 	for _, u := range r.GetUsers() {
 		users.Items = append(users.Items, console.Resource{Name: vpcLast(u), Fields: map[string]string{"User": strings.TrimPrefix(u, "https://www.googleapis.com/compute/v1/")}})
 	}
@@ -796,7 +797,7 @@ func (p nccRangesProvider) Detail(ctx context.Context, project string, path []st
 		Sections: []console.Section{
 			{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Heading: "Internal range", Properties: []console.Property{
 				{Label: "Description", Value: vpcDash(r.GetDescription())}, {Label: "Network", Value: vpcLast(r.GetNetwork())},
-				{Label: "IP range", Value: r.GetIpCidrRange()}, {Label: "Prefix length", Value: strconv.Itoa(int(r.GetPrefixLength()))},
+				{Label: "IP range", Value: r.GetIpCidrRange()}, {Label: "Prefix length", Value: nccPrefixLength(r)},
 				{Label: "Usage", Value: nccTitle(r.GetUsage())}, {Label: "Peering", Value: nccTitle(r.GetPeering())},
 				{Label: "Immutable", Value: vpcYesNo(r.GetImmutable())}}}}},
 			{ID: "users", Label: "Users", Listing: users},
@@ -848,7 +849,7 @@ func (nccPBRProvider) Title() string { return "Policy-based routes" }
 func (p nccPBRProvider) nc() *networkconnectivity.Server { return p.svc.NetworkConnectivity() }
 
 func (p nccPBRProvider) List(ctx context.Context, project string) (console.Listing, error) {
-	listing := console.Listing{Columns: []string{"Name", "Network", "Priority", "Applies to", "Protocol", "Source range", "Destination range", "Next hop", "Warnings"},
+	listing := console.Listing{Columns: []string{"Network", "Priority", "Applies to", "Protocol", "Source range", "Destination range", "Next hop", "Warnings"},
 		NameColumn: "Name", Noun: "policy-based routes",
 		Note: "A policy-based route sends the traffic it matches, by protocol, source and destination, to an internal passthrough Network Load Balancer, ahead of the VPC's other routes."}
 	nc := p.nc()
@@ -988,4 +989,16 @@ func (p nccPBRProvider) Delete(ctx context.Context, project, row string) error {
 	}
 	_, err := nc.DeletePolicyBasedRoute(ctx, &ncpb.DeletePolicyBasedRouteRequest{Name: nccGlobal(project) + "/policyBasedRoutes/" + row})
 	return err
+}
+
+// nccPrefixLength is a range's prefix length: prefix_length when it was
+// allocated, else its ip_cidr_range's.
+func nccPrefixLength(r *ncpb.InternalRange) string {
+	if p, err := netip.ParsePrefix(r.GetIpCidrRange()); err == nil {
+		return strconv.Itoa(p.Bits())
+	}
+	if r.GetPrefixLength() != 0 {
+		return strconv.Itoa(int(r.GetPrefixLength()))
+	}
+	return "—"
 }

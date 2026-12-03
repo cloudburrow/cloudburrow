@@ -138,7 +138,9 @@ func (s *Server) allocateLocked(r *ncpb.InternalRange, create bool) error {
 		if p.Addr().Is6() && (r.GetUsage() != ncpb.InternalRange_EXTERNAL_TO_VPC || r.GetPeering() != ncpb.InternalRange_FOR_SELF) {
 			return apierror.InvalidArgument("IPv6 internal ranges are limited to usage EXTERNAL_TO_VPC and peering FOR_SELF")
 		}
-		r.PrefixLength = int32(p.Bits())
+		// prefix_length stays as given: Google leaves it unset on a range
+		// made from ip_cidr_range (hashicorp/google 8.12.0's
+		// prefix_length is optional, not computed, and plans clean).
 		return s.checkOverlapsLocked(r, p)
 	}
 	if r.GetPrefixLength() < 8 || r.GetPrefixLength() > 30 {

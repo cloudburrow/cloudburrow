@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/networkconnectivity"
 )
@@ -71,6 +72,13 @@ func TestConsoleNCC2400(t *testing.T) {
 	if err != nil || len(d.Sections) != 4 || d.Edit == nil || d.Edit.Label != "Edit hub" {
 		t.Fatalf("hub page: %+v %v", d, err)
 	}
+	// The console draws a listing's name column itself, before its
+	// columns: a column of the same name would be drawn twice and the
+	// cells shifted.
+	for _, sec := range d.Sections {
+		noNameColumn(t, "the hub page's "+sec.Label, sec.Listing)
+	}
+	noNameColumn(t, "hubs", l)
 	ranges := map[string]bool{}
 	for _, r := range d.Sections[2].Listing.Items {
 		ranges[r.Fields["IP range"]] = true
@@ -83,6 +91,7 @@ func TestConsoleNCC2400(t *testing.T) {
 		t.Fatal(err)
 	}
 	sl, _ := spokes.List(ctx, "nccq")
+	noNameColumn(t, "spokes", sl)
 	if len(sl.Items) != 1 || sl.Items[0].Fields["State"] != "Pending review" {
 		t.Fatalf("proposal row: %+v", sl.Items)
 	}
@@ -119,6 +128,7 @@ func TestConsoleNCC2400(t *testing.T) {
 		t.Fatal(err)
 	}
 	rl, _ := ir.List(ctx, "ncch")
+	noNameColumn(t, "internal ranges", rl)
 	if len(rl.Items) != 2 || rl.Items[1].Fields["IP range"] != "10.60.0.0/24" {
 		t.Fatalf("ranges: %+v", rl.Items)
 	}
@@ -141,10 +151,21 @@ func TestConsoleNCC2400(t *testing.T) {
 		t.Fatal(err)
 	}
 	pl, _ := pbr.List(ctx, "ncch")
+	noNameColumn(t, "policy-based routes", pl)
 	if len(pl.Items) != 1 || pl.Items[0].Fields["Applies to"] != "Instances with network tags web" || pl.Items[0].Fields["Warnings"] == "—" {
 		t.Fatalf("pbr rows: %+v", pl.Items)
 	}
 	if err := pbr.Delete(ctx, "ncch", "p1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// noNameColumn fails when a listing's columns repeat its name column.
+func noNameColumn(t *testing.T, what string, l console.Listing) {
+	t.Helper()
+	for _, c := range l.Columns {
+		if c == l.NameColumn || (l.NameColumn == "" && c == "Name") {
+			t.Errorf("%s: the name column %q is among the columns %v", what, c, l.Columns)
+		}
 	}
 }
