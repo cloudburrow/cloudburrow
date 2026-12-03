@@ -11,7 +11,8 @@
       "patches/cloud-spanner-emulator/0002-graph-predicates-and-cheapest-path.patch",
       "patches/cloud-spanner-emulator/0003-graph-regression-tests.patch",
       "patches/cloud-spanner-emulator/0004-graphs-in-named-schemas.patch",
-      "patches/cloud-spanner-emulator/0005-postgresql-roles-and-placements.patch"
+      "patches/cloud-spanner-emulator/0005-postgresql-roles-and-placements.patch",
+      "patches/cloud-spanner-emulator/0006-describe-access-for-fine-grained-access-control.patch"
     ]
   },
   "googlesql": {

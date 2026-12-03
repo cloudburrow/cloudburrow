@@ -2510,6 +2510,7 @@ svg.bq-chart { display: block; border: 1px solid var(--border); border-radius: v
 .spanner-editor-actions { margin: 8px 0; }
 /* Run and its drop-down, one split button as Google's Spanner Studio draws it (#2029) */
 .spanner-run-split { display: inline-flex; align-items: stretch; position: relative; }
+.spanner-current-role { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .spanner-run-split > #spanner-run { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .spanner-run-split .spanner-run-options { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid color-mix(in srgb, var(--surface) 40%, transparent); padding: 0 8px; min-width: 0; }
 /* The query plan visualizer (#2029). */

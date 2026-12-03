@@ -31773,6 +31773,48 @@ function renderSpannerStudio(panel, route, segments, project) {
   let current = 0;
   const save = () => { try { sessionStorage.setItem(key, JSON.stringify(tabs)); } catch { /* per-tab only */ } };
 
+  // The Current role (fine-grained access control, #2343), as Google's
+  // database Overview has it (https://docs.cloud.google.com/spanner/docs/access-with-fgac,
+  // read 2026-12-02): "click the Change database role (pencil) icon
+  // adjacent to the Current role field. In the Change database role
+  // dialog, select another role from the list of available roles. Click
+  // Update. The Current role field shows the new role." Run and Explain
+  // then run as that role, refused what it lacks. Google shows the field
+  // only to a principal without database-level IAM permissions; here,
+  // where the console holds them, it starts on those, and returning to
+  // them is a choice of the dialog.
+  const roleKey = `cb.spanner.studio.role.${project}.${instance}.${database}`;
+  let currentRole = "";
+  try { currentRole = sessionStorage.getItem(roleKey) || ""; } catch { /* per-tab only */ }
+  let knownRoles = [];
+  const IAM_ROLE = "Database-level IAM permissions";
+  const roleValue = el("span", { class: "mono", id: "spanner-current-role", text: currentRole || IAM_ROLE });
+  const changeRole = () => {
+    const { dialog, close } = openModal({ labelledBy: "spanner-role-title" });
+    const select = el("select", { id: "spanner-role-select" },
+      el("option", { value: "", text: IAM_ROLE }),
+      ...knownRoles.map((r) => el("option", { value: r, text: r })));
+    select.value = currentRole;
+    dialog.append(el("form", { class: "modal-body", onsubmit: (e) => {
+      e.preventDefault();
+      currentRole = select.value;
+      try { sessionStorage.setItem(roleKey, currentRole); } catch { /* per-tab only */ }
+      roleValue.textContent = currentRole || IAM_ROLE;
+      close();
+    } },
+      el("h2", { id: "spanner-role-title", text: "Change database role" }),
+      el("label", { for: "spanner-role-select", text: "Database role" }), select,
+      el("p", { class: "form-help", text: "Queries run with the privileges granted to this role. The system role public is every role's." }),
+      el("div", { class: "modal-actions" },
+        el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => close() }),
+        el("button", { type: "submit", class: "primary", id: "spanner-role-update", text: "Update" }))));
+    select.focus();
+  };
+  const roleBar = el("div", { class: "spanner-current-role", id: "spanner-role-bar" },
+    el("span", { text: "Current role: " }), roleValue,
+    el("button", { type: "button", class: "icon-button", id: "spanner-change-role", "aria-label": "Change database role",
+      title: "Change database role", text: "✎", onclick: changeRole }));
+
   const explorer = el("nav", { class: "spanner-explorer", id: "spanner-explorer", "aria-label": "Explorer" },
     el("h3", { text: "Explorer" }), loadingState(3, { what: "explorer" }));
   const strip = el("div", { class: "tab-strip spanner-editor-tabs", role: "tablist", "aria-label": "Editor tabs" });
@@ -31886,7 +31928,7 @@ function renderSpannerStudio(panel, route, segments, project) {
     resultTab = "results"; drawResultTabs();
     setChildren(results, el("p", { class: "unavailable" }, spinner("Running"), " Running…"));
     try {
-      const res = await call("run", { sql, write, mode: runMode === "results" ? "results" : "" });
+      const res = await call("run", { sql, write, mode: runMode === "results" ? "results" : "", role: currentRole });
       if (res.confirm) {
         setBusy(run, false);
         setChildren(results);
@@ -31916,7 +31958,7 @@ function renderSpannerStudio(panel, route, segments, project) {
     if (!sql) return;
     setBusy(button, true);
     try {
-      last.explanation = await call("explain", { sql });
+      last.explanation = await call("explain", { sql, role: currentRole });
       announce("Explanation ready");
     } catch (err) {
       last.explanation = { error: err.message };
@@ -31982,6 +32024,7 @@ function renderSpannerStudio(panel, route, segments, project) {
   const loadExplorer = async () => {
     try {
       const cat = await call("explorer");
+      knownRoles = cat.roles || [];
       // A table's columns and its Indexes and keys (#2342): its primary
       // key (PRIMARY_KEY), its indexes and its foreign keys, each with its
       // key columns.
@@ -32147,6 +32190,7 @@ function renderSpannerStudio(panel, route, segments, project) {
   setChildren(panel, el("div", { class: "spanner-studio" },
     explorer,
     el("div", { class: "spanner-workspace" },
+      roleBar,
       strip,
       editor,
       el("div", { class: "action-bar spanner-editor-actions" }, el("span", { class: "spanner-run-split" }, run, runMenu), explain, saveButton, clear),

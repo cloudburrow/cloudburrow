@@ -30,10 +30,19 @@ import (
 // options the client then prepends (an insecure, unauthenticated dial of
 // that address) are what localOpts passes after them.
 func newConsoleSpannerClient(ctx context.Context, endpoint, database string) (*spanner.Client, error) {
+	return newConsoleSpannerClientAs(ctx, endpoint, database, "")
+}
+
+// newConsoleSpannerClientAs is newConsoleSpannerClient whose sessions
+// carry the database role role (fine-grained access control, #2343): the
+// Current role Spanner Studio runs as, "" for the database-level IAM
+// permissions.
+func newConsoleSpannerClientAs(ctx context.Context, endpoint, database, role string) (*spanner.Client, error) {
 	spannerLocalOnly(endpoint)
 	return localclient.SpannerWithConfig(ctx, database, spanner.ClientConfig{
 		SessionPoolConfig:    spanner.DefaultSessionPoolConfig,
 		DisableNativeMetrics: true,
+		DatabaseRole:         role,
 	}, localOpts(endpoint)...)
 }
 

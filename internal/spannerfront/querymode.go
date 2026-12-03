@@ -77,6 +77,10 @@ func (d cacheData) ExecuteSql(ctx context.Context, req *spannerpb.ExecuteSqlRequ
 // execute answers ExecuteSql once its caller is checked, measuring it
 // for the statistics tables (sysstats2388.go).
 func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest) (*spannerpb.ResultSet, error) {
+	// a session's database role (fgac.go)
+	if err := d.s.authorizeSQL(ctx, req.GetSession(), req.GetSql(), req.GetParams(), req.GetParamTypes()); err != nil {
+		return nil, err
+	}
 	rec := d.s.startQuery(ctx, req)
 	rs, err := d.executeMeasured(ctx, req, rec)
 	if err != nil {
@@ -198,6 +202,10 @@ func (d cacheData) ExecuteStreamingSql(req *spannerpb.ExecuteSqlRequest, stream 
 // executeStreaming answers ExecuteStreamingSql once its caller is checked,
 // measuring it for the statistics tables (sysstats2388.go).
 func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteSqlRequest, send func(*spannerpb.PartialResultSet) error) error {
+	// a session's database role (fgac.go)
+	if err := d.s.authorizeSQL(ctx, req.GetSession(), req.GetSql(), req.GetParams(), req.GetParamTypes()); err != nil {
+		return err
+	}
 	rec := d.s.startQuery(ctx, req)
 	count := &streamCount{}
 	err := d.executeStreamingMeasured(ctx, req, rec, func(m *spannerpb.PartialResultSet) error {

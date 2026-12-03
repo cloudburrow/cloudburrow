@@ -95,6 +95,15 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Spanner fine-grained access control is enforced in both dialects (#2343): a session's database
+  role (the Go client's `DatabaseRole`, go-sql-spanner's `database_role`, gcloud's
+  `--database-role`) is checked on every query, DML statement, read, mutation, batch and partition,
+  with column-level privileges, role inheritance, `public`, invoker's and definer's rights views,
+  change stream read functions, sequences, named schemas, `spanner_sys_reader` and the row-filtered
+  `INFORMATION_SCHEMA` role views; IAM checks `spanner.databases.useRoleBasedAccess` and
+  `spanner.databaseRoles.use` (with conditions on a database role) under `--iam-enforcement=on`;
+  Spanner Studio has Change database role. Needs the patched emulator release
+  `1.5.58-cb.87fe3706d951` (patch 0006).
 - Spanner for PostgreSQL databases: roles (`CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE`) and
   placements (`CREATE PLACEMENT ... WITH (...)`, `DROP PLACEMENT`, `PLACEMENT KEY` columns), on
   the patched emulator release `1.5.58-cb.b9016d8b27b1` (#2343, #2346).

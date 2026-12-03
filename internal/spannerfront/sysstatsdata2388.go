@@ -293,20 +293,20 @@ func (s *Instances) rollback(req *spannerpb.RollbackRequest) {
 
 // --- REST ---------------------------------------------------------------------
 
-// restSessionCall is a REST call on a session whose verb the front
+// restStatsSessionCall is a REST call on a session whose verb the front
 // measures.
-var restSessionCall = regexp.MustCompile(`^/v1/(` + pDB + `/sessions/[^/:]+):(read|streamingRead|commit|beginTransaction|rollback|executeBatchDml)$`)
+var restStatsSessionCall = regexp.MustCompile(`^/v1/(` + pDB + `/sessions/[^/:]+):(read|streamingRead|commit|beginTransaction|rollback|executeBatchDml)$`)
 
 // claimsRESTData says whether r is one of those calls.
 func claimsRESTData(r *http.Request) bool {
-	return r.Method == http.MethodPost && restSessionCall.MatchString(r.URL.Path)
+	return r.Method == http.MethodPost && restStatsSessionCall.MatchString(r.URL.Path)
 }
 
 // serveRESTData answers a REST call claimsRESTData claimed, through the
 // gRPC methods: its body read into the request message, the answer
 // written as JSON (streamingRead's PartialResultSets as a JSON array).
 func (s *Instances) serveRESTData(w http.ResponseWriter, r *http.Request) {
-	m := restSessionCall.FindStringSubmatch(r.URL.Path)
+	m := restStatsSessionCall.FindStringSubmatch(r.URL.Path)
 	b, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err != nil {
 		writeError(w, status.Errorf(codes.InvalidArgument, "Invalid JSON payload received. %v", err))

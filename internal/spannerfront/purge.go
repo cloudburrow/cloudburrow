@@ -57,6 +57,7 @@ func (s *Instances) ResetProject(ctx context.Context, project string) error {
 	frontstate.DropProject(s.dbKeys, project)
 	frontstate.DropProject(s.schedules, project)
 	frontstate.DropProject(s.roleStmts, project)
+	frontstate.DropProject(s.sessionRoles, project)
 	frontstate.DropProject(s.optimizers, project)
 	s.emuOpNames = frontstate.KeepOthers(s.emuOpNames, project)
 	frontstate.DropProject(s.configs, project)

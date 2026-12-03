@@ -48,6 +48,8 @@ var Spanner = &Service{
 	Type: func(resource string) string {
 		parts := strings.Split(resource, "/")
 		switch {
+		case len(parts) == 8 && parts[4] == "databases" && parts[6] == "databaseRoles":
+			return "spanner.googleapis.com/DatabaseRole"
 		case len(parts) == 6 && parts[4] == "databases":
 			return "spanner.googleapis.com/Database"
 		case len(parts) == 6 && parts[4] == "backups":
@@ -68,6 +70,54 @@ var Spanner = &Service{
 	},
 }
 
+// SpannerSessionRole is the database role a session was created with ("" for
+// none), set by the call front from the Spanner front (fine-grained access
+// control, #2343).
+var SpannerSessionRole func(session string) string
+
+// spannerRole is a data call's rule for a session that may have a database
+// role. Google's IAM pages (configure-fgac, access-with-fgac, re-read
+// 2026-12-02): a fine-grained access control user holds Cloud Spanner
+// Fine-grained Access User (spanner.databaseRoles.list,
+// spanner.databases.useRoleBasedAccess) and Cloud Spanner Database Role User
+// on the roles it may use, conditioned on resource.type
+// "spanner.googleapis.com/DatabaseRole" and resource.name; "If an SDK
+// request names a role ... Spanner does not fall back to database-level
+// IAM". So a session with a role is authorized by
+// spanner.databases.useRoleBasedAccess on its database, and its creation
+// also by spanner.databaseRoles.use ("Use a specified database role", the
+// Spanner IAM page) on the role; its privileges are the role's (the Spanner
+// front). UNVERIFIED (re-read 2026-12-02): which permission each data call checks
+// for such a session is not published; this follows from Fine-grained
+// Access User being the only role such a user needs.
+func spannerRole(session string, without Rule) Rule {
+	return func(m protoreflect.Message) []Check {
+		name := String(m, session)
+		if SpannerSessionRole != nil && name != "" {
+			if role := SpannerSessionRole(name); role != "" {
+				return []Check{{"spanner.databases.useRoleBasedAccess", SpannerDatabase(name)}}
+			}
+		}
+		return without(m)
+	}
+}
+
+// spannerCreateSession is a session's creation: with a creator_role,
+// spanner.databases.useRoleBasedAccess on the database and
+// spanner.databaseRoles.use on the role (spannerRole).
+func spannerCreateSession(roleField string) Rule {
+	return func(m protoreflect.Message) []Check {
+		db := String(m, "database")
+		if db == "" {
+			return nil
+		}
+		if role := String(m, roleField); role != "" {
+			return []Check{{"spanner.databases.useRoleBasedAccess", db}, {"spanner.databaseRoles.use", db + "/databaseRoles/" + role}}
+		}
+		return []Check{{"spanner.sessions.create", db}}
+	}
+}
+
 // SpannerDatabase is the database of a session's name.
 func SpannerDatabase(name string) string { return Prefix(name, 3) }
 
@@ -80,22 +130,22 @@ const (
 func spannerMethods() map[string]Rule {
 	db := SpannerDatabase
 	return map[string]Rule{
-		spData + "CreateSession":       On("database", nil, "spanner.sessions.create"),
-		spData + "BatchCreateSessions": On("database", nil, "spanner.sessions.create"),
-		spData + "GetSession":          On("name", nil, "spanner.sessions.get"),
+		spData + "CreateSession":       spannerCreateSession("session.creator_role"),
+		spData + "BatchCreateSessions": spannerCreateSession("session_template.creator_role"),
+		spData + "GetSession":          spannerRole("name", On("name", nil, "spanner.sessions.get")),
 		spData + "ListSessions":        On("database", nil, "spanner.sessions.list"),
-		spData + "DeleteSession":       On("name", nil, "spanner.sessions.delete"),
-		spData + "ExecuteSql":          On("session", db, "spanner.databases.select"),
-		spData + "ExecuteStreamingSql": On("session", db, "spanner.databases.select"),
-		spData + "ExecuteBatchDml":     On("session", db, "spanner.databases.write"),
-		spData + "Read":                On("session", db, "spanner.databases.read"),
-		spData + "StreamingRead":       On("session", db, "spanner.databases.read"),
-		spData + "BeginTransaction":    spannerBegin,
-		spData + "Commit":              On("session", db, "spanner.databases.write"),
-		spData + "Rollback":            On("session", db, "spanner.databases.beginOrRollbackReadWriteTransaction"),
-		spData + "PartitionQuery":      On("session", db, "spanner.databases.partitionQuery"),
-		spData + "PartitionRead":       On("session", db, "spanner.databases.partitionRead"),
-		spData + "BatchWrite":          On("session", db, "spanner.databases.write"),
+		spData + "DeleteSession":       spannerRole("name", On("name", nil, "spanner.sessions.delete")),
+		spData + "ExecuteSql":          spannerRole("session", On("session", db, "spanner.databases.select")),
+		spData + "ExecuteStreamingSql": spannerRole("session", On("session", db, "spanner.databases.select")),
+		spData + "ExecuteBatchDml":     spannerRole("session", On("session", db, "spanner.databases.write")),
+		spData + "Read":                spannerRole("session", On("session", db, "spanner.databases.read")),
+		spData + "StreamingRead":       spannerRole("session", On("session", db, "spanner.databases.read")),
+		spData + "BeginTransaction":    spannerRole("session", spannerBegin),
+		spData + "Commit":              spannerRole("session", On("session", db, "spanner.databases.write")),
+		spData + "Rollback":            spannerRole("session", On("session", db, "spanner.databases.beginOrRollbackReadWriteTransaction")),
+		spData + "PartitionQuery":      spannerRole("session", On("session", db, "spanner.databases.partitionQuery")),
+		spData + "PartitionRead":       spannerRole("session", On("session", db, "spanner.databases.partitionRead")),
+		spData + "BatchWrite":          spannerRole("session", On("session", db, "spanner.databases.write")),
 
 		spDBAdmin + "CreateDatabase":       On("parent", nil, "spanner.databases.create"),
 		spDBAdmin + "GetDatabase":          On("name", nil, "spanner.databases.get"),
