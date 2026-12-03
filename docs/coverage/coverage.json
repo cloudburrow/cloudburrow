@@ -10246,7 +10246,7 @@
         "method": "google.cloud.redis.v1beta1.CloudRedis/CreateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/redisinstancesv1beta1_2433_test.go:145 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
           "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
         ]
       },
@@ -10254,7 +10254,7 @@
         "method": "google.cloud.redis.v1beta1.CloudRedis/DeleteInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/redisinstancesv1beta1_2433_test.go:145 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
           "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
         ]
       },
@@ -10272,7 +10272,7 @@
         "method": "google.cloud.redis.v1beta1.CloudRedis/GetInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/redisinstancesv1beta1_2433_test.go:145 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
           "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
         ]
       },
@@ -10292,7 +10292,7 @@
         "method": "google.cloud.redis.v1beta1.CloudRedis/ListInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/redisinstancesv1beta1_2433_test.go:145 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
           "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
         ]
       },
@@ -10305,7 +10305,7 @@
         "method": "google.cloud.redis.v1beta1.CloudRedis/UpdateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/redisinstancesv1beta1_2433_test.go:145 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
           "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
         ]
       },

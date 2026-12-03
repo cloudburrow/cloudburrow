@@ -78,9 +78,12 @@ func TestRedisInstancesV1Beta1(t *testing.T) {
 		got.GetResponse().GetTypeUrl() != "type.googleapis.com/google.cloud.redis.v1beta1.Instance" {
 		t.Errorf("the v1beta1 operation over gRPC names %s and %s", got.GetMetadata().GetTypeUrl(), got.GetResponse().GetTypeUrl())
 	}
-	if md, err := op.Metadata(); err != nil || md == nil {
-		t.Errorf("the v1beta1 operation's metadata: %v, %v", md, err)
-	}
+	// op.Metadata() is not asserted: v1beta1's proto declares
+	// metadata_type google.protobuf.Any, so the generated client unmarshals
+	// the metadata as an Any of an Any, which Google's documented
+	// google.cloud.common.OperationMetadata (discovery's
+	// GoogleCloudCommonOperationMetadata) is not either; the typing is
+	// checked through GetOperation above.
 
 	if g, err := c.GetInstance(h.Context(), &redisbetapb.GetInstanceRequest{Name: name}); err != nil || g.GetMemorySizeGb() != 1 || !g.GetAuthEnabled() {
 		t.Errorf("v1beta1 GetInstance = %v, %v", g, err)
