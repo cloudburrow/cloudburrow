@@ -107,13 +107,30 @@ Round 5 sources (#2366, names read 2026-12-02 from Google's resource name format
 
 Every one of them is in `listAssets`, `searchAllResources`, `queryAssets`, export, feeds and history, with its IAM policy where the product has one.
 
+Round 6 sources (#2366, names read 2026-12-02 from Google's resource name format page):
+
+| Product | Asset types |
+|---|---|
+| Spanner | `InstanceConfig` (the project's own, user-managed configurations only), `InstancePartition` |
+| Cloud SQL | `Backup` (a project-level backup, `//cloudsql.googleapis.com/projects/PROJECT_ID/backups/B`) |
+| Document AI | `Processor`, `ProcessorVersion` (by project number) |
+| Vertex AI Workbench | `notebooks.googleapis.com/Instance` |
+| Cloud Build | `Build` (by project number; every location's, from `projects/P/builds`) |
+| Storage Transfer Service | `TransferJob` (`projects/PROJECT_NUMBER/transferJobs/J`; a deleted job is left out) |
+| Eventarc | `GoogleChannelConfig` (a location's, once it has been set) |
+| Network Security | `AddressGroup` of an organization (`organizations/O/locations/L/addressGroups/N`), an asset of the organization |
+| GKE Hub | `Membership` (a cluster registered to the fleet), `Feature` |
+| Network Connectivity | `Hub`, `Spoke`, `InternalRange`, `PolicyBasedRoute`: their methods answer 501, so the source lists nothing until they are served |
+
+Google keeps Cloud Build's `Build` out of the search APIs, and so does CloudBurrow.
+
 Dataform has no list method for folders or team folders, so their source reads a location's team folders with `teamFolders:search` and its folders through `:queryUserRootContents`, each team folder's `:queryContents` and each folder's `:queryFolderContents`, at any depth. Bigtable's instances and clusters are paged by page token alone (their list methods have no page size), and Dataproc's collections are listed region by region (Dataproc has no `-` region).
 
 Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`); its `ResourceRecordSet` is `projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE` and its `ResponsePolicy` `projects/NUMBER/locations/global/responsePolicies/NAME`, with rules under it (UNVERIFIED, re-read 2026-12-02: Google's page lists these types without their name formats). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
 
 Google's supported asset types page keeps some types out of some APIs, and so does CloudBurrow:
 - `Lien`: not in `listAssets`, export (`exportAssets`, `queryAssets`) or feeds. `batchGetAssetsHistory` and the console's change history still have it.
-- `TagBinding` and Managed Kafka's `ConnectCluster`: not in `searchAllResources` or `searchAllIamPolicies`.
+- `TagBinding`, Managed Kafka's `ConnectCluster` and Cloud Build's `Build`: not in `searchAllResources` or `searchAllIamPolicies`.
 
 Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Vertex AI types whose products CloudBurrow does not serve (feature stores, Tensorboard, specialist pools, deployment resource pools, reasoning engines, tuning jobs) and Developer Connect's `InsightsConfig` (UNIMPLEMENTED) have sources that list nothing, as nothing can make one; Vertex AI's `DataLabelingJob` is FAILED_PRECONDITION, as Google has shut data labeling down.
 

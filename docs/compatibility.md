@@ -3323,7 +3323,14 @@ the Data Transfer Service's `TransferConfig`, API Keys' `Key`, Service Usage's `
 services), Cloud Monitoring's `NotificationChannel`, `Snooze`, `UptimeCheckConfig` and `Dashboard`,
 Cloud Build's `WorkerPool`, `Connection` and `Repository`, Cloud Run's `WorkerPool`, Eventarc's
 `MessageBus`, `Pipeline`, `Enrollment`, `GoogleApiSource` and `ChannelConnection`, and Artifact
-Registry's `Rule`, `MavenArtifact`, `NpmPackage` and `PythonPackage`.
+Registry's `Rule`, `MavenArtifact`, `NpmPackage` and `PythonPackage`. Round 6 (#2366) sources, named
+the same way (read 2026-12-02): Spanner's own `InstanceConfig`s and its `InstancePartition`s, Cloud
+SQL's project-level `Backup`, Document AI's `Processor` and `ProcessorVersion`, Vertex AI Workbench's
+`notebooks.googleapis.com/Instance`, Cloud Build's `Build` (kept out of search, as Google's page
+notes), Storage Transfer's `TransferJob`, Eventarc's `GoogleChannelConfig`, an organization's
+Network Security `AddressGroup`, and GKE Hub's `Membership` and `Feature`; Network Connectivity's
+`Hub`, `Spoke`, `InternalRange` and `PolicyBasedRoute` have a source that lists nothing while their
+methods answer 501.
 
 Kubernetes objects (#2395): each running Kubernetes Engine cluster's Kubernetes objects under
 Google's Kubernetes asset types (`k8s.io/Namespace`, `Node`, `Pod`, `Service`, `Secret` and the
@@ -3377,10 +3384,24 @@ enrollments and Google API sources; Artifact Registry's rules: each listed, sear
 on create, update and delete and in the history), `TestGcloudAsset2366Round5` (`gcloud asset list`,
 `search-all-resources` and `get-history` over a certificate map, a notification channel and an API
 key), `TestTerraformCloudAsset2366Round5` (the same three applied by Terraform and found by
+`google_cloud_asset_search_all_resources`), `TestCloudAsset2366Round6` (round 6, with each
+product's official Go client: Document AI's processors and processor versions, Workbench's
+instances, Cloud Build's builds, Storage Transfer's jobs, Eventarc's Google channel configuration,
+an organization's address groups, an authorization policy on a global external Application Load
+Balancer's forwarding rule, and GKE Hub's memberships, of a cluster registered to the fleet, and
+features: each listed, searched (builds not), queried, fed on update and delete and in the
+history), `TestGcloudAsset2366Round6` (`gcloud asset list` and `search-all-resources` over a
+transfer job, a channel configuration and a build), `TestTerraformCloudAsset2366Round6` (a channel
+configuration and a transfer job applied by Terraform and found by
 `google_cloud_asset_search_all_resources`),
+`TestCloudAsset2366Packages` (Artifact Registry's `MavenArtifact`, `NpmPackage` and `PythonPackage`,
+each uploaded by its format's own client, `mvn deploy:deploy-file`, `npm publish` and `twine
+upload`, run in a package tools container sealed as the compat tools container is, then listed,
+searched, queried and fed on delete),
 `TestCloudAsset2366ShardSources` now also with Backup and DR's management servers, plans, plan
 revisions, associations, data sources, data source references and backups over a Cloud SQL
-instance, Bigtable's instances, clusters, tables, app profiles and backups and Filestore's instances
+instance and that instance's project-level Cloud SQL `Backup` (round 6), Spanner's own instance
+configurations and instance partitions (round 6), Bigtable's instances, clusters, tables, app profiles and backups and Filestore's instances
 and backups (and in the served shard), `TestAlloyDBAssetInventory2366` (AlloyDB's clusters,
 instances and backups, Database Migration's connection profiles), `TestMemorystoreAssetInventory2366`
 (Memorystore for Valkey's instances) and `TestDataprocAssetInventory` (Dataproc's autoscaling

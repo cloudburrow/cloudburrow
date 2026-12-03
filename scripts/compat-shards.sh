@@ -437,7 +437,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
 # the longest times of that run and 46831933133, add to 6,730 s, 612 s a
 # part at 11; at 16 none plans over 441 s.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:22 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -492,6 +492,13 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # Build's pools and 2nd-gen connections and Cloud Run's worker pools; and
 # BigQuery sharing's and the Data Transfer Service's in
 # TestCloudAsset2366BigQuerySources, as ANALYTICSHUB and DATATRANSFER.
+# Round 6's (TestCloudAsset2366Round6 and its gcloud and Terraform tests):
+# Document AI and Workbench on RUN_LOCALAI, Cloud Build's builds, Storage
+# Transfer's jobs (as STORAGE_TRANSFER), Eventarc's Google channel
+# configuration, an organization's address groups, an authorization
+# policy on a forwarding rule, and GKE Hub's memberships and features; and
+# Artifact Registry's Maven, npm and Python packages, uploaded by mvn, npm
+# and twine in the package tools' container (TestCloudAsset2366Packages).
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
@@ -523,7 +530,8 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
   CloudRunResolvesPrivateZones2350 CloudAsset2361ComputeRelationships
   CloudAsset2395KubernetesExportAndFeeds CloudAsset2366Round5 GcloudAsset2366Round5
-  TerraformCloudAsset2366Round5"
+  TerraformCloudAsset2366Round5 CloudAsset2366Round6 GcloudAsset2366Round6
+  TerraformCloudAsset2366Round6 CloudAsset2366Packages"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
@@ -1081,7 +1089,7 @@ compat_shard() {
         # The run shard's instance again, for COMPAT_CROSSSERVICE_TESTS only, with
         # the plain names of the services they read: COMPAT_RUN keeps every
         # other suite those names would select to its own shard.
-        TEST_VARS+=,STORAGE,STORAGE_BATCH,STORAGE_INSIGHTS,PUBSUB,BIGQUERY,FIRESTORE,SERVICEUSAGE,KMS,LOGGING,RESOURCEMANAGER,MONITORING,COMPUTE,ANALYTICSHUB,DATATRANSFER
+        TEST_VARS+=,STORAGE,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,PUBSUB,BIGQUERY,FIRESTORE,SERVICEUSAGE,KMS,LOGGING,RESOURCEMANAGER,MONITORING,COMPUTE,ANALYTICSHUB,DATATRANSFER
         COMPAT_RUN=$COMPAT_CROSSSERVICE_TESTS
       else
         COMPAT_SKIP=$COMPAT_CROSSSERVICE_TESTS

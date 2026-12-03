@@ -81,8 +81,11 @@ var inheritedProxies []string
 type toolsStack struct {
 	image, network, relay, container string
 	dir, logDir                      string
-	mux                              net.Listener
-	token                            string
+	// pkg is the package tools' container (pkgtools_test.go), "" until a
+	// test asks for npm, Maven or twine.
+	pkg   string
+	mux   net.Listener
+	token string
 
 	mu       sync.Mutex
 	escapes  []string     // from the mux itself
@@ -395,8 +398,33 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 	}
 
 	container := "cb-tools-" + suffix
-	args = []string{"run", "-d", "--platform", "linux/amd64", "--name", container, "--label", "cloudburrow.compat=tools", "--label", pidLabel,
-		"--network", network, "--cap-add", "NET_ADMIN", "-e", "CB_TOOLS_TOKEN=" + s.token,
+	if err := s.runToolContainer(ctx, container, image, mounts); err != nil {
+		return nil, err
+	}
+	s.container = container
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		if _, err := os.Stat(filepath.Join(s.logDir, "ready")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			logs, _ := exec.Command("docker", "logs", container).CombinedOutput()
+			return nil, fmt.Errorf("the tools container did not come up:\n%s", logs)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	setupLogf("the tools container %s up in %s", container, setupSince(began))
+	ok = true
+	return s, nil
+}
+
+// runToolContainer starts a container of image on the stack's internal
+// network, as init.sh seals it: the tools container, and the package
+// tools' beside it (pkgtools_test.go), whose EGRESS lines go to the same
+// log.
+func (s *toolsStack) runToolContainer(ctx context.Context, container, image string, mounts []string) error {
+	args := []string{"run", "-d", "--platform", "linux/amd64", "--name", container, "--label", "cloudburrow.compat=tools", "--label", pidLabel,
+		"--network", s.network, "--cap-add", "NET_ADMIN", "-e", "CB_TOOLS_TOKEN=" + s.token,
 		"-e", fmt.Sprintf("CB_TOOLS_UID=%d", os.Getuid()), "-e", fmt.Sprintf("CB_TOOLS_GID=%d", os.Getgid()),
 		"-v", s.dir + ":/cbtools:ro", "-v", s.logDir + ":/cblog"}
 	tmp := []string{filepath.Clean(os.TempDir())}
@@ -419,23 +447,9 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 	}
 	args = append(args, "--entrypoint", "bash", image, "/cbtools/init.sh")
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("start the tools container: %v\n%s", err, b)
+		return fmt.Errorf("start the tools container %s: %v\n%s", container, err, b)
 	}
-	s.container = container
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		if _, err := os.Stat(filepath.Join(s.logDir, "ready")); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			logs, _ := exec.Command("docker", "logs", container).CombinedOutput()
-			return nil, fmt.Errorf("the tools container did not come up:\n%s", logs)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	setupLogf("the tools container %s up in %s", container, setupSince(began))
-	ok = true
-	return s, nil
+	return nil
 }
 
 // pidLabel names the test process that made a container or network, so a
@@ -834,7 +848,7 @@ func (a execAddr) String() string  { return string(a) }
 // stop removes the containers and the network, by the names this run gave
 // them.
 func (s *toolsStack) stop() {
-	for _, c := range []string{s.container, s.relay} {
+	for _, c := range []string{s.pkg, s.container, s.relay} {
 		if c != "" {
 			_ = exec.Command("docker", "rm", "-f", "-v", c).Run()
 		}
