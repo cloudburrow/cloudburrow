@@ -28,7 +28,15 @@ func TestGoBGPOutputParsed(t *testing.T) {
 		len(rs[0].ASPath) != 1 || rs[0].ASPath[0] != 65001 {
 		t.Fatalf("routes: %+v", rs)
 	}
-	if rs := parseRoutes(`{"10.0.0.0/8":[{"attrs":[{"type":3,"nexthop":"10.1.1.1"}]}]}`); rs[0].MED != -1 {
+	if rs[0].Origin != 2 {
+		t.Fatalf("origin: %+v", rs)
+	}
+	// Communities (type 8), as gobgp v3 prints them (#2383, round 4).
+	if rs := parseRoutes(`{"10.9.0.0/16":[{"attrs":[{"type":1,"value":0},{"type":8,"communities":[4259840100]},{"type":3,"nexthop":"10.1.1.1"}]}]}`); rs[0].Origin != 0 ||
+		len(rs[0].Communities) != 1 || rs[0].Communities[0] != 65000<<16|100 {
+		t.Fatalf("communities: %+v", rs)
+	}
+	if rs := parseRoutes(`{"10.0.0.0/8":[{"attrs":[{"type":3,"nexthop":"10.1.1.1"}]}]}`); rs[0].MED != -1 || rs[0].Origin != -1 {
 		t.Fatalf("no MED: %+v", rs)
 	}
 	if !md5Failed(`{"Err":"protocol not available","Key":"172.29.77.11","Topic":"Peer","level":"warning","msg":"failed to set md5"}`, "172.29.77.11") {

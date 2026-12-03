@@ -141,6 +141,18 @@ type OnPremAttachmentSpec struct {
 	LocalASN   uint32 `json:"localAsn,omitempty"`
 	// Routes are static routes through the attachment.
 	Routes []string `json:"routes,omitempty"`
+	// MTU is the router's interface MTU on the attachment (#2383, round
+	// 4): the attachment's mtu (1440, 1460, 1500 or 8896) as its owner
+	// sets it on the router; 1440, the attachment's default, when unset.
+	MTU int `json:"mtu,omitempty"`
+}
+
+// linkMTU is the MTU of the router's side of the attachment.
+func (a OnPremAttachmentSpec) linkMTU() int {
+	if a.MTU == 0 {
+		return 1440
+	}
+	return a.MTU
 }
 
 var (
@@ -291,6 +303,9 @@ func (sp *OnPremSiteSpec) validate() error {
 		atts[a.Attachment] = true
 		if a.VLAN < 2 || a.VLAN > 4093 {
 			return fmt.Errorf("attachments[%d].vlan %d: the attachment's VLAN ID, 2 to 4093", i, a.VLAN)
+		}
+		if a.MTU != 0 && a.MTU != 1440 && a.MTU != 1460 && a.MTU != 1500 && a.MTU != 8896 {
+			return fmt.Errorf("attachments[%d].mtu %d: the attachment's MTU, 1440, 1460, 1500 or 8896", i, a.MTU)
 		}
 		in, err := netip.ParsePrefix(a.InsideIP)
 		if err != nil || !in.Addr().Is4() || !in.Addr().IsLinkLocalUnicast() {
@@ -706,7 +721,7 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 	for i, a := range sp.Attachments {
 		local, _, _ := strings.Cut(a.InsideIP, "/")
 		cfg.Tunnels = append(cfg.Tunnels, ipsec.TunnelConfig{Name: a.Name, LocalID: local, RemoteID: a.CloudRouterIP,
-			PSK: compute.AttachmentLinkKey(a.Attachment, a.VLAN), Device: attachmentDevice(i), MTU: 1400})
+			PSK: compute.AttachmentLinkKey(a.Attachment, a.VLAN), Device: attachmentDevice(i), MTU: a.linkMTU()})
 	}
 	vpn, _ := json.MarshalIndent(cfg, "", "  ")
 	var bgp strings.Builder
@@ -761,7 +776,7 @@ i=0
 while read -r name ip; do
   [ -n "$name" ] || continue
   ip netns add "$name"
-  ip link add "h$i" type veth peer name eth0 netns "$name"
+  ip link add "h$i" mtu 9000 type veth peer name eth0 mtu 9000 netns "$name"
   ip link set "h$i" master lan0 up
   ip -n "$name" link set lo up
   ip -n "$name" addr add "$ip/$len" dev eth0

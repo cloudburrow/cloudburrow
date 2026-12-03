@@ -437,7 +437,7 @@ var Methods = []Method{
 	{"compute.routers.getRouterStatus", true},
 	{"compute.routers.insert", true},
 	{"compute.routers.list", true},
-	{"compute.routers.listBgpRoutes", false},
+	{"compute.routers.listBgpRoutes", true},
 	{"compute.routers.listNamedSets", true},
 	{"compute.routers.listRoutePolicies", true},
 	{"compute.routers.patch", true},

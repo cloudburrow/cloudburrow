@@ -422,6 +422,13 @@ func (b *routerSpeakers) speak(ctx context.Context, pod string, sp compute.BGPSp
 			return compute.BGPState{}, fmt.Errorf("read what %s advertised: %w", n.Address, err)
 		}
 		ns[i].Learned = parseRoutes(adj)
+		// What the session sends the peer, after the export policy
+		// (listBgpRoutes' ADVERTISED routes, #2383 round 4).
+		out, err := b.gobgp(ctx, pod, "neighbor", n.Address, "adj-out", "-a", "ipv4", "-j")
+		if err != nil {
+			return compute.BGPState{}, fmt.Errorf("read what %s is advertised: %w", n.Address, err)
+		}
+		ns[i].Advertised = parseRoutes(out)
 	}
 	return compute.BGPState{Neighbors: ns}, nil
 }
@@ -441,10 +448,12 @@ func md5Failed(logs, address string) bool {
 type gobgpPath struct {
 	Neighbor string `json:"neighbor-ip"`
 	Attrs    []struct {
-		Type    int    `json:"type"`
-		NextHop string `json:"nexthop"`
-		Metric  *int64 `json:"metric"`
-		ASPaths []struct {
+		Type        int      `json:"type"`
+		Value       *int     `json:"value"`
+		NextHop     string   `json:"nexthop"`
+		Metric      *int64   `json:"metric"`
+		Communities []uint32 `json:"communities"`
+		ASPaths     []struct {
 			ASNs []uint32 `json:"asns"`
 		} `json:"as_paths"`
 	} `json:"attrs"`
@@ -473,9 +482,13 @@ func parseRoutes(adjJSON string) []compute.BGPRoute {
 	var out []compute.BGPRoute
 	for p, paths := range rib {
 		for _, x := range paths {
-			r := compute.BGPRoute{Prefix: p, MED: -1}
+			r := compute.BGPRoute{Prefix: p, MED: -1, Origin: -1}
 			for _, a := range x.Attrs {
 				switch a.Type {
+				case 1:
+					if a.Value != nil {
+						r.Origin = *a.Value
+					}
 				case 2:
 					for _, seg := range a.ASPaths {
 						r.ASPath = append(r.ASPath, seg.ASNs...)
@@ -486,6 +499,8 @@ func parseRoutes(adjJSON string) []compute.BGPRoute {
 					if a.Metric != nil {
 						r.MED = *a.Metric
 					}
+				case 8:
+					r.Communities = append(r.Communities, a.Communities...)
 				}
 			}
 			out = append(out, r)

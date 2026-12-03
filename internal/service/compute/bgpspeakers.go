@@ -92,6 +92,10 @@ type BGPRoute struct {
 	// MED is the multi-exit discriminator, -1 when the peer sent none.
 	MED    int64
 	ASPath []uint32
+	// Origin is the ORIGIN attribute (0 IGP, 1 EGP, 2 INCOMPLETE), -1
+	// when absent; Communities the COMMUNITIES attribute's values.
+	Origin      int
+	Communities []uint32
 }
 
 // BGPNeighbor is one session as gobgpd reports it.
@@ -101,6 +105,9 @@ type BGPNeighbor struct {
 	State   int
 	Up      time.Time // when the session came up, if Established
 	Learned []BGPRoute
+	// Advertised are the routes the session sends the peer (its
+	// Adj-RIB-Out, after the export policy).
+	Advertised []BGPRoute
 	// MD5Failed is a session gobgpd could not set its MD5 key on: the
 	// kernel has no TCP MD5 signatures (Docker Desktop's has none).
 	MD5Failed bool
@@ -474,20 +481,25 @@ func speakerNFT(peerPods []string) string {
 	return b.String()
 }
 
-// peerStatusLocked fills ps, a getRouterStatus bgpPeerStatus, from the
-// session of r's peer m, and reports whether one is known.
-func (s *Server) peerStatusLocked(rel string, r obj, m map[string]any, ps obj) bool {
+// peerSpeakerKey is the key of the speaker holding router rel's (r's)
+// session with peer m: the interface's, or the endpoint's of the Cloud
+// VPN tunnel (#2383) or VLAN attachment (#2383, round 3) it links.
+func peerSpeakerKey(rel string, r obj, m map[string]any) string {
 	key := rel + "/" + str(m, "interfaceName")
 	for _, e := range sliceOf(r["interfaces"]) {
 		if i := objOf(e); str(i, "name") == str(m, "interfaceName") && str(i, "linkedVpnTunnel") != "" {
-			// A Cloud VPN tunnel's endpoint speaks for it (#2383).
 			key = str(i, "linkedVpnTunnel")
 		} else if str(i, "name") == str(m, "interfaceName") && str(i, "linkedInterconnectAttachment") != "" {
-			// A VLAN attachment's endpoint (#2383, round 3).
 			key = str(i, "linkedInterconnectAttachment")
 		}
 	}
-	n, ok := s.bgpNeighborLocked(key, str(m, "peerIpAddress"))
+	return key
+}
+
+// peerStatusLocked fills ps, a getRouterStatus bgpPeerStatus, from the
+// session of r's peer m, and reports whether one is known.
+func (s *Server) peerStatusLocked(rel string, r obj, m map[string]any, ps obj) bool {
+	n, ok := s.bgpNeighborLocked(peerSpeakerKey(rel, r, m), str(m, "peerIpAddress"))
 	if !ok {
 		return false
 	}
