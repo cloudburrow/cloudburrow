@@ -91,7 +91,7 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 			t.Errorf(".github/actions/alloydb-images does not contain %q", want)
 		}
 	}
-	if !regexp.MustCompile(`(?s)download-artifact@[^\n]*\n\s+with:\n\s+pattern: alloydb-images-\*\n`).MatchString(load) {
+	if !strings.Contains(load, `run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" 'alloydb-images-*'`) {
 		t.Error(".github/actions/load-alloydb-images does not download every alloydb-images-* artifact")
 	}
 	lm := regexp.MustCompile(`for major in ([0-9 ]+); do`).FindStringSubmatch(load)

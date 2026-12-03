@@ -188,7 +188,8 @@ not fit is split:
   in a cgroup of their own whose sockets iptables lets reach only the loopback and the private
   ranges, every DNS query and every other connection logged by the sink and refused. Any such
   attempt fails the step, after the binary's own result; the cage's lines ("gocage: ...") are on
-  stderr. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
+  stderr. Each attempt is also printed as the sink logs it ("gocage: HH:MM:SS seen: EGRESS ..."),
+  so the test running then can be read off the log: the verdict at the end has no times. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
   `remote-compute-shard.sh` its walk-through browser tests through `$GOCAGE`. The go command the
   tests run inside fetches modules through the cage's GOPROXY relay. Putting the block up and
   taking it down takes about a second a run. The storage shard alone sets
@@ -299,9 +300,10 @@ not fit is split:
     still stop it and check the stop. Each count keeps
     the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
     is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
-    moment the part's tools, images and models are in place (`PART_DEADLINE`, set by "Start the
-    part's clock"), and never more than 13.5 minutes from the job's first step (`JOB_DEADLINE`), so
-    a slow download takes nothing from the tests and the job still ends inside 15.
+    moment the part's tools, images and models are in place and its kind nodes' egress block is up
+    (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13.5 minutes from the
+    job's first step (`JOB_DEADLINE`), so a slow download or the block's start takes nothing from
+    the tests and the job still ends inside 15.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).

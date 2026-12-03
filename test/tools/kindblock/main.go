@@ -399,7 +399,9 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 // ImagePullBackOff until then, and the kubelet's next try finds the image.
 func (n *node_) importWorkloads(ctx context.Context) {
 	l := &images.Loader{Runner: prefetch.ExecRunner{}}
-	n.importGKEImages(ctx, l)
+	if strings.Contains(n.kind, "-gke-") {
+		n.importGroup(ctx, l, "gke")
+	}
 	for _, ref := range sampleimage.Workloads {
 		archive := n.w.cached[prefetch.CanonicalName(ref)].archive()
 		if archive == "" {
@@ -441,16 +443,28 @@ func (n *node_) importCached(ctx context.Context, l *images.Loader, c cached, ar
 	return nil
 }
 
-// importGKEImages imports the gke on-demand group (components.GKENodeImages:
-// kubeadm's kube-proxy, CoreDNS and pause of each served Kubernetes
-// version, and the tests' agnhost) into a Kubernetes Engine cluster's node
-// as it is blocked, fetching the run's artifact first: the upgrade gives
-// its health check Job a minute, which an import on the pull's first
-// refusal would spend part of, and a new pool node's kube-proxy would back
-// off. An image the node's own node image holds by its tag (its version's
+// importGroup imports an on-demand group's images into the node, once a
+// node, fetching the run's artifact first. A Kubernetes Engine cluster's
+// node gets the gke group (components.GKENodeImages: kubeadm's kube-proxy,
+// CoreDNS and pause of each served Kubernetes version, and the tests'
+// agnhost) as it is blocked: the upgrade gives its health check Job a
+// minute, which an import on the pull's first refusal would spend part of,
+// and a new pool node's kube-proxy would back off. Any other group is
+// imported whole on the first pull of one of its images (followPulls): a
+// test that runs one Cloud SQL version runs the others, and each image
+// imported only on its own refused pull costs the kubelet's 10 s back-off
+// (PR #2456's run 47207823942, sqlreplicas 5: 22 s a version against
+// main's 12 s). An image the node holds by its tag (a GKE node's own
 // kube-proxy and CoreDNS) is left as it is.
-func (n *node_) importGKEImages(ctx context.Context, l *images.Loader) {
-	if !strings.Contains(n.kind, "-gke-") {
+func (n *node_) importGroup(ctx context.Context, l *images.Loader, group string) {
+	n.groupsMu.Lock()
+	if n.groups == nil {
+		n.groups = map[string]bool{}
+	}
+	done := n.groups[group]
+	n.groups[group] = true
+	n.groupsMu.Unlock()
+	if done {
 		return
 	}
 	have := map[string]bool{}
@@ -459,15 +473,15 @@ func (n *node_) importGKEImages(ctx context.Context, l *images.Loader) {
 			have[ref] = true
 		}
 	}
-	for _, ref := range sampleimage.OnDemandGroups()["gke"] {
+	for _, ref := range sampleimage.OnDemandGroups()[group] {
 		c := n.w.cached[prefetch.CanonicalName(ref)]
 		if have[prefetch.CanonicalName(ref)] || (c.tag != "" && have[c.tag]) {
 			continue
 		}
 		archive := c.archive()
 		if archive == "" && n.w.fetcher != nil {
-			if err := n.w.fetcher.fetch(ctx, "gke"); err != nil {
-				n.w.logf("ERROR node %s: the run's node-images-gke artifact: %v", n.name, err)
+			if err := n.w.fetcher.fetch(ctx, group); err != nil {
+				n.w.logf("ERROR node %s: the run's node-images-%s artifact: %v", n.name, group, err)
 				return
 			}
 			archive = c.archive()
@@ -774,6 +788,9 @@ func (n *node_) followPulls(ctx context.Context) {
 				return
 			}
 			n.w.logf("imported %s into node %s on its pull (from %s)", c.ref, n.name, archive)
+			if group != "" {
+				n.importGroup(ctx, l, group)
+			}
 		}()
 	}
 	_ = cmd.Wait()
@@ -815,6 +832,9 @@ type node_ struct {
 	attached map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
 	gen      string            // this application's log file suffix
 	refused  int               // the filter table's refusals counted so far
+
+	groupsMu sync.Mutex
+	groups   map[string]bool // the on-demand groups importGroup has imported
 }
 
 // exec runs a shell script on the node. Its error names the node and the
@@ -1062,10 +1082,10 @@ func (n *node_) rules(ctx context.Context) error {
 	script := "set -e\n" + docRangesScript + strings.Join(n.ruleLines(), "\n") + "\n" + hooks + `
 if [ -e /proc/net/if_inet6 ]; then
   ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
-  ip6tables -A CBKBF6 -o lo -j ACCEPT
-  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j ACCEPT
-  ip6tables -A CBKBF6 -d fe80::/10 -j ACCEPT
-  ip6tables -A CBKBF6 -d ff00::/8 -j ACCEPT
+  ip6tables -A CBKBF6 -o lo -j RETURN
+  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j RETURN
+  ip6tables -A CBKBF6 -d fe80::/10 -j RETURN
+  ip6tables -A CBKBF6 -d ff00::/8 -j RETURN
   ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
   ip6tables -A CBKBF6 -j REJECT
   for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
@@ -1146,8 +1166,15 @@ func (n *node_) ruleLines() []string {
 
 	add("iptables -N CBKBF 2>/dev/null || iptables -F CBKBF")
 	add("iptables -A CBKBF -d 127.0.0.11/32 -m mark ! --mark %s -j REJECT", m)
-	add("iptables -A CBKBF -o lo -j ACCEPT")
-	add("iptables -A CBKBF -m conntrack --ctdir REPLY -j ACCEPT")
+	// What the block lets by goes on (RETURN) to the rest of FORWARD and
+	// OUTPUT, as without it: ACCEPT here ended those chains before
+	// kube-proxy's, whose REJECT refuses a connection to a Service with no
+	// ready endpoint. Let by, the SYN left unrouted and the client timed out
+	// instead of being refused and retrying (PR #2456's run 47207823942,
+	// sql 15: Database Migration Service's first query through a new SSH
+	// tunnel's Service, "timeout expired").
+	add("iptables -A CBKBF -o lo -j RETURN")
+	add("iptables -A CBKBF -m conntrack --ctdir REPLY -j RETURN")
 	reject := func(dst string) {
 		d := ""
 		if dst != "" {
@@ -1159,12 +1186,12 @@ func (n *node_) ruleLines() []string {
 	reject(metadataIP + "/32")
 	if dn := n.dockerNet(); dn != "" {
 		for _, h := range n.hosts {
-			add("iptables -A CBKBF -d %s/32 -j ACCEPT", h)
+			add("iptables -A CBKBF -d %s/32 -j RETURN", h)
 		}
 		reject(dn)
 	}
 	for _, a := range n.allowed() {
-		add("iptables -A CBKBF -d %s -j ACCEPT", a)
+		add("iptables -A CBKBF -d %s -j RETURN", a)
 	}
 	// Not refused here, at the filter hook's priority, where the VPC
 	// firewall's chain may come after: docRangesScript refuses them after
@@ -1344,7 +1371,8 @@ func inAny(p netip.Prefix, cidrs []string) bool {
 
 // followAttached lets the node reach each bridge network a test connects
 // it to after its block went up (attachedSubnets), through that network's
-// interface alone: the filter chain accepts the subnet out of the
+// interface alone: the filter chain lets the subnet by (RETURN, as the
+// other allowed ranges, so the node's own filters still judge it) out of the
 // interface that holds it, so once the network is disconnected the
 // address routes out of eth0 again and is refused, and the rules are then
 // removed. They are inserted first in the nat and filter chains, never by
@@ -1383,7 +1411,7 @@ func (n *node_) followAttached(ctx context.Context) {
 		if want[c] == dev {
 			continue
 		}
-		_, _ = n.exec(ctx, `iptables -t nat -D CBKB -d "$1" -j RETURN; iptables -D CBKBF -d "$1" -o "$2" -j ACCEPT; true`, c, dev)
+		_, _ = n.exec(ctx, `iptables -t nat -D CBKB -d "$1" -j RETURN; iptables -D CBKBF -d "$1" -o "$2" -j RETURN; true`, c, dev)
 		delete(n.attached, c)
 		n.w.logf("node %s: bridge network %s (%s) detached", n.name, c, dev)
 	}
@@ -1391,7 +1419,7 @@ func (n *node_) followAttached(ctx context.Context) {
 		if _, ok := n.attached[c]; ok {
 			continue
 		}
-		if o, err := n.exec(ctx, `iptables -I CBKBF 1 -d "$1" -o "$2" -j ACCEPT && iptables -t nat -I CBKB 1 -d "$1" -j RETURN`, c, dev); err != nil {
+		if o, err := n.exec(ctx, `iptables -I CBKBF 1 -d "$1" -o "$2" -j RETURN && iptables -t nat -I CBKB 1 -d "$1" -j RETURN`, c, dev); err != nil {
 			n.w.logf("ERROR node %s: let it reach its attached bridge network %s: %v %s", n.name, c, err, o)
 			continue
 		}

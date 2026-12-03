@@ -183,3 +183,61 @@ func TestRegionalFieldsAsTheProviderReadsThem1578(t *testing.T) {
 		t.Errorf("natIps = %v; want the address's full URL", ips)
 	}
 }
+
+// TestRouterNatAddressDeleteKeepsTheFirstIP1578: hashicorp/google's
+// google_compute_router_nat_address destroy patches the router with the
+// NAT's natIps cut to the first (natIps[:1]), in the order the resource
+// sent them. The address it drops is RESERVED and deletable once that
+// patch's operation is DONE; the one it keeps stays IN_USE, and deleting
+// it is refused, until the NAT itself is removed.
+func TestRouterNatAddressDeleteKeepsTheFirstIP1578(t *testing.T) {
+	s, _ := newTestServer(t, Options{})
+	const project, region = "natips-p", "europe-west1"
+	r := "regions/" + region + "/"
+	call := func(method, path string, body obj) (obj, error) {
+		return s.Call(method, project, path, nil, jsonBody(body))
+	}
+	must := func(method, path string, body obj) obj {
+		t.Helper()
+		o, err := call(method, path, body)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return o
+	}
+	for _, order := range [][2]string{{"a2", "a1"}, {"a1", "a2"}} {
+		kept, dropped := order[0], order[1]
+		must("POST", r+"addresses", obj{"name": "a1"})
+		must("POST", r+"addresses", obj{"name": "a2"})
+		nat := obj{"name": "nat", "natIpAllocateOption": "MANUAL_ONLY",
+			"natIps":                        []any{r + "addresses/" + kept, r + "addresses/" + dropped},
+			"sourceSubnetworkIpRangesToNat": "ALL_SUBNETWORKS_ALL_IP_RANGES"}
+		must("POST", r+"routers", obj{"name": "rt", "network": "global/networks/default", "nats": []any{nat}})
+		for _, a := range []string{"a1", "a2"} {
+			if ao := must("GET", r+"addresses/"+a, nil); ao["status"] != "IN_USE" || len(sliceOf(ao["users"])) != 1 {
+				t.Fatalf("%s = %v; want IN_USE by the router", a, ao)
+			}
+		}
+
+		// The NAT address resource's destroy.
+		got := must("GET", r+"routers/rt", nil)
+		n := objOf(sliceOf(got["nats"])[0])
+		n["natIps"] = sliceOf(n["natIps"])[:1]
+		if op := must("PATCH", r+"routers/rt", obj{"nats": []any{n}, "fingerprint": got["fingerprint"]}); op["status"] != "DONE" {
+			t.Fatalf("patch operation = %v; want DONE", op)
+		}
+		if ao := must("GET", r+"addresses/"+dropped, nil); ao["status"] != "RESERVED" || ao["users"] != nil {
+			t.Errorf("%s after the patch = %v; want RESERVED, no users", dropped, ao)
+		}
+		if _, err := call("DELETE", r+"addresses/"+kept, nil); err == nil || !strings.Contains(err.Error(), "resourceInUseByAnotherResource") && !strings.Contains(err.Error(), "already being used by") {
+			t.Errorf("deleting %s, still the NAT's: %v; want resourceInUseByAnotherResource", kept, err)
+		}
+		must("DELETE", r+"addresses/"+dropped, nil)
+
+		// The NAT's destroy.
+		got = must("GET", r+"routers/rt", nil)
+		must("PATCH", r+"routers/rt", obj{"nats": []any{}, "fingerprint": got["fingerprint"]})
+		must("DELETE", r+"addresses/"+kept, nil)
+		must("DELETE", r+"routers/rt", nil)
+	}
+}

@@ -335,13 +335,16 @@ func (c *cage) run(args []string) (int, error) {
 		_ = cmd.Wait()
 		return 0, fmt.Errorf("move the command into its cgroup: %v", err)
 	}
+	stopWatch := watchLog(c.logPath, os.Stderr)
 	rc := status(cmd.Wait())
 	if rc == 125 {
 		// inside's own failure: the block was not proven, nothing ran.
+		stopWatch()
 		return 125, nil
 	}
 	// The sink logs an attempt as it sees it; a moment for the last one.
 	time.Sleep(time.Second)
+	stopWatch()
 	data, err := os.ReadFile(c.logPath)
 	if err != nil {
 		return 0, err
@@ -373,6 +376,65 @@ func (c *cage) run(args []string) (int, error) {
 	logf("no connection attempt off the machine (the control was counted, %d the probe's)", len(v.expected))
 	return rc, nil
 }
+
+// watchLog prints each attempt the sink logs as it comes, with the time,
+// so the log of the run shows which test made it: the verdict at the end
+// tallies them without times (PR #2456's run 47207823942, storage 5: two
+// lookups of the runner's own name, which none of the part's tests could
+// be told apart by). The control connection is left out; at most
+// watchLogMax lines are printed. stop reads what is left and returns.
+func watchLog(path string, w io.Writer) (stop func()) {
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		var off int64
+		var partial string
+		printed := 0
+		read := func() {
+			f, err := os.Open(path)
+			if err != nil {
+				return
+			}
+			defer f.Close()
+			if _, err := f.Seek(off, io.SeekStart); err != nil {
+				return
+			}
+			b, _ := io.ReadAll(f)
+			off += int64(len(b))
+			lines := strings.Split(partial+string(b), "\n")
+			partial = lines[len(lines)-1]
+			for _, l := range lines[:len(lines)-1] {
+				if !strings.HasPrefix(l, "EGRESS ") || l == control {
+					continue
+				}
+				if printed++; printed <= watchLogMax {
+					fmt.Fprintf(w, "gocage: %s seen: %s\n", time.Now().UTC().Format("15:04:05"), l)
+				} else if printed == watchLogMax+1 {
+					fmt.Fprintf(w, "gocage: %s more attempts; the verdict counts them all\n", time.Now().UTC().Format("15:04:05"))
+				}
+			}
+		}
+		t := time.NewTicker(500 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				read()
+				return
+			case <-t.C:
+				read()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-finished
+	}
+}
+
+// watchLogMax is how many attempts watchLog prints.
+const watchLogMax = 50
 
 // verdict is what a cage's log says.
 type verdict struct {

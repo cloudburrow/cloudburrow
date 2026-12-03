@@ -333,6 +333,17 @@ func TestCompatPartsFetchArtifactsInRanges(t *testing.T) {
 	if strings.Contains(steps, "actions/download-artifact@") {
 		t.Error("a compat part's step uses actions/download-artifact: use .github/scripts/fetch-artifact.sh")
 	}
+	// The local actions the parts use download through it too (run
+	// 47207823942: load-alloydb-images' single stream took 3 minutes).
+	for _, m := range regexp.MustCompile(`uses: \./(\.github/actions/[a-z0-9-]+)`).FindAllStringSubmatch(steps, -1) {
+		b, err := os.ReadFile(filepath.Join(repoRoot(t), m[1], "action.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "actions/download-artifact@") {
+			t.Errorf("%s, which the compat parts use, uses actions/download-artifact: use .github/scripts/fetch-artifact.sh", m[1])
+		}
+	}
 	if !strings.Contains(steps, `FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv`) || !strings.Contains(steps, "JOB_START=") {
 		t.Error("the compat parts do not note the job's start and fetch-artifact.sh's log")
 	}
@@ -341,6 +352,35 @@ func TestCompatPartsFetchArtifactsInRanges(t *testing.T) {
 	restore := strings.Index(steps, "- name: Restore the shard's instance images")
 	if check < 0 || suite < 0 || restore < 0 || !(restore < check && check < suite) {
 		t.Error("the compat parts do not check the time setup left after the downloads and before the suite")
+	}
+	// The part's clock starts once setup is done, the kind nodes' block
+	// included (run 47207823942: started before the instance images'
+	// restore and the block, it lost gkeupgrade 1/6 57 s of its tests).
+	clock := strings.Index(steps, "- name: Start the part's clock")
+	block := strings.Index(steps, "- name: Block the instance's kind nodes' egress")
+	if clock < 0 || block < 0 || !(restore < clock && block < clock && clock < check) {
+		t.Error("the compat parts start the part's clock before their setup (the instance images, the kind nodes' block) is done")
+	}
+}
+
+// TestCompatPartsBuildTheToolsImageCompatTestUses: the suite step builds
+// the tools image while the instance starts, under the tag compat.test's
+// toolsImage looks for (the first 6 bytes of the Dockerfile's SHA-256), so
+// compat.test finds it rather than build it again on the part's time.
+func TestCompatPartsBuildTheToolsImageCompatTestUses(t *testing.T) {
+	ci := readWorkflow(t, "ci.yml")
+	if !strings.Contains(ci, "tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)") {
+		t.Error("ci.yml's suite step does not build the tools image under toolsImage's tag")
+	}
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), "test", "compat", "toolscontainer_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	for _, want := range []string{`const toolsImageName = "cloudburrow-compat-tools"`, `for _, f := range []string{"Dockerfile"} {`, `fmt.Sprintf("%s:%x", toolsImageName, h.Sum(nil)[:6])`} {
+		if !strings.Contains(src, want) {
+			t.Errorf("toolsImage no longer tags the image as ci.yml does: %q is gone", want)
+		}
 	}
 }
 
