@@ -20,7 +20,8 @@ import (
 // viewing-router-details and nat/docs/set-up-manage-network-address-translation
 // (read 2026-11-22) describe them.
 
-const routerNote = "A BGP session comes up over a Cloud VPN tunnel to another network of this instance, or with a router appliance VM; one over a VLAN attachment or to a peer outside this machine stays Down. " +
+const routerNote = "A BGP session comes up over a Cloud VPN tunnel to another network of this instance, or with a router appliance VM, " +
+	"and over a VLAN attachment or a VPN tunnel to an on-premises site (Management tools > On-premises sites) that ends them; one to any other peer outside this machine stays Down. " +
 	"A Cloud NAT gateway is what gives a VM without an external IP its internet egress, as on Google."
 
 // --- Cloud Routers ------------------------------------------------------------
@@ -202,7 +203,28 @@ func routerFields(networks []string, cur map[string]any) []console.Field {
 		{Name: "description", Label: "Description", Type: "text"},
 		netField,
 		computeRegionField("region"),
+		encryptedRouterField(),
 	}, tail...)
+}
+
+// encryptedRouterField is Create a router's option that makes it an
+// encrypted Cloud Router (encryptedInterconnectRouter, #2450): one only
+// for the encrypted VLAN attachments of HA VPN over Cloud Interconnect,
+// fixed once the router is made. The label is UNVERIFIED (2026-12-03:
+// network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect
+// could not be read).
+func encryptedRouterField() console.Field {
+	return console.Field{Name: "encryptedInterconnectRouter", Label: "Only use this Cloud Router for Cloud Interconnect with encryption", Type: "checkbox",
+		Default: "false", Help: "For HA VPN over Cloud Interconnect: the router of the encrypted VLAN attachments, which advertises only the HA VPN gateways' IPsec ranges. It cannot be changed later, and carries no VPN tunnels."}
+}
+
+// encryptedText is a router's or an attachment's encryption, as its
+// details read it.
+func encryptedText(on bool) string {
+	if on {
+		return "Yes"
+	}
+	return "No"
 }
 
 func hasString(l []string, v string) bool {
@@ -263,6 +285,9 @@ func (p computeRoutersProvider) Create(ctx context.Context, project string, valu
 	body := map[string]any{"name": name, "network": "global/networks/" + strings.TrimSpace(values["network"]), "bgp": bgp}
 	if d := strings.TrimSpace(values["description"]); d != "" {
 		body["description"] = d
+	}
+	if values["encryptedInterconnectRouter"] == "true" {
+		body["encryptedInterconnectRouter"] = true
 	}
 	region := vpcOr(values["region"], "us-central1")
 	if _, err := p.call("POST", project, "regions/"+region+"/routers", nil, body); err != nil {
@@ -334,7 +359,7 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 	// with one, the section lists them (#2412: it hid them before).
 	noSessions := ""
 	if sessions.Total == 0 {
-		noSessions = "Add a BGP session from its VPN tunnel's page (Configure BGP session); a Partner VLAN attachment's is made by its provider, and a router appliance session (an interface on a subnetwork and a VM as peer) through the API."
+		noSessions = "Add a BGP session from its VPN tunnel's or Dedicated VLAN attachment's page (Configure BGP session); a Partner VLAN attachment's is made by its provider, and a router appliance session (an interface on a subnetwork and a VM as peer) through the API."
 	}
 	nats := console.Listing{Columns: natColumns(), Noun: "Cloud NAT gateways"}
 	for _, n := range vmMaps(r, "nats") {
@@ -364,6 +389,7 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 		{Label: "BGP peer keepalive interval", Value: vpcDash(vpcStr(bgp, "keepaliveInterval")) + " seconds"},
 		{Label: "BGP identifier", Value: vpcDash(vpcStr(bgp, "identifierRange"))},
 		{Label: "Advertised routes", Value: advertisedText(bgp)},
+		{Label: "Cloud Interconnect with encryption", Value: encryptedText(r["encryptedInterconnectRouter"] == true)},
 	}
 	if bgp == nil {
 		props[5].Value = "—"
