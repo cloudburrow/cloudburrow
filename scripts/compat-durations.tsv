@@ -252,6 +252,7 @@
 # #2365 round 6 (2026-12-03, a Mac): TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365 46 s; it carries about 2.5 times that. Re-time it from the first run.
 # #2427 (2026-12-03, a Mac): TestGKELoadBalancerFollowUps2427 51 s; it carries about 2.5 times that. Re-time it from the first run.
 # #2438 (2026-12-03, a Mac): TestGKELoadBalancerFollowUps2427 56 s with #2438's affinity and appProtocol updates (145), TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365 45 s (120 kept); a delete refused for an auto-upgrade waits for it. Re-time them from the first run.
+# #2442 (2026-12-03, a Mac): TestGKEServiceEventOrderAndL4LBConfig2442 44 s (110); TestGKELoadBalancerFollowUps2427 58 s and TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365 269 s, of which most waited for an auto-upgrade before its delete (both rows kept). Re-time them from the first run.
 # #2426 (2026-12-03, a Mac): TestGKEDualStackLoadBalancerServices2426 38 s (a 1.36 dual-stack cluster, two Services); it carries about 2.5 times that (100). Re-time it from the first run.
 # #2481 (2026-12-03, a Mac, the VM image loaded): TestGcloudContainerDualStackIPv6FromAVM2481 146 s (gcloud's dual-stack cluster, a dual-stack VM), TestTerraformContainerDualStackService2481 91 s; each carries about 2.5 times that (365, 230). Re-time them from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
@@ -1270,6 +1271,7 @@ gke	c	TestGKEInternalServiceFromAnotherCluster2365	115
 gke	c	TestGcloudContainerMixedProtocolService2365	130
 gke	c	TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365	120
 gke	c	TestGKELoadBalancerFollowUps2427	145
+gke	c	TestGKEServiceEventOrderAndL4LBConfig2442	110
 gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230
