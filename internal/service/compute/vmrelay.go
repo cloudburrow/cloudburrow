@@ -396,8 +396,22 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 		}
 	}
 	fw := s.egressFirewallLocked(inst, self, h.Src, h.Dst, h.Proto())
+	// Firewall policy rules that target an internal Application Load
+	// Balancer's or internal proxy Network Load Balancer's forwarding rule
+	// (#2359, fwpolicylb.go), once the client's egress allows it.
+	var lb fpLBDecision
+	if fr, ok := s.res[rule]; ok && fw.allow && !h.UDP && str(fr, "loadBalancingScheme") == "INTERNAL_MANAGED" && src == h.Src {
+		lb = s.fpLBDecideLocked(fr, inst, self, h.Src, h.Dst)
+	} else {
+		lb.allow = true
+	}
 	s.mu.Unlock()
 	s.writeFirewallLog(fw.log)
+	s.writeFirewallLog(lb.log)
+	if !lb.allow {
+		return netip.AddrPort{}, nil, fmt.Errorf("the rule of priority %v of firewall policy %s denies %s %s to load balancer %s",
+			lb.rule["priority"], fpLabel(lb.policy), self.name, h.Proto(), h.Dst)
+	}
 	if !fw.allow && fw.policy != nil {
 		return netip.AddrPort{}, nil, fmt.Errorf("the rule of priority %v of firewall policy %s denies %s %s to %s",
 			fw.rule["priority"], fpLabel(fw.policy), self.name, h.Proto(), h.Dst)

@@ -341,7 +341,7 @@ func gkeLogged(stages []fwStage) []fwStage {
 			out[i].rules = make([]fpResolved, len(st.rules))
 			for j, r := range st.rules {
 				if r.o["enableLogging"] == true && r.action != "goto_next" {
-					r.logSet = fpLogSet(st.policy, r.prio)
+					r.gkeLogSet = fpLogSet(st.policy, r.prio)
 				}
 				out[i].rules[j] = r
 			}
@@ -380,7 +380,7 @@ func gkeLogSetsNFT(b *strings.Builder, stages ...[]fwStage) {
 				decl(r.logSet, r.deny)
 			}
 			for _, r := range st.rules {
-				decl(r.logSet, r.action == "deny")
+				decl(r.gkeLogSet, r.action == "deny")
 			}
 		}
 	}

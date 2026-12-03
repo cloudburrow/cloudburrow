@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 )
 
 // Firewall policies (#2359): hierarchical firewall policies
@@ -163,6 +165,16 @@ func (s *Server) DoOrg(method string, parts []string, query map[string][]string,
 // CallOrg is DoOrg as the console makes it: path after
 // /compute/v1/locations/global/, the result rendered with relative links.
 func (s *Server) CallOrg(method, path string, query map[string][]string, body obj) (obj, error) {
+	if body != nil {
+		// As the wire has it ([]any, float64), whatever Go types the caller
+		// built it with.
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, invalid("%v", err)
+		}
+		body = obj{}
+		_ = json.Unmarshal(raw, &body)
+	}
 	out, err := s.DoOrg(method, strings.Split(strings.Trim(path, "/"), "/"), query, body)
 	if err != nil || out == nil {
 		return out, err
@@ -246,8 +258,12 @@ func (s *Server) firewallPolicies(c call, l fpLoc, p []string) (obj, error) {
 	}
 	rel := l.coll() + "/" + p[0]
 	o, ok := s.res[rel]
-	if n >= 2 && (p[1] == "getIamPolicy" || p[1] == "setIamPolicy" || p[1] == "testIamPermissions") {
-		return nil, unimplemented("%s on a firewall policy: firewall policies keep no allow policy of their own here; the project's or organization's applies (#2359)", p[1])
+	if n == 2 && iamVerbs[p[1]] {
+		// A hierarchical policy's own allow policy (firewallPolicies.
+		// getIamPolicy, setIamPolicy, testIamPermissions), kept as a
+		// network policy's is (iam.go); with IAM enforcement on it applies
+		// beside the policy's folder's and organization's.
+		return s.iamCall(call{method: c.method, query: c.query, body: c.body, parts: p[1:]}, rel)
 	}
 	if n >= 2 && strings.Contains(p[1], "PacketMirroringRule") {
 		return nil, unimplemented("%s: packet mirroring rules need Network Security Integration's mirroring endpoints, which are not served (#2359)", p[1])
@@ -421,8 +437,12 @@ func (s *Server) insertFirewallPolicy(c call, l fpLoc) (obj, error) {
 		}
 		rules = fpMergeRules(user, rules)
 	}
-	o["rules"] = rules
-	fpTally(o)
+	if err := s.fpCheckPolicyCountLocked(l, o); err != nil {
+		return nil, err
+	}
+	if err := s.fpSetRulesLocked(l, o, rules); err != nil {
+		return nil, err
+	}
 	s.res[rel] = norm(o)
 	return s.fpDone(l, "insert", s.res[rel])
 }
@@ -590,16 +610,18 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 	if action == "goto_next" && b["enableLogging"] == true {
 		return nil, invalid("Can't specify enable_logging on a goto_next rule.")
 	}
-	switch t := str(b, "targetType"); t {
+	targetType := str(b, "targetType")
+	switch targetType {
 	case "", "INSTANCES":
+		targetType = "INSTANCES"
 	case "INTERNAL_MANAGED_LB":
-		return nil, unimplemented("targetType INTERNAL_MANAGED_LB: firewall policy rules for internal Application Load Balancers' forwarding rules are not enforced here (#2359)")
+		if l.kind == fpOrg {
+			return nil, invalid("Invalid value for field 'rule.targetType': 'INTERNAL_MANAGED_LB'. Only a global or regional network firewall policy's rules can target load balancers.")
+		}
 	default:
-		return nil, invalid("Invalid value for field 'rule.targetType': '%s'. Must be one of [INSTANCES, INTERNAL_MANAGED_LB].", t)
+		return nil, invalid("Invalid value for field 'rule.targetType': '%s'. Must be one of [INSTANCES, INTERNAL_MANAGED_LB].", targetType)
 	}
-	if len(listOf(b["targetForwardingRules"])) > 0 {
-		return nil, unimplemented("targetForwardingRules: firewall policy rules for internal Application Load Balancers' forwarding rules are not enforced here (#2359)")
-	}
+	lbTarget := targetType == "INTERNAL_MANAGED_LB"
 	m := objOf(b["match"])
 	if m == nil {
 		return nil, required("rule.match")
@@ -618,8 +640,8 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 	}
 	// Fields one direction only takes (gcloud's rules create, the
 	// rule-details page's source and destination tables).
-	ingressOnly := []string{"srcAddressGroups", "srcFqdns", "srcRegionCodes", "srcThreatIntelligences", "srcSecureTags", "srcNetworkType", "srcNetworkContext", "srcNetworks"}
-	egressOnly := []string{"destAddressGroups", "destFqdns", "destRegionCodes", "destThreatIntelligences", "destNetworkType", "destNetworkContext"}
+	ingressOnly := []string{"srcAddressGroups", "srcFqdns", "srcRegionCodes", "srcThreatIntelligences", "srcSecureTags", "srcNetworkScope", "srcNetworkType", "srcNetworkContext", "srcNetworks"}
+	egressOnly := []string{"destAddressGroups", "destFqdns", "destRegionCodes", "destThreatIntelligences", "destNetworkScope", "destNetworkType", "destNetworkContext"}
 	set := func(k string) bool {
 		switch v := m[k].(type) {
 		case []any:
@@ -653,12 +675,44 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 			return nil, unimplemented("match.%s: Google Threat Intelligence's lists are Google's feeds, which have no local equivalent (#2359)", k)
 		}
 	}
-	for _, k := range []string{"srcNetworkType", "srcNetworkContext", "srcNetworks", "destNetworkType", "destNetworkContext", "srcNetworkScope", "destNetworkScope"} {
-		if set(k) {
-			return nil, unimplemented("match.%s: network contexts are not enforced here (#2359)", k)
+	mo := obj{"layer4Configs": l4out}
+	// Network contexts (firewall/docs/understand-network-contexts):
+	// srcNetworkScope (the beta API's name, gcloud's deprecated
+	// --src-network-scope), srcNetworkType and srcNetworkContext name the
+	// same context, and so do the dest ones; each given is kept as given.
+	srcCtx, err := fpContextOf(m, "src", fpSrcContexts)
+	if err != nil {
+		return nil, err
+	}
+	dstCtx, err := fpContextOf(m, "dest", fpDestContexts)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range []string{"srcNetworkScope", "srcNetworkType", "srcNetworkContext", "destNetworkScope", "destNetworkType", "destNetworkContext"} {
+		if v := str(m, k); v != "" {
+			mo[k] = v
 		}
 	}
-	mo := obj{"layer4Configs": l4out}
+	nets := strsAny(m["srcNetworks"])
+	switch {
+	case srcCtx == "VPC_NETWORKS" && len(nets) == 0:
+		return nil, invalid("Invalid value for field 'rule.match.srcNetworks': ''. The source network list must contain at least one VPC network when the source network context is VPC_NETWORKS.")
+	case srcCtx != "VPC_NETWORKS" && len(nets) > 0:
+		return nil, invalid("Invalid value for field 'rule.match.srcNetworks': '%s'. Source networks can be set only when the source network context is VPC_NETWORKS.", nets[0])
+	case len(nets) > fpMaxSrcNetworks:
+		return nil, invalid("Invalid value for field 'rule.match.srcNetworks': the rule names %d networks; at most %d are allowed.", len(nets), fpMaxSrcNetworks)
+	}
+	for i, n := range nets {
+		if rel := fpTargetRel(n); !fpNetworkRE.MatchString(rel) {
+			return nil, invalid("Invalid value for field 'rule.match.srcNetworks[%d]': '%s'. Must be a VPC network's full or partial URL.", i, n)
+		}
+	}
+	if len(nets) > 0 {
+		mo["srcNetworks"] = anyList(nets)
+	}
+	if lbTarget && srcCtx != "" && srcCtx != "VPC_NETWORKS" && srcCtx != "INTRA_VPC" {
+		return nil, invalid("Invalid value for field 'rule.match.srcNetworkContext': '%s'. A rule whose target type is INTERNAL_MANAGED_LB takes only the VPC_NETWORKS and INTRA_VPC network contexts.", srcCtx)
+	}
 	for _, k := range []string{"srcIpRanges", "destIpRanges"} {
 		rs := strsAny(m[k])
 		if len(rs) > fpMaxRanges {
@@ -708,11 +762,46 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 	if len(srcTags) > 0 {
 		mo["srcSecureTags"] = srcTags
 	}
-	if dir == "INGRESS" && mo["srcIpRanges"] == nil && mo["srcAddressGroups"] == nil && mo["srcSecureTags"] == nil {
+	otherSrc := mo["srcIpRanges"] != nil || mo["srcAddressGroups"] != nil || mo["srcSecureTags"] != nil
+	switch {
+	case srcCtx == "INTERNET" && mo["srcSecureTags"] != nil:
+		return nil, invalid("Invalid value for field 'rule.match.srcSecureTags': the internet network context cannot be used with source secure tags.")
+	case (srcCtx == "VPC_NETWORKS" || srcCtx == "INTRA_VPC") && !otherSrc:
+		return nil, invalid("Must specify at least one source other than the network context on Firewall policy rule with the source network context %s.", srcCtx)
+	}
+	// An INTERNET or NON_INTERNET context is a source (or destination) on
+	// its own.
+	if dir == "INGRESS" && !otherSrc && srcCtx == "" {
 		return nil, invalid("Must specify at least one source on Firewall policy rule.")
 	}
-	if dir == "EGRESS" && mo["destIpRanges"] == nil && mo["destAddressGroups"] == nil {
+	if dir == "EGRESS" && mo["destIpRanges"] == nil && mo["destAddressGroups"] == nil && dstCtx == "" {
 		return nil, invalid("Must specify at least one destination on Firewall policy rule.")
+	}
+	if lbTarget {
+		// Firewall policy rules for internal Application Load Balancers
+		// and internal proxy Network Load Balancers
+		// (firewall-policies-rule-details, "Targets"): ingress, TCP with no
+		// ports, no destination, no other targets, and organization
+		// secure tags only.
+		if dir != "INGRESS" {
+			return nil, invalid("Invalid value for field 'rule.direction': '%s'. A rule whose target type is INTERNAL_MANAGED_LB must be an ingress rule.", dir)
+		}
+		if mo["destIpRanges"] != nil {
+			return nil, invalid("Invalid value for field 'rule.match.destIpRanges': a rule whose target type is INTERNAL_MANAGED_LB takes no destination: the load balancer's forwarding rule is its destination.")
+		}
+		for i, e := range l4out {
+			if p := str(objOf(e), "ipProtocol"); (p != "tcp" && p != "6") || objOf(e)["ports"] != nil {
+				return nil, invalid("Invalid value for field 'rule.match.layer4Configs[%d]': a rule whose target type is INTERNAL_MANAGED_LB takes only the TCP protocol, with no ports.", i)
+			}
+		}
+		if len(listOf(b["targetSecureTags"])) > 0 || len(listOf(b["targetServiceAccounts"])) > 0 {
+			return nil, invalid("Invalid value for field 'rule.targetType': 'INTERNAL_MANAGED_LB'. A rule that targets load balancers takes no target secure tags or service accounts.")
+		}
+		for i, t := range srcTags {
+			if network, _, _ := s.opts.FirewallTag(str(objOf(t), "name")); network != "" {
+				return nil, invalid("Invalid value for field 'rule.match.srcSecureTags[%d].name': '%s'. A rule whose target type is INTERNAL_MANAGED_LB takes only tags whose key's purpose data is organization=auto.", i, str(objOf(t), "name"))
+			}
+		}
 	}
 	r := obj{"kind": "compute#firewallPolicyRule", "priority": pv, "action": action, "direction": dir, "match": mo,
 		"enableLogging": b["enableLogging"] == true, "disabled": b["disabled"] == true, "description": str(b, "description")}
@@ -720,7 +809,22 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 		r["ruleName"] = n
 	}
 	if l.kind != fpOrg {
-		r["targetType"] = "INSTANCES"
+		r["targetType"] = targetType
+	}
+	frs := strsAny(b["targetForwardingRules"])
+	if len(frs) > 0 && !lbTarget {
+		return nil, invalid("Invalid value for field 'rule.targetForwardingRules': '%s'. Target forwarding rules can be set only when the target type is INTERNAL_MANAGED_LB.", frs[0])
+	}
+	if len(frs) > 0 {
+		ids, err := s.fpForwardingRulesLocked(l, frs)
+		if err != nil {
+			return nil, err
+		}
+		r["targetForwardingRules"] = anyList(frs)
+		// A rule is bound to its forwarding rules by ID: one deleted and
+		// made again by the same name is not its target until the rule
+		// is updated (firewall-policies-rule-details).
+		r["_targetForwardingRuleIds"] = anyList(ids)
 	}
 	if tr := strsAny(b["targetResources"]); len(tr) > 0 {
 		if l.kind != fpOrg {
@@ -750,8 +854,81 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 	if len(tgtTags) > 0 {
 		r["targetSecureTags"] = tgtTags
 	}
-	r["ruleTupleCount"] = float64(fpRuleTuples(r))
+	r["ruleTupleCount"] = float64(s.fpRuleTuples(r))
 	return r, nil
+}
+
+// The network contexts each direction takes (understand-network-contexts).
+var (
+	fpSrcContexts  = []string{"INTERNET", "NON_INTERNET", "VPC_NETWORKS", "INTRA_VPC"}
+	fpDestContexts = []string{"INTERNET", "NON_INTERNET"}
+)
+
+// fpMaxSrcNetworks is the most VPC networks a source network list holds
+// ("You can add a maximum of 250 VPC networks to the source network
+// list", understand-network-contexts, read 2026-12-02).
+const fpMaxSrcNetworks = 250
+
+var fpNetworkRE = regexp.MustCompile(`^projects/[^/]+/global/networks/[^/]+$`)
+
+// fpContextOf is a matcher's network context of side (src or dest): its
+// NetworkScope, NetworkType or NetworkContext, which must agree; "" for
+// none (UNSPECIFIED, or unset).
+func fpContextOf(m obj, side string, allowed []string) (string, error) {
+	out, from := "", ""
+	for _, k := range []string{side + "NetworkScope", side + "NetworkType", side + "NetworkContext"} {
+		v := str(m, k)
+		if v == "" || v == "UNSPECIFIED" {
+			continue
+		}
+		if !hasStr(allowed, v) {
+			return "", invalid("Invalid value for field 'rule.match.%s': '%s'. Must be one of [%s].", k, v, strings.Join(allowed, ", "))
+		}
+		if out != "" && v != out {
+			return "", invalid("Invalid value for field 'rule.match.%s': '%s'. It names another network context than %s ('%s').", k, v, from, out)
+		}
+		out, from = v, k
+	}
+	return out, nil
+}
+
+// fpNetworkContext is a stored rule's network context of side.
+func fpNetworkContext(r obj, side string) string {
+	m := objOf(r["match"])
+	for _, k := range []string{side + "NetworkContext", side + "NetworkType", side + "NetworkScope"} {
+		if v := str(m, k); v != "" && v != "UNSPECIFIED" {
+			return v
+		}
+	}
+	return ""
+}
+
+// fpForwardingRulesLocked checks a rule's targetForwardingRules: each an
+// internal Application Load Balancer's or internal proxy Network Load
+// Balancer's forwarding rule (loadBalancingScheme INTERNAL_MANAGED), a
+// regional policy's of its own region; the forwarding rules' IDs.
+func (s *Server) fpForwardingRulesLocked(l fpLoc, frs []string) ([]string, error) {
+	var ids []string
+	for i, f := range frs {
+		rel := Rel(f, l.project)
+		p := strings.Split(rel, "/")
+		ok := (len(p) == 5 && p[2] == "global" && p[3] == "forwardingRules") || (len(p) == 6 && p[2] == "regions" && p[4] == "forwardingRules")
+		if !ok {
+			return nil, invalid("Invalid value for field 'rule.targetForwardingRules[%d]': '%s'. Must be projects/PROJECT/regions/REGION/forwardingRules/NAME or projects/PROJECT/global/forwardingRules/NAME.", i, f)
+		}
+		if l.kind == fpRegion && (len(p) != 6 || p[3] != l.region) {
+			return nil, invalid("Invalid value for field 'rule.targetForwardingRules[%d]': '%s'. A regional firewall policy's rule must reference a forwarding rule in the policy's region, %s.", i, f, l.region)
+		}
+		o, exists := s.res[rel]
+		if !exists {
+			return nil, notFound(rel)
+		}
+		if str(o, "loadBalancingScheme") != "INTERNAL_MANAGED" {
+			return nil, invalid("Invalid value for field 'rule.targetForwardingRules[%d]': '%s'. The forwarding rule is not an internal Application Load Balancer's or internal proxy Network Load Balancer's (loadBalancingScheme INTERNAL_MANAGED).", i, f)
+		}
+		ids = append(ids, fmt.Sprint(o["id"]))
+	}
+	return ids, nil
 }
 
 // checkL4Config checks a layer4Configs entry: a protocol name or number,
@@ -830,18 +1007,193 @@ func (s *Server) fpSecureTags(l fpLoc, field string, v any) ([]any, error) {
 }
 
 // fpRuleTuples is a rule's attribute count (firewall/docs/quotas,
-// "Computation of rule attribute count"): one for each protocol, port
-// range, IP range and source secure tag, and one for each address group
-// (Google counts a group's capacity, which address groups do not report
-// to Compute here).
-func fpRuleTuples(r obj) int {
+// "Computation of rule attribute count", re-read 2026-12-02): one for each
+// protocol, port range, IP range and source secure tag, and for source or
+// destination address groups the "Sum of capacities of each address
+// group" (one for a group whose capacity is not known).
+func (s *Server) fpRuleTuples(r obj) int {
 	m := objOf(r["match"])
 	n := 0
 	for _, e := range listOf(m["layer4Configs"]) {
 		n += 1 + len(listOf(objOf(e)["ports"]))
 	}
-	for _, k := range []string{"srcIpRanges", "destIpRanges", "srcSecureTags", "srcAddressGroups", "destAddressGroups"} {
+	for _, k := range []string{"srcIpRanges", "destIpRanges", "srcSecureTags"} {
 		n += len(listOf(m[k]))
+	}
+	caps, _ := s.opts.NetSec.(FirewallAddressGroupCapacities)
+	for _, k := range []string{"srcAddressGroups", "destAddressGroups"} {
+		for _, g := range strsAny(m[k]) {
+			c := 0
+			if caps != nil {
+				c, _ = caps.FirewallAddressGroupCapacity(g)
+			}
+			if c < 1 {
+				c = 1
+			}
+			n += c
+		}
+	}
+	return n
+}
+
+// FirewallAddressGroupCapacities is the Network Security API's address
+// groups' capacities, which count in a firewall policy rule's attribute
+// count (#2359).
+type FirewallAddressGroupCapacities interface {
+	// FirewallAddressGroupCapacity is the capacity of the address group
+	// name, and false when there is no such group.
+	FirewallAddressGroupCapacity(name string) (int, bool)
+}
+
+// Firewall policy quotas (firewall/docs/quotas, re-read 2026-12-02): the
+// page names them (the rule attributes of each kind of policy, the global
+// and regional network firewall policies of a project, the unassociated
+// hierarchical policies of an organization) and says their values are in
+// the Cloud Quotas page; it documents no default, so the defaults here are
+// CloudBurrow's (UNVERIFIED, re-read 2026-12-02: no Google page gives a
+// number), and a Cloud Quotas preference (quotalimit) changes them. An
+// exceeded quota is 413 with reason quotaExceeded, as the page says API
+// requests answer ("413 Request Entity Too Large"); the message is in
+// Compute's quota form (UNVERIFIED, re-read 2026-12-02: no page quotes
+// one).
+const (
+	fpQuotaService = "compute.googleapis.com"
+
+	FPQuotaOrgRuleAttributes       = "RULE-ATTRIBUTES-PER-HIERARCHICAL-FIREWALL-POLICY-per-organization"
+	FPQuotaGlobalRuleAttributes    = "RULE-ATTRIBUTES-PER-GLOBAL-NETWORK-FIREWALL-POLICY-per-project"
+	FPQuotaRegionRuleAttributes    = "RULE-ATTRIBUTES-PER-REGIONAL-NETWORK-FIREWALL-POLICY-per-project-region"
+	FPQuotaGlobalPolicies          = "NETWORK-FIREWALL-POLICIES-per-project"
+	FPQuotaRegionPolicies          = "REGIONAL-NETWORK-FIREWALL-POLICIES-per-project-region"
+	FPQuotaUnassociatedOrgPolicies = "UNASSOCIATED-HIERARCHICAL-FIREWALL-POLICIES-per-organization"
+
+	FPDefaultRuleAttributes = 2000
+	FPDefaultPolicies       = 1000
+)
+
+// fpQuotaExceeded is the 413 of an exceeded firewall policy quota.
+func fpQuotaExceeded(metric string, limit int64, where string) error {
+	return errf(http.StatusRequestEntityTooLarge, "quotaExceeded", "Quota '%s' exceeded. Limit: %d.0 %s.", metric, limit, where)
+}
+
+// fpSetRulesLocked sets a policy's rules, its ruleTupleCount and a new
+// fingerprint, unless the rules' attributes exceed the policy's quota.
+func (s *Server) fpSetRulesLocked(l fpLoc, o obj, rules []any) error {
+	n := 0
+	for _, r := range rules {
+		c, _ := objOf(r)["ruleTupleCount"].(float64)
+		n += int(c)
+	}
+	var limit int64
+	switch l.kind {
+	case fpOrg:
+		limit = quotalimit.Limit("organizations/"+s.fpOrgOf(str(o, "parent")), fpQuotaService, FPQuotaOrgRuleAttributes, nil, FPDefaultRuleAttributes)
+		if int64(n) > limit {
+			return fpQuotaExceeded("RULE_ATTRIBUTES_PER_HIERARCHICAL_FIREWALL_POLICY", limit, "globally")
+		}
+	case fpGlobal:
+		limit = quotalimit.Limit(l.project, fpQuotaService, FPQuotaGlobalRuleAttributes, nil, FPDefaultRuleAttributes)
+		if int64(n) > limit {
+			return fpQuotaExceeded("RULE_ATTRIBUTES_PER_GLOBAL_NETWORK_FIREWALL_POLICY", limit, "globally")
+		}
+	case fpRegion:
+		limit = quotalimit.Limit(l.project, fpQuotaService, FPQuotaRegionRuleAttributes, map[string]string{"region": l.region}, FPDefaultRuleAttributes)
+		if int64(n) > limit {
+			return fpQuotaExceeded("RULE_ATTRIBUTES_PER_REGIONAL_NETWORK_FIREWALL_POLICY", limit, "in region "+l.region)
+		}
+	}
+	o["rules"] = norm(obj{"r": rules})["r"]
+	fpTally(o)
+	return nil
+}
+
+// fpCheckPolicyCountLocked refuses a new policy past its quota: the
+// project's global or regional network firewall policies, or the
+// organization's hierarchical policies with no association (Google counts
+// only those: "There is no limit on the number of Hierarchical firewall
+// policies in an organization that are associated with a resource").
+func (s *Server) fpCheckPolicyCountLocked(l fpLoc, o obj) error {
+	switch l.kind {
+	case fpOrg:
+		org := s.fpOrgOf(str(o, "parent"))
+		n := s.fpUnassociatedOrgPoliciesLocked(org)
+		if limit := quotalimit.Limit("organizations/"+org, fpQuotaService, FPQuotaUnassociatedOrgPolicies, nil, FPDefaultPolicies); n >= limit {
+			return fpQuotaExceeded("UNASSOCIATED_HIERARCHICAL_FIREWALL_POLICIES_IN_ORGANIZATION", limit, "globally")
+		}
+	case fpGlobal, fpRegion:
+		n := int64(0)
+		prefix := l.coll() + "/"
+		for k := range s.res {
+			if strings.HasPrefix(k, prefix) && !strings.Contains(strings.TrimPrefix(k, prefix), "/") {
+				n++
+			}
+		}
+		if l.kind == fpGlobal {
+			if limit := quotalimit.Limit(l.project, fpQuotaService, FPQuotaGlobalPolicies, nil, FPDefaultPolicies); n >= limit {
+				return fpQuotaExceeded("NETWORK_FIREWALL_POLICIES", limit, "globally")
+			}
+		} else if limit := quotalimit.Limit(l.project, fpQuotaService, FPQuotaRegionPolicies, map[string]string{"region": l.region}, FPDefaultPolicies); n >= limit {
+			return fpQuotaExceeded("REGIONAL_NETWORK_FIREWALL_POLICIES", limit, "in region "+l.region)
+		}
+	}
+	return nil
+}
+
+// fpUnassociatedOrgPoliciesLocked counts the organization's hierarchical
+// policies that have no association.
+func (s *Server) fpUnassociatedOrgPoliciesLocked(org string) int64 {
+	n := int64(0)
+	for k, x := range s.res {
+		if strings.HasPrefix(k, orgPolicyPrefix) && s.fpOrgOf(str(x, "parent")) == org && len(listOf(x["associations"])) == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// FirewallPolicyQuotaUsage is a project's (or, for the hierarchical
+// quotas, an organization's "organizations/N") usage of a firewall policy
+// quota, for Cloud Quotas' check that a decrease stays above it: the
+// policies it counts, or the largest policy's rule attributes.
+func (s *Server) FirewallPolicyQuotaUsage(container, quotaID string, dims map[string]string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	org := strings.TrimPrefix(container, "organizations/")
+	var n int64
+	for k, o := range s.res {
+		_, name, ok := strings.Cut(k, "/firewallPolicies/")
+		if !ok || strings.Contains(name, "/") {
+			continue
+		}
+		isOrg := strings.HasPrefix(k, orgPolicyPrefix)
+		region := lastSeg(str(o, "region"))
+		inProject := strings.HasPrefix(k, "projects/"+container+"/")
+		count, _ := o["ruleTupleCount"].(float64)
+		switch quotaID {
+		case FPQuotaOrgRuleAttributes:
+			if isOrg && s.fpOrgOf(str(o, "parent")) == org && int64(count) > n {
+				n = int64(count)
+			}
+		case FPQuotaUnassociatedOrgPolicies:
+			if isOrg && s.fpOrgOf(str(o, "parent")) == org && len(listOf(o["associations"])) == 0 {
+				n++
+			}
+		case FPQuotaGlobalRuleAttributes:
+			if inProject && region == "" && int64(count) > n {
+				n = int64(count)
+			}
+		case FPQuotaGlobalPolicies:
+			if inProject && region == "" {
+				n++
+			}
+		case FPQuotaRegionRuleAttributes:
+			if inProject && region != "" && region == dims["region"] && int64(count) > n {
+				n = int64(count)
+			}
+		case FPQuotaRegionPolicies:
+			if inProject && region != "" && region == dims["region"] {
+				n++
+			}
+		}
 	}
 	return n
 }
@@ -938,10 +1290,11 @@ func (s *Server) addFPRule(c call, l fpLoc, o obj) (obj, error) {
 			return nil, invalid("Can't have rules with the same priorities.")
 		}
 	}
-	rules := append(listOf(o["rules"]), r)
+	rules := append(append([]any{}, listOf(o["rules"])...), r)
 	sortFPRules(rules)
-	o["rules"] = norm(obj{"r": rules})["r"]
-	fpTally(o)
+	if err := s.fpSetRulesLocked(l, o, rules); err != nil {
+		return nil, err
+	}
 	return s.fpDone(l, "addRule", o)
 }
 
@@ -972,7 +1325,7 @@ func (s *Server) patchFPRule(c call, l fpLoc, o obj) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	rules := listOf(o["rules"])
+	rules := append([]any{}, listOf(o["rules"])...)
 	for j, e := range rules {
 		if j != i && objOf(e)["priority"] == r["priority"] {
 			return nil, invalid("Can't have rules with the same priorities.")
@@ -980,8 +1333,9 @@ func (s *Server) patchFPRule(c call, l fpLoc, o obj) (obj, error) {
 	}
 	rules[i] = r
 	sortFPRules(rules)
-	o["rules"] = norm(obj{"r": rules})["r"]
-	fpTally(o)
+	if err := s.fpSetRulesLocked(l, o, rules); err != nil {
+		return nil, err
+	}
 	return s.fpDone(l, "patchRule", o)
 }
 
@@ -994,8 +1348,9 @@ func (s *Server) removeFPRule(c call, l fpLoc, o obj) (obj, error) {
 		return nil, invalid("Invalid value for field 'priority': '%d'. The rule at priority %d is a predefined rule, which cannot be removed.", int64(p), int64(p))
 	}
 	rules := listOf(o["rules"])
-	o["rules"] = append(append([]any{}, rules[:i]...), rules[i+1:]...)
-	fpTally(o)
+	if err := s.fpSetRulesLocked(l, o, append(append([]any{}, rules[:i]...), rules[i+1:]...)); err != nil {
+		return nil, err
+	}
 	return s.fpDone(l, "removeRule", o)
 }
 
@@ -1030,8 +1385,9 @@ func (s *Server) cloneFPRules(c call, l fpLoc, o obj) (obj, error) {
 		}
 		rules = append(rules, r)
 	}
-	o["rules"] = norm(obj{"r": rules})["r"]
-	fpTally(o)
+	if err := s.fpSetRulesLocked(l, o, rules); err != nil {
+		return nil, err
+	}
 	return s.fpDone(l, "cloneRules", o)
 }
 
@@ -1052,7 +1408,9 @@ func (s *Server) patchFirewallPolicy(c call, l fpLoc, rel string, o obj) (obj, e
 		if err != nil {
 			return nil, err
 		}
-		o["rules"] = norm(obj{"r": fpMergeRules(rules, fpDefaultRules(l))})["r"]
+		if err := s.fpSetRulesLocked(l, o, fpMergeRules(rules, fpDefaultRules(l))); err != nil {
+			return nil, err
+		}
 	}
 	if _, ok := b["description"]; ok {
 		if d := str(b, "description"); d != "" {

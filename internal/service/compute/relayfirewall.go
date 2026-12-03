@@ -36,8 +36,9 @@ import (
 // EXCLUDE_ALL_METADATA. An allowed connection is logged once; a denied
 // one once per 5-tuple every 5 seconds while it is retried. The implied
 // rules are never logged. Hierarchical and network firewall policies
-// (#2359) apply too, in Google's evaluation order (fwpolicyeval.go); their
-// rules with enableLogging write records too (policyLogLocked, #2365).
+// (#2359) apply too, in Google's evaluation order (fwpolicyeval.go), and
+// their rules log as fwlog.go describes (a Kubernetes Engine node's through
+// policyLogLocked, #2365).
 
 // FirewallLogEntry is one Firewall Rules Logging record.
 type FirewallLogEntry struct {
@@ -85,9 +86,11 @@ func (s *Server) egressFirewallLocked(inst obj, self vmNet, src, dst netip.AddrP
 		out.log = s.firewallLogLocked(inst, self, *d.vpc, "EGRESS", src, dst, proto)
 		return out
 	case d.rule != nil:
-		// A policy rule's enableLogging (policyLogLocked).
-		return egressDecision{allow: d.allow, rule: d.rule, policy: d.policy,
-			log: s.policyLogLocked(inst, self, d.stage, d.rule, "EGRESS", src, dst, proto)}
+		out := egressDecision{allow: d.allow, rule: d.rule, policy: d.policy}
+		out.log = s.fpDecidedLogLocked(d.rule, src, dst, proto, func() *FirewallLogEntry {
+			return s.fpLogEntryLocked(inst, self, d.policy, d.rule, "EGRESS", src, dst, proto)
+		})
+		return out
 	}
 	return egressDecision{allow: true}
 }

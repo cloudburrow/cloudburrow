@@ -274,7 +274,8 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   SharedVPCThroughTheGoClient2140 SharedVPCIndividualSubnetsThroughTheGoClient2140
   IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350
   FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
-  TerraformFirewallPolicies2359
+  TerraformFirewallPolicies2359 FirewallPolicyRuleFieldsThroughTheGoClient2359
+  FirewallPolicyContextsTagsLogsAndLBOnVMs2359
   CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
@@ -489,7 +490,17 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # Node.js connectors' PSC tests (330 s each, with the connectors' image
 # built in their part) and the auto-connection statuses (60) add 720 s;
 # 13 parts plan up to 522 s, 14 up to 490, 15 plan 440 to 456 s each.
-COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
+# vpcvms from 6 parts to 7 (#2359's second round, 2026-12-02): its three
+# VMs, two peered networks and internal load balancer test (286 s carried)
+# took the parts to 564 s at 6; at 7 none plans over 490 s (the first's pins).
+# served 15 to 17, computevms 7 to 8, sql 16 to 17 and sqlreplicas 12 to 13
+# (2026-12-02): main CI 46951818774's served 5/15 ran out of its test time
+# with TestComputeMIGRepairs2220 (192 s) unplanned, one of 334 tests the
+# durations file had no row for. The rows are now the longest times of that
+# run, 46893405408 and 46863935392 (kept where the file had more), and
+# these counts keep every one of those shards' parts under about 470 s.
+# Merged for #2400 (2026-12-02): each shard keeps the larger of the two counts.
+COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

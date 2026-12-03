@@ -182,8 +182,32 @@ func fpSections(o map[string]any, network bool) []console.Section {
 		for _, t := range fpList(m["srcSecureTags"]) {
 			src = append(src, vpcStr(t, "name"))
 		}
+		dst := append(vpcStrs(m, "destIpRanges"), vpcStrs(m, "destAddressGroups")...)
+		if c := fpContextLabel(m, "src"); c != "" {
+			c = "Network context: " + c
+			if nets := vpcStrs(m, "srcNetworks"); len(nets) > 0 {
+				var ns []string
+				for _, n := range nets {
+					ns = append(ns, vpcLast(n))
+				}
+				c += " (" + strings.Join(ns, ", ") + ")"
+			}
+			src = append(src, c)
+		}
+		if c := fpContextLabel(m, "dest"); c != "" {
+			dst = append(dst, "Network context: "+c)
+		}
 		targets := "Apply to all"
 		switch {
+		case vpcStr(r, "targetType") == "INTERNAL_MANAGED_LB":
+			targets = "Internal managed load balancers"
+			if frs := vpcStrs(r, "targetForwardingRules"); len(frs) > 0 {
+				var ns []string
+				for _, f := range frs {
+					ns = append(ns, vpcLast(f))
+				}
+				targets += ": " + strings.Join(ns, ", ")
+			}
 		case len(vpcStrs(r, "targetServiceAccounts")) > 0:
 			targets = "Service accounts: " + strings.Join(vpcStrs(r, "targetServiceAccounts"), ", ")
 		case len(fpList(r["targetSecureTags"])) > 0:
@@ -201,7 +225,7 @@ func fpSections(o map[string]any, network bool) []console.Section {
 		}
 		rules.Items = append(rules.Items, console.Resource{Name: vpcStr(r, "priority"), Fields: map[string]string{
 			"Direction": vpcTitle(vpcStr(r, "direction")), "Action": vpcStr(r, "action"), "Source": vpcDash(strings.Join(src, ", ")),
-			"Destination":         vpcDash(strings.Join(append(vpcStrs(m, "destIpRanges"), vpcStrs(m, "destAddressGroups")...), ", ")),
+			"Destination":         vpcDash(strings.Join(dst, ", ")),
 			"Protocols and ports": strings.Join(l4, ", "), "Targets": targets, "Logs": map[bool]string{true: "On", false: "Off"}[r["enableLogging"] == true],
 			"Enforcement": map[bool]string{true: "Disabled", false: "Enabled"}[r["disabled"] == true], "Description": vpcDash(vpcStr(r, "description"))}})
 	}
@@ -216,6 +240,24 @@ func fpSections(o map[string]any, network bool) []console.Section {
 	}
 	assoc.Total = len(assoc.Items)
 	return []console.Section{{ID: "rules", Label: "Firewall rules", Listing: rules}, {ID: "associations", Label: "Associations", Listing: assoc}}
+}
+
+// fpContextLabel is a rule's network context of side (src or dest) as the
+// console names it, "" for none.
+func fpContextLabel(m map[string]any, side string) string {
+	for _, k := range []string{side + "NetworkContext", side + "NetworkType", side + "NetworkScope"} {
+		switch vpcStr(m, k) {
+		case "INTERNET":
+			return "Internet"
+		case "NON_INTERNET":
+			return "Non-internet"
+		case "VPC_NETWORKS":
+			return "VPC networks"
+		case "INTRA_VPC":
+			return "Intra-VPC"
+		}
+	}
+	return ""
 }
 
 // fpRuleFields are Create firewall rule's fields (Google's form, trimmed
@@ -235,7 +277,23 @@ func fpRuleFields(hierarchical bool, networks []string) []console.Field {
 			Help: "Comma-separated, all IPv4 or all IPv6."},
 		{Name: "l4", Label: "Protocols and ports", Type: "text", Default: "all",
 			Help: "all, or comma-separated protocol[:port[-port]] entries, for example tcp:80,tcp:443,udp:53."},
+		{Name: "srcNetworkContext", Label: "Source network context", Type: "select", Default: "None",
+			Options: []string{"None", "Internet", "Non-internet", "VPC networks", "Intra-VPC"}, VisibleWhen: map[string]string{"direction": "Ingress"},
+			Help: "Where the traffic comes from; VPC networks and Intra-VPC also need another source."},
+		{Name: "srcNetworks", Label: "Source VPC networks", Type: "text", VisibleWhen: map[string]string{"srcNetworkContext": "VPC networks"},
+			Help: "Comma-separated projects/P/global/networks/N: the network itself or networks peered with it."},
+		{Name: "destNetworkContext", Label: "Destination network context", Type: "select", Default: "None",
+			Options: []string{"None", "Internet", "Non-internet"}, VisibleWhen: map[string]string{"direction": "Egress"}},
 		{Name: "targetServiceAccounts", Label: "Target service accounts", Type: "text", Help: "Optional, comma-separated: blank applies the rule to all instances."},
+	}
+	if !hierarchical {
+		f = append(f,
+			console.Field{Name: "targetType", Label: "Target type", Type: "radio", Default: "Instances",
+				Options: []string{"Instances", "Internal managed load balancers"},
+				Help:    "Internal managed load balancers: the proxies of internal Application and internal proxy Network Load Balancers (ingress, TCP, no ports)."},
+			console.Field{Name: "targetForwardingRules", Label: "Target forwarding rules", Type: "text",
+				VisibleWhen: map[string]string{"targetType": "Internal managed load balancers"},
+				Help:        "Optional, comma-separated projects/P/regions/R/forwardingRules/N: blank applies the rule to every internal managed load balancer of the network."})
 	}
 	if hierarchical && len(networks) > 0 {
 		f = append(f, console.Field{Name: "targetResources", Label: "Target networks", Type: "text",
@@ -298,6 +356,22 @@ func fpRuleBody(v map[string]string) (map[string]any, error) {
 	}
 	if tr := vpcList(v["targetResources"]); len(tr) > 0 {
 		b["targetResources"] = tr
+	}
+	contexts := map[string]string{"Internet": "INTERNET", "Non-internet": "NON_INTERNET", "VPC networks": "VPC_NETWORKS", "Intra-VPC": "INTRA_VPC"}
+	if c := contexts[v["srcNetworkContext"]]; c != "" && dir == "INGRESS" {
+		m["srcNetworkContext"] = c
+		if c == "VPC_NETWORKS" {
+			m["srcNetworks"] = vpcList(v["srcNetworks"])
+		}
+	}
+	if c := contexts[v["destNetworkContext"]]; c != "" && dir == "EGRESS" {
+		m["destNetworkContext"] = c
+	}
+	if v["targetType"] == "Internal managed load balancers" {
+		b["targetType"] = "INTERNAL_MANAGED_LB"
+		if fr := vpcList(v["targetForwardingRules"]); len(fr) > 0 {
+			b["targetForwardingRules"] = fr
+		}
 	}
 	return b, nil
 }
@@ -769,10 +843,10 @@ func effectiveSection(eff map[string]any, err error) console.Section {
 	return console.Section{ID: "effectiveFirewalls", Label: "Effective firewalls", Listing: l}
 }
 
-// A network firewall policy's Permissions tab: its allow policy, through
-// networkFirewallPolicies' and regionNetworkFirewallPolicies' getIamPolicy,
-// setIamPolicy and testIamPermissions (hierarchical policies' are not
-// served).
+// A firewall policy's Permissions tab: its allow policy, through
+// networkFirewallPolicies', regionNetworkFirewallPolicies' and (for a
+// hierarchical policy, #2359) firewallPolicies' getIamPolicy, setIamPolicy
+// and testIamPermissions.
 
 func fpIAMBase(path []string) string {
 	if len(path) != 2 || path[0] == "" || path[1] == "" {
@@ -801,3 +875,48 @@ func (p computeNetworkFirewallPoliciesProvider) TestPermissions(_ context.Contex
 }
 
 var _ console.PolicyEditor = computeNetworkFirewallPoliciesProvider{}
+
+func (p computeHierarchicalFirewallPoliciesProvider) PolicyOn(_ context.Context, path []string) *console.PolicyTarget {
+	if len(path) != 1 || path[0] == "" {
+		return nil
+	}
+	return computePolicyTarget("roles/compute.orgFirewallPolicyUser")
+}
+
+// orgIAMBase is a hierarchical policy page's IAM resource, under
+// locations/global/.
+func (p computeHierarchicalFirewallPoliciesProvider) orgIAMBase(path []string) (string, error) {
+	if p.api() == nil {
+		return "", errors.New(computeNotStarted)
+	}
+	if len(path) != 1 || path[0] == "" {
+		return "", errors.New("this resource has no IAM policy")
+	}
+	return "firewallPolicies/" + path[0], nil
+}
+
+func (p computeHierarchicalFirewallPoliciesProvider) GetPolicy(_ context.Context, _ string, path []string) (console.Policy, error) {
+	b, err := p.orgIAMBase(path)
+	if err != nil {
+		return console.Policy{}, err
+	}
+	return getComputePolicyVia(p.orgCall, b)
+}
+
+func (p computeHierarchicalFirewallPoliciesProvider) SetPolicy(_ context.Context, _ string, path []string, pol console.Policy) error {
+	b, err := p.orgIAMBase(path)
+	if err != nil {
+		return err
+	}
+	return setComputePolicyVia(p.orgCall, b, pol)
+}
+
+func (p computeHierarchicalFirewallPoliciesProvider) TestPermissions(_ context.Context, _ string, path []string, perms []string) ([]string, error) {
+	b, err := p.orgIAMBase(path)
+	if err != nil {
+		return nil, err
+	}
+	return testComputePermissionsVia(p.orgCall, b, perms)
+}
+
+var _ console.PolicyEditor = computeHierarchicalFirewallPoliciesProvider{}

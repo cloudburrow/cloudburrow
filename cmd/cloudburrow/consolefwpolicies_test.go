@@ -194,8 +194,53 @@ func TestConsoleFirewallPolicies(t *testing.T) {
 	if vpcStr(o2, "parent") != folder.Name || len(fpList(o2["rules"])) != 5 {
 		t.Fatalf("cloned and moved policy = %v", o2)
 	}
+	// A hierarchical policy's Permissions tab (#2359).
+	if hfp.PolicyOn(ctx, []string{id2}) == nil {
+		t.Fatal("no Permissions tab on a hierarchical policy")
+	}
+	hp, err := hfp.GetPolicy(ctx, project, []string{id2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hp.Bindings = append(hp.Bindings, console.Binding{Role: "roles/compute.orgFirewallPolicyUser", Members: []string{"user:fw@example.com"}})
+	if err := hfp.SetPolicy(ctx, project, []string{id2}, hp); err != nil {
+		t.Fatal(err)
+	}
+	if hp, err = hfp.GetPolicy(ctx, project, []string{id2}); err != nil || len(hp.Bindings) != 1 || hp.Bindings[0].Members[0] != "user:fw@example.com" {
+		t.Fatalf("hierarchical policy's IAM = %+v, %v", hp, err)
+	}
+	if got, err := hfp.TestPermissions(ctx, project, []string{id2}, []string{"compute.firewallPolicies.get"}); err != nil || len(got) != 1 {
+		t.Fatalf("testIamPermissions = %v, %v", got, err)
+	}
 	if err := hfp.Delete(ctx, project, id2); err != nil {
 		t.Fatal(err)
+	}
+	// A network context and an internal managed load balancer target
+	// (#2359), stated and shown.
+	if err := nfp.ActAt(ctx, project, []string{"global", "pol"}, "addRule", map[string]string{"priority": "300", "direction": "Ingress",
+		"action": "Allow", "src": "10.0.0.0/8", "srcNetworkContext": "VPC networks", "srcNetworks": "projects/" + project + "/global/networks/default", "l4": "tcp:22"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := nfp.ActAt(ctx, project, []string{"global", "pol"}, "addRule", map[string]string{"priority": "301", "direction": "Ingress",
+		"action": "Deny", "src": "10.1.0.0/16", "l4": "tcp", "targetType": "Internal managed load balancers"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := nfp.ActAt(ctx, project, []string{"global", "pol"}, "addRule", map[string]string{"priority": "302", "direction": "Egress",
+		"action": "Deny", "destNetworkContext": "Internet", "l4": "tcp:25"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err = nfp.Detail(ctx, project, []string{"global", "pol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := vpcRow(d.Sections[0].Listing, "300"); r == nil || !strings.Contains(r.Fields["Source"], "Network context: VPC networks (default)") {
+		t.Fatalf("context rule row = %+v", r)
+	}
+	if r := vpcRow(d.Sections[0].Listing, "301"); r == nil || r.Fields["Targets"] != "Internal managed load balancers" {
+		t.Fatalf("LB rule row = %+v", r)
+	}
+	if r := vpcRow(d.Sections[0].Listing, "302"); r == nil || r.Fields["Destination"] != "Network context: Internet" {
+		t.Fatalf("egress context row = %+v", r)
 	}
 
 	// The network page: the effective firewalls (the folder's policy

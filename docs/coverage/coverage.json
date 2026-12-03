@@ -5533,7 +5533,7 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/CreateTagBinding",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:175 TestGcloudSQLInstanceTags1524",
           "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
@@ -5547,7 +5547,7 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/DeleteTagBinding",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:175 TestGcloudSQLInstanceTags1524",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
           "test/compat/resourcemanagerregionaltags_test.go:54 TestResourceManagerRegionalTagBindings",
@@ -5570,7 +5570,7 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/ListTagBindings",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:175 TestGcloudSQLInstanceTags1524",
           "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/parametermanager2063_test.go:208 TestParameterManagerTags",
@@ -6616,6 +6616,7 @@
           "test/compat/cloudsqlreadpools1524_test.go:312 TestCloudSQLReadPoolAutoscaling",
           "test/compat/consoleloggingviews_test.go:58 TestConsoleLogsExplorerThroughView",
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
+          "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359",
           "test/compat/gcloudschedulerlogging_test.go:79 TestGcloudLogging",
           "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
           "test/compat/logging1521_test.go:63 TestLoggingInterceptingSinks",
@@ -16048,7 +16049,7 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
-          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:175 TestGcloudSQLInstanceTags1524",
           "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/cloudsqlupcascade1524_test.go:27 TestCloudSQLReplicaOfReplicaOfUpsServer1524",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
@@ -16305,7 +16306,7 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
-          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:175 TestGcloudSQLInstanceTags1524",
           "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/cloudsqlupcascade1524_test.go:27 TestCloudSQLReplicaOfReplicaOfUpsServer1524",
           "test/compat/cloudsqluserpolicy2009_test.go:41 TestCloudSQLUserPasswordPolicy",
@@ -17118,9 +17119,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 255,
-      "Unimplemented": 59,
-      "Verified": 329
+      "Implemented": 254,
+      "Unimplemented": 56,
+      "Verified": 333
     },
     "rows": [
       {
@@ -17579,7 +17580,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17588,7 +17590,9 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17603,7 +17607,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -17611,7 +17615,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17623,15 +17628,17 @@
       },
       {
         "method": "compute.firewallPolicies.getIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
+        ]
       },
       {
         "method": "compute.firewallPolicies.getRule",
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -17640,7 +17647,7 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -17648,7 +17655,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17695,13 +17703,19 @@
       },
       {
         "method": "compute.firewallPolicies.setIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
+        ]
       },
       {
         "method": "compute.firewallPolicies.testIamPermissions",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
+        ]
       },
       {
         "method": "compute.firewalls.delete",
@@ -19011,8 +19025,9 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359",
-          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -19026,7 +19041,9 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
         ]
       },
@@ -19049,7 +19066,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19057,7 +19074,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19065,7 +19082,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19085,7 +19102,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
         ]
       },
       {
@@ -19094,7 +19112,8 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
         ]
       },
@@ -19110,7 +19129,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19130,7 +19149,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19143,7 +19162,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19162,8 +19181,10 @@
       },
       {
         "method": "compute.networks.addPeering",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359"
+        ]
       },
       {
         "method": "compute.networks.cancelRequestRemovePeering",
@@ -19926,7 +19947,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19935,7 +19956,7 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19993,7 +20014,7 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -23426,7 +23447,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
-          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced"
+          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
         ]
       },
       {
@@ -27761,10 +27783,10 @@
           "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:84 TestManagedKafkaPublicClusterAndDisk",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:252 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:300 TestTerraformManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka",
           "test/compat/managedkafkatools2358d_test.go:39 TestGcloudManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafkatools2358d_test.go:98 TestTerraformManagedKafkaPublicClusterAndDisk"
         ],
@@ -27791,8 +27813,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27809,10 +27831,10 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:252 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:300 TestTerraformManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka",
           "test/compat/managedkafkatools2358d_test.go:39 TestGcloudManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafkatools2358d_test.go:98 TestTerraformManagedKafkaPublicClusterAndDisk"
         ]
@@ -27822,7 +27844,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27830,8 +27852,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27852,10 +27874,10 @@
           "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:84 TestManagedKafkaPublicClusterAndDisk",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:252 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:300 TestTerraformManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka",
           "test/compat/managedkafkatools2358d_test.go:39 TestGcloudManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafkatools2358d_test.go:98 TestTerraformManagedKafkaPublicClusterAndDisk"
         ]
@@ -27865,7 +27887,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27873,8 +27895,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27892,7 +27914,7 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:224 TestManagedKafkaValidation",
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27900,7 +27922,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27908,7 +27930,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27944,10 +27966,10 @@
           "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:84 TestManagedKafkaPublicClusterAndDisk",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:252 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:300 TestTerraformManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka",
           "test/compat/managedkafkatools2358d_test.go:39 TestGcloudManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafkatools2358d_test.go:98 TestTerraformManagedKafkaPublicClusterAndDisk"
         ],
@@ -27964,7 +27986,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27972,8 +27994,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {

@@ -73,6 +73,9 @@ func (s iamEnforced8) use(e *iameval.Enforcer) {
 		}
 		// A subnet's own policy and its answers (#2140, iamenforcexpn.go).
 		useComputeSubnetIAM(e, s.compute)
+		// Firewall policies' own policies and checks (#2359,
+		// iamenforcefwp.go).
+		useComputeFirewallPolicyIAM(e, s.compute)
 	}
 	if s.apiKeys != nil {
 		prev := s.apiKeys.Wrap

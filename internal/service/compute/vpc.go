@@ -627,6 +627,7 @@ func firewallStagesNFT(self vmNet, members []vmNet, inStages, egStages []fwStage
 // fwPolicyChainsNFT writes the firewall policies' chains of the ingress
 // and egress steps.
 func fwPolicyChainsNFT(b *strings.Builder, self vmNet, inStages, egStages []fwStage) {
+	b.WriteString(fpLogSetsNFT(self, append(append([]fwStage{}, inStages...), egStages...)))
 	for i, st := range inStages {
 		if st.policy != nil {
 			b.WriteString(fpChainNFT(self, st, "INGRESS", fpChainName("INGRESS", i)))

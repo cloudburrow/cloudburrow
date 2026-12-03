@@ -788,6 +788,32 @@ func (a *admin) waitInSync(ctx context.Context) error {
 // rebalance spreads every topic's partitions over brokers 0..n-1, each
 // partition's replicas on consecutive brokers from a rotating start, as
 // Google rebalances a cluster scaled up with AUTO_REBALANCE_ON_SCALE_UP.
+// waitBrokers waits, up to five minutes, until the cluster's metadata
+// lists n brokers: a broker a resize adds holds no partition yet, so
+// waitInSync does not wait for it, and a client that asks for the brokers
+// as the operation ends must see every one (main CI 46951818774's
+// TestManagedKafkaResize saw 2 of 3).
+func (a *admin) waitBrokers(ctx context.Context, n int) error {
+	deadline := time.Now().Add(5 * time.Minute)
+	for {
+		m, err := a.adm.BrokerMetadata(ctx)
+		if err == nil && len(m.Brokers) >= n {
+			return nil
+		}
+		if err == nil {
+			err = fmt.Errorf("%d of %d brokers in the metadata", len(m.Brokers), n)
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 func (a *admin) rebalance(ctx context.Context, n int) error {
 	details, err := a.adm.ListTopics(ctx)
 	if err != nil {

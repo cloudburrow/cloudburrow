@@ -135,6 +135,46 @@ var Catalog = []Quota{
 		QuotaDisplayName: "Custom roles per organization", MetricUnit: "1/{organization}", Default: 300, Fixed: true, Enforced: true,
 		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/iam/quotas",
 	},
+	// Firewall policy quotas (#2359, internal/service/compute's
+	// fpSetRulesLocked and fpCheckPolicyCountLocked). Google's firewall
+	// quotas page names the metrics and gives no default (UNVERIFIED,
+	// re-read 2026-12-02): these defaults are CloudBurrow's.
+	{
+		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-HIERARCHICAL-FIREWALL-POLICY-per-organization",
+		Metric: "compute.googleapis.com/rule_attributes_per_hierarchical_firewall_policy", MetricDisplayName: "Rule attributes per hierarchical firewall policy",
+		QuotaDisplayName: "Rule attributes per hierarchical firewall policy", MetricUnit: "1/{organization}", Default: 2000, Enforced: true,
+		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "UNASSOCIATED-HIERARCHICAL-FIREWALL-POLICIES-per-organization",
+		Metric: "compute.googleapis.com/unassociated_hierarchical_firewall_policies_in_organization", MetricDisplayName: "Unassociated hierarchical firewall policies",
+		QuotaDisplayName: "Unassociated hierarchical firewall policies per organization", MetricUnit: "1/{organization}", Default: 1000, Enforced: true,
+		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-GLOBAL-NETWORK-FIREWALL-POLICY-per-project",
+		Metric: "compute.googleapis.com/rule_attributes_per_global_network_firewall_policy", MetricDisplayName: "Rule attributes per global network firewall policy",
+		QuotaDisplayName: "Rule attributes per global network firewall policy", MetricUnit: "1/{project}", Default: 2000, Enforced: true,
+		Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-REGIONAL-NETWORK-FIREWALL-POLICY-per-project-region",
+		Metric: "compute.googleapis.com/rule_attributes_per_regional_network_firewall_policy", MetricDisplayName: "Rule attributes per regional network firewall policy",
+		QuotaDisplayName: "Rule attributes per regional network firewall policy", MetricUnit: "1/{project}/{region}", Default: 2000, Enforced: true,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "NETWORK-FIREWALL-POLICIES-per-project",
+		Metric: "compute.googleapis.com/network_firewall_policies", MetricDisplayName: "Global network firewall policies",
+		QuotaDisplayName: "Global network firewall policies per project", MetricUnit: "1/{project}", Default: 1000, Enforced: true,
+		Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		Service: "compute.googleapis.com", QuotaID: "REGIONAL-NETWORK-FIREWALL-POLICIES-per-project-region",
+		Metric: "compute.googleapis.com/regional_network_firewall_policies", MetricDisplayName: "Regional network firewall policies",
+		QuotaDisplayName: "Regional network firewall policies per project per region", MetricUnit: "1/{project}/{region}", Default: 1000, Enforced: true,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
 }
 
 // WorkforcePoolQuotaID is the organization's workforce pool count, the
