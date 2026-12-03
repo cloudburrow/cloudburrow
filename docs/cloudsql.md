@@ -158,7 +158,7 @@ Refused with 501, each naming what is missing:
 
 ### Maintenance (#1524)
 
-Google never updates CloudBurrow's servers (each is its version's pinned image), so a maintenance event is scheduled locally instead, standing in for the update Google would schedule. This is **CloudBurrow's own control endpoint, not a Cloud SQL API**:
+An instance behind its version's newest maintenance version is given an event of its own, which moves it to that release (#2432, see [Database versions](#database-versions-and-major-version-upgrades-1381)). Otherwise Google never updates CloudBurrow's servers (each is its version's pinned image), so a maintenance event is scheduled locally instead, standing in for the update Google would schedule. This is **CloudBurrow's own control endpoint, not a Cloud SQL API**:
 
 ```
 POST http://<sqladmin>/cloudburrow/v1/projects/PROJECT/instances/INSTANCE:scheduleMaintenance
@@ -973,6 +973,32 @@ SQL Server instances answer no maintenance version, and a patch of one is 501. A
 its source's maintenance version. CloudBurrow's control endpoint
 `POST /cloudburrow/v1/projects/{project}/instances/{instance}:setMaintenanceVersion` (not a
 Cloud SQL API) puts an instance on any of its version's releases, older ones included.
+
+Since #2432 the current majors each have an older release too: `POSTGRES_17` 17.10
+(`POSTGRES_17_10.R20260707.00_00`), `POSTGRES_18` 18.4 (`POSTGRES_18_4.R20260707.00_00`) and
+`MYSQL_8_4` an earlier build of 8.4.11 (`MYSQL_8_4_11.R20260912.00_00`, the index `mysql:8.4.11`
+pointed at on 2026-09-12; a MySQL instance's self-service maintenance keeps its minor version).
+"The latest maintenance version is applied in the next scheduled maintenance update"
+(https://docs.cloud.google.com/sql/docs/postgres/maintenance, read 2026-12-03): a maintenance event
+moves the instance, and each read replica it maintains first, to its version's newest release,
+starting their servers on its image in `MAINTENANCE` operations. A primary behind its newest
+release is given an event in its first maintenance window a week away (notifications come "at
+least one week before maintenance is scheduled"); maintenance windows, deny maintenance periods,
+a stopped instance and `instances.rescheduleMaintenance` (`IMMEDIATE`, `NEXT_AVAILABLE_WINDOW`,
+`SPECIFIC_TIME`; `gcloud sql reschedule-maintenance`) apply to it as to any event (see
+[Maintenance](#maintenance-1524)). How long after a release Google schedules the event is
+UNVERIFIED (re-read 2026-12-03, the page above). A SQL Server instance's event only restarts it.
+
+A backup records its source's maintenance version. `instances.restoreBackup` into an instance on
+an older release of the same `databaseVersion` is 400 unless `ignoreMaintenanceVersion` is set
+("the restore operation proceeds even if the target instance's maintenance version is older than
+the source instance's maintenance version", the sqladmin v1 reference).
+UNVERIFIED (re-read 2026-12-03, the reference and https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/restore):
+the status and wording, whether backups of another `databaseVersion` are compared, and whether
+the source's version is read at the backup or at the restore. `gcloud sql backups restore` has no
+flag for it, so the refusal stands there. Tests: `TestMaintenanceEventMovesToNewestRelease2432`
+(fake clock), `TestRestoreBackupIgnoreMaintenanceVersion2432`,
+`TestCloudSQLMaintenanceScheduleAndRestore2432` (compat, Go client and gcloud).
 
 What is 501, each checked with `docker buildx imagetools inspect` on 2026-10-16 rather than assumed:
 

@@ -237,8 +237,8 @@ func (s *Server) engineMaintenanceVersion(e Engine) string {
 // operation proceeds even if the target instance's maintenance version is
 // older than the source instance's maintenance version" (read
 // 2026-12-03). The source's is the one it ran when the backup was taken.
-// Only releases of one databaseVersion are compared. UNVERIFIED (re-read
-// 2026-12-03, the reference above and the restoring-backups pages, none
+// Only releases of one databaseVersion are compared.
+// UNVERIFIED (re-read 2026-12-03, the reference above and the restoring-backups pages, none
 // given): the status and wording, whether a backup of another
 // databaseVersion is compared by its release date, and whether the
 // source's version is read at the backup or at the restore.

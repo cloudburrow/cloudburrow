@@ -15781,6 +15781,7 @@
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
           "test/compat/cloudsqlfields_test.go:72 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
@@ -15796,6 +15797,7 @@
           "test/compat/cloudsqlbackupkeys_test.go:30 TestCloudSQLBackupLocationsAndReencryption",
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/terraform_batch12_sql_test.go:29 TestTerraformSQLDataSources"
         ]
@@ -16134,6 +16136,7 @@
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",
           "test/compat/cloudsqlinstances_test.go:321 TestTerraformSQLDatabaseInstance",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlmaintenanceversions2416_test.go:30 TestCloudSQLSelfServiceMaintenance2416",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
@@ -16278,6 +16281,7 @@
           "test/compat/cloudsqlinstances_test.go:321 TestTerraformSQLDatabaseInstance",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmaintenance_test.go:51 TestCloudSQLRescheduleMaintenance",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlmaintenanceversions2416_test.go:30 TestCloudSQLSelfServiceMaintenance2416",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
@@ -16385,6 +16389,7 @@
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",
           "test/compat/cloudsqlinstances_test.go:321 TestTerraformSQLDatabaseInstance",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlmaintenanceversions2416_test.go:30 TestCloudSQLSelfServiceMaintenance2416",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
@@ -16491,6 +16496,7 @@
           "test/compat/cloudsqlhapg1524_test.go:21 TestCloudSQLHighAvailabilityBeforePostgres13",
           "test/compat/cloudsqlinstances_test.go:321 TestTerraformSQLDatabaseInstance",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlmaintenanceversions2416_test.go:30 TestCloudSQLSelfServiceMaintenance2416",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
@@ -16618,6 +16624,7 @@
           "test/compat/cloudsqlbackupkeys_test.go:30 TestCloudSQLBackupLocationsAndReencryption",
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/consolecloudsqldataapi_test.go:28 TestConsoleCloudSQLDataAPIAndProjectBackups"
         ]
@@ -16712,6 +16719,7 @@
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",
           "test/compat/cloudsqlinstances_test.go:321 TestTerraformSQLDatabaseInstance",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlmaintenanceversions2416_test.go:30 TestCloudSQLSelfServiceMaintenance2416",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
@@ -16749,6 +16757,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlmaintenance_test.go:51 TestCloudSQLRescheduleMaintenance",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlreadpools1524_test.go:315 TestCloudSQLReadPoolAutoscaling",
           "test/compat/cloudsqlreadpools2345b_test.go:124 TestCloudSQLReadPoolRepair",
           "test/compat/cloudsqlreadpools2345b_test.go:223 TestCloudSQLReadPoolMaintenance",
@@ -16787,6 +16796,7 @@
         "tests": [
           "test/compat/cloudsqlcertrotation_test.go:27 TestCloudSQLServerCertRotationDuringMaintenance",
           "test/compat/cloudsqlmaintenance_test.go:51 TestCloudSQLRescheduleMaintenance",
+          "test/compat/cloudsqlmaintenanceschedule2432_test.go:34 TestCloudSQLMaintenanceScheduleAndRestore2432",
           "test/compat/cloudsqlreadpools2345b_test.go:223 TestCloudSQLReadPoolMaintenance"
         ]
       },

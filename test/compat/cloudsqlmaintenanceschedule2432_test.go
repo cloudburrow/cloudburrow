@@ -30,7 +30,7 @@ import (
 //     target is then on POSTGRES_17_11.R20260921.00_00, its server 17.11,
 //     with a finished MAINTENANCE operation and no version left.
 //
-// covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.delete, sql.instances.restoreBackup, sql.instances.rescheduleMaintenance, sql.backupRuns.insert, sql.backupRuns.list, sql.operations.get, sql.operations.list
+// covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.delete, sql.instances.restoreBackup, sql.projects.instances.rescheduleMaintenance, sql.backupRuns.insert, sql.backupRuns.list, sql.operations.get, sql.operations.list
 func TestCloudSQLMaintenanceScheduleAndRestore2432(t *testing.T) {
 	h := New(t)
 	if os.Getenv(EnvCloudSQL) == "" {
