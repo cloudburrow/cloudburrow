@@ -196,7 +196,34 @@
 # TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
 # zone, TestServiceDirectoryMeetsWCAG2357 9 s,
 # TestServiceDirectoryThroughTheBrowser2357 1.4 s (its Go client tests are
-# under 2 s).
+# under 2 s). Service Directory round 2 (#2357), on a Mac beside three
+# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
+# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
+# TestTerraformDNS's 220 for its provider's start),
+# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
+# as its VM boots and resolves on CI's runners as
+# TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
+# TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
+# TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
+# Service Directory round 3 (#2357), on a Mac beside two other instances:
+# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
+# about three times, for gcloud's start in the tools container on CI);
+# TestIAMEnforcementServiceDirectoryRegistrations2357 and
+# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
+# Service Directory round 4 (#2357), on a Mac beside two other instances:
+# TestServiceDirectoryQuotasThroughTheBrowser2357 0.8 s (given 4, as the
+# round-1 page is); TestServiceDirectoryOwnPort2357 and
+# TestServiceDirectoryQuotas2357 are under 2 s, and TestGcloudServiceDirectory
+# (16 s) and TestTerraformServiceDirectory (53 s) keep their rows.
+# Service Directory round 5 (#2357), on a Mac beside two other instances:
+# TestGKEServicesRegisteredInServiceDirectory2357 61 s and 53 s (given 140,
+# as TestGKEPodsResolveCloudDNSPrivateZones2350's cluster and probe are),
+# TestGcloudFleetServiceDirectory2357 10 s (given 40, for gcloud's start in
+# the tools container on CI), TestTerraformFleetServiceDirectoryFeature2357
+# 30 s (given TestTerraformDNS's 220 for its provider's start),
+# TestGKEServedFeatureManagerThroughTheBrowser2357 5 s (given 12);
+# TestGKEServedClusterThroughTheBrowser, which now registers its cluster to
+# the fleet, keeps its row.
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
@@ -1000,6 +1027,7 @@ gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
 gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
 gke	c	TestGcloudContainerAsset2395	90
+gke	c	TestGKEServicesRegisteredInServiceDirectory2357	140
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -1046,6 +1074,7 @@ iam	c	TestIAMEnforcementRunAdmin	3
 iam	c	TestIAMEnforcementRunInvoke	18
 iam	c	TestIAMEnforcementStorageCMEK	5
 iam	c	TestIAMEnforcementTerraform	24
+iam	c	TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357	15
 iam	c	TestIAMEnforcementVertexAIRunIdentity	4
 iam	c	TestIAMEnforcementWorkbench	2
 iam	c	TestIAMEnforcementWorkbenchProxyBearer	191
@@ -1592,6 +1621,7 @@ served	b	TestFilestoreMultishareThroughThePage	29
 served	b	TestFilestoreThroughThePage	21
 served	b	TestGKEServedBlueGreenThroughTheBrowser	110
 served	b	TestGKEServedClusterThroughTheBrowser	122
+served	b	TestGKEServedFeatureManagerThroughTheBrowser2357	12
 served	b	TestGKEServedRollbackThroughTheBrowser	136
 served	b	TestGKEServedSettingsThroughTheBrowser	118
 served	b	TestGKEServedUpgradeThroughTheBrowser	357
@@ -1653,8 +1683,10 @@ served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
+served	c	TestGcloudFleetServiceDirectory2357	40
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudDNSPolicies2350	52
+served	c	TestGcloudForwardingRuleServiceDirectory2357	40
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1750,8 +1782,10 @@ served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
+served	c	TestTerraformFleetServiceDirectoryFeature2357	220
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformDNSPolicies2350	120
+served	c	TestTerraformForwardingRuleServiceDirectory2357	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -2394,6 +2428,8 @@ vpcvms	b	TestCloudDNSMeetsWCAG2350	42
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
+vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
+vpcvms	b	TestServiceDirectoryQuotasThroughTheBrowser2357	4
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12
@@ -2444,6 +2480,7 @@ vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
+vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestTerraformFirewallPolicies2359	54

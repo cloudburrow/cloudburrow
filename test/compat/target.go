@@ -98,6 +98,7 @@ var targetEndpoints = []targetEndpoint{
 	{"ANALYTICSHUB", envKey("CLOUDBURROW_ANALYTICSHUB_ENDPOINT")},
 	{"COMPUTE", envKey("CLOUDBURROW_COMPUTE_ENDPOINT")},
 	{"CLOUDDNS", envKey("CLOUDBURROW_CLOUDDNS_SERVER")},
+	{"SERVICEDIRECTORY", envKey("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")},
 	{"DATATRANSFER", envKey("CLOUDBURROW_DATATRANSFER_ENDPOINT")},
 	{"FIREBASERULES", envKey("CLOUDBURROW_FIREBASERULES_ENDPOINT")},
 	{"WORKFLOWS", envKey("CLOUDBURROW_WORKFLOWS_ENDPOINT")},
@@ -270,12 +271,15 @@ var gcloudOverrides = []struct {
 	{"backupdr", []string{"BACKUPDR"}},
 	{"privateca", []string{"PRIVATECA"}},
 	{"container", []string{"GKE"}},
+	// GKE Hub (#2357 round 5): fleets and their servicedirectory feature, on
+	// the Kubernetes Engine port.
+	{"gkehub", []string{"GKE"}},
 	{"monitoring", []string{"MONITORING"}},
 	{"compute", []string{"COMPUTE"}},
 	// Cloud DNS (#2350), on the Compute port under /dns/v1/.
 	{"dns", []string{"COMPUTE"}},
-	// Service Directory (#2357), on the Compute port under /servicedirectory/.
-	{"servicedirectory", []string{"COMPUTE"}},
+	// Service Directory (#2357), at its own port since round 4.
+	{"servicedirectory", []string{"SERVICEDIRECTORY"}},
 	{"workflows", []string{"WORKFLOWS"}},
 	{"workflowexecutions", []string{"WORKFLOWS"}},
 	{"parametermanager", []string{"PARAMETERMANAGER"}},

@@ -415,12 +415,13 @@ const ROUTES = [
   { path: "/kubernetes/storage", service: "k8sstorage", title: "Storage", tabTitle: "Persistent volume claims", kind: "Persistent volume claim", pageTabs: GKE_STORAGE, section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
   { path: "/kubernetes/storage-classes", service: "k8sstorageclasses", icon: "k8sstorage", title: "Storage", tabTitle: "Storage classes", kind: "Storage class", navHidden: true, navAs: "/kubernetes/storage", pageTabs: GKE_STORAGE, section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
   { path: "/kubernetes/object-browser", service: "k8sobjects", title: "Object Browser", kind: "Resource type", icon: "k8s", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
+  { path: "/kubernetes/features", service: "gkefeatures", icon: "k8s", title: "Feature Manager", kind: "Feature", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine" },
   { path: "/kubernetes/backup", screen: "unavailable", icon: "k8s", title: "Backup for GKE", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
     unavailable: "Backup for GKE's backup plans, backups and restores are the Backup for GKE API's (gkebackup.googleapis.com), which CloudBurrow does not serve. A persistent volume's data stays in the instance's state directory." },
   { path: "/kubernetes/config-management", screen: "unavailable", icon: "k8s", title: "Config", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
-    unavailable: "Config Sync is a GKE Enterprise fleet feature (the GKE Hub API), which CloudBurrow does not serve. Apply manifests to this instance's cluster with kubectl." },
+    unavailable: "Config Sync is a GKE Enterprise fleet feature that this instance's GKE Hub API does not serve (it serves Service Directory's, on Feature Manager). Apply manifests to this instance's cluster with kubectl." },
   { path: "/kubernetes/policy", screen: "unavailable", icon: "k8s", title: "Policy", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
-    unavailable: "Policy Controller is a GKE Enterprise fleet feature (the GKE Hub API), which CloudBurrow does not serve." },
+    unavailable: "Policy Controller is a GKE Enterprise fleet feature that this instance's GKE Hub API does not serve (it serves Service Directory's, on Feature Manager)." },
   { path: "/kubernetes/security", screen: "unavailable", icon: "k8s", title: "Security", section: "Containers", product: "kubernetes", productTitle: "Kubernetes Engine",
     unavailable: "GKE security posture (workload configuration and vulnerability scanning) reads the Container Security API, which CloudBurrow does not serve." },
   // CloudBurrow's pages that Google reaches from elsewhere.
@@ -32874,6 +32875,10 @@ function apisNeedProject(view, title) {
 }
 
 const apisNumber = (n) => Number(n || 0).toLocaleString("en-US");
+// quotaNumber is a quota's value: -1, Cloud Quotas' unlimited (Service
+// Directory's quotas with no preference, #2357 round 4), reads Unlimited,
+// as Google's console shows it.
+const quotaNumber = (n) => Number(n) < 0 ? "Unlimited" : apisNumber(n);
 const apisErrors = (t) => !t.measured ? "Not counted" : t.requests ? `${((t.errors / t.requests) * 100).toFixed(1)}%` : "0%";
 const apisLatency = (v, t) => !t.measured ? "Not counted" : v === null || v === undefined ? "—" : `${v.toFixed(1)} ms`;
 
@@ -33095,7 +33100,7 @@ function quotasBlock(service, redraw) {
         service ? null : el("td", { class: "mono", text: r.service }),
         el("td", {}, el("span", { text: r.name }), el("br"), el("span", { class: "form-help mono", text: r.metric })),
         el("td", { text: dims(r.dimensions) }),
-        el("td", { text: apisNumber(r.value) + (r.value !== r.default ? ` (default ${apisNumber(r.default)})` : "") }),
+        el("td", { text: quotaNumber(r.value) + (r.value !== r.default ? ` (default ${quotaNumber(r.default)})` : "") }),
         el("td", { text: r.adjustable ? "Yes" : "No" }),
         el("td", { text: r.enforced ? "Yes" : "No" }),
         el("td", {}, r.adjustable ? el("button", { type: "button", class: "secondary", text: "Edit quota",
@@ -33128,10 +33133,10 @@ function quotaEdit(r, after) {
   const region = (r.dimensions || {}).region || "";
   mrForm({
     id: "quota-edit", title: "Edit quotas", label: "Submit request",
-    note: `${r.name} (${r.service})${region ? `, region ${region}` : ""}: current value ${r.value}. A local instance grants the new value at once; ` +
+    note: `${r.name} (${r.service})${region ? `, region ${region}` : ""}: current value ${quotaNumber(r.value)}. A local instance grants the new value at once; ` +
       "a decrease below current usage, or by more than 10%, is refused as Google's safety checks refuse it.",
     fields: [
-      { name: "value", label: "New value", type: "text", required: true, default: String(r.value) },
+      { name: "value", label: "New value", type: "text", required: true, default: r.value < 0 ? "" : String(r.value) },
       ...(r.dimensionKeys && r.dimensionKeys.includes("region") && !region ? [{ name: "region", label: "Region (empty for every region)", type: "text" }] : []),
       { name: "justification", label: "Request description", type: "textarea" },
     ],

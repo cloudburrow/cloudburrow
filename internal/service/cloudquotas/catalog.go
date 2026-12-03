@@ -103,6 +103,41 @@ var Catalog = []Quota{
 		QuotaDisplayName: "Workflows per project", MetricUnit: "1/{project}", Default: 10000, Fixed: true, Enforced: true,
 		Source: "https://docs.cloud.google.com/workflows/quotas",
 	},
+	// Service Directory (#2357 round 4): the five quotas its page names
+	// (re-read 2026-12-02: https://docs.cloud.google.com/service-directory/quotas).
+	// The page gives no value for any of them, so the default is -1
+	// (unlimited, Cloud Quotas' form) and only a granted preference is
+	// enforced (internal/service/servicedirectory/quota.go).
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "NAMESPACES-per-project-region",
+		Metric: "servicedirectory.googleapis.com/namespaces", MetricDisplayName: "Namespaces",
+		QuotaDisplayName: "Namespaces per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "SERVICES-per-namespace",
+		Metric: "servicedirectory.googleapis.com/services", MetricDisplayName: "Services",
+		QuotaDisplayName: "Services per namespace", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "ENDPOINTS-per-service",
+		Metric: "servicedirectory.googleapis.com/endpoints", MetricDisplayName: "Endpoints",
+		QuotaDisplayName: "Endpoints per service", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "REGISTRATION-REQUESTS-per-minute-per-project-region",
+		Metric: "servicedirectory.googleapis.com/registration_requests", MetricDisplayName: "Registration requests",
+		QuotaDisplayName: "Registration requests per minute per region", MetricUnit: "1/min/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, RefreshInterval: "minute", Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
+	{
+		Service: "servicedirectory.googleapis.com", QuotaID: "LOOKUP-REQUESTS-per-minute-per-project-region",
+		Metric: "servicedirectory.googleapis.com/lookup_requests", MetricDisplayName: "Lookup requests",
+		QuotaDisplayName: "Lookup requests per minute per region", MetricUnit: "1/min/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, RefreshInterval: "minute", Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
+	},
 	// Organization-level quotas (#2102): IAM's quotas page lists these per
 	// organization, read 2026-11-21.
 	{

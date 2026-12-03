@@ -43,9 +43,11 @@
 //   - deleting a namespace deletes its services and endpoints, deleting a
 //     service its endpoints (DeleteNamespace, DeleteService);
 //   - the quotas page (https://docs.cloud.google.com/service-directory/quotas)
-//     names namespaces per project per region, services per namespace and
-//     endpoints per service as quotas without stating their values, so none
-//     is enforced here (UNVERIFIED, re-read 2026-12-01).
+//     names namespaces per project per region, services per namespace,
+//     endpoints per service and the per-minute registration and lookup
+//     requests per region as quotas without stating their values, so each
+//     is enforced only at the value a Cloud Quotas preference grants
+//     (quota.go; UNVERIFIED defaults, re-read 2026-12-02).
 //
 // Google publishes none of the API's error messages; the codes are its
 // protos' and AIP-193's, the messages say what was wrong.
@@ -124,6 +126,10 @@ type Namespace struct {
 	UID    string            `json:"uid"`
 	Create time.Time         `json:"createTime"`
 	Update time.Time         `json:"updateTime"`
+	// Owner is what made the namespace for itself (managed.go): the
+	// network whose endpoints for Google APIs it holds; empty for one made
+	// through the API. Never shown by the API.
+	Owner string `json:"owner,omitempty"`
 }
 
 // Service is a service as kept.
@@ -133,6 +139,14 @@ type Service struct {
 	UID         string            `json:"uid"`
 	Create      time.Time         `json:"createTime"`
 	Update      time.Time         `json:"updateTime"`
+	// Owner is the forwarding rule that made the service (a Private
+	// Service Connect endpoint's, managed.go), or GKEOwnerPrefix for one
+	// Service Directory for GKE made (gkesync.go); empty for one made
+	// through the API.
+	Owner string `json:"owner,omitempty"`
+	// GKEMembers are the fleet memberships whose clusters register the
+	// service, when Owner is GKEOwnerPrefix: it goes with the last.
+	GKEMembers []string `json:"gkeMembers,omitempty"`
 }
 
 // Endpoint is an endpoint as kept.
@@ -145,6 +159,10 @@ type Endpoint struct {
 	UID         string            `json:"uid"`
 	Create      time.Time         `json:"createTime"`
 	Update      time.Time         `json:"updateTime"`
+	// Owner is the forwarding rule that registered the endpoint
+	// (managed.go), which the API cannot change or delete; empty for one
+	// made through the API.
+	Owner string `json:"owner,omitempty"`
 }
 
 // Server is the Service Directory API's records, shared by both versions.
@@ -159,6 +177,10 @@ type Server struct {
 	// deleted are the namespaces deleted, by name, with when: Cloud DNS
 	// shows a Service Directory zone's namespace's deletion time.
 	deleted map[string]time.Time
+
+	// rates are the rate quotas' minutes (quota.go).
+	rateMu sync.Mutex
+	rates  map[rateKey]*rateWindow
 }
 
 type state struct {
@@ -380,8 +402,13 @@ func copyMap(m map[string]string) map[string]string {
 }
 
 func (n *Namespace) clone() *Namespace { c := *n; c.Labels = copyMap(n.Labels); return &c }
-func (v *Service) clone() *Service     { c := *v; c.Annotations = copyMap(v.Annotations); return &c }
-func (e *Endpoint) clone() *Endpoint   { c := *e; c.Annotations = copyMap(e.Annotations); return &c }
+func (v *Service) clone() *Service {
+	c := *v
+	c.Annotations = copyMap(v.Annotations)
+	c.GKEMembers = append([]string(nil), v.GKEMembers...)
+	return &c
+}
+func (e *Endpoint) clone() *Endpoint { c := *e; c.Annotations = copyMap(e.Annotations); return &c }
 
 // ---- namespaces ----
 
@@ -405,6 +432,12 @@ func (s *Server) CreateNamespace(parent, id string, in *Namespace) (*Namespace, 
 	if _, ok := s.namespaces[name]; ok {
 		s.mu.Unlock()
 		return nil, apierror.AlreadyExists("Namespace %s already exists", name)
+	}
+	if m := parentRE.FindStringSubmatch(parent); m != nil {
+		if err := s.checkCountLocked(QuotaNamespaces, m[1], m[2], s.namespacesInLocked(m[1], m[2])); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
 	}
 	now := s.now()
 	n := &Namespace{Name: name, Labels: copyMap(in.Labels), UID: newUID(), Create: now, Update: now}
@@ -505,6 +538,10 @@ func (s *Server) DeleteNamespace(name string) error {
 		return err
 	}
 	name = n.Name
+	if err := s.ownedInLocked(name + "/services/"); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	delete(s.namespaces, name)
 	delete(s.policies, name)
 	for k := range s.services {
@@ -551,6 +588,12 @@ func (s *Server) CreateService(parent, id string, in *Service) (*Service, error)
 	if _, ok := s.services[name]; ok {
 		s.mu.Unlock()
 		return nil, apierror.AlreadyExists("Service %s already exists", name)
+	}
+	if m := namespaceRE.FindStringSubmatch(ns.Name); m != nil {
+		if err := s.checkCountLocked(QuotaServices, m[1], m[2], s.servicesOfLocked(ns.Name)); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
 	}
 	now := s.now()
 	v := &Service{Name: name, Annotations: copyMap(in.Annotations), UID: newUID(), Create: now, Update: now}
@@ -628,6 +671,10 @@ func (s *Server) UpdateService(in *Service, mask []string) (*Service, error) {
 		s.mu.Unlock()
 		return nil, err
 	}
+	if strings.HasPrefix(v.Owner, GKEOwnerPrefix) {
+		s.mu.Unlock()
+		return nil, ownedError(v.Name, v.Owner)
+	}
 	v.Annotations = copyMap(in.Annotations)
 	v.Update = s.now()
 	err = s.saveLocked()
@@ -644,6 +691,10 @@ func (s *Server) DeleteService(name string) error {
 	s.mu.Lock()
 	v, err := s.serviceLocked(name)
 	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	if err := s.ownedInLocked(v.Name + "/"); err != nil {
 		s.mu.Unlock()
 		return err
 	}
@@ -691,10 +742,20 @@ func (s *Server) CreateEndpoint(parent, id string, in *Endpoint) (*Endpoint, err
 		s.mu.Unlock()
 		return nil, err
 	}
+	if v.Owner == GKEOwnerPrefix {
+		s.mu.Unlock()
+		return nil, ownedError(v.Name, v.Owner)
+	}
 	name := v.Name + "/endpoints/" + id
 	if _, ok := s.endpoints[name]; ok {
 		s.mu.Unlock()
 		return nil, apierror.AlreadyExists("Endpoint %s already exists", name)
+	}
+	if m := serviceRE.FindStringSubmatch(v.Name); m != nil {
+		if err := s.checkCountLocked(QuotaEndpoints, m[2], m[3], s.endpointsCountLocked(v.Name)); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
 	}
 	now := s.now()
 	e := &Endpoint{Name: name, Address: in.Address, Port: in.Port, Annotations: copyMap(in.Annotations), Network: in.Network,
@@ -778,6 +839,10 @@ func (s *Server) UpdateEndpoint(in *Endpoint, mask []string) (*Endpoint, error) 
 		s.mu.Unlock()
 		return nil, err
 	}
+	if e.Owner != "" {
+		s.mu.Unlock()
+		return nil, ownedError(e.Name, e.Owner)
+	}
 	next := e.clone()
 	for _, p := range mask {
 		switch p {
@@ -823,6 +888,10 @@ func (s *Server) DeleteEndpoint(name string) error {
 		s.mu.Unlock()
 		return err
 	}
+	if e.Owner != "" {
+		s.mu.Unlock()
+		return ownedError(e.Name, e.Owner)
+	}
 	delete(s.endpoints, e.Name)
 	err = s.saveLocked()
 	s.mu.Unlock()
@@ -848,8 +917,7 @@ func (s *Server) Resolve(name string) (*Service, []*Endpoint, error) {
 // ---- IAM ----
 
 // iamResourceLocked checks resource is a namespace or a service that
-// exists, and is its record's name. A workload (v1beta1's bindings name
-// them) is not served.
+// exists, and is its record's name. A workload (v1beta1's) is never found.
 func (s *Server) iamResourceLocked(resource string) (string, error) {
 	switch {
 	case namespaceRE.MatchString(resource):
@@ -865,7 +933,11 @@ func (s *Server) iamResourceLocked(resource string) (string, error) {
 		}
 		return v.Name, nil
 	case workloadRE.MatchString(resource):
-		return "", apierror.Unimplemented("Service Directory workloads are not served")
+		// v1beta1's workloads have only these three IAM methods: no API
+		// creates, lists or gets one (the v1beta1 discovery document,
+		// re-read 2026-12-01, has no Workload schema), so none exists to
+		// hold a policy.
+		return "", apierror.NotFound("Workload %s not found", resource)
 	}
 	return "", apierror.InvalidArgument("resource %q is not a Service Directory namespace or service", resource)
 }

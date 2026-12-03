@@ -69,7 +69,7 @@ func (s *Server) CreateAutoEndpoint(e AutoEndpoint) (AutoEndpointResult, error) 
 		if p := strings.Split(sub, "/"); len(p) != 6 || p[3] != e.Region {
 			continue
 		}
-		body := obj{"name": e.Name, "target": e.Target, "network": e.Network, "subnetwork": sub, "description": e.Description}
+		body := obj{"name": e.Name, "target": e.Target, "network": e.Network, "subnetwork": sub, "description": e.Description, "_automated": true}
 		if e.GlobalAccess {
 			body["allowPscGlobalAccess"] = true
 		}

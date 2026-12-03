@@ -886,6 +886,17 @@ var parityRows = []parityRow{
 		Methods: []string{"dns.changes.get", "dns.changes.list", "dns.managedZoneOperations.get", "dns.managedZoneOperations.list",
 			"dns.projects.get", "dns.managedZones.update"},
 		Excluded: "Google's Cloud DNS pages show no change history, zone operations or project quota page (quotas are on IAM & Admin's Quotas page), and its Edit is a patch; these are API and gcloud surfaces (gcloud dns record-sets changes, dns project-info describe)"},
+	// The GKE Hub API (#2357 round 5), on the Kubernetes Engine port.
+	{Resource: "Fleet features and members", Service: "gkehub",
+		Methods: []string{"gkehub.projects.locations.features.list", "gkehub.projects.locations.features.create",
+			"gkehub.projects.locations.features.get", "gkehub.projects.locations.features.patch", "gkehub.projects.locations.features.delete",
+			"gkehub.projects.locations.memberships.list", "gkehub.projects.locations.memberships.get"},
+		Provider: "gkefeatures", Offers: "Kubernetes Engine's Feature Manager (/kubernetes/features, #2357 round 5): the fleet's Service Directory feature with its status, members and labels; Enable, Edit labels and Disable; its page lists the fleet's members (the clusters registered with Register to the fleet of this project) with their location, cluster and state in the feature, each opening its page",
+		Tests: []string{"TestConsoleGKEFeatureManager2357", "TestGKEServedFeatureManagerThroughTheBrowser2357"}},
+	{Resource: "GKE Hub locations and operations", Service: "gkehub",
+		Methods: []string{"gkehub.projects.locations.list", "gkehub.projects.locations.get",
+			"gkehub.projects.locations.operations.get", "gkehub.projects.locations.operations.list"},
+		Excluded: "the fleet's location is global, and every GKE Hub operation here is done when it is returned, so Feature Manager's Enable and Disable show their outcome at once; Google's pages show neither a fleet location list nor an operations page"},
 	// Service Directory (#2357), on the Compute Engine port.
 	{Resource: "Service Directory namespaces", Service: "servicedirectory",
 		Methods: []string{"RegistrationService/CreateNamespace", "RegistrationService/GetNamespace", "RegistrationService/ListNamespaces",

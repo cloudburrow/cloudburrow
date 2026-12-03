@@ -78,6 +78,11 @@ func hostPorts(cfg config.Config) map[string]int {
 	if sqlAdminEnabled(cfg) {
 		ports["sqladmin"] = e.SQLAdmin
 	}
+	if computeEnabled(cfg) {
+		// Service Directory's own port (#2357 round 4), served with
+		// Compute Engine.
+		ports["servicedirectory"] = e.ServiceDirectory
+	}
 	if !backupDREnabled(cfg) {
 		delete(ports, "backupdr")
 	}

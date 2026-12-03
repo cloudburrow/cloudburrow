@@ -180,6 +180,14 @@ var terraformEndpoints = []terraformEndpoint{
 	// clean, update in place and destroy in
 	// TestTerraformContainerClusterAndNodePool.
 	{config.ServiceGKE, "container_custom_endpoint", "GOOGLE_CONTAINER_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// The GKE Hub (fleet) API's features (#2357), on the Kubernetes Engine
+	// port under /gkehub/: google_gke_hub_feature's servicedirectory feature
+	// applies, plans clean, changes its labels and destroys in
+	// TestTerraformFleetServiceDirectoryFeature2357. Its memberships
+	// (gke_hub_custom_endpoint, google_gke_hub_membership) are made by
+	// registering a cluster (google_container_cluster's fleet block), not
+	// through the API, so that argument stays refused.
+	{config.ServiceGKE, "gke_hub2_custom_endpoint", "GOOGLE_GKE_HUB2_CUSTOM_ENDPOINT", "/gkehub/v1/", true, ""},
 	// The BigQuery Data Transfer Service (#1948): a scheduled query's
 	// google_bigquery_data_transfer_config applies, plans clean, updates in
 	// place and destroys in TestTerraformBigQueryDataTransferConfig.
@@ -374,11 +382,13 @@ var terraformEndpoints = []terraformEndpoint{
 	// google_dns_record_set apply, read back, plan clean, update and
 	// destroy in TestTerraformDNS.
 	{config.ServiceCompute, "dns_custom_endpoint", "GOOGLE_DNS_CUSTOM_ENDPOINT", "/dns/v1/", true, ""},
-	// Service Directory (#2357), on the Compute port under
-	// /servicedirectory/v1/: google_service_directory_namespace, _service,
-	// _endpoint and the namespace and service IAM resources, in
-	// TestTerraformServiceDirectory.
-	{config.ServiceCompute, "service_directory_custom_endpoint", "GOOGLE_SERVICE_DIRECTORY_CUSTOM_ENDPOINT", "/servicedirectory/v1/", true, ""},
+	// Service Directory (#2357), at its own port since round 4 under
+	// /v1/, as the provider's base path has it:
+	// google_service_directory_namespace, _service, _endpoint and the
+	// namespace and service IAM resources, in
+	// TestTerraformServiceDirectory. The Compute port's
+	// /servicedirectory/v1/ answers it too.
+	{serviceDirectoryEndpoint, "service_directory_custom_endpoint", "GOOGLE_SERVICE_DIRECTORY_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	// Dataproc (#2156, #2162), on its own port, JSON under /v1/ as gcloud's
 	// override is: google_dataproc_autoscaling_policy,
 	// _workflow_template and _session_template in
@@ -475,6 +485,7 @@ func terraformSettings(cfg config.Config) ([]terraformURL, []config.Service) {
 		analyticsHubService:            cfg.Endpoints.AnalyticsHub,
 		config.ServiceMonitoring:       cfg.Endpoints.Monitoring,
 		config.ServiceCompute:          cfg.Endpoints.Compute,
+		serviceDirectoryEndpoint:       cfg.Endpoints.ServiceDirectory,
 		config.ServiceFilestore:        cfg.Endpoints.Filestore,
 		config.ServiceDataflow:         cfg.Endpoints.Dataflow,
 		config.ServiceManagedKafka:     cfg.Endpoints.ManagedKafka,
@@ -514,6 +525,7 @@ func terraformSettings(cfg config.Config) ([]terraformURL, []config.Service) {
 	enabled[storageBatchService] = storageJobsEnabled(cfg)
 	enabled[dataTransferService] = dataTransferEnabled(cfg)
 	enabled[firebaseRulesService] = firebaseRulesEnabled(cfg)
+	enabled[serviceDirectoryEndpoint] = computeEnabled(cfg)
 	var set []terraformURL
 	var skipped []config.Service
 	for _, e := range terraformEndpoints {

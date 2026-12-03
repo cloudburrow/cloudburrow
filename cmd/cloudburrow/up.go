@@ -1994,6 +1994,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			if a := computeSvc.cloudDNS.Addr(); a != "" {
 				live["clouddns"] = a
 			}
+			// Service Directory's own port (#2357 round 4).
+			if a := computeSvc.ServiceDirectoryAddr(); a != "" {
+				live["servicedirectory"] = a
+			}
 		}
 		// The relay VMs reach load balancers and gateways through with
 		// their identity (#2160, internal/vmrelay).

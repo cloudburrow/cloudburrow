@@ -27,7 +27,7 @@ import (
 //   - "SRV records can't be customized. Service Directory manages the
 //     service, protocol, TTL, weight, and priority values": the values are
 //     not published, so the TTL, priority and weight here are UNVERIFIED
-//     (re-read 2026-12-01: https://docs.cloud.google.com/service-directory/docs/query-dns);
+//     (re-read 2026-12-02: https://docs.cloud.google.com/service-directory/docs/query-dns);
 //   - "You can't add your own resource records to the Service Directory
 //     zone": a change other than to the apex's SOA and NS is refused;
 //   - a zone is bound to a namespace only when it is created, in the
@@ -67,7 +67,8 @@ type SDEndpoint struct {
 const SDURLPrefix = "https://servicedirectory.googleapis.com/v1/"
 
 // SDTTL is the TTL of a Service Directory zone's generated records.
-// UNVERIFIED (re-read 2026-12-01): Google manages it and does not publish it.
+// UNVERIFIED (re-read 2026-12-02: https://docs.cloud.google.com/service-directory/docs/query-dns):
+// Google manages it and does not publish it.
 const SDTTL = 300
 
 // checkServiceDirectory checks a new zone's serviceDirectoryConfig and
@@ -202,7 +203,8 @@ func (s *Server) addServiceDirectoryRecords(v *zoneView, z *zone) {
 		add(&mdns.AAAA{Hdr: mdns.RR_Header{Name: owner, Rrtype: mdns.TypeAAAA, Class: mdns.ClassINET, Ttl: SDTTL}, AAAA: ip})
 	}
 	srv := func(owner, target string, port int) {
-		// Priority and weight are UNVERIFIED (re-read 2026-12-01): Google manages them.
+		// Priority and weight are UNVERIFIED (re-read 2026-12-02:
+		// https://docs.cloud.google.com/service-directory/docs/query-dns): Google manages them.
 		add(&mdns.SRV{Hdr: mdns.RR_Header{Name: owner, Rrtype: mdns.TypeSRV, Class: mdns.ClassINET, Ttl: SDTTL},
 			Priority: 0, Weight: 0, Port: uint16(port), Target: target})
 	}

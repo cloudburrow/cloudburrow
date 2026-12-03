@@ -29,8 +29,10 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
-// Service Directory (#2357) is served on the Compute Engine port: gRPC
-// beside the other networking APIs and JSON under /servicedirectory/.
+// Service Directory (#2357) is served on its own port since round 4
+// (servicedirectory4_test.go) and on the Compute Engine port: gRPC beside
+// the other networking APIs and JSON under /servicedirectory/, which these
+// clients use.
 
 // sdClients are the official v1 Registration and Lookup clients over gRPC
 // and over REST, by transport.
@@ -272,8 +274,8 @@ func TestServiceDirectoryThroughTheGoClient(t *testing.T) {
 
 // TestServiceDirectoryV1Beta1ThroughTheGoClient (#2357): the v1beta1
 // client, over gRPC, reads and writes the same records as v1, with
-// metadata for annotations and create and update times; a workload's
-// policy is 501.
+// metadata for annotations and create and update times; a workload,
+// which no API makes, has no policy (NOT_FOUND).
 // covers: google.cloud.servicedirectory.v1beta1.RegistrationService/CreateNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/GetNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/ListNamespaces, google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/CreateService, google.cloud.servicedirectory.v1beta1.RegistrationService/GetService, google.cloud.servicedirectory.v1beta1.RegistrationService/ListServices, google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateService, google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteService, google.cloud.servicedirectory.v1beta1.RegistrationService/CreateEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/GetEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/ListEndpoints, google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/GetIamPolicy, google.cloud.servicedirectory.v1beta1.RegistrationService/SetIamPolicy, google.cloud.servicedirectory.v1beta1.RegistrationService/TestIamPermissions, google.cloud.servicedirectory.v1beta1.LookupService/ResolveService
 func TestServiceDirectoryV1Beta1ThroughTheGoClient(t *testing.T) {
 	h := New(t)
@@ -351,7 +353,7 @@ func TestServiceDirectoryV1Beta1ThroughTheGoClient(t *testing.T) {
 	if got, err := v1.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: svc.GetName()}); err != nil || len(got.GetBindings()) != 1 {
 		t.Errorf("v1 reads v1beta1's policy: %v %v", got, err)
 	}
-	if _, err := reg.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: ns + "/workloads/w"}); status.Code(err) != codes.Unimplemented {
+	if _, err := reg.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: ns + "/workloads/w"}); status.Code(err) != codes.NotFound {
 		t.Errorf("a workload's policy: %v", err)
 	}
 	if _, err := reg.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{Resource: ns, Permissions: []string{"servicedirectory.namespaces.get"}}); err != nil {
@@ -443,8 +445,13 @@ func TestGcloudServiceDirectory(t *testing.T) {
 	}
 	gdir := t.TempDir()
 	name := gcloudSetup(t, cli, gdir)
-	if conf, _ := os.ReadFile(filepath.Join(gdir, "configurations", "config_"+name)); !strings.Contains(string(conf), "servicedirectory = http://") {
+	conf, _ := os.ReadFile(filepath.Join(gdir, "configurations", "config_"+name))
+	if !strings.Contains(string(conf), "servicedirectory = http://") {
 		t.Fatalf("the configuration has no servicedirectory override:\n%s", conf)
+	}
+	// Since round 4, Service Directory's own port, as Google's host.
+	if own := strings.TrimSpace(os.Getenv(EnvServiceDirectory)); own != "" && !strings.Contains(string(conf), "servicedirectory = http://"+own+"/\n") {
+		t.Fatalf("the servicedirectory override is not Service Directory's own port %s:\n%s", own, conf)
 	}
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)

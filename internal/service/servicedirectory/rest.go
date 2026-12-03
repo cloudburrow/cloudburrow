@@ -111,16 +111,20 @@ func Transcoder() *rest.Transcoder {
 		Mixins: Mixins(), SnakeCaseMasks: true}
 }
 
-// NewRESTHandler is the JSON API over s, under Prefix. wrap, when set,
+// NewRESTHandler is the JSON API over s, under Prefix on the Compute
+// Engine port and at the root (/v1/, /v1beta1/) on its own. wrap, when set,
 // wraps the transcoder (IAM enforcement).
 func NewRESTHandler(s *Server, wrap func(http.Handler) http.Handler) http.Handler {
 	t := Transcoder()
+	// The rate quotas (quota.go), after IAM enforcement's wrap.
+	t.Interceptor = s.QuotaInterceptor
 	s.Register(t)
 	var h http.Handler = t
 	if wrap != nil {
 		h = wrap(h)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w = &quota413{ResponseWriter: w}
 		r2 := r.Clone(r.Context())
 		p := "/" + strings.TrimLeft(strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(Prefix, "/")), "/")
 		r2.URL.Path = p

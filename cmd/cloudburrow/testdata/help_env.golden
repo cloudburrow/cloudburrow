@@ -178,6 +178,8 @@ Flags:
     	Cloud Scheduler host port (0 = OS-assigned; default 9008)
   -port-secrets int
     	Secret Manager host port (0 = OS-assigned)
+  -port-servicedirectory int
+    	Service Directory API (servicedirectory.googleapis.com) host port, gRPC and JSON, with compute (0 = OS-assigned; default 9079)
   -port-serviceusage int
     	Service Usage API (serviceusage.googleapis.com) host port (0 = OS-assigned; default 9023)
   -port-spanner int

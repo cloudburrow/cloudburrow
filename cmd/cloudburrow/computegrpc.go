@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,13 +21,27 @@ import (
 // API whose operation (or location parent) its request names, from the
 // x-goog-request-params header Google's clients send with every call.
 // Everything else (the xDS API of proxyless gRPC) goes to next.
+//
+// A Locations call names only a project, and the APIs' clients send the
+// same method, routing header and x-goog-api-client for it (#2357,
+// checked 2026-12-02 in cloud.google.com/go/servicedirectory 1.19.1 and
+// networksecurity 0.21.1): Google tells them apart by the host each is
+// served on (servicedirectory.googleapis.com, networksecurity.googleapis.com),
+// so here too the call's :authority picks the API whose host it names
+// (its first label: servicedirectory.googleapis.com:443,
+// servicedirectory.mtls.googleapis.com), and any other authority (the
+// port's own address) goes to the API marked isLoc, Network Security.
 
 // computeGRPCAPI is one API's gRPC server and the operations it owns.
 type computeGRPCAPI struct {
 	pkg   string // the proto package, e.g. google.cloud.networksecurity.v1
 	g     *grpc.Server
 	owns  func(op string) bool
-	isLoc bool // answers google.cloud.location.Locations
+	isLoc bool // answers google.cloud.location.Locations for any host
+	// host is the API's service name, the first label of its Google host
+	// (servicedirectory for servicedirectory.googleapis.com): a Locations
+	// call to that host is this API's when its server registers Locations.
+	host string
 }
 
 type computeGRPC struct {
@@ -83,6 +98,14 @@ func (c *computeGRPC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 	case strings.HasPrefix(path, "/google.cloud.location.Locations/"):
+		if h := authorityAPI(r.Host); h != "" {
+			for _, a := range c.apis {
+				if a.host == h && servesLocations(a.g) {
+					a.g.ServeHTTP(w, r)
+					return
+				}
+			}
+		}
 		for _, a := range c.apis {
 			if a.isLoc {
 				a.g.ServeHTTP(w, r)
@@ -91,6 +114,28 @@ func (c *computeGRPC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c.next.ServeHTTP(w, r)
+}
+
+// authorityAPI is the service name a call's :authority (host[:port])
+// gives, the first label of a googleapis.com host ("" for any other, the
+// port's own address among them).
+func authorityAPI(authority string) string {
+	host := authority
+	if h, _, err := net.SplitHostPort(authority); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if !strings.HasSuffix(host, ".googleapis.com") {
+		return ""
+	}
+	label, _, _ := strings.Cut(host, ".")
+	return label
+}
+
+// servesLocations is whether g registers google.cloud.location.Locations.
+func servesLocations(g *grpc.Server) bool {
+	_, ok := g.GetServiceInfo()["google.cloud.location.Locations"]
+	return ok
 }
 
 // Stop stops every API's server.
