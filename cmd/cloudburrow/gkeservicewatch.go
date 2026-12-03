@@ -75,14 +75,21 @@ func (l *gkeServiceLBs) unwatch(clusterName string) {
 }
 
 // watchServices lists the cluster's Services and watches them from the
-// list, again after each watch ends, until ctx ends.
+// list, again after each watch ends, until ctx ends. A cluster being
+// deleted fails its list until the loop sees it gone (a sync, a few
+// seconds), so a failing list is logged only once it has failed for ten
+// tries in a row.
 func (l *gkeServiceLBs) watchServices(ctx context.Context, kc serviceWatcher, nn gke.NodeNetwork) {
+	failed := 0
 	for ctx.Err() == nil {
 		rv, err := l.relist(ctx, kc, nn)
 		if err == nil {
+			failed = 0
 			err = l.follow(ctx, kc, nn, rv)
+		} else {
+			failed++
 		}
-		if err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
+		if err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) && (failed == 0 || failed >= 10) {
 			l.logf(nn.Cluster, "watching the Services: %v", err)
 		}
 		select {
