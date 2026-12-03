@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 )
 
 // TestImageBuildsReachTheCagesRelay (#2389): inside test/tools/gocage's
@@ -90,6 +91,8 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 		all = append(all, g)
 	}
 	sort.Strings(all)
+	ciGroups := append(append([]string{}, all...), sampleimage.TestOnlyGroups()...)
+	sort.Strings(ciGroups)
 
 	type step struct {
 		Name string            `yaml:"name"`
@@ -112,7 +115,9 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 		groups []string
 		jobs   []string // the jobs that fetch; nil: every job that starts the block
 	}{
-		{"ci.yml", all, nil},
+		// And test/sampleimage's own groups (workloads: the e2e NFS server
+		// the Cloud Run NFS volume tests run in the instance's cluster).
+		{"ci.yml", ciGroups, nil},
 		// The dataflow and spark jobs' tests create Cloud SQL instances of
 		// each engine's default version alone (dataflowjdbc2215_test.go's
 		// POSTGRES_17, dataflowprovidedmodules2255_test.go's MYSQL_8_4),

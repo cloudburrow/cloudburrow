@@ -61,10 +61,10 @@ func TestMirrorServerIsTheHostsTOMLServer(t *testing.T) {
 	}
 	for ref, want := range map[string]string{
 		"us-central1-docker.pkg.dev/p/r/img@sha256:00": "us-central1-docker.pkg.dev",
-		"localhost/img:v1":                             "localhost",
-		"172.18.0.1:5000/img":                          "172.18.0.1:5000",
-		"busybox:1.36":                                 "",
-		"valkey/valkey:9.1":                            "",
+		"localhost/img:v1":    "localhost",
+		"172.18.0.1:5000/img": "172.18.0.1:5000",
+		"busybox:1.36":        "",
+		"valkey/valkey:9.1":   "",
 	} {
 		if got := registryHost(ref); got != want {
 			t.Errorf("registryHost(%s) = %q, want %q", ref, got, want)

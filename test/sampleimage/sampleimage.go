@@ -59,11 +59,36 @@ func All() []string { return append(append([]string{}, Refs...), Workloads...) }
 // which their node pools pull from registry.k8s.io when a test deploys it.
 const Agnhost = "registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85"
 
+// NFSServer is the NFS server Kubernetes' own e2e volume tests run
+// (kubernetes/kubernetes test/images/volume/nfs), pinned by its digest:
+// kernel nfsd in a privileged pod of the instance's cluster, which the
+// Cloud Run NFS volume tests (test/compat's runNFSServer) mount.
+const NFSServer = "registry.k8s.io/e2e-test-images/volume/nfs@sha256:c3e380bb5a92095288b4dd586a250c560612afbabf53fb2a057e99fff75f038f"
+
 // onDemandTestImages are the test workloads each on-demand group carries
 // besides components.OnDemandNodeImages' product images: the gke group,
 // which a Kubernetes Engine cluster's nodes import, has Agnhost (PR
-// #2456's run 47181621262, gke 5, 8, 12 and 18: UNPREFETCHED agnhost:2.53).
-var onDemandTestImages = map[string][]string{"gke": {Agnhost}}
+// #2456's run 47181621262, gke 5, 8, 12 and 18: UNPREFETCHED agnhost:2.53);
+// the workloads group, which no product image is in, has the images a
+// few tests run in the instance's own cluster, which only the parts that
+// run those tests download (NFSServer: PR #2456's run 47207823942, run 13
+// and crossservice 3, 6 and 16, UNPREFETCHED volume/nfs).
+var onDemandTestImages = map[string][]string{"gke": {Agnhost}, "workloads": {NFSServer}}
+
+// TestOnlyGroups are OnDemandGroups' groups that only onDemandTestImages
+// has: ci.yml's node-images matrix lists them after
+// components.OnDemandNodeImages' groups.
+func TestOnlyGroups() []string {
+	product := components.OnDemandNodeImages()
+	var out []string
+	for g := range onDemandTestImages {
+		if _, ok := product[g]; !ok {
+			out = append(out, g)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 // OnDemandGroups are components.OnDemandNodeImages' groups with
 // onDemandTestImages added to theirs.

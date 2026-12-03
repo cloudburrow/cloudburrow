@@ -12,12 +12,16 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 )
 
 // grpcServerImage is Kubernetes' own e2e agnhost 2.53, pinned by the index
 // digest (linux/amd64 and linux/arm64), whose grpc-health-checking command
-// serves grpc.health.v1.Health over HTTP/2 cleartext.
-const grpcServerImage = "registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85"
+// serves grpc.health.v1.Health over HTTP/2 cleartext: test/sampleimage's
+// Agnhost, in its gke on-demand group, which the egress block imports into
+// whichever node asks for it (#2390).
+const grpcServerImage = sampleimage.Agnhost
 
 // covers: google.cloud.run.v2.Services/CreateService, google.cloud.run.v2.Services/GetService
 //

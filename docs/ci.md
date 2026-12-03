@@ -666,14 +666,20 @@ Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Gar
 `node-images` job (a group a matrix entry: `postgres`, `mysql`, `memorystore`, `managedkafka`,
 `modelgarden`, `gke`: kubeadm's kube-proxy, CoreDNS and pause of each Kubernetes version a
 Kubernetes Engine node can run (`components.GKENodeImages`) and the tests' agnhost, which the watch
-imports into each Kubernetes Engine node that lacks them as it starts;
+imports into each Kubernetes Engine node that lacks them as it starts; `workloads`: the pinned
+images a few tests run in the instance's own cluster, test/sampleimage's alone (Kubernetes' e2e NFS
+server, which the Cloud Run NFS volume tests mount);
 nightly-sql-ephemeral.yml's has the first two), through `.github/actions/node-images`, and kept
 as the run's `node-images-<group>` artifact for a day. A part's watch downloads a group's
 artifact only when one of its nodes asks for one of its images (`KINDBLOCK_FETCH_NODE_IMAGES`,
 with the job's token and `actions: read`), so a part that creates only default versions downloads
 nothing. The compat parts run whatever `node-images`' result: a missing artifact fails the part's
 check, naming it. `check` also names any image a node asked for that no cache held
-(`UNPREFETCHED`).
+(`UNPREFETCHED`). A test pins such an image in test/sampleimage, never in its own source
+(`TestSuitesPinNodeWorkloadsHere`), and every pin there is preloaded or in a group
+(`TestEveryPinnedTestImageReachesTheBlockedNodes`). A pull from a registry host the node's
+containerd sends to the machine (the `hosts.toml` the instance writes for each
+`{location}-docker.pkg.dev`, CloudBurrow's own Artifact Registry) is local, not `UNPREFETCHED`.
 
 Inside `gocage` (#2389), a test's `docker build` goes through the cage's relay to the docker
 outside it, which fetches the base images (test/compat/README.md, "Image builds"). The media files

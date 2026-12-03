@@ -1028,7 +1028,10 @@ jobs:
   # for an image of it, and imports the image into that node, so a part
   # that creates no other version downloads nothing. Not the Actions cache:
   # its budget has no room for them (docs/ci.md).
-  # TestBlockedNodesGetTheOnDemandImages holds the matrix to OnDemandNodeImages' groups.
+  # The workloads group is test/sampleimage's: pinned images a few tests
+  # run in the instance's own cluster (Kubernetes' e2e NFS server).
+  # TestBlockedNodesGetTheOnDemandImages holds the matrix to OnDemandNodeImages'
+  # groups and sampleimage.TestOnlyGroups.
   node-images:
     name: on-demand node images (${{ matrix.group }})
     runs-on: ubuntu-latest
@@ -1038,7 +1041,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [postgres, mysql, memorystore, managedkafka, modelgarden, gke]
+        group: [postgres, mysql, memorystore, managedkafka, modelgarden, gke, workloads]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

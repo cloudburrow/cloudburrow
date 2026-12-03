@@ -16,13 +16,17 @@ import (
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 )
 
 // nfsServerImage is the NFS server Kubernetes' own e2e volume tests run
 // (kubernetes/kubernetes test/images/volume/nfs), pinned by digest: kernel
 // nfsd in a privileged pod, exporting /exports read-write as the NFSv4
-// root, which a client mounts as "/".
-const nfsServerImage = "registry.k8s.io/e2e-test-images/volume/nfs@sha256:c3e380bb5a92095288b4dd586a250c560612afbabf53fb2a057e99fff75f038f"
+// root, which a client mounts as "/". It is in test/sampleimage's
+// workloads group, which CI stores outside the egress block and the block
+// imports into the node that asks for it (#2390).
+const nfsServerImage = sampleimage.NFSServer
 
 // nfsNamespace holds the test's NFS server, apart from the adapter's objects.
 const nfsNamespace = "compat-nfs"
