@@ -460,7 +460,14 @@ var yamlJars = []JavaJar{
 		mavenBeamJar("beam-sdks-java-io-expansion-service"),
 		"fd84e9f3c4107044b8f8df44426b8e22fd3c96b849e55b217484dbb15e221ccb", "Apache-2.0",
 		[]string{"IcebergAddFiles", "ReadFromIcebergCDC", "ReadFromKafka", "ReadFromMongoDB", "ReadFromTFRecord",
-			"WriteToDatadog", "WriteToKafka", "WriteToMongoDB", "WriteToSplunk", "WriteToTFRecord"}},
+			"WriteToDatadog", "WriteToKafka", "WriteToMongoDB", "WriteToSplunk", "WriteToTFRecord",
+			// Beam YAML's Python ReadFromIceberg, WriteToIceberg and
+			// ReadFromDelta (yaml_io.py) are Managed I/O transforms,
+			// which the Python SDK expands with this jar (managed.py's
+			// expansion service targets), as does Google's
+			// WriteToLakehouse (job_builder_util_transforms'
+			// write_to_lakehouse.py, a write_to_iceberg) (#2256).
+			"ReadFromIceberg", "WriteToIceberg", "ReadFromDelta", "WriteToLakehouse"}},
 	{"sdks:java:extensions:schemaio-expansion-service:shadowJar", "beam-sdks-java-extensions-schemaio-expansion-service-2.78.0.jar",
 		mavenBeamJar("beam-sdks-java-extensions-schemaio-expansion-service"),
 		"65712d8a2e5522f93074fd2087b82adc1f1f74f1c794b4fc6fddc770b2aa2539", "Apache-2.0",

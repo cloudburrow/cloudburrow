@@ -192,6 +192,16 @@ section and add its link at the bottom.
   workspace is behind its branch, Push only while it has commits to push, neither when it is in sync
   ("Workspace is up to date"); Push is disabled with uncommitted changes, Pull with uncommitted
   changes or unpushed commits.
+- More Google-provided Dataflow templates (#2256 round 5): the classic templates CSV Files to
+  BigQuery, Cloud Storage Text to BigQuery and to Pub/Sub (Stream), Pub/Sub to Pub/Sub, Pub/Sub to
+  Avro, Datastore and Firestore to and from Text Files, their Bulk Delete, BigQuery to Datastore
+  (hidden), Bigtable to and from Avro and SequenceFile, Bigtable to Parquet and JSON, and the Spanner
+  and Bigtable vector embeddings exports; and the YAML templates Pub/Sub to Spanner, Bigtable,
+  BigQuery (subscription and topic) and Pub/Sub, Cloud Storage Text and CSV to BigQuery, Word Count,
+  Pub/Sub to Iceberg and Iceberg to Bigtable (a Hadoop catalog in Cloud Storage). Beam YAML's
+  Iceberg transforms run; a YAML field of Python type Any no longer fails the job at a grouping, and
+  Java clients that keep their own trust store (Cloud Storage's Hadoop connector) reach the instance
+  from a job.
 - More Google-provided Dataflow templates (part of #2266): `Sourcedb_to_Spanner_Flex` (Cloud SQL
   for MySQL and PostgreSQL into Spanner, with its Avro files) and `Avro_to_Spanner_Data_Validator`
   (its validation tables in BigQuery); `Spanner_to_SourceDb` (reverse replication through a Spanner

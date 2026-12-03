@@ -507,6 +507,15 @@ func baseURL(r *http.Request) string {
 	if r == nil {
 		return "https://storage.googleapis.com"
 	}
+	// A Dataflow job's relay sends the requests its containers make to
+	// https://storage.googleapis.com with the instance's Host and names
+	// the host they dialed in X-Forwarded-Host (internal/beamrun's
+	// relay.py): their URLs are Google's, which the job reaches through
+	// the relay. Only Google's own name is taken, so a client can get no
+	// other host into a URL.
+	if r.Header.Get("X-Forwarded-Host") == "storage.googleapis.com" {
+		return "https://storage.googleapis.com"
+	}
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"

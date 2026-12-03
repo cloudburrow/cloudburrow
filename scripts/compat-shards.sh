@@ -495,9 +495,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # Mac, its pipeline-yaml launcher's image built in it) the dataflow shard's
 # 40 parts plan at most 480 s each (TestGcloudDataflowYAMLRun and
 # TestGcloudDataflowYAMLRunJavaProvider, 480 s each, alone in their parts).
+# #2256 round 5 (2026-12-02): its 17 tests of the classic and yaml
+# templates added (2,560 s planned, each row about twice its time on a
+# loaded Mac) would put 40 parts at 479 s; at 42 the two 480 s tests stay
+# alone in their parts and every other part plans at most 460 s.
 COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh

@@ -95,10 +95,14 @@ def tls_context():
 class HostRewriter:
     """Rewrites the Host header of each HTTP/1.1 request of a stream to
     host, passing bodies (Content-Length or chunked) through as they are;
-    after an Upgrade, or a head it cannot read, it passes everything."""
+    after an Upgrade, or a head it cannot read, it passes everything. The
+    Google host the client dialed (name) goes in X-Forwarded-Host, which
+    Cloud Storage's front builds the URLs it answers (a resumable upload's
+    Location) from, as Google's are its own host's (#2256)."""
 
-    def __init__(self, host):
+    def __init__(self, host, name=None):
         self.host = host.encode()
+        self.name = name.encode() if name else None
         self.buf = b""
         self.state = "head"
         self.left = 0
@@ -134,6 +138,9 @@ class HostRewriter:
                         chunked = True
                     elif key == b"upgrade":
                         upgrade = True
+                lines = [l for l in lines if l.partition(b":")[0].strip().lower() != b"x-forwarded-host"]
+                if self.name:
+                    lines.append(b"X-Forwarded-Host: " + self.name)
                 out.append(b"\r\n".join(lines) + b"\r\n\r\n")
                 if upgrade:
                     self.state = "raw"
@@ -232,7 +239,7 @@ async def tls_relay(first, reader, writer, targets):
             return
         rewrite = None
         if target[2] and tls.selected_alpn_protocol() != "h2":
-            rewrite = HostRewriter("%s:%d" % (target[0], target[1]))
+            rewrite = HostRewriter("%s:%d" % (target[0], target[1]), name)
         if target[3]:
             r, w = await asyncio.open_connection(target[0], target[1], ssl=upstream_context())
         else:

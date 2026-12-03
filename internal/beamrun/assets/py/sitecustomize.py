@@ -113,3 +113,52 @@ if os.environ.get("CB_DATAFLOW"):
             _bp.BundleProcessor.process_bundle = _process_bundle
         except Exception:
             pass
+
+    # A schema field of Python type Any (#2256; Beam YAML's MapToFields
+    # callables without an output_type, as Google's Word_Count_Yaml has)
+    # is Beam's pythonsdk_any logical type, which Python gives no
+    # representation: the job's Java runner (Flink's) cannot decode such a
+    # row coder ("Unexpected type_info: TYPEINFO_NOT_SET") where it must
+    # read a PCollection, as at a GroupByKey, while Dataflow's runner reads
+    # it. So each such field is given a BYTES representation and its values
+    # are their FastPrimitivesCoder encoding length-prefixed, which is what
+    # Java reads for BYTES: every Python process of the job encodes and
+    # decodes them so, and Java keeps them as opaque bytes.
+    try:
+        from apache_beam.coders import coders as _coders
+        from apache_beam.coders import row_coder as _rc
+        from apache_beam.portability.api import schema_pb2 as _spb
+        from apache_beam.typehints import schemas as _schemas
+
+        _any_repr = _schemas._python_any_schema_pb2
+
+        def _python_any_schema_pb2(has_repr):
+            ft = _any_repr(has_repr)
+            if not has_repr:
+                ft.logical_type.representation.CopyFrom(_spb.FieldType(atomic_type=_spb.BYTES, nullable=False))
+            return ft
+
+        _schemas._python_any_schema_pb2 = _python_any_schema_pb2
+
+        class _AnyBytesCoder(_coders.LengthPrefixCoder):
+            # A grouping key's coder must be deterministic: the value's
+            # deterministic FastPrimitivesCoder, length-prefixed alike.
+            def as_deterministic_coder(self, step_label, error_message=None):
+                inner = self.value_coder()
+                det = inner.as_deterministic_coder(step_label, error_message)
+                return self if det is inner else _AnyBytesCoder(det)
+
+        _any_coder = _rc._nonnull_coder_from_type
+
+        def _nonnull_coder_from_type(field_type):
+            coder = _any_coder(field_type)
+            lt = field_type.logical_type
+            if (field_type.WhichOneof("type_info") == "logical_type" and lt.urn == _schemas.PYTHON_ANY_URN
+                    and lt.representation.WhichOneof("type_info") == "atomic_type"
+                    and lt.representation.atomic_type == _spb.BYTES):
+                return _AnyBytesCoder(coder)
+            return coder
+
+        _rc._nonnull_coder_from_type = _nonnull_coder_from_type
+    except Exception:
+        pass

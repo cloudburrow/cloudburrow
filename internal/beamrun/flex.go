@@ -474,7 +474,7 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 		run = append(run, extra...)
 		// The requirements are installed in the launcher before its
 		// program runs, so that the program can import them.
-		script := `set -e; if [ -n "$FLEX_TEMPLATE_PYTHON_REQUIREMENTS_FILE" ]; then ` +
+		script := pythonLauncherJavaTrust + `if [ -n "$FLEX_TEMPLATE_PYTHON_REQUIREMENTS_FILE" ]; then ` +
 			`python -m pip install --disable-pip-version-check --no-cache-dir -q -r "$FLEX_TEMPLATE_PYTHON_REQUIREMENTS_FILE"; fi; exec "$@"`
 		args = append(args, "--entrypoint", "sh", local, "-c", script, "launch")
 		args = append(args, run...)
@@ -703,3 +703,23 @@ func (d *Docker) load(ctx context.Context, tag name.Tag, img v1.Image) error {
 	}
 	return werr
 }
+
+// pythonLauncherJavaTrust starts a Python launcher's script (set -e): the
+// Java programs it runs (Beam's expansion services, which a Beam YAML
+// pipeline's Java transforms expand with) trust the job's CA, whose
+// certificate the relay answers a Google host's TLS with (#2256: an
+// Iceberg read, expanded on the launcher, loads its table from Cloud
+// Storage). The JVM's trust store is a copy of the JDK's with the CA, as
+// pool.sh's; google-api-client's GoogleUtils trusts only its google.p12
+// resource, whatever the trust store, so a google.p12 of the same
+// certificates is on the boot class path, which its lookup reaches before
+// the jar's own (an expansion service runs with java -jar).
+const pythonLauncherJavaTrust = `set -e; if [ -f /cb/tls/ca.pem ] && command -v keytool >/dev/null 2>&1; then ` +
+	`JH="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"; ` +
+	`cp "$JH/lib/security/cacerts" /tmp/cb-trust.jks; chmod 600 /tmp/cb-trust.jks; ` +
+	`keytool -importcert -noprompt -alias cloudburrow-dataflow -file /cb/tls/ca.pem -keystore /tmp/cb-trust.jks -storepass changeit >/dev/null 2>&1; ` +
+	`mkdir -p /tmp/cbtrust/com/google/api/client/googleapis; ` +
+	`keytool -importkeystore -noprompt -srckeystore /tmp/cb-trust.jks -srcstorepass changeit ` +
+	`-destkeystore /tmp/cbtrust/com/google/api/client/googleapis/google.p12 -deststoretype PKCS12 -deststorepass notasecret >/dev/null 2>&1; ` +
+	`JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djavax.net.ssl.trustStore=/tmp/cb-trust.jks -Djavax.net.ssl.trustStorePassword=changeit -Xbootclasspath/a:/tmp/cbtrust"; ` +
+	`export JAVA_TOOL_OPTIONS; fi; `
