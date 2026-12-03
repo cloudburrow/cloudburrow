@@ -177,6 +177,28 @@ func TestPortForwardStartsTheTunnel(t *testing.T) {
 	}
 }
 
+// PortForward refuses a local port of 0, or none, before kubectl starts:
+// kubectl would bind one of the OS's choosing, outside the instance's port
+// range (#2376). A chosen port, or a bare port (the same on both sides),
+// is started.
+func TestPortForwardRefusesAnUnchosenLocalPort(t *testing.T) {
+	s := &starter{}
+	r := NewWith(s, "/k/config", "kind-x", "ns")
+	for _, ports := range []string{":80", "0:80", "00:80", "", "1234:80 :81"} {
+		if _, err := r.PortForward("127.0.0.1", "pod/p", ports, io.Discard, io.Discard); !errors.Is(err, ErrForwardPortUnchosen) {
+			t.Errorf("PortForward(%q) = %v, want ErrForwardPortUnchosen", ports, err)
+		}
+	}
+	if len(s.started) != 0 {
+		t.Errorf("kubectl started for an unchosen port: %q", s.started)
+	}
+	for _, ports := range []string{"80", "25400:80", "25400:80 25401:81"} {
+		if _, err := r.PortForward("127.0.0.1", "pod/p", ports, io.Discard, io.Discard); err != nil {
+			t.Errorf("PortForward(%q) = %v", ports, err)
+		}
+	}
+}
+
 // streamer records what Pipe and Stream run.
 type streamer struct {
 	recorder

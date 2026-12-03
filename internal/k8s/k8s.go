@@ -112,6 +112,12 @@ type Starter interface {
 // ErrCannotStart means the Runner's Invoker is not a Starter.
 var ErrCannotStart = errors.New("k8s: the invoker cannot start a long-running kubectl")
 
+// ErrForwardPortUnchosen means PortForward was given a local port of 0 or
+// none (":80", "0:80"): kubectl would bind a port of the OS's choosing, in
+// its ephemeral range (49152 and up on macOS), outside the instance's port
+// range (#2376). The caller chooses the port with internal/portrange.
+var ErrForwardPortUnchosen = errors.New("k8s: port-forward needs a local port chosen from the instance's range (internal/portrange), not 0")
+
 // Start starts kubectl and returns without waiting for it. It takes no
 // context: the process lives until Kill, not until a caller's deadline.
 func (s Subprocess) Start(stdout, stderr io.Writer, args ...string) (Process, error) {
@@ -337,12 +343,35 @@ func (r *Runner) Do(ctx context.Context, stdin string, args ...string) (string, 
 // runs until the caller kills it or kubectl exits; a failure to start is
 // returned as the Invoker's error, unclassified, since no API server
 // answered.
+//
+// Every local port in ports must be set: one of 0, or a pair with none
+// (":80"), is refused with ErrForwardPortUnchosen before kubectl starts.
 func (r *Runner) PortForward(address, resource, ports string, stdout, stderr io.Writer) (Process, error) {
+	if err := forwardPortsChosen(ports); err != nil {
+		return nil, err
+	}
 	s, ok := r.inv.(Starter)
 	if !ok {
 		return nil, ErrCannotStart
 	}
 	return s.Start(stdout, stderr, r.global("port-forward", "--address", address, resource, ports)...)
+}
+
+// forwardPortsChosen checks that each LOCAL:REMOTE pair of a port-forward's
+// ports names its local port, and not 0. A bare "80" means the same port
+// on both sides, so it is chosen.
+func forwardPortsChosen(ports string) error {
+	pairs := strings.Fields(ports)
+	if len(pairs) == 0 {
+		return fmt.Errorf("%w: no ports", ErrForwardPortUnchosen)
+	}
+	for _, pair := range pairs {
+		local, _, _ := strings.Cut(pair, ":")
+		if strings.TrimLeft(local, "0") == "" {
+			return fmt.Errorf("%w: %q", ErrForwardPortUnchosen, pair)
+		}
+	}
+	return nil
 }
 
 // Pipe runs kubectl [globals] ARGS to completion with its standard streams

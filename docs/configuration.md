@@ -881,22 +881,37 @@ Outside the range stay only the ports a setting names: the Cloud SQL connectors'
 (`--cloudsql-connector`), an explicit `--alloydb-connector`, and an explicit `--port-*`. Without
 `--port-base` or `--port-range` the self-chosen ports are the OS's, as before, and the AlloyDB
 connectors' listener binds `5433`. `TestEveryListenerIsInThePortRange` starts an instance with
-`--port-base`, AlloyDB, and `--port-control`, `--port-compute` and `--port-managedkafka-mtls` set
-to `0`, and fails on any listening socket of its processes, or published port of its kind nodes,
-outside the range; then it creates and deletes a Kubernetes Engine cluster and fails unless the
-ports handed out are the same set after as before. Until round 3 of #2376, Compute Engine's API with
+`--port-base`, AlloyDB, Compute Engine, and every `--port-*` its help lists set to `0` (all but
+`--port-resourcemanager`, whose `0` fails `up`, #2399), and fails on any listening socket of its
+processes, or published port of its kind nodes, outside the range, both at start and once a
+firewall rule and a TCP and a UDP forwarding rule exist; then it creates and deletes a Kubernetes
+Engine cluster and fails unless the ports handed out are the same set after as before. Until round 3 of #2376, Compute Engine's API with
 `--port-compute 0`, Managed Kafka's mTLS listener with `--port-managedkafka-mtls 0`, and the
 cluster host's check that it can bind the kind gateway still took the OS's choice of port (in its
 ephemeral range, such as `54066`). `TestEveryHostListenerTakesItsPortFromTheRange` (`test/repo`)
 fails when code under `cmd/` or `internal/` binds a socket itself (`net.Listen`, `ListenPacket`,
 `ListenConfig`, `ListenAndServe`, an `httptest` server) rather than through `internal/portrange`,
 unless the file is listed with its reason: binaries that run in the instance's pods, addresses the
-user names, and unix sockets.
+user names, and unix sockets. Since round 4 it has two companions. `TestNoLibraryListensOnAPortOfItsOwn`
+reads every package the CLI links from outside `cmd/` and `internal/` and fails on one that binds
+a socket unless it is listed with its reason; a listed library whose listener nothing reaches also
+names the packages through which code would reach it, and a file that imports one fails. The one
+library listener an instance does open is MSAL's redirect listener during a BYOC Azure sign-in,
+which now takes a port of the range (`public.WithRedirectURI`) instead of the OS's.
+`TestEveryForwardAndPublishTakesItsPortFromTheRange` fails on a `kubectl port-forward` started
+anywhere but `k8s.Runner.PortForward`, which refuses a local port of `0` or none (kubectl would
+take the OS's choice), and on a Docker `-p`/`--publish` value written out without a host port
+(`127.0.0.1::8080`, `0:8080`, `8080`) or `--publish-all`, which leave the port to Docker.
 
 Measured on a build of Landing 180 (#2376 round 3): an instance at `--port-base 27300` with every
 service (`--services` with all 32) listened on 78 sockets at start, 90 with a Memorystore, Cloud
 SQL, AlloyDB, Filestore and Spanner instance, a VM and a Managed Kafka cluster, and 88 after a stop
 and a warm `up`, every one inside 27300–28299, as were the ports Docker published for its kind node.
+Measured again for round 4 on `fix/2376-port-range-3`: at `--port-base 25400` with all 32 services
+and every `--port-*` but `--port-resourcemanager` set to `0`, 77 sockets at start and 89 to 90 with
+a VM, firewall rules, a target pool and forwarding rule, an Autopilot Kubernetes Engine cluster
+(and a `LoadBalancer` Service in it), a Memorystore and a Cloud SQL instance and a Managed Kafka
+cluster, all inside 25400–26399, sampled every 2 s; so were both kind clusters' published ports.
 
 ### Running two instances
 
