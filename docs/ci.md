@@ -321,7 +321,12 @@ fails, naming the pin and `spanner-emulator-publish.yml`, instead of skipping; t
 still reports. A pull request that changes the patches therefore needs the publish run and the new
 pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
 holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
-`TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome.
+`TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome. Outside
+GitHub Actions `make build` fetches the archive itself, or fails naming the fetch command (#2392,
+`make spanner-emulator`); in Actions its default is `SPANNER_EMULATOR=optional`, which embeds the
+archive the job put in place and otherwise warns and builds without it, so the `build` job's own
+fetch above, and the other workflows that run `make build` without the patched emulator, are
+unchanged (`TestMakeBuildEnsuresTheSpannerEmulator`, `TestSpannerEmulatorEnsure`).
 
 **The sample images.** The compat, browser and test/k8s suites deploy two helloworld-go images,
 pinned by digest in `test/sampleimage`. A digest spares Knative's tag resolution, but a node's

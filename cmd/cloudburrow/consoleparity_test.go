@@ -2886,8 +2886,8 @@ var parityRows = []parityRow{
 	// The CLI and the admin API.
 	{Resource: "Instance status",
 		Commands: []string{"status"},
-		Screen:   "/", Offers: "Dashboard: instance, cluster, endpoints, services, components",
-		Tests: []string{"TestStatusReportsLiveInstanceState"}},
+		Screen:   "/", Offers: "Dashboard: instance, cluster, endpoints, services, components; the emulator builds status lists (#2392) are /instance's Emulator builds card: CloudBurrow's patched Spanner and BigQuery emulator, with its version, or Google's stock Spanner image, with the missing archive and the command that fetches it",
+		Tests: []string{"TestStatusReportsLiveInstanceState", "TestStatusPrintsTheEmulatorBuilds", "TestEmulatorBuilds", "TestSpannerEmulatorBuildOnTheInstancePage2392"}},
 	{Resource: "Logs",
 		Commands: []string{"logs"},
 		Screen:   "/logs", Offers: "Logs Explorer: emulator, component and Cloud Run logs, live, filtered by source",

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hooks"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 )
@@ -77,6 +78,10 @@ type runtimeInfo struct {
 	// Absent for an instance on this machine's Docker.
 	Compute    string `json:"compute,omitempty"`
 	DockerHost string `json:"dockerHost,omitempty"`
+	// Emulators are the builds of the emulators `up` builds images for
+	// (#2392): CloudBurrow's patched build, or Google's stock image when
+	// this CLI embeds none. Recorded once startup completes.
+	Emulators []emulatorbuild.Build `json:"emulators,omitempty"`
 	// Settings are the settings this up runs with that `status` and `env`
 	// would otherwise take from their own flags (#2335). Absent in runtime
 	// files written before it, which are read with the flags' values, apart
@@ -235,10 +240,12 @@ func (r *runtimeFile) RecordHooks(stage string, res []hooks.Result) error {
 	return r.write()
 }
 
-// Publish records the endpoints once every one is bound, and the in-cluster
-// addresses of the services published to the cluster.
-func (r *runtimeFile) Publish(endpoints, inCluster map[string]string) error {
+// Publish records the endpoints once every one is bound, the in-cluster
+// addresses of the services published to the cluster, and the emulator
+// builds the instance runs (#2392).
+func (r *runtimeFile) Publish(endpoints, inCluster map[string]string, emulators []emulatorbuild.Build) error {
 	r.info.Endpoints = endpoints
+	r.info.Emulators = emulators
 	if len(inCluster) > 0 {
 		r.info.InCluster = inCluster
 	}
@@ -536,6 +543,9 @@ func runDetached(args []string, timeout time.Duration, offline bool, stdout, std
 		fmt.Fprintf(stdout, "instance %q is ready in the background (pid %d)\n", cfg.Name, child.Process.Pid)
 		fmt.Fprintf(stdout, "  control: http://%s\n  log:     %s\n", info.Control, upLogPath(cfg))
 		fmt.Fprintln(stdout, "  `cloudburrow env` prints the endpoints; `cloudburrow stop` ends it")
+		// The child's warnings are in its log; a stock emulator is said
+		// here too, where the developer is looking (#2392).
+		printStockEmulators(stderr, info.Emulators)
 		return nil
 	}
 	if alive() {

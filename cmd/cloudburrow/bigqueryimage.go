@@ -10,6 +10,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/doctor"
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 )
 
@@ -23,10 +24,14 @@ type bigQueryImageComponent struct {
 	loader     *images.Loader
 	build      func(ctx context.Context, arch string) (string, error)
 	comps      *components.LifecycleComponent
-	out        io.Writer
+	// builds records the build the pod runs, for status and the console's
+	// Instance page (#2392); always the patched one, since `up` refuses to
+	// start BigQuery without it.
+	builds *emulatorbuild.Registry
+	out    io.Writer
 }
 
-func newBigQueryImageComponent(kubeconfig, cluster, instance string, comps *components.LifecycleComponent, out io.Writer) *bigQueryImageComponent {
+func newBigQueryImageComponent(kubeconfig, cluster, instance string, comps *components.LifecycleComponent, builds *emulatorbuild.Registry, out io.Writer) *bigQueryImageComponent {
 	r := images.ExecRunner{}
 	return &bigQueryImageComponent{
 		kubeconfig: kubeconfig,
@@ -34,8 +39,9 @@ func newBigQueryImageComponent(kubeconfig, cluster, instance string, comps *comp
 		build: func(ctx context.Context, arch string) (string, error) {
 			return bigqueryimage.Build(ctx, r, arch, instance)
 		},
-		comps: comps,
-		out:   out,
+		comps:  comps,
+		builds: builds,
+		out:    out,
 	}
 }
 
@@ -55,6 +61,8 @@ func (b *bigQueryImageComponent) Start(ctx context.Context) error {
 	}
 	fmt.Fprintf(b.out, "  bigquery: emulator image %s (goccy/bigquery-emulator %s, linux/%s)\n", ref, bigqueryimage.Version, arch)
 	b.comps.SetBigQueryImage(ref)
+	b.builds.Record(emulatorbuild.Build{Service: string(config.ServiceBigQuery), Kind: emulatorbuild.Patched,
+		Version: bigqueryimage.Version, Image: ref, Arch: arch})
 	return nil
 }
 

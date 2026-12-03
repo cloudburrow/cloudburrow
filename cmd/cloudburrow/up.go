@@ -9,6 +9,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/faultgate"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -1199,6 +1200,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// The images are built and loaded at the same time (#1588): neither
 	// needs the other, only the components after them need both.
 	var imageComps []lifecycle.Component
+	// Which build each emulator built from an embedded archive runs
+	// (#2392), for the runtime file, `status` and the Instance page.
+	emulatorBuilds := &emulatorbuild.Registry{}
 	if needsStorageImage(cfg) {
 		// Between the cluster and the components: the image must be in the
 		// cluster before its Deployment is (#514). BigQuery's front (#902)
@@ -1208,11 +1212,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if serviceEnabled(cfg, config.ServiceBigQuery) {
 		// The emulator's image, built from the patched build this CLI
 		// embeds (#1061), in the cluster before its Deployment.
-		imageComps = append(imageComps, newBigQueryImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, stdout))
+		imageComps = append(imageComps, newBigQueryImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, emulatorBuilds, stdout))
 	}
 	if serviceEnabled(cfg, config.ServiceSpanner) {
 		// The patched Spanner emulator this CLI embeds (#2029), or Google's image, with a warning.
-		imageComps = append(imageComps, newSpannerImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, stdout))
+		imageComps = append(imageComps, newSpannerImageComponent(cfg.KubeconfigPath(), cfg.ClusterName(), cfg.Name, comps, emulatorBuilds, stdout))
 	}
 	coord.RegisterConcurrent(imageComps...)
 	// `kind create` returns before its node is Ready (#1588), so the
@@ -2299,6 +2303,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// never one the console holds (#553).
 		consoleSrv.SetInstance(newConsoleInstance(cfg, adminAPI), adminTokenPath(cfg))
 		consoleSrv.SetCompute(consoleCompute{})
+		// Which emulator builds run (#2392): patched, or Google's stock image.
+		consoleSrv.SetEmulatorBuilds(emulatorBuilds.All)
 		// Settings > Compute and Compute capacity (#2209): the same state and
 		// keychain items as `cloudburrow cloud`, behind the admin token.
 		if m, err := processCloudManager(cfg); err == nil {
@@ -2359,9 +2365,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	printStartup(stdout, cfg, control, clusterComp, forwarders, tasksSvc, runSvc, secretsSvc, kmsSvc, hostComp)
 	// Recorded once every address is bound, so `env` can export an
 	// OS-assigned port, which configuration alone cannot know.
-	if err := runtime.Publish(liveEndpoints(), hostComp.InClusterAll()); err != nil {
+	if err := runtime.Publish(liveEndpoints(), hostComp.InClusterAll(), emulatorBuilds.All()); err != nil {
 		fmt.Fprintf(stderr, "warning: could not record endpoints for `cloudburrow env`: %v\n", err)
 	}
+	// A stock emulator again, after the summary, where it is seen (#2392).
+	printStockEmulators(stderr, emulatorBuilds.All())
 
 	// Reported after the endpoint block, because it is the one address whose
 	// availability depends on how the cluster was created rather than on what
@@ -2699,6 +2707,7 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "  %-16s %s\n", s, note)
 	}
 	printStatusEndpoints(stdout, cfg, recorded)
+	printEmulatorBuilds(stdout, cfg, info, live)
 	printHookResults(stdout, cfg)
 	c, err := newCluster(cfg)
 	if err != nil {

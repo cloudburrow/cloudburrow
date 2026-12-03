@@ -57,7 +57,7 @@ application pods get no host mounts, no Docker socket and no privileged mode by 
 | `wait` | Wait until a running instance is ready. **Changes nothing.** |
 | `logs` | Print emulator, component and Cloud Run workload logs. **Changes nothing.** |
 | `state save <file>` / `state load <file>` | Save the running instance's Cloud Storage, Cloud Tasks, Cloud Scheduler, Secret Manager, project and Cloud SQL (PostgreSQL) state to an archive, or replace it with one. See [compatibility.md](compatibility.md#state-snapshots) for what is captured. **The archive holds secret values.** |
-| `status` | Report the configured instance, its endpoints, and per-service persistence. `--format json` for a script (below). |
+| `status` | Report the configured instance, its endpoints, per-service persistence, and the emulator builds it runs (patched, or Google's stock Spanner emulator, #2392). `--format json` for a script (below). |
 | `stop` | End the running `up`, if any, then stop the cluster **without destroying it.** State a backend persists survives. The images CloudBurrow built into the host's Docker for the instance are removed ([Docker images and volumes](#docker-images-and-volumes)). |
 | `reset` | Destroy CloudBurrow-managed state, **keeping the cluster.** Cancels work before deleting state. With an `up` running it goes through the [admin API](#admin-api) (`--service`, `--project`, `--reseed`), so pods and port-forwards stay up; with none running it deletes the managed namespace. |
 | `seed <file>` | Create the resources in a [seed document](#admin-api) in the running `up`. `--if-not-exists` skips resources that exist. |
@@ -141,7 +141,13 @@ so, when the instance is not running. `--follow` streams until interrupted and e
   components it is waiting for;
 - the per-component readiness from `/readyz`;
 - `allow_unconfined_containers`: whether the instance was started with
-  `--allow-unconfined-containers` (#2162).
+  `--allow-unconfined-containers` (#2162);
+- `emulators`, for a running instance (#2392): the build of each emulator CloudBurrow builds an
+  image for, `"build": "patched"` with its `version` and `image`, or `"build": "stock"` when the CLI
+  embeds no patched Spanner emulator and its pod runs Google's image, with the missing `archive`,
+  the `fetch` command, the `reason` and what `breaks`. The human `status` prints the same under
+  `emulators`, and, with no instance running, what `up` would run with this CLI
+  ([install.md](install.md#the-spanner-emulator-is-stock)).
 
 `schema_version` changes when a field is removed, renamed or changes meaning. A new optional
 field, such as `hooks`, is added without changing it. It is `2` since the cluster's versions were
