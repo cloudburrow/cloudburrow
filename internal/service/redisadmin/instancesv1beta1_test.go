@@ -246,3 +246,32 @@ func TestInstanceV1Beta1JSON(t *testing.T) {
 		t.Errorf("the interceptor saw %v", seen)
 	}
 }
+
+// TestDiscoveryOnlyFieldsRefused (#2433, follow-up #2435): a field
+// Google's discovery documents list but no published proto has, such as
+// a cluster's maintenanceVersion or an instance's satisfiesPzi, is
+// refused INVALID_ARGUMENT by name, not silently dropped.
+func TestDiscoveryOnlyFieldsRefused(t *testing.T) {
+	s, _, _ := newCreating(t, store.NewMemory())
+	tr := Transcoder()
+	s.Register(tr)
+	NewInstanceV1Beta1Server(s).Register(tr)
+	NewClusterServer(s).Register(tr)
+	srv := httptest.NewServer(v1beta1JSON(tr))
+	defer srv.Close()
+	for path, body := range map[string]string{
+		"/v1/" + parent + "/clusters?clusterId=c":        `{"shardCount":1,"maintenanceVersion":"20260101_00_00"}`,
+		"/v1beta1/" + parent + "/clusters?clusterId=c":   `{"shardCount":1,"satisfiesPzi":true}`,
+		"/v1beta1/" + parent + "/instances?instanceId=i": `{"tier":"BASIC","memorySizeGb":1,"maintenanceVersion":"20260101_00_00"}`,
+	} {
+		resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(b), "INVALID_ARGUMENT") {
+			t.Errorf("POST %s %s = %d %s; want 400 INVALID_ARGUMENT", path, body, resp.StatusCode, b)
+		}
+	}
+}

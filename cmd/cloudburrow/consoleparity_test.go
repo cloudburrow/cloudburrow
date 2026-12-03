@@ -2037,6 +2037,24 @@ var parityRows = []parityRow{
 		Provider: "projects", Offers: "Liens on a project's page, Add lien (restrictions, reason, origin), Remove lien; Delete project is refused while a lien restricts it (#1295)",
 		Tests: []string{"TestConsoleTagsAndLiens", "TestResourceManagerLiens"}},
 
+	// The v1beta1 APIs (#2414, #2433) are v1's over the same clusters and
+	// instances: the console offers them through v1, as Google's does.
+	{Resource: "Memorystore Redis Cluster v1beta1, as v1", Service: "redisclusterv1beta1",
+		Methods: []string{"CloudRedisCluster/AddAuthToken", "CloudRedisCluster/AddTokenAuthUser", "CloudRedisCluster/BackupCluster", "CloudRedisCluster/CreateAclPolicy",
+			"CloudRedisCluster/CreateCluster", "CloudRedisCluster/DeleteAclPolicy", "CloudRedisCluster/DeleteAuthToken", "CloudRedisCluster/DeleteBackup",
+			"CloudRedisCluster/DeleteCluster", "CloudRedisCluster/DeleteTokenAuthUser", "CloudRedisCluster/ExportBackup", "CloudRedisCluster/GetAclPolicy",
+			"CloudRedisCluster/GetAclPolicyRevision", "CloudRedisCluster/GetAuthToken", "CloudRedisCluster/GetBackup", "CloudRedisCluster/GetBackupCollection",
+			"CloudRedisCluster/GetCluster", "CloudRedisCluster/GetClusterCertificateAuthority", "CloudRedisCluster/GetSharedRegionalCertificateAuthority", "CloudRedisCluster/GetTokenAuthUser",
+			"CloudRedisCluster/ListAclPolicies", "CloudRedisCluster/ListAclPolicyRevisions", "CloudRedisCluster/ListAuthTokens", "CloudRedisCluster/ListBackupCollections",
+			"CloudRedisCluster/ListBackups", "CloudRedisCluster/ListClusters", "CloudRedisCluster/ListTokenAuthUsers", "CloudRedisCluster/RescheduleClusterMaintenance",
+			"CloudRedisCluster/UpdateAclPolicy", "CloudRedisCluster/UpdateCluster"},
+		Excluded: "v1beta1's methods over the same clusters, backups, ACL policies and token auth users as v1's, which the console offers through v1 in the Memorystore Redis Cluster rows below (#2414)"},
+	{Resource: "Memorystore for Redis v1beta1, as v1", Service: "redisv1beta1",
+		Methods: []string{"CloudRedis/CreateInstance", "CloudRedis/DeleteInstance", "CloudRedis/ExportInstance", "CloudRedis/FailoverInstance",
+			"CloudRedis/GetInstance", "CloudRedis/GetInstanceAuthString", "CloudRedis/ImportInstance", "CloudRedis/ListInstances",
+			"CloudRedis/RescheduleMaintenance", "CloudRedis/UpdateInstance", "CloudRedis/UpgradeInstance"},
+		Excluded: "v1beta1's methods over the same instances as v1's, which the console offers through v1 in the Memorystore for Redis rows (#2433)"},
+
 	// Memorystore for Redis Cluster (#1519)
 	{Resource: "Memorystore Redis clusters", Service: "memorystore",
 		Methods:  []string{"CloudRedisCluster/ListClusters", "CloudRedisCluster/GetCluster", "CloudRedisCluster/CreateCluster", "CloudRedisCluster/UpdateCluster", "CloudRedisCluster/DeleteCluster"},

@@ -907,6 +907,9 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 	if err := clusterZoneDist(in.GetZoneDistributionConfig()).check(m[2]); err != nil {
 		return nil, err
 	}
+	if z := in.GetZoneDistributionConfig(); z != nil {
+		z.ActiveZones = nil // output only
+	}
 	keepJSON(&r.ZoneDistribution, in.GetZoneDistributionConfig())
 	mp, err := clusterMaintenancePolicy(in.GetMaintenancePolicy(), time.Time{}, r.Created)
 	if err != nil {
