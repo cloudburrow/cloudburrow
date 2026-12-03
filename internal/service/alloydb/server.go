@@ -239,6 +239,9 @@ type Server struct {
 	// signals the readings they act on; mu guards both.
 	autoscale map[string]*autoscaleState
 	signals   AutoscaleSignals
+	// scales are the autoscaler's resizes running, with their instances;
+	// a reset cancels and waits for them (#2405). mu guards it.
+	scales map[*scaleRun]string
 	// ml is the model gateway google_ml_integration calls (#2285), and
 	// mlModels the models each server's databases registered, by server
 	// and database; mu guards mlModels.
@@ -812,6 +815,27 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 	if project == "" {
 		prefix = ""
 	}
+	// An autoscaler resize still running is cancelled and waited for,
+	// so it starts no node after the reset; the nodes it was to remove
+	// are removed with the others (#2405).
+	var extra []string
+	s.mu.Lock()
+	var scales []*scaleRun
+	for r, k := range s.scales {
+		if strings.HasPrefix(k, prefix) {
+			r.cancel()
+			scales = append(scales, r)
+			extra = append(extra, r.removed...)
+		}
+	}
+	s.mu.Unlock()
+	for _, r := range scales {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.done:
+		}
+	}
 	for {
 		s.mu.Lock()
 		running := false
@@ -828,7 +852,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 		case <-time.After(resetPoll):
 		}
 	}
-	var servers []string
+	servers := extra
 	for k := range s.instances {
 		if strings.HasPrefix(k, prefix) {
 			servers = append(servers, serversOf(s.instances[k])...)

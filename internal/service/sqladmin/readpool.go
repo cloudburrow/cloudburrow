@@ -721,6 +721,13 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 	timeout := startTimeout * time.Duration(max(1, next.NodeCount, cur.NodeCount))
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	// A reset cancels the change (ResetProject); see orphan below.
+	s.emu.Lock()
+	mine := s.writes.byName[name]
+	if mine != nil {
+		mine.stopScale = cancel
+	}
+	s.emu.Unlock()
 	err := s.reshapePoolServers(ctx, name, cur, next, restart)
 	if err == nil && IsSQLServer(next.DatabaseVersion) && (next.NodeCount > cur.NodeCount || next.ReadPool() != cur.ReadPool()) {
 		// The new servers, a SQL Server pool's added nodes or the
@@ -730,6 +737,15 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 	}
 	s.emu.Lock()
 	c := s.writes.byName[name]
+	// Deleted or reset while it ran: the servers it started after theirs
+	// were removed go too, of either shape (#2405).
+	orphan := mine != nil && mine.state == "PENDING_DELETE" && (c == nil || c == mine)
+	if mine != nil {
+		mine.stopScale = nil
+	}
+	if orphan {
+		c = nil
+	}
 	if c != nil {
 		c.scaling = false
 		if c.state == "MAINTENANCE" {
@@ -741,6 +757,13 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 		c.engine = s.engineFor(c.spec)
 	}
 	s.emu.Unlock()
+	if orphan {
+		rctx, rcancel := context.WithTimeout(s.lifetime(), startTimeout)
+		_ = s.removeServers(rctx, cur)
+		_ = s.removeServers(rctx, next)
+		rcancel()
+		err = errors.Join(err, errors.New("the instance was deleted while its read pool changed"))
+	}
 	if err == nil {
 		// The automatic Private Service Connect endpoints of the nodes
 		// follow (#2345): those of added nodes are made, removed nodes'

@@ -244,6 +244,9 @@ type created struct {
 	// scaling is set while a read pool's nodes are added or removed
 	// (#1524): it stays RUNNABLE, its other nodes serving.
 	scaling bool
+	// stopScale cancels the read pool change running (reshapePool), for
+	// a reset (#2405).
+	stopScale context.CancelFunc
 }
 
 // instances are the created instances, guarded by Server.emu.
