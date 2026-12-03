@@ -124,3 +124,31 @@ func TestEveryPinnedNodeImageIsPrefetchedOrOnDemand(t *testing.T) {
 		}
 	}
 }
+
+// kubeadmPause is the pause image `kubeadm config images list` names for
+// each Kubernetes minor a Kubernetes Engine control plane is upgraded to
+// (`docker run --rm --entrypoint kubeadm kindest/node:vX.Y.Z config images
+// list --kubernetes-version vX.Y.Z`): kubeadm's upgrade health check Job
+// runs it. A new DefaultNodeImage minor needs its row here, and
+// GKEUpgradeHealthCheckImage repinned to it.
+var kubeadmPause = map[string]string{
+	"1.36": "registry.k8s.io/pause:3.10.2",
+}
+
+// The upgrade health check's image is the one kubeadm of the instance's
+// Kubernetes version (the version a cluster is upgraded to) runs, pinned,
+// and in the gke group a harness behind an egress block imports.
+func TestGKEUpgradeHealthCheckImageIsKubeadms(t *testing.T) {
+	tag := config.DefaultNodeImage[strings.Index(config.DefaultNodeImage, ":v")+2 : strings.Index(config.DefaultNodeImage, "@")]
+	minor := tag[:strings.LastIndex(tag, ".")]
+	want, ok := kubeadmPause[minor]
+	if !ok {
+		t.Fatalf("no kubeadm pause image for Kubernetes %s (DefaultNodeImage %s): add kubeadmPause's row and repin GKEUpgradeHealthCheckImage", minor, config.DefaultNodeImage)
+	}
+	if name, _, _ := strings.Cut(GKEUpgradeHealthCheckImage, "@"); name != want || !strings.Contains(GKEUpgradeHealthCheckImage, "@sha256:") {
+		t.Errorf("GKEUpgradeHealthCheckImage is %s, want %s pinned by digest", GKEUpgradeHealthCheckImage, want)
+	}
+	if g := OnDemandNodeImages()["gke"]; len(g) != 1 || g[0] != GKEUpgradeHealthCheckImage {
+		t.Errorf("the gke group is %v", g)
+	}
+}

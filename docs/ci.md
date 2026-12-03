@@ -627,7 +627,8 @@ The images a node pulls only when a test creates an instance of another version 
 Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Garden engines',
 `components.OnDemandNodeImages`) are pulled once a run by the
 `node-images` job (a group a matrix entry: `postgres`, `mysql`, `memorystore`, `managedkafka`,
-`modelgarden`;
+`modelgarden`, `gke`, kubeadm's upgrade health-check image, which the watch imports into each
+Kubernetes Engine node as it starts;
 nightly-sql-ephemeral.yml's has the first two), through `.github/actions/node-images`, and kept
 as the run's `node-images-<group>` artifact for a day. A part's watch downloads a group's
 artifact only when one of its nodes asks for one of its images (`KINDBLOCK_FETCH_NODE_IMAGES`,

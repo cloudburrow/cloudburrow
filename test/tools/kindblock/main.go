@@ -394,6 +394,7 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 // ImagePullBackOff until then, and the kubelet's next try finds the image.
 func (n *node_) importWorkloads(ctx context.Context) {
 	l := &images.Loader{Runner: prefetch.ExecRunner{}}
+	n.importGKEImages(ctx, l)
 	for _, ref := range sampleimage.Workloads {
 		archive := n.w.cached[prefetch.CanonicalName(ref)].archive()
 		if archive == "" {
@@ -420,11 +421,72 @@ func (n *node_) importWorkloads(ctx context.Context) {
 	}
 }
 
+// importCached imports a cached image into the node, and names it by its
+// tag too when it pins one.
+func (n *node_) importCached(ctx context.Context, l *images.Loader, c cached, archive string) error {
+	if err := l.ImportArchiveInto(ctx, n.name, archive, c.ref); err != nil {
+		return err
+	}
+	if c.tag == "" {
+		return nil
+	}
+	if _, err := docker(ctx, "exec", n.name, "ctr", "--namespace=k8s.io", "images", "tag", "--force", prefetch.CanonicalName(c.ref), c.tag); err != nil {
+		return fmt.Errorf("tag %s as %s: %w", c.ref, c.tag, err)
+	}
+	return nil
+}
+
+// importGKEImages imports the gke on-demand group (kubeadm's upgrade health
+// check image, components.GKEUpgradeHealthCheckImage) into a Kubernetes
+// Engine cluster's node as it is blocked, fetching the run's artifact
+// first: the upgrade gives its Job a minute, which an import on the
+// pull's first refusal would spend part of.
+func (n *node_) importGKEImages(ctx context.Context, l *images.Loader) {
+	if !strings.Contains(n.kind, "-gke-") {
+		return
+	}
+	for _, ref := range components.OnDemandNodeImages()["gke"] {
+		c := n.w.cached[prefetch.CanonicalName(ref)]
+		archive := c.archive()
+		if archive == "" && n.w.fetcher != nil {
+			if err := n.w.fetcher.fetch(ctx, "gke"); err != nil {
+				n.w.logf("ERROR node %s: the run's node-images-gke artifact: %v", n.name, err)
+				return
+			}
+			archive = c.archive()
+		}
+		if archive == "" {
+			continue // not cached: a pull of it is UNPREFETCHED
+		}
+		if err := n.importCached(ctx, l, c, archive); err != nil {
+			if ctx.Err() == nil && n.alive(ctx) {
+				n.w.logf("ERROR node %s: import %s: %v", n.name, ref, err)
+			}
+			continue
+		}
+		n.w.logf("imported %s into node %s", ref, n.name)
+	}
+}
+
 // cached is one image the cache directories may hold: its archive's path
 // in each.
 type cached struct {
 	ref      string
 	archives []string
+	// tag is the reference's tag name (registry.k8s.io/pause:3.10.2) when
+	// it pins a tag as well as a digest: a node asked for it by tag
+	// (kubeadm names its images so) finds it once the import is tagged so.
+	tag string
+}
+
+// tagName is ref's fully qualified name with its tag and without its
+// digest, or "" when ref pins no tag.
+func tagName(ref string) string {
+	name, _, hasDigest := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); !hasDigest || i < strings.LastIndex(name, "/") || i < 0 {
+		return ""
+	}
+	return prefetch.CanonicalName(name)
 }
 
 // archive is the first of c's archives that is there, or "".
@@ -460,11 +522,14 @@ func cachedImages(dirs []string) map[string]cached {
 	}
 	out := map[string]cached{}
 	for _, ref := range refs {
-		c := cached{ref: ref}
+		c := cached{ref: ref, tag: tagName(ref)}
 		for _, d := range dirs {
 			c.archives = append(c.archives, prefetch.Cache{Dir: d}.Path(prefetch.Artifact{Kind: prefetch.NodeImage, Ref: ref}))
 		}
 		out[prefetch.CanonicalName(ref)] = c
+		if c.tag != "" {
+			out[c.tag] = c
+		}
 	}
 	return out
 }
@@ -475,6 +540,9 @@ var onDemandGroup = func() map[string]string {
 	for g, refs := range components.OnDemandNodeImages() {
 		for _, r := range refs {
 			out[prefetch.CanonicalName(r)] = g
+			if t := tagName(r); t != "" {
+				out[t] = g
+			}
 		}
 	}
 	return out
@@ -626,7 +694,7 @@ func (n *node_) followPulls(ctx context.Context) {
 					return
 				}
 			}
-			if err := l.ImportArchiveInto(ctx, n.name, archive, c.ref); err != nil {
+			if err := n.importCached(ctx, l, c, archive); err != nil {
 				if ctx.Err() == nil && n.alive(ctx) {
 					n.w.logf("ERROR node %s: import %s on its pull: %v", n.name, c.ref, err)
 				}

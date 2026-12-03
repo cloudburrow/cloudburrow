@@ -579,7 +579,9 @@ the product leaves its workloads' egress as it was.
   another version: Cloud SQL's other database versions, the connection pooler and XtraBackup,
   Memorystore's other Redis and Valkey versions, Managed Kafka's brokers, and the Model Garden
   engines a deployment runs (Text Embeddings Inference, llama.cpp's server, the Python image of
-  the PyTorch and TimesFM runtimes) (`components.OnDemandNodeImages`, which
+  the PyTorch and TimesFM runtimes), and the pause image kubeadm's control-plane upgrade runs its
+  health check from (`gke`, imported into each Kubernetes Engine node as it starts, and named by
+  its tag, which kubeadm asks for) (`components.OnDemandNodeImages`, which
   `TestEveryPinnedNodeImageIsPrefetchedOrOnDemand` holds to every image constant of
   `internal/components` and `internal/modelgarden`). CI's `node-images` jobs pull each group once a run, outside the block
   (`tools/sampleimage -store-only -on-demand`), as the `node-images-<group>` artifact. The watch

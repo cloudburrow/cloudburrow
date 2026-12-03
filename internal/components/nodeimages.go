@@ -18,7 +18,10 @@ import (
 // engines a deployment on the instance's cluster runs on an amd64 node
 // (modelgarden): Text Embeddings Inference, llama.cpp's server, and the
 // Python image the PyTorch, TimesFM and TabFM runtimes start from (PR
-// #2456's localai, bqforecast and mgtimesfm1 parts). vLLM's images and the
+// #2456's localai, bqforecast and mgtimesfm1 parts); and the image
+// kubeadm's control-plane upgrade runs its health check Job from, which a
+// Kubernetes Engine cluster's upgrade to the instance's version asks for
+// (gke, GKEUpgradeHealthCheckImage). vLLM's images and the
 // CUDA and arm64 builds are not here: no CI part deploys them
 // (TestModelGardenDeploysHuggingFaceModels is opt-in). `cloudburrow prefetch`
 // stores what an instance runs as it starts (its backends), not these. A
@@ -30,6 +33,19 @@ import (
 // (Microsoft's EULA, which only the end user accepts) and AlloyDB Omni's
 // (Google's terms, likewise). TestEveryPinnedNodeImageIsPrefetchedOrOnDemand
 // holds every image constant of this package to one of the lists.
+// GKEUpgradeHealthCheckImage is the image `kubeadm upgrade apply` runs its
+// health check Job from (kubeadm's pause image) when a Kubernetes Engine
+// control plane is upgraded to the instance's version, config.DefaultNodeImage's
+// v1.36.4 (internal/cluster's UpgradeControlPlane, #2069). The kind node
+// image preloads only its sandbox pause (3.10), and the upgrade carries
+// over the control-plane images the newer node image holds, which do not
+// include it: the node pulls it at upgrade time, and behind the CI's
+// egress block could not (PR #2456's run 47181621262, gkeupgrade 2:
+// "Job upgrade-health-check did not complete in 1m0s", UNPREFETCHED
+// registry.k8s.io/pause:3.10.2). TestGKEUpgradeHealthCheckImageIsKubeadms
+// holds it to the version kubeadm of DefaultNodeImage's minor names.
+const GKEUpgradeHealthCheckImage = "registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4"
+
 func OnDemandNodeImages() map[string][]string {
 	postgres := map[string]bool{PgBouncerImage: true}
 	mysql := map[string]bool{XtraBackup80Image: true, XtraBackup24Image: true}
@@ -53,6 +69,7 @@ func OnDemandNodeImages() map[string][]string {
 		}),
 		"managedkafka": {ManagedKafkaImage},
 		"modelgarden":  sorted(map[string]bool{modelgarden.TEIImage: true, modelgarden.LlamaCppImage: true, modelgarden.PythonImage: true}),
+		"gke":          {GKEUpgradeHealthCheckImage},
 	}
 }
 

@@ -143,3 +143,29 @@ func TestFetcherDownloadsAGroupOnce(t *testing.T) {
 		t.Error("newFetcher outside a GitHub Actions job did not refuse")
 	}
 }
+
+// An image pinned by tag and digest is found by a node's request for
+// either (kubeadm asks for registry.k8s.io/pause:3.10.2 by tag, PR #2456's
+// run 47181621262), and imported with its tag name too; one pinned by
+// digest alone has no tag name.
+func TestCachedImagesAnswerARequestByTag(t *testing.T) {
+	for ref, want := range map[string]string{
+		"registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4": "registry.k8s.io/pause:3.10.2",
+		"redis:4.0.14-alpine@sha256:aaf7c123077a5e45ab2328b5ef7e201b5720616efac498d55e65a7afbb96ae20":          "docker.io/library/redis:4.0.14-alpine",
+		"localhost:5000/x@sha256:aaf7c123077a5e45ab2328b5ef7e201b5720616efac498d55e65a7afbb96ae20":             "",
+		"registry.k8s.io/pause:3.10.2": "",
+	} {
+		if got := tagName(ref); got != want {
+			t.Errorf("tagName(%s) = %q, want %q", ref, got, want)
+		}
+	}
+	c := cachedImages([]string{t.TempDir()})
+	pause := components.GKEUpgradeHealthCheckImage
+	byTag, byDigest := c["registry.k8s.io/pause:3.10.2"], c[prefetch.CanonicalName(pause)]
+	if byTag.ref != pause || byDigest.ref != pause || byTag.tag != "registry.k8s.io/pause:3.10.2" {
+		t.Errorf("the health check image by tag %+v, by digest %+v", byTag, byDigest)
+	}
+	if g := onDemandGroup["registry.k8s.io/pause:3.10.2"]; g != "gke" {
+		t.Errorf("a request for registry.k8s.io/pause:3.10.2 is in group %q, want gke", g)
+	}
+}
