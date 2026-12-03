@@ -42,6 +42,16 @@ var Refs = []string{Ref, UpdateRef}
 // or service's container (runjobs_test.go's jobImage).
 const Busybox = "docker.io/library/busybox:1.36"
 
+// BusyboxPinned is Busybox pinned by its index digest (busybox:1.36's on
+// 2026-12-03, every platform), for a Cloud Run service's container: a
+// service's revision resolves a tag to a digest at the registry as Cloud
+// Run does, which a node behind the harness's egress block cannot reach
+// (PR #2456's run 47207823942, crossservice 5/22:
+// TestRunCloudStorageFUSEVolumes' revision failed "Unable to fetch image
+// docker.io/library/busybox:1.36"). A job's container is not resolved and
+// runs Busybox.
+const BusyboxPinned = "docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
+
 // Workloads are the other images the tests deploy into a kind node, which
 // the node would pull from Docker Hub at test time. Behind the harness's
 // egress block (test/tools/kindblock, #2390) a node pulls nothing from
@@ -49,7 +59,7 @@ const Busybox = "docker.io/library/busybox:1.36"
 // nodes, and the block imports them into each Kubernetes Engine node as it
 // starts. An image a test runs with docker on the host, or one the instance
 // runs itself (cloudburrow prefetch's), is not one of them.
-var Workloads = []string{Busybox}
+var Workloads = []string{Busybox, BusyboxPinned}
 
 // All are Refs and then Workloads: every image tools/sampleimage preloads.
 func All() []string { return append(append([]string{}, Refs...), Workloads...) }

@@ -159,7 +159,7 @@ exec httpd -f -p 8080 -h /www`
 	op, err := c.CreateService(ctx, &runpb.CreateServiceRequest{Parent: runParent(h), ServiceId: id, Service: &runpb.Service{
 		Template: &runpb.RevisionTemplate{
 			Volumes: []*runpb.Volume{nfsVolume("share", server, "/", false), nfsVolume("ro", server, "", true)},
-			Containers: []*runpb.Container{{Image: jobImage, Command: []string{"sh", "-c"}, Args: []string{script},
+			Containers: []*runpb.Container{{Image: serviceBusybox, Command: []string{"sh", "-c"}, Args: []string{script},
 				VolumeMounts: []*runpb.VolumeMount{{Name: "share", MountPath: "/mnt/share"}, {Name: "ro", MountPath: "/mnt/ro"}}}},
 		}}})
 	if err != nil {

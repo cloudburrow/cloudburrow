@@ -66,6 +66,10 @@ func (f *fakeDocker) Run(_ context.Context, name string, args ...string) (string
 		return strconv.Itoa(len(f.export)), nil
 	case strings.Contains(c, " stat -c %s "):
 		return strconv.Itoa(len(f.copied[args[len(args)-1]])), nil
+	case strings.Contains(c, " images ls name=="):
+		// The digest the imported image's name points at (Loader.nameByDigest).
+		return strings.TrimPrefix(args[len(args)-1], "name==") + " application/vnd.oci.image.index.v1+json sha256:" +
+			strings.Repeat("d", 64) + " 1.0 MiB linux/amd64 -\n", nil
 	case strings.Contains(c, " images import "):
 		// The archive names its image (io.containerd.image.name), which
 		// the test's archives carry as their whole content or, for one

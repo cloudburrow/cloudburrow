@@ -17,11 +17,18 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
+
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 )
 
 // jobImage is a registry image, so the batch Job may pull it; a bare
 // "busybox:1.36" would be localised to dev.local and never pulled.
 const jobImage = "docker.io/library/busybox:1.36"
+
+// serviceBusybox is the same Busybox pinned by digest, for a service: a
+// revision resolves a tag at the registry, which a node behind the
+// harness's egress block cannot reach (test/sampleimage.BusyboxPinned).
+const serviceBusybox = sampleimage.BusyboxPinned
 
 // runJobClients returns the official Jobs and Executions clients pointed at
 // the local adapter.
