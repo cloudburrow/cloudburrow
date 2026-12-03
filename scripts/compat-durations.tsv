@@ -1108,7 +1108,7 @@ emulators	c	TestFirestoreAfterTheEmulatorIsKilled	52
 emulators	c	TestFirestoreBackupRestoreClone	61
 emulators	c	TestFirestoreCMEK	10
 emulators	c	TestFirestoreCallsReachMetricsAndTheRequestLog	2
-emulators	c	TestFirestoreCompactsItsVersionsBeforeTheHeapFills	493
+emulators	c	TestFirestoreCompactsItsVersionsBeforeTheHeapFills	540
 emulators	c	TestFirestoreFrontRestartKeepsItsState	4
 emulators	c	TestFirestoreMongoDB	6
 emulators	c	TestFirestoreMongoDBDatabaseRoles	15
@@ -2273,7 +2273,7 @@ sql	c	TestCloudSQLIAMGroupAuthentication	33
 sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLInstanceWrites	58
 sql	c	TestCloudSQLMySQL56	201
-sql	c	TestCloudSQLMySQL57	238
+sql	c	TestCloudSQLMySQL57	278
 sql	c	TestCloudSQLMySQLDataPlane	3
 sql	c	TestCloudSQLMySQLRootDeleted	57
 sql	c	TestCloudSQLParallelExportAndImport	6
@@ -2281,7 +2281,7 @@ sql	c	TestCloudSQLPasswordValidationPolicy	74
 sql	c	TestCloudSQLPointInTimeRecovery	86
 sql	c	TestCloudSQLPointInTimeRecoveryBeforePostgres12	69
 sql	c	TestCloudSQLPointInTimeRetention	90
-sql	c	TestCloudSQLPostgresOldVersionsAndRefusals	70
+sql	c	TestCloudSQLPostgresOldVersionsAndRefusals	103
 sql	c	TestCloudSQLProjectBackups	5
 sql	c	TestCloudSQLReencrypt	27
 sql	c	TestCloudSQLRescheduleMaintenance	19

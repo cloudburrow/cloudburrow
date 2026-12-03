@@ -2309,19 +2309,6 @@ jobs:
           key: localai-instance-models-${{ hashFiles('internal/localai/*.go', '!internal/localai/*_test.go') }}
           restore-keys: localai-instance-models-
 
-      # The part's 12 minutes start here, after its tools, images and
-      # models are in place, so a slow download takes nothing from its
-      # tests (PART_DEADLINE, which every go test's timeout reads). They
-      # never run past 13.5 minutes from the job's first step
-      # (JOB_DEADLINE), which leaves the job's own 15 for the browser
-      # step's restart, the uploads and the teardown.
-      - name: Start the part's clock
-        run: |
-          d=$(( $(date +%s) + 12 * 60 ))
-          [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
-          echo "PART_DEADLINE=$d" >> "$GITHUB_ENV"
-          echo "== $(( d - $(date +%s) )) s for this part's tests"
-
       # The remotehosts shard's stand-in remote hosts (#2209, #2259):
       # scripts/remote-compute-shard.sh runs the stand-in tests of
       # internal/remotecompute and cmd/cloudburrow (Connect, the mirror,
@@ -2431,6 +2418,22 @@ jobs:
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci "$RUNNER_TEMP/sample-image"
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
 
+      # The part's 12 minutes start here, after its tools, images, models,
+      # instance images and egress block are in place, so a slow download
+      # or the block's start takes nothing from its tests (PART_DEADLINE,
+      # which every go test's timeout reads; PR #2456's run 47207823942
+      # started it before the instance images' restore and the block,
+      # 57 s that gkeupgrade 1/6's TestGKERollbackSafeUpgrade, about 550 s
+      # on main, then lacked). They never run past 13.5 minutes from the
+      # job's first step (JOB_DEADLINE), which leaves the job's own 15 for
+      # the browser step's restart, the uploads and the teardown.
+      - name: Start the part's clock
+        run: |
+          d=$(( $(date +%s) + 12 * 60 ))
+          [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+          echo "PART_DEADLINE=$d" >> "$GITHUB_ENV"
+          echo "== $(( d - $(date +%s) )) s for this part's tests"
+
       # Setup must leave the part the time its tests are planned at
       # (compat_part_seconds over scripts/compat-durations.tsv, each test's
       # longest time); otherwise every go test would start with a -timeout
@@ -2502,6 +2505,18 @@ jobs:
           # prefetch pulls in a throwaway kind cluster of its own, which the
           # block does not cover, as kind's containerd pulled in the
           # instance's node before.
+          # The tools image (test/compat's toolsImage: its tag is the
+          # Dockerfile's hash) builds while the instance's images are
+          # fetched and it starts; compat.test then finds it built. Built by
+          # compat.test after `up`, it took 55 to 67 s of every part's test
+          # time (PR #2456's run 47207823942). Outside the cages either way:
+          # compat.test's build goes through gocage's docker build relay.
+          tools_build=""
+          if [ -s "$PART_DIR/c" ]; then
+            tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)
+            docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
+            tools_build=$!
+          fi
           if [ "$SHARD" != remotehosts ]; then
             echo "== $(date -u +%T) prefetch the instance's images"
             ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
@@ -2664,6 +2679,9 @@ jobs:
               # shim, image and container) on stderr, "compat: ..." lines,
               # before the first test: main run 46636109120's gke 4/9 spent
               # 3.7 minutes there with nothing in its log.
+              if [ -n "$tools_build" ] && ! wait "$tools_build"; then
+                tail -30 tools-build.log; echo "the tools image ($tools_image) did not build"; exit 1
+              fi
               echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
               rc=$?

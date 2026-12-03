@@ -127,13 +127,13 @@ func TestRulesPassTheInstanceAndSinkTheRest(t *testing.T) {
 		p         packet
 		nat, filt string
 	}{
-		{"the instance's front on the host's gateway", engine, packet{"172.18.0.1:8080", "tcp", false, false}, "RETURN", "ACCEPT"},
-		{"the instance's port 9007 on the host's gateway", engine, packet{"172.18.0.1:9007", "tcp", false, false}, "RETURN", "ACCEPT"},
-		{"the instance's port 9031 on the host's gateway", engine, packet{"172.18.0.1:9031", "tcp", false, false}, "RETURN", "ACCEPT"},
-		{"a Service of the cluster", engine, packet{"10.96.0.20:9031", "tcp", false, false}, "RETURN", "ACCEPT"},
-		{"a pod", engine, packet{"10.244.0.14:8080", "tcp", false, false}, "RETURN", "ACCEPT"},
-		{"another container on the kind network", engine, packet{"172.18.0.5:5000", "tcp", false, false}, "RETURN", "ACCEPT"},
-		{"the cluster's DNS", engine, packet{"10.96.0.10:53", "udp", false, false}, "RETURN", "ACCEPT"},
+		{"the instance's front on the host's gateway", engine, packet{"172.18.0.1:8080", "tcp", false, false}, "RETURN", "RETURN"},
+		{"the instance's port 9007 on the host's gateway", engine, packet{"172.18.0.1:9007", "tcp", false, false}, "RETURN", "RETURN"},
+		{"the instance's port 9031 on the host's gateway", engine, packet{"172.18.0.1:9031", "tcp", false, false}, "RETURN", "RETURN"},
+		{"a Service of the cluster", engine, packet{"10.96.0.20:9031", "tcp", false, false}, "RETURN", "RETURN"},
+		{"a pod", engine, packet{"10.244.0.14:8080", "tcp", false, false}, "RETURN", "RETURN"},
+		{"another container on the kind network", engine, packet{"172.18.0.5:5000", "tcp", false, false}, "RETURN", "RETURN"},
+		{"the cluster's DNS", engine, packet{"10.96.0.10:53", "udp", false, false}, "RETURN", "RETURN"},
 		{"Docker's resolver, unmarked", engine, packet{"172.18.0.1:53", "udp", false, false}, sinkDNS, ""},
 		{"Docker's resolver over TCP, unmarked", engine, packet{"172.18.0.1:53", "tcp", false, false}, sinkDNS, ""},
 		{"the sink's relayed query", engine, packet{"172.18.0.1:53", "udp", true, false}, "RETURN", ""},
@@ -149,10 +149,15 @@ func TestRulesPassTheInstanceAndSinkTheRest(t *testing.T) {
 		{"the node DNS server on the metadata address", engine, packet{dst: "169.254.169.254:53", proto: "udp", local: true}, "RETURN", ""},
 		{"the node DNS server over TCP", engine, packet{dst: "169.254.169.254:53", proto: "tcp", local: true}, "RETURN", ""},
 		{"NodeLocal DNSCache's address on the node", engine, packet{dst: "169.254.20.10:53", proto: "udp", local: true}, "RETURN", ""},
-		{"Docker Desktop's host gateway", desktop, packet{"192.168.65.254:8080", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"Docker Desktop's host gateway", desktop, packet{"192.168.65.254:8080", "tcp", false, false}, "RETURN", "RETURN"},
 		{"Docker Desktop's HTTP proxy", desktop, packet{"192.168.65.5:3128", "tcp", false, false}, sinkTCP, "REJECT"},
 	} {
 		lines := c.n.ruleLines()
+		for _, l := range lines {
+			if strings.Contains(l, " CBKBF ") && strings.HasSuffix(l, "-j ACCEPT") {
+				t.Fatalf("%q: an ACCEPT ends FORWARD and OUTPUT before kube-proxy's REJECT of a Service with no endpoint", l)
+			}
+		}
 		if got := verdict(t, lines, "CBKB", c.p); got != c.nat {
 			t.Errorf("%s (%s %s): the nat table's verdict = %q, want %q", c.name, c.p.proto, c.p.dst, got, c.nat)
 		}
