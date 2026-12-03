@@ -125,7 +125,7 @@ func registerAssetSources(r *assetinv.Registry, d assetDeps) {
 		List: d.iamAssets})
 	if d.sql != nil {
 		r.Register(assetinv.Source{Service: "sqladmin.googleapis.com", Types: []string{"sqladmin.googleapis.com/Instance",
-			"sqladmin.googleapis.com/BackupRun"}, List: d.sqlAssets})
+			"sqladmin.googleapis.com/BackupRun", "sqladmin.googleapis.com/Backup"}, List: d.sqlAssets})
 	}
 	if d.gke != nil {
 		r.Register(assetinv.Source{Service: "container.googleapis.com", Types: []string{"container.googleapis.com/Cluster",
@@ -590,7 +590,13 @@ func (d assetDeps) iamAssets(_ context.Context, project string) []assetinv.Resou
 // sqlGet is a Cloud SQL Admin API v1beta4 GET, in process, with Google's
 // own links in its answer.
 func sqlGet(s *sqladmin.Server, path string, out any) bool {
-	req := httptest.NewRequest(http.MethodGet, "https://sqladmin.googleapis.com/sql/v1beta4/"+path, nil)
+	return sqlGetAt(s, "sql/v1beta4/"+path, out)
+}
+
+// sqlGetAt is sqlGet of a path under the API's root: the v1 Backups
+// API's projects/P/backups is not under sql/ (#2366 round 6).
+func sqlGetAt(s *sqladmin.Server, path string, out any) bool {
+	req := httptest.NewRequest(http.MethodGet, "https://sqladmin.googleapis.com/"+path, nil)
 	req.Host = "sqladmin.googleapis.com"
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, req)
@@ -613,6 +619,35 @@ func (d assetDeps) sqlAssets(_ context.Context, project string) []assetinv.Resou
 		return nil
 	}
 	var out []assetinv.Resource
+	// The project's backups (the Backups API, v1): on-demand, automated
+	// and final, each projects/P/backups/B, named under the project's ID
+	// in //cloudsql.googleapis.com as Google's format names a Backup.
+	var backups struct {
+		Backups       []map[string]any `json:"backups"`
+		NextPageToken string           `json:"nextPageToken"`
+	}
+	for page, tok := 0, ""; page < 100; page++ {
+		backups.Backups, backups.NextPageToken = nil, ""
+		path := "v1/projects/" + url.PathEscape(project) + "/backups?pageSize=1000"
+		if tok != "" {
+			path += "&pageToken=" + url.QueryEscape(tok)
+		}
+		if !sqlGetAt(s, path, &backups) {
+			break
+		}
+		for _, b := range backups.Backups {
+			name := astr(b["name"])
+			if name == "" {
+				continue
+			}
+			out = append(out, assetinv.Resource{Name: "//cloudsql.googleapis.com/" + name, AssetType: "sqladmin.googleapis.com/Backup",
+				Location: astr(b["location"]), Data: b, Version: "v1", DiscoveryName: "Backup", DiscoveryURI: discoveryURI("sqladmin", "v1"),
+				ResourceURL: "https://sqladmin.googleapis.com/v1/" + name})
+		}
+		if tok = backups.NextPageToken; tok == "" {
+			break
+		}
+	}
 	for _, inst := range list.Items {
 		name := astr(inst["name"])
 		rel := "projects/" + project + "/instances/" + name

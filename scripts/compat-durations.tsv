@@ -516,7 +516,9 @@ crossservice	c	TestCloudAsset2366BigQuerySources	30
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	25
 crossservice	c	TestCloudAsset2366MoreVerified	80
+crossservice	c	TestCloudAsset2366Packages	240
 crossservice	c	TestCloudAsset2366Round5	30
+crossservice	c	TestCloudAsset2366Round6	160
 crossservice	c	TestCloudAsset2366Sources	70
 crossservice	c	TestCloudAsset2395KubernetesExportAndFeeds	110
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
@@ -540,6 +542,7 @@ crossservice	c	TestEventarcTriggersToCloudRun	39
 crossservice	c	TestGcloudAndTerraformEventarcDatastoreTriggers	198
 crossservice	c	TestGcloudAsset2366Query	6
 crossservice	c	TestGcloudAsset2366Round5	10
+crossservice	c	TestGcloudAsset2366Round6	10
 crossservice	c	TestGcloudEventarcAdvanced	82
 crossservice	c	TestGcloudEventarcTriggers	71
 crossservice	c	TestGcloudKMSInventory	69
@@ -615,6 +618,7 @@ crossservice	c	TestStorageDataAccessAuditLogsOffByDefault	5
 crossservice	c	TestStorageInsightsActivityViews	4
 crossservice	c	TestStorageInsightsLinkedDataset	6
 crossservice	c	TestTerraformCloudAsset2366Round5	45
+crossservice	c	TestTerraformCloudAsset2366Round6	30
 crossservice	c	TestTerraformCloudFunctions2FunctionIAM	35
 crossservice	c	TestTerraformCloudFunctionsFunctionIAM	81
 crossservice	c	TestTerraformCloudRunDomainMapping	27

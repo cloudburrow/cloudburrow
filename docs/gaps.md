@@ -29,7 +29,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud KMS | 5 | 0 | 1 | 3 | 1 |
 | Secret Manager | 1 | 0 | 0 | 0 | 1 |
 | Resource Manager | 2 | 0 | 0 | 2 | 0 |
-| Cloud Asset Inventory | 14 | 6 | 3 | 5 | 0 |
+| Cloud Asset Inventory | 15 | 5 | 5 | 5 | 0 |
 | IAM custom roles | 9 | 0 | 0 | 9 | 0 |
 | Vertex AI | 10 | 2 | 4 | 4 | 0 |
 | BigQuery | 30 | 2 | 7 | 21 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **214** | **39** | **64** | **104** | **7** |
+| **Total** | **215** | **38** | **66** | **104** | **7** |
 
 ## Cloud Storage
 
@@ -235,9 +235,10 @@ Kubernetes objects (#2395): each Kubernetes Engine cluster's Kubernetes objects 
 |---|---|---|
 | Sources with no official-client test yet, listed by unit tests only (UNVERIFIED, re-read 2026-12-02): Vertex AI's `BatchPredictionJob`, `CachedContent`, `HyperparameterTuningJob`, `ModelDeploymentMonitoringJob`, `NasJob`, `NotebookExecutionJob`, `NotebookRuntime`, `PipelineJob` and `TrainingPipeline` (each needs a model server, a pipeline run or a notebook kernel); IAM's `WorkforcePoolProviderKey`; Managed Kafka's `ConnectCluster`; Memorystore for Redis' `Cluster`; Filestore's `Snapshot`; Database Migration's `MigrationJob`; and Dataproc's `Cluster`, `Job`, `WorkflowTemplate` and `Batch` (#2366). | not built yet | M |
 | Asset types whose products CloudBurrow does not serve, so nothing can make one to list: Vertex AI's `DeploymentResourcePool`, `FeatureGroup`, `FeatureOnlineStore`, `Featurestore`, `ReasoningEngine`, `SpecialistPool`, `Tensorboard` and `TuningJob`, and Developer Connect's `InsightsConfig` (UNIMPLEMENTED). Their sources are unit-tested only (UNVERIFIED, re-read 2026-12-02). Vertex AI's `DataLabelingJob` is FAILED_PRECONDITION, as Google has shut data labeling down (#2366). | not built yet | M |
-| Round 5 sources with no official-client test yet, listed by unit tests only (#2366, UNVERIFIED, re-read 2026-12-02): Network Security's `AuthzPolicy` (it needs a forwarding rule of an application load balancer), Eventarc's `ChannelConnection` (it needs a third-party provider's activation token) and Artifact Registry's `MavenArtifact`, `NpmPackage` and `PythonPackage` (each needs a package uploaded through its format's own protocol) | not built yet | S |
-| Asset types of served products still without a source (#2366, 2026-12-02): Spanner's `InstanceConfig` and `InstancePartition`, Cloud SQL's `Backup`, Document AI's `Processor`, `ProcessorVersion`, `HumanReviewConfig` and `LabelerPool`, Vertex AI Workbench's `notebooks.googleapis.com/Instance`, Cloud Build's `Build`, Storage Transfer's `TransferJob`, Eventarc's `GoogleChannelConfig` (a singleton read by `Get`, no list method), an organization's Network Security `AddressGroup`, and Network Connectivity's `Hub`, `Spoke`, `InternalRange` and `PolicyBasedRoute` (routed, but served without a list method) | not built yet | M |
-| Asset types of products CloudBurrow does not serve (#2366, 2026-12-02): GKE Hub's memberships and features, Backup for GKE, OS Config, Access Context Manager, Speech-to-Text v2's recognizers, and Network Services' meshes, routes, service bindings and LB extensions | no emulator support | L |
+| Eventarc's `ChannelConnection` source has no official-client test, only unit tests (#2366, UNVERIFIED, re-read 2026-12-02): a channel connection needs a third-party provider's activation token, which nothing local issues | no emulator support | S |
+| Network Connectivity's `Hub`, `Spoke`, `InternalRange` and `PolicyBasedRoute` (#2366, 2026-12-02): their methods are routed but answer 501, so their source (round 6) lists nothing and is unit-tested only until the product is built | not built yet | M |
+| Document AI's `HumanReviewConfig` and `LabelerPool` have no source (#2366, re-read 2026-12-02): Document AI v1 has no method that makes, gets or lists either, so there is nothing for a source to read | no emulator support | S |
+| Asset types of products CloudBurrow does not serve (#2366, 2026-12-02): Backup for GKE, OS Config, Access Context Manager, Speech-to-Text v2's recognizers, and Network Services' meshes, routes, service bindings and LB extensions | no emulator support | L |
 | ACCESS_POLICY content returns 501 (Access Context Manager is not served), and so does OS_INVENTORY (VM Manager is not served), also as `QueryAssets` tables (#2366) | no emulator support | L |
 | `QueryAssets`' table columns, `AnalyzeMove`'s catalogue of blockers and warnings, the constraint default's place in an organization policy bundle, the asset types each canned constraint governs, and the `cloudasset.*` denial's wording: Google publishes none of them (UNVERIFIED, re-read 2026-12-01) (#2366) | not documented by Google | S |
 | The full names of Cloud DNS's `ResourceRecordSet` (`//dns.googleapis.com/projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE`), `ResponsePolicy` and `ResponsePolicyRule` (`projects/NUMBER/locations/global/responsePolicies/NAME`, `/rules/NAME`), and of IAM's workforce pool provider keys: Google's supported asset types page lists the types without their name formats (UNVERIFIED, re-read 2026-12-02) (#2366) | not documented by Google | S |

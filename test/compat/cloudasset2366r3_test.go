@@ -72,7 +72,7 @@ type invCase struct {
 var (
 	invUnlisted   = map[string]bool{"cloudresourcemanager.googleapis.com/Lien": true}
 	invUnsearched = map[string]bool{"cloudresourcemanager.googleapis.com/TagBinding": true,
-		"managedkafka.googleapis.com/ConnectCluster": true}
+		"managedkafka.googleapis.com/ConnectCluster": true, "cloudbuild.googleapis.com/Build": true}
 )
 
 // invProject makes a folder and a project in it for a test's assets.

@@ -145,6 +145,16 @@ var GoogleTypes = []string{
 	"networkservices.googleapis.com/AuthzExtension", "networkservices.googleapis.com/EndpointPolicy", "networkservices.googleapis.com/Gateway",
 	"serviceusage.googleapis.com/Service",
 	"vpcaccess.googleapis.com/Connector",
+	// Round 6 (#2366), read 2026-12-02.
+	"cloudbuild.googleapis.com/Build",
+	"documentai.googleapis.com/HumanReviewConfig", "documentai.googleapis.com/LabelerPool",
+	"documentai.googleapis.com/Processor", "documentai.googleapis.com/ProcessorVersion",
+	"gkehub.googleapis.com/Feature", "gkehub.googleapis.com/Membership",
+	"networkconnectivity.googleapis.com/Hub", "networkconnectivity.googleapis.com/InternalRange",
+	"networkconnectivity.googleapis.com/PolicyBasedRoute", "networkconnectivity.googleapis.com/Spoke",
+	"notebooks.googleapis.com/Instance",
+	"spanner.googleapis.com/InstanceConfig", "spanner.googleapis.com/InstancePartition",
+	"storagetransfer.googleapis.com/TransferJob",
 }
 
 // literalType is an asset type written out, not a pattern.

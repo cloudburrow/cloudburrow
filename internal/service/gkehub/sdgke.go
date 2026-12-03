@@ -365,7 +365,7 @@ func PlanServiceDirectory(objects []byte, m gke.FleetMember) ([]servicedirectory
 				}
 			}
 		case spec.ClusterIP == "None":
-			// Headless: the ready pods' addresses (UNVERIFIED, above).
+			// Headless: the ready pods' addresses (UNVERIFIED, re-read 2026-12-02, above).
 			seen := map[string]bool{}
 			for _, sl := range slices[svc.Metadata.Namespace+"/"+svc.Metadata.Name] {
 				for _, e := range sl.Endpoints {

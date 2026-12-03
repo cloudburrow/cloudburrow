@@ -28,7 +28,7 @@ import (
 //   - fleet.membership is output only, in the format
 //     //gkehub.googleapis.com/projects/*/locations/*/memberships/*
 //     (the Cluster reference). It names the fleet project by number here,
-//     as the GKE Hub API's own keys do (UNVERIFIED, 2026-12-02: the
+//     as the GKE Hub API's own keys do (UNVERIFIED, re-read 2026-12-02: the
 //     reference does not say which).
 //   - The project "cannot be changed after the cluster has been
 //     registered" (the field's reference); desired_fleet with an empty

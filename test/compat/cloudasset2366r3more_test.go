@@ -30,10 +30,12 @@ import (
 
 // TestCloudAsset2366ShardSources (storage, emulators, sql, served):
 // Parameter Manager's parameters, Certificate Authority Service's CA pools,
-// Spanner's instances, Backup and DR's backup vaults and management
+// Spanner's instances, its own instance configurations and instance
+// partitions (#2366 round 6), Backup and DR's backup vaults and management
 // servers (and, where Cloud SQL is served, its plans and their revisions,
 // an association that protects a Cloud SQL instance, its data source and
-// data source reference, and a backup), Bigtable's instances, clusters,
+// data source reference, and a backup, and the Cloud SQL instance's
+// project-level backup, round 6's sqladmin Backup), Bigtable's instances, clusters,
 // tables, app profiles and backups, and Filestore's instances and backups,
 // created through their official clients, are found by ListAssets,
 // SearchAllResources and QueryAssets, and their updates and deletions
@@ -45,7 +47,8 @@ func TestCloudAsset2366ShardSources(t *testing.T) {
 	rm := firstEndpoint(h, EnvResourceManager, "CLOUDBURROW_TEST_SQL_RESOURCEMANAGER", "CLOUDBURROW_TEST_FIRESTORE_RESOURCEMANAGER",
 		"CLOUDBURROW_TEST_LOGGING_RESOURCEMANAGER")
 	runInventoryCasesAt(t, h, rm, "ar3s-", []invCase{
-		{"ParameterManager", invParameterManager}, {"PrivateCA", invPrivateCA}, {"Spanner", invSpanner}, {"BackupDR", invBackupDR},
+		{"ParameterManager", invParameterManager}, {"PrivateCA", invPrivateCA}, {"Spanner", invSpanner}, {"SpannerConfigs", invSpannerConfigs},
+		{"BackupDR", invBackupDR},
 		{"Bigtable", invBigtable}, {"Filestore", invFilestore},
 	})
 }
@@ -250,6 +253,17 @@ func invBackupDR(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	if op = waitSQLOpDone(t, svc, e.project, op); op.Error != nil {
 		t.Fatalf("create the Cloud SQL instance: %+v", op.Error.Errors[0])
 	}
+	// Round 6: the instance's on-demand backup, a project-level Backup
+	// (//cloudsql.googleapis.com/projects/PROJECT_ID/backups/B).
+	if op, err = svc.Backups.CreateBackup("projects/"+e.project, &sqladmin.Backup{Instance: "inv-sql", Description: "before"}).Context(ctx).Do(); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	waitSQLOpDone(t, svc, e.project, op)
+	sbl, err := svc.Backups.ListBackups("projects/" + e.project).Filter(`instance="inv-sql"`).Context(ctx).Do()
+	if err != nil || len(sbl.Backups) == 0 {
+		t.Fatalf("ListBackups = %+v, %v", sbl, err)
+	}
+	sqlBackup := sbl.Backups[0].Name
 	assoc := loc + "/backupPlanAssociations/inv-assoc"
 	wait(l.BackupPlanAssociations.Create(loc, &backupdr.BackupPlanAssociation{BackupPlan: plan,
 		Resource: "projects/" + e.project + "/instances/inv-sql", ResourceType: sqlType}).BackupPlanAssociationId("inv-assoc").Context(ctx).Do())
@@ -277,7 +291,8 @@ func invBackupDR(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 		invAsset{n + assoc, "backupdr.googleapis.com/BackupPlanAssociation", false, false},
 		invAsset{n + a.DataSource, "backupdr.googleapis.com/DataSource", false, false},
 		invAsset{n + bk, "backupdr.googleapis.com/Backup", false, false},
-		invAsset{n + refs.DataSourceReferences[0].Name, "backupdr.googleapis.com/DataSourceReference", false, false})
+		invAsset{n + refs.DataSourceReferences[0].Name, "backupdr.googleapis.com/DataSourceReference", false, false},
+		invAsset{"//cloudsql.googleapis.com/" + sqlBackup, "sqladmin.googleapis.com/Backup", false, false})
 	vaultUpdate := made.update
 	made.update = func(ctx context.Context) error {
 		if err := vaultUpdate(ctx); err != nil {
@@ -286,19 +301,31 @@ func invBackupDR(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 		if _, err := l.BackupPlans.Patch(plan, &backupdr.BackupPlan{Description: "after"}).UpdateMask("description").Context(ctx).Do(); err != nil {
 			return err
 		}
-		_, err := l.BackupVaults.DataSources.Backups.Patch(bk, &backupdr.Backup{ExpireTime: time.Now().Add(10 * 24 * time.Hour).UTC().Format(time.RFC3339)}).
-			UpdateMask("expireTime").Context(ctx).Do()
+		if _, err := l.BackupVaults.DataSources.Backups.Patch(bk, &backupdr.Backup{ExpireTime: time.Now().Add(10 * 24 * time.Hour).UTC().Format(time.RFC3339)}).
+			UpdateMask("expireTime").Context(ctx).Do(); err != nil {
+			return err
+		}
+		op, err := svc.Backups.UpdateBackup(sqlBackup, &sqladmin.Backup{Description: "after"}).UpdateMask("description").Context(ctx).Do()
+		if err == nil {
+			waitSQLOpDone(e.t, svc, e.project, op)
+		}
 		return err
 	}
-	made.updated = append(made.updated, n+plan, n+bk)
+	made.updated = append(made.updated, n+plan, n+bk, "//cloudsql.googleapis.com/"+sqlBackup)
 	made.remove = func(ctx context.Context) error {
 		if _, err := l.BackupVaults.DataSources.Backups.Delete(bk).Context(ctx).Do(); err != nil {
 			return err
 		}
-		_, err := l.BackupPlanAssociations.Delete(assoc).Context(ctx).Do()
+		if _, err := l.BackupPlanAssociations.Delete(assoc).Context(ctx).Do(); err != nil {
+			return err
+		}
+		op, err := svc.Backups.DeleteBackup(sqlBackup).Context(ctx).Do()
+		if err == nil {
+			waitSQLOpDone(e.t, svc, e.project, op)
+		}
 		return err
 	}
-	made.removed = []string{n + bk, n + assoc}
+	made.removed = []string{n + bk, n + assoc, "//cloudsql.googleapis.com/" + sqlBackup}
 	t.Logf("Backup and DR: %d asset types, Cloud SQL's chain included", len(made.assets))
 	return made
 }
