@@ -20,7 +20,8 @@ const envRemoteCompute = "CLOUDBURROW_TEST_REMOTE_COMPUTE"
 
 // TestRemoteComputeConsole (#2209): on an instance whose compute runs on a
 // remote host, the Instance page's Compute card says so: the host, its
-// size and system, a live connection; Reconnect, with the admin token,
+// size and system, a live connection, the volumes holding paths of this
+// machine (round 7: Spark's event logs, Dataproc clusters); Reconnect, with the admin token,
 // drops the SSH connection and shows the new one. WCAG: every control is
 // named and every text meets contrast; keyboard: Reconnect is reached by
 // Tab and pressed with Enter.
@@ -43,6 +44,7 @@ func TestRemoteComputeConsole(t *testing.T) {
 		Connected  bool
 		Reconnects int
 		Size       string
+		Mounts     struct{ Volumes int }
 	}
 	if err := json.Unmarshal([]byte(body), &view); err != nil {
 		t.Fatal(err)
@@ -84,6 +86,12 @@ func TestRemoteComputeConsole(t *testing.T) {
 	}
 	if got := text("instance-compute-ports"); got == "none" || got == "" {
 		t.Errorf("Forwarded ports = %q, want at least the API server's and the ingress", got)
+	}
+	// The volumes on the host holding paths of this machine (Spark's event
+	// logs, Dataproc clusters' directories and disks, models).
+	mounts := text("instance-compute-mounts")
+	if view.Mounts.Volumes == 0 && mounts != "none" || view.Mounts.Volumes > 0 && !strings.Contains(mounts, " from this machine") {
+		t.Errorf("Paths of this machine on the host = %q, the API's %d volumes", mounts, view.Mounts.Volumes)
 	}
 	before := text("instance-compute-reconnects")
 

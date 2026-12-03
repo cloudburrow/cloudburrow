@@ -855,6 +855,10 @@ func (c *Cluster) runDriver(ctx context.Context, job Job, driver, node string, r
 	d := c.d
 	defer func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", driver) }()
 	d.logf("spark: running %s job %s on cluster %s", job.Kind, job.SparkJobID, c.spec.Name)
+	run, err := d.remoteArgs(ctx, run)
+	if err != nil {
+		return Result{}, &Unavailable{Msg: err.Error()}
+	}
 	cmd := exec.CommandContext(ctx, "docker", run...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

@@ -266,6 +266,9 @@ func (d *Docker) StartCluster(ctx context.Context, spec ClusterSpec) (_ *Cluster
 		return nil
 	})
 	_ = os.Chmod(c.dir, 0o755)
+	if err := c.remoteTrees(ctx); err != nil {
+		return nil, &Unavailable{Msg: err.Error()}
+	}
 
 	suffix := nameSafe.ReplaceAllString(strings.ToLower(spec.ID), "-")
 	if len(suffix) > 12 {
@@ -686,6 +689,9 @@ func (c *Cluster) Delete() {
 	}
 	portrange.FreeAll(c.published)
 	if c.dir != "" {
+		// On a remote compute host, the volumes of the cluster's
+		// directory, its own event logs and its disks under it.
+		c.d.dropTree(bg, c.dir)
 		_ = os.RemoveAll(c.dir)
 	}
 }
@@ -823,6 +829,9 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 	run = append(run, submit...)
 	defer func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", driver) }()
 	d.logf("spark: running %s (%s) on cluster %s", job.Procedure, job.SparkJobID, c.spec.Name)
+	if run, err = d.remoteArgs(ctx, run); err != nil {
+		return Result{}, &Unavailable{Msg: err.Error()}
+	}
 	cmd := exec.CommandContext(ctx, "docker", run...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -844,6 +853,11 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 	})
 	waitErr := cmd.Wait()
 	stopped := nodeStopped()
+	// The job's event log, on a remote compute host, comes back here for
+	// the Dataproc API's copy to Cloud Storage.
+	if err := c.SyncHistory(context.WithoutCancel(ctx)); err != nil {
+		d.logf("spark: %v", err)
+	}
 	res := Result{DriverOutput: output, AppID: appID}
 	if waitErr != nil {
 		var exit *exec.ExitError

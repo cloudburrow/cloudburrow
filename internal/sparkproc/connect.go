@@ -111,6 +111,9 @@ func (d *Docker) StartConnect(ctx context.Context, job Job) (*Connect, error) {
 			}
 		})
 		waitErr := cmd.Wait()
+		if err := d.SyncHistory(context.Background()); err != nil {
+			d.logf("spark: %v", err)
+		}
 		p.close()
 		c.mu.Lock()
 		if rctx.Err() == nil && waitErr != nil {
@@ -121,6 +124,10 @@ func (d *Docker) StartConnect(ctx context.Context, job Job) (*Connect, error) {
 	}()
 	select {
 	case <-ready:
+		if err := waitForwarded(ctx, c.Addr); err != nil {
+			c.Stop()
+			return nil, &Unavailable{Msg: err.Error()}
+		}
 		if job.Kernel != "" {
 			if err := d.startKernels(ctx, job, p, c); err != nil {
 				c.Stop()
