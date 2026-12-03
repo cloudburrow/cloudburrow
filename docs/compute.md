@@ -44,7 +44,7 @@ c, err := compute.NewNetworksRESTClient(ctx,
     option.WithoutAuthentication())
 ```
 
-Terraform's `google_compute_network` and `google_compute_subnetwork` run through `cloudburrow terraform`. Since #1578 (2026-12-02) so do firewalls, routes, peering, Cloud Router and Cloud NAT, and the global and regional load balancers' health checks, backend buckets, URL maps, target proxies, SSL certificates and policies, Cloud Armor policies, network endpoint groups, target pools and unmanaged instance groups, with their data sources: apply, plan clean, update, import and destroy ([compatibility.md](compatibility.md#compute-engine-vpc-networking--computegoogleapiscom-v1)).
+Terraform's `google_compute_network` and `google_compute_subnetwork` run through `cloudburrow terraform`. Since #1578 (2026-12-02) so do firewalls, routes, peering, Cloud Router and Cloud NAT, and the global and regional load balancers' health checks, backend buckets, URL maps, target proxies, SSL certificates and policies, Cloud Armor policies, network endpoint groups, target pools and unmanaged instance groups, with their data sources: apply, plan clean, update, import and destroy ([compatibility.md](compatibility.md#compute-engine-vpc-networking--computegoogleapiscom-v1)). Since #1578's ninth round (2026-12-02) so do snapshots, regional instance templates, target instances, service attachments, network edge security services, Shared VPC host and service projects, and the IAM resources of disks, regional disks, instances, snapshots, subnetworks and network firewall policies.
 
 ## Console
 

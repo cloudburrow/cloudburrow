@@ -593,10 +593,14 @@ func (s *Server) createSnapshot(project, diskRel string, b obj, scope string) (o
 	snap := obj{"kind": "compute#snapshot", "id": newID(), "name": name, "status": "CREATING", "selfLink": rel,
 		"sourceDisk": diskRel, "sourceDiskId": d["id"], "diskSizeGb": d["sizeGb"], "storageBytes": "0",
 		"storageBytesStatus": "UP_TO_DATE", "storageLocations": []any{diskRegion(d)},
-		"creationTimestamp": s.stamp(), "architecture": arch(), "snapshotType": "STANDARD",
+		"creationTimestamp": s.stamp(), "architecture": arch(),
 		"labelFingerprint": labelFingerprint(nil)}
 	// Snapshot type and location (#2139, compute/docs/disks/create-snapshots):
-	// an archive snapshot is kept as a standard one is.
+	// an archive snapshot is kept as a standard one is. snapshotType is
+	// returned only when it was given: Google leaves it out otherwise, as
+	// hashicorp/google's snapshot_type (Optional, ForceNew, not Computed)
+	// shows; a STANDARD we filled in made every plan replace a snapshot
+	// made without it (#1578).
 	switch st := str(b, "snapshotType"); st {
 	case "", "STANDARD", "ARCHIVE":
 		if st != "" {

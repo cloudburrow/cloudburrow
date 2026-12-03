@@ -200,6 +200,11 @@ func TestRegionalDisksOfIssue2206(t *testing.T) {
 	if snap["sourceDisk"] != "projects/p/regions/us-central1/disks/rd" || snap["storageLocations"].([]any)[0] != "us-central1" {
 		t.Errorf("snapshot of a regional disk: %v", snap)
 	}
+	// No snapshotType unless one was given, as Google returns (#1578:
+	// hashicorp/google's snapshot_type is not Computed).
+	if _, ok := snap["snapshotType"]; ok {
+		t.Errorf("snapshot made without a type has snapshotType %v", snap["snapshotType"])
+	}
 	mustCall(t, s, "POST", r+"disks", obj{"name": "fromsnap", "sourceSnapshot": "global/snapshots/rsnap", "replicaZones": zs})
 	mustCall(t, s, "POST", "zones/us-central1-b/disks", obj{"name": "zclone", "sourceDisk": r + "disks/rd"})
 	wantStatus(t, s, 400, "own zone", "POST", "zones/us-central1-c/disks", obj{"name": "zclone2", "sourceDisk": r + "disks/rd"})
