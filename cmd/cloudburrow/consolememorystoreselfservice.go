@@ -35,13 +35,22 @@ import (
 //
 // Simulate maintenance event is gcloud's `redis clusters update
 // --simulate-maintenance-event` (docs.cloud.google.com/memorystore/docs/cluster/simulate-maintenance,
-// read 2026-12-03, which gives no console steps): offered on the cluster
-// page under the UI parity rule.
+// re-read 2026-12-03 (#2452): it gives that command only, and no console
+// steps): offered on the cluster page under the UI parity rule, not as a
+// claim that Google's console has it.
 //
-// UNVERIFIED (re-read 2026-12-03, the pages above give neither): the instance
-// page's Self-service maintenance label and its "No updates are
-// available"; what the dialog lists when no update is available, here the
-// running version, which Apply then gets Memorystore's refusal for.
+// Settled (re-read 2026-12-03, #2452): the cluster page's Self-service
+// maintenance field, its "Update available" and "No updates are available"
+// statuses, View and apply, and the Choose maintenance version menu are
+// the cluster page's own words. The Redis page's dropdown "lists all
+// maintenance versions you can update to".
+//
+// UNVERIFIED (re-read 2026-12-03, neither page above gives them): the
+// instance page's Self-service maintenance label and its "No updates are
+// available" (the Redis page names only "Update available" and View and
+// Apply, in the Overview tab's Maintenance section); what the dialog lists
+// when no update is available, here the running version, which Apply then
+// gets Memorystore's refusal for.
 
 // memorystoreSelfServiceID is View and apply's action.
 const memorystoreSelfServiceID = "self-service-maintenance"

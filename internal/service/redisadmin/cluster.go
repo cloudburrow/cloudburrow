@@ -1642,6 +1642,17 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 	if err != nil {
 		return nil, err
 	}
+	// A move to a newer release replaces the nodes under the update's
+	// operation (#2458), not in a maintenance event after it.
+	releaseMove := set["maintenance_version"] && releaseOf(clusterLine, next.Release) != releaseOf(clusterLine, r.Release)
+	if releaseMove {
+		maintainNow = false
+		for f := range set {
+			if f != "maintenance_version" {
+				return nil, apierror.InvalidArgument("maintenance_version is updated alone, not with %s", f)
+			}
+		}
+	}
 	if maintainNow {
 		// A maintenance event now, once this update is done and the
 		// lock is free, as RescheduleClusterMaintenance IMMEDIATE runs
@@ -1866,6 +1877,9 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 			c.mu.Unlock()
 			c.finish(op, out, err)
 		})
+	}
+	if releaseMove {
+		return c.moveRelease(r, op)
 	}
 	if !reshape {
 		c.finish(op, c.render(r), nil)

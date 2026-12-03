@@ -6,6 +6,7 @@ import (
 
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	redispb "cloud.google.com/go/redis/apiv1/redispb"
+	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
@@ -213,7 +214,7 @@ func (s *Server) runRelease(r *record, op, release string) (*longrunningpb.Opera
 // API, which Google's create (the newest only) leaves no other way to.
 // An instance's servers run again on the release's image under the
 // returned operation; a cluster's nodes are replaced, as a maintenance
-// event does, and the cluster is answered (op "").
+// event does, and op is done once they are (#2458).
 func (s *Server) SetMaintenanceRelease(name, release string) (string, error) {
 	if clusterRE.MatchString(name) {
 		c := s.clusters
@@ -234,17 +235,27 @@ func (s *Server) SetMaintenanceRelease(name, release string) (string, error) {
 			c.mu.Unlock()
 			return "", apierror.InvalidArgument("maintenance version %q is not a release of Redis Cluster's nodes: %v", release, maintenanceReleases[clusterLine])
 		}
+		if r.state != clusterpb.Cluster_ACTIVE {
+			c.mu.Unlock()
+			return "", apierror.FailedPrecondition("cluster %s is %s: its maintenance version is set only when ACTIVE", name, r.state)
+		}
 		moved := releaseOf(clusterLine, r.Release) != release
 		r.Release, r.MaintenanceVersion = release, ""
-		err := c.save(r)
-		c.mu.Unlock()
-		if err != nil {
+		if err := c.save(r); err != nil {
+			c.mu.Unlock()
 			return "", apierror.Internal(err, "keep cluster %s", name)
 		}
-		if moved {
-			c.maintainNow(name)
+		op := c.newOperation(name, "update")
+		if !moved {
+			out := c.render(r)
+			c.mu.Unlock()
+			c.finish(op, out, nil)
+			return op, nil
 		}
-		return "", nil
+		// The nodes are replaced under op (#2458).
+		_, err := c.moveRelease(r, op)
+		c.mu.Unlock()
+		return op, err
 	}
 	isDefault, err := s.find(name)
 	if err != nil {

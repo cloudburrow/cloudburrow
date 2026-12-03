@@ -409,6 +409,9 @@ func (p *memorystoreProvisioner) Provision(ctx context.Context, spec redisadmin.
 			return "", fmt.Errorf("issue %s a server certificate: %w", spec.Server, err)
 		}
 	}
+	if err := memorystoreReleases.ensure(ctx, memorystoreImage(spec)); err != nil {
+		return "", fmt.Errorf("import %s's image: %w", spec.Server, err)
+	}
 	settings := components.MemorystoreSettings{Name: spec.Server, Persistent: p.cfg.Mode == config.ModePersistent,
 		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: spec.Configs, RDBSeconds: spec.RDBSeconds,
 		NoPersistence: spec.NoPersistence, ReplicaOf: spec.ReplicaOf, Image: memorystoreImage(spec)}
@@ -519,6 +522,9 @@ func (p *memorystoreProvisioner) StartClusterNode(ctx context.Context, spec redi
 	cfg := map[string]string{"port": ps}
 	for k, v := range spec.Configs {
 		cfg[k] = v
+	}
+	if err := memorystoreReleases.ensure(ctx, memorystoreImage(spec)); err != nil {
+		return "", "", 0, fmt.Errorf("import %s's image: %w", spec.Server, err)
 	}
 	settings := components.MemorystoreSettings{Name: spec.Server, Persistent: p.cfg.Mode == config.ModePersistent,
 		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: cfg, Image: memorystoreImage(spec), Dir: spec.Dir,
