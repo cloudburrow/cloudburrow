@@ -680,7 +680,13 @@ func (a iamAnalysis) analyzeGovernedAssets(r *http.Request, scope string) (any, 
 	if err != nil {
 		return nil, err
 	}
-	rs, err := a.snapshot(r.Context(), s, nil)
+	// The governed types' assets only, unless the constraint governs
+	// every resource (*) or the allow policies of all.
+	var governed *assetinv.TypeFilter
+	if !want["*"] && !want["IAM_POLICY"] {
+		governed = assetinv.ForTypes(types, nil)
+	}
+	rs, err := a.snapshot(r.Context(), s, governed)
 	if err != nil {
 		return nil, err
 	}

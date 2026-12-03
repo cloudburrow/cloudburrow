@@ -21,6 +21,7 @@ import (
 	managedkafka "cloud.google.com/go/managedkafka/apiv1"
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/sasl"
 	"github.com/twmb/franz-go/pkg/sasl/oauth"
@@ -417,7 +418,12 @@ func TestManagedKafkaClusterTopicsAndGroups(t *testing.T) {
 	for len(seen) < 10 && pctx.Err() == nil {
 		fs := cons.PollFetches(pctx)
 		for _, e := range fs.Errors() {
-			if !errors.Is(e.Err, context.DeadlineExceeded) {
+			// A retriable error, such as COORDINATOR_LOAD_IN_PROGRESS while
+			// a new cluster's group coordinator loads, is one the client
+			// retries itself, as every Kafka client does; it only reports it
+			// (main CI 46893405408, managedkafka 3/4). The records must
+			// still all arrive within the deadline.
+			if !errors.Is(e.Err, context.DeadlineExceeded) && !kerr.IsRetriable(e.Err) {
 				t.Fatalf("consume over PLAIN: %v", e.Err)
 			}
 		}

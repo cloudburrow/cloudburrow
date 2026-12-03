@@ -1215,6 +1215,19 @@ func (s *Server) roll(ctx context.Context, name string, spec Spec, oldCount int,
 			}
 		}
 	}
+	if !s.fakeBrokers {
+		s.mu.Lock()
+		var a *admin
+		if r, ok := s.clusters[name]; ok {
+			a = r.admin
+		}
+		s.mu.Unlock()
+		if a != nil {
+			if err := a.waitBrokers(ctx, spec.Count()); err != nil {
+				return apierror.Internal(err, "the brokers did not all join: %v", err)
+			}
+		}
+	}
 	if rebalance && spec.Count() > oldCount && !s.fakeBrokers {
 		s.mu.Lock()
 		a := s.clusters[name].admin
