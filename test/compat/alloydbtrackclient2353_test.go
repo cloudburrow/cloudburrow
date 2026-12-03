@@ -74,6 +74,7 @@ func TestAlloyDBTrackClientAddress2353(t *testing.T) {
 	loc := "projects/" + project + "/locations/us-central1"
 	id := fmt.Sprintf("tca-%d", time.Now().UnixNano()%1e6)
 	cname := loc + "/clusters/" + id
+	alloyDBPeered(t, h, project)
 	op, err := c.CreateCluster(ctx, &betapb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &betapb.Cluster{
 		NetworkConfig:   &betapb.Cluster_NetworkConfig{Network: "projects/" + project + "/global/networks/default"},
 		DatabaseVersion: betapb.DatabaseVersion_POSTGRES_18,
@@ -85,11 +86,11 @@ func TestAlloyDBTrackClientAddress2353(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { alloyDBDelete(t, v1, cname) })
-	iop, err := c.CreateInstance(ctx, &betapb.CreateInstanceRequest{Parent: cname, InstanceId: "primary", Instance: &betapb.Instance{
+	iop, err := c.CreateInstance(ctx, &betapb.CreateInstanceRequest{Parent: cname, InstanceId: "primary", Instance: alloyDBPublicBeta(&betapb.Instance{
 		InstanceType: betapb.Instance_PRIMARY, MachineConfig: &betapb.Instance_MachineConfig{CpuCount: 2},
 		QueryInsightsConfig: &betapb.Instance_QueryInsightsInstanceConfig{RecordClientAddress: proto.Bool(false), QueryStringLength: 1024},
 		ObservabilityConfig: &betapb.Instance_ObservabilityInstanceConfig{Enabled: proto.Bool(true), TrackClientAddress: proto.Bool(true),
-			AssistiveExperiencesEnabled: proto.Bool(true)}}})
+			AssistiveExperiencesEnabled: proto.Bool(true)}})})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -85,6 +85,7 @@ func TestAlloyDBInsightsExecutions2261(t *testing.T) {
 			_ = op.Wait(alloyDBWait(t))
 		}
 	})
+	alloyDBPeered(t, h, project)
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + project + "/global/networks/default"},
 		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
@@ -94,10 +95,10 @@ func TestAlloyDBInsightsExecutions2261(t *testing.T) {
 	if _, err := waitLRO(ctx, op); err != nil {
 		t.Fatal(err)
 	}
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{MachineType: "c4a-highmem-4-lssd"},
 		QueryInsightsConfig: &alloydbpb.Instance_QueryInsightsInstanceConfig{RecordApplicationTags: proto.Bool(true),
-			RecordClientAddress: proto.Bool(true), QueryStringLength: 1024}}})
+			RecordClientAddress: proto.Bool(true), QueryStringLength: 1024}})})
 	if err != nil {
 		t.Fatal(err)
 	}

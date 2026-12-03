@@ -26,9 +26,16 @@ package alloydb
 // The address is taken from the top of the range down: Cloud SQL's
 // instances here take theirs from .3 up (sqladmin/privateip.go), and a
 // range Google shares between its producers never gives two the same
-// address. A cluster whose network has no range keeps the loopback
-// address, as before (refusing it, as Google does with
-// NETWORK_NOT_PEERED, is #2448's follow-up).
+// address.
+//
+// A cluster whose network has no range is refused, as Google refuses it
+// (#2455): NETWORK_NOT_PEERED, "you haven't created a VPC peering with
+// Service Networking" (alloydb/docs/troubleshoot/
+// troubleshoot-network-configuration-errors, read 2026-12-03), and so is
+// an instance of a cluster whose network has lost its range since. Only
+// when Compute Engine is served (with no networks to look at, nothing is
+// checked), and never for a Private Service Connect cluster, which needs
+// no private services access.
 
 import (
 	"encoding/binary"
@@ -38,6 +45,7 @@ import (
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
@@ -66,6 +74,27 @@ func clusterNetwork(c *alloydbpb.Cluster) string {
 		return n
 	}
 	return c.GetNetwork()
+}
+
+// checkPeered refuses a cluster whose VPC network has no private services
+// access range (#2455). Google's code is NETWORK_NOT_PEERED; the wording
+// around it is UNVERIFIED: Google documents the code, not the message
+// (re-read 2026-12-03: docs.cloud.google.com/alloydb/docs/troubleshoot/troubleshoot-network-configuration-errors).
+func (s *Server) checkPeered(c *alloydbpb.Cluster) error {
+	if s.opts.Networks == nil || c.GetPscConfig().GetPscEnabled() {
+		return nil
+	}
+	nets := s.opts.Networks()
+	network := clusterNetwork(c)
+	if nets == nil || network == "" {
+		return nil
+	}
+	if len(nets.AllocatedRanges(network)) > 0 {
+		return nil
+	}
+	return apierror.FailedPrecondition("NETWORK_NOT_PEERED: the network %s has no private services access connection. "+
+		"Set up private services access on it (allocate an IP range of purpose VPC_PEERING and connect it to Service Networking) "+
+		"before creating an AlloyDB cluster or instance on it: https://cloud.google.com/alloydb/docs/configure-connectivity", network)
 }
 
 // privateIPLocked is a free address of the private services access range

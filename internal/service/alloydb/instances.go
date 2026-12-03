@@ -61,6 +61,11 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if c.GetState() != alloydbpb.Cluster_READY {
 		return nil, apierror.FailedPrecondition("cluster %s is %s, not READY", c.GetName(), c.GetState())
 	}
+	// The network's private services access, which may have gone since
+	// the cluster was made (#2455).
+	if err := s.checkPeered(c); err != nil {
+		return nil, err
+	}
 	primary := s.primaryOf(c.GetName())
 	secondary := c.GetClusterType() == alloydbpb.Cluster_SECONDARY
 	switch in.GetInstanceType() {

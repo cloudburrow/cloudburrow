@@ -37,6 +37,8 @@ func alloyDBIAMDialerOptions(h *Harness) []alloydbconn.Option {
 		alloydbconn.WithAdminAPIEndpoint("http://" + h.Endpoint(EnvAlloyDB)),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
 		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		// The host reaches an instance at its public IP (#2455).
+		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := os.Getenv(EnvAlloyDBConnector); listener != "" {
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -96,12 +98,12 @@ func TestAlloyDBPasswordAuthentication(t *testing.T) {
 
 	// A direct connection to the instance's own address.
 	if alloyDBOwnAddress(primary) {
-		alloyDBDirect(ctx, t, primary.GetIpAddress(), 5432, "postgres", "burrow-pw", "require")
-		if _, err := alloyDBDirectErr(ctx, primary.GetIpAddress(), 5432, "postgres", "wrong-pw", "require"); !pgRefusedPassword(err, "postgres") {
-			t.Errorf("a wrong password at %s: %v, want 28P01", primary.GetIpAddress(), err)
+		alloyDBDirect(ctx, t, primary.GetPublicIpAddress(), 5432, "postgres", "burrow-pw", "require")
+		if _, err := alloyDBDirectErr(ctx, primary.GetPublicIpAddress(), 5432, "postgres", "wrong-pw", "require"); !pgRefusedPassword(err, "postgres") {
+			t.Errorf("a wrong password at %s: %v, want 28P01", primary.GetPublicIpAddress(), err)
 		}
 	} else {
-		t.Logf("%s shares the host's address %s: not reached by IP", primary.GetName(), primary.GetIpAddress())
+		t.Logf("%s shares the host's address %s: not reached by IP", primary.GetName(), primary.GetPublicIpAddress())
 	}
 
 	t.Run("iam", func(t *testing.T) {

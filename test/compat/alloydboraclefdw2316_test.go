@@ -51,6 +51,7 @@ func TestAlloyDBOracleFDWRefusedWithoutAcceptance(t *testing.T) {
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
+	alloyDBPeered(t, h, project)
 	suffix := time.Now().UnixNano() % 1e6
 	for transport, c := range clients {
 		id := fmt.Sprintf("ora-%s-%d", transport, suffix)

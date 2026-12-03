@@ -175,10 +175,10 @@ func TestAlloyDBPoolMetrics2261(t *testing.T) {
 
 	// A direct client on 6432: the other pooler.
 	if !alloyDBOwnAddress(primary) {
-		t.Logf("the primary shares the host's address %s (no spare loopback address here): port 6432's pooler not checked", primary.GetIpAddress())
+		t.Logf("the primary shares the host's address %s (no spare loopback address here): port 6432's pooler not checked", primary.GetPublicIpAddress())
 		return
 	}
-	x := alloyDBDirect(ctx, t, primary.GetIpAddress(), 6432, "postgres", "burrow-pw", "require")
+	x := alloyDBDirect(ctx, t, primary.GetPublicIpAddress(), 6432, "postgres", "burrow-pw", "require")
 	var one int
 	if err := x.QueryRow(ctx, "SELECT 1", pgx.QueryExecModeSimpleProtocol).Scan(&one); err != nil {
 		t.Fatal(err)

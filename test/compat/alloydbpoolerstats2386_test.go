@@ -102,12 +102,12 @@ func TestAlloyDBPoolerStatsConsole2386(t *testing.T) {
 	}
 
 	if !alloyDBOwnAddress(primary) {
-		t.Logf("the primary shares the host's address %s (no spare loopback address here): port 6432's console not checked", primary.GetIpAddress())
+		t.Logf("the primary shares the host's address %s (no spare loopback address here): port 6432's console not checked", primary.GetPublicIpAddress())
 		return
 	}
 	direct := func(user, password, db string) (*pgx.Conn, error) {
 		cfg, err := pgx.ParseConfig(fmt.Sprintf("host=%s port=6432 user=%s password=%s dbname=%s sslmode=require connect_timeout=10",
-			primary.GetIpAddress(), user, password, db))
+			primary.GetPublicIpAddress(), user, password, db))
 		if err != nil {
 			return nil, err
 		}

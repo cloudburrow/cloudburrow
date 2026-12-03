@@ -25,44 +25,15 @@ import (
 // connect to it on 5432, as Google's do (alloydb/docs/
 // about-private-services-access, read 2026-12-03).
 
-// alloyDBPSA makes a /24 private services access range on the default
-// network through the official client, deleted when the test ends, and
-// returns it as a CIDR.
-func alloyDBPSA(ctx context.Context, t *testing.T, p, name string, opts []option.ClientOption) *net.IPNet {
-	t.Helper()
-	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, opts...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	op, err := gaddrs.Insert(ctx, &computepb.InsertGlobalAddressRequest{Project: p, AddressResource: &computepb.Address{
-		Name: proto.String(name), AddressType: proto.String("INTERNAL"), Purpose: proto.String("VPC_PEERING"),
-		PrefixLength: proto.Int32(24), Network: proto.String("global/networks/default")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := op.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: p, Address: name})
-	})
-	r, err := gaddrs.Get(ctx, &computepb.GetGlobalAddressRequest{Project: p, Address: name})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, n, err := net.ParseCIDR(fmt.Sprintf("%s/%d", r.GetAddress(), r.GetPrefixLength()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
-// alloyDBPrivateCluster makes a PSA range and a cluster on the default
+// alloyDBPrivateCluster makes a PSA range (alloyDBPeered's) and a cluster on the default
 // network with a primary that also has a public IP (the host's, which the
 // test's connector dials), and checks its ip_address is in the range.
-func alloyDBPrivateCluster(ctx context.Context, t *testing.T, h *Harness, prefix string, opts []option.ClientOption) (string, *alloydbpb.Instance) {
+func alloyDBPrivateCluster(ctx context.Context, t *testing.T, h *Harness, prefix string, _ []option.ClientOption) (string, *alloydbpb.Instance) {
 	t.Helper()
-	rng := alloyDBPSA(ctx, t, h.Project(), fmt.Sprintf("%s-psa-%d", prefix, time.Now().UnixNano()%1e6), opts)
+	rng := alloyDBPeered(t, h, h.Project())
+	if rng == nil {
+		t.Fatal("no Compute Engine endpoint for the private services access range")
+	}
 	c := alloyDBClients(t, h)["grpc"]
 	name, primary := alloyDBCluster(ctx, t, h, c, "us-central1", prefix, &alloydbpb.Instance{
 		NetworkConfig: &alloydbpb.Instance_InstanceNetworkConfig{EnablePublicIp: true}})

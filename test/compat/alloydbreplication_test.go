@@ -31,6 +31,7 @@ func alloyDBCluster(ctx context.Context, t *testing.T, h *Harness, c *alloydb.Al
 	loc := "projects/" + h.Project() + "/locations/" + region
 	id := fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano()%1e6)
 	name := loc + "/clusters/" + id
+	alloyDBPeered(t, h, h.Project())
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + h.Project() + "/global/networks/default"},
 		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
@@ -45,6 +46,7 @@ func alloyDBCluster(ctx context.Context, t *testing.T, h *Harness, c *alloydb.Al
 		primary = &alloydbpb.Instance{}
 	}
 	primary.InstanceType = alloydbpb.Instance_PRIMARY
+	alloyDBPublic(primary)
 	if primary.MachineConfig == nil {
 		primary.MachineConfig = &alloydbpb.Instance_MachineConfig{CpuCount: 2}
 	}
@@ -360,7 +362,7 @@ func TestAlloyDBSecondaryClusters(t *testing.T) {
 			t.Errorf("upgrading %s: %v, want FAILED_PRECONDITION", n, err)
 		}
 	}
-	iop, err := c.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: sname, InstanceId: "secondary", Instance: &alloydbpb.Instance{}})
+	iop, err := c.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: sname, InstanceId: "secondary", Instance: alloyDBPublic(&alloydbpb.Instance{})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,9 +458,9 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	d := alloyDBDialer(t, h)
 	pg := alloyDBConn(ctx, t, d, primary.GetName(), "postgres", "burrow-pw")
 	alloyDBExec(ctx, t, pg, "CREATE TABLE orders (id int)", "INSERT INTO orders VALUES (1), (2)")
-	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: &alloydbpb.Instance{
+	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: alloyDBPublic(&alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 2},
-		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,8 +468,8 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pool.GetIpAddress() == "" || pool.GetIpAddress() == primary.GetIpAddress() && alloyDBOwnAddress(pool) {
-		t.Errorf("the read pool's address %q, the primary's %q", pool.GetIpAddress(), primary.GetIpAddress())
+	if pool.GetPublicIpAddress() == "" || pool.GetPublicIpAddress() == primary.GetPublicIpAddress() && alloyDBOwnAddress(pool) {
+		t.Errorf("the read pool's address %q, the primary's %q", pool.GetPublicIpAddress(), primary.GetPublicIpAddress())
 	}
 	// The connector reaches the read pool by its instance URI, at its
 	// own address (the default, private IP). Where neither instance has
@@ -479,27 +481,27 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	if alloyDBOwnAddress(pool) || alloyDBOwnAddress(primary) {
 		alloyDBExpectRows(ctx, t, d, pool.GetName(), 2, true)
 	} else if runtime.GOOS != "darwin" {
-		t.Errorf("on %s every instance has its own loopback address, but the read pool and the primary share %s", runtime.GOOS, pool.GetIpAddress())
+		t.Errorf("on %s every instance has its own loopback address, but the read pool and the primary share %s", runtime.GOOS, pool.GetPublicIpAddress())
 		alloyDBExpectRows(ctx, t, d, pool.GetName(), 2, true)
 	} else {
-		t.Logf("the read pool and the primary share %s (no spare loopback address here): the read pool is not told apart by the connector", pool.GetIpAddress())
+		t.Logf("the read pool and the primary share %s (no spare loopback address here): the read pool is not told apart by the connector", pool.GetPublicIpAddress())
 		alloyDBExpectRows(ctx, t, d, pool.GetName(), 2, false)
 	}
 	for _, in := range []*alloydbpb.Instance{primary, pool} {
 		if !alloyDBOwnAddress(in) {
 			if runtime.GOOS != "darwin" {
-				t.Errorf("on %s %s has no address of its own: %s", runtime.GOOS, in.GetName(), in.GetIpAddress())
+				t.Errorf("on %s %s has no address of its own: %s", runtime.GOOS, in.GetName(), in.GetPublicIpAddress())
 				continue
 			}
-			t.Logf("%s shares the host's address %s (no spare loopback address here): not reached by IP", in.GetName(), in.GetIpAddress())
+			t.Logf("%s shares the host's address %s (no spare loopback address here): not reached by IP", in.GetName(), in.GetPublicIpAddress())
 			continue
 		}
-		conn := alloyDBDirect(ctx, t, in.GetIpAddress(), 5432, "postgres", "burrow-pw", "require")
+		conn := alloyDBDirect(ctx, t, in.GetPublicIpAddress(), 5432, "postgres", "burrow-pw", "require")
 		var recovery bool
 		if err := conn.QueryRow(ctx, "SELECT pg_is_in_recovery()").Scan(&recovery); err != nil || recovery != (in.GetInstanceType() == alloydbpb.Instance_READ_POOL) {
 			t.Errorf("%s by IP: in recovery %v, %v", in.GetName(), recovery, err)
 		}
-		if _, err := alloyDBDirectErr(ctx, in.GetIpAddress(), 5432, "postgres", "burrow-pw", "disable"); err == nil || !strings.Contains(err.Error(), "SSL") {
+		if _, err := alloyDBDirectErr(ctx, in.GetPublicIpAddress(), 5432, "postgres", "burrow-pw", "disable"); err == nil || !strings.Contains(err.Error(), "SSL") {
 			t.Errorf("%s by IP without SSL: %v, want the ENCRYPTED_ONLY refusal", in.GetName(), err)
 		}
 	}
@@ -547,15 +549,15 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 		t.Errorf("through the pooler: %d rows, %v", n, err)
 	}
 	if alloyDBOwnAddress(primary) {
-		x := alloyDBDirect(ctx, t, primary.GetIpAddress(), 6432, "postgres", "burrow-pw", "require")
-		y := alloyDBDirect(ctx, t, primary.GetIpAddress(), 6432, "postgres", "burrow-pw", "require")
+		x := alloyDBDirect(ctx, t, primary.GetPublicIpAddress(), 6432, "postgres", "burrow-pw", "require")
+		y := alloyDBDirect(ctx, t, primary.GetPublicIpAddress(), 6432, "postgres", "burrow-pw", "require")
 		if px, py := alloyDBBackend(ctx, t, x), alloyDBBackend(ctx, t, y); px != py {
 			t.Errorf("two clients on port 6432 ran on backends %d and %d; want one, pooled", px, py)
 		}
-		if _, err := alloyDBDirectErr(ctx, primary.GetIpAddress(), 6432, "postgres", "wrong-pw", "require"); err == nil {
+		if _, err := alloyDBDirectErr(ctx, primary.GetPublicIpAddress(), 6432, "postgres", "wrong-pw", "require"); err == nil {
 			t.Error("the pooler took a wrong password")
 		}
-		if _, err := alloyDBDirectErr(ctx, pool.GetIpAddress(), 6432, "postgres", "burrow-pw", "require"); err == nil && alloyDBOwnAddress(pool) {
+		if _, err := alloyDBDirectErr(ctx, pool.GetPublicIpAddress(), 6432, "postgres", "burrow-pw", "require"); err == nil && alloyDBOwnAddress(pool) {
 			t.Error("port 6432 of a read pool that does not pool answered")
 		}
 	}
@@ -565,7 +567,7 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 			SslConfig: &alloydbpb.SslConfig{SslMode: alloydbpb.SslConfig_ENCRYPTED_ONLY}}}, "client_connection_config"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := alloyDBDirectErr(ctx, pool.GetIpAddress(), 5432, "postgres", "burrow-pw", "require"); err == nil || !strings.Contains(err.Error(), "connectors") {
+		if _, err := alloyDBDirectErr(ctx, pool.GetPublicIpAddress(), 5432, "postgres", "burrow-pw", "require"); err == nil || !strings.Contains(err.Error(), "connectors") {
 			t.Errorf("by IP with require_connectors: %v, want a refusal", err)
 		}
 		alloyDBExpectRows(ctx, t, d2, pool.GetName(), 2, true)
@@ -596,7 +598,7 @@ func alloyDBBackend(ctx context.Context, t *testing.T, conn *pgx.Conn) int {
 // alloyDBOwnAddress is whether in has an address of its own rather than
 // the host's shared one (127.0.0.1): every instance on Linux.
 func alloyDBOwnAddress(in *alloydbpb.Instance) bool {
-	return in.GetIpAddress() != "" && in.GetIpAddress() != "127.0.0.1"
+	return in.GetPublicIpAddress() != "" && in.GetPublicIpAddress() != "127.0.0.1"
 }
 
 func alloyDBDirectErr(ctx context.Context, ip string, port int, user, password, sslmode string) (*pgx.Conn, error) {
