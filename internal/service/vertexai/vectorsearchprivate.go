@@ -384,7 +384,7 @@ func (st *vsStore) vpcAddress(e *aiplatformpb.IndexEndpoint, d *aiplatformpb.Dep
 			r, ok := st.nets.AllocatedRange(network, n)
 			if !ok {
 				return "", apierror.InvalidArgument("deployed_index.reserved_ip_ranges: %q is not a range allocated for private services access "+
-					"(a global address of purpose VPC_PEERING) on %s", n, e.GetNetwork())
+					"(a global address of purpose VPC_PEERING) and connected to servicenetworking.googleapis.com on %s", n, e.GetNetwork())
 			}
 			ranges[n] = r
 		}

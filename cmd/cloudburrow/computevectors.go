@@ -96,7 +96,9 @@ func (n vectorNetworks) AllocatedRange(network, name string) (*net.IPNet, bool) 
 	if api == nil {
 		return nil, false
 	}
-	return api.AllocatedRange(network, name)
+	// The connection's ranges only (#2482): Vector Search's private
+	// endpoints, like Cloud SQL's, need the Service Networking connection.
+	return api.ConnectedRange(network, name)
 }
 
 func (n vectorNetworks) AllocatedRanges(network string) map[string]*net.IPNet {
@@ -104,7 +106,7 @@ func (n vectorNetworks) AllocatedRanges(network string) map[string]*net.IPNet {
 	if api == nil {
 		return nil
 	}
-	return api.AllocatedRanges(network)
+	return api.ConnectedRanges(network)
 }
 
 // vectorAutomation is the Network Connectivity API's service connectivity
