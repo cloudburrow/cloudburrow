@@ -168,7 +168,12 @@ func waitMailWith(t *testing.T, console, addr, subject, text string, d time.Dura
 //     event's start and the version it applies;
 //   - `gcloud sql reschedule-maintenance` NEXT_AVAILABLE_WINDOW sends a new
 //     one ("rescheduled"), and IMMEDIATE moves the instance to
-//     R20260921 in a MAINTENANCE operation.
+//     R20260921 in a MAINTENANCE operation, with the emails "Maintenance
+//     started for your Cloud SQL instance <name>" (naming R20260912) and
+//     "Maintenance completed ..." (naming R20260921) in the sink (#2480);
+//   - a new event that `gcloud sql instances patch
+//     --deny-maintenance-period-*` then covers is mailed as "Maintenance
+//     canceled for your Cloud SQL instance <name>" (#2480).
 //
 // covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.delete, sql.projects.instances.rescheduleMaintenance, sql.operations.get, sql.operations.list
 func TestCloudSQLMySQLMaintenanceAndNotifications2441(t *testing.T) {
@@ -291,6 +296,34 @@ func TestCloudSQLMySQLMaintenanceAndNotifications2441(t *testing.T) {
 	if !hasOp("MAINTENANCE") {
 		t.Error("no finished MAINTENANCE operation")
 	}
+	// "Started maintenance" and "Completed maintenance" (#2480).
+	if m := waitMailWith(t, console, addr, "Maintenance started for your Cloud SQL instance "+name, old, time.Minute); m.Source != "cloudsql" {
+		t.Errorf("the started notification: %+v", m)
+	}
+	waitMailWith(t, console, addr, "Maintenance completed for your Cloud SQL instance "+name, cur, time.Minute)
+
+	// "Canceled maintenance" (#2480): a new event (CloudBurrow's
+	// :scheduleMaintenance, standing in for Google scheduling one) that a
+	// deny maintenance period set by `gcloud sql instances patch
+	// --deny-maintenance-period-*` then covers is skipped, and its
+	// cancellation mailed. On the newest release the deny period is taken.
+	var ev struct {
+		ScheduledMaintenance struct {
+			StartTime string `json:"startTime"`
+		} `json:"scheduledMaintenance"`
+	}
+	sqlControl(t, h, "/cloudburrow/v1/projects/"+project+"/instances/"+name+":scheduleMaintenance", `{}`, &ev)
+	at, err := time.Parse(time.RFC3339Nano, ev.ScheduledMaintenance.StartTime)
+	if err != nil {
+		t.Fatalf("the new event's start %q: %v", ev.ScheduledMaintenance.StartTime, err)
+	}
+	at = at.UTC()
+	waitMailWith(t, console, addr, subject, at.Format(time.RFC3339), time.Minute)
+	g.must("sql", "instances", "patch", name, "--project", project, "--deny-maintenance-period-start-date="+at.AddDate(0, 0, -1).Format("2006-01-02"),
+		"--deny-maintenance-period-end-date="+at.AddDate(0, 0, 1).Format("2006-01-02"), "--deny-maintenance-period-time=00:00:00", "--quiet")
+	if m := waitMailWith(t, console, addr, "Maintenance canceled for your Cloud SQL instance "+name, at.Format(time.RFC3339), time.Minute); !strings.Contains(m.Text, "deny maintenance period") {
+		t.Errorf("the canceled notification: %q", m.Text)
+	}
 }
 
 // TestCloudSQLMaintenanceNotification2441 (#2441), in the sql shard: a
@@ -302,7 +335,10 @@ func TestCloudSQLMySQLMaintenanceAndNotifications2441(t *testing.T) {
 // in the local mail sink (the console's Mail page) naming its start and
 // the version it applies; `gcloud sql reschedule-maintenance`
 // NEXT_AVAILABLE_WINDOW sends a new one. Opted out, a reschedule sends
-// none.
+// none. Opted in again, the event's cancellation (CloudBurrow's
+// :cancelMaintenance, standing in for Google cancelling it) sends
+// "Maintenance canceled for your Cloud SQL instance <name>" naming the
+// event's start (#2480).
 // covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.delete, sql.projects.instances.rescheduleMaintenance, sql.operations.get
 func TestCloudSQLMaintenanceNotification2441(t *testing.T) {
 	h := New(t)
@@ -379,4 +415,13 @@ func TestCloudSQLMaintenanceNotification2441(t *testing.T) {
 	if n := strings.Count(body, subject); n != 2 {
 		t.Errorf("%d notifications for %s in the sink after opting out, want the 2 sent before", n, name)
 	}
+	// Opted in again: the event is canceled (#2480).
+	sqlControl(t, h, pref, `{"email":"`+addr+`","enabled":true}`, &got)
+	in, err := svc.Instances.Get(project, name).Do()
+	if err != nil || in.ScheduledMaintenance == nil {
+		t.Fatalf("the event before cancelling it: %+v %v", in, err)
+	}
+	at, _ := time.Parse(time.RFC3339Nano, in.ScheduledMaintenance.StartTime)
+	sqlControl(t, h, "/cloudburrow/v1/projects/"+project+"/instances/"+name+":cancelMaintenance", `{}`, nil)
+	waitMailWith(t, console, addr, "Maintenance canceled for your Cloud SQL instance "+name, at.UTC().Format(time.RFC3339), time.Minute)
 }

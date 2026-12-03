@@ -1349,6 +1349,10 @@ const ROUTES = [
   // and Model Monitoring's email notifications among it. CloudBurrow's own
   // page, also reached from Settings and utilities.
   { path: "/mail", service: null, screen: "mail", title: "Mail", section: "Management tools" },
+  // Communication (#2480), Google's user preferences page at the same
+  // address: the notifications each user opts in to, per project. Reached
+  // from Settings and utilities, as Google's Preferences.
+  { path: "/user-preferences/communication", service: null, screen: "communication", title: "Communication", section: "Management tools" },
   // Billing (#2109), Google's Billing menu: Manage billing accounts, the
   // projects' Account management, Budgets & alerts and Pricing. Every
   // account is local: nothing asks for or shows payment details.
@@ -1526,6 +1530,8 @@ const ICONS = {
   // Compute capacity (#2209): a gauge, for a VM's size.
   "compute-capacity": '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><path d="M4 20h16"/>',
   mail:      '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  // Communication (#2480): a bell with a check, for chosen notifications.
+  communication: '<path d="M18 15v-4a6 6 0 1 0-12 0v4l-2 2h16z"/><path d="M10 20h4"/><path d="M15 7l2 2 3-3"/>',
   dashboard: '<rect x="3" y="3" width="8" height="10" rx="1"/><rect x="13" y="3" width="8" height="6" rx="1"/><rect x="3" y="15" width="8" height="6" rx="1"/><rect x="13" y="11" width="8" height="10" rx="1"/>',
 };
 
@@ -12979,6 +12985,7 @@ function dispatch(view) {
   if (match.screen === "compute-operation") return renderComputeOperation(view);
   if (match.screen === "compute-capacity") return renderComputeCapacity(view);
   if (match.screen === "mail") return renderMail(view);
+  if (match.screen === "communication") return renderCommunication(view);
   if (match.screen === "monitoring") return renderMonitoring(view);
   if (match.screen === "metrics-explorer") return renderMetricsExplorer(view, match);
   if (match.screen === "trace-explorer") return renderTraceExplorer(view, match);
@@ -14520,6 +14527,136 @@ async function renderMail(view, selected) {
   if (pick) open(pick, rows[msgs.indexOf(pick)]);
 }
 
+// --- Communication (#2480) ------------------------------------------------
+//
+// Google's user preferences page of that name
+// (/user-preferences/communication): "In the row for Cloud SQL, Maintenance
+// window, select the radio button under Email to turn it ON", per user and
+// per project, "Changes to notifications are automatically saved"
+// (set-maintenance-window and managing-notifications, read 2026-12-03).
+// CloudBurrow signs no one in, so the user is the email address given
+// here, remembered in this browser; the emails go to the Mail page only.
+const COMMUNICATION_EMAIL_KEY = "cloudburrow.communication.email";
+
+function communicationEmail() {
+  try { return localStorage.getItem(COMMUNICATION_EMAIL_KEY) || ""; } catch { return ""; }
+}
+
+function rememberCommunicationEmail(v) {
+  try { localStorage.setItem(COMMUNICATION_EMAIL_KEY, v); } catch { /* private window: not remembered */ }
+}
+
+const communicationEmailValid = (v) => /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(v);
+
+async function renderCommunication(view) {
+  const settings = document.getElementById("settings-panel");
+  if (settings && overlayOpen(settings)) {
+    hideOverlay(settings);
+    document.getElementById("settings").setAttribute("aria-expanded", "false");
+  }
+  const here = location.pathname;
+  const project = currentProject();
+  const header = () => pageHeader("Communication",
+    "Choose the notifications you receive about the current project. Changes are saved automatically.");
+  if (!project) {
+    setChildren(view, header(), el("p", { class: "muted", id: "communication-no-project",
+      text: "Select a project in the toolbar: notification preferences are kept for each project." }));
+    return;
+  }
+  const status = el("p", { class: "muted", id: "communication-status", role: "status", "aria-live": "polite" });
+  const error = el("p", { class: "form-error", id: "communication-error", role: "alert", hidden: true });
+  const input = el("input", { type: "email", id: "communication-email", autocomplete: "email", spellcheck: "false",
+    placeholder: "you@example.com", value: communicationEmail(), "aria-describedby": "communication-email-help" });
+  const table = el("div", { id: "communication-rows" });
+  const showError = (msg) => { error.textContent = msg; error.hidden = !msg; };
+
+  const draw = (rows, email) => {
+    const usable = communicationEmailValid(email);
+    const body = rows.map((r) => {
+      const name = `communication-${r.id}-email`;
+      const radio = (value, label) => {
+        const input = el("input", { type: "radio", name, value, id: `${name}-${value}`, disabled: !usable });
+        input.checked = (value === "on") === !!r.email;
+        input.addEventListener("change", () => { if (input.checked) save(r, value === "on"); });
+        return el("label", { class: "radio-label", for: `${name}-${value}` }, input, ` ${label}`);
+      };
+      return el("tr", { "data-id": r.id },
+        el("td", { text: r.product }),
+        el("th", { scope: "row", text: r.name }),
+        el("td", { text: r.description }),
+        el("td", {}, el("fieldset", { class: "communication-choice", id: name },
+          el("legend", { class: "sr-only", text: `${r.product}, ${r.name}: Email` }),
+          radio("on", "On"), radio("off", "Off"))));
+    });
+    setChildren(table, el("div", { class: "table-wrap" }, el("table", { class: "table", id: "communication-table" },
+      el("caption", { class: "sr-only", text: `Notifications for project ${project}` }),
+      el("thead", {}, el("tr", {}, ...["Product", "Notification", "Description", "Email"].map((h) => el("th", { scope: "col", text: h })))),
+      el("tbody", {}, ...body))));
+    status.textContent = usable ? `Email goes to ${email}, in the local mail sink (Mail).` :
+      "Enter your email address to choose your notifications.";
+  };
+
+  const load = async () => {
+    const email = input.value.trim();
+    showError("");
+    if (email && !communicationEmailValid(email)) {
+      showError("Enter an email address, such as you@example.com.");
+      return;
+    }
+    try {
+      const q = new URLSearchParams({ project, email });
+      const res = await fetch(`/api/communication?${q}`, { headers: { Accept: "application/json" } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `/api/communication responded ${res.status}`);
+      if (location.pathname !== here) return;
+      draw(body.notifications || [], email);
+    } catch (err) {
+      if (location.pathname !== here) return;
+      setChildren(table, errorState("Notifications unavailable", err.message, load));
+    }
+  };
+
+  const save = async (row, on) => {
+    const email = input.value.trim();
+    showError("");
+    try {
+      const res = await fetch("/api/communication", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, email, id: row.id, enabled: on }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `the console responded ${res.status}`);
+      rememberCommunicationEmail(email);
+      notify(`${row.product}, ${row.name}: email ${on ? "on" : "off"}`);
+      draw(body.notifications || [], email);
+      const back = document.getElementById(`communication-${row.id}-email-${on ? "on" : "off"}`);
+      if (back) back.focus();
+    } catch (err) {
+      showError(`Not saved: ${err.message}`);
+      load();
+    }
+  };
+
+  input.addEventListener("change", () => {
+    const v = input.value.trim();
+    if (communicationEmailValid(v)) rememberCommunicationEmail(v);
+    load();
+  });
+
+  setChildren(view, header(),
+    el("section", { class: "card", id: "communication-user" },
+      el("h2", { text: "Your email address" }),
+      el("label", { for: "communication-email", text: "Email address" }),
+      input,
+      el("p", { class: "form-help", id: "communication-email-help",
+        text: "Google sends notifications to your Google Account's address. CloudBurrow signs no one in, so give the address that " +
+          "stands for you; each user opts in separately. The emails stay on this machine, on the Mail page." }),
+      el("p", {}, el("a", { href: "/mail", id: "communication-mail-link", text: "Open Mail" }))),
+    el("section", { class: "card", id: "communication-project" },
+      el("h2", { text: `Project ${project}` }),
+      status, error, table));
+  if (location.pathname !== here) return;
+  load();
+}
+
 // instanceComputeCard says where the instance's compute runs (#2209): this
 // machine's Docker, or a remote host over SSH, with its size and the
 // connection's state. Reconnect needs the admin token, like the cards below.
@@ -15952,6 +16089,11 @@ async function main() {
     });
   }
   initUploadSetting();
+  // Communication (#2480) is per project: its link carries the current one.
+  document.getElementById("settings-communication-link").addEventListener("click", (e) => {
+    const p = currentProject();
+    e.currentTarget.setAttribute("href", "/user-preferences/communication" + (p ? `?project=${encodeURIComponent(p)}` : ""));
+  });
   initAbout();
   initPanel("account", "account-panel");
   // Opening the bell is what "seen" means, and it is also when the panel is

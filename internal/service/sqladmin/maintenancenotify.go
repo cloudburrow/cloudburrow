@@ -38,7 +38,23 @@ package sqladmin
 // and the email goes to the instance's local mail sink (internal/mailsink,
 // the console's Mail page), never anywhere else. UNVERIFIED (re-read
 // 2026-12-03, Google documents the title only): the sender and the body.
-// Not yet sent: the started, completed and canceled notifications.
+//
+// The other notifications (#2480): opted-in users are notified of
+// "Upcoming scheduled maintenance", "Started maintenance", "Completed
+// maintenance" and "Canceled maintenance" (postgres/maintenance, read
+// 2026-12-03). "If Cloud SQL cancels a maintenance event, you receive a
+// notification that maintenance is canceled in advance, when possible",
+// and "If you change the deny maintenance period settings to prevent
+// maintenance at a previously scheduled time, then the Cloud SQL instance
+// skips maintenance and sends a notification about canceling the
+// maintenance" (set-maintenance-window, read 2026-12-03). So the started
+// email goes when a primary's event starts, the completed one when its
+// restart is done (none when it fails), and the canceled one when a patch
+// puts the scheduled event in a deny period or the event is cancelled
+// (CloudBurrow's :cancelMaintenance, standing in for Google). Each goes
+// under the same conditions as the upcoming one (a primary with a
+// maintenance window), one per instance. UNVERIFIED (re-read 2026-12-03,
+// Google gives only the upcoming title): their subjects and bodies.
 
 import (
 	"context"
@@ -206,11 +222,50 @@ func (n *notifier) saveLocked() error {
 	return os.Rename(tmp, n.path)
 }
 
+// MaintenanceNotificationEmails is project's users opted in to the
+// maintenance notifications, sorted: the console's Communication page
+// (#2480) reads it.
+func (s *Server) MaintenanceNotificationEmails(project string) []string {
+	n := &s.notify
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.optedInLocked(project)
+}
+
+// SetMaintenanceNotification opts email in or out of project's
+// maintenance notifications, kept with the instances' state, and returns
+// its opted-in users: the control endpoint and the console's
+// Communication page (#2480) call it.
+func (s *Server) SetMaintenanceNotification(project, email string, enabled bool) ([]string, error) {
+	e := strings.TrimSpace(email)
+	if project == "" || e == "" || strings.ContainsAny(e, " \r\n<>,") || !strings.Contains(e, "@") {
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: give {\"email\": an email address, \"enabled\": true or false}, not %q.", email)
+	}
+	n := &s.notify
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.optIn == nil {
+		n.optIn = map[string]map[string]bool{}
+	}
+	if enabled {
+		if n.optIn[project] == nil {
+			n.optIn[project] = map[string]bool{}
+		}
+		n.optIn[project][e] = true
+	} else {
+		delete(n.optIn[project], e)
+	}
+	if err := n.saveLocked(); err != nil {
+		return nil, err
+	}
+	return n.optedInLocked(project), nil
+}
+
 // serveNotificationsControl serves NotificationsControlPath for project.
 func (s *Server) serveNotificationsControl(r *http.Request, project string) (any, error) {
-	n := &s.notify
 	switch r.Method {
 	case http.MethodGet:
+		return map[string]any{"emails": s.MaintenanceNotificationEmails(project)}, nil
 	case http.MethodPost:
 		var body struct {
 			Email   string `json:"email"`
@@ -219,45 +274,52 @@ func (s *Server) serveNotificationsControl(r *http.Request, project string) (any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			return nil, Errorf(http.StatusBadRequest, "Invalid request: %v.", err)
 		}
-		e := strings.TrimSpace(body.Email)
-		if e == "" || strings.ContainsAny(e, " \r\n<>,") || !strings.Contains(e, "@") || body.Enabled == nil {
+		if body.Enabled == nil {
 			return nil, Errorf(http.StatusBadRequest, "Invalid request: give {\"email\": an email address, \"enabled\": true or false}, not %q.", body.Email)
 		}
-		n.mu.Lock()
-		if n.optIn == nil {
-			n.optIn = map[string]map[string]bool{}
-		}
-		if *body.Enabled {
-			if n.optIn[project] == nil {
-				n.optIn[project] = map[string]bool{}
-			}
-			n.optIn[project][e] = true
-		} else {
-			delete(n.optIn[project], e)
-		}
-		err := n.saveLocked()
-		n.mu.Unlock()
+		es, err := s.SetMaintenanceNotification(project, body.Email, *body.Enabled)
 		if err != nil {
 			return nil, err
 		}
-	default:
-		return nil, Errorf(http.StatusNotFound, "method %s is not served on %s", r.Method, r.URL.Path)
+		return map[string]any{"emails": es}, nil
 	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return map[string]any{"emails": n.optedInLocked(project)}, nil
+	return nil, Errorf(http.StatusNotFound, "method %s is not served on %s", r.Method, r.URL.Path)
 }
 
+// noticeKind is a maintenance notification's kind (#2441, #2480).
+type noticeKind int
+
+const (
+	noticeUpcoming noticeKind = iota
+	noticeRescheduled
+	noticeStarted
+	noticeCompleted
+	noticeCanceled
+)
+
 // notifyUpcoming sends the upcoming-maintenance email of spec's event m
-// to the users opted in on its project: none for a read replica or read
-// pool, an instance with no maintenance window, or an event that starts
-// in a deny maintenance period, which skips it. It runs without the
-// instances' lock.
+// to the users opted in on its project, a new one when rescheduled.
 func (s *Server) notifyUpcoming(spec Spec, m Maintenance, rescheduled bool) {
+	k := noticeUpcoming
+	if rescheduled {
+		k = noticeRescheduled
+	}
+	s.notifyMaintenance(spec, m, k)
+}
+
+// notifyMaintenance sends the notification k of spec's event m to the
+// users opted in on its project: none for a read replica or read pool, or
+// an instance with no maintenance window; an upcoming one, none for an
+// event that starts in a deny maintenance period, which skips it. It runs
+// without the instances' lock.
+func (s *Server) notifyMaintenance(spec Spec, m Maintenance, k noticeKind) {
 	if spec.MasterInstanceName != "" {
 		return
 	}
-	if _, _, _, set := window(spec); !set || denied(spec, m.Start) {
+	if _, _, _, set := window(spec); !set {
+		return
+	}
+	if (k == noticeUpcoming || k == noticeRescheduled) && denied(spec, m.Start) {
 		return
 	}
 	n := &s.notify
@@ -267,7 +329,7 @@ func (s *Server) notifyUpcoming(spec Spec, m Maintenance, rescheduled bool) {
 	if mailer == nil || len(to) == 0 {
 		return
 	}
-	subject, text := upcomingMail(spec, m, rescheduled)
+	subject, text := maintenanceMail(spec, m, k)
 	for _, e := range to {
 		ctx, cancel := context.WithTimeout(s.lifetime(), 30*time.Second)
 		err := mailer.Send(ctx, MaintenanceMailSource, MaintenanceSender, []string{e}, subject, text)
@@ -276,6 +338,42 @@ func (s *Server) notifyUpcoming(spec Spec, m Maintenance, rescheduled bool) {
 		n.sent = append(n.sent, sentNotice{To: e, Subject: subject, Text: text, Err: err})
 		n.mu.Unlock()
 	}
+}
+
+// maintenanceMail is notification k's subject and text: the upcoming
+// one's subject is Google's title.
+func maintenanceMail(spec Spec, m Maintenance, k noticeKind) (string, string) {
+	if k == noticeUpcoming || k == noticeRescheduled {
+		return upcomingMail(spec, m, k == noticeRescheduled)
+	}
+	var subject, lead string
+	switch k {
+	case noticeStarted:
+		subject = "Maintenance started for your Cloud SQL instance " + spec.Name
+		lead = "Maintenance has started on your Cloud SQL instance %s. The instance restarts, so it is unavailable for a few minutes.\n\n"
+	case noticeCompleted:
+		subject = "Maintenance completed for your Cloud SQL instance " + spec.Name
+		lead = "Maintenance has completed on your Cloud SQL instance %s.\n\n"
+	default:
+		subject = "Maintenance canceled for your Cloud SQL instance " + spec.Name
+		lead = "The scheduled maintenance of your Cloud SQL instance %s has been canceled.\n\n"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, lead, spec.Name)
+	fmt.Fprintf(&b, "Project: %s\nInstance: %s\nDatabase version: %s\n", spec.Project, spec.Name, spec.DatabaseVersion)
+	if mv := spec.maintenanceVersion(); mv != "" {
+		fmt.Fprintf(&b, "Maintenance version: %s\n", mv)
+	}
+	if k == noticeCanceled {
+		fmt.Fprintf(&b, "Canceled maintenance start time: %s\n", m.Start.UTC().Format(time.RFC3339))
+		if denied(spec, m.Start) {
+			b.WriteString("Reason: the scheduled time falls within a deny maintenance period of the instance.\n")
+		}
+	} else {
+		fmt.Fprintf(&b, "Maintenance start time: %s\n", m.Start.UTC().Format(time.RFC3339))
+	}
+	b.WriteString("\nYou receive this email because you opted in to Cloud SQL maintenance window notifications for this project.\n")
+	return subject, b.String()
 }
 
 // upcomingMail is the upcoming-maintenance email's subject, Google's

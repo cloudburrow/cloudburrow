@@ -258,6 +258,7 @@
 # #2430 (2026-12-03): TestCloudSQLSelfServiceMaintenance2416 (sql) carries twice its longer measured time on a Mac (27 s and 37 s, two runs, the 16.14 image pulled by the kind node), as an estimate of a CI runner's, until a CI run gives its own; #2431's TestCloudSQLSelfServiceMaintenanceThroughThePage2431 (sql, b) likewise, 58 (29 s).
 # #2432 (2026-12-03): TestCloudSQLMaintenanceScheduleAndRestore2432 (sql) carries twice its measured time on a Mac (44 s, the 17.10 image pulled by the kind node), 90, as an estimate until a CI run gives its own.
 # #2440/#2441 (2026-12-03): TestCloudSQLDenyPeriodOnOldMaintenanceVersion2440 (sql) carries twice its measured time on a Mac (42 s), 84; TestCloudSQLMySQLMaintenanceAndNotifications2441 (sql) 120, an estimate (the 2432 PostgreSQL test's 90 plus a MySQL self-service restart; not run: disk under 60 GB); TestCloudSQLMaintenanceNotification2441 (sql) twice its measured 27 s, 54; until a CI run gives their own.
+# #2479/#2480 (2026-12-03): TestCloudSQLMySQLMaintenanceAndNotifications2441 (sql) twice its measured time on a Mac, 124 (60, 59 and, with #2480's canceled notification, 62 s), replacing the estimate of 120; TestCloudSQLMaintenanceNotification2441 (sql) 58, its 54 plus #2480's canceled step, an estimate (its rerun stopped at Docker Hub's 429 on postgres:17.10-alpine); TestCloudSQLCommunicationPageOptIn2480 (sql, b) twice its measured 10 s, 20; until a CI run gives their own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -2228,6 +2229,7 @@ sql	b	TestCloudSQLPoolingMetricsThroughThePage	83
 sql	b	TestCloudSQLReadWriteEditorsThroughThePage	6
 sql	b	TestCloudSQLSavedQueriesPageWithoutSpanner	9
 sql	b	TestCloudSQLSelfServiceMaintenanceThroughThePage2431	58
+sql	b	TestCloudSQLCommunicationPageOptIn2480	20
 sql	b	TestCloudSQLStorageShrinkThroughThePage	29
 sql	b	TestCloudSQLStudioIAMSignIn	26
 sql	b	TestCloudSQLStudioSQLServerThroughThePage	12
@@ -2292,8 +2294,8 @@ sql	c	TestCloudSQLRescheduleMaintenance	19
 sql	c	TestCloudSQLSelfServiceMaintenance2416	74
 sql	c	TestCloudSQLMaintenanceScheduleAndRestore2432	90
 sql	c	TestCloudSQLDenyPeriodOnOldMaintenanceVersion2440	84
-sql	c	TestCloudSQLMySQLMaintenanceAndNotifications2441	120
-sql	c	TestCloudSQLMaintenanceNotification2441	54
+sql	c	TestCloudSQLMySQLMaintenanceAndNotifications2441	124
+sql	c	TestCloudSQLMaintenanceNotification2441	58
 sql	c	TestCloudSQLServerCertRotationDuringMaintenance	16
 sql	c	TestCloudSQLServerCertificates	27
 sql	c	TestCloudSQLStopAndStart	77

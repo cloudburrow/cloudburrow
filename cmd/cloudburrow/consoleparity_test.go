@@ -3025,6 +3025,11 @@ var parityRows = []parityRow{
 			"(Subject, From, To, Sent by, Received), a message's headers, text and original, Delete and Delete all; Cloud Monitoring's email channels " +
 			"(incidents, test notifications, verification codes) and Model Monitoring's email alerts arrive here",
 		Tests: []string{"TestMailPageAPI", "TestMailPageAndTheAgentPlatformClock", "TestAgentPlatformModelMonitoringInputsAndAlerts"}},
+	{Resource: "Cloud SQL maintenance notification preferences (/cloudburrow/v1/projects/{project}/maintenanceNotifications)",
+		Screen: "/user-preferences/communication", Offers: "Communication (#2480, Settings and utilities > Preferences, Google's user preferences page): " +
+			"the user's email address, and the row Cloud SQL, Maintenance window with Email On or Off, saved at once, per user and project; " +
+			"opted-in users get the upcoming, started, completed and canceled maintenance emails on the Mail page",
+		Tests: []string{"TestCommunicationAPI", "TestCloudSQLCommunicationPageOptIn2480"}},
 	{Resource: "Agent Platform clock (POST /cloudburrow/v1/clock:advance)",
 		Screen: "/instance", Offers: "Instance > Clocks (#2214), with or without the admin token: Advance the Agent Platform clock by days, hours, " +
 			"minutes and seconds, which starts the model deployment monitoring runs and schedules it passes, and says where the clock now is",

@@ -208,6 +208,11 @@ func TestMaintenanceNotifications2441(t *testing.T) {
 	for _, n := range []string{"nw", "nowin"} {
 		cancelEvent(t, url, n)
 	}
+	// Cancelling nw's event tells its opted-in user (#2480); nowin has no
+	// window, so nothing for it.
+	if got := mail.take(); len(got) != 1 || got[0].Subject != "Maintenance canceled for your Cloud SQL instance nw" {
+		t.Fatalf("on cancelling: %+v, want nw's canceled notification", got)
+	}
 	srv.maintenanceTick(now)
 	sent := mail.take()
 	if len(sent) != 1 || sent[0].To != "ops@example.com" || sent[0].Subject != "Upcoming maintenance for your Cloud SQL instance nw" ||
@@ -227,6 +232,9 @@ func TestMaintenanceNotifications2441(t *testing.T) {
 
 	// An event in a deny period is skipped: no notification.
 	cancelEvent(t, url, "nw")
+	if got := mail.take(); len(got) != 1 || !strings.HasPrefix(got[0].Subject, "Maintenance canceled") {
+		t.Fatalf("on cancelling: %+v", got)
+	}
 	start := nextWindow(srv.writes.byName["nw"].spec, now.Add(7*24*time.Hour))
 	srv.emu.Lock()
 	sp := srv.writes.byName["nw"].spec
@@ -270,5 +278,68 @@ func cancelEvent(t *testing.T, url, name string) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("cancelMaintenance %s = %d", name, res.StatusCode)
+	}
+}
+
+// TestMaintenanceStartedCompletedCanceled2480 (#2480): an opted-in user
+// is mailed "Started maintenance" and "Completed maintenance" for a
+// primary's event (once, though its read replica is maintained with it),
+// and "Canceled maintenance" when a patch puts the scheduled event in a
+// deny maintenance period, which skips it; never for an instance with no
+// maintenance window.
+func TestMaintenanceStartedCompletedCanceled2480(t *testing.T) {
+	srv, url, svc := newMaintServer(t)
+	mail := &fakeMailer{}
+	srv.SetMailer(mail)
+	win := &sqladmin.MaintenanceWindow{Day: 7, Hour: 3, UpdateTrack: "stable"}
+	insertWait(t, svc, &sqladmin.DatabaseInstance{Name: "ev", DatabaseVersion: "POSTGRES_16", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", MaintenanceWindow: win}})
+	insertWait(t, svc, &sqladmin.DatabaseInstance{Name: "ev-r", MasterInstanceName: "ev", DatabaseVersion: "POSTGRES_16", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840"}})
+	insertWait(t, svc, &sqladmin.DatabaseInstance{Name: "nowin", DatabaseVersion: "POSTGRES_16", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840"}})
+	for _, n := range []string{"ev-r", "ev", "nowin"} {
+		setMaintVersion(t, url, "proj", n, mv1614)
+	}
+	optIn(t, url, "dba@example.com", true)
+	now := time.Now().UTC()
+	srv.maintenanceTick(now)
+	if got := mail.take(); len(got) != 1 || !strings.HasPrefix(got[0].Subject, "Upcoming maintenance") {
+		t.Fatalf("scheduled: %+v", got)
+	}
+
+	// The event starts and completes.
+	start := srv.writes.byName["ev"].spec.Maintenance.Start
+	srv.runMaintenance("nowin", srv.writes.byName["nowin"].spec.Maintenance.Start)
+	srv.runMaintenance("ev", start)
+	got := mail.take()
+	if len(got) != 2 || got[0].Subject != "Maintenance started for your Cloud SQL instance ev" ||
+		got[1].Subject != "Maintenance completed for your Cloud SQL instance ev" {
+		t.Fatalf("the event: %+v, want ev's started then completed", got)
+	}
+	if !strings.Contains(got[0].Text, mv1614) || !strings.Contains(got[1].Text, mv1615) || !strings.Contains(got[0].Text, start.Format(time.RFC3339)) {
+		t.Errorf("their texts: %q, %q", got[0].Text, got[1].Text)
+	}
+	if mv := srv.writes.byName["ev"].spec.maintenanceVersion(); mv != mv1615 {
+		t.Errorf("maintained onto %s, want %s", mv, mv1615)
+	}
+
+	// A deny period over a scheduled event: canceled, and skipped.
+	setMaintVersion(t, url, "proj", "ev", mv1614)
+	srv.maintenanceTick(now)
+	mail.take()
+	m := *srv.writes.byName["ev"].spec.Maintenance
+	if err := denyPatch(svc, "ev", m.Start.AddDate(0, 0, -1)); err != nil {
+		t.Fatal(err)
+	}
+	got = mail.take()
+	if len(got) != 1 || got[0].Subject != "Maintenance canceled for your Cloud SQL instance ev" ||
+		!strings.Contains(got[0].Text, "deny maintenance period") || !strings.Contains(got[0].Text, m.Start.Format(time.RFC3339)) {
+		t.Fatalf("deny period over the event: %+v", got)
+	}
+	// The same period again: no second notice.
+	if err := denyPatch(svc, "ev", m.Start.AddDate(0, 0, -1)); err != nil {
+		t.Fatal(err)
+	}
+	srv.runMaintenance("ev", m.Start)
+	if got := mail.take(); len(got) != 0 {
+		t.Fatalf("after the skipped event: %+v", got)
 	}
 }

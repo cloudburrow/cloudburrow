@@ -1378,6 +1378,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		}
 	}
 	next.SettingsVersion++
+	prev := c.spec
 	c.spec = next
 	if restart {
 		c.state = "MAINTENANCE"
@@ -1386,6 +1387,12 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	s.emu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	// A deny maintenance period that now covers the scheduled event:
+	// the instance skips it and the opted-in users are told it is
+	// canceled (#2480).
+	if m := next.Maintenance; m != nil && denied(next, m.Start) && !denied(prev, m.Start) {
+		s.notifyMaintenance(next, *m, noticeCanceled)
 	}
 	if msPITROff {
 		s.mslog.mu.Lock()

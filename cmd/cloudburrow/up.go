@@ -2367,6 +2367,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if mailSink.Addr() != "" {
 			consoleSrv.SetMail(mailSink)
 		}
+		// The Communication page (#2480): Cloud SQL's maintenance
+		// notification preferences.
+		if sqlAdminRef != nil {
+			consoleSrv.SetCommunication(sqlAdminRef)
+		}
 		// The Instance page's clocks (#2214): CloudBurrow's clock:advance
 		// calls, by the UI parity rule.
 		if localAISrv != nil {

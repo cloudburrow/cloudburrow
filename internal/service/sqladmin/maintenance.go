@@ -446,6 +446,7 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 		return
 	}
 	spec := c.spec
+	event := *spec.Maintenance
 	spec.Maintenance = nil
 	c.spec = spec
 	skip := spec.ActivationPolicy == "NEVER" || denied(spec, now)
@@ -465,22 +466,33 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 	if skip {
 		return
 	}
+	// "Started maintenance" and "Completed maintenance" (#2480), the
+	// primary's, for the whole event.
+	s.notifyMaintenance(spec, event, noticeStarted)
 	for _, rn := range replicas {
 		s.maintain(rn, now)
 	}
-	s.maintain(name, now)
+	if s.maintain(name, now) {
+		s.emu.RLock()
+		if c := s.writes.byName[name]; c != nil {
+			spec = c.spec
+		}
+		s.emu.RUnlock()
+		s.notifyMaintenance(spec, event, noticeCompleted)
+	}
 }
 
 // maintain restarts name's servers, every node of a read pool's, in a
 // MAINTENANCE operation, the instance MAINTENANCE meanwhile. An instance
 // behind its newest maintenance version is moved to it (#2432): its
-// servers start on that release's image.
-func (s *Server) maintain(name string, now time.Time) {
+// servers start on that release's image. It is whether the instance
+// was maintained and serves again.
+func (s *Server) maintain(name string, now time.Time) bool {
 	s.emu.Lock()
 	c := s.writes.byName[name]
 	if c == nil || c.state != "RUNNABLE" || c.scaling || c.repairing {
 		s.emu.Unlock()
-		return
+		return false
 	}
 	c.state = "MAINTENANCE"
 	spec := c.spec
@@ -519,6 +531,7 @@ func (s *Server) maintain(name string, now time.Time) {
 	}
 	s.emu.Unlock()
 	s.finish(op["name"].(string), err)
+	return err == nil
 }
 
 // serveMaintenanceControl serves MaintenanceControlPrefix.
@@ -558,10 +571,16 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	s.emu.Lock()
 	spec := c.spec
 	if verb == "cancelMaintenance" {
+		was := spec.Maintenance
 		spec.Maintenance = nil
 		c.spec = spec
 		err := s.saveLocked()
 		s.emu.Unlock()
+		// "If Cloud SQL cancels a maintenance event, you receive a
+		// notification that maintenance is canceled" (#2480).
+		if err == nil && was != nil {
+			s.notifyMaintenance(spec, *was, noticeCanceled)
+		}
 		return map[string]any{}, err
 	}
 	m := &Maintenance{Start: nextWindow(spec, now.Add(7*24*time.Hour))}
