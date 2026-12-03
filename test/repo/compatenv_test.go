@@ -581,6 +581,18 @@ func TestCompatEnvStrictFailsOnAMissingValue(t *testing.T) {
 		t.Errorf("a port of 0: exit %d, stderr %q", code, stderr)
 	}
 
+	// The connectors' listeners are exported only when moved off their
+	// default ports, so --strict leaves them out rather than failing
+	// (managedkafka's parts, main's run 47033607547).
+	_, envFile, statusFile = compatEnvFixture(t, func(env map[string]string) {
+		delete(env, "CLOUDBURROW_CLOUDSQL_CONNECTOR_ENDPOINT")
+		delete(env, "CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT")
+	})
+	code, got, stderr = runCompatEnv(t, envFile, statusFile, "--strict", "--only", "STORAGE,CLOUDSQL_CONNECTOR,ALLOYDB_CONNECTOR")
+	if code != 0 || got["CLOUDBURROW_TEST_STORAGE"] == "" || len(got) != 1 {
+		t.Errorf("connectors at their default ports: exit %d, %v, stderr %q", code, got, stderr)
+	}
+
 	dir, envFile, statusFile := compatEnvFixture(t, nil)
 	if err := os.Remove(filepath.Join(dir, "admin-token")); err != nil {
 		t.Fatal(err)

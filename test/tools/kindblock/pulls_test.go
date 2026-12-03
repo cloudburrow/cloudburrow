@@ -47,6 +47,31 @@ func TestLocalRegistryIsTheMachinesOwn(t *testing.T) {
 	}
 }
 
+// A pull from {location}-docker.pkg.dev is the instance's own Artifact
+// Registry when the node's hosts.toml (cmd/cloudburrow's registryMirror)
+// sends it to the host's gateway: mirroredLocally reads that server.
+func TestMirrorServerIsTheHostsTOMLServer(t *testing.T) {
+	// The file cmd/cloudburrow's registryMirrorHosts writes.
+	toml := "server = \"http://172.18.0.1:9031\"\n\n[host.\"http://172.18.0.1:9031\"]\n  capabilities = [\"pull\", \"resolve\"]\n"
+	if got := mirrorServer(toml); got != "http://172.18.0.1:9031" {
+		t.Errorf("mirrorServer = %q", got)
+	}
+	if got := mirrorServer("[host.\"https://mirror.example\"]\n"); got != "" {
+		t.Errorf("mirrorServer of a file with no server = %q", got)
+	}
+	for ref, want := range map[string]string{
+		"us-central1-docker.pkg.dev/p/r/img@sha256:00": "us-central1-docker.pkg.dev",
+		"localhost/img:v1":                             "localhost",
+		"172.18.0.1:5000/img":                          "172.18.0.1:5000",
+		"busybox:1.36":                                 "",
+		"valkey/valkey:9.1":                            "",
+	} {
+		if got := registryHost(ref); got != want {
+			t.Errorf("registryHost(%s) = %q, want %q", ref, got, want)
+		}
+	}
+}
+
 // Every on-demand image is found in a cache by the name a node's
 // containerd logs, whatever form the pod gave.
 func TestCachedImagesFindsAnOnDemandImageByItsCanonicalName(t *testing.T) {

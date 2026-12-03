@@ -114,6 +114,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -658,8 +659,8 @@ func localRegistry(ref string) bool {
 	if images.IsLocal(ref) {
 		return true
 	}
-	first, _, ok := strings.Cut(ref, "/")
-	if !ok || !strings.ContainsAny(first, ".:") && first != "localhost" {
+	first := registryHost(ref)
+	if first == "" {
 		return false // Docker Hub's
 	}
 	host := first
@@ -673,6 +674,54 @@ func localRegistry(ref string) bool {
 		return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
 	}
 	return false
+}
+
+// registryHost is the registry host a reference names ("" for Docker
+// Hub's): its first path element when that has a dot or a port, or is
+// localhost.
+func registryHost(ref string) string {
+	first, _, ok := strings.Cut(ref, "/")
+	if !ok || !strings.ContainsAny(first, ".:") && first != "localhost" {
+		return ""
+	}
+	return first
+}
+
+// mirrorServerRE finds a containerd hosts.toml's top-level server = "...".
+var mirrorServerRE = regexp.MustCompile(`(?m)^\s*server\s*=\s*"([^"]+)"`)
+
+// mirrorServer is the server a containerd hosts.toml sends its registry's
+// pulls to, or "".
+func mirrorServer(hostsTOML string) string {
+	m := mirrorServerRE.FindStringSubmatch(hostsTOML)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// mirroredLocally reports whether the node's containerd sends pulls from
+// a registry host to one on the machine: the instance writes a hosts.toml
+// into /etc/containerd/certs.d for every Artifact Registry location
+// ({location}-docker.pkg.dev), whose server is its own registry on the
+// host's gateway (cmd/cloudburrow's registryMirror), so a pull of a
+// repository a test pushed to CloudBurrow's Artifact Registry is answered
+// there and never leaves the machine. PR #2456's run 47207823942 (run
+// 5/20) named such a pull UNPREFETCHED.
+func (n *node_) mirroredLocally(ctx context.Context, host string) bool {
+	if host == "" || strings.ContainsAny(host, "/'\"") || strings.HasPrefix(host, ".") {
+		return false
+	}
+	out, err := n.exec(ctx, `cat "/etc/containerd/certs.d/$1/hosts.toml" 2>/dev/null || true`, host)
+	if err != nil {
+		return false
+	}
+	server := mirrorServer(out)
+	u, err := url.Parse(server)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return localRegistry(u.Host + "/x")
 }
 
 // followPulls follows the node's containerd log and imports each image it
@@ -701,7 +750,7 @@ func (n *node_) followPulls(ctx context.Context) {
 		c := n.w.cached[prefetch.CanonicalName(ref)]
 		group := onDemandGroup[prefetch.CanonicalName(ref)]
 		if c.archive() == "" && (n.w.fetcher == nil || group == "") {
-			if !localRegistry(ref) {
+			if !localRegistry(ref) && !n.mirroredLocally(ctx, registryHost(ref)) {
 				n.w.logf("UNPREFETCHED node %s asked for %s, which no cache (-images) holds: a node behind the block cannot pull it", n.name, ref)
 			}
 			continue
