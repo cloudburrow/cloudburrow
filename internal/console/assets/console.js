@@ -31471,7 +31471,15 @@ function btSaveDialog({ title, label, value, regions, submit }) {
 // latency, CPU time and row count chips, Rows returned, and Latency and CPU
 // time with bars; an Expanded/Compact selector and Download JSON; and the
 // information panel: the Query summary, Prominent operators, and the
-// selected card's Iterator information.
+// selected card's Iterator information. Since #2029's tenth round, as the
+// page also has it (read 2026-12-02): "The thickness of lines connecting
+// each node represents the row count", the count shown "when you hold the
+// pointer over a connector"; the zoom control ("how much of the plan you
+// see at any one time"); the execution plan mini-map ("a zoomed-out view
+// of the full plan", "Drag directly on the mini-map or click where you'd
+// like to focus"); and the timeline's machine groups ("Selecting a machine
+// group in the timeline highlights on the visual plan what part of the
+// query was executed on that group").
 
 // spannerOpName is an operator's name as the visualizer writes it: "Table
 // scan", "Stream aggregate", "Distributed union".
@@ -31512,6 +31520,10 @@ function spannerExplanation(r) {
   const totalCPU = rel.reduce((s, n) => s + num(n.stats && n.stats.cpu), 0) || 1;
   let compact = false;
   let selected = null;
+  // the timeline's selected machine group: the root group ran every
+  // operator (one split), so it highlights the whole plan
+  let group = null;
+  let zoom = 1;
   const cards = new Map();
   const info = el("section", { class: "spanner-plan-info", id: "spanner-plan-info", "aria-label": "Information panel" });
   const graph = el("div", { class: "spanner-plan-graph", id: "spanner-plan-graph", role: "tree", "aria-label": "Query plan" });
@@ -31546,12 +31558,22 @@ function spannerExplanation(r) {
     cards.set(n, c);
     return c;
   };
-  const subtree = (n, type) => {
+  // the connector from a node up to its parent: as thick as the rows it
+  // passes (a plan with no statistics draws them all alike), its count in
+  // its tooltip
+  const connector = (n) => {
+    const rows = n.stats ? num(n.stats.rows) : -1;
+    const width = rows < 0 ? 4 : Math.min(16, 2 + Math.round(3 * Math.log10(rows + 1)));
+    return el("span", { class: "spanner-plan-edge", "data-rows": rows < 0 ? "" : String(rows), style: `width:${width}px;margin-left:-${width / 2}px`,
+      title: rows < 0 ? `${spannerOpName(n)} to its parent` : `${rows} ${rows === 1 ? "row" : "rows"}` });
+  };
+  const subtree = (n, type, child) => {
     const kids = visibleKids(n);
     return el("li", { class: "spanner-plan-node" },
+      child ? connector(n) : null,
       type ? el("span", { class: "spanner-plan-link", text: type }) : null,
       card(n),
-      kids.length ? el("ul", { role: "group" }, ...kids.map((k) => subtree(k.node, k.type))) : null);
+      kids.length ? el("ul", { role: "group" }, ...kids.map((k) => subtree(k.node, k.type, true))) : null);
   };
   const st = r.stats || {};
   // Query execution timeline: how long each machine group ran its part of
@@ -31567,8 +31589,10 @@ function spannerExplanation(r) {
     const groups = [{ name: "Root", start: 0, end: total }];
     return el("section", { class: "spanner-query-timeline", id: "spanner-query-timeline", "aria-label": "Query execution timeline" },
       el("h4", { text: "Query execution timeline" }),
-      el("ol", { class: "spanner-timeline-rows" }, ...groups.map((g) => el("li", { class: "spanner-timeline-row" },
-        el("span", { class: "spanner-timeline-name", text: g.name }),
+      el("ol", { class: "spanner-timeline-rows" }, ...groups.map((g) => el("li", { class: "spanner-timeline-row" + (group === g.name ? " is-selected" : "") },
+        el("button", { type: "button", class: "link-button spanner-timeline-name", "aria-pressed": group === g.name ? "true" : "false",
+          "aria-label": `Machine group ${g.name}: highlight its part of the plan`, text: g.name,
+          onclick: () => { group = group === g.name ? null : g.name; draw(); } }),
         el("span", { class: "spanner-timeline-track", "aria-hidden": "true" },
           el("span", { class: "spanner-plan-bar", style: `margin-left:${total ? Math.round(100 * g.start / total) : 0}%;width:${Math.max(4, total ? Math.round(100 * (g.end - g.start) / total) : 100)}%` })),
         el("span", { class: "mono spanner-timeline-span", text: `${ms(g.start)} to ${ms(g.end)}` })))));
@@ -31630,14 +31654,84 @@ function spannerExplanation(r) {
       el("button", { type: "button", class: "link-button", text: "Back to the query summary", onclick: () => { selected = null; draw(); } }));
   };
   const select = (n) => { selected = n; draw(); const c = cards.get(n); if (c) c.focus(); };
+  // the zoom control
+  const zoomLabel = el("span", { class: "spanner-plan-zoom-level", id: "spanner-plan-zoom-level", "aria-live": "polite", text: "100%" });
+  const zoomTo = (z) => { zoom = Math.round(Math.min(2, Math.max(0.25, z)) * 100) / 100; draw(); };
+  const zoomBar = el("div", { class: "spanner-plan-zoom", role: "group", "aria-label": "Zoom" },
+    el("button", { type: "button", class: "secondary icon-text", id: "spanner-plan-zoom-out", "aria-label": "Zoom out", text: "−", onclick: () => zoomTo(zoom - 0.25) }),
+    zoomLabel,
+    el("button", { type: "button", class: "secondary icon-text", id: "spanner-plan-zoom-in", "aria-label": "Zoom in", text: "+", onclick: () => zoomTo(zoom + 0.25) }),
+    el("button", { type: "button", class: "secondary", id: "spanner-plan-zoom-reset", text: "Reset zoom", onclick: () => zoomTo(1) }));
+  // the execution plan mini-map: the whole plan drawn small, the part the
+  // graph shows framed; a click or a drag moves the graph there, and the
+  // arrow keys move it too
+  const mapPlan = el("div", { class: "spanner-plan-map-plan", "aria-hidden": "true" });
+  const mapView = el("span", { class: "spanner-plan-map-view", "aria-hidden": "true" });
+  const map = el("div", { class: "spanner-plan-map", id: "spanner-plan-map", role: "slider", tabindex: "0",
+    "aria-label": "Execution plan mini-map: click or drag to move the plan, or use the arrow keys" }, mapPlan, mapView);
+  const MAP_W = 180, MAP_H = 120;
+  let mapScale = 1;
+  function drawMap() {
+    if (!graph.firstElementChild) return;
+    const w = Math.max(graph.scrollWidth, 1), h = Math.max(graph.scrollHeight, 1);
+    // the whole plan fits the mini-map's box: a box for each card, where
+    // the card is in the graph
+    mapScale = Math.min(MAP_W / w, MAP_H / h);
+    const g = graph.getBoundingClientRect();
+    setChildren(mapPlan, ...[...cards.values()].map((c) => {
+      const r = c.getBoundingClientRect();
+      return el("span", { class: "spanner-plan-map-box" + (c.classList.contains("is-full-scan") ? " is-full-scan" : ""),
+        style: `left:${Math.round((r.left - g.left + graph.scrollLeft) * mapScale)}px;top:${Math.round((r.top - g.top + graph.scrollTop) * mapScale)}px;` +
+          `width:${Math.max(2, Math.round(r.width * mapScale))}px;height:${Math.max(2, Math.round(r.height * mapScale))}px` });
+    }));
+    map.style.height = `${Math.max(40, Math.round(h * mapScale))}px`;
+    map.style.width = `${Math.max(40, Math.round(w * mapScale))}px`;
+    placeView();
+  }
+  const placeView = () => {
+    mapView.style.left = `${Math.round(graph.scrollLeft * mapScale)}px`;
+    mapView.style.top = `${Math.round(graph.scrollTop * mapScale)}px`;
+    mapView.style.width = `${Math.max(6, Math.round(Math.min(graph.clientWidth, graph.scrollWidth) * mapScale))}px`;
+    mapView.style.height = `${Math.max(6, Math.round(Math.min(graph.clientHeight, graph.scrollHeight) * mapScale))}px`;
+    const xs = Math.max(1, graph.scrollWidth - graph.clientWidth);
+    map.setAttribute("aria-valuenow", String(Math.round(100 * graph.scrollLeft / xs)));
+  };
+  map.setAttribute("aria-valuemin", "0");
+  map.setAttribute("aria-valuemax", "100");
+  const focusAt = (ev) => {
+    const r = map.getBoundingClientRect();
+    graph.scrollLeft = (ev.clientX - r.left) / mapScale - graph.clientWidth / 2;
+    graph.scrollTop = (ev.clientY - r.top) / mapScale - graph.clientHeight / 2;
+    placeView();
+  };
+  let dragging = false;
+  map.addEventListener("pointerdown", (ev) => { dragging = true; try { map.setPointerCapture(ev.pointerId); } catch { /* synthetic */ } focusAt(ev); });
+  map.addEventListener("pointermove", (ev) => { if (dragging) focusAt(ev); });
+  map.addEventListener("pointerup", () => { dragging = false; });
+  map.addEventListener("pointercancel", () => { dragging = false; });
+  map.addEventListener("keydown", (ev) => {
+    const step = 60;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+    if (!d) return;
+    ev.preventDefault();
+    graph.scrollLeft += d[0];
+    graph.scrollTop += d[1];
+    placeView();
+  });
+  graph.addEventListener("scroll", placeView);
   const modes = el("div", { class: "segmented spanner-plan-mode", role: "radiogroup", "aria-label": "View" });
   const draw = () => {
     cards.clear();
     setChildren(modes, ...[["Expanded", false], ["Compact", true]].map(([label, v]) => el("button", { type: "button", role: "radio",
       class: "segment" + (compact === v ? " is-selected" : ""), "aria-checked": compact === v ? "true" : "false", text: label,
       id: `spanner-plan-${label.toLowerCase()}`, onclick: () => { compact = v; draw(); } })));
-    setChildren(graph, el("ul", { class: "spanner-plan-tree" + (compact ? " is-compact" : "") }, subtree(nodes[0], "")));
-    for (const [n, c] of cards) if (n === selected) c.classList.add("is-selected");
+    setChildren(graph, el("ul", { class: "spanner-plan-tree" + (compact ? " is-compact" : ""), style: `zoom:${zoom}` }, subtree(nodes[0], "", false)));
+    for (const [n, c] of cards) {
+      if (n === selected) c.classList.add("is-selected");
+      if (group) c.classList.add("is-in-group");
+    }
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    requestAnimationFrame(drawMap);
     setChildren(info, selected ? iterator(selected) : summary());
   };
   const download = el("button", { type: "button", class: "primary", id: "spanner-plan-download", text: "Download JSON",
@@ -31651,7 +31745,7 @@ function spannerExplanation(r) {
     el("div", { class: "spanner-plan-bar-top" },
       r.elapsed ? el("span", { class: "spanner-plan-completed", text: `Statement completed (${r.elapsed} elapsed)` }) : null),
     el("div", { class: "spanner-plan-layout" },
-      el("div", { class: "spanner-plan-main" }, modes, graph),
+      el("div", { class: "spanner-plan-main" }, el("div", { class: "spanner-plan-controls" }, modes, zoomBar, map), graph),
       el("aside", { class: "spanner-plan-side" }, download, info)));
 }
 
@@ -31689,11 +31783,20 @@ function renderSpannerStudio(panel, route, segments, project) {
   try { runMode = sessionStorage.getItem(modeKey) || "both"; } catch { /* per-page only */ }
   const runModes = [["both", "Results and explanation"], ["results", "Results only"], ["explanation", "Explanation only"]];
   if (!runModes.some(([id]) => id === runMode)) runMode = "both";
+  // "Highlighting something in the editor changes the Run command to Run
+  // selected" (tune-query-with-visualizer, read 2026-12-02): Run, Explain
+  // and Run's options then take the selected text alone.
+  const selectedSQL = () => editor.value.slice(editor.selectionStart, editor.selectionEnd).trim();
+  const runLabel = () => {
+    const verb = selectedSQL() ? "Run selected" : "Run";
+    run.textContent = runMode === "both" ? verb : `${verb} (${runModes.find(([id]) => id === runMode)[1].toLowerCase()})`;
+  };
   const setRunMode = (m) => {
     runMode = m;
     try { sessionStorage.setItem(modeKey, m); } catch { /* per-page only */ }
-    run.textContent = m === "both" ? "Run" : `Run (${runModes.find(([id]) => id === m)[1].toLowerCase()})`;
+    runLabel();
   };
+  for (const ev of ["select", "keyup", "mouseup", "input"]) editor.addEventListener(ev, runLabel);
   const runMenu = bqMenu("Run options", runModes.map(([id, label]) => ({ label, checked: () => runMode === id, run: () => setRunMode(id) })));
   {
     const b = runMenu.querySelector("button");
@@ -31769,8 +31872,10 @@ function renderSpannerStudio(panel, route, segments, project) {
   };
   editor.addEventListener("input", () => { tabs[current].sql = editor.value; save(); });
 
-  const execute = async (write = false) => {
-    const sql = editor.value.trim();
+  // the statement to run: the selected text, else the editor's
+  const statementText = () => selectedSQL() || editor.value.trim();
+  const execute = async (write = false, chosen = "") => {
+    const sql = chosen || statementText();
     if (!sql) return;
     if (runMode === "explanation" && !write) { last.results = null; return explainQuery(run); }
     setBusy(run, true);
@@ -31781,15 +31886,16 @@ function renderSpannerStudio(panel, route, segments, project) {
       if (res.confirm) {
         setBusy(run, false);
         setChildren(results);
-        if (await bqConfirmWrite(sql, res.confirm)) return execute(true);
+        if (await bqConfirmWrite(sql, res.confirm)) return execute(true, sql);
         last.results = null; drawResults();
         return;
       }
       last.results = res;
       // Run is PROFILE mode: its plan and statistics are the Explanation
-      // tab's.
+      // tab's. A plan pasted after PROTO: is the Explanation tab's too.
       if (res.kind === "query") last.explanation = runMode === "results" ? null : res;
-      if (res.kind !== "query") loadExplorer();
+      if (res.kind === "plan") last.explanation = res;
+      if (res.kind !== "query" && res.kind !== "plan") loadExplorer();
       announce(res.kind === "query" ? `Query complete: ${(res.rows || []).length} rows` : (res.message || "Done"));
     } catch (err) {
       last.results = { error: err.message };
@@ -31802,7 +31908,7 @@ function renderSpannerStudio(panel, route, segments, project) {
   // Explain, and Run set to Explanation only: the query's plan (PLAN
   // mode), on the Explanation tab.
   const explainQuery = async (button) => {
-    const sql = editor.value.trim();
+    const sql = statementText();
     if (!sql) return;
     setBusy(button, true);
     try {
