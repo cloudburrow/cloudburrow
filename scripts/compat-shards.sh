@@ -640,7 +640,24 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # parts at about 475 s of tests at most; its browser test (120 s) and the
 # record sets filter test take served from 18 parts to 19 (493 s at 18,
 # 468 at 19).
-COMPAT_SHARD_PARTS="storage:13 served:20 gke:14 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# Landing 181 (2026-12-03), by compat_part_items over compat-durations.tsv
+# after all its merges (each shard first at the most parts any of its
+# branches gave it, compat-durations.tsv's rows the union of theirs at
+# each test's largest time), each shard given the fewest parts whose
+# multi-test parts plan at most about 480 s of tests: gke from 14 parts
+# to 18 (#2365 rounds 4 and 5 beside #2350 rounds 6 and 7: 605 s at 14,
+# 564 at 15, 499 at 16, 481 at 17, 470 at 18); served from 20 to 24 (the
+# merged #1578, #2319, #2350, #2357, #2358, #2383 and #2400 tests: 572 s
+# at 20, 545, 520, 497, 477 at 24); sql from 17 to 19 (519, 490, 465);
+# sqlreplicas from 15 to 16 (495, 458); memorystore from 11 to 12 (484,
+# 443). TestCloudAsset2366Packages (#2366 round 6) builds the package
+# tools image (about 4 minutes on amd64) inside its part, so its row is
+# 480 s, its 240 s of test and the build: crossservice's 22 parts give it
+# a part of its own (480 s), and the others plan at most 474 s. Four
+# shards' longest part is one item that no count splits (gkeupgrade
+# 600 s, emulators 493 s, localaispeech 513 s, remotehosts 700 s), as in
+# Landing 180; the rest plan at most 478 s a part.
+COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

@@ -592,7 +592,7 @@ crossservice	c	TestCloudAsset2366BigQuerySources	30
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	25
 crossservice	c	TestCloudAsset2366MoreVerified	80
-crossservice	c	TestCloudAsset2366Packages	240
+crossservice	c	TestCloudAsset2366Packages	480
 crossservice	c	TestCloudAsset2366Round5	30
 crossservice	c	TestCloudAsset2366Round6	160
 crossservice	c	TestCloudAsset2366Sources	70
@@ -1969,7 +1969,6 @@ served	c	TestGcloudFleetServiceDirectory2357	40
 served	c	TestGcloudNetworkConnectivity2400	45
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudForwardingRuleServiceDirectory2357	40
-served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -2082,7 +2081,6 @@ served	c	TestTerraformFleetServiceDirectoryFeature2357	220
 served	c	TestTerraformNetworkConnectivityCenter2400	55
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformForwardingRuleServiceDirectory2357	220
-served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformHAVPN2383	40
 served	c	TestTerraformIdentityAwareProxy	21
