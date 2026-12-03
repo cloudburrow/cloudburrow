@@ -64,3 +64,17 @@ func TestEnvReportsTheAlloyDBConnector(t *testing.T) {
 		t.Errorf("after an up at 5433, env still exported the connector at %q", v)
 	}
 }
+
+// TestAlloyDBInstancePorts (#2386): CLOUDBURROW_ALLOYDB_INSTANCE_PORTS is
+// a range low-high of ports; anything else is refused.
+func TestAlloyDBInstancePorts(t *testing.T) {
+	got, err := alloyDBInstancePorts(" 20100-20103 ")
+	if err != nil || len(got) != 4 || got[0] != 20100 || got[3] != 20103 {
+		t.Errorf("20100-20103 = %v, %v; want 20100 to 20103", got, err)
+	}
+	for _, bad := range []string{"20100", "20103-20100", "0-10", "20100-70000", "a-b", "20100,20101"} {
+		if got, err := alloyDBInstancePorts(bad); err == nil {
+			t.Errorf("%q = %v; want refused", bad, got)
+		}
+	}
+}

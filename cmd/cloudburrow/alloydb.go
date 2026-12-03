@@ -196,6 +196,15 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		// administrator aliased onto lo0 (docs/alloydb.md).
 		opts.InstanceAddresses = strings.Split(v, ",")
 	}
+	if v := strings.TrimSpace(os.Getenv("CLOUDBURROW_ALLOYDB_INSTANCE_PORTS")); v != "" {
+		// The ports instances with no address of their own take for
+		// their 5432 and 6432 (#2386, docs/alloydb.md), as low-high.
+		ports, err := alloyDBInstancePorts(v)
+		if err != nil {
+			s.logf("AlloyDB: CLOUDBURROW_ALLOYDB_INSTANCE_PORTS: %v; the system picks the instances' ports", err)
+		}
+		opts.InstancePorts = ports
+	}
 	api, err := alloydb.NewServer(state, filepath.Join(s.cfg.InstanceDir(), "alloydb-ca.json"), opts)
 	if err != nil {
 		return err
@@ -939,4 +948,19 @@ func (e *alloyDBEngine) Close() {
 			_ = f.Stop(context.Background())
 		}
 	}
+}
+
+// alloyDBInstancePorts are the ports of a range low-high (#2386).
+func alloyDBInstancePorts(v string) ([]int, error) {
+	lo, hi, ok := strings.Cut(strings.TrimSpace(v), "-")
+	a, errA := strconv.Atoi(strings.TrimSpace(lo))
+	b, errB := strconv.Atoi(strings.TrimSpace(hi))
+	if !ok || errA != nil || errB != nil || a < 1 || b > 65535 || a > b {
+		return nil, fmt.Errorf("%q is not a range of ports low-high", v)
+	}
+	out := make([]int, 0, b-a+1)
+	for p := a; p <= b; p++ {
+		out = append(out, p)
+	}
+	return out, nil
 }

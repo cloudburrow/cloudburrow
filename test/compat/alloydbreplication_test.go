@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -447,6 +448,9 @@ func TestAlloyDBSecondaryClusters(t *testing.T) {
 // with the user's password checked; each instance has an address of its
 // own where the connector reaches it by instance URI and PostgreSQL
 // answers on 5432 over SSL; plaintext and require_connectors are refused.
+// Where an instance has no address of its own (macOS without lo0
+// aliases), its 5432 and 6432 are checked at the ports of its own the
+// console shows (#2386).
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/GetConnectionInfo
 func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	h := New(t)
@@ -486,20 +490,19 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 		alloyDBExpectRows(ctx, t, d, pool.GetName(), 2, false)
 	}
 	for _, in := range []*alloydbpb.Instance{primary, pool} {
-		if !alloyDBOwnAddress(in) {
-			if runtime.GOOS != "darwin" {
-				t.Errorf("on %s %s has no address of its own: %s", runtime.GOOS, in.GetName(), in.GetIpAddress())
-				continue
-			}
-			t.Logf("%s shares the host's address %s (no spare loopback address here): not reached by IP", in.GetName(), in.GetIpAddress())
-			continue
+		if !alloyDBOwnAddress(in) && runtime.GOOS != "darwin" {
+			t.Errorf("on %s %s has no address of its own: %s", runtime.GOOS, in.GetName(), in.GetIpAddress())
 		}
-		conn := alloyDBDirect(ctx, t, in.GetIpAddress(), 5432, "postgres", "burrow-pw", "require")
+		// Its 5432: at its address, or, with none of its own (macOS
+		// without lo0 aliases), at the port of its own the console shows
+		// (#2386).
+		direct, _ := alloyDBInstancePorts(t, h, name, in)
+		conn := alloyDBDirectAt(ctx, t, direct, "postgres", "burrow-pw", "require")
 		var recovery bool
 		if err := conn.QueryRow(ctx, "SELECT pg_is_in_recovery()").Scan(&recovery); err != nil || recovery != (in.GetInstanceType() == alloydbpb.Instance_READ_POOL) {
 			t.Errorf("%s by IP: in recovery %v, %v", in.GetName(), recovery, err)
 		}
-		if _, err := alloyDBDirectErr(ctx, in.GetIpAddress(), 5432, "postgres", "burrow-pw", "disable"); err == nil || !strings.Contains(err.Error(), "SSL") {
+		if _, err := alloyDBDirectErrAt(ctx, direct, "postgres", "burrow-pw", "disable"); err == nil || !strings.Contains(err.Error(), "SSL") {
 			t.Errorf("%s by IP without SSL: %v, want the ENCRYPTED_ONLY refusal", in.GetName(), err)
 		}
 	}
@@ -546,28 +549,31 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	if err := a.QueryRow(ctx, "SELECT count(*) FROM orders", pgx.QueryExecModeSimpleProtocol).Scan(&n); err != nil || n != 2 {
 		t.Errorf("through the pooler: %d rows, %v", n, err)
 	}
-	if alloyDBOwnAddress(primary) {
-		x := alloyDBDirect(ctx, t, primary.GetIpAddress(), 6432, "postgres", "burrow-pw", "require")
-		y := alloyDBDirect(ctx, t, primary.GetIpAddress(), 6432, "postgres", "burrow-pw", "require")
-		if px, py := alloyDBBackend(ctx, t, x), alloyDBBackend(ctx, t, y); px != py {
-			t.Errorf("two clients on port 6432 ran on backends %d and %d; want one, pooled", px, py)
-		}
-		if _, err := alloyDBDirectErr(ctx, primary.GetIpAddress(), 6432, "postgres", "wrong-pw", "require"); err == nil {
-			t.Error("the pooler took a wrong password")
-		}
-		if _, err := alloyDBDirectErr(ctx, pool.GetIpAddress(), 6432, "postgres", "burrow-pw", "require"); err == nil && alloyDBOwnAddress(pool) {
-			t.Error("port 6432 of a read pool that does not pool answered")
-		}
+	// Port 6432: at the instance's address, or, with none of its own
+	// (macOS without lo0 aliases), at the port of its own the console
+	// shows (#2386).
+	_, primaryPooler := alloyDBInstancePorts(t, h, name, primary)
+	poolDirect, poolPooler := alloyDBInstancePorts(t, h, name, pool)
+	x := alloyDBDirectAt(ctx, t, primaryPooler, "postgres", "burrow-pw", "require")
+	y := alloyDBDirectAt(ctx, t, primaryPooler, "postgres", "burrow-pw", "require")
+	if px, py := alloyDBBackend(ctx, t, x), alloyDBBackend(ctx, t, y); px != py {
+		t.Errorf("two clients on port 6432 ran on backends %d and %d; want one, pooled", px, py)
+	}
+	if _, err := alloyDBDirectErrAt(ctx, primaryPooler, "postgres", "wrong-pw", "require"); err == nil {
+		t.Error("the pooler took a wrong password")
+	}
+	if _, err := alloyDBDirectErrAt(ctx, poolPooler, "postgres", "burrow-pw", "require"); err == nil {
+		t.Error("port 6432 of a read pool that does not pool answered")
 	}
 	// require_connectors refuses direct connections.
+	if _, err := update(&alloydbpb.Instance{Name: pool.GetName(), ClientConnectionConfig: &alloydbpb.Instance_ClientConnectionConfig{RequireConnectors: true,
+		SslConfig: &alloydbpb.SslConfig{SslMode: alloydbpb.SslConfig_ENCRYPTED_ONLY}}}, "client_connection_config"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alloyDBDirectErrAt(ctx, poolDirect, "postgres", "burrow-pw", "require"); err == nil || !strings.Contains(err.Error(), "connectors") {
+		t.Errorf("by IP with require_connectors: %v, want a refusal", err)
+	}
 	if alloyDBOwnAddress(pool) {
-		if _, err := update(&alloydbpb.Instance{Name: pool.GetName(), ClientConnectionConfig: &alloydbpb.Instance_ClientConnectionConfig{RequireConnectors: true,
-			SslConfig: &alloydbpb.SslConfig{SslMode: alloydbpb.SslConfig_ENCRYPTED_ONLY}}}, "client_connection_config"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := alloyDBDirectErr(ctx, pool.GetIpAddress(), 5432, "postgres", "burrow-pw", "require"); err == nil || !strings.Contains(err.Error(), "connectors") {
-			t.Errorf("by IP with require_connectors: %v, want a refusal", err)
-		}
 		alloyDBExpectRows(ctx, t, d2, pool.GetName(), 2, true)
 	}
 	// Off again: each client has a backend of its own.
@@ -609,6 +615,27 @@ func alloyDBDirectErr(ctx context.Context, ip string, port int, user, password, 
 	}
 	cfg.Fallbacks = nil
 	return pgx.ConnectConfig(ctx, cfg)
+}
+
+// alloyDBDirectErrAt connects to addr (host:port), not through a connector.
+func alloyDBDirectErrAt(ctx context.Context, addr, user, password, sslmode string) (*pgx.Conn, error) {
+	host, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	port, _ := strconv.Atoi(p)
+	return alloyDBDirectErr(ctx, host, port, user, password, sslmode)
+}
+
+// alloyDBDirectAt connects to addr (host:port), not through a connector.
+func alloyDBDirectAt(ctx context.Context, t *testing.T, addr, user, password, sslmode string) *pgx.Conn {
+	t.Helper()
+	conn, err := alloyDBDirectErrAt(ctx, addr, user, password, sslmode)
+	if err != nil {
+		t.Fatalf("connecting to %s: %v", addr, err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
 }
 
 // alloyDBDirect connects to ip:port, not through a connector.

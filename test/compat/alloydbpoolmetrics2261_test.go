@@ -34,8 +34,9 @@ import (
 //     server connection: client_connections ACTIVE and WAITING, server
 //     connections ACTIVE, num_pools, and then a non-zero
 //     client_connections_avg_wait_time, on the postgres database;
-//   - a client on port 6432 (where the instance has its own address) is
-//     the direct clients' pooler's, a pooler label of its own.
+//   - a client on port 6432 (at the instance's address, or at its own
+//     port, #2386) is the direct clients' pooler's, a pooler label of
+//     its own.
 //
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance, google.monitoring.v3.MetricService/ListTimeSeries, google.monitoring.v3.MetricService/GetMetricDescriptor
 func TestAlloyDBPoolMetrics2261(t *testing.T) {
@@ -173,12 +174,10 @@ func TestAlloyDBPoolMetrics2261(t *testing.T) {
 		time.Sleep(10 * time.Second)
 	}
 
-	// A direct client on 6432: the other pooler.
-	if !alloyDBOwnAddress(primary) {
-		t.Logf("the primary shares the host's address %s (no spare loopback address here): port 6432's pooler not checked", primary.GetIpAddress())
-		return
-	}
-	x := alloyDBDirect(ctx, t, primary.GetIpAddress(), 6432, "postgres", "burrow-pw", "require")
+	// A direct client on 6432: the other pooler, at the instance's
+	// address, or at the port of its own the console shows (#2386).
+	_, pooler := alloyDBInstancePorts(t, h, name, primary)
+	x := alloyDBDirectAt(ctx, t, pooler, "postgres", "burrow-pw", "require")
 	var one int
 	if err := x.QueryRow(ctx, "SELECT 1", pgx.QueryExecModeSimpleProtocol).Scan(&one); err != nil {
 		t.Fatal(err)

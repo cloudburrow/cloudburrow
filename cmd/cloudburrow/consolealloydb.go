@@ -252,9 +252,20 @@ func (p alloyDBProvider) cluster(ctx context.Context, project, name string) (*al
 	return s, c, err
 }
 
+// The labels of where this machine serves an instance's 5432 and its
+// managed connection pooler's 6432 (#2386, alloydb.Server.HostPorts).
+const (
+	alloyDBDirectLabel = "Port 5432 (direct)"
+	alloyDBPoolerLabel = "Port 6432 (connection pooling)"
+)
+
 func alloyDBInstances(ctx context.Context, s *alloydb.Server, cluster string) ([]*alloydbpb.Instance, console.Listing) {
-	l := console.Listing{Columns: []string{"Instance", "Status", "Type", "Machine", "Availability", "Nodes", "Private IP", "Connectivity", "Connection pooling"},
-		NameColumn: "Name", Noun: "instances", TableTitle: "Instances in your cluster"}
+	l := console.Listing{Columns: []string{"Instance", "Status", "Type", "Machine", "Availability", "Nodes", "Private IP", "Connectivity", "Connection pooling",
+		alloyDBDirectLabel, alloyDBPoolerLabel},
+		// Where this machine serves each instance's 5432 and 6432 (#2386):
+		// at its address, or at ports of its own.
+		HiddenColumns: []string{alloyDBDirectLabel, alloyDBPoolerLabel},
+		NameColumn:    "Name", Noun: "instances", TableTitle: "Instances in your cluster"}
 	resp, err := s.ListInstances(ctx, &alloydbpb.ListInstancesRequest{Parent: cluster, PageSize: 1000})
 	if err != nil {
 		l.Unavailable = consoleErr(err)
@@ -284,11 +295,12 @@ func alloyDBInstances(ctx context.Context, s *alloydb.Server, cluster string) ([
 		if in.GetPscInstanceConfig().GetPscDnsName() != "" {
 			conn = "Private Service Connect"
 		}
+		direct, pooler := s.HostPorts(in.GetName())
 		l.Items = append(l.Items, console.Resource{Name: lastSegment(in.GetName()), Status: in.GetState().String(), Fields: map[string]string{
 			"Instance": lastSegment(in.GetName()), "Status": alloyDBState(in.GetState()), "Type": alloyDBInstanceType(in.GetInstanceType()),
 			"Machine":      fmt.Sprintf("%d vCPU, %d GB", in.GetMachineConfig().GetCpuCount(), in.GetMachineConfig().GetCpuCount()*8),
 			"Availability": avail, "Nodes": strconv.Itoa(nodes), "Private IP": kmsOrDash(in.GetIpAddress()), "Connectivity": conn,
-			"Connection pooling": pooling}})
+			"Connection pooling": pooling, alloyDBDirectLabel: kmsOrDash(direct), alloyDBPoolerLabel: kmsOrDash(pooler)}})
 	}
 	l.Total = len(l.Items)
 	return ins, l
@@ -383,6 +395,12 @@ func (p alloyDBProvider) Detail(ctx context.Context, project string, path []stri
 		if err == nil {
 			props = append(props, console.Property{Label: "Private IP", Value: info.GetIpAddress()},
 				console.Property{Label: "Connector port", Value: strconv.Itoa(alloydb.ConnectorPort)})
+		}
+		// Where this machine serves the primary's 5432 and 6432 (#2386):
+		// at its address, or, with none of its own, at ports of its own.
+		if direct, pooler := s.HostPorts(primary.GetName()); direct != "" {
+			props = append(props, console.Property{Label: alloyDBDirectLabel, Value: direct},
+				console.Property{Label: alloyDBPoolerLabel, Value: pooler})
 		}
 		if a := p.svc.engine.Addr(alloydb.ServerOf(primary.GetName())); a != "" {
 			props = append(props, console.Property{Label: "Local PostgreSQL address", Value: a})

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +19,9 @@ import (
 // users (the stats_users flag, gcloud's --connection-pooling-stats-users)
 // filled in as a list: the Admin API answers the flag as the list, with
 // pooler_count 1, and the flags field the dialog shows is the other
-// flags', the users field the list. The Edit instance dialog, with
-// pooling on, meets WCAG 2.1 AA.
+// flags', the users field the list. The cluster's Connectivity shows
+// where the primary's 5432 and 6432 are served on this machine (round 2).
+// The Edit instance dialog, with pooling on, meets WCAG 2.1 AA.
 func TestAlloyDBPoolerStatsUsersThroughThePage2386(t *testing.T) {
 	needService(t, "alloydb")
 	project := uniqueProject(t)
@@ -100,6 +103,43 @@ func TestAlloyDBPoolerStatsUsersThroughThePage2386(t *testing.T) {
 	}
 	if strings.Contains(body, `stats_users=`) {
 		t.Errorf("the instance's Edit puts stats_users in the flags field, whose commas would split it: %.2000s", body)
+	}
+
+	// Connectivity shows where this machine serves the primary's 5432 and
+	// 6432 (its own address's, or ports of its own), and the page draws
+	// them; psql or pgx reach the statistics console there.
+	var cl struct {
+		Sections []struct {
+			Groups []struct {
+				Heading    string `json:"heading"`
+				Properties []struct {
+					Label string `json:"label"`
+					Value string `json:"value"`
+				} `json:"properties"`
+			} `json:"groups"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal([]byte(body), &cl); err != nil {
+		t.Fatal(err)
+	}
+	ports := map[string]string{}
+	for _, s := range cl.Sections {
+		for _, g := range s.Groups {
+			for _, p := range g.Properties {
+				if g.Heading == "Connectivity" {
+					ports[p.Label] = p.Value
+				}
+			}
+		}
+	}
+	addr := regexp.MustCompile(`^[0-9.:\[\]a-f]+:[0-9]+$`)
+	for _, l := range []string{"Port 5432 (direct)", "Port 6432 (connection pooling)"} {
+		if !addr.MatchString(ports[l]) {
+			t.Errorf("Connectivity's %s is %q, want host:port (%v)", l, ports[l], ports)
+		}
+	}
+	if pooler := ports["Port 6432 (connection pooling)"]; pooler != "" {
+		p.waitFor(`document.querySelector("#view").textContent.includes("Port 6432 (connection pooling)") && document.querySelector("#view").textContent.includes(` + strconv.Quote(pooler) + `)`)
 	}
 
 	auditScreens(t, []a11yPage{
