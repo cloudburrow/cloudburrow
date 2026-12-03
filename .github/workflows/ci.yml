@@ -54,6 +54,7 @@ jobs:
       heavy: ${{ steps.diff.outputs.heavy }}
       emulator: ${{ steps.diff.outputs.emulator }}
       compat-matrix: ${{ steps.matrix.outputs.compat }}
+      compat-matrix-b: ${{ steps.matrix.outputs.compat_b }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,13 +84,23 @@ jobs:
           # The emulator patches' own tests (#1132) run on pushes to main
           # only, never on a pull request.
           echo "emulator=false" >> "$GITHUB_OUTPUT"
-      # The compat job's matrix: every part of every shard, from
-      # scripts/compat-shards.sh (compat_matrix, COMPAT_SHARD_PARTS), so the
-      # parts are written down once (docs/ci.md, "No job over 15 minutes").
+      # The compat and compat-b jobs' matrices: every part of every shard,
+      # from scripts/compat-shards.sh (compat_matrix, COMPAT_SHARD_PARTS), so
+      # the parts are written down once (docs/ci.md, "No job over 15
+      # minutes"). GitHub creates no job at all for a matrix of more than 256
+      # (Landing 181's run 47111099326, 265 parts), so the shards are split,
+      # whole and in COMPAT_SHARDS' order, over two jobs, each kept under 200
+      # (TestCompatMatricesFitGitHubsCap names the shard to move).
       - id: matrix
         run: |
           . scripts/compat-shards.sh
-          echo "compat=$(compat_matrix)" >> "$GITHUB_OUTPUT"
+          echo "compat=$(compat_matrix storage served gke gkeupgrade computevms vpcvms run crossservice scale)" >> "$GITHUB_OUTPUT"
+          echo "compat_b=$(compat_matrix emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts)" >> "$GITHUB_OUTPUT"
+          for k in compat compat_b; do
+            n=$(sed -n "s/^$k=//p" "$GITHUB_OUTPUT" | jq '.include | length')
+            echo "$k: $n parts"
+            [ "$n" -le 256 ] || { echo "::error::the $k matrix has $n parts, over GitHub's 256: move a shard to the other"; exit 1; }
+          done
 
   # The patched BigQuery emulator the CLI embeds (#1061), built once per
   # run, for the check and compat jobs (#1087). It is two Go builds of
@@ -1660,6 +1671,10 @@ jobs:
   # The instance-level tests (console, metadata, credentials, admin) run in
   # every shard, since every shard has them; compat-coverage below checks
   # that each test ran in at least one.
+  # The parts are two jobs, compat and compat-b, each with half the shards
+  # (the changes job's compat-matrix and compat-matrix-b): GitHub refuses a
+  # matrix of more than 256 jobs. compat-b is this job through YAML aliases,
+  # its matrix alone its own (TestCompatMatricesFitGitHubsCap).
   compat:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
@@ -1691,7 +1706,7 @@ jobs:
     # (localai-models), whatever that job's result: without its copy a
     # part fetches the model itself.
     needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries]
-    if: >-
+    if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
       (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
@@ -1705,17 +1720,17 @@ jobs:
       matrix: ${{ fromJSON(needs.changes.outputs.compat-matrix) }}
     # packages: read, for the latest release's LiteRT-LM image on a cache
     # miss (the localai and localaispeech parts).
-    permissions:
+    permissions: &compat-permissions
       contents: read
       packages: read
-    env:
+    env: &compat-env
       SHARD: ${{ matrix.shard }}
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
       # The build job's CLI embeds the patched Spanner emulator, so the test
       # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
-    steps:
+    steps: &compat-steps
       # The latest PART_DEADLINE may be: 13.5 minutes from here, the job's
       # first step ("Start the part's clock").
       - name: Note the job's deadline
@@ -2959,6 +2974,24 @@ jobs:
           # The remotehosts shard's stand-ins and fakes, by ID and PID.
           [ ! -d "$RUNNER_TEMP/remotecompute" ] || scripts/remote-compute-shard.sh cleanup "$RUNNER_TEMP/remotecompute" || true
 
+  # The other half of the compat parts (the changes job's compat-matrix-b):
+  # the compat job above, its condition, permissions, environment and steps
+  # by alias and its needs the same list, under the same name, so every
+  # part's job and its compat-log-<shard>-<part> artifact are named as
+  # before.
+  compat-b:
+    name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries]
+    if: *compat-if
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.compat-matrix-b) }}
+    permissions: *compat-permissions
+    env: *compat-env
+    steps: *compat-steps
+
   # Every compat test ran in some shard. A test whose service is in no shard
   # would skip everywhere and never be missed: the shards are gated by
   # variables, and a variable nobody exports is silent. This reads the
@@ -2971,8 +3004,8 @@ jobs:
     name: every compat test ran in a shard
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [compat, test-binaries]
-    if: always() && needs.compat.result != 'skipped' && needs.test-binaries.result == 'success'
+    needs: [compat, compat-b, test-binaries]
+    if: always() && (needs.compat.result != 'skipped' || needs.compat-b.result != 'skipped') && needs.test-binaries.result == 'success'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -3092,7 +3125,7 @@ jobs:
   # failure, so a broken main is a single thing to watch.
   report-main-failure:
     name: report main failure
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-b, compat-coverage]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3122,7 +3155,7 @@ jobs:
   # And a green main closes that issue, so it never outlives the problem.
   report-main-recovered:
     name: report main recovered
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-b, compat-coverage]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3150,7 +3183,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, compat, compat-b, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
