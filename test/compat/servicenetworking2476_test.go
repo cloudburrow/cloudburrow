@@ -10,10 +10,13 @@ import (
 	"sync"
 	"testing"
 
+	"cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	computeapi "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/option"
 	sn "google.golang.org/api/servicenetworking/v1"
+	sqladmin "google.golang.org/api/sqladmin/v1"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -139,12 +142,12 @@ func TestServiceNetworkingConnections2476(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer nets.Close()
+	t.Cleanup(func() { _ = nets.Close() })
 	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gaddrs.Close()
+	t.Cleanup(func() { _ = gaddrs.Close() })
 	nw := tfID("sn-", 20)
 	op, err := nets.Insert(ctx, &computepb.InsertNetworkRequest{Project: project, NetworkResource: &computepb.Network{
 		Name: proto.String(nw), AutoCreateSubnetworks: proto.Bool(false)}})
@@ -304,5 +307,92 @@ resource "google_service_networking_connection" "c" {
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	if l, err := c.Services.Connections.List(snParent).Network(network).Do(); err == nil && len(l.Connections) != 0 {
 		t.Errorf("connections after destroy = %+v", l.Connections)
+	}
+}
+
+// TestRangeWithoutConnectionIsNotPeered2476: on Google a VPC_PEERING range
+// with no Service Networking connection is not private services access.
+// Cloud SQL's instances.insert on the network and AlloyDB's CreateCluster
+// are refused with NETWORK_NOT_PEERED until the connection is made; with
+// it, AlloyDB creates the cluster.
+func TestRangeWithoutConnectionIsNotPeered2476(t *testing.T) {
+	h := New(t)
+	addr := sqlComputeEndpoint(h)
+	if addr == "" {
+		t.Skip("Compute Engine is not served")
+	}
+	h.requireLocal(addr)
+	adb := alloyDBClients(t, h)["grpc"]
+	svc := sqlAdminService(t, h)
+	project := h.Project()
+	ctx := context.Background()
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	nets, err := computeapi.NewNetworksRESTClient(ctx, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = nets.Close() })
+	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gaddrs.Close() })
+	nw := tfID("nc-", 20)
+	op, err := nets.Insert(ctx, &computepb.InsertNetworkRequest{Project: project, NetworkResource: &computepb.Network{
+		Name: proto.String(nw), AutoCreateSubnetworks: proto.Bool(false)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := op.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = nets.Delete(context.Background(), &computepb.DeleteNetworkRequest{Project: project, Network: nw})
+	})
+	rng := nw + "-psa"
+	op, err = gaddrs.Insert(ctx, &computepb.InsertGlobalAddressRequest{Project: project, AddressResource: &computepb.Address{
+		Name: proto.String(rng), AddressType: proto.String("INTERNAL"), Purpose: proto.String("VPC_PEERING"),
+		Address: proto.String("10.170.0.0"), PrefixLength: proto.Int32(20), Network: proto.String("global/networks/" + nw)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := op.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: project, Address: rng})
+	})
+	network := "projects/" + project + "/global/networks/" + nw
+
+	_, err = svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: "nc-refused", DatabaseVersion: "POSTGRES_17", RootPassword: "Root-pass1",
+		Region: "us-central1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840",
+			IpConfiguration: &sqladmin.IpConfiguration{PrivateNetwork: network}}}).Do()
+	if err == nil || !strings.Contains(err.Error(), "NETWORK_NOT_PEERED") {
+		t.Errorf("Cloud SQL on a range with no connection = %v, want NETWORK_NOT_PEERED", err)
+	}
+	cluster := func() (*alloydbpb.Cluster, error) {
+		cop, err := adb.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: "projects/" + project + "/locations/us-central1", ClusterId: nw,
+			Cluster: &alloydbpb.Cluster{NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network},
+				InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: "Root-pass1"}}})
+		if err != nil {
+			return nil, err
+		}
+		return cop.Wait(ctx)
+	}
+	if _, err := cluster(); alloyDBCode(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "NETWORK_NOT_PEERED") {
+		t.Errorf("AlloyDB on a range with no connection = %v, want FAILED_PRECONDITION NETWORK_NOT_PEERED", err)
+	}
+	psaConnect(t, addr, project, nw, rng)
+	c, err := cluster()
+	if err != nil {
+		t.Fatalf("AlloyDB on a connected range: %v", err)
+	}
+	t.Cleanup(func() {
+		if dop, err := adb.DeleteCluster(context.Background(), &alloydbpb.DeleteClusterRequest{Name: c.GetName(), Force: true}); err == nil {
+			_ = dop.Wait(context.Background())
+		}
+	})
+	if c.GetNetworkConfig().GetNetwork() != network {
+		t.Errorf("cluster network = %q", c.GetNetworkConfig().GetNetwork())
 	}
 }

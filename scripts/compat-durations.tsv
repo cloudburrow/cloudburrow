@@ -2112,6 +2112,7 @@ served	c	TestTerraformMonitoringAlerting	13
 served	c	TestTerraformMonitoringMetricDescriptor	50
 served	c	TestTerraformMonitoringServicesSLOsAndSnoozes	87
 served	c	TestTerraformNetworkConnectivityServiceConnectionPolicy	12
+served	c	TestTerraformServiceNetworkingConnection2476	25
 served	c	TestTerraformNetworkSecurity	12
 served	c	TestTerraformNetworkSecurityAuthorizationPolicy	17
 served	c	TestTerraformNetworkSecurityAuthzPolicy	42
@@ -2332,6 +2333,7 @@ sql	c	TestTerraformBackupDRCompute	157
 sql	c	TestTerraformBackupDRDataSources	16
 sql	c	TestTerraformBackupDRVaultAndPlanUpdates	12
 sql	c	TestTerraformNetworkConnectivityServiceConnectionPolicy	13
+sql	c	TestTerraformServiceNetworkingConnection2476	25
 sql	c	TestTerraformSQLBackupLocation	34
 sql	c	TestTerraformSQLDataSources	15
 sql	c	TestTerraformSQLDatabaseAndUser	12
