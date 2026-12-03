@@ -816,6 +816,7 @@ dataflow	c	TestDataflowProvidedMySQLToBigQueryYaml	121
 dataflow	c	TestTerraformDataflowProvidedPostgreSQLToBigQueryYaml	60
 dataflow	c	TestDataflowProvidedCassandraToBigtable	400
 dataflow	c	TestDataflowProvidedKafkaToBigQuerySchemaRegistry	232
+dataflow	c	TestDataflowProvidedManagedKafkaToBigQuery	183
 dataflow	c	TestDataflowProvidedPubSubToRedisSSLUntrustedCA	165
 dataflow	c	TestGcloudDataflowProvidedCSVToBigQuery	60
 dataflow	c	TestDataflowProvidedStreamTextToBigQueryClassic	70

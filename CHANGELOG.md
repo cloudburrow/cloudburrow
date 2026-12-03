@@ -253,6 +253,9 @@ section and add its link at the bottom.
   Iceberg transforms run; a YAML field of Python type Any no longer fails the job at a grouping, and
   Java clients that keep their own trust store (Cloud Storage's Hadoop connector) reach the instance
   from a job.
+- Dataflow: Google's Kafka templates read a Managed Service for Apache Kafka cluster connected to the
+  job's network, at its bootstrap address, with `kafkaReadAuthenticationMode=APPLICATION_DEFAULT_CREDENTIALS`
+  (#2266 round 6).
 - More Google-provided Dataflow templates (part of #2266): `Sourcedb_to_Spanner_Flex` (Cloud SQL
   for MySQL and PostgreSQL into Spanner, with its Avro files) and `Avro_to_Spanner_Data_Validator`
   (its validation tables in BigQuery); `Spanner_to_SourceDb` (reverse replication through a Spanner

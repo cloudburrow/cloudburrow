@@ -28661,6 +28661,7 @@
           "test/compat/dataflowmanagedio2266_test.go:105 TestDataflowProvidedManagedIOConnectorsNotBuilt",
           "test/compat/dataflowmanagedio2266_test.go:42 TestDataflowProvidedManagedIOBigQueryToBigQuery",
           "test/compat/dataflowmanagedio2266_test.go:71 TestDataflowProvidedManagedIOBigQueryQuery",
+          "test/compat/dataflowmanagedkafka2266_test.go:34 TestDataflowProvidedManagedKafkaToBigQuery",
           "test/compat/dataflowmongodb2266_test.go:119 TestDataflowProvidedMongoDBToBigQuery",
           "test/compat/dataflowmongodb2266_test.go:159 TestGcloudDataflowProvidedBigQueryToMongoDB",
           "test/compat/dataflowmongodb2266_test.go:204 TestDataflowProvidedPubSubToMongoDB",

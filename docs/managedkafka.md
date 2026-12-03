@@ -151,6 +151,15 @@ dial rule (`TestManagedKafkaFromVMs`, with franz-go on the VM). The zone's name 
 TTL are UNVERIFIED (docs re-read 2026-12-02: Google says only "You can find the actual broker IP
 addresses and URLs in Cloud DNS").
 
+### From Dataflow jobs
+
+A Dataflow job on a connected network reaches the cluster as its VMs do (#2266 round 6). Its
+launcher and workers resolve the bootstrap and broker names to their addresses in the subnet. Google's
+Kafka templates then read the cluster at its bootstrap address with
+`kafkaReadAuthenticationMode=APPLICATION_DEFAULT_CREDENTIALS`, signing in as the job's service
+account from the metadata server. The job's JVMs trust the instance's CA, which stands in for the
+publicly trusted certificate of Google's brokers (`TestDataflowProvidedManagedKafkaToBigQuery`).
+
 With franz-go, for example (the compat test `TestManagedKafkaClusterTopicsAndGroups` does this):
 
 ```go
