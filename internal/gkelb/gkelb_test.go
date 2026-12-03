@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
@@ -20,13 +21,16 @@ import (
 
 // nodes stands for the nodes' containers: a Service's connection reaches
 // a pod that answers with the node's name, a probe kube-proxy's health
-// server.
+// server, a datagram a pod that answers with the client it was given.
 type nodes struct {
 	mu     sync.Mutex
 	pod    string // host:port
 	health string
 	ports  map[string][]int
+	udp    map[string][]int
 	dials  []string
+	// srcs are the clients the dials and flows were given.
+	srcs []netip.AddrPort
 }
 
 func (n *nodes) InstanceAddr(context.Context, compute.VMSpec, int) (string, error) {
@@ -34,22 +38,51 @@ func (n *nodes) InstanceAddr(context.Context, compute.VMSpec, int) (string, erro
 }
 func (n *nodes) Ingress() string        { return "" }
 func (n *nodes) LocalAPI(string) string { return "" }
-func (n *nodes) GKERulePorts(rule string) []int {
+func (n *nodes) GKERulePorts(rule string) ([]int, []int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.ports[rule]
+	return n.ports[rule], n.udp[rule]
 }
-func (n *nodes) GKENodeDial(ctx context.Context, node, rule string, port int) (net.Conn, error) {
+func (n *nodes) GKENodeDial(ctx context.Context, node, rule string, port int, src netip.AddrPort) (net.Conn, error) {
 	n.mu.Lock()
 	addr := n.health
 	if rule != "" {
 		addr = n.pod
 		n.dials = append(n.dials, node)
+		n.srcs = append(n.srcs, src)
 	}
 	n.mu.Unlock()
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", addr)
 }
+func (n *nodes) GKENodeUDP(ctx context.Context, node, rule string, port int, src netip.AddrPort) (compute.DatagramConn, error) {
+	n.mu.Lock()
+	n.dials = append(n.dials, node)
+	n.srcs = append(n.srcs, src)
+	n.mu.Unlock()
+	return &echoFlow{node: node, port: port, out: make(chan []byte, 8)}, nil
+}
+
+// echoFlow is a UDP pod's flow: each datagram answered with the node and
+// the port it reached.
+type echoFlow struct {
+	node string
+	port int
+	out  chan []byte
+}
+
+func (e *echoFlow) Send(b []byte) error {
+	e.out <- []byte(fmt.Sprintf("%s udp %d: %s", e.node, e.port, b))
+	return nil
+}
+func (e *echoFlow) Recv() ([]byte, error) {
+	b, ok := <-e.out
+	if !ok {
+		return nil, io.EOF
+	}
+	return b, nil
+}
+func (e *echoFlow) Close() error { return nil }
 
 // noVMs serves the instance groups' API, which needs a VM backend; no VM
 // is made.
@@ -83,7 +116,7 @@ func fixture(t *testing.T) (*compute.Server, *nodes) {
 		}
 	}))
 	t.Cleanup(health.Close)
-	f := &nodes{pod: pod.Addr().String(), health: health.Listener.Addr().String(), ports: map[string][]int{}}
+	f := &nodes{pod: pod.Addr().String(), health: health.Listener.Addr().String(), ports: map[string][]int{}, udp: map[string][]int{}}
 	s, err := compute.New(compute.Options{LB: f, VMs: noVMs{}})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +143,7 @@ func fixture(t *testing.T) (*compute.Server, *nodes) {
 }
 
 var cluster = gkelb.Cluster{Project: "proj", Region: "us-central1", ClusterID: "0123abcd4567ef89", KubeSystemUID: "kubesystem-uid1",
-	Network: nw, Subnetwork: sub, NodeTag: "gke-c-12345678-node", Subsetting: true}
+	Network: nw, Subnetwork: sub, NodeTag: "gke-c-12345678-node", Subsetting: true, Version: "1.36.4-gke.0"}
 
 var nodeList = []gkelb.Node{{Name: "gke-c-pool-1", Zone: "us-central1-a"}, {Name: "gke-c-pool-2", Zone: "us-central1-b"}}
 
@@ -206,7 +239,9 @@ func TestServiceLoadBalancers(t *testing.T) {
 			f.mu.Lock()
 			f.ports[got.Rule] = []int{80}
 			f.mu.Unlock()
-			if c.internal && !strings.HasPrefix(got.IP, "10.0.0.") || !c.internal && got.IP != "127.0.0.1" {
+			// An external rule's ephemeral address is its own, of the
+			// regional external pool (#2365, round 5).
+			if c.internal && !strings.HasPrefix(got.IP, "10.0.0.") || !c.internal && !strings.HasPrefix(got.IP, "203.0.113.") {
 				t.Fatalf("address %s", got.IP)
 			}
 			// Every rule targets the node tag; the Service's allow rule is
@@ -366,5 +401,158 @@ func TestSyncOfEveryModeIsSteady(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(left, ","), "l4-shared-hc-fw") {
 		t.Errorf("the shared health check's rule went with one Service: %v", left)
+	}
+}
+
+// Two external Services on one port each get an address of their own
+// (#2365, round 5), so each one's allow rule admits its own clients only:
+// a range without this machine closes one, and the other stays open.
+func TestExternalServicesOnOnePortDoNotShareAnAddress(t *testing.T) {
+	s, f := fixture(t)
+	r := &gkelb.Reconciler{API: s}
+	a := gkelb.Service{Namespace: "default", Name: "a", UID: "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f6a",
+		Ports: []gkelb.Port{{Protocol: "TCP", Port: 80, NodePort: 30080}}, SourceRanges: []string{"192.0.2.0/24"}}
+	b := gkelb.Service{Namespace: "default", Name: "b", UID: "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f6b", RBS: true,
+		Ports: []gkelb.Port{{Protocol: "TCP", Port: 80, NodePort: 30081}}}
+	res, _, _ := r.Sync(cluster, nodeList, []gkelb.Service{a, b}, nil)
+	ra, rb := res["default/a"], res["default/b"]
+	if ra.Err != nil || rb.Err != nil {
+		t.Fatal(ra.Err, rb.Err)
+	}
+	if ra.IP == rb.IP || !strings.HasPrefix(ra.IP, "203.0.113.") || !strings.HasPrefix(rb.IP, "203.0.113.") {
+		t.Fatalf("addresses %s and %s", ra.IP, rb.IP)
+	}
+	f.mu.Lock()
+	f.ports[ra.Rule], f.ports[rb.Rule] = []int{80}, []int{80}
+	f.mu.Unlock()
+	waitFor(t, "b open", func() bool { return read(t, s, rb.Rule) == "hello from the pod\n" })
+	for range 3 {
+		if got := read(t, s, ra.Rule); got != "" {
+			t.Fatalf("a, closed to this machine, read %q", got)
+		}
+	}
+}
+
+// udpRead sends a datagram to the rule's listener for port and returns
+// the answer, "" for none.
+func udpRead(t *testing.T, s *compute.Server, rule string, port int) string {
+	t.Helper()
+	o := get(t, s, rule)
+	var addr string
+	l, _ := o["cloudburrowAddresses"].([]any)
+	for _, e := range l {
+		if k, v, ok := strings.Cut(fmt.Sprint(e), "="); ok && k == fmt.Sprint(port) {
+			addr = v
+		}
+	}
+	if addr == "" {
+		t.Fatalf("no listener of port %d: %v", port, o)
+	}
+	c, err := net.Dial("udp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := c.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 512)
+	n, _ := c.Read(buf)
+	return string(buf[:n])
+}
+
+// A Service of TCP and UDP ports (#2365, round 5) gets one L3_DEFAULT
+// forwarding rule for every port over an UNSPECIFIED backend service, an
+// allow rule of each protocol's ports, and both protocols carried to the
+// nodes; on an older control plane, or with a load balancer that does not
+// take mixed protocols, it gets none.
+func TestMixedProtocolServices(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		svc  gkelb.Service
+	}{{"internal", gkelb.Service{Internal: true}}, {"external", gkelb.Service{RBS: true}}} {
+		t.Run(c.name, func(t *testing.T) {
+			s, f := fixture(t)
+			r := &gkelb.Reconciler{API: s}
+			svc := c.svc
+			svc.Namespace, svc.Name, svc.UID = "default", "dns", "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f60"
+			svc.Ports = []gkelb.Port{{Protocol: "TCP", Port: 53, NodePort: 30053}, {Protocol: "UDP", Port: 53, NodePort: 30053}}
+			res, made, _ := r.Sync(cluster, nodeList, []gkelb.Service{svc}, nil)
+			got := res["default/dns"]
+			if got.Err != nil {
+				t.Fatal(got.Err)
+			}
+			if !strings.Contains(got.Rule, "/forwardingRules/k8s2-l3-") {
+				t.Fatalf("rule %s", got.Rule)
+			}
+			fr := get(t, s, got.Rule)
+			if fr["IPProtocol"] != "L3_DEFAULT" || fr["allPorts"] != true {
+				t.Fatalf("rule %v", fr)
+			}
+			if bs := get(t, s, fmt.Sprint(fr["backendService"])); bs["protocol"] != "UNSPECIFIED" {
+				t.Fatalf("backend service %v", bs)
+			}
+			var allowed string
+			for _, rel := range made {
+				if fw := get(t, s, rel); strings.Contains(rel, "/firewalls/") && fmt.Sprint(fw["destinationRanges"]) == "["+got.IP+"]" && fw["allowed"] != nil {
+					allowed = fmt.Sprint(fw["allowed"])
+				}
+			}
+			if allowed != "[map[IPProtocol:tcp ports:[53]] map[IPProtocol:udp ports:[53]]]" {
+				t.Fatalf("allow rule's allowed %s", allowed)
+			}
+			f.mu.Lock()
+			f.ports[got.Rule], f.udp[got.Rule] = []int{53}, []int{53}
+			f.mu.Unlock()
+			// The rule's TCP and UDP listeners for 53 share one host port.
+			waitFor(t, "the rule's listeners", func() bool { return get(t, s, got.Rule)["cloudburrowAddress"] != nil })
+			waitFor(t, "TCP through the rule", func() bool { return read(t, s, got.Rule) == "hello from the pod\n" })
+			waitFor(t, "UDP through the rule", func() bool { return strings.Contains(udpRead(t, s, got.Rule, 53), "udp 53: ping") })
+			if l, _ := get(t, s, got.Rule)["cloudburrowAddresses"].([]any); len(l) != 1 {
+				t.Errorf("listeners %v", l)
+			}
+			f.mu.Lock()
+			srcs := f.srcs
+			f.mu.Unlock()
+			for _, a := range srcs {
+				if !a.Addr().IsLoopback() {
+					t.Errorf("a client of this machine given as %s", a)
+				}
+			}
+		})
+	}
+	s, _ := fixture(t)
+	r := &gkelb.Reconciler{API: s}
+	mixed := []gkelb.Port{{Protocol: "TCP", Port: 53, NodePort: 30053}, {Protocol: "UDP", Port: 53, NodePort: 30053}}
+	old := cluster
+	old.Version = "1.35.9-gke.0"
+	for _, c := range []struct {
+		name string
+		cl   gkelb.Cluster
+		svc  gkelb.Service
+		want string
+	}{
+		{"target pool", cluster, gkelb.Service{}, "backend service based"},
+		{"legacy internal", func() gkelb.Cluster { c := cluster; c.Subsetting = false; return c }(), gkelb.Service{Internal: true}, "GKE subsetting"},
+		{"two rules before 1.36.2", old, gkelb.Service{RBS: true}, "two forwarding rules"},
+		{"internal before 1.36.2", old, gkelb.Service{Internal: true}, "need GKE 1.36.2-gke.1498000"},
+	} {
+		svc := c.svc
+		svc.Namespace, svc.Name, svc.UID, svc.Ports = "default", "m", "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f61", mixed
+		res, made, _ := r.Sync(c.cl, nodeList, []gkelb.Service{svc}, nil)
+		if err := res["default/m"].Err; err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		_, _, _ = r.Sync(c.cl, nodeList, nil, made)
+	}
+}
+
+func TestVersionAtLeast(t *testing.T) {
+	for v, want := range map[string]bool{"1.36.4-gke.0": true, "1.36.2-gke.1498000": true, "1.36.2-gke.1497999": false,
+		"1.35.9-gke.0": false, "1.37.0-gke.1": true, "2.0.0-gke.0": true, "bad": false} {
+		if got := gkelb.VersionAtLeast(v, gkelb.MixedProtocolVersion); got != want {
+			t.Errorf("%s: %v", v, got)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"sort"
@@ -71,8 +72,20 @@ type lbPlane struct {
 
 // lbRuleListeners are one rule's listeners, and the kind they serve.
 type lbRuleListeners struct {
-	kind string // http, https, stream, ssl, l4
+	kind string // http, https, stream, ssl, l4, udp, l3
 	ls   []*lbListener
+	// ports are the ports and protocols listened on (portsKey), which a
+	// Kubernetes Engine Service's changed ports change (#2365, round 5).
+	ports string
+}
+
+// portsKey is a rule's ports and protocols as one string.
+func portsKey(ports []rulePort) string {
+	var b strings.Builder
+	for _, p := range ports {
+		fmt.Fprintf(&b, "%d/%v,", p.port, p.udp)
+	}
+	return b.String()
 }
 
 type lbListener struct {
@@ -107,8 +120,13 @@ func (s *Server) ruleKindLocked(o obj) string {
 		}
 		return ""
 	}
+	if str(o, "IPProtocol") == "L3_DEFAULT" && str(o, "backendService") != "" {
+		// TCP and UDP (#2365, round 5): a mixed-protocol Kubernetes
+		// Engine Service's ports (lbRulePortsLocked).
+		return "l3"
+	}
 	if str(o, "IPProtocol") != "" && str(o, "IPProtocol") != "TCP" {
-		return "" // ESP, AH, SCTP, ICMP, L3_DEFAULT: not carried (docs/gaps.md)
+		return "" // ESP, AH, SCTP, ICMP, L3_DEFAULT's other protocols: not carried (docs/gaps.md)
 	}
 	if str(o, "backendService") != "" {
 		return "l4"
@@ -136,11 +154,18 @@ func (s *Server) lbListenLocked(rel string) {
 		return
 	}
 	kind := s.ruleKindLocked(o)
+	ports := s.lbRulePortsLocked(rel, o)
+	if len(ports) > maxRulePorts {
+		ports = ports[:maxRulePorts]
+	}
+	// TCP first, so a UDP port of the same number (an L3_DEFAULT rule's)
+	// takes the same host port beside it.
+	sort.SliceStable(ports, func(i, j int) bool { return !ports[i].udp && ports[j].udp })
 	p := s.lb
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	cur := p.listeners[rel]
-	if cur != nil && cur.kind == kind {
+	if cur != nil && cur.kind == kind && cur.ports == portsKey(ports) {
 		return
 	}
 	prev := map[int]string{}
@@ -159,22 +184,22 @@ func (s *Server) lbListenLocked(rel string) {
 	}
 	delete(o, "cloudburrowAddress")
 	delete(o, "cloudburrowAddresses")
-	ports := s.lbRulePortsLocked(rel, o)
 	if kind == "" || len(ports) == 0 {
 		return
 	}
-	if len(ports) > maxRulePorts {
-		ports = ports[:maxRulePorts]
-	}
-	rl := &lbRuleListeners{kind: kind}
+	rl := &lbRuleListeners{kind: kind, ports: portsKey(ports)}
 	var addrs []any
-	for _, port := range ports {
+	tcpAt := map[int]string{}
+	for _, rp := range ports {
+		port := rp.port
 		var l *lbListener
-		if kind == "udp" {
+		if rp.udp {
 			var pc net.PacketConn
 			var err error
-			if a := prev[port]; a != "" {
-				pc, err = net.ListenPacket("udp", a)
+			for _, a := range []string{tcpAt[port], prev[port]} {
+				if a != "" && pc == nil {
+					pc, err = net.ListenPacket("udp", a)
+				}
 			}
 			if pc == nil || err != nil {
 				pc, err = net.ListenPacket("udp", net.JoinHostPort(lbBind, "0"))
@@ -197,9 +222,13 @@ func (s *Server) lbListenLocked(rel string) {
 			}
 			inj := vmrelay.NewListener(ln)
 			l = &lbListener{rulePort: port, addr: ln.Addr().String(), ln: inj, inj: inj}
+			tcpAt[port] = l.addr
 		}
 		s.serveListener(rel, kind, l)
 		rl.ls = append(rl.ls, l)
+		if rp.udp && tcpAt[port] == l.addr {
+			continue // one entry for the port's TCP and UDP listeners
+		}
 		addrs = append(addrs, strconv.Itoa(port)+"="+l.addr)
 	}
 	if len(rl.ls) == 0 {
@@ -225,9 +254,11 @@ func (l *lbListener) close() {
 
 // serveListener serves one listener of a rule.
 func (s *Server) serveListener(rule, kind string, l *lbListener) {
-	switch kind {
-	case "udp":
+	if l.pc != nil {
 		go s.serveUDP(rule, l.rulePort, l.pc)
+		return
+	}
+	switch kind {
 	case "http", "https":
 		h := &lbHTTP{s: s, rule: rule, port: l.rulePort, tls: kind == "https"}
 		l.srv = &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 610 * time.Second}

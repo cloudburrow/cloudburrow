@@ -211,7 +211,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # suite passed its 60m in main runs 45023269046 and 45047408927 (no test
 # hung: TestTerraformKMS had run 23 s and TestKMSDiagnoseCarriesNoKeyMaterial
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|LoadBalancerService2365))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|LoadBalancerService2365|MixedProtocolService2365))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and

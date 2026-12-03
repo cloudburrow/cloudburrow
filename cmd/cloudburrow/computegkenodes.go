@@ -36,7 +36,7 @@ import (
 // address on Docker's network.
 
 // gkeNodeScript applies a node's configuration (stdin) in the node.
-const gkeNodeScript = `set -u
+var gkeNodeScript = `set -u
 RUN=/run/cloudburrow-vpc
 mkdir -p "$RUN"
 cat > "$RUN/conf"
@@ -100,7 +100,100 @@ done
 # The pods keep their addresses on the network, as a VPC-native
 # cluster's do: kind's masquerade leaves what leaves through vpc0.
 iptables -t nat -C POSTROUTING -o vpc0 -j RETURN 2>/dev/null || iptables -t nat -I POSTROUTING 1 -o vpc0 -j RETURN
-echo "vpc0 $addr (VNI $vni), $(wc -l < "$RUN/peers") peers, $(grep -c ' comment ' "$RUN/ruleset") firewall entries"
+# A load balancer's connections arrive from their clients' addresses
+# (#2365, round 5): the relay's socket, marked, sends from the client's
+# address; the mark goes to the connection and back to its replies, which
+# rule 2365 delivers to the socket.
+nft -f - <<'NFT' || { echo "cannot apply the load balancers' source table" >&2; exit 1; }
+table ip cloudburrow-lb
+delete table ip cloudburrow-lb
+table ip cloudburrow-lb {
+  chain out {
+    type route hook output priority mangle; policy accept;
+    meta mark & 0x23650000 == 0x23650000 ct mark set ct mark | 0x23650000
+  }
+  chain pre {
+    type filter hook prerouting priority mangle; policy accept;
+    ct mark & 0x23650000 == 0x23650000 meta mark set meta mark | 0x23650000
+  }
+}
+NFT
+ip rule show | grep -q 'lookup 2365' || ip rule add fwmark 0x23650000/0x23650000 lookup 2365 priority 2365
+ip route replace local 0.0.0.0/0 dev lo table 2365
+# The node's relay to the load balancers its network reaches (#2365,
+# round 5, compute's gkenoderelay.go): restarted when its lines change or
+# it is gone.
+sed -n 's/^noderelay //p' "$RUN/conf" > "$RUN/noderelay.new"
+rkey="$(val relayhost) $(val relayport) $addr $(cat "$RUN/noderelay.new")"
+rpid=$(cat "$RUN/noderelay.pid" 2>/dev/null)
+ralive=""
+[ -n "$rpid" ] && kill -0 "$rpid" 2>/dev/null && ralive=1
+if [ "$rkey" != "$(cat "$RUN/noderelay.key" 2>/dev/null)" ] || { [ -z "$ralive" ] && [ -s "$RUN/noderelay.new" ]; }; then
+  [ -n "$ralive" ] && kill "$rpid"
+  rm -f "$RUN/noderelay.pid"
+  mv "$RUN/noderelay.new" "$RUN/noderelay"
+  if [ -s "$RUN/noderelay" ]; then
+    cat > "$RUN/noderelay.pl" <<'PERL'
+` + gkeNodeRelayDaemon + `PERL
+    setsid perl "$RUN/noderelay.pl" "$(val relayhost)" "$(val relayport)" "$addr" "$RUN/noderelay" </dev/null >/dev/null 2>&1 &
+    echo $! > "$RUN/noderelay.pid"
+  fi
+  echo "$rkey" > "$RUN/noderelay.key"
+fi
+echo "vpc0 $addr (VNI $vni), $(wc -l < "$RUN/peers") peers, $(grep -c ' comment ' "$RUN/ruleset") firewall entries, $(wc -l < "$RUN/noderelay") relayed"
+`
+
+// gkeNodeRelayDaemon is a node's relay (#2365, round 5; compute's
+// gkenoderelay.go): ARGV are the relay's host and port on this machine,
+// the node's address on its network and the file of "LOCAL PROTO HEADER"
+// lines. It listens on the node's address at each LOCAL, where the
+// node's table sends what the node and its pods address to a load
+// balancer's address and port, and carries each TCP connection (a child
+// each) or UDP flow (a client's address and port, idle for 600 seconds at
+// most) to the relay over TCP, after HEADER (hex) with the client's
+// address and port as its source; a UDP flow's datagrams are framed (a
+// 2-byte big-endian length and the datagram) both ways, as the guests'
+// udprelay frames them.
+const gkeNodeRelayDaemon = `use strict; use warnings; use Socket; use IO::Socket::INET; use IO::Select;
+$SIG{CHLD}='IGNORE';
+my ($host,$rport,$addr,$conf)=@ARGV;
+open(my $f,'<',$conf) or die "conf: $!";
+my $sel=IO::Select->new; my (%kind,%hdr,@ls);
+while(<$f>){my ($lp,$proto,$hex)=split ' '; next unless defined $hex;
+ my $s=$proto eq 'udp' ? IO::Socket::INET->new(LocalAddr=>$addr,LocalPort=>$lp,Proto=>'udp',ReuseAddr=>1)
+  : IO::Socket::INET->new(LocalAddr=>$addr,LocalPort=>$lp,Proto=>'tcp',Listen=>128,ReuseAddr=>1);
+ next unless $s; $kind{fileno $s}=$proto; $hdr{fileno $s}=pack('H*',$hex); push @ls,$s; $sel->add($s);}
+close $f;
+sub head {my ($h,$ip,$port)=@_; substr($h,16,4)=inet_aton($ip); substr($h,24,2)=pack('n',$port); return $h;}
+my (%flow,%peer,%buf,%seen);
+sub drop {my $k=shift; my $t=$flow{$k} or return; $sel->remove($t); delete $peer{fileno $t}; close $t;
+ delete $flow{$k}; delete $buf{$k}; delete $seen{$k};}
+while(1){
+ for my $h ($sel->can_read(5)){
+  my $fn=fileno $h;
+  if(exists $peer{$fn}){my ($k,$u,$from)=@{$peer{$fn}}; my $c; my $n=sysread($h,$c,65537);
+   if(!$n){drop($k); next} $buf{$k}.=$c; $seen{$k}=time;
+   while(length($buf{$k})>=2){my $l=unpack('n',$buf{$k}); last if length($buf{$k})<2+$l;
+    send($u,substr($buf{$k},2,$l),0,$from); $buf{$k}=substr($buf{$k},2+$l);}
+   next;}
+  my $proto=$kind{$fn} or next;
+  if($proto eq 'tcp'){my $c=$h->accept or next; my $pid=fork;
+   if(!defined $pid || $pid){close $c; next}
+   close $_ for @ls; close $_ for values %flow;
+   my $t=IO::Socket::INET->new(PeerAddr=>$host,PeerPort=>$rport,Proto=>'tcp') or exit 0;
+   binmode $t; binmode $c; syswrite($t,head($hdr{$fn},$c->peerhost,$c->peerport)) or exit 0;
+   my $s2=IO::Select->new($c,$t);
+   while(my @r=$s2->can_read){for my $x (@r){my $d; my $n=sysread($x,$d,65536); my $o=$x==$c ? $t : $c;
+    if(!$n){exit 0 if $x==$t; $s2->remove($c); shutdown($t,1); next} syswrite($o,$d) or exit 0;}}
+   exit 0;}
+  my $d; my $from=recv($h,$d,65535,0); next unless defined $from;
+  my $k=$fn.'|'.unpack('H*',$from); my $t=$flow{$k};
+  if(!$t){my ($pp,$pa)=sockaddr_in($from);
+   $t=IO::Socket::INET->new(PeerAddr=>$host,PeerPort=>$rport,Proto=>'tcp') or next; binmode $t;
+   syswrite($t,head($hdr{$fn},inet_ntoa($pa),$pp));
+   $flow{$k}=$t; $peer{fileno $t}=[$k,$h,$from]; $buf{$k}=''; $sel->add($t);}
+  $seen{$k}=time; syswrite($t,pack('n',length $d).$d) or drop($k);}
+ for my $k (keys %seen){drop($k) if time-$seen{$k}>600}}
 `
 
 // gkeNodesReapply is how often a node's configuration is applied again

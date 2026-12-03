@@ -120,6 +120,9 @@ type computeService struct {
 	tokens    compute.GuestTokens
 	// relayAt is the VM relay's in-cluster address (#2160), set by up.
 	relayAt func() string
+	// nodeRelayAt is the relay's address as a Kubernetes Engine node
+	// reaches it (clusterHost.HostAddr, #2365 round 5), set by up.
+	nodeRelayAt func() string
 	// firewallLog writes Firewall Rules Logging records to this
 	// instance's Cloud Logging (#2180), set by up when it is served.
 	firewallLog func(compute.FirewallLogEntry)
@@ -324,6 +327,12 @@ func (s *computeService) Start(ctx context.Context) error {
 			return ""
 		}
 		return s.relayAt()
+	})
+	api.UseNodeRelayAddress(func() string {
+		if s.nodeRelayAt == nil {
+			return ""
+		}
+		return s.nodeRelayAt()
 	})
 	cm.UseIssuer(api)
 	cm.UseTargets(func(project string) []certificatemanager.Target { return certMapTargets(api, project) })

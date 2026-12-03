@@ -40,8 +40,16 @@ import (
 //     10256, or the Service's healthCheckNodePort).
 //
 // The client a node's rules see is the VM's internal address for a
-// connection a VM relays (vmrelay.go), and 127.0.0.1 for this machine's
-// own, as the control plane's authorized networks see it (gkemasters.go).
+// connection a VM relays (vmrelay.go), a pod's or node's of another
+// cluster for one a Kubernetes Engine node relays (gkenoderelay.go), and
+// 127.0.0.1 for this machine's own, as the control plane's authorized
+// networks see it (gkemasters.go). The pods see the same client as the
+// connection's source, as a passthrough load balancer keeps it (#2365,
+// round 5): GKENodeDial and GKENodeUDP send from it inside the node, so
+// kube-proxy keeps it for an externalTrafficPolicy Local Service and
+// masquerades it for a Cluster one, as on Google; this machine's own
+// connections, whose 127.0.0.1 is no address on the wire, come from the
+// node's.
 
 // LBGKENodes reaches Kubernetes Engine nodes for the load balancers; an
 // LBBackends that is one carries their traffic, and without it a node
@@ -49,25 +57,60 @@ import (
 type LBGKENodes interface {
 	// GKENodeDial connects to the node named node (its container) at its
 	// own address: on the node port of the Service whose forwarding rule
-	// rule (a relative name) has port, or on port itself when rule is ""
-	// (a health check's probe).
-	GKENodeDial(ctx context.Context, node, rule string, port int) (net.Conn, error)
-	// GKERulePorts are the ports of the Service whose forwarding rule is
-	// rule, nil for a rule that is no Service's: the ports its listeners
-	// take, where the rule's portRange spans others or allPorts all.
-	// It is called with the compute API's lock held.
-	GKERulePorts(rule string) []int
+	// rule (a relative name) has TCP port, or on port itself when rule is
+	// "" (a health check's probe). src is the client, which the pods see
+	// as the connection's source (#2365, round 5) when it is an address
+	// of the network; an invalid one (a health check's, this machine's
+	// 127.0.0.1) leaves the node's own.
+	GKENodeDial(ctx context.Context, node, rule string, port int, src netip.AddrPort) (net.Conn, error)
+	// GKENodeUDP is a datagram channel to the node's address on the node
+	// port of the Service whose forwarding rule rule has UDP port, from
+	// src as GKENodeDial's.
+	GKENodeUDP(ctx context.Context, node, rule string, port int, src netip.AddrPort) (DatagramConn, error)
+	// GKERulePorts are the TCP and UDP ports of the Service whose
+	// forwarding rule is rule, both nil for a rule that is no Service's:
+	// the ports its listeners take, where the rule's portRange spans
+	// others or allPorts all (a mixed-protocol Service's L3_DEFAULT rule
+	// takes both). It is called with the compute API's lock held.
+	GKERulePorts(rule string) (tcp, udp []int)
 }
 
-// lbRulePortsLocked are the ports a load-balancing rule's listeners and
-// the VMs' relays take: a Kubernetes Engine Service's own, or the rule's.
-func (s *Server) lbRulePortsLocked(rel string, o obj) []int {
+// rulePort is one port a rule's listeners take, and its protocol.
+type rulePort struct {
+	port int
+	udp  bool
+}
+
+// lbRulePortsLocked are the ports and protocols a load-balancing rule's
+// listeners and the VMs' relays take: a Kubernetes Engine Service's own,
+// or the rule's in its protocol. An L3_DEFAULT rule that is no Service's
+// takes none (docs/gaps.md: its every port is not listened on).
+func (s *Server) lbRulePortsLocked(rel string, o obj) []rulePort {
+	kind := s.ruleKindLocked(o)
+	var out []rulePort
 	if g, ok := s.opts.LB.(LBGKENodes); ok && s.opts.LB != nil {
-		if p := g.GKERulePorts(rel); p != nil {
-			return p
+		tcp, udp := g.GKERulePorts(rel)
+		if tcp != nil || udp != nil {
+			if kind != "udp" {
+				for _, p := range tcp {
+					out = append(out, rulePort{port: p})
+				}
+			}
+			if kind == "udp" || kind == "l3" {
+				for _, p := range udp {
+					out = append(out, rulePort{port: p, udp: true})
+				}
+			}
+			return out
 		}
 	}
-	return rulePorts(o)
+	if kind == "l3" {
+		return nil
+	}
+	for _, p := range rulePorts(o) {
+		out = append(out, rulePort{port: p, udp: kind == "udp"})
+	}
+	return out
 }
 
 // errGKENodeFirewall is a connection a node's ingress firewall denied.
@@ -90,6 +133,18 @@ func (s *Server) flowOf(rule string, ro obj, c net.Conn, port int, proto string)
 	}
 	ip := strings.TrimSuffix(str(ro, "IPAddress"), "/96")
 	if a, err := netip.ParseAddr(ip); err == nil {
+		f.dst = netip.AddrPortFrom(a.Unmap(), uint16(port))
+	}
+	return f
+}
+
+// udpFlowOf is a UDP flow from src to rule's port, at the rule's address.
+func (s *Server) udpFlowOf(rule string, ro obj, src net.Addr, port int) *l4Flow {
+	f := &l4Flow{rule: rule, proto: "udp"}
+	if a, err := netip.ParseAddrPort(src.String()); err == nil {
+		f.src = netip.AddrPortFrom(a.Addr().Unmap(), a.Port())
+	}
+	if a, err := netip.ParseAddr(strings.TrimSuffix(str(ro, "IPAddress"), "/96")); err == nil {
 		f.dst = netip.AddrPortFrom(a.Unmap(), uint16(port))
 	}
 	return f
@@ -161,22 +216,48 @@ func (s *Server) sourceIdentityLocked(network string, ip netip.Addr) ([]string, 
 // check's probe, which dials port itself), after the node's firewall
 // admits f.
 func (s *Server) dialGKENode(ctx context.Context, ep lbEndpoint, f *l4Flow, port int) (net.Conn, error) {
-	rule := ""
+	rule, src := "", netip.AddrPort{}
 	if f != nil {
-		s.mu.Lock()
-		ok, rec := s.gkeNodeIngressLocked(ep.instance, *f)
-		s.mu.Unlock()
-		s.writeFirewallLog(rec)
-		if !ok {
-			return nil, errGKENodeFirewall
+		if err := s.gkeNodeAdmit(ep, *f); err != nil {
+			return nil, err
 		}
-		rule = f.rule
+		rule, src = f.rule, f.src
 	}
 	d, ok := s.opts.LB.(LBGKENodes)
 	if !ok || s.opts.LB == nil {
 		return nil, errors.New("no path to Kubernetes Engine nodes on this machine")
 	}
-	return d.GKENodeDial(ctx, ep.node, rule, port)
+	return d.GKENodeDial(ctx, ep.node, rule, port, src)
+}
+
+// gkeNodeAdmit decides f at the node endpoint ep under the node's ingress
+// firewall, writing the deciding rule's log record.
+func (s *Server) gkeNodeAdmit(ep lbEndpoint, f l4Flow) error {
+	s.mu.Lock()
+	ok, rec := s.gkeNodeIngressLocked(ep.instance, f)
+	s.mu.Unlock()
+	s.writeFirewallLog(rec)
+	if !ok {
+		return errGKENodeFirewall
+	}
+	return nil
+}
+
+// udpGKENode opens f's datagram channel to the node endpoint ep on port
+// (#2365, round 5), after the node's firewall admits f: the node's
+// address on the Service's UDP node port, from the client.
+func (s *Server) udpGKENode(ctx context.Context, ep lbEndpoint, f *l4Flow, port int) (DatagramConn, error) {
+	if f == nil {
+		return nil, errors.New("a UDP flow to a Kubernetes Engine node needs its client")
+	}
+	if err := s.gkeNodeAdmit(ep, *f); err != nil {
+		return nil, err
+	}
+	d, ok := s.opts.LB.(LBGKENodes)
+	if !ok || s.opts.LB == nil {
+		return nil, errors.New("no path to Kubernetes Engine nodes on this machine")
+	}
+	return d.GKENodeUDP(ctx, ep.node, f.rule, port, f.src)
 }
 
 // lbRuleAddressesLocked are the addresses of the forwarding rules whose

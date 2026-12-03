@@ -30,9 +30,7 @@ import (
 // its subnet and three LoadBalancer Services of one Deployment:
 //   - an external one (a target pool based passthrough Network Load
 //     Balancer, GKE's default before 1.37), an external one with
-//     cloud.google.com/l4-rbs (backend service based, on port 81: both
-//     external ones' ephemeral address is 127.0.0.1 here, so on one port
-//     each one's allow rule would admit the other's, docs/gaps.md) and an
+//     cloud.google.com/l4-rbs (backend service based, on port 81) and an
 //     internal one
 //     (networking.gke.io/load-balancer-type: Internal; GKE subsetting's
 //     k8s2- names on 1.36 and later, cloud-provider's before);
@@ -221,7 +219,8 @@ spec: {type: LoadBalancer, selector: {app: web}, ports: [{port: 80, targetPort: 
 		return out
 	}
 	extIP, rbsIP, intIP := svcIP("ext"), svcIP("rbs"), svcIP("int")
-	if extIP != "127.0.0.1" || rbsIP != "127.0.0.1" || !strings.HasPrefix(intIP, "10.68.0.") {
+	// Each external one has an address of its own (#2365, round 5).
+	if !strings.HasPrefix(extIP, "203.0.113.") || !strings.HasPrefix(rbsIP, "203.0.113.") || extIP == rbsIP || !strings.HasPrefix(intIP, "10.68.0.") {
 		t.Fatalf("addresses: ext %s, rbs %s, int %s", extIP, rbsIP, intIP)
 	}
 	if f := finalizers("ext"); !strings.Contains(f, "service.kubernetes.io/load-balancer-cleanup") {

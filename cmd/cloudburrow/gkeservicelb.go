@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"sort"
@@ -42,37 +44,34 @@ import (
 // gkeLBRoutes are the Services' node ports and the nodes' addresses.
 type gkeLBRoutes struct {
 	mu sync.Mutex
-	// byCluster are each cluster's rules: the ports each forwarding rule
-	// takes and each port's node port.
-	byCluster map[string]map[string]map[int]int
+	// byCluster are each cluster's rules: each forwarding rule's TCP and
+	// UDP ports and each one's node port.
+	byCluster map[string]map[string]ruleRoute
 	// underlay is each node's address on Docker's network.
 	underlay map[string]string
+	// opaque are the nodes where a client's address could not be kept
+	// (gkeNodeSourceScript's exit 3), logged once each.
+	opaque map[string]bool
 }
+
+// ruleRoute is one forwarding rule's ports: each TCP and UDP port's node
+// port.
+type ruleRoute struct{ tcp, udp map[int]int }
 
 func newGKELBRoutes() *gkeLBRoutes {
-	return &gkeLBRoutes{byCluster: map[string]map[string]map[int]int{}, underlay: map[string]string{}}
+	return &gkeLBRoutes{byCluster: map[string]map[string]ruleRoute{}, underlay: map[string]string{}, opaque: map[string]bool{}}
 }
 
-func (r *gkeLBRoutes) rule(rule string) map[int]int {
+func (r *gkeLBRoutes) rule(rule string) (ruleRoute, bool) {
 	for _, rules := range r.byCluster {
 		if m, ok := rules[rule]; ok {
-			return m
+			return m, true
 		}
 	}
-	return nil
+	return ruleRoute{}, false
 }
 
-// GKERulePorts are a Service's forwarding rule's ports.
-func (r *gkeLBRoutes) GKERulePorts(rule string) []int {
-	if r == nil {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	m := r.rule(rule)
-	if m == nil {
-		return nil
-	}
+func sortedPorts(m map[int]int) []int {
 	out := make([]int, 0, len(m))
 	for p := range m {
 		out = append(out, p)
@@ -81,10 +80,24 @@ func (r *gkeLBRoutes) GKERulePorts(rule string) []int {
 	return out
 }
 
+// GKERulePorts are a Service's forwarding rule's TCP and UDP ports.
+func (r *gkeLBRoutes) GKERulePorts(rule string) ([]int, []int) {
+	if r == nil {
+		return nil, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m, ok := r.rule(rule)
+	if !ok {
+		return nil, nil
+	}
+	return sortedPorts(m.tcp), sortedPorts(m.udp)
+}
+
 // target is where in node a connection to rule's port goes: the node's
-// address and the Service's node port, or port itself for a probe (rule
-// "").
-func (r *gkeLBRoutes) target(node, rule string, port int) (string, int, error) {
+// address and the Service's node port for the protocol, or port itself
+// for a probe (rule "").
+func (r *gkeLBRoutes) target(node, rule string, port int, udp bool) (string, int, error) {
 	if r == nil {
 		return "", 0, errors.New("no Kubernetes Engine nodes")
 	}
@@ -97,41 +110,76 @@ func (r *gkeLBRoutes) target(node, rule string, port int) (string, int, error) {
 	if rule == "" {
 		return ip, port, nil
 	}
-	np := r.rule(rule)[port]
+	m, _ := r.rule(rule)
+	np := m.tcp[port]
+	if udp {
+		np = m.udp[port]
+	}
 	if np == 0 {
 		return "", 0, fmt.Errorf("no node port of %s's port %d", rule, port)
 	}
 	return ip, np, nil
 }
 
-// gkeNodeRelayScript is tcpRelayScript that answers "+" once connected, so
-// a node that does not take the connection is an error of the dial, and
-// the load balancer tries another.
-var gkeNodeRelayScript = strings.Replace(tcpRelayScript, `or die "connect: $!";`, `or exit 1; syswrite(STDOUT,"+");`, 1)
+// gkeNodeSourceMark marks a relay socket that sends from its client's
+// address inside a node (SO_MARK); the node's cloudburrow-lb table
+// carries it to the connection (ct mark) and back to its replies, which
+// the node's rule 2365 delivers to the socket (gkeNodeScript).
+const gkeNodeSourceMark = 0x23650000
+
+// gkeNodeSourceScript connects (TCP, or a connected UDP socket for
+// "udp") inside a node to ARGV[1]:ARGV[2], the node's address and a node
+// port, from ARGV[3]:ARGV[4] when ARGV[3] is not "" (IP_TRANSPARENT and
+// SO_MARK, so the pods see the client's address as kube-proxy passes it
+// on, #2365 round 5), and answers "+" once connected: a node that does
+// not take the connection is an error of the dial, and the load balancer
+// tries another. It exits 3 when the client's address cannot be taken.
+// TCP is carried as bytes, UDP as frames (a 2-byte big-endian length and
+// the datagram), as udpRelayScript's.
+const gkeNodeSourceScript = `use Socket; use IO::Select; binmode STDIN; binmode STDOUT; $|=1;
+my ($proto,$ip,$port,$sip,$sport)=@ARGV; my $udp=$proto eq "udp";
+socket(my $s,PF_INET,$udp?SOCK_DGRAM:SOCK_STREAM,0) or exit 1;
+if(defined $sip && $sip ne ""){
+ setsockopt($s,0,19,pack("i",1)) or exit 3; setsockopt($s,SOL_SOCKET,36,pack("i",0x23650000)) or exit 3;
+ bind($s,sockaddr_in($sport,inet_aton($sip))) or bind($s,sockaddr_in(0,inet_aton($sip))) or exit 3;}
+$SIG{ALRM}=sub{exit 1}; alarm 8; connect($s,sockaddr_in($port,inet_aton($ip))) or exit 1; alarm 0;
+syswrite(STDOUT,"+"); my $sel=IO::Select->new(\*STDIN,$s);
+if($udp){while(my @r=$sel->can_read){for my $h(@r){
+ if($h==$s){my $d; defined(recv($s,$d,65535,0)) or next; syswrite(STDOUT,pack("n",length $d).$d);}
+ else{my $l; sysread(STDIN,$l,2)==2 or exit 0; my $n=unpack("n",$l); my $d="";
+  while(length($d)<$n){my $c; sysread(STDIN,$c,$n-length($d)) or exit 0; $d.=$c} send($s,$d,0);}}}}
+while(my @r=$sel->can_read){for my $h(@r){my $d; my $n=sysread($h,$d,65536);
+ if(!$n){exit 0 if $h==$s; $sel->remove(\*STDIN); shutdown($s,1); next}
+ if($h==$s){syswrite(STDOUT,$d) or exit 0} else {syswrite($s,$d) or exit 0}}}`
 
 // GKERulePorts implements compute.LBGKENodes.
-func (l *computeLB) GKERulePorts(rule string) []int { return l.gke.GKERulePorts(rule) }
+func (l *computeLB) GKERulePorts(rule string) ([]int, []int) { return l.gke.GKERulePorts(rule) }
 
-// GKENodeDial implements compute.LBGKENodes: a connection, through docker
-// exec into the node's container, to the node's address on the Service's
-// node port.
-func (l *computeLB) GKENodeDial(ctx context.Context, node, rule string, port int) (net.Conn, error) {
-	ip, p, err := l.gke.target(node, rule, port)
-	if err != nil {
-		return nil, err
+// gkeNodeSource is the client address the pods are to see, "" for the
+// node's own: an IPv4 address that is not this machine's loopback.
+func gkeNodeSource(src netip.AddrPort) (string, string) {
+	if !src.IsValid() || !src.Addr().Is4() || src.Addr().IsLoopback() || src.Addr().IsUnspecified() {
+		return "", "0"
 	}
+	return src.Addr().String(), strconv.Itoa(int(src.Port()))
+}
+
+// gkeNodeExec starts the source script in node for proto to ip:port
+// from src, and waits for its "+".
+func gkeNodeExec(ctx context.Context, node, proto, ip string, port int, src netip.AddrPort) (inW *os.File, outR *os.File, cancel context.CancelFunc, err error) {
+	sip, sport := gkeNodeSource(src)
 	inR, inW, err := os.Pipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		inR.Close()
 		inW.Close()
-		return nil, err
+		return nil, nil, nil, err
 	}
 	bg, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(bg, "docker", "exec", "-i", node, "perl", "-e", gkeNodeRelayScript, ip, strconv.Itoa(p))
+	cmd := exec.CommandContext(bg, "docker", "exec", "-i", node, "perl", "-e", gkeNodeSourceScript, proto, ip, strconv.Itoa(port), sip, sport)
 	cmd.Stdin, cmd.Stdout = inR, outW
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -139,19 +187,30 @@ func (l *computeLB) GKENodeDial(ctx context.Context, node, rule string, port int
 		inW.Close()
 		outR.Close()
 		outW.Close()
-		return nil, err
+		return nil, nil, nil, err
 	}
 	inR.Close()
 	outW.Close()
-	go func() { _ = cmd.Wait() }()
-	c := &gkeNodeConn{execConn: &execConn{in: inW, out: outR, cancel: cancel, remote: net.JoinHostPort(ip, strconv.Itoa(p))}, out: outR}
-	// The relay's "+": connected.
+	done := make(chan int, 1)
+	go func() {
+		_ = cmd.Wait()
+		done <- cmd.ProcessState.ExitCode()
+	}()
 	ack := make(chan error, 1)
 	go func() {
 		b := make([]byte, 1)
 		_, err := outR.Read(b)
 		if err == nil && b[0] != '+' {
 			err = errors.New("unexpected relay answer")
+		}
+		if err != nil {
+			select {
+			case code := <-done:
+				if code == 3 {
+					err = errGKENodeOpaque
+				}
+			case <-time.After(2 * time.Second):
+			}
 		}
 		ack <- err
 	}()
@@ -165,10 +224,69 @@ func (l *computeLB) GKENodeDial(ctx context.Context, node, rule string, port int
 		err = errors.New("timed out")
 	}
 	if err != nil {
-		c.Close()
-		return nil, fmt.Errorf("node %s, %s:%d: %w", node, ip, p, err)
+		_ = inW.Close()
+		_ = outR.Close()
+		cancel()
+		return nil, nil, nil, err
 	}
-	return c, nil
+	return inW, outR, cancel, nil
+}
+
+// errGKENodeOpaque is a node that could not send from the client's
+// address.
+var errGKENodeOpaque = errors.New("the node cannot send from the client's address")
+
+// gkeNodeStart is gkeNodeExec from src, again from the node's own
+// address when the node cannot send from src (logged once a node).
+func (l *computeLB) gkeNodeStart(ctx context.Context, node, proto, ip string, port int, src netip.AddrPort) (*os.File, *os.File, context.CancelFunc, error) {
+	in, out, cancel, err := gkeNodeExec(ctx, node, proto, ip, port, src)
+	if errors.Is(err, errGKENodeOpaque) {
+		l.gke.mu.Lock()
+		first := !l.gke.opaque[node]
+		l.gke.opaque[node] = true
+		l.gke.mu.Unlock()
+		if first {
+			fmt.Println("cloudburrow: Kubernetes Engine node", node+": the pods see the node's address, not the load balancer's clients'")
+		}
+		in, out, cancel, err = gkeNodeExec(ctx, node, proto, ip, port, netip.AddrPort{})
+	}
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("node %s, %s:%d/%s: %w", node, ip, port, proto, err)
+	}
+	return in, out, cancel, nil
+}
+
+// GKENodeDial implements compute.LBGKENodes: a connection, through docker
+// exec into the node's container, to the node's address on the Service's
+// node port, from the client's address.
+func (l *computeLB) GKENodeDial(ctx context.Context, node, rule string, port int, src netip.AddrPort) (net.Conn, error) {
+	ip, p, err := l.gke.target(node, rule, port, false)
+	if err != nil {
+		return nil, err
+	}
+	if rule == "" {
+		src = netip.AddrPort{} // a health check's probe
+	}
+	in, out, cancel, err := l.gkeNodeStart(ctx, node, "tcp", ip, p, src)
+	if err != nil {
+		return nil, err
+	}
+	return &gkeNodeConn{execConn: &execConn{in: in, out: out, cancel: cancel, remote: net.JoinHostPort(ip, strconv.Itoa(p))}, out: out}, nil
+}
+
+// GKENodeUDP implements compute.LBGKENodes: a datagram channel, through
+// docker exec into the node's container, to the node's address on the
+// Service's UDP node port, from the client's address.
+func (l *computeLB) GKENodeUDP(ctx context.Context, node, rule string, port int, src netip.AddrPort) (compute.DatagramConn, error) {
+	ip, p, err := l.gke.target(node, rule, port, true)
+	if err != nil {
+		return nil, err
+	}
+	in, out, cancel, err := l.gkeNodeStart(ctx, node, "udp", ip, p, src)
+	if err != nil {
+		return nil, err
+	}
+	return &execDatagrams{in: in, out: bufio.NewReader(out), cancel: func() { cancel(); _ = out.Close() }}, nil
 }
 
 // gkeNodeConn is an execConn whose writing side closes on its own (the
@@ -258,10 +376,22 @@ type k8sService struct {
 
 func (k k8sService) key() string { return k.Metadata.Namespace + "/" + k.Metadata.Name }
 
+// GKE's own load balancer classes
+// (kubernetes-engine/docs/how-to/mixed-protocol-lb and
+// .../concepts/service-load-balancer-parameters, read 2026-12-02): a
+// backend service based internal (GKE subsetting's) or external
+// passthrough Network Load Balancer.
+const (
+	gkeClassInternal = "networking.gke.io/l4-regional-internal"
+	gkeClassExternal = "networking.gke.io/l4-regional-external"
+)
+
 // wanted is whether GKE gives the Service a load balancer: of type
-// LoadBalancer, of no other loadBalancerClass, not being deleted.
+// LoadBalancer, of no loadBalancerClass or one of GKE's, not being
+// deleted.
 func (k k8sService) wanted() bool {
-	return k.Spec.Type == "LoadBalancer" && k.Spec.LoadBalancerClass == nil && k.Metadata.DeletionTimestamp == ""
+	c := k.Spec.LoadBalancerClass
+	return k.Spec.Type == "LoadBalancer" && (c == nil || *c == gkeClassInternal || *c == gkeClassExternal) && k.Metadata.DeletionTimestamp == ""
 }
 
 // lbServiceOf is k's load balancer's Service.
@@ -278,6 +408,10 @@ func lbServiceOf(k k8sService) gkelb.Service {
 		ClientIP:            k.Spec.SessionAffinity == "ClientIP",
 		GlobalAccess:        a["networking.gke.io/internal-load-balancer-allow-global-access"] == "true",
 		Subnet:              a["networking.gke.io/internal-load-balancer-subnet"],
+	}
+	if c := k.Spec.LoadBalancerClass; c != nil {
+		s.Internal = *c == gkeClassInternal
+		s.RBS = *c == gkeClassExternal
 	}
 	if len(s.SourceRanges) == 0 && a["service.beta.kubernetes.io/load-balancer-source-ranges"] != "" {
 		// Kubernetes' older form, which the controllers read when the
@@ -412,7 +546,7 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		return
 	}
 	c := gkelb.Cluster{Project: nn.Project, Region: nn.Region, ClusterID: nn.ClusterID, KubeSystemUID: uid,
-		Network: nn.Network, Subnetwork: nn.Subnetwork, NodeTag: nn.NodeTag, Subsetting: nn.L4Subsetting}
+		Network: nn.Network, Subnetwork: nn.Subnetwork, NodeTag: nn.NodeTag, Subsetting: nn.L4Subsetting, Version: nn.MasterVersion}
 	var nodes []gkelb.Node
 	for _, st := range states {
 		if st.Cluster == nn.Cluster {
@@ -421,7 +555,7 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	}
 	var svcs []gkelb.Service
 	byKey := map[string]k8sService{}
-	rules := map[string]map[int]int{}
+	rules := map[string]ruleRoute{}
 	for _, k := range list.Items {
 		byKey[k.key()] = k
 		if !k.wanted() {
@@ -437,10 +571,15 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 			}
 		}
 		svcs = append(svcs, s)
-		m := map[int]int{}
+		m := ruleRoute{tcp: map[int]int{}, udp: map[int]int{}}
 		for _, p := range s.Ports {
-			if p.NodePort > 0 {
-				m[p.Port] = p.NodePort
+			if p.NodePort <= 0 {
+				continue
+			}
+			if strings.EqualFold(p.Protocol, "UDP") {
+				m.udp[p.Port] = p.NodePort
+			} else {
+				m.tcp[p.Port] = p.NodePort
 			}
 		}
 		rules[gkelb.ForwardingRuleOf(c, s)] = m
