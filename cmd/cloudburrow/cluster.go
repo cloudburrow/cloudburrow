@@ -23,8 +23,13 @@ func newCluster(cfg config.Config) (*cluster.Cluster, error) {
 		NodeImage:  cfg.Cluster.NodeImage,
 		Kubeconfig: cfg.KubeconfigPath(),
 		CLIVersion: version.Get().Version,
+		Runner:     clusterRunner,
 	})
 }
+
+// clusterRunner runs newCluster's kind and docker commands: nil is the real
+// ones. Unit tests set a fake, so none reads this machine's Docker (#2397).
+var clusterRunner cluster.Runner
 
 // describeClusterError turns an infrastructure failure into something a
 // developer can act on, rather than a raw command failure.
