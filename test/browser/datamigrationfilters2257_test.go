@@ -71,11 +71,19 @@ func TestDataMigrationSelectedDatabasesThroughThePage(t *testing.T) {
 		"username": "postgres", "password": "Src-pass1"}, "profileId")
 	p.waitForWithin(listedRow("/dbmigrate/connection-profiles", srcID), time.Minute)
 	// The destination cluster's network needs private services access
-	// (#2461), allocated first on VPC network's IP addresses page.
-	alloyDBPSAThroughThePage(p, project)
+	// (#2461): the form's Set up connection, with Compute Engine (#2466).
 	p.navigate("/dbmigrate/connection-profiles/create?project=" + project)
-	p.submitForm(map[string]string{"kind": "alloydb", "profileId": dstID, "adbPassword": "Adb-pass1", "network": "default",
-		"primaryId": "primary", "cpu": "2", "useCmek": "true", "cmekKey": key}, "profileId")
+	p.waitFor(`document.getElementById("f-profileId") !== null`)
+	network := "default"
+	if hasService(t, "vpc-networks") {
+		network = "projects/" + project + "/global/networks/default"
+	}
+	for id, v := range map[string]string{"kind": "alloydb", "profileId": dstID, "adbPassword": "Adb-pass1", "network": network,
+		"primaryId": "primary", "cpu": "2", "useCmek": "true", "cmekKey": key} {
+		p.setField("#f-"+id, v)
+	}
+	alloyDBSetUpConnection(p)
+	p.submitForm(nil, "profileId")
 	p.waitForWithin(listedRow("/dbmigrate/connection-profiles", dstID), 8*time.Minute)
 	dstPath := "/dbmigrate/connection-profiles/" + url.PathEscape(parent+"/connectionProfiles/"+dstID) + "?project=" + url.QueryEscape(project)
 	for deadline := time.Now().Add(8 * time.Minute); ; {

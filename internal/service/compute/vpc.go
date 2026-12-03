@@ -470,7 +470,7 @@ func (s *Server) peeredNetworksLocked(network string) []string {
 	}
 	var out []string
 	for _, e := range s.peeringsLocked(o) {
-		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGKEPeering(m) {
+		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGooglePeering(m) {
 			out = append(out, Rel(str(m, "network"), ""))
 		}
 	}

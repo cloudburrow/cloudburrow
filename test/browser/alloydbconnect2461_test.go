@@ -57,28 +57,55 @@ func alloyDBSetUpConnection(p *tab) bool {
 	return true
 }
 
-// alloyDBPSAThroughThePage allocates a private services access range on
-// project's default network on VPC network's IP addresses page (Allocate
-// IP range for private services access), as Google's configure-connectivity
-// has it, for a cluster made somewhere with no Set up connection, such as
-// Database Migration Service's AlloyDB destination. Without Compute Engine
-// it does nothing.
-func alloyDBPSAThroughThePage(p *tab, project string) {
-	p.t.Helper()
-	if !hasService(p.t, "vpc-addresses") {
-		return
+// psaRangesAndPeering are the names of network's internal addresses (the
+// private services access ranges among them) in project, through the
+// console API, and whether VPC network peering lists network's active
+// Service Networking peering (servicenetworking-googleapis-com, #2466).
+func psaRangesAndPeering(t *testing.T, project, netName string) (map[string]string, bool) {
+	t.Helper()
+	q := "?project=" + url.QueryEscape(project)
+	code, body := consoleDo(t, http.MethodGet, "/api/resources/vpc-addresses-internal"+q, "")
+	var l struct {
+		Items []struct {
+			Name   string
+			Fields map[string]string
+		}
 	}
-	p.navigate("/networking/addresses/internal?project=" + url.QueryEscape(project))
-	vpcListAction(p, "allocate-psa", map[string]string{"name": "alloydb-psa", "network": "default", "prefixLength": "16"})
+	if err := json.Unmarshal([]byte(body), &l); code != http.StatusOK || err != nil {
+		t.Fatalf("list the internal addresses = %d %v: %s", code, err, body)
+	}
+	out := map[string]string{}
+	for _, it := range l.Items {
+		out[it.Name] = fmt.Sprint(it.Fields)
+	}
+	// VPC network peering lists it, as Google's does.
+	code, body = consoleDo(t, http.MethodGet, "/api/resources/vpc-peering"+q, "")
+	var pl struct {
+		Items []struct {
+			Name   string
+			Fields map[string]string
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &pl); code != http.StatusOK || err != nil {
+		t.Fatalf("list the peerings = %d %v: %s", code, err, body)
+	}
+	peered := false
+	for _, it := range pl.Items {
+		if it.Name == "servicenetworking-googleapis-com" && it.Fields["Your VPC network"] == netName && it.Fields["Status"] == "Active" {
+			peered = true
+		}
+	}
+	return out, peered
 }
 
 // TestAlloyDBSetUpConnectionThroughThePage2461, in the sql shard: on a VPC
 // network with no private services access, Create cluster shows Set up
 // connection and will not create until it is taken; Create connection with
-// a named range (Allocate a new IP range) lets the cluster be made, and
-// allocates that VPC_PEERING range on the network; the cluster is on the
-// network, and Show allocated IP range option then lists the range for the
-// next cluster.
+// a named range (Select one or more existing IP ranges or create a new
+// one) allocates that VPC_PEERING range on the network and creates Service
+// Networking's connection there and then (#2466), as Google's does, before
+// the cluster is created; the cluster is on the network, and Show
+// allocated IP range option then lists the range for the next cluster.
 func TestAlloyDBSetUpConnectionThroughThePage2461(t *testing.T) {
 	needService(t, "alloydb")
 	needService(t, "vpc-networks")
@@ -107,7 +134,7 @@ func TestAlloyDBSetUpConnectionThroughThePage2461(t *testing.T) {
 	p.waitFor(`(() => { const b = document.querySelector("#panel-set-up-connection"); return !!b && b.getClientRects().length > 0; })()`)
 	var note string
 	p.eval(`document.getElementById("panel-set-up-connection-note").textContent`, &note)
-	if !strings.Contains(note, "Private services access connection required") {
+	if !strings.Contains(note, "Private service connection required") {
 		t.Errorf("the note beside Set up connection reads %q", note)
 	}
 	p.eval(`(() => { document.querySelectorAll("[data-cb-click]").forEach((n) => n.removeAttribute("data-cb-click"));
@@ -116,7 +143,8 @@ func TestAlloyDBSetUpConnectionThroughThePage2461(t *testing.T) {
 	p.waitFor(`(() => { const m = document.querySelector(".modal.is-open h2"); return !!m && m.textContent === "Set up connection"; })()`)
 	var labels []string
 	p.eval(`[...document.querySelectorAll(".modal.is-open label, .modal.is-open legend, .modal.is-open button")].map((n) => n.textContent.trim())`, &labels)
-	for _, want := range []string{"Allocate an IP range", "Use an automatically allocated IP range", "Allocate a new IP range", "Cancel", "Create connection"} {
+	for _, want := range []string{"Allocate an IP range", "Use an automatically allocated IP range in your network",
+		"Select one or more existing IP ranges or create a new one", "Cancel", "Create connection"} {
 		if !strings.Contains(strings.Join(labels, "|"), want) {
 			t.Errorf("Set up connection has no %q: %v", want, labels)
 		}
@@ -127,35 +155,21 @@ func TestAlloyDBSetUpConnectionThroughThePage2461(t *testing.T) {
 	p.clickText(".modal.is-open button", "Create connection")
 	p.waitFor(`document.querySelector(".modal.is-open") === null`)
 	p.eval(`document.getElementById("panel-set-up-connection-note").textContent`, &note)
-	if !strings.Contains(note, "connection set up") {
-		t.Errorf("after Create connection the note reads %q", note)
+	if want := "Private service connection for network " + netName + " has been successfully created"; note != want {
+		t.Errorf("after Create connection the note reads %q, want %q", note, want)
+	}
+	// Made at Create connection, before Create cluster: the range is the
+	// network's, VPC_PEERING, 10.90.0.0/20, and the network is peered with
+	// Service Networking.
+	ranges, peered := psaRangesAndPeering(t, project, netName)
+	if f, ok := ranges["psa-cl-range"]; !ok || !strings.Contains(f, "10.90.0.0") || !strings.Contains(f, netName) {
+		t.Errorf("after Create connection the internal addresses are %v", ranges)
+	}
+	if !peered {
+		t.Error("after Create connection the network has no servicenetworking-googleapis-com peering")
 	}
 	p.submitForm(nil, "clusterId")
 	p.waitForWithin(listedRow("/alloydb/clusters", "psa-cl"), 3*time.Minute)
-
-	// The range is the network's, VPC_PEERING, 10.90.0.0/20.
-	code, body := consoleDo(t, http.MethodGet, "/api/resources/vpc-addresses-internal"+q, "")
-	var l struct {
-		Items []struct {
-			Name   string
-			Fields map[string]string
-		}
-	}
-	if err := json.Unmarshal([]byte(body), &l); code != http.StatusOK || err != nil {
-		t.Fatalf("list the internal addresses = %d %v: %s", code, err, body)
-	}
-	found := false
-	for _, it := range l.Items {
-		if it.Name == "psa-cl-range" {
-			found = true
-			if f := fmt.Sprint(it.Fields); !strings.Contains(f, "10.90.0.0") || !strings.Contains(f, netName) {
-				t.Errorf("the range Create connection allocated reads %v", it.Fields)
-			}
-		}
-	}
-	if !found {
-		t.Errorf("no psa-cl-range among the internal addresses: %s", body)
-	}
 	qc := url.Values{"project": {project}, "name": {cluster}}
 	if code, body := consoleDo(t, http.MethodGet, "/api/detail/alloydb?"+qc.Encode(), ""); code != http.StatusOK || !strings.Contains(body, netName) {
 		t.Errorf("the cluster reads %d: %s", code, body)
@@ -172,10 +186,75 @@ func TestAlloyDBSetUpConnectionThroughThePage2461(t *testing.T) {
 	if setup {
 		t.Error("Set up connection is still drawn for a network with private services access")
 	}
-	var ranges []string
-	p.eval(`[...document.querySelectorAll("#f-allocatedIpRange option")].map((o) => o.value)`, &ranges)
-	if !strings.Contains(strings.Join(ranges, ","), "psa-cl-range") {
-		t.Errorf("Allocated IP range offers %v, want psa-cl-range", ranges)
+	var offered []string
+	p.eval(`[...document.querySelectorAll("#f-allocatedIpRange option")].map((o) => o.value)`, &offered)
+	if !strings.Contains(strings.Join(offered, ","), "psa-cl-range") {
+		t.Errorf("Allocated IP range offers %v, want psa-cl-range", offered)
 	}
 	auditScreens(t, []a11yPage{screen("create cluster", "/alloydb/clusters/create", project)})
+}
+
+// TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466, in the sql
+// shard: Database Migration Service's AlloyDB destination profile has
+// Create cluster's Network, one of the project's VPC networks, and its Set
+// up connection on a network with no private services access, shown for
+// the AlloyDB destination only; Create profile opens it until it is taken,
+// and Create connection with the automatically allocated range allocates
+// google-managed-services-NETWORK and peers the network with Service
+// Networking there and then. The form meets WCAG 2.1 AA.
+func TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466(t *testing.T) {
+	needService(t, "alloydb")
+	needService(t, "datamigration")
+	needService(t, "vpc-networks")
+	project := uniqueProject(t)
+	q := "?project=" + url.QueryEscape(project)
+	netName := fmt.Sprintf("dms-%d", uniqueSuffix()%1e6)
+	if code, body := consoleDo(t, http.MethodPost, "/api/resources/vpc-networks"+q,
+		fmt.Sprintf(`{"name":%q,"subnetName":%q,"subnetRegion":"us-central1","subnetRange":"10.71.0.0/24"}`, netName, netName+"-sub")); code != http.StatusOK {
+		t.Fatalf("create the network through the console API = %d: %s", code, body)
+	}
+	network := "projects/" + project + "/global/networks/" + netName
+	shown := `(() => { const b = document.querySelector("#panel-set-up-connection"); return !!b && b.getClientRects().length > 0; })()`
+
+	p := open(t)
+	p.navigate("/dbmigrate/connection-profiles/create" + q)
+	p.waitFor(`document.getElementById("f-kind") !== null && document.querySelector("select#f-network") !== null`)
+	// A source profile has no Set up connection.
+	p.setField("#f-kind", "postgresql")
+	var on bool
+	p.eval(shown, &on)
+	if on {
+		t.Error("Set up connection is drawn for a PostgreSQL source profile")
+	}
+	for id, v := range map[string]string{"kind": "alloydb", "profileId": "dms-psa", "adbPassword": "Adb-pass1", "primaryId": "primary", "network": network} {
+		p.setField("#f-"+id, v)
+	}
+	p.waitFor(shown)
+	var note string
+	p.eval(`document.getElementById("panel-set-up-connection-note").textContent`, &note)
+	if !strings.HasPrefix(note, "Private service connection required.") {
+		t.Errorf("the note beside Set up connection reads %q", note)
+	}
+	// Create profile opens Set up connection instead of creating.
+	p.eval(`(() => { document.querySelectorAll("[data-cb-click]").forEach((n) => n.removeAttribute("data-cb-click"));
+		document.querySelector("#f-profileId").form.querySelector('button[type="submit"]').setAttribute("data-cb-click", ""); return true; })()`, nil)
+	p.run(chromedp.Click(chromedp.CSS(`[data-cb-click]`)))
+	p.waitFor(`(() => { const m = document.querySelector(".modal.is-open h2"); return !!m && m.textContent === "Set up connection"; })()`)
+	if ranges, peered := psaRangesAndPeering(t, project, netName); len(ranges) != 0 || peered {
+		t.Fatalf("before Create connection: ranges %v, peered %v", ranges, peered)
+	}
+	p.clickText(".modal.is-open button", "Create connection")
+	p.waitFor(`document.querySelector(".modal.is-open") === null`)
+	p.eval(`document.getElementById("panel-set-up-connection-note").textContent`, &note)
+	if want := "Private service connection for network " + netName + " has been successfully created"; note != want {
+		t.Errorf("after Create connection the note reads %q, want %q", note, want)
+	}
+	ranges, peered := psaRangesAndPeering(t, project, netName)
+	if f, ok := ranges["google-managed-services-"+netName]; !ok || !strings.Contains(f, netName) {
+		t.Errorf("after Create connection the internal addresses are %v", ranges)
+	}
+	if !peered {
+		t.Error("after Create connection the network has no servicenetworking-googleapis-com peering")
+	}
+	auditScreens(t, []a11yPage{screen("create an AlloyDB destination profile", "/dbmigrate/connection-profiles/create", project)})
 }

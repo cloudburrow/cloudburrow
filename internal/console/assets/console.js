@@ -9135,6 +9135,9 @@ function buildCreateForm(spec) {
     const required = members.map((m) => m.field.panelRequired).find(Boolean) || "";
     const savedText = members.map((m) => m.field.panelSavedNote).find(Boolean) || "";
     const saveText = members.map((m) => m.field.panelSave).find(Boolean) || "Save";
+    // A call the dialog's submit makes before it closes (PanelCall, #2466):
+    // Set up connection's Create connection creates the connection then.
+    const panelCall = members.map((m) => m.field.panelCall).find(Boolean) || "";
     let panelSaved = false;
     const note = required ? el("p", { class: "form-help field-panel-note", id: `panel-${slug}-note`, text: required }) : null;
     if (note) button.setAttribute("aria-describedby", note.id);
@@ -9146,21 +9149,44 @@ function buildCreateForm(spec) {
       const { dialog, close } = openModal({ labelledBy: titleId });
       const cancel = el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => close() });
       const save = el("button", { type: "submit", class: "primary", text: saveText });
+      const failure = el("p", { class: "form-error", role: "alert", hidden: true });
       holder.hidden = false;
       dialog.append(el("form", { class: "modal-body field-panel-dialog", novalidate: true,
-        onsubmit: (ev) => {
+        onsubmit: async (ev) => {
           ev.preventDefault();
           const bad = members.filter((m) => !check(m));
           if (bad.length) { bad[0].control.focus(); return; }
+          let doneText = savedText;
+          if (panelCall) {
+            const [svc, call] = panelCall.split(":");
+            const values = {};
+            for (const e of entries) {
+              if (!e.inactive) values[e.field.name] = valueText(e);
+            }
+            failure.hidden = true;
+            save.disabled = true;
+            save.textContent = `${saveText}…`;
+            try {
+              const res = await send(`/api/studio/${encodeURIComponent(svc)}?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`,
+                "POST", values);
+              if (res && res.note) doneText = res.note;
+            } catch (err) {
+              failure.textContent = err.message;
+              failure.hidden = false;
+              save.disabled = false;
+              save.textContent = saveText;
+              return;
+            }
+          }
           saved = true;
           if (note) {
             panelSaved = true;
-            note.textContent = savedText || required;
+            note.textContent = doneText || required;
             note.classList.add("is-saved");
           }
           close();
         } },
-        el("h2", { id: titleId, text: name }), holder, el("div", { class: "modal-actions" }, cancel, save)));
+        el("h2", { id: titleId, text: name }), holder, failure, el("div", { class: "modal-actions" }, cancel, save)));
       dialog.addEventListener("cb-closed", () => {
         if (!saved) {
           members.forEach((m, i) => {

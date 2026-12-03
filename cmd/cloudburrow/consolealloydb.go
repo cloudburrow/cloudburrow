@@ -222,10 +222,6 @@ func (p alloyDBProvider) Create(ctx context.Context, project string, values map[
 	if err != nil {
 		return "", err
 	}
-	// Set up connection's range first (#2461), which the cluster needs.
-	if err := p.alloyDBSetUpConnection(project, network, values); err != nil {
-		return "", err
-	}
 	op, err := s.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: parent, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		DatabaseVersion: version, EncryptionConfig: enc,
 		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network, AllocatedIpRange: strings.TrimSpace(values["allocatedIpRange"])},

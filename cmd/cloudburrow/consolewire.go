@@ -476,7 +476,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// configurations.
 	if enabled[config.ServiceDataMigration] && d.dataMigration != nil {
 		providers = append(providers, dmsJobsProvider{svc: d.dataMigration}, dmsConversionProvider{svc: d.dataMigration},
-			dmsProfilesProvider{svc: d.dataMigration}, dmsPrivateProvider{svc: d.dataMigration})
+			dmsProfilesProvider{svc: d.dataMigration, compute: computeAPIIf(enabled[config.ServiceCompute] && enabled[config.ServiceAlloyDB], d.compute)},
+			dmsPrivateProvider{svc: d.dataMigration})
 	}
 	if enabled[config.ServiceAppHub] && d.appHub != nil {
 		providers = append(providers, appHubProvider{svc: d.appHub}, appHubDiscoveredProvider{svc: d.appHub}, appHubSettingsProvider{svc: d.appHub})
