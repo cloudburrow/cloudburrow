@@ -199,7 +199,7 @@ func (l *gkeServiceLBs) forgetLocked(prefix string) {
 		}
 	}
 	for k := range l.retries {
-		if match(strings.TrimSuffix(strings.TrimSuffix(k, "|ilb"), "|netlb")) {
+		if match(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(k, "|ilb"), "|netlb"), svcController)) {
 			delete(l.retries, k)
 		}
 	}

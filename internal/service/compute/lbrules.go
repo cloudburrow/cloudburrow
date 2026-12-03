@@ -469,13 +469,25 @@ func (s *Server) ruleAddressLocked(x lbCtx, b, o obj, internal bool, ports []int
 		}
 		// An address may be shared by rules of other ports (an internal
 		// one only with purpose SHARED_LOADBALANCER_VIP).
+		// The texts are the ones ingress-gce's L4 controllers match to
+		// tell the user's error (#2503; kubernetes/ingress-gce
+		// pkg/l4/resources/forwarding_rules.go, read 2026-12-03): an
+		// internal address in use is 409 IP_IN_USE_BY_ANOTHER_RESOURCE,
+		// an external one 400 "Specified IP address is in-use and would
+		// result in a conflict.", and a shared internal address's ports
+		// "Forwarding rule's port range is conflicting with forwarding
+		// rule". UNVERIFIED: the rest of each text, without a captured
+		// response.
 		for _, u := range strs(a, "users") {
 			other := s.res[u]
 			if internal && str(a, "purpose") != "SHARED_LOADBALANCER_VIP" {
-				return errf(http.StatusBadRequest, "invalid", "IP address '%s' is already being used by another resource.", str(a, "address"))
+				return errf(http.StatusConflict, "resourceInUseByAnotherResource", "IP_IN_USE_BY_ANOTHER_RESOURCE - IP '%s' is already being used by another resource.", str(a, "address"))
 			}
 			if portsOverlap(other, ports) && str(other, "IPProtocol") == str(o, "IPProtocol") {
-				return errf(http.StatusBadRequest, "invalid", "IP address '%s' and port are already being used by forwarding rule '%s'.", str(a, "address"), u)
+				if internal {
+					return invalid("Invalid value for field 'resource.IPAddress': '%s'. Forwarding rule's port range is conflicting with forwarding rule '%s'.", str(a, "address"), u)
+				}
+				return invalid("Invalid value for field 'resource.IPAddress': '%s'. Specified IP address is in-use and would result in a conflict.", str(a, "address"))
 			}
 		}
 		if v6 := str(a, "ipVersion") == "IPV6"; v6 != (str(o, "ipVersion") == "IPV6") {
