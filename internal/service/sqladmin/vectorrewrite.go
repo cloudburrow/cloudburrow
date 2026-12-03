@@ -109,7 +109,7 @@ func codeMask(q string) []bool {
 func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
 	upper := strings.ToUpper(q)
 	if strings.Contains(upper, "APPROX_DISTANCE") {
-		if out, ok := rewriteApproxDistance(q, codeMask(q)); ok {
+		if out, ok := rewriteApproxDistance(q); ok {
 			// #2463: approx_distance's search decision; the statement
 			// has no vector DDL to rewrite, but may name the views.
 			if out2, ok := rewriteVectorViews(out, codeMask(out)); ok {

@@ -30,8 +30,8 @@ import (
 // 1435, ER_TRG_IN_WRONG_SCHEMA), which a Cloud SQL table, having none,
 // does not, so the connector drops the MUTATIONS triggers of the tables
 // a rename names before it sends the statement; the reply, OK or error,
-// has them made again. UNVERIFIED (Google documents none of it, re-read
-// 2026-12-03): that information_schema.innodb_vector_indexes keeps
+// has them made again.
+// UNVERIFIED (re-read 2026-12-03, Google documents none of it): that information_schema.innodb_vector_indexes keeps
 // QUERIES and MUTATIONS across a rename, and that a rename into another
 // schema keeps the index. A change counted while the sync runs, between
 // the counters' read and the new triggers, is lost.

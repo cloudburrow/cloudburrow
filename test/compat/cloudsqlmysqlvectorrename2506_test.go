@@ -26,8 +26,8 @@ import (
 // and ALTER TABLE ... RENAME succeed and the index stays with the table:
 // innodb_vector_indexes and innodb_all_vector_indexes list it under the
 // new name, approx_distance on the new name searches it, and its QUERIES
-// and MUTATIONS go on from where they were (UNVERIFIED, re-read
-// 2026-12-03: Google documents no counter across a rename). A rename into
+// and MUTATIONS go on from where they were
+// (UNVERIFIED, re-read 2026-12-03: Google documents no counter across a rename). A rename into
 // another schema, and a swap of two indexed tables, keep each index with
 // its table; a rename mysqld refuses leaves the index's triggers as they
 // were.
