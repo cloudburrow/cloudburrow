@@ -204,9 +204,10 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		return out, nil
 	}
 	rcs, err := a.adm.DescribeTopicConfigs(ctx, topics...)
-	// A topic just created may be unknown to the broker asked (fresh).
-	for attempt := 0; attempt < 50 && len(topics) == 1 && a.fresh(topics[0]); attempt++ {
-		if err == nil && (len(rcs) == 0 || !errors.Is(rcs[0].Err, kerr.UnknownTopicOrPartition)) {
+	// A topic just created may be unknown to the broker asked (fresh);
+	// with several topics, any one of them may be.
+	for attempt := 0; attempt < 50 && anyFresh(a, topics); attempt++ {
+		if err == nil && !anyUnknown(rcs) {
 			break
 		}
 		select {
@@ -221,6 +222,11 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 	}
 	for _, rc := range rcs {
 		if rc.Err != nil {
+			// Listed a moment ago and gone now: deleted in between, so
+			// it is left out rather than failing the whole call.
+			if len(topics) > 1 && errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
+				continue
+			}
 			return nil, rc.Err
 		}
 		m := map[string]string{}
@@ -234,6 +240,24 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		}
 	}
 	return out, nil
+}
+
+func anyFresh(a *admin, topics []string) bool {
+	for _, t := range topics {
+		if a.fresh(t) {
+			return true
+		}
+	}
+	return false
+}
+
+func anyUnknown(rcs kadm.ResourceConfigs) bool {
+	for _, rc := range rcs {
+		if errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
+			return true
+		}
+	}
+	return len(rcs) == 0
 }
 
 func topicOf(cluster string, d kadm.TopicDetail, configs map[string]string) *mkpb.Topic {
