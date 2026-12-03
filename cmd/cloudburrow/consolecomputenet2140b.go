@@ -210,9 +210,8 @@ func routerFields(networks []string, cur map[string]any) []console.Field {
 // encryptedRouterField is Create a router's option that makes it an
 // encrypted Cloud Router (encryptedInterconnectRouter, #2450): one only
 // for the encrypted VLAN attachments of HA VPN over Cloud Interconnect,
-// fixed once the router is made. The label is UNVERIFIED (2026-12-03:
-// network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect
-// could not be read).
+// fixed once the router is made.
+// The label is UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
 func encryptedRouterField() console.Field {
 	return console.Field{Name: "encryptedInterconnectRouter", Label: "Only use this Cloud Router for Cloud Interconnect with encryption", Type: "checkbox",
 		Default: "false", Help: "For HA VPN over Cloud Interconnect: the router of the encrypted VLAN attachments, which advertises only the HA VPN gateways' IPsec ranges. It cannot be changed later, and carries no VPN tunnels."}

@@ -519,8 +519,8 @@ func (c computeScreen) encryptedAttachments(project string) []string {
 // vpnGatewayFields are Create a VPN's gateway step: the VPN options, the
 // gateway's name, network, region and (HA) VPN gateway IP version, and
 // (#2450) HA VPN over Cloud Interconnect with the encrypted VLAN attachment
-// each of its two interfaces is on. The labels of the last are UNVERIFIED
-// (2026-12-03: deploy-ha-vpn-interconnect could not be read).
+// each of its two interfaces is on.
+// Their labels are UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
 func vpnGatewayFields(networks, attachments []string) []console.Field {
 	netField := console.Field{Name: "network", Label: "Network", Type: "select", Required: true, Options: networks}
 	if networks == nil {
@@ -1049,8 +1049,8 @@ func (c computeScreen) ipsecRanges(project string) []string {
 // region is the attachment's), the edge availability domain (Partner) or
 // the connection, VLAN ID and MTU (Dedicated), and (#2450) the encryption:
 // IPsec, for HA VPN over Cloud Interconnect, on an encrypted Cloud Router,
-// with its IPsec internal IP address range. The encryption fields' labels
-// are UNVERIFIED (2026-12-03: deploy-ha-vpn-interconnect could not be read).
+// with its IPsec internal IP address range.
+// Their labels are UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
 func attachmentFields(routers, interconnects, ranges []string) []console.Field {
 	sel := func(f console.Field, opts []string) console.Field {
 		f.Type, f.Options = "select", opts

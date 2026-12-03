@@ -1736,9 +1736,8 @@ func (p computeAddressesProvider) ListActions(ctx context.Context, project strin
 		// Name, Description, IP version, Network, Region, Subnetwork, Static
 		// IP address (Assign automatically or Let me choose) and Purpose.
 		// Purpose IPsec Interconnect (#2450) reserves an HA VPN over Cloud
-		// Interconnect gateway's range instead: a /26 to /29 of the network
-		// (deploy-ha-vpn-interconnect; the option's label is UNVERIFIED
-		// 2026-12-03, the page could not be read).
+		// Interconnect gateway's range instead: a /26 to /29 of the network.
+		// The option's label is UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
 		{ID: "reserve-internal", Label: "Reserve internal static IP address", Submit: "Reserve", Fields: []console.Field{name, desc,
 			{Name: "ipVersion", Label: "IP version", Type: "radio", Default: "IPv4", Options: []string{"IPv4", "IPv6"}, VisibleWhen: subnetPurpose,
 				Help: "IPv6 reserves a /96 of a dual-stack subnet with internal IPv6 access; give it to a VM as its interface's IPv6 address."},

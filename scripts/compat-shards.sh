@@ -668,7 +668,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 22 parts at most 480 s (the one-item part).
 # #2419 (2026-12-03): its two vpcvms tests (180 s) leave vpcvms at 14 parts,
 # at most 480 s each (460 at 15).
-COMPAT_SHARD_PARTS="storage:13 served:24 gke:19 gkeupgrade:6 computevms:8 vpcvms:14 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# #2450 (2026-12-03), by compat_part_items over compat-durations.tsv: its
+# two browser tests (140 s) take vpcvms from 14 parts to 15 (490 s at 14,
+# 460 at 15, every part at most 480).
+COMPAT_SHARD_PARTS="storage:13 served:24 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -978,7 +981,8 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   VPNAndInterconnectThroughTheBrowser2383 VPNAndInterconnectMeetWCAG2383 OnPremSitesThroughTheBrowser2383
   BGPSessionRoutesThroughTheBrowser2412 BGPSessionRoutesMeetWCAG2412
   InterconnectSiteThroughTheBrowser2383
-  NCCThroughTheBrowser2400 NCCMeetsWCAG2400"
+  NCCThroughTheBrowser2400 NCCMeetsWCAG2400
+  HAVPNOverInterconnectThroughTheBrowser2450 HAVPNOverInterconnectMeetWCAG2450"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need
