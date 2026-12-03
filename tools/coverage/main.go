@@ -299,7 +299,7 @@ var areas = []area{
 		// Vector Search's queries, as the Python SDK sends them (#2360).
 		"google.cloud.aiplatform.v1beta1.MatchService",
 		// TensorBoard, Feature Store and RAG Engine, v1's methods bridged
-		// as the Python SDK's preview modules call them (#2402).
+		// as gcloud's beta track and the v1beta1 clients call them (#2402).
 		"google.cloud.aiplatform.v1beta1.TensorboardService", "google.cloud.aiplatform.v1beta1.FeatureRegistryService",
 		"google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService", "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService",
 		"google.cloud.aiplatform.v1beta1.VertexRagDataService", "google.cloud.aiplatform.v1beta1.VertexRagService"}},

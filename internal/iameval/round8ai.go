@@ -45,6 +45,13 @@ func init() {
 	}
 	// v1beta1's MatchService, which the Python SDK queries (#2360).
 	Services["google.cloud.aiplatform.v1beta1.MatchService"] = VertexAI
+	// TensorBoard, Feature Store and RAG Engine (#2402), v1 and the
+	// v1beta1 forms bridged to it (agentPlatform2402Services).
+	for _, v := range []string{"v1", "v1beta1"} {
+		for _, s := range agentPlatform2402Services {
+			Services["google.cloud.aiplatform."+v+"."+s] = VertexAI
+		}
+	}
 	Services["google.cloud.documentai.v1.DocumentProcessorService"] = DocumentAI
 	Services["google.cloud.documentai.v1beta3.DocumentService"] = DocumentAI
 	Services["google.cloud.speech.v2.Speech"] = Speech
@@ -410,8 +417,21 @@ func colabMethods() map[string]Method {
 	bp := m[p+"JobService/CreateBatchPredictionJob"]
 	bp.ActAs = []string{"batch_prediction_job.service_account"}
 	m[p+"JobService/CreateBatchPredictionJob"] = bp
+	// v1beta1's TensorBoard, Feature Store and RAG Engine methods are v1's,
+	// bridged (#2402), and need what v1's need.
+	for full, r := range m {
+		for _, s := range agentPlatform2402Services {
+			if rest, ok := strings.CutPrefix(full, p+s+"/"); ok {
+				m["/google.cloud.aiplatform.v1beta1."+s+"/"+rest] = r
+			}
+		}
+	}
 	return m
 }
+
+// agentPlatform2402Services are the services #2402 serves.
+var agentPlatform2402Services = []string{"TensorboardService", "FeatureRegistryService", "FeatureOnlineStoreAdminService",
+	"FeatureOnlineStoreService", "VertexRagDataService", "VertexRagService"}
 
 // docAIByType is a Document AI permission on a processor, or on a
 // processor version: "one of documentai.processors.P /

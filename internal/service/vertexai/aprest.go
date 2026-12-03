@@ -2,7 +2,7 @@ package vertexai
 
 // The Tensorboard, Feature Store and RAG Engine services' registration
 // (#2402): over gRPC, and over REST through apTranscoder, in v1 and, as the
-// Python SDK's preview modules and gcloud's beta track call them, v1beta1,
+// v1beta1 clients and gcloud's beta track call them, v1beta1,
 // which serves what v1 serves (bridgeBeta).
 
 import (

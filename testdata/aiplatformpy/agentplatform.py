@@ -15,7 +15,7 @@ resolves), a FeatureView of the group's features, synced, and read by key.
 
 RAG Engine (vertexai.rag): a corpus whose embedding model is the local
 EmbeddingGemma, files imported from a Cloud Storage folder, retrieval_query,
-the files listed, the RAG Engine config read, and the corpus deleted.
+the files listed, the RAG Engine config read, and the files and the corpus deleted.
 
 Prints one JSON line, the results.
 """
@@ -81,7 +81,14 @@ def main():
     rows = None
     while time.time() < deadline:
         syncs = fv.list_syncs()
-        done = [s for s in syncs if s.gca_resource.final_status.code == 0 and s.gca_resource.run_time.end_time]
+        # run_time is a google.type.Interval, a plain protobuf message, so an
+        # unset end_time is an empty Timestamp, which is truthy: a sync has
+        # ended when its end time has seconds.
+        done = [
+            s
+            for s in syncs
+            if s.gca_resource.final_status.code == 0 and s.gca_resource.run_time.end_time.seconds > 0
+        ]
         if done:
             rows = int(done[0].gca_resource.sync_summary.row_synced)
             break
@@ -118,6 +125,10 @@ def main():
     out["retrieved"] = [c.source_uri for c in resp.contexts.contexts]
     cfg = rag.get_rag_engine_config(name="projects/%s/locations/%s/ragEngineConfig" % (project, location))
     out["engine_tier"] = type(cfg.rag_managed_db_config.tier).__name__
+    # delete_corpus sends no force (google-cloud-aiplatform 2.9.0), and a
+    # corpus holding files is deleted only with it, so the files go first.
+    for f in rag.list_files(corpus.name):
+        rag.delete_file(f.name)
     rag.delete_corpus(corpus.name)
     out["corpora_after"] = [c.name for c in rag.list_corpora() if c.name == corpus.name]
 

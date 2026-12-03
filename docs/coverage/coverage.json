@@ -6984,7 +6984,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -6992,7 +6993,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7000,7 +7002,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7008,7 +7011,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -7016,7 +7019,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7024,7 +7028,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -7045,7 +7049,8 @@
         "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7059,7 +7064,8 @@
         "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/SyncFeatureView",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7067,7 +7073,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -7086,7 +7092,8 @@
         "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreService/FetchFeatureValues",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7113,7 +7120,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7121,7 +7129,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7129,7 +7138,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -7137,7 +7146,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7145,7 +7155,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -7153,7 +7163,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7167,7 +7178,8 @@
         "method": "google.cloud.aiplatform.v1.FeatureRegistryService/ListFeatures",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -7182,7 +7194,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8514,7 +8526,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8522,9 +8534,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8532,9 +8544,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8542,9 +8553,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8552,8 +8562,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8561,9 +8570,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8571,8 +8580,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8580,7 +8588,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8602,8 +8610,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
         ]
       },
       {
@@ -8611,7 +8619,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8619,7 +8627,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8633,8 +8641,7 @@
         "method": "google.cloud.aiplatform.v1.TensorboardService/ListTensorboardExperiments",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
         ]
       },
       {
@@ -8642,8 +8649,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8651,8 +8657,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8660,7 +8665,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
         ]
       },
       {
@@ -8681,8 +8686,7 @@
         "method": "google.cloud.aiplatform.v1.TensorboardService/ReadTensorboardTimeSeriesData",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
         ]
       },
       {
@@ -8697,8 +8701,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:31 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
         ]
       },
       {
@@ -8734,7 +8738,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8742,8 +8746,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8751,8 +8755,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8760,7 +8764,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8768,7 +8772,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8776,8 +8780,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8785,7 +8789,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8793,8 +8797,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8802,7 +8806,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8810,8 +8814,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -8819,7 +8823,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8827,7 +8831,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:118 TestTerraformAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
       {
@@ -8864,7 +8868,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
       {
@@ -9497,31 +9501,25 @@
     "Key": "vertexaiv1beta1",
     "Title": "Vertex AI PredictionService v1beta1",
     "counts": {
-      "Implemented": 67,
+      "Implemented": 71,
       "Unimplemented": 28,
-      "Verified": 44
+      "Verified": 40
     },
     "rows": [
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureView",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureView",
@@ -9530,10 +9528,8 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureOnlineStore",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureView",
@@ -9552,10 +9548,8 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViews",
@@ -9564,10 +9558,8 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/SyncFeatureView",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/UpdateFeatureOnlineStore",
@@ -9588,8 +9580,7 @@
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/FetchFeatureValues",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
         ]
       },
       {
@@ -9614,17 +9605,13 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeature",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureGroup",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureMonitor",
@@ -9643,10 +9630,8 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureGroup",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureMonitor",
@@ -9660,10 +9645,8 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureGroup",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureMonitor",
@@ -9692,10 +9675,8 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatures",
-        "status": "Verified",
-        "tests": [
-          "test/compat/agentplatform2402tools_test.go:381 TestPythonAgentPlatform2402"
-        ]
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeature",
@@ -10028,18 +10009,24 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardExperiment",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardRun",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardTimeSeries",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboard",
@@ -10048,8 +10035,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardExperiment",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardRun",
@@ -10090,20 +10079,25 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardExperiments",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardRuns",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardTimeSeries",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboards",
@@ -10122,8 +10116,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardTimeSeriesData",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardUsage",

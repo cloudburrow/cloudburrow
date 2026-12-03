@@ -20,13 +20,14 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// covers: google.cloud.aiplatform.v1.TensorboardService/CreateTensorboard, google.cloud.aiplatform.v1.TensorboardService/GetTensorboard, google.cloud.aiplatform.v1.TensorboardService/ListTensorboards, google.cloud.aiplatform.v1.TensorboardService/UpdateTensorboard, google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboard, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardExperiment, google.cloud.aiplatform.v1.TensorboardService/ListTensorboardExperiments, google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboardExperiment, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardRun, google.cloud.aiplatform.v1.TensorboardService/ListTensorboardRuns, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardTimeSeries, google.cloud.aiplatform.v1.TensorboardService/ListTensorboardTimeSeries, google.cloud.aiplatform.v1.TensorboardService/ReadTensorboardTimeSeriesData
+// covers: google.cloud.aiplatform.v1.TensorboardService/CreateTensorboard, google.cloud.aiplatform.v1.TensorboardService/GetTensorboard, google.cloud.aiplatform.v1.TensorboardService/ListTensorboards, google.cloud.aiplatform.v1.TensorboardService/UpdateTensorboard, google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboard, google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardExperiment, google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardExperiments, google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardExperiment, google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardRun, google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardRuns, google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardTimeSeries, google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardTimeSeries, google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardTimeSeriesData
 //
 // TestGcloudAgentPlatformTensorboards2402 (#2402): `gcloud ai tensorboards
 // create`, `list`, `describe`, `update` and `delete`;
-// `tensorboard-experiments create` and `list`, `tensorboard-runs create`
-// and `list`, `tensorboard-time-series create`, `list` and `read` (of
-// points the official client wrote), through the configuration
+// `tensorboard-experiments create`, `list` and `delete`, `tensorboard-runs
+// create` and `list`, `tensorboard-time-series create`, `list` and `read`
+// (of points the official client wrote; those groups are in gcloud's beta
+// track only, which sends v1beta1), through the configuration
 // `cloudburrow gcloud-setup` writes, with egress to Google blocked.
 func TestGcloudAgentPlatformTensorboards2402(t *testing.T) {
 	h := New(t)
@@ -36,11 +37,17 @@ func TestGcloudAgentPlatformTensorboards2402(t *testing.T) {
 	defer cancel()
 	suffix := apSuffix()
 	loc := []string{"--region", "us-central1", "--project", g.project, "--quiet"}
+	// The TensorBoard experiment, run and time series groups are in
+	// gcloud's beta track only (Cloud SDK 593.0.0); the others are GA.
 	run := func(args ...string) string {
 		t.Helper()
-		out, err := g.run(nil, append(append([]string{"ai"}, args...), loc...)...)
+		cmd := []string{"ai"}
+		if strings.HasPrefix(args[0], "tensorboard-") {
+			cmd = []string{"beta", "ai"}
+		}
+		out, err := g.run(nil, append(append(cmd, args...), loc...)...)
 		if err != nil {
-			t.Fatalf("gcloud ai %s: %v\n%s", strings.Join(args, " "), err, out)
+			t.Fatalf("gcloud %s %s: %v\n%s", strings.Join(cmd, " "), strings.Join(args, " "), err, out)
 		}
 		return out
 	}
@@ -62,7 +69,7 @@ func TestGcloudAgentPlatformTensorboards2402(t *testing.T) {
 		t.Errorf("tensorboards describe: %s", out)
 	}
 	run("tensorboards", "update", id, "--description", "changed")
-	if out := run("tensorboards", "describe", id, "--format", "value(description)"); strings.TrimSpace(out) != "changed" {
+	if out := run("tensorboards", "describe", id, "--format", "value(description)"); last(out) != "changed" {
 		t.Errorf("after tensorboards update: %s", out)
 	}
 	run("tensorboard-experiments", "create", id, "--tensorboard-experiment-id", "gexp", "--display-name", "gcloud experiment")
@@ -70,13 +77,13 @@ func TestGcloudAgentPlatformTensorboards2402(t *testing.T) {
 		t.Errorf("tensorboard-experiments list: %s", out)
 	}
 	expName := "projects/" + g.project + "/locations/us-central1/tensorboards/" + id + "/experiments/gexp"
-	run("tensorboard-runs", "create", "--tensorboard-experiment-id", expName, "--tensorboard-run-id", "grun", "--display-name", "gcloud run")
-	if out := run("tensorboard-runs", "list", expName, "--format", "value(displayName)"); !strings.Contains(out, "gcloud run") {
+	run("tensorboard-runs", "create", expName, "--tensorboard-run-id", "grun", "--display-name", "gcloud run")
+	if out := run("tensorboard-runs", "list", "--tensorboard-experiment-id", expName, "--format", "value(displayName)"); !strings.Contains(out, "gcloud run") {
 		t.Errorf("tensorboard-runs list: %s", out)
 	}
 	runName := expName + "/runs/grun"
-	run("tensorboard-time-series", "create", "--tensorboard-run-id", runName, "--display-name", "accuracy", "--type", "SCALAR", "--plugin-name", "scalars")
-	tsID := last(run("tensorboard-time-series", "list", runName, "--format", "value(name.basename())"))
+	run("tensorboard-time-series", "create", runName, "--display-name", "accuracy", "--type", "SCALAR", "--plugin-name", "scalars")
+	tsID := last(run("tensorboard-time-series", "list", "--tensorboard-run-id", runName, "--format", "value(name.basename())"))
 	if tsID == "" {
 		t.Fatal("tensorboard-time-series list lists none")
 	}
@@ -130,6 +137,32 @@ func TestTerraformAgentPlatform2402(t *testing.T) {
 	bucket := "tf-rag-" + suffix
 	dataformBucket(ctx, t, gcs, m.project, bucket)
 	dsPutObject(t, ctx, gcs, bucket, "docs/cats.txt", "Cats are small furry animals that purr and like to sleep in warm sunny places.")
+	// The experiment and run go under a TensorBoard made with the official
+	// client: the provider's google_vertex_ai_tensorboard reads runCount
+	// into a string attribute (resource_vertex_ai_tensorboard.go, 8.12.0,
+	// read 2026-12-03), and the API's JSON gives an int32 as a number, so a
+	// TensorBoard with runs cannot be refreshed by the provider, here or
+	// against Google ([gaps.md](docs/gaps.md)).
+	hostClient, err := aiplatform.NewTensorboardClient(ctx, vertexOpts(endpoint)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hostClient.Close()
+	hostOp, err := hostClient.CreateTensorboard(ctx, &aiplatformpb.CreateTensorboardRequest{Parent: "projects/" + m.project + "/locations/us-central1",
+		Tensorboard: &aiplatformpb.Tensorboard{DisplayName: "tf-host-" + suffix}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := hostOp.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if op, err := hostClient.DeleteTensorboard(context.Background(), &aiplatformpb.DeleteTensorboardRequest{Name: host.GetName()}); err == nil {
+			_ = op.Wait(context.Background())
+		}
+	}()
+	hostID := host.GetName()[strings.LastIndex(host.GetName(), "/")+1:]
 	body := func(stage string, maxNodes int) string {
 		return fmt.Sprintf(`
 resource "google_vertex_ai_tensorboard" "tb" {
@@ -145,7 +178,7 @@ resource "google_vertex_ai_tensorboard" "tb" {
 resource "google_vertex_ai_tensorboard_experiment" "exp" {
   project                   = %[1]q
   location                  = "us-central1"
-  tensorboard               = element(split("/", google_vertex_ai_tensorboard.tb.name), 5)
+  tensorboard               = %[9]q
   tensorboard_experiment_id = "tf-exp"
   display_name              = "experiment"
   description               = %[3]q
@@ -154,7 +187,7 @@ resource "google_vertex_ai_tensorboard_experiment" "exp" {
 resource "google_vertex_ai_tensorboard_run" "run" {
   project            = %[1]q
   location           = "us-central1"
-  tensorboard        = element(split("/", google_vertex_ai_tensorboard.tb.name), 5)
+  tensorboard        = %[9]q
   experiment         = google_vertex_ai_tensorboard_experiment.exp.tensorboard_experiment_id
   tensorboard_run_id = "tf-run"
   display_name       = "run"
@@ -266,7 +299,7 @@ output "corpus" {
 output "file" {
   value = google_vertex_ai_rag_file.file.name
 }
-`, m.project, suffix, stage, bqProject, dataset, maxNodes, embeddingModel, bucket)
+`, m.project, suffix, stage, bqProject, dataset, maxNodes, embeddingModel, bucket, hostID)
 	}
 	m.write(body("dev", 2))
 	m.must("init", "-input=false", "-no-color")
@@ -300,7 +333,7 @@ output "file" {
 		t.Fatal(err)
 	}
 	defer data.Close()
-	if r, err := tc.GetTensorboardRun(ctx, &aiplatformpb.GetTensorboardRunRequest{Name: tbName + "/experiments/tf-exp/runs/tf-run"}); err != nil || r.GetDescription() != "dev" {
+	if r, err := tc.GetTensorboardRun(ctx, &aiplatformpb.GetTensorboardRunRequest{Name: host.GetName() + "/experiments/tf-exp/runs/tf-run"}); err != nil || r.GetDescription() != "dev" {
 		t.Errorf("the run: %v %v", r, err)
 	}
 	if g, err := reg.GetFeatureGroup(ctx, &aiplatformpb.GetFeatureGroupRequest{Name: parent + "/featureGroups/tf_users_" + suffix}); err != nil || g.GetLabels()["stage"] != "dev" {
@@ -342,9 +375,9 @@ output "file" {
 	m.refreshOnly()
 	tbID := tbName[strings.LastIndex(tbName, "/")+1:]
 	m.importVerify("google_vertex_ai_tensorboard.tb", tbName, "labels", "project", "region", "terraform_labels")
-	m.importVerify("google_vertex_ai_tensorboard_experiment.exp", tbName+"/experiments/tf-exp",
+	m.importVerify("google_vertex_ai_tensorboard_experiment.exp", host.GetName()+"/experiments/tf-exp",
 		"labels", "location", "tensorboard", "tensorboard_experiment_id", "terraform_labels")
-	m.importVerify("google_vertex_ai_tensorboard_run.run", tbName+"/experiments/tf-exp/runs/tf-run",
+	m.importVerify("google_vertex_ai_tensorboard_run.run", host.GetName()+"/experiments/tf-exp/runs/tf-run",
 		"experiment", "labels", "location", "tensorboard", "tensorboard_run_id", "terraform_labels")
 	m.importVerify("google_vertex_ai_feature_group.fg", parent+"/featureGroups/tf_users_"+suffix, "description", "etag", "labels", "region", "terraform_labels")
 	m.importVerify("google_vertex_ai_feature_group_feature.age", parent+"/featureGroups/tf_users_"+suffix+"/features/age",
@@ -370,7 +403,7 @@ output "file" {
 	}
 }
 
-// covers: google.cloud.aiplatform.v1.TensorboardService/CreateTensorboard, google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboard, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardExperiment, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardRun, google.cloud.aiplatform.v1.TensorboardService/ListTensorboardRuns, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardTimeSeries, google.cloud.aiplatform.v1.TensorboardService/ListTensorboardTimeSeries, google.cloud.aiplatform.v1.TensorboardService/WriteTensorboardRunData, google.cloud.aiplatform.v1.TensorboardService/BatchReadTensorboardTimeSeriesData, google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureGroup, google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureGroup, google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureGroup, google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeature, google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatures, google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore, google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureOnlineStore, google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore, google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureView, google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/SyncFeatureView, google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs, google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/FetchFeatureValues, google.cloud.aiplatform.v1.VertexRagDataService/CreateRagCorpus, google.cloud.aiplatform.v1.VertexRagDataService/ImportRagFiles, google.cloud.aiplatform.v1.VertexRagDataService/ListRagFiles, google.cloud.aiplatform.v1.VertexRagDataService/ListRagCorpora, google.cloud.aiplatform.v1.VertexRagDataService/DeleteRagCorpus, google.cloud.aiplatform.v1.VertexRagDataService/GetRagEngineConfig, google.cloud.aiplatform.v1.VertexRagService/RetrieveContexts
+// covers: google.cloud.aiplatform.v1.TensorboardService/CreateTensorboard, google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboard, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardExperiment, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardRun, google.cloud.aiplatform.v1.TensorboardService/ListTensorboardRuns, google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardTimeSeries, google.cloud.aiplatform.v1.TensorboardService/ListTensorboardTimeSeries, google.cloud.aiplatform.v1.TensorboardService/WriteTensorboardRunData, google.cloud.aiplatform.v1.TensorboardService/BatchReadTensorboardTimeSeriesData, google.cloud.aiplatform.v1.FeatureRegistryService/CreateFeatureGroup, google.cloud.aiplatform.v1.FeatureRegistryService/GetFeatureGroup, google.cloud.aiplatform.v1.FeatureRegistryService/DeleteFeatureGroup, google.cloud.aiplatform.v1.FeatureRegistryService/CreateFeature, google.cloud.aiplatform.v1.FeatureRegistryService/ListFeatures, google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore, google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/GetFeatureOnlineStore, google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore, google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/CreateFeatureView, google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/SyncFeatureView, google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs, google.cloud.aiplatform.v1.FeatureOnlineStoreService/FetchFeatureValues, google.cloud.aiplatform.v1.VertexRagDataService/CreateRagCorpus, google.cloud.aiplatform.v1.VertexRagDataService/ImportRagFiles, google.cloud.aiplatform.v1.VertexRagDataService/ListRagFiles, google.cloud.aiplatform.v1.VertexRagDataService/ListRagCorpora, google.cloud.aiplatform.v1.VertexRagDataService/DeleteRagCorpus, google.cloud.aiplatform.v1.VertexRagDataService/GetRagEngineConfig, google.cloud.aiplatform.v1.VertexRagService/RetrieveContexts
 //
 // TestPythonAgentPlatform2402 (#2402): the pinned Vertex AI SDK
 // (testdata/aiplatformpy/agentplatform.py) writes and reads a TensorBoard

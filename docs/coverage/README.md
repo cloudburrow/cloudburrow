@@ -33,7 +33,7 @@ Do not edit these files by hand.
 | [Vertex AI Workbench](workbench.md) | 12 | 10 | 0 | 2 | 0 | 0 | 0 | 0 |
 | [Document AI v1beta3 datasets](documentaiv1beta3.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Speech-to-Text v1](speechv1.md) | 13 | 13 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Vertex AI PredictionService v1beta1](vertexaiv1beta1.md) | 139 | 44 | 0 | 28 | 67 | 0 | 0 | 0 |
+| [Vertex AI PredictionService v1beta1](vertexaiv1beta1.md) | 139 | 40 | 0 | 28 | 71 | 0 | 0 | 0 |
 | [Memorystore for Redis](memorystore.md) | 73 | 73 | 0 | 0 | 0 | 0 | 0 | 1 |
 | [Pub/Sub](pubsub.md) | 47 | 47 | 0 | 0 | 0 | 0 | 0 | 4 |
 | [Cloud Storage (JSON API)](storage.md) | 86 | 83 | 0 | 3 | 0 | 0 | 0 | 33 |

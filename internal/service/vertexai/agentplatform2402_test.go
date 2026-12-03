@@ -341,7 +341,15 @@ func TestRAGEngine2402(t *testing.T) {
 	}
 	// Re-importing unchanged files skips them.
 	imp2, _ := data.ImportRagFiles(ctx, &aiplatformpb.ImportRagFilesRequest{Parent: corpus.GetName(), ImportRagFilesConfig: &aiplatformpb.ImportRagFilesConfig{
-		ImportSource: &aiplatformpb.ImportRagFilesConfig_GcsSource{GcsSource: &aiplatformpb.GcsSource{Uris: []string{"gs://docs/corpus/*.txt"}}}}})
+		ImportSource: &aiplatformpb.ImportRagFilesConfig_GcsSource{GcsSource: &aiplatformpb.GcsSource{Uris: []string{"gs://docs/corpus/*.txt"}}},
+		// The default parser, as the Python SDK sends it with every import.
+		RagFileParsingConfig: &aiplatformpb.RagFileParsingConfig{}}})
+	if _, err := data.ImportRagFiles(ctx, &aiplatformpb.ImportRagFilesRequest{Parent: corpus.GetName(), ImportRagFilesConfig: &aiplatformpb.ImportRagFilesConfig{
+		ImportSource: &aiplatformpb.ImportRagFilesConfig_GcsSource{GcsSource: &aiplatformpb.GcsSource{Uris: []string{"gs://docs/corpus/*.txt"}}},
+		RagFileParsingConfig: &aiplatformpb.RagFileParsingConfig{Parser: &aiplatformpb.RagFileParsingConfig_LlmParser_{
+			LlmParser: &aiplatformpb.RagFileParsingConfig_LlmParser{ModelName: "gemini"}}}}}); status.Code(err) != codes.Unimplemented {
+		t.Errorf("an import with the LLM parser: %v, want UNIMPLEMENTED", err)
+	}
 	done2 := apWait(t, "the second import", func() (*aiplatformpb.ImportRagFilesResponse, bool) {
 		o, _ := s.opView(imp2.GetName())
 		resp := &aiplatformpb.ImportRagFilesResponse{}

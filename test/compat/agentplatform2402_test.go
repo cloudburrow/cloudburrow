@@ -311,7 +311,7 @@ func TestAgentPlatformTensorboard2402(t *testing.T) {
 		t.Errorf("ReadTensorboardUsage: %v", err)
 	}
 
-	// v1beta1, as the Python SDK's preview and gcloud's beta track call it.
+	// v1beta1, as gcloud's beta track calls it.
 	bc, err := aiplatformbeta.NewTensorboardClient(ctx, vertexOpts(endpoint)...)
 	if err != nil {
 		t.Fatal(err)
@@ -685,7 +685,7 @@ func TestAgentPlatformFeatureStore2402(t *testing.T) {
 		t.Errorf("ListFeatureViews = %v", views)
 	}
 
-	// v1beta1's online serving, as the Python SDK's preview module calls it.
+	// v1beta1's online serving, through the official v1beta1 client.
 	bc, err := aiplatformbeta.NewFeatureOnlineStoreClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)

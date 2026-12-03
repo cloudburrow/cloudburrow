@@ -207,6 +207,8 @@ func TestAgentPlatformAPIsThroughThePages(t *testing.T) {
 		t.Errorf("the feature view: %v %v", v, err)
 	}
 	p.navigate(fosPage)
+	p.waitFor(viewHas("featurestore.vertexai.goog"))
+	p.clickText(`#view [role="tab"]`, "Feature views")
 	p.waitFor(viewHas("browser_view", "0 5 * * *"))
 
 	// RAG Engine: a corpus on the local model, a file imported, retrieval.

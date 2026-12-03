@@ -1038,11 +1038,14 @@ iam	c	TestIAMEnforcementWorkbench	2
 iam	c	TestIAMEnforcementWorkbenchProxyBearer	191
 iam	c	TestIAMEnforcementWorkforceIdentity	2
 iam	c	TestVMAccessScopesLimitTokens2179	154
+localai	b	TestAgentPlatformAPIsThroughThePages	22
 localai	b	TestEmbeddingsPageEmbedsAnImage	55
 localai	b	TestEmbeddingsPageEmbedsAudioAndCloudStorage	10
 localai	b	TestEmbeddingsPageReadsAScannedPDFWithOCR	30
 localai	b	TestSpeechWorkspaceAndPlaybackThroughThePage	116
 localai	b	TestStudioManagesLocalModelsAndTestsEmbeddings	5
+localai	c	TestAgentPlatformFeatureStore2402	3
+localai	c	TestAgentPlatformRAGEngine2402	10
 localai	c	TestBigQueryAIAgg	70
 localai	c	TestBigQueryAICountTokens	7
 localai	c	TestBigQueryAIEmbed	4
@@ -1100,6 +1103,7 @@ localai	c	TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient	162
 localai	c	TestEmbedContentEmbedsWebPAndBMPThroughThePredictionClient	85
 localai	c	TestEmbedContentThroughThePredictionClient	2
 localai	c	TestEmbeddingGemmaThroughTheOfficialSDK	2
+localai	c	TestGcloudAgentPlatformTensorboards2402	16
 localai	c	TestGenerateContentCandidateCountThroughTheOfficialSDK	22
 localai	c	TestGenerateContentFunctionCallingRoundTripThroughTheOfficialSDK	9
 localai	c	TestGenerateContentImagePartThroughTheOfficialSDK	12
@@ -1113,10 +1117,12 @@ localai	c	TestGenerationNeverUsesApplicationDefaultCredentials	3
 localai	c	TestModelGardenDeploysAGGUFModelOnLlamaCpp	47
 localai	c	TestModelGardenDeploysAHubModelOnTheCluster	24
 localai	c	TestMultimodalEmbeddingPredictThroughThePredictionClient	331
+localai	c	TestPythonAgentPlatform2402	13
 localai	c	TestRawPredictOnTheGenerationModel	5
 localai	c	TestStreamGenerateContentThroughTheOfficialSDK	3
 localai	c	TestStreamGenerateContentThroughThePredictionClient	9
 localai	c	TestStreamingPredictOnTheGenerationModel	12
+localai	c	TestTerraformAgentPlatform2402	139
 localai	c	TestTerraformAgentPlatformModelGardenDeployment	52
 localai	c	TestTerraformDocumentAIProcessorDefaultVersion	61
 localai	c	TestV1Beta1PredictionClientServesWhatV1Serves	6

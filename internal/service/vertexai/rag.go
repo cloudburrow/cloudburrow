@@ -586,7 +586,9 @@ func (r *ragDataService) ImportRagFiles(_ context.Context, req *aiplatformpb.Imp
 	if cfg.GetPartialFailureSink() != nil || cfg.GetImportResultSink() != nil {
 		return nil, grpcError(apierror.Unimplemented("import_rag_files_config: partial failure and import result sinks are not served"))
 	}
-	if cfg.GetRagFileParsingConfig() != nil {
+	// An empty parsing config is the default parser, which the Python SDK
+	// sends with every import; only the layout and LLM parsers are refused.
+	if pc := cfg.GetRagFileParsingConfig(); pc.GetLayoutParser() != nil || pc.GetLlmParser() != nil {
 		return nil, grpcError(apierror.Unimplemented("import_rag_files_config.rag_file_parsing_config: layout and LLM parsers are not served"))
 	}
 	size, overlap, err := chunking(cfg.GetRagFileTransformationConfig())
