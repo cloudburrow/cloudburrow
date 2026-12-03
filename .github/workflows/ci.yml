@@ -3011,9 +3011,13 @@ jobs:
           # port-forwards the gateway a service's URL is reached through (#2049).
           # And the Firestore and Datastore emulators, where the Eventarc
           # triggers made on a function's Add trigger have their events caused (#2093).
+          # And Dataform, whose API makes the other user's change
+          # TestDataformNewCommitRevertAndConflictThroughThePage2299 pulls
+          # (#2299; PR #2456's run 47207823942, crossservice 13, skipped
+          # it without CLOUDBURROW_TEST_DATAFORM, which counts as failed).
           # The crossservice shard's instance is the run shard's, and its
           # tests are the rest of the run instance's.
-          if [ "$SHARD" = run ] || [ "$SHARD" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE; fi
+          if [ "$SHARD" = run ] || [ "$SHARD" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE,DATAFORM; fi
           # The sql shard's read back through the Cloud SQL Admin API, the Backup
           # and DR Service and Secret Manager, which holds Run SQL's password,
           # and the Compute Engine API, whose VMs and disks Backup and DR backs
