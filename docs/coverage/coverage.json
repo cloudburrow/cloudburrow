@@ -25589,7 +25589,7 @@
         "method": "gkehub.projects.locations.features.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/fleetsd2357b_test.go:80 TestTerraformFleetServiceDirectoryFeature2357"
+          "test/compat/fleetsd2357b_test.go:86 TestTerraformFleetServiceDirectoryFeature2357"
         ]
       },
       {
