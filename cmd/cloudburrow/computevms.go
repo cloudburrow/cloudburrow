@@ -181,6 +181,11 @@ func (b *computeVMs) copyPVCCmd(ctx context.Context, src, dst, script string) er
 				map[string]any{"name": "dst", "persistentVolumeClaim": map[string]any{"claimName": dst}}}}}
 	m, _ := json.Marshal(pod)
 	_, _ = b.kubectl(ctx, "delete", "pod", name, "--ignore-not-found", "--wait=true")
+	// A source already gone (a snapshot deleted with its vault) fails the
+	// copy now, not after the pod's 10 minutes of failed mounts (#2491).
+	if _, err := b.kubectl(ctx, "get", "pvc", src, "-o", "name"); err != nil {
+		return fmt.Errorf("copy %s to %s: the source is gone: %w", src, dst, err)
+	}
 	if err := b.installer.Apply(ctx, string(m)); err != nil {
 		return err
 	}

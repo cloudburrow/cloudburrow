@@ -292,7 +292,13 @@ for no disk. A Hyperdisk Balanced High Availability disk is regional: restoring 
 
 `computeInstanceRestoreProperties.disks[]` (an `AttachedDisk`, whose `initializeParams` has only
 `replicaZones` and `diskName`) carries no provisioned performance: a VM's restore gives each such
-disk its backed-up IOPS and throughput.
+disk its backed-up IOPS and throughput, also when `disks[].diskSizeGb` grows it (a larger disk only
+widens the IOPS range). A restored regional disk takes `initializeParams.replicaZones` (gcloud's
+`--create-disk replica-zones=`) when set, else the default ones ("restored with default replica
+zones if not specified"): the VM's zone and the region's next; `replicaZones` for a zonal disk is
+INVALID_ARGUMENT (wording UNVERIFIED, re-read 2026-12-03: <https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults.dataSources.backups/restore>). `TestBackupDRVMRestoreHyperdiskPerf2491`
+(official Backup and DR and Compute Engine Go clients, and gcloud `backup-dr backups restore
+compute --create-disk`) and `TestVMRestoreHAPerfAndReplicaZones2491` (unit) (#2491).
 
 `TestBackupDRRestoreHyperdiskPerf2424` (official Backup and DR and Compute Engine Go clients, the
 discovery `backupdr/v1` client for `diskBackupProperties`, which `cloud.google.com/go/backupdr`'s
@@ -310,7 +316,9 @@ plan association, or the appliance, points a data source at a resource
 `PASSIVE` ("no longer protected (but may have backups under it)"), `backupCount` 0, no
 `dataSourceGcpResource`. A second patch updates it like any data source, and its vault is deleted
 with `force` or `ignoreInactiveDatasources`. `TestBackupDRDataSourceUpsert2413` (official Go
-client) and `TestDataSourcePatchAllowMissing2413` (unit); through gcloud UNVERIFIED (not run, re-read 2026-12-03).
+client) and `TestDataSourcePatchAllowMissing2413` (unit). gcloud has no command for it: Cloud SDK
+594.0.1's `backup-dr data-sources` has only `describe` and `list` (no `update`, no `--allow-missing`;
+checked 2026-12-03, #2491).
 
 ## What is refused
 

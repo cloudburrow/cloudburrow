@@ -2887,5 +2887,9 @@ storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	2
 served	c	TestZonalCloudDNS2350	5
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
-sql	c	TestBackupDRRestoreHyperdiskPerf2424	215
-served	c	TestBackupDRRestoreHyperdiskPerf2424	215
+sql	c	TestBackupDRRestoreHyperdiskPerf2424	43
+served	c	TestBackupDRRestoreHyperdiskPerf2424	43
+# #2491 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424 from 215 s to 43 s, its
+# cleanup no longer held by the delete of a disk still being restored; TestBackupDRVMRestoreHyperdiskPerf2491
+sql	c	TestBackupDRVMRestoreHyperdiskPerf2491	133
+served	c	TestBackupDRVMRestoreHyperdiskPerf2491	133
