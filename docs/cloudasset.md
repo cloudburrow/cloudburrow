@@ -79,13 +79,23 @@ Round 3 sources (#2366):
 | Managed Service for Apache Kafka | `Cluster`, `ConnectCluster` |
 | Vertex AI | `BatchPredictionJob`, `CachedContent`, `CustomJob`, `DataLabelingJob`, `Dataset`, `DeploymentResourcePool`, `Endpoint`, `FeatureGroup`, `FeatureOnlineStore`, `Featurestore`, `HyperparameterTuningJob`, `Index`, `IndexEndpoint`, `MetadataStore`, `Model`, `ModelDeploymentMonitoringJob`, `NasJob`, `NotebookExecutionJob`, `NotebookRuntime`, `NotebookRuntimeTemplate`, `PipelineJob`, `ReasoningEngine`, `SpecialistPool`, `Tensorboard`, `TrainingPipeline`, `TuningJob` |
 
-Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
+Round 4 sources (#2366):
+
+| Product | Asset types |
+|---|---|
+| IAM | `WorkforcePool`, `WorkforcePoolProvider`, `WorkforcePoolProviderKey`: an organization's, named `//iam.googleapis.com/locations/global/workforcePools/POOL` (beside round 3's) |
+| Cloud DNS | `ResourceRecordSet`, `ResponsePolicy`, `ResponsePolicyRule` (beside round 3's) |
+| Backup and DR | `ManagementServer` (beside round 3's) |
+
+Dataform has no list method for folders or team folders, so their source reads a location's team folders with `teamFolders:search` and its folders through `:queryUserRootContents`, each team folder's `:queryContents` and each folder's `:queryFolderContents`, at any depth. Bigtable's instances and clusters are paged by page token alone (their list methods have no page size), and Dataproc's collections are listed region by region (Dataproc has no `-` region).
+
+Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`); its `ResourceRecordSet` is `projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE` and its `ResponsePolicy` `projects/NUMBER/locations/global/responsePolicies/NAME`, with rules under it (UNVERIFIED, re-read 2026-12-02: Google's page lists these types without their name formats). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
 
 Google's supported asset types page keeps some types out of some APIs, and so does CloudBurrow:
 - `Lien`: not in `listAssets`, export (`exportAssets`, `queryAssets`) or feeds. `batchGetAssetsHistory` and the console's change history still have it.
 - `TagBinding` and Managed Kafka's `ConnectCluster`: not in `searchAllResources` or `searchAllIamPolicies`.
 
-Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Cloud DNS's response policies and policies, Managed Kafka's Connect clusters and Backup and DR's management servers answer 501 on main (their rounds are open), so their sources list nothing until those land.
+Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Vertex AI types whose products CloudBurrow does not serve (feature stores, Tensorboard, specialist pools, deployment resource pools, reasoning engines, tuning jobs) and Developer Connect's `InsightsConfig` (UNIMPLEMENTED) have sources that list nothing, as nothing can make one; Vertex AI's `DataLabelingJob` is FAILED_PRECONDITION, as Google has shut data labeling down.
 
 A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. The sources read their products eight at a time, each for at most 30 seconds.
 

@@ -34,6 +34,9 @@ type invAsset struct {
 	// folder is set for an asset of the project's folder (a hierarchical
 	// firewall policy), listed under the folder, not the project.
 	folder bool
+	// org is set for an asset of the organization (a workforce pool),
+	// listed under the organization alone.
+	org bool
 }
 
 // invMade is what a case made, and how it changes it.
@@ -109,10 +112,16 @@ func runInventoryCases(t *testing.T, h *Harness, prefix string, cases []invCase)
 // runInventoryCasesAt is runInventoryCases with Resource Manager at
 // rmEndpoint, under the name the shard gives it.
 func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, cases []invCase) {
+	runInventoryCasesIn(t, h, rmEndpoint, invProject(t, h, rmEndpoint, prefix), cases)
+}
+
+// runInventoryCasesIn is runInventoryCasesAt in a project that exists
+// already (e.folder empty where its folder is not the test's): BigQuery's,
+// the one project its engine serves.
+func runInventoryCasesIn(t *testing.T, h *Harness, rmEndpoint string, e invEnv, cases []invCase) {
 	// The changes wait on the feed: longer than a harness context.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	t.Cleanup(cancel)
-	e := invProject(t, h, rmEndpoint, prefix)
 	e.later, e.t = t.Cleanup, t
 	c := assetClient(t, h, rmEndpoint)
 	start := time.Now().Add(-time.Second)
@@ -130,11 +139,22 @@ func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, ca
 	}
 	var all []invAsset
 	types := map[string]bool{}
+	orgAssets := false
 	for _, m := range made {
 		all = append(all, m.assets...)
 		for _, a := range m.assets {
 			types[a.typ] = true
+			orgAssets = orgAssets || a.org
 		}
+	}
+	// The scopes the cases' assets are under: the project, its folder
+	// where the test made one, the organization where an asset is its.
+	scopes := []string{"projects/" + e.project}
+	if e.folder != "" {
+		scopes = append(scopes, e.folder)
+	}
+	if orgAssets {
+		scopes = append(scopes, assetOrg)
 	}
 	var typeList []string
 	for ty := range types {
@@ -146,7 +166,7 @@ func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, ca
 	// ListAssets and SearchAllResources, in the project and its folder.
 	listed := map[string]*assetpb.Asset{}
 	searched := map[string]*assetpb.ResourceSearchResult{}
-	for _, scope := range []string{project, e.folder} {
+	for _, scope := range scopes {
 		for _, a := range listAssets(t, c, &assetpb.ListAssetsRequest{Parent: scope, AssetTypes: typeList, ContentType: assetpb.ContentType_RESOURCE}) {
 			listed[a.GetName()] = a
 		}
@@ -177,6 +197,10 @@ func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, ca
 
 	// QueryAssets, where BigQuery is served: STANDARD_METADATA has every
 	// exported asset.
+	invOutsideProject := map[string]bool{}
+	for _, a := range all {
+		invOutsideProject[a.name] = a.folder || a.org
+	}
 	t.Run("QueryAssets", func(t *testing.T) {
 		h.For(t).Endpoint(EnvBigQuery)
 		var quoted []string
@@ -202,7 +226,7 @@ func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, ca
 				}
 			}
 			for n := range want {
-				if !got[n] && (scope == assetOrg || !strings.Contains(n, "/locations/global/firewallPolicies/")) {
+				if !got[n] && (scope == assetOrg || !invOutsideProject[n]) {
 					t.Errorf("QueryAssets in %s: no row for %s", scope, n)
 				}
 			}
@@ -215,8 +239,9 @@ func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, ca
 	change := func() {
 		once.Do(func() {
 			snapshot := func() {
-				_ = listAssets(t, c, &assetpb.ListAssetsRequest{Parent: project, AssetTypes: typeList})
-				_ = listAssets(t, c, &assetpb.ListAssetsRequest{Parent: e.folder, AssetTypes: typeList})
+				for _, scope := range scopes {
+					_ = listAssets(t, c, &assetpb.ListAssetsRequest{Parent: scope, AssetTypes: typeList})
+				}
 			}
 			for _, m := range made {
 				if m.update != nil {
@@ -241,7 +266,7 @@ func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, ca
 	folderAsset := map[string]bool{}
 	for _, a := range all {
 		typeOf[a.name] = a.typ
-		folderAsset[a.name] = a.folder
+		folderAsset[a.name] = a.folder || a.org
 	}
 	// A project's feed watches the project's assets: a folder's are not
 	// among them, as in Google's.
@@ -258,8 +283,11 @@ func runInventoryCasesAt(t *testing.T, h *Harness, rmEndpoint, prefix string, ca
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer ps.Close()
-		topic, sub := project+"/topics/inv-feed", project+"/subscriptions/inv-feed"
+		// Closed after the topic's deletion (cleanups run last first), and
+		// named for the run: a project of the shard's is used again.
+		e.later(func() { _ = ps.Close() })
+		id := fmt.Sprintf("inv-feed-%d", time.Now().UnixNano()%1e9)
+		topic, sub := project+"/topics/"+id, project+"/subscriptions/"+id
 		if _, err := ps.TopicAdminClient.CreateTopic(ctx, &pubsubpb.Topic{Name: topic}); err != nil {
 			t.Fatal(err)
 		}

@@ -126,6 +126,65 @@ func vertexTop() []restCollection {
 	return out
 }
 
+// dataformTeamFolders are a location's team folders, by
+// teamFolders:search (path is .../locations/{loc}/teamFolders).
+func dataformTeamFolders(ctx context.Context, l *restLister, c restCollection, path string) ([]map[string]any, bool) {
+	results, ok := l.listKey(ctx, restCollection{Items: "results", Version: c.Version}, path+":search")
+	if !ok {
+		return nil, false
+	}
+	var out []map[string]any
+	for _, r := range results {
+		if tf, ok := r["teamFolder"].(map[string]any); ok {
+			out = append(out, tf)
+		}
+	}
+	return out, true
+}
+
+// dataformFolders are a location's folders (path is
+// .../locations/{loc}/folders): the user root's, and each team folder's
+// and each folder's, at any depth.
+func dataformFolders(ctx context.Context, l *restLister, c restCollection, path string) ([]map[string]any, bool) {
+	loc := strings.TrimSuffix(path, "/folders")
+	q := func(p string) ([]map[string]any, bool) {
+		entries, ok := l.listKey(ctx, restCollection{Items: "entries", Version: c.Version}, p)
+		var fs []map[string]any
+		for _, e := range entries {
+			if f, ok := e["folder"].(map[string]any); ok {
+				fs = append(fs, f)
+			}
+		}
+		return fs, ok
+	}
+	queue, ok := q(loc + ":queryUserRootContents")
+	if !ok {
+		return nil, false
+	}
+	teams, _ := dataformTeamFolders(ctx, l, c, loc+"/teamFolders")
+	for _, tf := range teams {
+		if n := astr(tf["name"]); n != "" {
+			fs, _ := q(n + ":queryContents") // Google's REST verb for QueryTeamFolderContents
+			queue = append(queue, fs...)
+		}
+	}
+	var out []map[string]any
+	seen := map[string]bool{}
+	for len(queue) > 0 && len(seen) < 10000 {
+		f := queue[0]
+		queue = queue[1:]
+		n := astr(f["name"])
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, f)
+		fs, _ := q(n + ":queryFolderContents")
+		queue = append(queue, fs...)
+	}
+	return out, true
+}
+
 // dataformBase is Dataform's REST base: gcloud has no Dataform commands,
 // so gcloud-setup writes no override for it, and its port is read from
 // the instance's configuration.
@@ -171,6 +230,8 @@ var restAssetSources3 = []restSource{
 			Discovery: "BackupPlanAssociation"},
 		{Type: "backupdr.googleapis.com/DataSourceReference", Path: "locations/{loc}/dataSourceReferences", Items: "dataSourceReferences",
 			Discovery: "DataSourceReference"},
+		{Type: "backupdr.googleapis.com/ManagementServer", Path: "locations/{loc}/managementServers", Items: "managementServers",
+			Discovery: "ManagementServer"},
 	}},
 	{API: "developerconnect", Host: "developerconnect.googleapis.com", Version: "v1", Prefix: "/developerconnect", Top: []restCollection{
 		{Type: "developerconnect.googleapis.com/Connection", Path: "locations/{loc}/connections", Items: "connections", Discovery: "Connection",
@@ -191,9 +252,14 @@ var restAssetSources3 = []restSource{
 					{Type: "dataform.googleapis.com/WorkflowInvocation", Path: "workflowInvocations", Items: "workflowInvocations",
 						Discovery: "WorkflowInvocation"},
 				}},
-			{Type: "dataform.googleapis.com/Folder", Path: "locations/{loc}/folders", Items: "folders", Discovery: "Folder", Version: "v1"},
+			// Dataform has no list method of folders or team folders
+			// (#2366 round 4): its team folders are found by
+			// teamFolders:search, and its folders in the user root's,
+			// each team folder's and each folder's contents.
+			{Type: "dataform.googleapis.com/Folder", Path: "locations/{loc}/folders", Items: "folders", Discovery: "Folder", Version: "v1",
+				Lister: dataformFolders},
 			{Type: "dataform.googleapis.com/TeamFolder", Path: "locations/{loc}/teamFolders", Items: "teamFolders", Discovery: "TeamFolder",
-				Version: "v1"},
+				Version: "v1", Lister: dataformTeamFolders},
 		}},
 	{API: "logging", Host: "logging.googleapis.com", Version: "v2", Top: []restCollection{
 		// Round 2's buckets again, for their links.
@@ -206,6 +272,8 @@ var restAssetSources3 = []restSource{
 		byNumber(restCollection{Type: "logging.googleapis.com/Settings", Path: "settings", Discovery: "Settings", Single: true, Global: true}),
 	}},
 	{API: "dns", Host: "dns.googleapis.com", Version: "v1", Prefix: "/dns", Top: []restCollection{
+		// A zone's API paths take its name, its asset name its number
+		// (#2366 round 4: its record sets are listed under the name).
 		{Type: "dns.googleapis.com/ManagedZone", Path: "managedZones", Items: "managedZones", Discovery: "ManagedZone", Global: true,
 			NameOf: idName("managedZones"), Children: []restCollection{
 				// A zone's record sets (#2350, round 5), listed under the
@@ -239,6 +307,10 @@ var restAssetSources3 = []restSource{
 // the organization's resources beside their projects' (#2366): Compute
 // Engine's hierarchical firewall policies.
 func registerContainerAssetSources(r *assetinv.Registry, d assetDeps) {
+	// IAM's workforce pools, their providers and the providers' keys:
+	// resources of the organization (#2366 round 4).
+	r.Register(assetinv.Source{Service: "iam.googleapis.com", Types: []string{"iam.googleapis.com/WorkforcePool",
+		"iam.googleapis.com/WorkforcePoolProvider", "iam.googleapis.com/WorkforcePoolProviderKey"}, Container: d.workforceAssets})
 	if d.compute == nil {
 		return
 	}
@@ -271,3 +343,55 @@ func (d assetDeps) computeContainerAssets(_ context.Context, container string) (
 // assetConfig is the instance's configuration, for the sources that read
 // a port gcloud-setup writes no override for.
 func assetConfig(cfg config.Config) *config.Config { return &cfg }
+
+// workforceSource is IAM's REST API, for the workforce pools' listing.
+var workforceSource = restSource{API: "iam", Host: "iam.googleapis.com", Version: "v1"}
+
+// workforceAssets are an organization's workforce pools, named
+// //iam.googleapis.com/locations/global/workforcePools/{pool}, with their
+// providers and the providers' keys: a folder has none (a pool's parent
+// is an organization). A deleted pool leaves the list (IAM lists it only
+// with showDeleted), and the inventory records its deletion.
+func (d assetDeps) workforceAssets(ctx context.Context, container string) ([]assetinv.Resource, error) {
+	if !strings.HasPrefix(container, "organizations/") {
+		return nil, nil
+	}
+	base := d.restBase(workforceSource)
+	if base == "" {
+		return nil, nil
+	}
+	l := &restLister{d: d, s: workforceSource, base: base}
+	pools, _ := l.listKey(ctx, restCollection{Items: "workforcePools", Query: "parent=" + container}, "locations/global/workforcePools")
+	var out []assetinv.Resource
+	add := func(item map[string]any, typ, discovery, parentFull, parentType string) string {
+		name := astr(item["name"])
+		if name == "" {
+			return ""
+		}
+		full := "//iam.googleapis.com/" + name
+		out = append(out, assetinv.Resource{Name: full, AssetType: typ, Data: item, Version: "v1", DiscoveryName: discovery,
+			DiscoveryURI: discoveryURI("iam", "v1"), Location: restLocation(name, "", true), Parent: parentFull, ParentType: parentType})
+		return name
+	}
+	for _, p := range pools {
+		pool := add(p, "iam.googleapis.com/WorkforcePool", "WorkforcePool", "//cloudresourcemanager.googleapis.com/"+container,
+			"cloudresourcemanager.googleapis.com/Organization")
+		if pool == "" {
+			continue
+		}
+		provs, _ := l.listKey(ctx, restCollection{Items: "workforcePoolProviders"}, pool+"/providers")
+		for _, pr := range provs {
+			prov := add(pr, "iam.googleapis.com/WorkforcePoolProvider", "WorkforcePoolProvider", "//iam.googleapis.com/"+pool,
+				"iam.googleapis.com/WorkforcePool")
+			if prov == "" {
+				continue
+			}
+			keys, _ := l.listKey(ctx, restCollection{Items: "workforcePoolProviderKeys"}, prov+"/keys")
+			for _, k := range keys {
+				add(k, "iam.googleapis.com/WorkforcePoolProviderKey", "WorkforcePoolProviderKey", "//iam.googleapis.com/"+prov,
+					"iam.googleapis.com/WorkforcePoolProvider")
+			}
+		}
+	}
+	return out, l.err
+}

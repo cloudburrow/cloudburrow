@@ -29,7 +29,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud KMS | 5 | 0 | 1 | 3 | 1 |
 | Secret Manager | 1 | 0 | 0 | 0 | 1 |
 | Resource Manager | 2 | 0 | 0 | 2 | 0 |
-| Cloud Asset Inventory | 5 | 2 | 1 | 2 | 0 |
+| Cloud Asset Inventory | 6 | 2 | 1 | 3 | 0 |
 | IAM custom roles | 9 | 0 | 0 | 9 | 0 |
 | Vertex AI | 10 | 2 | 4 | 4 | 0 |
 | BigQuery | 30 | 2 | 7 | 21 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **201** | **35** | **62** | **97** | **7** |
+| **Total** | **202** | **35** | **62** | **98** | **7** |
 
 ## Cloud Storage
 
@@ -209,14 +209,24 @@ policies, Service Directory, Compute Engine's network and hierarchical firewall 
 DR, Developer Connect, Dataform, Managed Kafka and Vertex AI; Google's per-type API notes (a lien
 not listed, exported or fed, a tag binding and a Connect cluster not searched); names by project
 number where Google's format has it; and updates and deletions in the history and feeds from every
-source, a failing source deleting nothing.
+source, a failing source deleting nothing. Round 4 (#2366): the sources of IAM's workforce pools,
+providers and provider keys (an organization's), Cloud DNS's `ResourceRecordSet`, `ResponsePolicy`
+and `ResponsePolicyRule` and Backup and DR's `ManagementServer`; Dataform's folders and team folders
+read through its query methods; and official-client tests of Developer Connect, Secure Source Manager,
+Dataform's other types, Vertex AI's endpoints, models, indexes, index endpoints, metadata stores,
+notebook runtime templates and custom jobs, Logging's views, metrics, recent queries and links,
+Cloud Build, Cloud Functions, Cloud Run `Execution`, Cloud KMS `KeyHandle`, Firestore, Memorystore
+for Redis and for Valkey, Cloud DNS, BigQuery `Model` and `RowAccessPolicy`, Backup and DR's every
+type, Bigtable, Filestore, AlloyDB, Database Migration's connection profiles, Dataproc's autoscaling
+policies and Dataflow's jobs.
 
 | Gap | Why open | Size |
 |---|---|---|
-| Asset types of served products with no inventory source yet: IAM's workforce pools and providers, and Backup and DR's `ManagementServer` (501 on main) (#2366). They are absent from every inventory method. | not built yet | M |
-| Sources with no official-client test yet, listed by unit tests only (UNVERIFIED, 2026-12-02): Developer Connect; Dataform's other types; Vertex AI's types other than `Dataset`; Cloud Logging's `Link`, `RecentQuery`, `LogView` and `LogMetric`; Backup and DR's types other than `BackupVault`; Managed Kafka's `ConnectCluster` and Cloud DNS's `Policy` (501 on main); and round 2's Bigtable, Firestore, Memorystore, Dataflow, AlloyDB, Filestore, Cloud Functions, Cloud Build, Database Migration, Secure Source Manager, Cloud Run `Execution`, Cloud KMS `KeyHandle` and BigQuery `Model` and `RowAccessPolicy`. Dataproc's `AutoscalingPolicy` has `TestDataprocAssetInventory`, which runs only in the nightly spark shard and has not run yet (#2366). | not built yet | M |
+| Sources with no official-client test yet, listed by unit tests only (UNVERIFIED, re-read 2026-12-02): Vertex AI's `BatchPredictionJob`, `CachedContent`, `HyperparameterTuningJob`, `ModelDeploymentMonitoringJob`, `NasJob`, `NotebookExecutionJob`, `NotebookRuntime`, `PipelineJob` and `TrainingPipeline` (each needs a model server, a pipeline run or a notebook kernel); IAM's `WorkforcePoolProviderKey`; Managed Kafka's `ConnectCluster`; Memorystore for Redis' `Cluster`; Filestore's `Snapshot`; Database Migration's `MigrationJob`; and Dataproc's `Cluster`, `Job`, `WorkflowTemplate` and `Batch` (#2366). | not built yet | M |
+| Asset types whose products CloudBurrow does not serve, so nothing can make one to list: Vertex AI's `DeploymentResourcePool`, `FeatureGroup`, `FeatureOnlineStore`, `Featurestore`, `ReasoningEngine`, `SpecialistPool`, `Tensorboard` and `TuningJob`, and Developer Connect's `InsightsConfig` (UNIMPLEMENTED). Their sources are unit-tested only (UNVERIFIED, re-read 2026-12-02). Vertex AI's `DataLabelingJob` is FAILED_PRECONDITION, as Google has shut data labeling down (#2366). | not built yet | M |
 | ACCESS_POLICY content returns 501 (Access Context Manager is not served), and so does OS_INVENTORY (VM Manager is not served), also as `QueryAssets` tables (#2366) | no emulator support | L |
 | `QueryAssets`' table columns, `AnalyzeMove`'s catalogue of blockers and warnings, the constraint default's place in an organization policy bundle, the asset types each canned constraint governs, and the `cloudasset.*` denial's wording: Google publishes none of them (UNVERIFIED, re-read 2026-12-01) (#2366) | not documented by Google | S |
+| The full names of Cloud DNS's `ResourceRecordSet` (`//dns.googleapis.com/projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE`), `ResponsePolicy` and `ResponsePolicyRule` (`projects/NUMBER/locations/global/responsePolicies/NAME`, `/rules/NAME`), and of IAM's workforce pool provider keys: Google's supported asset types page lists the types without their name formats (UNVERIFIED, re-read 2026-12-02) (#2366) | not documented by Google | S |
 | The feed ID rule (letters, digits, `-` and `_`, at most 100, a letter or digit first) and the welcome message's text: Google documents only "a unique asset feed identifier" and "a welcome message in the format of a string" (UNVERIFIED, re-read 2026-12-01) (#2366) | not documented by Google | S |
 
 ## IAM custom roles

@@ -97,8 +97,8 @@ func invIAM(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	byNum := "//iam.googleapis.com/projects/" + e.number + "/locations/global/workloadIdentityPools/inv-pool"
 	k, p, pr := "//iam.googleapis.com/"+key.GetName(), byNum, byNum+"/providers/inv-prov"
 	return &invMade{
-		assets: []invAsset{{k, "iam.googleapis.com/ServiceAccountKey", false}, {p, "iam.googleapis.com/WorkloadIdentityPool", false},
-			{pr, "iam.googleapis.com/WorkloadIdentityPoolProvider", false}},
+		assets: []invAsset{{k, "iam.googleapis.com/ServiceAccountKey", false, false}, {p, "iam.googleapis.com/WorkloadIdentityPool", false, false},
+			{pr, "iam.googleapis.com/WorkloadIdentityPoolProvider", false, false}},
 		update: func(ctx context.Context) error {
 			if err := admin.DisableServiceAccountKey(ctx, &adminpb.DisableServiceAccountKeyRequest{Name: key.GetName()}); err != nil {
 				return err
@@ -165,8 +165,8 @@ func invResourceManager(t *testing.T, h *Harness, ctx context.Context, e invEnv)
 	crm := "//cloudresourcemanager.googleapis.com/"
 	b, k, l := crm+binding.GetName(), crm+key.GetName(), crm+lien.Name
 	return &invMade{
-		assets: []invAsset{{b, "cloudresourcemanager.googleapis.com/TagBinding", false}, {k, "cloudresourcemanager.googleapis.com/TagKey", false},
-			{crm + val.GetName(), "cloudresourcemanager.googleapis.com/TagValue", false}, {l, "cloudresourcemanager.googleapis.com/Lien", false}},
+		assets: []invAsset{{b, "cloudresourcemanager.googleapis.com/TagBinding", false, false}, {k, "cloudresourcemanager.googleapis.com/TagKey", false, false},
+			{crm + val.GetName(), "cloudresourcemanager.googleapis.com/TagValue", false, false}, {l, "cloudresourcemanager.googleapis.com/Lien", false, false}},
 		update: func(ctx context.Context) error {
 			op, err := tags.keys.UpdateTagKey(ctx, &rmpb.UpdateTagKeyRequest{TagKey: &rmpb.TagKey{Name: key.GetName(), Description: "after"},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"description"}}})
@@ -218,8 +218,8 @@ func invLogging(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMad
 	lg := "//logging.googleapis.com/" + num
 	bk, sk, sq, st := lg+"/locations/global/buckets/inv-bucket", lg+"/sinks/"+sink.Name, lg+"/locations/global/savedQueries/inv-errors", lg+"/settings"
 	return &invMade{
-		assets: []invAsset{{bk, "logging.googleapis.com/LogBucket", false}, {sk, "logging.googleapis.com/LogSink", false},
-			{sq, "logging.googleapis.com/SavedQuery", false}, {st, "logging.googleapis.com/Settings", false}},
+		assets: []invAsset{{bk, "logging.googleapis.com/LogBucket", false, false}, {sk, "logging.googleapis.com/LogSink", false, false},
+			{sq, "logging.googleapis.com/SavedQuery", false, false}, {st, "logging.googleapis.com/Settings", false, false}},
 		update: func(ctx context.Context) error {
 			if _, err := svc.Projects.Locations.Buckets.Patch(bucket.Name, &logging.LogBucket{Description: "after"}).UpdateMask("description").Context(ctx).Do(); err != nil {
 				return err
@@ -273,8 +273,8 @@ func invSecretsTasksScheduler(t *testing.T, h *Harness, ctx context.Context, e i
 	qn := "//cloudtasks.googleapis.com/projects/" + e.number + "/locations/us-central1/queues/inv-queue"
 	j := "//cloudscheduler.googleapis.com/" + job.GetName()
 	return &invMade{
-		assets: []invAsset{{s, "secretmanager.googleapis.com/Secret", false}, {qn, "cloudtasks.googleapis.com/Queue", false},
-			{j, "cloudscheduler.googleapis.com/Job", false}},
+		assets: []invAsset{{s, "secretmanager.googleapis.com/Secret", false, false}, {qn, "cloudtasks.googleapis.com/Queue", false, false},
+			{j, "cloudscheduler.googleapis.com/Job", false, false}},
 		update: func(ctx context.Context) error {
 			if _, err := sm.UpdateSecret(ctx, &secretmanagerpb.UpdateSecretRequest{Secret: &secretmanagerpb.Secret{Name: sec.GetName(),
 				Labels: map[string]string{"stage": "after"}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels"}}}); err != nil {
@@ -335,8 +335,8 @@ func invDNS(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	rp := g + "responsePolicies/inv-rp"
 	rule := rp + "/rules/blocked"
 	return &invMade{
-		assets: []invAsset{{n, "dns.googleapis.com/ManagedZone", false}, {rr, "dns.googleapis.com/ResourceRecordSet", false},
-			{rp, "dns.googleapis.com/ResponsePolicy", false}, {rule, "dns.googleapis.com/ResponsePolicyRule", false}},
+		assets: []invAsset{{n, "dns.googleapis.com/ManagedZone", false, false}, {rr, "dns.googleapis.com/ResourceRecordSet", false, false},
+			{rp, "dns.googleapis.com/ResponsePolicy", false, false}, {rule, "dns.googleapis.com/ResponsePolicyRule", false, false}},
 		update: func(ctx context.Context) error {
 			if _, err := svc.ManagedZones.Patch(e.project, "inv-zone", &dnsv1.ManagedZone{Description: "after"}).Context(ctx).Do(); err != nil {
 				return err
@@ -390,8 +390,8 @@ func invServiceDirectory(t *testing.T, h *Harness, ctx context.Context, e invEnv
 	nsName := sd + "projects/" + e.number + "/locations/us-central1/namespaces/inv-ns"
 	svcName, epName := sd+ns+"/services/web", sd+ep
 	return &invMade{
-		assets: []invAsset{{nsName, "servicedirectory.googleapis.com/Namespace", false}, {svcName, "servicedirectory.googleapis.com/Service", false},
-			{epName, "servicedirectory.googleapis.com/Endpoint", false}},
+		assets: []invAsset{{nsName, "servicedirectory.googleapis.com/Namespace", false, false}, {svcName, "servicedirectory.googleapis.com/Service", false, false},
+			{epName, "servicedirectory.googleapis.com/Endpoint", false, false}},
 		update: func(ctx context.Context) error {
 			_, err := reg.UpdateEndpoint(ctx, &sdpb.UpdateEndpointRequest{Endpoint: &sdpb.Endpoint{Name: ep, Port: 9090},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"port"}}})
@@ -446,7 +446,7 @@ func invFirewallPolicies(t *testing.T, h *Harness, ctx context.Context, e invEnv
 	net := "//compute.googleapis.com/projects/" + e.project + "/global/firewallPolicies/inv-net"
 	hier := "//compute.googleapis.com/locations/global/firewallPolicies/" + orgID
 	return &invMade{
-		assets: []invAsset{{net, "compute.googleapis.com/FirewallPolicy", false}, {hier, "compute.googleapis.com/FirewallPolicy", true}},
+		assets: []invAsset{{net, "compute.googleapis.com/FirewallPolicy", false, false}, {hier, "compute.googleapis.com/FirewallPolicy", true, false}},
 		update: func(ctx context.Context) error {
 			if err := wait(gfp.Patch(ctx, &computepb.PatchNetworkFirewallPolicyRequest{Project: e.project, FirewallPolicy: "inv-net",
 				FirewallPolicyResource: &computepb.FirewallPolicy{Description: proto.String("after")}})); err != nil {
@@ -489,8 +489,8 @@ func invDataform(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	df := "//dataform.googleapis.com/"
 	r, w, rcn := df+repo.GetName(), df+ws.GetName(), df+rc.GetName()
 	return &invMade{
-		assets: []invAsset{{r, "dataform.googleapis.com/Repository", false}, {w, "dataform.googleapis.com/Workspace", false},
-			{rcn, "dataform.googleapis.com/ReleaseConfig", false}},
+		assets: []invAsset{{r, "dataform.googleapis.com/Repository", false, false}, {w, "dataform.googleapis.com/Workspace", false, false},
+			{rcn, "dataform.googleapis.com/ReleaseConfig", false, false}},
 		update: func(ctx context.Context) error {
 			_, err := c.UpdateRepository(ctx, &b1pb.UpdateRepositoryRequest{Repository: &b1pb.Repository{Name: repo.GetName(),
 				Labels: map[string]string{"stage": "after"}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels"}}})
@@ -518,7 +518,7 @@ func invDomainMapping(t *testing.T, h *Harness, ctx context.Context, e invEnv) *
 	e.later(func() { _, _ = c.Namespaces.Domainmappings.Delete(ns + "/domainmappings/" + domain).Do() })
 	n := "//run.googleapis.com/projects/" + e.project + "/locations/us-central1/domainmappings/" + domain
 	return &invMade{
-		assets: []invAsset{{n, "run.googleapis.com/DomainMapping", false}},
+		assets: []invAsset{{n, "run.googleapis.com/DomainMapping", false, false}},
 		remove: func(ctx context.Context) error {
 			_, err := c.Namespaces.Domainmappings.Delete(ns + "/domainmappings/" + domain).Context(ctx).Do()
 			return err
@@ -545,7 +545,7 @@ func invWorkflows(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invM
 	})
 	n := "//workflows.googleapis.com/" + wf.GetName()
 	return &invMade{
-		assets: []invAsset{{n, "workflows.googleapis.com/Workflow", false}},
+		assets: []invAsset{{n, "workflows.googleapis.com/Workflow", false, false}},
 		update: func(ctx context.Context) error {
 			op, err := w.wf.UpdateWorkflow(ctx, &workflowspb.UpdateWorkflowRequest{Workflow: &workflowspb.Workflow{Name: wf.GetName(), Description: "after"},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"description"}}})
@@ -583,7 +583,7 @@ func invAppHub(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade
 	})
 	n := "//apphub.googleapis.com/" + app.GetName()
 	return &invMade{
-		assets: []invAsset{{n, "apphub.googleapis.com/Application", false}},
+		assets: []invAsset{{n, "apphub.googleapis.com/Application", false, false}},
 		update: func(ctx context.Context) error {
 			op, err := c.UpdateApplication(ctx, &apphubpb.UpdateApplicationRequest{Application: &apphubpb.Application{Name: app.GetName(),
 				DisplayName: "after"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}})
@@ -625,7 +625,7 @@ func invMonitoring(t *testing.T, h *Harness, ctx context.Context, e invEnv) *inv
 	})
 	n := "//monitoring.googleapis.com/" + p.GetName()
 	return &invMade{
-		assets: []invAsset{{n, "monitoring.googleapis.com/AlertPolicy", false}},
+		assets: []invAsset{{n, "monitoring.googleapis.com/AlertPolicy", false, false}},
 		update: func(ctx context.Context) error {
 			_, err := ac.UpdateAlertPolicy(ctx, &monitoringpb.UpdateAlertPolicyRequest{AlertPolicy: &monitoringpb.AlertPolicy{Name: p.GetName(),
 				DisplayName: "after"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}})
@@ -659,7 +659,7 @@ func invArtifactRegistry(t *testing.T, h *Harness, ctx context.Context, e invEnv
 	})
 	n := "//artifactregistry.googleapis.com/" + repo.GetName()
 	return &invMade{
-		assets: []invAsset{{n, "artifactregistry.googleapis.com/Repository", false}},
+		assets: []invAsset{{n, "artifactregistry.googleapis.com/Repository", false, false}},
 		update: func(ctx context.Context) error {
 			_, err := ar.UpdateRepository(ctx, &arpb.UpdateRepositoryRequest{Repository: &arpb.Repository{Name: repo.GetName(), Description: "after"},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"description"}}})
@@ -700,7 +700,7 @@ func invEventarc(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	})
 	n := "//eventarc.googleapis.com/" + ch.GetName()
 	return &invMade{
-		assets: []invAsset{{n, "eventarc.googleapis.com/Channel", false}},
+		assets: []invAsset{{n, "eventarc.googleapis.com/Channel", false, false}},
 		remove: func(ctx context.Context) error {
 			op, err := ec.DeleteChannel(ctx, &eventarcpb.DeleteChannelRequest{Name: ch.GetName()})
 			if err == nil {
@@ -736,7 +736,7 @@ func invVertexAI(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	})
 	n := "//aiplatform.googleapis.com/" + projectByNumberName(ds.GetName(), e)
 	return &invMade{
-		assets: []invAsset{{n, "aiplatform.googleapis.com/Dataset", false}},
+		assets: []invAsset{{n, "aiplatform.googleapis.com/Dataset", false, false}},
 		update: func(ctx context.Context) error {
 			_, err := dc.UpdateDataset(ctx, &aiplatformpb.UpdateDatasetRequest{Dataset: &aiplatformpb.Dataset{Name: ds.GetName(), DisplayName: "after"},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}})

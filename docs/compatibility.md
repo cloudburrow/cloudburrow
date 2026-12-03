@@ -3321,7 +3321,10 @@ Engine's `FirewallPolicy` (network and hierarchical), Backup and DR, Developer C
 Managed Kafka and 26 Vertex AI types, named as Google's resource name format names them (by project
 number for Logging, Cloud Tasks, Service Directory's namespaces, Vertex AI and workload identity
 pools); a lien is left out of listing, export and feeds and a tag binding and a Connect cluster out of
-search, as Google's supported asset types page notes (read 2026-12-02).
+search, as Google's supported asset types page notes (read 2026-12-02). Round 4 (#2366) sources: IAM's
+`WorkforcePool`, `WorkforcePoolProvider` and `WorkforcePoolProviderKey` (an organization's), Cloud
+DNS's `ResourceRecordSet`, `ResponsePolicy` and `ResponsePolicyRule`, and Backup and DR's
+`ManagementServer`; Dataform's folders and team folders are read through its query methods.
 
 **Verified** by tests that create each resource through its product's official Go client, find it
 with `ListAssets`, `SearchAllResources` and `QueryAssets`, then update and delete it and read both
@@ -3335,9 +3338,25 @@ Workflows; App Hub's applications; Cloud Monitoring's alert policies; Artifact R
 repositories; Eventarc's channels; Vertex AI's datasets), `TestCloudAsset2366ShardSources`
 (Parameter Manager's parameters, Certificate Authority Service's CA pools, Spanner's instances, Backup
 and DR's backup vaults) and `TestManagedKafkaAssetInventory` (Managed Kafka's clusters);
-`TestCloudAsset2366MoreSources` (round 2) checks secret versions too. The other sources' types are
+`TestCloudAsset2366MoreSources` (round 2) checks secret versions too. Round 4 (#2366):
+`TestCloudAsset2366MoreVerified` (Developer Connect's connections and repository links; Secure
+Source Manager's instances and repositories; Dataform's workflow configs, compilation results,
+workflow invocations, team folders and folders; Vertex AI's endpoints, models, indexes, index
+endpoints, metadata stores, notebook runtime templates and custom jobs; Logging's views, metrics and
+recent queries; Cloud Build's triggers; Cloud Functions; Cloud Run's executions; Cloud KMS's key
+handles; Firestore's databases; Memorystore for Redis' instances; Cloud DNS's policies, response
+policies, rules and record sets; IAM's workforce pools and providers, at the organization),
+`TestCloudAsset2366BigQuerySources` (BigQuery's models and row access policies, Logging's links),
+`TestCloudAsset2366ShardSources` now also with Backup and DR's management servers, plans, plan
+revisions, associations, data sources, data source references and backups over a Cloud SQL
+instance, Bigtable's instances, clusters, tables, app profiles and backups and Filestore's instances
+and backups (and in the served shard), `TestAlloyDBAssetInventory2366` (AlloyDB's clusters,
+instances and backups, Database Migration's connection profiles), `TestMemorystoreAssetInventory2366`
+(Memorystore for Valkey's instances) and `TestDataprocAssetInventory` (Dataproc's autoscaling
+policies, Dataflow's jobs), each in the shard that serves its products (unit
+`TestDataformFoldersWalk`, `TestBigtableListsWithoutPageSize`). The other sources' types are
 **Implemented** (unit `TestAssetRESTSourceListsAcrossLocations`), listed in
-[gaps.md](gaps.md#cloud-asset-inventory) with every asset type that has no source.
+[gaps.md](gaps.md#cloud-asset-inventory) with why each is still unverified (UNVERIFIED, re-read 2026-12-02).
 
 | Method | Status | Evidence |
 |---|---|---|
