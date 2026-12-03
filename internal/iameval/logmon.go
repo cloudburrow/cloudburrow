@@ -23,6 +23,7 @@ func init() {
 		"google.cloud.functions.v1.CloudFunctionsService":      Functions,
 		"google.cloud.eventarc.v1.Eventarc":                    Eventarc,
 		"google.cloud.redis.v1.CloudRedis":                     Redis,
+		"google.cloud.redis.v1beta1.CloudRedis":                Redis,
 		"google.cloud.redis.cluster.v1.CloudRedisCluster":      RedisCluster,
 		"google.cloud.redis.cluster.v1beta1.CloudRedisCluster": RedisCluster,
 		"google.cloud.memorystore.v1.Memorystore":              Valkey,

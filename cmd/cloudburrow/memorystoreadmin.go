@@ -230,8 +230,10 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	ops := redisadmin.NewOperationsServer(s.api)
 	locs := redisadmin.NewLocationsServer(s.api)
 	clusters := redisadmin.NewClusterServer(s.api)
+	instancesV1Beta1 := redisadmin.NewInstanceV1Beta1Server(s.api) // #2433
 	register := func(g grpc.ServiceRegistrar) {
 		s.api.Register(g)
+		instancesV1Beta1.Register(g)
 		clusters.Register(g)
 		ops.Register(g)
 		locs.Register(g)

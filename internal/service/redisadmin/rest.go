@@ -46,10 +46,10 @@ func redisMixins() []*annotations.HttpRule {
 }
 
 // Transcoder returns the JSON API's configuration, with nothing
-// registered: google.cloud.redis.v1, and Redis Cluster's v1 and v1beta1
-// (#2414).
+// registered: google.cloud.redis.v1 and v1beta1 (#2433), and Redis
+// Cluster's v1 and v1beta1 (#2414).
 func Transcoder() *rest.Transcoder {
-	return &rest.Transcoder{Packages: []string{"google.cloud.redis.v1", "google.cloud.redis.cluster.v1", ClusterV1Beta1Package},
+	return &rest.Transcoder{Packages: []string{"google.cloud.redis.v1", RedisV1Beta1Package, "google.cloud.redis.cluster.v1", ClusterV1Beta1Package},
 		Mixins: redisMixins(), SnakeCaseMasks: true}
 }
 

@@ -617,6 +617,10 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 			out.ZoneDistributionConfig = z
 		}
 	}
+	if out.ZoneDistributionConfig != nil {
+		// Output only (#2433): the zones its nodes are in.
+		out.ZoneDistributionConfig.ActiveZones = r.activeZones()
+	}
 	if r.Persistence != "" {
 		p := &clusterpb.ClusterPersistenceConfig{}
 		if json.Unmarshal([]byte(r.Persistence), p) == nil {
