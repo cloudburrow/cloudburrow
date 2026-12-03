@@ -195,15 +195,16 @@ func AlloyDBExtBuild(version string) (tag string, args []string, ok bool) {
 
 // AlloyDBExtPreloads are the libraries a PostgreSQL-engine server of
 // version with flags preloads for the extensions image's extensions, and
-// the settings they need: pg_cron, pg_hint_plan and pglogical with their
-// alloydb.enable_* flag on, pg_textsearch on 17 and 18 always, pg_cron's
+// the settings they need: pg_cron, pg_hint_plan, pglogical and
+// auto_explain with their alloydb.enable_* flag on, pg_textsearch on 17 and 18 always, pg_cron's
 // jobs over the server's socket, and wal_level=logical with alloydb.logical_decoding on (pglogical's, and
 // logical replication's: "set the database flags alloydb.enable_pglogical
 // and alloydb.logical_decoding"); and #2311's: the alloydb_extensions
 // hook, pg_squeeze, anon, pg_bigm and pg_wait_sampling
 // (alloyDBMoreExtPreloads), the output plugins every server allows
 // (alloyDBOutputPlugins), and on 17 and 18 alloydb_tqf, transparent
-// query forwarding's (#2354).
+// query forwarding's (#2354); pg_prewarm; and last Query insights'
+// alloydb_insights_explain (alloydbautoexplain.go).
 func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []string, settings []string) {
 	on := map[string]bool{}
 	for _, f := range flags {
@@ -213,6 +214,9 @@ func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []stri
 		{"alloydb.enable_pg_cron", "pg_cron"},
 		{"alloydb.enable_pg_hint_plan", "pg_hint_plan"},
 		{"alloydb.enable_pglogical", "pglogical"},
+		// "Controls the availability of the auto_explain extension"
+		// (#2311 round 5, alloydbautoexplain.go).
+		{"alloydb.enable_auto_explain", "auto_explain"},
 	} {
 		if on[x.flag] {
 			preload = append(preload, x.lib)
@@ -224,6 +228,9 @@ func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []stri
 	preload = append(preload, alloyDBMoreExtPreloads(on)...)
 	preload = append(preload, alloyDBTQFPreloads(version)...)
 	preload = append(preload, alloyDBPrewarmLibrary)
+	// Query insights' plans (#2311 round 5), apart from the user's
+	// auto_explain.
+	preload = append(preload, AlloyDBInsightsExplain)
 	if on["alloydb.enable_pg_cron"] {
 		// pg_cron runs a job over libpq, by default over TCP to
 		// localhost, where every sign-in needs a password (#2208); its

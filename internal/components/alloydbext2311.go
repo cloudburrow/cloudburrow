@@ -206,7 +206,9 @@ func alloyDBExtTrusted() string {
 // alloyDBMoreExtArgs are the build arguments of #2311's RUN: the
 // archives, the versions to lower extensions to (hypopg's and pg_ivm's,
 // and version's contrib caps), the extensions to mark trusted, the
-// hook's C source and, on 14, 15's contrib (alloyDBContrib14Args).
+// hook's C source, the server release's auto_explain.c Query insights'
+// library is built from (alloyDBInsightsExplainArgs) and, on 14, 15's
+// contrib (alloyDBContrib14Args).
 func alloyDBMoreExtArgs(version string) []string {
 	var src []string
 	for _, n := range sortedReleaseNames(alloyDBMoreExtReleases) {
@@ -224,6 +226,7 @@ func alloyDBMoreExtArgs(version string) []string {
 	sort.Strings(cs)
 	args := []string{"ALLOYDB_EXT_SOURCES=" + strings.Join(src, " "), "ALLOYDB_EXT_CAPS=" + strings.Join(cs, " "),
 		"ALLOYDB_EXT_TRUSTED=" + alloyDBExtTrusted(), "ALLOYDB_EXT_HOOK=" + base64.StdEncoding.EncodeToString([]byte(alloyDBExtHook))}
+	args = append(args, alloyDBInsightsExplainArgs(version)...)
 	return append(args, alloyDBContrib14Args(version)...)
 }
 
@@ -240,7 +243,8 @@ func sortedReleaseNames(m map[string]ExtRelease) []string {
 // checked against its hash, built with make -j and installed; hypopg's
 // 1.3.2 SQL replaces 1.4.5's, and its ExecutorEnd hook clears its
 // EXPLAIN flag after the hooks before it rather than before them, so
-// auto_explain, which query insights has log every plan (#2261), can still
+// Query insights' auto_explain (alloydb_insights_explain, which logs every
+// plan, #2261) can still
 // name a hypothetical index in an EXPLAIN's plan (upstream clears it first,
 // and auto_explain's lookup of the index then fails); anon's SQL and data are its own target's;
 // decoderbufs' control file is removed (a plugin, not an extension); on
@@ -248,7 +252,8 @@ func sortedReleaseNames(m map[string]ExtRelease) []string {
 // (alloyDBContrib14Run). A
 // cap sets the control file's default_version and removes each script
 // whose target version is past it; trusted sets "trusted = true". The
-// hook is compiled from ALLOYDB_EXT_HOOK. The build tools and sources are
+// hook is compiled from ALLOYDB_EXT_HOOK, and Query insights' library
+// from ALLOYDB_INSIGHTS_EXPLAIN (alloyDBInsightsExplainRun). The build tools and sources are
 // removed after; FreeTDS (tds_fdw) and protobuf-c (decoderbufs) stay.
 const alloyDBMoreExtRun = `ARG ALLOYDB_EXT_SOURCES
 ARG ALLOYDB_EXT_CAPS
@@ -256,6 +261,7 @@ ARG ALLOYDB_EXT_TRUSTED
 ARG ALLOYDB_EXT_HOOK
 ARG ALLOYDB_CONTRIB15=
 ARG ALLOYDB_CONTRIB14_H=
+ARG ALLOYDB_INSIGHTS_EXPLAIN
 RUN set -eux; \
     apk add --no-cache freetds protobuf-c; \
     apk add --no-cache --virtual .alloydb-ext2311-build build-base openssl-dev krb5-dev zlib-dev readline-dev lz4-dev zstd-dev libxml2-dev libxslt-dev icu-dev linux-headers flex bison perl freetds-dev protobuf-c-dev pkgconf; \
@@ -290,7 +296,7 @@ RUN set -eux; \
     mkdir /tmp/alloydb_extensions; echo "$ALLOYDB_EXT_HOOK" | base64 -d > /tmp/alloydb_extensions/alloydb_extensions.c; \
     printf 'MODULES = alloydb_extensions\nPG_CONFIG = pg_config\nPGXS := $(shell $(PG_CONFIG) --pgxs)\ninclude $(PGXS)\n' > /tmp/alloydb_extensions/Makefile; \
     make -C /tmp/alloydb_extensions with_llvm=no install; \
-    cd /; for s in $ALLOYDB_EXT_SOURCES; do rm -rf "/tmp/${s%%=*}"; done; rm -rf /tmp/alloydb_extensions; \
+` + alloyDBInsightsExplainRun + `    cd /; for s in $ALLOYDB_EXT_SOURCES; do rm -rf "/tmp/${s%%=*}"; done; rm -rf /tmp/alloydb_extensions; \
     apk del --no-network .alloydb-ext2311-build
 `
 

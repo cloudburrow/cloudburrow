@@ -351,3 +351,54 @@ func TestUltraFastCacheMachinesAndStorageReads2261(t *testing.T) {
 		t.Errorf("an empty io.stat = %d, %v", n, ok)
 	}
 }
+
+// TestTelemetryArgsUseTheInsightsExplain2311: with the extensions image's
+// alloydb_insights_explain preloaded, auto_explain is not added and the
+// fixed settings are alloydb_insights_explain's, so the instance's own
+// auto_explain.* flags (earlier on the command line) stay (#2311 round 5).
+func TestTelemetryArgsUseTheInsightsExplain2311(t *testing.T) {
+	args := TelemetryArgs([]string{"postgres", "-c", "auto_explain.log_format=text", "-c",
+		"shared_preload_libraries=auto_explain,alloydb_extensions,alloydb_insights_explain"})
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-c shared_preload_libraries=auto_explain,alloydb_extensions,alloydb_insights_explain,pg_stat_statements -c") {
+		t.Fatalf("args = %v", args)
+	}
+	for _, want := range []string{"alloydb_insights_explain.log_format=json", "alloydb_insights_explain.log_analyze=on",
+		"alloydb_insights_explain.log_buffers=on", "alloydb_insights_explain.log_timing=on", "alloydb_insights_explain.log_nested_statements=off"} {
+		if !strings.Contains(joined, "-c "+want) {
+			t.Errorf("args lack %s: %v", want, args)
+		}
+	}
+	if strings.Count(joined, "auto_explain.") != 1 || !strings.Contains(joined, "-c auto_explain.log_format=text") {
+		t.Errorf("args change the user's auto_explain settings: %v", args)
+	}
+}
+
+// TestObserveRecordUserAutoExplain2311: on a server with
+// alloydb_insights_explain, its "insights plan:" lines are the plan
+// samples and never shipped, and the user's auto_explain's "plan:" lines
+// are shipped to postgres.log as written, not sampled; on a server
+// without it, auto_explain's "plan:" lines are the samples (#2311 round 5).
+func TestObserveRecordUserAutoExplain2311(t *testing.T) {
+	recs, _ := splitCSVRecords([]byte(testCSVLog))
+	insights := append([]string{}, recs[0]...)
+	insights[csvMessage] = strings.Replace(insights[csvMessage], "ms  plan:", "ms  insights plan:", 1)
+	user := append([]string{}, recs[0]...)
+	user[csvMessage] = "duration: 0.019 ms  plan:\nQuery Text: select count(*) from t where id < 50\nAggregate  (cost=1.00..1.01 rows=1 width=8)"
+
+	st := testState(defaultInsights())
+	st.explain = insightsExplain
+	if _, shipped := st.observeRecord(insights, "alloydbadmin"); shipped || len(st.plans) != 1 {
+		t.Fatalf("insights plan: shipped %v, plans %+v", shipped, st.plans)
+	}
+	l, shipped := st.observeRecord(user, "alloydbadmin")
+	if !shipped || !strings.Contains(l.Text, "plan:\nQuery Text: select count(*)") || len(st.plans) != 1 {
+		t.Fatalf("the user's plan: shipped %v %q, plans %d", shipped, l.Text, len(st.plans))
+	}
+
+	old := testState(defaultInsights())
+	old.explain = "auto_explain"
+	if _, shipped := old.observeRecord(recs[0], "alloydbadmin"); shipped || len(old.plans) != 1 {
+		t.Fatalf("auto_explain's plan without the insights library: shipped %v, plans %+v", shipped, old.plans)
+	}
+}

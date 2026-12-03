@@ -15,7 +15,11 @@ package alloydb
 //     in the statement's text, docs.cloud.google.com/alloydb/docs/
 //     using-query-insights#adding-tags-to-sql-queries) and in aggregate;
 //   - auto_explain, logging every top-level execution's plan with EXPLAIN
-//     (ANALYZE, BUFFERS) (#2261): its rows (retrieved or affected), shared
+//     (ANALYZE, BUFFERS) (#2261), as the extensions image's copy of it,
+//     alloydb_insights_explain (#2311 round 5, insightsExplain), whose
+//     settings and "insights plan:" lines are apart from the user's own
+//     auto_explain (alloydb.enable_auto_explain and the auto_explain.*
+//     flags), or auto_explain itself on a server without that image: its rows (retrieved or affected), shared
 //     blocks hit and read, and IO read and write time (the track_io_timing
 //     flag on, as PostgreSQL counts it), with its query_id, user, database,
 //     client address and tags, the per-execution figures of the
@@ -28,7 +32,8 @@ package alloydb
 //     sample measures to within that second.
 //
 // The collector's own statements are not logged (its connections set
-// log_min_duration_statement and auto_explain.log_min_duration to -1),
+// log_min_duration_statement and both auto_explains' log_min_duration to
+// -1),
 // and the lines of CloudBurrow's management role are left out, as
 // Google's pages leave out AlloyDB's own.
 
@@ -92,12 +97,20 @@ var LatencyBuckets = struct {
 	Growth, Scale float64
 }{64, 1.4, 1}
 
+// insightsExplain is the extensions image's copy of auto_explain that
+// Query insights' plans come from (components.AlloyDBInsightsExplain):
+// its settings are insightsExplain.*, and its log line "duration: ...
+// ms  insights plan:".
+const insightsExplain = "alloydb_insights_explain"
+
 // TelemetryArgs are the postgres arguments that have a server write the
 // log the collector reads, appended to args (a server's command line,
 // whose last setting of a name wins): its shared_preload_libraries keep
-// what args preload and add auto_explain. auto_explain.log_min_duration
-// and sample_rate are left to the collector, which sets them with ALTER
-// SYSTEM (an argument would override that).
+// what args preload and add pg_stat_statements, and auto_explain unless
+// they preload insightsExplain, whose settings are then the ones set
+// here, so the instance's own auto_explain.* flags stay the user's (#2311
+// round 5). log_min_duration and sample_rate are left to the collector,
+// which sets them with ALTER SYSTEM (an argument would override that).
 func TelemetryArgs(args []string) []string {
 	preload := []string{"pg_stat_statements"}
 	for i := 0; i+1 < len(args); i++ {
@@ -113,7 +126,13 @@ func TelemetryArgs(args []string) []string {
 			}
 		}
 	}
-	for _, need := range []string{"pg_stat_statements", "auto_explain"} {
+	explain := "auto_explain"
+	for _, l := range preload {
+		if l == insightsExplain {
+			explain = insightsExplain
+		}
+	}
+	for _, need := range []string{"pg_stat_statements", explain} {
 		have := false
 		for _, l := range preload {
 			have = have || l == need
@@ -131,8 +150,8 @@ func TelemetryArgs(args []string) []string {
 		"logging_collector=on", "log_destination=csvlog", "log_directory=" + telemetryLogDir,
 		"log_filename=" + telemetryLogFile, "log_rotation_age=1min", "log_rotation_size=0", "log_truncate_on_rotation=on",
 		"log_timezone=UTC", "log_min_duration_statement=0", "compute_query_id=on",
-		"auto_explain.log_format=json", "auto_explain.log_analyze=on", "auto_explain.log_buffers=on",
-		"auto_explain.log_timing=on", "auto_explain.log_nested_statements=off",
+		explain + ".log_format=json", explain + ".log_analyze=on", explain + ".log_buffers=on",
+		explain + ".log_timing=on", explain + ".log_nested_statements=off",
 	} {
 		out = append(out, "-c", kv)
 	}
@@ -423,7 +442,12 @@ type telemetryState struct {
 	planCount int
 	plans     []PlanSample
 	rate      float64 // auto_explain.sample_rate set (1), or -2 before
-	logsRead  bool
+	// explain is the library the plans come from, once tunePlans has
+	// found it: insightsExplain, whose "insights plan:" lines are the
+	// samples (the user's auto_explain's "plan:" lines then go to
+	// Cloud Logging), or auto_explain, whose "plan:" lines are.
+	explain  string
+	logsRead bool
 	// audits are the pgAudit records read and not yet handed to the audit
 	// sink; auditBytes and auditEntries the records' bytes and entries
 	// processed, and auditBacklog the bytes of the log not read yet at the
@@ -576,6 +600,7 @@ func (s *Server) telemetryConn(ctx context.Context, server string) (*pgx.Conn, e
 	cfg.RuntimeParams["log_min_duration_statement"] = "-1"
 	cfg.RuntimeParams["log_statement"] = "none"
 	cfg.RuntimeParams["auto_explain.log_min_duration"] = "-1"
+	cfg.RuntimeParams[insightsExplain+".log_min_duration"] = "-1"
 	// Nor audited by pgAudit (#2278): its reads of the log would be.
 	cfg.RuntimeParams["pgaudit.log"] = "none"
 	return pgx.ConnectConfig(ctx, cfg)
@@ -597,8 +622,10 @@ func (s *Server) collect(st *telemetryState) {
 			return
 		}
 		conn = c
+		explain := explainLibrary(ctx, c)
 		st.mu.Lock()
 		st.conn = c
+		st.explain = explain
 		st.mu.Unlock()
 	}
 	fail := func(err error) {
@@ -960,7 +987,7 @@ var csvNames = []string{"log_time", "user_name", "database_name", "process_id", 
 	"detail", "hint", "internal_query", "internal_query_pos", "context", "query", "query_pos", "location", "application_name",
 	"backend_type", "leader_pid", "query_id"}
 
-var durationRE = regexp.MustCompile(`(?s)^duration: ([0-9.]+) ms  (statement|execute [^:]*|bind [^:]*|parse [^:]*|plan):\s?(.*)$`)
+var durationRE = regexp.MustCompile(`(?s)^duration: ([0-9.]+) ms  (statement|execute [^:]*|bind [^:]*|parse [^:]*|plan|insights plan):\s?(.*)$`)
 
 // severityOf is Cloud Logging's severity of a PostgreSQL message level.
 // Google lists INFO, NOTICE, WARNING, ERROR and ALERT for postgres.log
@@ -1049,6 +1076,15 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 		if own {
 			kind = "own"
 		}
+		if kind == "plan" && st.explain == insightsExplain {
+			// The user's auto_explain (alloydb.enable_auto_explain or a
+			// member's LOAD), logging by the instance's auto_explain.*
+			// flags: postgres.log has its lines as the server writes them.
+			kind = "user plan"
+		}
+		if kind == "insights" {
+			kind = "plan"
+		}
 		switch kind {
 		case "bind":
 			st.pending[session] += ms
@@ -1060,7 +1096,7 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 			st.observePlanStats(rec[csvDatabase], rec[csvUser], client, queryID, m[3])
 			st.observePlan(at, rec[csvDatabase], rec[csvUser], client, queryID, ms, m[3])
 		}
-		ship = kind != "plan" && kind != "own" && userLogsDuration(st.instance.Flags, ms)
+		ship = kind == "user plan" || kind != "plan" && kind != "own" && userLogsDuration(st.instance.Flags, ms)
 	}
 	if !ship {
 		return LogLine{}, false
@@ -1298,22 +1334,61 @@ func planLimit(q *alloydbpb.Instance_QueryInsightsInstanceConfig) int {
 	return int(q.GetQueryPlansPerMinute())
 }
 
-// tunePlans has auto_explain log every top-level execution's plan
-// (sample_rate 1, #2261): each execution's rows, shared blocks and IO
-// time are in its plan, and the Query plan samples are the first
-// query_plans_per_minute of them a minute (observePlan). The setting is
-// kept in the server's postgresql.auto.conf, on its volume; a new server
-// is a new telemetryState, which sets it again.
+// explainLibrary is the library the server's plans come from:
+// insightsExplain where the server has it loaded (the extensions image,
+// TelemetryArgs), else auto_explain.
+func explainLibrary(ctx context.Context, c *pgx.Conn) string {
+	var n int
+	if err := c.QueryRow(ctx, "SELECT count(*) FROM pg_settings WHERE name = $1", insightsExplain+".sample_rate").Scan(&n); err == nil && n > 0 {
+		return insightsExplain
+	}
+	return "auto_explain"
+}
+
+// staleExplainSettings are the settings an older CloudBurrow's tunePlans
+// left in a server's postgresql.auto.conf when Query insights' plans came
+// from auto_explain itself: the user's auto_explain would log by them.
+var staleExplainSettings = []string{"auto_explain.log_min_duration", "auto_explain.sample_rate"}
+
+// tunePlans has the server's explain library (explainLibrary) log every
+// top-level execution's plan (sample_rate 1, #2261): each execution's
+// rows, shared blocks and IO time are in its plan, and the Query plan
+// samples are the first query_plans_per_minute of them a minute
+// (observePlan). The setting is kept in the server's postgresql.auto.conf,
+// on its volume; a new server is a new telemetryState, which sets it
+// again. With insightsExplain, the auto_explain settings an older
+// CloudBurrow kept there are reset, so the user's auto_explain logs by
+// the instance's flags alone (#2311 round 5).
 func (s *Server) tunePlans(ctx context.Context, c *pgx.Conn, st *telemetryState) {
 	st.mu.Lock()
 	set := st.rate == 1
+	explain := st.explain
 	st.mu.Unlock()
 	if set {
 		return
 	}
-	_, err := c.Exec(ctx, "ALTER SYSTEM SET auto_explain.log_min_duration = 0")
+	if explain == "" {
+		explain = explainLibrary(ctx, c)
+	}
+	_, err := c.Exec(ctx, "ALTER SYSTEM SET "+explain+".log_min_duration = 0")
 	if err == nil {
-		_, err = c.Exec(ctx, "ALTER SYSTEM SET auto_explain.sample_rate = 1")
+		_, err = c.Exec(ctx, "ALTER SYSTEM SET "+explain+".sample_rate = 1")
+	}
+	if err == nil && explain == insightsExplain {
+		// Best effort: Query insights' own settings do not wait on it.
+		var stale []string
+		rows, rerr := c.Query(ctx, "SELECT DISTINCT name FROM pg_file_settings WHERE name = ANY($1) AND sourcefile LIKE '%/postgresql.auto.conf'", staleExplainSettings)
+		if rerr == nil {
+			stale, rerr = pgx.CollectRows(rows, pgx.RowTo[string])
+		}
+		for _, name := range stale {
+			if rerr == nil {
+				_, rerr = c.Exec(ctx, "ALTER SYSTEM RESET "+name)
+			}
+		}
+		if rerr != nil {
+			s.logf("AlloyDB: resetting %s's old auto_explain settings: %v", st.instance.Name, rerr)
+		}
 	}
 	if err == nil {
 		_, err = c.Exec(ctx, "SELECT /* "+insightsMarker+" */ pg_reload_conf()")
@@ -1324,6 +1399,7 @@ func (s *Server) tunePlans(ctx context.Context, c *pgx.Conn, st *telemetryState)
 	}
 	st.mu.Lock()
 	st.rate = 1
+	st.explain = explain
 	st.mu.Unlock()
 }
 
