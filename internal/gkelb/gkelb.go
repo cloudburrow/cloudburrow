@@ -92,6 +92,9 @@ type Cluster struct {
 	// Version is the control plane's version (1.MINOR.PATCH-gke.N),
 	// which chooses a mixed-protocol Service's load balancer.
 	Version string
+	// DualStack is a dual-stack cluster's (ipAllocationPolicy.stackType
+	// IPV4_IPV6, #2426): its Services may ask for IPv6.
+	DualStack bool
 }
 
 // Node is one node: its instance's name and zone.
@@ -127,6 +130,69 @@ type Service struct {
 	// cluster's region its address is taken from, the cluster's own when
 	// "".
 	Subnet string
+	// Families are spec.ipFamilies (IPv4, IPv6), in order; IPv4 alone
+	// when empty (#2426).
+	Families []string
+}
+
+// IPv4 is whether the Service has the IPv4 family.
+func (s Service) IPv4() bool {
+	if len(s.Families) == 0 {
+		return true
+	}
+	for _, f := range s.Families {
+		if strings.EqualFold(f, "IPv4") {
+			return true
+		}
+	}
+	return false
+}
+
+// IPv6 is whether the Service has the IPv6 family.
+func (s Service) IPv6() bool {
+	for _, f := range s.Families {
+		if strings.EqualFold(f, "IPv6") {
+			return true
+		}
+	}
+	return false
+}
+
+// IPv6 health check probe ranges (load-balancing/docs/health-check-concepts,
+// read 2026-12-03): a backend service based regional external
+// passthrough Network Load Balancer's, and an internal passthrough one's.
+const (
+	ExternalIPv6HealthCheckRange = "2600:1901:8001::/48"
+	InternalIPv6HealthCheckRange = "2600:2d00:1:b029::/64"
+)
+
+// ipv6Err is why s, which asks for IPv6, gets no IPv6 load balancer on
+// c, nil when it gets one: GKE serves IPv6 LoadBalancer Services on a
+// dual-stack cluster with GKE subsetting's internal load balancer and the
+// backend service based external one, whose controllers make the -ipv6
+// resources (kubernetes-engine/docs/concepts/firewall-rules, read
+// 2026-12-03: the -ipv6 rules exist "when one of the following is
+// enabled: GKE subsetting ... Backend service-based regional external
+// passthrough Network Load Balancer"); a mixed-protocol one needs the
+// L3_DEFAULT rules of MixedProtocolVersion, as the two-rule IPv4 form
+// is IPv4 only (ingress-gce's HoldExternalIPv4).
+func ipv6Err(c Cluster, s Service, m Mode) error {
+	if !s.IPv6() {
+		return nil
+	}
+	if !c.DualStack {
+		return errors.New("the Service asks for IPv6, and the cluster is not dual-stack (ipAllocationPolicy.stackType IPV4_IPV6)")
+	}
+	switch m {
+	case ModeILBLegacy:
+		return errors.New("an IPv6 internal Service needs GKE subsetting (networkConfig.enableL4ilbSubsetting)")
+	case ModeNetLBTargetPool:
+		return errors.New("an IPv6 external Service needs a backend service based load balancer: set cloud.google.com/l4-rbs: \"enabled\" or loadBalancerClass networking.gke.io/l4-regional-external")
+	}
+	if s.Mixed() && !VersionAtLeast(c.Version, MixedProtocolVersion) {
+		return fmt.Errorf("mixed-protocol IPv6 Services need GKE %s or later", MixedProtocolVersion)
+	}
+	return nil
 }
 
 // Key is the Service's namespace/name.
@@ -240,10 +306,18 @@ func ForwardingRulesOf(c Cluster, s Service) []string {
 	switch ModeOf(c, s) {
 	case ModeILBSubsetting, ModeNetLBRBS:
 		n := NewL4Namer(c.KubeSystemUID)
-		if SplitMixed(c, s) {
-			return []string{region + n.ForwardingRule(s.Namespace, s.Name, "TCP"), region + n.ForwardingRule(s.Namespace, s.Name, "UDP")}
+		var out []string
+		if s.IPv4() {
+			if SplitMixed(c, s) {
+				out = append(out, region+n.ForwardingRule(s.Namespace, s.Name, "TCP"), region+n.ForwardingRule(s.Namespace, s.Name, "UDP"))
+			} else {
+				out = append(out, region+n.ForwardingRule(s.Namespace, s.Name, s.Protocol()))
+			}
 		}
-		return []string{region + n.ForwardingRule(s.Namespace, s.Name, s.Protocol())}
+		if s.IPv6() {
+			out = append(out, region+n.IPv6ForwardingRule(s.Namespace, s.Name, s.Protocol()))
+		}
+		return out
 	}
 	return []string{region + LegacyName(s.UID)}
 }
@@ -258,7 +332,7 @@ func ForwardingRulesOf(c Cluster, s Service) []string {
 // 1.36.2-gke.1498000" (kubernetes-engine/docs/how-to/mixed-protocol-lb)
 // with one L3_DEFAULT rule.
 func SplitMixed(c Cluster, s Service) bool {
-	return s.Mixed() && ModeOf(c, s) == ModeNetLBRBS && !VersionAtLeast(c.Version, MixedProtocolVersion) &&
+	return s.Mixed() && s.IPv4() && ModeOf(c, s) == ModeNetLBRBS && !VersionAtLeast(c.Version, MixedProtocolVersion) &&
 		VersionAtLeast(c.Version, MixedProtocolExternalVersion)
 }
 
@@ -301,8 +375,12 @@ var Finalizers = []string{"gke.networking.io/l4-ilb-v2", "gke.networking.io/l4-n
 // Result is what Sync did for a Service.
 type Result struct {
 	// IP is the load balancer's address, Rule its forwarding rule's
-	// relative name (a split mixed-protocol Service's TCP one).
+	// relative name (a split mixed-protocol Service's TCP one): the
+	// first family's.
 	IP, Rule string
+	// IPs are its addresses, one for each of the Service's families in
+	// their order (an IPv6 one without its /96).
+	IPs []string
 	// Rules are its forwarding rules' relative names.
 	Rules []string
 	// Mode is its load balancer.
@@ -454,8 +532,12 @@ type plan struct {
 	rules    []res
 	rule     func(ip string) []res
 	firewall func(ip string) []res
-	// annotations are its resource annotations but the forwarding rules'.
-	annotations map[string]string
+	// rule6 and firewall6 are an IPv6 Service's IPv6 forwarding rule
+	// and firewall rules (#2426), nil for a load balancer without.
+	rule6, firewall6 func(ip string) []res
+	// annotations are its resource annotations but the forwarding rules';
+	// annotations4 the IPv4 firewall rules', annotations6 the IPv6 ones'.
+	annotations, annotations4, annotations6 map[string]string
 }
 
 func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string)) (Result, error) {
@@ -475,7 +557,11 @@ func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string
 			return out, err
 		}
 	}
+	if err := ipv6Err(c, s, m); err != nil {
+		return out, err
+	}
 	pl := buildPlan(c, nodes, s, m, proto)
+	v4 := s.IPv4() || pl.rule6 == nil
 	for _, g := range pl.groups {
 		keep(g.rel)
 		if err := r.ensureGroup(g); err != nil {
@@ -494,37 +580,80 @@ func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string
 	} else if err := r.ensureSimple(pl.backend); err != nil {
 		return out, err
 	}
-	if SplitMixed(c, s) {
-		ip, err := r.ensureSplit(c, s, pl, keep)
-		if err != nil {
-			return out, err
-		}
-		out.IP = ip
-	} else {
-		x := pl.rule("")[0]
-		keep(x.rel)
-		fr, err := r.ensureRule(x)
-		if err != nil {
-			return out, err
-		}
-		out.IP = strings.TrimSuffix(fmt.Sprint(fr["IPAddress"]), "/96")
-	}
-	rules := pl.rule(out.IP)
-	out.Rule = rules[0].rel
 	if pl.annotations != nil {
 		out.Annotations = map[string]string{}
 		for k, v := range pl.annotations {
 			out.Annotations[k] = v
 		}
 	}
-	for _, x := range rules {
-		out.Rules = append(out.Rules, x.rel)
-		if out.Annotations != nil {
-			key := map[string]string{"TCP": "tcp", "UDP": "udp", "L3_DEFAULT": "l3"}[fmt.Sprint(x.body["IPProtocol"])]
-			out.Annotations["service.kubernetes.io/"+key+"-forwarding-rule"] = last(x.rel)
+	addRules := func(rules []res, suffix string) {
+		for _, x := range rules {
+			out.Rules = append(out.Rules, x.rel)
+			if out.Annotations != nil {
+				key := map[string]string{"TCP": "tcp", "UDP": "udp", "L3_DEFAULT": "l3"}[fmt.Sprint(x.body["IPProtocol"])]
+				out.Annotations["service.kubernetes.io/"+key+"-forwarding-rule"+suffix] = last(x.rel)
+			}
 		}
 	}
-	for _, f := range pl.firewall(out.IP) {
+	var ip4, ip6 string
+	if v4 {
+		if SplitMixed(c, s) {
+			ip, err := r.ensureSplit(c, s, pl, keep)
+			if err != nil {
+				return out, err
+			}
+			ip4 = ip
+		} else {
+			x := pl.rule("")[0]
+			keep(x.rel)
+			fr, err := r.ensureRule(x)
+			if err != nil {
+				return out, err
+			}
+			ip4 = strings.TrimSuffix(fmt.Sprint(fr["IPAddress"]), "/96")
+		}
+		addRules(pl.rule(ip4), "")
+		for k, v := range pl.annotations4 {
+			out.Annotations[k] = v
+		}
+	}
+	if s.IPv6() && pl.rule6 != nil {
+		// The IPv6 rule takes an ephemeral /96 of the subnet's IPv6
+		// range, which its firewall rules name.
+		x := pl.rule6("")[0]
+		keep(x.rel)
+		fr, err := r.ensureRule(x)
+		if err != nil {
+			return out, err
+		}
+		ip6 = strings.TrimSuffix(fmt.Sprint(fr["IPAddress"]), "/96")
+		addRules(pl.rule6(ip6), "-ipv6")
+		for k, v := range pl.annotations6 {
+			out.Annotations[k] = v
+		}
+	}
+	// The addresses in the Service's family order.
+	for _, f := range s.Families {
+		switch {
+		case strings.EqualFold(f, "IPv4") && ip4 != "":
+			out.IPs = append(out.IPs, ip4)
+		case strings.EqualFold(f, "IPv6") && ip6 != "":
+			out.IPs = append(out.IPs, ip6)
+		}
+	}
+	if len(out.IPs) == 0 {
+		out.IPs = []string{ip4}
+	}
+	out.IP = out.IPs[0]
+	out.Rule = out.Rules[0]
+	var fws []res
+	if v4 {
+		fws = pl.firewall(ip4)
+	}
+	if ip6 != "" {
+		fws = append(fws, pl.firewall6(ip6)...)
+	}
+	for _, f := range fws {
 		keep(f.rel)
 		if err := r.ensureSimple(f); err != nil {
 			return out, err
@@ -612,9 +741,22 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 	}
 	sort.Ints(nums)
 	portRange := itoa(nums[0]) + "-" + itoa(nums[len(nums)-1])
-	sources := s.SourceRanges
+	// loadBalancerSourceRanges by family: each family's rule takes its
+	// own, everything ("0.0.0.0/0", "::/0") without
+	// (kubernetes-engine/docs/concepts/firewall-rules, read 2026-12-03).
+	var sources, sources6 []string
+	for _, r := range s.SourceRanges {
+		if strings.Contains(r, ":") {
+			sources6 = append(sources6, r)
+		} else {
+			sources = append(sources, r)
+		}
+	}
 	if len(sources) == 0 {
 		sources = []string{"0.0.0.0/0"}
+	}
+	if len(sources6) == 0 {
+		sources6 = []string{"::/0"}
 	}
 	zones := map[string][]string{}
 	for _, n := range nodes {
@@ -787,12 +929,81 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 			}
 			return out
 		}
-		pl.annotations = map[string]string{"service.kubernetes.io/backend-service": name, "service.kubernetes.io/healthcheck": hcName,
-			"service.kubernetes.io/firewall-rule": name, "service.kubernetes.io/firewall-rule-for-hc": n.HealthCheckFirewall(s.Namespace, s.Name, shared)}
+		pl.annotations = map[string]string{"service.kubernetes.io/backend-service": name, "service.kubernetes.io/healthcheck": hcName}
+		pl.annotations4 = map[string]string{"service.kubernetes.io/firewall-rule": name,
+			"service.kubernetes.io/firewall-rule-for-hc": n.HealthCheckFirewall(s.Namespace, s.Name, shared)}
+		pl.annotations6 = map[string]string{"service.kubernetes.io/firewall-rule-ipv6": n.IPv6Firewall(s.Namespace, s.Name),
+			"service.kubernetes.io/firewall-rule-for-hc-ipv6": n.IPv6HealthCheckFirewall(s.Namespace, s.Name, shared)}
 		if m == ModeNetLBRBS {
-			// The NetLB sets its deny rule's annotation; the ILB does not
-			// (pkg/l4/resources/l4netlb.go and l4.go, read 2026-12-03).
-			pl.annotations["service.kubernetes.io/firewall-rule-deny"] = n.FirewallDeny(s.Namespace, s.Name)
+			// The NetLB sets its deny rules' annotations; the ILB does
+			// not (pkg/l4/resources/l4netlb.go and l4.go, read
+			// 2026-12-03).
+			pl.annotations4["service.kubernetes.io/firewall-rule-deny"] = n.FirewallDeny(s.Namespace, s.Name)
+			pl.annotations6["service.kubernetes.io/firewall-rule-deny-ipv6"] = n.IPv6FirewallDeny(s.Namespace, s.Name)
+		}
+		// The IPv6 forwarding rule (#2426): the Service's protocol and
+		// ports, ipVersion IPV6, on an ephemeral /96 of the subnet's
+		// IPv6 range (internal for the ILB, external for the NetLB), as
+		// ingress-gce's forwarding_rules_ipv6.go makes it
+		// (kubernetes/ingress-gce pkg/l4/forwardingrules, read
+		// 2026-12-03); an IPv6 loadBalancerIP is its address.
+		pl.rule6 = func(ip string) []res {
+			frName := n.IPv6ForwardingRule(s.Namespace, s.Name, proto)
+			fr := map[string]any{"name": frName, "description": desc, "IPProtocol": proto, "loadBalancingScheme": scheme,
+				"backendService": pl.backend.rel, "networkTier": "PREMIUM", "ipVersion": "IPV6", "subnetwork": frSub}
+			if m == ModeILBSubsetting {
+				fr["network"] = c.Network
+				if s.GlobalAccess {
+					fr["allowGlobalAccess"] = true
+				}
+			}
+			switch {
+			case proto == "L3_DEFAULT":
+				fr["allPorts"] = true
+			case len(ports) <= 5:
+				fr["ports"] = anys(ports)
+			case m == ModeILBSubsetting:
+				fr["allPorts"] = true
+			default:
+				fr["portRange"] = portRange
+			}
+			if strings.Contains(s.IP, ":") {
+				fr["IPAddress"] = s.IP
+			}
+			return []res{{rel: region + "/forwardingRules/" + frName, kind: "forwardingRule", body: fr}}
+		}
+		pl.firewall6 = func(ip string) []res {
+			fdesc := description(map[string]string{"networking.gke.io/service-name": s.Key(), "networking.gke.io/service-ip": ip,
+				"networking.gke.io/api-version": "ga"})
+			// The rules' target is the address's /96
+			// (kubernetes-engine/docs/concepts/firewall-rules: "LoadBalancer
+			// virtual IP address/96 range").
+			dst := []any{ip + "/96"}
+			hcRanges := []any{ExternalIPv6HealthCheckRange}
+			switch {
+			case shared:
+				// One rule for both load balancers' shared health checks
+				// (UNVERIFIED, 2026-12-03: Google lists no IPv6 health
+				// check rule; this takes both probe ranges).
+				hcRanges = []any{ExternalIPv6HealthCheckRange, InternalIPv6HealthCheckRange}
+			case m == ModeILBSubsetting:
+				hcRanges = []any{InternalIPv6HealthCheckRange}
+			}
+			hb := map[string]any{"description": hcDesc, "priority": float64(999), "sourceRanges": hcRanges,
+				"allowed": allowed("tcp", []string{itoa(hcPort)})}
+			if !shared {
+				hb["destinationRanges"] = dst
+			} else {
+				hb["description"] = description(map[string]string{"networking.gke.io/api-version": "ga",
+					"networking.gke.io/resource-description": "This resource is shared by all L4 Services using ExternalTrafficPolicy: Cluster."})
+			}
+			return []res{
+				fw(n.IPv6Firewall(s.Namespace, s.Name), map[string]any{"description": fdesc, "priority": float64(999), "sourceRanges": anys(sources6),
+					"destinationRanges": dst, "allowed": svcAllowed()}),
+				fw(n.IPv6FirewallDeny(s.Namespace, s.Name), map[string]any{"description": fdesc, "priority": float64(1000),
+					"sourceRanges": []any{"::/0"}, "destinationRanges": dst, "denied": []any{map[string]any{"IPProtocol": "all"}}}),
+				fw(n.IPv6HealthCheckFirewall(s.Namespace, s.Name, shared), hb),
+			}
 		}
 		pl.firewall = func(ip string) []res {
 			fdesc := description(map[string]string{"networking.gke.io/service-name": s.Key(), "networking.gke.io/service-ip": ip,

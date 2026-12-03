@@ -203,3 +203,32 @@ func LegacyInstanceGroup(clusterID string) string { return "k8s-ig--" + clusterI
 
 // itoa is strconv.Itoa.
 func itoa(i int) string { return strconv.Itoa(i) }
+
+// The IPv6 resources' names (#2426): ingress-gce's L4 namer adds -ipv6
+// to the IPv4 resource's name, cut to keep the whole within 63
+// (pkg/utils/namer/l4_namer.go's L4IPv6ForwardingRule, L4IPv6Firewall
+// and L4IPv6HealthCheckFirewall); the deny rule is the allow rule's name
+// with -deny-ipv6 (kubernetes-engine/docs/concepts/firewall-rules, read
+// 2026-12-03: k8s2-[cluster-id]-[namespace]-[service-name]-[suffixhash]-ipv6
+// and ...-deny-ipv6).
+
+// IPv6ForwardingRule is the IPv6 forwarding rule's name for protocol.
+func (n L4Namer) IPv6ForwardingRule(namespace, name, protocol string) string {
+	return suffixed(n.ForwardingRule(namespace, name, protocol), "-ipv6")
+}
+
+// IPv6Firewall is the IPv6 allow rule's name.
+func (n L4Namer) IPv6Firewall(namespace, name string) string {
+	return suffixed(n.Backend(namespace, name), "-ipv6")
+}
+
+// IPv6FirewallDeny is the IPv6 deny rule's name.
+func (n L4Namer) IPv6FirewallDeny(namespace, name string) string {
+	return n.firewallV21(namespace, name, "deny-ipv6")
+}
+
+// IPv6HealthCheckFirewall is the health check's IPv6 firewall rule's
+// name.
+func (n L4Namer) IPv6HealthCheckFirewall(namespace, name string, shared bool) string {
+	return suffixed(n.HealthCheckFirewall(namespace, name, shared), "-ipv6")
+}

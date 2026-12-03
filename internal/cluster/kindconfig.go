@@ -127,6 +127,10 @@ func WriteConfigPods(dir string, mappings []PortMapping, podSubnet string) (stri
 	return WriteConfigOptions(dir, ConfigOptions{Mappings: mappings, PodSubnet: podSubnet})
 }
 
+// DualStackServiceSubnet is a dual-stack kind cluster's Service ranges:
+// kind's own defaults, IPv4 first.
+const DualStackServiceSubnet = "10.96.0.0/16,fd00:10:96::/112"
+
 // ConfigOptions are a kind configuration's settings.
 type ConfigOptions struct {
 	Mappings []PortMapping
@@ -164,6 +168,11 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 	var networking string
 	if podSubnet != "" {
 		networking += "  podSubnet: \"" + podSubnet + "\"\n"
+		if v4, v6, ok := strings.Cut(podSubnet, ","); ok && strings.Contains(v6, ":") && !strings.Contains(v4, ":") {
+			// An IPv4 and an IPv6 pod range: a dual-stack cluster
+			// (#2426), its Services' ranges kind's own two.
+			networking += "  ipFamily: dual\n  serviceSubnet: \"" + DualStackServiceSubnet + "\"\n"
+		}
 	}
 	if apiPort != 0 {
 		networking += fmt.Sprintf("  apiServerAddress: \"127.0.0.1\"\n  apiServerPort: %d\n", apiPort)

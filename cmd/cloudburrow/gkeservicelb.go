@@ -49,19 +49,44 @@ type gkeLBRoutes struct {
 	// byCluster are each cluster's rules: each forwarding rule's TCP and
 	// UDP ports and each one's node port.
 	byCluster map[string]map[string]ruleRoute
-	// underlay is each node's address on Docker's network.
-	underlay map[string]string
+	// underlay is each node's address on Docker's network; underlay6
+	// its IPv6 address there, which a dual-stack cluster's IPv6 rules
+	// reach its node ports on (#2426), looked up when first wanted.
+	underlay, underlay6 map[string]string
 	// opaque are the nodes where a client's address could not be kept
 	// (gkeNodeSourceScript's exit 3), logged once each.
 	opaque map[string]bool
 }
 
 // ruleRoute is one forwarding rule's ports: each TCP and UDP port's node
-// port.
-type ruleRoute struct{ tcp, udp map[int]int }
+// port; v6 an IPv6 rule's, whose connections reach the node's IPv6
+// address (#2426).
+type ruleRoute struct {
+	tcp, udp map[int]int
+	v6       bool
+}
 
 func newGKELBRoutes() *gkeLBRoutes {
-	return &gkeLBRoutes{byCluster: map[string]map[string]ruleRoute{}, underlay: map[string]string{}, opaque: map[string]bool{}}
+	return &gkeLBRoutes{byCluster: map[string]map[string]ruleRoute{}, underlay: map[string]string{}, underlay6: map[string]string{},
+		opaque: map[string]bool{}}
+}
+
+// gkeNodeIPv6 is node's IPv6 address on Docker's network: a dual-stack
+// cluster's node takes one on kind's network, which kube-proxy serves
+// the IPv6 node ports on.
+var gkeNodeIPv6 = func(node string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.GlobalIPv6Address}} {{end}}", node).Output()
+	if err != nil {
+		return "", err
+	}
+	for _, f := range strings.Fields(string(out)) {
+		if a, err := netip.ParseAddr(f); err == nil && a.Is6() {
+			return a.String(), nil
+		}
+	}
+	return "", fmt.Errorf("node %s has no IPv6 address", node)
 }
 
 func (r *gkeLBRoutes) rule(rule string) (ruleRoute, bool) {
@@ -113,6 +138,16 @@ func (r *gkeLBRoutes) target(node, rule string, port int, udp bool) (string, int
 		return ip, port, nil
 	}
 	m, _ := r.rule(rule)
+	if m.v6 {
+		ip = r.underlay6[node]
+		if ip == "" {
+			a, err := gkeNodeIPv6(node)
+			if err != nil {
+				return "", 0, err
+			}
+			ip, r.underlay6[node] = a, a
+		}
+	}
 	np := m.tcp[port]
 	if udp {
 		np = m.udp[port]
@@ -132,8 +167,8 @@ func (r *gkeLBRoutes) target(node, rule string, port int, udp bool) (string, int
 const gkeNodeSourceMark = 0x23650000
 
 // gkeNodeSourceScript connects (TCP, or a connected UDP socket for
-// "udp") inside a node to ARGV[1]:ARGV[2], the node's address and a node
-// port, from ARGV[3]:ARGV[4] when ARGV[3] is not "" (IP_TRANSPARENT and
+// "udp") inside a node to ARGV[1]:ARGV[2], the node's address (IPv4, or
+// IPv6 for an IPv6 rule, #2426) and a node port, from ARGV[3]:ARGV[4] when ARGV[3] is not "" (IP_TRANSPARENT and
 // SO_MARK, so the pods see the client's address as kube-proxy passes it
 // on, #2365 round 5), and answers "+" once connected: a node that does
 // not take the connection is an error of the dial, and the load balancer
@@ -141,12 +176,13 @@ const gkeNodeSourceMark = 0x23650000
 // TCP is carried as bytes, UDP as frames (a 2-byte big-endian length and
 // the datagram), as udpRelayScript's.
 const gkeNodeSourceScript = `use Socket; use IO::Select; binmode STDIN; binmode STDOUT; $|=1;
-my ($proto,$ip,$port,$sip,$sport)=@ARGV; my $udp=$proto eq "udp";
-socket(my $s,PF_INET,$udp?SOCK_DGRAM:SOCK_STREAM,0) or exit 1;
+my ($proto,$ip,$port,$sip,$sport)=@ARGV; my $udp=$proto eq "udp"; my $v6=$ip=~/:/;
+socket(my $s,$v6?Socket::PF_INET6():PF_INET,$udp?SOCK_DGRAM:SOCK_STREAM,0) or exit 1;
 if(defined $sip && $sip ne ""){
  setsockopt($s,0,19,pack("i",1)) or exit 3; setsockopt($s,SOL_SOCKET,36,pack("i",0x23650000)) or exit 3;
  bind($s,sockaddr_in($sport,inet_aton($sip))) or bind($s,sockaddr_in(0,inet_aton($sip))) or exit 3;}
-$SIG{ALRM}=sub{exit 1}; alarm 8; connect($s,sockaddr_in($port,inet_aton($ip))) or exit 1; alarm 0;
+$SIG{ALRM}=sub{exit 1}; alarm 8;
+connect($s,$v6?Socket::pack_sockaddr_in6($port,Socket::inet_pton(Socket::AF_INET6(),$ip)):sockaddr_in($port,inet_aton($ip))) or exit 1; alarm 0;
 syswrite(STDOUT,"+"); my $sel=IO::Select->new(\*STDIN,$s);
 if($udp){while(my @r=$sel->can_read){for my $h(@r){
  if($h==$s){my $d; defined(recv($s,$d,65535,0)) or next; syswrite(STDOUT,pack("n",length $d).$d);}
@@ -460,6 +496,7 @@ func lbServiceOf(k k8sService) gkelb.Service {
 		ClientIP:            k.Spec.SessionAffinity == "ClientIP",
 		GlobalAccess:        a["networking.gke.io/internal-load-balancer-allow-global-access"] == "true",
 		Subnet:              a["networking.gke.io/internal-load-balancer-subnet"],
+		Families:            k.Spec.IPFamilies,
 	}
 	if c := k.Spec.LoadBalancerClass; c != nil {
 		s.Internal = *c == gkeClassInternal
@@ -513,17 +550,22 @@ func finalizersPatch(k k8sService, add string) (string, bool) {
 // statusPatch is the status that shows the load balancer's address: Proxy
 // for 127.0.0.1, an external load balancer's ephemeral address on this
 // machine, which the nodes must not take as their own.
-func statusPatch(k k8sService, ip string) (string, bool) {
-	mode := "VIP"
-	if ip == "127.0.0.1" {
-		mode = "Proxy"
-	}
+func statusPatch(k k8sService, ips ...string) (string, bool) {
 	in := k.Status.LoadBalancer.Ingress
-	if len(in) == 1 && in[0].IP == ip && in[0].IPMode == mode {
+	same := len(in) == len(ips)
+	var want []any
+	for i, ip := range ips {
+		mode := "VIP"
+		if ip == "127.0.0.1" {
+			mode = "Proxy"
+		}
+		same = same && in[i].IP == ip && in[i].IPMode == mode
+		want = append(want, map[string]any{"ip": ip, "ipMode": mode})
+	}
+	if same {
 		return "", false
 	}
-	b, _ := json.Marshal(map[string]any{"status": map[string]any{"loadBalancer": map[string]any{
-		"ingress": []any{map[string]any{"ip": ip, "ipMode": mode}}}}})
+	b, _ := json.Marshal(map[string]any{"status": map[string]any{"loadBalancer": map[string]any{"ingress": want}}})
 	return string(b), true
 }
 
@@ -607,7 +649,8 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		return
 	}
 	c := gkelb.Cluster{Project: nn.Project, Region: nn.Region, ClusterID: nn.ClusterID, KubeSystemUID: uid,
-		Network: nn.Network, Subnetwork: nn.Subnetwork, NodeTag: nn.NodeTag, Subsetting: nn.L4Subsetting, Version: nn.MasterVersion}
+		Network: nn.Network, Subnetwork: nn.Subnetwork, NodeTag: nn.NodeTag, Subsetting: nn.L4Subsetting, Version: nn.MasterVersion,
+		DualStack: nn.IPv6Range != ""}
 	var nodes []gkelb.Node
 	for _, st := range states {
 		if st.Cluster == nn.Cluster {
@@ -653,7 +696,9 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		// A split mixed-protocol Service's TCP and UDP rules take the
 		// same ports (each its protocol's).
 		for _, rel := range gkelb.ForwardingRulesOf(c, s) {
-			rules[rel] = m
+			r := m
+			r.v6 = strings.HasSuffix(rel, "-ipv6")
+			rules[rel] = r
 		}
 		// The first Event of a Service this loop sees: the service
 		// controller's EnsuringLoadBalancer, or ingress-gce's L4
@@ -692,7 +737,7 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 			}
 		}
 		l.event(ctx, nn, k, "ensured", ensuredEvent(res.Mode, k))
-		if p, ok := statusPatch(k, res.IP); ok {
+		if p, ok := statusPatch(k, res.IPs...); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, true, p); err != nil {
 				l.logf(nn.Cluster+"/"+key, "cannot set the status: %v", err)
 			}
