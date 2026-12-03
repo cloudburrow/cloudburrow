@@ -248,6 +248,7 @@
 # #2365 round 2 (2026-12-02, a Mac, the VM image loaded): TestGKEAutomaticFirewallRulesAndLogging2365 93 s, TestGcloudContainerPrivateClusterFirewallRules2365 47 s, TestTerraformContainerPrivateCluster2365 67 s, TestGKEPrivateClusterThroughTheBrowser2365 40 s; each carries about 2.5 times that. Re-time them from the first run.
 # #2365 round 3 (2026-12-02, a Mac, the VM image loaded): TestGKEPrivateControlPlaneOnTheVPC2365 133 s, TestGKEAutopilotPrivateServiceConnectOnTheVPC2365 43 s, TestGKEDualStackIPv6AllRule2365 34 s, TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365 70 s, TestTerraformContainerAuthorizedNetworks2365 78 s, TestGKEAuthorizedNetworksThroughTheBrowser2365 43 s; each carries about 2.5 times that. Re-time them from the first run.
 # #2365 round 4 (2026-12-02, a Mac, the VM image loaded): TestGKELoadBalancerServices2365 88 s, TestGcloudContainerLoadBalancerService2365 45 s, TestTerraformContainerLoadBalancerService2365 80 s, TestGKELoadBalancerServiceThroughTheBrowser2365 49 s; each carries about 2.5 times that. Re-time them from the first run.
+# #2365 round 5 (2026-12-02, a Mac, the VM image loaded): TestGKELoadBalancerClientsUDPAndMixed2365 111 s, TestGKEInternalServiceFromAnotherCluster2365 46 s, TestGcloudContainerMixedProtocolService2365 52 s, TestTerraformContainerMixedProtocolService2365 88 s, TestGKELoadBalancerServiceThroughTheBrowser2365 (with its mixed Service) 58 s; each carries about 2.5 times that. Re-time them from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
@@ -1249,6 +1250,10 @@ gke	c	TestTerraformContainerAsset2395	150
 gke	c	TestGKELoadBalancerServices2365	220
 gke	c	TestGcloudContainerLoadBalancerService2365	115
 gke	c	TestTerraformContainerLoadBalancerService2365	200
+gke	c	TestGKELoadBalancerClientsUDPAndMixed2365	280
+gke	c	TestGKEInternalServiceFromAnotherCluster2365	115
+gke	c	TestGcloudContainerMixedProtocolService2365	130
+gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerClusterAndNodePool	125
 gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	174
@@ -1871,7 +1876,7 @@ served	b	TestComputeRegionalDisksThroughTheBrowser	79
 served	b	TestFilestoreMultishareThroughThePage	29
 served	b	TestFilestoreThroughThePage	40
 served	b	TestGKEAuthorizedNetworksThroughTheBrowser2365	110
-served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	120
+served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedBlueGreenThroughTheBrowser	110
 served	b	TestGKEServedClusterThroughTheBrowser	122

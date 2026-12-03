@@ -119,6 +119,9 @@ type NodeNetwork struct {
 	// (kubernetes-engine/docs/concepts/service-load-balancer, read
 	// 2026-12-02).
 	L4Subsetting bool
+	// MasterVersion is the control plane's version, which chooses the
+	// form of a mixed-protocol Service's load balancer (#2365, round 5).
+	MasterVersion string
 }
 
 // subsettingByDefault is whether a control plane of version v has GKE
@@ -168,7 +171,8 @@ func (s *Server) NodeNetworks() []NodeNetwork {
 			PodRange: c.GetClusterIpv4Cidr(), NodeTag: nodeTag(c), Pools: map[string]PoolNetwork{},
 			FirewallPrefix: firewallPrefix(c), MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(),
 			IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock(), Region: regionOf(c.GetLocation()), ClusterID: c.GetId(),
-			L4Subsetting: c.GetNetworkConfig().GetEnableL4IlbSubsetting() || subsettingByDefault(c.GetCurrentMasterVersion())}
+			L4Subsetting:  c.GetNetworkConfig().GetEnableL4IlbSubsetting() || subsettingByDefault(c.GetCurrentMasterVersion()),
+			MasterVersion: c.GetCurrentMasterVersion()}
 		nodeRange := ""
 		if s.opts.Networks != nil {
 			if l, ok := s.opts.Networks().(SubnetLister); ok {

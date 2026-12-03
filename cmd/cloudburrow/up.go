@@ -2252,6 +2252,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return ""
 		}
 		computeSvc.relayAt = func() string { return hostComp.InCluster("compute-relay") }
+		computeSvc.nodeRelayAt = func() string { return hostComp.HostAddr("compute-relay") }
 		computeSvc.opsAgentHosts = func() (string, string) {
 			return hostComp.InCluster("logging"), hostComp.InCluster("monitoring")
 		}

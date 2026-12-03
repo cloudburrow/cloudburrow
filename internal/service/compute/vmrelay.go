@@ -123,8 +123,14 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 		if err != nil {
 			continue
 		}
+		if o["_lb"] != true {
+			for _, p := range rulePorts(rule) {
+				add(netip.AddrPortFrom(ip, uint16(p)), kind == "udp")
+			}
+			continue
+		}
 		for _, p := range s.lbRulePortsLocked(k, rule) {
-			add(netip.AddrPortFrom(ip, uint16(p)), kind == "udp")
+			add(netip.AddrPortFrom(ip, uint16(p.port)), p.udp)
 		}
 	}
 	if g := s.opts.Gateways; g != nil {
@@ -293,6 +299,7 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 			break
 		}
 	}
+	var self vmNet
 	if inst == nil {
 		// An on-premises network's query to an inbound forwarding entry
 		// point, through a Cloud VPN tunnel's endpoint (#2383, round 2,
@@ -300,15 +307,27 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 		if sp, ok := s.speakerByTokenLocked(h.Token); ok && sp.Tunnel != "" && sp.IP == h.Src.Addr().String() {
 			return s.relayVPNEntryPointLocked(sp, h)
 		}
-	}
-	if inst == nil || str(inst, "status") != stRunning {
-		s.mu.Unlock()
-		return netip.AddrPort{}, nil, errors.New("the guest token is no running instance's")
-	}
-	self, ok := vmNetOf(str(inst, "selfLink"), inst)
-	if !ok || self.ip != h.Src.Addr().String() {
-		s.mu.Unlock()
-		return netip.AddrPort{}, nil, fmt.Errorf("the source %s is not the instance's internal IP", h.Src.Addr())
+		// A Kubernetes Engine node's relay (gkenoderelay.go), for the
+		// node or one of its pods.
+		var err error
+		if inst, self, err = s.gkeNodeRelayIdentityLocked(h.Token, h.Src.Addr()); err != nil {
+			s.mu.Unlock()
+			if errors.Is(err, errNoToken) {
+				return netip.AddrPort{}, nil, errors.New("the guest token is no running instance's")
+			}
+			return netip.AddrPort{}, nil, err
+		}
+	} else {
+		if str(inst, "status") != stRunning {
+			s.mu.Unlock()
+			return netip.AddrPort{}, nil, errors.New("the guest token is no running instance's")
+		}
+		var ok bool
+		self, ok = vmNetOf(str(inst, "selfLink"), inst)
+		if !ok || self.ip != h.Src.Addr().String() {
+			s.mu.Unlock()
+			return netip.AddrPort{}, nil, fmt.Errorf("the source %s is not the instance's internal IP", h.Src.Addr())
+		}
 	}
 	reach := map[string]bool{self.network: true}
 	for _, n := range s.peeredNetworksLocked(self.network) {
@@ -347,11 +366,11 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 			}
 			continue
 		}
-		if !s.ruleReachableLocked(o, reach) || (s.ruleKindLocked(o) == "udp") != h.UDP {
+		if !s.ruleReachableLocked(o, reach) {
 			continue
 		}
 		for _, p := range s.lbRulePortsLocked(rk, target) {
-			if p == int(h.Dst.Port()) {
+			if p.port == int(h.Dst.Port()) && p.udp == h.UDP {
 				rule, src = rk, h.Src
 			}
 		}
@@ -396,7 +415,10 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 		return netip.AddrPort{}, nil, errors.New("nothing the instance reaches is at " + h.Dst.Addr().String() + ":" +
 			strconv.Itoa(int(h.Dst.Port())) + "/" + h.Proto())
 	}
-	if nics := sliceOf(inst["networkInterfaces"]); len(nics) > 0 && !h.Dst.Addr().IsPrivate() && !inRanges(h.Dst.Addr(), PrivateRanges) {
+	// A Kubernetes Engine node reaches the internet as its own traffic
+	// does here (gkenodes.go: under its egress rules, whatever its
+	// access configs), so only a VM needs an external IP or Cloud NAT.
+	if nics := sliceOf(inst["networkInterfaces"]); len(nics) > 0 && !isGKENodeObj(inst) && !h.Dst.Addr().IsPrivate() && !inRanges(h.Dst.Addr(), PrivateRanges) {
 		nic, _ := nics[0].(map[string]any)
 		if len(sliceOf(nic["accessConfigs"])) == 0 && !s.natInternetLocked(inst) {
 			s.mu.Unlock()
@@ -445,9 +467,9 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	p := s.lb
 	p.mu.Lock()
 	var inj *vmrelay.Listener
-	if rl := p.listeners[rule]; rl != nil && rl.kind != "udp" {
+	if rl := p.listeners[rule]; rl != nil {
 		for _, l := range rl.ls {
-			if l.rulePort == int(h.Dst.Port()) {
+			if l.rulePort == int(h.Dst.Port()) && l.inj != nil {
 				inj = l.inj
 			}
 		}

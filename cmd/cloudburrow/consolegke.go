@@ -428,7 +428,7 @@ func gkeServices(kubeconfig, cluster, own string) gkeObjects {
 			// A load balancer's endpoint is its address and the
 			// Service's ports, as Google's list shows it; until the
 			// address is there the Service is still being created.
-			if gkeInternalService(m) {
+			if gkeInternalService(m) || str(spec, "loadBalancerClass") == gkeClassInternal {
 				typ = "Internal load balancer"
 			}
 			endpoint = gkeLoadBalancerEndpoint(item)
@@ -444,7 +444,8 @@ func gkeServices(kubeconfig, cluster, own string) gkeObjects {
 }
 
 // gkeInternalService is whether a Service's metadata asks GKE for an
-// internal load balancer.
+// internal load balancer (its spec's loadBalancerClass
+// networking.gke.io/l4-regional-internal does too, #2365 round 5).
 func gkeInternalService(m map[string]any) bool {
 	a := nested(m, "annotations")
 	return strings.EqualFold(str(a, "networking.gke.io/load-balancer-type"), "Internal") ||

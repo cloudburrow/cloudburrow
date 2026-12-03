@@ -342,6 +342,9 @@ type Server struct {
 	onPremSites  func() []OnPremSite
 	ikeStates    map[string]IKEState
 	endpointDial func(ctx context.Context, tunnel, source, addr string) (net.Conn, error)
+	// nodeRelayAt is the relay's address as Kubernetes Engine nodes
+	// reach it (UseNodeRelayAddress, gkenoderelay.go).
+	nodeRelayAt func() string
 	// fwDenied is when each denied relayed 5-tuple was last logged
 	// (relayfirewall.go).
 	fwDenied map[string]time.Time

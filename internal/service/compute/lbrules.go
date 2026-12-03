@@ -22,8 +22,10 @@ import (
 // both live in the one forwardingRules collection.
 //
 // Here a rule's address is CloudBurrow's networking model's: an external
-// rule's ephemeral IPAddress is 127.0.0.1, as a VM's external IP is (a
-// reserved address keeps its own); an internal rule's is chosen in its
+// proxy rule's ephemeral IPAddress is 127.0.0.1, as a VM's external IP is
+// (a reserved address keeps its own); a regional external passthrough
+// rule's is an address of its own from the regional external pool
+// (203.0.113.0/24, #2365 round 5); an internal rule's is chosen in its
 // subnetwork. Each port of the rule is listened on at 127.0.0.1, on a port
 // this machine chooses, named in cloudburrowAddress (the first port) and
 // cloudburrowAddresses (every port, PORT=HOST:PORT), as an instance's SSH
@@ -488,6 +490,22 @@ func (s *Server) ruleAddressLocked(x lbCtx, b, o obj, internal bool, ports []int
 	if !internal && str(o, "ipVersion") == "IPV6" {
 		// An ephemeral global IPv6 address, as a reserved one is chosen.
 		a, err := s.freeGlobalV6Locked(x.rel)
+		if err != nil {
+			return err
+		}
+		o["IPAddress"] = a
+		return nil
+	}
+	if !internal && x.region != "" && str(o, "loadBalancingScheme") == "EXTERNAL" &&
+		(str(o, "backendService") != "" || strings.Contains(str(o, "target"), "/targetPools/") || strings.Contains(str(o, "target"), "/targetInstances/")) {
+		// A passthrough Network Load Balancer's ephemeral address (#2365,
+		// round 5): an address of its own, as Google gives each rule one
+		// from its pool, so the firewall rules naming one rule's address
+		// (destinationRanges) admit its clients only. This machine still
+		// reaches the rule at its listeners (cloudburrowAddresses); VMs
+		// and Kubernetes Engine nodes reach it at this address through
+		// their relays.
+		a, err := s.freeExternalLocked(regionalPool)
 		if err != nil {
 			return err
 		}

@@ -45,6 +45,7 @@ import (
 	"net/http"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -88,6 +89,9 @@ type Cluster struct {
 	NodeTag string
 	// Subsetting is GKE subsetting for internal Services.
 	Subsetting bool
+	// Version is the control plane's version (1.MINOR.PATCH-gke.N),
+	// which chooses a mixed-protocol Service's load balancer.
+	Version string
 }
 
 // Node is one node: its instance's name and zone.
@@ -141,12 +145,85 @@ func ModeOf(c Cluster, s Service) Mode {
 	return ModeNetLBTargetPool
 }
 
-// Protocol is the Service's protocol: its ports' one, TCP when unset.
-func (s Service) Protocol() string {
-	if len(s.Ports) == 0 || s.Ports[0].Protocol == "" {
+// portProto is a port's protocol, TCP when unset.
+func portProto(p Port) string {
+	if p.Protocol == "" {
 		return "TCP"
 	}
-	return strings.ToUpper(s.Ports[0].Protocol)
+	return strings.ToUpper(p.Protocol)
+}
+
+// Protocol is the Service's protocol: its ports' one, TCP when unset,
+// L3_DEFAULT for a Service of both TCP and UDP ports (Mixed).
+func (s Service) Protocol() string {
+	if s.Mixed() {
+		return "L3_DEFAULT"
+	}
+	if len(s.Ports) == 0 {
+		return "TCP"
+	}
+	return portProto(s.Ports[0])
+}
+
+// Mixed is whether the Service has both TCP and UDP ports (a
+// mixed-protocol Service).
+func (s Service) Mixed() bool {
+	seen := map[string]bool{}
+	for _, p := range s.Ports {
+		seen[portProto(p)] = true
+	}
+	return seen["TCP"] && seen["UDP"]
+}
+
+// MixedProtocolVersion is the first version whose mixed-protocol Services
+// get one L3_DEFAULT forwarding rule ("Mixed-protocol load balancing is
+// generally available from GKE version 1.36.2-gke.1498000 and later",
+// kubernetes-engine/docs/how-to/mixed-protocol-lb, read 2026-12-02);
+// MixedProtocolExternalVersion the first whose external IPv4 ones get
+// two (TCP and UDP).
+const (
+	MixedProtocolVersion         = "1.36.2-gke.1498000"
+	MixedProtocolExternalVersion = "1.34.1-gke.2190000"
+)
+
+// VersionAtLeast is whether GKE version v (1.MINOR.PATCH-gke.N) is min or
+// later; false for a version it cannot read.
+func VersionAtLeast(v, min string) bool {
+	a, ok1 := versionParts(v)
+	b, ok2 := versionParts(min)
+	if !ok1 || !ok2 {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return true
+}
+
+func versionParts(v string) ([4]int, bool) {
+	var out [4]int
+	base, gke, _ := strings.Cut(v, "-gke.")
+	p := strings.Split(base, ".")
+	if len(p) != 3 {
+		return out, false
+	}
+	for i, x := range p {
+		n, err := strconv.Atoi(x)
+		if err != nil {
+			return out, false
+		}
+		out[i] = n
+	}
+	if gke != "" {
+		n, err := strconv.Atoi(gke)
+		if err != nil {
+			return out, false
+		}
+		out[3] = n
+	}
+	return out, true
 }
 
 // ForwardingRuleOf is the relative name of the forwarding rule s gets on
@@ -158,6 +235,30 @@ func ForwardingRuleOf(c Cluster, s Service) string {
 		return region + NewL4Namer(c.KubeSystemUID).ForwardingRule(s.Namespace, s.Name, s.Protocol())
 	}
 	return region + LegacyName(s.UID)
+}
+
+// mixedErr is why s, a mixed-protocol Service, gets no load balancer on
+// c, nil when it gets one (an L3_DEFAULT forwarding rule): GKE serves
+// mixed protocols with GKE subsetting's internal load balancer and the
+// backend service based external one only
+// (kubernetes-engine/docs/how-to/mixed-protocol-lb, read 2026-12-02).
+func mixedErr(c Cluster, s Service, m Mode) error {
+	switch m {
+	case ModeILBLegacy:
+		return errors.New("a mixed-protocol internal Service needs GKE subsetting (networkConfig.enableL4ilbSubsetting)")
+	case ModeNetLBTargetPool:
+		return errors.New("a mixed-protocol external Service needs a backend service based load balancer: set cloud.google.com/l4-rbs: \"enabled\" or loadBalancerClass networking.gke.io/l4-regional-external")
+	}
+	if VersionAtLeast(c.Version, MixedProtocolVersion) {
+		return nil
+	}
+	if m == ModeNetLBRBS && VersionAtLeast(c.Version, MixedProtocolExternalVersion) {
+		// Two forwarding rules (TCP and UDP) on one address: not built
+		// (docs/gaps.md).
+		return fmt.Errorf("a mixed-protocol external Service on %s (two forwarding rules, before %s) is not served by CloudBurrow; upgrade the cluster to %s or later",
+			c.Version, MixedProtocolVersion, MixedProtocolVersion)
+	}
+	return fmt.Errorf("mixed-protocol Services need GKE %s or later (external IPv4 ones %s)", MixedProtocolVersion, MixedProtocolExternalVersion)
 }
 
 // Finalizer is the finalizer GKE's controller for mode puts on a Service
@@ -315,12 +416,14 @@ func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string
 	}
 	proto := s.Protocol()
 	for _, p := range s.Ports {
-		if pr := strings.ToUpper(p.Protocol); pr != "" && pr != proto {
-			return out, errors.New("a Service of both TCP and UDP ports (mixed protocols) is not served by CloudBurrow's GKE load balancer controller")
+		if pr := portProto(p); pr != "TCP" && pr != "UDP" {
+			return out, fmt.Errorf("protocol %s is not served by GKE's L4 load balancers", pr)
 		}
 	}
-	if proto != "TCP" && proto != "UDP" {
-		return out, fmt.Errorf("protocol %s is not served by GKE's L4 load balancers", proto)
+	if s.Mixed() {
+		if err := mixedErr(c, s, m); err != nil {
+			return out, err
+		}
 	}
 	pl := buildPlan(c, nodes, s, m, proto)
 	for _, g := range pl.groups {
@@ -408,6 +511,24 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 		}
 		return []any{map[string]any{"IPProtocol": strings.ToLower(pr), "ports": l}}
 	}
+	// The Service's ports by protocol: a mixed-protocol Service's rule
+	// allows each protocol's own ports.
+	svcAllowed := func() []any {
+		if !s.Mixed() {
+			return allowed(proto, ports)
+		}
+		var out []any
+		for _, pr := range []string{"TCP", "UDP"} {
+			var ps []string
+			for _, x := range s.Ports {
+				if portProto(x) == pr {
+					ps = append(ps, itoa(x.Port))
+				}
+			}
+			out = append(out, allowed(pr, ps)...)
+		}
+		return out
+	}
 	anys := func(l []string) []any {
 		out := make([]any, len(l))
 		for i, x := range l {
@@ -456,7 +577,15 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 		for _, g := range pl.groups {
 			backends = append(backends, map[string]any{"group": g.rel, "balancingMode": "CONNECTION"})
 		}
-		bs := map[string]any{"name": name, "description": desc, "protocol": proto, "loadBalancingScheme": scheme,
+		bsProto := proto
+		if proto == "L3_DEFAULT" {
+			// "L3_DEFAULT forwarding rules can only reference a backend
+			// service with protocol UNSPECIFIED"
+			// (load-balancing/docs/internal/setting-up-ilb-multiple-protocols,
+			// read 2026-12-02).
+			bsProto = "UNSPECIFIED"
+		}
+		bs := map[string]any{"name": name, "description": desc, "protocol": bsProto, "loadBalancingScheme": scheme,
 			"healthChecks": []any{pl.hc.rel}, "sessionAffinity": affinity, "backends": backends}
 		if m == ModeILBSubsetting {
 			bs["network"] = c.Network
@@ -471,11 +600,17 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 				fr["allowGlobalAccess"] = true
 			}
 		}
-		if len(ports) <= 5 {
-			fr["ports"] = anys(ports)
-		} else if m == ModeILBSubsetting {
+		switch {
+		case proto == "L3_DEFAULT":
+			// An L3 forwarding rule takes every port ("forward all
+			// traffic that arrive on the load balancer's virtual IP",
+			// kubernetes-engine/docs/how-to/mixed-protocol-lb).
 			fr["allPorts"] = true
-		} else {
+		case len(ports) <= 5:
+			fr["ports"] = anys(ports)
+		case m == ModeILBSubsetting:
+			fr["allPorts"] = true
+		default:
 			fr["portRange"] = portRange
 		}
 		if s.IP != "" {
@@ -487,7 +622,7 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 				"networking.gke.io/api-version": "ga"})
 			out := []res{
 				fw(name, map[string]any{"description": fdesc, "priority": float64(999), "sourceRanges": anys(sources),
-					"destinationRanges": []any{ip}, "allowed": allowed(proto, ports)}),
+					"destinationRanges": []any{ip}, "allowed": svcAllowed()}),
 				fw(n.FirewallDeny(s.Namespace, s.Name), map[string]any{"description": fdesc, "priority": float64(1000),
 					"sourceRanges": []any{"0.0.0.0/0"}, "destinationRanges": []any{ip}, "denied": []any{map[string]any{"IPProtocol": "all"}}}),
 			}

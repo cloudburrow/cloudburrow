@@ -361,6 +361,11 @@ func (s *Server) freeExternalLocked(pool *net.IPNet) (string, error) {
 		if strings.Contains(k, "/addresses/") {
 			used[str(a, "address")] = true
 		}
+		// A forwarding rule's ephemeral address (lbrules.go) is taken
+		// while the rule holds it.
+		if strings.Contains(k, "/forwardingRules/") {
+			used[str(a, "IPAddress")] = true
+		}
 	}
 	lo := ip4(pool.IP)
 	for v := lo + 1; v < lo+rangeSize(pool)-1; v++ {

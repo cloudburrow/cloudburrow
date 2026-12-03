@@ -18,7 +18,10 @@ import (
 // Service, made with kubectl, is on Gateways, Services & Ingress's
 // Services tab once the cluster is picked in its Cluster picker, as
 // Google's list shows it: Type External load balancer, its Endpoints the
-// load balancer's address and port.
+// load balancer's address (one of its own, round 5) and port. Round 5: a
+// mixed-protocol Service of GKE's internal class
+// (networking.gke.io/l4-regional-internal) shows as an Internal load
+// balancer at its address on the network.
 func TestGKELoadBalancerServiceThroughTheBrowser2365(t *testing.T) {
 	needService(t, "gkeclusters")
 	gkeAddr := endpoint(t, envGKE)
@@ -77,6 +80,30 @@ current-context: c
 		time.Sleep(2 * time.Second)
 	}
 
+	if !strings.HasPrefix(ip, "203.0.113.") {
+		t.Errorf("the external Service's address %s is not one of its own", ip)
+	}
+	mixed := filepath.Join(t.TempDir(), "mixed.yaml")
+	if err := os.WriteFile(mixed, []byte(`apiVersion: v1
+kind: Service
+metadata: {name: mixi, namespace: default}
+spec:
+  type: LoadBalancer
+  loadBalancerClass: networking.gke.io/l4-regional-internal
+  selector: {app: web}
+  ports: [{name: t, protocol: TCP, port: 53, targetPort: 8053}, {name: u, protocol: UDP, port: 53, targetPort: 8053}]
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gkeKubectl(t, kc, "apply", "--server-side", "-f", mixed)
+	mixIP := ""
+	for deadline := time.Now().Add(3 * time.Minute); mixIP == ""; time.Sleep(2 * time.Second) {
+		mixIP = gkeKubectl(t, kc, "get", "service", "mixi", "-n", "default", "-o", "jsonpath={.status.loadBalancer.ingress[0].ip}")
+		if mixIP == "" && time.Now().After(deadline) {
+			t.Fatalf("the mixed-protocol Service has no load balancer address: %s", gkeKubectl(t, kc, "get", "service", "mixi", "-o", "yaml"))
+		}
+	}
+
 	page := "/kubernetes/services?project=" + project + "&cluster=" + name
 	ready := `[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes("web") && r.textContent.includes("` + ip + `:80"))`
 	p := open(t)
@@ -87,11 +114,16 @@ current-context: c
 	if !strings.Contains(row, "External load balancer") || !strings.Contains(row, name) {
 		t.Errorf("the Service's row: %q", row)
 	}
+	p.waitFor(`[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes("` + mixIP + `:53"))`)
+	p.eval(`[...document.querySelectorAll("#view tbody tr")].find((r) => r.textContent.includes("`+mixIP+`:53")).textContent`, &row)
+	if !strings.Contains(row, "mixi") || !strings.Contains(row, "Internal load balancer") {
+		t.Errorf("the mixed-protocol Service's row: %q", row)
+	}
 	var picker string
 	p.eval(`[...document.querySelectorAll("#view select option")].map((o) => o.textContent).join(",")`, &picker)
 	if !strings.Contains(picker, name) {
 		t.Errorf("the Cluster picker's options: %q", picker)
 	}
 	auditScreens(t, []a11yPage{{"Services of a served cluster, a LoadBalancer Service", page, ready, ""}})
-	gkeKubectl(t, kc, "delete", "service", "web", "-n", "default", "--wait=true")
+	gkeKubectl(t, kc, "delete", "service", "web", "mixi", "-n", "default", "--wait=true")
 }

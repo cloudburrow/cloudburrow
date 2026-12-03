@@ -191,7 +191,19 @@ func (s *Server) udpDial(rule string, port int, src net.Addr) (DatagramConn, lbE
 			return nil, lbEndpoint{}, errNoHealthy
 		}
 		tried[ep.id] = true
-		c, err := s.udpTo(ctx, ep, port)
+		var c DatagramConn
+		var err error
+		if ep.kind == "gkenode" {
+			// A Kubernetes Engine node (#2365, round 5): its firewall
+			// decides the flow, and a denied one is tried on no other.
+			c, err = s.udpGKENode(ctx, ep, s.udpFlowOf(rule, ro, src, port), port)
+			if errors.Is(err, errGKENodeFirewall) {
+				s.lb.bal.done(ep)
+				return nil, lbEndpoint{}, err
+			}
+		} else {
+			c, err = s.udpTo(ctx, ep, port)
+		}
 		if err == nil {
 			return c, ep, nil
 		}
@@ -203,9 +215,7 @@ func (s *Server) udpDial(rule string, port int, src net.Addr) (DatagramConn, lbE
 // udpTo opens a datagram channel to an endpoint's port.
 func (s *Server) udpTo(ctx context.Context, ep lbEndpoint, port int) (DatagramConn, error) {
 	if ep.kind == "gkenode" {
-		// Not carried (docs/gaps.md, #2365): a node is reached through a
-		// stream into its container (gkelb.go), not by datagrams.
-		return nil, errors.New("UDP to a Kubernetes Engine node is not carried on this machine")
+		return nil, errors.New("a Kubernetes Engine node's flow needs its client (udpGKENode)")
 	}
 	if ep.kind == "vm" {
 		if !ep.running {
