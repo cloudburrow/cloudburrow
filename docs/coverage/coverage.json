@@ -17953,6 +17953,7 @@
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
+          "test/compat/gkelbfollowups2427_test.go:48 TestGKELoadBalancerFollowUps2427",
           "test/compat/gkeservicelb5_2365_test.go:446 TestGKEInternalServiceFromAnotherCluster2365",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
@@ -18037,6 +18038,7 @@
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
+          "test/compat/gkelbfollowups2427_test.go:48 TestGKELoadBalancerFollowUps2427",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
@@ -19995,6 +19997,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
+          "test/compat/gkelbfollowups2427_test.go:48 TestGKELoadBalancerFollowUps2427",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]

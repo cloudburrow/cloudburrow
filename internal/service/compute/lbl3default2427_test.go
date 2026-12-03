@@ -84,6 +84,8 @@ func TestL3DefaultRulePortsFromFirewall2427(t *testing.T) {
 		"allowed": []any{obj{"IPProtocol": "tcp", "ports": []any{"9002"}}}})
 	must("POST", "global/firewalls", obj{"name": "any", "network": "global/networks/default",
 		"allowed": []any{obj{"IPProtocol": "all"}}})
+	must("POST", "global/firewalls", obj{"name": "wide", "network": "global/networks/default",
+		"allowed": []any{obj{"IPProtocol": "tcp", "ports": []any{"1-65535"}}, obj{"IPProtocol": "udp", "ports": []any{"100-200"}}}})
 	must("POST", "global/firewalls", obj{"name": "mine", "network": "global/networks/default", "destinationRanges": []any{ip + "/32"},
 		"allowed": []any{obj{"IPProtocol": "udp", "ports": []any{"5000"}}}})
 	want := []string{"22", "3389", "5000", "53", "80", "8000", "8001", "8002"}

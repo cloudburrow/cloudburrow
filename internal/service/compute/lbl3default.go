@@ -21,7 +21,8 @@ import (
 // rule's project, of its network when it has one, whose
 // destinationRanges are none or hold the rule's address, lowest first, at
 // most maxRulePorts. A port only an allow rule of every port admits
-// ("all", or a protocol without ports) is not listened on
+// ("all", a protocol without ports, or a span wider than maxRulePorts)
+// is not listened on
 // (docs/gaps.md). This machine reaches them at the host addresses
 // RuleAddresses gives; the VMs and Kubernetes Engine nodes at the rule's
 // address, through their relays.
@@ -65,8 +66,15 @@ func (s *Server) l3DefaultPortsLocked(rel string, o obj) []rulePort {
 				continue
 			}
 			for _, p := range strs(m, "ports") {
+				// A span wider than a rule's listeners is taken as every
+				// port (GKE's node rules allow 1-65535, the default
+				// network's internal rule 0-65535), which is not listened
+				// on.
 				lo, hi, ok := portSpan(p)
-				for n := lo; ok && n <= hi && n <= lo+maxRulePorts; n++ {
+				if hi-lo >= maxRulePorts {
+					continue
+				}
+				for n := lo; ok && n <= hi; n++ {
 					into[n] = true
 				}
 			}

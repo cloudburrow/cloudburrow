@@ -144,7 +144,9 @@ func wants(k k8sService, internal bool) (bool, string) {
 // OnlyStatusAnnotationsChanged: every changed annotation is the NEG
 // status or a service.kubernetes.io one, which the controllers write.
 func onlyStatusAnnotationsChanged(a, b map[string]string) bool {
-	status := func(k string) bool { return k == "cloud.google.com/neg-status" || strings.HasPrefix(k, "service.kubernetes.io") }
+	status := func(k string) bool {
+		return k == "cloud.google.com/neg-status" || strings.HasPrefix(k, "service.kubernetes.io")
+	}
 	for k, v := range b {
 		if w, ok := a[k]; (!ok || w != v) && !status(k) {
 			return false
@@ -224,8 +226,9 @@ func netLBChange(old, cur k8sService) ([2]string, bool) {
 	case o.HealthCheckNodePort != n.HealthCheckNodePort:
 		return [2]string{"HealthCheckNodePort", strconv.Itoa(o.HealthCheckNodePort) + " -> " + strconv.Itoa(n.HealthCheckNodePort)}, true
 	case !reflect.DeepEqual(o.IPFamilies, n.IPFamilies):
-		// With the dual-stack flag (UNVERIFIED 2026-12-03 that GKE runs
-		// it on, docs/gaps.md).
+		// With the dual-stack flag (UNVERIFIED, re-read 2026-12-03 in
+		// ingress-gce's pkg/l4/controllers: that GKE runs it on,
+		// docs/gaps.md).
 		return [2]string{"IPFamilies", listString(o.IPFamilies) + " -> " + listString(n.IPFamilies)}, true
 	}
 	return [2]string{}, false
