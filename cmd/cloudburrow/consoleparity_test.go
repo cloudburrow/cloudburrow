@@ -734,7 +734,7 @@ var parityRows = []parityRow{
 		Tests: []string{"TestAlloyDBExtensionsListThroughThePage2311"}},
 	{Resource: "AlloyDB AI (google_ml_integration)", Service: "alloydb",
 		Methods:  []string{},
-		Provider: "alloydb", Offers: "AlloyDB Studio's editor runs the extension's SQL (CREATE EXTENSION google_ml_integration, google_ml.create_model, embedding, predict_row, the ai.* functions; auto embeddings, the cursor forms, ai.extract and ai.classify on a POSTGRES_18 cluster, which Create cluster offers, and optimized ai.if with ai.optimized_functions_view, #2286) as Google's console does (#2285), and an instance row's Edit sets the google_ml_integration.* flags through the database flags picker; its node/mlintegration/* series are Cloud Monitoring's",
+		Provider: "alloydb", Offers: "AlloyDB Studio's editor runs the extension's SQL (CREATE EXTENSION google_ml_integration, google_ml.create_model, embedding, predict_row, the ai.* functions; auto embeddings, the cursor forms, ai.extract and ai.classify on a POSTGRES_18 cluster, which Create cluster offers, and optimized ai.if with ai.optimized_functions_view, #2286) as Google's console does (#2285), and an instance row's Edit sets the google_ml_integration.* flags through the database flags picker; its node/mlintegration/* series are Cloud Monitoring's, an AlloyDB Omni cluster's Vertex AI calls through the model relay among them (#2290)",
 		Tests: []string{"TestAlloyDBStudioThroughThePage", "TestConsoleAlloyDBFlagsPicker2251"}},
 	{Resource: "AlloyDB vector search tooling", Service: "alloydb",
 		Methods:  []string{},

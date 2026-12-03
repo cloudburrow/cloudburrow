@@ -2002,6 +2002,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// AlloyDB AI's model gateway, for the servers' pods (#2285).
 			live[alloyDBMLService] = a
 		}
+		if a := alloyDBSvc.OmniRelayAddr(); a != "" {
+			live[alloyDBOmniRelayService] = a
+		}
 		if a := filestoreSvc.Addr(); a != "" {
 			live["filestore"] = a
 		}
@@ -2175,6 +2178,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// AlloyDB's servers call AlloyDB AI's model gateway (#2285).
 		if alloyDBSvc != nil {
 			published[alloyDBMLService] = true
+			// And AlloyDB Omni's ML agents reach its model relay (#2290).
+			published[alloyDBOmniRelayService] = true
 		}
 		// Pods reach Managed Service for Apache Kafka clusters at their
 		// bootstrap addresses, and Managed Kafka Connect's workers reach
@@ -2199,6 +2204,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		coord.Register(hostComp)
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }
+		}
+		if alloyDBSvc != nil {
+			alloyDBSvc.host = func() *clusterHost { return hostComp }
 		}
 		if runEnabled {
 			// A revision's and a task's output in Cloud Logging, as Google

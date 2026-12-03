@@ -548,7 +548,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # would take its fullest part to 480 s; 7 plan at most 400 s,
 # TestAlloyDBAdvancedQueryInsights2353 alone); sql stays at 16
 # (TestAlloyDBPoolerStatsUsersThroughThePage2386, 60 s: at most 473 s).
-COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
+COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -690,8 +690,12 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # deployed from Model Garden on the instance's cluster, whose pod installs
 # PyTorch's CPU build and timesfm and downloads the 925 MB checkpoint.
 # And the proxy models' periodic retraining (#2289): a 16-vCPU primary
-# resized to 32, retraining one model a minute, about 250 s.
-COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289)$'
+# resized to 32, retraining one model a minute, about 250 s. And the
+# AlloyDB Omni engine's model relay (#2290), with the official Go clients
+# standing in for Omni's ML agent (no test runs Omni) on the same local
+# models: a cluster, its primary, a few calls and their series, 228 s
+# measured 2026-12-02 on Docker Desktop arm64; alloydbai went from 3 parts to 4 with it.
+COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)$'
 # And bqforecast (#2293): BigQuery's AI.FORECAST, AI.DETECT_ANOMALIES and
 # AI.EVALUATE on the instance's own TimesFM 2.5, which the first call
 # starts on its cluster (PyTorch's CPU build, timesfm and the 925 MB
@@ -1434,7 +1438,7 @@ compat_shard() {
       # in localai), and Cloud Monitoring as SQL_MONITORING for the
       # node/mlintegration series.
       SERVICES=alloydb,monitoring
-      TEST_VARS+=,LOCALAI,EMBEDDINGS,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,SQL_MONITORING
+      TEST_VARS+=,LOCALAI,EMBEDDINGS,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,ALLOYDB_OMNI_RELAY,ALLOYDB_OMNI_KEYS,SQL_MONITORING
       UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
       COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
       COMPAT_TIMEOUT=30m ;;
