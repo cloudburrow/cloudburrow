@@ -119,7 +119,6 @@ func refusedValues(why string, ok ...string) fieldRule {
 
 const (
 	databaseCenterWhy = "Database Center is not served: no instance metadata is sent anywhere"
-	maintenanceWhy    = "no Google-managed maintenance is ever done here: an instance's server is the image's version, and it has no maintenance versions"
 )
 
 // instanceFields are DatabaseInstance's properties, as instances.insert,
@@ -160,8 +159,9 @@ var instanceFields = map[string]fieldRule{
 	// oomSessionCancelEnabled, activeQueryEnabled, indexAdvisorEnabled,
 	// flagRecommenderEnabled; read 2026-12-01), so Cloud SQL ignores it in
 	// a request, as here.
-	"geminiConfig":       output,
-	"maintenanceVersion": refused501(maintenanceWhy),
+	"geminiConfig": output,
+	// Self-service maintenance (#2416): maintenanceversions.go.
+	"maintenanceVersion": kept,
 	// A read pool's nodes (#1524): readpool.go.
 	"nodeCount": kept,
 	// A MySQL primary's DR replica (#1614): switchover.go.

@@ -331,6 +331,11 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 		flags = append(flags, components.SQLInstanceFlag{Name: "thread_cache_size", Value: "0"})
 	}
 	b := components.CloudSQLInstanceBackend(spec.ServerName(), spec.DatabaseVersion, true, spec.RootPassword, flags)
+	if img := components.CloudSQLMaintenanceImage(spec.DatabaseVersion, spec.MaintenanceVersion); img != "" {
+		// The instance's maintenance version (#2416): its release's image,
+		// until self-service maintenance moves it to a newer one.
+		b.Image = img
+	}
 	if spec.PGPooling() {
 		// Managed connection pooling (#2141): PgBouncer beside the
 		// server, on Google's 6432.

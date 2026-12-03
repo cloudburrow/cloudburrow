@@ -2285,6 +2285,7 @@ sql	c	TestCloudSQLPostgresOldVersionsAndRefusals	70
 sql	c	TestCloudSQLProjectBackups	5
 sql	c	TestCloudSQLReencrypt	27
 sql	c	TestCloudSQLRescheduleMaintenance	19
+sql	c	TestCloudSQLSelfServiceMaintenance2416	90
 sql	c	TestCloudSQLServerCertRotationDuringMaintenance	16
 sql	c	TestCloudSQLServerCertificates	27
 sql	c	TestCloudSQLStopAndStart	77

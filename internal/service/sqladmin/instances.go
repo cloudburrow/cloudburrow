@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
 )
 
@@ -129,6 +130,9 @@ type Spec struct {
 	// Maintenance is the maintenance event scheduled on the instance
 	// (#1524, maintenance.go), nil while none is.
 	Maintenance *Maintenance `json:"scheduledMaintenance,omitempty"`
+	// MaintenanceVersion is the instance's maintenance version (#2416,
+	// maintenanceversions.go): the release whose image its servers run.
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
 	// MSSQLEULA is who accepted Microsoft's SQL Server licence for a SQL
 	// Server instance, when and how (#1916, sqlserver.go): its server is
 	// given ACCEPT_EULA=Y only when it is set. SAPassword is its sa login's,
@@ -981,6 +985,15 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			return nil, err
 		}
 	}
+	// A new instance runs its version's newest release (#2416). Terraform's
+	// google_sql_database_instance says maintenance_version "can not be
+	// set during creation": another is refused.
+	spec.MaintenanceVersion = components.CloudSQLLatestMaintenance(spec.DatabaseVersion)
+	if mv, _ := b.whole["maintenanceVersion"].(string); mv != "" && mv != spec.MaintenanceVersion {
+		s.emu.Unlock()
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: maintenanceVersion cannot be set when an instance is created; "+
+			"a new %s instance runs %s. Update it with instances.patch once it is created.", spec.DatabaseVersion, spec.MaintenanceVersion)
+	}
 	c := &created{spec: spec, engine: s.engineFor(spec), state: "PENDING_CREATE"}
 	s.writes.byName[b.Name] = c
 	err = s.saveLocked()
@@ -1068,6 +1081,20 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, err
 	}
 	upgrade := b.DatabaseVersion != "" && b.DatabaseVersion != c.spec.DatabaseVersion
+	// Self-service maintenance (#2416): a maintenanceVersion other than
+	// the instance's.
+	if mv, _ := b.whole["maintenanceVersion"].(string); mv != "" {
+		s.emu.RLock()
+		cur := c.spec.maintenanceVersion()
+		s.emu.RUnlock()
+		if mv != cur {
+			if upgrade {
+				return nil, Errorf(http.StatusBadRequest, "Invalid request: you can't use self-service maintenance to upgrade the database "+
+					"major version of an instance: change databaseVersion and maintenanceVersion in separate requests.")
+			}
+			return s.selfServiceMaintenance(base, project, name, c, b, mv, replace)
+		}
+	}
 	s.emu.RLock()
 	wasStopped := c.spec.Stopped()
 	wasPool, wasReplica, wasRegional := c.spec.ReadPool(), c.spec.MasterInstanceName != "", c.spec.Regional()
@@ -1579,6 +1606,7 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	} else if up := upgradable(spec.DatabaseVersion); len(up) > 0 {
 		in["upgradableDatabaseVersions"] = up
 	}
+	maintenanceVersionJSON(in, spec)
 	if spec.MySQL() {
 		in["instanceType"] = "CLOUD_SQL_INSTANCE"
 	}
