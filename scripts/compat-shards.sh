@@ -491,6 +491,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # TestDataprocStoppedNodeKeepsAddress 120 (98 s). With land/180's spark
 # rows and fix/2254-ephemeral-nightly-next's TestDataprocHDFS split, the 30
 # parts' spark rows add to 12,277 s and none plans over 444 s (463 at 29).
+# served from 15 parts to 18 (2026-12-02, #2319): main's 15 parts already
+# planned up to 549 s of tests by compat-durations.tsv, and #2319's MIG
+# target pool tests (Go client, gcloud, Terraform and browser, 185 s by
+# their estimates) take them to 561 s; 17 parts plan up to 496 s, 18 at
+# most 468 s.
 # alloydb from 11 parts to 16 (2026-12-02): main CI 46863935392's alloydb
 # 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
 # the longest times of that run and 46831933133, add to 6,730 s, 612 s a

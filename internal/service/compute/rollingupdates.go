@@ -373,6 +373,15 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 	if err := s.checkStatefulGroupLocked(rel, sp, hasStatefulConfigLocked(obj{"_pics": m["_pics"]}), vtpls, up, l.regional()); err != nil {
 		return nil, err
 	}
+	// Target pools (#2319, migtargetpools.go): the list given replaces the
+	// group's, an empty one clears it.
+	pools, poolsGiven := []any(nil), false
+	if v, ok := b["targetPools"]; ok {
+		if pools, err = s.checkManagerTargetPoolsLocked(c.project, l.region, "resource.targetPools", v); err != nil {
+			return nil, err
+		}
+		poolsGiven = true
+	}
 	resize := size != int(m["targetSize"].(float64)) || standby.stopped != vpcFloat(m["targetStoppedSize"]) || standby.suspended != vpcFloat(m["targetSuspendedSize"])
 	if _, ok := b["namedPorts"]; ok {
 		np, err := checkNamedPorts("resource.namedPorts", b["namedPorts"])
@@ -421,6 +430,9 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 		}
 		// Applied to the group's VMs at once, without disrupting them.
 		s.applyStatefulPolicyLocked(rel, m)
+	}
+	if poolsGiven {
+		s.setManagerTargetPoolsLocked(rel, m, pools)
 	}
 	m["fingerprint"] = newFingerprint()
 	if resize {
@@ -892,6 +904,11 @@ func (s *Server) rollOnce() {
 	}
 	// Standby pools' VMs past their initial delay (#2283).
 	if s.standbyOnceLocked() {
+		changed = true
+	}
+	// Managed VMs made again by name stay in their groups' target pools
+	// (#2319).
+	if s.syncAllManagerPoolsLocked() {
 		changed = true
 	}
 	for k, m := range s.res {

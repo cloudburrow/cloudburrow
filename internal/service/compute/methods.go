@@ -308,7 +308,7 @@ var Methods = []Method{
 	{"compute.instanceGroupManagers.listPerInstanceConfigs", true},
 	{"compute.instanceGroupManagers.patch", true},
 	{"compute.instanceGroupManagers.patchPerInstanceConfigs", true},
-	{"compute.instanceGroupManagers.setTargetPools", false},
+	{"compute.instanceGroupManagers.setTargetPools", true},
 	{"compute.instanceGroupManagers.updatePerInstanceConfigs", true},
 	// Regional managed instance groups and autoscalers (#2139).
 	{"compute.regionInstanceGroupManagers.abandonInstances", true},
@@ -329,7 +329,7 @@ var Methods = []Method{
 	{"compute.regionInstanceGroupManagers.resize", true},
 	{"compute.regionInstanceGroupManagers.resumeInstances", true},
 	{"compute.regionInstanceGroupManagers.setInstanceTemplate", true},
-	{"compute.regionInstanceGroupManagers.setTargetPools", false},
+	{"compute.regionInstanceGroupManagers.setTargetPools", true},
 	{"compute.regionInstanceGroupManagers.startInstances", true},
 	{"compute.regionInstanceGroupManagers.stopInstances", true},
 	{"compute.regionInstanceGroupManagers.suspendInstances", true},

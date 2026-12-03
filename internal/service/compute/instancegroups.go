@@ -399,6 +399,8 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		return s.perInstanceConfigsLocked(c, l, rel, m, verb)
 	case post && verb == "createInstances":
 		return s.createInstancesLocked(c, l, rel, m)
+	case post && verb == "setTargetPools":
+		return s.setTargetPoolsLocked(c, l, rel, m)
 	case n == 4 && del:
 		for _, vm := range s.managedLocked(rel) {
 			if o := s.res[vm]; o["deletionProtection"] == true {
@@ -645,7 +647,9 @@ var servedManagerVerbs = map[string]bool{"resize": true, "setInstanceTemplate": 
 	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true, "abandonInstances": true,
 	// Stateful groups (#2319).
 	"listPerInstanceConfigs": true, "updatePerInstanceConfigs": true, "patchPerInstanceConfigs": true, "deletePerInstanceConfigs": true,
-	"createInstances": true}
+	"createInstances": true,
+	// Target pools (#2319, migtargetpools.go).
+	"setTargetPools": true}
 
 func instanceTemplateOf(o obj) string {
 	for _, it := range listOf(vmMetadataItems(o)) {
@@ -785,6 +789,14 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	}
 	if len(healing) > 0 {
 		m["autoHealingPolicies"] = healing
+	}
+	// Target pools its VMs join as they are made (#2319).
+	pools, err := s.checkManagerTargetPoolsLocked(c.project, l.region, "resource.targetPools", b["targetPools"])
+	if err != nil {
+		return nil, err
+	}
+	if len(pools) > 0 {
+		m["targetPools"] = pools
 	}
 	// Stateful groups (#2319).
 	if v, ok := b["statefulPolicy"]; ok {
@@ -928,6 +940,8 @@ func (s *Server) insertManagedVMFromLocked(project, zone, rel string, m obj, nam
 	if o := s.res[vmRel]; o != nil {
 		mgrAction(o, "CREATING")
 		s.statefulMadeLocked(m, vmRel)
+		// It joins the group's target pools (#2319).
+		s.joinManagerPoolsLocked(m, vmRel)
 	}
 	return str(op, "selfLink"), nil
 }
@@ -960,6 +974,9 @@ func (s *Server) deleteManagedNowLocked(project, vm string) error {
 	// Deleted for good: its stateful disks and IPs follow their autoDelete,
 	// its config goes (#2319).
 	s.permanentDeleteLocked(s.res[managerOfVM(o)], vm, o)
+	// "removes the compute instance from any target pools of which they
+	// are a member" (add-remove-vms-in-mig, #2319).
+	s.leaveAllPoolsLocked(s.res[managerOfVM(o)], vm)
 	if _, err := s.deleteInstance(project, "zones/"+lastSeg(str(o, "zone")), vm, o); err != nil {
 		return err
 	}

@@ -111,6 +111,9 @@ func (s *Server) finishAbandonsLocked() bool {
 // (what makes it the group's) is removed, the rest of the VM kept as it
 // is, running.
 func (s *Server) abandonNowLocked(vm string, o obj) {
+	// It leaves the target pools the group added it to, not those it was
+	// assigned to by hand (add-remove-vms-in-mig, migtargetpools.go).
+	s.leaveManagerPoolsLocked(s.res[managerOfVM(o)], vm)
 	if md, ok := o["metadata"].(map[string]any); ok {
 		var keep []any
 		for _, it := range listOf(md["items"]) {

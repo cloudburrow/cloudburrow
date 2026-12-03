@@ -227,7 +227,8 @@ func (p computeGroupsProvider) groupActions(project string, g, mgr map[string]an
 				p.autoscalingAction(a),
 				p.autohealingAction(project, mgr),
 				standbyAction(mgr),
-				statefulAction(mgr))
+				statefulAction(mgr),
+				p.targetPoolsAction(project, mgr))
 			acts = append(acts, picActions()...)
 		}
 	} else {
@@ -806,6 +807,7 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 			console.Property{Label: "Target size", Value: strconv.Itoa(int(vpcNum(mgr, "targetSize")))},
 			console.Property{Label: "Base instance name", Value: vpcStr(mgr, "baseInstanceName")},
 			console.Property{Label: "Workload policy", Value: vpcDash(vpcLast(vpcStr(vmMap(mgr, "resourcePolicies"), "workloadPolicy")))},
+			console.Property{Label: "Target pools", Value: vpcDash(strings.Join(targetPoolNames(mgr), ", "))},
 			console.Property{Label: "Status", Value: migStatusLabel(mgr)})
 		groups = append(groups, console.PropertyGroup{Heading: "Autoscaling", Properties: p.autoscalingProps(p.autoscalerOf(project, mgr))},
 			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)},
@@ -1073,6 +1075,9 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 		return p.setAutoscaling(project, path[0], path[1], mgr, p.autoscalerOf(project, mgr), values)
 	case "editautohealing":
 		return p.setAutohealing(project, mg, values)
+	case "settargetpools":
+		// Target pools (#2319, consolemigtargetpools2319.go).
+		return p.setTargetPools(project, mg, values)
 	case "editstandby":
 		// The standby pool (#2283, consolemigstandby2283.go).
 		body, err := standbyBody(values)
