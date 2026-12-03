@@ -27,7 +27,7 @@ Round 1 sources:
 | BigQuery | `Dataset`, `Table`, `Routine` (the BigQuery engine's one project) |
 | IAM | `ServiceAccount`, `Role` |
 | Cloud SQL | `Instance`, `BackupRun` |
-| Kubernetes Engine | `Cluster`, `NodePool` |
+| Kubernetes Engine | `Cluster`, `NodePool`, and each cluster's Kubernetes objects (below) |
 | Cloud Run | `Service`, `Revision` (Knative v1 representation, as Google's), `Job` |
 | Cloud KMS | `KeyRing`, `CryptoKey`, `CryptoKeyVersion`, `ImportJob`, `EkmConnection` |
 
@@ -123,6 +123,26 @@ A feed publishes to a Pub/Sub topic of the instance:
 - A condition is at most 3,000 characters, as Google documents; a longer one is INVALID_ARGUMENT.
 - A RELATIONSHIP feed publishes one message for each relationship of a matching asset that starts (`priorAssetState` `DOES_NOT_EXIST`) or ends (`deleted`, `priorAssetState` `PRESENT`), each with its `relatedAsset`, and the condition is applied to each (UNVERIFIED, re-read 2026-12-02: Google does not document whether a relationship feed message carries one relationship or the asset's whole set).
 
+## Kubernetes objects
+
+Each running Kubernetes Engine cluster's Kubernetes objects are assets too (#2395), under the asset types Google's supported asset types page lists for Google Kubernetes Engine and the names its resource name format page gives them (read 2026-12-02):
+- `k8s.io/`: `Namespace`, `Node`, `Pod`, `Service`, `ServiceAccount`, `Secret`, `Endpoints`, `PersistentVolume`, `PersistentVolumeClaim`, `PodTemplate`, `ReplicationController`, `ResourceQuota`.
+- `apps.k8s.io/` `DaemonSet`, `Deployment`, `ReplicaSet`, `StatefulSet`; `batch.k8s.io/` `Job`, `CronJob`; `autoscaling.k8s.io/HorizontalPodAutoscaler`; `policy.k8s.io/PodDisruptionBudget`.
+- `rbac.authorization.k8s.io/` `Role`, `RoleBinding`, `ClusterRole`, `ClusterRoleBinding`; `networking.k8s.io/` `Ingress`, `NetworkPolicy`; `extensions.k8s.io/Ingress`; `storage.k8s.io/StorageClass`; `admissionregistration.k8s.io/` `MutatingWebhookConfiguration`, `ValidatingWebhookConfiguration`.
+- `gateway.networking.k8s.io/` `Gateway`, `GatewayClass`, `HTTPRoute`, `ReferenceGrant`, for a cluster that serves the Gateway API's CRDs.
+
+A name is the cluster's followed by `k8s/` and the object's path: `//container.googleapis.com/projects/P/locations/L/clusters/C/k8s/namespaces/NS/apps/deployments/D`, `.../k8s/nodes/N`, `.../k8s/rbac.authorization.k8s.io/clusterroles/R`. `resource.data` is the object the cluster's Kubernetes API returns, `version` its API version, `discoveryName` Kubernetes' OpenAPI name (`io.k8s.api.apps.v1.Deployment`) and `discoveryDocumentUri` Kubernetes' OpenAPI document, as Google's own example record shows them; a namespaced object's parent is its namespace, any other's the cluster.
+
+The source reads a cluster through its own endpoint and client certificate (`masterAuth`), never a kubeconfig on the machine. It never lists a cluster per request: the first request that wants a type starts a watch of that type alone in that cluster, and every request after reads the watch's cache. A cluster's watches stop when it is deleted or has not been read for ten minutes; a cluster that is reconciling keeps its last objects, and one whose objects cannot be read yet fails the listing rather than being recorded as deleted in the history.
+
+Choices Google does not document (UNVERIFIED, re-read 2026-12-02: <https://docs.cloud.google.com/asset-inventory/docs/supported-asset-types>, resource-name-format and Google Security Operations' <https://docs.cloud.google.com/chronicle/docs/ingestion/cloud/context-parsers/gcp-kubernetes-context>):
+- `resource.location` is the cluster's location (Google's example record shows none).
+- `managedFields` are left out of `data`, and a `Secret`'s `data`, `stringData` and `kubectl.kubernetes.io/last-applied-configuration` annotation too.
+- `extensions.k8s.io/Ingress` is each `networking.k8s.io/v1` Ingress again, named `.../extensions/ingresses/I`, since Kubernetes no longer serves the extensions API and Google's `K8S_NAMESPACE_TO_EXTENSIONS_INGRESS` names the type. `extensions.k8s.io/DaemonSet`, whose name format is zonal only, is not reported.
+- The Gateway API's `discoveryName` is its OpenAPI name, `io.k8s.networking.gateway.v1.Gateway`.
+
+`k8s.io/Secret` is never found by `searchAllResources`, as Google notes ("Not available in the analysis and search APIs").
+
 ## Relationships
 
 The RELATIONSHIP content type (`listAssets`, `exportAssets`, `batchGetAssetsHistory`, feeds) and the search's `relationships` field are read from the instance's real state (#2361):
@@ -130,9 +150,10 @@ The RELATIONSHIP content type (`listAssets`, `exportAssets`, `batchGetAssetsHist
 - A Cloud Storage bucket and the backend buckets that serve it, each way.
 - Pub/Sub: a topic's subscriptions and a subscription's topic.
 - Kubernetes Engine: a cluster's node pools and a node pool's cluster.
+- Kubernetes objects (#2395): a cluster's namespaces, nodes, cluster roles and cluster role bindings, each way (`GKE_CLUSTER_TO_K8S_*`, `NAMESPACE_TO_CLUSTER`, `NODE_TO_CLUSTER`, `K8S_AUTHORIZATION_RBAC_CLUSTER_ROLE*_TO_GKE_CLUSTER`); a namespace's Services, Ingresses, Roles and RoleBindings, each way; and a node pool's node and its Compute Engine instance, each way (`NODE_TO_COMPUTE_INSTANCE`, `COMPUTE_INSTANCE_TO_K8S_NODE`). A Kubernetes Engine node's instance (`projects/P/zones/Z/instances/NODE`, on its cluster's network) is a `compute.googleapis.com/Instance` asset.
 - Bigtable: an instance's clusters, tables and app profiles, each way.
 
-The catalogue is Google's 96 relationship types. The rules for `relationshipTypes` are the proto's: each type given must be a relationship of the requested asset types, and each requested asset type must be the source of one of them; with none given, every requested asset type must have relationships. A type of the catalogue whose product is not served (App Engine, Kubernetes namespaces and nodes, and the rest) is accepted and lists nothing.
+The catalogue is Google's 96 relationship types. The rules for `relationshipTypes` are the proto's: each type given must be a relationship of the requested asset types, and each requested asset type must be the source of one of them; with none given, every requested asset type must have relationships. A type of the catalogue whose product is not served (App Engine, GKE Hub memberships, Anthos connected clusters) is accepted and lists nothing.
 
 ## Search
 
@@ -192,7 +213,7 @@ These content types return 501 with the reason, from every method that takes the
 
 IAM & Admin > **Asset Inventory** has Google's three tabs:
 - **Overview**: the scope's resources counted by type and by location.
-- **Resource**: Google's query syntax, a resource-type filter, a sort order (`orderBy`), and a resource's details with its tags, effective tags, relationships and change history (#2361).
+- **Resource**: Google's query syntax, a resource-type filter, a sort order (`orderBy`), and a resource's details with its tags, effective tags, relationships and change history (#2361). A cluster's Kubernetes objects are found and shown there like any other resource (#2395).
 - **IAM Policy**: the scope's allow-policy bindings, searched by principal, role or permission.
 
 and, since #2366:

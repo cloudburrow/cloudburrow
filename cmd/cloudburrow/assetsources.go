@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,6 +53,9 @@ type assetDeps struct {
 	// cfg is the instance's configuration, for a REST source gcloud-setup
 	// writes no override for (Dataform, assetsources3.go).
 	cfg *config.Config
+	// k8s are the Kubernetes Engine clusters' watches (#2395,
+	// assetk8s.go), made with the sources.
+	k8s *k8sAssetCache
 }
 
 const discoveryBase = "https://www.googleapis.com/discovery/v1/apis/"
@@ -98,6 +102,9 @@ func assetLocation(name string) string {
 }
 
 func registerAssetSources(r *assetinv.Registry, d assetDeps) {
+	if d.gke != nil && d.k8s == nil {
+		d.k8s = newK8sAssetCache()
+	}
 	if d.compute != nil {
 		r.Register(assetinv.Source{Service: "compute.googleapis.com", Types: computeAssetTypes(), List: d.computeAssets})
 	}
@@ -119,7 +126,9 @@ func registerAssetSources(r *assetinv.Registry, d assetDeps) {
 	}
 	if d.gke != nil {
 		r.Register(assetinv.Source{Service: "container.googleapis.com", Types: []string{"container.googleapis.com/Cluster",
-			"container.googleapis.com/NodePool"}, List: d.gkeAssets})
+			"container.googleapis.com/NodePool"}, ListErr: d.gkeAssets})
+		// The clusters' Kubernetes objects (#2395, assetk8s.go).
+		r.Register(assetinv.Source{Service: "container.googleapis.com", Types: k8sAssetTypes(), ListWant: d.k8sAssets})
 	}
 	if d.run != nil {
 		r.Register(assetinv.Source{Service: "run.googleapis.com", Types: []string{"run.googleapis.com/Service",
@@ -235,6 +244,11 @@ func (d assetDeps) computeAssets(_ context.Context, project string) []assetinv.R
 				}
 			}
 			r.Additional = instanceAttributes(x.Data)
+			if x.GKECluster != "" {
+				// A Kubernetes Engine node's instance (#2395).
+				r.Related["COMPUTE_INSTANCE_TO_K8S_NODE"] = []assetinv.Related{{AssetType: "k8s.io/Node",
+					Name: "//container.googleapis.com/" + x.GKECluster + "/k8s/nodes/" + lastSegment(x.Rel)}}
+			}
 		case "Disk":
 			if users, ok := x.Data["users"].([]any); ok {
 				r.Related = map[string][]assetinv.Related{}
@@ -645,16 +659,21 @@ func epochMillis(v any) time.Time {
 
 // ---- Kubernetes Engine ----
 
-func (d assetDeps) gkeAssets(ctx context.Context, project string) []assetinv.Resource {
+// gkeAssets are the project's clusters and node pools. A cluster relates
+// to its Kubernetes objects (#2395): a cluster whose objects cannot be
+// read yet fails the listing, so its relationships are not recorded as
+// ended.
+func (d assetDeps) gkeAssets(ctx context.Context, project string) ([]assetinv.Resource, error) {
 	api := d.gke.API()
 	if api == nil {
-		return nil
+		return nil, nil
 	}
 	resp, err := api.ListClusters(ctx, &containerpb.ListClustersRequest{Parent: "projects/" + project + "/locations/-"})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []assetinv.Resource
+	var errs []error
 	for _, c := range resp.GetClusters() {
 		rel := "projects/" + project + "/locations/" + c.GetLocation() + "/clusters/" + c.GetName()
 		cr := assetinv.Resource{Name: "//container.googleapis.com/" + rel, AssetType: "container.googleapis.com/Cluster",
@@ -672,9 +691,16 @@ func (d assetDeps) gkeAssets(ctx context.Context, project string) []assetinv.Res
 		if len(c.GetResourceLabels()) == 0 {
 			cr.Labels = nil
 		}
+		k8s, err := d.k8sClusterRelated(ctx, project, c)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for rel, xs := range k8s {
+			cr.Related[rel] = xs
+		}
 		out = append(out, cr)
 	}
-	return out
+	return out, errors.Join(errs...)
 }
 
 // ---- Cloud Run ----

@@ -80,8 +80,13 @@ type Source struct {
 	// (a request that timed out, a service still starting): with an
 	// error the resources it did read are kept, and the history ends
 	// none of its types' versions, so a failed read is never recorded
-	// as a deletion (#2366). A source sets List or ListErr.
+	// as a deletion (#2366). A source sets List, ListErr or ListWant.
 	ListErr func(ctx context.Context, project string) ([]Resource, error)
+	// ListWant is ListErr for a source that reads only the asset types
+	// a request keeps (want, nil for every type): a Kubernetes Engine
+	// cluster's Kubernetes objects, whose watches start per type (#2395).
+	// It returns the kept types' resources, and may return others.
+	ListWant func(ctx context.Context, project string, want func(assetType string) bool) ([]Resource, error)
 	// Container is a folder's or the organization's resources of this
 	// source ("folders/N", "organizations/N"), nil for a source with
 	// none: hierarchical firewall policies, for one.
@@ -137,6 +142,8 @@ func (r *Registry) Project(ctx context.Context, project string, want func(assetT
 func (r *Registry) ProjectStatus(ctx context.Context, project string, want func(assetType string) bool) ([]Resource, map[string]bool) {
 	return r.collect(ctx, want, func(ctx context.Context, s Source) ([]Resource, error) {
 		switch {
+		case s.ListWant != nil:
+			return s.ListWant(ctx, project, want)
 		case s.ListErr != nil:
 			return s.ListErr(ctx, project)
 		case s.List != nil:

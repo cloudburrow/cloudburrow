@@ -47,6 +47,12 @@
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
+# #2395's tests are estimates, about three times their times on an M-series
+# Mac (2026-12-02), as TestCloudAsset2361KubernetesEngine's 120 against its
+# 35 s there: TestGKEAsset2395KubernetesObjects (gke) 120 (38 s),
+# TestGcloudContainerAsset2395 (gke) 90 (21 s), TestTerraformContainerAsset2395
+# (gke) 150 (58 s) and TestCloudAsset2395KubernetesExportAndFeeds
+# (crossservice) 110 (33 s).
 # The gke rows were checked against ci.yml runs 46522003107, 46565219898,
 # 46579391478 and 46636109120: every test's time there is at most its row
 # but TestGKELogsRestartSetup's (66) and
@@ -497,6 +503,7 @@ crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	25
 crossservice	c	TestCloudAsset2366MoreVerified	80
 crossservice	c	TestCloudAsset2366Sources	70
+crossservice	c	TestCloudAsset2395KubernetesExportAndFeeds	110
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	7
 crossservice	c	TestCloudRunJobResolvesPrivateZones2350	180
@@ -1079,6 +1086,7 @@ gke	c	TestGKEAutopilotPrivateServiceConnectOnTheVPC2365	110
 gke	c	TestGKEClusterSettings	314
 gke	c	TestGKEClustersNodePoolsAndOperations	109
 gke	c	TestGKEDualStackIPv6AllRule2365	90
+gke	c	TestGKEAsset2395KubernetesObjects	120
 gke	c	TestGKEFilestoreBackupDRRoundTrip	119
 gke	c	TestGKEFilestoreCSIDriverProvisionsThroughTheServedAPI	189
 gke	c	TestGKEFilestoreDeleteTheInstanceBeforeThePodAndTheCluster	87
@@ -1096,6 +1104,7 @@ gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
 gke	c	TestGKEPodsRoutingPolicies2350	75
 gke	c	TestGKEPrivateControlPlaneOnTheVPC2365	330
 gke	c	TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365	175
+gke	c	TestGcloudContainerAsset2395	90
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -1103,6 +1112,7 @@ gke	c	TestGcloudContainerNodePoolsLabelsTaintsLocations	174
 gke	c	TestGcloudContainerNodePoolsSystemConfig	119
 gke	c	TestGcloudContainerPrivateClusterFirewallRules2365	120
 gke	c	TestTerraformContainerAuthorizedNetworks2365	195
+gke	c	TestTerraformContainerAsset2395	150
 gke	c	TestTerraformContainerClusterAndNodePool	125
 gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	174
