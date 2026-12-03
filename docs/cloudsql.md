@@ -2251,10 +2251,23 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   replication I/O or SQL thread is stopped, has its replication broken. Found so three readings in a
   row, the pool's faulty nodes are repaired in one `REPAIR_READ_POOL` operation: a node that is down is
   started again with its data; one whose replication is broken is rebuilt from the primary (a SQL
-  Server node seeded again from its log chain). The pool stays RUNNABLE, its other nodes serving; a
-  patch or delete meanwhile is 409. How soon Google repairs, whether it restarts or rebuilds, and how it
-  sees a SQL Server node's broken log shipping (here only a SQL Server node that is down is repaired)
-  are UNVERIFIED (docs re-read 2026-12-02, none says).
+  Server node seeded again from its log chain). A SQL Server node's log shipping has no thread to read:
+  its replication is broken when two of the primary's log cycles in a row (every 10 s) failed to
+  restore the log on it, one failure being retried, the node seeded again, by the next cycle (#2345
+  round 3). The pool stays RUNNABLE, its other nodes serving; a patch or delete meanwhile is 409. How
+  soon Google repairs, whether it restarts or rebuilds, and how it sees a SQL Server node's replication
+  broken (its nodes are Read Scale availability group replicas, not log shipping) are UNVERIFIED (docs
+  re-read 2026-12-02, none says).
+- **The primary blocked while its pool autoscales** (#2345 round 3): "All other operations on the
+  read pool and the primary instance are blocked until read pool autoscaling completes", and "If a
+  read pool autoscaling operation is in progress, you must wait for it to finish before running other
+  updates on the read pool or on the primary instance" (read-pool-autoscaling for PostgreSQL, MySQL and
+  SQL Server, read 2026-12-02). While the autoscaler's `UPDATE` runs, every request that changes the
+  primary (a patch, a verb such as `restart`, `users`, `databases` and `sslCerts` changes, delete) is
+  409 "Operation failed because another operation was already in progress."; reads, the connectors'
+  certificates and `executeSql` are served. A scale by hand (`nodeCount` in a patch) does not block the
+  primary, as the pages say only autoscaling does. That Google answers 409 rather than queueing the
+  request behind the scale is UNVERIFIED (re-read 2026-12-02: the pages say only "blocked").
 - **Maintenance** (#2345): a primary's maintenance event maintains its read pools and read replicas
   first, each in a `MAINTENANCE` operation of its own that ends before the primary's begins, every node
   of a pool restarted: "Cloud SQL always maintains read replicas before the primary instance", "If the
@@ -2324,8 +2337,9 @@ Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling`, `TestReadPo
 `TestReadPoolManagedConnectionPooling`, `TestReadPoolNodeEndpointsServeThePooler`,
 `TestReadPoolAfterSwitchover`, `TestSwitchoverNotRefusedForAPool`, `TestSQLServerReadPool`,
 `TestReadPoolRepair`, `TestMaintenanceOfReplicasAndPoolsFirst`, `TestSQLServerReadPoolEULAFirst`,
-`TestSQLAdminAuditEntry` (unit); `TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4),
-`TestCloudSQLReadPoolAutoscaling` (with its audit log entry), `TestGcloudSQLReadPools`,
+`TestSQLAdminAuditEntry`, `TestSQLServerReadPoolRepairBrokenLogShipping`,
+`TestPrimaryBlockedWhileItsPoolAutoscales` (unit); `TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4),
+`TestCloudSQLReadPoolAutoscaling` (with its audit log entry and the primary blocked meanwhile), `TestGcloudSQLReadPools`,
 `TestTerraformSQLReadPool2345`, `TestCloudSQLReadPoolPrivateServiceConnect`,
 `TestCloudSQLReadPoolManagedConnectionPooling`, `TestCloudSQLReadPoolSwitchover`,
 `TestCloudSQLReadPoolRepair`, `TestCloudSQLReadPoolMaintenance`,

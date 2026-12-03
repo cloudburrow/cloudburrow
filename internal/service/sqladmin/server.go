@@ -548,6 +548,9 @@ func (s *Server) route(r *http.Request, base string, p []string) (string, any, e
 	if err := s.poolRefusal(c, r.Method, rest, verb); err != nil {
 		return "sql.instances", nil, err
 	}
+	if err := s.primaryBusyRefusal(c, r.Method, rest, verb); err != nil {
+		return "sql.instances", nil, err
+	}
 	if verb == "generateEphemeralCert" {
 		if r.Method != http.MethodPost {
 			return "sql.connect.generateEphemeral", nil, Errorf(http.StatusNotFound, "method %s is not served on generateEphemeralCert", r.Method)

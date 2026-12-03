@@ -112,6 +112,49 @@ type msLogs struct {
 	// seeding are the new replicas being seeded, which a cycle restores
 	// to before they are RUNNABLE. Guarded by Server.emu.
 	seeding map[string]bool
+
+	// failMu guards shipFails: how many cycles in a row failed to
+	// restore the log on each replica or read pool node, by its name
+	// (msTargetsLocked), which the read pool repairer reads (#2345,
+	// msShipBroken) without waiting for a cycle.
+	failMu    sync.Mutex
+	shipFails map[string]int
+}
+
+// msShipBrokenAfter is how many cycles in a row must fail to restore the
+// log on a replica before its log shipping is taken as broken: a single
+// failure is retried (seeded again) by the next cycle.
+const msShipBrokenAfter = 2
+
+// msShipped records the outcome of a cycle's restore on target.
+func (s *Server) msShipped(target string, err error) {
+	s.mslog.failMu.Lock()
+	defer s.mslog.failMu.Unlock()
+	if err == nil {
+		delete(s.mslog.shipFails, target)
+		return
+	}
+	if s.mslog.shipFails == nil {
+		s.mslog.shipFails = map[string]int{}
+	}
+	s.mslog.shipFails[target]++
+}
+
+// msShipBroken reports whether target's log shipping is broken: the last
+// msShipBrokenAfter cycles all failed to restore the log on it (#2345:
+// a SQL Server read pool node "when the replication is broken",
+// sqlserver/about-read-pools, read 2026-12-02).
+func (s *Server) msShipBroken(target string) bool {
+	s.mslog.failMu.Lock()
+	defer s.mslog.failMu.Unlock()
+	return s.mslog.shipFails[target] >= msShipBrokenAfter
+}
+
+// msForgetShipFailures drops what is recorded of target's failures.
+func (s *Server) msForgetShipFailures(target string) {
+	s.mslog.failMu.Lock()
+	defer s.mslog.failMu.Unlock()
+	delete(s.mslog.shipFails, target)
 }
 
 // msChainDir is where instance's chain is kept, in the backup store.
@@ -388,11 +431,14 @@ func (s *Server) msShip(ctx context.Context, c *msChain, primary msServer) error
 			// Promoted, or deleted.
 			delete(c.Replicas, r)
 			delete(c.ReplicaLogins, r)
+			s.msForgetShipFailures(r)
 		}
 	}
 	var errs []string
 	for _, r := range names {
-		if err := s.msShipTo(ctx, c, r, primary); err != nil {
+		err := s.msShipTo(ctx, c, r, primary)
+		s.msShipped(r, err)
+		if err != nil {
 			errs = append(errs, r+": "+err.Error())
 		}
 	}
