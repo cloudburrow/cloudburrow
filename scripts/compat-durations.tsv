@@ -2199,6 +2199,7 @@ sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	94
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	120
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	60
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
+sql	b	TestAlloyDBSetUpConnectionThroughThePage2461	60
 sql	b	TestAlloyDBStudioThroughThePage	67
 sql	b	TestAlloyDBThroughThePage	60
 sql	b	TestAlloyDBVectorSearchThroughThePage2317	70

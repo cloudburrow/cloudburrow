@@ -10,7 +10,7 @@ package main
 // one, as configure-connectivity's Allocate IP range does; Show allocated
 // IP range option picks one of a peered network's ranges for the cluster
 // (network_config.allocated_ip_range). The wording inside Set up
-// connection is UNVERIFIED (2026-12-03): Google's pages name only the
+// connection is UNVERIFIED (re-read 2026-12-03): Google's pages name only the
 // button's steps outside the create page.
 
 import (
@@ -132,7 +132,7 @@ func alloyDBNetworkFields(section string, nets []string, ranges map[string][]str
 				VisibleWhen: map[string]string{"network": on},
 				Help:        fmt.Sprintf("The automatic range is a free /%d of the network, named google-managed-services-NETWORK.", alloyDBPSAAutoPrefix)},
 			console.Field{Name: "psaRangeName", Label: "Name", Type: "text", Section: section, Panel: panel, Required: true,
-				Pattern:     `^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`,
+				Pattern:     `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`,
 				VisibleWhen: map[string]string{"network": on, "psaAllocation": alloyDBPSACustom},
 				Help:        "The allocated range's name: lower-case letters, numbers and hyphens, starting with a letter."},
 			console.Field{Name: "psaRange", Label: "IP range", Type: "text", Section: section, Panel: panel, Required: true,

@@ -30345,7 +30345,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL"
+          "test/compat/alloydbconnectors_test.go:49 TestAlloyDBConnectorsSendRealSQL"
         ]
       },
       {
@@ -30372,7 +30372,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL",
+          "test/compat/alloydbconnectors_test.go:49 TestAlloyDBConnectorsSendRealSQL",
           "test/compat/alloydbprivate2448_test.go:58 TestAlloyDBPrivateIPReachableFromAVM",
           "test/compat/alloydbreplication_test.go:453 TestAlloyDBConnectionPoolingAndAddresses"
         ]
