@@ -409,8 +409,20 @@ heap_rows(Relation heap)
 }
 
 /*
- * Records the index's row count at creation, and whether its build is
- * deferred, as the bootstrap superuser.
+ * Records the index's row count at creation, its table's counters then,
+ * and whether its build is deferred, as the bootstrap superuser.
+ *
+ * The counters are pg_stat_all_tables' plus this backend's own not yet
+ * reported (pg_stat_get_xact_*: its pending counts, the current
+ * transaction's among them). A backend reports its counts only once idle,
+ * and at most once a second, so the shared counters alone missed the rows
+ * a session had just written: an INSERT of 20,000 rows and then CREATE
+ * INDEX recorded ins 0, and once the INSERT's counts were reported the new
+ * index had "changed" by all its rows, was due (maintenance_due), and was
+ * rebuilt by the maintenance worker with REINDEX INDEX CONCURRENTLY while
+ * the session went on with the table (PR #2456's run 47181621262,
+ * TestAlloyDBExtensionsPostgres17/2317/vector_recall: "ANALYZE t1: ERROR:
+ * deadlock detected").
  */
 static void
 record_creation(Relation heap, Relation index, int64 rows, bool deferred)
@@ -425,12 +437,15 @@ record_creation(Relation heap, Relation index, int64 rows, bool deferred)
 	initStringInfo(&q);
 	appendStringInfo(&q,
 					 "INSERT INTO scann_internal.index_creation (indexrelid, rows, ins, upd, del, deferred) "
-					 "SELECT %u, " INT64_FORMAT ", coalesce(n_tup_ins, 0), coalesce(n_tup_upd - n_tup_hot_upd, 0), coalesce(n_tup_del, 0), %s "
+					 "SELECT %u, " INT64_FORMAT ", coalesce(n_tup_ins, 0) + pg_stat_get_xact_tuples_inserted(%u), "
+					 "coalesce(n_tup_upd - n_tup_hot_upd, 0) + pg_stat_get_xact_tuples_updated(%u) - pg_stat_get_xact_tuples_hot_updated(%u), "
+					 "coalesce(n_tup_del, 0) + pg_stat_get_xact_tuples_deleted(%u), %s "
 					 "FROM (SELECT 1) one LEFT JOIN pg_stat_all_tables ON relid = %u "
 					 "ON CONFLICT (indexrelid) DO UPDATE SET rows = excluded.rows, ins = excluded.ins, upd = excluded.upd, del = excluded.del, "
 					 "deferred = excluded.deferred; "
 					 "DELETE FROM scann_internal.index_creation WHERE NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = indexrelid)",
-					 RelationGetRelid(index), rows, deferred ? "true" : "false", RelationGetRelid(heap));
+					 RelationGetRelid(index), rows, RelationGetRelid(heap), RelationGetRelid(heap), RelationGetRelid(heap),
+					 RelationGetRelid(heap), deferred ? "true" : "false", RelationGetRelid(heap));
 	GetUserIdAndSecContext(&save_user, &save_sec);
 	SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID, save_sec | SECURITY_LOCAL_USERID_CHANGE | SECURITY_RESTRICTED_OPERATION);
 	SPI_connect();

@@ -165,7 +165,16 @@ func TestCachedImagesAnswerARequestByTag(t *testing.T) {
 	if byTag.ref != pause || byDigest.ref != pause || byTag.tag != "registry.k8s.io/pause:3.10.2" {
 		t.Errorf("the health check image by tag %+v, by digest %+v", byTag, byDigest)
 	}
-	if g := onDemandGroup["registry.k8s.io/pause:3.10.2"]; g != "gke" {
-		t.Errorf("a request for registry.k8s.io/pause:3.10.2 is in group %q, want gke", g)
+	// What run 47181621262's GKE parts asked for by tag: the tests'
+	// agnhost (gke 5, 8, 12, 18), a new pool node's kube-proxy (gkeupgrade
+	// 4) and the upgrade's health check pause.
+	for _, tag := range []string{"registry.k8s.io/pause:3.10.2", "registry.k8s.io/e2e-test-images/agnhost:2.53",
+		"registry.k8s.io/kube-proxy:v1.36.4", "registry.k8s.io/kube-proxy:v1.35.8"} {
+		if g := onDemandGroup[tag]; g != "gke" {
+			t.Errorf("a request for %s is in group %q, want gke", tag, g)
+		}
+		if c[tag].tag != tag {
+			t.Errorf("no cached image answers a request for %s", tag)
+		}
 	}
 }

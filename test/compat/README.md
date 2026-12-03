@@ -545,7 +545,9 @@ the product leaves its workloads' egress as it was.
   cluster's pod and service ranges, the emulated VPCs and their Filestore and Compute Engine
   addresses; RFC 6598's; the link's) and the host's gateway, where the instance listens. Not
   the rest of Docker Desktop's 192.168.65.0/24 (its resolver and its HTTP proxy), and not
-  169.254.169.254.
+  169.254.169.254 unless the node holds it. An address of the node itself passes: a Cloud DNS
+  cluster's nodes have 169.254.169.254 on their loopback, where CloudBurrow's node DNS server
+  listens.
 - **What does not.** Every other connection and datagram, and every DNS query but the
   cluster's own (CoreDNS's, which forwards an outside name to the node's resolver), go to a
   sink on the node (`testdata/egress/sink`). It logs each one and refuses it, answering a query
@@ -579,9 +581,11 @@ the product leaves its workloads' egress as it was.
   another version: Cloud SQL's other database versions, the connection pooler and XtraBackup,
   Memorystore's other Redis and Valkey versions, Managed Kafka's brokers, and the Model Garden
   engines a deployment runs (Text Embeddings Inference, llama.cpp's server, the Python image of
-  the PyTorch and TimesFM runtimes), and the pause image kubeadm's control-plane upgrade runs its
-  health check from (`gke`, imported into each Kubernetes Engine node as it starts, and named by
-  its tag, which kubeadm asks for) (`components.OnDemandNodeImages`, which
+  the PyTorch and TimesFM runtimes), and, for each Kubernetes version a Kubernetes Engine node can
+  be made at or upgraded to, kubeadm's kube-proxy, CoreDNS and pause (the upgrade's health check),
+  with the tests' agnhost (`gke`: `components.GKENodeImages` and `sampleimage.Agnhost`, imported
+  into each Kubernetes Engine node that lacks them as it starts, and named by their tags, which
+  kubeadm and the tests ask for) (`components.OnDemandNodeImages`, which
   `TestEveryPinnedNodeImageIsPrefetchedOrOnDemand` holds to every image constant of
   `internal/components` and `internal/modelgarden`). CI's `node-images` jobs pull each group once a run, outside the block
   (`tools/sampleimage -store-only -on-demand`), as the `node-images-<group>` artifact. The watch

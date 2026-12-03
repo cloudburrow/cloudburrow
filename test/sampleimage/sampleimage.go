@@ -54,14 +54,35 @@ var Workloads = []string{Busybox}
 // All are Refs and then Workloads: every image tools/sampleimage preloads.
 func All() []string { return append(append([]string{}, Refs...), Workloads...) }
 
-// OnDemand are the images of components.OnDemandNodeImages' groups, by
+// Agnhost is Kubernetes' own e2e agnhost 2.53, pinned by its index
+// digest: the Kubernetes Engine tests' echo workload (netexec, #2365),
+// which their node pools pull from registry.k8s.io when a test deploys it.
+const Agnhost = "registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85"
+
+// onDemandTestImages are the test workloads each on-demand group carries
+// besides components.OnDemandNodeImages' product images: the gke group,
+// which a Kubernetes Engine cluster's nodes import, has Agnhost (PR
+// #2456's run 47181621262, gke 5, 8, 12 and 18: UNPREFETCHED agnhost:2.53).
+var onDemandTestImages = map[string][]string{"gke": {Agnhost}}
+
+// OnDemandGroups are components.OnDemandNodeImages' groups with
+// onDemandTestImages added to theirs.
+func OnDemandGroups() map[string][]string {
+	out := components.OnDemandNodeImages()
+	for g, refs := range onDemandTestImages {
+		out[g] = append(append([]string{}, out[g]...), refs...)
+	}
+	return out
+}
+
+// OnDemand are the images of OnDemandGroups' groups, by
 // group name: the database and cache versions an instance's nodes pull
 // only when a test creates an instance of one (#2390). CI caches them
 // (tools/sampleimage -store-only -on-demand) before the egress block is
 // up, and the block imports one into a node when its containerd asks for
 // it (test/tools/kindblock -images).
 func OnDemand(groups ...string) ([]string, error) {
-	all := components.OnDemandNodeImages()
+	all := OnDemandGroups()
 	seen := map[string]bool{}
 	var out []string
 	for _, g := range groups {

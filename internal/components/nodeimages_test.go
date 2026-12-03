@@ -125,30 +125,61 @@ func TestEveryPinnedNodeImageIsPrefetchedOrOnDemand(t *testing.T) {
 	}
 }
 
-// kubeadmPause is the pause image `kubeadm config images list` names for
-// each Kubernetes minor a Kubernetes Engine control plane is upgraded to
+// kubeadmImages are the CoreDNS and pause images `kubeadm config images
+// list` names for each Kubernetes minor a Kubernetes Engine node runs
 // (`docker run --rm --entrypoint kubeadm kindest/node:vX.Y.Z config images
-// list --kubernetes-version vX.Y.Z`): kubeadm's upgrade health check Job
-// runs it. A new DefaultNodeImage minor needs its row here, and
-// GKEUpgradeHealthCheckImage repinned to it.
-var kubeadmPause = map[string]string{
-	"1.36": "registry.k8s.io/pause:3.10.2",
+// list --kubernetes-version vX.Y.Z`); its kube-proxy is the version's own.
+// A new DefaultNodeImage or GKEPreviousNodeImage minor needs its row here
+// and its images pinned in GKENodeImages.
+var kubeadmImages = map[string][2]string{
+	"1.36": {"registry.k8s.io/coredns/coredns:v1.14.2", "registry.k8s.io/pause:3.10.2"},
+	"1.35": {"registry.k8s.io/coredns/coredns:v1.13.1", "registry.k8s.io/pause:3.10.1"},
 }
 
-// The upgrade health check's image is the one kubeadm of the instance's
-// Kubernetes version (the version a cluster is upgraded to) runs, pinned,
-// and in the gke group a harness behind an egress block imports.
-func TestGKEUpgradeHealthCheckImageIsKubeadms(t *testing.T) {
-	tag := config.DefaultNodeImage[strings.Index(config.DefaultNodeImage, ":v")+2 : strings.Index(config.DefaultNodeImage, "@")]
-	minor := tag[:strings.LastIndex(tag, ".")]
-	want, ok := kubeadmPause[minor]
-	if !ok {
-		t.Fatalf("no kubeadm pause image for Kubernetes %s (DefaultNodeImage %s): add kubeadmPause's row and repin GKEUpgradeHealthCheckImage", minor, config.DefaultNodeImage)
+// nodeImageVersion is a kind node image's Kubernetes version, vX.Y.Z.
+func nodeImageVersion(image string) string {
+	return image[strings.Index(image, ":v")+1 : strings.Index(image, "@")]
+}
+
+// Every version a Kubernetes Engine node can be made at or upgraded to
+// (DefaultNodeImage's and GKEPreviousNodeImage's; cmd/cloudburrow's
+// TestGKEVersionsHaveTheirNodeImages holds gkeVersions to them) has the
+// kube-proxy, CoreDNS and pause its kubeadm names, pinned, in the gke
+// group a harness behind an egress block imports.
+func TestGKENodeImagesAreKubeadms(t *testing.T) {
+	versions := map[string]bool{nodeImageVersion(config.DefaultNodeImage): true, nodeImageVersion(config.GKEPreviousNodeImage): true}
+	for v := range GKENodeImages {
+		if !versions[v] {
+			t.Errorf("GKENodeImages has %s, which is neither DefaultNodeImage's nor GKEPreviousNodeImage's version", v)
+		}
 	}
-	if name, _, _ := strings.Cut(GKEUpgradeHealthCheckImage, "@"); name != want || !strings.Contains(GKEUpgradeHealthCheckImage, "@sha256:") {
-		t.Errorf("GKEUpgradeHealthCheckImage is %s, want %s pinned by digest", GKEUpgradeHealthCheckImage, want)
+	group := map[string]bool{}
+	for _, r := range OnDemandNodeImages()["gke"] {
+		group[r] = true
 	}
-	if g := OnDemandNodeImages()["gke"]; len(g) != 1 || g[0] != GKEUpgradeHealthCheckImage {
-		t.Errorf("the gke group is %v", g)
+	for v := range versions {
+		minor := v[1:strings.LastIndex(v, ".")]
+		k, ok := kubeadmImages[minor]
+		if !ok {
+			t.Errorf("no kubeadm images for Kubernetes %s: add kubeadmImages' row and pin them in GKENodeImages[%q]", minor, v)
+			continue
+		}
+		want := []string{"registry.k8s.io/kube-proxy:" + v, k[0], k[1]}
+		got := GKENodeImages[v]
+		if len(got) != len(want) {
+			t.Errorf("GKENodeImages[%q] is %v, want %v pinned by digest", v, got, want)
+			continue
+		}
+		for i, ref := range got {
+			if name, _, _ := strings.Cut(ref, "@"); name != want[i] || !strings.Contains(ref, "@sha256:") {
+				t.Errorf("GKENodeImages[%q][%d] is %s, want %s pinned by digest", v, i, ref, want[i])
+			}
+			if !group[ref] {
+				t.Errorf("%s is not in the gke group", ref)
+			}
+		}
+	}
+	if name, _, _ := strings.Cut(GKEUpgradeHealthCheckImage, "@"); name != kubeadmImages[nodeImageVersion(config.DefaultNodeImage)[1:strings.LastIndex(nodeImageVersion(config.DefaultNodeImage), ".")]][1] {
+		t.Errorf("GKEUpgradeHealthCheckImage is %s, not DefaultNodeImage's kubeadm pause", GKEUpgradeHealthCheckImage)
 	}
 }

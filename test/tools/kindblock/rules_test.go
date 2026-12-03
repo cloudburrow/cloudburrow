@@ -19,6 +19,9 @@ type packet struct {
 	dst    string // ip:port
 	proto  string // tcp or udp
 	marked bool
+	// local is a destination that is an address of the node (addrtype's
+	// LOCAL): one on its loopback interface.
+	local bool
 }
 
 // verdict evaluates chain's rules among lines, as iptables would for a new
@@ -68,6 +71,11 @@ func verdict(t *testing.T, lines []string, chain string, p packet) string {
 				match = false // the loopback interface, a reply: not this packet
 			case "-m":
 				j++
+			case "--dst-type":
+				j++
+				if f[j] != "LOCAL" || !p.local {
+					match = false
+				}
 			case "!":
 				j++ // "! --mark X": the next flag is negated
 				if f[j] == "--mark" {
@@ -119,24 +127,30 @@ func TestRulesPassTheInstanceAndSinkTheRest(t *testing.T) {
 		p         packet
 		nat, filt string
 	}{
-		{"the instance's front on the host's gateway", engine, packet{"172.18.0.1:8080", "tcp", false}, "RETURN", "ACCEPT"},
-		{"the instance's port 9007 on the host's gateway", engine, packet{"172.18.0.1:9007", "tcp", false}, "RETURN", "ACCEPT"},
-		{"the instance's port 9031 on the host's gateway", engine, packet{"172.18.0.1:9031", "tcp", false}, "RETURN", "ACCEPT"},
-		{"a Service of the cluster", engine, packet{"10.96.0.20:9031", "tcp", false}, "RETURN", "ACCEPT"},
-		{"a pod", engine, packet{"10.244.0.14:8080", "tcp", false}, "RETURN", "ACCEPT"},
-		{"another container on the kind network", engine, packet{"172.18.0.5:5000", "tcp", false}, "RETURN", "ACCEPT"},
-		{"the cluster's DNS", engine, packet{"10.96.0.10:53", "udp", false}, "RETURN", "ACCEPT"},
-		{"Docker's resolver, unmarked", engine, packet{"172.18.0.1:53", "udp", false}, sinkDNS, ""},
-		{"Docker's resolver over TCP, unmarked", engine, packet{"172.18.0.1:53", "tcp", false}, sinkDNS, ""},
-		{"the sink's relayed query", engine, packet{"172.18.0.1:53", "udp", true}, "RETURN", ""},
-		{"a public resolver", engine, packet{"8.8.8.8:53", "udp", false}, sinkDNS, "REJECT"},
-		{"the sink's answer, 198.18.0.1", engine, packet{"198.18.0.1:8080", "tcp", false}, sinkTCP, "REJECT"},
-		{"a Google address", engine, packet{"142.250.80.10:443", "tcp", false}, sinkTCP, "REJECT"},
-		{"Docker Hub", engine, packet{"44.208.254.194:443", "tcp", false}, sinkTCP, "REJECT"},
-		{"QUIC off the machine", engine, packet{"142.250.80.10:443", "udp", false}, sinkUDP, "REJECT"},
-		{"Google's metadata server", engine, packet{"169.254.169.254:80", "tcp", false}, sinkTCP, "REJECT"},
-		{"Docker Desktop's host gateway", desktop, packet{"192.168.65.254:8080", "tcp", false}, "RETURN", "ACCEPT"},
-		{"Docker Desktop's HTTP proxy", desktop, packet{"192.168.65.5:3128", "tcp", false}, sinkTCP, "REJECT"},
+		{"the instance's front on the host's gateway", engine, packet{"172.18.0.1:8080", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"the instance's port 9007 on the host's gateway", engine, packet{"172.18.0.1:9007", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"the instance's port 9031 on the host's gateway", engine, packet{"172.18.0.1:9031", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"a Service of the cluster", engine, packet{"10.96.0.20:9031", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"a pod", engine, packet{"10.244.0.14:8080", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"another container on the kind network", engine, packet{"172.18.0.5:5000", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"the cluster's DNS", engine, packet{"10.96.0.10:53", "udp", false, false}, "RETURN", "ACCEPT"},
+		{"Docker's resolver, unmarked", engine, packet{"172.18.0.1:53", "udp", false, false}, sinkDNS, ""},
+		{"Docker's resolver over TCP, unmarked", engine, packet{"172.18.0.1:53", "tcp", false, false}, sinkDNS, ""},
+		{"the sink's relayed query", engine, packet{"172.18.0.1:53", "udp", true, false}, "RETURN", ""},
+		{"a public resolver", engine, packet{"8.8.8.8:53", "udp", false, false}, sinkDNS, "REJECT"},
+		{"the sink's answer, 198.18.0.1", engine, packet{"198.18.0.1:8080", "tcp", false, false}, sinkTCP, "REJECT"},
+		{"a Google address", engine, packet{"142.250.80.10:443", "tcp", false, false}, sinkTCP, "REJECT"},
+		{"Docker Hub", engine, packet{"44.208.254.194:443", "tcp", false, false}, sinkTCP, "REJECT"},
+		{"QUIC off the machine", engine, packet{"142.250.80.10:443", "udp", false, false}, sinkUDP, "REJECT"},
+		{"Google's metadata server", engine, packet{"169.254.169.254:80", "tcp", false, false}, sinkTCP, "REJECT"},
+		{"Google's metadata server's DNS", engine, packet{"169.254.169.254:53", "udp", false, false}, sinkDNS, "REJECT"},
+		// A Cloud DNS cluster's node DNS server, on the node's loopback
+		// (PR #2456's run 47181621262, gke 10: kube-proxy's lookups).
+		{"the node DNS server on the metadata address", engine, packet{dst: "169.254.169.254:53", proto: "udp", local: true}, "RETURN", ""},
+		{"the node DNS server over TCP", engine, packet{dst: "169.254.169.254:53", proto: "tcp", local: true}, "RETURN", ""},
+		{"NodeLocal DNSCache's address on the node", engine, packet{dst: "169.254.20.10:53", proto: "udp", local: true}, "RETURN", ""},
+		{"Docker Desktop's host gateway", desktop, packet{"192.168.65.254:8080", "tcp", false, false}, "RETURN", "ACCEPT"},
+		{"Docker Desktop's HTTP proxy", desktop, packet{"192.168.65.5:3128", "tcp", false, false}, sinkTCP, "REJECT"},
 	} {
 		lines := c.n.ruleLines()
 		if got := verdict(t, lines, "CBKB", c.p); got != c.nat {

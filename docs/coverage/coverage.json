@@ -17921,7 +17921,7 @@
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
-          "test/compat/gkeservicelb5_2365_test.go:446 TestGKEInternalServiceFromAnotherCluster2365",
+          "test/compat/gkeservicelb5_2365_test.go:448 TestGKEInternalServiceFromAnotherCluster2365",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
           "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
@@ -17934,8 +17934,8 @@
           "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/gkecontrolplanecli2365_test.go:200 TestGKEDualStackIPv6AllRule2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
-          "test/compat/gkeservicelb5_2365_test.go:282 TestGKELoadBalancerClientsUDPAndMixed2365",
-          "test/compat/gkeservicelb5_2365_test.go:559 TestGcloudContainerMixedProtocolService2365",
+          "test/compat/gkeservicelb5_2365_test.go:284 TestGKELoadBalancerClientsUDPAndMixed2365",
+          "test/compat/gkeservicelb5_2365_test.go:561 TestGcloudContainerMixedProtocolService2365",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365",
           "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
@@ -17952,7 +17952,7 @@
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
-          "test/compat/gkeservicelb5_2365_test.go:446 TestGKEInternalServiceFromAnotherCluster2365",
+          "test/compat/gkeservicelb5_2365_test.go:448 TestGKEInternalServiceFromAnotherCluster2365",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
           "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
@@ -18054,8 +18054,8 @@
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/gkeservicelb2365_test.go:49 TestGKELoadBalancerServices2365",
-          "test/compat/gkeservicelb5_2365_test.go:282 TestGKELoadBalancerClientsUDPAndMixed2365",
-          "test/compat/gkeservicelb5_2365_test.go:559 TestGcloudContainerMixedProtocolService2365",
+          "test/compat/gkeservicelb5_2365_test.go:284 TestGKELoadBalancerClientsUDPAndMixed2365",
+          "test/compat/gkeservicelb5_2365_test.go:561 TestGcloudContainerMixedProtocolService2365",
           "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140"
         ]
@@ -19973,8 +19973,8 @@
         "tests": [
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
           "test/compat/gkeservicelb2365_test.go:49 TestGKELoadBalancerServices2365",
-          "test/compat/gkeservicelb5_2365_test.go:282 TestGKELoadBalancerClientsUDPAndMixed2365",
-          "test/compat/gkeservicelb5_2365_test.go:559 TestGcloudContainerMixedProtocolService2365",
+          "test/compat/gkeservicelb5_2365_test.go:284 TestGKELoadBalancerClientsUDPAndMixed2365",
+          "test/compat/gkeservicelb5_2365_test.go:561 TestGcloudContainerMixedProtocolService2365",
           "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365"
         ]
       },

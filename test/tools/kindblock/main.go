@@ -17,7 +17,8 @@
 //     namespace, on the node's address;
 //   - the nat table (chain CBKB, first in PREROUTING and OUTPUT) sends every
 //     DNS query (port 53, UDP or TCP) that is not for the cluster's own DNS
-//     (the pod and service ranges) to the sink: CoreDNS's upstream queries,
+//     (the pod and service ranges) or an address of the node itself (a
+//     Cloud DNS cluster's node DNS server) to the sink: CoreDNS's upstream queries,
 //     the node's own and any pod's that asks a server by address. The sink
 //     relays a single-label name (a container on the kind network) and a
 //     name under docker.internal (the host's gateway) to Docker's resolver,
@@ -121,7 +122,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/test/sampleimage"
@@ -436,17 +436,29 @@ func (n *node_) importCached(ctx context.Context, l *images.Loader, c cached, ar
 	return nil
 }
 
-// importGKEImages imports the gke on-demand group (kubeadm's upgrade health
-// check image, components.GKEUpgradeHealthCheckImage) into a Kubernetes
-// Engine cluster's node as it is blocked, fetching the run's artifact
-// first: the upgrade gives its Job a minute, which an import on the
-// pull's first refusal would spend part of.
+// importGKEImages imports the gke on-demand group (components.GKENodeImages:
+// kubeadm's kube-proxy, CoreDNS and pause of each served Kubernetes
+// version, and the tests' agnhost) into a Kubernetes Engine cluster's node
+// as it is blocked, fetching the run's artifact first: the upgrade gives
+// its health check Job a minute, which an import on the pull's first
+// refusal would spend part of, and a new pool node's kube-proxy would back
+// off. An image the node's own node image holds by its tag (its version's
+// kube-proxy and CoreDNS) is left as it is.
 func (n *node_) importGKEImages(ctx context.Context, l *images.Loader) {
 	if !strings.Contains(n.kind, "-gke-") {
 		return
 	}
-	for _, ref := range components.OnDemandNodeImages()["gke"] {
+	have := map[string]bool{}
+	if out, err := docker(ctx, "exec", n.name, "ctr", "--namespace=k8s.io", "images", "ls", "-q"); err == nil {
+		for _, ref := range strings.Fields(out) {
+			have[ref] = true
+		}
+	}
+	for _, ref := range sampleimage.OnDemandGroups()["gke"] {
 		c := n.w.cached[prefetch.CanonicalName(ref)]
+		if have[prefetch.CanonicalName(ref)] || (c.tag != "" && have[c.tag]) {
+			continue
+		}
 		archive := c.archive()
 		if archive == "" && n.w.fetcher != nil {
 			if err := n.w.fetcher.fetch(ctx, "gke"); err != nil {
@@ -517,7 +529,7 @@ func splitList(s string) []string {
 // sample image after the watch started.
 func cachedImages(dirs []string) map[string]cached {
 	refs := sampleimage.All()
-	for _, g := range components.OnDemandNodeImages() {
+	for _, g := range sampleimage.OnDemandGroups() {
 		refs = append(refs, g...)
 	}
 	out := map[string]cached{}
@@ -537,7 +549,7 @@ func cachedImages(dirs []string) map[string]cached {
 // onDemandGroup is each on-demand image's group, by CanonicalName.
 var onDemandGroup = func() map[string]string {
 	out := map[string]string{}
-	for g, refs := range components.OnDemandNodeImages() {
+	for g, refs := range sampleimage.OnDemandGroups() {
 		for _, r := range refs {
 			out[prefetch.CanonicalName(r)] = g
 			if t := tagName(r); t != "" {
@@ -572,7 +584,7 @@ func newFetcher(root string) (*fetcher, error) {
 // dirs are the cache directories the groups are downloaded into.
 func (f *fetcher) dirs() []string {
 	var out []string
-	for g := range components.OnDemandNodeImages() {
+	for g := range sampleimage.OnDemandGroups() {
 		out = append(out, filepath.Join(f.root, g))
 	}
 	sort.Strings(out)
@@ -1032,6 +1044,17 @@ func (n *node_) ruleLines() []string {
 	add("iptables -t nat -N CBKB 2>/dev/null || iptables -t nat -F CBKB")
 	add("iptables -t nat -A CBKB -m mark --mark %s -j RETURN", m)
 	add("iptables -t nat -A CBKB -d 127.0.0.0/8 -j RETURN")
+	// An address of the node itself is not egress: a Kubernetes Engine
+	// node of a Cloud DNS cluster has the metadata server's address
+	// (169.254.169.254, or NodeLocal DNSCache's 169.254.20.10) on its
+	// loopback interface, where CloudBurrow's node DNS server listens
+	// (internal/cluster's SetNodeDNS, #2350). Sent to the sink, every
+	// lookup there was answered 198.18.0.1: the first of a name's search
+	// path (NODE.ZONE.c.PROJECT.internal) "resolved", and kube-proxy on a
+	// pool node dialled 198.18.0.1:6443 for its control plane (PR #2456's
+	// run 47181621262, gke 10, 15, 17, 18 and served 20). The metadata
+	// address elsewhere (no node holds it) still goes to the sink.
+	add("iptables -t nat -A CBKB -m addrtype --dst-type LOCAL -j RETURN")
 	for _, c := range n.cluster {
 		add("iptables -t nat -A CBKB -d %s -j RETURN", c)
 	}
