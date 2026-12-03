@@ -53,7 +53,7 @@ func (backupDRProvider) overviewActions(project string) []console.Action {
 			{Name: "id", Label: "Name", Type: "text", Required: true, Help: "Lowercase letters, digits and hyphens; it can't be changed later."},
 			{Name: "location", Label: "Region", Type: "text", Required: true, Default: "us-central1"},
 			{Name: "network", Label: "Network", Type: "text", Default: "default",
-				Help: "A VPC network of this project, peered by private services access; blank for none."}}},
+				Help: "A VPC network of this project, peered by private services access: it needs a private services access connection (VPC network > Private services access); blank for none."}}},
 		{ID: "msdelete", Label: "Delete management server", Confirm: "The management server's record is deleted.", Fields: []console.Field{
 			{Name: "id", Label: "Name", Type: "text", Required: true},
 			{Name: "location", Label: "Region", Type: "text", Required: true, Default: "us-central1"}}},

@@ -2889,6 +2889,8 @@ sql	c	TestCloudSQLDatabaseVersions	38
 sql	c	TestCloudSQLIAMDatabaseRoles1524	30
 sql	c	TestCloudSQLMajorVersionUpgrade	47
 sql	c	TestGcloudSQLPointInTimeRestoreRefused	2
+sql	c	TestServiceNetworkingProducers2489	2
+sql	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 storage	b	TestByocPermissionsForTheAdministrator	17
 storage	b	TestCancelDiscardsWithoutAskingEscapeAsks	10
 storage	b	TestDomainVerificationThroughThePage	2
@@ -2899,3 +2901,5 @@ storage	b	TestStorageRequesterPaysAndWebsiteThroughTheBrowser1868	13
 storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	2
 served	c	TestZonalCloudDNS2350	5
+served	c	TestServiceNetworkingProducers2489	2
+served	c	TestBackupDRManagementServerNeedsTheConnection2488	2

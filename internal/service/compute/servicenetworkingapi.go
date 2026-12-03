@@ -27,9 +27,8 @@ package compute
 //   - services.projects.global.networks.get and updateConsumerConfig, and
 //     the VPC Service Controls methods (#2482, servicenetworkingconsumer.go).
 //
-// Every other method (addSubnetwork, validate, the dnsRecordSets,
-// dnsZones and roles methods) is a service producer's, or needs Google's
-// own producer project, and answers 501.
+//   - the service producers' methods: addSubnetwork, validate, dnsZones,
+//     dnsRecordSets and roles.add (#2489, servicenetworkingproducer.go).
 //
 // The connection's network is projects/{project}/global/networks/{network}
 // with {project} the consumer project's number, as Google names it; a
@@ -43,7 +42,6 @@ package compute
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"net"
@@ -178,11 +176,13 @@ func (s *Server) serveServiceNetworking(r *http.Request) (any, error) {
 		}
 		return s.snPeeredDNSDomains(r.Method, "projects/"+m[2]+"/global/networks/"+m[3], m[4], body)
 	}
+	if v, ok, err := s.serveServiceNetworkingProducer(r, path, body); ok {
+		return v, err
+	}
 	if v, ok, err := s.serveServiceNetworkingConsumer(r, path, body); ok {
 		return v, err
 	}
-	return nil, apierror.Unimplemented("Not available locally: Service Networking's %s %s is not served (only services.connections, "+
-		"services.searchRange, peeredDnsDomains, networks.get, updateConsumerConfig, the VPC Service Controls methods and operations are).", r.Method, r.URL.Path)
+	return nil, apierror.Unimplemented("Not available locally: Service Networking's %s %s is not a method of the API.", r.Method, r.URL.Path)
 }
 
 func snService(name string) error {
@@ -427,31 +427,9 @@ func (s *Server) snSearchRange(body map[string]any) (any, error) {
 	if len(conn) == 0 {
 		return s.snFailed(apierror.FailedPrecondition("No private services connection found for network '%s'.", numbered)), nil
 	}
-	used := s.snUsersOf(rel)
-	var names []string
-	for n := range conn {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		r := conn[name]
-		ones, _ := r.Mask.Size()
-		if int(pl) < ones || r.IP.To4() == nil {
-			continue
-		}
-		size := uint32(1) << (32 - int(pl))
-		base := binary.BigEndian.Uint32(r.IP.To4())
-		end := base + uint32(1)<<(32-ones)
-	next:
-		for v := base; v < end && v >= base; v += size {
-			n := &net.IPNet{IP: fromU32(v), Mask: net.CIDRMask(int(pl), 32)}
-			for _, ip := range used {
-				if n.Contains(ip) {
-					continue next
-				}
-			}
-			return s.snDone(map[string]any{"ipCidrRange": n.String(), "network": numbered}, "google.cloud.servicenetworking.v1.Range"), nil
-		}
+	// Away from producers' addresses and the producer subnets (#2489).
+	if n, ok := s.snFree(rel, nil, int(pl), "", s.snUsedNets(rel)); ok {
+		return s.snDone(map[string]any{"ipCidrRange": n.String(), "network": numbered}, "google.cloud.servicenetworking.v1.Range"), nil
 	}
 	return s.snFailed(apierror.FailedPrecondition("Couldn't find free blocks in allocated IP ranges. Allocate new ranges for this service provider.")), nil
 }

@@ -514,6 +514,9 @@ func (s *computeService) Start(ctx context.Context) error {
 	// networks' servicenetworking-googleapis-com peerings.
 	snrest := api.ServiceNetworkingHandler()
 	api.SetServiceNetworkingUsers(s.serviceNetworkingUsers)
+	if s.registry != nil {
+		api.SetServiceNetworkingRoles(s.serviceNetworkingRoles)
+	}
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if compute.ServiceNetworkingHandles(r.URL.Path) {
 			snrest.ServeHTTP(w, r)

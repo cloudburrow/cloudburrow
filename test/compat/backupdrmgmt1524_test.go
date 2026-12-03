@@ -41,6 +41,9 @@ func TestBackupDRManagementServersAndInitialize1524(t *testing.T) {
 	l := bdr.Projects.Locations
 	n := time.Now().UnixNano() % 1e6
 	network := "projects/" + project + "/global/networks/default"
+	// PRIVATE_SERVICE_ACCESS needs the network's Service Networking
+	// connection where Compute Engine is served (#2488).
+	backupDRConnectDefault(t, h, project)
 
 	t.Run("client", func(t *testing.T) {
 		wait := backupDRWaiter(t, bdr)
@@ -165,6 +168,10 @@ func TestBackupDRManagementServersAndInitialize1524(t *testing.T) {
 		wait := backupDRWaiter(t, bdr)
 		g := newGcloudSession(t, h)
 		id := fmt.Sprintf("gms-%d", n)
+		h := h.For(t)
+		if g.project != project {
+			backupDRConnectDefault(t, h, g.project)
+		}
 		flags := []string{"--location", "us-central1", "--project", g.project, "--quiet"}
 		run := func(args ...string) string {
 			t.Helper()
@@ -198,6 +205,10 @@ func TestBackupDRManagementServersAndInitialize1524(t *testing.T) {
 		wait := backupDRWaiter(t, bdr)
 		m := newTFModule(t)
 		id := fmt.Sprintf("tfms-%d", n)
+		h := h.For(t)
+		if m.project != project {
+			backupDRConnectDefault(t, h, m.project)
+		}
 		m.write(fmt.Sprintf(`
 resource "google_backup_dr_management_server" "ms" {
   project  = %[1]q

@@ -241,6 +241,8 @@ type Server struct {
 
 	// snUsers and snOps are the Service Networking API's (#2476).
 	snUsers func(network string) []string
+	// snRoles adds roles.add's bindings to a project's policy (#2489).
+	snRoles func(project string, bindings [][2]string) error
 	snOps   snOps
 
 	mu sync.Mutex
