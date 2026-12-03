@@ -52,7 +52,9 @@ func TestMakeBuildEnsuresTheSpannerEmulator(t *testing.T) {
 			{env: []string{"GITHUB_ACTIONS=true"}, mode: "optional"},
 			{env: []string{"GITHUB_ACTIONS="}, args: []string{"SPANNER_EMULATOR=optional"}, mode: "optional"},
 		} {
-			cmd := exec.Command("make", append([]string{"-n", "spanner-emulator", "SPANNER_ARCH=arm64"}, c.args...)...)
+			// --no-print-directory: under an outer make (CI's unit-test
+			// parts) a nested make prints "Entering directory" lines.
+			cmd := exec.Command("make", append([]string{"--no-print-directory", "-n", "spanner-emulator", "SPANNER_ARCH=arm64"}, c.args...)...)
 			cmd.Dir = filepath.Join("..", "..")
 			cmd.Env = append(os.Environ(), c.env...)
 			out, err := cmd.CombinedOutput()
