@@ -983,8 +983,10 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 			switch {
 			case shared:
 				// One rule for both load balancers' shared health checks
-				// (UNVERIFIED, 2026-12-03: Google lists no IPv6 health
-				// check rule; this takes both probe ranges).
+				// (UNVERIFIED, re-read 2026-12-03 in
+				// kubernetes-engine/docs/concepts/firewall-rules: Google
+				// lists no IPv6 health check rule; this takes both probe
+				// ranges).
 				hcRanges = []any{ExternalIPv6HealthCheckRange, InternalIPv6HealthCheckRange}
 			case m == ModeILBSubsetting:
 				hcRanges = []any{InternalIPv6HealthCheckRange}
