@@ -224,8 +224,8 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 	// A router "dedicated for use with encrypted VLAN attachments" (#2419,
 	// rest/v1/routers, read 2026-12-03): HA VPN over Cloud Interconnect's
 	// Cloud Interconnect tier (interconnectipsec.go). It is set when the
-	// router is made; changing it later is refused (UNVERIFIED wording,
-	// 2026-12-03).
+	// router is made; changing it later is refused (UNVERIFIED (re-read 2026-12-03)
+	// wording).
 	enc := old != nil && old["encryptedInterconnectRouter"] == true
 	if v, ok := b["encryptedInterconnectRouter"].(bool); ok {
 		if old != nil && v != enc {

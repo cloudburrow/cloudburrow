@@ -269,7 +269,7 @@ func buildAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 	if enc == "IPSEC" && typ == "PARTNER_PROVIDER" {
 		// "Can only be specified at attachment creation for PARTNER or
 		// DEDICATED attachments" (rest/v1/interconnectAttachments, read
-		// 2026-12-03); UNVERIFIED wording.
+		// 2026-12-03); UNVERIFIED wording (re-read 2026-12-03).
 		return nil, invalid("Invalid value for field 'resource.encryption': 'IPSEC'. Encryption is set only on a DEDICATED or PARTNER attachment.")
 	}
 	mtu := numOr(b, "mtu", 1440)
@@ -488,7 +488,7 @@ func patchAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 		}
 	}
 	if l := strsAny(b["ipsecInternalAddresses"]); len(l) > 0 && fmt.Sprint(l) != fmt.Sprint(strsAny(old["ipsecInternalAddresses"])) {
-		// UNVERIFIED wording (2026-12-03).
+		// UNVERIFIED wording (re-read 2026-12-03).
 		return nil, invalid("Invalid value for field 'resource.ipsecInternalAddresses': they cannot be changed after the attachment is made.")
 	}
 	if v, ok := b["mtu"].(float64); ok && str(old, "encryption") == "IPSEC" && v != 1440 {

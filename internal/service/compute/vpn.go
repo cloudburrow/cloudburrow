@@ -599,7 +599,7 @@ func buildVPNTunnel(s *Server, x lbCtx, b, old obj) (obj, error) {
 		}
 		if encryptedRouter(r) {
 			// "You cannot use the encrypted Cloud Router used for the Cloud
-			// Interconnect tier" (#2419); UNVERIFIED wording.
+			// Interconnect tier" (#2419); UNVERIFIED wording (re-read 2026-12-03).
 			return nil, invalid("Invalid value for field 'resource.router': '%s'. The router is dedicated to encrypted VLAN attachments: a VPN tunnel cannot use it.", rt)
 		}
 		o["router"] = rrel

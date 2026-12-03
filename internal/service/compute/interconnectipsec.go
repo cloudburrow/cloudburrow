@@ -71,7 +71,7 @@ func (s *Server) ipsecInterconnectRangeLocked(project, region string, b, o obj, 
 	}
 	if pl < 26 || pl > 29 {
 		// "must be set between 26 and 29" (how-to/ha-vpn-interconnect-
-		// internal-ips); the wording is UNVERIFIED (2026-12-03).
+		// internal-ips); the wording is UNVERIFIED (re-read 2026-12-03).
 		return invalid("Invalid value for field 'resource.prefixLength': '%v'. An IPSEC_INTERCONNECT range's prefix length must be between 26 and 29.", pl)
 	}
 	if addr == "" {
@@ -126,7 +126,7 @@ func (s *Server) checkAttachmentEncryptionLocked(x lbCtx, b, o obj) error {
 	if enc != "IPSEC" {
 		if r != nil && encryptedRouter(r) {
 			// "cannot be used ... for any unencrypted VLAN attachments"
-			// (how-to/ha-vpn-interconnect-deploy-process); UNVERIFIED wording.
+			// (how-to/ha-vpn-interconnect-deploy-process); UNVERIFIED wording (re-read 2026-12-03).
 			return invalid("Invalid value for field 'resource.router': '%s'. The router is dedicated to encrypted VLAN attachments: an attachment on it must have encryption IPSEC.", str(o, "router"))
 		}
 		if len(sliceOf(b["ipsecInternalAddresses"])) > 0 {
@@ -139,7 +139,7 @@ func (s *Server) checkAttachmentEncryptionLocked(x lbCtx, b, o obj) error {
 	}
 	if v, ok := b["mtu"].(float64); ok && v != 1440 {
 		// "You can't set a custom MTU (--mtu) with encrypted VLAN
-		// attachments"; UNVERIFIED wording.
+		// attachments"; UNVERIFIED wording (re-read 2026-12-03).
 		return invalid("Invalid value for field 'resource.mtu': '%v'. An encrypted VLAN attachment's MTU is 1440.", v)
 	}
 	l := sliceOf(b["ipsecInternalAddresses"])
@@ -240,7 +240,7 @@ func (s *Server) overInterconnectInterfacesLocked(x lbCtx, nw string, l []any) (
 
 // freeInRangeLocked is the lowest address of IPSEC_INTERCONNECT range
 // addr not in used. Which of the range's addresses Google gives is
-// UNVERIFIED (2026-12-03): here every one of them, from the first.
+// UNVERIFIED (re-read 2026-12-03): here every one of them, from the first.
 func (s *Server) freeInRangeLocked(addr string, used map[string]bool) (string, error) {
 	a := s.res[addr]
 	n, ok := ParseCIDR(fmt.Sprintf("%s/%v", str(a, "address"), a["prefixLength"]))
@@ -253,7 +253,7 @@ func (s *Server) freeInRangeLocked(addr string, used map[string]bool) (string, e
 			return ip, nil
 		}
 	}
-	// UNVERIFIED wording (2026-12-03).
+	// UNVERIFIED wording (re-read 2026-12-03).
 	return "", errf(400, "ipSpaceExhausted", "IP space of '%s' is exhausted.", addr)
 }
 
@@ -320,16 +320,25 @@ func (s *Server) tunnelAttachmentLocked(t obj) string {
 func encryptedAttachment(a obj) bool { return str(a, "encryption") == "IPSEC" }
 
 // encryptedLinkRoutesLocked are the routevia lines of attachment
-// endpoint sp to the endpoints of the tunnels over it, for their gateway
-// interfaces' addresses (the first tunnel of each address), and those
-// addresses.
+// endpoint sp to the endpoints of the tunnels over the encrypted
+// attachments of its router, for their gateway interfaces' addresses (the
+// first tunnel of each address), and those addresses: the router
+// advertises every one of its attachments' ranges on each session, so the
+// site may answer a tunnel over either attachment.
 func (s *Server) encryptedLinkRoutesLocked(sp BGPSpeaker, hops map[string]string) (string, []string) {
 	var b strings.Builder
 	var ips []string
 	done := map[string]bool{}
+	router := str(s.res[sp.Tunnel], "router")
+	mine := map[string]bool{}
+	for _, k := range s.sortedKeysLocked("/interconnectAttachments/") {
+		if a := s.res[k]; encryptedAttachment(a) && str(a, "router") == router {
+			mine[k] = true
+		}
+	}
 	for _, k := range s.sortedKeysLocked("/vpnTunnels/") {
 		t := s.res[k]
-		if s.tunnelAttachmentLocked(t) != sp.Tunnel || hops[k] == "" {
+		if !mine[s.tunnelAttachmentLocked(t)] || hops[k] == "" {
 			continue
 		}
 		ip := s.tunnelLocalIDLocked(t)
@@ -340,10 +349,12 @@ func (s *Server) encryptedLinkRoutesLocked(sp BGPSpeaker, hops map[string]string
 		ips = append(ips, ip)
 		fmt.Fprintf(&b, "routevia %s %s\n", ip, hops[k]) // bare: see ipsecEndpointConfigLocked
 	}
-	for _, ip := range s.attachmentGatewayIPsLocked(sp.Tunnel) {
-		if !done[ip] {
-			done[ip] = true
-			ips = append(ips, ip)
+	for k := range mine {
+		for _, ip := range s.attachmentGatewayIPsLocked(k) {
+			if !done[ip] {
+				done[ip] = true
+				ips = append(ips, ip)
+			}
 		}
 	}
 	sort.Strings(ips)

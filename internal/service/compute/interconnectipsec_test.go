@@ -160,7 +160,7 @@ func TestHAVPNOverInterconnect(t *testing.T) {
 	}
 	aconf := f.endpoint(a0Rel, "10.244.1.41")
 	if !strings.Contains(aconf, "routevia 192.168.1.0 "+hops[tRel]+"\n") ||
-		!strings.Contains(aconf, `iifname "vpc0" oifname "vpn0" ip saddr { 192.168.1.0, 192.168.1.1 } accept`) {
+		!strings.Contains(aconf, `iifname "vpc0" oifname "vpn0" ip saddr { 192.168.1.0, 192.168.1.1, 192.168.1.8, 192.168.1.9 } accept`) {
 		t.Fatalf("the encrypted attachment's endpoint:\n%s", aconf)
 	}
 	// What the site advertises over the attachment reaches no VM.
