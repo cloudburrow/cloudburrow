@@ -895,6 +895,7 @@ emulators	b	TestSpannerStudioNamedSchemaObjects	7
 emulators	b	TestSpannerStudioOptimizerOptions2369	5
 emulators	b	TestSpannerStudioPlanVisualizerTools	3
 emulators	b	TestSpannerStudioRunOptionsAndQueryStatistics	2
+emulators	b	TestSpannerInstancePartitionsPlacementRows2346	6
 emulators	c	TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun	83
 emulators	c	TestAPodsFirestoreCallsReachMetricsAndTheRequestLog	81
 emulators	c	TestAProjectResetDropsItsBigQueryDatasets	11
@@ -1181,6 +1182,8 @@ gke	c	TestGKEClusterSettings	314
 gke	c	TestGKEClustersNodePoolsAndOperations	109
 gke	c	TestGKEDualStackIPv6AllRule2365	90
 gke	c	TestGKEAsset2395KubernetesObjects	120
+emulators	c	TestGcloudSpannerPlacements2346	14
+emulators	c	TestTerraformSpannerPlacements2346	28
 gke	c	TestGKEFilestoreBackupDRRoundTrip	119
 gke	c	TestGKEFilestoreCSIDriverProvisionsThroughTheServedAPI	189
 gke	c	TestGKEFilestoreDeleteTheInstanceBeforeThePodAndTheCluster	87

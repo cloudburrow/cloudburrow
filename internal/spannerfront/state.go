@@ -66,10 +66,12 @@ type savedState struct {
 	SessionRoles map[string]string `json:"sessionRoles,omitempty"`
 	// Optimizers are each database's optimizer options and statistics
 	// packages (#2369).
-	Optimizers map[string]*dbOptimizer   `json:"optimizers,omitempty"`
-	EmuOpNames []string                  `json:"emuOpNames,omitempty"`
-	Configs    map[string][]byte         `json:"configs,omitempty"`
-	Partitions map[string]savedPartition `json:"partitions,omitempty"`
+	Optimizers map[string]*dbOptimizer `json:"optimizers,omitempty"`
+	// Leases are each database's placements' read_lease_regions (#2346).
+	Leases     map[string]map[string]string `json:"leases,omitempty"`
+	EmuOpNames []string                     `json:"emuOpNames,omitempty"`
+	Configs    map[string][]byte            `json:"configs,omitempty"`
+	Partitions map[string]savedPartition    `json:"partitions,omitempty"`
 	// SplitPoints are each database's split points (#1523), in their wire
 	// form.
 	SplitPoints map[string][][]byte `json:"splitPoints,omitempty"`
@@ -298,6 +300,12 @@ func (s *Instances) restoreState(st *frontstate.Store, in *savedState) error {
 	for name, role := range in.SessionRoles {
 		s.sessionRoles[name] = role
 	}
+	s.leases = map[string]map[string]string{}
+	for db, l := range in.Leases {
+		if len(l) > 0 {
+			s.leases[db] = l
+		}
+	}
 	s.optimizers = map[string]*dbOptimizer{}
 	for db, o := range in.Optimizers {
 		if o != nil {
@@ -430,6 +438,15 @@ func (s *Instances) snapshotState() (*savedState, map[string]frontstate.Copy, er
 			out.SessionRoles[name] = role
 		}
 	}
+	if len(s.leases) > 0 {
+		out.Leases = make(map[string]map[string]string, len(s.leases))
+		for db, l := range s.leases {
+			out.Leases[db] = make(map[string]string, len(l))
+			for k, v := range l {
+				out.Leases[db][k] = v
+			}
+		}
+	}
 	if len(s.optimizers) > 0 {
 		out.Optimizers = make(map[string]*dbOptimizer, len(s.optimizers))
 		for db, o := range s.optimizers {
@@ -484,6 +501,7 @@ func (s *Instances) ResetState() error {
 	s.roleStmts = map[string][]string{}
 	s.sessionRoles = map[string]string{}
 	s.optimizers = map[string]*dbOptimizer{}
+	s.leases = map[string]map[string]string{}
 	s.emuOpNames = nil
 	s.configs = map[string]*instancepb.InstanceConfig{}
 	s.partitions = map[string]*partitionChange{}

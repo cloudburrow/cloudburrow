@@ -156,6 +156,8 @@ require (
 	sigs.k8s.io/yaml v1.6.0
 )
 
+require github.com/googleapis/go-sql-spanner v1.28.0
+
 require (
 	cloud.google.com/go/accesscontextmanager v1.15.0 // indirect
 	cloud.google.com/go/managedkafka v1.3.1

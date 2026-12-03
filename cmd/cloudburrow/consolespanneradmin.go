@@ -270,9 +270,11 @@ func (p spannerProvider) spannerInstanceSections(ctx context.Context, instAdmin 
 func (p spannerProvider) spannerPartitionListing(ctx context.Context, instAdmin *instance.InstanceAdminClient,
 	instanceID, instName string) console.Listing {
 	parts := console.Listing{
-		Columns: []string{"Display name", "Configuration", "Nodes", "Created"}, NameColumn: "Instance partition",
+		Columns: []string{"Display name", "Configuration", "Nodes", "Placement rows", "Created"}, NameColumn: "Instance partition",
 		Noun: "instance partitions", AlwaysStatus: true,
 	}
+	// each partition's placement rows (consolespannerplacements2346.go)
+	var rows map[string]int64
 	pit := instAdmin.ListInstancePartitions(ctx, &instancepb.ListInstancePartitionsRequest{Parent: instName})
 	for {
 		ip, err := pit.Next()
@@ -285,14 +287,20 @@ func (p spannerProvider) spannerPartitionListing(ctx context.Context, instAdmin 
 		}
 		id := lastSegment(ip.GetName())
 		at := []string{instanceID, spannerPartitions, id}
+		if rows == nil {
+			if rows = p.spannerPlacementRows(ctx, instName); rows == nil {
+				rows = map[string]int64{}
+			}
+		}
 		parts.Items = append(parts.Items, console.Resource{
 			Name:   id,
 			Status: ip.GetState().String(),
 			Fields: map[string]string{
-				"Display name":  orDash(ip.GetDisplayName()),
-				"Configuration": lastSegment(ip.GetConfig()),
-				"Nodes":         fmt.Sprint(ip.GetNodeCount()),
-				"Created":       spannerTime(ip.GetCreateTime().AsTime(), ip.GetCreateTime() != nil),
+				"Display name":   orDash(ip.GetDisplayName()),
+				"Configuration":  lastSegment(ip.GetConfig()),
+				"Nodes":          fmt.Sprint(ip.GetNodeCount()),
+				"Placement rows": fmt.Sprint(rows[id]),
+				"Created":        spannerTime(ip.GetCreateTime().AsTime(), ip.GetCreateTime() != nil),
 			},
 			Opens:   at,
 			ActsOn:  at,

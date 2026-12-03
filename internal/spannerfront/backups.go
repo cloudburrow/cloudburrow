@@ -270,6 +270,11 @@ func (d databases) CopyBackup(ctx context.Context, req *databasepb.CopyBackupReq
 	if err := s.checkExpire("CopyBackup", req.GetExpireTime(), src.GetMaxExpireTime().AsTime()); err != nil {
 		return nil, err
 	}
+	// "You can't create incremental backups or copy the backup" of a
+	// geo-partitioned database (placements2346.go).
+	if snap, err := s.openSnapshot(ctx, "CopyBackup", req.GetSourceBackup(), srcBackup); err == nil && snap != nil && len(placementsFromDDL(snap.ddl)) > 0 {
+		return nil, geoPartitionedBackup("CopyBackup", "copying a backup", src.GetDatabase())
+	}
 	start := s.now()
 	name := req.GetParent() + "/backups/" + req.GetBackupId()
 	b := proto.Clone(src).(*databasepb.Backup)

@@ -107,6 +107,12 @@ section and add its link at the bottom.
 - Spanner for PostgreSQL databases: roles (`CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE`) and
   placements (`CREATE PLACEMENT ... WITH (...)`, `DROP PLACEMENT`, `PLACEMENT KEY` columns), on
   the patched emulator release `1.5.58-cb.b9016d8b27b1` (#2343, #2346).
+- Spanner geo-partitioning's limits (part of #2346): `read_lease_regions` on placements, `ALTER
+  PLACEMENT` refused, 50 placements a database, no named schemas, multi-region instance partitions
+  of at least one node and one per base configuration, partitions in use kept, no incremental
+  backups or backup copies of a geo-partitioned database, and the placement-table transaction rules
+  (an `INSERT` or `DELETE` alone in its transaction, `WHERE` on primary keys in read-write
+  transactions). The console's Instance partitions tab shows each partition's placement rows.
 - Cloud SQL (part of #1524): `settings.connectorEnforcement` `REQUIRED`, REGIONAL read replicas and
   their failover, switchover with a REGIONAL primary, cross-project read replicas and
   point-in-time restore, IAM groups' database roles, and a replica of a replica of the server
