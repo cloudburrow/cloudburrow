@@ -57,7 +57,7 @@ func TestDataflowPrivateMemorystore(t *testing.T) {
 		}
 		return byProject[project], nil
 	}
-	private := dataflowPrivateServices(nil, list, nil, nil)
+	private := dataflowPrivateServices(nil, list, nil, nil, nil)
 	want := []beamrun.PrivateService{
 		{Name: "memorystore cache", IP: "127.0.0.1", Port: 7000, Target: "127.0.0.1:7000"},
 		{Name: "memorystore ha", IP: "127.0.0.1", Port: 7001, Target: "127.0.0.1:7001"},
@@ -77,7 +77,7 @@ func TestDataflowPrivateMemorystore(t *testing.T) {
 	if got := private("broken", "", "", "us-central1"); len(got) != 0 {
 		t.Errorf("a failed list: %v; want none", got)
 	}
-	if got := dataflowPrivateServices(nil, nil, nil, nil)("p", "", "", "us-central1"); len(got) != 0 {
+	if got := dataflowPrivateServices(nil, nil, nil, nil, nil)("p", "", "", "us-central1"); len(got) != 0 {
 		t.Errorf("neither Cloud SQL nor Memorystore: %v", got)
 	}
 }
@@ -113,10 +113,10 @@ func TestDataflowManagedKafkaServices(t *testing.T) {
 	kafka := func(network string) []beamrun.PrivateService {
 		return n.dataflowServices(network, "127.0.0.1:1", "", ca)
 	}
-	if got := dataflowPrivateServices(nil, nil, nil, kafka)("p", "", "", "us-central1"); len(got) != 2 {
+	if got := dataflowPrivateServices(nil, nil, nil, kafka, nil)("p", "", "", "us-central1"); len(got) != 2 {
 		t.Errorf("a job on default reaches %+v; want the 2 endpoints' 9092", got)
 	}
-	if got := dataflowPrivateServices(nil, nil, nil, kafka)("p", "nowhere", "", "us-central1"); len(got) != 0 {
+	if got := dataflowPrivateServices(nil, nil, nil, kafka, nil)("p", "nowhere", "", "us-central1"); len(got) != 0 {
 		t.Errorf("a job on another network reaches %+v", got)
 	}
 }

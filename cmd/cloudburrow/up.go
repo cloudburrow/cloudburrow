@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/apikeys"
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
@@ -546,6 +547,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// AlloyDB for PostgreSQL (#2191), in process; its instances are
 	// servers in the cluster, so it is registered after the cluster.
 	alloyDBSvc := newAlloyDBService(cfg, stderr)
+	// Its instances take their private IPs from Compute Engine's private
+	// services access ranges, and the networks' VMs reach them (#2448).
+	if alloyDBSvc != nil && computeSvc != nil {
+		alloyDBSvc.networks = computeSvc.alloyDBNetworks
+		computeSvc.alloydb = alloyDBSvc.API
+	}
 	// Filestore (#2192), in process; its instances' NFS servers run in
 	// Docker beside the cluster, and their networks are Compute Engine's.
 	filestoreSvc := newFilestoreService(cfg)
@@ -1499,7 +1506,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if managedKafkaSvc != nil {
 			kafka = managedKafkaSvc.dataflowServices
 		}
-		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc), kafka)
+		// And the AlloyDB instances with a private IP on it (#2448).
+		var alloy func() *alloydb.Server
+		if alloyDBSvc != nil {
+			alloy = alloyDBSvc.API
+		}
+		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc), kafka, alloy)
 		// And the Compute Engine VMs on it (#2266), as workers on it.
 		dataflowSvc.vpc = dataflowVPC(computeSvc)
 	}

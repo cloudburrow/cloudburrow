@@ -87,6 +87,8 @@ func (s *computeService) privateServices(network string) []compute.PrivateServic
 	if s.kafkaEndpoints != nil {
 		out = append(out, s.kafkaEndpoints(network)...)
 	}
+	// AlloyDB's private IPs on it (#2448, alloydbprivate.go).
+	out = append(out, s.alloyDBPrivateServices(network)...)
 	if s.sql == nil {
 		return out
 	}

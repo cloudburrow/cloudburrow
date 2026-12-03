@@ -45,6 +45,7 @@ import (
 	redispb "cloud.google.com/go/redis/apiv1/redispb"
 
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
@@ -60,7 +61,7 @@ type redisLister func(ctx context.Context, project string) ([]*redispb.Instance,
 // Memorystore instances (nil when Memorystore is not served), and api is
 // Compute Engine's (nil when it is not served: a subnetwork is then not
 // resolved, and a network is taken by its name).
-func dataflowPrivateServices(sql func() *sqladmin.Server, redis redisLister, api func() *compute.Server, kafka func(network string) []beamrun.PrivateService) func(project, network, subnetwork, region string) []beamrun.PrivateService {
+func dataflowPrivateServices(sql func() *sqladmin.Server, redis redisLister, api func() *compute.Server, kafka func(network string) []beamrun.PrivateService, alloy func() *alloydb.Server) func(project, network, subnetwork, region string) []beamrun.PrivateService {
 	return func(project, network, subnetwork, region string) []beamrun.PrivateService {
 		rel := dataflowNetwork(project, network, subnetwork, region, api)
 		if rel == "" {
@@ -70,6 +71,8 @@ func dataflowPrivateServices(sql func() *sqladmin.Server, redis redisLister, api
 		if kafka != nil {
 			out = append(out, kafka(rel)...)
 		}
+		// AlloyDB's private IPs on it (#2448, alloydbprivate.go).
+		out = append(out, alloyDBDataflowServices(alloy, rel)...)
 		var srv *sqladmin.Server
 		if sql != nil {
 			srv = sql()
