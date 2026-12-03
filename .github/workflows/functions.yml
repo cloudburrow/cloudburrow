@@ -275,7 +275,7 @@ jobs:
           path: ${{ runner.temp }}/test-binaries
       - name: Put the binaries in place
         run: |
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/gocage"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
           ./bin/cloudburrow version
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"

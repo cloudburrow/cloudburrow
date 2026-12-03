@@ -1328,7 +1328,7 @@ jobs:
           path: ${{ runner.temp }}/test-binaries
       - name: Put the binaries in place
         run: |
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
             # test_bin runs the test binaries only behind the cage's block
@@ -1760,7 +1760,7 @@ jobs:
       - name: Put the binaries in place
         run: |
           if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
           ./bin/cloudburrow version
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
