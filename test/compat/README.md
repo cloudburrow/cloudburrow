@@ -587,6 +587,15 @@ the product leaves its workloads' egress as it was.
   imports it into that node, downloading the group's artifact the first time
   (`KINDBLOCK_FETCH_NODE_IMAGES=1`). An image no cache holds is named in `check`'s output as
   `UNPREFETCHED`; a failed download fails the check.
+- **Model Garden's downloads.** A Model Garden deployment's pod installs its runtime from PyPI and
+  PyTorch's index and fetches the model from Hugging Face. The watch's relay
+  (`test/tools/kindblock/relay.go`) is an HTTPS CONNECT proxy for exactly those hosts (and
+  GitHub's, for the PyTorch runtime's toolkit), which `up --model-garden-proxy` gives Model
+  Garden's pods alone. `check` prints each `RELAYED` request and fails on each `REFUSED` one.
+- **The cluster's own names.** A pod's AAAA lookup of an IPv4-only Service (Knative's
+  `net-kourier-controller.knative-serving`) walks its search list to the bare name, which CoreDNS
+  sends upstream. The sink answers the cluster's `<service>.<namespace>` names NXDOMAIN, unlogged,
+  from a list the watch refreshes in each node.
 - **The escape probe.** `TestKindNodesBlockGoogleAtTheNetworkLayer` (`kindblock_test.go`,
   run shard) runs a pod with the official Go Cloud Storage client and no endpoint override
   (`testdata/kindblock/probe`). Its lookups of `storage.googleapis.com`, `oauth2.googleapis.com`

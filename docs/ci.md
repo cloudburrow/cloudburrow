@@ -641,6 +641,16 @@ outside it, which fetches the base images (test/compat/README.md, "Image builds"
 the tests read from outside the repository (`test/compat/testdata/media.tsv`) are fetched by the
 compat parts before the cage ("Fetch the tests' pinned media") into `CLOUDBURROW_TEST_MEDIA`.
 
+A Model Garden deployment's pod downloads its runtime (PyPI, PyTorch's CPU index, the inference
+toolkit's GitHub archive) and its model's weights (Hugging Face) itself. Behind kindblock, the
+watch runs a relay for those alone (`KINDBLOCK_RELAY=1`, `test/tools/kindblock/relay.go`): an
+HTTPS CONNECT proxy on the Docker bridge's gateway that carries port 443 of an exact list of
+hosts and refuses everything else, Google's above all. The suite step passes its URL to `up
+--model-garden-proxy`, which sets `HTTPS_PROXY` in Model Garden's pods and no other; the rest of
+the cluster has no route out. Every request is a line in `relay.log`, and `check` fails the part
+on any refused one. The list was read from the hosts the downloads actually reach: a new host is a
+REFUSED line naming it.
+
 ### The upgrade test
 
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714) runs the end-to-end upgrade test,

@@ -23,7 +23,13 @@
 # GH_TOKEN, in a GitHub Actions job), the run's node-images-<group>
 # artifact is downloaded the first time a node asks for one of its images
 # (components.OnDemandNodeImages: Cloud SQL's, Memorystore's and Managed
-# Kafka's other versions, ci.yml's node-images job).
+# Kafka's other versions, ci.yml's node-images job). With
+# KINDBLOCK_RELAY=1, on Linux, the watch also runs the Model Garden relay
+# (test/tools/kindblock/relay.go) on the Docker bridge's gateway, which the
+# block lets pods reach, and writes its URL to <dir>/relay-url for `up
+# --model-garden-proxy`: an HTTPS CONNECT proxy to PyPI's, PyTorch's,
+# Hugging Face's and GitHub's download hosts alone, for the pods of Model
+# Garden deployments alone. check fails on any request it refused.
 #
 # check fails on any attempt to reach a Google host from those nodes, on a
 # node whose block failed or is gone, and when the watch is not running;
@@ -48,6 +54,11 @@ start)
   go build -o "$bin" ./test/tools/kindblock
   fetch=()
   [ "${KINDBLOCK_FETCH_NODE_IMAGES:-}" != 1 ] || fetch=(-fetch-artifacts)
+  if [ "${KINDBLOCK_RELAY:-}" = 1 ] && [ "$(uname -s)" = Linux ]; then
+    gw=$(docker network inspect bridge -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}')
+    [ -n "$gw" ] || { echo "kind-egress-block: the Docker bridge has no gateway for the relay" >&2; exit 1; }
+    fetch+=(-relay-listen "$gw:0")
+  fi
   nohup "$bin" watch -cluster "$cluster" -dir "$dir" -images "$images" ${fetch[@]+"${fetch[@]}"} > "$dir/watch.out" 2>&1 < /dev/null &
   pid=$!
   for _ in $(seq 1 180); do
@@ -61,6 +72,7 @@ start)
     exit 1
   fi
   echo "kind-egress-block: watching $cluster's kind nodes (pid $pid, $dir)"
+  if [ -s "$dir/relay-url" ]; then echo "kind-egress-block: the Model Garden relay is at $(cat "$dir/relay-url")"; fi
   ;;
 check)
   [ -x "$bin" ] || { echo "kind-egress-block: the block was never started ($bin)" >&2; exit 1; }

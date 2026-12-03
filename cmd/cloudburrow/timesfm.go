@@ -136,7 +136,7 @@ func newTimesFMService(cfg config.Config, addr string, out io.Writer) *timesFMSe
 	}
 	logf := func(format string, args ...any) { fmt.Fprintf(out, "cloudburrow: "+format+"\n", args...) }
 	kube := &modelgarden.KubeCluster{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace,
-		Instance: cfg.Name, ClusterName: cfg.ClusterName()}
+		Instance: cfg.Name, ClusterName: cfg.ClusterName(), Proxy: cfg.LocalAI.ModelGardenProxy}
 	s := &timesFMService{addr: addr, out: out, h: &modelgarden.TimesFMService{Cluster: kube, Logf: logf}}
 	// The gated models (#2295): the acceptances `up` was started with
 	// are recorded, an earlier flag's dropped, the console's kept.

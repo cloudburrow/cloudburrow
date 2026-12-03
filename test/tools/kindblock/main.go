@@ -85,6 +85,19 @@
 // cache has is printed by check as UNPREFETCHED, naming the node and the
 // image, which the cache's list (OnDemandNodeImages, test/sampleimage)
 // then needs.
+//
+// The one way out is the Model Garden relay (relay.go, -relay-listen): an
+// HTTPS CONNECT proxy on the host, for an exact list of PyPI's, PyTorch's,
+// Hugging Face's and GitHub's download hosts, which only the pods of Model
+// Garden deployments are given (`up --model-garden-proxy`). check prints
+// what it carried (RELAYED) and fails on anything it refused (REFUSED).
+//
+// The sink answers the cluster's own Service names, <service>.<namespace>
+// asked as themselves, NXDOMAIN (-dns-nxdomain-names-file, which keep
+// refreshes from the cluster): an AAAA lookup of an IPv4-only Service
+// walks its search list to the bare name, which CoreDNS sends upstream
+// (PR #2456's run 47148810910: Knative's net-kourier-controller.knative-serving,
+// about 110 a part).
 package main
 
 import (
@@ -140,6 +153,7 @@ func main() {
 	sink := fs.String("sink", "", "a prebuilt linux sink for the nodes' architecture (default: go build it)")
 	ready := fs.Duration("ready-timeout", 2*time.Minute, "watch: how long the first nodes may take")
 	fetch := fs.Bool("fetch-artifacts", false, "watch: download the run's node-images-<group> artifact (gh run download, $GITHUB_RUN_ID) the first time a node asks for an on-demand image of that group")
+	relayListen := fs.String("relay-listen", "", "watch: HOST:PORT for the Model Garden relay (relay.go), on an address the block lets pods reach; its URL is written to the directory's relay-url")
 	imgs := fs.String("images", "", "watch: tools/sampleimage's cache directories, comma-separated: the workload images are imported into each node blocked, and any cached image into a node whose containerd asks for it")
 	_ = fs.Parse(os.Args[2:])
 	if *dir == "" {
@@ -156,7 +170,7 @@ func main() {
 		if *cluster == "" {
 			fatalf("-cluster (or CLOUDBURROW_TEST_CLUSTER) is required")
 		}
-		err = watch(ctx, *cluster, abs, *sink, *imgs, *fetch, *ready)
+		err = watch(ctx, *cluster, abs, *sink, *imgs, *fetch, *ready, *relayListen)
 	case "check":
 		if *cluster == "" {
 			fatalf("-cluster (or CLOUDBURROW_TEST_CLUSTER) is required")
@@ -210,11 +224,13 @@ type watcher struct {
 	cached              map[string]cached // the images they hold, by CanonicalName
 	fetcher             *fetcher          // -fetch-artifacts, or nil
 
-	mu    sync.Mutex
-	log   *os.File // kindblock.log: what was blocked, and errors
-	out   *os.File // egress.log: the sinks' lines, stamped
-	nodes map[string]context.CancelFunc
-	wg    sync.WaitGroup
+	mu  sync.Mutex
+	log *os.File // kindblock.log: what was blocked, and errors
+	out *os.File // egress.log: the sinks' lines, stamped
+	// relay.log: the Model Garden relay's lines (relay.go), or nil.
+	relayLog *os.File
+	nodes    map[string]context.CancelFunc
+	wg       sync.WaitGroup
 }
 
 func (w *watcher) logf(format string, args ...any) {
@@ -234,7 +250,7 @@ func (w *watcher) egress(node, line string) {
 	fmt.Fprint(os.Stderr, "kindblock: "+l)
 }
 
-func watch(ctx context.Context, instance, dir, sink, imgs string, fetch bool, readyTimeout time.Duration) error {
+func watch(ctx context.Context, instance, dir, sink, imgs string, fetch bool, readyTimeout time.Duration, relayListen string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -255,6 +271,22 @@ func watch(ctx context.Context, instance, dir, sink, imgs string, fetch bool, re
 	}
 	if w.sink, err = buildSink(ctx, dir, sink); err != nil {
 		return err
+	}
+	// The Model Garden relay (relay.go), its URL in relay-url for `up
+	// --model-garden-proxy`, before ready.
+	_ = os.Remove(filepath.Join(dir, "relay-url"))
+	if relayListen != "" {
+		if w.relayLog, err = os.OpenFile(filepath.Join(dir, "relay.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err != nil {
+			return err
+		}
+		u, err := w.startRelay(ctx, relayListen)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "relay-url"), []byte(u+"\n"), 0o644); err != nil {
+			return err
+		}
+		w.logf("the Model Garden relay is at %s: CONNECT to port 443 of %d hosts, nothing else", u, len(relayHosts))
 	}
 	if err := os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
 		return err
@@ -767,7 +799,7 @@ func (n *node_) startSink(ctx context.Context) error {
 	if _, err := docker(ctx, "exec", "-d", n.name, "sh", "-c",
 		`echo $$ > "$0/pid"; exec "$0/sink" -log "$0/egress-$1.log" -ready "$0/ready" -log-from -dns-listen "$2:$3" -dns-tcp `+
 			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" `+
-			`-dns-nxdomain-under "$8" > "$0/sink.out" 2>&1`,
+			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" > "$0/sink.out" 2>&1`,
 		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark),
 		strings.Join(n.search, ",")); err != nil {
 		return err
@@ -1017,7 +1049,7 @@ func (n *node_) keep(ctx context.Context) {
 			return
 		case <-time.After(3 * time.Second):
 		}
-		out, err := n.exec(ctx, hooks+`
+		out, err := n.exec(ctx, hooks+clusterNames+`
 kill -0 "$(cat "$1/pid")" 2>/dev/null || echo SINKDOWN
 iptables -nvxL CBKBF | awk '$3=="REJECT"{s+=$1} END{print "REFUSED", s+0}'
 [ -e /proc/net/if_inet6 ] && ip6tables -nvxL CBKBF6 | awk '$3=="REJECT"{s+=$1} END{print "REFUSED6", s+0}'
@@ -1053,6 +1085,19 @@ true`, nodeDir)
 		}
 	}
 }
+
+// clusterNames writes the cluster's Services, <service>.<namespace> a line,
+// to the sink's -dns-nxdomain-names-file, when they changed: a search walk
+// that ends at such a name (an AAAA for an IPv4-only Service) gets
+// NXDOMAIN rather than reaching the sink as an outside name (the sink's
+// package comment). The kubelet's own credentials, which every node has
+// and which may list Services.
+const clusterNames = `if timeout 5 kubectl --kubeconfig /etc/kubernetes/kubelet.conf get services -A \
+  -o jsonpath='{range .items[*]}{.metadata.name}.{.metadata.namespace}{"\n"}{end}' > "$1/cluster-names.new" 2>/dev/null; then
+  [ "$(cat "$1/cluster-names.new")" = "$(cat "$1/cluster-names" 2>/dev/null)" ] || mv "$1/cluster-names.new" "$1/cluster-names"
+fi
+rm -f "$1/cluster-names.new"
+`
 
 // stopWatch stops watch, and removes the block from the instance's running
 // nodes, as they were before.
@@ -1295,6 +1340,28 @@ kill -0 "$(cat "$1/pid" 2>/dev/null)" 2>/dev/null || echo "the sink"`, nodeDir)
 	}
 	if unprefetched > 0 {
 		counts["UNPREFETCHED"] = unprefetched
+	}
+	// The Model Garden relay's lines: what it carried, printed; what it
+	// refused (a host not on its list, a Google host, a method or port it
+	// does not take) fails the run.
+	rb, _ := os.ReadFile(filepath.Join(dir, "relay.log"))
+	relayed, refused, other := relayLines(rb)
+	for _, l := range relayed {
+		fmt.Fprintln(w, "RELAYED", l)
+	}
+	for _, l := range other {
+		fmt.Fprintln(w, "RELAY", l)
+	}
+	for _, l := range refused {
+		fmt.Fprintln(w, "REFUSED", l)
+	}
+	if len(relayed) > 0 {
+		counts["RELAYED"] = len(relayed)
+	}
+	if len(refused) > 0 {
+		counts["REFUSED"] = len(refused)
+		problems = append(problems, fmt.Sprintf("%d requests the Model Garden relay refused (only CONNECT to port 443 of its hosts is carried):\n  %s",
+			len(refused), strings.Join(refused, "\n  ")))
 	}
 	keys := make([]string, 0, len(counts))
 	for k := range counts {

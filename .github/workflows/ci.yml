@@ -2411,6 +2411,10 @@ jobs:
           # (the node-images job; gh, with this job's token: actions: read).
           KINDBLOCK_FETCH_NODE_IMAGES: "1"
           GH_TOKEN: ${{ github.token }}
+          # The Model Garden relay (test/tools/kindblock/relay.go): the
+          # suite step passes its URL to `up --model-garden-proxy`, the
+          # HTTPS_PROXY of Model Garden's pods alone.
+          KINDBLOCK_RELAY: "1"
         run: |
           # And the workload images tools/sampleimage caches, below, into
           # each Kubernetes Engine node as it starts, and into a node that
@@ -2449,6 +2453,12 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}"
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"})
+          # Behind the egress block, Model Garden's pods download their
+          # runtime and weights through the block's relay alone (PyPI,
+          # PyTorch, Hugging Face, GitHub; test/tools/kindblock/relay.go).
+          if [ -s "$RUNNER_TEMP/kindblock/relay-url" ]; then
+            CB+=(--model-garden-proxy "$(cat "$RUNNER_TEMP/kindblock/relay-url")")
+          fi
           RUNTIME="$RUNNER_TEMP/cb/ci/up.json"
 
           # Every image the instance runs, into its state directory's cache,
