@@ -271,14 +271,27 @@ func (l flexLauncher) Launch(ctx context.Context, f dataflow.FlexLaunch) error {
 					return err
 				}
 			}
-			y, err := l.provided.BuildYAMLLauncher(ctx)
-			if err != nil {
-				return err
+			pipeline := l.yamlPipelineText(ctx, f.Args)
+			if tpl.Module == beamrun.PipelineYAMLModule {
+				// The yaml module's templates (#2266): Google's
+				// pipeline-yaml launcher, whose pipeline is the
+				// template's own file.
+				if fl.ProvidedImage, err = l.provided.BuildPipelineYAMLLauncher(ctx); err != nil {
+					return err
+				}
+				if pipeline, err = beamrun.PipelineYAMLText(dir, name); err != nil {
+					return err
+				}
+			} else {
+				y, err := l.provided.BuildYAMLLauncher(ctx)
+				if err != nil {
+					return err
+				}
+				fl.ProvidedImage = y.Image
 			}
-			fl.ProvidedImage = y.Image
 			// The Java expansion services its Java providers' transforms
 			// need, which Beam would download from Maven Central.
-			if fl.ProvidedJars, err = l.provided.YAMLJars(ctx, l.yamlPipelineText(ctx, f.Args)); err != nil {
+			if fl.ProvidedJars, err = l.provided.YAMLJars(ctx, pipeline); err != nil {
 				return err
 			}
 		}

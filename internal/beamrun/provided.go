@@ -61,7 +61,10 @@ const StageVersion = "4"
 // builds, by name (their @Template name in DataflowTemplates' v1 module).
 var ProvidedNames = []string{"Bulk_Compress_GCS_Files", "Bulk_Decompress_GCS_Files", "Cloud_BigQuery_to_GCS_TensorFlow_Records",
 	"Cloud_PubSub_to_GCS_Text", "Cloud_Spanner_to_GCS_Avro", "GCS_Avro_to_Cloud_Spanner", "GCS_Text_to_BigQuery", "GCS_Text_to_Cloud_PubSub",
-	"GCS_Text_to_Cloud_Spanner", "Jdbc_to_BigQuery", "PubSub_Subscription_to_BigQuery", "PubSub_to_BigQuery", "Spanner_to_GCS_Text", "Word_Count"}
+	"GCS_Text_to_Cloud_Spanner", "Jdbc_to_BigQuery", "PubSub_Subscription_to_BigQuery", "PubSub_to_BigQuery", "Spanner_to_GCS_Text", "Word_Count",
+	// #2266 round 5: Apache Cassandra to Bigtable, whose workers read a
+	// Cassandra node on their network (a Compute Engine VM's internal IP).
+	"Cassandra_To_Cloud_Bigtable"}
 
 // ProvidedFlexNames are the Google-provided Flex Templates CloudBurrow
 // builds (their @Template name), each with the DataflowTemplates module
@@ -182,6 +185,18 @@ var ProvidedFlexNames = map[string]string{
 	// with the schema as a side input, runs once the runner adds such a
 	// stage to its Flink job (FlinkStreamingPortablePipelineTranslator).
 	"Cdc_Data_Generator": "v2/cdc-data-generator",
+	// #2266 round 5: the yaml module's templates whose source is a
+	// third party's server on the job's network (pipelineyaml.go): a
+	// Kafka broker on a Compute Engine VM, or a Cloud SQL for MySQL or
+	// PostgreSQL instance's private IP. They are Beam YAML pipelines run
+	// by one Python launcher, Google's pipeline-yaml container.
+	// Kafka_To_Spanner_Yaml is not offered: its SpannerIO write's schema
+	// stage never passes its watermark on on the local Flink runner, so
+	// the mutations wait for the schema forever (docs/gaps.md).
+	"Kafka_to_BigQuery_Yaml":      PipelineYAMLModule,
+	"Kafka_To_Bigtable_Yaml":      PipelineYAMLModule,
+	"MySQL_To_BigQuery_Yaml":      PipelineYAMLModule,
+	"PostgreSQL_to_BigQuery_Yaml": PipelineYAMLModule,
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }
@@ -387,7 +402,8 @@ func ProvidedModules() []string {
 // BuildModule builds module (one of ProvidedModules) into the cache,
 // unless it is built there, as a first use of one of its templates would:
 // for python, Yaml_Template's launcher too (BuildYAMLLauncher), whose
-// packages and job_builder_util_transforms are kept beside it. The
+// packages and job_builder_util_transforms are kept beside it, and for
+// yaml its pipeline-yaml launcher (BuildPipelineYAMLLauncher). The
 // nightly's dataflow parts are given the builds ahead of their tests
 // (tools/prebuild, #2276).
 func (p *Provided) BuildModule(ctx context.Context, module string) error {
@@ -396,6 +412,11 @@ func (p *Provided) BuildModule(ctx context.Context, module string) error {
 	}
 	if module == providedModule(YAMLTemplateName) {
 		_, err := p.BuildYAMLLauncher(ctx)
+		return err
+	}
+	// And the yaml module's launcher, which is built on Yaml_Template's.
+	if module == PipelineYAMLModule {
+		_, err := p.BuildPipelineYAMLLauncher(ctx)
 		return err
 	}
 	names := moduleNames(module)
