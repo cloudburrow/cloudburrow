@@ -32,6 +32,12 @@ The Connect clusters page (`/managedkafka/connect-clusters`) creates Connect clu
 cluster's page lists its connectors, with Create connector; a connector's page pauses, resumes,
 stops, restarts, edits and deletes it.
 
+The Schema registries page (`/managedkafka/schema-registries`) creates schema registries. A
+registry's page lists its subjects, with Create subject (subject name, context, Avro or Protocol
+Buffer, the definition and its references), and edits the registry's compatibility and mode; a
+subject's page lists its versions with their schemas, adds a version, deletes one (soft, then
+permanent), edits the subject's compatibility and mode, and deletes it.
+
 ## Clusters
 
 Google's rules apply. A cluster needs at least 3 vCPUs and 3 GiB of memory, with 1 to 8 GiB per
@@ -297,7 +303,9 @@ The workers keep their configurations, offsets and statuses in Google's topics,
 clusters become `DETACHED` and stop for good, as on Google; they can still be deleted.
 
 `secret_paths` mounts Secret Manager versions (exact versions, as on Google) in the workers at
-`/var/secrets/PROJECT-SECRET-VERSION`, for configurations such as `${file:...}`. The task restart
+`/var/secrets/PROJECT-SECRET-VERSION`, each file holding the version's bytes as they are (no
+newline added; round 6 fixed workers that stopped at start when a secret was mounted), for
+configurations such as `${file:...}` and `${directory:...}`. The task restart
 policy (`task_restart_policy`) restarts failed tasks with Google's exponential backoff, 60
 seconds to 12 hours by default; `taskRetryDisabled` (gcloud's `--task-retry-disabled`) turns it off.
 
@@ -414,6 +422,49 @@ describes it:
 
 The cluster's page shows the key, the version in use and whether the key can be used. The brokers'
 volumes are not themselves encrypted with the data key, as Cloud SQL's are not.
+
+## Schema registry
+
+The schema registry (Google's `google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry`,
+in Preview) is served on the same port, over gRPC and JSON (#2358 round 6). Its JSON API is the
+Confluent Schema Registry REST API under a registry's name, so a Confluent-compatible serializer
+uses the registry as Google's quickstart configures one, with `managedkafka.googleapis.com`
+replaced by the local endpoint:
+
+```
+schema.registry.url=http://$CLOUDBURROW_MANAGEDKAFKA_ENDPOINT/v1/projects/PROJECT/locations/REGION/schemaRegistries/REGISTRY
+bearer.auth.credentials.source=CUSTOM
+```
+
+What it does, as Google documents it:
+
+- a registry's ID starts with a letter and has letters, digits and underscores (at most 63); it is
+  created at once (not an operation) with its default context `.`;
+- subjects hold versions of AVRO (the default) and PROTOBUF schemas, with references to other
+  subjects' versions (a `.proto` import names the reference); JSON Schema is refused, as Google
+  refuses it;
+- registering a schema equal to one of the subject's versions answers that version's ID; a schema
+  is parsed and checked first (an invalid Avro or `.proto` is `INVALID_ARGUMENT`);
+- compatibility `BACKWARD` (the default), `BACKWARD_TRANSITIVE`, `FORWARD`,
+  `FORWARD_TRANSITIVE`, `FULL`, `FULL_TRANSITIVE` and `NONE`, at the registry and per subject;
+  Avro schemas are checked with Avro's schema resolution rules, Protocol Buffers with the
+  wire-compatibility rules Confluent's registry applies (a field's number reused with another
+  kind, a removed message, a field moved into a oneof, ...); `CheckCompatibility` answers the
+  reasons with `verbose`;
+- modes `READWRITE` (the default), `READONLY` (no new versions or configuration changes) and
+  `IMPORT` (versions with their own IDs and version numbers, unchecked), at the registry and per
+  subject;
+- contexts: a subject in a context (`.../contexts/CONTEXT/subjects/S`, or `:.CONTEXT:S` as
+  Confluent's clients name it) has the context's own schema IDs; a registry's subject listing
+  names other contexts' subjects qualified;
+- soft deletes, then hard (`permanent`) deletes, of versions and subjects; a version another
+  schema references cannot be deleted;
+- not supported, as Google documents: `DeleteSchemaMode` (`UNIMPLEMENTED`), `normalize` in a
+  config, `READONLY_OVERRIDE`.
+
+Registries are kept beside the clusters' state and survive restarts; `cloudburrow reset` deletes a
+project's. They need no Kafka cluster: a serializer's records carry the schema ID in Confluent's
+wire format, which any cluster stores as bytes.
 
 ## Not built yet
 

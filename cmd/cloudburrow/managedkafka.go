@@ -43,6 +43,9 @@ type managedKafkaService struct {
 	requests  func(rest.Request)
 	// wrapJSON wraps the JSON API (IAM enforcement); nil is none.
 	wrapJSON func(http.Handler) http.Handler
+	// registryCheck checks the schema registry's JSON calls as interpose
+	// checks gRPC's (IAM enforcement); nil is none.
+	registryCheck grpc.UnaryServerInterceptor
 	// creds are the instance's credentials, whose access tokens the
 	// front accepts.
 	creds *metadata.Credentials
@@ -303,7 +306,11 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	for _, i := range s.interpose {
 		s.server.Interpose(i)
 	}
-	var jsonAPI http.Handler = managedkafka.NewRESTHandler(api)
+	var checks []grpc.UnaryServerInterceptor
+	if s.registryCheck != nil {
+		checks = append(checks, s.registryCheck)
+	}
+	var jsonAPI http.Handler = managedkafka.NewRESTHandler(api, checks...)
 	if s.wrapJSON != nil {
 		jsonAPI = s.wrapJSON(jsonAPI)
 	}
@@ -463,4 +470,22 @@ func managedKafkaExternal(cfg config.Config) string {
 		return "127.0.0.1"
 	}
 	return cfg.BindAddress
+}
+
+// useIAMEnforcementManagedKafka checks Managed Service for Apache Kafka's
+// callers (#2358): its clients' connections at the front, and since round
+// 6 each method's permission (iameval.ManagedKafka) over gRPC and JSON.
+// The schema registry's JSON API is checked by its transcoder, whose
+// "**" bindings the JSON matcher does not take as the transcoder does.
+func useIAMEnforcementManagedKafka(e *iameval.Enforcer, s *managedKafkaService) {
+	if s == nil || e == nil {
+		return
+	}
+	s.enforcer = e
+	check := e.Interceptor(iameval.ManagedKafka)
+	s.interpose = append(s.interpose, check)
+	s.registryCheck = check
+	m := rest.NewMatcher([]string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect"},
+		managedkafka.Mixins())
+	s.wrapJSON = func(next http.Handler) http.Handler { return e.HTTP(iameval.ManagedKafka, m, next) }
 }

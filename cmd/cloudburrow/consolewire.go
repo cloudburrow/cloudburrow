@@ -437,7 +437,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// Managed Service for Apache Kafka (#2358), in process: Clusters,
 	// Connect clusters.
 	if enabled[config.ServiceManagedKafka] && d.managedKafka != nil {
-		providers = append(providers, managedKafkaProvider{svc: d.managedKafka}, managedKafkaConnectProvider{svc: d.managedKafka})
+		providers = append(providers, managedKafkaProvider{svc: d.managedKafka}, managedKafkaConnectProvider{svc: d.managedKafka},
+			managedKafkaRegistryProvider{svc: d.managedKafka})
 	}
 	// Dataflow (#2215), in process: Jobs, Snapshots.
 	if enabled[config.ServiceDataflow] && d.dataflow != nil {

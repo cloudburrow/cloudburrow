@@ -16278,6 +16278,7 @@
           "test/compat/consolecloudsqlinstances_test.go:237 TestConsoleCloudSQLReadReplicaPostgres96",
           "test/compat/consolecloudsqlinstances_test.go:503 TestConsoleCloudSQLHighAvailabilityPostgres11",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/orgpolicycustom1895_sql_test.go:27 TestOrgPolicyCustomConstraintsCloudSQL",
           "test/compat/terraform_batch4_test.go:38 TestTerraformSQLSSLCertAndReplica",
           "test/compat/terraform_batch4_test.go:403 TestTerraformSQLSourceRepresentation",
@@ -27638,9 +27639,230 @@
     "Key": "managedkafka",
     "Title": "Managed Service for Apache Kafka (v1)",
     "counts": {
-      "Verified": 35
+      "Unimplemented": 1,
+      "Verified": 61
     },
     "rows": [
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/CheckCompatibility",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:269 TestManagedKafkaSchemaRegistrySerde",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/CreateSchemaRegistry",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/CreateVersion",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:269 TestManagedKafkaSchemaRegistrySerde",
+          "test/compat/managedkafka2358g_test.go:438 TestIAMEnforcementManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ],
+        "unverified": [
+          {
+            "code": "FAILED_PRECONDITION",
+            "case": "an incompatible schema's code and wording",
+            "test": "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+          },
+          {
+            "code": "PERMISSION_DENIED",
+            "case": "the denial's wording",
+            "test": "test/compat/managedkafka2358g_test.go:438 TestIAMEnforcementManagedKafkaSchemaRegistry"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/DeleteSchemaConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/DeleteSchemaMode",
+        "status": "Unimplemented",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ],
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/DeleteSchemaRegistry",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/DeleteSubject",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/DeleteVersion",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetContext",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetRawSchema",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetRawSchemaVersion",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetSchema",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:269 TestManagedKafkaSchemaRegistrySerde",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetSchemaConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:269 TestManagedKafkaSchemaRegistrySerde",
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetSchemaMode",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:269 TestManagedKafkaSchemaRegistrySerde",
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetSchemaRegistry",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:438 TestIAMEnforcementManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/GetVersion",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListContexts",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListReferencedSchemas",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListSchemaRegistries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListSchemaTypes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListSchemaVersions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:269 TestManagedKafkaSchemaRegistrySerde",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListSubjects",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:269 TestManagedKafkaSchemaRegistrySerde",
+          "test/compat/managedkafka2358g_test.go:438 TestIAMEnforcementManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListSubjectsBySchemaId",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/ListVersions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/LookupVersion",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/UpdateSchemaConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.schemaregistry.v1.ManagedSchemaRegistry/UpdateSchemaMode",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358g_test.go:372 TestGcloudManagedKafkaSchemaRegistry",
+          "test/compat/managedkafka2358g_test.go:75 TestManagedKafkaSchemaRegistry"
+        ]
+      },
       {
         "method": "google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry",
         "status": "Verified",
@@ -27815,6 +28037,7 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:224 TestManagedKafkaValidation",
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358g_test.go:438 TestIAMEnforcementManagedKafkaSchemaRegistry",
           "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
@@ -27867,6 +28090,7 @@
           "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
+          "test/compat/managedkafka2358f_test.go:57 TestManagedKafkaFullDisk",
           "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:252 TestGcloudManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:300 TestTerraformManagedKafkaCMEKAndMTLS",
@@ -27906,6 +28130,7 @@
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
+          "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -27924,6 +28149,7 @@
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -27955,6 +28181,7 @@
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -27975,6 +28202,7 @@
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -28032,6 +28260,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]

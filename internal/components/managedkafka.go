@@ -238,14 +238,21 @@ type KafkaConnectSettings struct {
 }
 
 // connectStart writes the worker's properties and trust store, then runs
-// Kafka's connect-distributed.sh.
+// Kafka's connect-distributed.sh. Each mounted secret is a CB_SECRET_<n>
+// value with its file name in CB_SECRET_<n>_NAME; the loop takes the values
+// only, since printenv of a missing variable fails and set -e would end the
+// worker, and writes each value's bytes as they are, with no newline added
+// (printenv's would be part of the password a config provider reads; #2358
+// round 6). The names are CB_SECRET_ and digits, so the eval expands only
+// that variable. The script is a container command, where Kubernetes turns
+// "$$" into "$" and expands "$(NAME)": it has neither.
 const connectStart = `set -e
 mkdir -p /tmp/cb /var/secrets
 printf '%s' "$CB_CA_PEM" > /tmp/cb/ca.pem
 keytool -importcert -noprompt -alias cloudburrow -file /tmp/cb/ca.pem -keystore "$JAVA_HOME/lib/security/cacerts" -storepass changeit >/dev/null
-for v in $(env | sed -n 's/^\(CB_SECRET_[A-Za-z0-9_]*\)=.*/\1/p'); do
-  n=$(printenv "${v}_NAME"); [ -n "$n" ] || continue
-  printenv "$v" > "/var/secrets/$n"
+for v in $(env | sed -n 's/^\(CB_SECRET_[0-9][0-9]*\)=.*/\1/p'); do
+  n=$(printenv "${v}_NAME" || true); [ -n "$n" ] || continue
+  eval "printf '%s' \"\${$v}\"" > "/var/secrets/$n"
 done
 printf '%s\n' "$CB_WORKER_PROPERTIES" > /tmp/cb/worker.properties
 exec /opt/kafka/bin/connect-distributed.sh /tmp/cb/worker.properties

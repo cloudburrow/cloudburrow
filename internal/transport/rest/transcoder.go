@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"google.golang.org/genproto/googleapis/api/annotations"
+	"google.golang.org/genproto/googleapis/api/httpbody"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
@@ -79,6 +80,21 @@ type Transcoder struct {
 	// interceptor does, with the method's full gRPC name in its info: a
 	// check that reads the decoded request (IAM enforcement, #1989).
 	Interceptor grpc.UnaryServerInterceptor
+	// HTTPBody answers a method whose response is google.api.HttpBody
+	// with the body's own content type and bytes, as google/api/httpbody.proto
+	// says ("The response body ... is the data field"), not the message's
+	// JSON form. Off, such a response is encoded as any other message.
+	HTTPBody bool
+	// EmptyDoubleStar lets a trailing "/**" of a path template match no
+	// segment too, as google/api/http.proto defines "**" ("zero or more
+	// path segments"): {name=a/*/mode/**} then matches a/x/mode. Off, "**"
+	// is one segment or more.
+	EmptyDoubleStar bool
+	// BySpecificity tries a request's routes by their literal text, the
+	// longest first, so a more specific binding wins over a "**" that would
+	// also match (.../schemas/**  and .../schemas/types). Off, routes are
+	// tried in Routes' order.
+	BySpecificity bool
 
 	once     sync.Once
 	routes   []Route
@@ -181,8 +197,11 @@ func (t *Transcoder) init() {
 			}
 			out = append(out, routesOf(m.GetSelector()[:i], m.GetSelector()[i+1:], m)...)
 		}
+		if t.BySpecificity {
+			sort.SliceStable(out, func(i, j int) bool { return literalLen(out[i].Pattern) > literalLen(out[j].Pattern) })
+		}
 		for i := range out {
-			out[i].re, out[i].vars = compileTemplate(out[i].Pattern)
+			out[i].re, out[i].vars = compileTemplateWith(out[i].Pattern, t.EmptyDoubleStar)
 			out[i].snakeMasks = t.SnakeCaseMasks
 			out[i].overlay = t.Overlay
 		}
@@ -228,10 +247,32 @@ func httpOf(r *annotations.HttpRule) (string, string) {
 // `**` one or more; neither crosses the `:verb` that ends a path, so a
 // resource ID containing a colon does not match.
 func compileTemplate(t string) (*regexp.Regexp, []string) {
+	return compileTemplateWith(t, false)
+}
+
+// literalLen is the length of a path template's literal text: its
+// segments other than "*" and "**", within variables too.
+func literalLen(t string) int {
+	n := 0
+	for _, seg := range strings.FieldsFunc(t, func(r rune) bool { return r == '/' || r == '{' || r == '}' || r == '=' }) {
+		if seg != "*" && seg != "**" {
+			n += len(seg)
+		}
+	}
+	return n
+}
+
+// compileTemplateWith is compileTemplate; emptyStar lets a "/**" match no
+// segment (Transcoder.EmptyDoubleStar).
+func compileTemplateWith(t string, emptyStar bool) (*regexp.Regexp, []string) {
 	var b strings.Builder
 	var vars []string
 	segments := func(s string) {
 		for k, seg := range strings.Split(s, "/") {
+			if k > 0 && seg == "**" && emptyStar {
+				b.WriteString("(?:/[^:]+)?")
+				continue
+			}
 			if k > 0 {
 				b.WriteString("/")
 			}
@@ -363,6 +404,16 @@ func (t *Transcoder) serve(w http.ResponseWriter, r *http.Request, rt *Route, ca
 	msg, ok := resp.(proto.Message)
 	if !ok {
 		fail(apierror.Internal(nil, "%s: the response is not a proto message", rt.RPC))
+		return
+	}
+	if hb, ok := msg.(*httpbody.HttpBody); ok && t.HTTPBody {
+		ct := hb.GetContentType()
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(hb.GetData())
 		return
 	}
 	if q.sys.Alt == "proto" {
