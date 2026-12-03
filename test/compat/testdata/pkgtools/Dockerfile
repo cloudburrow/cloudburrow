@@ -10,8 +10,10 @@
 # repository to the instance's own Artifact Registry, so nothing is fetched
 # from the network. Its _remote.repositories records go, so Maven 3.9 takes
 # the plugin as installed here rather than re-checking it against the
-# test's mirror.
-ARG TOOLS_IMAGE
+# test's mirror. TOOLS_IMAGE's default is the tools image's own base
+# (testdata/tools/Dockerfile's pinned google/cloud-sdk), which a build
+# without --build-arg takes; the tests always pass the tools image.
+ARG TOOLS_IMAGE=google/cloud-sdk:593.0.0-slim@sha256:e8394c66f4f66336af311343ff9a84c84521f8c1113ebc8abfe98bab9a155099
 FROM ${TOOLS_IMAGE}
 RUN apt-get update && apt-get install -y --no-install-recommends nodejs npm maven twine \
  && rm -rf /var/lib/apt/lists/*

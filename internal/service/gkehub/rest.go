@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
-	"github.com/cloudburrow/cloudburrow/internal/service/gke"
+	"github.com/cloudburrow/cloudburrow/internal/fleet"
 )
 
 // Handles is whether r is the fleet API's.
@@ -492,7 +492,7 @@ func (s *Server) serveMemberships(r *http.Request, check func(string, string) er
 }
 
 // membershipJSON is a registered cluster's Membership.
-func membershipJSON(project string, m gke.FleetMember) map[string]any {
+func membershipJSON(project string, m fleet.Member) map[string]any {
 	sum := sha256.Sum256([]byte(m.Cluster + "/" + m.ClusterID))
 	h := hex.EncodeToString(sum[:16])
 	out := map[string]any{

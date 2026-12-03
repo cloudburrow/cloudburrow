@@ -182,6 +182,8 @@ func read(t *testing.T, s *compute.Server, rule string) string {
 
 func get(t *testing.T, s *compute.Server, rel string) map[string]any {
 	t.Helper()
+	// A link field read back is a full URL, as Google's are.
+	rel = strings.TrimPrefix(rel, "https://www.googleapis.com/compute/v1/")
 	p := strings.SplitN(rel, "/", 3)
 	o, err := s.Call("GET", p[1], p[2], nil, nil)
 	if err != nil {

@@ -1,4 +1,4 @@
-package gkehub
+package servicedirectory
 
 import (
 	"encoding/json"
@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cloudburrow/cloudburrow/internal/service/gke"
-	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
+	"github.com/cloudburrow/cloudburrow/internal/fleet"
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // Service Directory for GKE (#2357 round 5): with the fleet's
@@ -218,7 +218,7 @@ func SDNetwork(clusterNetwork string) string {
 	if len(parts) != 5 || parts[0] != "projects" || parts[2] != "global" || parts[3] != "networks" {
 		return ""
 	}
-	return "projects/" + number(parts[1]) + "/locations/global/networks/" + parts[4]
+	return "projects/" + projectNumber(parts[1]) + "/locations/global/networks/" + parts[4]
 }
 
 // endpointID is the cluster's endpoint ID for address and port:
@@ -239,7 +239,7 @@ func endpointID(cluster, address string, port int32, taken map[string]bool) stri
 
 // PlanServiceDirectory is what member's cluster registers, from its
 // objects (a kubectl get of PolicyKinds as JSON).
-func PlanServiceDirectory(objects []byte, m gke.FleetMember) ([]servicedirectory.GKERegistration, []string, error) {
+func PlanServiceDirectory(objects []byte, m fleet.Member) ([]GKERegistration, []string, error) {
 	var list struct {
 		Items []kubeObject `json:"items"`
 	}
@@ -288,7 +288,7 @@ func PlanServiceDirectory(objects []byte, m gke.FleetMember) ([]servicedirectory
 	sort.Slice(services, func(i, j int) bool {
 		return services[i].Metadata.Namespace+"/"+services[i].Metadata.Name < services[j].Metadata.Namespace+"/"+services[j].Metadata.Name
 	})
-	var out []servicedirectory.GKERegistration
+	var out []GKERegistration
 	for _, svc := range services {
 		p, ok := policies[svc.Metadata.Namespace]
 		if !ok {
@@ -403,15 +403,23 @@ func PlanServiceDirectory(objects []byte, m gke.FleetMember) ([]servicedirectory
 			return eps[i].port < eps[j].port
 		})
 		taken := map[string]bool{}
-		reg := servicedirectory.GKERegistration{
+		reg := GKERegistration{
 			Namespace: "projects/" + m.FleetProject + "/locations/" + m.Region + "/namespaces/" + svc.Metadata.Namespace,
 			Service:   svc.Metadata.Name,
 		}
 		for _, e := range eps {
-			reg.Endpoints = append(reg.Endpoints, servicedirectory.Endpoint{Name: endpointID(cluster, e.addr, e.port, taken),
+			reg.Endpoints = append(reg.Endpoints, Endpoint{Name: endpointID(cluster, e.addr, e.port, taken),
 				Address: e.addr, Port: e.port, Network: network, Annotations: ann})
 		}
 		out = append(out, reg)
 	}
 	return out, problems, nil
+}
+
+// projectNumber is a project's number, as an endpoint's network names it.
+func projectNumber(project string) string {
+	if _, err := strconv.ParseInt(project, 10, 64); err == nil {
+		return project
+	}
+	return strconv.FormatInt(resource.ProjectNumber(project), 10)
 }

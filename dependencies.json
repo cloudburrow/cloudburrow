@@ -4500,6 +4500,23 @@
         "notes": "Multi-arch OCI index, resolved 2026-11-20 with docker buildx imagetools inspect.",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect node:24.11.1-bookworm-slim`."
       },
+      "compatNodeBoxBase": {
+        "$comment": "test/compat-node/Dockerfile builds FROM this digest (#2174): the box the official Node.js suite runs in (test/tools/sdkbox, `make compat-node`), on an internal Docker network with no route out.",
+        "image": "node:24.21.0-bookworm-slim",
+        "digest": "sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "MIT (Node.js) and DFSG-free Debian packages (see /usr/share/doc/*/copyright)",
+        "redistribution": "not published: built locally by `make compat-node` only",
+        "scope": "test-only",
+        "usedBy": "test/compat-node/Dockerfile (#2174)",
+        "updateFeed": "docker-hub-tag-list",
+        "verification": "image-digest",
+        "notes": "Multi-arch OCI index, resolved 2026-12-03 with docker buildx imagetools inspect. Node 24.21.0, CI's setup-node version.",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect node:24.21.0-bookworm-slim`."
+      },
       "compatToolsBase": {
         "$comment": "test/compat/testdata/tools/Dockerfile builds FROM this digest: the tools container (#2174), where every gcloud, gsutil, bq, Terraform and OpenTofu command of the compat tests runs, on an --internal Docker network. The build adds Terraform 1.16.6 (releases.hashicorp.com, sha256 38034b38d03096399a7a1264a14561a8029b2b496fd1f169452656e53968f1b7, from its SHA256SUMS), OpenTofu 1.12.6 (sha256 50a6106fa4de523d09c87af85f3db1dd47535fc005727fdca6852146476b88ec) and, into a filesystem mirror, hashicorp/google 8.12.0 for Terraform (eddf30f5..., a zh: hash of testdata/terraform/.terraform.lock.hcl) and OpenTofu (3d9eee56..., likewise) and hashicorp/google-beta 8.12.0 (e40ea7bc09cee810da2fe997dbb126916f23c86413234624dd46da1aa9c2cbcf, from its SHA256SUMS), each checked against its pinned SHA-256.",
         "image": "google/cloud-sdk:593.0.0-slim",

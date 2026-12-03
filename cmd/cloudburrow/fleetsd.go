@@ -20,7 +20,7 @@ import (
 // servicedirectory feature exists, each member cluster gets the
 // ServiceDirectoryRegistrationPolicy CustomResourceDefinition, and the
 // Services its namespaces' policies select are kept registered in Service
-// Directory (gkehub.PlanServiceDirectory), at once when the feature
+// Directory (servicedirectory.PlanServiceDirectory), at once when the feature
 // changes and every five seconds for what a cluster cannot announce (a
 // Service, a policy, a pod made or gone). A cluster leaving the fleet, or
 // a feature disabled, takes its registrations with it. Each membership's
@@ -110,12 +110,12 @@ func (f *fleetSD) syncMember(ctx context.Context, m gke.FleetMember) gkehub.Memb
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if !f.crd[m.Kind] {
-		if err := f.kube.ApplyManifest(cctx, m.Kind, "servicedirectory-crd.yaml", gkehub.PolicyCRD); err != nil {
+		if err := f.kube.ApplyManifest(cctx, m.Kind, "servicedirectory-crd.yaml", servicedirectory.PolicyCRD); err != nil {
 			return gkehub.MemberState{Code: "ERROR", Description: "Installing the ServiceDirectoryRegistrationPolicy resource: " + err.Error()}
 		}
 		f.crd[m.Kind] = true
 	}
-	out, err := f.kube.GetAllJSON(cctx, m.Kind, gkehub.PolicyKinds)
+	out, err := f.kube.GetAllJSON(cctx, m.Kind, servicedirectory.PolicyKinds)
 	if err != nil {
 		if strings.Contains(err.Error(), "servicedirectoryregistrationpolicies") {
 			// Not established yet, or removed: install it again.
@@ -123,7 +123,7 @@ func (f *fleetSD) syncMember(ctx context.Context, m gke.FleetMember) gkehub.Memb
 		}
 		return gkehub.MemberState{Code: "ERROR", Description: "Reading the cluster: " + err.Error()}
 	}
-	regs, problems, err := gkehub.PlanServiceDirectory([]byte(out), m)
+	regs, problems, err := servicedirectory.PlanServiceDirectory([]byte(out), m)
 	if err != nil {
 		return gkehub.MemberState{Code: "ERROR", Description: err.Error()}
 	}

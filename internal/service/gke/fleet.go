@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/cloudburrow/cloudburrow/internal/fleet"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
@@ -37,29 +38,9 @@ import (
 // The memberships are the GKE Hub API's (internal/service/gkehub), read
 // from here through FleetMembers.
 
-// FleetMember is a cluster registered to a fleet.
-type FleetMember struct {
-	// Membership is projects/FLEET/locations/REGION/memberships/CLUSTER.
-	Membership string
-	// FleetProject is the fleet host project as given (an ID or a number).
-	FleetProject string
-	// Region is the membership's location, the cluster's region.
-	Region string
-	// Cluster is projects/P/locations/L/clusters/C.
-	Cluster string
-	// ClusterID is the cluster's id, the membership's unique ID.
-	ClusterID string
-	// Kind is the kind cluster's name.
-	Kind string
-	// Network is the cluster's network, projects/P/global/networks/N.
-	Network string
-	// Running is whether the cluster is RUNNING (or DEGRADED).
-	Running bool
-	// Created is when the cluster was registered (RFC 3339).
-	Created string
-	// Lightweight is fleet.membership_type LIGHTWEIGHT.
-	Lightweight bool
-}
+// FleetMember is a cluster registered to a fleet (internal/fleet, which
+// the GKE Hub API and Service Directory for GKE read it from too).
+type FleetMember = fleet.Member
 
 // membershipID is the membership's name under its fleet project.
 func membershipName(fleetProject, clusterLocation, cluster string) string {

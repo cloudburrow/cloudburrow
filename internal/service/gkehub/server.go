@@ -26,8 +26,8 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/fleet"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
-	"github.com/cloudburrow/cloudburrow/internal/service/gke"
 )
 
 // Prefix is the JSON API's path prefix on the Kubernetes Engine port.
@@ -56,7 +56,7 @@ type Options struct {
 	State string
 	// Members are the clusters registered to a fleet (Kubernetes Engine's
 	// FleetMembers); nil is none.
-	Members func() []gke.FleetMember
+	Members func() []fleet.Member
 	// Regions are the membership locations besides global.
 	Regions func() []string
 	// Changed is called after a feature is made, changed or deleted, with
@@ -220,11 +220,11 @@ func (s *Server) SetMemberStates(project, id string, states map[string]MemberSta
 
 // Members are the fleet's memberships (all locations when location is
 // "-"), sorted by name.
-func (s *Server) Members(project, location string) []gke.FleetMember {
+func (s *Server) Members(project, location string) []fleet.Member {
 	if s.opts.Members == nil {
 		return nil
 	}
-	var out []gke.FleetMember
+	var out []fleet.Member
 	for _, m := range s.opts.Members() {
 		if number(m.FleetProject) != number(project) || (location != "-" && m.Region != location) {
 			continue
