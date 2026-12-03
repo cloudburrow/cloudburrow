@@ -14,9 +14,9 @@ import (
 )
 
 // TestGKEServiceEventOrderAndL4LBConfig2442 (#2442): on a cluster made
-// with the Go container client whose controllers run, a backend service
-// based external LoadBalancer Service created with kubectl and changed
-// straight away
+// with the Go container client, a backend service based external
+// LoadBalancer Service created with kubectl and changed straight away,
+// as soon as the cluster is made (#2493),
 // records ingress-gce's ADD before its change's ExternalTrafficPolicy
 // Event (the add handler runs before the update handler), read through
 // the Events API; and removing its L4LBConfig annotation records the
@@ -50,9 +50,6 @@ func TestGKEServiceEventOrderAndL4LBConfig2442(t *testing.T) {
 	}
 	kc := gkeKubeconfig(t, cluster)
 
-	// The cluster's controllers run first: a Service's ADD shows its
-	// Service watch runs, as ingress-gce's informer runs from the
-	// cluster's start.
 	svc := func(name string) string {
 		return `apiVersion: v1
 kind: Service
@@ -68,17 +65,9 @@ spec:
   - {name: t, protocol: TCP, port: 80, targetPort: 8080}
 `
 	}
-	if out, err := kubectlRun(kc, svc("first"), time.Minute, "create", "-f", "-"); err != nil {
-		t.Fatalf("kubectl create: %v\n%s", err, out)
-	}
-	lb5Eventually(t, "the first Service's ADD", func() string {
-		out, _ := kubectlRun(kc, "", time.Minute, "get", "events", "--field-selector", "involvedObject.kind=Service,involvedObject.name=first",
-			"-o", `go-template={{range .items}}{{.reason}}{{"\n"}}{{end}}`)
-		return out
-	}, func(s string) bool { return strings.Contains(s, "ADD") })
-
-	// Created and changed in one go, well within the load balancer
-	// loop's 3 s.
+	// Created and changed in one go as soon as the cluster is made: its
+	// Service watch runs from before CreateCluster's operation is DONE
+	// (#2493), as ingress-gce's informer runs from the cluster's start.
 	if out, err := kubectlRun(kc, svc("evt"), time.Minute, "create", "-f", "-"); err != nil {
 		t.Fatalf("kubectl create: %v\n%s", err, out)
 	}

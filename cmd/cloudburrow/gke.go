@@ -48,6 +48,9 @@ type gkeService struct {
 	api      *gke.Server
 	// networks are Compute Engine's (#1936), nil without compute.
 	networks func() gke.Networks
+	// clusterUp starts a new cluster's Service watch before its create
+	// operation is DONE (#2493, gkeservicewatch.go); nil without compute.
+	clusterUp func(ctx context.Context, nn gke.NodeNetwork)
 	// kind makes the clusters; its nodes join their networks (#2365,
 	// computegkenodes.go).
 	kind *cluster.GKE
@@ -294,6 +297,7 @@ func (s *gkeService) Start(ctx context.Context) error {
 		Versions:     gkeVersions(s.cfg.Cluster.NodeImage),
 		MinFreeBytes: gkeMinFree(),
 		Networks:     s.networks,
+		ClusterUp:    s.clusterUp,
 		MachineType: func(name string) (gke.MachineShape, bool) {
 			m, ok := compute.LookupMachineType(name)
 			return gke.MachineShape{CPUs: m.CPUs, MemoryMiB: m.MemoryMb, Shared: m.Shared}, ok

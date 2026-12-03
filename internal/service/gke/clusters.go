@@ -447,7 +447,20 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 				return status.Errorf(codes.Internal, "Adding node pool %q's nodes failed: %v", np.Name, err)
 			}
 		}
-		return s.applyCreateSettings(ctx, kind, enforce, abac)
+		if err := s.applyCreateSettings(ctx, kind, enforce, abac); err != nil {
+			return err
+		}
+		// The cluster's Service watch, before the operation is DONE
+		// (#2493).
+		if s.opts.ClusterUp != nil {
+			s.mu.Lock()
+			nns := s.nodeNetworksLocked(clusterName)
+			s.mu.Unlock()
+			for _, nn := range nns {
+				s.opts.ClusterUp(ctx, nn)
+			}
+		}
+		return nil
 	}, func(err error) {
 		if err != nil {
 			c.Status = containerpb.Cluster_ERROR

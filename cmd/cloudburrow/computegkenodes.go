@@ -251,6 +251,8 @@ type gkeVPCNodes struct {
 func (s *computeService) startGKENodes(ctx context.Context) {
 	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}, logged: map[string]map[string]bool{}, rulesMade: map[string]bool{},
 		lbs: newGKEServiceLBs(s, s.gkeLB, s.gkeLBFile)}
+	e.lbs.ctx = ctx
+	s.gkeLBs.Store(e.lbs)
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()

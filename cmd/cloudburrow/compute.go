@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
@@ -74,6 +75,9 @@ type computeService struct {
 	// (gkeservicelb.go, #2365).
 	gkeLB     *gkeLBRoutes
 	gkeLBFile string
+	// gkeLBs is the loop's state, once it runs: a new cluster's Service
+	// watch starts there before its create operation is DONE (#2493).
+	gkeLBs atomic.Pointer[gkeServiceLBs]
 	// vpcAccess is Serverless VPC Access (vpcaccess.googleapis.com,
 	// #2140), served on this port beside /compute/v1/, as its connectors
 	// live in the networks served here.

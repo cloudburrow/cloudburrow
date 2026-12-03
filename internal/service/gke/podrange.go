@@ -157,10 +157,19 @@ type PoolNetwork struct {
 func (s *Server) NodeNetworks() []NodeNetwork {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.nodeNetworksLocked("")
+}
+
+// nodeNetworksLocked are NodeNetworks, or with only the cluster only's
+// whatever its status (#2493: before its create operation is DONE).
+func (s *Server) nodeNetworksLocked(only string) []NodeNetwork {
 	var out []NodeNetwork
 	for name, e := range s.clusters {
 		c := e.cluster
-		if c.GetStatus() != containerpb.Cluster_RUNNING && c.GetStatus() != containerpb.Cluster_RECONCILING {
+		if only != "" && name != only {
+			continue
+		}
+		if only == "" && c.GetStatus() != containerpb.Cluster_RUNNING && c.GetStatus() != containerpb.Cluster_RECONCILING {
 			continue
 		}
 		if c.GetClusterIpv4Cidr() == "" || c.GetClusterIpv4Cidr() == legacyPodRange {
