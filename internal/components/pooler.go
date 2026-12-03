@@ -78,8 +78,14 @@ func CloudSQLPooler(port int, settings map[string]string) Sidecar {
 	var lines []string
 	for _, k := range keys {
 		v := settings[k]
-		if k == "ignore_startup_parameters" && v == "" {
+		if (k == "ignore_startup_parameters" || k == "stats_users") && v == "" {
 			continue
+		}
+		if k == "stats_users" {
+			// The instance's stats users (AlloyDB's stats_users flag,
+			// #2386) read the console beside PoolerStatsUser, which the
+			// metrics are read as: the line replaces the script's own.
+			v = PoolerStatsUser + "," + v
 		}
 		lines = append(lines, k+" = "+v)
 	}

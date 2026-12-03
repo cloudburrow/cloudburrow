@@ -324,6 +324,8 @@ func (s *Server) stampAddresses(in *alloydbpb.Instance, c *alloydbpb.Cluster) {
 			in.Nodes = append(in.Nodes, &alloydbpb.Instance_Node{ZoneId: zones[int(i)%len(zones)], Id: id(int(i)), Ip: host, State: "RUNNING"})
 		}
 	}
+	// A read pool's poolers are its nodes' (#2386).
+	stampPooling(in)
 }
 
 // PSCDNSName is an instance's Private Service Connect DNS name: Google's

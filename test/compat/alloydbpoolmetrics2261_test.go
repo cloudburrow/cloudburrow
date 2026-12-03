@@ -140,7 +140,7 @@ func TestAlloyDBPoolMetrics2261(t *testing.T) {
 		var n int
 		waited <- b.QueryRow(ctx, "SELECT 1", pgx.QueryExecModeSimpleProtocol).Scan(&n)
 	}()
-	const connectors = "1"
+	const connectors = "authproxy_pooler1"
 	for deadline := time.Now().Add(4 * time.Minute); ; {
 		waiting, ok1 := value("database/conn_pool/client_connections", connectors, "WAITING")
 		active, ok2 := value("database/conn_pool/client_connections", connectors, "ACTIVE")
@@ -184,11 +184,11 @@ func TestAlloyDBPoolMetrics2261(t *testing.T) {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(3 * time.Minute); ; {
-		if n, ok := value("database/conn_pool/num_pools", "0", ""); ok && n >= 1 {
+		if n, ok := value("database/conn_pool/num_pools", "1", ""); ok && n >= 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("in 3 minutes no num_pools of the direct clients' pooler (0): %v", read("database/conn_pool/num_pools"))
+			t.Fatalf("in 3 minutes no num_pools of the direct clients' pooler (1): %v", read("database/conn_pool/num_pools"))
 		}
 		time.Sleep(10 * time.Second)
 	}

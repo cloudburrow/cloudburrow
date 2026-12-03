@@ -8,10 +8,12 @@ package alloydb
 // pooling", re-read 2026-12-02). Each node of a pooled instance runs two
 // poolers here (components.AlloyDBPoolers): the direct clients' on 6432
 // and the connectors' and Auth Proxy's, as Google keeps them a pool of
-// their own (authproxy_pooler_count). Node i's are poolers 2i and 2i+1.
-// UNVERIFIED (re-read 2026-12-02): Google's pooler IDs are numbers (each keeps its
-// figures in a database alloydb_mcp_stats_{pooler_id}) but how they are
-// numbered is not documented.
+// their own. Their IDs are Google's (#2386): the page names each
+// pooler's statistics console alloydb_mcp_stats_{pooler_id}, "The ID is
+// 1, up to the number of poolers running on the instance", and the Auth
+// Proxy pooler's alloydb_mcp_stats_authproxy_pooler1; node i's poolers
+// are i+1 and authproxy_pooler{i+1}, and the metrics' pooler label is
+// that ID.
 
 import (
 	"context"
@@ -27,14 +29,14 @@ type PoolerReading struct {
 	Databases []poolstats.Database
 }
 
-// PoolerID is node's pooler's ID: its direct clients', or the
-// connectors' when connectors.
+// PoolerID is node's pooler's ID: its direct clients' (node+1), or the
+// connectors' and Auth Proxy's (authproxy_pooler{node+1}) when
+// connectors. Its statistics console is StatsDatabasePrefix + the ID.
 func PoolerID(node int, connectors bool) string {
-	id := 2 * node
 	if connectors {
-		id++
+		return "authproxy_pooler" + strconv.Itoa(node+1)
 	}
-	return strconv.Itoa(id)
+	return strconv.Itoa(node + 1)
 }
 
 // NodePoolStats reads the poolers of instance name's node (its index in

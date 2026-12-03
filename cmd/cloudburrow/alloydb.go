@@ -45,7 +45,7 @@ import (
 // alloyDBService serves AlloyDB for PostgreSQL (#2191) in the CLI process,
 // gRPC and JSON on one port, its instances PostgreSQL servers in the
 // cluster (alloyDBEngine), and the connectors' server-side proxy on
-// <bind address>:5433.
+// config.AlloyDBConnectorAddr (<bind address>:5433 by default).
 type alloyDBService struct {
 	cfg       config.Config
 	logw      io.Writer
@@ -170,9 +170,9 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	if net.ParseIP(s.cfg.BindAddress) == nil || net.ParseIP(s.cfg.BindAddress).IsUnspecified() {
 		opts.ConnectorHost = "127.0.0.1"
 	}
-	// --alloydb-connector's host is the address GetConnectionInfo reports,
-	// as --cloudsql-connector's is connect.get's (#2376).
-	if h, _, err := net.SplitHostPort(s.cfg.AlloyDBConnector); err == nil {
+	// --alloydb-connector's host (#2386), such as a second loopback
+	// address, is the one GetConnectionInfo reports.
+	if h, _, err := net.SplitHostPort(s.cfg.AlloyDBConnectorAddr()); err == nil && net.ParseIP(h) != nil && !net.ParseIP(h).IsUnspecified() {
 		opts.ConnectorHost = h
 	}
 	if s.storage != nil {
@@ -327,6 +327,11 @@ func (s *alloyDBService) serveConnector(api *alloydb.Server, host string) *alloy
 	if _, ok := s.cfg.ListenerRange(); ok {
 		prev := 0
 		if h, p, err := net.SplitHostPort(recordedAlloyDBConnector(s.cfg)); err == nil && h == host {
+			prev, _ = strconv.Atoi(p)
+		}
+		// With --port-base alone, the layout's place for it, base+85
+		// (#2386), which `env` reports before anything is recorded.
+		if _, p, err := net.SplitHostPort(s.cfg.AlloyDBConnectorAddr()); prev == 0 && s.cfg.PortRange == "" && err == nil {
 			prev, _ = strconv.Atoi(p)
 		}
 		ln, err := portrange.ListenKept(host, prev)

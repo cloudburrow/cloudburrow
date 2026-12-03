@@ -695,9 +695,9 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 				envVar{"CLOUDBURROW_ALLOYDB_CA_FILE", alloyDBCAFile(cfg),
 					"the certificate authority of AlloyDB's TLS endpoint and of its clusters: gRPC's GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or a JVM trust store"})
 		}
-		if c := recordedAlloyDBConnector(cfg); c != "" {
+		if c := alloyDBConnectorEndpoint(cfg); c != "" {
 			vars = append(vars, envVar{"CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT", c,
-				"the AlloyDB connectors' TLS listener, off port 5433 (--alloydb-connector, the instance's port range, or another instance holding 5433); the connectors dial 5433 at the address GetConnectionInfo reports, so only a dialer that redirects reads this"})
+				"the AlloyDB connectors' TLS listener, off port 5433 (--alloydb-connector, --port-base or the instance's port range, or another program holding 5433); the connectors dial 5433 at the address GetConnectionInfo reports, so only a dialer that redirects reads this"})
 		}
 	}
 	if appHubEnabled(cfg) && cfg.Endpoints.AppHub != 0 {

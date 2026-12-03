@@ -16,14 +16,14 @@ func TestAlloyDBPoolMetrics2261(t *testing.T) {
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	primary := AlloyDBInstance{Project: "p1", Location: "us-central1", Cluster: "c1", Instance: "primary", VCPUs: 4, Nodes: 1, Up: true,
 		Pools: []AlloyDBPool{
-			{Pooler: "0", Database: "app", Pools: 2, ClientActive: 3, ClientWaiting: 1, ServerActive: 2, ServerIdle: 4, AvgWaitUs: 1500},
-			{Pooler: "1", Database: "app", Pools: 1, ClientActive: 1, ServerIdle: 1},
+			{Pooler: "1", Database: "app", Pools: 2, ClientActive: 3, ClientWaiting: 1, ServerActive: 2, ServerIdle: 4, AvgWaitUs: 1500},
+			{Pooler: "authproxy_pooler1", Database: "app", Pools: 1, ClientActive: 1, ServerIdle: 1},
 		}}
 	node := func(id, pooler string, active int64) AlloyDBInstance {
 		return AlloyDBInstance{NodeID: id, Up: true, Pools: []AlloyDBPool{{Pooler: pooler, Database: "app", Pools: 1, ClientActive: active}}}
 	}
 	pool := AlloyDBInstance{Project: "p1", Location: "us-central1", Cluster: "c1", Instance: "pool", ReadPool: true, VCPUs: 2, Nodes: 2, Up: true,
-		NodeReadings: []AlloyDBInstance{node("a", "0", 5), node("b", "2", 7)}}
+		NodeReadings: []AlloyDBInstance{node("a", "1", 5), node("b", "2", 7)}}
 	b := NewAlloyDBBuiltin(&fakeAlloyDB{instances: []AlloyDBInstance{primary, pool}}, func() time.Time { return now })
 	b.Sample()
 
@@ -43,20 +43,20 @@ func TestAlloyDBPoolMetrics2261(t *testing.T) {
 		}
 	}
 	want := map[string]int64{
-		"database/conn_pool/client_connections/primary/0/ACTIVE":         3,
-		"database/conn_pool/client_connections/primary/0/WAITING":        1,
-		"database/conn_pool/server_connections/primary/0/ACTIVE":         2,
-		"database/conn_pool/server_connections/primary/0/IDLE":           4,
-		"database/conn_pool/num_pools/primary/0/":                        2,
-		"database/conn_pool/client_connections_avg_wait_time/primary/0/": 1500,
-		"database/conn_pool/client_connections/primary/1/ACTIVE":         1,
-		"database/conn_pool/client_connections/primary/1/WAITING":        0,
-		"database/conn_pool/server_connections/primary/1/ACTIVE":         0,
-		"database/conn_pool/server_connections/primary/1/IDLE":           1,
-		"database/conn_pool/num_pools/primary/1/":                        1,
-		"database/conn_pool/client_connections_avg_wait_time/primary/1/": 0,
-		"database/conn_pool/client_connections/pool/0/ACTIVE":            5,
-		"database/conn_pool/client_connections/pool/2/ACTIVE":            7,
+		"database/conn_pool/client_connections/primary/1/ACTIVE":                         3,
+		"database/conn_pool/client_connections/primary/1/WAITING":                        1,
+		"database/conn_pool/server_connections/primary/1/ACTIVE":                         2,
+		"database/conn_pool/server_connections/primary/1/IDLE":                           4,
+		"database/conn_pool/num_pools/primary/1/":                                        2,
+		"database/conn_pool/client_connections_avg_wait_time/primary/1/":                 1500,
+		"database/conn_pool/client_connections/primary/authproxy_pooler1/ACTIVE":         1,
+		"database/conn_pool/client_connections/primary/authproxy_pooler1/WAITING":        0,
+		"database/conn_pool/server_connections/primary/authproxy_pooler1/ACTIVE":         0,
+		"database/conn_pool/server_connections/primary/authproxy_pooler1/IDLE":           1,
+		"database/conn_pool/num_pools/primary/authproxy_pooler1/":                        1,
+		"database/conn_pool/client_connections_avg_wait_time/primary/authproxy_pooler1/": 0,
+		"database/conn_pool/client_connections/pool/1/ACTIVE":                            5,
+		"database/conn_pool/client_connections/pool/2/ACTIVE":                            7,
 	}
 	for k, v := range want {
 		if g, ok := got[k]; !ok || g != v {

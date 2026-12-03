@@ -914,9 +914,10 @@ type Config struct {
 	// listener (the server-side proxy, #2191) binds, and whose host
 	// GetConnectionInfo reports as the instances' address. Empty means
 	// bindAddress:5433, the port the connectors dial, or, when the
-	// instance has a port range (ListenerRange), a port from it (#2376),
-	// which only a dialer that redirects reaches
-	// (CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT).
+	// instance has a port range (ListenerRange), a port from it (#2376):
+	// with a PortBase and no PortRange, PortBase+85 when the range has it
+	// free (AlloyDBConnectorAddr, #2386). Any other port only a dialer
+	// that redirects reaches (CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT).
 	AlloyDBConnector string `json:"alloydbConnector,omitempty"`
 
 	// Compute is where the instance's Docker runs (#2209): empty for this
@@ -1480,6 +1481,31 @@ func (c Config) CloudSQLConnectorAddr() string {
 		return c.CloudSQLConnector
 	}
 	return net.JoinHostPort(c.BindAddress, strconv.Itoa(DefaultCloudSQLConnectorPort))
+}
+
+// DefaultAlloyDBConnectorPort is the port the AlloyDB connectors dial:
+// serverProxyPort in cloud.google.com/go/alloydbconn, and the same
+// constant in the Java and Python connectors and the Auth Proxy.
+const DefaultAlloyDBConnectorPort = 5433
+
+// AlloyDBConnectorPortOffset is the AlloyDB connectors' listener's place
+// in a PortBase layout: PortBase+85, a port no default endpoint takes.
+const AlloyDBConnectorPortOffset = 85
+
+// AlloyDBConnectorAddr is the address the AlloyDB connectors' listener
+// binds: AlloyDBConnector; or bindAddress at port 5433, the connectors'
+// own, with the default layout, as every fixed default is at the default
+// base; or, with another PortBase, at PortBase+85, so a second instance's
+// listener moves with the rest of its ports.
+func (c Config) AlloyDBConnectorAddr() string {
+	if c.AlloyDBConnector != "" {
+		return c.AlloyDBConnector
+	}
+	port := DefaultAlloyDBConnectorPort
+	if c.PortBase != 0 && c.PortBase != DefaultPortBase {
+		port = c.PortBase + AlloyDBConnectorPortOffset
+	}
+	return net.JoinHostPort(c.BindAddress, strconv.Itoa(port))
 }
 
 // IsLoopback reports whether BindAddress is a loopback address.

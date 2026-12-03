@@ -49,3 +49,22 @@ func recordedAlloyDBConnector(cfg config.Config) string {
 	}
 	return s.Address
 }
+
+// alloyDBConnectorEndpoint is the connectors' listener when it is not at
+// port 5433, for `env` (#2386): --alloydb-connector when passed to `env`
+// too; else the address `up` recorded; else, with no record (the
+// instance is not running, or bound its configured address), the
+// configured one, AlloyDBConnectorAddr. "" at port 5433.
+func alloyDBConnectorEndpoint(cfg config.Config) string {
+	a := cfg.AlloyDBConnector
+	if a == "" {
+		a = recordedAlloyDBConnector(cfg)
+	}
+	if a == "" {
+		a = cfg.AlloyDBConnectorAddr()
+	}
+	if _, port, err := net.SplitHostPort(a); err != nil || port == strconv.Itoa(alloydb.ConnectorPort) {
+		return ""
+	}
+	return a
+}

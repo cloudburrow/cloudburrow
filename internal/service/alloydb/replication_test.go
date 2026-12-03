@@ -416,8 +416,8 @@ func TestConnectionPooling(t *testing.T) {
 				Flags: map[string]string{"pool_mode": "session", "max_pool_size": "7", "stats_users": "alice,bob"}}}})
 	wait(t, f.s, op, err)
 	in, _ := f.s.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: cluster + "/instances/primary"})
-	if in.GetConnectionPoolConfig().GetPoolerCount() != 2 {
-		t.Errorf("pooler_count = %d, want 2 for 8 vCPUs", in.GetConnectionPoolConfig().GetPoolerCount())
+	if in.GetConnectionPoolConfig().GetPoolerCount() != 1 {
+		t.Errorf("pooler_count = %d, want 1, its one running pooler", in.GetConnectionPoolConfig().GetPoolerCount())
 	}
 	server := ServerOf(cluster + "/instances/primary")
 	f.eng.mu.Lock()
