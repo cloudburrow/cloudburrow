@@ -5,6 +5,7 @@ package compat
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -176,12 +177,54 @@ func TestCloudSQLMySQLVectorIndex2460(t *testing.T) {
 		}
 		return out
 	}
-	for _, view := range []string{"innodb_vector_indexes", "INNODB_ALL_VECTOR_INDEXES"} {
-		got := views(view)
-		if len(got) != 1 || got[0].index != "books_idx" || got[0].table != "vec.books" || got[0].typ != "TREE_SQ" || got[0].dim != 4 ||
-			got[0].measure != "L2_SQUARED" || got[0].status != "Ready" || got[0].state != "INDEX_READY_TO_USE" || got[0].leaves != 20 || got[0].toSearch != 20 || got[0].tree != 20*4*4*2 {
-			t.Errorf("%s = %+v", view, got)
+	if got := views("innodb_vector_indexes"); len(got) != 1 || got[0].index != "books_idx" || got[0].table != "vec.books" || got[0].typ != "TREE_SQ" || got[0].dim != 4 ||
+		got[0].measure != "L2_SQUARED" || got[0].status != "Ready" || got[0].state != "INDEX_READY_TO_USE" || got[0].leaves != 20 || got[0].toSearch != 20 || got[0].tree != 20*4*4*2 {
+		t.Errorf("innodb_vector_indexes = %+v", got)
+	}
+	// #2471: innodb_all_vector_indexes has Google's own columns: id (as
+	// innodb_indexes.index_id), table_id, sub_table_id, state, corrupted
+	// and config, whose values are marked C (user-specified), G
+	// (generated) or D (static default).
+	allIndexes := func(index string) (cols []string, cfg map[string]map[string]any) {
+		t.Helper()
+		var wantID, wantTable int64
+		if err := db.QueryRowContext(ctx, "SELECT i.INDEX_ID, t.TABLE_ID FROM information_schema.INNODB_INDEXES i JOIN information_schema.INNODB_TABLES t ON t.TABLE_ID = i.TABLE_ID WHERE t.NAME = 'vec/books' AND i.NAME = ?", index).
+			Scan(&wantID, &wantTable); err != nil {
+			t.Fatalf("innodb_indexes: %v", err)
 		}
+		rs, err := db.QueryContext(ctx, "SELECT * FROM information_schema.innodb_all_vector_indexes")
+		if err != nil {
+			t.Fatalf("innodb_all_vector_indexes: %v", err)
+		}
+		defer rs.Close()
+		cols, _ = rs.Columns()
+		n := 0
+		for rs.Next() {
+			var id, table, sub, corrupted int64
+			var state, config string
+			if err := rs.Scan(&id, &table, &sub, &state, &corrupted, &config); err != nil {
+				t.Fatal(err)
+			}
+			if id != wantID || table != wantTable || state != "INDEX_READY_TO_USE" || corrupted != 0 {
+				t.Errorf("innodb_all_vector_indexes = %d %d %d %s %d, want id %d, table_id %d", id, table, sub, state, corrupted, wantID, wantTable)
+			}
+			if err := json.Unmarshal([]byte(config), &cfg); err != nil {
+				t.Errorf("innodb_all_vector_indexes.config %q: %v", config, err)
+			}
+			n++
+		}
+		if n != 1 {
+			t.Errorf("innodb_all_vector_indexes has %d rows, want 1", n)
+		}
+		return cols, cfg
+	}
+	cols, cfg := allIndexes("books_idx")
+	if strings.Join(cols, ",") != "id,table_id,sub_table_id,state,corrupted,config" {
+		t.Errorf("innodb_all_vector_indexes columns = %v", cols)
+	}
+	if fmt.Sprint(cfg["DISTANCE_MEASURE"]) != "map[source:C value:L2_SQUARED]" || fmt.Sprint(cfg["NUM_LEAVES"]) != "map[source:C value:20]" ||
+		fmt.Sprint(cfg["INDEX_TYPE"]) != "map[source:D value:TREE_SQ]" || fmt.Sprint(cfg["NUM_LEAVES_TO_SEARCH"]) != "map[source:G value:20]" {
+		t.Errorf("innodb_all_vector_indexes.config = %v", cfg)
 	}
 
 	// Nearest neighbours with the index.
@@ -238,6 +281,9 @@ func TestCloudSQLMySQLVectorIndex2460(t *testing.T) {
 	}
 	if got := views("innodb_vector_indexes"); len(got) != 1 || got[0].index != "books_cos" || got[0].measure != "COSINE" || got[0].leaves < 1 || got[0].leaves > 1000 {
 		t.Errorf("innodb_vector_indexes after ADD VECTOR INDEX = %+v", got)
+	}
+	if _, cfg := allIndexes("books_cos"); fmt.Sprint(cfg["DISTANCE_MEASURE"]) != "map[source:C value:COSINE]" || fmt.Sprint(cfg["NUM_LEAVES"]["source"]) != "G" {
+		t.Errorf("innodb_all_vector_indexes.config without NUM_LEAVES = %v", cfg)
 	}
 	if err := exec("ALTER TABLE books DROP INDEX books_cos"); err != nil {
 		t.Fatal(err)

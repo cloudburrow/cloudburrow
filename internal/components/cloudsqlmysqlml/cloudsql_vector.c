@@ -499,16 +499,50 @@ long long cloudsql_vector_counter(UDF_INIT *initid, UDF_ARGS *args, unsigned cha
 	return vec_count(args->args[0][0], args->args[1], args->lengths[1], delta);
 }
 
-/* cloudsql_vector_note(decision) counts mysql.cloudsql_vector_search's
+/* #2469: the KNN fallback's warning, which Cloud SQL "push[es] to the
+ * client indicating that exact search was performed and the reason why"
+ * (search-filter-vector-embeddings, read 2026-12-03; its code and wording
+ * are not documented, so both are CloudBurrow's:
+ * UNVERIFIED, re-read 2026-12-03). mysqld's
+ * push_warning(THD *, Sql_condition::enum_severity_level, uint, const
+ * char *) and thd_get_current_thd(), which mysqld 8.0 exports, are
+ * declared from their ABI as my_message is above (SL_WARNING is 1): the
+ * warning is the statement's own, so SHOW WARNINGS and the OK/EOF
+ * packet's warning count show it. Weak, so the library loads where they
+ * are absent, and then pushes nothing. */
+#define VEC_WARN_CODE 1105
+extern void *cloudsql_vec_current_thd(void) __asm__("_Z19thd_get_current_thdv") __attribute__((weak));
+extern void cloudsql_vec_push_warning(void *thd, int level, unsigned int code, const char *msg) __asm__(
+    "_Z12push_warningP3THDN13Sql_condition19enum_severity_levelEjPKc") __attribute__((weak));
+
+static void vec_warn(const char *why, unsigned long n) {
+	if (!cloudsql_vec_current_thd || !cloudsql_vec_push_warning)
+		return;
+	void *thd = cloudsql_vec_current_thd();
+	if (!thd)
+		return;
+	char msg[VEC_ERRMSG];
+	if (n > 256)
+		n = 256;
+	snprintf(msg, sizeof msg, "Exact (KNN) search was performed instead of an ANN search: %.*s", (int)n, why);
+	cloudsql_vec_push_warning(thd, 1, VEC_WARN_CODE, msg);
+}
+
+/* cloudsql_vector_note(decision[, warn]) counts mysql.cloudsql_vector_search's
  * decision once per statement execution, at its first row ('q' and the
  * index's db.table for an ANN search, 'f' and the reason for a KNN
- * fallback), and returns 0; the connector calls it in the statement. */
+ * fallback), and returns 0; the connector calls it in the statement. With
+ * warn set (the connector sets it for a SELECT, never for a data change,
+ * whose strict sql_mode would raise any warning to an error), a fallback
+ * also pushes its warning (#2469). */
 bool cloudsql_vector_note_init(UDF_INIT *initid, UDF_ARGS *args, char *message) {
-	if (args->arg_count != 1) {
-		snprintf(message, VEC_ERRMSG, "cloudsql_vector_note takes 1 argument");
+	if (args->arg_count != 1 && args->arg_count != 2) {
+		snprintf(message, VEC_ERRMSG, "cloudsql_vector_note takes 1 or 2 arguments");
 		return true;
 	}
 	args->arg_type[0] = STRING_RESULT;
+	if (args->arg_count == 2)
+		args->arg_type[1] = INT_RESULT;
 	initid->ptr = calloc(1, 1);
 	if (!initid->ptr) {
 		snprintf(message, VEC_ERRMSG, "cloudsql_vector_note: out of memory");
@@ -529,8 +563,11 @@ long long cloudsql_vector_note(UDF_INIT *initid, UDF_ARGS *args, unsigned char *
 	initid->ptr[0] = 1;
 	if (args->args[0][0] == 'q')
 		vec_count('q', args->args[0] + 1, args->lengths[0] - 1, 1);
-	else if (args->args[0][0] == 'f')
+	else if (args->args[0][0] == 'f') {
 		vec_count('f', "", 0, 1);
+		if (args->arg_count == 2 && args->args[1] && *(long long *)args->args[1] != 0)
+			vec_warn(args->args[0] + 1, args->lengths[0] - 1);
+	}
 	return 0;
 }
 

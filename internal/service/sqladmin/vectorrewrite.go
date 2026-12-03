@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // Cloud SQL for MySQL's vector columns (#2453). Google's
@@ -177,6 +178,12 @@ type myClientConn struct {
 // an error packet and never sent. caps are the client's capabilities: a
 // compressed protocol is copied unchanged.
 func copyVectorCommands(up io.Writer, client io.Reader, toClient io.Writer, caps uint32) error {
+	return copyVectorCommandsArmed(up, client, toClient, caps, nil)
+}
+
+// copyVectorCommandsArmed is copyVectorCommands, which also sets armed
+// when it sends a vector index's creation (#2470), for copyVectorReplies.
+func copyVectorCommandsArmed(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed *atomic.Bool) error {
 	if caps&myCompress != 0 {
 		_, err := io.Copy(up, client)
 		return err
@@ -216,6 +223,9 @@ func copyVectorCommands(up io.Writer, client io.Reader, toClient io.Writer, caps
 				}
 				if changed && len(out)+off < myMaxPayload {
 					body = append(append([]byte{}, body[:off]...), out...)
+					if armed != nil && body[0] == myComQuery && isVectorIndexCall(out) {
+						armed.Store(true)
+					}
 				}
 			}
 		}
