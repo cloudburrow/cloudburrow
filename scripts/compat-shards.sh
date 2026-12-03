@@ -520,7 +520,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # iam from 2 parts to 3 (#2393): its alone step (240 s, two single-service
 # instances) takes a part of its own, and the suite's 642 s of tests stay
 # split in two (about 330 s a part).
-COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
+# scale from 7 parts to 8 (#2387, 2026-12-02): TestPythonGCPCBatchPredictionLabels
+# (150 s by its estimate: 45 s on a Mac with its images built, twice that on
+# a runner, plus building the model server and GCPC fixtures) took its
+# fullest part from 468 s of tests to 489; 8 plan at most 452 s.
+COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

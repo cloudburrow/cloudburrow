@@ -1600,7 +1600,7 @@ run	c	TestKindNodesBlockGoogleAtTheNetworkLayer	35
 run	c	TestLoggingFilterAppHub	2
 run	c	TestPinnedToolsGainNoUnmappedEndpoint	7
 run	c	TestPythonAIPlatformVectorSearch	90
-run	c	TestPythonGCPC	101
+run	c	TestPythonGCPC	115
 run	c	TestPythonHyperparameterTuning	56
 run	c	TestPythonKFPControlFlow	65
 run	c	TestPythonVertexAIDatasets	62
@@ -1694,6 +1694,7 @@ scale	c	TestPredictionStartupFailureIsReported	258
 scale	c	TestPythonAIPlatformModelMonitoring	38
 scale	c	TestPythonAIPlatformUploadAndDeploy	83
 scale	c	TestPythonAIPlatformVectorSearch	60
+scale	c	TestPythonGCPCBatchPredictionLabels	150
 scale	c	TestPythonHyperparameterTuning	55
 scale	c	TestPythonKFPControlFlow	62
 scale	c	TestPythonVertexAIDatasets	55

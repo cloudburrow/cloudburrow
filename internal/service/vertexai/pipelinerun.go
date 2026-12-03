@@ -1022,9 +1022,12 @@ func (r *pipelineRun) runResolver(d *aiplatformpb.PipelineTaskDetail, c kfpCompo
 
 // ---- containers
 
-// expandPlaceholders expands one command or arg: KFP's {{$...}}
-// placeholders, and the JSON {"Concat": [...]} and {"IfPresent": {...}}
-// placeholders, which may expand to no args or several.
+// expandArg expands one command or arg: KFP's {{$...}} placeholders, and
+// the JSON {"Concat": [...]} and {"IfPresent": {...}} placeholders, which
+// may expand to no args or several. An IfPresent's Then and Else are a
+// list or one element: kfp compiles IfPresentPlaceholder(then=Concat...)
+// inside a ConcatPlaceholder as "Then": {"Concat": [...]}, as GCPC's
+// ModelBatchPredictOp payload has it (#2387).
 func expandArg(a string, expand func(string) string, present func(string) bool) ([]string, error) {
 	t := strings.TrimSpace(a)
 	if !strings.HasPrefix(t, "{\"Concat\"") && !strings.HasPrefix(t, "{\"IfPresent\"") {
@@ -1033,10 +1036,20 @@ func expandArg(a string, expand func(string) string, present func(string) bool) 
 	var p struct {
 		Concat    []json.RawMessage `json:"Concat"`
 		IfPresent *struct {
-			InputName string            `json:"InputName"`
-			Then      []json.RawMessage `json:"Then"`
-			Else      []json.RawMessage `json:"Else"`
+			InputName string          `json:"InputName"`
+			Then      json.RawMessage `json:"Then"`
+			Else      json.RawMessage `json:"Else"`
 		} `json:"IfPresent"`
+	}
+	elements := func(raw json.RawMessage) []json.RawMessage {
+		if len(raw) == 0 || string(raw) == "null" {
+			return nil
+		}
+		var list []json.RawMessage
+		if json.Unmarshal(raw, &list) == nil {
+			return list
+		}
+		return []json.RawMessage{raw}
 	}
 	if err := json.Unmarshal([]byte(t), &p); err != nil {
 		return []string{expand(a)}, nil
@@ -1058,9 +1071,9 @@ func expandArg(a string, expand func(string) string, present func(string) bool) 
 	}
 	if p.IfPresent != nil {
 		if present(p.IfPresent.InputName) {
-			return sub(p.IfPresent.Then)
+			return sub(elements(p.IfPresent.Then))
 		}
-		return sub(p.IfPresent.Else)
+		return sub(elements(p.IfPresent.Else))
 	}
 	parts, err := sub(p.Concat)
 	if err != nil {

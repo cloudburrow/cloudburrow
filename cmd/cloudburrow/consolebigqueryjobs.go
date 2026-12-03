@@ -1059,6 +1059,15 @@ func bigqueryJobPage(project string, job *bqv2.Job, raw rawJob) console.Detail {
 	// #1861).
 	// A dash when the engine names no user, as Job history's column has.
 	jobProps = append(jobProps, console.Property{Label: "User", Value: orDash(job.UserEmail)})
+	// The job's labels (configuration.labels), as bq show -j's Labels
+	// column lists them (https://docs.cloud.google.com/bigquery/docs/viewing-labels,
+	// read 2026-12-02), e.g. an Agent Platform pipeline run's billing ID
+	// label on a BigQuery ML component's job (#2387). Whether Google's
+	// console names them on a job's details is not documented: that page
+	// has no console tab for jobs (UNVERIFIED, re-read 2026-12-02).
+	if job.Configuration != nil && len(job.Configuration.Labels) > 0 {
+		jobProps = append(jobProps, console.Property{Label: "Labels", Value: formatLabels(job.Configuration.Labels)})
+	}
 	if s := job.Statistics; s != nil && (s.Query != nil || s.TotalBytesProcessed > 0) {
 		jobProps = append(jobProps, console.Property{Label: "Bytes processed", Value: studioBytes(s.TotalBytesProcessed)})
 		if s.Query != nil {

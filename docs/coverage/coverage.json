@@ -7295,6 +7295,7 @@
         "method": "google.cloud.aiplatform.v1.JobService/GetBatchPredictionJob",
         "status": "Verified",
         "tests": [
+          "test/compat/gcpclabels2387_test.go:40 TestPythonGCPCBatchPredictionLabels",
           "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining"
         ]
       },
@@ -7840,6 +7841,7 @@
         "method": "google.cloud.aiplatform.v1.ModelService/UploadModel",
         "status": "Verified",
         "tests": [
+          "test/compat/gcpclabels2387_test.go:40 TestPythonGCPCBatchPredictionLabels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
@@ -8006,11 +8008,12 @@
         "method": "google.cloud.aiplatform.v1.PipelineService/CreatePipelineJob",
         "status": "Verified",
         "tests": [
+          "test/compat/gcpclabels2387_test.go:40 TestPythonGCPCBatchPredictionLabels",
           "test/compat/jobs2210_test.go:392 TestPipelineTemplates",
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC",
+          "test/compat/pipelines2210_test.go:168 TestPythonGCPC",
           "test/compat/pipelinesdataflow2362_test.go:171 TestPythonDataflowPipelineComponents"
         ]
       },
@@ -8019,7 +8022,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:168 TestPythonGCPC"
         ]
       },
       {
@@ -8040,10 +8043,11 @@
         "method": "google.cloud.aiplatform.v1.PipelineService/GetPipelineJob",
         "status": "Verified",
         "tests": [
+          "test/compat/gcpclabels2387_test.go:40 TestPythonGCPCBatchPredictionLabels",
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:168 TestPythonGCPC"
         ]
       },
       {
@@ -8051,7 +8055,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:168 TestPythonGCPC"
         ]
       },
       {
