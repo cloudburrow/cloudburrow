@@ -35,10 +35,10 @@ func TestHAVPNOverPartnerInterconnectThroughTheGoClient2451(t *testing.T) {
 	h := New(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	t.Cleanup(cancel)
-	device := []string{"192.168.252.1", "192.168.252.2", "192.168.252.3"} // the site's VPN device
+	device := []string{"192.168.253.1", "192.168.253.2", "192.168.253.3"} // the site's VPN device
 	l := newOnPremLab(ctx, t, h, "ct-hvp", "10.96.1.0/24", 64597, device[:2])
 	opts := computeOpts(t, h)
-	const lan = "192.168.96.0/24"
+	const lan = "192.168.197.0/24"
 	atts, _ := computeapi.NewInterconnectAttachmentsRESTClient(ctx, opts...)
 	ext, _ := computeapi.NewExternalVpnGatewaysRESTClient(ctx, opts...)
 	var cleanups []func(context.Context)
@@ -173,8 +173,8 @@ func TestHAVPNOverPartnerInterconnectThroughTheGoClient2451(t *testing.T) {
 			"sharedSecret": fmt.Sprintf("hvp-secret-%d", i), "insideIp": inside[i] + ".2/30", "bgpPeerIp": inside[i] + ".1", "bgpPeerAsn": 64597, "mtu": 1354})
 	}
 	l.site = map[string]any{"name": "ct-hvp-" + l.sfx, "interfaces": device, "network": lan, "asn": 65097,
-		"advertise": []string{lan, "192.168.252.0/29"}, "attachments": siteAtts, "tunnels": siteTuns,
-		"hosts": []map[string]any{{"name": "web", "ip": "192.168.96.10", "command": onPremWeb}}}
+		"advertise": []string{lan, "192.168.253.0/29"}, "attachments": siteAtts, "tunnels": siteTuns,
+		"hosts": []map[string]any{{"name": "web", "ip": "192.168.197.10", "command": onPremWeb}}}
 	st := l.startSite()
 
 	// The site learns the gateway's external addresses over the
@@ -213,7 +213,7 @@ func TestHAVPNOverPartnerInterconnectThroughTheGoClient2451(t *testing.T) {
 			t.Fatalf("the sessions over the three tunnels: %v; the site: %s", rs, l.siteJSON())
 		}
 	}
-	v.eventually("the VM reaches the site's host", vm, "curl -s -m 5 http://192.168.96.10/", "ONPREM-web")
+	v.eventually("the VM reaches the site's host", vm, "curl -s -m 5 http://192.168.197.10/", "ONPREM-web")
 	l.hostEventually(st, "the site's host reaches the VM", "web", "curl -s -m 5 http://"+ips[vm]+"/", "VM-"+vm)
 	// Each tunnel carries ESP both ways (BGP keepalives at least), the
 	// two on interface 0 included.
