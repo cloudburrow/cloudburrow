@@ -248,6 +248,9 @@ type computeDisk struct {
 	Licenses                                              []any          `json:",omitempty"`
 	// ReplicaZones are a regional disk's.
 	ReplicaZones []string `json:",omitempty"`
+	// KMSKey is the source disk's customer-managed key (its CryptoKey,
+	// without the version), which a restored disk gets by default (#1524).
+	KMSKey string `json:",omitempty"`
 }
 
 // runLocked is a backup run's state: a Compute Engine backup's, or Cloud
@@ -603,9 +606,10 @@ func takeComputeBackup(c Compute, kind, project, zone, name, runID string, key [
 				}
 			}
 		}
+		ek, _ := disk["diskEncryptionKey"].(map[string]any)
 		out = append(out, computeDisk{DeviceName: str(sd.ad, "deviceName"), Snapshot: snap, Source: str(disk, "selfLink"),
 			Type: lastSeg(str(disk, "type")), Description: str(disk, "description"), Mode: str(sd.ad, "mode"), SizeGb: gb(disk["sizeGb"]),
-			Boot: boot, AutoDelete: auto, Labels: lab, Licenses: lic, ReplicaZones: rz})
+			Boot: boot, AutoDelete: auto, Labels: lab, Licenses: lic, ReplicaZones: rz, KMSKey: cryptoKeyOf(str(ek, "kmsKeyName"))})
 	}
 	return inst, out, computeProps(kind, rel, o), nil
 }
@@ -709,7 +713,7 @@ func knownKeys(field string, m map[string]any, known ...string) error {
 	if len(extra) > 0 {
 		sort.Strings(extra)
 		return unimplemented("restoring with "+strings.Join(extra, ", "),
-			"Compute Engine here does not serve those settings (customer-managed disk keys, storage pools, provisioned IOPS, reservations, "+
+			"Compute Engine here does not serve those settings (storage pools, provisioned IOPS, reservations, "+
 				"confidential VMs, GPUs and the like)")
 	}
 	return nil
@@ -723,8 +727,9 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 		return nil, err
 	}
 	mapOf := func(k string) (map[string]any, bool) { m, ok := body[k].(map[string]any); return m, ok }
-	if m := str(body, "clearOverridesFieldMask"); m != "" {
-		return nil, unimplemented("clearOverridesFieldMask", "every restored field is the backup's or its override")
+	clears, err := restoreClears(str(body, "clearOverridesFieldMask"))
+	if err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	b := s.st.Backups[name]
@@ -810,12 +815,15 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := clears.fits(hasInst); err != nil {
+		return nil, err
+	}
 	var target, typ, path string
 	var insert map[string]any
 	switch {
 	case hasRegional:
 		props, _ := mapOf("diskRestoreProperties")
-		insert, err = diskInsert(name, run, props, kind, "regions/"+zone)
+		insert, err = diskInsert(name, run, props, kind, "regions/"+zone, clears)
 		if err == nil {
 			insert["replicaZones"] = replicaZones
 		}
@@ -823,12 +831,12 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 		target = "projects/" + project + "/regions/" + zone + "/disks/" + str(insert, "name")
 	case hasZonal:
 		props, _ := mapOf("diskRestoreProperties")
-		insert, err = diskInsert(name, run, props, kind, "zones/"+zone)
+		insert, err = diskInsert(name, run, props, kind, "zones/"+zone, clears)
 		typ, path = ComputeDiskResourceType, "zones/"+zone+"/disks"
 		target = "projects/" + project + "/zones/" + zone + "/disks/" + str(insert, "name")
 	default:
 		props, _ := mapOf("computeInstanceRestoreProperties")
-		insert, err = instanceInsert(run, props, project, zone)
+		insert, err = instanceInsert(run, props, project, zone, clears)
 		typ, path = ComputeInstanceResourceType, "zones/"+zone+"/instances"
 		target = "projects/" + project + "/zones/" + zone + "/instances/" + str(insert, "name")
 	}
@@ -869,9 +877,9 @@ func snapshotRel(run computeRun, d computeDisk) string {
 
 // diskInsert is the disks.insert (or regionDisks.insert) body of a disk
 // restore into scope, zones/Z or regions/R.
-func diskInsert(name string, run computeRun, props map[string]any, kind, scope string) (map[string]any, error) {
+func diskInsert(name string, run computeRun, props map[string]any, kind, scope string, clears restoreClearMask) (map[string]any, error) {
 	if err := knownKeys("diskRestoreProperties", props, "name", "sizeGb", "type", "description", "labels", "architecture",
-		"licenses", "guestOsFeature", "physicalBlockSizeBytes", "instanceBackupSource"); err != nil {
+		"licenses", "guestOsFeature", "physicalBlockSizeBytes", "instanceBackupSource", "diskEncryptionKey"); err != nil {
 		return nil, err
 	}
 	if str(props, "name") == "" {
@@ -928,13 +936,16 @@ func diskInsert(name string, run computeRun, props map[string]any, kind, scope s
 	}
 	if v := str(props, "description"); v != "" {
 		ins["description"] = v
-	} else if src.Description != "" {
+	} else if src.Description != "" && !clears.disk["description"] {
 		ins["description"] = src.Description
 	}
 	if l, ok := props["labels"].(map[string]any); ok {
 		ins["labels"] = l
-	} else if len(src.Labels) > 0 {
+	} else if len(src.Labels) > 0 && !clears.disk["labels"] {
 		ins["labels"] = src.Labels
+	}
+	if ek := restoredDiskKey(props["diskEncryptionKey"], *src, clears.disk["diskEncryptionKey"]); ek != nil {
+		ins["diskEncryptionKey"] = ek
 	}
 	return ins, nil
 }
@@ -942,7 +953,7 @@ func diskInsert(name string, run computeRun, props map[string]any, kind, scope s
 // instanceInsert is the instances.insert body of a VM restore: the
 // backed-up configuration with the restore's overrides, each disk made
 // from its snapshot.
-func instanceInsert(run computeRun, props map[string]any, project, zone string) (map[string]any, error) {
+func instanceInsert(run computeRun, props map[string]any, project, zone string, clears restoreClearMask) (map[string]any, error) {
 	if err := knownKeys("computeInstanceRestoreProperties", props, "name", "machineType", "description", "labels", "metadata",
 		"tags", "networkInterfaces", "serviceAccounts", "scheduling", "canIpForward", "deletionProtection", "hostname",
 		"disks", "keyRevocationActionType"); err != nil {
@@ -967,7 +978,7 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string) 
 	for _, k := range []string{"description", "labels", "tags", "scheduling", "canIpForward", "deletionProtection", "hostname"} {
 		if v, ok := props[k]; ok {
 			ins[k] = v
-		} else if v, ok := src[k]; ok {
+		} else if v, ok := src[k]; ok && !clears.instance[k] {
 			ins[k] = v
 		}
 	}
@@ -976,7 +987,7 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string) 
 	}
 	if m, ok := props["metadata"].(map[string]any); ok {
 		ins["metadata"] = map[string]any{"items": m["items"]}
-	} else if m, ok := src["metadata"].(map[string]any); ok {
+	} else if m, ok := src["metadata"].(map[string]any); ok && !clears.instance["metadata"] {
 		ins["metadata"] = map[string]any{"items": m["items"]}
 	}
 	if v, ok := props["serviceAccounts"]; ok {
@@ -1032,7 +1043,7 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string) 
 				return nil, invalid("computeInstanceRestoreProperties.disks[%d].deviceName %q is not a disk of the backup.", i, dev)
 			}
 			if err := knownKeys(fmt.Sprintf("computeInstanceRestoreProperties.disks[%d]", i), m, "deviceName", "autoDelete", "mode",
-				"diskSizeGb", "initializeParams", "boot", "type", "kind", "index", "diskType", "source"); err != nil {
+				"diskSizeGb", "initializeParams", "boot", "type", "kind", "index", "diskType", "source", "diskEncryptionKey"); err != nil {
 				return nil, err
 			}
 			over[dev] = m
@@ -1058,6 +1069,13 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string) 
 		ad := map[string]any{"boot": dk.Boot, "autoDelete": dk.AutoDelete, "deviceName": dk.DeviceName}
 		if dk.Mode != "" {
 			ad["mode"] = dk.Mode
+		}
+		var override any
+		if o := over[dk.DeviceName]; o != nil {
+			override = o["diskEncryptionKey"]
+		}
+		if ek := restoredDiskKey(override, dk, clears.instance["disks.*.diskEncryptionKey"]); ek != nil {
+			ad["diskEncryptionKey"] = ek
 		}
 		if o := over[dk.DeviceName]; o != nil {
 			if v, ok := o["autoDelete"].(bool); ok {

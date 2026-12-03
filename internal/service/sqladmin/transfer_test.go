@@ -183,11 +183,20 @@ func TestExportAndImportThroughTheGoClient(t *testing.T) {
 		{Uri: "b/d.sql", Databases: []string{"x"}},
 		{Uri: "gs://b/x.sql"}, // PostgreSQL names one database
 		{Uri: "gs://b/x.csv", FileType: "CSV", Databases: []string{"x"}},
+		// linesTerminatedBy is MySQL's only (#1524): 400 on PostgreSQL.
+		{Uri: "gs://b/y.csv", FileType: "CSV", Databases: []string{"cloudburrow"},
+			CsvExportOptions: &sqladmin.ExportContextCsvExportOptions{SelectQuery: "SELECT 1", LinesTerminatedBy: "0D0A"}},
 	} {
 		if _, err := svc.Instances.Export("proj", "pg", &sqladmin.InstancesExportRequest{ExportContext: bad}).Do(); err == nil ||
 			!strings.Contains(err.Error(), "400") {
 			t.Errorf("export %+v: %v, want 400", bad, err)
 		}
+	}
+	if _, err := svc.Instances.Import("proj", "pg", &sqladmin.InstancesImportRequest{ImportContext: &sqladmin.ImportContext{
+		Uri: "gs://b/q.csv", FileType: "CSV", Database: "cloudburrow",
+		CsvImportOptions: &sqladmin.ImportContextCsvImportOptions{Table: "t", LinesTerminatedBy: "0D0A"}}}).Do(); err == nil ||
+		!strings.Contains(err.Error(), "400") {
+		t.Errorf("a PostgreSQL CSV import with linesTerminatedBy: %v, want 400", err)
 	}
 	if _, err := svc.Instances.Export("proj", "pg", &sqladmin.InstancesExportRequest{ExportContext: &sqladmin.ExportContext{
 		Uri: "gs://b/x.bak", FileType: "BAK", Databases: []string{"x"}}}).Do(); err == nil || !strings.Contains(err.Error(), "501") {

@@ -194,7 +194,10 @@ The server's own tools do the work, in its pod: `pg_dump` and `psql`, or `mysqld
 `mysql`, for SQL files (gzip when the name ends in `.gz`); `COPY` for PostgreSQL's CSV;
 `SELECT ... INTO OUTFILE` and `LOAD DATA INFILE`, through the server's
 `secure_file_priv` directory, for MySQL's, with Cloud SQL's default quoting and the
-`csvExportOptions`/`csvImportOptions` characters (hex codes, such as `2C`). A PostgreSQL SQL
+`csvExportOptions`/`csvImportOptions` characters (hex codes, such as `2C`).
+`linesTerminatedBy` is MySQL's only, as gcloud documents it ("This flag is only available for
+MySQL", re-read 2026-12-02): on PostgreSQL any value but `0A` is 400 (501 before #1524; the
+wording is UNVERIFIED, re-read 2026-12-02). A PostgreSQL SQL
 export names exactly one database; a MySQL one without databases exports every application
 database. An import or export runs in the background, and `operations.cancel` stops it while
 it runs; a cancelled MySQL import can leave the rows it
@@ -1099,6 +1102,12 @@ whose instance is gone from any instance's page.
 
 ### Point-in-time recovery (#1330)
 
+`settings.backupConfiguration.transactionalLogStorageState` (output only) is `DISK` on a MySQL or
+PostgreSQL instance with point-in-time recovery (#1524, 2026-12-02): its logs stay on the
+instance's disk, as Google's instances created before the move to Cloud Storage keep them.
+`switchTransactionLogsToCloudStorageEnabled` stays 501: the logs would have to be shipped into
+the backup store as they are written.
+
 A created instance with `settings.backupConfiguration.pointInTimeRecoveryEnabled`
 (PostgreSQL) or `binaryLogEnabled` (MySQL) keeps the engine's own transaction log beside its
 data, on the server's volume, and `instances.clone` with `cloneContext.pointInTime` makes a new
@@ -1232,8 +1241,12 @@ wait for the standby, as on Google. The design:
   of it), and `instances.failover` of the replica points the standby at the primary, where the old
   server left off, instead of promoting it, so the replica stays a read replica; the old server is
   rebuilt as its standby (`TestCloudSQLRegionalReadReplicaFailover1524`,
-  `TestGcloudSQLRegionalReplica1524`, `TestTerraformSQLRegionalReplica1524`). A `REGIONAL` replica
-  of an external server is 501. A `REGIONAL` primary has a DR replica and switches over (#1524):
+  `TestGcloudSQLRegionalReplica1524`, `TestTerraformSQLRegionalReplica1524`). A replica of an
+  external server is made `REGIONAL` by `instances.patch` too (501 before, #1524 round 4,
+  2026-12-02): its standby is a replica of its server; a MySQL one fails over to a server that
+  replicates from the source with the source representation's user, from where the old one left
+  off (`TestCloudSQLExternalReplicaRegionalByPatch1524`: the Go client's patch, a failover, then
+  gcloud's `--availability-type=zonal` and `regional`). A `REGIONAL` primary has a DR replica and switches over (#1524):
   the old primary becomes the new one's replica and keeps `REGIONAL`, its standby rebuilt as a
   standby of it; a `REGIONAL` DR replica, promoted, makes its standby synchronous
   (`TestCloudSQLSwitchoverRegionalPrimary1524`). A PostgreSQL replica of a `REGIONAL` primary is a

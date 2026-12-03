@@ -278,7 +278,10 @@ func (s *Server) exportInstance(r *http.Request, base, project string, e Engine)
 			return nil, err
 		}
 		if !t.MySQL && o.Lines != "" && o.Lines != "\n" {
-			return nil, unimplemented("linesTerminatedBy other than 0A on PostgreSQL", "PostgreSQL's COPY ends every row with a newline")
+			// "This flag is only available for MySQL" (gcloud sql export csv
+			// --lines-terminated-by, re-read 2026-12-02): 400, not 501 (#1524);
+			// the wording is UNVERIFIED (re-read 2026-12-02).
+			return nil, Errorf(http.StatusBadRequest, "Invalid request: csvExportOptions.linesTerminatedBy is only available for MySQL.")
 		}
 		if len(x.Databases) > 1 {
 			return nil, Errorf(http.StatusBadRequest, "Invalid request: a CSV export reads one database.")
@@ -441,7 +444,10 @@ func (s *Server) importInstance(r *http.Request, base, project string, e Engine)
 			return nil, err
 		}
 		if !t.MySQL && o.Lines != "" && o.Lines != "\n" {
-			return nil, unimplemented("linesTerminatedBy other than 0A on PostgreSQL", "PostgreSQL's COPY reads rows ended by a newline")
+			// "This flag is only available for MySQL" (gcloud sql import csv
+			// --lines-terminated-by, re-read 2026-12-02): 400, not 501 (#1524);
+			// the wording is UNVERIFIED (re-read 2026-12-02).
+			return nil, Errorf(http.StatusBadRequest, "Invalid request: csvImportOptions.linesTerminatedBy is only available for MySQL.")
 		}
 		db, table, cols, user := x.Database, c.Table, c.Columns, x.ImportUser
 		run = func(ctx context.Context, r io.Reader) error {

@@ -562,6 +562,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # to 384 s of tests (about 0.87 of their plans). At 20 every part of
 # several tests plans at most 360 s (about 313 s run, under the slowest
 # runner's 327); the two 440 s extension tests keep a part each, as at 16.
+# sql from 16 parts to 17 and sqlreplicas from 12 to 13 (#1524 round 4,
+# 2026-12-02): TestBackupDRRestoreEncryptionKeys1524 (276 s) and its page
+# test (88) took sql's parts to 484 s, TestCloudSQLExternalReplicaRegionalByPatch1524
+# (350) sqlreplicas' to 509; at 17 and 13 none plans over 456 and 477 s.
 COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
