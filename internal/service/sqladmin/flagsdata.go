@@ -223,6 +223,7 @@ var documentedFlags = []flagDef{
 	{Name: "cloudsql.allow_passwordless_local_connections", Type: "BOOLEAN", AppliesTo: pgAll},
 	{Name: "cloudsql.enable_anon", Type: "BOOLEAN", AppliesTo: pgAll},
 	{Name: "cloudsql.enable_auto_explain", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
+	{Name: "cloudsql.enable_google_ml_integration", Type: "BOOLEAN", AppliesTo: pgFrom(12)}, // #2420: integrate-cloud-sql-with-vertex-ai (not in the flags page's table, 2026-12-03)
 	{Name: "cloudsql.enable_index_advisor", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
 	{Name: "cloudsql.enable_maintenance_mode", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
 	{Name: "cloudsql.enable_pgaudit", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
@@ -283,6 +284,7 @@ var documentedFlags = []flagDef{
 	{Name: "geqo_generations", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(0), MaxValue: i64(maxInt32)},
 	{Name: "geqo_pool_size", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(0), MaxValue: i64(maxInt32)},
 	{Name: "geqo_threshold", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(2), MaxValue: i64(maxInt32)},
+	{Name: "google_ml_integration.enable_model_support", Type: "BOOLEAN", AppliesTo: pgFrom(12)}, // #2420: model-endpoint-register-model (not in the flags page's table, 2026-12-03)
 	{Name: "gin_fuzzy_search_limit", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(0), MaxValue: i64(maxInt32)},
 	{Name: "gin_pending_list_limit", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(64), MaxValue: i64(maxInt32)},
 	{Name: "hash_mem_multiplier", Type: "FLOAT", AppliesTo: pgAll, MinValue: i64(1), MaxValue: i64(1000)},

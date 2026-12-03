@@ -206,7 +206,9 @@ var settingsFields = map[string]fieldRule{
 	"connectionPoolConfig": kept,
 	// connectorEnforcement (#1524): connectorenforcement.go.
 	"connectorEnforcement":      connectorEnforcementRule,
-	"enableGoogleMlIntegration": refused501("the server has no Vertex AI integration (google_ml_integration)"),
+	// Vertex AI integration (#2420, mlintegration.go): PostgreSQL 12 and
+	// later run google_ml_integration over the local models.
+	"enableGoogleMlIntegration": kept,
 	// passwordValidationPolicy is checked by users.insert and update (#1876).
 	"passwordValidationPolicy": kept,
 	// A read pool's autoscaling (#1524): readpool.go.

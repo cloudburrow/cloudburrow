@@ -70,7 +70,11 @@
 #include "utils/ruleutils.h"
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
+/* Before PostgreSQL 14 (Cloud SQL's 12 and 13, #2420) pgstat.h has the
+ * wait events. */
+#if PG_VERSION_NUM >= 140000
 #include "utils/wait_event.h"
+#endif
 
 void		_PG_init(void);
 PGDLLEXPORT void google_ml_proxy_worker(Datum arg);

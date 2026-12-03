@@ -1,0 +1,76 @@
+package sqladmin
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+// Cloud SQL's integration with Vertex AI (#2420), as
+// docs.cloud.google.com/sql/docs/postgres/integrate-cloud-sql-with-vertex-ai
+// gives it (read 2026-12-03): settings.enableGoogleMlIntegration on a
+// PostgreSQL 12 or later instance, with the database flag
+// cloudsql.enable_google_ml_integration on, lets the google_ml_integration
+// extension call models. CloudBurrow's server answers those calls from the
+// instance's local Agent Platform models through the model gateway it
+// shares with AlloyDB (internal/service/alloydb/ml.go); nothing reaches
+// Google.
+
+// MLIntegrationFlag is the database flag the extension's model calls need
+// on: "Cannot invoke ml_predict_row if 'cloudsql.enable_google_ml_integration'
+// is off."
+const MLIntegrationFlag = "cloudsql.enable_google_ml_integration"
+
+// MLModelSupportFlag turns on model endpoint management (google_ml.*,
+// model-endpoint-register-model).
+const MLModelSupportFlag = "google_ml_integration.enable_model_support"
+
+// mlFlags are the integration's flags, which the server itself is given.
+var mlFlags = map[string]bool{MLIntegrationFlag: true, MLModelSupportFlag: true}
+
+// GoogleMLIntegration reports whether spec's settings.enableGoogleMlIntegration
+// is true.
+func (s Spec) GoogleMLIntegration() bool {
+	v, _ := s.Settings["enableGoogleMlIntegration"].(bool)
+	return v
+}
+
+// mlIntegrationRefusal refuses enableGoogleMlIntegration where Cloud SQL
+// does: before PostgreSQL 12 ("Google ML integration API is supported only
+// on Postgres version 12 or above.") and on a shared-core tier ("Google ML
+// Integration API is not supported on shared core instance."), both
+// quoted from the page's troubleshooting table. MySQL's integration
+// (its own page) and SQL Server are not built: 501.
+func mlIntegrationRefusal(spec Spec) error {
+	if !spec.GoogleMLIntegration() {
+		return nil
+	}
+	v := spec.DatabaseVersion
+	if !strings.HasPrefix(v, "POSTGRES_") {
+		return unimplemented("settings.enableGoogleMlIntegration on "+v,
+			"only Cloud SQL for PostgreSQL's Vertex AI integration is built (#2420)")
+	}
+	if major, _ := strconv.Atoi(strings.SplitN(strings.TrimPrefix(v, "POSTGRES_"), "_", 2)[0]); major < 12 {
+		return Errorf(http.StatusBadRequest, "Google ML integration API is supported only on Postgres version 12 or above.")
+	}
+	if spec.Tier == "db-f1-micro" || spec.Tier == "db-g1-small" {
+		return Errorf(http.StatusBadRequest, "Google ML Integration API is not supported on shared core instance.")
+	}
+	return nil
+}
+
+// MLIntegrationOn reports whether spec's server answers model calls: the
+// setting true and its flag on. The extension is present whenever the
+// setting is; with the flag off its calls are refused as Cloud SQL
+// refuses them.
+func (s Spec) MLIntegrationOn() bool {
+	if !s.GoogleMLIntegration() {
+		return false
+	}
+	for _, f := range s.Flags {
+		if f.Name == MLIntegrationFlag {
+			return strings.EqualFold(f.Value, "on")
+		}
+	}
+	return false
+}
