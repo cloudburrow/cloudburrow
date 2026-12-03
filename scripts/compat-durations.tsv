@@ -388,7 +388,7 @@
 # 155 s (given 310), TestNCCLimitsAndQuotas2400 under 1 s (given 5).
 # Network Connectivity Center round 3 (#2425), measured locally 2026-12-03 against one
 # instance (images built), given about twice: TestNCCPolicyBasedRouteFromAVLANAttachment2425
-# 109 to 170 s (given 340), TestNCCPolicyBasedRoutesHashPerRoute2425 (given 300),
+# 73 to 170 s (given 340), TestNCCPolicyBasedRoutesHashPerRoute2425 69 s (given 140),
 # TestNCCRouteQuotas2425 and TestNCCInternalRangeSmallestFitting2425 under 1 s (given 5 each).
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -2838,7 +2838,7 @@ vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestNCCHybridSpokeOverHAVPN2400	200
 vpcvms	c	TestNCCPolicyBasedRouteFromAVLANAttachment2425	340
 vpcvms	c	TestNCCPolicyBasedRouteThroughBackends2400	310
-vpcvms	c	TestNCCPolicyBasedRoutesHashPerRoute2425	300
+vpcvms	c	TestNCCPolicyBasedRoutesHashPerRoute2425	140
 vpcvms	c	TestNCCTrafficAcrossSpokes2400	460
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
