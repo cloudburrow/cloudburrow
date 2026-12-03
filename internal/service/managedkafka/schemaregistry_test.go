@@ -322,3 +322,89 @@ func TestSchemaCompatibilityRules(t *testing.T) {
 		}
 	}
 }
+
+// TestAvroSchemas (#2358 round 6): the Avro parser, normalized form and
+// resolution checks that replaced github.com/hamba/avro/v2 (GO-2026-5046,
+// -5047, -5048) keep its results; the expected values are hamba/avro
+// v2.31.0's, compared case by case when the port was made (2026-12-03).
+func TestAvroSchemas(t *testing.T) {
+	node := ` { "type" : "record", "name" : "Node", "namespace" : "com.example", "doc" : "a list", "fields" : [ { "name" : "v", "type" : { "type" : "int", "logicalType" : "date" }, "doc" : "x" }, { "name" : "kind", "type" : { "type" : "enum", "name" : "Kind", "symbols" : [ "A", "B" ], "default" : "A" } }, { "name" : "next", "type" : [ "null", "Node" ], "default" : null }, { "name" : "k2", "type" : "Kind" }, { "name" : "id", "type" : { "type" : "fixed", "name" : "Id", "size" : 16, "logicalType" : "decimal", "precision" : 4, "scale" : 2 } }, { "name" : "tags", "type" : { "type" : "map", "values" : { "type" : "array", "items" : "string" } } } ] } `
+	want := `{"name":"com.example.Node","type":"record","fields":[{"name":"v","type":{"type":"int","logicalType":"date"}},{"name":"kind","type":{"name":"com.example.Kind","type":"enum","symbols":["A","B"]}},{"name":"next","type":["null","com.example.Node"]},{"name":"k2","type":"com.example.Kind"},{"name":"id","type":{"name":"com.example.Id","type":"fixed","size":16,"logicalType":"decimal","precision":4,"scale":2}},{"name":"tags","type":{"type":"map","values":{"type":"array","items":"string"}}}]}`
+	for in, out := range map[string]string{
+		node:                                   want,
+		`string`:                               `"string"`,
+		`{"type":"long","logicalType":"date"}`: `"long"`, // a logical type the type does not support is ignored
+		`{"type":"bytes","logicalType":"decimal","precision":4,"scale":5}`:                                 `"bytes"`,
+		`{"type":"fixed","name":"a.b.F","namespace":"x","size":3,"aliases":["G"]}`:                         `{"name":"a.b.F","type":"fixed","size":3}`,
+		`{"type":"error","name":"R","namespace":"n.s","fields":[{"name":"a","type":"int","default":1.5}]}`: `{"name":"n.s.R","type":"error","fields":[{"name":"a","type":"int"}]}`,
+	} {
+		p, err := parseSchema(srAvro, in, nil, true)
+		if err != nil || p.identity != out || p.avro.String() != out {
+			t.Errorf("normalize %s = %v, %v; want %s", in, p, err, out)
+		}
+	}
+	// A reference's named types, defined where first used.
+	refs := []srResolvedRef{
+		{Name: "e", Type: srAvro, Payload: `{"type":"enum","name":"E","namespace":"p","symbols":["A"]}`},
+		{Name: "s", Type: srAvro, Payload: `{"type":"record","name":"S","namespace":"p","fields":[{"name":"e","type":"E"}]}`},
+	}
+	if p, err := parseSchema(srAvro, `{"type":"record","name":"R","fields":[{"name":"e","type":"p.E"},{"name":"f","type":"p.E"},{"name":"s","type":"p.S"}]}`, refs, true); err != nil ||
+		p.identity != `{"name":"R","type":"record","fields":[{"name":"e","type":{"name":"p.E","type":"enum","symbols":["A"]}},{"name":"f","type":"p.E"},{"name":"s","type":{"name":"p.S","type":"record","fields":[{"name":"e","type":"p.E"}]}}]}` {
+		t.Errorf("with references: %v, %v", p, err)
+	}
+	if _, err := parseSchema(srAvro, `{"type":"record","name":"R","fields":[{"name":"s","type":"S"}]}`, refs, false); err == nil {
+		t.Error("a reference's type by a name outside its namespace parsed")
+	}
+	for _, bad := range []string{
+		`["null","null"]`, `[["int"]]`, `{"type":"fixed","name":"F"}`, `{"type":"fixed","name":"F","size":-1}`,
+		`{"type":"enum","name":"E","symbols":["A","B"],"default":"C"}`, `{"type":"enum","name":"E","symbols":[]}`,
+		`{"type":"enum","name":"E","symbols":["A","A"]}`, `{"type":"enum","name":"E","symbols":["1"]}`, `{"type":"enum","name":"9E","symbols":["A"]}`,
+		`{"type":"array"}`, `{"type":"map"}`, `{"type":"record","name":"R"}`, `{"type":"record","fields":[]}`,
+		`{"type":"record","name":"R","fields":[{"name":"a","type":"int","default":"x"}]}`,
+		`{"type":"record","name":"R","fields":[{"name":"a","type":["null","int"],"default":1}]}`,
+		`{"type":"record","name":"R","fields":[{"name":"a","type":"bytes","default":"Ā"}]}`,
+		`{"type":"record","name":"R","fields":[{"name":"a","type":"int"},{"name":"a","type":"long"}]}`,
+		`{"type":"record","name":"R","fields":[{"name":"a"}]}`, `{"type":"record","name":"R","fields":[{"name":"a","type":"int","order":"weird"}]}`,
+		`{"type":"record","name":"R","fields":[{"name":"x","type":{"type":"enum","name":"E","symbols":["A"]}},{"name":"y","type":{"type":"enum","name":"E","symbols":["A"]}}]}`,
+		`{"type":"record","name":"R","fields":[{"name":"r","type":{"type":"record","name":"S","fields":[{"name":"q","type":"int"}]},"default":{}}]}`,
+		`{"type":"record","name":"R","fields":[{"name":"u","type":[{"type":"int","logicalType":"date"},{"type":"int","logicalType":"date"}]}]}`,
+		`{"type":"record","name":"R","doc":3,"fields":[]}`, `{"type":"record","name":"a..R","fields":[]}`, `{"type":"bogus"}`, `{"name":"x"}`, `3`,
+	} {
+		if _, err := parseSchema(srAvro, bad, nil, false); err == nil {
+			t.Errorf("parsed the invalid schema %s", bad)
+		}
+	}
+	// Resolution: the reader first.
+	rec := func(fields string) string {
+		return `{"type":"record","name":"R","fields":[` + fields + `]}`
+	}
+	for _, c := range []struct {
+		reader, writer string
+		ok             bool
+	}{
+		{`"long"`, `"int"`, true}, {`"double"`, `"long"`, true}, {`"double"`, `"float"`, true}, {`"bytes"`, `"string"`, true}, {`"string"`, `"bytes"`, true},
+		{`"int"`, `"long"`, false}, {`"float"`, `"double"`, false},
+		{`["int","string","double"]`, `["string","long"]`, true}, {`["string","long"]`, `["int","string","double"]`, false},
+		{`["null","long"]`, `"int"`, true}, {`"long"`, `["null","int"]`, false},
+		{rec(`{"name":"e","type":{"type":"enum","name":"E","symbols":["A"]}}`), rec(`{"name":"e","type":{"type":"enum","name":"E","symbols":["A","B"]}}`), false},
+		{rec(`{"name":"e","type":{"type":"enum","name":"E","symbols":["A"],"default":"A"}}`), rec(`{"name":"e","type":{"type":"enum","name":"E","symbols":["A","B"]}}`), true},
+		{rec(`{"name":"e","type":{"type":"fixed","name":"E","size":4}}`), rec(`{"name":"e","type":{"type":"fixed","name":"E","size":5}}`), false},
+		{rec(`{"name":"e","type":{"type":"fixed","name":"F","size":4}}`), rec(`{"name":"e","type":{"type":"fixed","name":"E","size":4}}`), false},
+		{rec(`{"name":"e","type":{"type":"array","items":"float"}}`), rec(`{"name":"e","type":{"type":"array","items":"int"}}`), true},
+		{rec(`{"name":"next","type":["null","R"]},{"name":"v","type":"double"}`), rec(`{"name":"next","type":["null","R"]},{"name":"v","type":"int"}`), true},
+		{rec(`{"name":"next","type":["null","R"]},{"name":"v","type":"int"}`), rec(`{"name":"next","type":["null","R"]},{"name":"v","type":"double"}`), false},
+		// Matched by unqualified name, or by the reader's aliases.
+		{`{"type":"record","name":"User","namespace":"other","fields":[{"name":"name","type":"bytes"},{"name":"age","type":"long","default":0}]}`, userV1, true},
+		{`{"type":"record","name":"User2","aliases":["com.google.example.User"],"fields":[{"name":"nm","aliases":["name"],"type":"string"}]}`, userV1, true},
+		{`{"type":"record","name":"User2","fields":[{"name":"name","type":"string"}]}`, userV1, false},
+	} {
+		r, err1 := parseSchema(srAvro, c.reader, nil, false)
+		w, err2 := parseSchema(srAvro, c.writer, nil, false)
+		if err1 != nil || err2 != nil {
+			t.Fatalf("parse: %v, %v", err1, err2)
+		}
+		if got := len(oneWay(r, w, "BACKWARD")) == 0; got != c.ok {
+			t.Errorf("reader %s, writer %s: compatible = %v, want %v (%v)", c.reader, c.writer, got, c.ok, oneWay(r, w, "BACKWARD"))
+		}
+	}
+}

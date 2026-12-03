@@ -6,7 +6,7 @@ package managedkafka
 // schema-registry-overview, read 2026-12-02).
 //
 // Avro's compatibility is the Avro specification's schema resolution
-// (hamba/avro's SchemaCompatibility, MIT): a schema is backward compatible
+// (sravro.go): a schema is backward compatible
 // when, as the reader, it resolves data written with the earlier one, and
 // forward compatible when the earlier one, as the reader, resolves data
 // written with it. Protocol Buffers' is the field-level rule set of the
@@ -31,7 +31,6 @@ import (
 
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/reporter"
-	"github.com/hamba/avro/v2"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -60,7 +59,7 @@ type srRef struct {
 type srParsed struct {
 	typ      string
 	identity string
-	avro     avro.Schema
+	avro     *avroSchema
 	proto    protoreflect.FileDescriptor
 }
 
@@ -77,22 +76,22 @@ type srResolvedRef struct {
 func parseSchema(typ, payload string, refs []srResolvedRef, normalize bool) (*srParsed, error) {
 	switch typ {
 	case srAvro:
-		cache := &avro.SchemaCache{}
+		names := avroNames{}
 		for _, r := range refs {
 			if r.Type != srAvro {
 				return nil, apierror.InvalidArgument("Invalid schema: the reference %q is a %s schema, not AVRO", r.Name, r.Type)
 			}
-			if _, err := avro.ParseWithCache(r.Payload, "", cache); err != nil {
+			if _, err := parseAvro(r.Payload, names); err != nil {
 				return nil, apierror.InvalidArgument("Invalid schema: the reference %q: %v", r.Name, err)
 			}
 		}
-		s, err := avro.ParseWithCache(payload, "", cache)
+		s, err := parseAvro(payload, names)
 		if err != nil {
 			return nil, apierror.InvalidArgument("Invalid schema: %v", err)
 		}
 		id := compactJSON(payload)
 		if normalize {
-			id = s.String() // Avro's Parsing Canonical Form
+			id = s.String() // the normalized form (sravro.go)
 		}
 		return &srParsed{typ: typ, identity: id, avro: s}, nil
 	case srProtobuf:
@@ -184,7 +183,7 @@ func compatible(level string, s *srParsed, prev []*srParsed) []string {
 func oneWay(reader, writer *srParsed, how string) []string {
 	switch reader.typ {
 	case srAvro:
-		if err := avro.NewSchemaCompatibility().Compatible(reader.avro, writer.avro); err != nil {
+		if err := avroCompatible(reader.avro, writer.avro); err != nil {
 			return []string{fmt.Sprintf("%s incompatible: %v", how, err)}
 		}
 	case srProtobuf:

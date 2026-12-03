@@ -1511,6 +1511,16 @@ jobs:
       - name: go mod verify
         run: go mod verify
 
+      # Memory (measured 2026-12-03 with /usr/bin/time -l, govulncheck
+      # v1.8.0, warm caches, one whole-module run): main peaked at about
+      # 10 GB RSS; Landing 181 at 27 GB (84 s), which shut down one 16 GB
+      # ubuntu-latest runner and timed out the next, the cost of
+      # github.com/hamba/avro/v2 (#2358's schema registry, whose three called
+      # vulnerabilities GO-2026-5046/-5047/-5048 had no fix). With hamba/avro
+      # replaced by internal/service/managedkafka/sravro.go the run peaks at
+      # 10.9-11.5 GB (about 5 s warm), under the ~12 GB budget, so ./... stays
+      # one run. A new dependency that pushes it past ~12 GB must split the
+      # run into package groups covering every package, not drop any.
       - name: govulncheck
         run: |
           # Pinned: dependencies.json toolchain.govulncheck (#695).

@@ -16,7 +16,7 @@ import (
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	schemaregistry "cloud.google.com/go/managedkafka/schemaregistry/apiv1"
 	srpb "cloud.google.com/go/managedkafka/schemaregistry/apiv1/schemaregistrypb"
-	"github.com/hamba/avro/v2"
+	"github.com/linkedin/goavro/v2"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/sr"
@@ -250,8 +250,43 @@ func googleapiBool(b bool) *bool { return &b }
 
 // mkUser is the Avro record of mkUserV2.
 type mkUser struct {
-	Name string `avro:"name"`
-	Age  int    `avro:"age"`
+	Name string
+	Age  int
+}
+
+// mkAvroEncode is u's Avro binary encoding with the schema text.
+func mkAvroEncode(text string, u mkUser) ([]byte, error) {
+	codec, err := goavro.NewCodec(text)
+	if err != nil {
+		return nil, err
+	}
+	return codec.BinaryFromNative(nil, map[string]any{"name": u.Name, "age": int32(u.Age)})
+}
+
+// mkAvroDecode decodes b, all of it, into u with the schema text.
+func mkAvroDecode(text string, b []byte, u *mkUser) error {
+	codec, err := goavro.NewCodec(text)
+	if err != nil {
+		return err
+	}
+	native, rest, err := codec.NativeFromBinary(b)
+	if err != nil {
+		return err
+	}
+	if len(rest) != 0 {
+		return fmt.Errorf("%d bytes after the record", len(rest))
+	}
+	m, ok := native.(map[string]any)
+	if !ok {
+		return fmt.Errorf("decoded %T, not a record", native)
+	}
+	name, ok1 := m["name"].(string)
+	age, ok2 := m["age"].(int32)
+	if !ok1 || !ok2 || len(m) != 2 {
+		return fmt.Errorf("decoded %v, not a User", m)
+	}
+	*u = mkUser{Name: name, Age: int(age)}
+	return nil
 }
 
 // TestManagedKafkaSchemaRegistrySerde (#2358 round 6): a Confluent-style
@@ -319,10 +354,9 @@ func TestManagedKafkaSchemaRegistrySerde(t *testing.T) {
 		t.Errorf("sr CreateSchema of the bad schema = %v; want a 400 (FAILED_PRECONDITION)", err)
 	}
 
-	avroSchema := avro.MustParse(mkUserV2)
 	var serde sr.Serde
-	serde.Register(ss.ID, mkUser{}, sr.EncodeFn(func(v any) ([]byte, error) { return avro.Marshal(avroSchema, v) }),
-		sr.DecodeFn(func(b []byte, v any) error { return avro.Unmarshal(avroSchema, b, v) }))
+	serde.Register(ss.ID, mkUser{}, sr.EncodeFn(func(v any) ([]byte, error) { return mkAvroEncode(mkUserV2, v.(mkUser)) }),
+		sr.DecodeFn(func(b []byte, v any) error { return mkAvroDecode(mkUserV2, b, v.(*mkUser)) }))
 
 	cluster := mkCreate(t, h, mkClients(t, h)["grpc"], project, fmt.Sprintf("serde-%d", time.Now().UnixNano()%1e6))
 	kc := mkKafka(t, h, cluster, mech, kgo.ConsumeTopics("orders"), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
@@ -353,7 +387,7 @@ func TestManagedKafkaSchemaRegistrySerde(t *testing.T) {
 			t.Fatalf("sr SchemaTextByID(%d): %v", sid, err)
 		}
 		var u mkUser
-		if err := avro.Unmarshal(avro.MustParse(text), raw[5:], &u); err != nil {
+		if err := mkAvroDecode(text, raw[5:], &u); err != nil {
 			t.Fatalf("decode with the registry's schema %d: %v", sid, err)
 		}
 		got = append(got, u)
