@@ -47,7 +47,9 @@ func alloyDBSetUpConnection(p *tab) bool {
 	if !shown {
 		return false
 	}
-	p.run(chromedp.Click(chromedp.CSS(btn)))
+	// Clicked in the page: on a multi-step form (Advanced encryption
+	// options open) the button sits in a step above the one showing.
+	p.eval(fmt.Sprintf(`(() => { const b = document.querySelector(%q); b.scrollIntoView({ block: "center" }); b.click(); return true; })()`, btn), nil)
 	p.waitFor(`(() => { const m = document.querySelector(".modal.is-open"); return !!m && !!m.querySelector("h2") &&
 		m.querySelector("h2").textContent === "Set up connection"; })()`)
 	p.clickText(".modal.is-open button", "Create connection")
