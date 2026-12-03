@@ -80,15 +80,16 @@ const (
 
 var (
 	featureGroupKind = &apKind{title: "FeatureGroup", coll: "featureGroups", field: "feature_group", id: fsIDRE, idRule: fsIDRule,
-		mutable: []string{"labels", "description", "big_query"}, filter: []string{"create_time", "update_time", "labels"}}
+		mutable: []string{"labels", "description", "big_query"}, filter: []string{"create_time", "update_time", "labels"}, orderID: "feature_group_id"}
 	featureKind = &apKind{title: "Feature", coll: "features", field: "feature", parent: featureGroupKind, id: fsIDRE, idRule: fsIDRule,
 		mutable: []string{"description", "labels", "disable_monitoring", "point_of_contact"},
-		filter:  []string{"create_time", "update_time", "labels", "value_type"}}
+		filter:  []string{"create_time", "update_time", "labels", "value_type"}, orderID: "feature_id"}
 	onlineStoreKind = &apKind{title: "FeatureOnlineStore", coll: "featureOnlineStores", field: "feature_online_store", id: fsOnlineIDRE,
-		idRule: fsOnlineIDRule, mutable: []string{"labels", "bigtable", "dedicated_serving_endpoint"}, filter: []string{"create_time", "update_time", "labels"}}
+		idRule: fsOnlineIDRule, mutable: []string{"labels", "bigtable", "dedicated_serving_endpoint"}, filter: []string{"create_time", "update_time", "labels"},
+		orderID: "feature_online_store_id"}
 	featureViewKind = &apKind{title: "FeatureView", coll: "featureViews", field: "feature_view", parent: onlineStoreKind, id: fsOnlineIDRE,
 		idRule: fsOnlineIDRule, mutable: []string{"labels", "service_agent_type", "big_query_source", "feature_registry_source", "sync_config", "optimized_config"},
-		filter: []string{"create_time", "update_time", "labels"}}
+		filter: []string{"create_time", "update_time", "labels"}, orderID: "feature_view_id"}
 	viewSyncKind = &apKind{title: "FeatureViewSync", coll: "featureViewSyncs", field: "feature_view_sync", parent: featureViewKind,
 		id: regexp.MustCompile(`^[0-9]+$`), idRule: "it is generated", genID: true, filter: []string{"create_time"}}
 )

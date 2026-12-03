@@ -1081,10 +1081,10 @@ func (r *ragService) RetrieveContexts(ctx context.Context, req *aiplatformpb.Ret
 }
 
 // AugmentPrompt retrieves contexts for the last content's text and answers
-// them as facts, the prompt followed by them. UNVERIFIED (re-read
-// 2026-12-02, the AugmentPromptRequest proto and the REST page): the
-// augmented prompt's layout is not documented; here it is the contents with
-// a user part listing the facts' texts appended.
+// them as facts, the prompt followed by them.
+// UNVERIFIED (re-read 2026-12-02, the AugmentPromptRequest proto and the
+// REST page): the augmented prompt's layout is not documented; here it
+// is the contents with a user part listing the facts' texts appended.
 func (r *ragService) AugmentPrompt(ctx context.Context, req *aiplatformpb.AugmentPromptRequest) (*aiplatformpb.AugmentPromptResponse, error) {
 	store := req.GetVertexRagStore()
 	if store == nil {

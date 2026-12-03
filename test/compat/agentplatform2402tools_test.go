@@ -145,7 +145,7 @@ resource "google_vertex_ai_tensorboard" "tb" {
 resource "google_vertex_ai_tensorboard_experiment" "exp" {
   project                   = %[1]q
   location                  = "us-central1"
-  tensorboard               = google_vertex_ai_tensorboard.tb.name
+  tensorboard               = element(split("/", google_vertex_ai_tensorboard.tb.name), 5)
   tensorboard_experiment_id = "tf-exp"
   display_name              = "experiment"
   description               = %[3]q
@@ -154,7 +154,7 @@ resource "google_vertex_ai_tensorboard_experiment" "exp" {
 resource "google_vertex_ai_tensorboard_run" "run" {
   project            = %[1]q
   location           = "us-central1"
-  tensorboard        = google_vertex_ai_tensorboard.tb.name
+  tensorboard        = element(split("/", google_vertex_ai_tensorboard.tb.name), 5)
   experiment         = google_vertex_ai_tensorboard_experiment.exp.tensorboard_experiment_id
   tensorboard_run_id = "tf-run"
   display_name       = "run"

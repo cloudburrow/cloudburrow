@@ -46,6 +46,10 @@ type apKind struct {
 	mutable []string
 	// filter are the fields its list filters and orders on.
 	filter []string
+	// orderID is the resource ID's name in order_by ("feature_id"), which
+	// Feature Store's lists document beside create_time and update_time;
+	// it orders by the name, the same within one parent.
+	orderID string
 }
 
 // apData is a resource's data, kept beside it.
@@ -322,7 +326,11 @@ func apList[T proto.Message](st *apStore, k *apKind, parent, filter, order, toke
 	if err != nil {
 		return nil, "", err
 	}
-	if err := aipfilter.SortBy(order, all, aipfilter.Fields(k.filter...)); err != nil {
+	orderOpts := []aipfilter.Option{aipfilter.Fields(k.filter...)}
+	if k.orderID != "" {
+		orderOpts = append(orderOpts, aipfilter.Fields(k.orderID), aipfilter.Alias(k.orderID, "name"))
+	}
+	if err := aipfilter.SortBy(order, all, orderOpts...); err != nil {
 		return nil, "", err
 	}
 	return aipfilter.Page(k.coll+":"+parent+"|"+filter+"|"+order, all, token, pageSize(size))

@@ -219,6 +219,11 @@ func TestFeatureStore2402(t *testing.T) {
 		{FeatureId: "emb", Feature: &aiplatformpb.Feature{}}}}); err != nil {
 		t.Fatal(err)
 	}
+	// ListFeatures orders by feature_id, as its reference documents.
+	if l, err := reg.ListFeatures(ctx, &aiplatformpb.ListFeaturesRequest{Parent: g, OrderBy: "feature_id desc"}); err != nil ||
+		len(l.GetFeatures()) != 3 || !strings.HasSuffix(l.GetFeatures()[0].GetName(), "/score") {
+		t.Errorf("ListFeatures order_by feature_id desc: %v %v", l.GetFeatures(), err)
+	}
 	if f, _ := reg.GetFeature(ctx, &aiplatformpb.GetFeatureRequest{Name: g + "/features/age"}); f.GetVersionColumnName() != "age" {
 		t.Errorf("version_column_name = %q", f.GetVersionColumnName())
 	}
