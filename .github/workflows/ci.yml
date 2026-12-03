@@ -1015,6 +1015,48 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The images an instance's kind nodes pull only when a test creates an
+  # instance of another version (components.OnDemandNodeImages: Cloud SQL's
+  # PostgreSQL and MySQL versions, Memorystore's Redis and Valkey versions,
+  # Managed Kafka's brokers), pulled once a run, outside any egress block,
+  # in a throwaway kind cluster, and uploaded as node-images-<group>
+  # (.github/actions/node-images). Behind test/tools/kindblock's block a
+  # node pulls nothing from outside the machine (#2390; main run
+  # 47127606197's Memorystore parts waited on VALKEY_9_1's pull): a part's
+  # watch downloads a group's artifact the first time one of its nodes asks
+  # for an image of it, and imports the image into that node, so a part
+  # that creates no other version downloads nothing. Not the Actions cache:
+  # its budget has no room for them (docs/ci.md). TestNodeImagesJobCoversEveryGroup
+  # holds the matrix to OnDemandNodeImages' groups.
+  node-images:
+    name: on-demand node images (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [postgres, mysql, memorystore, managedkafka]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: ./.github/actions/node-images
+        with:
+          group: ${{ matrix.group }}
+
   # The test binaries the compat parts and the builtin storage job run
   # (.github/scripts/test-bin.sh), compiled once: each compat job compiled
   # the compat package itself for 3 to 6 minutes, and the browser package
@@ -1705,11 +1747,15 @@ jobs:
     # And the localai and localaispeech parts' generation model
     # (localai-models), whatever that job's result: without its copy a
     # part fetches the model itself.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries]
+    # And the on-demand node images (node-images), whatever its result: a
+    # part's watch downloads one only when a node asks for it, and a missing
+    # artifact then fails the part's kindblock check, naming it.
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
       (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
       (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
@@ -1719,10 +1765,12 @@ jobs:
       # scripts/compat-shards.sh's compat_matrix (the changes job).
       matrix: ${{ fromJSON(needs.changes.outputs.compat-matrix) }}
     # packages: read, for the latest release's LiteRT-LM image on a cache
-    # miss (the localai and localaispeech parts).
+    # miss (the localai and localaispeech parts); actions: read, for the
+    # kindblock watch's download of the run's node-images-<group> artifacts.
     permissions: &compat-permissions
       contents: read
       packages: read
+      actions: read
     env: &compat-env
       SHARD: ${{ matrix.shard }}
       PART: ${{ matrix.part }}
@@ -2247,9 +2295,16 @@ jobs:
       # stand-in host's Docker.
       - name: Block the instance's kind nodes' egress
         if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        env:
+          # The run's node-images-<group> artifacts, which the watch
+          # downloads the first time a node asks for one of their images
+          # (the node-images job; gh, with this job's token: actions: read).
+          KINDBLOCK_FETCH_NODE_IMAGES: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           # And the workload images tools/sampleimage caches, below, into
-          # each Kubernetes Engine node as it starts.
+          # each Kubernetes Engine node as it starts, and into a node that
+          # asks for one.
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci "$RUNNER_TEMP/sample-image"
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
 
@@ -2983,7 +3038,7 @@ jobs:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images]
     if: *compat-if
     strategy:
       fail-fast: false
@@ -3125,7 +3180,7 @@ jobs:
   # failure, so a broken main is a single thing to watch.
   report-main-failure:
     name: report main failure
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, compat, compat-b, compat-coverage]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3155,7 +3210,7 @@ jobs:
   # And a green main closes that issue, so it never outlives the problem.
   report-main-recovered:
     name: report main recovered
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, compat, compat-b, compat-coverage]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3183,7 +3238,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, compat, compat-b, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, compat, compat-b, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

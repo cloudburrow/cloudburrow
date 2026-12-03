@@ -1,0 +1,145 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/components"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
+)
+
+func TestPulledRefIsContainerdsRequestOnly(t *testing.T) {
+	for line, want := range map[string]string{
+		`time="2026-12-03T15:05:01Z" level=info msg="PullImage \"valkey/valkey:9.1-alpine@sha256:56729e68bdda139cbd3f6a2538683dc3523325fc5711ea1a379938f1b37893f0\""`: "valkey/valkey:9.1-alpine@sha256:56729e68bdda139cbd3f6a2538683dc3523325fc5711ea1a379938f1b37893f0",
+		`time="x" level=info msg="PullImage \"docker.io/library/busybox:1.36\""`:                                                                                      "docker.io/library/busybox:1.36",
+		`level=info msg="PullImage \"docker.io/library/busybox:1.36\" returns image reference \"sha256:abc\""`:                                                        "",
+		`level=error msg="PullImage \"docker.io/library/busybox:1.36\" failed" error="failed to pull and unpack image"`:                                               "",
+		`PullImage "postgres:14-alpine"`:                                             "postgres:14-alpine",
+		`level=info msg="ImageCreate event name:\"docker.io/library/busybox:1.36\""`: "",
+	} {
+		if got := pulledRef(line); got != want {
+			t.Errorf("pulledRef(%s) = %q, want %q", line, got, want)
+		}
+	}
+}
+
+func TestLocalRegistryIsTheMachinesOwn(t *testing.T) {
+	for ref, want := range map[string]bool{
+		"dev.local/cloudburrow-storage:abc":                      true,
+		"172.18.0.1:5000/p/r/img@sha256:00":                      true,
+		"host.docker.internal:9031/p/repo/img:v1":                true,
+		"localhost:5001/img:v1":                                  true,
+		"us-docker.localhost:9031/img:v1":                        true,
+		"valkey/valkey:9.1-alpine":                               false,
+		"busybox:1.36":                                           false,
+		"docker.io/library/busybox:1.36":                         false,
+		"gcr.io/google.com/cloudsdktool/google-cloud-cli:latest": false,
+		"us-central1-docker.pkg.dev/p/r/img:v1":                  false,
+		"8.8.8.8:5000/img:v1":                                    false,
+	} {
+		if got := localRegistry(ref); got != want {
+			t.Errorf("localRegistry(%s) = %v, want %v", ref, got, want)
+		}
+	}
+}
+
+// Every on-demand image is found in a cache by the name a node's
+// containerd logs, whatever form the pod gave.
+func TestCachedImagesFindsAnOnDemandImageByItsCanonicalName(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	ref := components.MemorystoreValkey91Image
+	archive := prefetch.Cache{Dir: b}.Path(prefetch.Artifact{Kind: prefetch.NodeImage, Ref: ref})
+	if err := os.MkdirAll(filepath.Dir(archive), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := cachedImages([]string{a, b})
+	for _, asked := range []string{ref, "docker.io/" + ref} {
+		got := c[prefetch.CanonicalName(asked)]
+		if got.ref != ref || got.archive() != archive {
+			t.Errorf("%s: found %q at %q, want %q at %q", asked, got.ref, got.archive(), ref, archive)
+		}
+	}
+	if got := c[prefetch.CanonicalName(components.MemorystoreValkey72Image)].archive(); got != "" {
+		t.Errorf("an image no cache holds was found at %q", got)
+	}
+}
+
+// check names each image a node asked for that no cache held, once, and
+// does not fail on it.
+func TestCheckNamesUnprefetchedImages(t *testing.T) {
+	dir := t.TempDir()
+	line := "2026-12-03T15:05:01Z UNPREFETCHED node cloudburrow-x-control-plane asked for redis:9.9, which no cache (-images) holds: a node behind the block cannot pull it\n"
+	if err := os.WriteFile(filepath.Join(dir, "kindblock.log"), []byte(line+line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "egress.log"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	t.Setenv("PATH", "")
+	err := check(context.Background(), "cloudburrow-x", dir, &out)
+	if err != nil && strings.Contains(err.Error(), "redis:9.9") {
+		t.Errorf("check failed on the unprefetched image: %v", err)
+	}
+	if n := strings.Count(out.String(), "UNPREFETCHED node cloudburrow-x-control-plane asked for redis:9.9"); n != 1 {
+		t.Errorf("check named the image %d times, want once:\n%s", n, out.String())
+	}
+	if !strings.Contains(out.String(), "1 UNPREFETCHED") {
+		t.Errorf("check's summary does not count it:\n%s", out.String())
+	}
+}
+
+// The run's artifact of a group is downloaded once however many nodes ask,
+// into the directory the cache lookups read, and a failed download is
+// every asker's error.
+func TestFetcherDownloadsAGroupOnce(t *testing.T) {
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	gh := "#!/bin/sh\necho \"$@\" >> " + calls + "\ncase \"$*\" in *node-images-memorystore*) exit 0 ;; esac\necho 'no artifact' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GITHUB_RUN_ID", "47127606197")
+	t.Setenv("GITHUB_REPOSITORY", "cloudburrow/cloudburrow")
+	root := t.TempDir()
+	f, err := newFetcher(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.dirs(), ","); !strings.Contains(got, filepath.Join(root, "memorystore")) || !strings.Contains(got, filepath.Join(root, "postgres")) {
+		t.Errorf("dirs = %s", got)
+	}
+	errs := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		go func() { errs <- f.fetch(context.Background(), "memorystore") }()
+	}
+	for i := 0; i < 4; i++ {
+		if err := <-errs; err != nil {
+			t.Errorf("fetch: %v", err)
+		}
+	}
+	if err := f.fetch(context.Background(), "mysql"); err == nil || !strings.Contains(err.Error(), "no artifact") {
+		t.Errorf("a failed download: %v", err)
+	}
+	if err := f.fetch(context.Background(), "mysql"); err == nil {
+		t.Error("the second asker of a failed download got no error")
+	}
+	b, _ := os.ReadFile(calls)
+	want := "run download 47127606197 -R cloudburrow/cloudburrow -n node-images-memorystore -D " + filepath.Join(root, "memorystore") + "\n" +
+		"run download 47127606197 -R cloudburrow/cloudburrow -n node-images-mysql -D " + filepath.Join(root, "mysql") + "\n"
+	if string(b) != want {
+		t.Errorf("gh ran:\n%s\nwant:\n%s", b, want)
+	}
+	t.Setenv("GITHUB_RUN_ID", "")
+	if _, err := newFetcher(root); err == nil {
+		t.Error("newFetcher outside a GitHub Actions job did not refuse")
+	}
+}

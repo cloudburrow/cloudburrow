@@ -647,6 +647,37 @@ jobs:
         with:
           major: ${{ matrix.major }}
 
+  # The Cloud SQL versions' images the instance's kind nodes pull only when
+  # a test creates an instance of one (components.OnDemandNodeImages'
+  # postgres and mysql groups), as ci.yml's node-images job: pulled once,
+  # outside any egress block, and uploaded as node-images-<group>, which a
+  # part's kindblock watch downloads the first time a node asks for one of
+  # its images (#2390).
+  node-images:
+    name: on-demand node images (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [postgres, mysql]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: ./.github/actions/node-images
+        with:
+          group: ${{ matrix.group }}
+
   sql-ephemeral:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }}, ephemeral)
     runs-on: ubuntu-latest
@@ -659,11 +690,19 @@ jobs:
     # AlloyDB's server images (alloydb-images), as ci.yml's compat job: a
     # failed alloydb-images job stops the parts whose instance serves
     # AlloyDB at once ("Require AlloyDB's server images"), naming it.
-    needs: [matrix, build, test-binaries, alloydb-images]
+    # And the Cloud SQL versions' images (node-images), whatever its result:
+    # a missing artifact fails the part's kindblock check, naming it.
+    needs: [matrix, build, test-binaries, alloydb-images, node-images]
     if: >-
       !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
       needs.test-binaries.result == 'success' &&
-      (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure')
+      (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure')
+    # actions: read, for the kindblock watch's download of the run's
+    # node-images-<group> artifacts.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.sql) }}
@@ -764,6 +803,11 @@ jobs:
       # before `up`, checked after the suite; it fails the job on any
       # attempt to reach a Google host from them.
       - name: Block the instance's kind nodes' egress
+        env:
+          # The node-images job's artifacts, downloaded by the watch the
+          # first time a node asks for one of their images.
+          KINDBLOCK_FETCH_NODE_IMAGES: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
@@ -1507,7 +1551,7 @@ jobs:
     name: no job took longer than 15 minutes, or its budget
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

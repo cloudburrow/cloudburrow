@@ -69,8 +69,22 @@
 // Kubernetes Engine cluster's nodes start mid-test, after
 // tools/sampleimage: with -images (its cache directory), the watch imports
 // the workload images into each node it blocks, by the same import `up`
-// runs (images.Loader). A pull from outside is a BLOCKED
-// DNS line for the registry, and the pod's ImagePullBackOff.
+// runs (images.Loader). The images a node pulls only when a test creates
+// an instance of a version (components.OnDemandNodeImages: Cloud SQL's,
+// Memorystore's and Managed Kafka's other versions) are cached by CI
+// before the block is up (tools/sampleimage -store-only -on-demand, the
+// node-images job), and -images names that cache too (a comma-separated
+// list of directories): the watch follows each node's containerd log, and
+// when it asks for an image a cache has, imports it into that node, where
+// the kubelet's next try finds it. In CI the cache is a run's artifacts
+// (node-images-<group>, one a group of OnDemandNodeImages), which the
+// watch, with -fetch-artifacts, downloads with gh the first time a node
+// asks for an image of that group: a part that creates no instance of
+// another version downloads nothing. A pull from outside is a BLOCKED DNS
+// line for the registry, and the pod's ImagePullBackOff; one of an image no
+// cache has is printed by check as UNPREFETCHED, naming the node and the
+// image, which the cache's list (OnDemandNodeImages, test/sampleimage)
+// then needs.
 package main
 
 import (
@@ -80,11 +94,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -92,6 +108,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/test/sampleimage"
@@ -122,7 +139,8 @@ func main() {
 	dir := fs.String("dir", os.Getenv("CLOUDBURROW_TEST_KIND_EGRESS"), "the block's directory on the host: its logs, pid and expected file")
 	sink := fs.String("sink", "", "a prebuilt linux sink for the nodes' architecture (default: go build it)")
 	ready := fs.Duration("ready-timeout", 2*time.Minute, "watch: how long the first nodes may take")
-	imgs := fs.String("images", "", "watch: tools/sampleimage's cache directory, whose workload images are imported into each node blocked")
+	fetch := fs.Bool("fetch-artifacts", false, "watch: download the run's node-images-<group> artifact (gh run download, $GITHUB_RUN_ID) the first time a node asks for an on-demand image of that group")
+	imgs := fs.String("images", "", "watch: tools/sampleimage's cache directories, comma-separated: the workload images are imported into each node blocked, and any cached image into a node whose containerd asks for it")
 	_ = fs.Parse(os.Args[2:])
 	if *dir == "" {
 		fatalf("-dir (or CLOUDBURROW_TEST_KIND_EGRESS) is required")
@@ -138,7 +156,7 @@ func main() {
 		if *cluster == "" {
 			fatalf("-cluster (or CLOUDBURROW_TEST_CLUSTER) is required")
 		}
-		err = watch(ctx, *cluster, abs, *sink, *imgs, *ready)
+		err = watch(ctx, *cluster, abs, *sink, *imgs, *fetch, *ready)
 	case "check":
 		if *cluster == "" {
 			fatalf("-cluster (or CLOUDBURROW_TEST_CLUSTER) is required")
@@ -188,7 +206,9 @@ func docker(ctx context.Context, args ...string) (string, error) {
 // watcher is a running watch.
 type watcher struct {
 	instance, dir, sink string
-	images              string // tools/sampleimage's cache, or ""
+	images              []string          // tools/sampleimage's cache directories
+	cached              map[string]cached // the images they hold, by CanonicalName
+	fetcher             *fetcher          // -fetch-artifacts, or nil
 
 	mu    sync.Mutex
 	log   *os.File // kindblock.log: what was blocked, and errors
@@ -214,12 +234,19 @@ func (w *watcher) egress(node, line string) {
 	fmt.Fprint(os.Stderr, "kindblock: "+l)
 }
 
-func watch(ctx context.Context, instance, dir, sink, imgs string, readyTimeout time.Duration) error {
+func watch(ctx context.Context, instance, dir, sink, imgs string, fetch bool, readyTimeout time.Duration) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	w := &watcher{instance: instance, dir: dir, images: imgs, nodes: map[string]context.CancelFunc{}}
 	var err error
+	w := &watcher{instance: instance, dir: dir, images: splitList(imgs), nodes: map[string]context.CancelFunc{}}
+	if fetch {
+		if w.fetcher, err = newFetcher(filepath.Join(dir, "node-images")); err != nil {
+			return err
+		}
+		w.images = append(w.images, w.fetcher.dirs()...)
+	}
+	w.cached = cachedImages(w.images)
 	if w.log, err = os.OpenFile(filepath.Join(dir, "kindblock.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err != nil {
 		return err
 	}
@@ -313,11 +340,15 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 			}
 			return
 		}
-		if w.images != "" {
-			w.wg.Add(1)
+		if len(w.images) > 0 {
+			w.wg.Add(2)
 			go func() {
 				defer w.wg.Done()
 				n.importWorkloads(nctx)
+			}()
+			go func() {
+				defer w.wg.Done()
+				n.followPulls(nctx)
 			}()
 		}
 		n.keep(nctx)
@@ -332,8 +363,8 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 func (n *node_) importWorkloads(ctx context.Context) {
 	l := &images.Loader{Runner: prefetch.ExecRunner{}}
 	for _, ref := range sampleimage.Workloads {
-		archive := prefetch.Cache{Dir: n.w.images}.Path(prefetch.Artifact{Kind: prefetch.NodeImage, Ref: ref})
-		if _, err := os.Stat(archive); err != nil {
+		archive := n.w.cached[prefetch.CanonicalName(ref)].archive()
+		if archive == "" {
 			continue // not cached yet: tools/sampleimage has not run
 		}
 		deadline := time.Now().Add(2 * time.Minute)
@@ -355,6 +386,224 @@ func (n *node_) importWorkloads(ctx context.Context) {
 			time.Sleep(3 * time.Second)
 		}
 	}
+}
+
+// cached is one image the cache directories may hold: its archive's path
+// in each.
+type cached struct {
+	ref      string
+	archives []string
+}
+
+// archive is the first of c's archives that is there, or "".
+func (c cached) archive() string {
+	for _, a := range c.archives {
+		if _, err := os.Stat(a); err == nil {
+			return a
+		}
+	}
+	return ""
+}
+
+// splitList is a comma-separated list, less its empty items.
+func splitList(s string) []string {
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// cachedImages are the images of test/sampleimage (All and every
+// on-demand group) that dirs may hold, by CanonicalName, which is how a
+// node's containerd names a reference whatever form a pod gave it in. Each
+// archive is looked for when it is needed: tools/sampleimage may store a
+// sample image after the watch started.
+func cachedImages(dirs []string) map[string]cached {
+	refs := sampleimage.All()
+	for _, g := range components.OnDemandNodeImages() {
+		refs = append(refs, g...)
+	}
+	out := map[string]cached{}
+	for _, ref := range refs {
+		c := cached{ref: ref}
+		for _, d := range dirs {
+			c.archives = append(c.archives, prefetch.Cache{Dir: d}.Path(prefetch.Artifact{Kind: prefetch.NodeImage, Ref: ref}))
+		}
+		out[prefetch.CanonicalName(ref)] = c
+	}
+	return out
+}
+
+// onDemandGroup is each on-demand image's group, by CanonicalName.
+var onDemandGroup = func() map[string]string {
+	out := map[string]string{}
+	for g, refs := range components.OnDemandNodeImages() {
+		for _, r := range refs {
+			out[prefetch.CanonicalName(r)] = g
+		}
+	}
+	return out
+}()
+
+// fetcher downloads a group's artifact of this CI run once, for every
+// node that asks.
+type fetcher struct {
+	root  string // <dir>/node-images: a directory a group
+	runID string
+	repo  string
+
+	mu   sync.Mutex
+	done map[string]chan struct{}
+	errs map[string]error
+}
+
+func newFetcher(root string) (*fetcher, error) {
+	f := &fetcher{root: root, runID: os.Getenv("GITHUB_RUN_ID"), repo: os.Getenv("GITHUB_REPOSITORY"),
+		done: map[string]chan struct{}{}, errs: map[string]error{}}
+	if f.runID == "" || f.repo == "" {
+		return nil, errors.New("-fetch-artifacts needs GITHUB_RUN_ID and GITHUB_REPOSITORY (a GitHub Actions job), and gh with GH_TOKEN")
+	}
+	return f, nil
+}
+
+// dirs are the cache directories the groups are downloaded into.
+func (f *fetcher) dirs() []string {
+	var out []string
+	for g := range components.OnDemandNodeImages() {
+		out = append(out, filepath.Join(f.root, g))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// fetch downloads group's artifact, once; a second caller waits for the
+// first's download and gets its result.
+func (f *fetcher) fetch(ctx context.Context, group string) error {
+	f.mu.Lock()
+	ch, started := f.done[group]
+	if !started {
+		ch = make(chan struct{})
+		f.done[group] = ch
+	}
+	f.mu.Unlock()
+	if started {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.errs[group]
+	}
+	dir := filepath.Join(f.root, group)
+	cmd := exec.CommandContext(ctx, "gh", "run", "download", f.runID, "-R", f.repo, "-n", "node-images-"+group, "-D", dir)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		err = fmt.Errorf("gh run download %s -n node-images-%s: %v: %s", f.runID, group, err, strings.TrimSpace(string(out)))
+	}
+	f.mu.Lock()
+	f.errs[group] = err
+	f.mu.Unlock()
+	close(ch)
+	return err
+}
+
+// pullRequest matches containerd's CRI log of a pull a kubelet asked for,
+// as journald keeps it: msg="PullImage \"REF\"" (and, after it, its
+// result: "returns image reference", or "failed").
+var pullRequest = regexp.MustCompile(`PullImage \\?"([^"\\]+)\\?"(.?)`)
+
+// pulledRef is the reference a containerd log line asks to pull, or "": a
+// line of the pull's result names it too, and is not a request.
+func pulledRef(line string) string {
+	m := pullRequest.FindStringSubmatch(line)
+	if m == nil || strings.Contains(line, " returns image reference") || strings.Contains(line, `" failed`) || strings.Contains(line, `\" failed`) {
+		return ""
+	}
+	return m[1]
+}
+
+// localRegistry reports whether a reference is one a node pulls from the
+// machine itself: the instance's Artifact Registry on the host's gateway,
+// a registry on the kind network, or a locally loaded image's prefix.
+func localRegistry(ref string) bool {
+	if images.IsLocal(ref) {
+		return true
+	}
+	first, _, ok := strings.Cut(ref, "/")
+	if !ok || !strings.ContainsAny(first, ".:") && first != "localhost" {
+		return false // Docker Hub's
+	}
+	host := first
+	if h, _, err := net.SplitHostPort(first); err == nil {
+		host = h
+	}
+	if host == "localhost" || host == "host.docker.internal" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".svc.cluster.local") {
+		return true
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+	}
+	return false
+}
+
+// followPulls follows the node's containerd log and imports each image it
+// is asked to pull that a cache holds, once; one no cache holds, from a
+// registry off the machine, is logged for check (UNPREFETCHED).
+func (n *node_) followPulls(ctx context.Context) {
+	cmd := exec.CommandContext(ctx, "docker", "exec", n.name, "journalctl", "-u", "containerd", "-f", "-n", "all", "-o", "cat", "--no-pager")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		n.w.logf("ERROR node %s: follow its containerd log: %v", n.name, err)
+		return
+	}
+	l := &images.Loader{Runner: prefetch.ExecRunner{}}
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		ref := pulledRef(sc.Text())
+		if ref == "" || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		c := n.w.cached[prefetch.CanonicalName(ref)]
+		group := onDemandGroup[prefetch.CanonicalName(ref)]
+		if c.archive() == "" && (n.w.fetcher == nil || group == "") {
+			if !localRegistry(ref) {
+				n.w.logf("UNPREFETCHED node %s asked for %s, which no cache (-images) holds: a node behind the block cannot pull it", n.name, ref)
+			}
+			continue
+		}
+		go func() {
+			archive := c.archive()
+			if archive == "" {
+				if err := n.w.fetcher.fetch(ctx, group); err != nil {
+					n.w.logf("ERROR node %s asked for %s: the run's node-images-%s artifact: %v", n.name, ref, group, err)
+					return
+				}
+				if archive = c.archive(); archive == "" {
+					n.w.logf("ERROR node %s asked for %s, which the run's node-images-%s artifact does not hold", n.name, ref, group)
+					return
+				}
+			}
+			if err := l.ImportArchiveInto(ctx, n.name, archive, c.ref); err != nil {
+				if ctx.Err() == nil && n.alive(ctx) {
+					n.w.logf("ERROR node %s: import %s on its pull: %v", n.name, c.ref, err)
+				}
+				return
+			}
+			n.w.logf("imported %s into node %s on its pull (from %s)", c.ref, n.name, archive)
+		}()
+	}
+	_ = cmd.Wait()
 }
 
 // buildSink is the sink for the nodes' architecture: -sink's, or go build's.
@@ -388,6 +637,7 @@ type node_ struct {
 	addr     netip.Prefix // the node's address on the kind network
 	resolver string       // the node's resolver, Docker's, as its resolv.conf names it
 	hosts    []string     // the host's gateway: the resolver's address and host.docker.internal's
+	search   []string     // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
 	cluster  []string     // the cluster's pod and service ranges
 	gen      string       // this application's log file suffix
 	refused  int          // the filter table's refusals counted so far
@@ -451,14 +701,20 @@ func (n *node_) apply(ctx context.Context) error {
 	if err := n.ranges(ctx); err != nil {
 		return err
 	}
+	// The node's search domains, which kubelet gives every pod after the
+	// cluster's own: a lookup walking them must get NXDOMAIN from the
+	// sink, not its 198.18.0.1, or the walk ends there (searchDomains).
+	if out, err := n.exec(ctx, `awk '$1=="search"{for(i=2;i<=NF;i++)print $i}' /etc/resolv.conf`); err == nil {
+		n.search = searchDomains(out)
+	}
 	if err := n.startSink(ctx); err != nil {
 		return err
 	}
 	if err := n.rules(ctx); err != nil {
 		return err
 	}
-	n.w.logf("blocked node %s (%s): only the private ranges (%s, cluster %s), the host's gateway %s but no other address of %q; DNS but the cluster's through the sink",
-		n.name, n.kind, n.addr.Masked(), strings.Join(n.cluster, ", "), strings.Join(n.hosts, ", "), n.dockerNet())
+	n.w.logf("blocked node %s (%s): only the private ranges (%s, cluster %s), the host's gateway %s but no other address of %q; DNS but the cluster's through the sink, NXDOMAIN under the search domains %q",
+		n.name, n.kind, n.addr.Masked(), strings.Join(n.cluster, ", "), strings.Join(n.hosts, ", "), n.dockerNet(), strings.Join(n.search, ","))
 	return nil
 }
 
@@ -510,8 +766,10 @@ func (n *node_) startSink(ctx context.Context) error {
 	ip := n.addr.Addr().String()
 	if _, err := docker(ctx, "exec", "-d", n.name, "sh", "-c",
 		`echo $$ > "$0/pid"; exec "$0/sink" -log "$0/egress-$1.log" -ready "$0/ready" -log-from -dns-listen "$2:$3" -dns-tcp `+
-			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" > "$0/sink.out" 2>&1`,
-		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark)); err != nil {
+			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" `+
+			`-dns-nxdomain-under "$8" > "$0/sink.out" 2>&1`,
+		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark),
+		strings.Join(n.search, ",")); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -547,6 +805,32 @@ func (n *node_) tail(ctx context.Context) {
 		}
 	}
 	_ = cmd.Wait()
+}
+
+// searchDomains are the node's resolv.conf search domains, one a line,
+// that the sink answers NXDOMAIN under: the runner's cloud's (Azure's
+// <id>.cx.internal.cloudapp.net on a GitHub runner). kubelet appends them
+// to every pod's search list after the cluster's (ns.svc.cluster.local,
+// svc.cluster.local, cluster.local), and under ndots:5 a pod looks up
+// storage.cloudburrow.svc.cluster.local as
+// storage.cloudburrow.svc.cluster.local.<domain> before as itself.
+// CoreDNS sends that name upstream, to the sink; answered 198.18.0.1, it
+// ended the walk, and the pod dialled the sink at the instance's ports
+// (8080, 9007, 9031) rather than its Service (main run 47127606197).
+// The cluster's own domains and the root are never among them: CoreDNS
+// answers those itself, and a root would cover every name.
+func searchDomains(out string) []string {
+	var d []string
+	seen := map[string]bool{}
+	for _, l := range strings.Fields(out) {
+		l = strings.ToLower(strings.Trim(l, "."))
+		if l == "" || seen[l] || l == "cluster.local" || strings.HasSuffix(l, ".cluster.local") || !strings.Contains(l, ".") {
+			continue
+		}
+		seen[l] = true
+		d = append(d, l)
+	}
+	return d
 }
 
 // private are the ranges no packet leaves the machine for: the loopback,
@@ -601,6 +885,30 @@ func (n *node_) dockerNet() string {
 // rules installs the chains, as the package comment describes, and hooks
 // them first. Re-applying replaces them.
 func (n *node_) rules(ctx context.Context) error {
+	script := "set -e\n" + strings.Join(n.ruleLines(), "\n") + "\n" + hooks + `
+if [ -e /proc/net/if_inet6 ]; then
+  ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
+  ip6tables -A CBKBF6 -o lo -j ACCEPT
+  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j ACCEPT
+  ip6tables -A CBKBF6 -d fe80::/10 -j ACCEPT
+  ip6tables -A CBKBF6 -d ff00::/8 -j ACCEPT
+  ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
+  ip6tables -A CBKBF6 -j REJECT
+  for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
+fi`
+	if out, err := n.exec(ctx, script); err != nil {
+		return fmt.Errorf("install the rules: %v %s", err, out)
+	}
+	if out, err := n.exec(ctx, firstCheck); err != nil || out != "" {
+		return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
+	}
+	return nil
+}
+
+// ruleLines are the IPv4 chains' commands, in order: CBKB (nat), CBKBF
+// (filter) and CBKBI (filter, INPUT). A pure function of the node's
+// addresses, which the unit tests evaluate.
+func (n *node_) ruleLines() []string {
 	m := fmt.Sprintf("0x%x", mark)
 	ip := n.addr.Addr().String()
 	var r []string
@@ -671,24 +979,7 @@ func (n *node_) rules(ctx context.Context) error {
 	// route_localnet, arrives by INPUT.
 	add("iptables -N CBKBI 2>/dev/null || iptables -F CBKBI")
 	add("iptables -A CBKBI -d 127.0.0.11/32 -m mark ! --mark %s -j REJECT", m)
-	script := "set -e\n" + strings.Join(r, "\n") + "\n" + hooks + `
-if [ -e /proc/net/if_inet6 ]; then
-  ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
-  ip6tables -A CBKBF6 -o lo -j ACCEPT
-  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j ACCEPT
-  ip6tables -A CBKBF6 -d fe80::/10 -j ACCEPT
-  ip6tables -A CBKBF6 -d ff00::/8 -j ACCEPT
-  ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
-  ip6tables -A CBKBF6 -j REJECT
-  for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
-fi`
-	if out, err := n.exec(ctx, script); err != nil {
-		return fmt.Errorf("install the rules: %v %s", err, out)
-	}
-	if out, err := n.exec(ctx, firstCheck); err != nil || out != "" {
-		return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
-	}
-	return nil
+	return r
 }
 
 // hooks puts each chain's jump first in its built-in chain, moving it there
@@ -936,9 +1227,21 @@ func check(ctx context.Context, instance, dir string, w io.Writer) error {
 		problems = append(problems, "kindblock watch is not running: nodes started meanwhile were not blocked")
 	}
 	logb, _ := os.ReadFile(filepath.Join(dir, "kindblock.log"))
+	unprefetched, seenUnprefetched := 0, map[string]bool{}
 	for _, l := range strings.Split(string(logb), "\n") {
-		if strings.Contains(l, " ERROR ") {
+		switch {
+		case strings.Contains(l, " ERROR "):
 			problems = append(problems, strings.TrimSpace(l))
+		case strings.Contains(l, " UNPREFETCHED "):
+			// Named, not failed: the test whose pod needed it fails on
+			// its own, as a blocked attempt does. Once each: a restarted
+			// watch reads a node's containerd log from its start again.
+			_, rest, _ := strings.Cut(l, " UNPREFETCHED ")
+			if rest = strings.TrimSpace(rest); !seenUnprefetched[rest] {
+				seenUnprefetched[rest] = true
+				unprefetched++
+				fmt.Fprintln(w, "UNPREFETCHED", rest)
+			}
 		}
 	}
 	// Every running node of the instance has its block, first.
@@ -989,6 +1292,9 @@ kill -0 "$(cat "$1/pid" 2>/dev/null)" 2>/dev/null || echo "the sink"`, nodeDir)
 			counts["BLOCKED"]++
 			fmt.Fprintln(w, "BLOCKED", l)
 		}
+	}
+	if unprefetched > 0 {
+		counts["UNPREFETCHED"] = unprefetched
 	}
 	keys := make([]string, 0, len(counts))
 	for k := range counts {

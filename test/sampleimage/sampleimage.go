@@ -16,6 +16,14 @@
 // pulls them at test time.
 package sampleimage
 
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/components"
+)
+
 // Ref is the sample every test that deploys a Cloud Run service runs
 // (ghcr.io/knative/helloworld-go:latest on 2026-11-30; amd64 and arm64
 // among its platforms).
@@ -45,3 +53,33 @@ var Workloads = []string{Busybox}
 
 // All are Refs and then Workloads: every image tools/sampleimage preloads.
 func All() []string { return append(append([]string{}, Refs...), Workloads...) }
+
+// OnDemand are the images of components.OnDemandNodeImages' groups, by
+// group name: the database and cache versions an instance's nodes pull
+// only when a test creates an instance of one (#2390). CI caches them
+// (tools/sampleimage -store-only -on-demand) before the egress block is
+// up, and the block imports one into a node when its containerd asks for
+// it (test/tools/kindblock -images).
+func OnDemand(groups ...string) ([]string, error) {
+	all := components.OnDemandNodeImages()
+	seen := map[string]bool{}
+	var out []string
+	for _, g := range groups {
+		refs, ok := all[g]
+		if !ok {
+			names := make([]string, 0, len(all))
+			for n := range all {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			return nil, fmt.Errorf("no on-demand node image group %q (there are %s)", g, strings.Join(names, ", "))
+		}
+		for _, r := range refs {
+			if !seen[r] {
+				seen[r] = true
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}

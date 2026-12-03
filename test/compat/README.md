@@ -408,6 +408,17 @@ block goes round its process tree:
   loopback. `gocage` serves the relay from outside the cgroup, from the caller's GOPROXY. It
   speaks the module proxy protocol only, so it is not a general proxy. No proxy variable goes
   into the cage.
+- **Image builds.** BuildKit's client fetches a base image's registry token itself, so a
+  `docker build` or `docker buildx build` from inside the cgroup failed at Docker Hub's token
+  endpoint (main run 47127606197's `cloudburrow-compat-tools`). `gocage` puts a `docker` shim
+  first on the command's PATH (`dockerrelay.go`). The shim runs every other docker command as
+  the real docker does, through the daemon, which is outside the cgroup. A build it hands
+  over a socket in the cage's directory to `gocage`, outside the cgroup, which runs it with the
+  caller's arguments, directory and `DOCKER_*`/`BUILDX_*` variables and streams its output back.
+  The relay runs builds and nothing else, and refuses one that would push (`--push`, a
+  registry output). Nothing in the cgroup gains a route out: what the build fetches, the
+  outside docker fetches, as a developer's would. `TestImageBuildsReachTheCagesRelay`
+  (`test/repo`) checks that no test runs docker by an absolute path, past the shim.
 - **Fail closed.** `-mode require` (CI, through `test_bin`) runs nothing without cgroup v2,
   iptables, and root or `sudo -n`.
 - **Where it runs.** `make test-compat`, `test-e2e` and `test-browser`, and `verify-local.sh`,
@@ -521,6 +532,17 @@ the product leaves its workloads' egress as it was.
   sink on the node (`testdata/egress/sink`). It logs each one and refuses it, answering a query
   with 198.18.0.1, which is routed nowhere; only a single-label name and `*.docker.internal`
   are answered from Docker's resolver. IPv6 off the link is refused.
+- **The search walk.** A pod resolves a cluster name (`storage.cloudburrow.svc.cluster.local`)
+  with `ndots:5` through its search list, which ends with the node's own search domains (an
+  Azure-hosted runner's `<id>.cx.internal.cloudapp.net`). CoreDNS forwards such a suffixed name
+  upstream, to the sink, and the sink's 198.18.0.1 answer ended the walk before the bare name was
+  tried: the pod connected to 198.18.0.1's 8080, 9007 and 9031, the instance's own fronts, and
+  was refused (main run 47127606197). The watch reads each node's search domains and the sink
+  answers NXDOMAIN, unlogged, for a name under one of them, so the walk goes on to the cluster's
+  name. The names themselves, Google's among them, are still answered 198.18.0.1 and logged.
+  `rules_test.go` checks the rules' verdicts (the instance's ports on the host's gateway, the
+  cluster and the kind network pass; everything off the machine goes to the sink) and the
+  sink's answers.
 - **The verdict.** `scripts/kind-egress-block.sh check` runs last. It prints every blocked
   attempt and fails the job on any attempt at a Google host (`*.googleapis.com`, `*.google.com`,
   `gcr.io`, `*.pkg.dev`, `metadata.google.internal`, 169.254.169.254, Google's DNS and the
@@ -534,6 +556,16 @@ the product leaves its workloads' egress as it was.
   nodes start mid-test, so the watch (`start`'s fourth argument, the sample image cache)
   imports the workload images into each node it blocks, with the import `up` runs
   (`images.Loader`). Nothing runs `ctr images import` by hand.
+- **Images a test asks for.** Some images a node pulls only when a test creates an instance of
+  another version: Cloud SQL's other database versions, the connection pooler and XtraBackup,
+  Memorystore's other Redis and Valkey versions, Managed Kafka's brokers
+  (`components.OnDemandNodeImages`, which `TestEveryPinnedNodeImageIsPrefetchedOrOnDemand` holds
+  to every image constant). CI's `node-images` jobs pull each group once a run, outside the block
+  (`tools/sampleimage -store-only -on-demand`), as the `node-images-<group>` artifact. The watch
+  follows each node's containerd log. When a node asks for an image a cache holds, the watch
+  imports it into that node, downloading the group's artifact the first time
+  (`KINDBLOCK_FETCH_NODE_IMAGES=1`). An image no cache holds is named in `check`'s output as
+  `UNPREFETCHED`; a failed download fails the check.
 - **The escape probe.** `TestKindNodesBlockGoogleAtTheNetworkLayer` (`kindblock_test.go`,
   run shard) runs a pod with the official Go Cloud Storage client and no endpoint override
   (`testdata/kindblock/probe`). Its lookups of `storage.googleapis.com`, `oauth2.googleapis.com`

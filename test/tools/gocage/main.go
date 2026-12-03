@@ -122,6 +122,9 @@ var proxyVars = []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "
 var private = []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 
 func main() {
+	if filepath.Base(os.Args[0]) == "docker" {
+		os.Exit(dockerShim())
+	}
 	if os.Getenv(envInside) == "1" {
 		os.Exit(inside())
 	}
@@ -259,6 +262,7 @@ type cage struct {
 	sink    *exec.Cmd
 	relay   *http.Server
 	fetched atomic.Int64
+	docker  *dockerRelay
 
 	rules bool
 }
@@ -298,9 +302,22 @@ func (c *cage) run(args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	env := append(os.Environ(), envInside+"=1", envCgroup+"="+c.cgroup, envProxy+"="+proxyURL, envLogPath+"="+c.logPath)
+	// The docker build relay (dockerrelay.go): the command's docker is
+	// this binary, which sends an image build out of the cage, here.
+	if real, err := exec.LookPath("docker"); err == nil {
+		if real, err = filepath.Abs(real); err != nil {
+			return 0, err
+		}
+		var bin string
+		if c.docker, bin, err = startDockerRelay(c.dir, real, self); err != nil {
+			return 0, fmt.Errorf("the docker build relay: %v", err)
+		}
+		env = append(withPath(env, bin), envDockerReal+"="+real, envDockerSock+"="+filepath.Join(c.dir, "docker.sock"))
+	}
 	cmd := exec.Command(self, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), envInside+"=1", envCgroup+"="+c.cgroup, envProxy+"="+proxyURL, envLogPath+"="+c.logPath)
+	cmd.Env = env
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
@@ -339,6 +356,11 @@ func (c *cage) run(args []string) (int, error) {
 	}
 	if n := c.fetched.Load(); n > 0 {
 		logf("%d module requests went through the GOPROXY relay", n)
+	}
+	if c.docker != nil {
+		if n := c.docker.builds.Load(); n > 0 {
+			logf("%d image builds went through the docker build relay, outside the cage", n)
+		}
 	}
 	if len(escapes) > 0 {
 		fmt.Fprintf(os.Stderr, "gocage: a process of %s tried to leave the machine; the block stopped it at the network layer:\n  %s\n",
@@ -505,6 +527,23 @@ func cageEnv(environ []string, goproxy, logPath string) []string {
 		}
 	}
 	return append(out, "GOPROXY="+goproxy, envLogPath+"="+logPath)
+}
+
+// withPath is environ with dir first in PATH.
+func withPath(environ []string, dir string) []string {
+	out := make([]string, 0, len(environ)+1)
+	path := ""
+	for _, kv := range environ {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+			continue
+		}
+		out = append(out, kv)
+	}
+	if path == "" {
+		return append(out, "PATH="+dir)
+	}
+	return append(out, "PATH="+dir+string(os.PathListSeparator)+path)
 }
 
 // sinkBinary is the sink for this host: -sink, GOCAGE_SINK, CLOUDBURROW_TEST_TOOLS_PREBUILT's
@@ -806,6 +845,7 @@ func (c *cage) teardown() {
 	if c.relay != nil {
 		_ = c.relay.Close()
 	}
+	c.docker.close()
 	if c.dir != "" {
 		_ = os.RemoveAll(c.dir)
 	}

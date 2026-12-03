@@ -1,0 +1,43 @@
+name: Store the on-demand node images
+description: >-
+  Pulls one group of components.OnDemandNodeImages (the Cloud SQL, Memorystore
+  or Managed Service for Apache Kafka versions an instance's nodes pull only
+  when a test creates an instance of one) in a throwaway kind cluster, outside
+  any egress block, and uploads them as the run's node-images-<group>
+  artifact (tools/sampleimage -store-only -on-demand, #2390). The compat parts'
+  kind nodes are behind test/tools/kindblock's block, which pulls nothing from
+  outside the machine: the watch downloads the artifact the first time a node
+  asks for one of its images (-fetch-artifacts) and imports the image into
+  that node. ci.yml's and nightly-sql-ephemeral.yml's node-images jobs run it,
+  after checkout and setup-go.
+inputs:
+  group:
+    description: the group of components.OnDemandNodeImages (postgres, mysql, memorystore or managedkafka)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+      with:
+        install_only: true
+        version: v0.33.0
+    - name: Pull the group's images
+      shell: bash
+      env:
+        GROUP: ${{ inputs.group }}
+      run: |
+        # Pinned by digest, each pulled once in a throwaway kind cluster of
+        # the pinned node image and exported from there, as `cloudburrow
+        # prefetch` stores a backend's; -timeout fails it, saying where it
+        # was, before the job's 15 minutes.
+        time go run ./tools/sampleimage -store-only -on-demand "$GROUP" -cache "$RUNNER_TEMP/node-images" -timeout 12m
+        du -sh "$RUNNER_TEMP/node-images"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: node-images-${{ inputs.group }}
+        path: ${{ runner.temp }}/node-images
+        retention-days: 1
+        if-no-files-found: error
+        overwrite: true
+        # Image layers are compressed already.
+        compression-level: 0

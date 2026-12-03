@@ -1,0 +1,110 @@
+package components
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/config"
+)
+
+// neverPulledInTests are the pinned images no test or CI run may pull,
+// and why: each needs terms only the end user accepts.
+var neverPulledInTests = map[string]string{
+	"CloudSQLServer2017Image": "Microsoft's SQL Server EULA",
+	"CloudSQLServer2019Image": "Microsoft's SQL Server EULA",
+	"CloudSQLServer2022Image": "Microsoft's SQL Server EULA",
+	"CloudSQLServer2025Image": "Microsoft's SQL Server EULA",
+	"AlloyDBOmni15Image":      "Google's AlloyDB Omni terms",
+	"AlloyDBOmni16Image":      "Google's AlloyDB Omni terms",
+	"AlloyDBOmni17Image":      "Google's AlloyDB Omni terms",
+}
+
+// pinnedConsts are this package's string constants pinned by digest, read
+// from its source: every image a node of an instance's cluster can be
+// asked to pull.
+func pinnedConsts(t *testing.T) map[string]string {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	fset := token.NewFileSet()
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := parser.ParseFile(fset, f, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			vs, ok := n.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			for i, v := range vs.Values {
+				lit, ok := v.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING || i >= len(vs.Names) {
+					continue
+				}
+				s, err := strconv.Unquote(lit.Value)
+				if err == nil && strings.Contains(s, "@sha256:") {
+					out[vs.Names[i].Name] = s
+				}
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// Every image this package pins is one the instance's backends run (which
+// `cloudburrow prefetch` stores and `up` loads), one of
+// OnDemandNodeImages (which a harness behind an egress block caches and
+// imports when a node asks), or one no test may pull. A new pin that is
+// none of them would be pulled by a node at test time, which the CI's
+// egress block refuses (#2390).
+func TestEveryPinnedNodeImageIsPrefetchedOrOnDemand(t *testing.T) {
+	c := NewLifecycleComponent("", config.Config{Services: config.KnownServices()}, io.Discard)
+	started := map[string]bool{MetricsServerImage: true} // Cloud Run's, with Knative's (offlinePlan)
+	for _, b := range c.Backends() {
+		started[b.Image] = true
+	}
+	onDemand := map[string]string{}
+	for group, refs := range OnDemandNodeImages() {
+		for _, ref := range refs {
+			if started[ref] {
+				t.Errorf("%s is in OnDemandNodeImages[%s] and a backend's image: prefetch stores it already", ref, group)
+			}
+			onDemand[ref] = group
+		}
+	}
+	consts := pinnedConsts(t)
+	if len(consts) < 30 {
+		t.Fatalf("read only %d pinned constants from the package's source", len(consts))
+	}
+	for name, ref := range consts {
+		_, never := neverPulledInTests[name]
+		switch {
+		case started[ref], onDemand[ref] != "":
+			if never {
+				t.Errorf("%s is in neverPulledInTests but a node pulls it", name)
+			}
+		case never:
+		default:
+			t.Errorf("%s (%s) is neither a backend's image, nor in OnDemandNodeImages, nor in neverPulledInTests: a node behind the CI's egress block cannot pull it", name, ref)
+		}
+	}
+}
