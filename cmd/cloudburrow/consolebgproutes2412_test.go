@@ -42,6 +42,9 @@ func TestConsoleBGPSessionRoutes2412(t *testing.T) {
 			"routerApplianceInstance": "zones/" + zone + "/instances/appliance"}}})
 	must("POST", "regions/"+region+"/routers", map[string]any{"name": "r2", "network": "global/networks/default", "bgp": map[string]any{"asn": 64515.0}})
 
+	if d, _ := (computeRoutersProvider{screen}).Detail(ctx, project, []string{region, "r2"}); !strings.Contains(d.Sections[1].Unavailable, "Configure BGP session") {
+		t.Fatalf("a router without sessions: %+v", d.Sections[1])
+	}
 	tab := computeBGPSessionsProvider{screen}
 	l, err := tab.List(ctx, project)
 	if err != nil || len(l.Items) != 1 || strings.Join(l.Columns, ",") != "BGP session status,Cloud Router,Region,Network,Peer ASN,Cloud Router BGP IP,BGP peer IP" {
@@ -54,7 +57,7 @@ func TestConsoleBGPSessionRoutes2412(t *testing.T) {
 	}
 	routers := computeRoutersProvider{screen}
 	d, _ := routers.Detail(ctx, project, []string{region, "r1"})
-	if s := d.Sections[1]; s.ID != "bgp" || len(s.Listing.Items) != 1 || s.Listing.Items[0].Link != href {
+	if s := d.Sections[1]; s.ID != "bgp" || s.Unavailable != "" || len(s.Listing.Items) != 1 || s.Listing.Items[0].Link != href {
 		t.Fatalf("the router's BGP sessions = %+v", s)
 	}
 	path := []string{region, "r1", bgpSessionsTab, "p0"}

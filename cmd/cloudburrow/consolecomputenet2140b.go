@@ -330,6 +330,12 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 				"BFD": vpcTitle(strings.ToLower(vpcOr(vpcStr(bfd, "sessionInitializationMode"), "DISABLED"))), "MD5 authentication": vpcOnOff(vpcStr(peer, "md5AuthenticationKeyName") != "")}})
 	}
 	sessions.Total = len(sessions.Items)
+	// The hint stands in for the table only while there is no session:
+	// with one, the section lists them (#2412: it hid them before).
+	noSessions := ""
+	if sessions.Total == 0 {
+		noSessions = "Add a BGP session from its VPN tunnel's page (Configure BGP session); a Partner VLAN attachment's is made by its provider, and a router appliance session (an interface on a subnetwork and a VM as peer) through the API."
+	}
 	nats := console.Listing{Columns: natColumns(), Noun: "Cloud NAT gateways"}
 	for _, n := range vmMaps(r, "nats") {
 		nats.Items = append(nats.Items, natRow(r, n))
@@ -365,8 +371,7 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 	return console.Detail{Title: path[1], Heading: "Router details",
 		Sections: []console.Section{
 			{ID: "details", Label: "Router details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
-			{ID: "bgp", Label: "BGP sessions", Listing: sessions,
-				Unavailable: "Add a BGP session from its VPN tunnel's page (Configure BGP session); a Partner VLAN attachment's is made by its provider, and a router appliance session (an interface on a subnetwork and a VM as peer) through the API."},
+			{ID: "bgp", Label: "BGP sessions", Listing: sessions, Unavailable: noSessions},
 			{ID: "nat", Label: "Cloud NAT gateways", Listing: nats},
 			{ID: "interfaces", Label: "Interfaces", Listing: ifaces},
 			p.routePoliciesSection(project, path),

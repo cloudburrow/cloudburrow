@@ -319,6 +319,10 @@
 # TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
 # TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
 # 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
+# #2412 and #2423, measured locally 2026-12-03 against one instance (images built):
+# TestInterconnectAttachmentMTUsThroughTheGoClient2423 96 s (given 200, doubled for CI's runners),
+# TestBGPSessionRoutesThroughTheBrowser2412 37 s (given 75) and TestBGPSessionRoutesMeetWCAG2412
+# 21 s (given 45): both wait for four BGP sessions over HA VPN.
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
@@ -2745,6 +2749,8 @@ storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	83
 storage	c	TestSDKBoxBlocksGoogleAtTheNetworkLayer	180
 storage	c	TestGoClientsBlockedAtTheNetworkLayer2389	30
 vpcvms	b	TestAddressGroupsThroughTheBrowser2160	2
+vpcvms	b	TestBGPSessionRoutesMeetWCAG2412	45
+vpcvms	b	TestBGPSessionRoutesThroughTheBrowser2412	75
 vpcvms	b	TestBackendAuthenticationThroughTheBrowser2160	2
 vpcvms	b	TestCertificateManagerEditsThroughTheBrowser2160	3
 vpcvms	b	TestCertificateManagerThroughTheBrowser2160	4
@@ -2825,6 +2831,7 @@ vpcvms	c	TestHAVPNToAnOnPremSiteThroughTheGoClient2383	230
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
+vpcvms	c	TestInterconnectAttachmentMTUsThroughTheGoClient2423	200
 vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180

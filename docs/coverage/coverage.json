@@ -19212,6 +19212,7 @@
         "tests": [
           "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/interconnectmtu2423_test.go:32 TestInterconnectAttachmentMTUsThroughTheGoClient2423",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -21233,6 +21234,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/interconnectmtu2423_test.go:32 TestInterconnectAttachmentMTUsThroughTheGoClient2423",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
         ]
       },
