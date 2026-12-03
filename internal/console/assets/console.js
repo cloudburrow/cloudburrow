@@ -4748,8 +4748,10 @@ async function renderDetail(view, route, resourcePath) {
 
   // A section's server filter (#1868: Dataform's Files pane's "Type to
   // search") is in the address as sfilter.SECTION and goes with the read.
+  // So are a section's pickers' choices (#2388: Query insights' Databases
+  // list and time range), as spick.KEY.
   const sectionFilters = [...new URLSearchParams(location.search)]
-    .filter(([k, v]) => k.startsWith("sfilter.") && v)
+    .filter(([k, v]) => (k.startsWith("sfilter.") || k.startsWith("spick.")) && v)
     .map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("");
   const path = `/api/detail/${route.service}?project=${encodeURIComponent(project)}` +
                segments.map((sg) => `&name=${encodeURIComponent(sg)}`).join("") + sectionFilters;
@@ -4936,6 +4938,12 @@ async function renderDetail(view, route, resourcePath) {
         })),
         inMenu.length ? overflowMenu(inMenu.map((a) => ({ label: a.label, destructive: a.destructive,
           unavailable: a.unavailable, run: run(a) })), `the ${section.label} tab`) : null);
+      note = note ? el("div", {}, bar, note) : bar;
+    }
+    // Section.Pickers (#2388): lists over the tab that choose what it
+    // shows, as Spanner's Query insights has Databases and a time range.
+    if ((section.pickers || []).length) {
+      const bar = sectionPickers(section, reload);
       note = note ? el("div", {}, bar, note) : bar;
     }
     // Section.Edit (#1864): a form drawn in the tab itself, as Google's
@@ -7433,6 +7441,31 @@ function serverFilterBox(spec, reload) {
                                   text: "Clear", onclick: () => apply("") }) : null),
     spec.help ? el("p", { class: "form-help", id: "server-filter-help", text: spec.help }) : null,
     spec.error ? el("p", { class: "form-error", id: "server-filter-error", role: "alert", text: spec.error }) : null);
+}
+
+// sectionPickers are a detail section's pickers (#2388): each a labelled
+// list whose choice goes in the address as spick.KEY (its default left
+// out), keeping the tab, and the page reads again.
+function sectionPickers(section, reload) {
+  return el("div", { class: "section-pickers actions", id: `section-pickers-${section.id}`,
+                     role: "group", "aria-label": `${section.label} options` },
+    ...section.pickers.map((p) => {
+      const id = `section-pick-${section.id}-${p.key}`;
+      const select = el("select", { id, name: `spick.${p.key}` },
+        ...(p.options || []).map((o) =>
+          el("option", { value: o.id, text: o.label || o.id, selected: o.id === p.selected })));
+      select.addEventListener("change", () => {
+        const params = new URLSearchParams(location.search);
+        const key = `spick.${p.key}`;
+        if (select.value && select.value !== (p.default || "")) params.set(key, select.value);
+        else params.delete(key);
+        params.set("tab", section.id);
+        history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+        announce(`${p.label} ${select.options[select.selectedIndex].text}`);
+        reload();
+      });
+      return el("label", { for: id, class: "section-picker" }, el("span", { text: p.label }), " ", select);
+    }));
 }
 
 // sectionFilterBox is a detail section's filter box (#1868), the list

@@ -438,7 +438,7 @@ func (s *Instances) noteReadBegin(sel *spannerpb.TransactionSelector, tx *spanne
 	if sel.GetBegin().GetReadWrite() == nil || len(tx.GetId()) == 0 {
 		return
 	}
-	s.txns.note(tx.GetId(), true, 0, "")
+	s.placeTxns.note(tx.GetId(), true, 0, "")
 }
 
 // noteBegin records a transaction BeginTransaction began.

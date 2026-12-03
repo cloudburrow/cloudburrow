@@ -13,7 +13,8 @@
       "patches/cloud-spanner-emulator/0004-graphs-in-named-schemas.patch",
       "patches/cloud-spanner-emulator/0005-postgresql-roles-and-placements.patch",
       "patches/cloud-spanner-emulator/0006-describe-access-for-fine-grained-access-control.patch",
-      "patches/cloud-spanner-emulator/0007-root-placement-table-and-placement-key-rules.patch"
+      "patches/cloud-spanner-emulator/0007-root-placement-table-and-placement-key-rules.patch",
+      "patches/cloud-spanner-emulator/0008-wound-wait-locks-and-lock-statistics.patch"
     ]
   },
   "googlesql": {

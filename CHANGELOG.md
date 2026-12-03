@@ -163,8 +163,12 @@ section and add its link at the bottom.
   columns, intervals, retention, TOP rows and fingerprints, and `SPANNER_SYS.DISTRIBUTION_PERCENTILE`
   and `SPANNER_SYS.DISTRIBUTION_AGG`. The console's Query insights tab draws them: the CPU graphs, the
   TopN queries and tags table, each query's Query Details page and its sampled plans in the query
-  plan visualizer. The lock statistics have no rows: the emulator never makes a transaction wait
-  (#2388).
+  plan visualizer (#2388). Round 2: the patched emulator makes a read-write transaction wait for a
+  conflicting lock as Spanner's wound-wait does (patch 0008) instead of aborting it, and the waits fill
+  `LOCK_STATS_*` and a read's `AVG_LOCKING_DELAY_SECONDS`; `AVG_QUERY_PLAN_CREATION_TIME_SECS` is
+  measured; `DISTRIBUTION_PERCENTILE(DISTRIBUTION_AGG(...))` works in one SELECT; the console's
+  Query insights is the instance's, with its Databases list, time ranges and the index advisor's
+  Recommendation, and Lock insights is local (#2388).
 - Spanner Studio's query plan visualizer gains the rest of Google's tools: Run selected, connectors as
   thick as the rows they pass (the count on hover), a zoom control, the execution plan mini-map,
   machine groups in the Query execution timeline that highlight their part of the plan, and

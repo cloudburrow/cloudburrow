@@ -174,17 +174,16 @@ func (t *statsTable) rows(st *sysStats, database string, now time.Time) [][]any 
 			}
 		case t.family == "TXN" && iv.TTotal != nil:
 			out = append(out, txnRow(at, iv.TTotal, false))
+		case t.family == "LOCK" && t.top:
+			for _, l := range topLocks(iv) {
+				out = append(out, lockRow(at, l, true))
+			}
+		case t.family == "LOCK" && iv.LTotal != nil:
+			out = append(out, lockRow(at, iv.LTotal, false))
 		}
-		// LOCK: the engine never waits on a lock, so no lock wait is
-		// recorded (lockStatsNote)
 	}
 	return out
 }
-
-// lockStatsNote is why the LOCK_STATS tables have no rows: the emulator
-// runs one read-write transaction at a time and aborts any other that
-// would wait for its locks, so no transaction ever waits on one.
-const lockStatsNote = "the Spanner emulator aborts a read-write transaction that would wait for another's locks, so no lock wait is ever measured"
 
 func queryRow(at time.Time, q *queryAcc, top bool) []any {
 	n := q.Exec
@@ -215,10 +214,13 @@ func queryRow(at time.Time, q *queryAcc, top bool) []any {
 	}
 	row := append([]any{at, tag, q.Type, q.Text, q.Truncated, q.FP}, common()...)
 	return append(row, q.Stmts, q.RW, q.LatDist,
-		// memory, plan creation and file system delay are not measured;
-		// the engine's single split makes no remote call; no data is on
-		// HDD storage
-		nil, nil, nil, nil, 0.0, nil, 0.0,
+		// memory is not measured (the engine's allocations are not
+		// visible to the front); plan creation is the sampled
+		// executions' plans' build time; the engine reads no file
+		// system (it holds every table in memory), its single split
+		// makes no remote call, it spools no row to disk, and no data is
+		// on HDD storage
+		nil, nil, avg(q.PlanTime, q.PlanN), 0.0, 0.0, 0.0, 0.0,
 		distJSON(q.LatDist), 0.0, versions, packages, q.CPUDist, distJSON(q.CPUDist), q.ScanDist, distJSON(q.ScanDist))
 }
 
@@ -227,9 +229,10 @@ func (q *queryAcc) dml() bool { return q.RowsWritten > 0 || isDML(q.Text) }
 
 func readRow(at time.Time, r *readAcc, top bool) []any {
 	n := r.Exec
-	// the engine holds no lock a read waits on, and has one replica (no
-	// leader to refresh)
-	stats := []any{n, avg(r.Rows, n), avg(r.Bytes, n), avg(r.CPU, n), 0.0, avg(r.ClientWait, n), 0.0, r.RW}
+	// the locking delay is the time the read waited for another
+	// transaction's locks (sysstatslocks2388.go); the engine has one
+	// replica (no leader to refresh)
+	stats := []any{n, avg(r.Rows, n), avg(r.Bytes, n), avg(r.CPU, n), avg(r.LockWait, n), avg(r.ClientWait, n), 0.0, r.RW}
 	if !top {
 		return append([]any{at}, stats...)
 	}
@@ -326,6 +329,18 @@ func literal(v any, k colKind) string {
 			return "B" + statsGSQLString(x)
 		}
 		return statsGSQLString(x)
+	case []byte:
+		return "B" + statsGSQLString(string(x))
+	case []lockEntry:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			var tag any
+			if e.Tag != nil {
+				tag = *e.Tag
+			}
+			parts[i] = "(" + statsGSQLString(e.Column) + ", " + statsGSQLString(e.Mode) + ", " + literal(tag, kStr) + ")"
+		}
+		return googleSQLTypes[kLocks] + "[" + strings.Join(parts, ", ") + "]"
 	case bool:
 		return strings.ToUpper(strconv.FormatBool(x))
 	case int64:
@@ -373,6 +388,9 @@ func pgLiteral(v any, k colKind) string {
 		return "CAST(" + statsPGString(x.UTC().Format(time.RFC3339Nano)) + " AS timestamptz)"
 	case string:
 		return "CAST(" + statsPGString(x) + " AS " + typ + ")"
+	case []byte:
+		// bytea's escape format: a backslash written \\
+		return "CAST(" + statsPGString(strings.ReplaceAll(string(x), `\`, `\\`)) + " AS bytea)"
 	case bool:
 		return strconv.FormatBool(x)
 	case int64:

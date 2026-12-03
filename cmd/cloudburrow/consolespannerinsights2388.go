@@ -1,28 +1,41 @@
 package main
 
-// Spanner's Query insights (#2388), as Google's console has them
-// (docs.cloud.google.com/spanner/docs/using-query-insights, re-read
-// 2026-12-02): a database's dashboard, with the Total CPU Utilization (All
-// queries) and (per Query or Request tag) graphs and the TopN queries and
-// tags table; a query's Query Details page, with its averages, the Query
-// plan samples and the Query latency, CPU Utilization, Execution
-// count/failed, Rows scanned and Rows returned graphs; and a sampled plan,
-// drawn by the query plan visualizer Spanner Studio's Explanation tab uses.
+// Spanner's Query insights and Lock insights (#2388), as Google's console
+// has them (docs.cloud.google.com/spanner/docs/using-query-insights and
+// use-lock-and-transaction-insights, re-read 2026-12-02).
+//
+// Query insights: an instance's dashboard, with its Databases list and
+// time range (round 2), the Total CPU Utilization (All queries) and (per
+// Query or Request tag) graphs and the TopN queries and tags table, with
+// the index advisor's Recommendation; a query's Query Details page, with
+// its averages, its index recommendation, the Query plan samples and the
+// Query latency, CPU Utilization, Execution count/failed, Rows scanned and
+// Rows returned graphs; and a sampled plan, drawn by the query plan
+// visualizer Spanner Studio's Explanation tab uses. A database's page has
+// the same dashboard for itself.
+//
+// Lock insights (round 2): the Total lock wait graph (a line a database),
+// the Lock wait per row range graph and the Lock Insights table (Row range
+// start key, Lock wait (seconds), Lock wait (%)), each row opening its
+// Sample lock requests (Sample column name, Lock mode).
 //
 // The figures are the statistics tables' (SPANNER_SYS.QUERY_STATS_TOP_*,
-// internal/spannerfront/sysstats2388.go), which the console reads from
-// the Spanner front's own path so that reading them is not itself a query
-// they count. The window is the last hour, a point a minute, as Google's
-// default time range and its graphs' one-minute data points.
+// LOCK_STATS_*, internal/spannerfront), which the console reads from the
+// Spanner front's own path so that reading them is not itself a query they
+// count. The time range picks the table: the 1-minute tables up to 6
+// hours (their retention), the 10-minute ones up to 4 days, the hourly
+// ones past that; a graph has a point an interval.
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	sppb "cloud.google.com/go/spanner/apiv1/spannerpb"
@@ -37,8 +50,79 @@ import (
 // for a sampled plan, [..., sample].
 const spannerInsightsPath = "queries"
 
-// spannerInsightsWindow is the dashboard's time range.
-const spannerInsightsWindow = time.Hour
+// spannerInsightsLocks is the path segment of a row range's Sample lock
+// requests under its database: [instance, database, "locks", hex key].
+const spannerInsightsLocks = "locks"
+
+// spannerRange is one of the time ranges the dashboards offer: the
+// statistics table it reads (its grain) and its points' spacing.
+type spannerRange struct {
+	ID, Label string
+	Span      time.Duration
+	Grain     string
+	Step      time.Duration
+}
+
+// spannerRanges are the time ranges; 1 hour is the default ("The default
+// is 1 hour"). Google lists no presets ("hours, days, or a custom range"),
+// and keeps 30 days: UNVERIFIED (docs re-read 2026-12-02) the list; no
+// custom range.
+var spannerRanges = []spannerRange{
+	{"1h", "1 hour", time.Hour, "MINUTE", time.Minute},
+	{"6h", "6 hours", 6 * time.Hour, "MINUTE", time.Minute},
+	{"1d", "1 day", 24 * time.Hour, "10MINUTE", 10 * time.Minute},
+	{"7d", "7 days", 7 * 24 * time.Hour, "HOUR", time.Hour},
+	{"30d", "30 days", 30 * 24 * time.Hour, "HOUR", time.Hour},
+}
+
+// spannerRangeOf is the time range the page chose.
+func spannerRangeOf(ctx context.Context) spannerRange {
+	id := console.SectionPick(ctx, "range")
+	for _, r := range spannerRanges {
+		if r.ID == id {
+			return r
+		}
+	}
+	return spannerRanges[0]
+}
+
+// spannerAllDatabases is the Databases list's choice of every database.
+const spannerAllDatabases = "all"
+
+// spannerInsightsPickers are a dashboard's Databases list (on an
+// instance's page) and time range.
+func spannerInsightsPickers(ctx context.Context, dbIDs []string, withDatabases bool) []*console.Scope {
+	var out []*console.Scope
+	if withDatabases {
+		db := &console.Scope{Key: "database", Label: "Databases", Selected: spannerAllDatabases, Default: spannerAllDatabases,
+			Options: []console.ScopeOption{{ID: spannerAllDatabases, Label: "All databases"}}}
+		for _, id := range dbIDs {
+			db.Options = append(db.Options, console.ScopeOption{ID: id, Label: id})
+			if id == console.SectionPick(ctx, "database") {
+				db.Selected = id
+			}
+		}
+		out = append(out, db)
+	}
+	rng := spannerRangeOf(ctx)
+	tr := &console.Scope{Key: "range", Label: "Time range", Selected: rng.ID, Default: spannerRanges[0].ID}
+	for _, r := range spannerRanges {
+		tr.Options = append(tr.Options, console.ScopeOption{ID: r.ID, Label: r.Label})
+	}
+	return append(out, tr)
+}
+
+// spannerChosenDatabases are the databases a dashboard shows: the one the
+// Databases list chose, else all of them.
+func spannerChosenDatabases(ctx context.Context, dbIDs []string) []string {
+	pick := console.SectionPick(ctx, "database")
+	for _, id := range dbIDs {
+		if id == pick {
+			return []string{id}
+		}
+	}
+	return dbIDs
+}
 
 // spannerSysStats reads database's statistics from the front.
 func (p spannerProvider) spannerSysStats(ctx context.Context, database string, extra url.Values) (*http.Response, error) {
@@ -72,19 +156,19 @@ func (p spannerProvider) spannerReport(ctx context.Context, database string) (sp
 	return r, err
 }
 
-// spannerMinutes are the window's minute ends, oldest first.
-func spannerMinutes(now time.Time) []time.Time {
-	end := now.UTC().Truncate(time.Minute)
-	n := int(spannerInsightsWindow / time.Minute)
+// spannerPoints are the range's interval ends, oldest first.
+func spannerPoints(rng spannerRange, now time.Time) []time.Time {
+	end := now.UTC().Truncate(rng.Step)
+	n := int(rng.Span / rng.Step)
 	out := make([]time.Time, n)
 	for i := range out {
-		out[i] = end.Add(time.Duration(i-n+1) * time.Minute)
+		out[i] = end.Add(time.Duration(i-n+1) * rng.Step)
 	}
 	return out
 }
 
-// spannerSeries is a chart of v over the window's minutes, a gap where a
-// minute has no row.
+// spannerSeries is a chart of v over the range's points, a gap where an
+// interval has no row.
 func spannerSeries(label, unit string, minutes []time.Time, v map[time.Time]float64) console.ChartSeries {
 	s := console.ChartSeries{Label: label, Unit: unit}
 	for _, m := range minutes {
@@ -98,9 +182,10 @@ func spannerSeries(label, unit string, minutes []time.Time, v map[time.Time]floa
 	return s
 }
 
-// spannerQueryAgg is a fingerprint's rows over the window.
+// spannerQueryAgg is a fingerprint's rows over the range.
 type spannerQueryAgg struct {
-	fp, text, tag, typ                 string
+	db, fp, text, tag, typ             string
+	ddl                                []string
 	exec, failed                       int64
 	cpu, latency, rows, bytes, scanned float64
 	scannedN                           int64
@@ -122,25 +207,35 @@ func (a *spannerQueryAgg) add(r spannerfront.SysStatsRow) {
 	a.byMinute[r.IntervalEnd.UTC()] = r
 }
 
-// spannerTopN is the window's TopN queries and tags, by CPU, at most 100.
-func spannerTopN(r spannerfront.SysStatsReport, since time.Time) ([]*spannerQueryAgg, float64) {
+// spannerDBReport is one database's report.
+type spannerDBReport struct {
+	id string
+	r  spannerfront.SysStatsReport
+}
+
+// spannerTopN is the range's TopN queries and tags over the databases'
+// reports, by CPU, at most 100, and their total CPU.
+func spannerTopN(reps []spannerDBReport, rng spannerRange, since time.Time) ([]*spannerQueryAgg, float64) {
 	by := map[string]*spannerQueryAgg{}
 	var total float64
-	for _, row := range r.Top["MINUTE"] {
-		if !row.IntervalEnd.After(since) {
-			continue
+	for _, rep := range reps {
+		for _, row := range rep.r.Top[rng.Grain] {
+			if !row.IntervalEnd.After(since) {
+				continue
+			}
+			key := rep.id + "/" + row.QueryType + "/" + row.Fingerprint
+			a := by[key]
+			if a == nil {
+				a = &spannerQueryAgg{db: rep.id, fp: row.Fingerprint, text: row.Text, tag: row.RequestTag, typ: row.QueryType,
+					ddl: rep.r.Recommendations[row.Fingerprint], byMinute: map[time.Time]spannerfront.SysStatsRow{}}
+				by[key] = a
+			}
+			a.add(row)
 		}
-		key := row.QueryType + "/" + row.Fingerprint
-		a := by[key]
-		if a == nil {
-			a = &spannerQueryAgg{fp: row.Fingerprint, text: row.Text, tag: row.RequestTag, typ: row.QueryType, byMinute: map[time.Time]spannerfront.SysStatsRow{}}
-			by[key] = a
-		}
-		a.add(row)
-	}
-	for _, row := range r.Total["MINUTE"] {
-		if row.IntervalEnd.After(since) {
-			total += row.TotalCPU
+		for _, row := range rep.r.Total[rng.Grain] {
+			if row.IntervalEnd.After(since) {
+				total += row.TotalCPU
+			}
 		}
 	}
 	out := make([]*spannerQueryAgg, 0, len(by))
@@ -150,6 +245,9 @@ func spannerTopN(r spannerfront.SysStatsReport, since time.Time) ([]*spannerQuer
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].cpu != out[j].cpu {
 			return out[i].cpu > out[j].cpu
+		}
+		if out[i].db != out[j].db {
+			return out[i].db < out[j].db
 		}
 		return out[i].fp < out[j].fp
 	})
@@ -174,25 +272,53 @@ func spannerQueryOrTag(a *spannerQueryAgg) string {
 	return a.text
 }
 
-// spannerQueryInsights is a database's Query insights section.
-func (p spannerProvider) spannerQueryInsights(ctx context.Context, instanceID, dbID, dbName string) console.Section {
+// spannerReports are the databases' reports; a database whose report
+// cannot be read makes the error.
+func (p spannerProvider) spannerReports(ctx context.Context, instanceName string, dbIDs []string) ([]spannerDBReport, error) {
+	var out []spannerDBReport
+	for _, id := range dbIDs {
+		r, err := p.spannerReport(ctx, instanceName+"/databases/"+id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, spannerDBReport{id: id, r: r})
+	}
+	return out, nil
+}
+
+// spannerQueryInsights is an instance's Query insights section (all its
+// databases, the Databases list choosing one), or, with fixed set, a
+// database's.
+func (p spannerProvider) spannerQueryInsights(ctx context.Context, project, instanceID string, dbIDs []string, fixed string) console.Section {
+	rng := spannerRangeOf(ctx)
 	sec := console.Section{ID: "query-insights", Label: "Query insights", SeriesTitle: "Total CPU Utilization (All queries)",
-		Note: "The last hour of SPANNER_SYS.QUERY_STATS_TOP_MINUTE and QUERY_STATS_TOTAL_MINUTE, which this database's queries fill as they run: " +
-			"CPU is the engine's own time on each query, and a minute's figures appear once the minute has ended."}
-	r, err := p.spannerReport(ctx, dbName)
+		Pickers: spannerInsightsPickers(ctx, dbIDs, fixed == ""),
+		Note: "SPANNER_SYS.QUERY_STATS_TOP_" + rng.Grain + " and QUERY_STATS_TOTAL_" + rng.Grain + " over the last " + rng.Label +
+			", which the databases' queries fill as they run: CPU is the engine's own time on each query, and an interval's figures appear once it has ended. " +
+			"A recommendation is the index advisor's, from the query's sampled plans."}
+	chosen := spannerChosenDatabases(ctx, dbIDs)
+	if fixed != "" {
+		chosen = []string{fixed}
+	}
+	instName := fmt.Sprintf("projects/%s/instances/%s", project, instanceID)
+	reps, err := p.spannerReports(ctx, instName, chosen)
 	if err != nil {
-		sec.Unavailable = "cannot read the query statistics: " + err.Error()
+		sec.Listing = console.Listing{TableTitle: "TopN queries and tags", Unavailable: "cannot read the query statistics: " + err.Error()}
 		return sec
 	}
 	now := time.Now().UTC()
-	minutes := spannerMinutes(now)
-	since := now.Add(-spannerInsightsWindow)
-	top, total := spannerTopN(r, since)
+	points := spannerPoints(rng, now)
+	since := now.Add(-rng.Span)
+	top, total := spannerTopN(reps, rng, since)
+	perMin := rng.Step.Minutes()
 	all := map[time.Time]float64{}
-	for _, row := range r.Total["MINUTE"] {
-		all[row.IntervalEnd.UTC()] = row.TotalCPU
+	for _, rep := range reps {
+		for _, row := range rep.r.Total[rng.Grain] {
+			// CPU seconds per minute
+			all[row.IntervalEnd.UTC()] += row.TotalCPU / perMin
+		}
 	}
-	sec.Series = []console.ChartSeries{spannerSeries("Total CPU Utilization (All queries)", "CPU seconds per minute", minutes, all)}
+	sec.Series = []console.ChartSeries{spannerSeries("Total CPU Utilization (All queries)", "CPU seconds per minute", points, all)}
 	// Total CPU Utilization (per Query or Request tag): the top five
 	for i, a := range top {
 		if i == 5 {
@@ -200,14 +326,17 @@ func (p spannerProvider) spannerQueryInsights(ctx context.Context, instanceID, d
 		}
 		v := map[time.Time]float64{}
 		for m, row := range a.byMinute {
-			v[m] = row.TotalCPU
+			v[m] = row.TotalCPU / perMin
 		}
-		sec.Series = append(sec.Series, spannerSeries(truncateQuery(spannerQueryOrTag(a), 60), "CPU seconds per minute", minutes, v))
+		sec.Series = append(sec.Series, spannerSeries(truncateQuery(spannerQueryOrTag(a), 60), "CPU seconds per minute", points, v))
 	}
-	l := console.Listing{TableTitle: "TopN queries and tags", NameColumn: "Fingerprint", Noun: "queries", RowsOpenable: true,
-		Columns: []string{"Query or Request tag", "Query type", "CPU (%)", "Execution count", "Avg latency (ms)", "Avg rows scanned",
-			"Avg rows returned", "Bytes returned"}}
-	perMin := spannerInsightsWindow.Minutes()
+	cols := []string{"Query or Request tag", "Query type", "Recommendation", "CPU (%)", "Execution count", "Avg latency (ms)", "Avg rows scanned",
+		"Avg rows returned", "Bytes returned"}
+	if len(chosen) > 1 {
+		cols = append([]string{"Database"}, cols...)
+	}
+	l := console.Listing{TableTitle: "TopN queries and tags", NameColumn: "Fingerprint", Noun: "queries", RowsOpenable: true, Columns: cols}
+	windowMin := rng.Span.Minutes()
 	for _, a := range top {
 		pct := 0.0
 		if total > 0 {
@@ -217,11 +346,17 @@ func (p spannerProvider) spannerQueryInsights(ctx context.Context, instanceID, d
 		if a.scannedN > 0 {
 			scanned = fmt.Sprintf("%.2f", a.scanned/float64(a.scannedN))
 		}
-		l.Items = append(l.Items, console.Resource{Name: a.fp, Opens: []string{instanceID, dbID, spannerInsightsPath, a.fp},
+		rec := "-"
+		if len(a.ddl) > 0 {
+			rec = "Index recommendation"
+		}
+		l.Items = append(l.Items, console.Resource{Name: a.fp, Opens: []string{instanceID, a.db, spannerInsightsPath, a.fp},
 			Fields: map[string]string{
+				"Database":             a.db,
 				"Query or Request tag": truncateQuery(spannerQueryOrTag(a), 200), "Query type": a.typ,
+				"Recommendation":    rec,
 				"CPU (%)":           fmt.Sprintf("%.2f", pct),
-				"Execution count":   fmt.Sprintf("%.2f", float64(a.exec)/perMin),
+				"Execution count":   fmt.Sprintf("%.2f", float64(a.exec)/windowMin),
 				"Avg latency (ms)":  fmt.Sprintf("%.3f", spannerAvg(a.latency, a.exec)*1000),
 				"Avg rows scanned":  scanned,
 				"Avg rows returned": fmt.Sprintf("%.2f", spannerAvg(a.rows, a.exec)),
@@ -230,7 +365,7 @@ func (p spannerProvider) spannerQueryInsights(ctx context.Context, instanceID, d
 	}
 	l.Total = len(l.Items)
 	if len(l.Items) == 0 {
-		l.Prompt = "No queries in the last hour yet: run one (Spanner Studio, a client library or gcloud), and its statistics appear once its minute has ended."
+		l.Prompt = "No queries in the last " + rng.Label + " yet: run one (Spanner Studio, a client library or gcloud), and its statistics appear once its interval has ended."
 	}
 	sec.Listing = l
 	return sec
@@ -248,8 +383,9 @@ func (p spannerProvider) spannerQueryDetails(ctx context.Context, project, insta
 		return console.Detail{Unavailable: "cannot read the query statistics: " + err.Error()}, nil
 	}
 	now := time.Now().UTC()
-	since := now.Add(-spannerInsightsWindow)
-	top, total := spannerTopN(r, since)
+	rng := spannerRangeOf(ctx)
+	since := now.Add(-rng.Span)
+	top, _ := spannerTopN([]spannerDBReport{{id: dbID, r: r}}, rng, since)
 	var a *spannerQueryAgg
 	for _, x := range top {
 		if x.fp == fp {
@@ -257,14 +393,13 @@ func (p spannerProvider) spannerQueryDetails(ctx context.Context, project, insta
 		}
 	}
 	if a == nil {
-		return console.Detail{Unavailable: "no statistics of query " + fp + " in the last hour: its rows are kept 6 hours a minute at a time, and only the 100 queries with the most CPU in a minute are kept."}, nil
+		return console.Detail{Unavailable: "no statistics of query " + fp + " in the last " + rng.Label + ": the 1-minute rows are kept 6 hours, the 10-minute ones 4 days and the hourly ones 30 days, and only the 100 queries with the most CPU in an interval are kept."}, nil
 	}
-	_ = total
 	scanned := "-"
 	if a.scannedN > 0 {
 		scanned = fmt.Sprintf("%.2f", a.scanned/float64(a.scannedN))
 	}
-	perMin := spannerInsightsWindow.Minutes()
+	perMin := rng.Span.Minutes()
 	summary := []console.Property{
 		{Label: "Query", Value: a.text},
 		{Label: "Fingerprint", Value: a.fp},
@@ -297,9 +432,9 @@ func (p spannerProvider) spannerQueryDetails(ctx context.Context, project, insta
 	if samples.Total == 0 {
 		samples.Prompt = "No plans sampled: the front samples a query's plan at most once a minute, and not a partitioned query's or a DML statement's."
 	}
-	minutes := spannerMinutes(now)
+	minutes := spannerPoints(rng, now)
 	totals := map[time.Time]float64{}
-	for _, row := range r.Total["MINUTE"] {
+	for _, row := range r.Total[rng.Grain] {
 		totals[row.IntervalEnd.UTC()] = row.TotalCPU
 	}
 	lat, cpu, exec, failed, sc, ret := map[time.Time]float64{}, map[time.Time]float64{}, map[time.Time]float64{}, map[time.Time]float64{},
@@ -309,7 +444,7 @@ func (p spannerProvider) spannerQueryDetails(ctx context.Context, project, insta
 		if t := totals[m]; t > 0 {
 			cpu[m] = row.TotalCPU / t * 100
 		}
-		exec[m], failed[m], ret[m] = float64(row.Executions), float64(row.Failed), row.AvgRows
+		exec[m], failed[m], ret[m] = float64(row.Executions)/rng.Step.Minutes(), float64(row.Failed)/rng.Step.Minutes(), row.AvgRows
 		if row.AvgScanned != nil {
 			sc[m] = *row.AvgScanned
 		}
@@ -317,7 +452,7 @@ func (p spannerProvider) spannerQueryDetails(ctx context.Context, project, insta
 	plans := console.Section{ID: "query-plans", Label: "Query plan samples", Listing: samples, SeriesTitle: "Query plan samples",
 		Series: []console.ChartSeries{dots},
 		Note:   "Each sample is a plan the query ran with, profiled as Spanner Studio's Explanation is; open one to draw it in the query plan visualizer."}
-	charts := console.Section{ID: "query-graphs", Label: "Graphs", Kind: console.KindChart, Series: []console.ChartSeries{
+	charts := console.Section{ID: "query-graphs", Label: "Graphs", Kind: console.KindChart, Pickers: spannerInsightsPickers(ctx, nil, false), Series: []console.ChartSeries{
 		spannerSeries("Query latency", "ms", minutes, lat),
 		spannerSeries("CPU Utilization", "%", minutes, cpu),
 		spannerSeries("Execution count", "executions per minute", minutes, exec),
@@ -325,7 +460,18 @@ func (p spannerProvider) spannerQueryDetails(ctx context.Context, project, insta
 		spannerSeries("Rows scanned", "rows", minutes, sc),
 		spannerSeries("Rows returned", "rows", minutes, ret),
 	}}
-	return console.Detail{Summary: summary, Sections: []console.Section{plans, charts}}, nil
+	sections := []console.Section{plans, charts}
+	if len(a.ddl) > 0 {
+		// the index advisor's recommendation (sysstatsadvisor2388.go):
+		// "complete CREATE INDEX and ALTER INDEX DDL statements" to copy
+		// into Spanner Studio
+		sections = append([]console.Section{{ID: "index-recommendation", Label: "Index recommendation", Kind: console.KindText,
+			Text: strings.Join(a.ddl, ";\n") + ";", Language: "sql",
+			Note: "Spanner's index advisor recommends this index for the query: its sampled plans scan the whole table for rows its WHERE clause compares. Copy the DDL into Spanner Studio to create it."}},
+			sections...)
+		summary = append(summary, console.Property{Label: "Recommendation", Value: "Index recommendation"})
+	}
+	return console.Detail{Summary: summary, Sections: sections}, nil
 }
 
 // spannerPlanSample is a sampled plan's page, drawn by the visualizer.
@@ -376,9 +522,146 @@ func (p spannerProvider) spannerPlanSample(ctx context.Context, dbName, fp, id s
 	}, nil
 }
 
-// spannerLockInsights is the Lock insights section: still not local.
-func spannerLockInsights() console.Section {
-	return spannerNotLocal("lock-insights", "Lock insights", "lock insights chart the time transactions waited on locks "+
-		"(SPANNER_SYS.LOCK_STATS_*), and the Spanner emulator never makes a transaction wait: it runs one read-write transaction "+
-		"at a time and aborts the others, so the lock statistics tables answer with their columns and no rows.")
+// spannerLockInsights is an instance's Lock insights section (all its
+// databases, the Databases list choosing one), or, with fixed set, a
+// database's.
+func (p spannerProvider) spannerLockInsights(ctx context.Context, project, instanceID string, dbIDs []string, fixed string) console.Section {
+	rng := spannerRangeOf(ctx)
+	sec := console.Section{ID: "lock-insights", Label: "Lock insights", SeriesTitle: "Total lock wait",
+		Pickers: spannerInsightsPickers(ctx, dbIDs, fixed == ""),
+		Note: "SPANNER_SYS.LOCK_STATS_TOP_" + rng.Grain + " and LOCK_STATS_TOTAL_" + rng.Grain + " over the last " + rng.Label +
+			": the time read-write transactions waited for each other's locks, by the row key range where they conflicted."}
+	chosen := spannerChosenDatabases(ctx, dbIDs)
+	if fixed != "" {
+		chosen = []string{fixed}
+	}
+	instName := fmt.Sprintf("projects/%s/instances/%s", project, instanceID)
+	reps, err := p.spannerReports(ctx, instName, chosen)
+	if err != nil {
+		sec.Listing = console.Listing{TableTitle: "Lock Insights", Unavailable: "cannot read the lock statistics: " + err.Error()}
+		return sec
+	}
+	now := time.Now().UTC()
+	points := spannerPoints(rng, now)
+	since := now.Add(-rng.Span)
+	perMin := rng.Step.Minutes()
+	// Total lock wait: "lock wait time for each database in the
+	// instance", in lock wait seconds per minute
+	for _, rep := range reps {
+		v := map[time.Time]float64{}
+		for _, row := range rep.r.LockTotal[rng.Grain] {
+			v[row.IntervalEnd.UTC()] = row.WaitSeconds / perMin
+		}
+		sec.Series = append(sec.Series, spannerSeries(rep.id, "lock wait seconds per minute", points, v))
+	}
+	type keyAgg struct {
+		db, key string
+		wait    float64
+		by      map[time.Time]float64
+	}
+	by := map[string]*keyAgg{}
+	total := 0.0
+	for _, rep := range reps {
+		for _, row := range rep.r.LockTop[rng.Grain] {
+			if !row.IntervalEnd.After(since) {
+				continue
+			}
+			k := by[rep.id+"\x00"+row.Key]
+			if k == nil {
+				k = &keyAgg{db: rep.id, key: row.Key, by: map[time.Time]float64{}}
+				by[rep.id+"\x00"+row.Key] = k
+			}
+			k.wait += row.WaitSeconds
+			k.by[row.IntervalEnd.UTC()] += row.WaitSeconds / perMin
+		}
+		for _, row := range rep.r.LockTotal[rng.Grain] {
+			if row.IntervalEnd.After(since) {
+				total += row.WaitSeconds
+			}
+		}
+	}
+	keys := make([]*keyAgg, 0, len(by))
+	for _, k := range by {
+		keys = append(keys, k)
+	}
+	// "the default sort column, with the highest wait at the top"
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].wait != keys[j].wait {
+			return keys[i].wait > keys[j].wait
+		}
+		return keys[i].db+keys[i].key < keys[j].db+keys[j].key
+	})
+	if len(keys) > 100 {
+		keys = keys[:100]
+	}
+	// Lock wait per row range, once a database is chosen
+	if len(chosen) == 1 {
+		for i, k := range keys {
+			if i == 5 {
+				break
+			}
+			sec.Series = append(sec.Series, spannerSeries("Lock wait per row range: "+k.key, "lock wait seconds per minute", points, k.by))
+		}
+	}
+	cols := []string{"Lock wait (seconds)", "Lock wait (%)"}
+	if len(chosen) > 1 {
+		cols = append([]string{"Database"}, cols...)
+	}
+	l := console.Listing{TableTitle: "Lock Insights", NameColumn: "Row range start key", Noun: "row ranges", RowsOpenable: true, Columns: cols}
+	for _, k := range keys {
+		pct := 0.0
+		if total > 0 {
+			pct = k.wait / total * 100
+		}
+		l.Items = append(l.Items, console.Resource{Name: k.key, Opens: []string{instanceID, k.db, spannerInsightsLocks, hex.EncodeToString([]byte(k.key))},
+			Fields: map[string]string{"Database": k.db, "Lock wait (seconds)": fmt.Sprintf("%.3f", k.wait), "Lock wait (%)": fmt.Sprintf("%.2f", pct)}})
+	}
+	l.Total = len(l.Items)
+	if len(l.Items) == 0 {
+		l.Prompt = "No lock waits in the last " + rng.Label + ": a read-write transaction that waits for another's lock on the same cells appears here once its interval has ended."
+	}
+	sec.Listing = l
+	return sec
+}
+
+// spannerLockDetails is a row range's Sample lock requests.
+func (p spannerProvider) spannerLockDetails(ctx context.Context, project, instanceID, dbID, hexKey string) (console.Detail, error) {
+	b, err := hex.DecodeString(hexKey)
+	if err != nil {
+		return console.Detail{Unavailable: "no such row range"}, nil
+	}
+	key := string(b)
+	r, err := p.spannerReport(ctx, fmt.Sprintf("projects/%s/instances/%s/databases/%s", project, instanceID, dbID))
+	if err != nil {
+		return console.Detail{Unavailable: "cannot read the lock statistics: " + err.Error()}, nil
+	}
+	rng := spannerRangeOf(ctx)
+	since := time.Now().UTC().Add(-rng.Span)
+	samples := console.Listing{TableTitle: "Sample lock requests", NameColumn: "Sample column name", Noun: "lock requests", Columns: []string{"Lock mode", "Transaction tag"}}
+	seen := map[string]bool{}
+	wait := 0.0
+	for _, row := range r.LockTop[rng.Grain] {
+		if row.Key != key || !row.IntervalEnd.After(since) {
+			continue
+		}
+		wait += row.WaitSeconds
+		for _, s := range row.Samples {
+			id := s.Column + "\x00" + s.Mode + "\x00" + s.Tag
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			samples.Items = append(samples.Items, console.Resource{Name: s.Column, Fields: map[string]string{"Lock mode": s.Mode, "Transaction tag": orDash(s.Tag)}})
+		}
+	}
+	samples.Total = len(samples.Items)
+	if samples.Total == 0 {
+		samples.Prompt = "No lock requests sampled for this row range in the last " + rng.Label + "."
+	}
+	return console.Detail{
+		Summary: []console.Property{{Label: "Database", Value: dbID}, {Label: "Row range start key", Value: key},
+			{Label: "Lock wait (seconds)", Value: fmt.Sprintf("%.3f", wait)}},
+		Sections: []console.Section{{ID: "sample-lock-requests", Label: "Sample lock requests", Listing: samples, Pickers: spannerInsightsPickers(ctx, nil, false),
+			Note: "Requests sampled from the conflicts on this row range, the waiting transaction's and the holding one's: each column, the lock mode it was requested in, and its transaction's tag."}},
+	}, nil
 }

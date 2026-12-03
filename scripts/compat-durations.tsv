@@ -885,7 +885,7 @@ emulators	b	TestSpannerExplorerSearchByKeyboardAndAudits	21
 emulators	b	TestSpannerExplorerKeysPostgreSQLThroughTheAdminClient	17
 emulators	b	TestSpannerInfoPanelLabelsAndUpgradeThroughThePage	12
 emulators	b	TestSpannerProtoColumnsThroughTheDataTab	13
-emulators	b	TestSpannerQueryInsights2388	75
+emulators	b	TestSpannerQueryInsights2388	110
 emulators	b	TestSpannerQueryPlanView	2
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	4
 emulators	b	TestSpannerStudioGraphInNamedSchema	2
@@ -1104,7 +1104,7 @@ emulators	c	TestGcloudSpannerIAM	2
 emulators	c	TestGcloudSpannerInstances	4
 emulators	c	TestGcloudSpannerOptimizerOptions2369	45
 emulators	c	TestHarnessGuards	15
-emulators	c	TestGcloudSpannerQueryStatistics2388	80
+emulators	c	TestGcloudSpannerQueryStatistics2388	85
 emulators	c	TestHostEndpointSurvivesABackendRestart	4
 emulators	c	TestIAMDeletedServiceAccountInConnectionPolicies	2
 emulators	c	TestIAMDeletedServiceAccountInEmulatorFrontsPolicies	3
@@ -1140,7 +1140,7 @@ emulators	c	TestSpannerQueryPlansForEveryShape	5
 emulators	c	TestSpannerQueryPlansOfNamedSchemas	4
 emulators	c	TestSpannerStateDoesNotSurviveARestart	4
 emulators	c	TestSpannerPlacementsInformationSchema	1
-emulators	c	TestSpannerQueryStatistics2388	75
+emulators	c	TestSpannerQueryStatistics2388	80
 emulators	c	TestTerraformBigQueryAccess	13
 emulators	c	TestTerraformBigQueryAnalyticsHub	12
 emulators	c	TestTerraformBigQueryDataTransferConfig	13

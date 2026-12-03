@@ -194,6 +194,10 @@ type queryAcc struct {
 	// Scanned is measured on the sampled executions, ScannedN of them.
 	Scanned  float64 `json:"scanned,omitempty"`
 	ScannedN int64   `json:"scannedN,omitempty"`
+	// PlanTime is the time the sampled executions' plans took to build,
+	// PlanN of them (round 2).
+	PlanTime float64 `json:"planTime,omitempty"`
+	PlanN    int64   `json:"planN,omitempty"`
 
 	LatDist  *expDist `json:"latDist"`
 	CPUDist  *expDist `json:"cpuDist"`
@@ -219,6 +223,7 @@ type readAcc struct {
 	Bytes      float64 `json:"bytes"`
 	CPU        float64 `json:"cpu"`
 	ClientWait float64 `json:"clientWait"`
+	LockWait   float64 `json:"lockWait,omitempty"`
 	RW         int64   `json:"rw,omitempty"`
 }
 
@@ -263,6 +268,9 @@ type statsInterval struct {
 	RTotal  *readAcc             `json:"rTotal,omitempty"`
 	Txns    map[string]*txnAcc   `json:"txns,omitempty"`
 	TTotal  *txnAcc              `json:"tTotal,omitempty"`
+	// Locks are the lock waits by row key range (sysstatslocks2388.go).
+	Locks  map[string]*lockAcc `json:"locks,omitempty"`
+	LTotal *lockAcc            `json:"lTotal,omitempty"`
 }
 
 // planSample is a query execution whose plan the front sampled, for Query
@@ -284,7 +292,8 @@ type planSample struct {
 const samplesKept = 60
 
 // sampledPlanInterval is how often the front samples a query's plan: at
-// most once in each minute. UNVERIFIED, as samplesKept.
+// most once in each minute. UNVERIFIED (docs re-read 2026-12-02), as
+// samplesKept.
 const sampledPlanInterval = time.Minute
 
 // dbStats is a database's statistics: its intervals by length (the index
@@ -371,6 +380,8 @@ type queryExec struct {
 	rows, bytes   int64
 	scanned       int64
 	scannedKnown  bool
+	planTime      time.Duration
+	planKnown     bool
 	written       int64
 	rw            bool
 	failed        bool
@@ -397,7 +408,7 @@ func (st *sysStats) interval(database string, g int, at time.Time) *statsInterva
 	end := intervalEnd(at, statsGrains[g].length)
 	iv := d.Grains[g][end]
 	if iv == nil {
-		iv = &statsInterval{Queries: map[string]*queryAcc{}, Reads: map[string]*readAcc{}, Txns: map[string]*txnAcc{}}
+		iv = &statsInterval{Queries: map[string]*queryAcc{}, Reads: map[string]*readAcc{}, Txns: map[string]*txnAcc{}, Locks: map[string]*lockAcc{}}
 		d.Grains[g][end] = iv
 	}
 	return iv
@@ -505,6 +516,10 @@ func (q *queryAcc) add(e queryExec) {
 			q.TimedOut++
 		}
 	}
+	if e.planKnown {
+		q.PlanTime += e.planTime.Seconds()
+		q.PlanN++
+	}
 	if e.scannedKnown {
 		q.Scanned += float64(e.scanned)
 		q.ScannedN++
@@ -545,6 +560,7 @@ type readExec struct {
 	partitioned bool
 	at          time.Time
 	cpu, wait   time.Duration
+	lockWait    time.Duration
 	rows, bytes int64
 	rw          bool
 }
@@ -586,6 +602,7 @@ func (r *readAcc) add(e readExec) {
 	r.Bytes += float64(e.bytes)
 	r.CPU += e.cpu.Seconds()
 	r.ClientWait += e.wait.Seconds()
+	r.LockWait += e.lockWait.Seconds()
 	if e.rw {
 		r.RW++
 	}
@@ -610,8 +627,8 @@ type txnAttempt struct {
 
 // txnFingerprint is FPRINT: the tag's hash, else "the hash calculated
 // based on the operations involved in the transaction": its read and
-// written columns and deleted tables. UNVERIFIED (docs re-read
-// 2026-12-02): the operations Google hashes.
+// written columns and deleted tables. UNVERIFIED (docs re-read 2026-12-02):
+// the operations Google hashes.
 func (a *txnAttempt) fingerprint() int64 {
 	if a.tag != "" {
 		return fingerprint(a.tag)

@@ -3,14 +3,22 @@
 package browser
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"cloud.google.com/go/spanner"
 	"github.com/chromedp/chromedp"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
 
 // TestSpannerQueryInsights2388 (#2388), in the emulators shard: a
@@ -22,8 +30,14 @@ import (
 // CPU (%), execution count and averages; its row opens the Query Details
 // page (Avg. CPU, Avg. Latency, Avg. rows returned and scanned, Avg.
 // bytes, the Query plan samples and the graphs), and a sample opens the
-// sampled plan in the query plan visualizer. Lock insights says why it
-// is not local.
+// sampled plan in the query plan visualizer.
+//
+// Round 2: the instance's Query insights, with its Databases list (All
+// databases, or one) and Time range; a query no index serves has the
+// Recommendation "Index recommendation", and its Query Details page the
+// index advisor's CREATE INDEX; Lock insights draws Total lock wait over
+// the Lock Insights table (Row range start key, Lock wait (seconds), Lock
+// wait (%)) with the same pickers.
 func TestSpannerQueryInsights2388(t *testing.T) {
 	needService(t, "spanner")
 	project := uniqueProject(t)
@@ -51,10 +65,63 @@ func TestSpannerQueryInsights2388(t *testing.T) {
 			t.Fatalf("%s through Spanner Studio = %d: %s", sql, code, out)
 		}
 	}
-	studio("INSERT INTO Singers (SingerId, FirstName) VALUES (1, 'Marc'), (2, 'Catalina'), (3, 'Alice')")
+	mk2, _ := json.Marshal(map[string]any{"Path": []string{inst}, "Action": "createdatabase", "Values": map[string]string{"database": "qidb2",
+		"ddl": "CREATE TABLE Items (Id INT64 NOT NULL) PRIMARY KEY (Id);"}})
+	if code, out := consoleDo(t, http.MethodPost, "/api/actions/spanner"+q, string(mk2)); code != http.StatusOK {
+		t.Fatalf("Create database qidb2 through the console API = %d: %s", code, out)
+	}
+	studio("INSERT INTO Singers (SingerId, FirstName) VALUES (1, 'Marc'), (2, 'Catalina'), (3, 'Alice'), (4, 'Lea'), (5, 'David'), " +
+		"(6, 'Ana'), (7, 'Ben'), (8, 'Cy'), (9, 'Di'), (10, 'Ed'), (11, 'Flo'), (12, 'Gus')")
 	const query = "SELECT FirstName FROM Singers WHERE SingerId > 1"
 	for i := 0; i < 3; i++ {
 		studio(query)
+	}
+	// a query no key or index serves: the index advisor's
+	const unindexed = "SELECT SingerId FROM Singers WHERE FirstName = 'Marc'"
+	studio(unindexed)
+	// a lock wait: with the official client, a younger read-write
+	// transaction waits for an older one's lock on Singers' row 2
+	addr := strings.TrimSpace(os.Getenv(envSpanner))
+	if addr == "" {
+		t.Fatalf("%s is not set: the lock wait is made with the official client", envSpanner)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := localclient.Spanner(ctx, "projects/"+project+"/instances/"+inst+"/databases/qidb", option.WithEndpoint(addr), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	if err != nil {
+		t.Fatalf("localclient.Spanner: %v", err)
+	}
+	defer c.Close()
+	held, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		first := true
+		_, err := c.ReadWriteTransactionWithOptions(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+			if _, err := tx.Update(ctx, spanner.Statement{SQL: "UPDATE Singers SET FirstName = 'Held' WHERE SingerId = 2"}); err != nil {
+				return err
+			}
+			if first {
+				first = false
+				close(held)
+			}
+			time.Sleep(1500 * time.Millisecond)
+			return nil
+		}, spanner.TransactionOptions{TransactionTag: "browser-holder"})
+		done <- err
+	}()
+	select {
+	case <-held:
+	case err := <-done:
+		t.Fatalf("the holding transaction: %v", err)
+	}
+	if _, err := c.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		_, err := tx.Update(ctx, spanner.Statement{SQL: "UPDATE Singers SET FirstName = 'Waited' WHERE SingerId = 2"})
+		return err
+	}); err != nil {
+		t.Fatalf("the waiting transaction: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the holding transaction: %v", err)
 	}
 	// the minute's statistics are readable once it has ended
 	time.Sleep(time.Until(time.Now().UTC().Truncate(time.Minute).Add(time.Minute + time.Second)))
@@ -86,9 +153,68 @@ func TestSpannerQueryInsights2388(t *testing.T) {
 	p.eval(`(() => { const a = [...document.querySelectorAll("#view tr a")].find((x) => x.textContent.includes("UTC")); if (a) a.click(); return !!a; })()`, nil)
 	p.waitFor(`document.querySelector("#spanner-plan-graph") !== null && document.querySelector("#spanner-plan-graph").textContent.includes("Distributed union")`)
 
-	// Lock insights is not local, and says why
-	p.navigate("/spanner/" + inst + "/qidb" + q)
+	// the recommendation on the query's Query Details page
+	p.navigate("/spanner/" + inst + "/qidb" + q + "&tab=query-insights")
+	p.waitFor(fmt.Sprintf(`(document.querySelector("#view") || {}).textContent?.includes(%q)`, unindexed))
+	var rec bool
+	p.eval(fmt.Sprintf(`(() => { const row = [...document.querySelectorAll("#view tr")].find((r) => r.textContent.includes(%q));
+		return !!row && row.textContent.includes("Index recommendation"); })()`, unindexed), &rec)
+	if !rec {
+		t.Error("the unindexed query's row has no Index recommendation")
+	}
+	p.eval(fmt.Sprintf(`(() => { const row = [...document.querySelectorAll("#view tr")].find((r) => r.textContent.includes(%q));
+		const a = row && row.querySelector("a"); if (a) a.click(); return !!a; })()`, unindexed), nil)
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("CREATE INDEX IDX_Singers_FirstName ON Singers(FirstName)")`)
+
+	// the instance's Query insights: All databases, then one
+	p.navigate("/spanner/" + inst + q)
+	p.waitFor(`document.querySelector("#view .side-nav #tab-query-insights") !== null`)
+	p.run(chromedp.Click(chromedp.CSS(`#tab-query-insights`)))
+	p.waitFor(fmt.Sprintf(`(document.querySelector("#view") || {}).textContent?.includes(%q)`, query))
+	p.eval(`document.querySelector("#view").textContent`, &text)
+	for _, want := range []string{"Databases", "All databases", "Time range", "Recommendation", "Database", "qidb"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the instance's Query insights has no %q", want)
+		}
+	}
+	var ranges string
+	p.eval(`[...document.querySelectorAll("#section-pick-query-insights-range option")].map((o) => o.textContent).join("|")`, &ranges)
+	if ranges != "1 hour|6 hours|1 day|7 days|30 days" {
+		t.Errorf("Time range options %q", ranges)
+	}
+	pick := func(sel, value string) {
+		t.Helper()
+		p.eval(fmt.Sprintf(`(() => { const s = document.querySelector(%q); s.value = %q; s.dispatchEvent(new Event("change")); return true; })()`, sel, value), nil)
+	}
+	pick("#section-pick-query-insights-database", "qidb2")
+	p.waitFor(fmt.Sprintf(`(() => { const v = (document.querySelector("#view") || {}).textContent || ""; return v.includes("No queries") && !v.includes(%q); })()`, query))
+	pick("#section-pick-query-insights-database", "qidb")
+	p.waitFor(fmt.Sprintf(`(document.querySelector("#view") || {}).textContent?.includes(%q)`, query))
+	pick("#section-pick-query-insights-range", "1d")
+	p.waitFor(`location.search.includes("spick.range=1d") && (document.querySelector("#view") || {}).textContent?.includes("QUERY_STATS_TOP_10MINUTE")`)
+
+	// Lock insights: the graph and the table, with the same pickers
+	p.navigate("/spanner/" + inst + q)
 	p.waitFor(`document.querySelector("#view .side-nav #tab-lock-insights") !== null`)
 	p.run(chromedp.Click(chromedp.CSS(`#tab-lock-insights`)))
-	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("never makes a transaction wait")`)
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("Singers(")`)
+	p.eval(`document.querySelector("#view").textContent`, &text)
+	for _, want := range []string{"Total lock wait", "Lock Insights", "Row range start key", "Lock wait (seconds)", "Lock wait (%)", "All databases", "Time range", "qidb"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Lock insights has no %q", want)
+		}
+	}
+	if strings.Contains(text, "Not available locally") {
+		t.Error("Lock insights says it is not available locally")
+	}
+	// the row range's Sample lock requests
+	p.eval(`(() => { const row = [...document.querySelectorAll("#view tr")].find((r) => r.textContent.includes("Singers("));
+		const a = row && row.querySelector("a"); if (a) a.click(); return !!a; })()`, nil)
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("Sample lock requests") && document.querySelector("#view").textContent.includes("browser-holder")`)
+	p.eval(`document.querySelector("#view").textContent`, &text)
+	for _, want := range []string{"Sample column name", "Lock mode", "Singers.FirstName"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Sample lock requests has no %q", want)
+		}
+	}
 }

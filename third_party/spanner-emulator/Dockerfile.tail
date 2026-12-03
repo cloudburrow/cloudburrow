@@ -29,13 +29,16 @@ RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache
        done > /out/licenses.txt \
     && gzip /out/licenses.txt
 
-# The patches' regression tests (patches/cloud-spanner-emulator/0003), in the
-# same Bazel output base, so only the test binary is compiled.
+# The patches' regression tests (patches/cloud-spanner-emulator/0003 and
+# 0008's lock manager tests), in the same Bazel output base, so only the
+# test binaries are compiled.
 FROM build AS patch-tests
 ARG BAZEL_JOBS=4
 RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache/bazel \
     bazel test -c opt --jobs=${BAZEL_JOBS} --test_output=all \
-      --test_filter='*Gql*:*DescribeAccess*' //backend/query:query_engine_test
+      --test_filter='*Gql*:*DescribeAccess*' //backend/query:query_engine_test \
+    && bazel test -c opt --jobs=${BAZEL_JOBS} --test_output=errors \
+      //backend/locking:manager_test
 
 FROM scratch AS binaries
 COPY --from=build /out/ /
