@@ -2,7 +2,7 @@ package managedkafka
 
 // The front is the clusters' client listener, as Google documents it
 // (docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka,
-// read 2026-12-01): "All connections must use TLS ... use
+// read 2026-12-02): "All connections must use TLS ... use
 // security.protocol=SASL_SSL", with SASL OAUTHBEARER ("recommended",
 // Google's GcpLoginCallbackHandler) or PLAIN ("the username is the
 // principal's email ... the password is the access token"), and the
@@ -71,7 +71,7 @@ type KeyAuthorizer func(ctx context.Context, cluster string, keyJSON []byte) (em
 // MaxSession is how long a session lasts before the client must
 // re-authenticate: Google's brokers "require clients to re-authenticate
 // every 30 minutes, enforced by the connections.max.reauth.ms broker
-// property" (troubleshooting/troubleshoot-clusters, read 2026-12-01).
+// property" (troubleshooting/troubleshoot-clusters, read 2026-12-02).
 const MaxSession = 30 * time.Minute
 
 // FrontOptions configure the front.

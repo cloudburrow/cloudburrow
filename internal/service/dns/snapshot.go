@@ -14,6 +14,8 @@ import (
 type snapshot struct {
 	zones  []*zoneView
 	public []*zoneView
+	// unbound are the unbound automated records' views (automated.go).
+	unbound []*zoneView
 	// policyByNet is the server policy bound to each network.
 	policyByNet map[string]*policyView
 	// rpByNet and rpByCluster are the response policy bound to each
@@ -217,7 +219,14 @@ func (s *Server) withGeneratedLocked(sn *snapshot, now time.Time, auto []AutoRec
 			out.public = append(out.public, out.zones[i])
 		}
 	}
-	out.zones = append(out.zones, autoViews(auto)...)
+	zs, unbound := autoViews(auto)
+	for _, z := range zs {
+		out.zones = append(out.zones, z)
+		if z.public {
+			out.public = append(out.public, z)
+		}
+	}
+	out.unbound = unbound
 	return &out
 }
 
@@ -280,6 +289,13 @@ func (s *Server) ForwardPlan(networks map[string]bool, cluster string) (names []
 				continue
 			}
 			set[n] = true
+		}
+	}
+	// The unbound automated records answer the instance's own cluster's
+	// pods (networks nil).
+	if networks == nil {
+		for _, z := range sn.unbound {
+			set[z.apex] = true
 		}
 	}
 	for n, rp := range sn.rpByNet {

@@ -269,6 +269,14 @@ func (s *Server) usedInSubnetLocked(sub string) map[string]string {
 	s.gkeReservedInLocked(sub, used)
 	// Private Service Connect interfaces' addresses (#2257).
 	s.attachmentEndpointsInLocked(sub, used)
+	// Other services' endpoints (Options.ReservedAddresses).
+	if s.opts.ReservedAddresses != nil {
+		for ip, by := range s.opts.ReservedAddresses(sub) {
+			if used[ip] == "" {
+				used[ip] = by
+			}
+		}
+	}
 	return used
 }
 

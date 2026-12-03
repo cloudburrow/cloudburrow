@@ -46,6 +46,13 @@ import (
 const (
 	pgCloudSQLInstance = "driver.cloudSqlInstance"
 	pgSocketFactory    = "driver.socketFactory"
+	// pgAdminServicePath is the socket factory's Cloud SQL Admin API
+	// service path (ConnectionConfig's cloudSqlAdminServicePath; "" by
+	// default, its methods' paths starting sql/v1beta4/).
+	pgAdminServicePath = "driver.cloudSqlAdminServicePath"
+	// relayConnectPrefix starts the path the workers' socket factory asks
+	// the Admin API at: then PROJECT/LOCATION/CONNECT_CLUSTER/.
+	relayConnectPrefix = "cloudburrow/connect/"
 	// SocketFactoryClass is Google's Cloud SQL socket factory for
 	// PostgreSQL's driver.
 	SocketFactoryClass = "com.google.cloud.sql.postgres.SocketFactory"
@@ -111,6 +118,16 @@ func (s *Server) postgresWorkerConfigs(connectCluster string, out map[string]str
 		}
 		if out["database.hostname"] == "" {
 			out["database.hostname"] = "localhost"
+		}
+		// The socket factory's Admin API path names the Connect cluster
+		// (cloudSqlAdminServicePath), which the relay takes off and turns
+		// into its networks (apirelay.go): connect.get answers a PRIVATE
+		// address a worker reaches only on the instance's own network
+		// (#2358 round 5).
+		if m := connectClusterRE.FindStringSubmatch(connectCluster); m != nil && out[pgAdminServicePath] == "" {
+			// The Java client's method paths start sql/v1beta4/ after its
+			// service path ("" by default).
+			out[pgAdminServicePath] = relayConnectPrefix + m[1] + "/" + m[2] + "/" + m[3] + "/"
 		}
 		return
 	}

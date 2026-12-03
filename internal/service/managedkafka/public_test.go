@@ -29,6 +29,20 @@ func TestCheckPublicRanges(t *testing.T) {
 		{[]string{"2001:db8::/48"}, false},            // IPv6
 		{[]string{"8.8.8.1/24"}, false},               // host bits
 		{[]string{"8.8.0.0/16", "8.8.8.0/24"}, false}, // overlap
+		// Google's VPC table of private ranges, but RFC 5737's.
+		{[]string{"192.0.2.0/24"}, true},
+		{[]string{"172.16.0.0/16"}, false},
+		{[]string{"192.168.4.0/24"}, false},
+		{[]string{"100.64.0.0/16"}, false},
+		{[]string{"192.0.0.0/24"}, false},
+		{[]string{"192.88.99.0/24"}, false},
+		{[]string{"198.18.0.0/16"}, false},
+		{[]string{"240.0.0.0/16"}, false},
+		{[]string{"224.0.0.0/16"}, false},
+		{[]string{"169.254.0.0/16"}, false},
+		{[]string{"127.0.0.0/16"}, false},
+		{[]string{"0.0.0.0/16"}, false},
+		{[]string{"255.255.255.255/32"}, false},
 	} {
 		if err := checkPublicRanges(tc.ranges); (err == nil) != tc.ok {
 			t.Errorf("%v: %v", tc.ranges, err)
@@ -65,6 +79,17 @@ func TestFrontAdmits(t *testing.T) {
 	s.mu.Unlock()
 	if !f.admits(c.GetName(), addr("8.8.8.8")) || f.admits(c.GetName(), addr("9.9.9.9")) {
 		t.Error("a public cluster's ranges")
+	}
+}
+
+func TestDiscoveryRecords(t *testing.T) {
+	t.Parallel()
+	d := "c.us-central1.managedkafka.p.cloud.goog"
+	for _, tc := range []struct{ brokers, want int }{{3, 1}, {29, 1}, {30, 2}, {59, 2}, {60, 3}} {
+		got := DiscoveryRecords(Spec{Domain: d, Brokers: tc.brokers})
+		if len(got) != tc.want || got[0] != "discovery-1."+d {
+			t.Errorf("%d brokers: %v", tc.brokers, got)
+		}
 	}
 }
 

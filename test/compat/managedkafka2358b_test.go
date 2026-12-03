@@ -90,10 +90,10 @@ func mkProduce(ctx context.Context, cl *kgo.Client, topic, value string) error {
 //     lists the topics with Apache Kafka's own CLI.
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafka/CreateAcl, google.cloud.managedkafka.v1.ManagedKafka/GetAcl, google.cloud.managedkafka.v1.ManagedKafka/ListAcls, google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl, google.cloud.managedkafka.v1.ManagedKafka/DeleteAcl, google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry, google.cloud.managedkafka.v1.ManagedKafka/RemoveAclEntry
-// unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateAcl ALREADY_EXISTS: an ACL whose pattern has entries (docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)
-// unverified: google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl ABORTED: a stale etag (docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)
+// unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateAcl ALREADY_EXISTS: an ACL whose pattern has entries (docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)
+// unverified: google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl ABORTED: a stale etag (docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry ALREADY_EXISTS: an entry the ACL has
-// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
+// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
 func TestManagedKafkaAclsAndAuth(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvManagedKafkaBrokers)
@@ -596,7 +596,7 @@ func TestManagedKafkaConnect(t *testing.T) {
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster INVALID_ARGUMENT: the wording of the 10% rule
-// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/update-cluster.
+// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/update-cluster.
 func TestManagedKafkaResize(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvManagedKafkaBrokers)

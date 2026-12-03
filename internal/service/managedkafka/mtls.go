@@ -2,7 +2,7 @@ package managedkafka
 
 // mTLS (#2358 round 3), as Google documents it
 // (docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka-mtls
-// and troubleshooting/troubleshoot-mTLS, read 2026-12-01):
+// and troubleshooting/troubleshoot-mTLS, read 2026-12-02):
 //
 //   - tls_config.trust_config.cas_configs names up to 10 Certificate
 //     Authority Service CA pools, "projects/{project}/locations/{location}/caPools/{caPool}",

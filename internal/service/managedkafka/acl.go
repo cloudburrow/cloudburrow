@@ -3,7 +3,7 @@ package managedkafka
 // Kafka ACLs (#2358 round 2), as Google serves them
 // (docs.cloud.google.com/managed-service-for-apache-kafka/docs/
 // access-control-kafka-acls and reference/rest/v1/
-// projects.locations.clusters.acls, read 2026-12-01).
+// projects.locations.clusters.acls, read 2026-12-02).
 //
 // The ACLs are the brokers' own: StandardAuthorizer keeps them in the
 // cluster's KRaft metadata and enforces them on every client, as Google's
@@ -57,7 +57,7 @@ var aclKinds = []struct {
 }
 
 // parseAclID is the pattern an acl ID names.
-// UNVERIFIED wording. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/reference/rest/v1/projects.locations.clusters.acls.
+// UNVERIFIED wording. Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/reference/rest/v1/projects.locations.clusters.acls.
 func parseAclID(id string) (pattern, error) {
 	if id == "cluster" {
 		return pattern{kmsg.ACLResourceTypeCluster, "kafka-cluster", kmsg.ACLResourcePatternTypeLiteral}, nil
@@ -161,7 +161,7 @@ func (b binding) key() string {
 
 // checkEntry reads an AclEntry: values case insensitive, the principal
 // "User:" and a Google account (or "User:*"), the host "*".
-// UNVERIFIED wording. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/access-control-kafka-acls.
+// UNVERIFIED wording. Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/access-control-kafka-acls.
 func checkEntry(e *mkpb.AclEntry, i int) (binding, error) {
 	if e == nil {
 		return binding{}, apierror.InvalidArgument("acl_entries[%d] is required", i)
@@ -414,9 +414,9 @@ func (s *Server) GetAcl(ctx context.Context, req *mkpb.GetAclRequest) (*mkpb.Acl
 }
 
 // CreateAcl creates the ACL of a resource pattern that has none.
-// UNVERIFIED (re-read 2026-12-01): the code for a pattern that already has bindings (Google
+// UNVERIFIED (re-read 2026-12-02): the code for a pattern that already has bindings (Google
 // documents none; ALREADY_EXISTS as for every resource). Docs re-read
-// 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/create-kafka-acls.
+// 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/create-kafka-acls.
 func (s *Server) CreateAcl(ctx context.Context, req *mkpb.CreateAclRequest) (*mkpb.Acl, error) {
 	p, err := parseAclID(req.GetAclId())
 	if err != nil {
@@ -448,7 +448,7 @@ func (s *Server) CreateAcl(ctx context.Context, req *mkpb.CreateAclRequest) (*mk
 // are required to put that etag in the request"); acl_entries must not be
 // empty ("to remove all acl entries for an acl, use DeleteAcl").
 // UNVERIFIED: ABORTED for a stale etag (AIP-154; Google documents no
-// code). Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
+// code). Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
 func (s *Server) UpdateAcl(ctx context.Context, req *mkpb.UpdateAclRequest) (*mkpb.Acl, error) {
 	in := req.GetAcl()
 	cluster, p, err := splitAcl(in.GetName())
@@ -543,7 +543,7 @@ func (s *Server) DeleteAcl(ctx context.Context, req *mkpb.DeleteAclRequest) (*em
 // AddAclEntry adds an entry to an ACL, creating the ACL if it does not
 // exist yet; it takes no etag.
 // UNVERIFIED: ALREADY_EXISTS for an entry the ACL has (Google documents no
-// code). Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
+// code). Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
 func (s *Server) AddAclEntry(ctx context.Context, req *mkpb.AddAclEntryRequest) (*mkpb.AddAclEntryResponse, error) {
 	cluster, p, err := splitAcl(req.GetAcl())
 	if err != nil {
@@ -580,7 +580,7 @@ func (s *Server) AddAclEntry(ctx context.Context, req *mkpb.AddAclEntryRequest) 
 // RemoveAclEntry removes an entry from an ACL, deleting the ACL with its
 // last entry ("acl_deleted").
 // UNVERIFIED: NOT_FOUND for an entry the ACL lacks (Google documents no
-// code). Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
+// code). Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
 func (s *Server) RemoveAclEntry(ctx context.Context, req *mkpb.RemoveAclEntryRequest) (*mkpb.RemoveAclEntryResponse, error) {
 	cluster, p, err := splitAcl(req.GetAcl())
 	if err != nil {

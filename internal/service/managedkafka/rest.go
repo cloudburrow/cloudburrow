@@ -244,7 +244,7 @@ func (o *operationsServer) DeleteOperation(_ context.Context, req *longrunningpb
 
 // CancelOperation is refused: a cluster's brokers are started or removed
 // as one step, which cannot be stopped part way. UNVERIFIED what Google
-// answers. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
+// answers. Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func (o *operationsServer) CancelOperation(_ context.Context, req *longrunningpb.CancelOperationRequest) (*emptypb.Empty, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()

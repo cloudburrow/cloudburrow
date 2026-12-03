@@ -2210,6 +2210,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		coord.Register(hostComp)
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }
+			// A cluster's endpoints in its subnets and their Cloud DNS
+			// records (#2358 round 5, managedkafkanet.go).
+			if computeSvc != nil {
+				computeSvc.useManagedKafka(managedKafkaSvc.kafkaNetwork(), hostComp.ClusterIP, managedKafkaExternal(cfg))
+			}
 		}
 		if alloyDBSvc != nil {
 			alloyDBSvc.host = func() *clusterHost { return hostComp }

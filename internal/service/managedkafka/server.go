@@ -11,7 +11,7 @@
 //
 // Clients reach a cluster as Google documents it
 // (docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka,
-// read 2026-12-01): at its bootstrap address,
+// read 2026-12-02): at its bootstrap address,
 // bootstrap.CLUSTER.REGION.managedkafka.PROJECT.cloud.goog:9092, over TLS
 // only, authenticated with SASL OAUTHBEARER (Google's
 // GcpLoginCallbackHandler token) or SASL PLAIN (a principal's email and an
@@ -64,7 +64,7 @@ const clusterUpdating = mkpb.Cluster_State(4)
 const Brokers = 3
 
 // Capacity limits, from CapacityConfig's documentation and "Create a
-// cluster" (read 2026-12-01): at least 3 vCPUs, at least 3 GiB, and
+// cluster" (read 2026-12-02): at least 3 vCPUs, at least 3 GiB, and
 // between 1 GiB and 8 GiB of memory per vCPU.
 const (
 	MinVCPUs        = 3
@@ -122,6 +122,17 @@ type Spec struct {
 	PublicRanges     []string `json:",omitempty"`
 	DiskGiB          int64    `json:",omitempty"`
 	EffectiveDiskGiB int64    `json:",omitempty"`
+	// SizedDisk says each broker's volume is a file system of
+	// EffectiveDiskGiB (#2358 round 5): every cluster created since. A
+	// cluster made before keeps its volumes as they were.
+	SizedDisk bool `json:",omitempty"`
+}
+
+// DiskGrower is a Provisioner that grows the brokers' volumes in place.
+type DiskGrower interface {
+	// GrowDisks grows each broker's volume to spec.EffectiveDiskGiB and
+	// restarts a broker that has stopped (one whose disk had filled).
+	GrowDisks(ctx context.Context, spec Spec) error
 }
 
 // Count is how many brokers the cluster runs.
@@ -165,6 +176,9 @@ type Options struct {
 	// Subnets checks a cluster's subnets exist (Compute Engine); nil
 	// checks their form only.
 	Subnets SubnetLookup
+	// SubnetRange answers a subnetwork's primary range (CIDR), for a
+	// Connect cluster's worker subnet; nil skips the check.
+	SubnetRange func(subnet string) (cidr string, ok bool)
 	// ConnectProvisioner runs Managed Kafka Connect's workers; nil answers
 	// CreateConnectCluster UNIMPLEMENTED.
 	ConnectProvisioner ConnectProvisioner
@@ -406,7 +420,7 @@ func racks(region string, n int) []string {
 }
 
 // checkCapacity applies Google's capacity rules.
-// UNVERIFIED wording: Google's errors are not published (docs re-read 2026-12-01:
+// UNVERIFIED wording: Google's errors are not published (docs re-read 2026-12-02:
 // https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster).
 func checkCapacity(c *mkpb.CapacityConfig) error {
 	if c == nil {
@@ -692,6 +706,7 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 		spec.DiskGiB = gib
 	}
 	spec.EffectiveDiskGiB = effectiveDisk(spec, 0)
+	spec.SizedDisk = true
 	dropOverlayFields(cl)
 
 	s.mu.Lock()
@@ -1114,10 +1129,19 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	name := r.C.GetName()
 	oldCount := r.Spec.Count()
 	rebalance := next.GetRebalanceConfig().GetMode() == mkpb.RebalanceConfig_AUTO_REBALANCE_ON_SCALE_UP
+	grow := nextSpec.EffectiveDiskGiB > r.Spec.EffectiveDiskGiB
 	return s.startOpLocked(m[0][:strings.Index(m[0], "/clusters/")], name, "update", func(ctx context.Context) (any, error) {
 		if resize && s.opts.Provisioner != nil {
 			if err := s.roll(ctx, name, nextSpec, oldCount, rebalance); err != nil {
 				return nil, err
+			}
+		}
+		// A larger disk is applied in place (configure-disk-size: "If your
+		// cluster runs out of disk space on a broker, you can increase
+		// the disk capacity ... to make the cluster operational").
+		if g, ok := s.opts.Provisioner.(DiskGrower); ok && grow && nextSpec.SizedDisk {
+			if err := g.GrowDisks(ctx, nextSpec); err != nil {
+				return nil, apierror.Internal(err, "grow the brokers' disks: %v", err)
 			}
 		}
 		if tlsChanged {
@@ -1403,7 +1427,7 @@ func (s *Server) pendingOpLocked(target string) *opRecord {
 }
 
 // busyLocked refuses a change to a cluster another operation is changing.
-// UNVERIFIED wording. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
+// UNVERIFIED wording. Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func (s *Server) busyLocked(name string) error {
 	if op, ok := s.busy[name]; ok {
 		return apierror.FailedPrecondition("Operation %s is in progress on %s; retry when it completes.", op, name)

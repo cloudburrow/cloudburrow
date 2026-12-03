@@ -801,7 +801,8 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQuery(AIForecast2293|GatedModels2295)$'
 # adds CMEK, mTLS and the BigQuery Sink, and runs three Connect workers.
 # Round 4 adds Debezium's PostgreSQL source on the instance's Cloud SQL
 # (a PostgreSQL server and the workers' 1.25 GB image) and public
-# clusters and the brokers' disk: six parts (scripts/compat-durations.tsv).
+# clusters and the brokers' disk. Round 5 adds a VM on a cluster's subnet
+# and the brokers' sized disks: seven parts (scripts/compat-durations.tsv).
 COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
@@ -1538,8 +1539,12 @@ compat_shard() {
       # listener (MANAGEDKAFKA_MTLS); COMPAT_RUN keeps their own suites out.
       # Round 4: Cloud SQL for PostgreSQL, its Admin API and connector, for
       # the Cloud SQL for PostgreSQL Source (Debezium).
-      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery,cloudsql
-      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR
+      # Round 5: Compute Engine (and its Cloud DNS) for a cluster's
+      # endpoints in its subnets, which a VM reaches by name
+      # (TestManagedKafkaFromVMs), and the Connect worker subnets'
+      # checks.
+      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery,cloudsql,compute
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR,COMPUTE,CLOUDDNS
       COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
       COMPAT_TIMEOUT=14m ;;
     bqforecast)

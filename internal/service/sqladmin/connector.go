@@ -685,6 +685,22 @@ func (s *Server) connectSettings(r *http.Request, project string, e Engine) (any
 	// ipv4Enabled, PRIVATE on a VPC network).
 	if spec, ok := s.specOfInstance(e.Instance()); ok && spec.Project == project {
 		out["ipAddresses"] = ipAddressesJSON(spec, host)
+		// A Managed Kafka Connect cluster's worker (#2358 round 5): its
+		// relay names the Connect cluster's networks. Google's workers
+		// "can reach any network destination that is accessible from the
+		// subnet's VPC network" (connect-cluster/create-connect-cluster,
+		// read 2026-12-02), and a private IP is reached from its own
+		// network: on it, the PRIVATE address is the one pods dial; on
+		// another, it stays the instance's private IP, which a worker
+		// cannot reach, so its connection times out, as on Google.
+		if nets, ok := connectNetworks(r); ok && fromPod(r) && spec.PrivateIP != "" {
+			for _, n := range nets {
+				if n == spec.privateNetwork() || n == spec.PrivateNetwork {
+					out["ipAddresses"] = privateAt(out["ipAddresses"].([]any), host)
+					break
+				}
+			}
+		}
 		if spec.pscEnabled() {
 			legacy, _ := pscNames(spec)
 			out["pscEnabled"] = true
@@ -822,4 +838,39 @@ func (s *Server) regionOf(instance string) string {
 		}
 	}
 	return Region
+}
+
+// ConnectNetworksHeader names, comma-separated, the VPC networks
+// (projects/P/global/networks/N) of the Managed Kafka Connect cluster whose
+// worker asks connect.get: its Google API relay sets it (#2358 round 5).
+const ConnectNetworksHeader = "X-Cloudburrow-Connect-Networks"
+
+// connectNetworks are r's ConnectNetworksHeader networks, and whether it
+// has the header.
+func connectNetworks(r *http.Request) ([]string, bool) {
+	v, ok := r.Header[http.CanonicalHeaderKey(ConnectNetworksHeader)]
+	if !ok {
+		return nil, false
+	}
+	var out []string
+	for _, x := range v {
+		for _, n := range strings.Split(x, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				out = append(out, n)
+			}
+		}
+	}
+	return out, true
+}
+
+// privateAt is ips with each PRIVATE address replaced by host.
+func privateAt(ips []any, host string) []any {
+	out := make([]any, 0, len(ips))
+	for _, x := range ips {
+		if m, ok := x.(map[string]any); ok && m["type"] == "PRIVATE" {
+			x = map[string]any{"type": "PRIVATE", "ipAddress": host}
+		}
+		out = append(out, x)
+	}
+	return out
 }

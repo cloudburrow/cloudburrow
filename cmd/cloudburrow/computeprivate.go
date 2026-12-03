@@ -82,6 +82,11 @@ func sqlEnginePort(version string) int {
 // deployed indexes' addresses (#2364).
 func (s *computeService) privateServices(network string) []compute.PrivateService {
 	out := s.vectorPrivateServices(network)
+	// Managed Service for Apache Kafka's endpoints in the network's
+	// subnets (#2358 round 5, managedkafkanet.go).
+	if s.kafkaEndpoints != nil {
+		out = append(out, s.kafkaEndpoints(network)...)
+	}
 	if s.sql == nil {
 		return out
 	}

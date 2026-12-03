@@ -6,7 +6,7 @@ package managedkafka
 // cannot read or write its log, which is what an unreadable key leaves
 // it). Kafka's clients retry it, so publishing and delivery resume once
 // the key can be used again. The code is UNVERIFIED: Google names no error
-// (docs re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/encryption).
+// (docs re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/encryption).
 
 import (
 	"time"
