@@ -36,6 +36,20 @@ type CloudSQLRelease struct {
 // imagetools inspect, 2026-12-03).
 const CloudSQLPostgres1614Image = "postgres:16.14-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777" // 16.14
 
+// The older releases of the current majors (#2432), so an instance of
+// each has a maintenance version to move to. Each is the official image's
+// earlier build, pinned by its index's digest, with its config's created
+// time as the release date (docker buildx imagetools inspect, 2026-12-03).
+// A MySQL instance's self-service maintenance keeps its minor version, so
+// MYSQL_8_4's is an earlier build of 8.4.11 itself: the index mysql:8.4.11
+// pointed at on 2026-09-12 (docker-library/repo-info's
+// repos/mysql/remote/8.4.11.md at 0f0c69aaf, MYSQL_VERSION=8.4.11-1.el9).
+const (
+	CloudSQLPostgres1710Image   = "postgres:17.10-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193" // 17.10, built 2026-07-07
+	CloudSQLPostgres184Image    = "postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15"  // 18.4, built 2026-07-07
+	CloudSQLMySQL8411PriorImage = "mysql:8.4.11@sha256:85b9bf2e29cf836ecb8c2a15a935d4ba0c606631dff1dd79531a11983c638f2a"          // 8.4.11, built 2026-09-12
+)
+
 // CloudSQLMaintenanceReleases are each served databaseVersion's
 // maintenance versions, oldest first.
 var CloudSQLMaintenanceReleases = map[string][]CloudSQLRelease{
@@ -50,12 +64,21 @@ var CloudSQLMaintenanceReleases = map[string][]CloudSQLRelease{
 		{"POSTGRES_16_14.R20260708.00_00", CloudSQLPostgres1614Image},
 		{"POSTGRES_16_15.R20260921.00_00", CloudSQLPostgres16Image},
 	},
-	"POSTGRES_17": {{"POSTGRES_17_11.R20260921.00_00", CloudSQLImage}},
-	"POSTGRES_18": {{"POSTGRES_18_6.R20260920.00_00", CloudSQLPostgres18Image}},
-	"MYSQL_5_6":   {{"MYSQL_5_6_51.R20211221.00_00", CloudSQLMySQL56Image}},
-	"MYSQL_5_7":   {{"MYSQL_5_7_44.R20231212.00_00", CloudSQLMySQL57Image}},
-	"MYSQL_8_0":   {{"MYSQL_8_0_46.R20260504.00_00", CloudSQLMySQL80Image}},
-	"MYSQL_8_4":   {{"MYSQL_8_4_11.R20260921.00_00", CloudSQLMySQLImage}},
+	"POSTGRES_17": {
+		{"POSTGRES_17_10.R20260707.00_00", CloudSQLPostgres1710Image},
+		{"POSTGRES_17_11.R20260921.00_00", CloudSQLImage},
+	},
+	"POSTGRES_18": {
+		{"POSTGRES_18_4.R20260707.00_00", CloudSQLPostgres184Image},
+		{"POSTGRES_18_6.R20260920.00_00", CloudSQLPostgres18Image},
+	},
+	"MYSQL_5_6": {{"MYSQL_5_6_51.R20211221.00_00", CloudSQLMySQL56Image}},
+	"MYSQL_5_7": {{"MYSQL_5_7_44.R20231212.00_00", CloudSQLMySQL57Image}},
+	"MYSQL_8_0": {{"MYSQL_8_0_46.R20260504.00_00", CloudSQLMySQL80Image}},
+	"MYSQL_8_4": {
+		{"MYSQL_8_4_11.R20260912.00_00", CloudSQLMySQL8411PriorImage},
+		{"MYSQL_8_4_11.R20260921.00_00", CloudSQLMySQLImage},
+	},
 }
 
 // CloudSQLMaintenanceImage is the image of version's maintenance version
