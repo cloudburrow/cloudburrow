@@ -206,6 +206,7 @@ neither list.
 | `CLOUDBURROW_TEST_STEP_IMAGE` | the Cloud Build arbitrary-step tests (#1382): the shell image their steps run, instead of `alpine:3.20`, for one already on the host |
 | `CLOUDBURROW_TEST_CLOUD_SQL_PROXY` | `TestCloudSQLAuthProxyBinary` (#1421): Google's `cloud-sql-proxy` binary, the linux/amd64 release pinned by SHA-256, as `make -s cloud-sql-proxy` downloads it and prints its path; it runs in the tools container, never on the host, and `TestCloudSQLAuthProxyEscapeIsCaught` checks that its attempt on Google's Admin API is blocked and counted (#2280); CI's sql shard sets it |
 | `CLOUDBURROW_TEST_TOOLS_PREBUILT` | `TestMain` and the tools container: a directory holding the tools shim (`toolshim`) and the sink (`sink`, linux/amd64), built ahead of the run, used instead of building them; ci.yml's `test-binaries` job builds them beside `compat.test`. Unset, they are built from `testdata/tools/shim` and `testdata/egress/sink` |
+| `CLOUDBURROW_TEST_SDKBOX` | `TestSDKBoxBlocksGoogleAtTheNetworkLayer` (#2174): the prebuilt `test/tools/sdkbox` runner, which ci.yml's `test-binaries` job builds beside `compat.test` (the same binary `make compat-python`/`compat-node` run as `SDKBOX`). Unset, the test builds it |
 | `CLOUDBURROW_TEST_OSV_REQUIRED` | `TestArtifactRegistryVulnerabilityScanning`, `TestGcloudArtifactsVulnerabilityScanning` (#1917), `TestArtifactRegistryLanguagePackageLicenses` (#2072), and the browser suite's `TestCloudRunArtifactRegistryVulnerabilitiesTabThroughThePage` and `TestCloudRunArtifactRegistryLanguageLicensesThroughThePage`: set, a scan that finds the scanner not prefetched fails the test instead of skipping it; CI's run shard sets it after `go run ./tools/osvmirror fetch -dir <state dir>/cache -ecosystems Alpine,Go,Maven,PyPI,npm`; a scan of an ecosystem whose snapshot is not prefetched is reported as not prefetched too |
 | `CLOUDBURROW_TEST_VISION_LABELS` | `TestBigQueryMLAnnotateImageLabels` (#1799): when set, runs ML.ANNOTATE_IMAGE's `LABEL_DETECTION`, for which the instance downloads MediaPipe's EfficientNet-Lite0 classifier (18.6 MB, pinned by SHA-256) from storage.googleapis.com the first time; needs `CLOUDBURROW_TEST_LOCALAI` and `CLOUDBURROW_TEST_BIGQUERY` |
 | `CLOUDBURROW_TEST_VISION_DETECT` | `TestBigQueryMLAnnotateImageDetections` (#1799): when set, runs ML.ANNOTATE_IMAGE's `FACE_DETECTION` and `OBJECT_LOCALIZATION`, for which the instance downloads MediaPipe's EfficientDet-Lite0 object detector (13.8 MB) and BlazeFace short-range face detector (0.2 MB), pinned by SHA-256, from storage.googleapis.com the first time; needs `CLOUDBURROW_TEST_LOCALAI` and `CLOUDBURROW_TEST_BIGQUERY` |
@@ -296,6 +297,69 @@ own, and checks these things:
 - the relay still reaches a server on the host's loopback.
 
 None of these requests leaves the machine.
+
+### The Python and Node.js suites run in their box (#2174)
+
+The official Python and Node.js suites (`test/compat-python`, `test/compat-node`) run only
+in a container on an internal Docker network, never on the host. Before this change they ran
+on the host, and only their in-process guards (`conftest.py`, `guard.mjs`) stood between
+them and Google. A patched socket is not a block: Python's gRPC clients connect from C,
+which `conftest.py` cannot see, and a subprocess, or a library with sockets of its own,
+gets round a patch.
+
+`make compat-python` and `make compat-node` run the suites through `test/tools/sdkbox`
+(`SDKBOX`). It is the tools container's design:
+
+- **The image** comes from the suite's own `Dockerfile`, pinned by digest: Python 3.12,
+  or Node.js 24.21.0, with `iptables`. The clients are installed from the committed
+  `requirements.lock` (`--require-hashes`) or `package-lock.json` (`npm ci
+  --ignore-scripts`). The image is tagged by the hash of those files, so a lock change
+  rebuilds it. The install is the only step that uses a network.
+- **The network** is internal (`docker network create --internal`), and `sdkbox` checks it
+  before anything runs. A relay is the one container that can reach the host. It dials only
+  `sdkbox`'s listener, which carries a connection to the host's loopback only when the
+  connection names the run's token.
+- **The entrypoint** (`test/tools/sdkbox/init.sh`) installs the tools container's nat rules,
+  then runs the suite as the caller's uid:
+  - a connection to a loopback address reaches the same port on the host's loopback, where
+    the instance listens;
+  - every DNS query is answered with 198.18.0.1;
+  - every other connection or datagram is logged and refused by the sink
+    (`testdata/egress/sink`);
+  - IPv6 is refused.
+- **What the suite sees.** It runs on a copy of the suite and of `docs/examples`, with the
+  instance's variables as a file (`CLOUDBURROW_ENV_JSON`). `sdkbox` writes that file from
+  `cloudburrow env --format json`, or copies the caller's `CLOUDBURROW_ENV_JSON`. Each
+  variable that names a file, such as the ADC fixture, gets that file's directory mounted
+  read-only. Nothing under `~/.config/gcloud` is ever mounted. No other variable of the
+  caller's goes in, apart from `CLOUDBURROW_TEST_SIGNING_KEY`, `CLOUDBURROW_TEST_SIGNING_EMAIL`,
+  `NO_COLOR` and `FORCE_COLOR`. In particular, no proxy variable is part of the block.
+- **The verdict.** Before the suite runs, the box connects to 192.0.2.1 as the suite's user.
+  After the suite, `sdkbox` requires that control connection in the log: an empty log proves
+  nothing unless the counter counts. Any other logged attempt fails the run, even when every
+  test passed.
+- **It fails closed.** Without Docker, or with a network Docker does not report as internal,
+  nothing runs.
+
+`TestSDKBoxBlocksGoogleAtTheNetworkLayer` (`sdkbox_test.go`, storage shard) is the
+self-test. It runs each image's probe (`probe.py`, `probe.mjs`) with no guard, no proxy
+variable and no instance. The probes try to reach Google:
+
+- HTTPS to `storage.googleapis.com` and `oauth2.googleapis.com`;
+- the metadata server, by address and by name;
+- google-auth's and google-auth-library's own metadata lookup and token request;
+- a gRPC channel to `pubsub.googleapis.com`.
+
+The test checks these things:
+
+- every attempt fails and is logged;
+- the same attempts, without `-allow-escapes`, fail the run;
+- an internal network's own Docker resolver does not resolve `example.com`. The KFP, GCPC,
+  Vertex AI SDK, Beam and connector containers on `internalNetwork` use that resolver without
+  the sink, so a lookup there never leaves the machine either.
+
+`TestSDKSuitesRunOnlyInTheirBox` (`test/repo`) keeps the two Makefile recipes on `$(SDKBOX)`.
+It also checks that no workflow runs either suite, or installs its clients, any other way.
 
 The Terraform and OpenTofu modules require `hashicorp/google` exactly. Each test copies
 `testdata/terraform/.terraform.lock.hcl` into its module before init, so a provider package

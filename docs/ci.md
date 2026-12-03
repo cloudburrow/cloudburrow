@@ -172,7 +172,10 @@ not fit is split:
   `-tags onnx` CLI for `localai` and `localaispeech` (`make onnx-binary`; `onnx.yml` still vets it).
   `test-binaries` compiles `compat.test` and `browser.test` (`go test -c`) and their test lists,
   and the tools container's shim and sink, which `compat.test`'s `TestMain` otherwise compiled in
-  every part with no build cache (`CLOUDBURROW_TEST_TOOLS_PREBUILT`). `TestMain` prints the time of
+  every part with no build cache (`CLOUDBURROW_TEST_TOOLS_PREBUILT`). It also builds
+  `test/tools/sdkbox`, the box the Python and Node.js suites run in (#2174). The parts and
+  `builtin-storage` pass that box to `make` as `SDKBOX`, and to its self-test as
+  `CLOUDBURROW_TEST_SDKBOX`. `TestMain` prints the time of
   each step of its setup ("compat: ..." lines) and takes that time from `-timeout`: `testing` starts
   the timeout's alarm only after `TestMain`'s setup, so a 3.7-minute setup on a slow runner (main
   run 46636109120, `gke` 4/9) had moved the part's deadline past the job's 15 minutes, and the
@@ -180,6 +183,9 @@ not fit is split:
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+  They run their suites only in their box, on an internal Docker network, never on the runner
+  (test/compat/README.md). So no job sets up Python or Node.js for them. The box builds its image
+  from the suite's committed lock, which takes about 40 to 50 s per image on a cold Docker.
   `remotehosts-binaries` compiles the remotehosts shard's stand-in tests' binaries (#2309):
   `internal/remotecompute`'s and `cmd/cloudburrow`'s (`go test -c -ldflags='-s -w'`, stripped
   for size, since `cmd/cloudburrow`'s is about 400 MB), in a job of its own so the other parts do
@@ -195,7 +201,7 @@ not fit is split:
   fetch) and `run` (`tools/osvmirror`).
   Restoring it took a median 21 to 34 s a part, and once 4m53s, which ran a `storage` part past
   15 minutes (main run 46370230558); `TestCompatGoCacheOnlyWhereGoCompiles` keeps the list
-  matched to the steps that compile Go. `setup-node` already restores no npm cache.
+  matched to the steps that compile Go.
   AlloyDB's server images are built in two jobs a PostgreSQL version (`go run
   ./tools/alloydbimages`, #2302, #2310, #2311). `alloydb-ext-images` builds each version's
   extensions image (`-stage ext`), and `alloydb-images` loads it and builds the PostGIS image over

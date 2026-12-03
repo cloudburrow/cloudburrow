@@ -1,0 +1,5 @@
+# The box image (Dockerfile) needs the manifest and lock alone.
+*
+!Dockerfile
+!package.json
+!package-lock.json

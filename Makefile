@@ -212,32 +212,34 @@ $(BIN_DIR)/tokenizers/$(TOKENIZERS_VERSION)/%/libtokenizers.a:
 install: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulator
 	go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/$(BINARY)
 
-## compat-python: Run the official Python SDK suite against a running instance (CLOUDBURROW_ARGS names it)
+## compat-python: Run the official Python SDK suite against a running instance (CLOUDBURROW_ARGS names it), in its box
+# Both suites run only in their box (test/tools/sdkbox, #2174): a container
+# on an internal Docker network with no route out, whose nat table sends
+# loopback connections to the instance on the host and logs and refuses
+# every other attempt, which fails the run. Never on the host: the suites'
+# own guards patch sockets in the process, which Python's gRPC (C) and any
+# subprocess get round. The image holds the clients from the committed
+# lock; SDKBOX is ci.yml's prebuilt runner (test-binaries).
 .PHONY: compat-python
-PYTHON ?= python3
-COMPAT_PY_VENV ?= .venv-compat-python
+SDKBOX ?= go run ./test/tools/sdkbox
 COMPAT_PY_TESTS ?= test/compat-python
 compat-python: build
-	$(PYTHON) -m venv $(COMPAT_PY_VENV)
-	$(COMPAT_PY_VENV)/bin/pip install --quiet --require-hashes -r test/compat-python/requirements.lock
 	CLOUDBURROW_BIN=$(abspath $(BIN_DIR)/$(BINARY)) CLOUDBURROW_ARGS="$(CLOUDBURROW_ARGS)" \
-		$(COMPAT_PY_VENV)/bin/python -m pytest -p no:cacheprovider -v $(COMPAT_PY_TESTS)
+		$(SDKBOX) -suite python -- python -m pytest -p no:cacheprovider -v $(COMPAT_PY_TESTS)
 
-## compat-node: Run the official Node.js client suite against a running instance (CLOUDBURROW_ARGS names it)
+## compat-node: Run the official Node.js client suite against a running instance (CLOUDBURROW_ARGS names it), in its box
 .PHONY: compat-node
-NPM ?= npm
-NODE ?= node
-COMPAT_NODE_DIR ?= test/compat-node
 COMPAT_NODE_TESTS ?= *.test.mjs
 # Extra node --test flags, such as --test-name-pattern or --test-skip-pattern.
 COMPAT_NODE_FLAGS ?=
 # --test-force-exit: a test that times out leaves its SDK's streams open and
 # retrying, which kept the emulators shard's test file running until the
 # job's 90-minute limit (main run 44645694075); the file now ends with it.
+# The command runs in the box's copy of test/compat-node, through bash so
+# COMPAT_NODE_TESTS's globs expand there.
 compat-node: build
-	cd $(COMPAT_NODE_DIR) && $(NPM) ci --ignore-scripts --no-audit --no-fund
-	cd $(COMPAT_NODE_DIR) && CLOUDBURROW_BIN=$(abspath $(BIN_DIR)/$(BINARY)) CLOUDBURROW_ARGS="$(CLOUDBURROW_ARGS)" \
-		$(NODE) --import ./guard.mjs --test --test-concurrency=1 --test-timeout=300000 --test-force-exit --test-reporter=spec $(COMPAT_NODE_FLAGS) $(COMPAT_NODE_TESTS)
+	CLOUDBURROW_BIN=$(abspath $(BIN_DIR)/$(BINARY)) CLOUDBURROW_ARGS="$(CLOUDBURROW_ARGS)" \
+		$(SDKBOX) -suite node -- bash -c 'exec node --import ./guard.mjs --test --test-concurrency=1 --test-timeout=300000 --test-force-exit --test-reporter=spec $(COMPAT_NODE_FLAGS) $(COMPAT_NODE_TESTS)'
 
 ## cloud-sql-proxy: Fetch Google's pinned Cloud SQL Auth Proxy binary, checked against its SHA-256, for the compat test (#1421)
 # The release the Cloud Run adapter's sidecar image is (internal/adapter/run

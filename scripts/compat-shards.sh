@@ -1009,8 +1009,11 @@ compat_shard() {
       PROBE_TESTS="TestSecretManagerAcrossRestart TestTasksAcrossRestart TestSchedulerAcrossRestart TestStorageAcrossRestart"
       PROBE_VARS=SECRETS,TASKS,SCHEDULER,STORAGE
       # The Python and Node.js suites, the logs check and the restarts:
-      # about 5 minutes in main run 46104074032.
-      PART1_SECONDS=310 ;;
+      # about 5 minutes in main run 46104074032; plus about 60 s since the
+      # suites run in their box (#2174), whose two images are built from the
+      # locks on the part's cold Docker (about 45 s each, less the host
+      # venv and npm installs they replace).
+      PART1_SECONDS=370 ;;
     served|gke|gkeupgrade|computevms|vpcvms)
       # Cloud Trace (#2118), beside the Cloud Logging its spans' log
       # entries are correlated with.
@@ -1468,7 +1471,9 @@ compat_shard() {
       PROBE_VARS=DATASTORE,FIRESTORE
       # The probe entity TestDatastoreAcrossRestart reads is the suite's,
       # written by TestDatastoreSurvivesAPodRestart; and the Node.js suite.
-      PART1_TESTS="TestDatastoreSurvivesAPodRestart" PART1_SECONDS=205 ;;
+      # The Node.js suite's box image (#2174), built on the part's cold
+      # Docker: about 40 s, less the host npm install it replaces.
+      PART1_TESTS="TestDatastoreSurvivesAPodRestart" PART1_SECONDS=235 ;;
     memorystore)
       # Memorystore for Redis (#296), Redis Cluster and Valkey, split from
       # the emulators shard (#1568). Cloud Storage for the exports and

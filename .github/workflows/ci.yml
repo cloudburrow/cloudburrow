@@ -1179,6 +1179,9 @@ jobs:
           # (CLOUDBURROW_TEST_TOOLS_PREBUILT, test/compat/toolscontainer_test.go).
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
+          # The box the Python and Node.js suites run in (test/tools/sdkbox,
+          # #2174), which `make compat-python`/`compat-node` run as SDKBOX.
+          go build -o "$RUNNER_TEMP/test-binaries/sdkbox" ./test/tools/sdkbox
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-binaries
@@ -1320,13 +1323,16 @@ jobs:
           path: ${{ runner.temp }}/test-binaries
       - name: Put the binaries in place
         run: |
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes"
-          echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test" >> "$GITHUB_ENV"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox"
+          {
+            echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            # The Python storage suite against the builtin server (#516)
+            # runs in its box (test/tools/sdkbox, #2174), never on the
+            # host: no setup-python for it.
+            echo "SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+          } >> "$GITHUB_ENV"
           ./bin/cloudburrow version
-      # For the Python storage suite against the builtin server (#516).
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
 
       # The builtin Cloud Storage server (#485) through the official Go
       # client, with no cluster: `cloudburrow storage-server` alone.
@@ -1745,12 +1751,16 @@ jobs:
       - name: Put the binaries in place
         run: |
           if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox"
           ./bin/cloudburrow version
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
             echo "BROWSER_TEST=$RUNNER_TEMP/test-binaries/browser.test"
             echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+            # The Python and Node.js suites' box (#2174): `make
+            # compat-python`/`compat-node` (SDKBOX) and its self-test.
+            echo "SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
+            echo "CLOUDBURROW_TEST_SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
           } >> "$GITHUB_ENV"
 
       # This part's share of the shard (compat_part_items): its compat
@@ -1934,21 +1944,10 @@ jobs:
           install_only: true
           version: v0.33.0
 
-      # For the Python SDK suite (#287). 3.12, the version the lock resolves.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: matrix.shard == 'storage'
-        with:
-          python-version: "3.12"
-
-      # For the Node.js client suite (#589), in the shards that serve its
-      # services: an exact version, no dependency cache, and `make
-      # compat-node` installs from the committed lock with `npm ci
-      # --ignore-scripts`.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.shard == 'storage' || matrix.shard == 'emulators'
-        with:
-          node-version: "24.21.0"
-          package-manager-cache: false
+      # No setup-python or setup-node for the Python (#287) and Node.js
+      # (#589) suites: they run only in their box (test/tools/sdkbox,
+      # #2174), on an internal Docker network, whose images hold Python 3.12
+      # and Node.js 24.21.0 with the clients from the committed locks.
 
       # Artifact Registry's vulnerability scanning (#1912) in the run shard,
       # so TestArtifactRegistryVulnerabilityScanning and
