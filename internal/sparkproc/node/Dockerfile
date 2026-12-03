@@ -12,10 +12,12 @@
 # (CPython, PSF licence; the project's build scripts MPL-2.0), fetched by the
 # CLI from its GitHub release and checked against its SHA-256 pin
 # (dependencies.json's components.bigqueryml.dataprocNodePython*). It is
-# installed in /opt/cloudburrow/python, and /usr/local/bin's python3, python,
-# pip3 and pip, ahead of /usr/bin on the image's PATH, are it, so the nodes'
-# PySpark workers (PYSPARK_PYTHON=python3), the Jupyter component's kernels
-# and a job's driver all run the image version's Python. Ubuntu's own
+# installed in /opt/cloudburrow/python, whose bin leads the image's PATH (as
+# a Dataproc node's conda environment does: the scripts pip installs, such
+# as the Jupyter component's jupyter, are there), and /usr/local/bin's
+# python3, python, pip3 and pip are it too, so the nodes' PySpark workers
+# (PYSPARK_PYTHON=python3), the Jupyter component's server and kernels and a
+# job's driver all run the image version's Python. Ubuntu's own
 # /usr/bin/python3 stays, for apt.
 ARG BASE
 FROM ${BASE}
@@ -25,4 +27,5 @@ RUN set -e; mkdir -p /opt/cloudburrow; \
     tar -xzf /tmp/cb-python.tar.gz -C /opt/cloudburrow; rm -f /tmp/cb-python.tar.gz; \
     for b in python3 python pip3 pip; do ln -sf "/opt/cloudburrow/python/bin/$b" "/usr/local/bin/$b"; done; \
     python3 -I -c 'import ssl, sqlite3, ctypes, zlib, bz2, lzma, sys; print(sys.version)'
+ENV PATH=/opt/cloudburrow/python/bin:$PATH
 USER spark

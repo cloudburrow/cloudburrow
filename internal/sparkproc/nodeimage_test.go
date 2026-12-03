@@ -17,7 +17,7 @@ func TestNodeTag(t *testing.T) {
 		t.Fatal("nodeTag ignores the Spark image or the Python build")
 	}
 	df := string(nodeDockerfile)
-	for _, want := range []string{"FROM ${BASE}", "COPY python.tar.gz", `ln -sf "/opt/cloudburrow/python/bin/$b" "/usr/local/bin/$b"`, "USER spark"} {
+	for _, want := range []string{"FROM ${BASE}", "COPY python.tar.gz", "ENV PATH=/opt/cloudburrow/python/bin:$PATH", `ln -sf "/opt/cloudburrow/python/bin/$b" "/usr/local/bin/$b"`, "USER spark"} {
 		if !strings.Contains(df, want) {
 			t.Errorf("node/Dockerfile lacks %q", want)
 		}
