@@ -10337,29 +10337,40 @@
     "Key": "memorystorev1beta",
     "Title": "Memorystore for Valkey v1beta",
     "counts": {
-      "Implemented": 27,
-      "Verified": 5
+      "Verified": 32
     },
     "rows": [
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/AddAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/AddTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/BackupInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/CreateAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/CreateInstance",
@@ -10370,18 +10381,27 @@
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteInstance",
@@ -10392,48 +10412,73 @@
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ExportBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/FinishMigration",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetAclPolicyRevision",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetBackupCollection",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetCertificateAuthority",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetInstance",
@@ -10444,38 +10489,58 @@
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetSharedRegionalCertificateAuthority",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/GetTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ListAclPolicies",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ListAclPolicyRevisions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ListAuthTokens",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ListBackupCollections",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ListBackups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ListInstances",
@@ -10486,23 +10551,33 @@
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/ListTokenAuthUsers",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/RescheduleMaintenance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/StartMigration",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/UpdateAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2473_test.go:380 TestGcloudBetaMemorystore2473",
+          "test/compat/valkeyv1beta2473_test.go:65 TestValkeyV1BetaMethods2473"
+        ]
       },
       {
         "method": "google.cloud.memorystore.v1beta.Memorystore/UpdateInstance",

@@ -667,7 +667,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2457, #2467: TestRedisInstanceTags2457 (66 s) and
 # TestValkeyMaintenanceV1Beta2467 (232 s) took memorystore's 13 parts to
 # 490-498 s (the first with its 125 s preload); at 14 each plans at most
-# 464 s (compat_part_items, 2026-12-03).
+# 464 s (compat_part_items, 2026-12-03). #2473: TestValkeyV1BetaMethods2473
+# (82 s) and TestGcloudBetaMemorystore2473 (72 s) keep memorystore at 14
+# parts, each planning at most 474 s, the first with its 125 s preload
+# (compat_part_items, 2026-12-03).
 COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:14 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
