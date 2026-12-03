@@ -23,7 +23,16 @@ import (
 // without site-to-site data transfer. The error wordings are UNVERIFIED
 // (re-read 2026-12-02: the page gives the rules, not the messages).
 
-const maxFilterRanges = 16
+// The system limits of the quotas page (network-connectivity-center/
+// quotas, Limits, re-read 2026-12-03): include or exclude export CIDR
+// ranges per VPC or producer VPC spoke, 16; include or exclude export or
+// import CIDR ranges per hybrid spoke, 32. Each list is held to its
+// limit (whether a VPC spoke's include and exclude lists count together
+// is UNVERIFIED, 2026-12-03: the page names one limit for both).
+const (
+	maxFilterRanges       = 16
+	maxHybridFilterRanges = 32
+)
 
 // privateIPv4 is ALL_PRIVATE_IPV4_RANGES: the private IPv4 ranges a VPC
 // subnet may use (vpc/docs/subnets#valid-ranges, re-read 2026-12-02).
@@ -55,8 +64,13 @@ func expandRanges(l []string) []netip.Prefix {
 // checkRangeList checks one filter list: field names it, keywords the
 // keywords it takes.
 func checkRangeList(field string, l []string, keywords ...string) error {
-	if len(l) > maxFilterRanges {
-		return apierror.InvalidArgument("%s has %d ranges; at most %d are allowed", field, len(l), maxFilterRanges)
+	return checkRangeListMax(field, l, maxFilterRanges, keywords...)
+}
+
+// checkRangeListMax is checkRangeList with at most limit ranges.
+func checkRangeListMax(field string, l []string, limit int, keywords ...string) error {
+	if len(l) > limit {
+		return apierror.InvalidArgument("%s has %d ranges; at most %d are allowed", field, len(l), limit)
 	}
 	var seen []netip.Prefix
 	for i, r := range l {

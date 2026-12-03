@@ -11,7 +11,8 @@
 #     (its internal IP, its MAC, its pod IP), and a route through the router
 #     appliance per prefix Cloud Router learned over BGP (routevia),
 #     including a Network Connectivity Center hub's (#2400), and a routing
-#     rule per policy-based route (pbr);
+#     rule per policy-based route (pbr), to its load balancer's backends
+#     by a multipath route's hash;
 #   - IPv6 (dual-stack interfaces, #2140): the instance's IPv6 address on
 #     vpc0, an on-link route per dual-stack /64 of the network and a
 #     permanent neighbour and forwarding entry per peer's IPv6 address, so
@@ -122,31 +123,49 @@ apply() {
   while read -r cidr hop; do
     ip route replace "$cidr" via "$hop" dev vpc0 onlink src "$addr"
   done < "$RUN/routesvia"
-  # Policy-based routes (#2400, compute/ncc.go): PREF PROTO SRC DST HOP,
-  # each a routing rule at preference PREF to a table of its own holding a
-  # default route through HOP on the segment, or to the main table for
-  # "default" (DEFAULT_ROUTING); pbrkeep ranges (the cluster's, the
-  # metadata server's) and the pinned underlay addresses stay on main,
-  # ahead of them. Every rule of 19000-29999 is replaced each time.
+  # Policy-based routes (#2400, compute/ncc.go): PREF PROTO SRC DST HOPS
+  # IIF, each a routing rule at preference PREF (of traffic arriving on
+  # IIF, or any) to a table of its own holding a default route through
+  # HOPS on the segment, a multipath route when the load balancer has
+  # several backends, whose hash takes the fields pbrhash names (its
+  # session affinity's); or to the main table for "default"
+  # (DEFAULT_ROUTING); pbrkeep ranges (the cluster's, the metadata
+  # server's) and the pinned underlay addresses stay on main, ahead of
+  # them. Every rule of 19000-29999 is replaced each time.
   ip rule show | sed -n 's/^\(19[0-9][0-9][0-9]\|2[0-9][0-9][0-9][0-9]\):.*/\1/p' | sort -u | while read -r pref; do
     while ip rule del pref "$pref" 2>/dev/null; do :; done
   done
   sed -n 's/^pbr //p' "$RUN/conf" > "$RUN/pbr"
   if [ -s "$RUN/pbr" ]; then
+    hf=$(val pbrhash)
+    if [ -n "$hf" ]; then
+      if echo "$hf" > /proc/sys/net/ipv4/fib_multipath_hash_fields 2>/dev/null; then
+        echo 3 > /proc/sys/net/ipv4/fib_multipath_hash_policy
+      else
+        echo 1 > /proc/sys/net/ipv4/fib_multipath_hash_policy 2>/dev/null
+      fi
+    fi
     k=19000
     { sed -n 's/^pbrkeep //p' "$RUN/conf"; sed 's/$/\/32/' "$RUN/pins" 2>/dev/null; } | while read -r cidr; do
       ip rule add pref "$k" to "$cidr" lookup main
       k=$((k + 1))
     done
-    while read -r pref proto src dst hop; do
+    while read -r pref proto src dst hop iif; do
       sel=""
       [ "$src" = all ] || sel="$sel from $src"
       [ "$dst" = all ] || sel="$sel to $dst"
       [ "$proto" = all ] || sel="$sel ipproto $proto"
+      [ -z "$iif" ] || [ "$iif" = any ] || sel="$sel iif $iif"
       if [ "$hop" = default ]; then
         ip rule add pref "$pref" $sel lookup main
       else
-        ip route replace default via "$hop" dev vpc0 onlink src "$addr" table "$pref"
+        nh=""
+        for h in $(echo "$hop" | tr ',' ' '); do
+          nh="$nh nexthop via $h dev vpc0 onlink"
+        done
+        so=""
+        [ -n "$addr" ] && so="src $addr"
+        ip route replace default table "$pref" $so $nh
         ip rule add pref "$pref" $sel lookup "$pref"
       fi
     done < "$RUN/pbr"
