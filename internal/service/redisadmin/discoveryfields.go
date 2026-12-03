@@ -225,6 +225,12 @@ func takeExtras(r *http.Request, version, kind string) (*discoveryExtras, []byte
 		if err := take("ondemandMaintenance", &e.ondemand); err != nil {
 			return nil, nil, err
 		}
+		// The nested output fields no published proto has (#2446), which a
+		// read-modify-write sends back: gcloud redis clusters update GETs
+		// the cluster and PATCHes all of it (#2458).
+		if stripNestedClusterOutputs(fields) {
+			changed = true
+		}
 		outputs = clusterOutputs
 	case "instances":
 		if _, ok := fields["tags"]; ok {
@@ -319,6 +325,63 @@ func (s *Server) injectCluster(name string, t map[string]any) bool {
 		}
 	}
 	return true
+}
+
+// stripNestedClusterOutputs drops the output-only fields injectCluster
+// nests in a cluster: each PscConnection's port, in pscConnections and in
+// clusterEndpoints[].connections[].pscConnection, and
+// stateInfo.updateInfo.targetNodeType. It reports whether it dropped any.
+func stripNestedClusterOutputs(fields map[string]json.RawMessage) bool {
+	changed := false
+	edit := func(name string, f func(v any) bool) {
+		raw, ok := fields[name]
+		if !ok {
+			return
+		}
+		var v any
+		if json.Unmarshal(raw, &v) != nil || !f(v) {
+			return
+		}
+		if b, err := json.Marshal(v); err == nil {
+			fields[name], changed = b, true
+		}
+	}
+	drop := func(c any, key string) bool {
+		if m, ok := c.(map[string]any); ok {
+			if _, has := m[key]; has {
+				delete(m, key)
+				return true
+			}
+		}
+		return false
+	}
+	edit("pscConnections", func(v any) bool {
+		did := false
+		pcs, _ := v.([]any)
+		for _, c := range pcs {
+			did = drop(c, "port") || did
+		}
+		return did
+	})
+	edit("clusterEndpoints", func(v any) bool {
+		did := false
+		eps, _ := v.([]any)
+		for _, e := range eps {
+			em, _ := e.(map[string]any)
+			conns, _ := em["connections"].([]any)
+			for _, c := range conns {
+				if cm, ok := c.(map[string]any); ok {
+					did = drop(cm["pscConnection"], "port") || did
+				}
+			}
+		}
+		return did
+	})
+	edit("stateInfo", func(v any) bool {
+		si, _ := v.(map[string]any)
+		return drop(si["updateInfo"], "targetNodeType")
+	})
+	return changed
 }
 
 // injectPscPorts sets each Private Service Connect connection's port

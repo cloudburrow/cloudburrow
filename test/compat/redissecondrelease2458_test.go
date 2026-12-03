@@ -291,12 +291,15 @@ func TestRedisSecondMaintenanceRelease2458(t *testing.T) {
 			wait(op.Name)
 		}
 	})
-	aop, err := v1.Projects.Locations.AclPolicies.Create(parent, &redisrest.AclPolicy{Rules: []*redisrest.AclRule{{Username: "reader", Rule: "on >readerpass ~app:* +@read"}}}).
+	// aclPolicies.create answers the policy itself, not an operation.
+	created, err := v1.Projects.Locations.AclPolicies.Create(parent, &redisrest.AclPolicy{Rules: []*redisrest.AclRule{{Username: "reader", Rule: "on >readerpass ~app:* +@read"}}}).
 		AclPolicyId(pid).Context(h.Context()).Do()
 	if err != nil {
 		t.Fatalf("v1 aclPolicies.create: %v", err)
 	}
-	wait(aop.Name)
+	if created.Name != pname || created.Version != 1 {
+		t.Errorf("v1 aclPolicies.create = %+v; want %s at version 1", created, pname)
+	}
 	if got, err := v1.Projects.Locations.AclPolicies.Get(pname).Context(h.Context()).Do(); err != nil || got.Version != 1 {
 		t.Errorf("v1 aclPolicies.get = %+v, %v; want version 1", got, err)
 	}

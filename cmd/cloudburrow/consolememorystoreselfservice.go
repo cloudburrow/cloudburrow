@@ -45,6 +45,11 @@ import (
 // the cluster page's own words. The Redis page's dropdown "lists all
 // maintenance versions you can update to".
 //
+// The instance's maintenance version, Self-service maintenance and View
+// and apply are in its Overview tab's Maintenance section, as Google's
+// instance steps place them (#2452); the cluster's are on its Maintenance
+// tab.
+//
 // UNVERIFIED (re-read 2026-12-03, neither page above gives them): the
 // instance page's Self-service maintenance label and its "No updates are
 // available" (the Redis page names only "Update available" and View and

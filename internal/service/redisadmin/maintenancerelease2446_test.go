@@ -1,6 +1,7 @@
 package redisadmin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	redispb "cloud.google.com/go/redis/apiv1/redispb"
 	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
@@ -165,6 +167,26 @@ func TestNestedClusterDiscoveryFields2446(t *testing.T) {
 	}
 	if got := cluster["stateInfo"].(map[string]any)["updateInfo"].(map[string]any)["targetNodeType"]; got != "REDIS_HIGHMEM_XLARGE" {
 		t.Errorf("targetNodeType = %v", got)
+	}
+
+	// A read-modify-write (gcloud redis clusters update, #2458) sends the
+	// cluster read back: the nested output fields are taken out before
+	// the body reaches the proto, whose PscConnection has no port.
+	body, err := json.Marshal(cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/v1/"+name, bytes.NewReader(body))
+	_, stripped, err := takeExtras(req, "v1", "clusters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back clusterpb.Cluster
+	if err := protojson.Unmarshal(stripped, &back); err != nil {
+		t.Errorf("the cluster read back is not a valid Cluster once its outputs are taken out: %v\n%s", err, stripped)
+	}
+	if strings.Count(string(stripped), `"port"`) != 1 || strings.Contains(string(stripped), "targetNodeType") {
+		t.Errorf("nested outputs left in the body: %s", stripped)
 	}
 
 	collection := map[string]any{"name": col}
