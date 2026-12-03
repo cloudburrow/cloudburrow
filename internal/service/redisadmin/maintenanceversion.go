@@ -1,6 +1,8 @@
 package redisadmin
 
 import (
+	"context"
+
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
@@ -112,4 +114,39 @@ func moveRelease(line, current, want string) (string, error) {
 		return "", apierror.InvalidArgument("maintenance_version %s is the version already running: a maintenance version can be updated only to a newer version", want)
 	}
 	return "", apierror.InvalidArgument("maintenance_version %q is not one of the available maintenance versions %v: a maintenance version can be updated only to a newer version", want, availableReleases(line, current))
+}
+
+// ClusterMaintenanceVersions is cluster name's effective maintenance
+// version and the newer ones it can move to, as the JSON API answers them
+// (effectiveMaintenanceVersion, availableMaintenanceVersions): the
+// console's Maintenance card reads them in process (#2447), as the
+// published Cluster proto has neither. ok is false for no such cluster.
+func (s *Server) ClusterMaintenanceVersions(name string) (effective string, available []string, ok bool) {
+	c := s.clusters
+	if c == nil {
+		return "", nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, found := c.byName[name]
+	if !found {
+		return "", nil, false
+	}
+	effective = releaseOf(clusterLine, r.Release)
+	return effective, availableReleases(clusterLine, effective), true
+}
+
+// WithClusterMaintenance is ctx carrying a cluster update's JSON-only
+// maintenance inputs, as DiscoveryFields hands them on: a self-service
+// maintenance version (when version is not empty) and
+// simulateMaintenanceEvent. The console's View and apply and Simulate
+// maintenance event (#2447) call UpdateCluster in process with it and an
+// update_mask of maintenance_version or simulate_maintenance_event, so
+// they take the JSON API's path and its checks.
+func WithClusterMaintenance(ctx context.Context, version string, simulate bool) context.Context {
+	e := &discoveryExtras{simulate: simulate}
+	if version != "" {
+		e.maintenanceVersion = &version
+	}
+	return context.WithValue(ctx, discoveryKey{}, e)
 }

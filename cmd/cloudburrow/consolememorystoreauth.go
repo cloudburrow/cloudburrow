@@ -170,7 +170,7 @@ func aclRules(v string) ([]*clusterpb.AclRule, error) {
 
 // DetailActions implements console.PathActor.
 func (p redisClusterProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
-	api, _, err := p.api()
+	api, srv, err := p.api()
 	if err != nil {
 		return nil
 	}
@@ -184,6 +184,13 @@ func (p redisClusterProvider) DetailActions(ctx context.Context, project string,
 	}
 	acts := append(memorystoreAuthActions(c.GetAuthorizationMode() == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH, true), redisClusterMaintenance(c).actions()...)
 	acts = append(acts, clusterPersistenceView(c).action())
+	// Self-service maintenance and Simulate maintenance event (#2447).
+	if eff, av, ok := srv.ClusterMaintenanceVersions(name); ok {
+		if a := memorystoreSelfServiceAction("cluster", eff, av); a != nil {
+			acts = append(acts, *a)
+		}
+	}
+	acts = append(acts, memorystoreSimulateAction())
 	// Cross-region replication (#1577).
 	acts = append(acts, redisClusterReplicationActions(c)...)
 	if c.GetServerCaMode() == clusterpb.ServerCaMode_SERVER_CA_MODE_CUSTOMER_MANAGED_CAS_CA {
@@ -217,6 +224,10 @@ func (p redisClusterProvider) ActAt(ctx context.Context, project string, path []
 	}
 	if ok, err := clusterMaintenanceAct(ctx, api, srv, name, action, values); ok {
 		// Maintenance (#1524).
+		return err
+	}
+	if ok, err := clusterSelfServiceAct(ctx, api, srv, name, action, values); ok {
+		// Self-service maintenance (#2447).
 		return err
 	}
 	if ok, err := redisClusterReplicationAct(ctx, api, srv, c, action, values); ok {
