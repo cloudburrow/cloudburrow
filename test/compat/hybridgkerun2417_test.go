@@ -174,7 +174,7 @@ spec:
 	}
 	podEventually("the pod reaches the site's host", "wget -q -T 5 -O - http://"+host+"/", "ONPREM-web")
 	// The site's host sees the pod's own address.
-	if _, err := l.host(st, "web", "nohup sh -c 'nc -lkv 9000 > /tmp/src9000 2>&1' >/dev/null 2>&1 &"); err != nil {
+	if _, err := l.host(st, "web", "nohup sh -c 'nc -lkvn 9000 > /tmp/src9000 2>&1' >/dev/null 2>&1 &"); err != nil {
 		t.Fatal(err)
 	}
 	deadline = time.Now().Add(2 * time.Minute)

@@ -323,6 +323,8 @@
 # TestInterconnectAttachmentMTUsThroughTheGoClient2423 96 s (given 200, doubled for CI's runners),
 # TestBGPSessionRoutesThroughTheBrowser2412 37 s (given 75) and TestBGPSessionRoutesMeetWCAG2412
 # 21 s (given 45): both wait for four BGP sessions over HA VPN.
+# #2417, measured locally 2026-12-03 against one instance (images built): TestGKEPodsAndAnOnPremSiteOverHAVPN2417 198 s
+# (given 400, doubled for CI's runners: a cluster, a site and an HA VPN session), TestRunDirectVPCEgressReachesAnOnPremSite2417 39 s (given 80).
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
@@ -646,6 +648,7 @@ crossservice	c	TestKMSInventoryCountsCMEKResources	5
 crossservice	c	TestPubSubBigQuerySubscriptionPermissionDenied	4
 crossservice	c	TestRunCloudStorageFUSEVolumes	22
 crossservice	c	TestRunCloudStorageVolumeObjectsGoWithTheirLastWorkload	75
+crossservice	c	TestRunDirectVPCEgressReachesAnOnPremSite2417	80
 crossservice	c	TestRunH2CPortServesGRPC	12
 crossservice	c	TestRunInstanceLifecycle	11
 crossservice	c	TestRunJobCloudSQLVolume	11
@@ -1246,6 +1249,7 @@ gke	c	TestGKEMetricPackagesAndManagedPrometheus	234
 gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	146
 gke	c	TestGKENodeZones	167
+gke	c	TestGKEPodsAndAnOnPremSiteOverHAVPN2417	400
 gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
 gke	c	TestGKEPodsRoutingPolicies2350	75
 gke	c	TestGKEPrivateControlPlaneOnTheVPC2365	330
