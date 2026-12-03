@@ -543,10 +543,15 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	}
 	jsArgs = append(jsArgs, "-v", userJava+":/cb-userjava:ro")
 	jobServer := JobServerImage
-	if job.SDK == "Java" {
+	{
 		// Its classes may be Java 17's (Google's templates are built with
-		// release 17), which the job server image's Java 11 cannot load:
-		// a Java job's job server runs on the Java 17 SDK image's JDK,
+		// release 17, and Beam's Iceberg I/O, which a Python or Go
+		// pipeline's Java transforms expand to, with Java 17: #2256's
+		// PubSub_To_Iceberg_Yaml failed in the job server with
+		// UnsupportedClassVersionError), which the job server image's
+		// Java 11 cannot load. The job server cannot tell before the
+		// launcher runs whether a pipeline has Java environments, so
+		// every job's runs on the Java 17 SDK image's JDK,
 		// with the module openings Flink's own scripts give Java 17
 		// (env.java.opts.all). Docker Engine 28 and later mount the JDK
 		// from that image; an older engine runs the job server image with

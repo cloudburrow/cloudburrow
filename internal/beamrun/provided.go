@@ -64,7 +64,20 @@ var ProvidedNames = []string{"Bulk_Compress_GCS_Files", "Bulk_Decompress_GCS_Fil
 	"GCS_Text_to_Cloud_Spanner", "Jdbc_to_BigQuery", "PubSub_Subscription_to_BigQuery", "PubSub_to_BigQuery", "Spanner_to_GCS_Text", "Word_Count",
 	// #2266 round 5: Apache Cassandra to Bigtable, whose workers read a
 	// Cassandra node on their network (a Compute Engine VM's internal IP).
-	"Cassandra_To_Cloud_Bigtable"}
+	"Cassandra_To_Cloud_Bigtable",
+	// #2256 round 5: the rest of the v1 module's templates whose sources
+	// and sinks the instance serves: Cloud Storage CSV and streaming text,
+	// Pub/Sub to Pub/Sub and to Avro, Datastore and Firestore (Datastore
+	// mode) exports, imports and deletes, BigQuery to Datastore (hidden),
+	// Bigtable's exports and imports, and the vector embedding exports.
+	"GCS_CSV_to_BigQuery", "Stream_GCS_Text_to_BigQuery", "Stream_GCS_Text_to_Cloud_PubSub",
+	"Cloud_PubSub_to_Cloud_PubSub", "Cloud_PubSub_to_Avro",
+	"Datastore_to_GCS_Text", "Firestore_to_GCS_Text", "GCS_Text_to_Datastore", "GCS_Text_to_Firestore",
+	"Datastore_to_Datastore_Delete", "Firestore_to_Firestore_Delete", "Cloud_BigQuery_to_Cloud_Datastore",
+	"Cloud_Bigtable_to_GCS_Avro", "Cloud_Bigtable_to_GCS_Json", "Cloud_Bigtable_to_GCS_Parquet",
+	"GCS_Avro_to_Cloud_Bigtable",
+	"Cloud_Bigtable_to_GCS_SequenceFile", "GCS_SequenceFile_to_Cloud_Bigtable",
+	"Cloud_Spanner_vectors_to_Cloud_Storage", "Cloud_Bigtable_to_Vector_Embeddings"}
 
 // ProvidedFlexNames are the Google-provided Flex Templates CloudBurrow
 // builds (their @Template name), each with the DataflowTemplates module
@@ -198,12 +211,33 @@ var ProvidedFlexNames = map[string]string{
 	"Kafka_To_Spanner_Yaml":       PipelineYAMLModule,
 	"MySQL_To_BigQuery_Yaml":      PipelineYAMLModule,
 	"PostgreSQL_to_BigQuery_Yaml": PipelineYAMLModule,
+	// #2256 round 5: the yaml module's templates that read and write only
+	// Google's services the instance serves (Pub/Sub, Cloud Storage,
+	// BigQuery, Bigtable, Spanner): Pub/Sub to Spanner's streaming
+	// SpannerIO write runs since #2396's runner fix. Word_Count_Yaml reads
+	// gs://dataflow-samples/shakespeare/kinglear.txt, which its pipeline
+	// names: here a bucket of the instance's, which the user makes.
+	"PubSub_To_Spanner_Yaml":                   PipelineYAMLModule,
+	"PubSub_To_Bigtable_Yaml":                  PipelineYAMLModule,
+	"PubSub_Subscription_To_BigQuery_Yaml":     PipelineYAMLModule,
+	"PubSub_Topic_To_BigQuery_Yaml":            PipelineYAMLModule,
+	"PubSub_Subscription_to_PubSub_Topic_Yaml": PipelineYAMLModule,
+	"GCS_Text_to_BigQuery_Yaml":                PipelineYAMLModule,
+	"GCS_CSV_to_BigQuery_Yaml":                 PipelineYAMLModule,
+	"Word_Count_Yaml":                          PipelineYAMLModule,
+	// Their Iceberg templates whose other end is such a service: Beam
+	// YAML's Iceberg transforms (Managed I/O) expand with Beam's I/O
+	// expansion service jar (yaml.go), whose Hadoop catalog keeps a table
+	// in Cloud Storage.
+	"PubSub_To_Iceberg_Yaml":   PipelineYAMLModule,
+	"Iceberg_To_Bigtable_Yaml": PipelineYAMLModule,
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }
 
-// ProvidedHidden is the ProvidedFlexNames Google marks hidden (their
-// @Template's hidden, "hidden from the UI"): their metadata says so, and
+// ProvidedHidden is the ProvidedFlexNames and ProvidedNames Google marks
+// hidden (their @Template's hidden, "hidden from the UI"): their metadata
+// says so, and
 // the console's template menu leaves them out, as Google's does; they
 // launch by path.
 var ProvidedHidden = map[string]bool{
@@ -216,6 +250,8 @@ var ProvidedHidden = map[string]bool{
 	"PubSub_to_Kafka":             true,
 	"Jdbc_to_PubSub_Auto":         true,
 	"Pubsub_to_Jms":               true,
+	// And the v1 module's hidden classic template (#2256 round 5).
+	"Cloud_BigQuery_to_Cloud_Datastore": true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for
