@@ -1,0 +1,15 @@
+# ci-job-budgets.tsv: jobs held to less than the 15 minutes every job is
+# held to (docs/ci.md, "No job over 15 minutes"), by scripts/ci-job-durations.sh
+# in nightly-sql-ephemeral.yml's job-durations: minutes, a tab, and an
+# extended regular expression over the job's name; the first line whose
+# expression matches a job is its budget.
+#
+# The Dataflow templates' build stages (#2256, #2276), 10 minutes, so that
+# each stays well inside the 15 on a slow runner: a cold v2 module build ran
+# 8.7 to 15 minutes in one job, and v1's libraries' first fetch stage 12.
+# Each stage now stops Maven after 6 minutes. And the dataflow parts, 12:
+# about 6 minutes of tests each (COMPAT_NIGHTLY_SHARD_PARTS) and 3.5 to 5.5
+# before them, but the longest test, alone in its part, is estimated at 555 s.
+# minutes	job name
+10	^build the Dataflow templates \(
+12	^official SDK compatibility \(dataflow [0-9]+/[0-9]+\)$

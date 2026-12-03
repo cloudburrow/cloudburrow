@@ -52,6 +52,7 @@ import (
 	rules "google.golang.org/api/firebaserules/v1"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
 )
 
@@ -136,7 +137,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.load(); err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", s.addr)
+	ln, err := portrange.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("firebaserules: listen on %s: %w", s.addr, err)
 	}

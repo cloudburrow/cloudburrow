@@ -85,6 +85,8 @@ type computeService struct {
 	// cloudDNS is Cloud DNS (dns.googleapis.com, #2350), its API served on
 	// this port and its DNS server on endpoints.cloudDNS (clouddns.go).
 	cloudDNS *cloudDNS
+	// runRefresh syncs Cloud Run's VPC egress now (computerunegress.go).
+	runRefresh func(context.Context)
 	// serviceDirectory is Service Directory (servicedirectory.googleapis.com,
 	// #2357), served on this port; its namespaces back Cloud DNS's Service
 	// Directory zones (servicedirectory.go). sdInterpose and sdWrapJSON are
@@ -92,6 +94,9 @@ type computeService struct {
 	serviceDirectory *servicedirectory.Server
 	sdInterpose      grpc.UnaryServerInterceptor
 	sdWrapJSON       func(http.Handler) http.Handler
+	// sdAuthorize checks a forwarding rule's Service Directory
+	// permissions (#2357 round 3); nil when IAM is not enforced.
+	sdAuthorize compute.SDAuthorizer
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -124,6 +129,10 @@ type computeService struct {
 	// guestReach is where a VM's pod reaches a loopback listener of this
 	// machine (clusterHost.Reach, #2140).
 	guestReach func(loopback string) string
+	// hostAddress is the address pods reach this machine at
+	// (clusterHost.Address), outside Kubernetes Engine nodes' firewall
+	// (computegkenodes.go, #2365).
+	hostAddress func() string
 	// natLogs writes Cloud NAT's nat_flows entries to Cloud Logging
 	// (computenat.go); set by up while Logging is served.
 	natLogs func(context.Context, *loggingpb.WriteLogEntriesRequest) error
@@ -377,12 +386,13 @@ func (s *computeService) Start(ctx context.Context) error {
 			return ""
 		}
 		return s.guestReach(loopback)
-	}, s.logw)
+	}, s.logw, s.projectOrganization)
 	if err != nil {
 		_ = ln.Close()
 		return err
 	}
 	s.cloudDNS = cd
+	cd.setRunRefresh(s.runRefresh)
 	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
 	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {
 		if s.natLogs == nil {
@@ -390,6 +400,34 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		return s.natLogs(ctx, req)
 	}
+	// Forwarding rules' serviceDirectoryRegistrations (#2357).
+	api.UseServiceDirectory(computeSD{sd: sd, dns: cd.api})
+	if s.sdAuthorize != nil {
+		api.UseSDAuthorizer(s.sdAuthorize)
+	}
+	// Certificate Manager's DNS authorizations: a certificate is issued
+	// once its CNAME records are in a Cloud DNS public zone (#2350, round
+	// 4), checked again every 3 seconds.
+	cm.UseDNS(cd.api.PublicCNAME)
+	// The Cloud SQL connector listener's lookup of the domains connectors
+	// name instances by (WithDNSResolver, #2350 round 4).
+	if s.sql != nil {
+		if srv := s.sql(); srv != nil {
+			srv.UseDomainRecords(cd.api.DomainRecords)
+		}
+	}
+	go func() {
+		t := time.NewTicker(3 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-bg.Done():
+				return
+			case <-t.C:
+				cm.CheckDNSAuthorizations()
+			}
+		}
+	}()
 	dnsrest := dns.NewRESTHandler(cd.api, nil)
 	sdrest := s.serviceDirectoryREST(sd)
 	vrest := vpcaccess.NewRESTHandler(va)
@@ -452,16 +490,18 @@ func (s *computeService) Start(ctx context.Context) error {
 	// Network Security's, Network Services', Certificate Manager's, IAP's
 	// and Serverless VPC Access's gRPC APIs beside it (computegrpc.go).
 	s.apisGRPC = newComputeGRPC(api.XDSHandler(),
-		computeGRPCAPI{pkg: "google.cloud.networksecurity.v1", g: computeGRPCServer(ns.Register), owns: ns.HasOperation, isLoc: true},
-		computeGRPCAPI{pkg: "google.cloud.networkservices.v1", g: computeGRPCServer(nsv.Register), owns: nsv.HasOperation},
-		computeGRPCAPI{pkg: "google.cloud.certificatemanager.v1", g: computeGRPCServer(cm.Register), owns: cm.HasOperation},
-		computeGRPCAPI{pkg: "google.cloud.iap.v1", g: computeGRPCServer(ia.Register)},
+		computeGRPCAPI{pkg: "google.cloud.networksecurity.v1", g: computeGRPCServer(ns.Register), owns: ns.HasOperation, isLoc: true, host: "networksecurity"},
+		computeGRPCAPI{pkg: "google.cloud.networkservices.v1", g: computeGRPCServer(nsv.Register), owns: nsv.HasOperation, host: "networkservices"},
+		computeGRPCAPI{pkg: "google.cloud.certificatemanager.v1", g: computeGRPCServer(cm.Register), owns: cm.HasOperation, host: "certificatemanager"},
+		computeGRPCAPI{pkg: "google.cloud.iap.v1", g: computeGRPCServer(ia.Register), host: "iap"},
 		// Service Directory (#2357), v1 and v1beta1, which has no
 		// operations.
-		computeGRPCAPI{pkg: servicedirectory.GRPCPackage, g: s.serviceDirectoryGRPC(sd)},
+		// Its Locations are its own for the servicedirectory host
+		// (computegrpc.go).
+		computeGRPCAPI{pkg: servicedirectory.GRPCPackage, g: s.serviceDirectoryGRPC(sd), host: "servicedirectory"},
 		// The Network Connectivity API (#2141), whose operations it owns.
-		computeGRPCAPI{pkg: "google.cloud.networkconnectivity.v1", g: s.ncGRPC, owns: s.nc.HasOperation},
-		computeGRPCAPI{pkg: "google.cloud.vpcaccess.v1", g: computeGRPCServer(va.Register), owns: func(string) bool { return true }})
+		computeGRPCAPI{pkg: "google.cloud.networkconnectivity.v1", g: s.ncGRPC, owns: s.nc.HasOperation, host: "networkconnectivity"},
+		computeGRPCAPI{pkg: "google.cloud.vpcaccess.v1", g: computeGRPCServer(va.Register), owns: func(string) bool { return true }, host: "vpcaccess"})
 	apisGRPC := s.apisGRPC
 	guarded := hostguard.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
@@ -603,12 +643,29 @@ func (s *computeService) gkeNetworks() gke.Networks {
 // checks and lists them (ListUsableSubnetworks, #2100).
 type gkeComputeNetworks struct{ *compute.Server }
 
+// It keeps Private Service Connect endpoints' addresses (#2365).
+var _ gke.ControlPlaneAddresses = gkeComputeNetworks{}
+
 func (n gkeComputeNetworks) UsableSubnetworks(project string) []gke.UsableSubnet {
 	var out []gke.UsableSubnet
 	for _, sn := range n.ListSubnetworks(project) {
-		out = append(out, gke.UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary})
+		out = append(out, gke.UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary,
+			StackType: sn.StackType, IPv6CIDRRange: sn.IPv6CIDRRange})
 	}
 	return out
+}
+
+// SetClusterFirewalls makes a Kubernetes Engine cluster's automatic
+// firewall rules (#2365, compute/gkefirewalls.go).
+func (n gkeComputeNetworks) SetClusterFirewalls(f gke.FirewallSpec) error {
+	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: f.Network, Subnetwork: f.Subnetwork, Prefix: f.Prefix,
+		NodeTag: f.NodeTag, PodRange: f.PodRange, MasterRange: f.MasterRange, IPv6Range: f.IPv6Range})
+	return err
+}
+
+// DeleteClusterFirewalls removes a deleted cluster's automatic rules.
+func (n gkeComputeNetworks) DeleteClusterFirewalls(network, prefix string) error {
+	return n.DeleteGKEClusterFirewalls(network, prefix)
 }
 
 func (s *computeService) sqlNetworks() sqladmin.Networks {

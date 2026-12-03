@@ -76,6 +76,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// Before anything listens: every port this process chooses for itself
+	// from here on is in the instance's range (#2376).
+	confinePorts(cfg)
 
 	if info, ok := running(cfg); ok {
 		return fmt.Errorf("instance %q is %w (pid %d, control http://%s); "+
@@ -346,9 +349,22 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// The Cloud Run adapter is ours even though the execution engine is the
 	// cluster's, so it also runs in this process.
 	runSvc := newRunService(cfg)
+	// The metadata server names, to a workload that reaches it under a
+	// cloudburrow-sa- host, that host's account: a Cloud Run workload's
+	// (#1388) or a Managed Kafka Connect worker's service agent (#2358
+	// round 4). The resolvers are added before the server serves.
+	var accountResolvers []metadata.AccountResolver
+	metaSrv.WithAccounts(func(label string) (string, bool) {
+		for _, r := range accountResolvers {
+			if email, ok := r(label); ok {
+				return email, true
+			}
+		}
+		return "", false
+	})
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
-		metaSrv.WithAccounts(runSvc.metadataAccount)
+		accountResolvers = append(accountResolvers, runSvc.metadataAccount)
 		runSvc.storage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "storage") }
 		runSvc.tokens = creds
 		// Functions' event triggers (#1414) deliver through Pub/Sub.
@@ -555,6 +571,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	managedKafkaSvc := newManagedKafkaService(cfg)
 	if managedKafkaSvc != nil {
 		managedKafkaSvc.creds = creds
+		accountResolvers = append(accountResolvers, managedKafkaSvc.metadataAccount)
+		// Customer-managed keys on the instance's Cloud KMS, and mTLS
+		// trust stores from its Certificate Authority Service (#2358
+		// round 3).
+		managedKafkaSvc.kms = kmsSvc
+		managedKafkaSvc.privateca = privateCASvc
 		if computeSvc != nil {
 			managedKafkaSvc.compute = computeSvc.API
 		}
@@ -717,6 +739,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				return err
 			})
 		}
+		// Managed Service for Apache Kafka's mTLS trust store logs (#2358
+		// round 3).
+		if managedKafkaSvc != nil {
+			managedKafkaSvc.platformLog = func(ctx context.Context, e *loggingpb.LogEntry) error {
+				_, err := api.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{e}})
+				return err
+			}
+		}
 		// Cloud Scheduler's execution logs (#1849).
 		schedulerSvc.useLogging(func(ctx context.Context, e *loggingpb.LogEntry) error {
 			_, err := api.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{e}})
@@ -801,6 +831,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var firebaseRulesRef *firebaserules.Server
 	// And the Cloud SQL Admin API and Backup and DR (#1541, #1542).
 	var sqlAdminRef *sqladmin.Server
+	if managedKafkaSvc != nil {
+		// Managed Kafka Connect's PostgreSQL sources reach the instance's
+		// Cloud SQL (#2358 round 4).
+		managedKafkaSvc.sqladmin = func() *sqladmin.Server { return sqlAdminRef }
+	}
 	var backupDRRef *backupdr.Server
 	// The admin token (#553): minted now, required on every /admin route,
 	// written beside the runtime file once the control server is up.
@@ -1454,6 +1489,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if monitoringSvc != nil {
 			monitoringSvc.sql = func() *sqladmin.Server { return sqlAdminRef }
 		}
+		// Read pool autoscaling's system event audit log entries (#2345).
+		if loggingSvc != nil {
+			ls := loggingSvc
+			sqlAdminSrv.SetAuditSink(sqlAdminAuditWriter(func() *logging.Server { return ls.api }))
+		}
 		// settings.ipConfiguration.privateNetwork is checked against
 		// Compute Engine's networks when compute is served (#1936).
 		if computeSvc != nil {
@@ -1582,7 +1622,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// inventory its resources, and the feeds publish their changes.
 	registerAssetSources(&assetOut.inventory().reg, assetDeps{out: assetOut, e: iamEnforcer,
 		reg: func() *resourcemanager.Registry { return projects }, compute: computeSvc, gke: gkeSvc, run: runSvc, kms: kmsSvc,
-		sql: func() *sqladmin.Server { return sqlAdminRef }, local: localAPIs(cfg, boundAddrs)})
+		sql: func() *sqladmin.Server { return sqlAdminRef }, local: localAPIs(cfg, boundAddrs), cfg: assetConfig(cfg)})
 	go iamAnalysis{e: iamEnforcer, reg: func() *resourcemanager.Registry { return projects }, out: assetOut}.runFeeds(ctx)
 	// IAM enforcement (#1879) of Backup and DR and the Cloud Storage
 	// companion APIs, inside the enablement gate.
@@ -1974,6 +2014,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := managedKafkaSvc.BrokersAddr(); a != "" {
 			live[managedKafkaBrokerService] = a
 		}
+		if a := managedKafkaSvc.MTLSAddr(); a != "" {
+			live[managedKafkaMTLSService] = a
+		}
 		if a := managedKafkaSvc.RelayAddr(); a != "" {
 			live[managedKafkaRelayService] = a
 		}
@@ -2130,6 +2173,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Google's API names and the metadata server (#2358).
 		if managedKafkaSvc != nil {
 			published[managedKafkaBrokerService], published[managedKafkaRelayService], published["metadata"] = true, true, true
+			published[managedKafkaMTLSService] = true
+			// The Cloud SQL for PostgreSQL Source's socket factory reaches
+			// the Admin API (through the relay) and the connector (#2358
+			// round 4).
+			published["sqladmin"], published["cloudsql-connector"] = true, true
 		}
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}
@@ -2170,6 +2218,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}, stdout).register(coord)
 	}
 	if computeSvc != nil {
+		computeSvc.hostAddress = func() string { return hostComp.Address() }
 		computeSvc.guestBase = func() string {
 			if a := hostComp.InCluster("compute"); a != "" {
 				return "http://" + a
@@ -2218,9 +2267,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Service maps 3307 to it, so a Cloud SQL volume works even while
 	// another instance on this machine holds 3307.
 	// A VM's too, through a Private Service Connect endpoint's port 3307
-	// (#2348).
-	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil) {
+	// (#2348). And Managed Kafka Connect's workers, whose Cloud SQL for
+	// PostgreSQL Source dials the connector through Google's socket factory
+	// (#2358 round 4).
+	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
+		if managedKafkaSvc != nil {
+			sqlAdminSrv.ServePodDNSNames(managedKafkaSvc.sqlDNSReady)
+		}
 		if runEnabled {
 			runSvc.useCloudSQL(cloudSQLForPods(sqlAdminSrv, hostComp))
 		}

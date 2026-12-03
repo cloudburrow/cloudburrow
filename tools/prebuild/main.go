@@ -5,18 +5,22 @@
 //
 //	prebuild dataflow-modules
 //	    prints ProvidedModules, the DataflowTemplates modules, one a line
-//	prebuild dataflow-templates -cache DIR -module MODULE
+//	prebuild dataflow-templates -cache DIR -module MODULE [-for DURATION]
 //	    builds MODULE of Google's DataflowTemplates (Maven in Docker, as the
 //	    instance's first launch of one of its templates does) into
-//	    DIR/dataflow-templates, the instance's state directory's
-//	prebuild dataflow-libraries -cache DIR -module MODULE
+//	    DIR/dataflow-templates, the instance's state directory's: a cold
+//	    build is longer than a nightly job may be (#2256), so with -for it
+//	    stops the Maven build after that long, keeping what Maven fetched
+//	    in DIR/dataflow-templates/m2, the builds' Maven repository, for the
+//	    next stage to go on from, and exits 0 unbuilt (it prints "not
+//	    built"); a stage (-for) runs the Maven build alone, not python's
+//	    launcher image after it (it prints "built")
+//	prebuild dataflow-libraries -cache DIR -module MODULE [-for DURATION]
 //	    fetches the libraries and plugins MODULE's build reads from Maven
-//	    Central into DIR/dataflow-templates/m2, the builds' Maven
-//	    repository, building nothing: v1's cold build is longer than a
-//	    nightly job may be, so its downloads are jobs of their own: with
-//	    -for DURATION it stops after that long, keeping what it fetched,
-//	    for the next to go on from; DIR/dataflow-templates/m2/.complete-MODULE
-//	    marks them all fetched
+//	    Central into DIR/dataflow-templates/m2, building nothing (Maven's
+//	    go-offline, which fetches more than the build reads): with -for it
+//	    stops after that long, keeping what it fetched;
+//	    DIR/dataflow-templates/m2/.complete-MODULE marks them all fetched
 //	ranger [-timeout DURATION]
 //	    builds the Dataproc RANGER component's Admin image (Apache Ranger
 //	    from its pinned source release) and prints its tag; docker build's
@@ -71,7 +75,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 		cache := fs.String("cache", "", "the directory the builds are kept in (an instance's --state-dir)")
 		module := fs.String("module", "", "the DataflowTemplates module to build")
-		limit := fs.Duration("for", 0, "dataflow-libraries: stop fetching after this long, keeping what was fetched (0: until done)")
+		limit := fs.Duration("for", 0, "stop Maven after this long, keeping what it fetched (0: until done)")
 		_ = fs.Parse(args)
 		if *cache == "" || *module == "" {
 			usage()
@@ -104,6 +108,25 @@ func run(ctx context.Context, cmd string, args []string) error {
 				return err
 			}
 			log.Printf("the libraries of DataflowTemplates %s %s are in %s", beamrun.TemplatesRelease, *module, m2)
+			return nil
+		}
+		if *limit > 0 {
+			// A stage: the Maven build alone, stopped in time. The
+			// rest (python's launcher image) is BuildModule's, in the
+			// last stage, which has no -for.
+			fctx, cancel := context.WithTimeout(ctx, *limit)
+			defer cancel()
+			if err := p.BuildMaven(fctx, *module); err != nil {
+				if ctx.Err() == nil && errors.Is(fctx.Err(), context.DeadlineExceeded) {
+					log.Printf("stopped after %v: DataflowTemplates %s %s is not built; the libraries Maven fetched are in %s",
+						*limit, beamrun.TemplatesRelease, *module, filepath.Join(*cache, "dataflow-templates", "m2"))
+					fmt.Println("not built")
+					return nil
+				}
+				return err
+			}
+			log.Printf("DataflowTemplates %s %s's Maven build is in %s", beamrun.TemplatesRelease, *module, p.Dir(*module))
+			fmt.Println("built")
 			return nil
 		}
 		if err := p.BuildModule(ctx, *module); err != nil {

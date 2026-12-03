@@ -263,6 +263,15 @@ func (a iamAnalysis) queryAssets(r *http.Request, parent string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The query tables are the export's: a type Google keeps out of the
+	// export is in none of them.
+	kept := assets[:0]
+	for _, x := range assets {
+		if assetinv.Exported(x.GetAssetType()) {
+			kept = append(kept, x)
+		}
+	}
+	assets = kept
 	ctx := r.Context()
 	c, err := a.out.bigqueryClient(ctx, addr, project)
 	if err != nil {

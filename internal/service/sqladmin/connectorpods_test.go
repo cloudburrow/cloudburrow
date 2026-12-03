@@ -41,4 +41,16 @@ func TestConnectSettingsForPods(t *testing.T) {
 	if b := get("127.0.0.1:9020"); !strings.Contains(b, "could not bind") {
 		t.Errorf("from the host, with 3307 unbound: %s", b)
 	}
+	// Once pods resolve instances' DNS names (#2358 round 4), a pod is told
+	// the instance's name, which a client that sets no TLS server name
+	// sends as SNI.
+	names := false
+	srv.ServePodDNSNames(func() bool { return names })
+	if b := get("cloudburrow-host.cloudburrow.svc.cluster.local:9020"); !strings.Contains(b, `"10.96.0.20"`) {
+		t.Errorf("from a pod, before the names resolve: %s", b)
+	}
+	names = true
+	if b := get("cloudburrow-host.cloudburrow.svc.cluster.local:9020"); !strings.Contains(b, `"ipAddress":"pg.p.`+Region+`.sql.cloudburrow.internal"`) {
+		t.Errorf("from a pod, with the names resolving: %s", b)
+	}
 }

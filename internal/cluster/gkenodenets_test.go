@@ -26,7 +26,11 @@ func TestNodeNetsAndPodSubnet(t *testing.T) {
 		t.Errorf("a configuration without a pod range has one:\n%s", b)
 	}
 	got := parseNodeNets("k-control-plane|||10.4.0.0/24|172.18.0.2\nk-a-1|default-pool|us-central1-a|10.4.1.0/24|172.18.0.3\n")
-	if len(got) != 1 || got[0] != (NodeNet{Name: "k-a-1", Pool: "default-pool", Zone: "us-central1-a", PodCIDR: "10.4.1.0/24", IP: "172.18.0.3"}) {
+	if len(got) != 2 || got[1] != (NodeNet{Name: "k-a-1", Pool: "default-pool", Zone: "us-central1-a", PodCIDR: "10.4.1.0/24", IP: "172.18.0.3"}) ||
+		!got[0].ControlPlane() || got[1].ControlPlane() || got[0].IP != "172.18.0.2" {
 		t.Errorf("nodes %+v", got)
+	}
+	if got := parseNodeNets("k-b-1||us-central1-a|10.4.2.0/24|172.18.0.4\n"); len(got) != 0 {
+		t.Errorf("a worker without a pool was kept: %+v", got)
 	}
 }

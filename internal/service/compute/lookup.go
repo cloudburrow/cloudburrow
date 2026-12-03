@@ -103,6 +103,9 @@ func (s *Server) Subnetwork(ref, project, region string) (network string, ok boo
 type SubnetInfo struct {
 	Name, Network, IPCIDRRange string
 	Secondary                  [][2]string
+	// StackType is IPV4_ONLY, IPV4_IPV6 or IPV6_ONLY; IPv6CIDRRange the
+	// subnet's IPv6 /64 when it has one.
+	StackType, IPv6CIDRRange string
 }
 
 // ListSubnetworks lists project's subnetworks, for Kubernetes Engine's
@@ -118,7 +121,8 @@ func (s *Server) ListSubnetworks(project string) []SubnetInfo {
 		if !strings.HasPrefix(rel, prefix) || len(p) != 6 || p[4] != "subnetworks" {
 			continue
 		}
-		si := SubnetInfo{Name: rel, Network: Rel(str(o, "network"), project), IPCIDRRange: str(o, "ipCidrRange")}
+		si := SubnetInfo{Name: rel, Network: Rel(str(o, "network"), project), IPCIDRRange: str(o, "ipCidrRange"),
+			StackType: str(o, "stackType"), IPv6CIDRRange: str(o, "ipv6CidrRange")}
 		l, _ := o["secondaryIpRanges"].([]any)
 		for _, r := range l {
 			m, _ := r.(obj)

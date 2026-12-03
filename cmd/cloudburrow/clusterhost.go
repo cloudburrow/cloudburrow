@@ -79,10 +79,11 @@ type clusterHost struct {
 // Cloud SQL connectors always dial 3307 (#1346), and the pods' connector
 // listener is on a port of its own.
 // Managed Service for Apache Kafka's front is at Google's port, 9092, the
-// port its brokers advertise, and the Google API relay at HTTPS's
-// (#2358).
+// port its brokers advertise, its mTLS listener at 9192 (#2358 round 3),
+// and the Google API relay at HTTPS's (#2358).
 var clusterServicePort = map[string]int{"cloudsql-connector": sqladmin.ConnectorPort,
-	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaRelayService: 443}
+	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaMTLSService: components.KafkaAdvertisedMTLSPort,
+	managedKafkaRelayService: 443}
 
 func servicePort(name string, port int) int {
 	if p, ok := clusterServicePort[name]; ok {

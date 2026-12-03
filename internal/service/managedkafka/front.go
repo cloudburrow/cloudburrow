@@ -44,6 +44,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // SASLPort is the port Google's bootstrap address names (gcloud's
@@ -90,6 +92,7 @@ type FrontOptions struct {
 // Front is the clusters' SASL_SSL listener.
 type Front struct {
 	ln   net.Listener
+	mln  net.Listener // the mTLS listener, nil without one
 	opts FrontOptions
 	srv  *Server
 	// signIn signs a session in to the broker; nil is SCRAM (tests set it).
@@ -116,7 +119,7 @@ func NewFront(s *Server, addr string, opts FrontOptions) (*Front, error) {
 	if err := f.loadCA(time.Now()); err != nil {
 		return nil, fmt.Errorf("the Managed Service for Apache Kafka CA: %w", err)
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := portrange.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +145,11 @@ func (f *Front) Close() error {
 	for c := range f.conns {
 		_ = c.Close()
 	}
+	mln := f.mln
 	f.mu.Unlock()
+	if mln != nil {
+		_ = mln.Close()
+	}
 	return f.ln.Close()
 }
 
@@ -197,6 +204,9 @@ func (f *Front) track(c net.Conn, on bool) bool {
 // maxPreAuthFrame bounds a request before authentication, as Kafka's
 // sasl.server.max.receive.size (512 KiB) does.
 const maxPreAuthFrame = 512 << 10
+
+// netListen listens on a TCP address.
+var netListen = func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) }
 
 func readFrame(r io.Reader, limit int) ([]byte, error) {
 	var n [4]byte

@@ -16,6 +16,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // Listen makes the server bindable and stoppable by the lifecycle coordinator,
@@ -79,9 +80,8 @@ func (s *Server) Start(ctx context.Context) error {
 	s.lis.held = nil
 	s.lis.mu.Unlock()
 	if ln == nil {
-		var lc net.ListenConfig
 		var err error
-		if ln, err = lc.Listen(ctx, "tcp", s.lis.addr); err != nil {
+		if ln, err = portrange.ListenContext(ctx, "tcp", s.lis.addr); err != nil {
 			return fmt.Errorf("bind local AI address %s: %w", s.lis.addr, err)
 		}
 	}

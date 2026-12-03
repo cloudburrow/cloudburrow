@@ -697,7 +697,7 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 		}
 		if c := recordedAlloyDBConnector(cfg); c != "" {
 			vars = append(vars, envVar{"CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT", c,
-				"the AlloyDB connectors' TLS listener, moved off port 5433 (another instance holds it); the connectors dial 5433 at the address GetConnectionInfo reports, so only a dialer that redirects reads this"})
+				"the AlloyDB connectors' TLS listener, off port 5433 (--alloydb-connector, the instance's port range, or another instance holding 5433); the connectors dial 5433 at the address GetConnectionInfo reports, so only a dialer that redirects reads this"})
 		}
 	}
 	if appHubEnabled(cfg) && cfg.Endpoints.AppHub != 0 {
@@ -770,6 +770,11 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 				envVar{"CLOUDBURROW_MANAGEDKAFKA_BROKERS", addr(cfg.Endpoints.ManagedKafkaBroker),
 					"the clusters' SASL_SSL listener; map bootstrap.CLUSTER.REGION.managedkafka.PROJECT.cloud.goog and its broker-N names to it"},
 				envVar{"CLOUDBURROW_MANAGEDKAFKA_CA_FILE", managedKafkaCAFile(cfg), "the CA the listener's certificates are signed by; ssl.truststore for Kafka clients"})
+		}
+		if cfg.Endpoints.ManagedKafkaMTLS > 0 {
+			vars = append(vars,
+				envVar{"CLOUDBURROW_MANAGEDKAFKA_MTLS_BROKERS", addr(cfg.Endpoints.ManagedKafkaMTLS),
+					"the clusters' mTLS listener (Google's port 9192, 9093 here by default); map the same names to it"})
 		}
 	}
 	// Filestore (#2192): the Go client and gcloud filestore (file).
@@ -1059,6 +1064,7 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 		"datamigration":          &e.DataMigration,
 		"managedkafka":           &e.ManagedKafka,
 		"managedkafka-broker":    &e.ManagedKafkaBroker,
+		"managedkafka-mtls":      &e.ManagedKafkaMTLS,
 		"trace":                  &e.Trace,
 		// The local AI endpoint, which serves Vertex AI's Model Registry
 		// and Endpoints (#1940) to gcloud-setup and terraform, and Document

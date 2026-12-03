@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	mdns "github.com/miekg/dns"
 )
@@ -18,6 +19,8 @@ type snapshot struct {
 	// rpByNet and rpByCluster are the response policy bound to each
 	// network and Kubernetes Engine cluster.
 	rpByNet, rpByCluster map[string]*rpView
+	// endpointIP are the outbound endpoints' addresses, by name.
+	endpointIP map[string]string
 }
 
 // Target is a forwarding zone's target or a server policy's alternative
@@ -33,6 +36,9 @@ type Target struct {
 	Private bool
 	// Network is the network the query is forwarded from (relative).
 	Network string
+	// Source is the address the query is sent from: an outbound
+	// endpoint's, "" for Cloud DNS's own range (35.199.192.0/19).
+	Source string
 }
 
 // rfc1918 are the private ranges standard routing sends through the VPC.
@@ -53,6 +59,10 @@ type policyView struct {
 	name, project string
 	alt           []Target
 	logging       bool
+	// dns64 is dns64Config.scope.allQueries; altEndpoints are the
+	// alternative name servers' outbound endpoints, by name.
+	dns64        bool
+	altEndpoints []string
 }
 
 // rpView is a response policy and its rules.
@@ -93,23 +103,24 @@ func (rp *rpView) match(name string) *ruleView {
 
 // snapshot is the current snapshot, remade after a change.
 func (s *Server) snapshot() *snapshot {
+	var auto []AutoRecord
+	if s.opts.Automated != nil {
+		auto = s.opts.Automated()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.snap != nil && s.snapGen == s.gen {
-		return s.snap
+	now := s.opts.Now()
+	// Remade daily too, so DNSSEC signatures are renewed (dnssec.go).
+	if s.snap != nil && s.snapGen == s.gen && now.Sub(s.snapAt) < 24*time.Hour {
+		return s.withGeneratedLocked(s.snap, now, auto)
 	}
-	sn := &snapshot{policyByNet: map[string]*policyView{}, rpByNet: map[string]*rpView{}, rpByCluster: map[string]*rpView{}}
-	// A Service Directory zone's records (#2357) are its namespace's
-	// endpoints now, which change with no change here: a snapshot that
-	// holds one is not kept for the next query.
-	keep := true
+	sn := &snapshot{policyByNet: map[string]*policyView{}, rpByNet: map[string]*rpView{}, rpByCluster: map[string]*rpView{},
+		endpointIP: map[string]string{}}
+	for n, e := range s.endpoints {
+		sn.endpointIP[n] = e.EndpointIp
+	}
 	for _, z := range s.zones {
-		v := snapshotLocked(z)
-		if sdNamespace(z.Zone) != "" && s.opts.ServiceDirectory != nil {
-			s.addServiceDirectoryRecords(v, z)
-			keep = false
-		}
-		sn.zones = append(sn.zones, v)
+		sn.zones = append(sn.zones, snapshotLocked(z, now))
 	}
 	// Of two zones of one DNS name, the older answers.
 	sort.Slice(sn.zones, func(i, j int) bool {
@@ -125,10 +136,14 @@ func (s *Server) snapshot() *snapshot {
 		}
 	}
 	for _, e := range s.policies {
-		pv := &policyView{name: e.Policy.Name, project: e.Project, logging: e.Policy.EnableLogging}
+		pv := &policyView{name: e.Policy.Name, project: e.Project, logging: e.Policy.EnableLogging,
+			dns64: e.Policy.Dns64Config != nil && e.Policy.Dns64Config.Scope != nil && e.Policy.Dns64Config.Scope.AllQueries}
 		if c := e.Policy.AlternativeNameServerConfig; c != nil {
 			for _, t := range c.TargetNameServers {
 				pv.alt = append(pv.alt, targetOf(t.Ipv4Address+t.Ipv6Address, "", t.ForwardingPath))
+			}
+			for _, o := range c.OutboundEndpoints {
+				pv.altEndpoints = append(pv.altEndpoints, o.Name)
 			}
 		}
 		for _, n := range policyNetworks(e.Policy) {
@@ -170,12 +185,40 @@ func (s *Server) snapshot() *snapshot {
 			sn.rpByCluster[c] = rv
 		}
 	}
-	if keep {
-		s.snap, s.snapGen = sn, s.gen
-	} else {
-		s.snap = nil
+	s.snap, s.snapGen, s.snapAt = sn, s.gen, now
+	return s.withGeneratedLocked(sn, now, auto)
+}
+
+// withGeneratedLocked is sn with the zones whose records another service
+// makes, made again now: a Service Directory zone's from its namespace
+// (#2357), and the automated records' zones (automated.go), which change
+// without a change to this API. sn is returned as it is when there are
+// none.
+func (s *Server) withGeneratedLocked(sn *snapshot, now time.Time, auto []AutoRecord) *snapshot {
+	gen := map[string]*zone{}
+	for _, z := range s.zones {
+		if sdNamespace(z.Zone) != "" {
+			gen[z.Project+"/"+z.Zone.Name] = z
+		}
 	}
-	return sn
+	if len(gen) == 0 && len(auto) == 0 {
+		return sn
+	}
+	out := *sn
+	out.zones, out.public = make([]*zoneView, len(sn.zones)), nil
+	for i, v := range sn.zones {
+		out.zones[i] = v
+		if z, ok := gen[v.project+"/"+v.name]; ok {
+			nv := snapshotLocked(z, now)
+			s.addServiceDirectoryRecords(nv, z)
+			out.zones[i] = nv
+		}
+		if out.zones[i].public {
+			out.public = append(out.public, out.zones[i])
+		}
+	}
+	out.zones = append(out.zones, autoViews(auto)...)
+	return &out
 }
 
 // zonesOf are the private zones (private, forwarding and peering) bound

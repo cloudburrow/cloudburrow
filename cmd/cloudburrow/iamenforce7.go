@@ -112,6 +112,9 @@ func (s iamEnforced7) use(e *iameval.Enforcer) {
 				checked.ServeHTTP(w, r)
 			})
 		}
+		// Cloud DNS (#2350), on the Compute port: managed zones keep allow
+		// policies (iamenforcedns.go).
+		useDNSEnforcement(e, s.compute)
 	}
 	if s.apiKeys != nil {
 		s.apiKeys.Wrap = func(next http.Handler) http.Handler { return e.HTTPPaths(iameval.APIKeys, iameval.APIKeysJSON, next) }

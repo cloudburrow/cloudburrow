@@ -176,7 +176,7 @@ func sampleValue(f flag) string {
 // (#2291): accepted from that version, refused before it, and listed with
 // those versions.
 func TestVersionedFlags(t *testing.T) {
-	want := map[alloydbpb.DatabaseVersion]int{pg16: 12, pg17: 12, pg18: 14}
+	want := map[alloydbpb.DatabaseVersion]int{pg16: 12, pg17: 13, pg18: 14}
 	got := map[alloydbpb.DatabaseVersion]int{}
 	seen := map[string]bool{}
 	for _, f := range supportedFlags {

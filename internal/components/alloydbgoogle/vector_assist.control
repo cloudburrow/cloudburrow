@@ -1,0 +1,12 @@
+# CloudBurrow's vector_assist (#2317): AlloyDB's declarative vector search
+# setup (ai/vector-assist-overview), in PL/pgSQL. PostgreSQL 17 and later,
+# as Google's (the Makefile installs it only there). Trusted, as AlloyDB's
+# alloydbsuperuser creates it. Its version is CloudBurrow's: Google's
+# extensions page does not list vector_assist.
+comment = 'Vector assist: declarative vector search setup'
+default_version = '1.0'
+requires = 'vector'
+schema = vector_assist
+relocatable = false
+superuser = true
+trusted = true

@@ -6,7 +6,13 @@
 # its timeout-minutes: a job whose timeout was raised, or one that is
 # simply slow, is caught the run it happens.
 #
-#   ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]
+#   ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes> [<budgets>]]
+#
+# A budgets file (scripts/ci-job-budgets.tsv) holds some jobs to less than
+# the limit: each line is minutes, a tab, and an extended regular
+# expression; a job whose name the first matching line's expression matches
+# fails past that line's minutes. A budget over the limit is refused, so the
+# file can only tighten it.
 #
 # A job's time is the time a runner had it: from its first step's
 # started_at to its last step's completed_at. The job's own started_at is
@@ -19,11 +25,21 @@
 # there too. Needs gh, authenticated with actions: read, and jq.
 set -eu
 
-repo=${1:?usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]}
-run=${2:?usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]}
-attempt=${3:?usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]}
+usage="usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes> [<budgets>]]"
+repo=${1:?$usage}
+run=${2:?$usage}
+attempt=${3:?$usage}
 max=${4:-15}
+budgets=${5:-}
 case "$max" in '' | *[!0-9]*) echo "ci-job-durations.sh: the limit must be whole minutes, not $max" >&2; exit 2 ;; esac
+if [ -n "$budgets" ]; then
+  [ -r "$budgets" ] || { echo "ci-job-durations.sh: cannot read the budgets file $budgets" >&2; exit 2; }
+  # minutes<TAB>regex, whole minutes no more than the limit.
+  awk -F '\t' -v max="$max" '!/^#/ && NF {
+      if (NF != 2 || $1 !~ /^[0-9]+$/ || $2 == "") { printf "ci-job-durations.sh: %s:%d is not minutes<TAB>regex\n", FILENAME, FNR; bad = 1 }
+      else if ($1 + 0 > max + 0) { printf "ci-job-durations.sh: %s:%d gives %s minutes, more than the limit of %s\n", FILENAME, FNR, $1, max; bad = 1 }
+    } END { exit bad }' "$budgets" >&2 || exit 2
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -50,20 +66,35 @@ jq -r '.jobs[]
 n=$(wc -l <"$tmp/durations" | tr -d ' ')
 [ "$n" -gt 0 ] || { echo "ci-job-durations.sh: run ${run} attempt ${attempt} lists no completed job" >&2; exit 1; }
 
-echo "== the ${n} completed jobs of run ${run} (attempt ${attempt}), longest first, in minutes:"
-awk -F '\t' '{ printf "%6.1f  %-9s %s\n", $1 / 60, $2, $3 }' "$tmp/durations"
+# Each job's own limit: its budget's, or max. seconds, conclusion, name, limit.
+awk -F '\t' -v max="$max" -v budgets="$budgets" '
+  BEGIN {
+    n = 0
+    if (budgets != "") while ((getline line < budgets) > 0) {
+      if (line ~ /^#/ || line == "") continue
+      split(line, f, "\t"); n++; mins[n] = f[1] + 0; re[n] = f[2]
+    }
+  }
+  {
+    lim = max
+    for (i = 1; i <= n; i++) if ($3 ~ re[i]) { lim = mins[i]; break }
+    print $0 "\t" lim
+  }' "$tmp/durations" >"$tmp/limits"
 
-awk -F '\t' -v max="$max" '$1 > max * 60' "$tmp/durations" >"$tmp/over"
+echo "== the ${n} completed jobs of run ${run} (attempt ${attempt}), longest first, in minutes (and each one's limit):"
+awk -F '\t' '{ printf "%6.1f  %-9s %s (%d)\n", $1 / 60, $2, $3, $4 }' "$tmp/limits"
+
+awk -F '\t' '$1 > $4 * 60' "$tmp/limits" >"$tmp/over"
 if [ -s "$tmp/over" ]; then
-  echo "::error title=Jobs over ${max} minutes::$(wc -l <"$tmp/over" | tr -d ' ') job(s) took longer than ${max} minutes; split them (docs/ci.md, \"No job over 15 minutes\")"
-  awk -F '\t' -v max="$max" '{ printf "over %d minutes: %s took %.1f\n", max, $3, $1 / 60 }' "$tmp/over"
+  echo "::error title=Jobs over their limit::$(wc -l <"$tmp/over" | tr -d ' ') job(s) took longer than their limit (${max} minutes, or the job's budget); split them (docs/ci.md, \"No job over 15 minutes\")"
+  awk -F '\t' '{ printf "over %d minutes: %s took %.1f\n", $4, $3, $1 / 60 }' "$tmp/over"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
-      echo "### Jobs over ${max} minutes"
+      echo "### Jobs over their limit"
       echo
-      awk -F '\t' '{ printf "- `%s`: %.1f minutes\n", $3, $1 / 60 }' "$tmp/over"
+      awk -F '\t' '{ printf "- `%s`: %.1f minutes, over %d\n", $3, $1 / 60, $4 }' "$tmp/over"
     } >>"$GITHUB_STEP_SUMMARY"
   fi
   exit 1
 fi
-echo "== every job took ${max} minutes or less"
+echo "== every job took ${max} minutes or less, and no job more than its budget"

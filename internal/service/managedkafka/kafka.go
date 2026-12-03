@@ -49,12 +49,25 @@ func (a *admin) fresh(topic string) bool {
 	return ok && time.Since(t) < 30*time.Second
 }
 
-// retryFresh runs op, again every 200ms for up to ten seconds while it
+// missingFresh reports whether a topic this admin created in the last 30
+// seconds is missing from details.
+func (a *admin) missingFresh(details kadm.TopicDetails) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for t, at := range a.created {
+		if _, ok := details[t]; !ok && time.Since(at) < 30*time.Second {
+			return true
+		}
+	}
+	return false
+}
+
+// retryFresh runs op, again every 200ms for up to thirty seconds while it
 // fails with an unknown topic and the topic is fresh.
 func (a *admin) retryFresh(ctx context.Context, topic string, op func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := op()
-		if attempt >= 50 || !a.fresh(topic) || !(errors.Is(err, kerr.UnknownTopicOrPartition) || errors.Is(err, kerr.UnknownTopicID)) {
+		if attempt >= 150 || !a.fresh(topic) || !(errors.Is(err, kerr.UnknownTopicOrPartition) || errors.Is(err, kerr.UnknownTopicID)) {
 			return err
 		}
 		select {
@@ -279,6 +292,17 @@ func (s *Server) ListTopics(ctx context.Context, req *mkpb.ListTopicsRequest) (*
 		return nil, err
 	}
 	details, err := a.adm.ListTopics(ctx)
+	// A broker that has not yet learnt of a topic this admin just created
+	// lists without it: ask again, for up to thirty seconds, until every
+	// fresh topic is listed (#2358 round 3: seen on a loaded machine).
+	for attempt := 0; err == nil && attempt < 150 && a.missingFresh(details); attempt++ {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+		details, err = a.adm.ListTopics(ctx)
+	}
 	if err != nil {
 		return nil, kafkaErr(err, req.GetParent())
 	}
@@ -327,7 +351,7 @@ func (a *admin) topic(ctx context.Context, cluster, topic, name string) (*mkpb.T
 		var ok bool
 		d, ok = details[topic]
 		missing := !ok || errors.Is(d.Err, kerr.UnknownTopicOrPartition)
-		if missing && attempt < 50 && a.fresh(topic) {
+		if missing && attempt < 150 && a.fresh(topic) {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -556,6 +580,9 @@ func (s *Server) DeleteTopic(ctx context.Context, req *mkpb.DeleteTopicRequest) 
 	if err != nil {
 		return nil, kafkaErr(err, req.GetName())
 	}
+	a.mu.Lock()
+	delete(a.created, topic)
+	a.mu.Unlock()
 	return &emptypb.Empty{}, nil
 }
 
@@ -843,24 +870,16 @@ func (a *admin) rebalance(ctx context.Context, n int) error {
 	return rs.Error()
 }
 
-// waitTopic waits, at most ten seconds, until the brokers' metadata lists
+// waitTopic waits, at most thirty seconds, until every broker's metadata lists
 // topic with a leader for every partition.
 func (a *admin) waitTopic(ctx context.Context, topic string) {
-	deadline := time.Now().Add(10 * time.Second)
+	// Every broker, not one: a call that follows may reach any of them, and
+	// on a loaded machine one can learn of the topic seconds after another
+	// (#2358 round 3).
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		td, err := a.adm.ListTopics(ctx, topic)
-		if err == nil {
-			if d, ok := td[topic]; ok && d.Err == nil && len(d.Partitions) > 0 {
-				ready := true
-				for _, p := range d.Partitions {
-					if p.Leader < 0 || p.Err != nil {
-						ready = false
-					}
-				}
-				if ready {
-					return
-				}
-			}
+		if a.everyBrokerHas(ctx, topic) {
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -868,4 +887,35 @@ func (a *admin) waitTopic(ctx context.Context, topic string) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// everyBrokerHas reports whether every broker's metadata has topic with a
+// leader for each partition.
+func (a *admin) everyBrokerHas(ctx context.Context, topic string) bool {
+	brokers := a.cl.DiscoveredBrokers()
+	if len(brokers) == 0 {
+		return false
+	}
+	for _, b := range brokers {
+		req := kmsg.NewPtrMetadataRequest()
+		rt := kmsg.NewMetadataRequestTopic()
+		rt.Topic = kmsg.StringPtr(topic)
+		req.Topics = append(req.Topics, rt)
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		resp, err := b.Request(rctx, req)
+		cancel()
+		if err != nil {
+			return false
+		}
+		md, ok := resp.(*kmsg.MetadataResponse)
+		if !ok || len(md.Topics) != 1 || md.Topics[0].ErrorCode != 0 || len(md.Topics[0].Partitions) == 0 {
+			return false
+		}
+		for _, p := range md.Topics[0].Partitions {
+			if p.Leader < 0 || p.ErrorCode != 0 {
+				return false
+			}
+		}
+	}
+	return true
 }

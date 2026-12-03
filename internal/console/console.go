@@ -33,6 +33,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hfmodels"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 //go:embed assets
@@ -2721,8 +2722,7 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 
 // Start binds the listener and serves. It does not block.
 func (s *Server) Start(ctx context.Context) error {
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", s.addr)
+	ln, err := portrange.ListenContext(ctx, "tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("bind console address %s: %w", s.addr, err)
 	}

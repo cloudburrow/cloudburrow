@@ -98,9 +98,12 @@ func TestKeepEndpointPutsTheRulesBack(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(g.Dir, kind), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.KeepEndpoint(context.Background(), kind); err != nil || len(r.calls) != 0 {
+	// Only the internal port's check (gkeinternal.go): a cluster without
+	// it has nothing to keep.
+	if err := g.KeepEndpoint(context.Background(), kind); err != nil || len(r.calls) != 1 || !r.ran("docker port "+kind+"-control-plane 6446/tcp") {
 		t.Fatalf("an unrotated cluster: %v, ran %v", err, r.calls)
 	}
+	r.calls = nil
 	r.script("docker port", "127.0.0.1:41234\n", nil).
 		script("docker network inspect", "172.18.0.1 fc00::1", nil).
 		script("docker exec "+kind+"-control-plane iptables -t nat -C", "", errors.New("no rule")).

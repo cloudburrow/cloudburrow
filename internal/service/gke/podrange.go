@@ -31,12 +31,20 @@ type PodRanger interface {
 	SetPodRange(kind, cidr string)
 }
 
-// pickPodRangeLocked is a free /14 for a new cluster in project.
-func (s *Server) pickPodRangeLocked(project string) string {
+// pickPodRangeLocked is a free /14 for a new cluster in project, whose
+// control plane, for a private cluster, is in master ("" for none).
+func (s *Server) pickPodRangeLocked(project, master string) string {
 	var used []*net.IPNet
-	for _, e := range s.clusters {
-		if _, n, err := net.ParseCIDR(e.cluster.GetClusterIpv4Cidr()); err == nil {
+	for _, r := range []string{master} {
+		if _, n, err := net.ParseCIDR(r); err == nil {
 			used = append(used, n)
+		}
+	}
+	for _, e := range s.clusters {
+		for _, r := range []string{e.cluster.GetClusterIpv4Cidr(), e.cluster.GetPrivateClusterConfig().GetMasterIpv4CidrBlock()} {
+			if _, n, err := net.ParseCIDR(r); err == nil {
+				used = append(used, n)
+			}
 		}
 	}
 	if s.opts.Networks != nil {
@@ -85,7 +93,27 @@ type NodeNetwork struct {
 	NodeTag string
 	// Pools are the node pools, by name.
 	Pools map[string]PoolNetwork
+	// FirewallPrefix is gke-CLUSTER-HASH, the automatic firewall rules'
+	// names' prefix (firewalls.go); MasterRange the control plane's /28,
+	// for a private cluster.
+	FirewallPrefix, MasterRange string
+	// IPv6Range is a dual-stack cluster's subnetIpv6CidrBlock.
+	IPv6Range string
+	// ControlPlane is where its control plane answers on the network and
+	// whom (controlplane.go).
+	ControlPlane ControlPlane
+	// Autopilot is an Autopilot cluster, whose one node is the control
+	// plane's (the kind control plane, which takes workloads): it is the
+	// pool AutopilotPool's node, in the zone AutopilotZone.
+	Autopilot                    bool
+	AutopilotPool, AutopilotZone string
 }
+
+// AutopilotPool is the node pool an Autopilot cluster's node is reported
+// in, as Google names an Autopilot cluster's first pool
+// (UNVERIFIED, re-read 2026-12-02: Google documents that it manages
+// Autopilot's node pools, not their names).
+const AutopilotPool = "default-pool"
 
 // PoolNetwork is what a node pool's nodes are on the network: their
 // network tags, service account, secure tags and machine type.
@@ -113,7 +141,31 @@ func (s *Server) NodeNetworks() []NodeNetwork {
 		}
 		nc := c.GetNetworkConfig()
 		nn := NodeNetwork{Kind: e.kind, Cluster: name, Project: e.project, Network: relName(nc.GetNetwork()), Subnetwork: relName(nc.GetSubnetwork()),
-			PodRange: c.GetClusterIpv4Cidr(), NodeTag: nodeTag(c), Pools: map[string]PoolNetwork{}}
+			PodRange: c.GetClusterIpv4Cidr(), NodeTag: nodeTag(c), Pools: map[string]PoolNetwork{},
+			FirewallPrefix: firewallPrefix(c), MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(),
+			IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock()}
+		nodeRange := ""
+		if s.opts.Networks != nil {
+			if l, ok := s.opts.Networks().(SubnetLister); ok {
+				for _, sn := range l.UsableSubnetworks(e.project) {
+					if relName(sn.Subnetwork) == nn.Subnetwork {
+						nodeRange = sn.IPCIDRRange
+					}
+				}
+			}
+		}
+		nn.ControlPlane = controlPlaneOf(c, nodeRange)
+		if c.GetAutopilot().GetEnabled() {
+			// Google's service account and the node tag, as a Standard
+			// pool's default.
+			zone := regionOf(c.GetLocation()) + "-a"
+			if len(c.GetLocations()) > 0 {
+				zone = c.GetLocations()[0]
+			}
+			nn.Autopilot, nn.AutopilotPool, nn.AutopilotZone = true, AutopilotPool, zone
+			nn.Pools[AutopilotPool] = PoolNetwork{Tags: []string{nn.NodeTag}, ServiceAccount: e.project + "-compute@developer.gserviceaccount.com",
+				MachineType: "e2-standard-2"}
+		}
 		for _, np := range c.GetNodePools() {
 			cfg := np.GetConfig()
 			sa := cfg.GetServiceAccount()

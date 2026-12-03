@@ -158,7 +158,7 @@ RUN set -eux; \
     fi; \
     rm -rf /tmp/pg_hint_plan /tmp/pg_cron /tmp/pglogical /tmp/pgvector /tmp/pg_textsearch; \
     apk del --no-network .alloydb-ext-build
-` + alloyDBMoreExtRun + alloyDBTQFRun
+` + alloyDBMoreExtRun + alloyDBTQFRun + alloyDBPageOnlyRun
 
 // AlloyDBExtBuild is what builds version's extensions image: its tag and
 // build arguments; ok is false for a version with none.
@@ -181,6 +181,7 @@ func AlloyDBExtBuild(version string) (tag string, args []string, ok bool) {
 	args = append(args, alloyDBMoreExtArgs(version)...)
 	// Transparent query forwarding's library on 17 and 18 (#2354).
 	args = append(args, alloyDBTQFArgs(version)...)
+	args = append(args, alloyDBPageOnlyArgs()...)
 	h := sha256.New()
 	h.Write([]byte(AlloyDBExtDockerfile))
 	for _, a := range args {
@@ -222,6 +223,7 @@ func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []stri
 	}
 	preload = append(preload, alloyDBMoreExtPreloads(on)...)
 	preload = append(preload, alloyDBTQFPreloads(version)...)
+	preload = append(preload, alloyDBPrewarmLibrary)
 	if on["alloydb.enable_pg_cron"] {
 		// pg_cron runs a job over libpq, by default over TCP to
 		// localhost, where every sign-in needs a password (#2208); its
@@ -231,7 +233,7 @@ func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []stri
 	if on["alloydb.logical_decoding"] {
 		settings = append(settings, "wal_level=logical")
 	}
-	settings = append(settings, alloyDBOutputPlugins)
+	settings = append(settings, alloyDBOutputPlugins, alloyDBNoAutoprewarm)
 	return preload, settings
 }
 

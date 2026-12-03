@@ -254,6 +254,7 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/instance", a.authorized(a.handleInstance))
 	a.faults.routes(mux, a.authorized)
 	a.quotaRoutes(mux)
+	a.portRoutes(mux)
 	mux.HandleFunc("GET /admin/local-models", a.authorized(a.handleLocalModels))
 	mux.HandleFunc("POST /admin/local-models/{id}/{action}", a.authorized(a.handleLocalModelAction))
 }

@@ -17,8 +17,8 @@
 // GcpLoginCallbackHandler token) or SASL PLAIN (a principal's email and an
 // access token). Front, in front.go, is that listener.
 //
-// What later rounds build answers UNIMPLEMENTED: ACLs, Kafka Connect
-// clusters and connectors, customer-managed encryption keys and mTLS.
+// Customer-managed encryption keys are in cmek.go and mTLS in mtls.go
+// (#2358 round 3).
 package managedkafka
 
 import (
@@ -41,6 +41,7 @@ import (
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -49,6 +50,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
@@ -103,6 +105,23 @@ type Spec struct {
 	// Connect's workers sign in with.
 	Agent       string `json:",omitempty"`
 	AgentSecret string `json:",omitempty"`
+	// KMSKey is the cluster's customer-managed key (gcp_config.kms_key),
+	// and KMSKeyVersion and WrappedKey the version that last wrapped its
+	// data key, at its brokers' last start, and the wrapped key (cmek.go).
+	KMSKey        string `json:",omitempty"`
+	KMSKeyVersion string `json:",omitempty"`
+	WrappedKey    []byte `json:",omitempty"`
+	// MappingRules are tls_config.ssl_principal_mapping_rules, a static
+	// broker configuration: a change restarts the brokers.
+	MappingRules string `json:",omitempty"`
+	// Public and PublicRanges are gcp_config.access_config's
+	// public_cluster_config, DiskGiB broker_capacity_config.disk_size_gib
+	// (0 without a custom size) and EffectiveDiskGiB each broker's disk
+	// (public.go, #2358 round 4).
+	Public           bool     `json:",omitempty"`
+	PublicRanges     []string `json:",omitempty"`
+	DiskGiB          int64    `json:",omitempty"`
+	EffectiveDiskGiB int64    `json:",omitempty"`
 }
 
 // Count is how many brokers the cluster runs.
@@ -159,6 +178,28 @@ type Options struct {
 	FakeBrokers bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// Keys are the instance's Cloud KMS keys, for gcp_config.kms_key; nil
+	// refuses a key (cmek.go).
+	Keys *cmek.Keys
+	// KeyCheck is how often a cluster's key is checked (DefaultKeyCheck
+	// when 0).
+	KeyCheck time.Duration
+	// CAPools reads Certificate Authority Service's CA pools, for mTLS's
+	// trust stores; nil fails every fetch (mtls.go).
+	CAPools CAPoolLookup
+	// TrustRefresh is how often the trust stores are refreshed
+	// (TrustRefresh, an hour, when 0).
+	TrustRefresh time.Duration
+	// Log writes the clusters' platform logs to Cloud Logging; nil drops
+	// them.
+	Log PlatformLog
+	// SQLPrivateHosts answers the Cloud SQL instances with a private IP
+	// on a VPC network (projects/P/global/networks/N): each IP, and the
+	// host a Connect worker reaches the instance's server at. nil reaches
+	// none (debezium.go).
+	SQLPrivateHosts func(network string) map[string]string
+	// Logf logs what the server does in the background; nil logs nothing.
+	Logf func(format string, args ...any)
 }
 
 // Server serves google.cloud.managedkafka.v1.ManagedKafka.
@@ -183,6 +224,10 @@ type Server struct {
 	// listeners are told when a cluster's brokers are ready or gone, by
 	// the front.
 	listeners []func(name string, spec *Spec, addrs []string)
+	// keyBlocked are the clusters whose Cloud KMS key cannot be used
+	// (cmek.go), and trust their mTLS trust stores (mtls.go).
+	keyBlocked map[string]bool
+	trust      map[string]*trustStore
 }
 
 type clusterRecord struct {
@@ -209,7 +254,8 @@ type opRecord struct {
 func NewServer(opts Options) (*Server, error) {
 	bg, stop := context.WithCancel(context.Background())
 	s := &Server{opts: opts, bg: bg, stop: stop, clusters: map[string]*clusterRecord{},
-		ops: map[string]*opRecord{}, busy: map[string]string{}, logins: map[string]map[string]string{}}
+		ops: map[string]*opRecord{}, busy: map[string]string{}, logins: map[string]map[string]string{},
+		keyBlocked: map[string]bool{}, trust: map[string]*trustStore{}}
 	s.initConnect()
 	s.fakeBrokers = opts.FakeBrokers
 	if opts.State != "" {
@@ -218,6 +264,9 @@ func NewServer(opts Options) (*Server, error) {
 			return nil, err
 		}
 	}
+	s.work.Add(2)
+	go func() { defer s.work.Done(); s.watchKeys() }()
+	go func() { defer s.work.Done(); s.watchTrust() }()
 	return s, nil
 }
 
@@ -384,9 +433,6 @@ func (s *Server) checkGcpConfig(ctx context.Context, region string, g *mkpb.GcpC
 	if g == nil || g.GetAccessConfig() == nil {
 		return apierror.InvalidArgument("gcp_config.access_config is required")
 	}
-	if g.GetKmsKey() != "" {
-		return apierror.Unimplemented("gcp_config.kms_key: customer-managed encryption keys are not built yet in CloudBurrow (#2358)")
-	}
 	ncs := g.GetAccessConfig().GetNetworkConfigs()
 	if len(ncs) == 0 || len(ncs) > maxNetworks {
 		return apierror.InvalidArgument("gcp_config.access_config.network_configs must have between 1 and %d networks, not %d", maxNetworks, len(ncs))
@@ -415,16 +461,6 @@ func (s *Server) checkGcpConfig(ctx context.Context, region string, g *mkpb.GcpC
 	return nil
 }
 
-func checkTLS(t *mkpb.TlsConfig) error {
-	if t == nil {
-		return nil
-	}
-	if len(t.GetTrustConfig().GetCasConfigs()) > 0 || t.GetSslPrincipalMappingRules() != "" {
-		return apierror.Unimplemented("tls_config: mTLS is not built yet in CloudBurrow (#2358)")
-	}
-	return nil
-}
-
 func checkLabels(l map[string]string) error {
 	if len(l) > 64 {
 		return apierror.InvalidArgument("a resource has at most 64 labels, not %d", len(l))
@@ -442,7 +478,7 @@ func checkRequestID(id string) error {
 // view is a cluster as the API answers it.
 func (r *clusterRecord) view() *mkpb.Cluster {
 	c := proto.Clone(r.C).(*mkpb.Cluster)
-	withDiscoveryFields(c, false, "", nil)
+	withDiscoveryFields(c, false, "", nil, &r.Spec, External)
 	return c
 }
 
@@ -450,7 +486,7 @@ func (r *clusterRecord) view() *mkpb.Cluster {
 // and its brokers.
 func (r *clusterRecord) fullView() *mkpb.Cluster {
 	c := proto.Clone(r.C).(*mkpb.Cluster)
-	withDiscoveryFields(c, true, r.KafkaVersion, r.Spec.Racks)
+	withDiscoveryFields(c, true, r.KafkaVersion, r.Spec.Racks, &r.Spec, External)
 	return c
 }
 
@@ -619,6 +655,11 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 	if err := s.checkGcpConfig(ctx, m[2], c.GetGcpConfig()); err != nil {
 		return nil, err
 	}
+	if key := c.GetGcpConfig().GetKmsKey(); key != "" {
+		if err := s.checkKMSKey(ctx, m[1], m[2], key); err != nil {
+			return nil, err
+		}
+	}
 	if s.opts.Provisioner == nil {
 		return nil, apierror.Unimplemented("CreateCluster needs the instance's Kubernetes cluster, which this instance does not run")
 	}
@@ -635,8 +676,23 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 	f := false
 	cl.SatisfiesPzi, cl.SatisfiesPzs = &f, &f
 	spec := sized(Spec{Cluster: name, Server: ServerName(name), Domain: Domain(name), KafkaClusterID: newKafkaClusterID(),
-		AdminSecret: newSecret(), Agent: serviceAgent(m[1]), AgentSecret: newSecret()}, c.GetCapacityConfig())
+		AdminSecret: newSecret(), Agent: serviceAgent(m[1]), AgentSecret: newSecret(),
+		KMSKey: c.GetGcpConfig().GetKmsKey(), MappingRules: c.GetTlsConfig().GetSslPrincipalMappingRules()}, c.GetCapacityConfig())
 	spec.Racks = racks(m[2], spec.Count())
+	if ranges, ok := publicRanges(c.GetGcpConfig().GetAccessConfig()); ok {
+		if err := checkPublicRanges(ranges); err != nil {
+			return nil, err
+		}
+		spec.Public, spec.PublicRanges = true, ranges
+	}
+	if gib, ok := brokerDisk(c); ok {
+		if err := checkDisk(gib, spec, 0); err != nil {
+			return nil, err
+		}
+		spec.DiskGiB = gib
+	}
+	spec.EffectiveDiskGiB = effectiveDisk(spec, 0)
+	dropOverlayFields(cl)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -649,8 +705,13 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 		delete(s.clusters, name)
 		return nil, apierror.Internal(err, "keep the cluster")
 	}
+	tc := cl.GetTlsConfig()
 	op := s.startOpLocked(req.GetParent(), name, "create", func(ctx context.Context) (any, error) {
-		return s.provision(ctx, spec)
+		p, err := s.provision(ctx, spec)
+		if err == nil && tc != nil {
+			s.refreshTrust(ctx, name, tc)
+		}
+		return p, err
 	}, func(res any, err error) proto.Message {
 		r, ok := s.clusters[name]
 		if !ok {
@@ -678,6 +739,12 @@ type provisioned struct {
 }
 
 func (s *Server) provision(ctx context.Context, spec Spec) (provisioned, error) {
+	// A cluster with a customer-managed key starts its brokers only with
+	// the key's primary version usable (cmek.go).
+	if err := s.wrapKey(ctx, &spec); err != nil {
+		return provisioned{}, apiError(codes.FailedPrecondition, "start the cluster's brokers: its Cloud KMS key %s cannot be used: %v", spec.KMSKey, err)
+	}
+	s.keptWrapped(spec)
 	addrs, version, err := s.opts.Provisioner.Provision(ctx, spec)
 	if err != nil {
 		return provisioned{}, apierror.Internal(err, "start the cluster's brokers: %v", err)
@@ -693,6 +760,22 @@ func (s *Server) provision(ctx context.Context, spec Spec) (provisioned, error) 
 		return provisioned{}, apierror.Internal(err, "sign the service agent in to the brokers: %v", err)
 	}
 	return provisioned{addrs, version}, nil
+}
+
+// keptWrapped keeps the data key a broker start wrapped.
+func (s *Server) keptWrapped(spec Spec) {
+	if spec.KMSKey == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.clusters[spec.Cluster]; ok {
+		r.Spec.KMSKeyVersion, r.Spec.WrappedKey = spec.KMSKeyVersion, spec.WrappedKey
+		if r.PendingSpec != nil {
+			r.PendingSpec.KMSKeyVersion, r.PendingSpec.WrappedKey = spec.KMSKeyVersion, spec.WrappedKey
+		}
+		_ = s.saveLocked()
+	}
 }
 
 // newSecret is a random password.
@@ -783,6 +866,10 @@ func (s *Server) Restore() {
 				r.Pending, r.PendingSpec = nil, nil
 			}
 			s.servingLocked(r, p)
+			if tc := r.C.GetTlsConfig(); tc != nil {
+				s.work.Add(1)
+				go func() { defer s.work.Done(); s.refreshTrust(s.bg, name, tc) }()
+			}
 			if r.C.State == mkpb.Cluster_CREATING || r.C.State == clusterUpdating {
 				r.C.State = mkpb.Cluster_ACTIVE
 				r.C.UpdateTime = timestamppb.New(s.now())
@@ -823,6 +910,10 @@ var updatable = map[string]bool{
 	// --allow-broker-downscale-on-cluster-upscale names it in the mask.
 	"update_options": true, "update_options.allow_broker_downscale_on_cluster_upscale": true,
 }
+
+// External is the clusters' external address, public_cluster_details'
+// (public.go): the front's host address; the provisioner sets it.
+var External = ""
 
 // snake is a mask path in snake_case.
 func snake(p string) string {
@@ -865,8 +956,34 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	}
 	next := proto.Clone(r.C).(*mkpb.Cluster)
 	s.mu.Unlock()
+	// The public and disk settings the mask names (public.go): nil leaves
+	// them.
+	var nextPublic *[]string
+	var nextDisk *int64
+	takePublic := func() {
+		ranges, ok := publicRanges(in.GetGcpConfig().GetAccessConfig())
+		if !ok {
+			ranges = nil
+		}
+		nextPublic = &ranges
+	}
 	for _, raw := range paths {
 		p := snake(raw)
+		switch {
+		case p == "gcp_config.access_config.public_cluster_config" || p == "gcp_config.access_config.public_cluster_config.allowed_source_ip_ranges":
+			takePublic()
+			continue
+		case p == "broker_capacity_config" || p == "broker_capacity_config.disk_size_gib" || p == "broker_capacity_config.disk_size_gb":
+			gib, _ := brokerDisk(in)
+			nextDisk = &gib
+			continue
+		case p == "*" || p == "gcp_config" || p == "gcp_config.access_config":
+			takePublic()
+			if p == "*" {
+				gib, _ := brokerDisk(in)
+				nextDisk = &gib
+			}
+		}
 		if p == "*" {
 			next.Labels, next.CapacityConfig, next.RebalanceConfig, next.TlsConfig =
 				in.GetLabels(), in.GetCapacityConfig(), in.GetRebalanceConfig(), in.GetTlsConfig()
@@ -908,8 +1025,24 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 			}
 			g.AccessConfig = in.GetGcpConfig().GetAccessConfig()
 			next.PlatformConfig = &mkpb.Cluster_GcpConfig{GcpConfig: g}
-		case strings.HasPrefix(p, "tls_config"):
+		case p == "tls_config":
 			next.TlsConfig = in.GetTlsConfig()
+		case strings.HasPrefix(p, "tls_config.trust_config"):
+			// gcloud's --mtls-ca-pools (or --clear-mtls-ca-pools) names
+			// only the trust config: the mapping rules stay.
+			tc := proto.Clone(next.GetTlsConfig()).(*mkpb.TlsConfig)
+			if tc == nil {
+				tc = &mkpb.TlsConfig{}
+			}
+			tc.TrustConfig = in.GetTlsConfig().GetTrustConfig()
+			next.TlsConfig = tc
+		case p == "tls_config.ssl_principal_mapping_rules":
+			tc := proto.Clone(next.GetTlsConfig()).(*mkpb.TlsConfig)
+			if tc == nil {
+				tc = &mkpb.TlsConfig{}
+			}
+			tc.SslPrincipalMappingRules = in.GetTlsConfig().GetSslPrincipalMappingRules()
+			next.TlsConfig = tc
 		}
 	}
 	if next.RebalanceConfig == nil || next.RebalanceConfig.Mode == mkpb.RebalanceConfig_MODE_UNSPECIFIED {
@@ -943,7 +1076,38 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	}
 	nextSpec := sized(r.Spec, next.GetCapacityConfig())
 	nextSpec.Racks = racks(m[2], nextSpec.Count())
-	resize := nextSpec.Count() != r.Spec.Count() || nextSpec.VCPUMillis != r.Spec.VCPUMillis || nextSpec.MemoryBytes != r.Spec.MemoryBytes
+	nextSpec.MappingRules = next.GetTlsConfig().GetSslPrincipalMappingRules()
+	if nextPublic != nil {
+		if len(*nextPublic) == 0 {
+			// --no-public-cluster: the mask names it, the body has none.
+			nextSpec.Public, nextSpec.PublicRanges = false, nil
+		} else {
+			if err := checkPublicRanges(*nextPublic); err != nil {
+				return nil, err
+			}
+			nextSpec.Public, nextSpec.PublicRanges = true, *nextPublic
+		}
+	}
+	if nextDisk != nil {
+		// UNVERIFIED wording (docs re-read 2026-12-02:
+		// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/brokers/configure-disk-size).
+		if *nextDisk == 0 && r.Spec.DiskGiB > 0 {
+			return nil, apierror.InvalidArgument("broker_capacity_config: a cluster's custom disk size can't be disabled once it is set")
+		}
+		nextSpec.DiskGiB = *nextDisk
+	}
+	if nextSpec.DiskGiB > 0 && (nextDisk != nil || nextSpec.VCPUMillis != r.Spec.VCPUMillis) {
+		if err := checkDisk(nextSpec.DiskGiB, nextSpec, r.Spec.EffectiveDiskGiB); err != nil {
+			return nil, err
+		}
+	}
+	nextSpec.EffectiveDiskGiB = effectiveDisk(nextSpec, r.Spec.EffectiveDiskGiB)
+	dropOverlayFields(next)
+	// A change of the mapping rules, a static broker configuration,
+	// restarts the brokers one at a time, as a resize does (mtls.go).
+	resize := nextSpec.Count() != r.Spec.Count() || nextSpec.VCPUMillis != r.Spec.VCPUMillis || nextSpec.MemoryBytes != r.Spec.MemoryBytes ||
+		nextSpec.MappingRules != r.Spec.MappingRules
+	tlsChanged := !proto.Equal(next.GetTlsConfig(), r.C.GetTlsConfig())
 	r.C.State = clusterUpdating
 	r.Pending = next
 	r.PendingSpec = &nextSpec
@@ -951,10 +1115,15 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	oldCount := r.Spec.Count()
 	rebalance := next.GetRebalanceConfig().GetMode() == mkpb.RebalanceConfig_AUTO_REBALANCE_ON_SCALE_UP
 	return s.startOpLocked(m[0][:strings.Index(m[0], "/clusters/")], name, "update", func(ctx context.Context) (any, error) {
-		if !resize || s.opts.Provisioner == nil {
-			return nil, nil
+		if resize && s.opts.Provisioner != nil {
+			if err := s.roll(ctx, name, nextSpec, oldCount, rebalance); err != nil {
+				return nil, err
+			}
 		}
-		return nil, s.roll(ctx, name, nextSpec, oldCount, rebalance)
+		if tlsChanged {
+			s.refreshTrust(ctx, name, next.GetTlsConfig())
+		}
+		return nil, nil
 	}, func(_ any, err error) proto.Message {
 		r, ok := s.clusters[name]
 		if !ok {
@@ -1005,6 +1174,12 @@ func (s *Server) roll(ctx context.Context, name string, spec Spec, oldCount int,
 		order = append(order, i)
 	}
 	for _, n := range order {
+		// "broker restarts will fail" while the cluster's key cannot be
+		// used (cmek.go).
+		if err := s.wrapKey(ctx, &spec); err != nil {
+			return apiError(codes.FailedPrecondition, "restart broker %d: the cluster's Cloud KMS key %s cannot be used: %v", n, spec.KMSKey, err)
+		}
+		s.keptWrapped(spec)
 		addr, err := s.opts.Provisioner.Roll(ctx, spec, n)
 		if err != nil {
 			return apierror.Internal(err, "restart broker %d: %v", n, err)
@@ -1088,7 +1263,10 @@ func (s *Server) DeleteCluster(_ context.Context, req *mkpb.DeleteClusterRequest
 		r.admin = nil
 	}
 	r.BootstrapAddrs = nil
+	delete(s.trust, name)
+	delete(s.keyBlocked, name)
 	s.notifyLocked(name, spec, nil)
+	s.detachLocked(name)
 	m := clusterRE.FindStringSubmatch(name)
 	return s.startOpLocked("projects/"+m[1]+"/locations/"+m[2], name, "delete", func(ctx context.Context) (any, error) {
 		if s.opts.Provisioner == nil {

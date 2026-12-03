@@ -169,6 +169,9 @@ type JobObject struct {
 	// Promoted is a database promote's objectsFilter promoted (#2257):
 	// it no longer replicates, and is COMPLETED whatever its job's state.
 	Promoted bool `json:"promoted,omitempty"`
+	// SQLServer is a SQL Server migration's progress of the database
+	// (#2257, sqlserver.go).
+	SQLServer *SQLServerObject `json:"sqlserver,omitempty"`
 }
 
 // objectID is a database's object ID (UNVERIFIED: Google's are opaque).
@@ -361,7 +364,11 @@ func connErrorStatus(err error) error {
 // objectJSON is a JobObject as the API answers it; the caller holds mu.
 func (s *Server) objectJSON(j *dmspb.MigrationJob, o *JobObject) map[string]any {
 	state, phase := "NOT_STARTED", ""
+	var ssErr string
+	var ssCode int32
 	switch {
+	case o.SQLServer != nil:
+		state, phase, ssErr, ssCode = ssDatabaseState(j, o)
 	case !isSelected(j, o.Database):
 		state = "NOT_SELECTED"
 	case o.Promoted:
@@ -394,7 +401,9 @@ func (s *Server) objectJSON(j *dmspb.MigrationJob, o *JobObject) map[string]any 
 	if phase != "" {
 		out["phase"] = phase
 	}
-	if state == "FAILED" && j.GetError() != nil {
+	if ssErr != "" {
+		out["error"] = map[string]any{"code": ssCode, "message": ssErr}
+	} else if state == "FAILED" && j.GetError() != nil {
 		out["error"] = map[string]any{"code": j.GetError().GetCode(), "message": j.GetError().GetMessage()}
 	}
 	return out

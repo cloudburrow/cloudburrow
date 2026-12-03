@@ -124,6 +124,10 @@ type Namespace struct {
 	UID    string            `json:"uid"`
 	Create time.Time         `json:"createTime"`
 	Update time.Time         `json:"updateTime"`
+	// Owner is what made the namespace for itself (managed.go): the
+	// network whose endpoints for Google APIs it holds; empty for one made
+	// through the API. Never shown by the API.
+	Owner string `json:"owner,omitempty"`
 }
 
 // Service is a service as kept.
@@ -133,6 +137,10 @@ type Service struct {
 	UID         string            `json:"uid"`
 	Create      time.Time         `json:"createTime"`
 	Update      time.Time         `json:"updateTime"`
+	// Owner is the forwarding rule that made the service (a Private
+	// Service Connect endpoint's, managed.go); empty for one made through
+	// the API.
+	Owner string `json:"owner,omitempty"`
 }
 
 // Endpoint is an endpoint as kept.
@@ -145,6 +153,10 @@ type Endpoint struct {
 	UID         string            `json:"uid"`
 	Create      time.Time         `json:"createTime"`
 	Update      time.Time         `json:"updateTime"`
+	// Owner is the forwarding rule that registered the endpoint
+	// (managed.go), which the API cannot change or delete; empty for one
+	// made through the API.
+	Owner string `json:"owner,omitempty"`
 }
 
 // Server is the Service Directory API's records, shared by both versions.
@@ -505,6 +517,10 @@ func (s *Server) DeleteNamespace(name string) error {
 		return err
 	}
 	name = n.Name
+	if err := s.ownedInLocked(name + "/services/"); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	delete(s.namespaces, name)
 	delete(s.policies, name)
 	for k := range s.services {
@@ -647,6 +663,10 @@ func (s *Server) DeleteService(name string) error {
 		s.mu.Unlock()
 		return err
 	}
+	if err := s.ownedInLocked(v.Name + "/"); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	delete(s.services, v.Name)
 	delete(s.policies, v.Name)
 	for k := range s.endpoints {
@@ -778,6 +798,10 @@ func (s *Server) UpdateEndpoint(in *Endpoint, mask []string) (*Endpoint, error) 
 		s.mu.Unlock()
 		return nil, err
 	}
+	if e.Owner != "" {
+		s.mu.Unlock()
+		return nil, ownedError(e.Name, e.Owner)
+	}
 	next := e.clone()
 	for _, p := range mask {
 		switch p {
@@ -823,6 +847,10 @@ func (s *Server) DeleteEndpoint(name string) error {
 		s.mu.Unlock()
 		return err
 	}
+	if e.Owner != "" {
+		s.mu.Unlock()
+		return ownedError(e.Name, e.Owner)
+	}
 	delete(s.endpoints, e.Name)
 	err = s.saveLocked()
 	s.mu.Unlock()
@@ -848,8 +876,7 @@ func (s *Server) Resolve(name string) (*Service, []*Endpoint, error) {
 // ---- IAM ----
 
 // iamResourceLocked checks resource is a namespace or a service that
-// exists, and is its record's name. A workload (v1beta1's bindings name
-// them) is not served.
+// exists, and is its record's name. A workload (v1beta1's) is never found.
 func (s *Server) iamResourceLocked(resource string) (string, error) {
 	switch {
 	case namespaceRE.MatchString(resource):
@@ -865,7 +892,11 @@ func (s *Server) iamResourceLocked(resource string) (string, error) {
 		}
 		return v.Name, nil
 	case workloadRE.MatchString(resource):
-		return "", apierror.Unimplemented("Service Directory workloads are not served")
+		// v1beta1's workloads have only these three IAM methods: no API
+		// creates, lists or gets one (the v1beta1 discovery document,
+		// re-read 2026-12-01, has no Workload schema), so none exists to
+		// hold a policy.
+		return "", apierror.NotFound("Workload %s not found", resource)
 	}
 	return "", apierror.InvalidArgument("resource %q is not a Service Directory namespace or service", resource)
 }

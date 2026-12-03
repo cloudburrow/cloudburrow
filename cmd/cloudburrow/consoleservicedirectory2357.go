@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
 )
 
@@ -28,8 +29,8 @@ import (
 // Paths are [region, namespace] for a namespace, [region, namespace,
 // service] for a service, and [region, namespace, service, endpoint] for
 // an endpoint's row. Both tabs open the same pages. The lists' columns,
-// and the namespace page's services list, are UNVERIFIED
-// (re-read 2026-12-01: https://docs.cloud.google.com/service-directory/docs/configuring-service-directory).
+// and the namespace page's services list, are UNVERIFIED (re-read 2026-12-01:
+// https://docs.cloud.google.com/service-directory/docs/configuring-service-directory).
 
 const serviceDirectoryNote = "Services are resolved through the API's ResolveService and, from the VMs and Kubernetes Engine pods of a " +
 	"private Cloud DNS zone's networks, through the zone a namespace is bound to (A, AAAA and SRV records). The IAM policies are stored, " +
@@ -131,7 +132,10 @@ func sdEndpointDelete(id string) console.Action {
 		Confirm: "Delete endpoint " + id + "?"}
 }
 
-func sdEndpointFields(e *servicedirectory.Endpoint) []console.Field {
+// sdEndpointFields are Add endpoint's (networks: the project's VPC
+// networks, offered as the endpoint's Network) or, for e, Edit's, where
+// the network, which cannot change, is shown and not offered.
+func sdEndpointFields(e *servicedirectory.Endpoint, networks []string) []console.Field {
 	name, addr, port := console.Field{Name: "name", Label: "Endpoint name", Type: "text", Required: true, Pattern: computeNamePattern,
 		Help: "Lowercase letters, numbers and hyphens, starting with a letter and not ending with a hyphen; at most 63 characters."},
 		console.Field{Name: "address", Label: "IP address", Type: "text", Help: "An IPv4 or IPv6 address, without a port or brackets."},
@@ -141,15 +145,30 @@ func sdEndpointFields(e *servicedirectory.Endpoint) []console.Field {
 		addr.Default, port.Default, annotations = e.Address, strconv.Itoa(int(e.Port)), e.Annotations
 		return []console.Field{addr, port, sdAnnotationsField(annotations)}
 	}
-	return []console.Field{name, addr, port, sdAnnotationsField(nil)}
+	// Google's Add endpoint's optional VPC network (#2357 round 2): the
+	// network the endpoint is in, which needs
+	// servicedirectory.networks.attach and cannot change afterwards.
+	network := console.Field{Name: "network", Label: "Network", Type: "select", Options: append([]string{""}, networks...),
+		OptionLabels: map[string]string{"": "None"},
+		Help:         "Optional: the VPC network of the endpoint's address. It cannot be changed after the endpoint is created."}
+	return []console.Field{name, addr, port, network, sdAnnotationsField(nil)}
 }
 
-func sdAddEndpoint() console.Action {
-	return console.Action{ID: "addendpoint", Label: "Add endpoint", Submit: "Create", Title: "Add endpoint", Fields: sdEndpointFields(nil)}
+func sdAddEndpoint(networks []string) console.Action {
+	return console.Action{ID: "addendpoint", Label: "Add endpoint", Submit: "Create", Title: "Add endpoint", Fields: sdEndpointFields(nil, networks)}
 }
 
 func sdEndpointEdit(e *servicedirectory.Endpoint) console.Action {
-	return console.Action{ID: "edit", Label: "Edit", Submit: "Save", Title: "Edit endpoint " + sdSplit(e.Name)[3], Fields: sdEndpointFields(e)}
+	return console.Action{ID: "edit", Label: "Edit", Submit: "Save", Title: "Edit endpoint " + sdSplit(e.Name)[3], Fields: sdEndpointFields(e, nil)}
+}
+
+// sdEndpointActions are an endpoint's row actions: none for one a
+// forwarding rule registered, which only the rule changes.
+func sdEndpointActions(e *servicedirectory.Endpoint) []console.Action {
+	if e.Owner != "" {
+		return nil
+	}
+	return []console.Action{sdEndpointEdit(e), sdEndpointDelete(sdSplit(e.Name)[3])}
 }
 
 func sdServiceEdit(v *servicedirectory.Service) console.Action {
@@ -373,13 +392,13 @@ func (p sdScreen) detail(project string, path []string) (console.Detail, error) 
 			endpoints.Items = append(endpoints.Items, console.Resource{Name: ep[3], Target: ep,
 				Fields: map[string]string{"IP address": vpcDash(e.Address), "Port": strconv.Itoa(int(e.Port)), "Network": vpcDash(e.Network),
 					"Annotations": sdPairs(e.Annotations)},
-				Actions: []console.Action{sdEndpointEdit(e), sdEndpointDelete(ep[3])}})
+				Actions: sdEndpointActions(e)})
 		}
 		endpoints.Total = len(endpoints.Items)
 		props := []console.Property{{Label: "Service name", Value: path[2]}, {Label: "Namespace", Value: path[1]}, {Label: "Region", Value: path[0]},
 			{Label: "Annotations", Value: sdPairs(v.Annotations)}, {Label: "UID", Value: v.UID}, {Label: "Name", Value: v.Name}}
 		return console.Detail{Title: path[2], Heading: "Service details", Sections: []console.Section{
-			{ID: "endpoints", Label: "Endpoints", Listing: endpoints, Note: serviceDirectoryNote, Actions: []console.Action{sdAddEndpoint()}},
+			{ID: "endpoints", Label: "Endpoints", Listing: endpoints, Note: serviceDirectoryNote, Actions: []console.Action{sdAddEndpoint(p.networkNames(context.Background(), project))}},
 			{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
 		}}, nil
 	}
@@ -407,13 +426,13 @@ func (p sdScreen) detailActions(project string, path []string) []console.Action 
 		}
 		del := sdServiceDelete(path[2])
 		del.Leaves = true
-		return []console.Action{sdAddEndpoint(), sdServiceEdit(v), del}
+		return []console.Action{sdAddEndpoint(p.networkNames(context.Background(), project)), sdServiceEdit(v), del}
 	case 4:
 		e, err := sd.GetEndpoint(sdPath(project, path))
 		if err != nil {
 			return nil
 		}
-		return []console.Action{sdEndpointEdit(e), sdEndpointDelete(path[3])}
+		return sdEndpointActions(e)
 	}
 	return nil
 }
@@ -458,6 +477,10 @@ func (p sdScreen) actAt(project string, path []string, action string, values map
 			return fmt.Errorf("port %q is not a number", values["port"])
 		}
 		e := &servicedirectory.Endpoint{Name: name, Address: strings.TrimSpace(values["address"]), Port: int32(port), Annotations: a}
+		if n := strings.TrimSpace(values["network"]); n != "" && action == "addendpoint" {
+			// Service Directory names a network by its project's number.
+			e.Network = "projects/" + strconv.FormatInt(resource.ProjectNumber(project), 10) + "/locations/global/networks/" + n
+		}
 		if action == "addendpoint" {
 			_, err = sd.CreateEndpoint(name, strings.TrimSpace(values["name"]), e)
 		} else {

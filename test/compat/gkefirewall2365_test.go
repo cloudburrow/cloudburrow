@@ -303,7 +303,9 @@ spec:
 			t.Fatalf("getEffectiveFirewalls %s: %v", name, err)
 		}
 		for _, f := range e.GetFirewalls() {
-			vpc = append(vpc, f.GetName())
+			if !strings.HasPrefix(f.GetName(), "gke-") { // GKE's own rules (TestGKEAutomaticFirewallRulesAndLogging2365)
+				vpc = append(vpc, f.GetName())
+			}
 		}
 		policyRules = map[string]int{}
 		for _, f := range e.GetFirewallPolicys() {

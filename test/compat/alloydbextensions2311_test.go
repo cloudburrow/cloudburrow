@@ -330,6 +330,9 @@ func alloyDBCheck2311(t *testing.T, h *Harness, version alloydbpb.DatabaseVersio
 			t.Errorf("%s by a user without alloydbsuperuser: %v, want it refused", q, err)
 		}
 	}
+	// Round 4: the page's extensions alone, each contrib module at work,
+	// and pg_prewarm's and shared_preload_libraries' limits.
+	t.Run("page-only", func(t *testing.T) { alloyDBCheckPageOnly(ctx, t, c, pg, primary.GetName(), version) })
 }
 
 // alloyDBRows are q's rows of two text columns.

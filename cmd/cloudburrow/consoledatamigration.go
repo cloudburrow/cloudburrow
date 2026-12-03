@@ -79,14 +79,14 @@ var dmsStates = map[string]string{"NOT_STARTED": "Not started", "DRAFT": "Draft"
 	"COMPLETED": "Completed", "DELETING": "Deleting", "MAINTENANCE": "Maintenance", "UPDATING": "Updating", "DELETED": "Deleted"}
 
 var dmsPhases = map[string]string{"FULL_DUMP": "Full dump", "CDC": "CDC", "PROMOTE_IN_PROGRESS": "Promote in progress",
-	"WAITING_FOR_SOURCE_WRITES_TO_STOP": "Waiting for source writes to stop", "PREPARING_THE_DUMP": "Preparing the dump", "READY_FOR_PROMOTE": "Ready for promote"}
+	"WAITING_FOR_SOURCE_WRITES_TO_STOP": "Waiting for source writes to stop", "PREPARING_THE_DUMP": "Preparing the dump", "READY_FOR_PROMOTE": "Ready to promote"}
 
 func dmsStatus(j *dmspb.MigrationJob) string {
 	st := dmsStates[j.GetState().String()]
 	if st == "" {
 		st = j.GetState().String()
 	}
-	if ph := dmsPhases[j.GetPhase().String()]; ph != "" && (j.GetState() == dmspb.MigrationJob_RUNNING || j.GetState() == dmspb.MigrationJob_STOPPED) {
+	if ph := dmsPhases[datamigration.PhaseName(j.GetPhase())]; ph != "" && (j.GetState() == dmspb.MigrationJob_RUNNING || j.GetState() == dmspb.MigrationJob_STOPPED) {
 		st += " (" + ph + ")"
 	}
 	return st
@@ -111,6 +111,12 @@ func dmsDuration(j *dmspb.MigrationJob) string {
 
 // dmsEngine is a profile's database engine as the console names it.
 func dmsEngine(p *dmspb.ConnectionProfile) string {
+	if bucket, _, instance, ok := datamigration.SQLServerProfile(p); ok {
+		if bucket == "" && instance != "" {
+			return "Cloud SQL for SQL Server"
+		}
+		return "SQL Server"
+	}
 	if _, ok := datamigration.ExistingDestination(p); ok {
 		switch {
 		case p.GetMysql() != nil:
@@ -147,7 +153,20 @@ func dmsIsSource(p *dmspb.ConnectionProfile) bool {
 	return (p.GetMysql() != nil || p.GetPostgresql() != nil) && !existing
 }
 
+// dmsSQLServerSource is a SQL Server source profile: backups in Cloud
+// Storage (#2257).
+func dmsSQLServerSource(p *dmspb.ConnectionProfile) bool {
+	bucket, _, _, ok := datamigration.SQLServerProfile(p)
+	return ok && bucket != ""
+}
+
 func dmsHostPort(p *dmspb.ConnectionProfile) string {
+	if bucket, prefix, instance, ok := datamigration.SQLServerProfile(p); ok {
+		if bucket != "" {
+			return "gs://" + bucket + "/" + prefix
+		}
+		return instance
+	}
 	if id, ok := datamigration.ExistingDestination(p); ok {
 		return id
 	}
@@ -225,7 +244,7 @@ func (p dmsJobsProvider) CreateFormFor(ctx context.Context, project string) []co
 		if pr.GetState() != dmspb.ConnectionProfile_READY {
 			continue
 		}
-		if dmsIsSource(pr) {
+		if dmsIsSource(pr) || dmsSQLServerSource(pr) {
 			srcs = append(srcs, pr.GetName())
 		} else {
 			dsts = append(dsts, pr.GetName())
@@ -249,7 +268,12 @@ func (p dmsJobsProvider) jobFields(srcs, dsts []string) []console.Field {
 			Help: "Lower-case letters, numbers and hyphens, starting with a letter; at most 63 characters."},
 		{Name: "region", Label: "Region", Type: "select", Required: true, Section: start, Options: datamigration.Locations(), Default: "us-central1",
 			Help: "The region of the job and of its connection profiles."},
-		{Name: "type", Label: "Migration job type", Type: "radio", Section: start, Options: []string{"CONTINUOUS", "ONE_TIME"}, Default: "CONTINUOUS",
+		// "Source database engine" (#2257): a SQL Server job's "Migration
+		// job type" is "populated automatically and can't be changed"
+		// (sqlserver/create-migration-job, read 2026-12-02).
+		{Name: "sourceEngine", Label: "Source database engine", Type: "select", Section: start, Options: []string{"POSTGRESQL", "MYSQL", "SQLSERVER"},
+			Default: "POSTGRESQL", OptionLabels: map[string]string{"POSTGRESQL": "PostgreSQL", "MYSQL": "MySQL", "SQLSERVER": "SQL Server"}},
+		{Name: "type", Label: "Migration job type", Type: "radio", Section: start, ShowWhen: "sourceEngine=POSTGRESQL|MYSQL", Options: []string{"CONTINUOUS", "ONE_TIME"}, Default: "CONTINUOUS",
 			OptionLabels: map[string]string{"CONTINUOUS": "Continuous", "ONE_TIME": "One-time"},
 			Help:         "A continuous job copies the source's databases and goes on replicating them until you promote it; a one-time job copies them once."},
 		{Name: "source", Label: "Source connection profile", Type: "select", Required: true, Section: source, Options: srcs, OptionLabels: label(srcs),
@@ -274,7 +298,19 @@ func (p dmsJobsProvider) jobFields(srcs, dsts []string) []console.Field {
 			Help: "For a MySQL source: mysqldump flags as name=value, comma-separated (max-allowed-packet=64M,add-locks=)."},
 		{Name: "dumpPath", Label: "Manual dump file", Type: "text", Section: source, ShowWhen: "dumpType=LOGICAL",
 			Help: "For a MySQL source with GTIDs: gs://BUCKET/OBJECT, a dump loaded instead of Database Migration Service's own; excludes dump flags."},
-		{Name: "connectivity", Label: "Connectivity method", Type: "radio", Section: conn, Options: []string{"static", "peering", "reverse"}, Default: "static",
+		// A SQL Server job's databases are the bucket's folders, with "Use
+		// differential backups" and each encrypted database's "Edit details"
+		// (sqlserver/create-migration-job and backup-file-encryption, read
+		// 2026-12-02).
+		{Name: "ssDatabases", Label: "Databases to migrate", Type: "text", Section: source, ShowWhen: "sourceEngine=SQLSERVER",
+			Help: "Comma-separated: the folders in the source's Cloud Storage bucket, one per database (at most 20)."},
+		{Name: "ssDiff", Label: "Use differential backups", Type: "checkbox", Section: source, ShowWhen: "sourceEngine=SQLSERVER",
+			Help: "Restore each database's newest differential backup (its diff folder) after its full backup."},
+		{Name: "ssPromoteWhenReady", Label: "Promote databases when ready", Type: "checkbox", Section: source, ShowWhen: "sourceEngine=SQLSERVER",
+			Help: "Each database is promoted once its final transaction log backup (.trn.final) is restored."},
+		{Name: "ssEncrypted", Label: "Encrypted databases", Type: "textarea", Section: source, ShowWhen: "sourceEngine=SQLSERVER",
+			Help: `For encrypted backups, as JSON: [{"database": "db1", "encryptionOptions": {"certPath": "gs://BUCKET/db1.cer", "pvkPath": "gs://BUCKET/db1.pvk", "pvkPassword": "..."}}]`},
+		{Name: "connectivity", Label: "Connectivity method", Type: "radio", Section: conn, ShowWhen: "sourceEngine=POSTGRESQL|MYSQL", Options: []string{"static", "peering", "reverse"}, Default: "static",
 			OptionLabels: map[string]string{"static": "IP allowlist", "peering": "VPC peering", "reverse": "Reverse-SSH tunnel via cloud-hosted VM"},
 			Help:         "With an IP allowlist, allow the destination's outgoing address (Fetch static IPs) on the source; with a reverse-SSH tunnel, the destination connects to the bastion's port, which the source's side forwards to the source."},
 		{Name: "vpc", Label: "VPC network", Type: "text", Section: conn, ShowWhen: "connectivity=peering", Help: "projects/PROJECT/global/networks/NETWORK"},
@@ -301,6 +337,21 @@ func (p dmsJobsProvider) Create(ctx context.Context, project string, v map[strin
 		typ = dmspb.MigrationJob_ONE_TIME
 	}
 	j := &dmspb.MigrationJob{DisplayName: v["displayName"], Type: typ, Source: v["source"], Destination: v["destination"]}
+	if v["sourceEngine"] == "SQLSERVER" {
+		if err := dmsSQLServerJob(j, v); err != nil {
+			return "", err
+		}
+		if err := dmsWait(s)(s.CreateMigrationJob(ctx, &dmspb.CreateMigrationJobRequest{Parent: parent, MigrationJobId: id, MigrationJob: j})); err != nil {
+			return "", err
+		}
+		name := parent + "/migrationJobs/" + id
+		if dmsChecked(v["startNow"]) {
+			if _, err := s.StartMigrationJob(ctx, &dmspb.StartMigrationJobRequest{Name: name}); err != nil {
+				return name, err
+			}
+		}
+		return name, nil
+	}
 	switch v["connectivity"] {
 	case "peering":
 		j.Connectivity = &dmspb.MigrationJob_VpcPeeringConnectivity{VpcPeeringConnectivity: &dmspb.VpcPeeringConnectivity{Vpc: strings.TrimSpace(v["vpc"])}}
@@ -378,6 +429,9 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 	dbs := "All databases"
 	if d := datamigration.SelectedDatabases(j); len(d) > 0 {
 		dbs = strings.Join(d, ", ")
+	}
+	if ss, ok := datamigration.SQLServerJobOf(j); ok {
+		return dmsSQLServerDetail(ctx, s, j, ss), nil
 	}
 	var flags []string
 	for _, f := range j.GetDumpFlags().GetDumpFlags() {
@@ -516,6 +570,9 @@ func (p dmsJobsProvider) DetailActions(ctx context.Context, project string, path
 		out = append(out, console.Action{ID: "fetchObjects", Label: "Fetch source objects"})
 		out = append(out, dmsDatabaseSelectActions()...)
 	}
+	if s != nil && s.IsSQLServerJob(j.GetName()) {
+		return dmsSQLServerActions(j)
+	}
 	return append(out, []console.Action{
 		{ID: "verify", Label: "Test job"},
 		{ID: "start", Label: "Start", Unavailable: unavail(notStarted, "Only a job not started yet is started.")},
@@ -636,7 +693,7 @@ func (p dmsProfilesProvider) List(ctx context.Context, project string) (console.
 	sort.Slice(ps, func(i, k int) bool { return ps[i].GetName() < ps[k].GetName() })
 	for _, pr := range ps {
 		role := "Destination"
-		if dmsIsSource(pr) {
+		if dmsIsSource(pr) || dmsSQLServerSource(pr) {
 			role = "Source"
 		}
 		l.Items = append(l.Items, console.Resource{Name: pr.GetName(), Status: pr.GetState().String(), Fields: map[string]string{
@@ -675,9 +732,23 @@ func (p dmsProfilesProvider) profileFields(srcs []string) []console.Field {
 	}
 	return []console.Field{
 		{Name: "kind", Label: "Database engine", Type: "select", Required: true, Section: what, Default: "postgresql",
-			Options: []string{"postgresql", "mysql", "cloudsql", "alloydb", "cloudsql-existing", "alloydb-existing"},
-			OptionLabels: map[string]string{"postgresql": "PostgreSQL (source)", "mysql": "MySQL (source)", "cloudsql": "Cloud SQL (destination)", "alloydb": "AlloyDB for PostgreSQL (destination)",
-				"cloudsql-existing": "Existing Cloud SQL instance (destination)", "alloydb-existing": "Existing AlloyDB cluster (destination)"}},
+			Options: []string{"postgresql", "mysql", "sqlserver", "cloudsql", "alloydb", "cloudsql-existing", "alloydb-existing", "cloudsql-sqlserver"},
+			OptionLabels: map[string]string{"postgresql": "PostgreSQL (source)", "mysql": "MySQL (source)", "sqlserver": "SQL Server (source)",
+				"cloudsql": "Cloud SQL (destination)", "alloydb": "AlloyDB for PostgreSQL (destination)",
+				"cloudsql-existing": "Existing Cloud SQL instance (destination)", "alloydb-existing": "Existing AlloyDB cluster (destination)",
+				"cloudsql-sqlserver": "Cloud SQL for SQL Server (destination)"}},
+		// A SQL Server source is its backups' bucket; a SQL Server
+		// destination an existing Cloud SQL for SQL Server instance (#2257,
+		// sqlserver/create-source-connection-profile and
+		// create-destination-connection-profile, read 2026-12-02).
+		{Name: "gcsBucket", Label: "Cloud Storage bucket", Type: "text", Section: what, ShowWhen: "kind=sqlserver", Browse: "storage",
+			Help: "The bucket that stores the backups of every database: one folder per database, with full, log and optionally diff in it."},
+		{Name: "gcsPrefix", Label: "Folder prefix", Type: "text", Section: what, ShowWhen: "kind=sqlserver",
+			Help: "Optional: the path inside the bucket that holds the databases' folders."},
+		{Name: "ssInstance", Label: "Cloud SQL for SQL Server instance", Type: "text", Section: what, ShowWhen: "kind=cloudsql-sqlserver",
+			Help: "An existing instance in the profile's region (its user accepted Microsoft's licence)."},
+		{Name: "ssUsername", Label: "Username", Type: "text", Section: what, ShowWhen: "kind=cloudsql-sqlserver", Default: "sqlserver"},
+		{Name: "ssPassword", Label: "Password", Type: "password", Section: what, ShowWhen: "kind=cloudsql-sqlserver"},
 		{Name: "displayName", Label: "Connection profile name", Type: "text", Section: what},
 		{Name: "profileId", Label: "Connection profile ID", Type: "text", Required: true, Section: what, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`,
 			Help: "A Cloud SQL destination's instance takes this ID."},
@@ -784,6 +855,31 @@ func (p dmsProfilesProvider) Create(ctx context.Context, project string, v map[s
 		return datamigration.SetForwardSSH(m, strings.TrimSpace(v["sshHost"]), sp, strings.TrimSpace(v["sshUser"]), v["sshPassword"], v["sshKey"])
 	}
 	switch v["kind"] {
+	case "sqlserver", "cloudsql-sqlserver":
+		ss := map[string]any{}
+		role := "DESTINATION"
+		if v["kind"] == "sqlserver" {
+			role = "SOURCE"
+			b := strings.TrimPrefix(strings.TrimSpace(v["gcsBucket"]), "gs://")
+			b, pfx, _ := strings.Cut(b, "/")
+			if p := strings.TrimSpace(v["gcsPrefix"]); p != "" {
+				pfx = p
+			}
+			backups := map[string]any{"gcsBucket": b}
+			if pfx != "" {
+				backups["gcsPrefix"] = pfx
+			}
+			ss["backups"] = backups
+		} else {
+			ss["cloudSqlId"] = strings.TrimSpace(v["ssInstance"])
+			if u := strings.TrimSpace(v["ssUsername"]); u != "" {
+				ss["username"], ss["password"] = u, v["ssPassword"]
+			}
+		}
+		if err := datamigration.SetSQLServerProfile(pr, ss); err != nil {
+			return "", err
+		}
+		datamigration.SetRole(pr, role)
 	case "mysql":
 		if port == 0 {
 			port = 3306
@@ -928,6 +1024,13 @@ func (p dmsProfilesProvider) Detail(ctx context.Context, project string, path []
 		return []console.Property{{Label: "Forward-SSH tunnel", Value: user + "@" + hp}}
 	}
 	switch {
+	case func() bool { _, _, _, ok := datamigration.SQLServerProfile(pr); return ok }():
+		bucket, prefix, instance, _ := datamigration.SQLServerProfile(pr)
+		if bucket != "" {
+			conn = []console.Property{{Label: "Cloud Storage bucket", Value: bucket}, {Label: "Folder prefix", Value: kmsOrDash(prefix)}}
+		} else {
+			conn = []console.Property{{Label: "Cloud SQL for SQL Server instance", Value: instance}}
+		}
 	case func() bool { _, ok := datamigration.ExistingDestination(pr); return ok }():
 		id, _ := datamigration.ExistingDestination(pr)
 		conn = []console.Property{{Label: "Existing destination", Value: id}, {Label: "Database engine", Value: dmsEngine(pr)}}
@@ -980,7 +1083,12 @@ func (p dmsProfilesProvider) DetailActions(ctx context.Context, project string, 
 		return nil
 	}
 	out := []console.Action{}
-	if dmsIsSource(pr) {
+	if bucket, prefix, _, ok := datamigration.SQLServerProfile(pr); ok && bucket != "" {
+		out = append(out, console.Action{ID: "edit", Label: "Edit", Fields: []console.Field{
+			{Name: "displayName", Label: "Connection profile name", Type: "text", Default: pr.GetDisplayName()},
+			{Name: "gcsBucket", Label: "Cloud Storage bucket", Type: "text", Default: bucket},
+			{Name: "gcsPrefix", Label: "Folder prefix", Type: "text", Default: prefix}}})
+	} else if dmsIsSource(pr) {
 		host, port, user := pr.GetPostgresql().GetHost(), pr.GetPostgresql().GetPort(), pr.GetPostgresql().GetUsername()
 		if m := pr.GetMysql(); m != nil {
 			host, port, user = m.GetHost(), m.GetPort(), m.GetUsername()
@@ -1011,6 +1119,13 @@ func (p dmsProfilesProvider) ActAt(ctx context.Context, project string, path []s
 	case "edit":
 		in := &dmspb.ConnectionProfile{Name: pr.GetName(), DisplayName: v["displayName"]}
 		paths := []string{"display_name"}
+		if bucket, _, _, ok := datamigration.SQLServerProfile(pr); ok && bucket != "" {
+			if err := datamigration.SetSQLServerProfile(in, map[string]any{"backups": map[string]any{
+				"gcsBucket": strings.TrimSpace(v["gcsBucket"]), "gcsPrefix": strings.TrimSpace(v["gcsPrefix"])}}); err != nil {
+				return err
+			}
+			paths = append(paths, "sqlserver.backups.gcs_bucket", "sqlserver.backups.gcs_prefix")
+		}
 		if dmsIsSource(pr) {
 			port, _ := strconv.Atoi(strings.TrimSpace(v["port"]))
 			prefix := "postgresql."

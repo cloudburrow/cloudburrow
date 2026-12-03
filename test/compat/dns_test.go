@@ -31,7 +31,16 @@ const EnvCloudDNS = "CLOUDBURROW_TEST_CLOUDDNS"
 // Compute Engine port, without credentials.
 func dnsClient(t *testing.T, h *Harness) *dnsv1.Service {
 	t.Helper()
-	addr := h.Endpoint(EnvCompute) // skips without it
+	return dnsServiceAt(t, h.Endpoint(EnvCompute)) // skips without it
+}
+
+// dnsServiceAt is the dns/v1 client of the Compute Engine port addr
+// (Cloud DNS is served there), never Google's.
+func dnsServiceAt(t *testing.T, addr string) *dnsv1.Service {
+	t.Helper()
+	if addr == "" {
+		t.Fatal("no Compute Engine endpoint for Cloud DNS")
+	}
 	svc, err := dnsv1.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
@@ -258,15 +267,16 @@ func TestCloudDNSThroughTheGoClient(t *testing.T) {
 		t.Errorf("list by DNS name: %+v %v", list, err)
 	}
 	// Round 2 serves policies and response policies
-	// (TestCloudDNSPoliciesThroughTheGoClient2350); DNSSEC still answers 501.
+	// (TestCloudDNSPoliciesThroughTheGoClient2350); round 3 DNSSEC, and an
+	// unsigned zone has no keys.
 	if _, err := svc.Policies.List(p).Do(); err != nil {
 		t.Errorf("policies: %v", err)
 	}
 	if _, err := svc.ResponsePolicies.List(p).Do(); err != nil {
 		t.Errorf("response policies: %v", err)
 	}
-	if _, err := svc.DnsKeys.List(p, pub).Do(); func() int { c, _ := dnsErr(err); return c }() != 501 {
-		t.Errorf("DNS keys: %v", err)
+	if keys, err := svc.DnsKeys.List(p, pub).Do(); err != nil || len(keys.DnsKeys) != 0 {
+		t.Errorf("an unsigned zone's DNS keys: %+v %v", keys, err)
 	}
 }
 

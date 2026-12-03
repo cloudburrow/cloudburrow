@@ -136,6 +136,10 @@ func (b gkeBackend) Create(ctx context.Context, kind, image string, standard boo
 // SetPodRange is the pod range a cluster is made with (#2365).
 func (b gkeBackend) SetPodRange(kind, cidr string) { b.g.SetPodRange(kind, cidr) }
 
+// SetCertSANs is the addresses besides kind's a cluster's API server
+// certificate is made for: its private endpoint (#2365).
+func (b gkeBackend) SetCertSANs(kind string, sans []string) { b.g.SetCertSANs(kind, sans) }
+
 func (b gkeBackend) Resize(ctx context.Context, kind, image, pool string, n int) error {
 	return b.g.Resize(ctx, kind, image, pool, n)
 }
@@ -256,6 +260,8 @@ func (s *gkeService) Start(ctx context.Context) error {
 		state = filepath.Join(s.cfg.InstanceDir(), "gke.json")
 	}
 	s.kind = &cluster.GKE{Dir: gkeDir(s.cfg)}
+	// The clusters kept from before keep their host ports (#2376).
+	s.kind.ClaimPorts()
 	api, err := gke.NewServer(gkeBackend{g: s.kind}, gke.Options{
 		Instance:     s.cfg.ClusterName(),
 		State:        state,

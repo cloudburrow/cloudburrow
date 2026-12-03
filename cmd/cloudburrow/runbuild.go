@@ -25,6 +25,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/images"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/service/storage"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -240,21 +241,33 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		return fmt.Errorf("create the build network: %v\n%s", err, out)
 	}
 	defer exec.Command("docker", "network", "rm", network).Run()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return err
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
 	// The registry image declares a volume; it is mounted here as one
 	// labelled for the instance, so a registry this process never removed
-	// (killed mid-build) goes with the instance's stop (#2152).
+	// (killed mid-build) goes with the instance's stop (#2152). Its host
+	// port is chosen here, from the instance's range when it has one
+	// (#2376): the pack below is told it.
 	runArgs := append([]string{"run", "-d", "--name", name, "--network", network}, dockergc.LabelArgs(b.cfg.Name)...)
-	runArgs = append(runArgs, "--mount", "type=volume,dst=/var/lib/registry,volume-label="+dockergc.Label(b.cfg.Name),
-		"-p", fmt.Sprintf("127.0.0.1:%d:5000", port), buildRegistryImage)
-	if out, err := exec.CommandContext(ctx, "docker", runArgs...).CombinedOutput(); err != nil {
-		return fmt.Errorf("start the build registry: %v\n%s", err, out)
+	runArgs = append(runArgs, "--mount", "type=volume,dst=/var/lib/registry,volume-label="+dockergc.Label(b.cfg.Name))
+	// Picked rather than left to Docker: the build is told the port.
+	var port int
+	for attempt := 0; ; attempt++ {
+		p, err := portrange.Pick("127.0.0.1")
+		if err != nil {
+			return fmt.Errorf("a port for the build registry: %w", err)
+		}
+		out, err := exec.CommandContext(ctx, "docker", append(append([]string(nil), runArgs...),
+			"-p", fmt.Sprintf("127.0.0.1:%d:5000", p), buildRegistryImage)...).CombinedOutput()
+		if err == nil {
+			port = p
+			break
+		}
+		portrange.Free(p)
+		if attempt == 3 || !portrange.PublishTaken(string(out)) {
+			return fmt.Errorf("start the build registry: %v\n%s", err, out)
+		}
+		_ = exec.Command("docker", "rm", "-f", "-v", name).Run()
 	}
+	defer portrange.Free(port)
 	defer exec.Command("docker", "rm", "-f", "-v", name).Run()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/v2/", port))
@@ -269,7 +282,7 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		}
 	}
 	repo := "build-" + suffix + ":latest"
-	err = (&buildpacks.Builder{}).Build(ctx, buildpacks.Request{
+	err := (&buildpacks.Builder{}).Build(ctx, buildpacks.Request{
 		Source: filepath.Join(dir, spec.Context), Image: name + ":5000/" + repo, Registry: name + ":5000", Network: network,
 		Insecure: true, FunctionTarget: spec.FunctionTarget, Env: spec.Env,
 		SecretEnv: spec.Secrets,

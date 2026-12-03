@@ -23,6 +23,12 @@
  * jar's META-INF/services entry stands). And (#2294) prepareForTranslation runs a Java SDK's
  * unbounded read (the SDK's expansion of an UnboundedSource's Read) as the runner's native source
  * (nativeUnboundedReads, translateRead's UnboundedSourceWrapper) rather than as its SDF wrapper.
+ * And (#2256) translateExecutableStage adds a stateful stage's two-input transformation (keyed main
+ * input, broadcast side inputs) to the execution environment (addOperator), as Beam's non-portable
+ * translator does, so that such a stage whose outputs nothing consumes is in the job; and runs
+ * Redistribute.arbitrarily() as a rebalance (translateReshuffle) and Redistribute.byKey() as a
+ * partitioning by key (translateRedistributeByKey), both native (IsFlinkNativeTransform), rather
+ * than as their expansions' GroupByKey, whose state grew with every key it saw.
  */
 package org.apache.beam.runners.flink;
 
@@ -131,7 +137,10 @@ import org.apache.flink.streaming.api.datastream.DataStreamSource;
 import org.apache.flink.streaming.api.datastream.KeyedStream;
 import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.streaming.api.graph.StreamGraphGenerator;
+import org.apache.flink.streaming.api.transformations.PartitionTransformation;
 import org.apache.flink.streaming.api.transformations.TwoInputTransformation;
+import org.apache.flink.streaming.runtime.partitioner.KeyGroupStreamPartitioner;
 import org.apache.flink.util.Collector;
 import org.apache.flink.util.OutputTag;
 import org.slf4j.Logger;
@@ -257,6 +266,14 @@ public final class FlinkStreamingPortablePipelineTranslator
     translatorMap.put(PTransformTranslation.IMPULSE_TRANSFORM_URN, this::translateImpulse);
     translatorMap.put(ExecutableStage.URN, this::translateExecutableStage);
     translatorMap.put(PTransformTranslation.RESHUFFLE_URN, this::translateReshuffle);
+    // CloudBurrow (#2256): Redistribute's composites run as Flink partitionings, as Reshuffle's
+    // does, rather than as their expansion's GroupByKey in the global window, which keeps state and
+    // an end-of-window timer for each key it ever saw: Redistribute.arbitrarily() keys each element
+    // anew, so a streaming job's checkpointed state grew with every element.
+    translatorMap.put(
+        PTransformTranslation.REDISTRIBUTE_ARBITRARILY_URN, this::translateReshuffle);
+    translatorMap.put(
+        PTransformTranslation.REDISTRIBUTE_BY_KEY_URN, this::translateRedistributeByKey);
 
     // TODO Legacy transforms which need to be removed
     // Consider removing now that timers are supported
@@ -414,6 +431,31 @@ public final class FlinkStreamingPortablePipelineTranslator
         context.getDataStreamOrThrow(Iterables.getOnlyElement(transform.getInputsMap().values()));
     context.addDataStream(
         Iterables.getOnlyElement(transform.getOutputsMap().values()), inputDataStream.rebalance());
+  }
+
+  /**
+   * CloudBurrow (#2256): Redistribute.byKey() partitions its input by the elements' keys (Flink's
+   * key groups, as keyBy does) and keeps no state: its elements, windows, timestamps and panes pass
+   * through unchanged, as its expansion's RestoreMetadata gives them back.
+   */
+  private <K, V> void translateRedistributeByKey(
+      String id, RunnerApi.Pipeline pipeline, StreamingTranslationContext context) {
+    RunnerApi.PTransform transform = pipeline.getComponents().getTransformsOrThrow(id);
+    String inputId = Iterables.getOnlyElement(transform.getInputsMap().values());
+    DataStream<WindowedValue<KV<K, V>>> inputDataStream = context.getDataStreamOrThrow(inputId);
+    WindowedValues.FullWindowedValueCoder<KV<K, V>> inputCoder =
+        (WindowedValues.FullWindowedValueCoder)
+            instantiateCoder(inputId, pipeline.getComponents());
+    Coder<K> keyCoder = ((KvCoder<K, V>) inputCoder.getValueCoder()).getKeyCoder();
+    KvToFlinkKeyKeySelector<K, V> keySelector = new KvToFlinkKeyKeySelector<>(keyCoder);
+    DataStream<WindowedValue<KV<K, V>>> partitioned =
+        new DataStream<>(
+            inputDataStream.getExecutionEnvironment(),
+            new PartitionTransformation<>(
+                inputDataStream.getTransformation(),
+                new KeyGroupStreamPartitioner<>(
+                    keySelector, StreamGraphGenerator.DEFAULT_LOWER_BOUND_MAX_PARALLELISM)));
+    context.addDataStream(Iterables.getOnlyElement(transform.getOutputsMap().values()), partitioned);
   }
 
   private <T> void translateFlatten(
@@ -805,12 +847,20 @@ public final class FlinkStreamingPortablePipelineTranslator
     context.addDataStream(Iterables.getOnlyElement(pTransform.getOutputsMap().values()), source);
   }
 
-  /** Predicate to determine whether a URN is a Flink native transform. */
+  /**
+   * Predicate to determine whether a URN is a Flink native transform. CloudBurrow (#2256):
+   * Redistribute's composites too, which the streaming translator runs itself (a composite is a
+   * pipeline's primitive only when it is native: QueryablePipeline); in batch they are not trimmed
+   * (the batch translator does not know them), so their leaf transforms are the primitives there,
+   * as before.
+   */
   public static class IsFlinkNativeTransform implements NativeTransforms.IsNativeTransform {
     @Override
     public boolean test(RunnerApi.PTransform pTransform) {
-      return STREAMING_IMPULSE_TRANSFORM_URN.equals(
-          PTransformTranslation.urnForTransformOrNull(pTransform));
+      String urn = PTransformTranslation.urnForTransformOrNull(pTransform);
+      return STREAMING_IMPULSE_TRANSFORM_URN.equals(urn)
+          || PTransformTranslation.REDISTRIBUTE_ARBITRARILY_URN.equals(urn)
+          || PTransformTranslation.REDISTRIBUTE_BY_KEY_URN.equals(urn);
     }
   }
 
@@ -1019,6 +1069,13 @@ public final class FlinkStreamingPortablePipelineTranslator
             new SingleOutputStreamOperator(
                 inputDataStream.getExecutionEnvironment(),
                 rawFlinkTransform) {}; // we have to cheat around the ctor being protected
+        // CloudBurrow (#2256): register the transformation with the environment, as
+        // DataStream.transform does and Beam's non-portable translator does here
+        // (FlinkStreamingTransformTranslators): Flink's StreamGraphGenerator builds only the
+        // environment's transformations and their inputs, so a stateful stage with a side input
+        // whose outputs nothing consumes (a write's last stage) was left out of the job and its
+        // input dropped.
+        inputDataStream.getExecutionEnvironment().addOperator(rawFlinkTransform);
       } else {
         outputStream =
             inputDataStream

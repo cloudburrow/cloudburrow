@@ -211,7 +211,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # suite passed its 60m in main runs 45023269046 and 45047408927 (no test
 # hung: TestTerraformKMS had run 23 s and TestKMSDiagnoseCarriesNoKeyMaterial
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainerClusterAndNodePool)$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -272,10 +272,11 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   InternalLBAndPSCEndpointCarryVMTraffic2140 VMIdentityThroughALoadBalancerAndSecureWebProxy
   CloudNATTranslatesVMTraffic2140 CloudNATEndpointIndependentMappingAndDynamicPorts2140
   SharedVPCThroughTheGoClient2140 SharedVPCIndividualSubnetsThroughTheGoClient2140
-  IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient
-  CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350
+  IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350
   FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
-  TerraformFirewallPolicies2359"
+  TerraformFirewallPolicies2359
+  CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
+  CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -390,6 +391,15 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and Terraform's REGIONAL replica), about 835 s by compat-durations.tsv's
 # estimates (twice a Mac's time), would raise the parts' average from 370 s
 # of tests to 454; twelve keep it at about 378, as before.
+# Cloud DNS (#2350): vpcvms from 4 parts to 5 with round 2's VM test and
+# the policy tabs' WCAG time; round 3's VM and browser tests (about 115 s
+# measured) leave it at 5, and its client, gcloud and Terraform tests
+# (about 75 s) fit served's parts; its Cloud Run job test is
+# crossservice's and its pod test gke's, within their parts. Round 4's VM
+# test (TestCloudDNSRound4FromVMs2350, 70 s locally, given 150 as round
+# 2's) took vpcvms's parts from about 674 s of tests to 704: vpcvms from
+# 5 parts to 6 (at most 587 s); its Certificate Manager test joins served's
+# parts and its connector subtests sqlreplicas's, within them.
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -413,7 +423,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # rounds 2 and 3 (VPC servers, Kafka, Redis sinks, MongoDB and ClickHouse
 # templates: 12,711 s in 26 parts is 489 s each), and to 29 with #2266
 # round 4's migration, HBase, Managed I/O, secure Kafka and Redis TLS
-# tests (1,359 s more: 14,070 s in 29 parts is 485 s each).
+# tests (1,359 s more: 14,070 s in 29 parts is 485 s each). And to 40
+# (#2256), so that a dataflow part is about 10 minutes, within its 12-minute
+# budget (scripts/ci-job-budgets.tsv): 14,330 s in 40 parts is 358 s each,
+# and a part spends 3.5 to 5.5 minutes before its tests (2 of them taking
+# the templates' builds), so 29 parts' 494 s came to 11.7 to 13.7 minutes.
 # Landing 179 (2026-12-02), by compat_part_items over compat-durations.tsv:
 # vpcvms from 5 parts to 6, Cloud DNS round 2's VM test (#2350) beside
 # #2359's firewall policy tests taking its parts to 613 s of tests at 5
@@ -431,6 +445,36 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # runner's 4.7 minutes of pulls, start and tools setup (spark 11/26). At 30
 # none plans over 428 s; the compat-only parts are one test each over 420 s
 # (TestDataprocClusters 601, TestDataprocHDFS 551, TestDataprocYARNHighAvailability 485).
+# Landing 180 (2026-12-02): #2365 round 2's GKE firewall, gcloud and
+# Terraform private cluster tests (520 s by their estimates) take gke's 12
+# parts to at most 386 s of tests, well inside 15 minutes; gke stays at 12.
+# #2365 round 3 (2026-12-02, the same Landing 180, stacked): the control
+# plane, Autopilot, dual-stack, gcloud and Terraform authorized networks
+# tests (900 s by their estimates) take gke's 12 parts to about 460 s of
+# tests each, still well inside 15 minutes; gke stays at 12.
+# #2317 round 4 (2026-12-02): alloydb stays at 11 parts
+# (TestAlloyDBExtensionsPostgres17 and 18 at 440 s, 14 to 16 at 280: at
+# most 582 s of tests, from 570) and sql at 16
+# (TestAlloyDBVectorSearchThroughThePage2317, 70 s: at most 466 s).
+# TestDataprocClusters, split in five (#2276), is now four tests of 170 to
+# 260 s (compat-durations.tsv's estimates) and one under 2 s.
+# Landing 180 (2026-12-02), by compat_part_items over compat-durations.tsv
+# after all its merges, each shard given the fewest parts that plan at most
+# about 480 s of tests a part (the largest part's planned seconds; 15
+# minutes leaves about 7 for an instance's start, pulls and Chrome):
+# vpcvms from 6 parts to 8 (Cloud DNS rounds 3 to 5 and Service Directory
+# round 3 beside #2359's firewall policy tests: 633 s at 6, 543 at 7, 490
+# at 8, the first part's pinned setup and probe tests, which more parts do
+# not lower); alloydb from 11 to 14 (#2317 and #2311 round 4: 582, 537,
+# 498, 464; main run 46863935392's alloydb 10/11 ran out of its deadline
+# with TestAlloyDBConnectorsSendRealSQL at 195 s, now 210, and 14 parts
+# still plan 440 to 464 s each); managedkafka from 4 to 7 (#2358 rounds 3 and 4 and #2366: 795,
+# 635, 530, 460); served from 15 to 18 (this landing's GKE, Cloud DNS,
+# Service Directory and Certificate Manager tests: 574, 539, 508, 479);
+# sql from 16 to 17 (481, 453) and sqlreplicas from 12 to 13 (506, 471).
+# Three shards are at a single test that no part count splits:
+# gkeupgrade 600 s, emulators 493 s and localaispeech 513 s; their counts
+# stay. The rest plan at most 468 s a part.
 # alloydb from 11 parts to 16 (2026-12-02): main CI 46863935392's alloydb
 # 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
 # the longest times of that run and 46831933133, add to 6,730 s, 612 s a
@@ -441,9 +485,29 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # durations file had no row for. The rows are now the longest times of that
 # run, 46893405408 and 46863935392 (kept where the file had more), and
 # these counts keep every one of those shards' parts under about 470 s.
-COMPAT_SHARD_PARTS="storage:13 served:17 gke:12 gkeupgrade:6 computevms:8 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# Landing 180 after #2385 (2026-12-02), main merged in: each alloydb row
+# keeps the higher of the two estimates (#2385's measured times, this
+# landing's #2317 and #2311 round 4 rows and TestAlloyDBConnectorsSendRealSQL
+# at 210 s), and alloydb keeps #2385's 16 parts, which plan 418 to 447 s
+# each (17 would only lower the largest to 440). The other shards' counts
+# above are unchanged.
+# Landing 180 with main's v0.12.0, #2394 and #2398 merged in (2026-12-02):
+# each shard takes the larger count of the two sides (served 18, vpcvms 8,
+# managedkafka 7 from the landing; computevms 8, sql 17, sqlreplicas 13 from
+# main) over the union of both durations files (each row's larger time).
+# compat_part_items then plans served at 518 s at 18 (490 at 19), so 20
+# (466); localaispeech at 503 s at 10 (main's TestSpeechRecognitionFeatures1799
+# rows), so 11 (446); and remotehosts 6, not 5, so the stand-in step gets a
+# part of its own and no compat test rides beside a 575 s walk-through
+# (largest multi-test part 21 s). The others' largest parts with more than one
+# test: storage 392, gke 454, gkeupgrade 463, computevms 460, vpcvms 477,
+# run 420, crossservice 429, scale 477, memorystore 477, sql 481,
+# sqlreplicas 477, alloydb 471, alloydbmetrics 345, iam 378, localai 427,
+# alloydbai 465, managedkafka 475; emulators (493), gkeupgrade (600),
+# localaispeech (513) and remotehosts (700) top out at a single test.
+COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:11 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -482,12 +546,20 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # Manager, Cloud Tasks, Cloud Scheduler and Cloud Logging
 # (TestCloudAsset2366MoreSources), which no other shard serves together;
 # its analyses need Resource Manager alone and run in the storage shard.
+# Round 3's (#2366) sources, each made through its own client and found by
+# listAssets, searchAllResources and queryAssets, its updates and deletions
+# in the history and a feed (TestCloudAsset2366Sources), across IAM,
+# Resource Manager's tags and liens, Logging, Secret Manager, Cloud Tasks,
+# Cloud Scheduler, Cloud DNS, Service Directory, firewall policies,
+# Dataform, Cloud Run, Workflows, App Hub, Cloud Monitoring, Artifact
+# Registry, Eventarc and Vertex AI, which only this shard serves together.
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
 # (TestRun*2140), as COMPUTE, and a Cloud Run service resolving a VM by a
 # Cloud DNS private zone's name through its Direct VPC egress (#2350,
-# TestCloudRunResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
+# TestCloudRunResolvesPrivateZones2350), and a Cloud Run job's (round 3,
+# TestCloudRunJobResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
 # schedules (#2173) and resolver and limits (#2205), whose tasks run in the pipeline task image ci.yml
 # pulls for this shard, on the Vertex AI endpoint Cloud Run starts.
 # And Cloud Run's own tests (TestRun*) with gcloud's and Terraform's of
@@ -499,7 +571,7 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   CloudAssetAnalyzeIamPolicyLongrunningBigQuery CloudAssetAnalyzeIamPolicyServiceResources
   CloudAsset2361InventoryAcrossServices CloudAsset2361ExportToBigQuery CloudAsset2361ComputeEngine
   CloudAsset2361CloudSQLAndRun CloudAsset2361KubernetesEngine
-  CloudAsset2366QueryAssets CloudAsset2366MoreSources GcloudAsset2366Query
+  CloudAsset2366QueryAssets CloudAsset2366MoreSources GcloudAsset2366Query CloudAsset2366Sources
   FirestoreDocumentMetrics FirestoreStreamMetrics GcloudKMSInventory
   KMSInventoryCountsCMEKResources TasksQueueMetricsInCloudMonitoring
   GcloudPubSubTopicStoragePolicyUpdate GcloudStorageInsightsDatasetConfigs
@@ -510,7 +582,7 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   StorageInsightsLinkedDataset TerraformStorageInsightsDatasetConfig
   ComputeImageImportFromCloudStorageThroughTheGoClient ComputeImageImportFromAVirtualDiskThroughTheGoClient
   VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
-  CloudRunResolvesPrivateZones2350"
+  CloudRunResolvesPrivateZones2350 CloudRunJobResolvesPrivateZones2350"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
@@ -578,8 +650,11 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQuery(AIForecast2293|GatedModels2295)$'
 # 40 s a cluster on an M-series Mac (the first pulls the 230 MB image).
 # Round 2 adds ACLs, sessions, a pod client, resizing (rolling restarts)
 # and Managed Kafka Connect, whose first Connect cluster in a part builds
-# the workers' image (the connector plugins, 260 MB of downloads): four
-# parts (scripts/compat-durations.tsv).
+# the workers' image (the connector plugins, 260 MB of downloads). Round 3
+# adds CMEK, mTLS and the BigQuery Sink, and runs three Connect workers.
+# Round 4 adds Debezium's PostgreSQL source on the instance's Cloud SQL
+# (a PostgreSQL server and the workers' 1.25 GB image) and public
+# clusters and the brokers' disk: six parts (scripts/compat-durations.tsv).
 COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
@@ -692,8 +767,9 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   RouterNamedSetsThroughTheBrowser2140d RouterRoutePoliciesAndNamedSetsMeetWCAG2140d
   PrivateNATMeetsWCAG2140 PrivateNATThroughTheBrowser2140
   ServerlessVPCAccessMeetsWCAG2140 ServerlessVPCAccessThroughTheBrowser2140
-  ServiceDirectoryMeetsWCAG2357 ServiceDirectoryThroughTheBrowser2357
   CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350 CloudDNSPoliciesThroughTheBrowser2350
+  CloudDNSRound3ThroughTheBrowser2350 CloudDNSRound3MeetsWCAG2350
+  ServiceDirectoryMeetsWCAG2357 ServiceDirectoryThroughTheBrowser2357 ServiceDirectoryRegistrationsThroughTheBrowser2357
   FirewallRuleLogsThroughTheBrowser
   LoadBalancerEditThroughTheBrowser2160 CloudArmorThroughTheBrowser2160 CloudArmorRound3ThroughTheBrowser2160
   CloudCDNThroughTheBrowser2160 IAPThroughTheBrowser2160 IAPTCPThroughTheBrowser2160 IAPBrowserSignIn2160
@@ -776,7 +852,7 @@ COMPAT_BROWSER_SPARK_SHARD_TESTS='^Test(BigQueryStudioNotebookRuntimeThroughTheP
 # The walk-through is three tests (ByocFirstRunWalkThrough and the
 # ByocWalkThrough* phases), each on an instance of its own, so that none
 # runs past what a part may take (docs/ci.md, "No job over 15 minutes").
-COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS='^TestManagedKafka(Connect)?ThroughThePage$'
+COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS='^TestManagedKafka(Connect|CMEKAndMTLS)?ThroughThePage$'
 COMPAT_BROWSER_REMOTEHOSTS_SHARD_TESTS='^Test(RemoteComputeConsole|ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 COMPAT_BROWSER_REMOTEHOSTS_OWN_INSTANCE_TESTS='^Test(ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 # Browser tests no shard runs: Functions' Edit, Download and Permissions
@@ -1293,9 +1369,15 @@ compat_shard() {
       # Managed Service for Apache Kafka (#2358, COMPAT_MANAGED_KAFKA_TESTS):
       # its API, the brokers' SASL_SSL front and its CA, and Terraform;
       # Pub/Sub and Cloud Storage for Managed Kafka Connect's connectors,
-      # Resource Manager for the IAM accounts ACLs name.
-      SERVICES=managedkafka,pubsub,storage
-      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER
+      # Resource Manager for the IAM accounts ACLs name and for Cloud Asset
+      # Inventory's clusters (TestManagedKafkaAssetInventory, #2366). Round 3: Cloud KMS
+      # for customer-managed keys, Certificate Authority Service for mTLS's
+      # CA pools, BigQuery for the BigQuery Sink connector, and the mTLS
+      # listener (MANAGEDKAFKA_MTLS); COMPAT_RUN keeps their own suites out.
+      # Round 4: Cloud SQL for PostgreSQL, its Admin API and connector, for
+      # the Cloud SQL for PostgreSQL Source (Debezium).
+      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery,cloudsql
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR
       COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
       COMPAT_TIMEOUT=14m ;;
     bqforecast)

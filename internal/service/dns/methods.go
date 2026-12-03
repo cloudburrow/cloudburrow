@@ -1,8 +1,7 @@
 package dns
 
 // MethodStatuses is every method of the v1 discovery document, by
-// discovery ID, and whether this round serves it (#2350): the rest answer
-// 501 notImplemented. tools/coverage/registry.json classifies the same
+// discovery ID, and whether it is served (#2350): every one is, since round 3. tools/coverage/registry.json classifies the same
 // IDs; TestMethodStatusesMatchTheRegistry keeps the two in step.
 func MethodStatuses() map[string]bool {
 	out := map[string]bool{}
@@ -20,10 +19,7 @@ func MethodStatuses() map[string]bool {
 		"dns.responsePolicies.patch", "dns.responsePolicies.update",
 		"dns.responsePolicyRules.create", "dns.responsePolicyRules.delete", "dns.responsePolicyRules.get",
 		"dns.responsePolicyRules.list", "dns.responsePolicyRules.patch", "dns.responsePolicyRules.update",
-	} {
-		out[id] = true
-	}
-	for _, id := range []string{
+		// Round 3.
 		"dns.dnsKeys.get", "dns.dnsKeys.list",
 		"dns.locations.get", "dns.locations.list",
 		"dns.managedZones.getIamPolicy", "dns.managedZones.setIamPolicy", "dns.managedZones.testIamPermissions",
@@ -31,7 +27,7 @@ func MethodStatuses() map[string]bool {
 		"dns.outboundEndpoints.create", "dns.outboundEndpoints.delete", "dns.outboundEndpoints.get",
 		"dns.outboundEndpoints.list", "dns.outboundEndpoints.patch",
 	} {
-		out[id] = false
+		out[id] = true
 	}
 	return out
 }

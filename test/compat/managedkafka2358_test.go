@@ -215,7 +215,8 @@ func mkOAuth(t *testing.T) (sasl.Mechanism, string, oauth2.TokenSource) {
 // both transports, before anything is provisioned: at least 3 vCPUs, at
 // least 3 GiB, 1 to 8 GiB per vCPU; one to ten subnets of the cluster's
 // region; a cluster ID of 1 to 63 lowercase letters, digits and hyphens;
-// a request ID that is a UUID; mTLS, not built yet, 501.
+// a request ID that is a UUID; a CA pool of mTLS's trust config named as
+// Google names one (round 3).
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/ListClusters, google.cloud.managedkafka.v1.ManagedKafka/ListAcls
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster INVALID_ARGUMENT: the limits' wording
@@ -254,9 +255,9 @@ func TestManagedKafkaValidation(t *testing.T) {
 				_, err := c.CreateCluster(ctx, &mkpb.CreateClusterRequest{Parent: "projects/" + project + "/locations/mars-north1", ClusterId: id, Cluster: mkCluster(project, nil)})
 				return err
 			}(), codes.InvalidArgument)
-			mkWant(t, "mTLS (round 2)", create(id, func(c *mkpb.Cluster) {
-				c.TlsConfig = &mkpb.TlsConfig{TrustConfig: &mkpb.TrustConfig{CasConfigs: []*mkpb.TrustConfig_CertificateAuthorityServiceConfig{{CaPool: "projects/" + project + "/locations/us-central1/caPools/p"}}}}
-			}, nil), codes.Unimplemented)
+			mkWant(t, "a CA pool of the wrong form", create(id, func(c *mkpb.Cluster) {
+				c.TlsConfig = &mkpb.TlsConfig{TrustConfig: &mkpb.TrustConfig{CasConfigs: []*mkpb.TrustConfig_CertificateAuthorityServiceConfig{{CaPool: "projects/" + project + "/locations/us-central1/p"}}}}
+			}, nil), codes.InvalidArgument)
 			_, err := c.GetCluster(ctx, &mkpb.GetClusterRequest{Name: parent + "/clusters/none"})
 			mkWant(t, "GetCluster of none", err, codes.NotFound)
 			it := c.ListClusters(ctx, &mkpb.ListClustersRequest{Parent: parent})

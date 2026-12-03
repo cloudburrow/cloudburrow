@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // PortMapping publishes a node port on a host port.
@@ -124,12 +128,91 @@ func WriteConfigPods(dir string, mappings []PortMapping, podSubnet string) (stri
 		return "", fmt.Errorf("create cluster config directory: %w", err)
 	}
 	path := filepath.Join(dir, ConfigFileName)
+	mappings, apiPort, err := confineMappings(mappings)
+	if err != nil {
+		return "", err
+	}
 	cfg := RenderConfig(mappings)
+	var networking string
 	if podSubnet != "" {
-		cfg = strings.Replace(cfg, "nodes:\n", "networking:\n  podSubnet: \""+podSubnet+"\"\nnodes:\n", 1)
+		networking += "  podSubnet: \"" + podSubnet + "\"\n"
+	}
+	if apiPort != 0 {
+		networking += fmt.Sprintf("  apiServerAddress: \"127.0.0.1\"\n  apiServerPort: %d\n", apiPort)
+	}
+	if networking != "" {
+		cfg = strings.Replace(cfg, "nodes:\n", "networking:\n"+networking+"nodes:\n", 1)
 	}
 	if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
 		return "", fmt.Errorf("write cluster config: %w", err)
 	}
 	return path, nil
+}
+
+// addCertSANs adds addresses to the API server certificate of the kind
+// configuration at path: kubeadm's apiServer.certSANs (#2365).
+func addCertSANs(path string, sans []string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var l []string
+	for _, s := range sans {
+		l = append(l, fmt.Sprintf("%q", s))
+	}
+	cfg := strings.Replace(string(b), "    kind: ClusterConfiguration\n", "    kind: ClusterConfiguration\n    apiServer:\n      certSANs: ["+strings.Join(l, ", ")+"]\n", 1)
+	return os.WriteFile(path, []byte(cfg), 0o644)
+}
+
+// confineMappings takes, when the instance has a port range (#2376), the
+// host ports kind would otherwise leave to Docker from it: the API
+// server's, returned as apiPort, and each mapping's HostPort 0. Docker
+// chose them from the OS's ephemeral range, outside the instance's. With
+// no range, mappings are returned as they are and apiPort is 0.
+func confineMappings(mappings []PortMapping) ([]PortMapping, int, error) {
+	if _, ok := portrange.Current(); !ok {
+		return mappings, 0, nil
+	}
+	out := append([]PortMapping(nil), mappings...)
+	var picked []int
+	for i := range out {
+		if out[i].HostPort != 0 {
+			continue
+		}
+		listen := out[i].ListenAddress
+		if listen == "" {
+			listen = "127.0.0.1"
+		}
+		p, err := portrange.Pick(listen)
+		if err != nil {
+			portrange.FreeAll(picked)
+			return nil, 0, fmt.Errorf("a host port for node port %d: %w", out[i].NodePort, err)
+		}
+		out[i].HostPort = p
+		picked = append(picked, p)
+	}
+	api, err := portrange.Pick("127.0.0.1")
+	if err != nil {
+		portrange.FreeAll(picked)
+		return nil, 0, fmt.Errorf("a host port for the cluster's API server: %w", err)
+	}
+	return out, api, nil
+}
+
+var configPortRE = regexp.MustCompile(`(?m)^\s*(?:apiServerPort|hostPort): (\d+)\s*$`)
+
+// ConfigPorts are the host ports the kind configuration in dir publishes:
+// its API server's and every mapping's; nil when there is none.
+func ConfigPorts(dir string) []int {
+	b, err := os.ReadFile(filepath.Join(dir, ConfigFileName))
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, m := range configPortRE.FindAllStringSubmatch(string(b), -1) {
+		if p, err := strconv.Atoi(m[1]); err == nil && p > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
 }

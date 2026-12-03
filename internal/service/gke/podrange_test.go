@@ -21,7 +21,7 @@ func TestPodRangeAvoidsSubnetsAndClusters(t *testing.T) {
 	s := &Server{opts: Options{Networks: func() Networks { return nets }}, clusters: map[string]*entry{
 		"a": {cluster: &containerpb.Cluster{ClusterIpv4Cidr: "10.8.0.0/14"}},
 	}}
-	if got := s.pickPodRangeLocked("p"); got != "10.12.0.0/14" {
+	if got := s.pickPodRangeLocked("p", ""); got != "10.12.0.0/14" {
 		t.Errorf("pod range %s, want 10.12.0.0/14", got)
 	}
 	var subs []UsableSubnet
@@ -29,7 +29,7 @@ func TestPodRangeAvoidsSubnetsAndClusters(t *testing.T) {
 		subs = append(subs, UsableSubnet{IPCIDRRange: "10." + strconv.Itoa(i) + ".0.0/16"})
 	}
 	s.opts.Networks = func() Networks { return rangeNets{subs: subs} }
-	if got := s.pickPodRangeLocked("p"); got != legacyPodRange {
+	if got := s.pickPodRangeLocked("p", ""); got != legacyPodRange {
 		t.Errorf("with every /14 taken: %s, want %s", got, legacyPodRange)
 	}
 }

@@ -66,6 +66,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/unserved"
 )
@@ -227,7 +228,7 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 	// The instance's metadata server, on the host's loopback.
 	metaAddr := ""
 	if !colab {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		ln, err := portrange.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return err
 		}
@@ -265,14 +266,19 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 		return errors.New("create the instance's internal network: " + out)
 	}
 	m.setNames(s, network)
-	relayArgs := []string{"run", "-d", "--name", relay, "--label", label, "-p", "127.0.0.1::" + jupyterRelayPort, "--entrypoint", "python3"}
-	if !m.desktop {
-		relayArgs = append(relayArgs, "--add-host", "host.docker.internal:host-gateway")
-	}
-	relayArgs = append(append(relayArgs, image, "-I", "/opt/cloudburrow/relay.py"), relays...)
-	if out, err := m.docker(ctx, relayArgs...); err != nil {
+	relayArgs := []string{"run", "-d", "--name", relay, "--label", label}
+	// The host port from the instance's range when it has one (#2376).
+	published, out, err := portrange.RunPublishing("127.0.0.1", []string{jupyterRelayPort}, func(publish []string) (string, error) {
+		a := append(append([]string(nil), relayArgs...), "-p", publish[0], "--entrypoint", "python3")
+		if !m.desktop {
+			a = append(a, "--add-host", "host.docker.internal:host-gateway")
+		}
+		return m.docker(ctx, append(append(a, image, "-I", "/opt/cloudburrow/relay.py"), relays...)...)
+	}, func() { _, _ = m.docker(context.Background(), "rm", "-f", "-v", relay) })
+	if err != nil {
 		return errors.New("start the instance's relay: " + out)
 	}
+	addStop(func() { portrange.FreeAll(published) })
 	m.setNames(s, relay, network)
 	if err := m.waitReady(ctx, relay); err != nil {
 		return err

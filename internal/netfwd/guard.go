@@ -71,16 +71,21 @@ func startGuard(addr, upstream string, logf func(string, ...any)) (*guardProxy, 
 // startObservedGuard is startGuard, telling observe about each request
 // (observe.go, #1267) when it is not nil.
 func startObservedGuard(addr, upstream string, logf func(string, ...any), observe func(Call)) (*guardProxy, error) {
-	return startObservedGuardFunc(addr, func() string { return upstream }, logf, observe, nil)
+	return startObservedGuardFunc(addr, nil, func() string { return upstream }, logf, observe, nil)
 }
 
 // startObservedGuardFunc is startObservedGuard with an upstream read on
 // each request, so a tunnel whose kubectl moves to another port
-// (repickRefusedKubePort) keeps its guard.
-func startObservedGuardFunc(addr string, upstream func() string, logf func(string, ...any), observe func(Call), local func(*http.Request) http.Handler) (*guardProxy, error) {
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, err
+// (repickRefusedKubePort) keeps its guard. It serves on held, the
+// listener New reserved the host port with, when there is one, and listens
+// on addr otherwise (listenRetrying).
+func startObservedGuardFunc(addr string, held net.Listener, upstream func() string, logf func(string, ...any), observe func(Call), local func(*http.Request) http.Handler) (*guardProxy, error) {
+	ln := held
+	if ln == nil {
+		var err error
+		if ln, err = listenRetrying(addr); err != nil {
+			return nil, err
+		}
 	}
 	// Every line the guard logs goes through the gate, so close can promise
 	// the caller's logf is not called once it returns.

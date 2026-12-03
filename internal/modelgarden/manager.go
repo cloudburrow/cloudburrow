@@ -206,6 +206,9 @@ type Manager struct {
 	ReadyTimeout time.Duration
 	now          func() time.Time
 	procs        map[string]HostProcess
+	// hostPorts are the host servers' ports, from the instance's range,
+	// by deployment name, until stopHost gives them back (#2376).
+	hostPorts map[string]int
 
 	mu        sync.Mutex
 	loaded    bool

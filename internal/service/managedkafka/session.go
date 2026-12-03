@@ -23,6 +23,7 @@ package managedkafka
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -44,6 +45,9 @@ const maxFrame = 100 << 20
 type principal struct {
 	email   string
 	expires time.Time // zero: MaxSession only
+	// noExpiry is an mTLS session's: SSL has no re-authentication, so
+	// the session lasts as long as the connection.
+	noExpiry bool
 }
 
 // session is one client connection after TLS.
@@ -64,6 +68,8 @@ type session struct {
 	deadline time.Time // when the session ends unless re-authenticated
 	timer    *time.Timer
 	closed   bool
+	// mtls is a session of the mTLS listener: no SASL on it.
+	mtls bool
 }
 
 // handle serves one client connection: TLS, the SASL handshake, the
@@ -88,6 +94,12 @@ func (f *Front) handle(raw net.Conn) {
 	if !ok {
 		return
 	}
+	// A public address reaches only a public cluster that allows it
+	// (public.go, #2358 round 4).
+	if !f.admits(rt.cluster, raw.RemoteAddr()) {
+		f.logf("managedkafka: %s: %s is not in the cluster's allowed source IP ranges", rt.cluster, raw.RemoteAddr())
+		return
+	}
 	up, err := net.DialTimeout("tcp", rt.addr, 10*time.Second)
 	if err != nil {
 		f.logf("managedkafka: %s: broker %s: %v", rt.cluster, rt.addr, err)
@@ -110,6 +122,11 @@ func (f *Front) handle(raw net.Conn) {
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
+	ss.run(p)
+}
+
+// run carries the signed-in session both ways until either side ends.
+func (ss *session) run(p principal) {
 	ss.email = p.email
 	ss.start(p)
 	done := make(chan struct{}, 2)
@@ -118,6 +135,83 @@ func (f *Front) handle(raw net.Conn) {
 	<-done
 	ss.close()
 	<-done
+}
+
+// handleMTLS serves one connection of the mTLS listener: TLS with a
+// client certificate of the cluster's trust store, the certificate's
+// principal, the front's sign-in to the broker's MTLS listener as it,
+// then the client's requests.
+func (f *Front) handleMTLS(raw net.Conn) {
+	if !f.track(raw, true) {
+		_ = raw.Close()
+		return
+	}
+	defer f.track(raw, false)
+	defer raw.Close()
+	conn := tls.Server(raw, &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: f.mtlsConfig})
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := conn.Handshake(); err != nil {
+		f.logf("managedkafka: %s: mTLS: %v", raw.RemoteAddr(), err)
+		return
+	}
+	name := strings.ToLower(conn.ConnectionState().ServerName)
+	f.mu.Lock()
+	rt, ok := f.routes[name]
+	f.mu.Unlock()
+	if !ok {
+		return
+	}
+	if !f.admits(rt.cluster, raw.RemoteAddr()) {
+		f.logf("managedkafka: %s: %s is not in the cluster's allowed source IP ranges", rt.cluster, raw.RemoteAddr())
+		return
+	}
+	ts := f.srv.trustOf(rt.cluster)
+	peers := conn.ConnectionState().PeerCertificates
+	if ts.empty() || len(peers) == 0 {
+		return
+	}
+	who, err := mtlsPrincipal(ts, peers[0])
+	if err != nil {
+		f.logf("managedkafka: %s: mTLS principal: %v", rt.cluster, err)
+		return
+	}
+	if f.srv.reservedPrincipal(rt.cluster, who) {
+		// CloudBurrow's own users on the brokers (its admin and the
+		// service agent, both super users) are never a certificate's.
+		f.logf("managedkafka: %s: mTLS principal %q is reserved", rt.cluster, who)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	n := brokerIndex(name)
+	addr, err := f.srv.mtlsAddr(ctx, rt.cluster, n, false)
+	var up net.Conn
+	if err == nil {
+		up, err = net.DialTimeout("tcp", addr, 10*time.Second)
+	}
+	if err != nil {
+		// A broker restarted since its tunnel opened: reopen it.
+		if addr, err = f.srv.mtlsAddr(ctx, rt.cluster, n, true); err == nil {
+			up, err = net.DialTimeout("tcp", addr, 10*time.Second)
+		}
+	}
+	if err != nil {
+		f.logf("managedkafka: %s: broker %d's mTLS listener: %v", rt.cluster, n, err)
+		return
+	}
+	ss := &session{f: f, cluster: rt.cluster, conn: conn, in: bufio.NewReader(conn), up: up, upIn: bufio.NewReader(up), mtls: true}
+	ss.cond = sync.NewCond(&ss.mu)
+	defer ss.close()
+	signIn := (*session).signIn
+	if f.signIn != nil {
+		signIn = f.signIn
+	}
+	if err := signIn(ss, addr, who); err != nil {
+		f.logf("managedkafka: %s: sign %s in to the broker: %v", rt.cluster, who, err)
+		return
+	}
+	_ = conn.SetDeadline(time.Time{})
+	ss.run(principal{email: who, noExpiry: true})
 }
 
 // lifetime is a principal's session lifetime from now.
@@ -140,6 +234,9 @@ func (ss *session) lifetime(p principal) time.Duration {
 
 // start (re)starts the session's clock for p.
 func (ss *session) start(p principal) {
+	if p.noExpiry {
+		return
+	}
 	d := ss.lifetime(p)
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
@@ -211,6 +308,18 @@ func (ss *session) fromClient() {
 			return
 		}
 		key := int16(binary.BigEndian.Uint16(frame))
+		if ss.mtls && (key == 17 || key == 36) {
+			// No SASL on an SSL listener: the broker closes the connection.
+			return
+		}
+		if (key == 0 || key == 1) && ss.f.srv.KeyBlocked(ss.cluster) {
+			// The cluster's Cloud KMS key cannot be used: publishing and
+			// delivery fail (cmek.go), answered in order.
+			if !ss.answerBlocked(frame) {
+				return
+			}
+			continue
+		}
 		if key == 17 || key == 36 {
 			// Re-authentication (KIP-368): answered once the broker has
 			// answered every request sent before it, in order.
@@ -239,7 +348,7 @@ func (ss *session) fromClient() {
 				// "re-authentication ... must use the same principal".
 				err = fmt.Errorf("Authentication failed: re-authentication as %s on a session of %s", p.email, ss.email)
 				resp.ErrorCode = errSASLAuthenticationFailed
-				msg := err.Error()
+				msg := saslFailed
 				resp.ErrorMessage = &msg
 			}
 			if err == nil {
@@ -416,11 +525,22 @@ func (ss *session) authenticateOnce(h header, mechanism string) (principal, *kms
 	}
 	if err != nil {
 		msg := err.Error()
+		if resp.ErrorCode == errSASLAuthenticationFailed {
+			// Google answers every failed sign-in alike
+			// (troubleshooting/troubleshoot-clusters, read 2026-12-01: a
+			// malformed password, a principal without
+			// managedkafka.clusters.connect, or a username that is not the
+			// credential's principal); the reason is logged.
+			msg = saslFailed
+		}
 		resp.ErrorMessage = &msg
 		ss.f.logf("managedkafka: %s: %s: %v", ss.cluster, mechanism, err)
 	}
 	return p, resp, err
 }
+
+// saslFailed is Google's answer to a failed SASL sign-in.
+const saslFailed = "Authentication failed: Invalid username or password"
 
 func (ss *session) respond(h header, resp *kmsg.SASLAuthenticateResponse) error {
 	ss.wmu.Lock()
@@ -573,11 +693,10 @@ func (s *Server) login(ctx context.Context, cluster, email string) (string, erro
 // forgetLogins drops a cluster's SCRAM passwords (its brokers are gone).
 func (s *Server) forgetLoginsLocked(cluster string) { delete(s.logins, cluster) }
 
-// check authenticates one SASL exchange and answers the principal.
-// UNVERIFIED wording of the failures but one: Google documents
-// "Authentication failed: Invalid username or password" for a malformed
-// PLAIN password (authentication-kafka). Docs re-read 2026-12-01, still
-// unanswered for the rest: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka.
+// check authenticates one SASL exchange and answers the principal. The
+// client is told only Google's "Authentication failed: Invalid username or
+// password" (troubleshoot-clusters documents it for every cause); the
+// reasons here are the CLI's log's.
 func (f *Front) check(mechanism string, auth []byte, cluster string) (principal, error) {
 	var user, token string
 	switch mechanism {

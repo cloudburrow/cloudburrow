@@ -190,6 +190,8 @@ type rawFlags struct {
 	project          string
 	bindAddress      string
 	cloudsqlConn     string
+	alloydbConn      string
+	portRange        string
 	computeTarget    string
 	allowRemote      bool
 	cbHostSteps      bool
@@ -242,6 +244,7 @@ type rawFlags struct {
 	dataMigration    int
 	managedKafka     int
 	managedKafkaBkr  int
+	managedKafkaMTLS int
 	onnx             int
 	tfconvert        int
 	spark            int
@@ -312,7 +315,9 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.StringVar(&r.bindAddress, "bind-address", "", "IP address to publish host endpoints on")
 	fs.StringVar(&r.computeTarget, "compute", "", "where the instance's Docker (its kind cluster and every container) runs: empty for this machine, or ssh://[user@]host[:port] for a remote Linux host reached over SSH (docs/remote-compute.md)")
 	fs.StringVar(&r.cloudsqlConn, "cloudsql-connector", "", "host:port the Cloud SQL connectors' TLS listener binds; they dial port 3307, so a second instance takes another loopback address (default: bind address, port 3307)")
+	fs.StringVar(&r.alloydbConn, "alloydb-connector", "", "host:port the AlloyDB connectors' TLS listener binds; they dial port 5433, so a second instance takes another loopback address (default: bind address, port 5433; with a port range, a port from it)")
 	fs.BoolVar(&r.allowRemote, "allow-remote", false, "permit binding a non-loopback address (unsafe)")
+	fs.StringVar(&r.portRange, "port-range", "", "LO-HI: every port the instance chooses itself (each --port-* set to 0, the local mail sink, the tunnels' and helpers' internal ports, the kind node's API server) comes from this range, and every fixed port must lie in it (default: with --port-base, base to base+999, leaving out the layouts of instances 100, 200, ... ports above; without, the OS chooses)")
 	fs.IntVar(&r.portBase, "port-base", 0, "move every fixed default port so the layout starts here (control here, ingress +80, console +90); explicit --port-* flags still win (0 = the defaults, from 9000)")
 	fs.IntVar(&r.control, "port-control", 0, "control port for health, readiness and admin (0 = OS-assigned)")
 	fs.IntVar(&r.storage, "port-storage", 0, "Cloud Storage host port (0 = OS-assigned)")
@@ -349,6 +354,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.dataMigration, "port-datamigration", 0, "Database Migration Service API host port (0 = OS-assigned; default 9076)")
 	fs.IntVar(&r.managedKafka, "port-managedkafka", 0, "Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)")
 	fs.IntVar(&r.managedKafkaBkr, "port-managedkafka-broker", 0, "Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)")
+	fs.IntVar(&r.managedKafkaMTLS, "port-managedkafka-mtls", 0, "Managed Service for Apache Kafka clusters' mTLS listener host port (0 = OS-assigned; default 9093)")
 	fs.IntVar(&r.onnx, "port-onnx", 0, "ONNX runner host port, for BigQuery ML's imported ONNX models in the onnx build (0 = OS-assigned; default 9025)")
 	fs.IntVar(&r.spark, "port-spark", 0, "Spark procedure runner host port, for BigQuery's stored procedures for Apache Spark (0 = OS-assigned; default 9049)")
 	fs.IntVar(&r.tfconvert, "port-tfconvert", 0, "TensorFlow SavedModel converter host port, for BigQuery ML's imported TENSORFLOW models (0 = OS-assigned; default 9027)")
@@ -567,6 +573,8 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 	str("PROJECT", &cfg.Project)
 	str("BIND_ADDRESS", &cfg.BindAddress)
 	str("CLOUDSQL_CONNECTOR", &cfg.CloudSQLConnector)
+	str("ALLOYDB_CONNECTOR", &cfg.AlloyDBConnector)
+	str("PORT_RANGE", &cfg.PortRange)
 	str("COMPUTE", &cfg.Compute)
 
 	if v := getenv(EnvPrefix + "ALLOW_REMOTE"); v != "" {
@@ -616,6 +624,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_DATAMIGRATION", &cfg.Endpoints.DataMigration},
 		{"PORT_MANAGEDKAFKA", &cfg.Endpoints.ManagedKafka},
 		{"PORT_MANAGEDKAFKA_BROKER", &cfg.Endpoints.ManagedKafkaBroker},
+		{"PORT_MANAGEDKAFKA_MTLS", &cfg.Endpoints.ManagedKafkaMTLS},
 		{"PORT_ONNX", &cfg.Endpoints.ONNX},
 		{"PORT_TFCONVERT", &cfg.Endpoints.TFConvert},
 		{"PORT_SPARK", &cfg.Endpoints.Spark},
@@ -805,6 +814,12 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 	if set["cloudsql-connector"] {
 		cfg.CloudSQLConnector = raw.cloudsqlConn
 	}
+	if set["alloydb-connector"] {
+		cfg.AlloyDBConnector = raw.alloydbConn
+	}
+	if set["port-range"] {
+		cfg.PortRange = raw.portRange
+	}
 	if set["compute"] {
 		cfg.Compute = raw.computeTarget
 	}
@@ -848,6 +863,7 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-datamigration", raw.dataMigration, &cfg.Endpoints.DataMigration},
 		{"port-managedkafka", raw.managedKafka, &cfg.Endpoints.ManagedKafka},
 		{"port-managedkafka-broker", raw.managedKafkaBkr, &cfg.Endpoints.ManagedKafkaBroker},
+		{"port-managedkafka-mtls", raw.managedKafkaMTLS, &cfg.Endpoints.ManagedKafkaMTLS},
 		{"port-onnx", raw.onnx, &cfg.Endpoints.ONNX},
 		{"port-tfconvert", raw.tfconvert, &cfg.Endpoints.TFConvert},
 		{"port-spark", raw.spark, &cfg.Endpoints.Spark},

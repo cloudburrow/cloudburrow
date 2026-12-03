@@ -1388,8 +1388,9 @@ and the same option of the Java, Python and Node.js connectors. As Google docume
 - With DNS automation (`pscConfig.pscAutoDnsEnabled`, off by default, as Google's is), a second
   name, `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql-psc.goog.` (`recordManager`
   `CLOUD_SQL_AUTOMATION`), comes first in `dnsNames`. Its record is made in every network the
-  instance has an automatic endpoint in (`pscAutoConnections`), at that endpoint's address: a VM on
-  the network resolves it through its `/etc/hosts` block. DNS automation without Private Service
+  instance has an automatic endpoint in (`pscAutoConnections`), at that endpoint's address: Cloud
+  DNS answers it to the VMs and pods of the network ([clouddns.md](clouddns.md#resolution),
+  #2350 round 4; before Cloud DNS was served, the VMs' `/etc/hosts` held it). DNS automation without Private Service
   Connect, or without a `pscAutoConnections` entry, is 400.
 - Each read pool node has names of its own, made as an instance's are from the node's name: its
   `dnsName` (the customer's name) and `dnsNames` in `instances.get` (`PoolNodeConfig`) and in
@@ -1423,12 +1424,14 @@ there needs the Admin API too: a VM reaches it at the `sqladmin` address `cloudb
 reports in the cluster (`cloudburrow-host.NAMESPACE.svc.cluster.local:PORT`). From this machine the
 PSC names do not resolve, as they do not outside the network on Google.
 
-Not served: a record for the customer's name. Google has you make it in a Cloud DNS private zone,
-and CloudBurrow serves no Cloud DNS, so an endpoint you made is reached by its address, or through
-an instance with DNS automation and an automatic endpoint. For the same reason a DNS name given to
-the connectors or the Auth Proxy in place of the connection name (configure-private-service-connect
-runs `./cloud-sql-proxy WRITE_ENDPOINT_NAME`), which the connectors look up as a DNS TXT record
-naming the instance, does not resolve: the VM's names are host records only (gaps.md).
+The customer's name (`dnsName`) is the customer's to record, as on Google: an A record at the
+endpoint and a TXT record of the connection name in a Cloud DNS private zone of
+`REGION.sql.goog.` bound to the network (configure-dns). A DNS name given to a connector in place
+of the connection name (its DNS-name mode, `WithDNSResolver` in Go) is looked up as a TXT record
+naming the instance, or followed through CNAMEs to an instance's DNS name, which the connector
+asks `connect.resolve` for; any private zone of the network's may hold it (#2350, round 4). The
+connector then sends that domain as its TLS server name: the connector listener looks the domain
+up the same way in Cloud DNS's zones to pick the instance.
 
 `TestCloudSQLReadPoolConnectorPSCPostgres` and `TestCloudSQLReadPoolConnectorPSCMySQL` (compat,
 sqlreplicas shard) run the official Go connector with `WithPSC` (pgx and the MySQL driver) on a VM
@@ -1438,7 +1441,10 @@ endpoint in the network, and reads the row written on the primary. On the same V
 endpoint's name and the pool node's automated name resolve to their automatic endpoints and reach
 the servers at their own port, and Google's Cloud SQL Auth Proxy (the pinned v2.19.0 release, for
 the VM's architecture) runs `cloud-sql-proxy --psc CONNECTION_NAME` for the primary and the pool,
-the row read through its local port. `TestPSCConnectSettingsAndDNSNames` (unit) checks the names of
+the row read through its local port. Their `DNSName` subtest runs the connector's DNS-name mode
+(`WithDNSResolver`) with a TXT record in a Cloud DNS private zone and with a CNAME to the
+primary's `dnsName`, whose A record is in a `REGION.sql.goog.` private zone (#2350, round 4);
+`TestDomainInstance` (unit) checks the listener's lookup. `TestPSCConnectSettingsAndDNSNames` (unit) checks the names of
 a primary, a replica and a pool, the refusals, and the Go connector's dial of the automated name at
 3307; `TestPSCNodeNamesWriteEndpointAndCASCertificates` (unit) the nodes' names and routing, the
 write endpoint's refusals and its record following a switchover, and a CAS instance's certificate
@@ -2114,6 +2120,39 @@ sql shard, WCAG 2.1 AA). **UNVERIFIED (re-read 2026-12-01) end to end**: no test
 SQL Server image, which runs only for a user who accepts its licence; the Explorer's catalogue
 queries in particular have run only against the stand-in.
 
+### Migrating into it with Database Migration Service (#2257)
+
+With `--services cloudsql,storage,datamigration`, Database Migration Service restores a SQL Server
+database's backup files from Cloud Storage into a Cloud SQL for SQL Server instance, as Google's
+homogeneous SQL Server migrations do
+(<https://docs.cloud.google.com/database-migration/docs/sqlserver/guide>, read 2026-12-02):
+
+1. Upload the backups in Google's layout: one folder per database, holding `full/` (`db.EPOCH.bak`,
+   or a striped backup's files in a folder named by its epoch), optionally `diff/`
+   (`db.EPOCH.bak`, `.dif` or `.diff`) and `log/` (`db.EPOCH.trn`; the last one `db.EPOCH.trn.final`
+   once the source stops taking writes).
+2. Create a source connection profile of the bucket
+   (`gcloud database-migration connection-profiles create sqlserver SRC --region=us-central1
+   --gcs-bucket=BUCKET --gcs-prefix=PATH`) and a destination profile of the instance
+   (`sqlserver.cloudSqlId`, the console's **Cloud SQL for SQL Server (destination)**). The instance
+   must not have point-in-time recovery on, and takes one migration job at a time.
+3. Create a continuous job with `sqlserverHomogeneousMigrationJobConfig` (gcloud
+   `migration-jobs create --sqlserver-databases=db1,db2`, at most 20 databases, with
+   `--sqlserver-encrypted-databases` for encrypted backups' certificates and
+   `--sqlserver-diff-backup`, `--sqlserver-promote-when-ready`), then verify and start it. Each
+   database's full backup is restored, then its newest differential backup, then its log backups
+   in order, each `WITH NORECOVERY`; a log backup the chain cannot take fails the database with
+   "Missing WAL file at Log Sequence Number (LSN) ...", which `restart --restart-failed-objects`
+   retries once the missing log is uploaded.
+4. Once every database's `.trn.final` is restored the job's phase is `READY_FOR_PROMOTE`; promote
+   it, or some databases (`--databases-filter`, the Databases tab's checked rows), to bring them
+   online.
+
+The destination runs SQL Server, so this runs only once you accepted Microsoft's licence (above).
+Sources at a host or a Cloud SQL instance (migrations to PostgreSQL) and distributed availability
+groups (`dagConfig`) answer `UNIMPLEMENTED`; the choices CloudBurrow made where Google documents
+nothing are in [gaps.md](gaps.md#database-migration-service).
+
 ### Running the SQL Server tests
 
 The compat tests that start SQL Server run only for a person who has accepted Microsoft's licence.
@@ -2189,6 +2228,34 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   mean asks for and in by one node at a time, each an `UPDATE` operation, no sooner than the cooldown
   after the last scale the same way on the retention clock (which `/cloudburrow/v1/clock:advance`
   moves, for tests).
+- **Operations** (#2345): a pool's create is a `CREATE_READ_POOL` operation, as create-read-pool's
+  REST response shows (read 2026-12-02); scaling, conversion and autoscaling are `UPDATE`, a repair
+  `REPAIR_READ_POOL`.
+- **Automatic repair** (#2345; "Automatic repair occurs when the instance is down" or "the replication
+  is broken", sqlserver/about-read-pools, read 2026-12-02): every 20 s CloudBurrow reads each node of a
+  RUNNABLE pool whose primary is RUNNABLE. A node whose server does not answer is down (it answers
+  `REPAIRING`); a PostgreSQL node in recovery with no streaming WAL receiver, or a MySQL node whose
+  replication I/O or SQL thread is stopped, has its replication broken. Found so three readings in a
+  row, the pool's faulty nodes are repaired in one `REPAIR_READ_POOL` operation: a node that is down is
+  started again with its data; one whose replication is broken is rebuilt from the primary (a SQL
+  Server node seeded again from its log chain). The pool stays RUNNABLE, its other nodes serving; a
+  patch or delete meanwhile is 409. How soon Google repairs, whether it restarts or rebuilds, and how it
+  sees a SQL Server node's broken log shipping (here only a SQL Server node that is down is repaired)
+  are UNVERIFIED (docs re-read 2026-12-02, none says).
+- **Maintenance** (#2345): a primary's maintenance event maintains its read pools and read replicas
+  first, each in a `MAINTENANCE` operation of its own that ends before the primary's begins, every node
+  of a pool restarted: "Cloud SQL always maintains read replicas before the primary instance", "If the
+  primary instance has a maintenance window, read replicas observe the same maintenance window"
+  (postgres/maintenance), and "A read pool receives maintenance before its primary instance, similar to
+  read replicas" (sqlserver/about-read-pools), read 2026-12-02. A deny period on the primary skips
+  them all.
+- **Audit log** (#2345): each autoscaling change writes "the system event audit log message associated
+  with method `cloudsql.instances.readPoolAutoScale`, which contains the old and new node count"
+  (read-pool-autoscaling, read 2026-12-02) to Cloud Logging, in
+  `cloudaudit.googleapis.com%2Fsystem_event` on the pool's `cloudsql_database`, service
+  `cloudsql.googleapis.com`. The counts' names (`metadata.oldNodeCount`, `metadata.newNodeCount`), the
+  `resourceName` (`projects/P/instances/I`) and the severity (`NOTICE`) are UNVERIFIED (re-read 2026-12-02:
+  no page shows the entry).
 - **Private Service Connect** on a pool (#2345; `settings.ipConfiguration.pscConfig` on its create or
   patch: `pscEnabled`, `allowedConsumerProjects`, `pscAutoConnections`): the pool answers its own
   `pscServiceAttachmentLink`, its read endpoint, and each node `nodes[].pscServiceAttachmentLink` and
@@ -2223,8 +2290,12 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   as #1916 serves them: seeded from the primary's databases and logins and restoring its log chain
   (`<pool>-node-NN` in the chain), not Google's Read Scale availability groups. The user accepts
   Microsoft's licence for the nodes' servers as for any SQL Server instance (`up --accept-mssql-eula`
-  or the request's header; 412 without). Checked only against the stand-in server by unit tests: no
-  CloudBurrow test runs SQL Server's image, so it is untested end to end (gaps.md).
+  or the request's header; 412 without, before the primary is looked up when the request names a SQL
+  Server `databaseVersion`, as create-read-pool's does). Checked only against the stand-in server by
+  unit tests, and the refusal by `TestCloudSQLServerReadPoolRefusedWithoutEULA`: no CloudBurrow test
+  runs SQL Server's image, so it is untested end to end (UNVERIFIED, re-read 2026-12-02: gaps.md).
+  `TestCloudSQLServerReadPool` runs it only for a person who accepts Microsoft's licence
+  (`CLOUDBURROW_ACCEPT_MSSQL_EULA=Y` for `up` and the test), and has never run.
   Cloud Monitoring and Query insights see each node by its node name.
 - The console: **Create read pool** on an Enterprise Plus primary, SQL Server's too (Read pool instance
   ID, Node count, Machine type, Read pool autoscaling, Enable Private Service Connect with its allowed
@@ -2238,11 +2309,16 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
 
 Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling`, `TestReadPoolPrivateServiceConnect`,
 `TestReadPoolManagedConnectionPooling`, `TestReadPoolNodeEndpointsServeThePooler`,
-`TestReadPoolAfterSwitchover`, `TestSwitchoverNotRefusedForAPool`, `TestSQLServerReadPool` (unit);
-`TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4), `TestCloudSQLReadPoolAutoscaling`,
-`TestGcloudSQLReadPools`, `TestCloudSQLReadPoolPrivateServiceConnect`,
-`TestCloudSQLReadPoolManagedConnectionPooling`, `TestCloudSQLReadPoolSwitchover` (compat, the
-sqlreplicas shard); `TestCloudSQLConsoleReadPool`, `TestCloudSQLConsoleReadPoolConnections` (browser).
+`TestReadPoolAfterSwitchover`, `TestSwitchoverNotRefusedForAPool`, `TestSQLServerReadPool`,
+`TestReadPoolRepair`, `TestMaintenanceOfReplicasAndPoolsFirst`, `TestSQLServerReadPoolEULAFirst`,
+`TestSQLAdminAuditEntry` (unit); `TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4),
+`TestCloudSQLReadPoolAutoscaling` (with its audit log entry), `TestGcloudSQLReadPools`,
+`TestTerraformSQLReadPool2345`, `TestCloudSQLReadPoolPrivateServiceConnect`,
+`TestCloudSQLReadPoolManagedConnectionPooling`, `TestCloudSQLReadPoolSwitchover`,
+`TestCloudSQLReadPoolRepair`, `TestCloudSQLReadPoolMaintenance`,
+`TestCloudSQLServerReadPoolRefusedWithoutEULA`, `TestCloudSQLServerReadPool` (licence opt-in only)
+(compat, the sqlreplicas shard); `TestCloudSQLConsoleReadPool`, `TestCloudSQLConsoleReadPoolConnections`,
+`TestCloudSQLConsoleReadPoolOperations` (browser).
 
 ## Managed connection pooling
 

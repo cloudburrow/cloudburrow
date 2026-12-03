@@ -25,7 +25,8 @@ import (
 //     (forwardingPath private, or an RFC 1918 address) or directly;
 //   - enableLogging logs the networks' queries to Cloud Logging.
 // "You can't configure DNS64 with an inbound DNS server policy"; DNS64
-// itself is not served (501).
+// (round 3) synthesizes AAAA records for the IPv6-only VMs of its
+// networks (resolver3.go).
 
 // policyEntry is a server policy and its project.
 type policyEntry struct {
@@ -86,7 +87,12 @@ func (s *Server) checkPolicy(field, project string, p *dnsv1.Policy) error {
 			// "You can't configure DNS64 with an inbound DNS server policy."
 			return invalidValue(field+".dns64Config", "DNS64 with inbound forwarding")
 		}
-		return unimplemented("DNS64 (%s.dns64Config) is not served yet", field)
+	}
+	if p.Dns64Config != nil {
+		p.Dns64Config.Kind = "dns#policyDns64Config"
+		if p.Dns64Config.Scope != nil {
+			p.Dns64Config.Scope.Kind = "dns#policyDns64ConfigScope"
+		}
 	}
 	if len(p.Networks) > int(Quotas.NetworksPerPolicy) {
 		return quotaExceeded("networksPerPolicy")
@@ -108,7 +114,29 @@ func (s *Server) checkPolicy(field, project string, p *dnsv1.Policy) error {
 	if c := p.AlternativeNameServerConfig; c != nil {
 		c.Kind = "dns#policyAlternativeNameServerConfig"
 		if len(c.OutboundEndpoints) > 0 {
-			return unimplemented("outbound endpoints (%s.alternativeNameServerConfig.outboundEndpoints) are not served yet", field)
+			var names []string
+			var targets []Target
+			for _, e := range c.OutboundEndpoints {
+				if e == nil || e.Name == "" {
+					return required(field + ".alternativeNameServerConfig.outboundEndpoints.name")
+				}
+				e.Kind = "dns#policyAlternativeNameServerConfigOutboundEndpoint"
+				names = append(names, e.Name)
+			}
+			for _, t := range c.TargetNameServers {
+				if t != nil {
+					targets = append(targets, targetOf(t.Ipv4Address+t.Ipv6Address, "", t.ForwardingPath))
+				}
+			}
+			if len(names) > int(Quotas.OutboundEndpointsPerPolicy) {
+				return quotaExceeded("outboundEndpointsPerPolicy")
+			}
+			s.mu.Lock()
+			err := s.checkOutboundEndpointsLocked(field+".alternativeNameServerConfig.outboundEndpoints", project, names, targets)
+			s.mu.Unlock()
+			if err != nil {
+				return err
+			}
 		}
 		if len(c.TargetNameServers) > int(Quotas.TargetNameServersPerPolicy) {
 			return quotaExceeded("targetNameServersPerPolicy")

@@ -25,10 +25,11 @@ import (
 
 // alloyDBExtWant are the extensions' versions on each database version:
 // pg_extension's extversion, which for pg_cron 1.6.7 is its control
-// file's "1.6", for pg_textsearch 1.3 "1.3.0" and for vector upstream
-// pgvector's "0.8.5" where Google's is "0.8.5.google-1" (docs/gaps.md).
+// file's "1.6", for pg_textsearch 1.3 "1.3.0" and for vector Google's
+// "0.8.5.google-1": pgvector 0.8.5 with AlloyDB's evaluate_query_recall,
+// which the google_ml_integration image adds (#2317 round 4).
 func alloyDBExtWant(version alloydbpb.DatabaseVersion) map[string]string {
-	want := map[string]string{"pg_cron": "1.6", "pglogical": "2.4.8", "vector": "0.8.5", "pgcrypto": "1.3",
+	want := map[string]string{"pg_cron": "1.6", "pglogical": "2.4.8", "vector": "0.8.5.google-1", "pgcrypto": "1.3",
 		"pg_hint_plan": map[alloydbpb.DatabaseVersion]string{alloydbpb.DatabaseVersion_POSTGRES_14: "1.4.2", alloydbpb.DatabaseVersion_POSTGRES_15: "1.5",
 			alloydbpb.DatabaseVersion_POSTGRES_16: "1.6.0", alloydbpb.DatabaseVersion_POSTGRES_17: "1.7.0", alloydbpb.DatabaseVersion_POSTGRES_18: "1.8.0"}[version]}
 	if version == alloydbpb.DatabaseVersion_POSTGRES_17 || version == alloydbpb.DatabaseVersion_POSTGRES_18 {

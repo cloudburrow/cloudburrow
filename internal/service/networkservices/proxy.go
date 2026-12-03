@@ -19,6 +19,7 @@ import (
 	nsvpb "cloud.google.com/go/networkservices/apiv1/networkservicespb"
 
 	"github.com/cloudburrow/cloudburrow/internal/egress"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/swpmatch"
 	"github.com/cloudburrow/cloudburrow/internal/vmrelay"
 )
@@ -234,10 +235,10 @@ func (s *Server) changedLocked() {
 			var ln net.Listener
 			var err error
 			if a := p.prev[key]; a != "" {
-				ln, err = net.Listen("tcp", a)
+				ln, err = portrange.Listen("tcp", a)
 			}
 			if ln == nil || err != nil {
-				ln, err = net.Listen("tcp", net.JoinHostPort(s.opts.Bind, "0"))
+				ln, err = portrange.Listen("tcp", net.JoinHostPort(s.opts.Bind, "0"))
 			}
 			if err != nil {
 				continue
