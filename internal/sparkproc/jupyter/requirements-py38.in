@@ -1,0 +1,6 @@
+# Image 2.1's Spark image (apache/spark 3.3.3) has Python 3.8, where no
+# release of JupyterLab, Jupyter Server, anyio, requests, urllib3 or
+# soupsieve that carries their advisories' fixes installs (they need
+# Python 3.10 or 3.11.5); #2490 leaves this lock open for that.
+jupyterlab==3.6.8
+ipykernel==6.29.5

@@ -12,8 +12,13 @@
 ARG BASE=apache/spark:3.5.9-scala2.12-java17-python3-r-ubuntu@sha256:2442368ef4a5ca60e81604cf48d22d847344d009237cd21a1943b060278898bb
 FROM ${BASE}
 USER root
-COPY requirements.txt /opt/cloudburrow/requirements.txt
-RUN pip3 install --no-cache-dir --require-hashes --no-deps --only-binary :all: -r /opt/cloudburrow/requirements.txt
+# requirements.txt locks it for Python 3.10 and later; image 2.1's Spark
+# image's Python 3.8, where none of the releases with the lock's security
+# fixes installs, has requirements-py38.txt (#2490).
+COPY requirements.txt requirements-py38.txt /opt/cloudburrow/
+RUN set -e; lock=/opt/cloudburrow/requirements.txt; \
+    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then lock=/opt/cloudburrow/requirements-py38.txt; fi; \
+    pip3 install --no-cache-dir --require-hashes --no-deps --only-binary :all: -r "$lock"
 COPY pyspark-startup.py jupyter.sh /opt/cloudburrow/
 RUN set -e; py4j="$(ls /opt/spark/python/lib/py4j-*-src.zip | head -1)"; \
     mkdir -p /usr/local/share/jupyter/kernels/pyspark; \
