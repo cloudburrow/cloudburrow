@@ -38,6 +38,16 @@ import (
 // index advisor's CREATE INDEX; Lock insights draws Total lock wait over
 // the Lock Insights table (Row range start key, Lock wait (seconds), Lock
 // wait (%)) with the same pickers.
+//
+// Round 3: the Time range's Custom choice draws From and To boxes, which
+// bound the dashboard; Transaction insights (the instance's and the
+// database's) draws Average latency over its table of transactions
+// (Fingerprint, Transaction tag, Tables affected, Table.column Read,
+// Table.column Written, Avg latency (seconds)), whose row opens
+// Transaction details (Average bytes, Average latency, Average commit
+// latency, Total attempt count, Total abort count, Total attempts and
+// aborts, Average participants); Lock insights' Sample lock requests link
+// each column to Transaction insights filtered to it (View transactions).
 func TestSpannerQueryInsights2388(t *testing.T) {
 	needService(t, "spanner")
 	project := uniqueProject(t)
@@ -179,7 +189,7 @@ func TestSpannerQueryInsights2388(t *testing.T) {
 	}
 	var ranges string
 	p.eval(`[...document.querySelectorAll("#section-pick-query-insights-range option")].map((o) => o.textContent).join("|")`, &ranges)
-	if ranges != "1 hour|6 hours|1 day|7 days|30 days" {
+	if ranges != "1 hour|6 hours|1 day|7 days|30 days|Custom" {
 		t.Errorf("Time range options %q", ranges)
 	}
 	pick := func(sel, value string) {
@@ -192,6 +202,21 @@ func TestSpannerQueryInsights2388(t *testing.T) {
 	p.waitFor(fmt.Sprintf(`(document.querySelector("#view") || {}).textContent?.includes(%q)`, query))
 	pick("#section-pick-query-insights-range", "1d")
 	p.waitFor(`location.search.includes("spick.range=1d") && (document.querySelector("#view") || {}).textContent?.includes("QUERY_STATS_TOP_10MINUTE")`)
+	// round 3: a custom range, its From and To in UTC
+	pick("#section-pick-query-insights-range", "custom")
+	p.waitFor(`document.querySelector("#section-pick-query-insights-from") !== null && document.querySelector("#section-pick-query-insights-to") !== null`)
+	box := func(sel, value string) {
+		t.Helper()
+		p.eval(fmt.Sprintf(`(() => { const s = document.querySelector(%q); s.value = %q; s.dispatchEvent(new Event("change")); return true; })()`, sel, value), nil)
+	}
+	const layout = "2006-01-02T15:04"
+	now := time.Now().UTC()
+	box("#section-pick-query-insights-from", now.Add(-3*time.Hour).Format(layout))
+	p.waitFor(`location.search.includes("spick.from=") && document.querySelector("#section-pick-query-insights-to") !== null`)
+	box("#section-pick-query-insights-to", now.Add(-2*time.Hour).Format(layout))
+	p.waitFor(fmt.Sprintf(`(() => { const v = (document.querySelector("#view") || {}).textContent || ""; return v.includes("No queries in ") && v.includes(" UTC") && !v.includes(%q); })()`, query))
+	box("#section-pick-query-insights-to", now.Add(5*time.Minute).Format(layout))
+	p.waitFor(fmt.Sprintf(`(document.querySelector("#view") || {}).textContent?.includes(%q)`, query))
 
 	// Lock insights: the graph and the table, with the same pickers
 	p.navigate("/spanner/" + inst + q)
@@ -212,9 +237,55 @@ func TestSpannerQueryInsights2388(t *testing.T) {
 		const a = row && row.querySelector("a"); if (a) a.click(); return !!a; })()`, nil)
 	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("Sample lock requests") && document.querySelector("#view").textContent.includes("browser-holder")`)
 	p.eval(`document.querySelector("#view").textContent`, &text)
-	for _, want := range []string{"Sample column name", "Lock mode", "Singers.FirstName"} {
+	for _, want := range []string{"Sample column name", "Lock mode", "Singers.FirstName", "View transactions"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Sample lock requests has no %q", want)
+		}
+	}
+
+	// round 3: View transactions opens Transaction insights filtered to
+	// the column
+	p.eval(`(() => { const row = [...document.querySelectorAll("#view tr")].find((r) => r.textContent.includes("Singers.FirstName") && r.textContent.includes("View transactions"));
+		const a = row && [...row.querySelectorAll("a")].find((x) => x.textContent === "View transactions"); if (a) a.click(); return !!a; })()`, nil)
+	p.waitFor(`location.search.includes("tab=transaction-insights") && (document.querySelector("#view") || {}).textContent?.includes("Average latency (all transactions)")`)
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("browser-holder")`)
+	p.eval(`document.querySelector("#view").textContent`, &text)
+	for _, want := range []string{"Transactions", "Fingerprint", "Transaction tag", "Tables affected", "Table.column Read", "Table.column Written",
+		"Avg latency (seconds)", "Singers.FirstName"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Transaction insights has no %q", want)
+		}
+	}
+	var filter string
+	p.eval(`(document.querySelector("#view input[name='sfilter.transaction-insights']") || {}).value || new URLSearchParams(location.search).get("sfilter.transaction-insights")`, &filter)
+	if filter != "Table.column = Singers.FirstName" {
+		t.Errorf("View transactions' filter = %q", filter)
+	}
+	// a filter no transaction matches
+	p.navigate("/spanner/" + inst + "/qidb" + q + "&tab=transaction-insights&sfilter.transaction-insights=" + "Tables%20affected%20%3D%20Nope")
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("Average latency (all transactions)") && !document.querySelector("#view").textContent.includes("browser-holder")`)
+	// the transaction's details
+	p.navigate("/spanner/" + inst + "/qidb" + q + "&tab=transaction-insights")
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("browser-holder")`)
+	p.eval(`(() => { const row = [...document.querySelectorAll("#view tr")].find((r) => r.textContent.includes("browser-holder"));
+		const a = row && row.querySelector("a"); if (a) a.click(); return !!a; })()`, nil)
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("Average commit latency")`)
+	p.eval(`document.querySelector("#view").textContent`, &text)
+	for _, want := range []string{"Average bytes", "Average latency", "Total attempt count", "Total abort count", "Total attempts", "Total aborts",
+		"Average participants", "browser-holder", "Singers.FirstName"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Transaction details has no %q", want)
+		}
+	}
+	// the instance's, with its Databases list
+	p.navigate("/spanner/" + inst + q)
+	p.waitFor(`document.querySelector("#view .side-nav #tab-transaction-insights") !== null`)
+	p.run(chromedp.Click(chromedp.CSS(`#tab-transaction-insights`)))
+	p.waitFor(`(document.querySelector("#view") || {}).textContent?.includes("browser-holder")`)
+	p.eval(`document.querySelector("#view").textContent`, &text)
+	for _, want := range []string{"All databases", "Time range", "Database", "qidb"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the instance's Transaction insights has no %q", want)
 		}
 	}
 }

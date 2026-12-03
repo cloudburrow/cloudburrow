@@ -191,6 +191,10 @@ type queryAcc struct {
 	Bytes         float64 `json:"bytes"`
 	CPU           float64 `json:"cpu"`
 	RowsWritten   float64 `json:"rowsWritten,omitempty"`
+	// BytesWritten is measured on BytesWrittenN executions (round 3: the
+	// patched emulator reports a DML statement's).
+	BytesWritten  float64 `json:"bytesWritten,omitempty"`
+	BytesWrittenN int64   `json:"bytesWrittenN,omitempty"`
 	// Scanned is measured on the sampled executions, ScannedN of them.
 	Scanned  float64 `json:"scanned,omitempty"`
 	ScannedN int64   `json:"scannedN,omitempty"`
@@ -383,12 +387,16 @@ type queryExec struct {
 	planTime      time.Duration
 	planKnown     bool
 	written       int64
-	rw            bool
-	failed        bool
-	cancelled     bool
-	timedOut      bool
-	version       int64
-	pkg           string
+	// bytesWritten is a DML statement's bytes written, when the emulator
+	// reported them (round 3).
+	bytesWritten int64
+	bytesKnown   bool
+	rw           bool
+	failed       bool
+	cancelled    bool
+	timedOut     bool
+	version      int64
+	pkg          string
 }
 
 // db is database's statistics, made when absent. st.mu is held.
@@ -503,6 +511,10 @@ func (q *queryAcc) add(e queryExec) {
 	q.Rows += float64(e.rows)
 	q.Bytes += float64(e.bytes)
 	q.RowsWritten += float64(e.written)
+	if e.bytesKnown && !e.failed {
+		q.BytesWritten += float64(e.bytesWritten)
+		q.BytesWrittenN++
+	}
 	if e.rw {
 		q.RW++
 	}

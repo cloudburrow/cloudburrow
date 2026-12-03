@@ -13712,7 +13712,7 @@
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
           "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated",
-          "test/compat/spannersysstats2388_test.go:97 TestSpannerQueryStatistics2388"
+          "test/compat/spannersysstats2388_test.go:104 TestSpannerQueryStatistics2388"
         ]
       },
       {
@@ -13788,7 +13788,7 @@
           "test/compat/spannerplans2340_test.go:52 TestSpannerQueryPlansJoinUsing",
           "test/compat/spannerplanssql2029n_test.go:33 TestSpannerQueryModesDatabaseSQL",
           "test/compat/spannerprofile_test.go:28 TestSpannerQueryModes",
-          "test/compat/spannersysstats2388_test.go:97 TestSpannerQueryStatistics2388"
+          "test/compat/spannersysstats2388_test.go:104 TestSpannerQueryStatistics2388"
         ]
       },
       {
@@ -13832,7 +13832,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/spannerdata_test.go:137 TestSpannerUnaryQueryDMLAndRollback",
-          "test/compat/spannersysstats2388_test.go:97 TestSpannerQueryStatistics2388"
+          "test/compat/spannersysstats2388_test.go:104 TestSpannerQueryStatistics2388"
         ]
       },
       {

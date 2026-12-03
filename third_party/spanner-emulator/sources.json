@@ -12,7 +12,8 @@
       "patches/cloud-spanner-emulator/0003-graph-regression-tests.patch",
       "patches/cloud-spanner-emulator/0004-graphs-in-named-schemas.patch",
       "patches/cloud-spanner-emulator/0005-postgresql-roles-and-placements.patch",
-      "patches/cloud-spanner-emulator/0008-wound-wait-locks-and-lock-statistics.patch"
+      "patches/cloud-spanner-emulator/0008-wound-wait-locks-and-lock-statistics.patch",
+      "patches/cloud-spanner-emulator/0009-row-and-range-locks.patch"
     ]
   },
   "googlesql": {
@@ -22,7 +23,8 @@
     "license": "Apache-2.0",
     "bazelPatch": "build/bazel/cloudburrow_googlesql.patch",
     "patches": [
-      "patches/googlesql/0001-gql-order-and-graph-element-arguments.patch"
+      "patches/googlesql/0001-gql-order-and-graph-element-arguments.patch",
+      "patches/googlesql/0002-dml-scan-column-filters.patch"
     ]
   }
 }

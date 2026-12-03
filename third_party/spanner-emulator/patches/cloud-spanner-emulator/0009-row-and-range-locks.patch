@@ -1,0 +1,1516 @@
+CloudBurrow patch 9 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). It applies after
+0008 (which it changes), with or without 0006 (#2343) and 0007 (#2346).
+
+Upstream files: backend/locking/{BUILD,manager.h,manager.cc,
+manager_test.cc}, backend/query/{BUILD,queryable_table.cc,
+query_engine_test.cc,queryable_table_test.cc},
+backend/transaction/{read_write_transaction.h,read_write_transaction.cc,
+read_write_transaction_test.cc}, frontend/entities/{BUILD,transaction.cc},
+frontend/server/handler.h.
+
+Why (cloudburrow/cloudburrow#2388; Google's documentation re-read
+2026-12-02: <https://docs.cloud.google.com/spanner/docs/transactions>,
+<https://docs.cloud.google.com/spanner/docs/introspection/lock-statistics>,
+<https://docs.cloud.google.com/spanner/docs/introspection/lock-insights>):
+- Spanner locks rows and key ranges, so read-write transactions on
+  different rows run at once and only a conflicting lock makes one wait.
+  The emulator's lock manager kept one lock for the whole database (one
+  active transaction), so every concurrent read-write transaction waited
+  for every other, and LOCK_STATS could not tell the row. The manager now
+  keeps each transaction's granted requests (table, key range, mode) and
+  grants a request unless another transaction holds a conflicting one: two
+  reads never conflict; a write conflicts with any lock on an overlapping
+  key range of the same table (a range read covers rows inserted into it,
+  so there are no phantoms); a schema change's database-wide lock
+  conflicts with everything. Locks are per row, not per cell: two writes
+  of different columns of one row wait for each other here, where Spanner
+  lets them both take WriterShared until commit.
+- Wound-wait (0008) now runs per conflicting holder: an older transaction
+  wounds a younger holder (releasing its locks), and can wound one that
+  is itself waiting for a lock, which ends that wait ABORTED (so two
+  transactions that each hold a row the other wants never deadlock); the
+  free lock goes to the oldest conflicting waiter.
+- Commits no longer wait for other transactions' locks (theirs were taken
+  as they wrote); commits run one at a time, which keeps commit timestamps
+  in order and safe reads unchanged.
+- A query's or DML statement's table scan read the whole table
+  (KeySet::All) as soon as the evaluator created it, so a read-write
+  transaction locked every row of every table it queried, and a DML
+  statement whose WHERE clause named one row locked the whole table. The
+  scan's iterator now reads when the first row is wanted, after GoogleSQL
+  has passed it the WHERE clause's column filters (SetColumnFilterMap;
+  GoogleSQL patch 0002 passes them for DELETE and UPDATE too), and reads
+  only the keys those filters allow: equality and IN on a prefix of the
+  primary key, then a range on the next key column, for INT64, STRING,
+  BYTES, BOOL, DATE and TIMESTAMP key columns. Other scans still read the
+  whole table. The evaluator still applies the WHERE clause to every row.
+- LOCK_STATS: a conflict between locks that share no column is reported
+  on the row's _exists column; the row range is the conflicting request's
+  row ("Singers(2)") rather than the whole table ("Singers(+)").
+- QUERY_STATS' AVG_BYTES_WRITTEN ("average number of bytes written by a
+  DML statement"; query-statistics, re-read 2026-12-02): the front sees a
+  DML statement's row count, not what it wrote. The transaction now adds
+  the bytes of each DML mutation it writes (each inserted or updated
+  value's size, counted as the front counts a mutation's bytes; a delete
+  writes none) to the statement's count, and the call's response trailer
+  carries one count a statement (x-cloudburrow-dml-bytes-written-bin).
+- Upstream tests the patch-tests stage now runs: read_write_transaction_test's
+  ConcurrentReadWriteTransactionsReturnsAborted expected a transaction that
+  writes another row to abort; it is now
+  ConcurrentReadWriteTransactionsOnDifferentRowsBothCommit. Six graph tests
+  in query_engine_test expected rows out of their query's ORDER BY id DESC
+  (GoogleSQL patch 0001 makes a GQL result keep its order); they now expect
+  the same rows in order.
+
+diff --git a/backend/locking/BUILD b/backend/locking/BUILD
+index 6fda190..c3aebea 100644
+--- a/backend/locking/BUILD
++++ b/backend/locking/BUILD
+@@ -61,7 +61,11 @@ cc_test(
+     deps = [
+         ":manager",
+         "//backend/common:ids",
++        "//backend/datamodel:key",
++        "//backend/datamodel:key_range",
+         "//tests/common:proto_matchers",
++        "@com_google_absl//absl/strings",
++        "@com_google_googlesql//googlesql/public:value",
+         "@com_github_google_benchmark//:benchmark",
+         "@com_github_grpc_grpc//:grpc++",
+         "@com_google_absl//absl/status",
+diff --git a/backend/locking/manager.cc b/backend/locking/manager.cc
+index 331149c..4cb0e3e 100644
+--- a/backend/locking/manager.cc
++++ b/backend/locking/manager.cc
+@@ -62,6 +62,8 @@ constexpr absl::Duration kWoundPoll = absl::Milliseconds(10);
+ constexpr int kMaxLockSamples = 20;
+ 
+ thread_local std::vector<LockWait> thread_lock_waits;
++thread_local int64_t thread_dml_bytes = 0;
++thread_local std::vector<int64_t> thread_dml_statements;
+ 
+ bool RangesOverlap(const KeyRange& a, const KeyRange& b) {
+   KeyRange x = a.ToClosedOpen();
+@@ -78,10 +80,19 @@ std::string ModeName(bool read, bool write) {
+   return "ReaderShared";
+ }
+ 
+-// Whether two lock modes conflict (lock-statistics' table of lock modes).
+-bool ModesConflict(const std::string& a, const std::string& b) {
+-  if (a == "Exclusive" || b == "Exclusive") return true;
+-  return a != b;
++// CloudBurrow (#2388): whether two requests conflict. Locks are per row
++// and key range: two reads never conflict; otherwise requests on the same
++// table whose key ranges overlap do (a request with no table is the
++// database-wide lock of a schema change, which conflicts with every other).
++// Spanner locks cells, so two writes of different columns of a row do not
++// wait for each other there; here they do (gaps.md).
++bool RequestsConflict(const LockRequest& a, const LockRequest& b) {
++  if (a.mode() == LockMode::kShared && b.mode() == LockMode::kShared) {
++    return false;
++  }
++  if (a.table_id().empty() || b.table_id().empty()) return true;
++  return a.table_id() == b.table_id() &&
++         RangesOverlap(a.key_range(), b.key_range());
+ }
+ 
+ // The columns of a request, by id and name; an empty request locks the row:
+@@ -97,8 +108,10 @@ std::map<ColumnID, std::string> RequestColumns(const LockRequest& r) {
+   return out;
+ }
+ 
+-// The lock wait of a request waiting for the holder's locks, when one of
+-// them conflicts with it.
++// The lock wait of a request waiting for the holder's locks: the row range
++// they conflict on (the later of the two ranges' starts) and, for
++// SAMPLE_LOCK_REQUESTS, the waiter's and the holder's lock on each column
++// they share, or on the row's "_exists" column when they share none.
+ std::optional<LockWait> ConflictOf(const LockRequest& request,
+                                    TransactionID waiter,
+                                    const std::vector<LockRequest>& held,
+@@ -108,42 +121,41 @@ std::optional<LockWait> ConflictOf(const LockRequest& request,
+   std::string waiter_mode =
+       ModeName(request.mode() == LockMode::kShared,
+                request.mode() == LockMode::kExclusive);
+-  // the holder's modes on the columns the request wants
++  // the holder's modes on the columns of the row the request wants
+   std::map<std::string, std::pair<bool, bool>> holder_modes;
+   std::string key;
+   for (const LockRequest& h : held) {
+-    if (h.table_id() != request.table_id() || h.table_name().empty() ||
+-        !RangesOverlap(h.key_range(), request.key_range())) {
+-      continue;
+-    }
++    if (h.table_name().empty() || !RequestsConflict(h, request)) continue;
+     std::map<ColumnID, std::string> has = RequestColumns(h);
+-    bool any = false;
++    bool shared_column = false;
+     for (const auto& [id, name] : want) {
+       if (id.empty() || has.count("") > 0 || has.count(id) > 0) {
+         auto& m = holder_modes[name];
+         (h.mode() == LockMode::kShared ? m.first : m.second) = true;
+-        any = true;
++        shared_column = true;
+       }
+     }
+-    if (any && key.empty()) {
+-      // the conflict's row: the later of the two ranges' starts
++    if (!shared_column) {
++      auto& m = holder_modes["_exists"];
++      (h.mode() == LockMode::kShared ? m.first : m.second) = true;
++    }
++    if (key.empty()) {
+       key = request.key_range().ToClosedOpen().start_key() <
+                     h.key_range().ToClosedOpen().start_key()
+                 ? h.row_range_start_key()
+                 : request.row_range_start_key();
+     }
+   }
++  if (holder_modes.empty()) return std::nullopt;
+   LockWait wait;
+   wait.row_range_start_key = key;
+   std::vector<LockWaitSample> holders;
+   for (const auto& [name, modes] : holder_modes) {
+     std::string holder_mode = ModeName(modes.first, modes.second);
+-    if (!ModesConflict(waiter_mode, holder_mode)) continue;
+     std::string column = absl::StrCat(request.table_name(), ".", name);
+     wait.samples.push_back({column, waiter_mode, waiter});
+     holders.push_back({column, holder_mode, holder});
+   }
+-  if (wait.samples.empty()) return std::nullopt;
+   wait.samples.insert(wait.samples.end(), holders.begin(), holders.end());
+   if (wait.samples.size() > kMaxLockSamples) {
+     wait.samples.resize(kMaxLockSamples);
+@@ -174,7 +186,27 @@ void JsonString(std::string* out, absl::string_view s) {
+ 
+ }  // namespace
+ 
+-void ResetLockWaitsForThisThread() { thread_lock_waits.clear(); }
++void ResetLockWaitsForThisThread() {
++  thread_lock_waits.clear();
++  thread_dml_bytes = 0;
++  thread_dml_statements.clear();
++}
++
++void AddDmlBytesWrittenForThisThread(int64_t bytes) {
++  thread_dml_bytes += bytes;
++}
++
++void EndDmlStatementForThisThread() {
++  thread_dml_statements.push_back(thread_dml_bytes);
++  thread_dml_bytes = 0;
++}
++
++std::vector<int64_t> TakeDmlBytesWrittenForThisThread() {
++  std::vector<int64_t> out;
++  out.swap(thread_dml_statements);
++  thread_dml_bytes = 0;
++  return out;
++}
+ 
+ std::vector<LockWait> TakeLockWaitsForThisThread() {
+   std::vector<LockWait> out;
+@@ -207,67 +239,105 @@ std::unique_ptr<LockHandle> LockManager::CreateHandle(
+   return absl::WrapUnique(new LockHandle(this, tid, abort_fn, priority));
+ }
+ 
+-void LockManager::Grant(LockHandle* handle) {
+-  active_handle_ = handle;
+-  held_requests_.clear();
++namespace {
++
++// Whether a is older than b (wound-wait's order).
++bool Older(LockHandle* a, LockHandle* b) {
++  if (a->priority() != b->priority()) return a->priority() < b->priority();
++  return a->tid() < b->tid();
+ }
+ 
+-void LockManager::WaitForLock(LockHandle* handle, const LockRequest* request) {
++}  // namespace
++
++std::vector<TransactionID> LockManager::ConflictingHolders(
++    LockHandle* handle, const LockRequest& request) {
++  std::vector<TransactionID> out;
++  for (const auto& [tid, holder] : holders_) {
++    if (tid == handle->tid()) continue;
++    for (const LockRequest& r : holder.requests) {
++      if (RequestsConflict(r, request)) {
++        out.push_back(tid);
++        break;
++      }
++    }
++  }
++  return out;
++}
++
++bool LockManager::OlderWaiterConflicts(LockHandle* handle,
++                                       const LockRequest& request) {
++  for (const auto& [tid, waiter] : waiters_) {
++    if (tid != handle->tid() && Older(waiter.handle, handle) &&
++        !waiter.handle->IsAborted() &&
++        RequestsConflict(*waiter.request, request)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++void LockManager::Release(TransactionID tid) {
++  if (holders_.erase(tid) > 0) lock_released_cvar_.SignalAll();
++}
++
++bool LockManager::Wound(TransactionID holder, LockHandle* handle) {
++  LockHandle* h = holders_[holder].handle;
++  absl::Status wound = error::AbortCurrentTransaction(holder, handle->tid());
++  if (waiters_.count(holder) > 0) {
++    // A transaction waiting for a lock is wounded at once: its wait ends
++    // ABORTED and its locks are released.
++    h->Abort(wound);
++  } else if (!h->TryAbortTransaction(wound).ok()) {
++    // Busy (running a call): it cannot be wounded until the call returns.
++    return false;
++  }
++  Release(holder);
++  return true;
++}
++
++void LockManager::WaitForLock(LockHandle* handle, const LockRequest& request) {
+   absl::Time start = absl::Now();
+   std::optional<LockWait> conflict;
+-  if (request != nullptr && active_handle_ != nullptr) {
+-    conflict = ConflictOf(*request, handle->tid(), held_requests_,
+-                          active_handle_->tid());
+-  }
+-  TransactionID holder =
+-      active_handle_ == nullptr ? TransactionID(0) : active_handle_->tid();
+-  absl::Time holder_since = start;
+-  waiters_[handle->tid()] = handle->priority();
++  // when this transaction began waiting for each holder
++  std::map<TransactionID, absl::Time> waiting_since;
++  waiters_[handle->tid()] = Waiter{handle, &request};
+   bool granted = false;
+   while (true) {
+     if (handle->IsAborted()) break;
+     absl::Time now = absl::Now();
+-    if (active_handle_ == nullptr) {
+-      // the free lock goes to the oldest waiter
+-      bool oldest = true;
+-      for (const auto& [tid, priority] : waiters_) {
+-        if (priority < handle->priority() ||
+-            (priority == handle->priority() && tid < handle->tid())) {
+-          oldest = false;
+-          break;
+-        }
+-      }
+-      if (oldest) {
+-        Grant(handle);
+-        granted = true;
++    std::vector<TransactionID> blockers = ConflictingHolders(handle, request);
++    if (blockers.empty() && !OlderWaiterConflicts(handle, request)) {
++      Holder& mine = holders_[handle->tid()];
++      mine.handle = handle;
++      mine.requests.push_back(request);
++      granted = true;
++      break;
++    }
++    if (!conflict.has_value() && !blockers.empty()) {
++      conflict = ConflictOf(request, handle->tid(),
++                            holders_[blockers[0]].requests, blockers[0]);
++    }
++    bool released = false;
++    for (TransactionID b : blockers) {
++      LockHandle* holder = holders_[b].handle;
++      if (!holder->CanBeWounded()) {
++        // A schema change holds the database: abort, as the emulator does.
++        handle->Abort(error::AbortConcurrentTransaction(handle->tid(), b));
+         break;
+       }
+-    } else {
+-      if (active_handle_->tid() != holder) {
+-        holder = active_handle_->tid();
+-        holder_since = now;
+-      }
+-      // Wound-wait: an older transaction wounds the holder; a younger one
+-      // waits, and wounds a holder it has waited kIdleWound for. A holder
+-      // that is running a call cannot be wounded until it returns.
+-      bool older = handle->priority() < active_handle_->priority();
+-      if ((older || now - holder_since >= kIdleWound) &&
+-          active_handle_->CanBeWounded() &&
+-          active_handle_
+-              ->TryAbortTransaction(error::AbortCurrentTransaction(
+-                  active_handle_->tid(), handle->tid()))
+-              .ok()) {
+-        active_handle_ = nullptr;
+-        held_requests_.clear();
+-        lock_released_cvar_.SignalAll();
+-        continue;
+-      }
+-      if (now - start >= kMaxLockWait) {
+-        handle->Abort(error::AbortConcurrentTransaction(
+-            handle->tid(), active_handle_->tid()));
+-        break;
++      auto [it, inserted] = waiting_since.try_emplace(b, now);
++      if ((Older(handle, holder) || now - it->second >= kIdleWound) &&
++          Wound(b, handle)) {
++        released = true;
+       }
+     }
++    if (handle->IsAborted()) break;
++    if (released) continue;
++    if (now - start >= kMaxLockWait) {
++      handle->Abort(error::AbortConcurrentTransaction(
++          handle->tid(), blockers.empty() ? TransactionID(0) : blockers[0]));
++      break;
++    }
+     lock_released_cvar_.WaitWithTimeout(&mu_, kWoundPoll);
+   }
+   waiters_.erase(handle->tid());
+@@ -287,67 +357,47 @@ void LockManager::EnqueueLock(LockHandle* handle, const LockRequest& request) {
+     return;
+   }
+ 
+-  bool waits = handle->CanBeWounded();
+-
+-  // If there is no transaction holding the lock (or waiting for it, for a
+-  // read-write transaction), we grant it.
+-  if (active_handle_ == nullptr && (!waits || waiters_.empty())) {
+-    Grant(handle);
+-    held_requests_.push_back(request);
+-    return;
+-  }
+-
+-  // If the requesting transaction is already holding the lock, we grant it.
+-  if (active_handle_ != nullptr && active_handle_->tid() == handle->tid()) {
+-    held_requests_.push_back(request);
++  // CloudBurrow (#2388): the lock is granted when no other transaction holds
++  // a conflicting one (and no older one waits for one).
++  std::vector<TransactionID> blockers = ConflictingHolders(handle, request);
++  if (blockers.empty() && !OlderWaiterConflicts(handle, request)) {
++    Holder& mine = holders_[handle->tid()];
++    mine.handle = handle;
++    mine.requests.push_back(request);
+     return;
+   }
+ 
+-  // CloudBurrow: a read-write transaction waits for another's lock
+-  // (wound-wait), as Spanner's do, instead of being aborted.
+-  if (waits && (active_handle_ == nullptr || active_handle_->CanBeWounded())) {
+-    WaitForLock(handle, &request);
+-    if (active_handle_ != nullptr && active_handle_->tid() == handle->tid()) {
+-      held_requests_.push_back(request);
+-    }
++  // A read-write transaction waits (wound-wait), as Spanner's do.
++  if (handle->CanBeWounded()) {
++    WaitForLock(handle, request);
+     return;
+   }
+ 
+-  // If we reached here, another transaction is already holding the lock.
+-  // Randomly abort the current transaction to ensure that starting a new
+-  // transaction is not blocked by the current transaction if this is waiting
+-  // for a new transaction to finish.
++  // A schema change (which cannot wait) randomly aborts the transactions
++  // holding locks, so that it is not blocked by them, else is aborted.
+   absl::BitGen gen;
+-  if (absl::uniform_int_distribution<int>(1, 100)(gen) <=
+-      config::abort_current_transaction_probability()) {
+-    auto could_be_aborted = active_handle_->TryAbortTransaction(
+-        error::AbortCurrentTransaction(active_handle_->tid(), handle->tid()));
+-    if (could_be_aborted.ok()) {
+-      Grant(handle);
+-      held_requests_.push_back(request);
++  if (!blockers.empty() &&
++      absl::uniform_int_distribution<int>(1, 100)(gen) <=
++          config::abort_current_transaction_probability()) {
++    bool all = true;
++    for (TransactionID b : blockers) {
++      LockHandle* holder = holders_[b].handle;
++      if (!holder->CanBeWounded() || !Wound(b, handle)) all = false;
++    }
++    if (all && ConflictingHolders(handle, request).empty()) {
++      Holder& mine = holders_[handle->tid()];
++      mine.handle = handle;
++      mine.requests.push_back(request);
+       return;
+     }
+   }
+-
+-  // Couldn't abort the transaction currently holding the lock, so abort the
+-  // new transaction.
+-  handle->Abort(
+-      error::AbortConcurrentTransaction(handle->tid(), active_handle_->tid()));
++  handle->Abort(error::AbortConcurrentTransaction(
++      handle->tid(), blockers.empty() ? TransactionID(0) : blockers[0]));
+ }
+ 
+ void LockManager::UnlockAll(LockHandle* handle) {
+   absl::MutexLock lock(mu_);
+-
+-  // If the transaction does not hold the lock, there is nothing to do.
+-  if (active_handle_ == nullptr || active_handle_->tid() != handle->tid()) {
+-    handle->Reset();
+-    return;
+-  }
+-
+-  // Clear the active transaction if it holds the lock.
+-  active_handle_ = nullptr;
+-  held_requests_.clear();
+-  lock_released_cvar_.SignalAll();
++  Release(handle->tid());
+   handle->Reset();
+ }
+ 
+@@ -355,31 +405,14 @@ absl::StatusOr<absl::Time> LockManager::ReserveCommitTimestamp(
+     LockHandle* handle) {
+   absl::MutexLock lock(mu_);
+ 
+-  bool waits = handle->CanBeWounded();
+-  // If there is no transaction holding the lock, we grant it to the transaction
+-  // requesting commit timestamp. This can happen if transaction has empty
+-  // mutations and write locks weren't thus acquired yet.
+-  if (active_handle_ == nullptr && (!waits || waiters_.empty())) {
+-    Grant(handle);
+-  } else if (active_handle_ == nullptr ||
+-             active_handle_->tid() != handle->tid()) {
+-    if (!waits || (active_handle_ != nullptr &&
+-                   !active_handle_->CanBeWounded())) {
+-      // There is another active transaction, abort this transaction.
+-      return error::AbortConcurrentTransaction(handle->tid(),
+-                                               active_handle_->tid());
+-    }
+-    // CloudBurrow: wait for the lock (wound-wait).
+-    WaitForLock(handle, nullptr);
+-    if (active_handle_ == nullptr || active_handle_->tid() != handle->tid()) {
+-      absl::Status s = handle->Wait();
+-      if (!s.ok()) return s;
+-      return error::AbortConcurrentTransaction(
+-          handle->tid(),
+-          active_handle_ == nullptr ? TransactionID(0) : active_handle_->tid());
+-    }
++  // CloudBurrow (#2388): the transaction's locks were taken as it read and
++  // wrote; commits run one at a time, so that commit timestamps are
++  // assigned and flushed in order.
++  while (committing_) {
++    pending_commit_cvar_.Wait(&mu_);
+   }
+-
++  committing_ = true;
++  committing_tid_ = handle->tid();
+   pending_commit_timestamp_ = clock_->Now();
+   return pending_commit_timestamp_;
+ }
+@@ -387,12 +420,13 @@ absl::StatusOr<absl::Time> LockManager::ReserveCommitTimestamp(
+ absl::Status LockManager::MarkCommitted(LockHandle* handle) {
+   absl::MutexLock lock(mu_);
+ 
+-  // This transaction should have been set as the active transaction.
+-  GOOGLESQL_RET_CHECK_EQ(active_handle_->tid(), handle->tid())
+-      << absl::Substitute("Transaction $0 is not active.", handle->tid());
++  // This transaction should be the one committing.
++  GOOGLESQL_RET_CHECK(committing_ && committing_tid_ == handle->tid())
++      << absl::Substitute("Transaction $0 is not committing.", handle->tid());
+ 
+   last_commit_timestamp_ = pending_commit_timestamp_;
+   pending_commit_timestamp_ = absl::InfiniteFuture();
++  committing_ = false;
+   pending_commit_cvar_.SignalAll();
+   return absl::OkStatus();
+ }
+diff --git a/backend/locking/manager.h b/backend/locking/manager.h
+index d44a964..1976daf 100644
+--- a/backend/locking/manager.h
++++ b/backend/locking/manager.h
+@@ -17,6 +17,7 @@
+ #ifndef THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_LOCKING_MANAGER_H_
+ #define THIRD_PARTY_CLOUD_SPANNER_EMULATOR_BACKEND_LOCKING_MANAGER_H_
+ 
++#include <cstdint>
+ #include <map>
+ #include <memory>
+ #include <string>
+@@ -71,6 +72,17 @@ std::vector<LockWait> TakeLockWaitsForThisThread();
+ // A lock wait as one JSON object.
+ std::string LockWaitToJson(const LockWait& wait);
+ 
++// CloudBurrow (#2388): the bytes each DML statement of a call wrote, for the
++// CloudBurrow front's AVG_BYTES_WRITTEN: a read-write transaction's Write
++// adds a DML mutation's bytes, and the end of each statement
++// (frontend/entities/transaction.cc) closes its count. They are returned
++// with the call in an x-cloudburrow-dml-bytes-written-bin trailer, one a
++// statement, in order (frontend/server/handler.h). Reset with the lock
++// waits.
++void AddDmlBytesWrittenForThisThread(int64_t bytes);
++void EndDmlStatementForThisThread();
++std::vector<int64_t> TakeDmlBytesWrittenForThisThread();
++
+ class LockManager {
+  public:
+   explicit LockManager(Clock* clock) : clock_(clock) {}
+@@ -96,34 +108,52 @@ class LockManager {
+   absl::Status MarkCommitted(LockHandle* handle) ABSL_LOCKS_EXCLUDED(mu_);
+   void WaitForSafeRead(absl::Time read_time) ABSL_LOCKS_EXCLUDED(mu_);
+ 
+-  // CloudBurrow: wound-wait between read-write transactions. handle, a
+-  // read-write transaction that wants the lock another read-write
+-  // transaction holds, takes it when it is free; an older transaction (a
+-  // lower priority value: the first attempt's start) wounds (aborts) the
+-  // holder, and a younger one waits for it, wounding it once it has waited
+-  // kIdleWound (Spanner aborts a transaction that holds locks idle). request
+-  // is what it asked for (null at commit), recorded as a lock wait when it
+-  // conflicts with a lock the holder took (LOCK_STATS).
+-  void WaitForLock(LockHandle* handle, const LockRequest* request)
++  // CloudBurrow (#2388): locks are held per row and key range, by many
++  // transactions at once, as Spanner's are: a request waits only for the
++  // transactions holding a conflicting lock (an overlapping key range of the
++  // same table, unless both are reads). Read-write transactions use
++  // wound-wait: an older transaction (a lower priority value: its first
++  // attempt's start) wounds (aborts) a younger holder, which releases its
++  // locks; a younger one waits, and wounds a holder it has waited kIdleWound
++  // for (Spanner aborts a transaction that holds its locks idle). A waiting
++  // transaction can be wounded too. A wait for a conflicting lock is
++  // recorded for LOCK_STATS.
++  struct Holder {
++    LockHandle* handle = nullptr;
++    std::vector<LockRequest> requests;
++  };
++  struct Waiter {
++    LockHandle* handle = nullptr;
++    const LockRequest* request = nullptr;
++  };
++
++  // The holders, other than handle, whose locks conflict with request.
++  std::vector<TransactionID> ConflictingHolders(LockHandle* handle,
++                                                const LockRequest& request)
++      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
++  // Whether an older waiter wants a lock that conflicts with request: a
++  // freed lock goes to the oldest.
++  bool OlderWaiterConflicts(LockHandle* handle, const LockRequest& request)
++      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
++  // Wounds holder for handle; true when its locks were released.
++  bool Wound(TransactionID holder, LockHandle* handle)
+       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
+-  void Grant(LockHandle* handle) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
++  void WaitForLock(LockHandle* handle, const LockRequest& request)
++      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
++  void Release(TransactionID tid) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
+ 
+-  // The requests the active transaction made, for LOCK_STATS.
+-  std::vector<LockRequest> held_requests_ ABSL_GUARDED_BY(mu_);
++  // The transactions holding locks, with the requests they were granted.
++  std::map<TransactionID, Holder> holders_ ABSL_GUARDED_BY(mu_);
+ 
+-  // The waiting transactions' priorities, by id: a free lock goes to the
+-  // oldest.
+-  std::map<TransactionID, TransactionPriority> waiters_ ABSL_GUARDED_BY(mu_);
++  // The transactions waiting for a lock.
++  std::map<TransactionID, Waiter> waiters_ ABSL_GUARDED_BY(mu_);
+ 
+-  // Signalled whenever the lock is released or changes hands.
++  // Signalled whenever locks are released.
+   absl::CondVar lock_released_cvar_;
+ 
+   // Mutex to guard state below.
+   absl::Mutex mu_;
+ 
+-  // The currently active transaction (only one transaction can be active).
+-  LockHandle* active_handle_ ABSL_GUARDED_BY(mu_) = nullptr;
+-
+   // System wide monotonic clock used to provide commit and read timestamps.
+   Clock* clock_;
+ 
+@@ -134,6 +164,11 @@ class LockManager {
+   absl::Time pending_commit_timestamp_ ABSL_GUARDED_BY(mu_) =
+       absl::InfiniteFuture();
+ 
++  // CloudBurrow: the transaction committing (commits run one at a time, in
++  // commit timestamp order), when there is one.
++  bool committing_ ABSL_GUARDED_BY(mu_) = false;
++  TransactionID committing_tid_ ABSL_GUARDED_BY(mu_) = 0;
++
+   // Signals completion of pending commit.
+   absl::CondVar pending_commit_cvar_ ABSL_GUARDED_BY(mu_);
+ };
+diff --git a/backend/locking/manager_test.cc b/backend/locking/manager_test.cc
+index b8de4de..f39f656 100644
+--- a/backend/locking/manager_test.cc
++++ b/backend/locking/manager_test.cc
+@@ -28,8 +28,12 @@
+ #include "googlesql/base/testing/status_matchers.h"
+ #include "tests/common/proto_matchers.h"
+ #include "absl/status/status.h"
++#include "absl/strings/str_cat.h"
+ #include "absl/time/clock.h"
+ #include "backend/common/ids.h"
++#include "backend/datamodel/key.h"
++#include "backend/datamodel/key_range.h"
++#include "googlesql/public/value.h"
+ 
+ namespace google {
+ namespace spanner {
+@@ -194,6 +198,14 @@ TEST_F(LockManagerTest, EnsuresSerializationWithParallelTransactions) {
+ // CloudBurrow: wound-wait between read-write transactions (handles with an
+ // abort function).
+ 
++// CloudBurrow (#2388): a lock on one row of Singers (table t1).
++LockRequest Row(LockMode mode, const std::string& column, int64_t key) {
++  LockRequest r(mode, "t1", KeyRange::Point(Key({googlesql::Value::Int64(key)})),
++                {column});
++  r.SetLabel("Singers", {column}, absl::StrCat("Singers(", key, ")"));
++  return r;
++}
++
+ LockRequest Labeled(LockMode mode, const std::string& column) {
+   LockRequest r(mode, "t1", KeyRange::All(), {column});
+   r.SetLabel("Singers", {column}, "Singers(+)");
+@@ -280,24 +292,180 @@ TEST_F(LockManagerTest, ReadersWaitWithoutALockConflict) {
+   younger->UnlockAll();
+ }
+ 
+-TEST_F(LockManagerTest, CommitWaitsForTheLock) {
++// CloudBurrow (#2388): commits run one at a time; a commit no longer waits
++// for other transactions' locks (its own were taken as it wrote).
++TEST_F(LockManagerTest, CommitsRunOneAtATime) {
+   auto busy = []() { return absl::AbortedError("busy"); };
+-  std::unique_ptr<LockHandle> older =
++  std::unique_ptr<LockHandle> first =
+       manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
+-  std::unique_ptr<LockHandle> younger =
++  std::unique_ptr<LockHandle> second =
+       manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
+-  older->EnqueueLock(Labeled(LockMode::kExclusive, "SingerInfo"));
++  first->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++  GOOGLESQL_EXPECT_OK(first->Wait());
++  second->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 2));
++  GOOGLESQL_EXPECT_OK(second->Wait());
++  absl::StatusOr<absl::Time> t1 = first->ReserveCommitTimestamp();
++  GOOGLESQL_EXPECT_OK(t1);
+   std::atomic<bool> reserved(false);
++  absl::Time t2;
+   std::thread committer([&]() {
+-    reserved = younger->ReserveCommitTimestamp().ok();
++    absl::StatusOr<absl::Time> t = second->ReserveCommitTimestamp();
++    t2 = *t;
++    reserved = true;
+   });
+   absl::SleepFor(absl::Milliseconds(50));
+   EXPECT_FALSE(reserved);
+-  older->UnlockAll();
++  GOOGLESQL_EXPECT_OK(first->MarkCommitted());
+   committer.join();
+   EXPECT_TRUE(reserved);
+-  GOOGLESQL_EXPECT_OK(younger->MarkCommitted());
++  EXPECT_GT(t2, *t1);
++  GOOGLESQL_EXPECT_OK(second->MarkCommitted());
++  first->UnlockAll();
++  second->UnlockAll();
++}
++
++TEST_F(LockManagerTest, TransactionsOnDifferentRowsDoNotWait) {
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  older->EnqueueLock(Row(LockMode::kShared, "SingerInfo", 1));
++  older->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  ResetLockWaitsForThisThread();
++  younger->EnqueueLock(Row(LockMode::kShared, "SingerInfo", 2));
++  younger->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 2));
++  GOOGLESQL_EXPECT_OK(younger->Wait());
++  EXPECT_TRUE(TakeLockWaitsForThisThread().empty());
++  // Another table's row 1 does not conflict either.
++  LockRequest other(LockMode::kExclusive, "t2",
++                    KeyRange::Point(Key({googlesql::Value::Int64(1)})), {});
++  younger->EnqueueLock(other);
++  GOOGLESQL_EXPECT_OK(younger->Wait());
++  older->UnlockAll();
++  younger->UnlockAll();
++}
++
++TEST_F(LockManagerTest, WriteWaitsForAReadOfItsRow) {
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  older->EnqueueLock(Row(LockMode::kShared, "SingerInfo", 2));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  std::atomic<bool> granted(false);
++  std::vector<LockWait> waits;
++  std::thread waiter([&]() {
++    ResetLockWaitsForThisThread();
++    younger->EnqueueLock(Row(LockMode::kExclusive, "FirstName", 2));
++    granted = younger->Wait().ok();
++    waits = TakeLockWaitsForThisThread();
++  });
++  absl::SleepFor(absl::Milliseconds(100));
++  EXPECT_FALSE(granted);
++  older->UnlockAll();
++  waiter.join();
++  EXPECT_TRUE(granted);
++  ASSERT_EQ(waits.size(), 1);
++  EXPECT_EQ(waits[0].row_range_start_key, "Singers(2)");
++  // The two locks share no column: they conflict on the row.
++  ASSERT_EQ(waits[0].samples.size(), 2);
++  EXPECT_EQ(waits[0].samples[0].column, "Singers._exists");
++  EXPECT_EQ(waits[0].samples[0].lock_mode, "WriterShared");
++  EXPECT_EQ(waits[0].samples[1].lock_mode, "ReaderShared");
++  EXPECT_EQ(waits[0].samples[1].transaction_id, 1);
++  younger->UnlockAll();
++}
++
++TEST_F(LockManagerTest, InsertWaitsForARangeReadOverIt) {
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  LockRequest range(LockMode::kShared, "t1",
++                    KeyRange::ClosedOpen(Key({googlesql::Value::Int64(1)}),
++                                         Key({googlesql::Value::Int64(10)})),
++                    {"SingerInfo"});
++  range.SetLabel("Singers", {"SingerInfo"}, "Singers(1+)");
++  older->EnqueueLock(range);
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  std::atomic<bool> granted(false);
++  std::vector<LockWait> waits;
++  std::thread waiter([&]() {
++    ResetLockWaitsForThisThread();
++    younger->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 5));
++    granted = younger->Wait().ok();
++    waits = TakeLockWaitsForThisThread();
++  });
++  absl::SleepFor(absl::Milliseconds(100));
++  EXPECT_FALSE(granted);
++  // A row outside the range is granted meanwhile.
++  younger->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 12));
++  older->UnlockAll();
++  waiter.join();
++  EXPECT_TRUE(granted);
++  ASSERT_EQ(waits.size(), 1);
++  // The conflict is on the inserted row, the later of the two starts.
++  EXPECT_EQ(waits[0].row_range_start_key, "Singers(5)");
++  younger->UnlockAll();
++}
++
++TEST_F(LockManagerTest, OlderTransactionWoundsAWaitingYoungerOne) {
++  // Each holds a row the other wants; the younger waits for the older's row,
++  // then the older wants the younger's: the waiting younger is wounded.
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  older->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++  younger->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 2));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  GOOGLESQL_EXPECT_OK(younger->Wait());
++  std::atomic<bool> done(false);
++  absl::Status younger_status;
++  std::thread waiter([&]() {
++    younger->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++    younger_status = younger->Wait();
++    done = true;
++  });
++  absl::SleepFor(absl::Milliseconds(100));
++  EXPECT_FALSE(done);
++  older->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 2));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  waiter.join();
++  EXPECT_THAT(younger_status,
++              googlesql_base::testing::StatusIs(absl::StatusCode::kAborted));
+   younger->UnlockAll();
++  older->UnlockAll();
++}
++
++TEST_F(LockManagerTest, SchemaChangeLockConflictsWithEveryRow) {
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> txn =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> schema = manager()->CreateHandle(
++      TransactionID(2), /*try_abort_fn=*/nullptr, TransactionPriority(1));
++  txn->EnqueueLock(Row(LockMode::kShared, "SingerInfo", 1));
++  GOOGLESQL_EXPECT_OK(txn->Wait());
++  schema->EnqueueLock(
++      LockRequest(LockMode::kExclusive, "", KeyRange::All(), {}));
++  EXPECT_THAT(schema->Wait(),
++              googlesql_base::testing::StatusIs(absl::StatusCode::kAborted));
++  txn->UnlockAll();
++  schema->UnlockAll();
++  schema->EnqueueLock(
++      LockRequest(LockMode::kExclusive, "", KeyRange::All(), {}));
++  GOOGLESQL_EXPECT_OK(schema->Wait());
++  // A transaction's lock conflicts with the schema change's: it is aborted.
++  txn->EnqueueLock(Row(LockMode::kShared, "SingerInfo", 1));
++  EXPECT_THAT(txn->Wait(),
++              googlesql_base::testing::StatusIs(absl::StatusCode::kAborted));
++  schema->UnlockAll();
++  txn->UnlockAll();
+ }
+ 
+ }  // namespace
+diff --git a/backend/query/BUILD b/backend/query/BUILD
+index 3e4a2a3..7573462 100644
+--- a/backend/query/BUILD
++++ b/backend/query/BUILD
+@@ -655,8 +655,12 @@ cc_test(
+         ":queryable_column",
+         ":queryable_table",
+         "//backend/access:read",
++        "//backend/datamodel:key",
++        "//backend/datamodel:key_set",
+         "//tests/common:proto_matchers",
+         "//tests/common:test_row_cursor",
++        "@com_google_absl//absl/container:flat_hash_map",
++        "@com_google_googlesql//googlesql/public:evaluator_table_iterator",
+         "//tests/common:test_row_reader",
+         "//tests/common:test_schema_constructor",
+         "@com_github_google_benchmark//:benchmark",
+@@ -734,10 +738,13 @@ cc_library(
+     deps = [
+         ":queryable_column",
+         "//backend/access:read",
++        "//backend/datamodel:key",
++        "//backend/datamodel:key_range",
+         "//backend/datamodel:key_set",
+         "//backend/schema/catalog:schema",
+         "//common:constants",
+         "//common:feature_flags",
++        "@com_google_absl//absl/container:flat_hash_map",
+         "@com_google_absl//absl/log",
+         "@com_google_absl//absl/log:check",
+         "@com_google_absl//absl/status",
+diff --git a/backend/query/query_engine_test.cc b/backend/query/query_engine_test.cc
+index 019282c..65b1491 100644
+--- a/backend/query/query_engine_test.cc
++++ b/backend/query/query_engine_test.cc
+@@ -3059,7 +3059,9 @@ TEST_P(QueryEngineTest, TestGraphQuantifiedTraversalSingleBound) {
+       query_engine().ExecuteSql(query, QueryContext{property_graph_schema(),
+                                                     property_graph_reader()}));
+   ASSERT_NE(result.rows, nullptr);
+-  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,1,4,2,1,)");
++  // CloudBurrow (#2388): ORDER BY id DESC, which GoogleSQL patch 0001
++  // makes the result keep.
++  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,4,2,1,1,)");
+ }
+ 
+ TEST_P(QueryEngineTest, TestGraphQuantifiedTraversalSameBounds) {
+@@ -3077,7 +3079,9 @@ TEST_P(QueryEngineTest, TestGraphQuantifiedTraversalSameBounds) {
+       query_engine().ExecuteSql(query, QueryContext{property_graph_schema(),
+                                                     property_graph_reader()}));
+   ASSERT_NE(result.rows, nullptr);
+-  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,1,4,2,)");
++  // CloudBurrow (#2388): ORDER BY id DESC, which GoogleSQL patch 0001
++  // makes the result keep.
++  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,4,2,1,)");
+ }
+ 
+ TEST_P(QueryEngineTest, TestGraphQuantifiedTraversalLowerAndUpperBounds) {
+@@ -3095,8 +3099,10 @@ TEST_P(QueryEngineTest, TestGraphQuantifiedTraversalLowerAndUpperBounds) {
+       query_engine().ExecuteSql(query, QueryContext{property_graph_schema(),
+                                                     property_graph_reader()}));
+   ASSERT_NE(result.rows, nullptr);
++  // CloudBurrow (#2388): ORDER BY id DESC, which GoogleSQL patch 0001
++  // makes the result keep.
+   EXPECT_EQ(ToString(result),
+-            R"(id(INT64) : 4,4,4,2,2,1,1,1,4,4,4,4,2,2,1,1,)");
++            R"(id(INT64) : 4,4,4,4,4,4,4,2,2,2,2,1,1,1,1,1,)");
+ }
+ 
+ TEST_P(QueryEngineTest, TestGraphQuantifiedAnyTraversalSingleBound) {
+@@ -3114,7 +3120,9 @@ TEST_P(QueryEngineTest, TestGraphQuantifiedAnyTraversalSingleBound) {
+       query_engine().ExecuteSql(query, QueryContext{property_graph_schema(),
+                                                     property_graph_reader()}));
+   ASSERT_NE(result.rows, nullptr);
+-  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,1,4,2,1,)");
++  // CloudBurrow (#2388): ORDER BY id DESC, which GoogleSQL patch 0001
++  // makes the result keep.
++  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,4,2,1,1,)");
+ }
+ 
+ TEST_P(QueryEngineTest, TestGraphQuantifiedAnyTraversalSameBounds) {
+@@ -3132,7 +3140,9 @@ TEST_P(QueryEngineTest, TestGraphQuantifiedAnyTraversalSameBounds) {
+       query_engine().ExecuteSql(query, QueryContext{property_graph_schema(),
+                                                     property_graph_reader()}));
+   ASSERT_NE(result.rows, nullptr);
+-  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,1,4,2,)");
++  // CloudBurrow (#2388): ORDER BY id DESC, which GoogleSQL patch 0001
++  // makes the result keep.
++  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,4,2,1,)");
+ }
+ 
+ TEST_P(QueryEngineTest, TestGraphQuantifiedAnyTraversalLowerAndUpperBounds) {
+@@ -3150,7 +3160,9 @@ TEST_P(QueryEngineTest, TestGraphQuantifiedAnyTraversalLowerAndUpperBounds) {
+       query_engine().ExecuteSql(query, QueryContext{property_graph_schema(),
+                                                     property_graph_reader()}));
+   ASSERT_NE(result.rows, nullptr);
+-  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,2,2,1,4,4,2,1,1,)");
++  // CloudBurrow (#2388): ORDER BY id DESC, which GoogleSQL patch 0001
++  // makes the result keep.
++  EXPECT_EQ(ToString(result), R"(id(INT64) : 4,4,4,2,2,2,1,1,1,)");
+ }
+ 
+ TEST_P(QueryEngineTest, TestJsonbArrayElements) {
+diff --git a/backend/query/queryable_table.cc b/backend/query/queryable_table.cc
+index 45010e3..583a095 100644
+--- a/backend/query/queryable_table.cc
++++ b/backend/query/queryable_table.cc
+@@ -17,6 +17,7 @@
+ #include "backend/query/queryable_table.h"
+ 
+ #include <algorithm>
++#include <cstddef>
+ #include <memory>
+ #include <optional>
+ #include <string>
+@@ -39,7 +40,10 @@
+ #include "absl/strings/string_view.h"
+ #include "absl/strings/strip.h"  //
+ #include "absl/types/span.h"
++#include "absl/container/flat_hash_map.h"
+ #include "backend/access/read.h"
++#include "backend/datamodel/key.h"
++#include "backend/datamodel/key_range.h"
+ #include "backend/datamodel/key_set.h"
+ #include "backend/query/queryable_column.h"
+ #include "backend/schema/catalog/column.h"
+@@ -105,6 +109,174 @@ class RowCursorEvaluatorTableIterator
+   std::vector<googlesql::Value> values_;
+ };
+ 
++// CloudBurrow (#2388): the key types a scan's column filters narrow its read
++// to. Others (floating point, whose -0.0 and 0.0 are equal in SQL, NUMERIC,
++// and the PostgreSQL types) keep the whole table.
++bool IsKeyFilterType(const googlesql::Type* type) {
++  return type->IsInt64() || type->IsString() || type->IsBytes() ||
++         type->IsBool() || type->IsDate() || type->IsTimestamp();
++}
++
++// The key set a scan's column filters (googlesql's SetColumnFilterMap)
++// allow: the equality and IN filters on a prefix of the primary key, then a
++// range filter on the next key column. std::nullopt when they do not narrow
++// the primary key, which reads the whole table. The filters are a hint (the
++// evaluator applies the query's conditions to every row), so the set may
++// hold more rows than match, never fewer.
++std::optional<KeySet> KeySetFromColumnFilters(
++    const backend::Table* table,
++    const std::vector<const backend::Column*>& scan_columns,
++    const absl::flat_hash_map<int, std::unique_ptr<googlesql::ColumnFilter>>&
++        filter_map) {
++  // Above this many keys the whole table is read.
++  constexpr size_t kMaxKeys = 1000;
++  absl::flat_hash_map<const backend::Column*, const googlesql::ColumnFilter*>
++      by_column;
++  for (const auto& [idx, filter] : filter_map) {
++    if (idx >= 0 && idx < scan_columns.size() && filter != nullptr) {
++      by_column[scan_columns[idx]] = filter.get();
++    }
++  }
++  std::vector<std::vector<googlesql::Value>> prefixes(1);
++  const googlesql::ColumnFilter* range = nullptr;
++  bool range_descending = false;
++  for (const KeyColumn* key_column : table->primary_key()) {
++    const backend::Column* column = key_column->column();
++    auto it = by_column.find(column);
++    if (it == by_column.end() || !IsKeyFilterType(column->GetType())) break;
++    const googlesql::ColumnFilter* filter = it->second;
++    if (filter->kind() == googlesql::ColumnFilter::kInList) {
++      std::vector<googlesql::Value> values;
++      for (const googlesql::Value& v : filter->in_list()) {
++        if (v.is_null() || !v.type()->Equals(column->GetType())) {
++          return std::nullopt;
++        }
++        values.push_back(v);
++      }
++      if (values.size() * prefixes.size() > kMaxKeys) break;
++      std::vector<std::vector<googlesql::Value>> next;
++      for (const auto& prefix : prefixes) {
++        for (const googlesql::Value& v : values) {
++          next.push_back(prefix);
++          next.back().push_back(v);
++        }
++      }
++      // An empty IN list matches no row.
++      prefixes = std::move(next);
++      continue;
++    }
++    if (filter->kind() == googlesql::ColumnFilter::kRange) {
++      for (const googlesql::Value* bound :
++           {&filter->lower_bound(), &filter->upper_bound()}) {
++        if (bound->is_valid() &&
++            (bound->is_null() || !bound->type()->Equals(column->GetType()))) {
++          return std::nullopt;
++        }
++      }
++      range = filter;
++      range_descending = key_column->is_descending();
++    }
++    break;
++  }
++  if (range == nullptr && prefixes.size() == 1 && prefixes[0].empty()) {
++    return std::nullopt;
++  }
++  KeySet key_set;
++  const int key_size = table->primary_key().size();
++  for (const auto& prefix : prefixes) {
++    if (range != nullptr) {
++      // A closed bound with fewer columns than the key covers every key it
++      // prefixes (Spanner's KeyRange); a missing bound is the prefix alone.
++      const googlesql::Value& first =
++          range_descending ? range->upper_bound() : range->lower_bound();
++      const googlesql::Value& last =
++          range_descending ? range->lower_bound() : range->upper_bound();
++      std::vector<googlesql::Value> start = prefix;
++      std::vector<googlesql::Value> limit = prefix;
++      if (first.is_valid()) start.push_back(first);
++      if (last.is_valid()) limit.push_back(last);
++      key_set.AddRange(KeyRange::ClosedClosed(Key(start), Key(limit)));
++    } else if (prefix.size() == key_size) {
++      key_set.AddKey(Key(prefix));
++    } else {
++      key_set.AddRange(KeyRange::ClosedClosed(Key(prefix), Key(prefix)));
++    }
++  }
++  return key_set;
++}
++
++// CloudBurrow (#2388): reads the table when the evaluator first asks for a
++// row, after it has passed the scan's column filters, so that a read-write
++// transaction reads, and locks, only the keys they allow (a query or DML
++// statement whose WHERE clause names the primary key locks that row, as
++// Spanner's do, not the whole table).
++class KeyFilteredEvaluatorTableIterator
++    : public googlesql::EvaluatorTableIterator {
++ public:
++  KeyFilteredEvaluatorTableIterator(
++      RowReader* reader, ReadArg read_arg, const backend::Table* key_table,
++      std::vector<const backend::Column*> scan_columns,
++      std::vector<std::string> names,
++      std::vector<const googlesql::Type*> types)
++      : reader_(reader),
++        read_arg_(std::move(read_arg)),
++        key_table_(key_table),
++        scan_columns_(std::move(scan_columns)),
++        names_(std::move(names)),
++        types_(std::move(types)) {}
++
++  int NumColumns() const override { return names_.size(); }
++  std::string GetColumnName(int i) const override { return names_[i]; }
++  const googlesql::Type* GetColumnType(int i) const override {
++    return types_[i];
++  }
++
++  absl::Status SetColumnFilterMap(
++      absl::flat_hash_map<int, std::unique_ptr<googlesql::ColumnFilter>>
++          filter_map) override {
++    if (key_table_ != nullptr && rows_ == nullptr) {
++      std::optional<KeySet> key_set =
++          KeySetFromColumnFilters(key_table_, scan_columns_, filter_map);
++      if (key_set.has_value()) read_arg_.key_set = *std::move(key_set);
++    }
++    return absl::OkStatus();
++  }
++
++  bool NextRow() override {
++    if (rows_ == nullptr) {
++      if (!status_.ok()) return false;
++      std::unique_ptr<RowCursor> cursor;
++      status_ = reader_->Read(read_arg_, &cursor);
++      if (!status_.ok()) return false;
++      rows_ = std::make_unique<RowCursorEvaluatorTableIterator>(
++          std::move(cursor));
++    }
++    return rows_->NextRow();
++  }
++
++  const googlesql::Value& GetValue(int i) const override {
++    return rows_->GetValue(i);
++  }
++
++  absl::Status Status() const override {
++    if (!status_.ok()) return status_;
++    return rows_ == nullptr ? absl::OkStatus() : rows_->Status();
++  }
++
++  absl::Status Cancel() override { return absl::OkStatus(); }
++
++ private:
++  RowReader* reader_;
++  ReadArg read_arg_;
++  // The table whose primary key the filters may narrow; null to read all.
++  const backend::Table* key_table_;
++  std::vector<const backend::Column*> scan_columns_;
++  std::vector<std::string> names_;
++  std::vector<const googlesql::Type*> types_;
++  absl::Status status_;
++  std::unique_ptr<RowCursorEvaluatorTableIterator> rows_;
++};
++
+ absl::StatusOr<std::unique_ptr<const googlesql::AnalyzerOutput>>
+ QueryableTable::AnalyzeColumnExpression(
+     const Column* column, googlesql::TypeFactory* type_factory,
+@@ -218,9 +390,22 @@ QueryableTable::CreateEvaluatorTableIterator(
+       read_arg.change_stream_for_data_table = change_stream_name;
+     }
+   }
+-  std::unique_ptr<RowCursor> cursor;
+-  GOOGLESQL_RETURN_IF_ERROR(reader_->Read(read_arg, &cursor));
+-  return std::make_unique<RowCursorEvaluatorTableIterator>(std::move(cursor));
++  // CloudBurrow (#2388): read when the first row is wanted, within the keys
++  // the scan's column filters allow (a user table's primary key only).
++  std::vector<const backend::Column*> scan_columns;
++  std::vector<const googlesql::Type*> types;
++  for (int idx : column_idxs) {
++    scan_columns.push_back(columns_[idx]->wrapped_column());
++    types.push_back(columns_[idx]->GetType());
++  }
++  const backend::Table* key_table =
++      wrapped_table_->owner_change_stream() == nullptr &&
++              wrapped_table_->owner_index() == nullptr
++          ? wrapped_table_
++          : nullptr;
++  return std::make_unique<KeyFilteredEvaluatorTableIterator>(
++      reader_, std::move(read_arg), key_table, std::move(scan_columns),
++      std::move(column_names), std::move(types));
+ }
+ 
+ const googlesql::Column* QueryableTable::FindColumnByName(
+diff --git a/backend/query/queryable_table_test.cc b/backend/query/queryable_table_test.cc
+index c2ff9e9..05cc0f2 100644
+--- a/backend/query/queryable_table_test.cc
++++ b/backend/query/queryable_table_test.cc
+@@ -17,9 +17,13 @@
+ #include "backend/query/queryable_table.h"
+ 
+ #include <memory>
++#include <utility>
++#include <vector>
+ 
+ #include "googlesql/public/type.h"
++#include "googlesql/public/evaluator_table_iterator.h"
+ #include "googlesql/public/value.h"
++#include "absl/container/flat_hash_map.h"
+ #include "gmock/gmock.h"
+ #include "gtest/gtest.h"
+ #include "googlesql/base/testing/status_matchers.h"
+@@ -114,6 +118,81 @@ TEST_F(QueryableTableTest, CreateEvaluatorTableIteratorWithAllColumns) {
+   ASSERT_FALSE(iterator->NextRow());
+ }
+ 
++// CloudBurrow (#2388): the iterator reads when the first row is wanted,
++// within the keys the scan's column filters allow.
++class RecordingRowReader : public RowReader {
++ public:
++  explicit RecordingRowReader(RowReader* reader) : reader_(reader) {}
++  absl::Status Read(const ReadArg& read_arg,
++                    std::unique_ptr<RowCursor>* cursor) override {
++    reads_.push_back(read_arg.key_set);
++    return reader_->Read(read_arg, cursor);
++  }
++  const std::vector<KeySet>& reads() const { return reads_; }
++
++ private:
++  RowReader* reader_;
++  std::vector<KeySet> reads_;
++};
++
++using FilterMap =
++    absl::flat_hash_map<int, std::unique_ptr<googlesql::ColumnFilter>>;
++
++TEST_F(QueryableTableTest, KeyFiltersNarrowTheRead) {
++  RecordingRowReader recording(reader());
++  QueryableTable table{schema()->FindTable("test_table"), &recording};
++  auto iterator =
++      table.CreateEvaluatorTableIterator(/*column_idxs=*/{0, 1}).value();
++  EXPECT_TRUE(recording.reads().empty());
++  FilterMap filters;
++  std::vector<googlesql::Value> in = {googlesql::values::Int64(42),
++                                      googlesql::values::Int64(7)};
++  filters[0] = std::make_unique<googlesql::ColumnFilter>(in);
++  GOOGLESQL_ASSERT_OK(iterator->SetColumnFilterMap(std::move(filters)));
++  EXPECT_TRUE(recording.reads().empty());
++  ASSERT_TRUE(iterator->NextRow());
++  ASSERT_EQ(recording.reads().size(), 1);
++  const KeySet& read = recording.reads()[0];
++  ASSERT_EQ(read.keys().size(), 2);
++  EXPECT_EQ(read.keys()[0].ColumnValue(0), googlesql::values::Int64(42));
++  EXPECT_EQ(read.keys()[1].ColumnValue(0), googlesql::values::Int64(7));
++  EXPECT_TRUE(read.ranges().empty());
++}
++
++TEST_F(QueryableTableTest, KeyRangeFilterNarrowsTheRead) {
++  RecordingRowReader recording(reader());
++  QueryableTable table{schema()->FindTable("test_table"), &recording};
++  auto iterator =
++      table.CreateEvaluatorTableIterator(/*column_idxs=*/{1, 0}).value();
++  FilterMap filters;
++  // int64_col (the scan's column 1) >= 5
++  filters[1] = std::make_unique<googlesql::ColumnFilter>(
++      googlesql::values::Int64(5), googlesql::Value());
++  GOOGLESQL_ASSERT_OK(iterator->SetColumnFilterMap(std::move(filters)));
++  ASSERT_TRUE(iterator->NextRow());
++  ASSERT_EQ(recording.reads().size(), 1);
++  const KeySet& read = recording.reads()[0];
++  EXPECT_TRUE(read.keys().empty());
++  ASSERT_EQ(read.ranges().size(), 1);
++  EXPECT_EQ(read.ranges()[0].start_key(),
++            Key({googlesql::values::Int64(5)}));
++  EXPECT_EQ(read.ranges()[0].limit_key(), Key());
++}
++
++TEST_F(QueryableTableTest, NonKeyFiltersReadTheWholeTable) {
++  RecordingRowReader recording(reader());
++  QueryableTable table{schema()->FindTable("test_table"), &recording};
++  auto iterator =
++      table.CreateEvaluatorTableIterator(/*column_idxs=*/{0, 1}).value();
++  FilterMap filters;
++  std::vector<googlesql::Value> in = {googlesql::values::String("foo")};
++  filters[1] = std::make_unique<googlesql::ColumnFilter>(in);
++  GOOGLESQL_ASSERT_OK(iterator->SetColumnFilterMap(std::move(filters)));
++  ASSERT_TRUE(iterator->NextRow());
++  ASSERT_EQ(recording.reads().size(), 1);
++  EXPECT_EQ(recording.reads()[0].DebugString(), KeySet::All().DebugString());
++}
++
+ }  // namespace
+ 
+ }  // namespace backend
+diff --git a/backend/transaction/read_write_transaction.cc b/backend/transaction/read_write_transaction.cc
+index 7fbf226..c90e2d5 100644
+--- a/backend/transaction/read_write_transaction.cc
++++ b/backend/transaction/read_write_transaction.cc
+@@ -16,6 +16,8 @@
+ 
+ #include "backend/transaction/read_write_transaction.h"
+ 
++#include <algorithm>
++#include <cstdint>
+ #include <functional>
+ #include <map>
+ #include <memory>
+@@ -83,6 +85,64 @@ namespace backend {
+ 
+ namespace {
+ 
++// CloudBurrow (#2388): a value's size as the CloudBurrow front counts a
++// result's and a mutation's bytes for SPANNER_SYS statistics (8 bytes of
++// overhead a value plus the data types page's sizes; a NUMERIC 6 to 22
++// bytes by its digits).
++int64_t StatisticsValueBytes(const googlesql::Value& v) {
++  constexpr int64_t kOverhead = 8;
++  if (!v.is_valid() || v.is_null()) return kOverhead;
++  const googlesql::Type* t = v.type();
++  if (t->IsBool()) return kOverhead + 1;
++  if (t->IsInt64() || t->IsDouble() || t->IsEnum()) return kOverhead + 8;
++  if (t->IsFloat() || t->IsDate()) return kOverhead + 4;
++  if (t->IsTimestamp()) return kOverhead + 12;
++  if (t->IsString()) return kOverhead + v.string_value().size();
++  if (t->IsBytes()) return kOverhead + v.bytes_value().size();
++  if (t->IsArray()) {
++    int64_t sum = 0;
++    for (const googlesql::Value& e : v.elements()) {
++      sum += StatisticsValueBytes(e) - kOverhead;
++    }
++    return kOverhead + sum;
++  }
++  if (t->IsStruct()) {
++    int64_t sum = 0;
++    for (const googlesql::Value& e : v.fields()) {
++      sum += StatisticsValueBytes(e) - kOverhead;
++    }
++    return kOverhead + sum;
++  }
++  if (t->IsNumericType()) {
++    std::string digits;
++    for (char c : v.numeric_value().ToString()) {
++      if (c >= '0' && c <= '9') digits.push_back(c);
++    }
++    size_t first = digits.find_first_not_of('0');
++    if (first == std::string::npos) return kOverhead + 1;
++    digits = digits.substr(first);
++    while (!digits.empty() && digits.back() == '0') digits.pop_back();
++    int64_t n = 6;
++    if (digits.size() > 8) n += (digits.size() - 8 + 1) / 2;
++    return kOverhead + std::min<int64_t>(n, 22);
++  }
++  // JSON, PostgreSQL types and the rest: their text.
++  return kOverhead + v.DebugString().size();
++}
++
++// The bytes a mutation's DML operations write: each inserted or updated
++// value's; a delete writes none.
++int64_t DmlBytesWritten(const Mutation& mutation) {
++  int64_t bytes = 0;
++  for (const MutationOp& op : mutation.ops()) {
++    if (!op.origin_is_dml || op.type == MutationOpType::kDelete) continue;
++    for (const ValueList& row : op.rows) {
++      for (const googlesql::Value& v : row) bytes += StatisticsValueBytes(v);
++    }
++  }
++  return bytes;
++}
++
+ // Flattens delete mutation to one write op for each key being deleted.
+ absl::StatusOr<std::vector<WriteOp>> FlattenDeleteOp(
+     const Table* table, const std::vector<KeyRange>& key_ranges,
+@@ -497,6 +557,13 @@ ReadWriteTransaction::ResolveNonDeleteMutationOp(const MutationOp& mutation_op,
+ }
+ 
+ absl::Status ReadWriteTransaction::Write(const Mutation& mutation) {
++  // CloudBurrow (#2388): a DML statement's bytes written, once written.
++  absl::Status status = WriteMutation(mutation);
++  if (status.ok()) AddDmlBytesWrittenForThisThread(DmlBytesWritten(mutation));
++  return status;
++}
++
++absl::Status ReadWriteTransaction::WriteMutation(const Mutation& mutation) {
+   return GuardedCall(OpType::kWrite, [&]() -> absl::Status {
+     mu_.AssertHeld();
+     ForeignKeyRestrictions fk_restrictions;
+diff --git a/backend/transaction/read_write_transaction.h b/backend/transaction/read_write_transaction.h
+index 79ef4e3..5a52b73 100644
+--- a/backend/transaction/read_write_transaction.h
++++ b/backend/transaction/read_write_transaction.h
+@@ -93,6 +93,11 @@ class ReadWriteTransaction : public RowReader, public RowWriter {
+   absl::Status Write(const Mutation& mutation) override
+       ABSL_LOCKS_EXCLUDED(mu_);
+ 
++  // CloudBurrow (#2388): Write's work; Write adds a DML mutation's bytes
++  // written (backend/locking/manager.h) once it succeeds.
++  absl::Status WriteMutation(const Mutation& mutation)
++      ABSL_LOCKS_EXCLUDED(mu_);
++
+   absl::Status Commit() ABSL_LOCKS_EXCLUDED(mu_);
+ 
+   absl::Status Rollback() ABSL_LOCKS_EXCLUDED(mu_);
+diff --git a/backend/transaction/read_write_transaction_test.cc b/backend/transaction/read_write_transaction_test.cc
+index 3258932..c141f09 100644
+--- a/backend/transaction/read_write_transaction_test.cc
++++ b/backend/transaction/read_write_transaction_test.cc
+@@ -293,10 +293,12 @@ TEST_F(ReadWriteTransactionTest, CommitWithMultipleChangesToDatabase) {
+ }
+ 
+ TEST_F(ReadWriteTransactionTest,
+-       ConcurrentReadWriteTransactionsReturnsAborted) {
++       ConcurrentReadWriteTransactionsOnDifferentRowsBothCommit) {
++  // CloudBurrow (#2388): locks are per row and key range (patch 0009), so
++  // a transaction that writes another row neither waits nor aborts, as in
++  // Spanner. The emulator used to abort the second transaction.
+   auto current_probability = config::abort_current_transaction_probability();
+   config::set_abort_current_transaction_probability(0);
+-  // Started "writes" on first transaction.
+   Mutation m1;
+   m1.AddWriteOp(MutationOpType::kInsert, "test_table",
+                 {"int64_col", "string_col"}, {{Int64(1), String("value-1")}});
+@@ -304,25 +306,17 @@ TEST_F(ReadWriteTransactionTest,
+   auto txn1 = CreateReadWriteTransaction();
+   GOOGLESQL_EXPECT_OK(txn1->Write(m1));
+ 
+-  // Before commiting first transaction, starting another transaction is in
+-  // progress. Write for second transaction should consistently ABORT.
+   auto txn2 = CreateReadWriteTransaction();
+   Mutation m2;
+   m2.AddWriteOp(MutationOpType::kInsert, "test_table",
+                 {"int64_col", "string_col"}, {{Int64(2), String("value-2")}});
+-  for (int i = 0; i < 5; i++) {
+-    EXPECT_THAT(txn2->Write(m2), StatusIs(absl::StatusCode::kAborted));
+-  }
+-
+-  // Commit the first transaction.
+-  GOOGLESQL_EXPECT_OK(txn1->Commit());
+-  EXPECT_EQ(txn1->state(), ReadWriteTransaction::State::kCommitted);
+-
+-  // Now, secondary transaction can write / commit.
+   GOOGLESQL_EXPECT_OK(txn2->Write(m2));
+   GOOGLESQL_EXPECT_OK(txn2->Commit());
+   EXPECT_EQ(txn2->state(), ReadWriteTransaction::State::kCommitted);
+ 
++  GOOGLESQL_EXPECT_OK(txn1->Commit());
++  EXPECT_EQ(txn1->state(), ReadWriteTransaction::State::kCommitted);
++
+   config::set_abort_current_transaction_probability(current_probability);
+ }
+ 
+diff --git a/frontend/entities/BUILD b/frontend/entities/BUILD
+index 70f6922..39f8e43 100644
+--- a/frontend/entities/BUILD
++++ b/frontend/entities/BUILD
+@@ -174,6 +174,8 @@ cc_library(
+     srcs = ["transaction.cc"],
+     hdrs = ["transaction.h"],
+     deps = [
++        "//backend/locking:manager",
++        "@com_google_absl//absl/cleanup",
+         ":database",
+         "//backend/access:read",
+         "//backend/access:write",
+diff --git a/frontend/entities/transaction.cc b/frontend/entities/transaction.cc
+index 40cc382..cec9cbc 100644
+--- a/frontend/entities/transaction.cc
++++ b/frontend/entities/transaction.cc
+@@ -32,6 +32,8 @@
+ #include "absl/time/clock.h"
+ #include "absl/time/time.h"
+ #include "absl/types/variant.h"
++#include "absl/cleanup/cleanup.h"
++#include "backend/locking/manager.h"
+ #include "backend/access/read.h"
+ #include "backend/access/write.h"
+ #include "backend/common/ids.h"
+@@ -224,6 +226,11 @@ absl::StatusOr<backend::QueryResult> Transaction::ExecuteSql(
+           query_mode);
+     }
+     case kReadWrite: {
++      // CloudBurrow (#2388): the end of a statement closes its count of
++      // DML bytes written (backend/locking/manager.h).
++      absl::Cleanup end_statement = [] {
++        backend::EndDmlStatementForThisThread();
++      };
+       return query_engine_->ExecuteSql(
+           query,
+           backend::QueryContext{.schema = schema(),
+@@ -243,6 +250,9 @@ absl::StatusOr<backend::QueryResult> Transaction::ExecuteSql(
+           .commit_timestamp_tracker = read_write()->commit_timestamp_tracker(),
+           .allow_read_write_only_functions = true,
+           .is_read_only_txn = false};
++      absl::Cleanup end_statement = [] {
++        backend::EndDmlStatementForThisThread();
++      };
+       GOOGLESQL_RETURN_IF_ERROR(query_engine_->IsValidPartitionedDML(query, context));
+       // PartitionedDml will auto-commit transactions and cannot be reused.
+       GOOGLESQL_ASSIGN_OR_RETURN(backend::QueryResult result,
+diff --git a/frontend/server/handler.h b/frontend/server/handler.h
+index 0042353..fa2c02f 100644
+--- a/frontend/server/handler.h
++++ b/frontend/server/handler.h
+@@ -17,6 +17,8 @@
+ #ifndef THIRD_PARTY_CLOUD_SPANNER_EMULATOR_FRONTEND_SERVER_HANDLER_H_
+ #define THIRD_PARTY_CLOUD_SPANNER_EMULATOR_FRONTEND_SERVER_HANDLER_H_
+ 
++#include <cstdint>
++#include <string>
+ #include <vector>
+ 
+ #include "googlesql/base/logging.h"
+@@ -63,12 +65,18 @@ inline void AddLockWaitTrailers(RequestContext* ctx) {
+   std::vector<backend::LockWait> waits =
+       backend::TakeLockWaitsForThisThread();
+   if (ctx == nullptr || ctx->grpc() == nullptr) {
++    backend::TakeDmlBytesWrittenForThisThread();
+     return;
+   }
+   for (const backend::LockWait& wait : waits) {
+     ctx->grpc()->AddTrailingMetadata("x-cloudburrow-lock-wait-bin",
+                                      backend::LockWaitToJson(wait));
+   }
++  // CloudBurrow (#2388): each statement's DML bytes written, in order.
++  for (int64_t bytes : backend::TakeDmlBytesWrittenForThisThread()) {
++    ctx->grpc()->AddTrailingMetadata("x-cloudburrow-dml-bytes-written-bin",
++                                     std::to_string(bytes));
++  }
+ }
+ 
+ class GRPCHandlerBase {

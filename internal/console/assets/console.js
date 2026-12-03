@@ -4164,6 +4164,16 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
         // window that turns it on or off.
         const cellAction = c === nameColumn() ? null : (item.actions || []).find((a) => a.column === c);
         const value = (item.fields || {})[c] || "—";
+        // Resource.CellLinks (#2388 round 3): a value that links to another
+        // page, as Sample lock requests' View transactions.
+        const cellLink = c === nameColumn() ? null : (item.cellLinks || {})[c];
+        if (cellLink) {
+          const url = new URL(detailHref(route, cellLink.opens), location.origin);
+          for (const [k, v] of Object.entries(cellLink.query || {})) url.searchParams.set(k, v);
+          cells.push(el("td", {}, el("a", { href: url.pathname + url.search, text: value,
+            "aria-label": `${value}: ${item.name}` })));
+          continue;
+        }
         cells.push(c === nameColumn() ? nameCell : cellAction
           ? el("td", {}, el("button", { type: "button", class: "link-button is-inline row-cell-action", text: value,
               disabled: busy ? "disabled" : null, "aria-label": `${c}: ${value}. ${cellAction.label} for ${item.name}`,
@@ -7422,6 +7432,21 @@ function sectionPickers(section, reload) {
                      role: "group", "aria-label": `${section.label} options` },
     ...section.pickers.map((p) => {
       const id = `section-pick-${section.id}-${p.key}`;
+      // Scope.Input (#2388 round 3): a box, as a custom time range's From
+      // and To, whose change reads the page again.
+      if (p.input) {
+        const box = el("input", { id, type: p.input, name: `spick.${p.key}`, value: p.selected || "" });
+        box.addEventListener("change", () => {
+          const params = new URLSearchParams(location.search);
+          if (box.value) params.set(`spick.${p.key}`, box.value);
+          else params.delete(`spick.${p.key}`);
+          params.set("tab", section.id);
+          history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+          announce(`${p.label} ${box.value}`);
+          reload();
+        });
+        return el("label", { for: id, class: "section-picker" }, el("span", { text: p.label }), " ", box);
+      }
       const select = el("select", { id, name: `spick.${p.key}` },
         ...(p.options || []).map((o) =>
           el("option", { value: o.id, text: o.label || o.id, selected: o.id === p.selected })));

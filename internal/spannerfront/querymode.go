@@ -78,6 +78,10 @@ func (d cacheData) ExecuteSql(ctx context.Context, req *spannerpb.ExecuteSqlRequ
 // for the statistics tables (sysstats2388.go).
 func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest) (*spannerpb.ResultSet, error) {
 	rec := d.s.startQuery(ctx, req)
+	// the bytes a DML statement wrote come back in the call's trailer
+	// (sysstatslocks2388.go)
+	ctx, sink := withLockSink(ctx)
+	rec.sinkOf(sink)
 	rs, err := d.executeMeasured(ctx, req, rec)
 	if err != nil {
 		rec.done(ctx, err, 0, 0)
@@ -199,6 +203,8 @@ func (d cacheData) ExecuteStreamingSql(req *spannerpb.ExecuteSqlRequest, stream 
 // measuring it for the statistics tables (sysstats2388.go).
 func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteSqlRequest, send func(*spannerpb.PartialResultSet) error) error {
 	rec := d.s.startQuery(ctx, req)
+	ctx, sink := withLockSink(ctx)
+	rec.sinkOf(sink)
 	count := &streamCount{}
 	err := d.executeStreamingMeasured(ctx, req, rec, func(m *spannerpb.PartialResultSet) error {
 		count.add(m)

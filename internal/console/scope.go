@@ -37,6 +37,11 @@ type Scope struct {
 	// than as a picker over the list: Google's Buckets page holds "Soft
 	// deleted buckets only" there (#1843).
 	ViewOptions bool `json:"viewOptions,omitempty"`
+	// Input, on a detail section's picker (Section.Pickers), draws a box
+	// of that HTML input type instead of a list, its value Selected: a
+	// Spanner insights dashboard's custom time range has From and To
+	// datetime-local boxes (#2388 round 3).
+	Input string `json:"input,omitempty"`
 }
 
 // ScopeOption is one choice in a Scope.

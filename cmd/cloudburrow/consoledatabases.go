@@ -1308,6 +1308,10 @@ func (p spannerProvider) Detail(ctx context.Context, project string, path []stri
 		if path[2] == spannerInsightsLocks && len(path) == 4 {
 			return p.spannerLockDetails(ctx, project, path[0], path[1], path[3])
 		}
+		// Transaction insights' Transaction details (#2388 round 3)
+		if path[2] == spannerInsightsTxns && len(path) == 4 {
+			return p.spannerTxnDetails(ctx, project, path[0], path[1], path[3])
+		}
 	}
 	return console.DeeperThan(3, path), nil
 }
@@ -1424,9 +1428,11 @@ func (p spannerProvider) instanceDetail(ctx context.Context, project, instanceID
 			spannerNotLocal("import-export", "Import/Export", "Spanner's imports and exports are Dataflow jobs that read and write Avro or CSV files in Cloud Storage, and CloudBurrow runs no Dataflow. Copy data with Spanner Studio's DML, or a backup's restore."),
 			spannerNotLocal("monitoring", "Monitoring", "an instance's charts (CPU utilization, latency, throughput, storage) are Cloud Monitoring metrics, which the Spanner emulator does not report. The console's Monitoring page charts the requests this instance served."),
 			spannerNotLocal("system-insights", "System insights", "system insights are Cloud Monitoring dashboards over Spanner's metrics, which the emulator does not report."),
-			// Query insights and Lock insights, an instance's, with their
-			// Databases list (#2388 round 2)
+			// Query insights, Transaction insights (round 3) and Lock
+			// insights, an instance's, with their Databases list (#2388
+			// round 2)
 			p.spannerQueryInsights(ctx, project, instanceID, spannerDatabaseIDs(databases), ""),
+			p.spannerTxnInsights(ctx, project, instanceID, spannerDatabaseIDs(databases), ""),
 			p.spannerLockInsights(ctx, project, instanceID, spannerDatabaseIDs(databases), ""),
 			partitions,
 			operations,
@@ -1566,6 +1572,7 @@ func (p spannerProvider) databaseDetail(ctx context.Context, project, instanceID
 			dbSections[0],
 			spannerNotLocal("import-export", "Import/Export", "Spanner's imports and exports are Dataflow jobs that read and write Avro or CSV files in Cloud Storage, and CloudBurrow runs no Dataflow."),
 			p.spannerQueryInsights(ctx, project, instanceID, nil, dbID),
+			p.spannerTxnInsights(ctx, project, instanceID, nil, dbID),
 			p.spannerLockInsights(ctx, project, instanceID, nil, dbID),
 			spannerNotLocal("key-visualizer", "Key Visualizer", "Key Visualizer draws Spanner's key-access heatmaps, which the emulator does not record."),
 			ddl,

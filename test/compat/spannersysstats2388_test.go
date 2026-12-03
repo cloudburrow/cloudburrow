@@ -90,6 +90,13 @@ func waitForIntervalEnd(t *testing.T) {
 //     DISTRIBUTION_AGG example give a positive latency, and so does the
 //     percentile of an aggregate in one SELECT (round 2);
 //   - AVG_QUERY_PLAN_CREATION_TIME_SECS is measured (round 2);
+//   - (round 3) row locks: a read-write transaction that updates Singers(4)
+//     does not wait for one that holds Singers(3); a DML statement's
+//     AVG_BYTES_WRITTEN is the bytes it wrote, and its transaction's
+//     AVG_BYTES counts them; TXN_STATS_TOTAL_MINUTE has Google's columns
+//     (no REPEATABLE_READ_PESSIMISTIC_TXN_COUNT); the percentile of an
+//     aggregate inside an expression, with unnamed columns, DISTINCT, WITH
+//     and UNION ALL;
 //   - the query's plan was sampled (the console's Query insights reads it);
 //   - the database/sql driver reads the same tables.
 //
@@ -154,6 +161,7 @@ func TestSpannerQueryStatistics2388(t *testing.T) {
 			t.Fatalf("read-write transaction: %v", err)
 		}
 		lockConflict(t, ctx, f.client, f.name)
+		noConflict(t, ctx, f.client, f.name)
 	}
 	waitForIntervalEnd(t)
 
@@ -256,6 +264,29 @@ func TestSpannerQueryStatistics2388(t *testing.T) {
 			if !found {
 				t.Errorf("no transaction tagged cb-txn-2388 in %v", txns)
 			}
+			// round 3: the DML statement's bytes written, measured by the
+			// patched emulator: SingerId's 8+8 and 'Stats' 8+5
+			dml := byText[f.name("UPDATE Singers SET LastName = 'Stats' WHERE SingerId = 1")]
+			if len(dml) != 1 || dml[0]["QUERY_TYPE"] != "DML" || dml[0]["AVG_BYTES_WRITTEN"] != "29" || dml[0]["AVG_ROWS_WRITTEN"] != "1" {
+				t.Errorf("the DML statement's rows %v; want AVG_BYTES_WRITTEN 29", dml)
+			}
+			if r := byText[f.q]; len(r) > 0 && !strings.EqualFold(r[0]["AVG_BYTES_WRITTEN"], "null") && r[0]["AVG_BYTES_WRITTEN"] != "" {
+				t.Errorf("a query's AVG_BYTES_WRITTEN = %q, want NULL", r[0]["AVG_BYTES_WRITTEN"])
+			}
+			for _, r := range txns {
+				if r["TRANSACTION_TAG"] == "cb-txn-2388" && !positive(r["AVG_BYTES"]) {
+					t.Errorf("the transaction's AVG_BYTES = %q", r["AVG_BYTES"])
+				}
+			}
+			_, tnames := mustRows("SELECT * FROM SPANNER_SYS.TXN_STATS_TOTAL_MINUTE")
+			if containsFold(tnames, "REPEATABLE_READ_PESSIMISTIC_TXN_COUNT") || containsFold(tnames, "SERIALIZABLE_OPTIMISTIC_TXN_COUNT") ||
+				!containsFold(tnames, "REPEATABLE_READ_OPTIMISTIC_TXN_COUNT") {
+				t.Errorf("TXN_STATS_TOTAL_MINUTE columns %v", tnames)
+			}
+			_, tnames = mustRows("SELECT * FROM SPANNER_SYS.TXN_STATS_TOP_MINUTE")
+			if containsFold(tnames, "REPEATABLE_READ_PESSIMISTIC_TXN_COUNT") || !containsFold(tnames, "SERIALIZABLE_OPTIMISTIC_TXN_COUNT") {
+				t.Errorf("TXN_STATS_TOP_MINUTE columns %v", tnames)
+			}
 
 			// every table answers
 			for _, table := range []string{"QUERY_STATS_TOP_10MINUTE", "QUERY_STATS_TOP_HOUR", "QUERY_STATS_TOTAL_HOUR", "READ_STATS_TOTAL_MINUTE",
@@ -348,11 +379,37 @@ FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(CASE WHEN T.LATENCY_DISTRIBUTION_JSON_
 			if !f.pg {
 				nested = append(nested, "SELECT TEXT_FINGERPRINT, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION[OFFSET(0)]), 99) AS p FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE WHERE TEXT_FINGERPRINT = "+fp+" GROUP BY TEXT_FINGERPRINT")
 			}
+			// round 3: the nested forms
+			const agg = "SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION_JSON_STRING)"
+			where := " FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE WHERE TEXT_FINGERPRINT = " + fp
+			nested = append(nested,
+				// an expression around the percentile and around the aggregate
+				"SELECT ABS(SPANNER_SYS.DISTRIBUTION_PERCENTILE("+agg+", 50) * 1000) AS p"+where,
+				"SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(CASE WHEN COUNT(*) > 0 THEN "+agg+" END, 50) AS p"+where,
+				// DISTINCT and WITH
+				"SELECT DISTINCT TEXT_FINGERPRINT AS f, SPANNER_SYS.DISTRIBUTION_PERCENTILE("+agg+", 50) AS p"+where+" GROUP BY TEXT_FINGERPRINT",
+				"WITH w AS (SELECT 1 AS one) SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE("+agg+", 50) AS p"+where)
 			for _, n := range nested {
 				rows, _ := mustRows(n)
 				if len(rows) != 1 || !positive(rows[0]["P"]) {
 					t.Errorf("%s = %v, want a positive latency", n, rows)
 				}
+			}
+			// UNION ALL: the branch aggregates
+			float := "FLOAT64"
+			if f.pg {
+				float = "double precision"
+			}
+			rows, _ = mustRows("SELECT 'a' AS s, SPANNER_SYS.DISTRIBUTION_PERCENTILE(" + agg + ", 50) AS p" + where +
+				" UNION ALL SELECT 'b' AS s, CAST(1.5 AS " + float + ") AS p ORDER BY s")
+			if len(rows) != 2 || rows[0]["S"] != "a" || !positive(rows[0]["P"]) || rows[1]["P"] != "1.5" {
+				t.Errorf("UNION ALL = %v", rows)
+			}
+			// an unnamed column is named as the engine names it
+			_, plain := mustRows(f.name("SELECT COUNT(*) FROM Singers"))
+			rows, unnamed := mustRows("SELECT COUNT(*), SPANNER_SYS.DISTRIBUTION_PERCENTILE(" + agg + ", 50) AS p" + where)
+			if len(rows) != 1 || len(unnamed) != 2 || unnamed[0] != plain[0] || !positive(rows[0]["P"]) {
+				t.Errorf("an unnamed column: %v %q, want %q", rows, unnamed, plain)
 			}
 
 			// the plan sample Query insights draws
@@ -458,6 +515,53 @@ func lockConflict(t *testing.T, ctx context.Context, c *spanner.Client, name fun
 	}
 	if w := time.Since(start); w < 500*time.Millisecond {
 		t.Errorf("the younger transaction finished in %v: it did not wait for the older one's lock", w)
+	}
+}
+
+// noConflict (round 3) runs two read-write transactions on different rows:
+// one updates Singers(3) and holds its lock for a second and a half; the
+// other, younger, updates Singers(4) and commits without waiting for it.
+func noConflict(t *testing.T, ctx context.Context, c *spanner.Client, name func(string) string) {
+	t.Helper()
+	held := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		first := true
+		_, err := c.ReadWriteTransactionWithOptions(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+			if _, err := tx.Update(ctx, spanner.Statement{SQL: name("UPDATE Singers SET LastName = 'Three' WHERE SingerId = 3")}); err != nil {
+				return err
+			}
+			if first {
+				first = false
+				close(held)
+			}
+			time.Sleep(1500 * time.Millisecond)
+			return nil
+		}, spanner.TransactionOptions{TransactionTag: "cb-row-3"})
+		done <- err
+	}()
+	select {
+	case <-held:
+	case err := <-done:
+		t.Fatalf("the transaction on Singers(3): %v", err)
+	}
+	start := time.Now()
+	_, err := c.ReadWriteTransactionWithOptions(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		if _, err := tx.ReadRow(ctx, name("Singers"), spanner.Key{int64(4)}, []string{name("SingerId")}); err != nil {
+			return err
+		}
+		_, err := tx.Update(ctx, spanner.Statement{SQL: name("UPDATE Singers SET LastName = 'Four' WHERE SingerId = 4")})
+		return err
+	}, spanner.TransactionOptions{TransactionTag: "cb-row-4"})
+	w := time.Since(start)
+	if err != nil {
+		t.Fatalf("the transaction on Singers(4): %v", err)
+	}
+	if w >= time.Second {
+		t.Errorf("the transaction on Singers(4) took %v: it waited for the one on Singers(3)", w)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the transaction on Singers(3): %v", err)
 	}
 }
 

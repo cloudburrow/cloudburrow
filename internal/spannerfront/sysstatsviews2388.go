@@ -99,13 +99,18 @@ var (
 		RUN_IN_RW_TRANSACTION_EXECUTION_COUNT:i AVG_DISK_IO_COST:f`)
 	readTotalCols = cols(`INTERVAL_END:ts EXECUTION_COUNT:i AVG_ROWS:f AVG_BYTES:f AVG_CPU_SECONDS:f AVG_LOCKING_DELAY_SECONDS:f
 		AVG_CLIENT_WAIT_SECONDS:f AVG_LEADER_REFRESH_DELAY_SECONDS:f RUN_IN_RW_TRANSACTION_EXECUTION_COUNT:i`)
-	txnCommon = `ATTEMPT_COUNT:i COMMIT_ATTEMPT_COUNT:i COMMIT_ABORT_COUNT:i COMMIT_RETRY_COUNT:i COMMIT_FAILED_PRECONDITION_COUNT:i
-		SERIALIZABLE_PESSIMISTIC_TXN_COUNT:i SERIALIZABLE_OPTIMISTIC_TXN_COUNT:i REPEATABLE_READ_PESSIMISTIC_TXN_COUNT:i
-		REPEATABLE_READ_OPTIMISTIC_TXN_COUNT:i AVG_PARTICIPANTS:f AVG_TOTAL_LATENCY_SECONDS:f AVG_COMMIT_LATENCY_SECONDS:f AVG_BYTES:f
+	// Round 3 (docs re-read 2026-12-02): the TOP tables count
+	// SERIALIZABLE_PESSIMISTIC, SERIALIZABLE_OPTIMISTIC and
+	// REPEATABLE_READ_OPTIMISTIC attempts, the TOTAL tables
+	// SERIALIZABLE_PESSIMISTIC and REPEATABLE_READ_OPTIMISTIC only; no table
+	// has a REPEATABLE_READ_PESSIMISTIC column.
+	txnCounts   = `ATTEMPT_COUNT:i COMMIT_ATTEMPT_COUNT:i COMMIT_ABORT_COUNT:i COMMIT_RETRY_COUNT:i COMMIT_FAILED_PRECONDITION_COUNT:i `
+	txnAverages = ` AVG_PARTICIPANTS:f AVG_TOTAL_LATENCY_SECONDS:f AVG_COMMIT_LATENCY_SECONDS:f AVG_BYTES:f
 		TOTAL_LATENCY_DISTRIBUTION:d OPERATIONS_BY_TABLE:o TOTAL_LATENCY_DISTRIBUTION_JSON_STRING:s OPERATIONS_BY_TABLE_JSON_STRING:s
 		COMMIT_LATENCY_DISTRIBUTION:d COMMIT_LATENCY_DISTRIBUTION_JSON_STRING:s PARTICIPANTS_DISTRIBUTION:d PARTICIPANTS_DISTRIBUTION_JSON_STRING:s`
-	txnTopCols   = cols(`INTERVAL_END:ts TRANSACTION_TAG:s FPRINT:i READ_COLUMNS:ss WRITE_CONSTRUCTIVE_COLUMNS:ss WRITE_DELETE_TABLES:ss ` + txnCommon)
-	txnTotalCols = cols(`INTERVAL_END:ts ` + txnCommon)
+	txnTopCols = cols(`INTERVAL_END:ts TRANSACTION_TAG:s FPRINT:i READ_COLUMNS:ss WRITE_CONSTRUCTIVE_COLUMNS:ss WRITE_DELETE_TABLES:ss ` + txnCounts +
+		`SERIALIZABLE_PESSIMISTIC_TXN_COUNT:i SERIALIZABLE_OPTIMISTIC_TXN_COUNT:i REPEATABLE_READ_OPTIMISTIC_TXN_COUNT:i` + txnAverages)
+	txnTotalCols = cols(`INTERVAL_END:ts ` + txnCounts + `SERIALIZABLE_PESSIMISTIC_TXN_COUNT:i REPEATABLE_READ_OPTIMISTIC_TXN_COUNT:i` + txnAverages)
 	lockTopCols  = cols(`INTERVAL_END:ts ROW_RANGE_START_KEY:y LOCK_WAIT_SECONDS:f SAMPLE_LOCK_REQUESTS:l SAMPLE_LOCK_REQUESTS_JSON_STRING:s
 		LOCK_WAIT_DISTRIBUTION:d LOCK_WAIT_DISTRIBUTION_JSON_STRING:s`)
 	lockTotalCols = cols(`INTERVAL_END:ts TOTAL_LOCK_WAIT_SECONDS:f LOCK_WAIT_DISTRIBUTION:d LOCK_WAIT_DISTRIBUTION_JSON_STRING:s`)
@@ -187,11 +192,14 @@ func (t *statsTable) rows(st *sysStats, database string, now time.Time) [][]any 
 
 func queryRow(at time.Time, q *queryAcc, top bool) []any {
 	n := q.Exec
-	// a query writes no bytes; a DML statement's bytes written are not
-	// measured
+	// a query writes no bytes; a DML statement's are the patched
+	// emulator's count (round 3), NULL when it reported none
 	var bytesWritten any = 0.0
 	if q.dml() {
 		bytesWritten = nil
+		if q.BytesWrittenN > 0 {
+			bytesWritten = avg(q.BytesWritten, q.BytesWrittenN)
+		}
 	}
 	common := func() []any {
 		return []any{n, avg(q.Latency, n), avg(q.Rows, n), avg(q.Bytes, n), avg(q.Scanned, q.ScannedN), avg(q.CPU, n),
@@ -263,12 +271,14 @@ func txnRow(at time.Time, x *txnAcc, top bool) []any {
 	if ops == nil {
 		opsJSON = []byte("[]")
 	}
-	stats := []any{x.Attempts, x.Commits, x.Aborts, x.Retries, x.FailedPre, x.SerPess, x.SerOpt, x.RRPess, x.RROpt,
-		avg(x.Participants, x.Commits), avg(x.TotalLatency, x.Commits), avg(x.CommitLat, x.Commits), avg(x.Bytes, x.Commits),
+	counts := []any{x.Attempts, x.Commits, x.Aborts, x.Retries, x.FailedPre}
+	averages := []any{avg(x.Participants, x.Commits), avg(x.TotalLatency, x.Commits), avg(x.CommitLat, x.Commits), avg(x.Bytes, x.Commits),
 		x.TotalDist, ops, distJSON(x.TotalDist), string(opsJSON), x.CommitDist, distJSON(x.CommitDist), x.PartDist, distJSON(x.PartDist)}
 	if !top {
-		return append([]any{at}, stats...)
+		row := append(append([]any{at}, counts...), x.SerPess, x.RROpt)
+		return append(row, averages...)
 	}
+	stats := append(append(counts, x.SerPess, x.SerOpt, x.RROpt), averages...)
 	var tag any = x.Tag
 	if x.Tag == "" {
 		tag = nil
