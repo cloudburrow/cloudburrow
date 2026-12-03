@@ -597,6 +597,25 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
   `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
 
+### Artifacts in parallel ranges
+
+A compat part downloads its artifacts (the CLI, the test binaries, the VM images, the shard's
+instance images, the generation model, the stand-in binaries, and kindblock's on-demand
+`node-images-<group>`) with `.github/scripts/fetch-artifact.sh`, not `actions/download-artifact`.
+The script asks the API for each artifact's signed blob URL and fetches it in 16 HTTP ranges at
+once, then checks the zip against the API's digest and extracts it. The artifact store's rate is
+per stream: with 60 jobs at once (PR #2456's run 47197909045), `download-artifact`'s one stream ran
+at 3 to 16 MB/s, and a 2 GB `instance-images-storage` took 146 to 619 s. In the same jobs,
+`actions/cache`'s segmented restores ran at 63 to 265 MB/s, and eight ranges of one artifact moved
+5.8 times one stream's bytes in the same 15 s. The Actions cache itself is no home for the instance
+images: the shards' copies are 1.5 to 2.8 GB each, past its 10 GB.
+
+Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
+left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for
+its tests (`compat_part_seconds`). When setup has left less, the part fails there, naming setup's
+total and every download over 60 s, rather than start its tests with a `-timeout` too short for
+them.
+
 ### The kind nodes' egress block
 
 Every job that starts an instance (ci.yml's compat parts but remotehosts', functions.yml,

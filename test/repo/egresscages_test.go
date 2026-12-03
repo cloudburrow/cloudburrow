@@ -303,8 +303,38 @@ func TestInstanceImagesCoverEveryShard(t *testing.T) {
 	}
 	restore := strings.Index(ci, "- name: Restore the shard's instance images")
 	block := strings.Index(ci, "- name: Block the instance's kind nodes' egress")
-	if restore < 0 || block < 0 || restore > block || !strings.Contains(ci[restore:block], "name: instance-images-${{ matrix.shard }}") ||
-		!strings.Contains(ci[restore:block], "path: ${{ runner.temp }}/cb/cache") {
-		t.Error("the compat parts do not restore instance-images-<shard> into $RUNNER_TEMP/cb/cache before the block")
+	if restore < 0 || block < 0 || restore > block ||
+		!strings.Contains(ci[restore:block], `.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"`) {
+		t.Error("the compat parts do not restore instance-images-<shard> into $RUNNER_TEMP/cb/cache (fetch-artifact.sh) before the block")
+	}
+}
+
+// TestCompatPartsFetchArtifactsInRanges: a compat part downloads every
+// artifact with .github/scripts/fetch-artifact.sh, in parallel ranges
+// (actions/download-artifact's one stream ran at 3 to 16 MB/s with 60 jobs
+// at once, PR #2456's run 47197909045), notes each one's seconds for the
+// setup check, and checks the time setup left before its suite starts.
+func TestCompatPartsFetchArtifactsInRanges(t *testing.T) {
+	ci := readWorkflow(t, "ci.yml")
+	start := strings.Index(ci, "    steps: &compat-steps")
+	if start < 0 {
+		t.Fatal("ci.yml has no &compat-steps")
+	}
+	end := strings.Index(ci[start:], "\n  # ")
+	steps := ci[start:]
+	if end > 0 {
+		steps = ci[start : start+end]
+	}
+	if strings.Contains(steps, "actions/download-artifact@") {
+		t.Error("a compat part's step uses actions/download-artifact: use .github/scripts/fetch-artifact.sh")
+	}
+	if !strings.Contains(steps, `FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv`) || !strings.Contains(steps, "JOB_START=") {
+		t.Error("the compat parts do not note the job's start and fetch-artifact.sh's log")
+	}
+	check := strings.Index(steps, "- name: Check the time setup left")
+	suite := strings.Index(steps, "- name: Start an instance and run the compatibility suite")
+	restore := strings.Index(steps, "- name: Restore the shard's instance images")
+	if check < 0 || suite < 0 || restore < 0 || !(restore < check && check < suite) {
+		t.Error("the compat parts do not check the time setup left after the downloads and before the suite")
 	}
 }

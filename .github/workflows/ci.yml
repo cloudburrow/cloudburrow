@@ -1857,8 +1857,16 @@ jobs:
     steps: &compat-steps
       # The latest PART_DEADLINE may be: 13.5 minutes from here, the job's
       # first step ("Start the part's clock").
+      # And its start, and where .github/scripts/fetch-artifact.sh notes each
+      # download's seconds, which "Start the part's clock" names when setup
+      # ran long.
       - name: Note the job's deadline
-        run: echo "JOB_DEADLINE=$(( $(date +%s) + 810 ))" >> "$GITHUB_ENV"
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv"
+          } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (the alloydb* shards, and
       # sql and sqlreplicas, the same instance as alloydb) run AlloyDB's
       # servers on the images the alloydb-images job built; without them a
@@ -1897,15 +1905,19 @@ jobs:
 
       # The CLI the build job made (the onnx build's for localai and
       # localaispeech, #1985), and the compat and browser test binaries,
-      # with the lists of their tests.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && 'cloudburrow-onnx' || 'cloudburrow-cli' }}
-          path: bin
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: test-binaries
-          path: ${{ runner.temp }}/test-binaries
+      # with the lists of their tests. Every artifact a part downloads comes
+      # through .github/scripts/fetch-artifact.sh, in parallel ranges:
+      # actions/download-artifact's single stream ran at 3 to 16 MB/s with
+      # 60 jobs at once (docs/ci.md, "Artifacts in parallel ranges").
+      - name: Download the CLI and the test binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLI: ${{ (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && 'cloudburrow-onnx' || 'cloudburrow-cli' }}
+        run: |
+          .github/scripts/fetch-artifact.sh bin "$CLI" & cli=$!
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-binaries" test-binaries & bins=$!
+          wait "$cli"
+          wait "$bins"
       - name: Put the binaries in place
         run: |
           if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
@@ -2064,12 +2076,11 @@ jobs:
         run: |
           echo "::error title=vm-images::the vm-images job ($RESULT) built no Compute Engine VM images, which the $SHARD parts load instead of building them; re-run vm-images (Compute Engine VM images (FAMILY)) and this part"
           exit 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download Compute Engine's VM images
         if: steps.part.outputs.vm == 'true'
-        with:
-          pattern: vm-image-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/vm-images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
       - name: Point the instance at Compute Engine's VM images
         if: steps.part.outputs.vm == 'true'
         run: |
@@ -2281,10 +2292,9 @@ jobs:
           key: ${{ steps.localai-keys.outputs.models }}
       - name: Take the localai-models job's copy of the generation model
         if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech') && steps.localai-models.outputs.cache-hit != 'true' && needs.localai-models.outputs.fetched == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: localai-models
-          path: ${{ runner.temp }}/localai
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/localai" localai-models
       # Checks every file against its pin, and fetches only one that is
       # missing (neither the cache nor the artifact had it).
       - name: Fetch and check the generation model and ONNX Runtime
@@ -2334,11 +2344,11 @@ jobs:
         run: |
           echo "::error title=remotehosts-binaries::the remotehosts-binaries job ($RESULT) built no stand-in test binaries, which this part runs instead of building them; re-run remotehosts-binaries (build the remotehosts stand-in test binaries) and this part"
           exit 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download the stand-in tests' binaries
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
-        with:
-          name: remotehosts-binaries
-          path: ${{ runner.temp }}/remotehosts-binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/remotehosts-binaries" remotehosts-binaries
       - name: Run the stand-in remote hosts' tests
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
         run: |
@@ -2398,10 +2408,9 @@ jobs:
       - name: Restore the shard's instance images
         if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
         continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: instance-images-${{ matrix.shard }}
-          path: ${{ runner.temp }}/cb/cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
 
       - name: Block the instance's kind nodes' egress
         if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
@@ -2421,6 +2430,31 @@ jobs:
           # asks for one.
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci "$RUNNER_TEMP/sample-image"
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+
+      # Setup must leave the part the time its tests are planned at
+      # (compat_part_seconds over scripts/compat-durations.tsv, each test's
+      # longest time); otherwise every go test would start with a -timeout
+      # too short for them (left's 60 s floor) and fail as timeouts that
+      # name no cause (PR #2456's run 47197909045, 60 jobs at once:
+      # downloads of up to 619 s, -timeout 60s). The part fails here
+      # instead, naming setup's total and its slow downloads.
+      - name: Check the time setup left
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          planned=$(compat_part_seconds "$SHARD" "$RUNNER_TEMP/part/items")
+          now=$(date +%s)
+          left=$(( PART_DEADLINE - now ))
+          echo "== setup took $(( now - JOB_START )) s; $left s left of this part's time, $planned s of tests planned"
+          slow=""
+          if [ -s "${FETCH_ARTIFACT_LOG:-}" ]; then
+            slow=$(awk -F '\t' '$2 >= 60 { printf "%s%s %d s", (n++ ? ", " : ""), $1, $2 }' "$FETCH_ARTIFACT_LOG")
+          fi
+          if [ "$left" -lt "$planned" ]; then
+            echo "::error title=setup ran long::setup took $(( now - JOB_START )) s of the job's 15 minutes and left this part $left s, under the $planned s its tests are planned at; slow downloads: ${slow:-none over 60 s} (.github/scripts/fetch-artifact.sh's lines). The tests were not started: re-run the part."
+            exit 1
+          fi
+          [ -z "$slow" ] || echo "::warning title=slow downloads::$slow"
 
       - name: Start an instance and run the compatibility suite
         if: steps.part.outputs.instance == 'true'

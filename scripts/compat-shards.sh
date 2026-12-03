@@ -1971,6 +1971,25 @@ compat_part_items() {
       }'
 }
 
+# compat_part_seconds <shard> <items>: the seconds compat-durations.tsv
+# plans for a part's items (compat_part_items' output, "<kind>\t<name>"
+# lines), a test it has no row for counted as nothing. ci.yml's "Check the
+# time setup left" holds the part's remaining time to it.
+compat_part_seconds() {
+  local shard=$1 items=$2
+  [ -r "$COMPAT_DURATIONS" ] || { echo "compat_part_seconds: no $COMPAT_DURATIONS" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v shard="$shard" -v durfile="$COMPAT_DURATIONS" '
+    BEGIN {
+      while ((getline line < durfile) > 0) {
+        if (line ~ /^#/ || line == "") continue
+        split(line, f, "\t")
+        if (f[1] == shard) w[f[2] "\t" f[3]] = f[4] + 0
+      }
+    }
+    NF >= 2 { s += w[$1 "\t" $2] }
+    END { printf "%d\n", s + 0.5 }' "$items"
+}
+
 # The official Spanner clients export built-in metrics to Google's Cloud
 # Monitoring whatever endpoint they dial unless this is "true" (ci.yml sets
 # it for every job too; scripts/compat-env.sh prints it).

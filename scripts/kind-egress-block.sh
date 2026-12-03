@@ -53,7 +53,11 @@ start)
   rm -f "$dir/ready"
   go build -o "$bin" ./test/tools/kindblock
   fetch=()
-  [ "${KINDBLOCK_FETCH_NODE_IMAGES:-}" != 1 ] || fetch=(-fetch-artifacts)
+  if [ "${KINDBLOCK_FETCH_NODE_IMAGES:-}" = 1 ]; then
+    fetch=(-fetch-artifacts)
+    # Each group's artifact in parallel ranges, not gh's one stream.
+    export KINDBLOCK_FETCH_SCRIPT="$PWD/.github/scripts/fetch-artifact.sh"
+  fi
   if [ "${KINDBLOCK_RELAY:-}" = 1 ] && [ "$(uname -s)" = Linux ]; then
     gw=$(docker network inspect bridge -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}')
     [ -n "$gw" ] || { echo "kind-egress-block: the Docker bridge has no gateway for the relay" >&2; exit 1; }

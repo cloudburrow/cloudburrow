@@ -138,6 +138,23 @@ func TestFetcherDownloadsAGroupOnce(t *testing.T) {
 	if string(b) != want {
 		t.Errorf("gh ran:\n%s\nwant:\n%s", b, want)
 	}
+	// With KINDBLOCK_FETCH_SCRIPT, the parallel-range script downloads it
+	// (.github/scripts/fetch-artifact.sh <dir> <artifact>).
+	script := filepath.Join(bin, "fetch-artifact.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" >> "+calls+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KINDBLOCK_FETCH_SCRIPT", script)
+	fs, err := newFetcher(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.fetch(context.Background(), "gke"); err != nil {
+		t.Errorf("the script's fetch: %v", err)
+	}
+	if b, _ := os.ReadFile(calls); !strings.HasSuffix(string(b), filepath.Join(root, "gke")+" node-images-gke\n") {
+		t.Errorf("the script ran:\n%s", b)
+	}
 	t.Setenv("GITHUB_RUN_ID", "")
 	if _, err := newFetcher(root); err == nil {
 		t.Error("newFetcher outside a GitHub Actions job did not refuse")

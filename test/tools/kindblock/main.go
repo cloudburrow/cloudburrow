@@ -566,6 +566,11 @@ type fetcher struct {
 	root  string // <dir>/node-images: a directory a group
 	runID string
 	repo  string
+	// script is .github/scripts/fetch-artifact.sh ($KINDBLOCK_FETCH_SCRIPT),
+	// which downloads an artifact in parallel ranges; "" runs gh run
+	// download, one stream, which ran at 3 to 16 MB/s with 60 jobs at once
+	// (PR #2456's run 47197909045).
+	script string
 
 	mu   sync.Mutex
 	done map[string]chan struct{}
@@ -574,7 +579,7 @@ type fetcher struct {
 
 func newFetcher(root string) (*fetcher, error) {
 	f := &fetcher{root: root, runID: os.Getenv("GITHUB_RUN_ID"), repo: os.Getenv("GITHUB_REPOSITORY"),
-		done: map[string]chan struct{}{}, errs: map[string]error{}}
+		script: os.Getenv("KINDBLOCK_FETCH_SCRIPT"), done: map[string]chan struct{}{}, errs: map[string]error{}}
 	if f.runID == "" || f.repo == "" {
 		return nil, errors.New("-fetch-artifacts needs GITHUB_RUN_ID and GITHUB_REPOSITORY (a GitHub Actions job), and gh with GH_TOKEN")
 	}
@@ -613,9 +618,12 @@ func (f *fetcher) fetch(ctx context.Context, group string) error {
 	}
 	dir := filepath.Join(f.root, group)
 	cmd := exec.CommandContext(ctx, "gh", "run", "download", f.runID, "-R", f.repo, "-n", "node-images-"+group, "-D", dir)
+	if f.script != "" {
+		cmd = exec.CommandContext(ctx, f.script, dir, "node-images-"+group)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		err = fmt.Errorf("gh run download %s -n node-images-%s: %v: %s", f.runID, group, err, strings.TrimSpace(string(out)))
+		err = fmt.Errorf("%s (run %s, node-images-%s): %v: %s", cmd.Args[0], f.runID, group, err, strings.TrimSpace(string(out)))
 	}
 	f.mu.Lock()
 	f.errs[group] = err
