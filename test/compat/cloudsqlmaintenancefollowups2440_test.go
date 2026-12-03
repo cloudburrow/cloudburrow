@@ -231,8 +231,11 @@ func TestCloudSQLMySQLMaintenanceAndNotifications2441(t *testing.T) {
 		t.Error("no finished SELF_SERVICE_MAINTENANCE operation")
 	}
 
-	// The notification: opted in, a window, and the event.
-	setOld()
+	// The notification: a window, opted in, and the event. An event the
+	// first setOld got (no window then) is cancelled, so Cloud SQL
+	// schedules a new one in the window.
+	g.must("sql", "instances", "patch", name, "--project", project, "--maintenance-window-day=SUN", "--maintenance-window-hour=3", "--quiet")
+	sqlControl(t, h, "/cloudburrow/v1/projects/"+project+"/instances/"+name+":cancelMaintenance", `{}`, nil)
 	addr := name + "@example.com"
 	var pref struct {
 		Emails []string `json:"emails"`
@@ -244,7 +247,7 @@ func TestCloudSQLMySQLMaintenanceAndNotifications2441(t *testing.T) {
 	if !strings.Contains(strings.Join(pref.Emails, ","), addr) {
 		t.Fatalf("opted in: %v", pref.Emails)
 	}
-	g.must("sql", "instances", "patch", name, "--project", project, "--maintenance-window-day=SUN", "--maintenance-window-hour=3", "--quiet")
+	setOld()
 	var sm *sqladmin.SqlScheduledMaintenance
 	for i := 0; i < 30 && sm == nil; i++ {
 		if in, err = svc.Instances.Get(project, name).Do(); err != nil {
@@ -287,5 +290,93 @@ func TestCloudSQLMySQLMaintenanceAndNotifications2441(t *testing.T) {
 	}
 	if !hasOp("MAINTENANCE") {
 		t.Error("no finished MAINTENANCE operation")
+	}
+}
+
+// TestCloudSQLMaintenanceNotification2441 (#2441), in the sql shard: a
+// POSTGRES_17 instance on its older release POSTGRES_17_10.R20260707.00_00,
+// a user opted in to maintenance notifications (the control endpoint),
+// and a maintenance window set by `gcloud sql instances patch
+// --maintenance-window-day/-hour`: Cloud SQL schedules the event, and the
+// email "Upcoming maintenance for your Cloud SQL instance <name>" arrives
+// in the local mail sink (the console's Mail page) naming its start and
+// the version it applies; `gcloud sql reschedule-maintenance`
+// NEXT_AVAILABLE_WINDOW sends a new one. Opted out, a reschedule sends
+// none.
+// covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.delete, sql.projects.instances.rescheduleMaintenance, sql.operations.get
+func TestCloudSQLMaintenanceNotification2441(t *testing.T) {
+	h := New(t)
+	if os.Getenv(EnvCloudSQL) == "" {
+		t.Skip("needs --services cloudsql")
+	}
+	console := consoleAddr(t, h)
+	const old, cur = "POSTGRES_17_10.R20260707.00_00", "POSTGRES_17_11.R20260921.00_00"
+	svc := sqlAdminService(t, h)
+	project := h.Project()
+	name := fmt.Sprintf("mnt-%d", time.Now().UnixNano()%1e6)
+	op, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: name, DatabaseVersion: "POSTGRES_17", RootPassword: "Root-pass1",
+		Settings: &sqladmin.Settings{Tier: "db-custom-1-3840"}}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if d, err := svc.Instances.Delete(project, name).Do(); err == nil {
+			waitSQLOpDone(t, svc, project, d)
+		}
+	})
+	if op = waitSQLOpDone(t, svc, project, op); op.Error != nil {
+		t.Fatalf("create %s: %+v", name, op.Error.Errors[0])
+	}
+	// The window and the opt-in first ("Before you can receive
+	// notifications, you must also select a maintenance window"), then the
+	// older release, so the event Cloud SQL schedules is mailed.
+	g := newGcloudSession(t, h)
+	g.must("sql", "instances", "patch", name, "--project", project, "--maintenance-window-day=SUN", "--maintenance-window-hour=3", "--quiet")
+	addr := name + "@example.com"
+	pref := "/cloudburrow/v1/projects/" + project + "/maintenanceNotifications"
+	var got struct {
+		Emails []string `json:"emails"`
+	}
+	sqlControl(t, h, pref, `{"email":"`+addr+`","enabled":true}`, &got)
+	t.Cleanup(func() { sqlControl(t, h, pref, `{"email":"`+addr+`","enabled":false}`, nil) })
+	if !strings.Contains(strings.Join(got.Emails, ","), addr) {
+		t.Fatalf("opted in: %v", got.Emails)
+	}
+	sqlControl(t, h, "/cloudburrow/v1/projects/"+project+"/instances/"+name+":setMaintenanceVersion", `{"maintenanceVersion":"`+old+`"}`, nil)
+	var sm *sqladmin.SqlScheduledMaintenance
+	for i := 0; i < 30 && sm == nil; i++ {
+		in, err := svc.Instances.Get(project, name).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sm = in.ScheduledMaintenance; sm == nil {
+			time.Sleep(time.Second)
+		}
+	}
+	if sm == nil {
+		t.Fatal("no maintenance event was scheduled for the newer release")
+	}
+	subject := "Upcoming maintenance for your Cloud SQL instance " + name
+	start, _ := time.Parse(time.RFC3339Nano, sm.StartTime)
+	m := waitMailWith(t, console, addr, subject, start.UTC().Format(time.RFC3339), time.Minute)
+	if m.Subject != subject || !strings.Contains(m.Text, cur) || !strings.Contains(m.Text, project) || m.Source != "cloudsql" ||
+		!strings.Contains(m.From, "cloudsql-noreply@") {
+		t.Errorf("the notification: %+v", m)
+	}
+	g.must("sql", "reschedule-maintenance", name, "--project", project, "--reschedule-type=NEXT_AVAILABLE_WINDOW", "--quiet")
+	moved := start.AddDate(0, 0, 7).UTC().Format(time.RFC3339)
+	if m := waitMailWith(t, console, addr, subject, moved, time.Minute); !strings.Contains(m.Text, "rescheduled") {
+		t.Errorf("the rescheduled notification: %q", m.Text)
+	}
+	// Opted out: the next reschedule is not mailed.
+	sqlControl(t, h, pref, `{"email":"`+addr+`","enabled":false}`, &got)
+	g.must("sql", "reschedule-maintenance", name, "--project", project, "--reschedule-type=NEXT_AVAILABLE_WINDOW", "--quiet")
+	time.Sleep(3 * time.Second)
+	code, body := consoleDo(t, console, http.MethodGet, "/api/mail", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/mail = %d", code)
+	}
+	if n := strings.Count(body, subject); n != 2 {
+		t.Errorf("%d notifications for %s in the sink after opting out, want the 2 sent before", n, name)
 	}
 }

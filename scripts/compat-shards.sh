@@ -657,9 +657,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # shards' longest part is one item that no count splits (gkeupgrade
 # 600 s, emulators 493 s, localaispeech 513 s, remotehosts 700 s), as in
 # Landing 180; the rest plan at most 478 s a part.
-# #2440/#2441 (2026-12-03): their two sql compat tests (60 s and 120 s
-# by their estimates) took sql's 19 parts to 486 s of tests; 20 plan at
-# most 462 s each (compat_part_items over compat-durations.tsv).
+# #2440/#2441 (2026-12-03): their three sql compat tests (84, 120 and
+# 54 s by their rows) took sql's 19 parts past 486 s of tests; 20 plan at
+# most 466 s each (compat_part_items over compat-durations.tsv).
 COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:20 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
