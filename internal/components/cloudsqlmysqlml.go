@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"strconv"
 	"strings"
 )
 
@@ -59,7 +60,9 @@ COPY cloudsql_ml.c cloudsql_vector.c /tmp/
 RUN set -eux; \
     microdnf install -y --nodocs gcc; \
     gcc -O2 -Wall -fPIC -shared -o /tmp/cloudsql_ml.so /tmp/cloudsql_ml.c; \
-    gcc -O2 -Wall -fPIC -shared -o /tmp/cloudsql_vector.so /tmp/cloudsql_vector.c -lm
+    v=$(mysqld --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1); \
+    id=$(echo "$v" | awk -F. '{print $1*10000+$2*100+$3}'); \
+    gcc -O2 -Wall -fPIC -shared -DVEC_MYSQL_VERSION_ID="$id" -o /tmp/cloudsql_vector.so /tmp/cloudsql_vector.c -lm -lpthread
 FROM ${BASE}
 COPY --from=build /tmp/cloudsql_ml.so /tmp/cloudsql_vector.so /usr/lib64/mysql/plugin/
 COPY init.sql ` + CloudSQLMySQLMLInitFile + `
@@ -145,16 +148,18 @@ func WithCloudSQLMySQLML(b Backend, image, gateway, server, project, region stri
 // WithCloudSQLMySQLVector runs b from image, a build of
 // CloudSQLMySQLMLBuild's, with cloudsql_vector on or off (#2453): the
 // entrypoint makes the vector functions at each start when it is on, and
-// drops them when it is off.
-func WithCloudSQLMySQLVector(b Backend, image string, on bool) Backend {
+// drops them when it is off. maxMem is cloudsql_vector_max_mem_size,
+// innodb_vector_indexes_memory's TOTAL_MEMORY (#2463).
+func WithCloudSQLMySQLVector(b Backend, image string, on bool, maxMem int64) Backend {
 	b.Image, b.PullPolicy = image, "Never"
-	env := make(map[string]string, len(b.Env)+1)
+	env := make(map[string]string, len(b.Env)+2)
 	for k, v := range b.Env {
 		env[k] = v
 	}
 	env["CLOUDSQL_VECTOR"] = "off"
 	if on {
 		env["CLOUDSQL_VECTOR"] = "on"
+		env["CLOUDSQL_VECTOR_MAX_MEM_SIZE"] = strconv.FormatInt(maxMem, 10)
 	}
 	b.Env = env
 	return b

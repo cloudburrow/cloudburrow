@@ -106,7 +106,18 @@ func codeMask(q string) []bool {
 // vector column per table"), a generated or partitioned vector column,
 // or a vector index of an unsupported type (#2460).
 func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
-	if !strings.Contains(strings.ToUpper(q), "VECTOR") {
+	upper := strings.ToUpper(q)
+	if strings.Contains(upper, "APPROX_DISTANCE") {
+		if out, ok := rewriteApproxDistance(q, codeMask(q)); ok {
+			// #2463: approx_distance's search decision; the statement
+			// has no vector DDL to rewrite, but may name the views.
+			if out2, ok := rewriteVectorViews(out, codeMask(out)); ok {
+				out = out2
+			}
+			return out, true, nil
+		}
+	}
+	if !strings.Contains(upper, "VECTOR") {
 		return q, false, nil
 	}
 	code := codeMask(q)

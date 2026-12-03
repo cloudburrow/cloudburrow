@@ -396,3 +396,194 @@ double approx_distance(UDF_INIT *i, UDF_ARGS *a, unsigned char *is_null, unsigne
 	double d = distance("approx_distance", a, m, is_null, error);
 	return m == M_DOT ? -d : d;
 }
+
+/*
+ * #2463: the vector indexes' counters, kept in mysqld's memory so that
+ * they start at 0 at each server start, as Cloud SQL's do ("Number of ANN
+ * queries on this index since server start",
+ * docs.cloud.google.com/sql/docs/mysql/information-schema, read
+ * 2026-12-03):
+ *
+ *   cloudsql_vector_counter(kind, key, delta) adds delta to the counter
+ *   kind ('q' ANN queries, 'm' mutations, 'f' KNN fallbacks; 'r' resets
+ *   key's) of key (db.table) and returns it.
+ *
+ * The KNN fallbacks are also the status variable
+ * Cloudsql_vector_knn_fallback ("SHOW global status LIKE
+ * '%cloudsql_vector_knn_fallback%'"), which the library serves as a
+ * daemon plugin (mysqld --plugin-load-add=cloudsql_vector.so). The
+ * plugin's structures are declared here from the reference manual's
+ * "Plugin Data Structures" and "Server Plugin Status and System
+ * Variables" (MySQL 8.0/8.4), as the loadable function's are above.
+ */
+#include <pthread.h>
+
+#define VEC_KEYS 4096
+#define VEC_KEYLEN 130
+
+struct vec_counter {
+	char key[VEC_KEYLEN];
+	long long queries, mutations;
+};
+
+static pthread_mutex_t vec_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct vec_counter vec_counters[VEC_KEYS];
+static long long vec_knn_fallback;
+
+static long long vec_count(char kind, const char *key, unsigned long n, long long delta) {
+	long long v = 0;
+	pthread_mutex_lock(&vec_mu);
+	if (kind == 'f') {
+		vec_knn_fallback += delta;
+		v = vec_knn_fallback;
+		pthread_mutex_unlock(&vec_mu);
+		return v;
+	}
+	if (n >= VEC_KEYLEN)
+		n = VEC_KEYLEN - 1;
+	struct vec_counter *c = NULL, *empty = NULL;
+	for (int i = 0; i < VEC_KEYS; i++) {
+		if (vec_counters[i].key[0] == 0) {
+			if (!empty)
+				empty = &vec_counters[i];
+			continue;
+		}
+		if (strlen(vec_counters[i].key) == n && memcmp(vec_counters[i].key, key, n) == 0) {
+			c = &vec_counters[i];
+			break;
+		}
+	}
+	if (!c && delta != 0 && kind != 'r' && empty) {
+		c = empty;
+		memcpy(c->key, key, n);
+		c->key[n] = 0;
+	}
+	if (c) {
+		switch (kind) {
+		case 'q':
+			v = c->queries += delta;
+			break;
+		case 'm':
+			v = c->mutations += delta;
+			break;
+		case 'r':
+			c->key[0] = 0;
+			c->queries = c->mutations = 0;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&vec_mu);
+	return v;
+}
+
+bool cloudsql_vector_counter_init(UDF_INIT *initid, UDF_ARGS *args, char *message) {
+	if (args->arg_count != 3) {
+		snprintf(message, VEC_ERRMSG, "cloudsql_vector_counter takes 3 arguments");
+		return true;
+	}
+	args->arg_type[0] = STRING_RESULT;
+	args->arg_type[1] = STRING_RESULT;
+	args->arg_type[2] = INT_RESULT;
+	initid->maybe_null = false;
+	initid->const_item = false;
+	return false;
+}
+
+long long cloudsql_vector_counter(UDF_INIT *initid, UDF_ARGS *args, unsigned char *is_null, unsigned char *error) {
+	(void)initid;
+	(void)is_null;
+	(void)error;
+	if (!args->args[0] || args->lengths[0] < 1 || !args->args[1])
+		return 0;
+	long long delta = args->args[2] ? *(long long *)args->args[2] : 0;
+	return vec_count(args->args[0][0], args->args[1], args->lengths[1], delta);
+}
+
+/* cloudsql_vector_note(decision) counts mysql.cloudsql_vector_search's
+ * decision once per statement execution, at its first row ('q' and the
+ * index's db.table for an ANN search, 'f' and the reason for a KNN
+ * fallback), and returns 0; the connector calls it in the statement. */
+bool cloudsql_vector_note_init(UDF_INIT *initid, UDF_ARGS *args, char *message) {
+	if (args->arg_count != 1) {
+		snprintf(message, VEC_ERRMSG, "cloudsql_vector_note takes 1 argument");
+		return true;
+	}
+	args->arg_type[0] = STRING_RESULT;
+	initid->ptr = calloc(1, 1);
+	if (!initid->ptr) {
+		snprintf(message, VEC_ERRMSG, "cloudsql_vector_note: out of memory");
+		return true;
+	}
+	initid->maybe_null = false;
+	initid->const_item = false;
+	return false;
+}
+
+void cloudsql_vector_note_deinit(UDF_INIT *initid) { free(initid->ptr); }
+
+long long cloudsql_vector_note(UDF_INIT *initid, UDF_ARGS *args, unsigned char *is_null, unsigned char *error) {
+	(void)is_null;
+	(void)error;
+	if (initid->ptr[0] || !args->args[0] || args->lengths[0] < 1)
+		return 0;
+	initid->ptr[0] = 1;
+	if (args->args[0][0] == 'q')
+		vec_count('q', args->args[0] + 1, args->lengths[0] - 1, 1);
+	else if (args->args[0][0] == 'f')
+		vec_count('f', "", 0, 1);
+	return 0;
+}
+
+/* The daemon plugin: MYSQL_DAEMON_PLUGIN, whose descriptor and status
+ * variables are as the manual gives them. */
+enum vec_show_type { VEC_SHOW_UNDEF, VEC_SHOW_BOOL, VEC_SHOW_INT, VEC_SHOW_LONG, VEC_SHOW_LONGLONG };
+enum vec_show_scope { VEC_SHOW_SCOPE_UNDEF, VEC_SHOW_SCOPE_GLOBAL };
+
+struct vec_show_var {
+	const char *name;
+	char *value;
+	enum vec_show_type type;
+	enum vec_show_scope scope;
+};
+
+struct vec_daemon {
+	int interface_version;
+};
+
+struct vec_plugin {
+	int type;
+	void *info;
+	const char *name;
+	const char *author;
+	const char *descr;
+	int license;
+	int (*init)(void *);
+	int (*check_uninstall)(void *);
+	int (*deinit)(void *);
+	unsigned int version;
+	struct vec_show_var *status_vars;
+	void **system_vars;
+	void *reserved1;
+	unsigned long flags;
+};
+
+/* MYSQL_DAEMON_INTERFACE_VERSION is the server's MYSQL_VERSION_ID << 8,
+ * which mysqld requires exactly: the image's build passes it. */
+#ifndef VEC_MYSQL_VERSION_ID
+#define VEC_MYSQL_VERSION_ID 0
+#endif
+static struct vec_daemon vec_daemon_info = {VEC_MYSQL_VERSION_ID << 8};
+static struct vec_show_var vec_status[] = {
+    {"Cloudsql_vector_knn_fallback", (char *)&vec_knn_fallback, VEC_SHOW_LONGLONG, VEC_SHOW_SCOPE_GLOBAL},
+    {0, 0, VEC_SHOW_UNDEF, VEC_SHOW_SCOPE_UNDEF},
+};
+
+/* MYSQL_PLUGIN_INTERFACE_VERSION of 8.0 and 8.4; MYSQL_DAEMON_PLUGIN;
+ * PLUGIN_LICENSE_PROPRIETARY (0) is "not GPL", Apache-2.0 here. */
+int _mysql_plugin_interface_version_ = 0x010B;
+int _mysql_sizeof_struct_st_plugin_ = sizeof(struct vec_plugin);
+struct vec_plugin _mysql_plugin_declarations_[] = {
+    {3, &vec_daemon_info, "cloudsql_vector", "CloudBurrow", "Cloud SQL for MySQL's vector search counters", 0, NULL, NULL, NULL,
+     0x0100, vec_status, NULL, NULL, 0},
+    {0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, 0, NULL, NULL, NULL, 0},
+};
