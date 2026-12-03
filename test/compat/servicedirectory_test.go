@@ -29,8 +29,10 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
-// Service Directory (#2357) is served on the Compute Engine port: gRPC
-// beside the other networking APIs and JSON under /servicedirectory/.
+// Service Directory (#2357) is served on its own port since round 4
+// (servicedirectory4_test.go) and on the Compute Engine port: gRPC beside
+// the other networking APIs and JSON under /servicedirectory/, which these
+// clients use.
 
 // sdClients are the official v1 Registration and Lookup clients over gRPC
 // and over REST, by transport.
@@ -443,8 +445,13 @@ func TestGcloudServiceDirectory(t *testing.T) {
 	}
 	gdir := t.TempDir()
 	name := gcloudSetup(t, cli, gdir)
-	if conf, _ := os.ReadFile(filepath.Join(gdir, "configurations", "config_"+name)); !strings.Contains(string(conf), "servicedirectory = http://") {
+	conf, _ := os.ReadFile(filepath.Join(gdir, "configurations", "config_"+name))
+	if !strings.Contains(string(conf), "servicedirectory = http://") {
 		t.Fatalf("the configuration has no servicedirectory override:\n%s", conf)
+	}
+	// Since round 4, Service Directory's own port, as Google's host.
+	if own := strings.TrimSpace(os.Getenv(EnvServiceDirectory)); own != "" && !strings.Contains(string(conf), "servicedirectory = http://"+own+"/\n") {
+		t.Fatalf("the servicedirectory override is not Service Directory's own port %s:\n%s", own, conf)
 	}
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)

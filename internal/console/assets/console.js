@@ -33026,6 +33026,10 @@ function apisNeedProject(view, title) {
 }
 
 const apisNumber = (n) => Number(n || 0).toLocaleString("en-US");
+// quotaNumber is a quota's value: -1, Cloud Quotas' unlimited (Service
+// Directory's quotas with no preference, #2357 round 4), reads Unlimited,
+// as Google's console shows it.
+const quotaNumber = (n) => Number(n) < 0 ? "Unlimited" : apisNumber(n);
 const apisErrors = (t) => !t.measured ? "Not counted" : t.requests ? `${((t.errors / t.requests) * 100).toFixed(1)}%` : "0%";
 const apisLatency = (v, t) => !t.measured ? "Not counted" : v === null || v === undefined ? "—" : `${v.toFixed(1)} ms`;
 
@@ -33247,7 +33251,7 @@ function quotasBlock(service, redraw) {
         service ? null : el("td", { class: "mono", text: r.service }),
         el("td", {}, el("span", { text: r.name }), el("br"), el("span", { class: "form-help mono", text: r.metric })),
         el("td", { text: dims(r.dimensions) }),
-        el("td", { text: apisNumber(r.value) + (r.value !== r.default ? ` (default ${apisNumber(r.default)})` : "") }),
+        el("td", { text: quotaNumber(r.value) + (r.value !== r.default ? ` (default ${quotaNumber(r.default)})` : "") }),
         el("td", { text: r.adjustable ? "Yes" : "No" }),
         el("td", { text: r.enforced ? "Yes" : "No" }),
         el("td", {}, r.adjustable ? el("button", { type: "button", class: "secondary", text: "Edit quota",
@@ -33280,10 +33284,10 @@ function quotaEdit(r, after) {
   const region = (r.dimensions || {}).region || "";
   mrForm({
     id: "quota-edit", title: "Edit quotas", label: "Submit request",
-    note: `${r.name} (${r.service})${region ? `, region ${region}` : ""}: current value ${r.value}. A local instance grants the new value at once; ` +
+    note: `${r.name} (${r.service})${region ? `, region ${region}` : ""}: current value ${quotaNumber(r.value)}. A local instance grants the new value at once; ` +
       "a decrease below current usage, or by more than 10%, is refused as Google's safety checks refuse it.",
     fields: [
-      { name: "value", label: "New value", type: "text", required: true, default: String(r.value) },
+      { name: "value", label: "New value", type: "text", required: true, default: r.value < 0 ? "" : String(r.value) },
       ...(r.dimensionKeys && r.dimensionKeys.includes("region") && !region ? [{ name: "region", label: "Region (empty for every region)", type: "text" }] : []),
       { name: "justification", label: "Request description", type: "textarea" },
     ],

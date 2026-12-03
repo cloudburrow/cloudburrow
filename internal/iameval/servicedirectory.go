@@ -20,7 +20,7 @@ import (
 // Locations call is Network Security's). Google's wording of a
 // denial is UNVERIFIED: its newer APIs' "Permission 'P' denied on resource
 // 'R' (or it may not exist).", with ErrorInfo IAM_PERMISSION_DENIED (docs
-// re-read 2026-12-01: https://docs.cloud.google.com/service-directory/docs/access-control).
+// re-read 2026-12-02: https://docs.cloud.google.com/service-directory/docs/access-control).
 var ServiceDirectory = &Service{
 	Name:              "servicedirectory.googleapis.com",
 	PolicyCollections: []string{"namespaces", "services"},

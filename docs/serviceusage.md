@@ -169,7 +169,7 @@ granted at once, as no capacity review is needed locally, and is refused by Goog
 checks (a decrease below usage, or by more than 10%). The preferences are kept per project in the
 project registry's store. A quota marked enforced is read through internal/quotalimit by the API
 that enforces it, so a granted preference changes what that API allows: IAM's service accounts per
-project (default 100) and Certificate Authority Service's CAs per project and region (default 1000).
+project (default 100) and Certificate Authority Service's CAs per project and region (default 1000). Service Directory's five quotas (#2357 round 4) have no default, as Google publishes none (value -1, shown as Unlimited): each is enforced once a preference grants a value.
 Workflows' 10000 workflows per project is a system limit: listed, enforced, not adjustable. The
 per-minute request quotas the instance enforces (internal/ratequota, #2063) are quotas of their
 services too (#2090): each metric's quota ID is its limit's name, its value the configured one

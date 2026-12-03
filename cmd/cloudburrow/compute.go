@@ -97,6 +97,11 @@ type computeService struct {
 	// sdAuthorize checks a forwarding rule's Service Directory
 	// permissions (#2357 round 3); nil when IAM is not enforced.
 	sdAuthorize compute.SDAuthorizer
+	// sdLn, sdSrv and sdGRPC are Service Directory's own port (#2357
+	// round 4, startServiceDirectoryPort).
+	sdLn   net.Listener
+	sdSrv  *http.Server
+	sdGRPC *grpc.Server
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -526,6 +531,11 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		s.tunnel.ServeHTTP(w, r)
 	})), ReadHeaderTimeout: 10 * time.Second, Protocols: &protos}
+	// Service Directory's own port (#2357 round 4).
+	if err := s.startServiceDirectoryPort(sd); err != nil {
+		_ = ln.Close()
+		return err
+	}
 	go func() { _ = s.srv.Serve(ln) }()
 	return nil
 }
@@ -544,6 +554,7 @@ func (s *computeService) Stop(ctx context.Context) error {
 		s.vms.stopAll()
 	}
 	s.cloudDNS.stop(ctx)
+	s.stopServiceDirectoryPort(ctx)
 	if s.cancel != nil {
 		s.cancel()
 	}

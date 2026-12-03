@@ -451,6 +451,13 @@ type Endpoints struct {
 	// itself, dns.googleapis.com, is on the Compute Engine port, beside
 	// the other networking APIs. Bound only with Compute Engine served.
 	CloudDNS int `json:"cloudDNS"`
+	// ServiceDirectory is the host port of Service Directory
+	// (servicedirectory.googleapis.com, #2357 round 4): gRPC and JSON on
+	// one port, v1 and v1beta1, as Google serves it at a host of its own.
+	// Served with Compute Engine, whose port also answers it (JSON under
+	// /servicedirectory/, gRPC by its servicedirectory.googleapis.com
+	// authority).
+	ServiceDirectory int `json:"serviceDirectory"`
 	// Dataform is the host port of Dataform (dataform.googleapis.com,
 	// #2105): gRPC and JSON on one port.
 	Dataform int `json:"dataform"`
@@ -583,6 +590,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"workflows", &e.Workflows},
 		{"parametermanager", &e.ParameterManager},
 		{"clouddns", &e.CloudDNS},
+		{"servicedirectory", &e.ServiceDirectory},
 		{"dataform", &e.Dataform},
 		{"dataproc", &e.Dataproc},
 		{"apphub", &e.AppHub},
@@ -1278,6 +1286,10 @@ func Default() Config {
 			// instance at base+100 would be. Pods still reach the
 			// brokers' names at 9192.
 			ManagedKafkaMTLS: 9093,
+			// Service Directory (#2357 round 4): 9078 is Managed Kafka's
+			// (#2358), and 9079 is free on main and every open branch
+			// (2026-12-02).
+			ServiceDirectory: 9079,
 			// The Spark procedure runner (#2104): the next free port after
 			// App Hub's 9048.
 			Spark: 9049,
