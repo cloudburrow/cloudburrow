@@ -226,6 +226,74 @@ zone does. An endpoint added through the API is answered at once.
 Deleting the namespace leaves the zone. Its names then answer NXDOMAIN, and its
 `serviceDirectoryConfig.namespace.deletionTime` says when the namespace went.
 
+## Service Directory for GKE
+
+Service Directory for GKE (Preview at Google) registers a fleet's clusters' Kubernetes Services in
+Service Directory (#2357 round 5). It works as "Service Directory for GKE overview" and "Configure
+Service Directory for GKE" describe it (read 2026-12-02:
+<https://docs.cloud.google.com/service-directory/docs/sd-gke-overview>,
+<https://docs.cloud.google.com/service-directory/docs/configuring-sd-for-gke>).
+
+To set it up:
+
+1. Register the cluster to a fleet. Create it with `fleet.project` (`--fleet-project`, or the
+   console's **Register to the fleet of this project**), or update it with `desiredFleet`. See
+   [gkehub.md](gkehub.md).
+2. Enable the fleet's `servicedirectory` feature. Use `gcloud alpha container fleet
+   service-directory enable`, Terraform's `google_gke_hub_feature` named `servicedirectory` at
+   `global`, or `features.create` in the GKE Hub API.
+3. In each Kubernetes namespace, apply a `networking.gke.io/v1alpha1`
+   `ServiceDirectoryRegistrationPolicy` named `default`. Each entry in its `spec.resources` has:
+   - `kind: Service`;
+   - a label `selector` (an empty one selects nothing);
+   - `annotationsToSync`, the annotation keys copied to the endpoints.
+
+The feature installs the policy's CustomResourceDefinition in every member cluster. While the
+feature exists, the cluster is read every five seconds, and the selected Services are registered
+as follows:
+
+- The namespace is in the fleet project and the cluster's region, named after the Kubernetes
+  namespace. The service is named after the Kubernetes Service.
+- A ClusterIP Service gets one endpoint, at its cluster IP and service port.
+- A NodePort Service gets one endpoint for each node running a ready pod of it, at the node's
+  internal address and the node port.
+- A LoadBalancer Service gets one endpoint, at its load balancer ingress address and service port.
+- Each endpoint is named `CLUSTER-NNNNN` and has the cluster's network, in Service Directory's
+  `projects/NUMBER/locations/global/networks/NAME` form.
+- Clusters of one fleet that register the same Service each add their own endpoints to one
+  shared service.
+
+What the integration registers is read-only:
+
+- The API cannot change or delete those services and endpoints, nor add endpoints to them
+  (`FAILED_PRECONDITION`), as Google says the entities "can't be modified through the API".
+- The console draws their actions disabled.
+- A namespace holding them cannot be deleted.
+
+A Service that is unlabelled, or whose policy goes, is withdrawn. So are a cluster's Services
+when it leaves the fleet or is deleted, and every Service when the feature is disabled. A
+service made through the API under the same name is never taken over: it is reported in the
+member's state. The namespace stays.
+
+A Service Directory zone on the namespace answers pods and VMs with the Services' addresses
+([DNS](#dns)). Each member's outcome is its state in the feature (`OK`, `WARNING` naming what was
+left out, or `ERROR`).
+
+Driven by:
+
+- `TestGKEServicesRegisteredInServiceDirectory2357` (compat, gke shard);
+- `TestGcloudFleetServiceDirectory2357`;
+- `TestTerraformFleetServiceDirectoryFeature2357`;
+- `TestGKEServedClusterThroughTheBrowser` (the console's fleet registration).
+
+UNVERIFIED (re-read 2026-12-02: the two pages above give one example of each and say no more):
+
+- a headless Service's endpoints (here each ready pod's address and port);
+- a Service with several ports (here one endpoint per port);
+- the endpoint ID's number (here five digits from a hash of the address and port);
+- an ExternalName Service (not registered here);
+- whether the namespace goes with its last service (it stays here).
+
 ## Not served
 
 These are listed in [gaps.md](gaps.md#service-directory):
@@ -240,3 +308,7 @@ These are listed in [gaps.md](gaps.md#service-directory):
 - Service connectivity automation's endpoints register nothing, and a Cloud SQL instance's
   service attachment has no domain name, so its endpoints get no producer-domain zone. Google's
   pages document neither.
+- Service Directory for GKE is served for this instance's own clusters only. The GKE Hub API serves
+  memberships (made through `Cluster.fleet`) and the `servicedirectory` feature, and answers 501
+  for its other features, scopes, fleets and IAM methods ([gkehub.md](gkehub.md)). A policy's
+  `status` is not written.

@@ -208,6 +208,11 @@ var gcloudVerified = []gcloudEndpoint{
 	// TestGcloudContainerClusters drives clusters create, list, describe,
 	// get-credentials and delete.
 	{config.ServiceGKE, "container", "/", false, false},
+	// The GKE Hub (fleet) API (#2357), on the Kubernetes Engine port under
+	// /gkehub/: gcloud container fleet appends v1/, v1beta/ or v1alpha/.
+	// TestGcloudFleetServiceDirectory drives memberships and the
+	// service-directory feature.
+	{config.ServiceGKE, "gkehub", "/gkehub/", false, false},
 	// Cloud Monitoring (#1964): gcloud monitoring appends v3/ (policies,
 	// channels, uptime, snoozes) and v1/ (dashboards) to the one JSON port.
 	// TestGcloudMonitoring drives dashboards, channels and policies.

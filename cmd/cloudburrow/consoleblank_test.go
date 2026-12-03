@@ -101,6 +101,7 @@ var emulatorOnly = map[string]string{
 	"vertex-datasets":                    "datasets are read from the local AI endpoint over gRPC, which this test does not start (TestVertexAIDatasetsThroughThePages drives the page)",
 	"vertex-nas-jobs":                    "NAS jobs are read from the local AI endpoint over gRPC, which this test does not start (TestVertexAITrainingNASThroughThePages drives the page)",
 	"vertex-hyperparameter-tuning-jobs":  "hyperparameter tuning jobs are read from the local AI endpoint over gRPC, which this test does not start (TestVertexAITrainingHyperparameterTuningThroughThePages drives the page)",
+	"gkefeatures":                        "the GKE Hub API is served with the Kubernetes Engine API, which this test does not start (TestConsoleGKEFeatureManager2357 opens its pages and checks no property is blank)",
 }
 
 // TestNoDetailShowsABlankProperty enforces console parity §4.4: "Only fields

@@ -50,6 +50,15 @@
 # round-1 page is); TestServiceDirectoryOwnPort2357 and
 # TestServiceDirectoryQuotas2357 are under 2 s, and TestGcloudServiceDirectory
 # (16 s) and TestTerraformServiceDirectory (53 s) keep their rows.
+# Service Directory round 5 (#2357), on a Mac beside two other instances:
+# TestGKEServicesRegisteredInServiceDirectory2357 61 s and 53 s (given 140,
+# as TestGKEPodsResolveCloudDNSPrivateZones2350's cluster and probe are),
+# TestGcloudFleetServiceDirectory2357 10 s (given 40, for gcloud's start in
+# the tools container on CI), TestTerraformFleetServiceDirectoryFeature2357
+# 30 s (given TestTerraformDNS's 220 for its provider's start),
+# TestGKEServedFeatureManagerThroughTheBrowser2357 5 s (given 12);
+# TestGKEServedClusterThroughTheBrowser, which now registers its cluster to
+# the fleet, keeps its row.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -663,6 +672,7 @@ gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
 gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
+gke	c	TestGKEServicesRegisteredInServiceDirectory2357	140
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -1207,6 +1217,7 @@ served	b	TestFilestoreMultishareThroughThePage	29
 served	b	TestFilestoreThroughThePage	21
 served	b	TestGKEServedBlueGreenThroughTheBrowser	110
 served	b	TestGKEServedClusterThroughTheBrowser	122
+served	b	TestGKEServedFeatureManagerThroughTheBrowser2357	12
 served	b	TestGKEServedRollbackThroughTheBrowser	136
 served	b	TestGKEServedSettingsThroughTheBrowser	118
 served	b	TestGKEServedUpgradeThroughTheBrowser	357
@@ -1261,6 +1272,7 @@ served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
+served	c	TestGcloudFleetServiceDirectory2357	40
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudForwardingRuleServiceDirectory2357	40
 served	c	TestGcloudFilestore	41
@@ -1358,6 +1370,7 @@ served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
+served	c	TestTerraformFleetServiceDirectoryFeature2357	220
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformForwardingRuleServiceDirectory2357	220
 served	c	TestTerraformFilestore	95
