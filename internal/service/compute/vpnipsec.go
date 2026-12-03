@@ -330,7 +330,9 @@ func (s *Server) ipsecEndpointConfigLocked(sp BGPSpeaker, peerPods []string) (st
 		// endpoint on the segment.
 		fmt.Fprintf(&b, "localaddr %s/32\n", tc.LocalID)
 		if hops[overIC] != "" {
-			fmt.Fprintf(&b, "routevia %s/32 %s %s\n", peerAddr, hops[overIC], tc.LocalID)
+			// A bare address: the agent keeps a vpc0 route whose "ip
+			// route show" form starts its routevia line.
+			fmt.Fprintf(&b, "routevia %s %s %s\n", peerAddr, hops[overIC], tc.LocalID)
 		}
 	case gwIPs != nil:
 		var lines string

@@ -338,7 +338,7 @@ func (s *Server) encryptedLinkRoutesLocked(sp BGPSpeaker, hops map[string]string
 		}
 		done[ip] = true
 		ips = append(ips, ip)
-		fmt.Fprintf(&b, "routevia %s/32 %s\n", ip, hops[k])
+		fmt.Fprintf(&b, "routevia %s %s\n", ip, hops[k]) // bare: see ipsecEndpointConfigLocked
 	}
 	for _, ip := range s.attachmentGatewayIPsLocked(sp.Tunnel) {
 		if !done[ip] {

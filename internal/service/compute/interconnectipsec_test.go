@@ -154,12 +154,12 @@ func TestHAVPNOverInterconnect(t *testing.T) {
 	conf := f.endpoint(tRel, "10.244.1.40")
 	c := ipsecConfOf(t, conf)
 	if c.Remote != "192.168.250.1" || c.LocalID != "192.168.1.0" || c.MTU != vpnOverInterconnectMTU ||
-		!strings.Contains(conf, "localaddr 192.168.1.0/32\n") || !strings.Contains(conf, "routevia 192.168.250.1/32 "+hops[a0Rel]+" 192.168.1.0\n") ||
+		!strings.Contains(conf, "localaddr 192.168.1.0/32\n") || !strings.Contains(conf, "routevia 192.168.250.1 "+hops[a0Rel]+" 192.168.1.0\n") ||
 		strings.Contains(conf, "ipsecpeer") {
 		t.Fatalf("the tunnel's endpoint over the attachment:\n%s", conf)
 	}
 	aconf := f.endpoint(a0Rel, "10.244.1.41")
-	if !strings.Contains(aconf, "routevia 192.168.1.0/32 "+hops[tRel]+"\n") ||
+	if !strings.Contains(aconf, "routevia 192.168.1.0 "+hops[tRel]+"\n") ||
 		!strings.Contains(aconf, `iifname "vpc0" oifname "vpn0" ip saddr { 192.168.1.0, 192.168.1.1 } accept`) {
 		t.Fatalf("the encrypted attachment's endpoint:\n%s", aconf)
 	}
