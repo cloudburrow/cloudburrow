@@ -34,9 +34,9 @@
 # #2386's are estimates (2026-12-02), about twice their times on an
 # M-series Mac: TestAlloyDBPoolerStatsConsole2386 (alloydbmetrics) 380
 # (191 s and 141 s) and TestAlloyDBPoolerStatsUsersThroughThePage2386 (sql)
-# 60 (23 s). Round 2 (2026-12-03) keeps both: on an M-series Mac the
+# 60 (23 s). Round 2 (2026-12-03): on an M-series Mac the
 # console test took 64 s and 13 s with psql's container, the browser test
-# not yet timed (Docker Desktop stopped); TestAlloyDBConnectionPoolingAndAddresses (now with 5432 and
+# 41 s (so 60 becomes 90); TestAlloyDBConnectionPoolingAndAddresses (now with 5432 and
 # 6432 on macOS too) 45 s, TestAlloyDBPasswordAuthentication 10 s.
 # TestAlloyDBPoolMetrics2261 goes from 360 to 440: with its 6432 part now
 # run on macOS too it took 283 s there, most of it waiting on the
@@ -1838,7 +1838,7 @@ sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
 sql	b	TestAlloyDBParityThroughThePage2251	86
 sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	81
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	120
-sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	60
+sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	90
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBStudioThroughThePage	26
 sql	b	TestAlloyDBThroughThePage	59
