@@ -3140,6 +3140,20 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # The block's logs beside the test logs, in the workspace: with a
+      # path under $RUNNER_TEMP in the list, upload-artifact rooted the
+      # artifact at their common ancestor, compat.log went to
+      # cloudburrow/cloudburrow/compat.log, and "every compat test ran in a
+      # shard" found no part's compat.log or part-items.tsv (PR #2456's run
+      # 47207823942: every part of every shard "did not run").
+      - name: Keep the block's logs with the test logs
+        if: always()
+        run: |
+          mkdir -p kindblock-logs
+          for f in "$RUNNER_TEMP"/kindblock/*.log "$RUNNER_TEMP"/kindblock/watch.out; do
+            [ ! -f "$f" ] || cp "$f" kindblock-logs/
+          done
+
       # The shard's test logs, for compat-coverage.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -3159,8 +3173,7 @@ jobs:
             walk.log
             prefetch.log
             kindblock-check.log
-            ${{ runner.temp }}/kindblock/*.log
-            ${{ runner.temp }}/kindblock/watch.out
+            kindblock-logs
           retention-days: 7
           if-no-files-found: ignore
 

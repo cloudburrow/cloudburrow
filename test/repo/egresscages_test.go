@@ -343,3 +343,27 @@ func TestCompatPartsFetchArtifactsInRanges(t *testing.T) {
 		t.Error("the compat parts do not check the time setup left after the downloads and before the suite")
 	}
 }
+
+// The compat parts' compat-log artifact keeps compat.log and
+// part-items.tsv at its root, where "every compat test ran in a shard"
+// reads them: one path under $RUNNER_TEMP in its list roots the artifact
+// at the paths' common ancestor instead (PR #2456's run 47207823942).
+func TestCompatLogArtifactKeepsItsLayout(t *testing.T) {
+	wf := readWorkflow(t, "ci.yml")
+	i := strings.Index(wf, "name: compat-log-${{ matrix.shard }}-${{ matrix.part }}")
+	if i < 0 {
+		t.Fatal("ci.yml uploads no compat-log-<shard>-<part> artifact")
+	}
+	block := wf[i:]
+	if j := strings.Index(block, "\n      - "); j > 0 {
+		block = block[:j]
+	}
+	if strings.Contains(block, "runner.temp") || strings.Contains(block, "RUNNER_TEMP") || strings.Contains(block, "\n            /") {
+		t.Errorf("the compat-log artifact lists a path outside the workspace:\n%s", block)
+	}
+	for _, want := range []string{"\n            part-items.tsv", "\n            compat.log", "\n            kindblock-logs"} {
+		if !strings.Contains(block, want) {
+			t.Errorf("the compat-log artifact lost %q:\n%s", strings.TrimSpace(want), block)
+		}
+	}
+}

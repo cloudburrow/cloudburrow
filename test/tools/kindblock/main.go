@@ -807,14 +807,14 @@ type node_ struct {
 	w          *watcher
 	name, kind string
 
-	addr     netip.Prefix // the node's address on the kind network
-	resolver string       // the node's resolver, Docker's, as its resolv.conf names it
-	hosts    []string     // the host's gateway: the resolver's address and host.docker.internal's
-	search   []string     // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
-	cluster  []string     // the cluster's pod and service ranges
+	addr     netip.Prefix      // the node's address on the kind network
+	resolver string            // the node's resolver, Docker's, as its resolv.conf names it
+	hosts    []string          // the host's gateway: the resolver's address and host.docker.internal's
+	search   []string          // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
+	cluster  []string          // the cluster's pod and service ranges
 	attached map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
-	gen      string       // this application's log file suffix
-	refused  int          // the filter table's refusals counted so far
+	gen      string            // this application's log file suffix
+	refused  int               // the filter table's refusals counted so far
 }
 
 // exec runs a shell script on the node. Its error names the node and the

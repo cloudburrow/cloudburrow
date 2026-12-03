@@ -625,7 +625,7 @@ arm64.yml and the Cloud SQL ephemeral, spark and dataflow nightlies) runs
 Engine clusters then reach only the loopback, the private ranges and the host's gateway; every
 other attempt, and every outside DNS query, is logged and refused on the node, and an attempt at
 a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
-are in the part's `compat-log-*` artifact.
+are in the part's `compat-log-*` artifact, under `kindblock-logs/` (`kindblock-check.log` at its root).
 
 RFC 5737's documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), which the
 tests use as "an address outside", are ordered rather than allowed. Nothing to them leaves the node
