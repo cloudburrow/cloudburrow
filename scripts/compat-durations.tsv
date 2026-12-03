@@ -257,6 +257,7 @@
 # #1524 round 4 (2026-12-02): TestMemorystoreValkeyClusterModeMigrationIntoTLS1524, TestBackupDRRestoreEncryptionKeys1524, TestCloudSQLExternalReplicaRegionalByPatch1524 and TestBackupDRRestoreEncryptionThroughThePage1524 carry twice their time on a Mac (34, 138, 175 and 44 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #2447 (2026-12-03): TestMemorystoreSelfServiceMaintenanceThroughThePage2447 (memorystore, b) carries twice its time on a Mac (36 s, one run), as an estimate of a CI runner's, until a CI run gives its own.
 # #2458, #2452 (2026-12-03): TestRedisSecondMaintenanceRelease2458 (memorystore, c, 114 s) and TestMemorystoreSelfServiceApplyThroughThePage2452 (memorystore, b, 64 s) carry twice their time on a Mac (one run each), as an estimate of a CI runner's, until a CI run gives its own.
+# #2458 (2026-12-03, Valkey): TestValkeyMaintenanceVersions2458 (memorystore, c, 128 s) and TestValkeySelfServiceApplyThroughThePage2458 (memorystore, b, 45 s) carry twice their time on a Mac (one run each), until a CI run gives its own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -1466,6 +1467,7 @@ memorystore	b	TestMemorystoreTurnOnTokenAuthThroughThePage1524	39
 memorystore	b	TestMemorystoreValkeyChooseVersion91	11
 memorystore	b	TestMemorystoreValkeyMigrationThroughThePage	96
 memorystore	b	TestMemorystoreValkeySecondaryThroughThePage	58
+memorystore	b	TestValkeySelfServiceApplyThroughThePage2458	90
 memorystore	c	TestConsoleMemorystoreCreateEditDelete	9
 memorystore	c	TestConsoleMemorystoreCustomerManagedKey	14
 memorystore	c	TestConsoleMemorystoreEndOfLifeVersions	21
@@ -1581,6 +1583,7 @@ memorystore	c	TestTerraformRedisInstance	33
 memorystore	c	TestTerraformRedisMaintenancePolicy	34
 memorystore	c	TestTerraformRedisStandardTier	64
 memorystore	c	TestValkeyClusterModeAutomaticFailover	33
+memorystore	c	TestValkeyMaintenanceVersions2458	256
 memorystore	c	TestValkeyRescheduleMaintenance	53
 mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
 mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185

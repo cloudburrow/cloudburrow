@@ -66,7 +66,8 @@ func setValkeyRelease(t *testing.T, h *Harness, get func() *memorystorepb.Instan
 func TestValkeyMaintenanceVersions2458(t *testing.T) {
 	h := New(t)
 	vc, project := valkeyAdminClient(t, h) // skips without the admin API
-	ctx := h.Context()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
 	g := newGcloudSession(t, h)
 	parent := "projects/" + project + "/locations/us-central1"
 	sfx := time.Now().UnixNano() % 1e7
