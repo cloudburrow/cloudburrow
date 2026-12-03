@@ -176,6 +176,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	// Every OS-assigned port something is told before its server binds
+	// (Resource Manager's, the metadata server's, ...) is chosen and held
+	// now, after the port checks above and before the credentials' token_uri
+	// and the components' arguments name it (#2399).
+	if err := pinEarlyPorts(&cfg); err != nil {
+		return err
+	}
+
 	// Credentials are generated before anything starts, because the metadata
 	// server and the ADC fixture must present the same key: a client that read
 	// one and talked to the other would fail with an opaque signature error.
@@ -188,6 +196,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	metaSrv := metadata.NewServer(creds, cfg.DefaultProject(), cfg.BindAddress, cfg.Endpoints.Metadata)
+	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.Metadata)); l != nil { // pinEarlyPorts's
+		metaSrv.UseListener(l)
+	}
 	// Secure Source Manager names a review's or a pull request's author
 	// from the request's bearer token (#1927).
 	runadapter.SetSourceManagerCaller(func(bearer string) (string, bool) { return creds.TokenAccount(bearer, time.Now()) }, creds.Email)
@@ -1313,6 +1324,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// console lists, so a project made through either is in both.
 	rmSrv := resourcemanager.NewServer(
 		net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.ResourceManager)), projects)
+	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.ResourceManager)); l != nil { // pinEarlyPorts's (#2399)
+		rmSrv.UseListener(l)
+	}
 	rmSrv.Observe(callEvents(recorder, requestMetrics, "resourcemanager"),
 		requestEvents(recorder, requestMetrics, "resourcemanager"))
 	rmSrv.ServerOptions(tracing.ServerOptions()...)
@@ -1746,17 +1760,20 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	// Its BigQuery JupyterLab plugin lists projects with Resource Manager
 	// and reads the BigQuery API's state from Service Usage (#2198).
-	notebooks.ResourceManager = func() string { return loopbackPort(cfg.Endpoints.ResourceManager) }
-	notebooks.ServiceUsage = func() string { return loopbackPort(cfg.Endpoints.ServiceUsage) }
+	// The bound ports, so an OS-assigned (0) one is found too (#2399).
+	notebooks.ResourceManager = func() string {
+		return liveLoopback(boundAddrs, "resourcemanager", cfg.Endpoints.ResourceManager)
+	}
+	notebooks.ServiceUsage = func() string { return liveLoopback(boundAddrs, "serviceusage", cfg.Endpoints.ServiceUsage) }
 	notebooks.Compute = func() string {
 		if computeEnabled(cfg) {
-			return loopbackPort(cfg.Endpoints.Compute)
+			return liveLoopback(boundAddrs, "compute", cfg.Endpoints.Compute)
 		}
 		return ""
 	}
 	notebooks.KMS = func() string {
 		if serviceEnabled(cfg, config.ServiceKMS) {
-			return loopbackPort(cfg.Endpoints.KMS)
+			return liveLoopback(boundAddrs, "kms", cfg.Endpoints.KMS)
 		}
 		return ""
 	}

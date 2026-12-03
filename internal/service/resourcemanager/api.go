@@ -570,6 +570,9 @@ type Server struct {
 	srv  *http.Server
 	grpc *grpc.Server
 	done chan struct{}
+	// held is a listener already bound to addr (UseListener), which Start
+	// serves instead of binding addr itself.
+	held net.Listener
 	// inflight counts gRPC calls being served. gRPC arrives over h2c, which
 	// hijacks the connection, so http.Server.Shutdown does not wait for
 	// them; Stop does, so a call finishes before the server is gone. Its
@@ -654,6 +657,17 @@ func (s *Server) ServerOptions(opts ...grpc.ServerOption) {
 }
 
 func (s *Server) Name() string { return "resourcemanager" }
+
+// UseListener makes Start serve ln, already bound to the server's address,
+// rather than bind that address itself: the caller that chose the port
+// before anything named it (an OS-assigned --port-resourcemanager, #2399)
+// holds it from then on, so nothing else can take it in between. It is
+// used once; a later Start binds the address again.
+func (s *Server) UseListener(ln net.Listener) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.held = ln
+}
 
 // Addr is the bound address, or "" before Start.
 func (s *Server) Addr() string {
@@ -805,9 +819,15 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 		jsonAPI.ServeHTTP(w, r)
 	})
-	ln, err := portrange.ListenContext(ctx, "tcp", s.addr)
-	if err != nil {
-		return fmt.Errorf("bind Resource Manager address %s: %w", s.addr, err)
+	s.mu.Lock()
+	ln := s.held
+	s.held = nil
+	s.mu.Unlock()
+	if ln == nil {
+		var err error
+		if ln, err = portrange.ListenContext(ctx, "tcp", s.addr); err != nil {
+			return fmt.Errorf("bind Resource Manager address %s: %w", s.addr, err)
+		}
 	}
 	guarded := hostguard.Wrap(sysparams.Wrap(both, sysparams.Options{})) // #1954
 	unguarded := s.unguarded
