@@ -30,7 +30,9 @@ import (
 // innodb_all_vector_indexes show it with Google's columns, approx_distance
 // returns the nearest neighbours computed here, DROP INDEX drops it, and
 // ALTER TABLE ... ADD VECTOR INDEX makes it again. A second vector column
-// in a later statement is refused.
+// in a later statement is refused. Turned off and on again, which
+// restarts the server on its data directory, the flag makes the index
+// procedure again.
 // covers: sql.instances.insert, sql.instances.get, sql.instances.delete, sql.flags.list
 func TestCloudSQLMySQLVectorIndex2460(t *testing.T) {
 	h := New(t)
@@ -246,4 +248,38 @@ func TestCloudSQLMySQLVectorIndex2460(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantErr("a VARBINARY primary key", exec("CREATE VECTOR INDEX bin_idx ON bin_pk(e) DISTANCE_MEASURE = COSINE"), "primary key")
+
+	// The flag turned on for a data directory that exists: off, then on
+	// again, restarts the server on its data directory, whose start makes
+	// the functions, the views and the index procedure again.
+	for _, v := range []string{"off", "on"} {
+		pop, err := svc.Instances.Patch(project, name, &sqladmin.DatabaseInstance{Settings: &sqladmin.Settings{
+			DatabaseFlags: []*sqladmin.DatabaseFlags{{Name: "cloudsql_vector", Value: v}}}}).Do()
+		if err != nil {
+			t.Fatalf("cloudsql_vector=%s: %v", v, err)
+		}
+		waitSQLOp(t, svc, project, pop)
+		again, err := sql.Open(drv, fmt.Sprintf("root:Root-pass1@%s(%s)/vec", drv, in.ConnectionName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.SetMaxOpenConns(1)
+		defer again.Close()
+		db = again
+		var s sql.NullString
+		err = db.QueryRowContext(ctx, "SELECT vector_to_string(embedding) FROM books WHERE id = 1").Scan(&s)
+		if v == "off" && (err == nil || !strings.Contains(err.Error(), "does not exist")) {
+			t.Errorf("vector_to_string with the flag off: %v %v", s, err)
+		}
+		if v == "on" && (err != nil || !s.Valid) {
+			t.Errorf("vector_to_string with the flag on again: %v %v", s, err)
+		}
+	}
+	if err := exec("CREATE VECTOR INDEX books_idx ON books(embedding) DISTANCE_MEASURE = DOT_PRODUCT NUM_LEAVES = 10"); err != nil {
+		t.Fatalf("CREATE VECTOR INDEX after the flag is turned on again: %v", err)
+	}
+	if got := views("innodb_vector_indexes"); len(got) != 1 || got[0].index != "books_idx" || got[0].measure != "DOT_PRODUCT" || got[0].leaves != 10 {
+		t.Errorf("innodb_vector_indexes after the flag is turned on again = %+v", got)
+	}
+	wantErr("a VARBINARY primary key after the flag is turned on again", exec("CREATE VECTOR INDEX bin_idx ON bin_pk(e) DISTANCE_MEASURE = COSINE"), "primary key")
 }
