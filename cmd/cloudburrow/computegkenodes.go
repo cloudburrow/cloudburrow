@@ -102,8 +102,10 @@ done
 iptables -t nat -C POSTROUTING -o vpc0 -j RETURN 2>/dev/null || iptables -t nat -I POSTROUTING 1 -o vpc0 -j RETURN
 # A load balancer's connections arrive from their clients' addresses
 # (#2365, round 5): the relay's socket, marked, sends from the client's
-# address; the mark goes to the connection and back to its replies, which
-# rule 2365 delivers to the socket.
+# address; the mark goes to the connection (ct mark), and its replies get
+# 0x2365, which rule 2365 delivers to the socket. The socket's own mark is
+# not 0x2365: its packets route as any other's, to the pod or the node
+# port, not back to itself.
 nft -f - <<'NFT' || { echo "cannot apply the load balancers' source table" >&2; exit 1; }
 table ip cloudburrow-lb
 delete table ip cloudburrow-lb
@@ -114,11 +116,14 @@ table ip cloudburrow-lb {
   }
   chain pre {
     type filter hook prerouting priority mangle; policy accept;
-    ct mark & 0x23650000 == 0x23650000 meta mark set meta mark | 0x23650000
+    ct mark & 0x23650000 == 0x23650000 meta mark set meta mark | 0x2365
   }
 }
 NFT
-ip rule show | grep -q 'lookup 2365' || ip rule add fwmark 0x23650000/0x23650000 lookup 2365 priority 2365
+ip rule show | grep -q 'fwmark 0x2365/0x2365 lookup 2365' || {
+  while ip rule del lookup 2365 2>/dev/null; do :; done
+  ip rule add fwmark 0x2365/0x2365 lookup 2365 priority 2365
+}
 ip route replace local 0.0.0.0/0 dev lo table 2365
 # The node's relay to the load balancers its network reaches (#2365,
 # round 5, compute's gkenoderelay.go): restarted when its lines change or

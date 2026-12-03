@@ -21,8 +21,8 @@ func TestGKENodeSourceAndRelayScripts(t *testing.T) {
 			t.Errorf("the source script has no %s", want)
 		}
 	}
-	for _, want := range []string{"ip rule add fwmark 0x23650000/0x23650000 lookup 2365", "ip route replace local 0.0.0.0/0 dev lo table 2365",
-		"ct mark set ct mark | 0x23650000", "setsid perl \"$RUN/noderelay.pl\"", "substr($h,16,4)=inet_aton($ip)"} {
+	for _, want := range []string{"ip rule add fwmark 0x2365/0x2365 lookup 2365", "ip route replace local 0.0.0.0/0 dev lo table 2365",
+		"ct mark set ct mark | 0x23650000", "meta mark set meta mark | 0x2365\n", "setsid perl \"$RUN/noderelay.pl\"", "substr($h,16,4)=inet_aton($ip)"} {
 		if !strings.Contains(gkeNodeScript, want) {
 			t.Errorf("the node script has no %s", want)
 		}

@@ -431,7 +431,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2365 round 4 (2026-12-02, Landing 181): the LoadBalancer Service, gcloud
 # and Terraform tests (535 s by their estimates) take gke's 12 parts to
 # about 505 s of tests each; gke goes to 13 to keep them under 480 s.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:13 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# #2365 round 5 (2026-12-02, Landing 181, stacked): the UDP, client
+# address, mixed-protocol and cross-cluster tests, gcloud and Terraform
+# (745 s by their estimates) take gke's 13 parts to at most 500 s of tests
+# by compat_part_items; gke goes to 14, at most 479 s.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:14 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

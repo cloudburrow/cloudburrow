@@ -123,8 +123,10 @@ func (r *gkeLBRoutes) target(node, rule string, port int, udp bool) (string, int
 
 // gkeNodeSourceMark marks a relay socket that sends from its client's
 // address inside a node (SO_MARK); the node's cloudburrow-lb table
-// carries it to the connection (ct mark) and back to its replies, which
-// the node's rule 2365 delivers to the socket (gkeNodeScript).
+// carries it to the connection (ct mark), and its replies get the mark
+// 0x2365, which the node's rule 2365 delivers to the socket
+// (gkeNodeScript). The socket's own packets keep their routes: with the
+// reply mark they would be delivered to the node itself (2026-12-02).
 const gkeNodeSourceMark = 0x23650000
 
 // gkeNodeSourceScript connects (TCP, or a connected UDP socket for
@@ -180,7 +182,8 @@ func gkeNodeExec(ctx context.Context, node, proto, ip string, port int, src neti
 	}
 	bg, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(bg, "docker", "exec", "-i", node, "perl", "-e", gkeNodeSourceScript, proto, ip, strconv.Itoa(port), sip, sport)
-	cmd.Stdin, cmd.Stdout = inR, outW
+	stderr := &gkeExecStderr{max: 1024}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, stderr
 	if err := cmd.Start(); err != nil {
 		cancel()
 		inR.Close()
@@ -227,9 +230,35 @@ func gkeNodeExec(ctx context.Context, node, proto, ip string, port int, src neti
 		_ = inW.Close()
 		_ = outR.Close()
 		cancel()
+		if msg := stderr.String(); msg != "" && !errors.Is(err, errGKENodeOpaque) {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
 		return nil, nil, nil, err
 	}
 	return inW, outR, cancel, nil
+}
+
+// gkeExecStderr keeps the last max bytes written to it.
+type gkeExecStderr struct {
+	mu  sync.Mutex
+	max int
+	b   []byte
+}
+
+func (t *gkeExecStderr) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b = append(t.b, p...)
+	if len(t.b) > t.max {
+		t.b = t.b[len(t.b)-t.max:]
+	}
+	return len(p), nil
+}
+
+func (t *gkeExecStderr) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.b))
 }
 
 // errGKENodeOpaque is a node that could not send from the client's
