@@ -123,6 +123,9 @@ type restSource struct {
 	Base func(d assetDeps) string
 	// Top are the collections under projects/{project}.
 	Top []restCollection
+	// Locations are where its location collections are listed, where
+	// the API has no ListLocations (BigQuery sharing): nil asks the API.
+	Locations func() []string
 }
 
 // restAssetSources are the round 2 products.
@@ -513,6 +516,10 @@ func (l *restLister) locations(ctx context.Context, project string) []string {
 	if l.locs != nil {
 		return l.locs
 	}
+	if l.s.Locations != nil {
+		l.locs = l.s.Locations()
+		return l.locs
+	}
 	if items, ok := l.listKey(ctx, restCollection{Items: "locations"}, "projects/"+project+"/locations"); ok && len(items) > 0 {
 		for _, it := range items {
 			if id := astr(it["locationId"]); id != "" {
@@ -631,7 +638,7 @@ func restGet(ctx context.Context, u string, out any) (ok bool, err error) {
 }
 
 func registerRESTAssetSources(r *assetinv.Registry, d assetDeps) {
-	for _, s := range append(append([]restSource(nil), restAssetSources...), restAssetSources3...) {
+	for _, s := range append(append(append([]restSource(nil), restAssetSources...), restAssetSources3...), restAssetSources5...) {
 		r.Register(assetinv.Source{Service: s.Host, Types: s.types(), ListErr: d.restAssets(s)})
 	}
 }

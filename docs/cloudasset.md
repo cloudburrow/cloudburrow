@@ -87,6 +87,26 @@ Round 4 sources (#2366):
 | Cloud DNS | `ResourceRecordSet`, `ResponsePolicy`, `ResponsePolicyRule` (beside round 3's) |
 | Backup and DR | `ManagementServer` (beside round 3's) |
 
+Round 5 sources (#2366, names read 2026-12-02 from Google's resource name format page):
+
+| Product | Asset types |
+|---|---|
+| Certificate Manager | `Certificate`, `CertificateMap`, `CertificateMapEntry`, `DnsAuthorization`, `CertificateIssuanceConfig`, `TrustConfig` |
+| Network Security | `AddressGroup` (by project number), `AuthorizationPolicy`, `AuthzPolicy`, `ClientTlsPolicy`, `ServerTlsPolicy`, `TlsInspectionPolicy`, `GatewaySecurityPolicy`, `GatewaySecurityPolicyRule`, `UrlList` |
+| Network Services | `Gateway`, `AuthzExtension`, `EndpointPolicy` |
+| Serverless VPC Access | `Connector` (by project number) |
+| BigQuery sharing (Analytics Hub) | `DataExchange`, `Listing` |
+| BigQuery Data Transfer Service | `TransferConfig` (by project number) |
+| API Keys | `Key`: named by project ID, though the API names it by number |
+| Service Usage | `Service`: each enabled service, by project number |
+| Cloud Monitoring | `NotificationChannel`, `Snooze`, `UptimeCheckConfig`, `Dashboard` (by project number) |
+| Cloud Build | `WorkerPool` (by project number), and 2nd-gen `Connection` and `Repository` |
+| Cloud Run | `WorkerPool` |
+| Eventarc | `MessageBus`, `Pipeline`, `Enrollment`, `GoogleApiSource`, `ChannelConnection` |
+| Artifact Registry | `Rule` (by project number), `MavenArtifact`, `NpmPackage`, `PythonPackage` |
+
+Every one of them is in `listAssets`, `searchAllResources`, `queryAssets`, export, feeds and history, with its IAM policy where the product has one.
+
 Dataform has no list method for folders or team folders, so their source reads a location's team folders with `teamFolders:search` and its folders through `:queryUserRootContents`, each team folder's `:queryContents` and each folder's `:queryFolderContents`, at any depth. Bigtable's instances and clusters are paged by page token alone (their list methods have no page size), and Dataproc's collections are listed region by region (Dataproc has no `-` region).
 
 Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`); its `ResourceRecordSet` is `projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE` and its `ResponsePolicy` `projects/NUMBER/locations/global/responsePolicies/NAME`, with rules under it (UNVERIFIED, re-read 2026-12-02: Google's page lists these types without their name formats). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
@@ -97,7 +117,7 @@ Google's supported asset types page keeps some types out of some APIs, and so do
 
 Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Vertex AI types whose products CloudBurrow does not serve (feature stores, Tensorboard, specialist pools, deployment resource pools, reasoning engines, tuning jobs) and Developer Connect's `InsightsConfig` (UNIMPLEMENTED) have sources that list nothing, as nothing can make one; Vertex AI's `DataLabelingJob` is FAILED_PRECONDITION, as Google has shut data labeling down.
 
-A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. The sources read their products eight at a time, each for at most 30 seconds.
+A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. BigQuery sharing refuses `locations/-` and has no `ListLocations`, so it is listed at `us`, `eu` and each of Google's regions; the Data Transfer Service answers `locations/-` with nothing, so it is listed at each location its `ListLocations` answers. The sources read their products eight at a time, each for at most 30 seconds.
 
 Relationships: `COMPUTE_INSTANCE_USE_DISK` and `COMPUTE_DISK_USED_BY_INSTANCE`, `PUBSUB_TOPIC_TO_SUBSCRIPTION` and `PUBSUB_SUBSCRIPTION_TO_TOPIC`, and `GKE_CLUSTER_TO_NODE_POOL` and `GKE_NODE_POOL_TO_CLUSTER`. A product that is not running contributes nothing. The asset types still without a source are listed in [gaps.md](gaps.md#cloud-asset-inventory).
 

@@ -81,14 +81,17 @@ func TestCloudAsset2366MoreVerified(t *testing.T) {
 
 // TestCloudAsset2366BigQuerySources (crossservice): BigQuery's models and
 // row access policies and Logging's links, in the one project the
-// BigQuery engine serves (a link's bucket is in its BigQuery project).
+// BigQuery engine serves (a link's bucket is in its BigQuery project);
+// since round 5, BigQuery sharing's data exchanges and listings and the
+// Data Transfer Service's transfer configs, whose datasets are there too.
 // covers: google.cloud.asset.v1.AssetService/ListAssets
 func TestCloudAsset2366BigQuerySources(t *testing.T) {
 	h := New(t)
 	rm := h.Endpoint(EnvResourceManager)
 	_, project := bigqueryClient(t, h)
 	e := invEnv{project: project, number: assetProjectNumber(t, h, rm, project)}
-	runInventoryCasesIn(t, h, rm, e, []invCase{{"BigQuery", invBigQuery}, {"LoggingLink", invLoggingLink}})
+	runInventoryCasesIn(t, h, rm, e, []invCase{{"BigQuery", invBigQuery}, {"LoggingLink", invLoggingLink},
+		{"AnalyticsHub", invAnalyticsHub}, {"DataTransfer", invDataTransfer}})
 }
 
 // invSuffix is a short suffix unique to this run, for the resources whose
