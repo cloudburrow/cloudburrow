@@ -40,6 +40,7 @@ func newMySQLSource(t *testing.T, h *Harness, ctx context.Context, p, suffix str
 	if err := op.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+	psaConnect(t, sqlComputeEndpoint(h), p, "default", rng)
 	name := "df-mysql-" + suffix
 	in := createSQLInstance(t, svc, p, &sqladmin.DatabaseInstance{Name: name, DatabaseVersion: "MYSQL_8_4", Region: "us-central1", RootPassword: "Root-pass1",
 		Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", IpConfiguration: &sqladmin.IpConfiguration{Ipv4Enabled: true,

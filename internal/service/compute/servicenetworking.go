@@ -97,11 +97,15 @@ func (s *Server) ServiceNetworkingRanges(network string) ([]string, bool) {
 		if str(m, "name") != ServiceNetworkingPeering || !isServiceNetworkingPeering(m) {
 			continue
 		}
+		// A reserved range whose address was deleted since is no longer
+		// one (#2476).
 		var out []string
 		l, _ := m[serviceNetworkingMark].([]any)
 		for _, r := range l {
 			if v, ok := r.(string); ok {
-				out = append(out, v)
+				if a, ok := s.res["projects/"+strings.Split(network, "/")[1]+"/global/addresses/"+v]; ok && str(a, "purpose") == "VPC_PEERING" {
+					out = append(out, v)
+				}
 			}
 		}
 		return out, true

@@ -50,6 +50,7 @@ func TestCloudSQLZonesPrivateIPAndPSCEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = gaddrs.Delete(ctx, &computepb.DeleteGlobalAddressRequest{Project: p, Address: rng}) })
+	psaConnect(t, sqlComputeEndpoint(h), p, "default", rng)
 
 	create := func(name string, ic *sqladmin.IpConfiguration, loc *sqladmin.LocationPreference, avail string) *sqladmin.DatabaseInstance {
 		t.Helper()
@@ -196,6 +197,7 @@ func TestCloudSQLPrivateIPAndPSCReachableFromAVM(t *testing.T) {
 	}
 	_ = op.Wait(ctx)
 	t.Cleanup(func() { _, _ = gaddrs.Delete(ctx, &computepb.DeleteGlobalAddressRequest{Project: p, Address: rng}) })
+	psaConnect(t, sqlComputeEndpoint(h), p, "default", rng)
 	create := func(name, version string, ic *sqladmin.IpConfiguration) *sqladmin.DatabaseInstance {
 		t.Helper()
 		op, err := svc.Instances.Insert(p, &sqladmin.DatabaseInstance{Name: name, DatabaseVersion: version, RootPassword: "Root-pass1", Region: region,

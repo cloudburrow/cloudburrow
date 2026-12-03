@@ -186,6 +186,7 @@ func TestManagedKafkaDebeziumPrivateIP(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: project, Address: rng})
 	})
+	psaConnect(t, computeAddr, project, "default", rng)
 	other := fmt.Sprintf("dbzp-net-%d", sfx)
 	computeNetwork(t, computeAddr, project, other, "10.152.0.0/22", "")
 	otherSubnet := "projects/" + project + "/regions/us-central1/subnetworks/" + other + "-s"

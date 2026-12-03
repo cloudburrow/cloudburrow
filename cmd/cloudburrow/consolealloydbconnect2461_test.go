@@ -54,6 +54,15 @@ func TestConsoleAlloyDBSetUpConnection(t *testing.T) {
 	if len(r) != 1 || r["app-psa"] == nil || r["app-psa"].String() != "10.90.0.0/20" {
 		t.Fatalf("the network's ranges after Create connection: %v", r)
 	}
+	// A range with no connection is not peered (#2476): Set up
+	// connection is still drawn.
+	f = byName(p.CreateFormFor(context.Background(), project))
+	if !strings.Contains(f["psaAllocation"].VisibleWhen["network"], app) {
+		t.Errorf("Set up connection is not drawn for %s, which has a range but no connection", app)
+	}
+	if err := api.CreateServiceNetworkingConnection(app, []string{"app-psa"}); err != nil {
+		t.Fatal(err)
+	}
 	// Peered now: no Set up connection for it, and its range offered.
 	f = byName(p.CreateFormFor(context.Background(), project))
 	if strings.Contains(f["psaAllocation"].VisibleWhen["network"], app) {
