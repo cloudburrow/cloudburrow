@@ -322,7 +322,8 @@ func encryptedAttachment(a obj) bool { return str(a, "encryption") == "IPSEC" }
 // encryptedLinkRoutesLocked are the routevia lines of attachment
 // endpoint sp to the endpoints of the tunnels over the encrypted
 // attachments of its router, for their gateway interfaces' addresses (the
-// first tunnel of each address), and those addresses: the router
+// first tunnel of each address, and a routefrom line per tunnel for its
+// peer's packets to that address), and those addresses: the router
 // advertises every one of its attachments' ranges on each session, so the
 // site may answer a tunnel over either attachment.
 func (s *Server) encryptedLinkRoutesLocked(sp BGPSpeaker, hops map[string]string) (string, []string) {
@@ -342,7 +343,20 @@ func (s *Server) encryptedLinkRoutesLocked(sp BGPSpeaker, hops map[string]string
 			continue
 		}
 		ip := s.tunnelLocalIDLocked(t)
-		if ip == "" || done[ip] {
+		if ip == "" {
+			continue
+		}
+		// Several tunnels on one gateway interface (#2451, "multiple
+		// tunnels to each interface ... as long as there are interfaces on
+		// the peer VPN gateway that have not yet been mapped",
+		// concepts/ha-vpn-interconnect, read 2026-12-03) share its
+		// address: each pair of peer and gateway address goes to its own
+		// tunnel's endpoint by a routing rule; the plain route is the
+		// first tunnel's.
+		if peer := str(t, "peerIp"); peer != "" {
+			fmt.Fprintf(&b, "routefrom %s %s %s\n", peer, ip, hops[k])
+		}
+		if done[ip] {
 			continue
 		}
 		done[ip] = true

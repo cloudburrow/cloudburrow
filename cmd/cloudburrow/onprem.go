@@ -778,16 +778,10 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 		"    ip saddr " + sp.Network + " oifname \"ic*\" accept\n" +
 		"    counter drop comment \"the site's router forwards between its network and its tunnels and attachments only\"\n  }\n}\n"
 	// A tunnel over a VLAN attachment (HA VPN over Cloud Interconnect,
-	// #2419) is answered from its VPN device address, the tunnel's
-	// interface: cbvpnd's sockets are unbound, so the kernel would pick
-	// the attachment's address.
-	var snat strings.Builder
-	for _, t := range sp.Tunnels {
-		fmt.Fprintf(&snat, "    oifname \"ic*\" ip daddr %s udp sport { 500, 4500 } snat ip to %s\n", t.PeerIP, t.Interface)
-	}
-	if snat.Len() > 0 {
-		nft += "table ip onpremnat {\n  chain out {\n    type nat hook postrouting priority srcnat; policy accept;\n" + snat.String() + "  }\n}\n"
-	}
+	// #2419) is answered from its VPN device address, the one its peer
+	// reached: cbvpnd's sockets are unbound, and it sends each reply from
+	// the datagram's destination (IP_PKTINFO, internal/ipsec), so several
+	// tunnels to one gateway address keep their own source (#2451).
 	run := `#!/bin/sh
 # An on-premises site's VPN router (CloudBurrow #2383): cbvpnd answers the
 # Cloud VPN tunnels; gobgpd speaks BGP over them and advertises the site.
