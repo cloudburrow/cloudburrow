@@ -759,7 +759,7 @@
           "test/compat/terraform_cicd_test.go:218 TestTerraformRunServiceCloudSQLVolume",
           "test/compat/terraform_run_more_test.go:28 TestTerraformRunVolumesAndServiceAccount",
           "test/compat/vpcaccess2140_test.go:244 TestRunVPCEgressThroughTheGoClient2140",
-          "test/compat/vpctraffic2140_test.go:320 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
@@ -775,7 +775,7 @@
           "test/compat/runvolumegc_test.go:204 TestRunNFSVolumeObjectsGoWithTheirLastService",
           "test/compat/terraform_cicd_test.go:218 TestTerraformRunServiceCloudSQLVolume",
           "test/compat/terraform_run_more_test.go:28 TestTerraformRunVolumesAndServiceAccount",
-          "test/compat/vpctraffic2140_test.go:320 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
@@ -17246,9 +17246,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 157,
+      "Implemented": 156,
       "Unimplemented": 71,
-      "Verified": 480
+      "Verified": 481
     },
     "rows": [
       {
@@ -18011,7 +18011,7 @@
           "test/compat/servicedirectory3_test.go:377 TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357",
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -18027,7 +18027,7 @@
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -18044,7 +18044,7 @@
           "test/compat/servicedirectory3_test.go:377 TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357",
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140",
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140",
           "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
         ]
       },
@@ -18735,7 +18735,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350e_test.go:151 TestCloudDNSRound4FromVMs2350",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -18765,7 +18765,7 @@
         "tests": [
           "test/compat/dns2350e_test.go:151 TestCloudDNSRound4FromVMs2350",
           "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -19964,7 +19964,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -19994,7 +19994,7 @@
         "tests": [
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -20009,8 +20009,10 @@
       },
       {
         "method": "compute.regionBackendServices.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/ncc2400r2_test.go:97 TestNCCPolicyBasedRouteThroughBackends2400"
+        ]
       },
       {
         "method": "compute.regionBackendServices.setIamPolicy",
@@ -20191,7 +20193,7 @@
         "method": "compute.regionHealthChecks.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -20204,7 +20206,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -21383,7 +21385,7 @@
         "tests": [
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/terraform_compute1578r9_test.go:224 TestTerraformComputeServiceAttachmentAndEdgeSecurity",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -21406,7 +21408,7 @@
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/terraform_compute1578r9_test.go:224 TestTerraformComputeServiceAttachmentAndEdgeSecurity",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -22527,6 +22529,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncc2400r2_test.go:31 TestNCCLimitsAndQuotas2400",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
           "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
@@ -22537,6 +22540,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncc2400r2_test.go:31 TestNCCLimitsAndQuotas2400",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
@@ -22742,6 +22746,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncc2400r2_test.go:97 TestNCCPolicyBasedRouteThroughBackends2400",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
         ]
@@ -22751,6 +22756,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncc2400r2_test.go:97 TestNCCPolicyBasedRouteThroughBackends2400",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
         ]
@@ -24548,7 +24554,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
-          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced"
+          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced",
+          "test/compat/ncc2400r2_test.go:31 TestNCCLimitsAndQuotas2400"
         ]
       },
       {
@@ -30892,7 +30899,7 @@
         "tests": [
           "test/compat/terraform_compute1578_test.go:763 TestTerraformVPCAccessConnector",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient",
-          "test/compat/vpctraffic2140_test.go:320 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
@@ -30901,7 +30908,7 @@
         "tests": [
           "test/compat/terraform_compute1578_test.go:763 TestTerraformVPCAccessConnector",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient",
-          "test/compat/vpctraffic2140_test.go:320 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
