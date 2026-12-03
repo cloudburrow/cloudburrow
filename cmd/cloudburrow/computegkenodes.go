@@ -280,6 +280,39 @@ type gkeVPCNodes struct {
 	// lbs are the clusters' LoadBalancer Services' load balancers
 	// (gkeservicelb.go).
 	lbs *gkeServiceLBs
+	// listed are each cluster's nodes and control plane as its last
+	// listing that succeeded gave them (listedOrKept).
+	listed map[string]gkeListed
+}
+
+// gkeListed is one cluster's nodes and control plane from one listing.
+type gkeListed struct {
+	nodes  []compute.GKENode
+	master *compute.GKEMaster
+}
+
+// listedOrKept is a running cluster's nodes and control plane for this
+// pass: those listed now when its listing succeeded (ok), else those of
+// its last listing (#2495). On GCP a node's internal addresses do not
+// change while its instance lives, so a node missing from one listing
+// (the cluster's kubectl failing for a moment) keeps its IPv4 and IPv6
+// addresses and its pod ranges, rather than dropping out and coming back
+// as a new node with new addresses. The clusters not in running are
+// forgotten.
+func (e *gkeVPCNodes) listedOrKept(cluster string, now gkeListed, ok bool, running map[string]bool) gkeListed {
+	if e.listed == nil {
+		e.listed = map[string]gkeListed{}
+	}
+	for c := range e.listed {
+		if !running[c] {
+			delete(e.listed, c)
+		}
+	}
+	if !ok {
+		return e.listed[cluster]
+	}
+	e.listed[cluster] = now
+	return now
 }
 
 func (s *computeService) startGKENodes(ctx context.Context) {
@@ -343,6 +376,10 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 	var masters []compute.GKEMaster
 	gw := e.gateway(ctx)
 	nns := g.API().NodeNetworks()
+	running := map[string]bool{}
+	for _, nn := range nns {
+		running[nn.Cluster] = true
+	}
 	for _, nn := range nns {
 		if !e.rulesMade[nn.Cluster] {
 			// GKE's automatic rules (#2365, made with each cluster since)
@@ -355,18 +392,24 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 				e.rulesMade[nn.Cluster] = true
 			}
 		}
+		var now gkeListed
 		ns, err := g.kind.NodeNets(ctx, nn.Kind)
-		if err != nil {
-			continue // a cluster being made or deleted
+		if err == nil {
+			now.nodes = gkeNodesOf(nn, ns)
+			exempt := e.exempt(ctx, ns)
+			for i := range now.nodes {
+				now.nodes[i].Exempt = exempt
+			}
+			if m, ok := e.masterOf(ctx, nn, ns, gw); ok {
+				now.master = &m
+			}
 		}
-		cn := gkeNodesOf(nn, ns)
-		exempt := e.exempt(ctx, ns)
-		for i := range cn {
-			cn[i].Exempt = exempt
-		}
-		nodes = append(nodes, cn...)
-		if m, ok := e.masterOf(ctx, nn, ns, gw); ok {
-			masters = append(masters, m)
+		// A cluster being made or deleted has no listing yet or any more;
+		// a running cluster's failed listing keeps its last (#2495).
+		l := e.listedOrKept(nn.Cluster, now, err == nil, running)
+		nodes = append(nodes, l.nodes...)
+		if l.master != nil {
+			masters = append(masters, *l.master)
 		}
 	}
 	api.SetGKEMasters(masters)

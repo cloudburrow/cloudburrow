@@ -56,8 +56,12 @@ type GKE struct {
 	// removed. Set before the first Create, nil without Compute Engine.
 	NodeIPv6Range        func(kind, node string) (string, error)
 	ReleaseNodeIPv6Range func(kind, node string)
-	// assignMu serialises giving nodes their pod ranges.
+	// assignMu serialises giving nodes their pod ranges, and guards
+	// preferV4.
 	assignMu sync.Mutex
+	// preferV4 is the IPv4 /24 a node made again under its name asks
+	// for (RepairNode, #2495), by node name.
+	preferV4 map[string]string
 }
 
 // SetServiceIPv6Range is the Services' IPv6 range the next Create of a
@@ -147,8 +151,12 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	if err != nil {
 		return GKEAccess{}, err
 	}
+	cp6 := ""
 	if assign {
 		if err := os.WriteFile(filepath.Join(g.Dir, kind, clusterPodIPv6File), []byte(pods6+"\n"), 0o644); err != nil {
+			return GKEAccess{}, err
+		}
+		if cp6, err = g.controlPlaneIPv6PodRange(kind, pods6, standard); err != nil {
 			return GKEAccess{}, err
 		}
 	}
@@ -164,10 +172,6 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 		return GKEAccess{}, err
 	}
 	if assign {
-		cp6, err := controlPlanePodIPv6(pods6)
-		if err != nil {
-			return GKEAccess{}, err
-		}
 		if err := g.assignNodePodRanges(ctx, kind, kind+"-control-plane", cp6, time.Now().Add(2*time.Minute)); err != nil {
 			return GKEAccess{}, err
 		}
@@ -268,9 +272,7 @@ func (g *GKE) Resize(ctx context.Context, kind, image, pool string, n int) error
 			return fmt.Errorf("remove node %s: %w", name, err)
 		}
 		g.forgetNode(kind, pool, name)
-		if g.ReleaseNodeIPv6Range != nil {
-			g.ReleaseNodeIPv6Range(kind, name)
-		}
+		g.releaseNodeIPv6(kind, name)
 		have = slices.DeleteFunc(have, func(x string) bool { return x == name })
 		return nil
 	}
@@ -317,6 +319,9 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	}
 	fail := func(err error) error {
 		_, _ = r.Run(context.WithoutCancel(ctx), "docker", "rm", "-f", "-v", name)
+		// Its node gone, a dual-stack node's /96 is free again (#2495):
+		// a failed join no longer holds it until the cluster is deleted.
+		g.releaseNodeIPv6(kind, name)
 		return err
 	}
 	ip, err := r.Run(ctx, "docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name)

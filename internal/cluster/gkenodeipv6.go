@@ -26,9 +26,25 @@ import (
 // /112 of the /96 NodeIPv6Range reserves for the node in the subnet
 // (Compute Engine's, so no address, VM or other node takes it). The
 // control plane, no Compute Engine node of a Standard cluster, takes the
-// first /112 of the cluster's own reserved /96. The cluster's IPv6 pod
-// range (kind's podSubnet, and so kindnet's no-masquerade range) is the
-// subnet's /64, which holds every node's /96.
+// first /112 of the cluster's own reserved /96; an Autopilot cluster's
+// control plane, its one node, a /112 of its own reserved /96 as any
+// node (#2495). The cluster's IPv6 pod range (kind's podSubnet, and so
+// kindnet's no-masquerade range) is the subnet's /64, which holds every
+// node's /96.
+//
+// A node's /96 lives as long as its node (#2495): a failed join, a resize
+// down and RemoveNode (an upgrade's or rollback's old node) free it, a
+// cluster's deletion frees all of them; RepairNode, which makes the node
+// again under its name, keeps it, and the node asks for its IPv4 /24
+// again.
+//
+// A cluster made before #2485 keeps kind's node IPAM (its configuration
+// has no nodePodRangesArg): its nodes' pods keep their /112s of the
+// cluster's /96, and its nodes reserve no /96 here. Their pod ranges are
+// immutable on their Node objects and kindnet masquerades what leaves
+// the cluster's podSubnet, so such a cluster is not migrated in place;
+// Compute Engine keeps each of its nodes' IPv6 addresses for the node's
+// life instead (docs/gaps.md). A cluster made again takes GKE's layout.
 
 // nodePodRangesArg marks a kind configuration whose nodes CloudBurrow
 // gives their pod ranges.
@@ -115,6 +131,72 @@ func freeIPv4PodRange(cluster string, used []string) (string, error) {
 	return "", fmt.Errorf("pod range %s has no free /24", cluster)
 }
 
+// controlPlaneIPv6PodRange is the /112 a new cluster's control plane's
+// pods take: an Autopilot cluster's, its one node, of the /96 Compute
+// Engine reserves for it as for any node (#2495); a Standard cluster's,
+// no Compute Engine node, the first of the cluster's /96.
+func (g *GKE) controlPlaneIPv6PodRange(kind, cluster96 string, standard bool) (string, error) {
+	if !standard && g.NodeIPv6Range != nil {
+		r96, err := g.NodeIPv6Range(kind, kind+"-control-plane")
+		if err != nil {
+			return "", fmt.Errorf("reserve the Autopilot node's IPv6 range: %w", err)
+		}
+		if r96 != "" {
+			return nodePodIPv6(r96)
+		}
+	}
+	return controlPlanePodIPv6(cluster96)
+}
+
+// releaseNodeIPv6 frees a removed node's /96.
+func (g *GKE) releaseNodeIPv6(kind, node string) {
+	if g.ReleaseNodeIPv6Range != nil {
+		g.ReleaseNodeIPv6Range(kind, node)
+	}
+}
+
+// preferPodRange keeps the IPv4 /24 of node, of a cluster whose nodes take
+// their pod ranges from CloudBurrow, for the node made again under its
+// name.
+func (g *GKE) preferPodRange(ctx context.Context, kind, node string) {
+	if _, _, ok := g.assignsPodRanges(kind); !ok {
+		return
+	}
+	out, err := g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "node", node, "-o", `jsonpath={.spec.podCIDRs[*]}`)
+	if err != nil {
+		return
+	}
+	for _, c := range strings.Fields(out) {
+		if p, err := netip.ParsePrefix(c); err == nil && p.Addr().Is4() {
+			g.assignMu.Lock()
+			if g.preferV4 == nil {
+				g.preferV4 = map[string]string{}
+			}
+			g.preferV4[node] = p.String()
+			g.assignMu.Unlock()
+		}
+	}
+}
+
+// pickIPv4PodRange is want when it is a free /24 of cluster, else the
+// first free one.
+func pickIPv4PodRange(cluster, want string, used []string) (string, error) {
+	if w, err := netip.ParsePrefix(want); err == nil && w.Addr().Is4() && w.Bits() == 24 {
+		if c, err := netip.ParsePrefix(cluster); err == nil && c.Contains(w.Addr()) {
+			free := true
+			for _, u := range used {
+				if q, err := netip.ParsePrefix(u); err == nil && q.Overlaps(w) {
+					free = false
+				}
+			}
+			if free {
+				return w.String(), nil
+			}
+		}
+	}
+	return freeIPv4PodRange(cluster, used)
+}
+
 // assignNodePodRanges gives node of kind's cluster, once it has
 // registered, its podCIDRs when the cluster's nodes take theirs from
 // CloudBurrow: v6 its /112 (the control plane's of the cluster's /96).
@@ -145,10 +227,11 @@ func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v6 string, de
 				return nil
 			}
 			if found {
-				v4, err := freeIPv4PodRange(v4range, used)
+				v4, err := pickIPv4PodRange(v4range, g.preferV4[node], used)
 				if err != nil {
 					return err
 				}
+				delete(g.preferV4, node)
 				patch := fmt.Sprintf(`{"spec":{"podCIDR":%q,"podCIDRs":[%q,%q]}}`, v4, v4, v6)
 				if _, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "patch", "node", node, "--type", "merge", "-p", patch); err != nil {
 					return fmt.Errorf("give node %s its pod ranges: %w", node, err)

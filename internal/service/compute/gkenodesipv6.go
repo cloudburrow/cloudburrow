@@ -135,7 +135,11 @@ func (s *Server) gkeUsedV6Locked(used map[string]bool) {
 // gkeNodeIPv6Locked is node n's IPv6 address on sub: cur when it has one,
 // a free /96 of the subnet's IPv6 range for a dual-stack cluster's node
 // (PodRange6 set) on a dual-stack subnet, else "". The old nodes' are
-// kept out of the choice.
+// kept out of the choice. A /96 chosen here, for a node with none
+// reserved (a cluster made before #2485, whose pods keep kind's /112s of
+// the cluster's /96), is reserved for the node as ReserveNodeIPv6Range
+// would (#2495): it keeps its address across a restart and a listing it
+// misses, until it is removed or its cluster deleted.
 func (s *Server) gkeNodeIPv6Locked(n GKENode, sub obj, cur string, old map[string]*gkeNode) string {
 	if n.PodRange6 == "" || str(sub, "ipv6CidrRange") == "" {
 		return ""
@@ -144,23 +148,30 @@ func (s *Server) gkeNodeIPv6Locked(n GKENode, sub obj, cur string, old map[strin
 	if r, ok := s.gkeNodeV6[n.Name]; ok && r[0] == n.Cluster {
 		return r[1]
 	}
-	if cur != "" {
-		return cur
-	}
-	_, base, err := net.ParseCIDR(str(sub, "ipv6CidrRange"))
-	if err != nil {
-		return ""
-	}
-	used := s.usedV6Locked()
-	for _, o := range old {
-		used[o.IP6] = true
-	}
-	for i := uint64(1); i < 1<<32; i++ {
-		if a := v6Add(base.IP, i, 32).String(); !used[a] {
-			return a
+	a := cur
+	if a == "" {
+		_, base, err := net.ParseCIDR(str(sub, "ipv6CidrRange"))
+		if err != nil {
+			return ""
+		}
+		used := s.usedV6Locked()
+		for _, o := range old {
+			used[o.IP6] = true
+		}
+		for i := uint64(1); i < 1<<32 && a == ""; i++ {
+			if c := v6Add(base.IP, i, 32).String(); !used[c] {
+				a = c
+			}
 		}
 	}
-	return ""
+	if a != "" && n.Cluster != "" {
+		if s.gkeNodeV6 == nil {
+			s.gkeNodeV6 = map[string][2]string{}
+		}
+		s.gkeNodeV6[n.Name] = [2]string{n.Cluster, a}
+		_ = s.saveLocked()
+	}
+	return a
 }
 
 // gkeNodeNICv6Locked makes nic, a dual-stack cluster's node's, dual-stack
