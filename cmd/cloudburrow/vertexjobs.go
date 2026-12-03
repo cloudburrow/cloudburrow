@@ -248,7 +248,7 @@ func (p colabPipelines) RunDataflowPython(ctx context.Context, prog vertexai.Dat
 		return fmt.Errorf("Dataflow is not served on this instance (start with --services including dataflow)")
 	}
 	err := p.dataflow.docker.RunProgram(ctx, beamrun.Program{Project: prog.Project, Files: prog.Files,
-		Requirements: prog.Requirements, Command: prog.Command}, line)
+		Requirements: prog.Requirements, Command: prog.Command, IndexHosts: prog.IndexHosts}, line)
 	var rerr *beamrun.RequirementsError
 	if errors.As(err, &rerr) {
 		return &vertexai.DataflowRequirementsError{Status: rerr.Status}

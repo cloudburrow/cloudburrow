@@ -111,6 +111,17 @@ for step in (1, 2, 5, 13, len(stream)):
     h = HostRewriter("10.0.0.1:9")
     got = b"".join(h.feed(stream[i:i + step]) for i in range(0, len(stream), step))
     assert got == want, (step, got)
+# The ";pkg" route's (#2362): each head's Host is the target's, its path
+# under the name the client dialed, which X-Forwarded-Host says (once),
+# with X-Forwarded-Proto: https.
+stream = (b"GET /p/r/simple/x/ HTTP/1.1\r\nHost: us-python.pkg.dev\r\n\r\n"
+          b"GET /p/r/x.whl HTTP/1.1\r\nHost: us-python.pkg.dev\r\nX-Forwarded-Proto: http\r\nContent-Length: 2\r\n\r\nok")
+want = (b"GET /us-python.pkg.dev/p/r/simple/x/ HTTP/1.1\r\nHost: 10.0.0.1:9\r\nX-Forwarded-Host: us-python.pkg.dev\r\nX-Forwarded-Proto: https\r\n\r\n"
+        b"GET /us-python.pkg.dev/p/r/x.whl HTTP/1.1\r\nHost: 10.0.0.1:9\r\nContent-Length: 2\r\nX-Forwarded-Host: us-python.pkg.dev\r\nX-Forwarded-Proto: https\r\n\r\nok")
+for step in (1, 3, 7, len(stream)):
+    h = HostRewriter("10.0.0.1:9", "us-python.pkg.dev")
+    got = b"".join(h.feed(stream[i:i + step]) for i in range(0, len(stream), step))
+    assert got == want, (step, got)
 print("ok")
 `
 	out, err := exec.Command(py, "-I", "-c", script).CombinedOutput()

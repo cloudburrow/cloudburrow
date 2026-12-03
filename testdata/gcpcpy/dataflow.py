@@ -10,7 +10,8 @@ as Google's guides use them, kfp compiles each pipeline and
 aiplatform.PipelineJob runs it:
 
   - CB_MODE=batch: DataflowPythonJobOp launches the Beam program
-    CB_MODULE (a word count of CB_INPUT into CB_PY_OUTPUT) and
+    CB_MODULE (a word count of CB_INPUT into CB_PY_OUTPUT), its launcher
+    given the requirements file CB_REQS, and
     DataflowFlexTemplateJobOp the Flex Template CB_FLEX_SPEC (the same
     count into CB_FLEX_OUTPUT), and a WaitGcpResourcesOp waits for each
     job (the "batch" run); then a run whose DataflowPythonJobOp's program
@@ -45,11 +46,13 @@ ENV = os.environ
 
 @dsl.pipeline(name="cb-gcpc-dataflow")
 def batch(project: str):
+    reqs = ENV.get("CB_REQS", "")
     py = DataflowPythonJobOp(
         project=project,
         location=LOCATION,
         python_module_path=ENV.get("CB_MODULE", ""),
         temp_location=ENV.get("CB_TEMP", ""),
+        requirements_file_path=reqs,
         args=["--input", ENV.get("CB_INPUT", ""), "--output", ENV.get("CB_PY_OUTPUT", "")],
     ).set_display_name("python-job")
     WaitGcpResourcesOp(gcp_resources=py.outputs["gcp_resources"]).set_display_name("wait-python")
@@ -61,6 +64,7 @@ def batch(project: str):
         parameters={"input": ENV.get("CB_INPUT", ""), "output": ENV.get("CB_FLEX_OUTPUT", "")},
         temp_location=ENV.get("CB_TEMP", ""),
         max_workers=2,
+        additional_user_labels={"team": "compat"},
     ).set_display_name("flex-job")
     WaitGcpResourcesOp(gcp_resources=flex.outputs["gcp_resources"]).set_display_name("wait-flex")
 

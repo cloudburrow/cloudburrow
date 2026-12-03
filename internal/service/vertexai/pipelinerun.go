@@ -224,6 +224,18 @@ type pipelineRun struct {
 
 func (r *pipelineRun) now() *timestamppb.Timestamp { return timestamppb.New(r.st.now()) }
 
+// systemLabels are the labels VERTEX_AI_PIPELINES_RUN_LABELS gives a
+// task: the run's billing ID label. Whether Google's variable holds more
+// (the run's own labels) is not documented (UNVERIFIED, re-read 2026-12-02:
+// https://docs.cloud.google.com/vertex-ai/docs/pipelines/gcpc-label-propagation); GCPC
+// merges a resource's own labels over these, so they are the system's.
+func (r *pipelineRun) systemLabels() map[string]string {
+	if id := r.labels[PipelineBillingLabel]; id != "" {
+		return map[string]string{PipelineBillingLabel: id}
+	}
+	return nil
+}
+
 func (r *pipelineRun) isStopped() bool {
 	select {
 	case <-r.stopped:
@@ -1242,6 +1254,12 @@ func (r *pipelineRun) runContainer(name string, c kfpComponent, ex *kfpContainer
 		return nil, substErr
 	}
 	envVars := map[string]string{"CLOUD_ML_PROJECT_ID": r.project, "GOOGLE_CLOUD_PROJECT": r.project, "NO_GCE_CHECK": "True"}
+	// The run's system labels, which a component adds to the resources it
+	// creates (#2362).
+	if sl := r.systemLabels(); len(sl) > 0 {
+		b, _ := json.Marshal(sl)
+		envVars[pipelineRunLabelsEnv] = string(b)
+	}
 	for _, e := range ex.Env {
 		envVars[e.Name] = expand(e.Value)
 	}
