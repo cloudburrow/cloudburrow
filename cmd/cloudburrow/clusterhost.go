@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
@@ -107,7 +108,7 @@ func servicePort(name string, port int) int {
 
 func newClusterHost(cfg config.Config, out io.Writer, services func() map[string]string) *clusterHost {
 	return &clusterHost{cfg: cfg, docker: images.ExecRunner{}, kube: kubeInvoker, out: out, services: services,
-		listen: net.Listen, goos: runtime.GOOS}
+		listen: portrange.Listen, goos: runtime.GOOS}
 }
 
 func (h *clusterHost) Name() string { return "cluster-host" }

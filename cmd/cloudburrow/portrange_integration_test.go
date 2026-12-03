@@ -26,7 +26,9 @@ import (
 // --port-base listens only on ports of its range, base to base+999. Its
 // control port is set to 0, so the range must hold that too, and AlloyDB
 // is enabled, whose connectors' listener used to bind 5433 whatever the
-// range. Every listening socket of `up`'s process and its children (the
+// range. Compute Engine's API and Managed Kafka's mTLS listener are set
+// to 0 as well: both bound the OS's choice of port, in its ephemeral
+// range (#2376 round 3). Every listening socket of `up`'s process and its children (the
 // tunnels' kubectl) and every port Docker publishes for the instance (its
 // kind node's API server and ingress, and any helper container of it) is
 // listed, and any outside the range fails the test, by port and owner:
@@ -68,7 +70,8 @@ func TestEveryListenerIsInThePortRange(t *testing.T) {
 	name := fmt.Sprintf("pr-%d", time.Now().UnixNano()%1e6)
 	stateDir := t.TempDir()
 	flags := []string{"--name", name, "--state-dir", stateDir, "--port-base", strconv.Itoa(base),
-		"--port-control", "0", "--services", "storage,pubsub,alloydb,gke", "--mode", "ephemeral"}
+		"--port-control", "0", "--port-compute", "0", "--port-managedkafka-mtls", "0",
+		"--services", "storage,pubsub,alloydb,gke,compute,managedkafka", "--mode", "ephemeral"}
 	// The Kubernetes Engine cluster's kind cluster is named
 	// cloudburrow-<name>-gke-<hash>.
 	gkePrefix := "cloudburrow-" + name + "-gke-"
