@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/gkelb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
@@ -349,10 +350,14 @@ type gkeServiceLBs struct {
 	// errs are the last error each Service's load balancer met, logged
 	// once.
 	errs map[string]string
+	// events are the last outcome each Service's Events told (by
+	// cluster/namespace/name), so each is recorded once.
+	events map[string]string
 }
 
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
-	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{}}
+	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
+		events: map[string]string{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l.made)
@@ -387,6 +392,7 @@ type k8sService struct {
 		LoadBalancerSourceRanges []string
 		ExternalTrafficPolicy    string
 		HealthCheckNodePort      int
+		IPFamilies               []string
 		SessionAffinity          string
 		Ports                    []struct {
 			Protocol       string
@@ -611,7 +617,22 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 				m.tcp[p.Port] = p.NodePort
 			}
 		}
-		rules[gkelb.ForwardingRuleOf(c, s)] = m
+		// A split mixed-protocol Service's TCP and UDP rules take the
+		// same ports (each its protocol's).
+		for _, rel := range gkelb.ForwardingRulesOf(c, s) {
+			rules[rel] = m
+		}
+		// The first Event of a Service this loop sees: the service
+		// controller's EnsuringLoadBalancer, or ingress-gce's L4
+		// controllers' ADD, as their informer sees the Service
+		// (l4controller.go, l4netlbcontroller.go).
+		switch m := gkelb.ModeOf(c, s); {
+		case l.events[nn.Cluster+"/"+k.key()] != "":
+		case m == gkelb.ModeNetLBTargetPool || m == gkelb.ModeILBLegacy:
+			l.event(ctx, nn, k, "ensuring", gkeEvent{"Normal", "EnsuringLoadBalancer", "Ensuring load balancer", gkeServiceController})
+		default:
+			l.event(ctx, nn, k, "added", gkeEvent{"Normal", "ADD", k.key(), gkeLBController})
+		}
 	}
 	l.routes.mu.Lock()
 	l.routes.byCluster[nn.Cluster] = rules
@@ -626,9 +647,16 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		k := byKey[key]
 		if res.Err != nil {
 			l.logf(nn.Cluster+"/"+key, "%v", res.Err)
+			l.event(ctx, nn, k, "failed: "+res.Err.Error(), failedEvent(res.Mode, res.Err))
 			continue
 		}
 		delete(l.errs, nn.Cluster+"/"+key)
+		if p, ok := annotationsPatch(k, res.Annotations); ok {
+			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, false, p); err != nil {
+				l.logf(nn.Cluster+"/"+key, "cannot set the annotations: %v", err)
+			}
+		}
+		l.event(ctx, nn, k, "ensured", ensuredEvent(res.Mode, k))
 		if p, ok := statusPatch(k, res.IP); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, true, p); err != nil {
 				l.logf(nn.Cluster+"/"+key, "cannot set the status: %v", err)
@@ -642,10 +670,128 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		if k.wanted() {
 			continue
 		}
+		if p, ok := annotationsPatch(k, nil); ok {
+			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, false, p); err != nil {
+				l.logf(nn.Cluster+"/"+k.key(), "cannot remove the annotations: %v", err)
+			}
+		}
+		if fin := ourFinalizer(k); fin != "" {
+			deleting, deleted := deletionEvents(fin, k.key())
+			l.event(ctx, nn, k, "deleting", deleting)
+			l.event(ctx, nn, k, "deleted", deleted)
+			delete(l.events, nn.Cluster+"/"+k.key())
+		}
 		if p, ok := finalizersPatch(k, ""); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, false, p); err != nil {
 				l.logf(nn.Cluster+"/"+k.key(), "cannot remove the finalizer: %v", err)
 			}
 		}
 	}
+}
+
+// The Events GKE's load balancer controllers record on a Service, by
+// their sources: ingress-gce's L4 controllers (GKE subsetting's internal
+// and the backend service based external load balancers), whose recorder
+// is "loadbalancer-controller" (pkg/recorders/manager.go), and
+// Kubernetes' service controller for cloud-provider-gcp's legacy ones
+// (target pool and instance group based), "service-controller" (read
+// 2026-12-03).
+const (
+	gkeLBController      = "loadbalancer-controller"
+	gkeServiceController = "service-controller"
+)
+
+// gkeEvent is one Event: its type, reason, message and source.
+type gkeEvent struct{ typ, reason, message, component string }
+
+// event records e on k once for each outcome: an outcome that is the
+// Service's last is not recorded again.
+func (l *gkeServiceLBs) event(ctx context.Context, nn gke.NodeNetwork, k k8sService, outcome string, e gkeEvent) {
+	key := nn.Cluster + "/" + k.key()
+	if l.events[key] == outcome {
+		return
+	}
+	l.events[key] = outcome
+	if err := l.svc.gke.kind.CreateServiceEvent(ctx, nn.Kind, cluster.ServiceEvent{Namespace: k.Metadata.Namespace, Name: k.Metadata.Name,
+		UID: k.Metadata.UID, Type: e.typ, Reason: e.reason, Message: e.message, Component: e.component}); err != nil {
+		l.logf(key, "cannot record the event %s: %v", e.reason, err)
+	}
+}
+
+// ensuredEvent is the Event of k's load balancer made: ingress-gce's
+// SyncLoadBalancerSuccessful with the Service's IP families (its
+// dual-stack controllers' emitEnsuredDualStackEvent;
+// UNVERIFIED, re-read 2026-12-03 in ingress-gce's l4netlbcontroller.go:
+// that GKE runs them with dual stack on, docs/gaps.md), the
+// service controller's EnsuredLoadBalancer for a legacy one.
+func ensuredEvent(m gkelb.Mode, k k8sService) gkeEvent {
+	fams := strings.Join(k.Spec.IPFamilies, " ")
+	if fams == "" {
+		fams = "IPv4"
+	}
+	switch m {
+	case gkelb.ModeNetLBRBS:
+		return gkeEvent{"Normal", "SyncLoadBalancerSuccessful", "Successfully ensured " + fams + " External LoadBalancer resources", gkeLBController}
+	case gkelb.ModeILBSubsetting:
+		return gkeEvent{"Normal", "SyncLoadBalancerSuccessful", "Successfully ensured " + fams + " load balancer resources", gkeLBController}
+	}
+	return gkeEvent{"Normal", "EnsuredLoadBalancer", "Ensured load balancer", gkeServiceController}
+}
+
+// failedEvent is the Event of k's load balancer not made, with err.
+func failedEvent(m gkelb.Mode, err error) gkeEvent {
+	switch m {
+	case gkelb.ModeNetLBRBS:
+		return gkeEvent{"Warning", "SyncExternalLoadBalancerFailed", "Error ensuring Resource for L4 External LoadBalancer, err: " + err.Error(), gkeLBController}
+	case gkelb.ModeILBSubsetting:
+		return gkeEvent{"Warning", "SyncLoadBalancerFailed", "Error syncing load balancer: " + err.Error(), gkeLBController}
+	}
+	return gkeEvent{"Warning", "SyncLoadBalancerFailed", "Error syncing load balancer: failed to ensure load balancer: " + err.Error(), gkeServiceController}
+}
+
+// ourFinalizer is the GKE load balancer finalizer k carries, "" for none.
+func ourFinalizer(k k8sService) string {
+	for _, f := range k.Metadata.Finalizers {
+		for _, g := range gkelb.Finalizers {
+			if f == g {
+				return f
+			}
+		}
+	}
+	return ""
+}
+
+// deletionEvents are the Events of a load balancer deleted, by the
+// finalizer of the controller that made it.
+func deletionEvents(fin, key string) (gkeEvent, gkeEvent) {
+	switch fin {
+	case gkelb.Finalizer(gkelb.ModeNetLBRBS):
+		return gkeEvent{"Normal", "DeletingLoadBalancer", "Deleting L4 External LoadBalancer for " + key, gkeLBController},
+			gkeEvent{"Normal", "DeletedLoadBalancer", "Deleted L4 External LoadBalancer", gkeLBController}
+	case gkelb.Finalizer(gkelb.ModeILBSubsetting):
+		return gkeEvent{"Normal", "DeletingLoadBalancer", "Deleting load balancer for " + key, gkeLBController},
+			gkeEvent{"Normal", "DeletedLoadBalancer", "Deleted load balancer", gkeLBController}
+	}
+	return gkeEvent{"Normal", "DeletingLoadBalancer", "Deleting load balancer", gkeServiceController},
+		gkeEvent{"Normal", "DeletedLoadBalancer", "Deleted load balancer", gkeServiceController}
+}
+
+// annotationsPatch is a merge patch giving k the resource annotations
+// want and removing the others of gkelb.ResourceAnnotations it has.
+func annotationsPatch(k k8sService, want map[string]string) (string, bool) {
+	set := map[string]any{}
+	for _, a := range gkelb.ResourceAnnotations {
+		have, ok := k.Metadata.Annotations[a]
+		switch w, wanted := want[a]; {
+		case wanted && (!ok || have != w):
+			set[a] = w
+		case !wanted && ok:
+			set[a] = nil
+		}
+	}
+	if len(set) == 0 {
+		return "", false
+	}
+	b, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": set}})
+	return string(b), true
 }
