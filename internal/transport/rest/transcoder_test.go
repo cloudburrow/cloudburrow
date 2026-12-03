@@ -290,6 +290,9 @@ func TestPathVariables(t *testing.T) {
 		{"POST", "/v1/operations/a/b:cancel", "operations/a/b"},
 		{"GET", "/v1/projects/p/locations/l/operations/o", "projects/p/locations/l/operations/o"}, // a mixin
 		{"GET", "/v1/projects/p/locations/l/jobs/j%20k", "projects/p/locations/l/jobs/j k"},
+		// A trailing slash is the path without it (GCPC's Dataproc
+		// launchers' batches/?batchId=, #2362).
+		{"GET", "/v1/projects/p/locations/l/jobs/j/", "projects/p/locations/l/jobs/j"},
 	} {
 		code, _, raw := call(t, c.method, srv.URL+c.path, "")
 		got, _ := f.request().ProtoReflect().Get(f.request().ProtoReflect().Descriptor().Fields().ByName("name")).Interface().(string)

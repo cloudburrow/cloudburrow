@@ -1431,6 +1431,7 @@ run	c	TestLoggingFilterAppHub	2
 run	c	TestPinnedToolsGainNoUnmappedEndpoint	5
 run	c	TestPythonAIPlatformVectorSearch	90
 run	c	TestPythonGCPC	115
+run	c	TestPythonGCPCDatasets	60
 run	c	TestPythonHyperparameterTuning	56
 run	c	TestPythonKFPControlFlow	65
 run	c	TestPythonVertexAIDatasets	62
@@ -1525,6 +1526,8 @@ scale	c	TestPythonAIPlatformModelMonitoring	38
 scale	c	TestPythonAIPlatformUploadAndDeploy	83
 scale	c	TestPythonAIPlatformVectorSearch	60
 scale	c	TestPythonGCPCBatchPredictionLabels	150
+scale	c	TestPythonGCPCDatasets	60
+scale	c	TestPythonGCPCModelsAndEndpoints	180
 scale	c	TestPythonHyperparameterTuning	55
 scale	c	TestPythonKFPControlFlow	62
 scale	c	TestPythonVertexAIDatasets	55
@@ -1798,6 +1801,7 @@ spark	c	TestDataprocKernelGateway	308
 spark	c	TestDataprocNotebookMagics	47
 spark	c	TestDataprocOnGKE	142
 spark	c	TestDataprocOptionalComponents	308
+spark	c	TestDataprocPipelineBatchComponents	150
 spark	c	TestDataprocRangerComponentAdmin	300
 spark	c	TestDataprocRangerComponentHDFS	420
 spark	c	TestDataprocRangerComponentHive	420

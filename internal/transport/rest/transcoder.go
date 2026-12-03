@@ -306,6 +306,23 @@ func (t *Transcoder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// A collection's path with a trailing slash, which Google's front end
+	// takes as the path without it: Google Cloud Pipeline Components'
+	// Dataproc launchers create every batch with POST
+	// .../locations/L/batches/?batchId=ID (dataproc_util.create_batch,
+	// 2.23.0, read 2026-12-02), which works on Google Cloud (#2362).
+	if trimmed := strings.TrimSuffix(path, "/"); trimmed != path && trimmed != "" {
+		for i := range t.routes {
+			rt := &t.routes[i]
+			if rt.Method != r.Method {
+				continue
+			}
+			if m := rt.re.FindStringSubmatch(trimmed); m != nil {
+				t.serve(w, r, rt, m[1:])
+				return
+			}
+		}
+	}
 	sysparams.MarkHandled(r)
 	sysparams.WriteError(w, r, apierror.NotFound("no method is bound to %s %s", r.Method, r.URL.Path))
 }

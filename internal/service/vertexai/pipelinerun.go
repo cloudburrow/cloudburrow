@@ -208,6 +208,7 @@ type pipelineRun struct {
 	jobUUID  string
 	root     string // the pipeline root, no trailing slash
 	labels   map[string]string
+	started  time.Time // when the job started running
 	failFast bool
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -382,8 +383,9 @@ func (s *Server) runPipeline(ctx context.Context, e *pipelineEntry, k *kfpSpec, 
 		return
 	}
 	rootDetail, _ := r.newDetail(k.PipelineInfo.Name, k.PipelineInfo.Name, 0)
+	r.started = st.now()
 	st.setPipeline(e, func(j *aiplatformpb.PipelineJob) {
-		j.State, j.StartTime = aiplatformpb.PipelineState_PIPELINE_STATE_RUNNING, timestamppb.New(st.now())
+		j.State, j.StartTime = aiplatformpb.PipelineState_PIPELINE_STATE_RUNNING, timestamppb.New(r.started)
 	})
 	r.setState(rootDetail, aiplatformpb.PipelineTaskDetail_RUNNING, nil)
 	in := nodeIn{params: params, arts: rootArts}
@@ -1286,7 +1288,7 @@ func (r *pipelineRun) runContainer(name string, c kfpComponent, ex *kfpContainer
 	runCtx, cancel := context.WithTimeout(r.ctx, maxTaskRunTime)
 	if mod := gcpcLauncher(ex.Image, cmd); mod != "" {
 		// Google Cloud Pipeline Components' launchers run here (gcpc.go).
-		err = r.runGCPC(runCtx, mod, args, outDir, execInput, ins)
+		err = r.runGCPC(runCtx, mod, append(gcpcCommandArgs(cmd), args...), outDir, execInput, ins)
 	} else {
 		err = r.runner.RunContainer(runCtx, PipelineContainer{Key: r.jobID + "-" + name + "-" + taskUUID[:8], Image: ex.Image, Command: cmd, Args: args,
 			Env: envVars, Mounts: map[string]string{"/gcs": gcsDir, "/cb-outputs": outDir}, Labels: labels})
