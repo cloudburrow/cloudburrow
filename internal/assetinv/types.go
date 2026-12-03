@@ -123,6 +123,28 @@ var GoogleTypes = []string{
 	"managedkafka.googleapis.com/Cluster", "managedkafka.googleapis.com/ConnectCluster",
 	"run.googleapis.com/WorkerPool",
 	"servicedirectory.googleapis.com/Endpoint", "servicedirectory.googleapis.com/Namespace", "servicedirectory.googleapis.com/Service",
+	// Round 5 (#2366), read 2026-12-02.
+	"analyticshub.googleapis.com/DataExchange", "analyticshub.googleapis.com/Listing",
+	"apikeys.googleapis.com/Key",
+	"artifactregistry.googleapis.com/MavenArtifact", "artifactregistry.googleapis.com/NpmPackage",
+	"artifactregistry.googleapis.com/PythonPackage", "artifactregistry.googleapis.com/Rule",
+	"eventarc.googleapis.com/ChannelConnection", "eventarc.googleapis.com/Enrollment", "eventarc.googleapis.com/GoogleApiSource",
+	"eventarc.googleapis.com/GoogleChannelConfig", "eventarc.googleapis.com/MessageBus", "eventarc.googleapis.com/Pipeline",
+	"bigquerydatatransfer.googleapis.com/TransferConfig",
+	"certificatemanager.googleapis.com/Certificate", "certificatemanager.googleapis.com/CertificateIssuanceConfig",
+	"certificatemanager.googleapis.com/CertificateMap", "certificatemanager.googleapis.com/CertificateMapEntry",
+	"certificatemanager.googleapis.com/DnsAuthorization", "certificatemanager.googleapis.com/TrustConfig",
+	"cloudbuild.googleapis.com/Connection", "cloudbuild.googleapis.com/Repository", "cloudbuild.googleapis.com/WorkerPool",
+	"monitoring.googleapis.com/Dashboard", "monitoring.googleapis.com/NotificationChannel", "monitoring.googleapis.com/Snooze",
+	"monitoring.googleapis.com/UptimeCheckConfig",
+	"networksecurity.googleapis.com/AddressGroup", "networksecurity.googleapis.com/AuthorizationPolicy",
+	"networksecurity.googleapis.com/AuthzPolicy", "networksecurity.googleapis.com/ClientTlsPolicy",
+	"networksecurity.googleapis.com/GatewaySecurityPolicy", "networksecurity.googleapis.com/GatewaySecurityPolicyRule",
+	"networksecurity.googleapis.com/ServerTlsPolicy", "networksecurity.googleapis.com/TlsInspectionPolicy",
+	"networksecurity.googleapis.com/UrlList",
+	"networkservices.googleapis.com/AuthzExtension", "networkservices.googleapis.com/EndpointPolicy", "networkservices.googleapis.com/Gateway",
+	"serviceusage.googleapis.com/Service",
+	"vpcaccess.googleapis.com/Connector",
 }
 
 // literalType is an asset type written out, not a pattern.

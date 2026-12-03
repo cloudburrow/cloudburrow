@@ -53,6 +53,9 @@ type assetDeps struct {
 	// cfg is the instance's configuration, for a REST source gcloud-setup
 	// writes no override for (Dataform, assetsources3.go).
 	cfg *config.Config
+	// live is `up`'s bound addresses (localAPIs' live), for the ports
+	// cfg configures as 0 (#2366 round 5, terraformAttrBase).
+	live func() map[string]string
 	// k8s are the Kubernetes Engine clusters' watches (#2395,
 	// assetk8s.go), made with the sources.
 	k8s *k8sAssetCache

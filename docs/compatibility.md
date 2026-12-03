@@ -3315,7 +3315,15 @@ pools); a lien is left out of listing, export and feeds and a tag binding and a 
 search, as Google's supported asset types page notes (read 2026-12-02). Round 4 (#2366) sources: IAM's
 `WorkforcePool`, `WorkforcePoolProvider` and `WorkforcePoolProviderKey` (an organization's), Cloud
 DNS's `ResourceRecordSet`, `ResponsePolicy` and `ResponsePolicyRule`, and Backup and DR's
-`ManagementServer`; Dataform's folders and team folders are read through its query methods.
+`ManagementServer`; Dataform's folders and team folders are read through its query methods. Round 5
+(#2366) sources, named as Google's resource name format names them (read 2026-12-02): Certificate
+Manager's six types, Network Security's nine, Network Services' `Gateway`, `AuthzExtension` and
+`EndpointPolicy`, Serverless VPC Access' `Connector`, BigQuery sharing's `DataExchange` and `Listing`,
+the Data Transfer Service's `TransferConfig`, API Keys' `Key`, Service Usage's `Service` (enabled
+services), Cloud Monitoring's `NotificationChannel`, `Snooze`, `UptimeCheckConfig` and `Dashboard`,
+Cloud Build's `WorkerPool`, `Connection` and `Repository`, Cloud Run's `WorkerPool`, Eventarc's
+`MessageBus`, `Pipeline`, `Enrollment`, `GoogleApiSource` and `ChannelConnection`, and Artifact
+Registry's `Rule`, `MavenArtifact`, `NpmPackage` and `PythonPackage`.
 
 Kubernetes objects (#2395): each running Kubernetes Engine cluster's Kubernetes objects under
 Google's Kubernetes asset types (`k8s.io/Namespace`, `Node`, `Pod`, `Service`, `Secret` and the
@@ -3356,7 +3364,20 @@ endpoints, metadata stores, notebook runtime templates and custom jobs; Logging'
 recent queries; Cloud Build's triggers; Cloud Functions; Cloud Run's executions; Cloud KMS's key
 handles; Firestore's databases; Memorystore for Redis' instances; Cloud DNS's policies, response
 policies, rules and record sets; IAM's workforce pools and providers, at the organization),
-`TestCloudAsset2366BigQuerySources` (BigQuery's models and row access policies, Logging's links),
+`TestCloudAsset2366BigQuerySources` (BigQuery's models and row access policies, Logging's links;
+round 5: BigQuery sharing's data exchanges and listings and the Data Transfer Service's transfer
+configs), `TestCloudAsset2366Round5` (round 5, with each product's official Go client: Certificate
+Manager's certificates, maps, map entries, DNS authorizations, issuance configs and trust configs;
+Network Security's address groups, authorization, client and server TLS and TLS inspection policies,
+gateway security policies and rules and URL lists; Network Services' gateways, authorization
+extensions and endpoint policies; Serverless VPC Access' connectors; API keys; enabled services;
+Monitoring's notification channels, snoozes, uptime checks and dashboards; Cloud Build's worker
+pools, connections and repositories; Cloud Run's worker pools; Eventarc Advanced's buses, pipelines,
+enrollments and Google API sources; Artifact Registry's rules: each listed, searched, queried, fed
+on create, update and delete and in the history), `TestGcloudAsset2366Round5` (`gcloud asset list`,
+`search-all-resources` and `get-history` over a certificate map, a notification channel and an API
+key), `TestTerraformCloudAsset2366Round5` (the same three applied by Terraform and found by
+`google_cloud_asset_search_all_resources`),
 `TestCloudAsset2366ShardSources` now also with Backup and DR's management servers, plans, plan
 revisions, associations, data sources, data source references and backups over a Cloud SQL
 instance, Bigtable's instances, clusters, tables, app profiles and backups and Filestore's instances

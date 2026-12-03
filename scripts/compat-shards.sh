@@ -485,6 +485,13 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # Cloud Scheduler, Cloud DNS, Service Directory, firewall policies,
 # Dataform, Cloud Run, Workflows, App Hub, Cloud Monitoring, Artifact
 # Registry, Eventarc and Vertex AI, which only this shard serves together.
+# Round 5's (#2366) sources the same way (TestCloudAsset2366Round5):
+# Certificate Manager, Network Security, Network Services and Serverless
+# VPC Access on the Compute Engine port, API Keys, Service Usage, Cloud
+# Monitoring's channels, snoozes, uptime checks and dashboards, Cloud
+# Build's pools and 2nd-gen connections and Cloud Run's worker pools; and
+# BigQuery sharing's and the Data Transfer Service's in
+# TestCloudAsset2366BigQuerySources, as ANALYTICSHUB and DATATRANSFER.
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
@@ -515,7 +522,8 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   ComputeImageImportFromCloudStorageThroughTheGoClient ComputeImageImportFromAVirtualDiskThroughTheGoClient
   VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
   CloudRunResolvesPrivateZones2350 CloudAsset2361ComputeRelationships
-  CloudAsset2395KubernetesExportAndFeeds"
+  CloudAsset2395KubernetesExportAndFeeds CloudAsset2366Round5 GcloudAsset2366Round5
+  TerraformCloudAsset2366Round5"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
@@ -1073,7 +1081,7 @@ compat_shard() {
         # The run shard's instance again, for COMPAT_CROSSSERVICE_TESTS only, with
         # the plain names of the services they read: COMPAT_RUN keeps every
         # other suite those names would select to its own shard.
-        TEST_VARS+=,STORAGE,STORAGE_BATCH,STORAGE_INSIGHTS,PUBSUB,BIGQUERY,FIRESTORE,SERVICEUSAGE,KMS,LOGGING,RESOURCEMANAGER,MONITORING,COMPUTE
+        TEST_VARS+=,STORAGE,STORAGE_BATCH,STORAGE_INSIGHTS,PUBSUB,BIGQUERY,FIRESTORE,SERVICEUSAGE,KMS,LOGGING,RESOURCEMANAGER,MONITORING,COMPUTE,ANALYTICSHUB,DATATRANSFER
         COMPAT_RUN=$COMPAT_CROSSSERVICE_TESTS
       else
         COMPAT_SKIP=$COMPAT_CROSSSERVICE_TESTS
