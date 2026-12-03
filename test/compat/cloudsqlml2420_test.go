@@ -94,7 +94,7 @@ func TestCloudSQLGoogleMLIntegration2420(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	ctx, cancel := context.WithTimeout(h.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	exec := func(q string) {
 		t.Helper()
