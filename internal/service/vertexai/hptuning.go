@@ -1737,9 +1737,7 @@ func (s *Server) runHPTraining(ctx context.Context, e *trainingEntry, parent str
 			fail(ae.Code, "Model upload failed: "+ae.Message)
 			return
 		}
-		if uploaded, err = r.get(resp.GetModel() + "@" + resp.GetModelVersionId()); err != nil {
-			uploaded = &aiplatformpb.Model{Name: resp.GetModel(), VersionId: resp.GetModelVersionId()}
-		}
+		uploaded = uploadedModelToUpload(mu, resp)
 	}
 	st.setTraining(e, func(t *aiplatformpb.TrainingPipeline) {
 		t.State, t.EndTime, t.TrainingTaskMetadata = aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED, timestamppb.New(st.now()), meta

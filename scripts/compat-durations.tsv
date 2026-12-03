@@ -200,6 +200,7 @@
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
 # browser step. Rows over their runs' times are kept.
 # The #1578 round 9 Terraform tests (served TestTerraformCompute{ResourceIAM,ServiceAttachmentAndEdgeSecurity,SharedVPC,SnapshotTemplateAndTargetInstance} and TestTerraformMonitoringServicesSLOsAndSnoozes; run TestTerraformDataform{FoldersAndConfigs,RepositoryIAM}; crossservice TestTerraformRunInstance, TestTerraformRunInstanceIAM and TestTerraformAgentPlatformCustomJobAndPipeline) carry their times on a loaded Mac, 2026-12-02, as round 8's did.
+# The #1578 round 10 Terraform tests (crossservice TestTerraformAgentPlatformDatasetAndTrainingPipeline, localai TestTerraformAgentPlatformModelGardenDeployment) and the import steps added to TestTerraformVertexAIEndpoint (scale) and TestTerraformVertexAIVectorSearch (run, scale) carry their times on a loaded Mac, 2026-12-02.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -488,6 +489,7 @@ crossservice	c	TestStorageDataAccessAuditLogsOffByDefault	5
 crossservice	c	TestStorageInsightsActivityViews	4
 crossservice	c	TestStorageInsightsLinkedDataset	6
 crossservice	c	TestTerraformAgentPlatformCustomJobAndPipeline	55
+crossservice	c	TestTerraformAgentPlatformDatasetAndTrainingPipeline	64
 crossservice	c	TestTerraformCloudFunctions2FunctionIAM	35
 crossservice	c	TestTerraformCloudFunctionsFunctionIAM	81
 crossservice	c	TestTerraformCloudRunDomainMapping	24
@@ -1115,6 +1117,7 @@ localai	c	TestRawPredictOnTheGenerationModel	5
 localai	c	TestStreamGenerateContentThroughTheOfficialSDK	3
 localai	c	TestStreamGenerateContentThroughThePredictionClient	9
 localai	c	TestStreamingPredictOnTheGenerationModel	12
+localai	c	TestTerraformAgentPlatformModelGardenDeployment	52
 localai	c	TestTerraformDocumentAIProcessorDefaultVersion	61
 localai	c	TestV1Beta1PredictionClientServesWhatV1Serves	6
 localaispeech	c	TestBigQueryMLTranscribe	513
@@ -1493,7 +1496,7 @@ run	c	TestTerraformSecureSourceManager	26
 run	c	TestTerraformSecureSourceManagerBranchRuleAndHook	14
 run	c	TestTerraformSecureSourceManagerIAM	41
 run	c	TestTerraformTasksQueueHTTPTarget	14
-run	c	TestTerraformVertexAIVectorSearch	45
+run	c	TestTerraformVertexAIVectorSearch	88
 run	c	TestTerraformVertexAIVectorSearchPrivate	75
 run	c	TestTerraformWorkbenchInstance	48
 run	c	TestTerraformWorkflowsWorkflow	14
@@ -1547,8 +1550,8 @@ scale	c	TestTerraformRunServiceDisabled	35
 scale	c	TestTerraformRunServiceLevelScaling	40
 scale	c	TestTerraformRunServiceScalingControls	40
 scale	c	TestTerraformRunWorkerPoolAutomaticScaling	36
-scale	c	TestTerraformVertexAIEndpoint	12
-scale	c	TestTerraformVertexAIVectorSearch	45
+scale	c	TestTerraformVertexAIEndpoint	44
+scale	c	TestTerraformVertexAIVectorSearch	88
 scale	c	TestVectorSearch	5
 scale	c	TestVertexAICustomTraining	64
 scale	c	TestVertexAIDatasets	6

@@ -176,6 +176,7 @@ COMPAT_LOCALAI_TEST_NAMES="
   GenerationNeverUsesApplicationDefaultCredentials
   MultimodalEmbeddingPredictThroughThePredictionClient
   ModelGardenDeploysAHubModelOnTheCluster ModelGardenDeploysAGGUFModelOnLlamaCpp
+  TerraformAgentPlatformModelGardenDeployment
   ModelGardenDeploysOnHuggingFacePyTorchInference ModelGardenDeploysAnONNXModel
   ModelGardenDeploysAnMLXModel ModelGardenHuggingFacePublisherModel
   RawPredictOnTheEmbeddingModel RawPredictOnTheGenerationModel
@@ -494,8 +495,9 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # TestCloudRunResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
 # schedules (#2173) and resolver and limits (#2205), whose tasks run in the pipeline task image ci.yml
 # pulls for this shard, on the Vertex AI endpoint Cloud Run starts, and
-# Agent Platform's custom and pipeline jobs through Terraform (#1578),
-# whose job and pipeline run in that image.
+# Agent Platform's custom and pipeline jobs, and datasets and training
+# pipelines, through Terraform (#1578 rounds 9 and 10), whose jobs and
+# pipelines run in that image.
 # And Cloud Run's own tests (TestRun*) with gcloud's and Terraform's of
 # Cloud Run and Cloud Functions (about 1,430 s): main run 44905534820 cancelled the run
 # shard at its 90m, its suite at 4,021 s (3,157 s in 44858607986) and its
@@ -516,7 +518,8 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   StorageInsightsLinkedDataset TerraformStorageInsightsDatasetConfig
   ComputeImageImportFromCloudStorageThroughTheGoClient ComputeImageImportFromAVirtualDiskThroughTheGoClient
   VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
-  CloudRunResolvesPrivateZones2350 TerraformAgentPlatformCustomJobAndPipeline"
+  CloudRunResolvesPrivateZones2350 TerraformAgentPlatformCustomJobAndPipeline
+  TerraformAgentPlatformDatasetAndTrainingPipeline"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high

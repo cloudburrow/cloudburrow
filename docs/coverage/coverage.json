@@ -6755,7 +6755,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/CreateDataset",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/terraform_ai1578r10_test.go:63 TestTerraformAgentPlatformDatasetAndTrainingPipeline"
         ]
       },
       {
@@ -6769,7 +6770,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/DeleteDataset",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/terraform_ai1578r10_test.go:63 TestTerraformAgentPlatformDatasetAndTrainingPipeline"
         ]
       },
       {
@@ -6804,7 +6806,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/GetDataset",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/terraform_ai1578r10_test.go:63 TestTerraformAgentPlatformDatasetAndTrainingPipeline"
         ]
       },
       {
@@ -6874,7 +6877,8 @@
         "method": "google.cloud.aiplatform.v1.DatasetService/UpdateDataset",
         "status": "Verified",
         "tests": [
-          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets"
+          "test/compat/datasets2210_test.go:67 TestVertexAIDatasets",
+          "test/compat/terraform_ai1578r10_test.go:63 TestTerraformAgentPlatformDatasetAndTrainingPipeline"
         ]
       },
       {
@@ -6890,7 +6894,7 @@
         "tests": [
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint",
+          "test/compat/modelregistrycli_test.go:97 TestTerraformVertexAIEndpoint",
           "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
         ]
       },
@@ -6902,8 +6906,9 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrycli_test.go:97 TestTerraformVertexAIEndpoint",
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
       },
       {
@@ -6926,8 +6931,9 @@
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrycli_test.go:97 TestTerraformVertexAIEndpoint",
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
       },
       {
@@ -6944,7 +6950,8 @@
         "method": "google.cloud.aiplatform.v1.EndpointService/MutateDeployedModel",
         "status": "Verified",
         "tests": [
-          "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer"
+          "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
+          "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
       },
       {
@@ -6955,7 +6962,8 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
       },
       {
@@ -6963,7 +6971,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
-          "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint"
+          "test/compat/modelregistrycli_test.go:97 TestTerraformVertexAIEndpoint"
         ]
       },
       {
@@ -7007,8 +7015,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
@@ -7021,8 +7029,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
           "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
@@ -7033,8 +7041,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
@@ -7047,8 +7055,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
           "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
@@ -7067,7 +7075,7 @@
         "method": "google.cloud.aiplatform.v1.IndexEndpointService/MutateDeployedIndex",
         "status": "Verified",
         "tests": [
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },
@@ -7076,8 +7084,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
           "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
@@ -7088,7 +7096,7 @@
         "method": "google.cloud.aiplatform.v1.IndexEndpointService/UpdateIndexEndpoint",
         "status": "Verified",
         "tests": [
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },
@@ -7097,8 +7105,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
           "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
@@ -7109,8 +7117,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
         ]
@@ -7120,8 +7128,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
           "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
@@ -7140,7 +7148,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },
@@ -7149,8 +7157,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:557 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },
@@ -7159,7 +7167,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK"
         ]
@@ -7691,7 +7699,8 @@
           "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
-          "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292"
+          "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
+          "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
       },
       {
@@ -8017,7 +8026,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:145 TestPythonGCPC",
+          "test/compat/terraform_ai1578r10_test.go:63 TestTerraformAgentPlatformDatasetAndTrainingPipeline"
         ]
       },
       {
@@ -8032,7 +8042,8 @@
         "method": "google.cloud.aiplatform.v1.PipelineService/DeleteTrainingPipeline",
         "status": "Verified",
         "tests": [
-          "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining"
+          "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining",
+          "test/compat/terraform_ai1578r10_test.go:63 TestTerraformAgentPlatformDatasetAndTrainingPipeline"
         ]
       },
       {
@@ -8051,7 +8062,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/jobs2210_test.go:106 TestVertexAICustomTraining",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:145 TestPythonGCPC",
+          "test/compat/terraform_ai1578r10_test.go:63 TestTerraformAgentPlatformDatasetAndTrainingPipeline"
         ]
       },
       {
@@ -8955,7 +8967,7 @@
         "method": "google.cloud.aiplatform.v1beta1.MatchService/FindNeighbors",
         "status": "Verified",
         "tests": [
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },
@@ -8963,7 +8975,7 @@
         "method": "google.cloud.aiplatform.v1beta1.MatchService/ReadIndexDatapoints",
         "status": "Verified",
         "tests": [
-          "test/compat/vectorsearch2360_test.go:692 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },

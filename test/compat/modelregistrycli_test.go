@@ -92,7 +92,8 @@ func TestGcloudAIModelsAndEndpoints(t *testing.T) {
 // TestTerraformVertexAIEndpoint (#1940): a google_vertex_ai_endpoint
 // applies with the official hashicorp/google provider through `cloudburrow
 // terraform` (vertex_ai_custom_endpoint), is read back through the official
-// client, plans clean, updates its labels in place and destroys.
+// client, plans clean, updates its labels in place, imports (#1578 round
+// 10) and destroys.
 func TestTerraformVertexAIEndpoint(t *testing.T) {
 	h := New(t)
 	scaleShardEndpoint(h, envScaleRun, EnvRun)
@@ -128,6 +129,12 @@ resource "google_vertex_ai_endpoint" "e" {
 	if e, err := ec.GetEndpoint(h.Context(), &aiplatformpb.GetEndpointRequest{Name: name}); err != nil || e.GetLabels()["stage"] != "prod" {
 		t.Errorf("after the label change: %v %v", err, e)
 	}
+	m.planClean()
+	// It imports with the provider's own ImportStateVerifyIgnore list
+	// (resource_vertex_ai_endpoint_generated_test.go, 8.12.0; #1578 round
+	// 10), and the plan is clean after.
+	m.importVerify("google_vertex_ai_endpoint.e", name, "etag", "labels", "location", "name", "region", "terraform_labels", "deletion_policy")
+	m.apply()
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	if _, err := ec.GetEndpoint(h.Context(), &aiplatformpb.GetEndpointRequest{Name: name}); status.Code(err) != codes.NotFound {
