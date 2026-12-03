@@ -42,9 +42,8 @@ spec:
 // rules deny ingress). Cluster b's node (a hostNetwork pod) reaches
 // cluster a's node at its IPv6 address; a dual-stack VM of the subnet
 // reaches cluster a's node, and cluster a's pod at the pod's IPv6
-// address, which the VM routes through the node (routevia6).
-//
-// covers: compute.firewalls.insert, compute.instances.insert
+// address, which the VM routes through the node (routevia6). Its calls
+// are in that test's covers line.
 func gkeDualStackDirectIPv6_2486(t *testing.T, ctx context.Context, h *Harness, opts []option.ClientOption, network, subnet, zone, region string,
 	subnet6 netip.Prefix, kcs, podName, nodeName map[string]string, pod6, node6 map[string]netip.Addr) {
 	t.Helper()
@@ -115,7 +114,7 @@ func gkeDualStackDirectIPv6_2486(t *testing.T, ctx context.Context, h *Harness, 
 	got = lb5Eventually(t, "the VM to cluster a's pod over IPv6", func() string { return get(pod6["a"], "8080") },
 		func(s string) bool { return strings.HasSuffix(strings.TrimSpace(s), podName["a"]) })
 	t.Logf("VM %s to pod %s at %s: %q", vm6, podName["a"], pod6["a"], got[strings.LastIndex(got, "\n")+1:])
-	if routes := b.run("ip -6 route show " + pod6["a"].String()); !strings.Contains(routes, "via "+node6["a"].String()) {
+	if routes := b.run("ip -6 route get " + pod6["a"].String()); !strings.Contains(routes, "via "+node6["a"].String()) {
 		t.Errorf("the VM's route to pod %s: %q, want one via node %s", pod6["a"], routes, node6["a"])
 	}
 }

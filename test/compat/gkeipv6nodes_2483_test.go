@@ -34,7 +34,7 @@ import (
 // cluster a's node, and a dual-stack VM reaches cluster a's node and its
 // pod, at their own IPv6 addresses (gkeDualStackDirectIPv6_2486).
 //
-// covers: compute.addresses.insert, compute.addresses.get, compute.instances.get
+// covers: compute.addresses.insert, compute.addresses.get, compute.instances.get, compute.firewalls.insert, compute.instances.insert
 func TestGKEDualStackCrossClusterIPv6_2483(t *testing.T) {
 	h := New(t)
 	cg, _ := gkeClients(t, h) // skips without CLOUDBURROW_TEST_GKE
