@@ -2394,6 +2394,18 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
+	// The Memorystore lines' previous releases' images, when prefetched,
+	// likewise (#2446): only a resource put on that release runs one.
+	if rels := prefetch.ReleaseArtifacts(cached.plan); len(rels) > 0 {
+		go func() {
+			for _, a := range rels {
+				if _, err := cached.loader().LoadOptional(ctx, a); err != nil {
+					fmt.Fprintf(stdout, "offline cache: %v\n", err)
+				}
+			}
+		}()
+	}
+
 	// The dispatch worker exists only once the service has started.
 	if w := tasksSvc.Worker(); w != nil {
 		coord.RegisterWorker(w)

@@ -411,7 +411,7 @@ func (p *memorystoreProvisioner) Provision(ctx context.Context, spec redisadmin.
 	}
 	settings := components.MemorystoreSettings{Name: spec.Server, Persistent: p.cfg.Mode == config.ModePersistent,
 		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: spec.Configs, RDBSeconds: spec.RDBSeconds,
-		NoPersistence: spec.NoPersistence, ReplicaOf: spec.ReplicaOf, Image: memorystoreImages[spec.Version]}
+		NoPersistence: spec.NoPersistence, ReplicaOf: spec.ReplicaOf, Image: memorystoreImage(spec)}
 	var err error
 	if settings.CMEK, err = p.cmek(ctx, spec); err != nil {
 		return "", err
@@ -521,7 +521,7 @@ func (p *memorystoreProvisioner) StartClusterNode(ctx context.Context, spec redi
 		cfg[k] = v
 	}
 	settings := components.MemorystoreSettings{Name: spec.Server, Persistent: p.cfg.Mode == config.ModePersistent,
-		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: cfg, Image: memorystoreImages[spec.Version], Dir: spec.Dir,
+		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: cfg, Image: memorystoreImage(spec), Dir: spec.Dir,
 		PodAndLoopback6: p.byFamily()}
 	if settings.CMEK, err = p.cmek(ctx, spec); err != nil {
 		return "", "", 0, err
@@ -821,6 +821,31 @@ var memorystoreImages = map[string]string{
 	"VALKEY_7_2": components.MemorystoreValkey72Image,
 	"VALKEY_9_0": components.MemorystoreValkey90Image,
 	"VALKEY_9_1": components.MemorystoreValkey91Image,
+}
+
+// memorystorePreviousImages are the images of each line's previous
+// maintenance release (#2446), by redis_version, or engine_version for a
+// Redis cluster's nodes (VALKEY_8_0); the line's newest release runs
+// memorystoreImages'.
+var memorystorePreviousImages = map[string]string{
+	"REDIS_3_2":                     components.MemorystoreRedis32PreviousImage,
+	"REDIS_4_0":                     components.MemorystoreRedis40PreviousImage,
+	"REDIS_5_0":                     components.MemorystoreRedis50PreviousImage,
+	"REDIS_6_X":                     components.MemorystoreRedis62PreviousImage,
+	"REDIS_7_0":                     components.MemorystoreRedis70PreviousImage,
+	redisadmin.DefaultRedisVersion:  components.MemorystoreValkey81PreviousImage,
+	redisadmin.RedisClusterEngine(): components.MemorystoreValkey81PreviousImage,
+}
+
+// memorystoreImage is the image of spec's version and maintenance release:
+// "" is the default (components.MemorystoreImage).
+func memorystoreImage(spec redisadmin.Spec) string {
+	if spec.Release == redisadmin.PreviousRelease {
+		if img := memorystorePreviousImages[spec.Version]; img != "" {
+			return img
+		}
+	}
+	return memorystoreImages[spec.Version]
 }
 
 // Suspend stops a suspended instance's server and keeps its volume

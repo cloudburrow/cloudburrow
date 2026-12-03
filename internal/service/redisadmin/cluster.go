@@ -747,7 +747,7 @@ func (r *clusterRecord) spec(server string) Spec {
 		cfg[kv[0]] = kv[1]
 	}
 	if r.standalone() {
-		return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Dir: dataDir(r.DataGen), PortName: ValkeyPortName})
+		return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Release: r.nodeRelease(), Dir: dataDir(r.DataGen), PortName: ValkeyPortName})
 	}
 	if r.TransitCA != "" {
 		// The cluster bus, and MIGRATE between nodes, over TLS too.
@@ -758,7 +758,17 @@ func (r *clusterRecord) spec(server string) Spec {
 	cfg["cluster-config-file"] = "/tmp/nodes.conf"
 	cfg["cluster-node-timeout"] = "5000"
 	cfg["cluster-require-full-coverage"] = "yes"
-	return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Dir: dataDir(r.DataGen)})
+	return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Release: r.nodeRelease(), Dir: dataDir(r.DataGen)})
+}
+
+// nodeRelease is the maintenance release a Redis cluster's nodes run
+// (#2446), "" for the newest; a Valkey instance's nodes run their engine
+// version's image.
+func (r *clusterRecord) nodeRelease() string {
+	if r.Valkey != nil {
+		return ""
+	}
+	return releaseOf(clusterLine, r.Release)
 }
 
 // engineVersion is the Valkey version r's nodes run (#1557): a Valkey

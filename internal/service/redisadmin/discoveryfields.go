@@ -391,11 +391,18 @@ func clusterExtrasUpdate(e *discoveryExtras, set map[string]bool, r, next *clust
 		if e.maintenanceVersion != nil {
 			want = *e.maintenanceVersion
 		}
-		mv, err := moveRelease(clusterLine, releaseOf(clusterLine, r.Release), want)
+		current := releaseOf(clusterLine, r.Release)
+		mv, err := moveRelease(clusterLine, current, want)
 		if err != nil {
 			return false, err
 		}
 		next.Release, next.MaintenanceVersion = mv, want
+		if mv != current {
+			// Another image (#2446): every node is replaced by one of it,
+			// shard by shard, create-before-destroy, as a maintenance
+			// event does, so the data is kept.
+			return true, nil
+		}
 	}
 	now := set["simulate_maintenance_event"] && e.simulate || set["ondemand_maintenance"] && e.ondemand
 	return now, nil
