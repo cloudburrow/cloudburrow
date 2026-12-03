@@ -37,7 +37,8 @@ import (
 // one once per 5-tuple every 5 seconds while it is retried. The implied
 // rules are never logged. Hierarchical and network firewall policies
 // (#2359) apply too, in Google's evaluation order (fwpolicyeval.go); their
-// rules with enableLogging write records too (policyLogLocked, #2365).
+// rules with enableLogging write records for relayed connections
+// (policyLogLocked, #2365), and in a VM's guest as fwlog.go describes.
 
 // FirewallLogEntry is one Firewall Rules Logging record.
 type FirewallLogEntry struct {

@@ -24,6 +24,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
+	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
@@ -318,6 +319,14 @@ func (s *computeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.api = api
+	// The firewall policy quotas' usage, for Cloud Quotas' check that a
+	// decrease stays above it (#2359).
+	for _, id := range []string{compute.FPQuotaOrgRuleAttributes, compute.FPQuotaUnassociatedOrgPolicies, compute.FPQuotaGlobalRuleAttributes,
+		compute.FPQuotaRegionRuleAttributes, compute.FPQuotaGlobalPolicies, compute.FPQuotaRegionPolicies} {
+		quotalimit.RegisterUsage("compute.googleapis.com", id, func(container string, dims map[string]string) (int64, error) {
+			return api.FirewallPolicyQuotaUsage(container, id, dims), nil
+		})
+	}
 	// diskEncryptionKey.kmsKeyName (#2206) wraps a disk's data key with
 	// this instance's Cloud KMS, in process.
 	if s.kms != nil {

@@ -39,7 +39,22 @@ func computePermissionsTab() []console.InfoTab {
 // getComputePolicy is getIamPolicy on base (after projects/P/), at version
 // 3 so a conditional binding is read with its condition.
 func (c computeScreen) getComputePolicy(project, base string) (console.Policy, error) {
-	m, err := c.call("GET", project, base+"/getIamPolicy", url.Values{"optionsRequestedPolicyVersion": {"3"}}, nil)
+	return getComputePolicyVia(c.projectCaller(project), base)
+}
+
+// computeCaller is one Compute call: a project's (computeScreen.call) or
+// the organization's (orgCall).
+type computeCaller func(method, path string, q url.Values, body map[string]any) (map[string]any, error)
+
+func (c computeScreen) projectCaller(project string) computeCaller {
+	return func(method, path string, q url.Values, body map[string]any) (map[string]any, error) {
+		return c.call(method, project, path, q, body)
+	}
+}
+
+// getComputePolicyVia is getIamPolicy on base through call.
+func getComputePolicyVia(call computeCaller, base string) (console.Policy, error) {
+	m, err := call("GET", base+"/getIamPolicy", url.Values{"optionsRequestedPolicyVersion": {"3"}}, nil)
 	if err != nil {
 		return console.Policy{}, err
 	}
@@ -62,6 +77,11 @@ func (c computeScreen) getComputePolicy(project, base string) (console.Policy, e
 // setComputePolicy is setIamPolicy on base with p and the etag it was read
 // with; a conditional binding makes it a version 3 policy.
 func (c computeScreen) setComputePolicy(project, base string, p console.Policy) error {
+	return setComputePolicyVia(c.projectCaller(project), base, p)
+}
+
+// setComputePolicyVia is setIamPolicy on base through call.
+func setComputePolicyVia(call computeCaller, base string, p console.Policy) error {
 	if p.Etag == "" {
 		return errors.New("etag is required: send the one the policy was read with")
 	}
@@ -79,14 +99,19 @@ func (c computeScreen) setComputePolicy(project, base string, p console.Policy) 
 		}
 		bindings = append(bindings, pb)
 	}
-	_, err := c.call("POST", project, base+"/setIamPolicy", nil, map[string]any{
+	_, err := call("POST", base+"/setIamPolicy", nil, map[string]any{
 		"policy": map[string]any{"version": version, "etag": p.Etag, "bindings": bindings}})
 	return err
 }
 
 // testComputePermissions is testIamPermissions on base.
 func (c computeScreen) testComputePermissions(project, base string, perms []string) ([]string, error) {
-	m, err := c.call("POST", project, base+"/testIamPermissions", nil, map[string]any{"permissions": perms})
+	return testComputePermissionsVia(c.projectCaller(project), base, perms)
+}
+
+// testComputePermissionsVia is testIamPermissions on base through call.
+func testComputePermissionsVia(call computeCaller, base string, perms []string) ([]string, error) {
+	m, err := call("POST", base+"/testIamPermissions", nil, map[string]any{"permissions": perms})
 	if err != nil {
 		return nil, err
 	}

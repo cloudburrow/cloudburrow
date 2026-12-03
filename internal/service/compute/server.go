@@ -94,6 +94,9 @@ type Options struct {
 	// AutoscaleEvery is how often the VMs' CPU is read and the autoscalers
 	// run; 15 seconds when zero.
 	AutoscaleEvery time.Duration
+	// FirewallLogEvery is how often the VMs' firewall policy log sets are
+	// read (fwlog.go); 0 is every 3 seconds.
+	FirewallLogEvery time.Duration
 	// UpdateEvery is how often a managed instance group's PROACTIVE update
 	// takes its next step (#2139); 2s when zero.
 	UpdateEvery time.Duration
@@ -321,6 +324,9 @@ type Server struct {
 	// fwDenied is when each denied relayed 5-tuple was last logged
 	// (relayfirewall.go).
 	fwDenied map[string]time.Time
+	// fwLogSeen are the 5-tuples the guests' firewall policy log sets
+	// noted, by VM, set and tuple (fwlog.go).
+	fwLogSeen map[string]fwLogSeen
 	// ca issues the vTPMs' EK and AK certificates (vtpm.go).
 	ca *vtpmCA
 	// gaRate is each instance's guest attribute writes (guestmetadata.go).
@@ -352,7 +358,8 @@ func (s *Server) Start(context.Context) error {
 	if s.opts.VMs != nil && s.stopLoop == nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		s.stopLoop = cancel
-		s.loops.Add(3)
+		s.loops.Add(4)
+		go func() { defer s.loops.Done(); s.fwLogLoop(ctx) }()
 		go func() { defer s.loops.Done(); s.RunSnapshotSchedules(ctx) }()
 		go func() { defer s.loops.Done(); s.autoscaleLoop(ctx) }()
 		go func() { defer s.loops.Done(); s.rollLoop(ctx) }()
