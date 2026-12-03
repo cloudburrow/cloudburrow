@@ -386,6 +386,10 @@
 # Network Connectivity Center round 2 (#2400), measured locally 2026-12-03 against one
 # instance (images built), given about twice: TestNCCPolicyBasedRouteThroughBackends2400
 # 155 s (given 310), TestNCCLimitsAndQuotas2400 under 1 s (given 5).
+# Network Connectivity Center round 3 (#2425), measured locally 2026-12-03 against one
+# instance (images built), given about twice: TestNCCPolicyBasedRouteFromAVLANAttachment2425
+# 109 to 170 s (given 340), TestNCCPolicyBasedRoutesHashPerRoute2425 (given 300),
+# TestNCCRouteQuotas2425 and TestNCCInternalRangeSmallestFitting2425 under 1 s (given 5 each).
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -2832,7 +2836,9 @@ vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestNCCHybridSpokeOverHAVPN2400	200
+vpcvms	c	TestNCCPolicyBasedRouteFromAVLANAttachment2425	340
 vpcvms	c	TestNCCPolicyBasedRouteThroughBackends2400	310
+vpcvms	c	TestNCCPolicyBasedRoutesHashPerRoute2425	300
 vpcvms	c	TestNCCTrafficAcrossSpokes2400	460
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
@@ -2871,7 +2877,9 @@ served	c	TestComputeMIGStandbyPool2283	100
 served	c	TestGcloudComputeMIGRepairZone2275	6
 served	c	TestGcloudComputeMIGRepairs2220	8
 served	c	TestGcloudComputeMIGStandbyPool2283	6
+served	c	TestNCCInternalRangeSmallestFitting2425	5
 served	c	TestNCCLimitsAndQuotas2400	5
+served	c	TestNCCRouteQuotas2425	5
 served	c	TestTerraformComputeMIGRepairZone2275	10
 served	c	TestTerraformComputeMIGStandbyPool2283	71
 sql	b	TestCloudSQLConsoleReadPool	33

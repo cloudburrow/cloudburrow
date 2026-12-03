@@ -19212,6 +19212,7 @@
         "tests": [
           "test/compat/interconnect2383r3_test.go:377 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/ncc2425_test.go:37 TestNCCPolicyBasedRouteFromAVLANAttachment2425",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -19227,6 +19228,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/interconnect2383r3_test.go:72 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/ncc2425_test.go:37 TestNCCPolicyBasedRouteFromAVLANAttachment2425",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -20011,7 +20013,8 @@
         "method": "compute.regionBackendServices.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/ncc2400r2_test.go:97 TestNCCPolicyBasedRouteThroughBackends2400"
+          "test/compat/ncc2400r2_test.go:97 TestNCCPolicyBasedRouteThroughBackends2400",
+          "test/compat/ncc2425_test.go:252 TestNCCPolicyBasedRoutesHashPerRoute2425"
         ]
       },
       {
@@ -22541,6 +22544,7 @@
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
           "test/compat/ncc2400r2_test.go:31 TestNCCLimitsAndQuotas2400",
+          "test/compat/ncc2425_test.go:366 TestNCCRouteQuotas2425",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
@@ -22705,6 +22709,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
+          "test/compat/ncc2425_test.go:410 TestNCCInternalRangeSmallestFitting2425",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
         ]
@@ -22747,6 +22752,8 @@
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
           "test/compat/ncc2400r2_test.go:97 TestNCCPolicyBasedRouteThroughBackends2400",
+          "test/compat/ncc2425_test.go:252 TestNCCPolicyBasedRoutesHashPerRoute2425",
+          "test/compat/ncc2425_test.go:37 TestNCCPolicyBasedRouteFromAVLANAttachment2425",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
         ]
@@ -22757,6 +22764,7 @@
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400",
           "test/compat/ncc2400r2_test.go:97 TestNCCPolicyBasedRouteThroughBackends2400",
+          "test/compat/ncc2425_test.go:37 TestNCCPolicyBasedRouteFromAVLANAttachment2425",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400"
         ]
@@ -24555,7 +24563,8 @@
         "tests": [
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
           "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced",
-          "test/compat/ncc2400r2_test.go:31 TestNCCLimitsAndQuotas2400"
+          "test/compat/ncc2400r2_test.go:31 TestNCCLimitsAndQuotas2400",
+          "test/compat/ncc2425_test.go:366 TestNCCRouteQuotas2425"
         ]
       },
       {

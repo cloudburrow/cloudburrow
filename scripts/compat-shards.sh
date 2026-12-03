@@ -662,7 +662,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # Connectivity Center's policy-based route VM test (310 s) takes its parts
 # to 502 s of tests at 13 by compat_part_items; at 14 none plans over
 # 467 s. served keeps 24 (TestNCCLimitsAndQuotas2400 is 5 s).
-COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:14 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# vpcvms from 14 parts to 15 (2026-12-03, #2425): the VLAN attachment
+# and per-route hash policy-based route VM tests (340 s and 300 s) take
+# its parts to 512 s at 14; at 15 none plans over 478 s. served keeps 24
+# (478 s; the route quota and internal range tests are 5 s each).
+COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
