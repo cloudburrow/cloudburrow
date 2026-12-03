@@ -240,6 +240,15 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		// Dynamic routes Cloud Router learned (bgpspeakers.go).
 		b.WriteString(s.routeViaLocked(self))
+		if isGateway && !isNAT {
+			// A Cloud Run gateway (connector or Direct VPC egress) follows
+			// them as a VM does (#2417), so what Cloud Run sends to a
+			// learned prefix (GatewayRanges) reaches an on-premises site
+			// through a tunnel or attachment, as its traffic does on Google.
+			g := self
+			g.gateway = false
+			b.WriteString(s.routeViaLocked(g))
+		}
 		// Kubernetes Engine nodes' pod ranges (gkenodes.go).
 		b.WriteString(s.gkePodRoutesLocked(self, reach))
 		// Policy-based routes (#2400, ncc.go).
