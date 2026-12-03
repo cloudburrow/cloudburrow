@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	ncpb "cloud.google.com/go/networkconnectivity/apiv1/networkconnectivitypb"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -35,9 +36,19 @@ import (
 // project's value, enforced; active VPC spokes per hub is at most its
 // limit, 250, whatever is granted. The quota IDs are CloudBurrow's, in
 // Cloud Quotas' documented form (UNVERIFIED, 2026-12-03: Google publishes
-// the metrics, not the IDs). The other quotas the page lists (routes per
-// route table, dynamic routes, routing VPCs and static routes per hub,
-// PSC endpoints, gateway spokes) are not enforced (docs/gaps.md).
+// the metrics, not the IDs).
+//
+// #2425 adds the page's other quotas to the catalog: subnet routes per
+// hub route table (routes_per_route_table) and routing VPC networks per
+// hub (routing_vpcs_per_hub), enforced when a VPC spoke turns ACTIVE
+// and when a hybrid spoke brings a new routing VPC; dynamic routes per
+// hub route table per route region, static routes with a load balancer
+// next hop per hub, Private Service Connect global API endpoints per
+// route table and consumer forwarding rules per hub, and gateway spokes
+// per hub per region are listed but not enforced, since CloudBurrow does
+// not propagate what they count (docs/gaps.md). Their consumer is the
+// hub's project; the refusal's wording is the other quotas'
+// (UNVERIFIED, 2026-12-03).
 //
 // A quota's refusal is RESOURCE_EXHAUSTED with Google's "Quota exceeded"
 // message and ErrorInfo; the JSON API answers it 413 Request Entity Too
@@ -65,6 +76,13 @@ const (
 	QuotaAttachmentSpokes  = "INTERCONNECT-ATTACHMENT-SPOKES-per-project-region"
 	QuotaApplianceSpokes   = "ROUTER-APPLIANCE-INSTANCE-SPOKES-per-project-region"
 	QuotaActiveVPCSpokeHub = "ACTIVE-VPC-SPOKES-per-hub"
+	QuotaSubnetRoutes      = "ROUTES-per-route-table"
+	QuotaRoutingVPCs       = "ROUTING-VPCS-per-hub"
+	QuotaDynamicRoutes     = "DYNAMIC-ROUTE-PREFIXES-per-hub-route-table-per-route-region"
+	QuotaStaticRoutes      = "STATIC-ROUTES-per-hub"
+	QuotaPSCGlobalAPI      = "PSC-GLOBAL-GAPI-ROUTES-per-route-table"
+	QuotaPSCForwardingRule = "PSC-ILB-CONSUMER-FORWARDING-RULES-per-hub"
+	QuotaGatewaySpokes     = "GATEWAY-SPOKES-per-hub-per-region"
 )
 
 // QuotaDef is one of the API's quotas as Cloud Quotas describes it.
@@ -89,6 +107,25 @@ var QuotaDefs = []QuotaDef{
 		Title: "Router appliance spokes per project per region", Unit: "1/{project}/{region}", Regional: true, Default: -1},
 	{ID: QuotaActiveVPCSpokeHub, Metric: ServiceName + "/active_vpc_spokes_per_hub", MetricTitle: "Active VPC spokes per hub",
 		Title: "Active VPC spokes per hub", Unit: "1/{project}", Default: maxActiveVPCSpokesPerHub},
+	{ID: QuotaSubnetRoutes, Metric: ServiceName + "/routes_per_route_table", MetricTitle: "Subnet routes per hub route table",
+		Title: "Subnet routes per hub route table", Unit: "1/{project}", Default: -1},
+	{ID: QuotaRoutingVPCs, Metric: ServiceName + "/routing_vpcs_per_hub", MetricTitle: "Routing VPC networks per hub",
+		Title: "Routing VPC networks per hub", Unit: "1/{project}", Default: -1},
+}
+
+// CatalogOnly are the page's quotas CloudBurrow lists but does not
+// enforce (#2425): what they count is not propagated.
+var CatalogOnly = []QuotaDef{
+	{ID: QuotaDynamicRoutes, Metric: ServiceName + "/dynamic_route_prefixes_per_hub_route_table_per_route_region", MetricTitle: "Dynamic routes per hub",
+		Title: "Dynamic routes per hub route table per route region", Unit: "1/{project}/{region}", Regional: true, Default: -1},
+	{ID: QuotaStaticRoutes, Metric: ServiceName + "/static_routes_per_hub", MetricTitle: "Static routes with an internal passthrough Network Load Balancer next hop per hub",
+		Title: "Static routes with an internal passthrough Network Load Balancer next hop per hub", Unit: "1/{project}", Default: -1},
+	{ID: QuotaPSCGlobalAPI, Metric: ServiceName + "/psc_global_gapi_routes_per_route_table", MetricTitle: "Private Service Connect endpoints for global Google APIs per route table",
+		Title: "Private Service Connect endpoints for global Google APIs per route table", Unit: "1/{project}", Default: -1},
+	{ID: QuotaPSCForwardingRule, Metric: ServiceName + "/psc_ilb_consumer_forwarding_rules_per_hub", MetricTitle: "Private Service Connect forwarding rules per hub",
+		Title: "Private Service Connect forwarding rules per hub", Unit: "1/{project}", Default: -1},
+	{ID: QuotaGatewaySpokes, Metric: ServiceName + "/gateway_spokes_per_hub_per_region", MetricTitle: "Gateway spokes per hub per region",
+		Title: "Gateway spokes per hub per region", Unit: "1/{project}/{region}", Regional: true, Default: -1},
 }
 
 func quotaDef(id string) QuotaDef {
@@ -187,9 +224,15 @@ func (s *Server) checkNewSpokeQuotasLocked(sp *ncpb.Spoke, project, location str
 			return limitExceeded("The hub %s has %d VPC spokes, active and inactive: a hub has at most %d", sp.GetHub(), inHub, maxVPCSpokesPerHub)
 		}
 		if active {
-			return s.checkActiveVPCSpokesLocked(sp.GetHub())
+			if err := s.checkActiveVPCSpokesLocked(sp.GetHub()); err != nil {
+				return err
+			}
+			return s.checkSubnetRoutesLocked(sp)
 		}
 		return nil
+	}
+	if err := s.checkRoutingVPCsLocked(sp); err != nil {
+		return err
 	}
 	id := ""
 	switch sp.GetSpokeType() {
@@ -209,6 +252,62 @@ func (s *Server) checkNewSpokeQuotasLocked(sp *ncpb.Spoke, project, location str
 		}
 	}
 	return checkQuota(id, project, location, n)
+}
+
+// checkSubnetRoutesLocked refuses VPC spoke sp turning ACTIVE when a
+// route table of its hub would then hold more subnet routes than the
+// hub's project's routes_per_route_table quota (#2425).
+func (s *Server) checkSubnetRoutesLocked(sp *ncpb.Spoke) error {
+	hubProject := spokeProject(&ncpb.Spoke{Name: sp.GetHub()})
+	v := quotaValue(hubProject, QuotaSubnetRoutes, "")
+	if v < 0 {
+		return nil
+	}
+	cand := clone(sp)
+	cand.State = ncpb.State_ACTIVE
+	for table := range s.routeTables {
+		if !strings.HasPrefix(table, sp.GetHub()+"/routeTables/") {
+			continue
+		}
+		group := sp.GetHub() + "/groups/" + table[strings.LastIndex(table, "/")+1:]
+		ids := map[string]bool{}
+		routes := s.tableRoutesLocked(sp.GetHub(), group)
+		if exportsInto(cand.GetGroup(), group) {
+			routes = append(routes, s.spokeRoutesLocked(cand)...)
+		}
+		for _, r := range routes {
+			if r.typ == ncpb.RouteType_VPC_PRIMARY_SUBNET || r.typ == ncpb.RouteType_VPC_SECONDARY_SUBNET {
+				ids[routeID(r)] = true
+			}
+		}
+		if int64(len(ids)) > v {
+			return quotaExceeded(QuotaSubnetRoutes, hubProject, "", v)
+		}
+	}
+	return nil
+}
+
+// checkRoutingVPCsLocked refuses hybrid spoke sp when its VPC network is
+// not yet a routing VPC of its hub and the hub has as many as its
+// project's routing_vpcs_per_hub quota (#2425).
+func (s *Server) checkRoutingVPCsLocked(sp *ncpb.Spoke) error {
+	network, _, _, _ := hybridOf(sp)
+	if network == "" {
+		return nil
+	}
+	nets := map[string]bool{}
+	for _, o := range s.spokes {
+		if o.GetHub() != sp.GetHub() || isVPCSpoke(o) {
+			continue
+		}
+		if n, _, _, _ := hybridOf(o); n != "" {
+			nets[computeRel(n)] = true
+		}
+	}
+	if nets[computeRel(network)] {
+		return nil
+	}
+	return checkQuota(QuotaRoutingVPCs, spokeProject(&ncpb.Spoke{Name: sp.GetHub()}), "", len(nets))
 }
 
 // checkActiveVPCSpokesLocked refuses one more ACTIVE VPC spoke of hub:

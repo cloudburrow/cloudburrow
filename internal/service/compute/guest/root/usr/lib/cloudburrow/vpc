@@ -189,6 +189,10 @@ apply() {
           ip rule add pref "$pref" $sel fwmark "$t" lookup "$t"
           i=$((i + 1))
         done
+        # The guest's own traffic is routed once before it is marked: this
+        # unmarked rule, after the marked ones, gives that first lookup
+        # vpc0 and its source address; the mark then reroutes it.
+        ip rule add pref "$pref" $sel lookup "$base"
       fi
       # The first matching route alone marks: a matching packet is
       # accepted out of the chain.
