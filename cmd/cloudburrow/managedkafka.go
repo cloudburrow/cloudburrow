@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
@@ -176,6 +177,15 @@ func (s *managedKafkaService) BrokersAddr() string {
 		return ""
 	}
 	return s.front.Addr()
+}
+
+// dataflowServices are the clusters' endpoints on network as a Dataflow
+// job's private services (dataflowprivate.go); nil before Start.
+func (s *managedKafkaService) dataflowServices(network string) []beamrun.PrivateService {
+	if s == nil || s.front == nil {
+		return nil
+	}
+	return s.net.dataflowServices(network, s.front.Addr(), s.front.MTLSAddr(), s.front.CAPEM())
 }
 
 // managedKafkaCAFile is where the front's CA is, for clients to trust.

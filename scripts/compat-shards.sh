@@ -1506,6 +1506,15 @@ compat_shard() {
         SERVICES+=,secretmanager
         TEST_VARS+=,SECRETS
       fi
+      # And Managed Service for Apache Kafka on the dataflow shard (#2266
+      # round 6): Google's Kafka templates read a cluster connected to the
+      # job's network's subnet, at its bootstrap address, with application
+      # default credentials (TestDataflowProvidedManagedKafkaToBigQuery);
+      # its brokers' CA for the test's own producer.
+      if [ "$1" = dataflow ]; then
+        SERVICES+=,managedkafka
+        TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA
+      fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,
       # is the same instance for the Dataflow tests alone: together they

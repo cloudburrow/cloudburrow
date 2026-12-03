@@ -389,7 +389,7 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 	if err != nil {
 		return err
 	}
-	netArgs := append([]string{"--network", network}, googleHostArgs(live, relayIP)...)
+	netArgs := append(append([]string{"--network", network}, googleHostArgs(live, relayIP)...), privateHostArgs(private)...)
 	if len(private) > 0 || vpc != nil {
 		// The launcher joins the network namespace of a container that
 		// holds the private services addresses (privateServices), and its
@@ -450,6 +450,7 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 				`JH="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"; ` +
 				`cp "$JH/lib/security/cacerts" /tmp/cb-trust.jks; chmod 600 /tmp/cb-trust.jks; ` +
 				`keytool -importcert -noprompt -alias cloudburrow-dataflow -file /cb/tls/ca.pem -keystore /tmp/cb-trust.jks -storepass changeit >/dev/null 2>&1; ` +
+				publicCATrust +
 				`TRUST="-Djavax.net.ssl.trustStore=/tmp/cb-trust.jks -Djavax.net.ssl.trustStorePassword=changeit"; fi; ` +
 				`exec java $TRUST "$@"`
 			args = append(args, "--entrypoint", "sh", local, "-c", script, "launch", "-cp", "/cb/cbcred:"+cp, main)
@@ -718,6 +719,7 @@ const pythonLauncherJavaTrust = `set -e; if [ -f /cb/tls/ca.pem ] && command -v 
 	`JH="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"; ` +
 	`cp "$JH/lib/security/cacerts" /tmp/cb-trust.jks; chmod 600 /tmp/cb-trust.jks; ` +
 	`keytool -importcert -noprompt -alias cloudburrow-dataflow -file /cb/tls/ca.pem -keystore /tmp/cb-trust.jks -storepass changeit >/dev/null 2>&1; ` +
+	publicCATrust +
 	`mkdir -p /tmp/cbtrust/com/google/api/client/googleapis; ` +
 	`keytool -importkeystore -noprompt -srckeystore /tmp/cb-trust.jks -srcstorepass changeit ` +
 	`-destkeystore /tmp/cbtrust/com/google/api/client/googleapis/google.p12 -deststoretype PKCS12 -deststorepass notasecret >/dev/null 2>&1; ` +

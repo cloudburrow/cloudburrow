@@ -18,6 +18,15 @@ if [ -f /cb/tls/ca.pem ]; then
   chmod 600 /tmp/cb-trust.jks
   keytool -importcert -noprompt -alias cloudburrow-dataflow -file /cb/tls/ca.pem \
     -keystore /tmp/cb-trust.jks -storepass changeit >/dev/null 2>&1
+  # And the job's public CAs (beamrun's writePublicCAs): a server whose
+  # certificate is publicly trusted on Google (a Managed Service for
+  # Apache Kafka broker's) is of the instance's own CA here.
+  for f in /cb/tls/public-ca-*.pem; do
+    if [ -f "$f" ]; then
+      keytool -importcert -noprompt -alias "cloudburrow-$(basename "$f" .pem)" -file "$f" \
+        -keystore /tmp/cb-trust.jks -storepass changeit >/dev/null 2>&1 || true
+    fi
+  done
   TRUST="-Djavax.net.ssl.trustStore=/tmp/cb-trust.jks -Djavax.net.ssl.trustStorePassword=changeit"
   # google-api-client's GoogleUtils trusts only its own google.p12, a
   # classpath resource, whatever the JVM's trust store: Cloud Storage's
