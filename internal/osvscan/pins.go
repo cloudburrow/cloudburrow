@@ -66,19 +66,19 @@ type Snapshot struct {
 }
 
 // SnapshotDate is when the pinned generations were published.
-const SnapshotDate = "2026-11-28"
+const SnapshotDate = "2026-12-03"
 
 // Snapshots are the ecosystems Artifact Analysis scans that the pin
 // covers: the OS packages of Alpine, Debian and Ubuntu images, and Go,
 // Java (Maven), Node.js (npm) and Python (PyPI) packages.
 var Snapshots = []Snapshot{
-	{"Alpine", "1795858394727045", "942cfb6c2a10e9d73f84722fee2b3268b19859b60da73eead13307bae3ccccc5", 9406934},
-	{"Debian", "1795863810661635", "7ef5be42f73b20be890de69011e527c816f7702d81084ba98aea9a81570004af", 85349541},
-	{"Go", "1795763942849664", "af38a17002c6cab2b3b556a361dfaadfcf8c42251776c56b91a4efb54074bdd7", 13110345},
-	{"Maven", "1795773815093347", "d55fcc55fda1605f26bdd0a732d0cbb69532e5f8ad35c1721ee4f662e9168ee2", 10568622},
-	{"PyPI", "1795810708299481", "e91cee19bf60b28a17eee9e8d2cf1b25dd2018ef9b58af050ef3e87c1ef620e0", 38352902},
-	{"npm", "1795829623396163", "96e9f7a7fd3143cd84c1f7afd2c372a90656db5d35ef2628597b04be785628b4", 222687805},
-	{"Ubuntu", "1795853905398784", "1c75f5a7ce7ec8734cd9d5ac2b03f9d80fdff21569a52706a60ab091a9b35798", 846880213},
+	{"Alpine", "1796218414255730", "4f6383b377af07e043686b9689e9137e7eb8e03d30739f4a3c39e4769257d81a", 9540804},
+	{"Debian", "1796274204983041", "f35016b2ffd7a396f44607a2ae213284583cd20a26103d72c553a10bf6bf6ff3", 88823326},
+	{"Go", "1796263418263665", "7840dcee6b8cbd648cc136ba815322dc17263e23cdb542f8eb8545da1f5d0600", 13141320},
+	{"Maven", "1796229212263761", "33b7dee6b64579c8d46884c8c57a95bb6498bd8e2a1725aad36e4d9c4d192afc", 10582037},
+	{"PyPI", "1796267018961444", "a83bd9d4623e574aab712723095749180eb89347bd24ec8237963f52c594061e", 38432407},
+	{"npm", "1796277811624457", "faf66521b420da557c4a1f5f2f04dc140c7539f1aeda43296205dd6d7efcab41", 223151814},
+	{"Ubuntu", "1796225631815309", "6d2ddc067334d577fec0171ee8abd506f0bc8f23d34706f8f9399153883c887c", 902260803},
 }
 
 // SnapshotURL is the OSV data dump's archive of one ecosystem at the pinned
