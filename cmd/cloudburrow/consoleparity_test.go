@@ -714,9 +714,11 @@ var parityRows = []parityRow{
 			"with each transaction's blocked processes three levels deep; Database, User and a read pool's Node ID filters; Auto-refresh every 60 seconds; " +
 			"a row's Terminate connection, confirmed); since #2354, transparent query forwarding, which Google's console sets nowhere of its own: " +
 			"AlloyDB Studio's SET alloydb.enable_query_forwarding and EXPLAIN show Query Forwarding: Eligible. (overhead=N) and the query is " +
-			"forwarded to a read pool node; Metrics explorer has TQF query count under the Instance node resource",
+			"forwarded to a read pool node; Metrics explorer has TQF query count under the Instance node resource; " +
+			"since #2261's fourth round, managed connection pooling's metrics, which Google shows in Metrics explorer: Client connections, " +
+			"Server connections, Number of connection pools and Average wait time under the Database resource, by status and pooler",
 		Tests: []string{"TestConsoleAlloyDBParity2251Round2", "TestAlloyDBInsightsThroughThePage2251", "TestConsoleAlloyDBInsights2253", "TestAlloyDBInsightsRound3ThroughThePage2253", "TestConsoleAlloyDBExecutions2261",
-			"TestConsoleAlloyDBReplicaCharts2261", "TestAlloyDBReplicationStatusThroughThePage2261", "TestConsoleAlloyDBAdvancedEdit2353",
+			"TestConsoleAlloyDBReplicaCharts2261", "TestAlloyDBReplicationStatusThroughThePage2261", "TestAlloyDBPoolMetricsThroughThePage2261", "TestConsoleAlloyDBAdvancedEdit2353",
 			"TestConsoleAlloyDBLoadChart2353", "TestConsoleAlloyDBTerminateAction2353", "TestAlloyDBAdvancedInsightsThroughThePage2353",
 			"TestAlloyDBQueryForwardingThroughThePage2354"}},
 	{Resource: "AlloyDB connections and SQL", Service: "alloydb",

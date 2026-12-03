@@ -161,8 +161,14 @@ host all all ::/0 md5
 // certificate (and an IAM connection's token). Every sign-in there is
 // checked by password, as the server checks it (#2208): a built-in user's
 // own, an IAM user's its role's, which the proxy sends; every other
-// address, another pod's or a VM's, is refused.
-const connectorPoolerHBA = `host all all 127.0.0.1/32 md5
+// address, another pod's or a VM's, is refused. PoolerStatsUser reads the
+// console from the pod's loopback, as on the direct pooler, for AlloyDB's
+// database/conn_pool metrics (#2261).
+const connectorPoolerHBA = `host pgbouncer ${CLOUDSQL_POOLER_STATS_USER} 127.0.0.1/32 trust
+host pgbouncer ${CLOUDSQL_POOLER_STATS_USER} ::1/128 trust
+host all ${CLOUDSQL_POOLER_STATS_USER} 0.0.0.0/0 reject
+host all ${CLOUDSQL_POOLER_STATS_USER} ::/0 reject
+host all all 127.0.0.1/32 md5
 host all all ::1/128 md5
 host all all 0.0.0.0/0 reject
 host all all ::/0 reject

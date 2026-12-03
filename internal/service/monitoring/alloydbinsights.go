@@ -537,6 +537,9 @@ func alloyDBSampledText(typ string) string {
 	case AlloyDBVersion:
 		// Google's description says nothing of sampling (#2261).
 		return ""
+	case AlloyDBPoolClientConns, AlloyDBPoolClientAvgWait, AlloyDBPoolNumPools, AlloyDBPoolServerConns:
+		// Google's rows say nothing of sampling (#2261).
+		return ""
 	case AlloyDBNodeTuplesWritten:
 		return " Sampled every 60 seconds. After sampling, data is not visible for up to 60 seconds."
 	}

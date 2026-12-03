@@ -81,6 +81,10 @@ func TestAlloyDBConnectorPoolerTrustsOnlyLoopback(t *testing.T) {
 		if f[len(f)-1] == "trust" && f[3] != "127.0.0.1/32" && f[3] != "::1/128" {
 			t.Errorf("rule %q trusts beyond loopback", l)
 		}
+		// Only the stats user's console reads go unchecked (#2261).
+		if f[len(f)-1] == "trust" && (f[1] != "pgbouncer" || f[2] != "${CLOUDSQL_POOLER_STATS_USER}") {
+			t.Errorf("rule %q trusts more than the stats user's console", l)
+		}
 	}
 	if !strings.HasSuffix(strings.TrimSpace(connectorPoolerHBA), "host all all ::/0 reject") {
 		t.Error("the connectors' hba does not end refusing every other address")
