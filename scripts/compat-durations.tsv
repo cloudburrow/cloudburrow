@@ -2909,3 +2909,12 @@ served	c	TestBackupDRVMRestoreHyperdiskPerf2491	244
 # was the run's first test, paying the AlloyDB start); their rows stay:
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestGcloudBackupDR	60
+# #2500, #2501 (2026-12-03, a local instance with backupdr, compute, filestore, gke, cloudsql, cloudsql-mysql, kms, logging):
+# TestBackupDRProjectLien is new, 75 s (it waits out a 60-second enforced retention); in sql and served, as the other Backup
+# and DR Cloud SQL tests. TestBackupDRJobLogsStoredBytesAndOnDemandRetention now creates its own Cloud SQL instance in a
+# project of its own, 18 s against its row's 13. Each at or under its row: TestBackupDRUpdatesAndViews 8 s,
+# TestGKEFilestoreBackupDRRoundTrip 65, the browser tests TestBackupDRComputeRestoresThroughThePages 144 and
+# TestBackupDRRestoreEncryptionThroughThePage1524 61.
+sql	c	TestBackupDRProjectLien	80
+served	c	TestBackupDRProjectLien	80
+sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	20

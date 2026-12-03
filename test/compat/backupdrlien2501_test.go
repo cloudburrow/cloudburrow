@@ -139,11 +139,13 @@ func TestBackupDRProjectLien(t *testing.T) {
 	// lists the same.
 	liens := func() []*crmv3.Lien {
 		t.Helper()
-		l3, err := v3.Liens.List().Parent("projects/" + project).Context(ctx).Do()
+		// A context of its own: the test waits out an enforced retention.
+		c := h.Context()
+		l3, err := v3.Liens.List().Parent("projects/" + project).Context(c).Do()
 		if err != nil {
 			t.Fatalf("v3 liens.list: %v", err)
 		}
-		l1, err := v1.Liens.List().Parent("projects/" + project).Context(ctx).Do()
+		l1, err := v1.Liens.List().Parent("projects/" + project).Context(c).Do()
 		if err != nil || len(l1.Liens) != len(l3.Liens) {
 			t.Fatalf("v1 liens.list: %v, %d liens; v3 lists %d", err, len(l1.Liens), len(l3.Liens))
 		}
