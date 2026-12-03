@@ -414,6 +414,9 @@ func (s *Server) patchDataSource(r *http.Request, name string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkRequestID(param(r, "requestId")); err != nil {
+		return nil, err
+	}
 	var body struct {
 		Labels map[string]string `json:"labels"`
 	}
@@ -424,17 +427,32 @@ func (s *Server) patchDataSource(r *http.Request, name string) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.st.DataSources[name]
+	now := s.stamp()
 	if d == nil {
-		if param(r, "allowMissing") == "true" {
-			return nil, unimplemented("dataSources.patch with allowMissing", "a data source is made by a backup plan association "+
-				"or by the backup appliance's protocol on Compute Engine, which CloudBurrow does not run, not by an upsert")
+		if param(r, "allowMissing") != "true" {
+			return nil, notFound("Data source %s does not exist.", name)
 		}
-		return nil, notFound("Data source %s does not exist.", name)
+		// allowMissing: "Enable upsert" (#2413). The data source is made
+		// in its vault, which must exist, with the mask's fields from the
+		// body. Nothing protects it, as only a backup plan association
+		// (or the appliance) points one at a resource: its configState is
+		// PASSIVE, "no longer protected (but may have backups under it)",
+		// and it names no resource (dataSourceGcpResource's
+		// gcpResourcename is output only).
+		vault := name[:strings.Index(name, "/dataSources/")]
+		if s.st.Vaults[vault] == nil {
+			return nil, notFound("Backup vault %s does not exist.", vault)
+		}
+		if err := checkID("data source ID", lastSeg(name)); err != nil {
+			return nil, err
+		}
+		d = &dataSource{Name: name, CreateTime: now, Upserted: true}
+		s.st.DataSources[name] = d
 	}
 	for range mask {
 		d.Labels = body.Labels
 	}
-	d.UpdateTime = s.stamp()
+	d.UpdateTime = now
 	if err := s.saveLocked(); err != nil {
 		return nil, err
 	}

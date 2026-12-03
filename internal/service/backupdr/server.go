@@ -265,6 +265,9 @@ type dataSource struct {
 	Kind  string         `json:",omitempty"`
 	Zone  string         `json:",omitempty"`
 	Props map[string]any `json:",omitempty"`
+	// Upserted is a data source dataSources.patch with allowMissing made
+	// (#2413): it protects no resource.
+	Upserted bool `json:",omitempty"`
 }
 
 type backup struct {

@@ -20083,6 +20083,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrupserthyperdisk2413_test.go:113 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
           "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
@@ -20100,6 +20101,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrupserthyperdisk2413_test.go:113 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
           "test/compat/computediskcmek_test.go:77 TestComputeDiskCMEKThroughTheGoClient",
           "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
@@ -23401,7 +23403,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdr1921_test.go:252 TestBackupDRJobLogsStoredBytesAndOnDemandRetention",
-          "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore"
+          "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
+          "test/compat/backupdrupserthyperdisk2413_test.go:113 TestBackupDRRestoreHyperdiskPerf2424"
         ]
       },
       {
@@ -23434,6 +23437,7 @@
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
           "test/compat/backupdrrestorekeys1524_test.go:53 TestBackupDRRestoreEncryptionKeys1524",
+          "test/compat/backupdrupserthyperdisk2413_test.go:113 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip"
         ]
       },
@@ -23462,6 +23466,7 @@
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip",
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/backupdrfilestore_test.go:39 TestGKEFilestoreBackupDRRoundTrip",
+          "test/compat/backupdrupserthyperdisk2413_test.go:31 TestBackupDRDataSourceUpsert2413",
           "test/compat/terraform_batch12_sql_test.go:207 TestTerraformBackupDRDataSources"
         ]
       },
@@ -23479,6 +23484,7 @@
         "tests": [
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
+          "test/compat/backupdrupserthyperdisk2413_test.go:31 TestBackupDRDataSourceUpsert2413",
           "test/compat/terraform_batch12_sql_test.go:207 TestTerraformBackupDRDataSources"
         ]
       },
@@ -23486,7 +23492,8 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdrupserthyperdisk2413_test.go:31 TestBackupDRDataSourceUpsert2413"
         ]
       },
       {
