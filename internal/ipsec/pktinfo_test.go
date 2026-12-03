@@ -69,7 +69,9 @@ func (m *multiConn) WriteToFrom(p []byte, addr net.Addr, src net.IP) (int, error
 }
 
 func (m *multiConn) WriteTo(p []byte, addr net.Addr) (int, error) { return m.conns[0].WriteTo(p, addr) }
-func (m *multiConn) LocalAddr() net.Addr                         { return &net.UDPAddr{IP: net.IPv4zero, Port: m.conns[0].addr.Port} }
+func (m *multiConn) LocalAddr() net.Addr {
+	return &net.UDPAddr{IP: net.IPv4zero, Port: m.conns[0].addr.Port}
+}
 func (m *multiConn) Close() error {
 	m.once.Do(func() { close(m.done) })
 	for _, c := range m.conns {
