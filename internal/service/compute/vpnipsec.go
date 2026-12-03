@@ -287,12 +287,23 @@ func (s *Server) ipsecEndpointConfigLocked(sp BGPSpeaker, peerPods []string) (st
 		tc.RemoteTS = l
 	}
 	peerAddr := ""
+	// overIC is the encrypted attachment a tunnel's IKE and ESP ride
+	// (#2419, interconnectipsec.go); gwIPs the gateway addresses an
+	// encrypted attachment's endpoint forwards for.
+	overIC := ""
+	var gwIPs []string
 	if sp.Attachment {
 		// A VLAN attachment's emulated cross-connect (interconnectpath.go).
 		tc, peerAddr = s.attachmentIKEConfigLocked(sp)
+		if encryptedAttachment(t) {
+			gwIPs = []string{}
+		}
 	} else if sp.Site != "" {
 		tc.RemoteID, tc.Initiator = str(t, "peerIp"), true
-		if site, ok := s.siteOfIPLocked(tc.RemoteID); ok {
+		if att := s.tunnelAttachmentLocked(t); att != "" {
+			// The site's VPN device, at its address over the attachment.
+			overIC, peerAddr, tc.MTU = att, tc.RemoteID, vpnOverInterconnectMTU
+		} else if site, ok := s.siteOfIPLocked(tc.RemoteID); ok {
 			peerAddr = site.Addr
 		}
 	} else {
@@ -312,10 +323,27 @@ func (s *Server) ipsecEndpointConfigLocked(sp BGPSpeaker, peerPods []string) (st
 	raw, _ := json.Marshal(map[string]any{"tunnels": []ikeTunnelConfig{tc}})
 	var b strings.Builder
 	fmt.Fprintf(&b, "ipsec %s\nipsecconf %s\n", sp.Local, base64.StdEncoding.EncodeToString(raw))
-	if peerAddr != "" {
+	hops := s.vpnHopsLocked()
+	switch {
+	case overIC != "":
+		// From the gateway interface's address, through the attachment's
+		// endpoint on the segment.
+		fmt.Fprintf(&b, "localaddr %s/32\n", tc.LocalID)
+		if hops[overIC] != "" {
+			fmt.Fprintf(&b, "routevia %s/32 %s %s\n", peerAddr, hops[overIC], tc.LocalID)
+		}
+	case gwIPs != nil:
+		var lines string
+		lines, gwIPs = s.encryptedLinkRoutesLocked(sp, hops)
+		b.WriteString(lines)
+	case peerAddr != "":
 		fmt.Fprintf(&b, "ipsecpeer %s\n", peerAddr)
 	}
 	for _, p := range s.tunnelRoutesLocked(sp.Network, sp.Tunnel) {
+		if _, n, err := net.ParseCIDR(p); overIC != "" && err == nil && n.Contains(net.ParseIP(peerAddr)) {
+			// Never the tunnel's own outer packets into the tunnel.
+			continue
+		}
 		fmt.Fprintf(&b, "tunroute %s\n", p)
 	}
 	own := tunnelDNSSource(sp.Tunnel)
@@ -329,7 +357,21 @@ func (s *Server) ipsecEndpointConfigLocked(sp BGPSpeaker, peerPods []string) (st
 	}
 	relayText, prerouting := s.vpnEntryRelaysLocked(sp)
 	b.WriteString(relayText)
-	return b.String(), ipsecEndpointNFT(peerPods, peerAddr, prerouting)
+	nft := ipsecEndpointNFT(peerPods, peerAddr, prerouting)
+	if overIC != "" {
+		nft = strings.Replace(nft, "    iifname != { \"vpc0\", \"vpn0\" } ip saddr "+peerAddr,
+			"    iifname { \"vpc0\", \"lo\" } ip saddr "+peerAddr, 1)
+	}
+	if gwIPs != nil {
+		// An encrypted attachment carries the gateways' packets only.
+		only := "0.0.0.0/32"
+		if len(gwIPs) > 0 {
+			only = nftSet(gwIPs)
+		}
+		nft = strings.Replace(nft, "    iifname \"vpc0\" oifname \"vpn0\" accept\n    iifname \"vpn0\" oifname \"vpc0\" accept\n",
+			"    iifname \"vpc0\" oifname \"vpn0\" ip saddr "+only+" accept\n    iifname \"vpn0\" oifname \"vpc0\" ip daddr "+only+" accept\n", 1)
+	}
+	return b.String(), nft
 }
 
 // vpnEntryPointsLocked are the inbound forwarding entry points an

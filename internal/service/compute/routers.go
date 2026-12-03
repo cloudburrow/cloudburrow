@@ -221,8 +221,20 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 	if d := str(b, "description"); d != "" {
 		r["description"] = d
 	}
-	if v, ok := b["encryptedInterconnectRouter"].(bool); ok && v {
-		return nil, unimplemented("encryptedInterconnectRouter: HA VPN over Cloud Interconnect is not served")
+	// A router "dedicated for use with encrypted VLAN attachments" (#2419,
+	// rest/v1/routers, read 2026-12-03): HA VPN over Cloud Interconnect's
+	// Cloud Interconnect tier (interconnectipsec.go). It is set when the
+	// router is made; changing it later is refused (UNVERIFIED wording,
+	// 2026-12-03).
+	enc := old != nil && old["encryptedInterconnectRouter"] == true
+	if v, ok := b["encryptedInterconnectRouter"].(bool); ok {
+		if old != nil && v != enc {
+			return nil, invalid("Invalid value for field 'resource.encryptedInterconnectRouter': '%v'. It cannot be changed after the router is made.", v)
+		}
+		enc = v
+	}
+	if enc {
+		r["encryptedInterconnectRouter"] = true
 	}
 	if l := sliceOf(b["md5AuthenticationKeys"]); len(l) > 0 {
 		var keys []any
@@ -1363,6 +1375,10 @@ func (s *Server) routerStatus(project, region, name string) (obj, error) {
 // rather than a secondary range its subnet holds (gke/podrange.go), so
 // each node's subnet carries its cluster's range as one.
 func (s *Server) advertisedLocked(r obj) []string {
+	if encryptedRouter(r) {
+		// The VPN gateways' prefixes only (#2419, interconnectipsec.go).
+		return s.encryptedAdvertisedLocked(r)
+	}
 	network, region := str(r, "network"), lastSeg(str(r, "region"))
 	global := false
 	if rc, ok := s.res[network]["routingConfig"].(map[string]any); ok && str(rc, "routingMode") == "GLOBAL" {

@@ -115,6 +115,10 @@ type OnPremTunnelSpec struct {
 	BGPPeerASN uint32 `json:"bgpPeerAsn,omitempty"`
 	// Routes are static routes through the tunnel (a Classic VPN's).
 	Routes []string `json:"routes,omitempty"`
+	// MTU is the tunnel device's MTU: 1400 by default; a tunnel over an
+	// encrypted VLAN attachment (HA VPN over Cloud Interconnect, #2419)
+	// is set to Google's 1354 to 1386 payload MTU.
+	MTU int `json:"mtu,omitempty"`
 }
 
 // OnPremAttachmentSpec is one VLAN attachment the site's router ends
@@ -145,6 +149,14 @@ type OnPremAttachmentSpec struct {
 	// 4): the attachment's mtu (1440, 1460, 1500 or 8896) as its owner
 	// sets it on the router; 1440, the attachment's default, when unset.
 	MTU int `json:"mtu,omitempty"`
+}
+
+// linkMTU is the MTU of the router's tunnel device.
+func (t OnPremTunnelSpec) linkMTU() int {
+	if t.MTU == 0 {
+		return 1400
+	}
+	return t.MTU
 }
 
 // linkMTU is the MTU of the router's side of the attachment.
@@ -265,6 +277,9 @@ func (sp *OnPremSiteSpec) validate() error {
 		}
 		if t.SharedSecret == "" {
 			return fmt.Errorf("tunnels[%d].sharedSecret is required", i)
+		}
+		if t.MTU != 0 && (t.MTU < 576 || t.MTU > 1500) {
+			return fmt.Errorf("tunnels[%d].mtu %d: 576 to 1500", i, t.MTU)
 		}
 		if t.InsideIP != "" {
 			if _, err := netip.ParsePrefix(t.InsideIP); err != nil {
@@ -713,7 +728,7 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 	cfg := ipsec.Config{}
 	for i, t := range sp.Tunnels {
 		cfg.Tunnels = append(cfg.Tunnels, ipsec.TunnelConfig{Name: t.Name, LocalID: t.Interface, RemoteID: t.PeerIP, PSK: t.SharedSecret,
-			Device: tunnelDevice(i), MTU: 1400, IKE: sp.IKE, ESP: sp.ESP})
+			Device: tunnelDevice(i), MTU: t.linkMTU(), IKE: sp.IKE, ESP: sp.ESP})
 	}
 	// VLAN attachments (#2383, round 3): the emulated cross-connect, keyed
 	// by the attachment and the VLAN ID the administrator gives
@@ -767,6 +782,12 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 # Cloud VPN tunnels; gobgpd speaks BGP over them and advertises the site.
 mkdir -p /run/cbvpn /run/onprem
 nft -f /etc/onprem/site.nft
+# The VPN device's addresses (the site's interfaces): reached over a VLAN
+# attachment by HA VPN over Cloud Interconnect's tunnels (#2419); over the
+# internet the tunnel endpoints reach the router at its own address.
+while read -r ip; do
+  [ -n "$ip" ] && ip addr add "$ip/32" dev lo
+done < /etc/onprem/interfaces
 # The site's network: lan0, and a network namespace per host on it.
 ip link add lan0 type bridge
 ip addr add "$(cat /etc/onprem/lan)" dev lan0
@@ -796,7 +817,7 @@ wait
 	pfx := netip.MustParsePrefix(sp.Network)
 	run = strings.NewReplacer("${LAN_LEN}", strconv.Itoa(pfx.Bits()), "${ROUTER}", sp.Router).Replace(run)
 	files := map[string]string{"cbvpn.json": string(vpn), "gobgpd.toml": bgp.String(), "site.nft": nft, "run.sh": run,
-		"advertise": strings.Join(sp.Advertise, "\n") + "\n", "lan": sp.Router + "/" + strconv.Itoa(pfx.Bits()) + "\n"}
+		"advertise": strings.Join(sp.Advertise, "\n") + "\n", "interfaces": strings.Join(sp.Interfaces, "\n") + "\n", "lan": sp.Router + "/" + strconv.Itoa(pfx.Bits()) + "\n"}
 	var hosts strings.Builder
 	for _, h := range sp.Hosts {
 		fmt.Fprintf(&hosts, "%s %s\n", h.Name, h.IP)

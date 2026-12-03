@@ -266,8 +266,11 @@ func buildAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	if enc == "IPSEC" {
-		return nil, unimplemented("encryption IPSEC: HA VPN over Cloud Interconnect is not served (#2383)")
+	if enc == "IPSEC" && typ == "PARTNER_PROVIDER" {
+		// "Can only be specified at attachment creation for PARTNER or
+		// DEDICATED attachments" (rest/v1/interconnectAttachments, read
+		// 2026-12-03); UNVERIFIED wording.
+		return nil, invalid("Invalid value for field 'resource.encryption': 'IPSEC'. Encryption is set only on a DEDICATED or PARTNER attachment.")
 	}
 	mtu := numOr(b, "mtu", 1440)
 	if mtu != 1440 && mtu != 1460 && mtu != 1500 && mtu != 8896 {
@@ -295,7 +298,8 @@ func buildAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 			return invalid("Invalid value for field 'resource.router': '%s'. The router must be in the attachment's region.", rt)
 		}
 		o["router"] = rel
-		return nil
+		// HA VPN over Cloud Interconnect (#2419, interconnectipsec.go).
+		return s.checkAttachmentEncryptionLocked(x, b, o)
 	}
 	switch typ {
 	case "DEDICATED":
@@ -477,11 +481,18 @@ func patchAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 			o[k] = deepCopy(v)
 		}
 	}
-	for _, k := range []string{"type", "router", "interconnect", "pairingKey", "vlanTag8021q", "edgeAvailabilityDomain"} {
+	for _, k := range []string{"type", "router", "interconnect", "pairingKey", "vlanTag8021q", "edgeAvailabilityDomain", "encryption"} {
 		if v, ok := b[k]; ok && v != nil && fmt.Sprint(v) != fmt.Sprint(old[k]) {
 			// UNVERIFIED wording (re-read 2026-12-02).
 			return nil, invalid("Invalid value for field 'resource.%s': it cannot be changed after the attachment is made.", k)
 		}
+	}
+	if l := strsAny(b["ipsecInternalAddresses"]); len(l) > 0 && fmt.Sprint(l) != fmt.Sprint(strsAny(old["ipsecInternalAddresses"])) {
+		// UNVERIFIED wording (2026-12-03).
+		return nil, invalid("Invalid value for field 'resource.ipsecInternalAddresses': they cannot be changed after the attachment is made.")
+	}
+	if v, ok := b["mtu"].(float64); ok && str(old, "encryption") == "IPSEC" && v != 1440 {
+		return nil, invalid("Invalid value for field 'resource.mtu': '%v'. An encrypted VLAN attachment's MTU is 1440.", v)
 	}
 	if v, ok := b["mtu"].(float64); ok {
 		if v != 1440 && v != 1460 && v != 1500 && v != 8896 {

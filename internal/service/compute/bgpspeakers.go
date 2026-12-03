@@ -375,6 +375,12 @@ func (s *Server) bestLearnedLocked(network, region string) []learnedRoute {
 		if (!global && lr.region != region) || seen[lr.Prefix] {
 			continue
 		}
+		if isAttachment(lr.tunnel) && encryptedAttachment(s.res[lr.tunnel]) {
+			// "VMs cannot directly send traffic to, or receive traffic
+			// from, such a VLAN attachment" (#2419): only the tunnels'
+			// endpoints route through it.
+			continue
+		}
 		seen[lr.Prefix] = true
 		out = append(out, lr)
 	}

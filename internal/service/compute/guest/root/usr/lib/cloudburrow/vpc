@@ -117,10 +117,15 @@ apply() {
     ip route replace "$cidr" dev vpc0 scope link src "$addr"
   done < "$RUN/routes"
   # Dynamic routes Cloud Router learned over BGP (bgpspeakers.go): PREFIX
-  # through the router appliance at NEXTHOP, on the segment.
+  # through the router appliance at NEXTHOP, on the segment; a third
+  # field is the source address (a localaddr: a tunnel's gateway address
+  # over an encrypted VLAN attachment, #2419), vpc0's by default.
   sed -n 's/^routevia //p' "$RUN/conf" > "$RUN/routesvia"
-  while read -r cidr hop; do
-    ip route replace "$cidr" via "$hop" dev vpc0 onlink src "$addr"
+  while read -r cidr hop src; do
+    if [ -n "$src" ] && ! ip -4 addr show dev lo | grep -q " inet $src/"; then
+      ip addr add "$src/32" dev lo 2>/dev/null
+    fi
+    ip route replace "$cidr" via "$hop" dev vpc0 onlink src "${src:-$addr}"
   done < "$RUN/routesvia"
   # Policy-based routes (#2400, compute/ncc.go): PREF PROTO SRC DST HOP,
   # each a routing rule at preference PREF to a table of its own holding a

@@ -157,17 +157,26 @@ func buildVPNGateway(s *Server, x lbCtx, b, old obj) (obj, error) {
 	if stack != "IPV4_ONLY" || ver != "IPV4" {
 		return nil, unimplemented("an HA VPN gateway of stack type %s and IP version %s: only IPV4_ONLY gateways are served (#2383)", stack, ver)
 	}
+	overIC := false
 	for _, e := range sliceOf(b["vpnInterfaces"]) {
 		if str(objOf(e), "interconnectAttachment") != "" {
-			return nil, unimplemented("vpnInterfaces[].interconnectAttachment: HA VPN over Cloud Interconnect is not served (#2383)")
+			overIC = true
 		}
 	}
-	ips, err := s.freeExternalNLocked(2)
-	if err != nil {
-		return nil, err
+	var ifs []any
+	if overIC {
+		// HA VPN over Cloud Interconnect (#2419, interconnectipsec.go).
+		if ifs, err = s.overInterconnectInterfacesLocked(x, nw, sliceOf(b["vpnInterfaces"])); err != nil {
+			return nil, err
+		}
+	} else {
+		ips, err := s.freeExternalNLocked(2)
+		if err != nil {
+			return nil, err
+		}
+		ifs = []any{obj{"id": 0.0, "ipAddress": ips[0]}, obj{"id": 1.0, "ipAddress": ips[1]}}
 	}
-	o := obj{"network": nw, "stackType": stack, "gatewayIpVersion": ver,
-		"vpnInterfaces": []any{obj{"id": 0.0, "ipAddress": ips[0]}, obj{"id": 1.0, "ipAddress": ips[1]}}}
+	o := obj{"network": nw, "stackType": stack, "gatewayIpVersion": ver, "vpnInterfaces": ifs}
 	if err := vpnLabels(o, b); err != nil {
 		return nil, err
 	}
@@ -587,6 +596,11 @@ func buildVPNTunnel(s *Server, x lbCtx, b, old obj) (obj, error) {
 		}
 		if scopeOf(rrel) != x.scope || str(r, "network") != network {
 			return nil, invalid("Invalid value for field 'resource.router': '%s'. The router must be in the tunnel's region and its gateway's network.", rt)
+		}
+		if encryptedRouter(r) {
+			// "You cannot use the encrypted Cloud Router used for the Cloud
+			// Interconnect tier" (#2419); UNVERIFIED wording.
+			return nil, invalid("Invalid value for field 'resource.router': '%s'. The router is dedicated to encrypted VLAN attachments: a VPN tunnel cannot use it.", rt)
 		}
 		o["router"] = rrel
 	}
