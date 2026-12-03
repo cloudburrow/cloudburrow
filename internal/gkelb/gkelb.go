@@ -636,6 +636,22 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 		} else {
 			x := pl.rule("")[0]
 			keep(x.rel)
+			if m != ModeNetLBTargetPool {
+				// The address is held before the rule is made, and the
+				// controller's reservation released after, in all cases
+				// (address.Manager, #2510).
+				ip, release, err := r.holdIPv4(c, s, m, x)
+				if err != nil {
+					return out, err
+				}
+				defer release()
+				body := map[string]any{}
+				for k, v := range x.body {
+					body[k] = v
+				}
+				body["IPAddress"] = ip
+				x.body = body
+			}
 			fr, err := r.ensureRule(x)
 			if err != nil {
 				return out, err

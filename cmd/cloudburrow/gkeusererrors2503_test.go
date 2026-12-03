@@ -164,6 +164,7 @@ func TestGKEServiceEventWriteRetries2504(t *testing.T) {
 		l.eventRetrySleep = time.Millisecond
 		f := &failingSink{n: c.n, err: c.err}
 		l.emitAt(context.Background(), f, nn, k, gkeEvent{"Normal", "EnsuringLoadBalancer", "Ensuring load balancer", gkeServiceController}, t2496)
+		l.waitEvents() // the retries run on the recorder's queue (#2511)
 		if f.tries != c.tries || len(f.recorded()) != c.wrote {
 			t.Errorf("%s: %d tries, %d written; want %d, %d", c.name, f.tries, len(f.recorded()), c.tries, c.wrote)
 		}
@@ -176,6 +177,7 @@ func TestGKEServiceEventWriteRetries2504(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		l.emitAt(ctx, f, nn, k, gkeEvent{"Normal", "EnsuringLoadBalancer", "Ensuring load balancer", gkeServiceController}, t2496)
+		l.waitEvents()
 		close(done)
 	}()
 	time.Sleep(20 * time.Millisecond)

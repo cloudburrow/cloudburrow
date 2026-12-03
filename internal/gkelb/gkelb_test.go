@@ -373,7 +373,10 @@ func (c *counting) Call(method, project, path string, query map[string][]string,
 
 // Services of every mode on one cluster share its health check and its
 // rule without changing them back and forth: a second sync writes
-// nothing.
+// nothing but the address manager's hold and release of each L4
+// controller's Service's address (#2510: ingress-gce reserves the rule's
+// address under the rule's name and releases it on every sync,
+// pkg/l4/resources/l4.go and pkg/l4/address/manager.go).
 func TestSyncOfEveryModeIsSteady(t *testing.T) {
 	s, _ := fixture(t)
 	api := &counting{API: s}
@@ -390,9 +393,13 @@ func TestSyncOfEveryModeIsSteady(t *testing.T) {
 			t.Fatalf("%s: %v", k, v.Err)
 		}
 	}
+	var holds []string
+	for _, k := range []string{"default/ilb", "default/local", "default/rbs"} {
+		holds = append(holds, "POST regions/us-central1/addresses", "DELETE regions/us-central1/addresses/"+res[k].Rule[strings.LastIndex(res[k].Rule, "/")+1:])
+	}
 	api.writes = nil
-	if _, again, _ := r.Sync(cluster, nodeList, svcs, made); strings.Join(again, ",") != strings.Join(made, ",") || len(api.writes) != 0 {
-		t.Fatalf("the second sync wrote %v", api.writes)
+	if _, again, _ := r.Sync(cluster, nodeList, svcs, made); strings.Join(again, ",") != strings.Join(made, ",") || strings.Join(api.writes, ",") != strings.Join(holds, ",") {
+		t.Fatalf("the second sync wrote %v, want %v", api.writes, holds)
 	}
 	// One Service gone: its resources only.
 	_, left, _ := r.Sync(cluster, nodeList, svcs[1:], made)

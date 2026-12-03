@@ -106,6 +106,30 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 			return nil, invalid("Invalid value for field 'resource.purpose': '%s'. Purpose is set only for internal addresses.", purpose)
 		}
 		if addr != "" {
+			// An address already reserved is the 400 address.Manager
+			// takes for "reserved by an external address"
+			// (kubernetes/ingress-gce pkg/l4/address/manager.go
+			// ensureAddressReservation, read 2026-12-03; #2510). UNVERIFIED
+			// (re-read 2026-12-03,
+			// https://docs.cloud.google.com/vpc/docs/reserve-static-external-ip-address):
+			// the text, without a captured response.
+			if other := s.addressOfIPLocked(project, scope, addr); other != "" {
+				return nil, invalid("Invalid value for field 'resource.address': '%s'. Specified IP address is already reserved by address '%s'.", addr, other)
+			}
+			// Promoting a regional forwarding rule's ephemeral external
+			// address (#2510), as vpc/docs/reserve-static-external-ip-address
+			// "Promote an ephemeral external IP address" does for a
+			// forwarding rule's.
+			if region != "" {
+				if fr := s.ephemeralRuleOfIPLocked(project, region, addr, false); fr != "" {
+					at := vpcOrStr(str(s.res[fr], "networkTier"), "PREMIUM")
+					if str(b, "networkTier") != "" && str(b, "networkTier") != at {
+						return nil, invalid("Invalid value for field 'resource.networkTier': '%s'. The network tier must be the ephemeral address's, %s.", str(b, "networkTier"), at)
+					}
+					o["address"], o["networkTier"], o["status"], o["users"], o["_promote"] = addr, at, "IN_USE", []any{fr}, fr
+					break
+				}
+			}
 			// Promoting an instance's ephemeral external address (natip.go).
 			ok, err := s.promoteExternalLocked(project, region, addr, str(b, "networkTier"), o)
 			if err != nil {
@@ -136,9 +160,40 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 			return nil, err
 		}
 	}
+	promote := str(o, "_promote")
+	delete(o, "_promote")
 	o["id"], o["creationTimestamp"] = newID(), s.stamp()
 	s.res[rel] = norm(o)
+	if fr, ok := s.res[promote]; ok {
+		// The promoted rule holds its address now (#2510).
+		fr["_address"] = rel
+	}
 	return s.done(project, scope, "insert", rel, s.res[rel]["id"])
+}
+
+// addressOfIPLocked is the name of the address of scope holding ip, ""
+// for none.
+func (s *Server) addressOfIPLocked(project, scope, ip string) string {
+	prefix := "projects/" + project + "/" + scope + "/addresses/"
+	for k, a := range s.res {
+		if strings.HasPrefix(k, prefix) && str(a, "address") == ip {
+			return lastSeg(k)
+		}
+	}
+	return ""
+}
+
+// ephemeralRuleOfIPLocked is the regional forwarding rule of region whose
+// ephemeral (unreserved) address is ip, internal or external, "" for none.
+func (s *Server) ephemeralRuleOfIPLocked(project, region, ip string, internal bool) string {
+	prefix := "projects/" + project + "/regions/" + region + "/forwardingRules/"
+	for k, fr := range s.res {
+		if strings.HasPrefix(k, prefix) && str(fr, "_address") == "" && str(fr, "IPAddress") == ip &&
+			strings.HasPrefix(str(fr, "loadBalancingScheme"), "INTERNAL") == internal {
+			return k
+		}
+	}
+	return ""
 }
 
 func (s *Server) regionalInternal(project, region string, b, o obj, purpose, addr string) error {
@@ -208,6 +263,13 @@ func (s *Server) regionalInternal(project, region string, b, o obj, purpose, add
 				// "Promote an ephemeral internal IP address", read
 				// 2026-11-22): the address is reserved IN_USE by it (#2140).
 				o["status"], o["users"] = "IN_USE", []any{u}
+			case str(o, "kind") == "compute#address" && strings.Contains(u, "/forwardingRules/") && str(s.res[u], "_address") == "" &&
+				strings.HasPrefix(str(s.res[u], "loadBalancingScheme"), "INTERNAL"):
+				// Promoting an internal forwarding rule's ephemeral address
+				// (vpc/docs/reserve-static-internal-ip-address, "Promote an
+				// ephemeral internal IP address", re-read 2026-12-03), as
+				// ingress-gce's address.Manager does on each sync (#2510).
+				o["status"], o["users"], o["_promote"] = "IN_USE", []any{u}, u
 			case str(o, "kind") != "compute#address" && strings.Contains(u, "/addresses/") && str(s.res[u], "status") == "RESERVED" &&
 				str(s.res[u], "purpose") == "GCE_ENDPOINT":
 				// An instance given a reserved static internal address as
