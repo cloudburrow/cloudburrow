@@ -19,10 +19,11 @@ jupyter-server
 ipykernel
 terminado
 # Google's dataproc-, gcs- and scheduler-jupyter-plugin (their latest
-# releases) declare aiohttp~=3.9.5, so the lock keeps 3.9.5 and its
-# advisories (#2490): scheduler-jupyter-plugin 0.1.9 makes an
-# aiohttp.ClientSession at import, with no running event loop, which
-# aiohttp 3.14 refuses ("no running event loop"), so the extension fails.
+# releases) declare aiohttp~=3.9.5; the lock has the newest aiohttp
+# (uv-overrides.txt, `uv pip compile --override uv-overrides.txt`), and the image
+# patches the three for it at build (plugins-aiohttp.patch, #2490):
+# scheduler-jupyter-plugin 0.1.9 made an aiohttp.ClientSession at import,
+# which aiohttp 3.10 and later refuse ("no running event loop").
 dataproc-jupyter-plugin==0.1.99
 bigquery-jupyter-plugin==0.1.4
 gcs-jupyter-plugin==0.1.3

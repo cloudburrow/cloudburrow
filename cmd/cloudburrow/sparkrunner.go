@@ -45,6 +45,68 @@ type sparkRuntime struct {
 	// (path, SHA-256) when the image's Spark has none (Spark 3.5:
 	// dependencies.json's components.bigqueryml.dataprocConnectServer35).
 	connectServer *lakeJar
+	// python is the Python a Dataproc cluster image version ships, which
+	// its nodes run (#2490); nil runs the Spark image's own.
+	python *nodePython
+}
+
+// nodePython is a python-build-standalone release build (CPython, PSF
+// licence; the build scripts MPL-2.0) of one Python, for each Docker
+// architecture: its file name in the GitHub release and SHA-256, pinned in
+// dependencies.json (components.bigqueryml.dataprocNodePython*).
+type nodePython struct {
+	version, release string
+	files, sha256    map[string]string
+}
+
+const pythonBuildStandalone = "https://github.com/astral-sh/python-build-standalone/releases/download/"
+
+// pbsRelease is the python-build-standalone release the clusters' Pythons
+// come from: its newest with a Python 3.10 build (3.10.22), with 3.11.17
+// and 3.12.15.
+const pbsRelease = "20261009"
+
+func pbsPython(version, full string, amd64, arm64 string) *nodePython {
+	name := func(arch string) string {
+		return "cpython-" + full + "+" + pbsRelease + "-" + arch + "-unknown-linux-gnu-install_only_stripped.tar.gz"
+	}
+	return &nodePython{version: version, release: pbsRelease,
+		files:  map[string]string{"amd64": name("x86_64"), "arm64": name("aarch64")},
+		sha256: map[string]string{"amd64": amd64, "arm64": arm64}}
+}
+
+// The Pythons of Dataproc's image versions, as their pages list them
+// (re-read 2026-12-03:
+// https://docs.cloud.google.com/dataproc/docs/concepts/versioning/dataproc-release-2.1
+// and its 2.2, 2.3 and 3.0 pages): 2.1 Python 3.10, 2.2 and 2.3 Python
+// 3.11, 3.0 Python 3.12.
+var (
+	nodePython310 = pbsPython("3.10", "3.10.22",
+		"caa66b308e10f35b8114054df7d927903f971f631cfa3237b84c40d5d5f35549",
+		"ecbe978a7ecbeb3a9aed67bb5d161180701513b4fa8101037b2a3f1ac11e96be")
+	nodePython311 = pbsPython("3.11", "3.11.17",
+		"89db7607ebadb77a64709d159b86555d995368ec385a2ab33b00477790c543b0",
+		"7e7e24eee3467dd666aff379c34c4ef3e6bc7142aec7d5ba783765df7da999a6")
+	nodePython312 = pbsPython("3.12", "3.12.15",
+		"ffa8f85f1b56e88b687f08d743d817015524b86a9365fd921243132b80f1a36d",
+		"2e1ba0e7f22e01c534caebf7f09e7820322bc0d055271d3434af671e8400f96f")
+)
+
+// withPython is rt with the cluster image version's Python.
+func withPython(rt sparkRuntime, py *nodePython) sparkRuntime {
+	rt.python = py
+	return rt
+}
+
+// fetch is py's build for arch in dir, fetched from its GitHub release
+// and checked against its pin on the first use (fetchPinned).
+func (py *nodePython) fetch(ctx context.Context, dir, arch string, out io.Writer) (string, error) {
+	file, ok := py.files[arch]
+	if !ok {
+		return "", fmt.Errorf("no Python %s build is pinned for %q", py.version, arch)
+	}
+	return fetchPinned(ctx, filepath.Join(dir, file), pythonBuildStandalone+py.release+"/"+strings.ReplaceAll(file, "+", "%2B"),
+		py.sha256[arch], "Python "+py.version+" for Dataproc clusters' nodes", out)
 }
 
 // sparkRuntimes are the runtime versions, as Managed Service for Apache
@@ -101,7 +163,9 @@ var (
 		connectorSHA:  "4bcfadd6898f98141a44d696824f807bb3d0565e7ec590854ef9d7a7b294b6da",
 		connectorFile: "spark-4.1-bigquery-0.46.2.jar", sparkVersion: "4.1",
 	}
-	sparkClusters = map[string]sparkRuntime{"2.1": spark33Cluster, "2.2": spark35Runtime, "2.3": spark35Runtime, "3.0": spark41Cluster}
+	sparkClusters = map[string]sparkRuntime{"2.1": withPython(spark33Cluster, nodePython310),
+		"2.2": withPython(spark35Runtime, nodePython311), "2.3": withPython(spark35Runtime, nodePython311),
+		"3.0": withPython(spark41Cluster, nodePython312)}
 )
 
 // sparkDefaultRuntime is the runtime a procedure with no runtime_version
@@ -162,7 +226,15 @@ func newSparkRunner(cfg config.Config, out io.Writer, live func() map[string]str
 		runtimes[v] = runtime(rt)
 	}
 	for v, rt := range sparkClusters {
-		clusters[v] = runtime(rt)
+		r := runtime(rt)
+		if py := rt.python; py != nil {
+			r.Python = &sparkproc.NodePython{Version: py.version, Fetch: func(ctx context.Context, arch string) (string, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return py.fetch(ctx, filepath.Join(cache, "python"), arch, out)
+			}}
+		}
+		clusters[v] = r
 	}
 	// The batches' and sessions' Spark event logs, which the instance's
 	// History Server reads (their Spark UI, #2162).

@@ -714,8 +714,47 @@
         "verification": "sha256",
         "skipDiscovery": "dlcdn.apache.org (then downloads.apache.org and archive.apache.org); depcheck only discovers GitHub-sourced components."
       },
+      "dataprocNodePython310": {
+        "$comment": "Python 3.10 for Dataproc clusters' nodes of image version 2.1 (\"conda 22.9.0 with Python 3.10\"), as https://docs.cloud.google.com/dataproc/docs/concepts/versioning/dataproc-release-2.1 lists it (re-read 2026-12-03, #2490): python-build-standalone release 20261009's install_only_stripped CPython 3.10.22, fetched by the CLI on a cluster's first start (cmd/cloudburrow/sparkrunner.go nodePython310), checked against this SHA-256 for the Docker engine's architecture, kept in <state-dir>/models/spark/python and installed in the cluster's node image (internal/sparkproc/node/Dockerfile).",
+        "version": "3.10.22",
+        "source": "https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.10.22%2B20261009-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256": "caa66b308e10f35b8114054df7d927903f971f631cfa3237b84c40d5d5f35549",
+        "sourceArm64": "https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.10.22%2B20261009-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256Arm64": "ecbe978a7ecbeb3a9aed67bb5d161180701513b4fa8101037b2a3f1ac11e96be",
+        "license": "PSF-2.0 (CPython); MPL-2.0 (python-build-standalone's build scripts, not distributed)",
+        "redistribution": "not published: downloaded by the local CLI into a locally built image; nothing of it is in the CLI or the repository",
+        "updateFeed": "github-releases",
+        "verification": "sha256",
+        "skipDiscovery": "Pinned to the newest python-build-standalone release with all three Pythons (3.10 builds end with 20261009)."
+      },
+      "dataprocNodePython311": {
+        "$comment": "Python 3.11 for Dataproc clusters' nodes of image version 2.2 (\"conda 23.11.0 with Python 3.11\") and 2.3 (\"micromamba 2.0.5 with Python 3.11\"), as https://docs.cloud.google.com/dataproc/docs/concepts/versioning/dataproc-release-2.2 lists it (re-read 2026-12-03, #2490): python-build-standalone release 20261009's install_only_stripped CPython 3.11.17, fetched by the CLI on a cluster's first start (cmd/cloudburrow/sparkrunner.go nodePython311), checked against this SHA-256 for the Docker engine's architecture, kept in <state-dir>/models/spark/python and installed in the cluster's node image (internal/sparkproc/node/Dockerfile).",
+        "version": "3.11.17",
+        "source": "https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.11.17%2B20261009-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256": "89db7607ebadb77a64709d159b86555d995368ec385a2ab33b00477790c543b0",
+        "sourceArm64": "https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.11.17%2B20261009-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256Arm64": "7e7e24eee3467dd666aff379c34c4ef3e6bc7142aec7d5ba783765df7da999a6",
+        "license": "PSF-2.0 (CPython); MPL-2.0 (python-build-standalone's build scripts, not distributed)",
+        "redistribution": "not published: downloaded by the local CLI into a locally built image; nothing of it is in the CLI or the repository",
+        "updateFeed": "github-releases",
+        "verification": "sha256",
+        "skipDiscovery": "Pinned to the newest python-build-standalone release with all three Pythons (3.10 builds end with 20261009)."
+      },
+      "dataprocNodePython312": {
+        "$comment": "Python 3.12 for Dataproc clusters' nodes of image version 3.0 (\"Pixi 0.76.0 with Python 3.12\"), as https://docs.cloud.google.com/dataproc/docs/concepts/versioning/dataproc-release-3.0 lists it (re-read 2026-12-03, #2490): python-build-standalone release 20261009's install_only_stripped CPython 3.12.15, fetched by the CLI on a cluster's first start (cmd/cloudburrow/sparkrunner.go nodePython312), checked against this SHA-256 for the Docker engine's architecture, kept in <state-dir>/models/spark/python and installed in the cluster's node image (internal/sparkproc/node/Dockerfile).",
+        "version": "3.12.15",
+        "source": "https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.12.15%2B20261009-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256": "ffa8f85f1b56e88b687f08d743d817015524b86a9365fd921243132b80f1a36d",
+        "sourceArm64": "https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.12.15%2B20261009-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256Arm64": "2e1ba0e7f22e01c534caebf7f09e7820322bc0d055271d3434af671e8400f96f",
+        "license": "PSF-2.0 (CPython); MPL-2.0 (python-build-standalone's build scripts, not distributed)",
+        "redistribution": "not published: downloaded by the local CLI into a locally built image; nothing of it is in the CLI or the repository",
+        "updateFeed": "github-releases",
+        "verification": "sha256",
+        "skipDiscovery": "Pinned to the newest python-build-standalone release with all three Pythons (3.10 builds end with 20261009)."
+      },
       "dataprocJupyterPackages": {
-        "$comment": "The JUPYTER optional component (#2162): an image built locally FROM the cluster's Spark image (internal/sparkproc/jupyter/Dockerfile) with JupyterLab 4.6.6 and ipykernel 6.29.5 and every package they need, installed by pip --require-hashes --no-deps --only-binary :all: from internal/sparkproc/jupyter/requirements.txt (uv pip compile --universal --generate-hashes of requirements.in, for Python 3.10 and later) or, on image 2.1's Python 3.8, where no release with the lock's security fixes installs (#2490), JupyterLab 3.6.8 from requirements-py38.txt, labelled with the instance and removed with it.",
+        "$comment": "The JUPYTER optional component (#2162): an image built locally FROM the cluster's Spark image (internal/sparkproc/jupyter/Dockerfile) with JupyterLab 4.6.6 and ipykernel 6.29.5 and every package they need, installed by pip --require-hashes --no-deps --only-binary :all: from internal/sparkproc/jupyter/requirements.txt (uv pip compile --universal --generate-hashes of requirements.in, for Python 3.10 and later), built FROM the cluster's node image, whose Python is its image version's (dataprocNodePython310/311/312, #2490), labelled with the instance and removed with it.",
         "packages": {
           "jupyterlab": "4.6.6",
           "ipykernel": "6.29.5"
@@ -727,8 +766,7 @@
         "verification": "lock-file-hashes",
         "skipDiscovery": "PyPI; depcheck only discovers GitHub-sourced components.",
         "lockFiles": [
-          "internal/sparkproc/jupyter/requirements.txt",
-          "internal/sparkproc/jupyter/requirements-py38.txt"
+          "internal/sparkproc/jupyter/requirements.txt"
         ]
       },
       "dataprocConnectServer35": {
@@ -2623,7 +2661,7 @@
         "skipDiscovery": "PyPI; depcheck only discovers GitHub-sourced components."
       },
       "notebookRuntimeJupyterLabPlugins": {
-        "$comment": "pip install --require-hashes in internal/nbruntime/image/Dockerfile (#2198), a Vertex AI Workbench instance's Google JupyterLab plugins, as Google installs them on a Workbench VM: dataproc-jupyter-plugin 0.1.99, bigquery-jupyter-plugin 0.1.4, gcs-jupyter-plugin 0.1.3, scheduler-jupyter-plugin 0.1.9, google-cloud-jupyter-config 0.0.16 and kernels-mixer 0.0.17 (Google's; LICENSE Apache-2.0), with Google's google-cloud-compute, -iam, -kms, -logging, -audit-log and -appengine-logging (Apache-2.0) and the third-party aiohttp (Apache-2.0 AND MIT), aiofiles, aiosignal, frozenlist, multidict, propcache, yarl (Apache-2.0), anywidget, cachetools, cron-descriptor, pendulum, pydantic 1.10.27 (MIT) and psygnal (BSD-3-Clause), each pinned with its hashes in requirements.txt; no GPL, LGPL or AGPL licence (checked against PyPI 2026-11-24). A Colab or BigQuery Studio runtime's Jupyter Server loads none of them (JUPYTER_CONFIG_PATH=/etc/cloudburrow/colab).",
+        "$comment": "pip install --require-hashes in internal/nbruntime/image/Dockerfile (#2198), a Vertex AI Workbench instance's Google JupyterLab plugins, as Google installs them on a Workbench VM: dataproc-jupyter-plugin 0.1.99, bigquery-jupyter-plugin 0.1.4, gcs-jupyter-plugin 0.1.3, scheduler-jupyter-plugin 0.1.9, google-cloud-jupyter-config 0.0.16 and kernels-mixer 0.0.17 (Google's; LICENSE Apache-2.0), with Google's google-cloud-compute, -iam, -kms, -logging, -audit-log and -appengine-logging (Apache-2.0) and the third-party aiohttp 3.14.5 (Apache-2.0 AND MIT; the three plugins declare aiohttp~=3.9.5, and the image patches them for it at build: internal/nbruntime/image/plugins-aiohttp.patch, applied by apply_patch.py to the pinned wheels, records the upstream versions and changes, #2490), aiohappyeyeballs (PSF-2.0), aiofiles, aiosignal, frozenlist, multidict, propcache, yarl (Apache-2.0), anywidget, cachetools, cron-descriptor, pendulum, pydantic 1.10.27 (MIT) and psygnal (BSD-3-Clause), each pinned with its hashes in requirements.txt; no GPL, LGPL or AGPL licence (checked against PyPI 2026-11-24). A Colab or BigQuery Studio runtime's Jupyter Server loads none of them (JUPYTER_CONFIG_PATH=/etc/cloudburrow/colab).",
         "version": "dataproc-jupyter-plugin 0.1.99, bigquery-jupyter-plugin 0.1.4, gcs-jupyter-plugin 0.1.3",
         "source": "https://pypi.org/project/dataproc-jupyter-plugin/0.1.99/",
         "license": "Apache-2.0 (Google's packages); Apache-2.0, MIT and BSD-3-Clause (their dependencies)",
