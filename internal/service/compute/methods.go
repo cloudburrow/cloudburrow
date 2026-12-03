@@ -310,6 +310,18 @@ var Methods = []Method{
 	{"compute.instanceGroupManagers.patchPerInstanceConfigs", true},
 	{"compute.instanceGroupManagers.setTargetPools", true},
 	{"compute.instanceGroupManagers.updatePerInstanceConfigs", true},
+	// Resize requests (#2319): they make GPU or H4D VMs (Flex-start or
+	// reservation-bound), which this machine cannot run (#1963).
+	{"compute.instanceGroupManagerResizeRequests.cancel", false},
+	{"compute.instanceGroupManagerResizeRequests.delete", false},
+	{"compute.instanceGroupManagerResizeRequests.get", false},
+	{"compute.instanceGroupManagerResizeRequests.insert", false},
+	{"compute.instanceGroupManagerResizeRequests.list", false},
+	{"compute.regionInstanceGroupManagerResizeRequests.cancel", false},
+	{"compute.regionInstanceGroupManagerResizeRequests.delete", false},
+	{"compute.regionInstanceGroupManagerResizeRequests.get", false},
+	{"compute.regionInstanceGroupManagerResizeRequests.insert", false},
+	{"compute.regionInstanceGroupManagerResizeRequests.list", false},
 	// Regional managed instance groups and autoscalers (#2139).
 	{"compute.regionInstanceGroupManagers.abandonInstances", true},
 	{"compute.regionInstanceGroupManagers.applyUpdatesToInstances", true},

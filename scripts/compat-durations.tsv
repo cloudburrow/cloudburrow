@@ -191,6 +191,7 @@
 # TestComputeMIGStandbyLifecycle2314 (served, #2314) is an estimate, 190: 94 s on a Mac, about twice that on CI's runners.
 # TestComputeMIGStateful2319, TestGcloudComputeMIGStateful2319 and TestComputeEngineStatefulMIGThroughTheBrowser2319 (served, #2319) are estimates, 140, 90 and 40: 69 s, 44 s and 16 s on a Mac, about twice that on CI's runners.
 # TestComputeMIGTargetPools2319, TestGcloudComputeMIGTargetPools2319, TestTerraformComputeMIGTargetPools2319 and TestComputeEngineMIGTargetPoolsThroughTheBrowser2319 (served, #2319) are estimates, 55, 45, 50 and 35: 26 s, 20 s, 24 s and 16 s on a Mac (2026-12-02), about twice that on CI's runners.
+# TestComputeMIGAllInstancesConfig2319, TestComputeMIGInstanceFlexibility2319, TestGcloudComputeMIGConfig2319, TestTerraformComputeMIGConfig2319 and TestComputeEngineMIGConfigThroughTheBrowser2319 (served, #2319) are estimates, 65, 55, 25, 50 and 15: 30 s, 25 s, 11 s, 24 s and 5 s on a Mac (2026-12-02), about twice that on CI's runners.
 # TestBackupDRFilestoreCMEKVault (served) and TestBackupDRComputeCMEKVaultRoundTrip
 # (sqlreplicas), #2321, are estimates, 160 and 200: 80 s and 100 s on a Mac,
 # where TestBackupDRComputeVMAndDiskRoundTrip took 137 s of its 265 on CI.
@@ -1809,6 +1810,7 @@ served	b	TestComputeEngineInstanceGroupScreensMeetWCAG2139b	22
 served	b	TestComputeEngineInstanceGroupsThroughTheBrowser2139b	102
 served	b	TestComputeEngineMIGAutohealingMeetsWCAG2225	24
 served	b	TestComputeEngineMIGAutohealingThroughTheBrowser2225	17
+served	b	TestComputeEngineMIGConfigThroughTheBrowser2319	15
 served	b	TestComputeEngineMIGCreationRetriesThroughTheBrowser2220	59
 served	b	TestComputeEngineMIGErrorsMeetWCAG2220	20
 served	b	TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319	64
@@ -1859,8 +1861,10 @@ served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127
 served	c	TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient	3
 served	c	TestComputeMIGAbandonInstances2319	130
+served	c	TestComputeMIGAllInstancesConfig2319	65
 served	c	TestComputeMIGAutohealing2225	130
 served	c	TestComputeMIGCreationRetries2220	110
+served	c	TestComputeMIGInstanceFlexibility2319	55
 served	c	TestComputeMIGStandbyLifecycle2314	190
 served	c	TestComputeMIGStateful2319	140
 served	c	TestComputeMIGTargetPools2319	55
@@ -1888,6 +1892,7 @@ served	c	TestGcloudComputeDisksUpdate	44
 served	c	TestGcloudComputeInstancePolicies	103
 served	c	TestGcloudComputeMIGAbandonInstances2319	100
 served	c	TestGcloudComputeMIGAutohealing2225	44
+served	c	TestGcloudComputeMIGConfig2319	25
 served	c	TestGcloudComputeMIGCreationRetries2220	121
 served	c	TestGcloudComputeMIGStateful2319	90
 served	c	TestGcloudComputeMIGTargetPools2319	45
@@ -1990,6 +1995,7 @@ served	c	TestTerraformComputeConnectionDraining2226	17
 served	c	TestTerraformComputeDiskKeyAndSnapshotSchedule	111
 served	c	TestTerraformComputeInstanceScheduleAndCSEKDisk	156
 served	c	TestTerraformComputeMIGAutohealing2225	112
+served	c	TestTerraformComputeMIGConfig2319	50
 served	c	TestTerraformComputeMIGTargetPools2319	50
 served	c	TestTerraformComputeNetworkAndSubnetwork	62
 served	c	TestTerraformComputeRegionDisk	73

@@ -731,6 +731,11 @@ func (s *Server) checkPreservedStateLocked(field string, in any, vm string, m ob
 		if _, err := checkMetadata(field+".metadata", map[string]any{"items": items}); err != nil {
 			return nil, err
 		}
+		// Not both here and in the all-instances configuration (#2319,
+		// migaic.go).
+		if k := aicMetadataConflict(m, md); k != "" {
+			return nil, invalid("Invalid value for field '%s.metadata[%s]': the group's all-instances configuration sets the same metadata key; a property cannot be set in both a per-instance config and the all-instances configuration.", field, k)
+		}
 		if len(md) > 0 {
 			out["metadata"] = md
 		}

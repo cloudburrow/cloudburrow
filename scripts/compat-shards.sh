@@ -496,6 +496,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # target pool tests (Go client, gcloud, Terraform and browser, 185 s by
 # their estimates) take them to 561 s; 17 parts plan up to 496 s, 18 at
 # most 468 s.
+# served from 18 parts to 19 (2026-12-02, #2319): the MIG all-instances
+# configuration, instance flexibility and target size policy tests (Go
+# client, gcloud, Terraform and browser, 210 s by their estimates) take 18
+# parts to 480 s; 19 plan at most 455 s.
 # alloydb from 11 parts to 16 (2026-12-02): main CI 46863935392's alloydb
 # 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
 # the longest times of that run and 46831933133, add to 6,730 s, 612 s a
