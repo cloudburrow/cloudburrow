@@ -171,3 +171,13 @@ func TestOnPremSiteTunnelOptions2450(t *testing.T) {
 		}
 	}
 }
+
+// TestOnPremSiteKeepsLearnedHostRoutes2451 (#2451): the site's router
+// keeps a learned /32 (an HA VPN over Cloud Interconnect gateway's
+// external address), which "ip route show" prints as its bare address.
+func TestOnPremSiteKeepsLearnedHostRoutes2451(t *testing.T) {
+	got := strings.Join(wantedRoutes([]string{"10.96.1.0/24", "203.0.113.3/32"}), " ")
+	if got != "10.96.1.0/24 203.0.113.3/32 203.0.113.3" {
+		t.Fatalf("wanted routes: %q", got)
+	}
+}

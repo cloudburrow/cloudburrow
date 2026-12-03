@@ -869,6 +869,18 @@ func (m *onPremSites) makeRouter(ctx context.Context, sp OnPremSiteSpec, img, ki
 	return nil
 }
 
+// wantedRoutes are prefixes as readRouter's sweep matches them against
+// "ip route show": each, and a /32's bare address too (#2451).
+func wantedRoutes(prefixes []string) []string {
+	want := append([]string(nil), prefixes...)
+	for _, p := range prefixes {
+		if a, ok := strings.CutSuffix(p, "/32"); ok {
+			want = append(want, a)
+		}
+	}
+	return want
+}
+
 // readRouter reads the router's tunnels (cbvpnd's state) and sessions
 // (gobgp), and puts in its kernel a route per prefix its sessions learned
 // over ESTABLISHED tunnels (each through all the tunnels that learned it)
@@ -953,8 +965,10 @@ func (m *onPremSites) readRouter(ctx context.Context, sp OnPremSiteSpec, st *OnP
 		st.Routes = append(st.Routes, line)
 		fmt.Fprintf(&script, "ip route replace %s\n", line)
 	}
-	// Stale routes through the tunnels go.
-	fmt.Fprintf(&script, "printf '%%s\\n' %s > /run/onprem/want\n", shellWords(prefixes))
+	// Stale routes through the tunnels go. "ip route show" prints a /32
+	// as its bare address (an HA VPN over Cloud Interconnect gateway's
+	// external address, #2451), so both forms are wanted.
+	fmt.Fprintf(&script, "printf '%%s\\n' %s > /run/onprem/want\n", shellWords(wantedRoutes(prefixes)))
 	script.WriteString(`for d in $(ip -o link show | sed -n 's/^[0-9]*: \(vpn[0-9]*\)[:@].*/\1/p;s/^[0-9]*: \(ic[0-9]*\)[:@].*/\1/p'); do
   ip -4 route show dev "$d" | while read -r cidr rest; do
     case "$rest" in *"proto kernel"*) continue ;; esac

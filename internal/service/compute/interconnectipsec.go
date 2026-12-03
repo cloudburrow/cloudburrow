@@ -239,8 +239,10 @@ func (s *Server) overInterconnectInterfacesLocked(x lbCtx, nw string, l []any) (
 }
 
 // freeInRangeLocked is the lowest address of IPSEC_INTERCONNECT range
-// addr not in used. Which of the range's addresses Google gives is
-// UNVERIFIED (re-read 2026-12-03): here every one of them, from the first.
+// addr not in used. Google sizes a range at one address per gateway
+// ("Number of IP addresses to reserve" by attachment capacity, how-to/
+// ha-vpn-interconnect-internal-ips) but does not say which it gives:
+// UNVERIFIED (re-read 2026-12-03), here every one of them, from the first.
 func (s *Server) freeInRangeLocked(addr string, used map[string]bool) (string, error) {
 	a := s.res[addr]
 	n, ok := ParseCIDR(fmt.Sprintf("%s/%v", str(a, "address"), a["prefixLength"]))
