@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -152,6 +153,29 @@ func TestGKELoadBalancerFollowUps2427(t *testing.T) {
 	wantPorts := fmt.Sprintf("Normal Ports loadbalancer-controller: [{t TCP <nil> 80 {0 8080 } %s} {u UDP <nil> 80 {0 8081 } %s}] -> [{t TCP <nil> 80 {0 8082 } %s} {u UDP <nil> 80 {0 8081 } %s}]",
 		np[0], np[1], np[0], np[1])
 	lb5Eventually(t, "the Ports Event", events, func(s string) bool { return strings.Contains(s, wantPorts) })
+
+	// Two updates within one of the loop's reads each record their Event,
+	// as ingress-gce's informer hands each to needsUpdate (#2438): the
+	// session affinity (the API server sets its default
+	// sessionAffinityConfig), then its timeout, whose Event is the
+	// external controller's "old -> new " and cmp.Diff.
+	for _, p := range []string{`{"spec":{"sessionAffinity":"ClientIP"}}`, `{"spec":{"sessionAffinityConfig":{"clientIP":{"timeoutSeconds":600}}}}`} {
+		if out, err := kubectlRun(kc, "", time.Minute, "patch", "service", "mix", "-p", p); err != nil {
+			t.Fatalf("kubectl patch: %v\n%s", err, out)
+		}
+	}
+	affinityConfig := regexp.MustCompile(`Normal SessionAffinityConfig loadbalancer-controller: old -> new [\s\x{a0}]*&v1\.SessionAffinityConfig\{\n-[\s\x{a0}]*ClientIP: &v1\.ClientIPConfig\{TimeoutSeconds: &10800\},\n\+[\s\x{a0}]*ClientIP: &v1\.ClientIPConfig\{TimeoutSeconds: &600\},\n[\s\x{a0}]*\}`)
+	lb5Eventually(t, "the SessionAffinity and SessionAffinityConfig Events of two quick updates", events, func(s string) bool {
+		return strings.Contains(s, "Normal SessionAffinity loadbalancer-controller: None -> ClientIP") && affinityConfig.MatchString(s)
+	})
+	// A set appProtocol is a *string field, which %v prints as an address.
+	if out, err := kubectlRun(kc, "", time.Minute, "patch", "service", "mix", "--type", "json", "-p",
+		`[{"op":"replace","path":"/spec/ports/0/targetPort","value":8080},{"op":"add","path":"/spec/ports/0/appProtocol","value":"http"}]`); err != nil {
+		t.Fatalf("kubectl patch: %v\n%s", err, out)
+	}
+	appPorts := regexp.MustCompile(regexp.QuoteMeta(fmt.Sprintf("Normal Ports loadbalancer-controller: [{t TCP <nil> 80 {0 8082 } %s} {u UDP <nil> 80 {0 8081 } %s}] -> [{t TCP ", np[0], np[1])) +
+		`0x[0-9a-f]+` + regexp.QuoteMeta(fmt.Sprintf(" 80 {0 8080 } %s} {u UDP <nil> 80 {0 8081 } %s}]", np[0], np[1])))
+	lb5Eventually(t, "the Ports Event with an appProtocol", events, func(s string) bool { return appPorts.MatchString(s) })
 
 	// An L3_DEFAULT rule no Service made.
 	hc, err := computeapi.NewRegionHealthChecksRESTClient(ctx, computeOpts(t, h)...)
