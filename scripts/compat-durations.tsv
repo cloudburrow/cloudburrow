@@ -325,6 +325,8 @@
 # 21 s (given 45): both wait for four BGP sessions over HA VPN.
 # #2417, measured locally 2026-12-03 against one instance (images built): TestGKEPodsAndAnOnPremSiteOverHAVPN2417 198 s
 # (given 400, doubled for CI's runners: a cluster, a site and an HA VPN session), TestRunDirectVPCEgressReachesAnOnPremSite2417 39 s (given 80).
+# #2419, measured locally 2026-12-03 against one instance (images built): TestHAVPNOverInterconnectThroughTheGoClient2419 57 s
+# (given 120, doubled for CI's runners), TestGcloudHAVPNOverInterconnect2419 29 s (given 60).
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
@@ -2836,6 +2838,8 @@ vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInterconnectAttachmentMTUsThroughTheGoClient2423	200
+vpcvms	c	TestHAVPNOverInterconnectThroughTheGoClient2419	120
+vpcvms	c	TestGcloudHAVPNOverInterconnect2419	60
 vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180

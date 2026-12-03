@@ -666,6 +666,8 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (400 s) takes gke from 18 parts to 19 (481 s at 18, 470 at 19);
 # TestRunDirectVPCEgressReachesAnOnPremSite2417 (80 s) leaves crossservice's
 # 22 parts at most 480 s (the one-item part).
+# #2419 (2026-12-03): its two vpcvms tests (180 s) leave vpcvms at 14 parts,
+# at most 480 s each (460 at 15).
 COMPAT_SHARD_PARTS="storage:13 served:24 gke:19 gkeupgrade:6 computevms:8 vpcvms:14 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
