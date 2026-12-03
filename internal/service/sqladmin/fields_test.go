@@ -346,7 +346,7 @@ func TestSQLRequestBodyFieldsNeverSilentlyDropped(t *testing.T) {
 		{"PUT", "/users?name=cloudburrow", `{"password":"p","passwordPolicy":{"enableFailedAttemptsCheck":true}}`, "passwordPolicy"},
 		{"POST", "/users", `{"name":"u","nickname":"n"}`, "nickname"},
 		{"POST", "/databases", `{"name":"d","owner":"o"}`, "owner"},
-		{"POST", "/backupRuns", `{"backupKind":"PHYSICAL"}`, "backupKind"},
+		{"POST", "/backupRuns", `{"backupKind":"DISK"}`, "backupKind"},
 		{"POST", "/backupRuns", `{"location":"mars-1"}`, "mars-1"},
 		{"POST", "/backupRuns", `{"diskEncryptionConfiguration":{"kmsKeyName":"` + testKey + `"}}`, "diskEncryptionConfiguration"},
 		{"POST", "/backupRuns", `{"timeZone":"UTC"}`, "timeZone"},

@@ -15734,6 +15734,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqladminverbs_test.go:25 TestCloudSQLProjectBackups",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418",
           "test/compat/consolecloudsqldataapi_test.go:28 TestConsoleCloudSQLDataAPIAndProjectBackups"
         ]
       },
@@ -15761,7 +15762,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
-          "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups"
+          "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418"
         ]
       },
       {
@@ -15769,7 +15772,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
-          "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups"
+          "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418"
         ]
       },
       {
@@ -15784,6 +15789,8 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/orgpolicycustom1895_sql_test.go:27 TestOrgPolicyCustomConstraintsCloudSQL"
         ]
@@ -15796,6 +15803,7 @@
           "test/compat/cloudsqlbackupkeys_test.go:30 TestCloudSQLBackupLocationsAndReencryption",
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/terraform_batch12_sql_test.go:29 TestTerraformSQLDataSources"
         ]
@@ -16126,7 +16134,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:166 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:168 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlfields_test.go:72 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
@@ -16268,7 +16276,7 @@
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
           "test/compat/cloudsqlexternalregional1524_test.go:26 TestCloudSQLExternalReplicaRegionalByPatch1524",
-          "test/compat/cloudsqlfields_test.go:166 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:168 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlfields_test.go:72 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
@@ -16283,6 +16291,7 @@
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
@@ -16372,7 +16381,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:166 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:168 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlfields_test.go:72 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
@@ -16615,6 +16624,8 @@
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418",
           "test/compat/consolecloudsqldataapi_test.go:28 TestConsoleCloudSQLDataAPIAndProjectBackups"
         ]
       },
@@ -16702,7 +16713,7 @@
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
           "test/compat/cloudsqlexternalregional1524_test.go:26 TestCloudSQLExternalReplicaRegionalByPatch1524",
-          "test/compat/cloudsqlfields_test.go:166 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:168 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",
@@ -16713,6 +16724,8 @@
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
+          "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418",
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
           "test/compat/cloudsqlreadpools1524_test.go:405 TestGcloudSQLReadPools",

@@ -465,7 +465,7 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `connectionName`, `ipAddresses`, `state`, `gceZone`, `serverCaCert`, `selfLink` and the other output fields | Ignored, as Cloud SQL ignores them. |
 | `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users take them the same way: `TestCloudSQLIAMDatabaseRoles1524` inserts a `CLOUD_IAM_SERVICE_ACCOUNT` user with a custom role on PostgreSQL 17 and MySQL 8.4, which signs in with `WithIAMAuthN` and reads only what the role may; `users.update` gives a role-less one the role and `revokeExistingRoles` takes it away. IAM groups take them too: a `CLOUD_IAM_GROUP` user's roles, by `users.insert`, `users.update` and `gcloud sql users assign-roles --type=CLOUD_IAM_GROUP`, are what its members sign in with (`TestCloudSQLIAMGroupDatabaseRoles1524`). Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
 | `databases`: `sqlserverDatabaseDetails` | 400 (SQL Server). |
-| `backupRuns.insert`: `backupKind` `PHYSICAL` | 501: a backup is a logical dump, and Google documents only the enum value ("Physical backups"). It does not say what one holds, which engines take one, how one is asked for (no gcloud flag) or how one restores (re-read 2026-12-01: the backupRuns reference and the backup pages), so there is nothing to build it to. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
+| `backupRuns.insert`: `backupKind` | `SNAPSHOT` (the default) and, since #2418, `PHYSICAL`: a physical copy of the server's data directory (see [Physical backups](#physical-backups-2418)); any other value is 400. `PHYSICAL` is 501 on MySQL 5.6 and 5.7 (no clone plugin) and on SQL Server. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
 
 ### Customer-managed encryption keys (#1538)
 
@@ -1099,6 +1099,41 @@ dump fails the instance is kept), and the `FINAL` backup outlives the instance, 
 use this API. The console's instance page offers **Delete with final backup**, **Edit project
 backup**, **Restore project backup** and **Delete project backup**, which reach a final backup
 whose instance is gone from any instance's page.
+
+### Physical backups (#2418)
+
+`backupRuns.insert` with `backupKind` `PHYSICAL` takes a physical copy of
+the server's data directory instead of a logical dump; `backupRuns.get`,
+`list` and the Backups API's `backups.get` answer the run's `backupKind`,
+`SNAPSHOT` for every other backup. Google documents only the enum
+(`SqlBackupKind`: "Snapshot-based backups", "Physical backups"), and gcloud
+has no flag for it, so the choices below are CloudBurrow's (UNVERIFIED,
+re-read 2026-12-03: the `SqlBackupKind`, `backupRuns` and backups pages):
+
+- **PostgreSQL**: `pg_basebackup` in tar format with the WAL the copy needs
+  (`-X fetch`), run in the server's pod and streamed to the instance
+  directory (`<backup>/physical.tar`); CloudBurrow's own folders in the
+  data directory (the point-in-time recovery archive) are left out.
+- **MySQL 8.0 and later**: the clone plugin's `CLONE LOCAL DATA DIRECTORY`,
+  beside the data directory on the server's volume, tarred out and removed.
+  The plugin is installed for the clone and uninstalled after when the
+  server did not have it. The clone plugin copies InnoDB data only, as
+  MySQL documents. MySQL 5.6 and 5.7 have no clone plugin: `PHYSICAL` is
+  501 there, and on SQL Server, whose backups are `BACKUP DATABASE` files.
+- **Restore** (`restoreBackup`, a restore to a new instance, a Backup and DR
+  restore): the copy is unpacked beside the target's data directory and
+  started as a scratch server, on a socket only, with the target's own
+  binaries; its databases (and, on a created MySQL instance, its accounts)
+  replace the target's, as any restore's do. So a physical backup restores
+  only into an instance of the same `databaseVersion` (400 otherwise), as
+  Cloud SQL's backups page says of every backup.
+- **Point-in-time recovery** is unchanged: each backup, of either kind,
+  also takes the instance's recovery base.
+
+Tested by `TestCloudSQLPhysicalBackups2418` (official Go client and
+connector: the servers `up` runs, both engines, and a created MySQL
+instance) and `TestGcloudSQLPhysicalBackups2418` (`gcloud sql backups
+create`, `describe` showing `backupKind`, `restore`).
 
 ### Point-in-time recovery (#1330)
 

@@ -20,7 +20,7 @@ func backupName(r *BackupRun) string { return "projects/" + r.Project + "/backup
 func backupJSON(base string, r *BackupRun) map[string]any {
 	out := map[string]any{
 		"kind": "sql#backup", "name": backupName(r), "instance": r.Instance, "type": r.Type, "state": r.Status,
-		"databaseVersion": r.DatabaseVersion, "location": backupLocation(r), "backupKind": "SNAPSHOT",
+		"databaseVersion": r.DatabaseVersion, "location": backupLocation(r), "backupKind": backupKindOf(r),
 		"selfLink":  base + backupName(r),
 		"backupRun": base + "projects/" + r.Project + "/instances/" + r.Instance + "/backupRuns/" + r.ID,
 	}
