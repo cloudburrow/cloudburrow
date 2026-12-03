@@ -191,13 +191,16 @@ func (s *Server) lbListenLocked(rel string) {
 	rl := &lbRuleListeners{kind: kind, ports: portsKey(ports)}
 	var addrs []any
 	tcpAt := map[int]string{}
+	// The other rules at the rule's address: a port's other protocol's
+	// listener there gives the host port (#2427, lbl3default.go).
+	sib := s.siblingAddrsLocked(rel, o)
 	for _, rp := range ports {
 		port := rp.port
 		var l *lbListener
 		if rp.udp {
 			var pc net.PacketConn
 			var err error
-			for _, a := range []string{tcpAt[port], prev[port]} {
+			for _, a := range []string{tcpAt[port], prev[port], sib[port]} {
 				if a != "" && pc == nil {
 					pc, err = portrange.ListenPacket("udp", a)
 				}
@@ -212,8 +215,10 @@ func (s *Server) lbListenLocked(rel string) {
 		} else {
 			var ln net.Listener
 			var err error
-			if a := prev[port]; a != "" {
-				ln, err = portrange.Listen("tcp", a)
+			for _, a := range []string{prev[port], sib[port]} {
+				if a != "" && ln == nil {
+					ln, err = portrange.Listen("tcp", a)
+				}
 			}
 			if ln == nil || err != nil {
 				ln, err = portrange.Listen("tcp", net.JoinHostPort(lbBind, "0"))
