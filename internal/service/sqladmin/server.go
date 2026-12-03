@@ -126,6 +126,9 @@ type Server struct {
 	epMu   sync.Mutex
 	epLast endpoints
 
+	// notify is the maintenance notifications (#2441, maintenancenotify.go).
+	notify notifier
+
 	mu  sync.Mutex
 	ops map[string]map[string]any // by operation name
 	// opOrder is creation order, for operations.list.

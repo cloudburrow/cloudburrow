@@ -256,7 +256,15 @@ func TestMaintenanceOfReplicasAndPoolsFirst(t *testing.T) {
 	}
 	p := maint("prim")
 	for _, r := range []string{"rp", "rr"} {
-		if op := maint(r); op.EndTime > p.StartTime {
+		// Compared as times: RFC 3339 with trimmed fractions does not sort
+		// as text ("…22.28526Z" is before "…22.285261Z").
+		op := maint(r)
+		end, err1 := time.Parse(time.RFC3339Nano, op.EndTime)
+		begin, err2 := time.Parse(time.RFC3339Nano, p.StartTime)
+		if err1 != nil || err2 != nil {
+			t.Fatalf("operation times %q, %q: %v %v", op.EndTime, p.StartTime, err1, err2)
+		}
+		if end.After(begin) {
 			t.Errorf("%s's maintenance ended at %s, after the primary's began at %s", r, op.EndTime, p.StartTime)
 		}
 	}

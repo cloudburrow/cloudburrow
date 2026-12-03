@@ -1499,6 +1499,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	sqlAdminSrv := newSQLAdminServer(cfg, forwarders, mysqlCreds, stderr)
 	if sqlAdminSrv != nil {
 		sqlAdminRef = sqlAdminSrv
+		// Cloud SQL's maintenance notifications (#2441) go to the local
+		// mail sink, the console's Mail page, never anywhere else.
+		if mailSink.Addr() != "" {
+			sqlAdminSrv.SetMailer(mailSink)
+		}
 		// Cloud SQL's metrics in Cloud Monitoring (#2141).
 		if monitoringSvc != nil {
 			monitoringSvc.sql = func() *sqladmin.Server { return sqlAdminRef }

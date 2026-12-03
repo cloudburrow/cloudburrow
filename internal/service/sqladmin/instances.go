@@ -276,6 +276,8 @@ func (s *Server) EnableInstanceWrites(p Provisioner, statePath string) {
 	s.emu.Lock()
 	defer s.emu.Unlock()
 	s.writes = &instances{prov: p, path: statePath, byName: map[string]*created{}, sources: map[string]*SourceRep{}}
+	// The maintenance notification preference (#2441), kept beside them.
+	s.loadNotifications(statePath)
 }
 
 // restore brings back the recorded instances and prunes the rest, in the
@@ -1146,6 +1148,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, err
 	}
 	if err := checkReplicationSetting(b.raw, cur); err != nil {
+		return nil, err
+	}
+	if err := checkDenyPeriodVersion(b.raw, cur, s.Clock()); err != nil {
 		return nil, err
 	}
 	// Custom constraints on sqladmin.googleapis.com/Instance (#1895), on

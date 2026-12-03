@@ -346,6 +346,10 @@ func (s *Server) rescheduleMaintenance(r *http.Request, base, project, name stri
 	op := s.done(base, project, namedEngine(name), "RESCHEDULE_MAINTENANCE", name)
 	if typ == "IMMEDIATE" {
 		s.goBackground(func() { s.runMaintenance(name, now) })
+	} else {
+		// "You receive a new notification of upcoming maintenance when
+		// the maintenance event is rescheduled" (#2441).
+		s.notifyUpcoming(spec, next, true)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -369,6 +373,7 @@ func (s *Server) maintenanceLoop(stop <-chan struct{}) {
 
 func (s *Server) maintenanceTick(now time.Time) {
 	var due []string
+	var notices []Spec
 	s.emu.Lock()
 	scheduled := false
 	for name, c := range s.writes.byName {
@@ -380,12 +385,16 @@ func (s *Server) maintenanceTick(now time.Time) {
 			spec.Maintenance = m
 			c.spec = spec
 			scheduled = true
+			notices = append(notices, spec)
 		}
 	}
 	if scheduled {
 		_ = s.saveLocked()
 	}
 	s.emu.Unlock()
+	for _, spec := range notices {
+		s.notifyUpcoming(spec, *spec.Maintenance, false)
+	}
 	for _, name := range due {
 		s.goBackground(func() { s.runMaintenance(name, now) })
 	}
@@ -516,6 +525,9 @@ func (s *Server) maintain(name string, now time.Time) {
 func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	rest := strings.TrimPrefix(r.URL.Path, MaintenanceControlPrefix)
 	parts := strings.Split(rest, "/")
+	if len(parts) == 2 && parts[1] == NotificationsControlPath && parts[0] != "" {
+		return s.serveNotificationsControl(r, parts[0])
+	}
 	if r.Method != http.MethodPost || len(parts) != 3 || parts[1] != "instances" {
 		return nil, Errorf(http.StatusNotFound, "%s %s is not a CloudBurrow maintenance control path: POST %s{project}/instances/{instance}:scheduleMaintenance or :cancelMaintenance",
 			r.Method, r.URL.Path, MaintenanceControlPrefix)
@@ -579,6 +591,8 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	}
 	if !m.Start.After(now) {
 		s.goBackground(func() { s.maintenanceTick(now) })
+	} else {
+		s.notifyUpcoming(spec, *m, false)
 	}
 	return map[string]any{"scheduledMaintenance": m.scheduledJSON(now)}, nil
 }
