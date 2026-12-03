@@ -30159,8 +30159,18 @@ function renderAssetInventory(view) {
 
   // Resource: search, type filter, results, details and history.
   const query = el("input", { id: "asset-query", type: "search", placeholder: "Search resources", "aria-label": "Search resources",
-    title: "Google's query syntax: name:my-vm, labels.env:prod, location:us-central1, NOT state:ACTIVE, free text" });
+    title: "Google's query syntax: name:my-vm, labels.env:prod, location:us-central1, tagKeys:env, effectiveTagValues:prod*, relationships:INSTANCE_TO_INSTANCEGROUP, NOT state:ACTIVE, free text" });
   const types = el("select", { id: "asset-type-filter", "aria-label": "Resource type" }, el("option", { value: "", text: "All resource types" }));
+  // Sort (searchAllResources' orderBy) and the fields asked for: the
+  // default fields and the relationships, which Google returns only when
+  // asked (#2361).
+  const order = el("select", { id: "asset-order", "aria-label": "Sort by" },
+    ...[["", "Sort: relevance"], ["name", "Name"], ["displayName", "Display name"], ["assetType", "Resource type"], ["location", "Location"],
+      ["createTime DESC", "Newest created"], ["updateTime DESC", "Recently updated"], ["state", "State"]]
+      .map(([value, text]) => el("option", { value, text })));
+  const searchMask = "name,assetType,project,folders,organization,displayName,description,location,labels,tags,effectiveTags," +
+    "networkTags,kmsKeys,createTime,updateTime,state,additionalAttributes,parentFullResourceName,parentAssetType,relationships";
+  const tagText = (t) => t.tagValue || t.tagValueId || "";
   const resError = el("p", { class: "form-error", role: "alert", hidden: true });
   const resResults = el("div", { id: "asset-results", "aria-live": "polite" });
   const details = el("div", { id: "asset-details" });
@@ -30183,6 +30193,10 @@ function renderAssetInventory(view) {
         ...row("State", r.state), ...row("Parent", r.parentFullResourceName), ...row("Created", r.createTime), ...row("Updated", r.updateTime),
         ...row("Labels", Object.entries(r.labels || {}).map(([k, v]) => `${k}: ${v}`).join(", ")),
         ...row("Network tags", (r.networkTags || []).join(", ")),
+        ...row("Tags", (r.tags || []).map(tagText).join(", ")),
+        ...row("Effective tags", (r.effectiveTags || []).map((g) => `${(g.effectiveTags || []).map(tagText).join(", ")} (from ${g.attachedResource})`).join("; ")),
+        ...row("Relationships", Object.entries(r.relationships || {}).map(([t, rr]) =>
+          `${t}: ${((rr || {}).relatedResources || []).map((x) => x.fullResourceName).join(", ")}`).join("; ")),
         ...row("Additional attributes", r.additionalAttributes ? JSON.stringify(r.additionalAttributes) : "")),
       el("h3", { text: "Change history" }),
       histErr ? failure(histErr) : hist.length ? el("table", { class: "table", id: "asset-history" },
@@ -30204,7 +30218,8 @@ function renderAssetInventory(view) {
       setChildren(resResults, loadingState(5, { what: "resources" }));
     }
     try {
-      const r = await iamCall("asset-search", { scope, query: query.value.trim(), assetTypes: types.value ? [types.value] : [], pageToken: append ? resToken : "" });
+      const r = await iamCall("asset-search", { scope, query: query.value.trim(), assetTypes: types.value ? [types.value] : [],
+        orderBy: order.value, readMask: searchMask, pageToken: append ? resToken : "" });
       if (seq !== resSeq) return;
       const rows = r.results || [];
       for (const x of rows) {
@@ -30239,9 +30254,10 @@ function renderAssetInventory(view) {
   };
   more.addEventListener("click", () => runSearch(true));
   types.addEventListener("change", () => runSearch(false));
+  order.addEventListener("change", () => runSearch(false));
   panels.resource = el("div", { id: "asset-resource", role: "tabpanel", "aria-labelledby": "asset-tab-resource", hidden: true },
     el("form", { class: "card", id: "asset-search-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); runSearch(false); } },
-      el("div", { class: "filter-bar" }, query, types, el("button", { type: "submit", class: "primary", id: "asset-search", text: "Search" }))),
+      el("div", { class: "filter-bar" }, query, types, order, el("button", { type: "submit", class: "primary", id: "asset-search", text: "Search" }))),
     resError, resResults, more, details);
 
   // IAM Policy: the scope's policies, searched.
@@ -30367,6 +30383,8 @@ function renderAssetInventory(view) {
     ct.value = (feed && feed.contentType) || "";
     const types = el("input", { id: "feed-types", class: "mono", value: ((feed && feed.assetTypes) || []).join(", ") });
     const names = el("input", { id: "feed-names", class: "mono", value: ((feed && feed.assetNames) || []).join(", ") });
+    const relTypes = el("input", { id: "feed-relationship-types", class: "mono", value: ((feed && feed.relationshipTypes) || []).join(", "),
+      placeholder: "INSTANCE_TO_INSTANCEGROUP" });
     const topic = el("input", { id: "feed-topic", class: "mono", required: true,
       value: (((feed || {}).feedOutputConfig || {}).pubsubDestination || {}).topic || (project ? `projects/${project}/topics/` : "") });
     const cond = el("input", { id: "feed-condition", class: "mono", value: ((feed || {}).condition || {}).expression || "",
@@ -30379,12 +30397,13 @@ function renderAssetInventory(view) {
       err.hidden = true;
       const f = { assetTypes: csv(types.value), assetNames: csv(names.value), feedOutputConfig: { pubsubDestination: { topic: topic.value.trim() } } };
       if (ct.value) f.contentType = ct.value;
+      f.relationshipTypes = csv(relTypes.value);
       if (cond.value.trim()) f.condition = { expression: cond.value.trim(), title: condTitle.value.trim() || undefined };
       setBusy(save, true);
       try {
         if (editing) {
           f.name = feed.name;
-          await assetApi("PATCH", feed.name, {}, { feed: f, updateMask: "assetNames,assetTypes,contentType,feedOutputConfig,condition" });
+          await assetApi("PATCH", feed.name, {}, { feed: f, updateMask: "assetNames,assetTypes,contentType,feedOutputConfig,condition,relationshipTypes" });
           notify(`Saved feed ${feedID(feed)}`);
         } else {
           await assetApi("POST", `${scope}/feeds`, {}, { feedId: id.value.trim(), feed: f });
@@ -30402,6 +30421,7 @@ function renderAssetInventory(view) {
       field("feed-content", "Content type", ct),
       field("feed-types", "Asset types", types, "Comma-separated; a feed needs asset types or asset names."),
       field("feed-names", "Asset names", names, "Comma-separated full resource names."),
+      field("feed-relationship-types", "Relationship types", relTypes, "Comma-separated; content type Relationship only. Empty publishes every relationship of the asset types."),
       field("feed-topic", "Pub/Sub topic", topic, "projects/PROJECT_ID/topics/TOPIC_ID"),
       field("feed-condition", "Condition (CEL)", cond),
       field("feed-condition-title", "Condition title", condTitle),

@@ -29,7 +29,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud KMS | 5 | 0 | 1 | 3 | 1 |
 | Secret Manager | 1 | 0 | 0 | 0 | 1 |
 | Resource Manager | 2 | 0 | 0 | 2 | 0 |
-| Cloud Asset Inventory | 6 | 2 | 1 | 3 | 0 |
+| Cloud Asset Inventory | 9 | 3 | 2 | 4 | 0 |
 | IAM custom roles | 9 | 0 | 0 | 9 | 0 |
 | Vertex AI | 10 | 2 | 4 | 4 | 0 |
 | BigQuery | 30 | 2 | 7 | 21 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **202** | **35** | **62** | **98** | **7** |
+| **Total** | **205** | **36** | **63** | **99** | **7** |
 
 ## Cloud Storage
 
@@ -220,6 +220,8 @@ for Redis and for Valkey, Cloud DNS, BigQuery `Model` and `RowAccessPolicy`, Bac
 type, Bigtable, Filestore, AlloyDB, Database Migration's connection profiles, Dataproc's autoscaling
 policies and Dataflow's jobs.
 
+Search and feeds, the rest of #2361: the search's `tags` and `effectiveTags` (inherited, by attached resource) and their query fields, its `relationships` and `relationships.TYPE` queries, `orderBy`, `readMask` and page tokens bound to the request; `searchAllIamPolicies`' query forms and refusals; Google's 96 relationship types and the proto's two-way `relationshipTypes` rule in `listAssets`, exports, history and feeds; Compute Engine's instance group, target pool, load balancing, Classic VPN and image relationships and Cloud Storage's backend bucket relationship; RELATIONSHIP feeds publishing every relationship that starts or ends; the 3,000-character feed condition limit; and the console's sort, tags, relationships and feed relationship types.
+
 | Gap | Why open | Size |
 |---|---|---|
 | Sources with no official-client test yet, listed by unit tests only (UNVERIFIED, re-read 2026-12-02): Vertex AI's `BatchPredictionJob`, `CachedContent`, `HyperparameterTuningJob`, `ModelDeploymentMonitoringJob`, `NasJob`, `NotebookExecutionJob`, `NotebookRuntime`, `PipelineJob` and `TrainingPipeline` (each needs a model server, a pipeline run or a notebook kernel); IAM's `WorkforcePoolProviderKey`; Managed Kafka's `ConnectCluster`; Memorystore for Redis' `Cluster`; Filestore's `Snapshot`; Database Migration's `MigrationJob`; and Dataproc's `Cluster`, `Job`, `WorkflowTemplate` and `Batch` (#2366). | not built yet | M |
@@ -228,6 +230,9 @@ policies and Dataflow's jobs.
 | `QueryAssets`' table columns, `AnalyzeMove`'s catalogue of blockers and warnings, the constraint default's place in an organization policy bundle, the asset types each canned constraint governs, and the `cloudasset.*` denial's wording: Google publishes none of them (UNVERIFIED, re-read 2026-12-01) (#2366) | not documented by Google | S |
 | The full names of Cloud DNS's `ResourceRecordSet` (`//dns.googleapis.com/projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE`), `ResponsePolicy` and `ResponsePolicyRule` (`projects/NUMBER/locations/global/responsePolicies/NAME`, `/rules/NAME`), and of IAM's workforce pool provider keys: Google's supported asset types page lists the types without their name formats (UNVERIFIED, re-read 2026-12-02) (#2366) | not documented by Google | S |
 | The feed ID rule (letters, digits, `-` and `_`, at most 100, a letter or digit first) and the welcome message's text: Google documents only "a unique asset feed identifier" and "a welcome message in the format of a string" (UNVERIFIED, re-read 2026-12-01) (#2366) | not documented by Google | S |
+| Relationship types whose sources are not built: a Kubernetes Engine cluster's Kubernetes objects (`k8s.io/Namespace`, `Node`, `Service`, `Ingress` and the `rbac.authorization.k8s.io` roles and bindings) are not inventoried, so the 22 relationship types between them, their clusters and Compute Engine instances list nothing, `NODE_TO_CLUSTER`, `NAMESPACE_TO_CLUSTER` and `NODE_TO_COMPUTE_INSTANCE` among the search's; Bigtable's six relationship types are unit-tested only (UNVERIFIED, re-read 2026-12-02) (#2361, #2395) | not built yet | M |
+| App Engine's and GKE Hub's relationship types (`APP_ENGINE_*`, `SERVICE_TO_APPLICATION`, `VERSION_TO_*`, `*_GKEHUB_MEMBERSHIPS`): App Engine and GKE Hub are not served, so they are accepted and list nothing (#2361) | no emulator support | L |
+| A RELATIONSHIP feed's granularity (one message for each relationship that starts or ends), the INVALID_ARGUMENT for a page token given with other parameters, and which relationship types the resource search carries (the ten whose Google example or field reference names them): Google documents none of them exactly (UNVERIFIED, re-read 2026-12-02) (#2361) | not documented by Google | S |
 
 ## IAM custom roles
 

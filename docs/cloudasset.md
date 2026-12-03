@@ -120,6 +120,28 @@ A feed publishes to a Pub/Sub topic of the instance:
 - After that, each change of a matching asset is published as a `TemporalAsset` JSON message with `priorAsset`, `priorAssetState` and `window`.
 - A change matches by `assetNames`, `assetTypes` (RE2) and an optional CEL `condition` over `temporal_asset`.
 - Feeds live on a project, folder or organization, at most 200 per parent.
+- A condition is at most 3,000 characters, as Google documents; a longer one is INVALID_ARGUMENT.
+- A RELATIONSHIP feed publishes one message for each relationship of a matching asset that starts (`priorAssetState` `DOES_NOT_EXIST`) or ends (`deleted`, `priorAssetState` `PRESENT`), each with its `relatedAsset`, and the condition is applied to each (UNVERIFIED, re-read 2026-12-02: Google does not document whether a relationship feed message carries one relationship or the asset's whole set).
+
+## Relationships
+
+The RELATIONSHIP content type (`listAssets`, `exportAssets`, `batchGetAssetsHistory`, feeds) and the search's `relationships` field are read from the instance's real state (#2361):
+- Compute Engine: an instance's disks, its instance groups, managed instance groups and target pools; a disk's image or snapshot; the load balancing chain of forwarding rules, target proxies, URL maps, backend services, backend buckets, network endpoint groups and SSL certificates, each way; target instances, target pools and their backup pools, and Classic VPN's gateways and tunnels.
+- A Cloud Storage bucket and the backend buckets that serve it, each way.
+- Pub/Sub: a topic's subscriptions and a subscription's topic.
+- Kubernetes Engine: a cluster's node pools and a node pool's cluster.
+- Bigtable: an instance's clusters, tables and app profiles, each way.
+
+The catalogue is Google's 96 relationship types. The rules for `relationshipTypes` are the proto's: each type given must be a relationship of the requested asset types, and each requested asset type must be the source of one of them; with none given, every requested asset type must have relationships. A type of the catalogue whose product is not served (App Engine, Kubernetes namespaces and nodes, and the rest) is accepted and lists nothing.
+
+## Search
+
+`searchAllResources` and `searchAllIamPolicies` take Google's query language: `field:value` (word or prefix with `*`), `field=value` (exact), quoted phrases, `(a OR b)` value groups, `AND`, `OR`, `NOT` and `-`, `field:*` (exists), and `createTime`/`updateTime` compared to a date, a date-time or seconds since the epoch. Free text matches every searchable field.
+- Resources: the search's fields and Google's `readMask` (its default fields, named fields, or `*` for every field, `versionedResources` among them; `attachedResources` is empty, as no source reads Google's attached resources such as OS inventory). `orderBy` takes `name`, `assetType`, `project`, `displayName`, `description`, `location`, `createTime`, `updateTime`, `state`, `parentFullResourceName` and `parentAssetType`, each `DESC` or not; any other field is INVALID_ARGUMENT.
+- Tags: `tags` and the deprecated `tagKeys`, `tagValues` and `tagValueIds` are the resource's own tag bindings; `effectiveTags` adds those it inherits, grouped by the resource each is attached to, nearest first. The `tagKeys`, `tagValues`, `tagValueIds`, `effectiveTagKeys`, `effectiveTagValues` and `effectiveTagValueIds` query fields match them.
+- Relationships: the search carries the ten relationship types Google lists for it (`INSTANCE_TO_INSTANCEGROUP`, `COMPUTE_INSTANCE_IS_IN_TARGET_POOL` and the App Engine, managed instance group and Kubernetes ones), returned when `readMask` names `relationships` and matched by `relationships:TYPE` and `relationships.TYPE:value` (UNVERIFIED, re-read 2026-12-02: Google's field reference names the field and its examples, not the full list).
+- IAM policies: `policy`, `policy.role.permissions`, `roles`, `memberTypes`, `resource` and free text; `NOT` and `policy=` are INVALID_ARGUMENT, as Google documents. `orderBy` takes `resource`, `assetType` and `project`.
+- A page token holds the request's other parameters; a token given with a different query, asset types, order or read mask is INVALID_ARGUMENT (UNVERIFIED, re-read 2026-12-02: Google documents that they must be identical, not the error's wording). The page size may change between pages.
 
 ## Export
 
@@ -170,12 +192,12 @@ These content types return 501 with the reason, from every method that takes the
 
 IAM & Admin > **Asset Inventory** has Google's three tabs:
 - **Overview**: the scope's resources counted by type and by location.
-- **Resource**: Google's query syntax, a resource-type filter, and a resource's details with its change history.
+- **Resource**: Google's query syntax, a resource-type filter, a sort order (`orderBy`), and a resource's details with its tags, effective tags, relationships and change history (#2361).
 - **IAM Policy**: the scope's allow-policy bindings, searched by principal, role or permission.
 
 and, since #2366:
 - **Assets**: `listAssets` by content type, asset types and read time, and an asset's JSON.
-- **Feeds**: create, view, edit and delete feeds.
+- **Feeds**: create, view, edit and delete feeds, with their relationship types (#2361).
 - **Export**: to a Cloud Storage object or prefix, or a BigQuery table, followed to the end.
 - **Query**: `queryAssets`, paged by its job reference or saved to a BigQuery table.
 - **Effective policies**: `effectiveIamPolicies:batchGet`.

@@ -12,11 +12,15 @@ import (
 // networks, ...), its location (a zone, a region or global), its
 // representation as the API returns it, links under Google's own
 // https://www.googleapis.com/compute/v1/ as Google's assets have them, and
-// its allow policy where it keeps one.
+// its allow policy where it keeps one. Members are an unmanaged instance
+// group's instances, by relative name, which its representation does not
+// carry (instanceGroups.listInstances lists them): Cloud Asset
+// Inventory's COMPUTE_INSTANCE_GROUP_TO_INSTANCE relationships (#2361).
 type AssetResource struct {
 	Rel, Collection, Location string
 	Data                      map[string]any
 	Policy                    *iampolicy.Stored
+	Members                   []string
 }
 
 // AssetResources are project's resources, sorted by name: every
@@ -41,7 +45,11 @@ func (s *Server) AssetResources(project string) []AssetResource {
 		default:
 			continue
 		}
-		out = append(out, AssetResource{Rel: k, Collection: coll, Location: loc, Data: render(o, googleBase), Policy: storedPolicy(o)})
+		ar := AssetResource{Rel: k, Collection: coll, Location: loc, Data: render(o, googleBase), Policy: storedPolicy(o)}
+		if coll == "instanceGroups" {
+			ar.Members = append([]string(nil), groupMembersLocked(o)...)
+		}
+		out = append(out, ar)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
 	return out

@@ -1050,6 +1050,28 @@ func (r *Registry) DeleteTagBinding(name string) error {
 // EffectiveTags is what a resource carries: its own bindings and those its
 // ancestors give it, a nearer value of a key replacing a farther one.
 func (r *Registry) EffectiveTags(parent string) ([]*rmpb.EffectiveTag, error) {
+	at, err := r.EffectiveTagsAttached(parent)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*rmpb.EffectiveTag, len(at))
+	for i, t := range at {
+		out[i] = t.Tag
+	}
+	return out, nil
+}
+
+// AttachedTag is an effective tag and the resource its binding is on:
+// the resource itself, or the ancestor it inherits the tag from (Cloud
+// Asset Inventory's EffectiveTagDetails.attached_resource, #2361).
+type AttachedTag struct {
+	Tag      *rmpb.EffectiveTag
+	Attached string
+}
+
+// EffectiveTagsAttached is EffectiveTags with each tag's attached
+// resource, nearest first.
+func (r *Registry) EffectiveTagsAttached(parent string) ([]AttachedTag, error) {
 	r.mu.Lock()
 	defer r.unlock()
 	target, err := r.canonicalTargetLocked(parent)
@@ -1092,7 +1114,7 @@ func (r *Registry) EffectiveTags(parent string) ([]*rmpb.EffectiveTag, error) {
 		next = f.Parent
 	}
 	seen := map[string]bool{}
-	var out []*rmpb.EffectiveTag
+	var out []AttachedTag
 	for i, res := range chain {
 		bindings, err := r.bindingsOnLocked(res)
 		if err != nil {
@@ -1114,8 +1136,8 @@ func (r *Registry) EffectiveTags(parent string) ([]*rmpb.EffectiveTag, error) {
 			if err != nil {
 				continue
 			}
-			out = append(out, &rmpb.EffectiveTag{TagValue: v.GetName(), NamespacedTagValue: v.GetNamespacedName(),
-				TagKey: k.GetName(), NamespacedTagKey: k.GetNamespacedName(), TagKeyParentName: k.GetParent(), Inherited: i > 0})
+			out = append(out, AttachedTag{Attached: res, Tag: &rmpb.EffectiveTag{TagValue: v.GetName(), NamespacedTagValue: v.GetNamespacedName(),
+				TagKey: k.GetName(), NamespacedTagKey: k.GetNamespacedName(), TagKeyParentName: k.GetParent(), Inherited: i > 0}})
 		}
 	}
 	return out, nil

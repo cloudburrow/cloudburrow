@@ -74,7 +74,8 @@ func TestAssetInventoryThroughThePage(t *testing.T) {
 	// Resource: a search, the type filter, a resource's details.
 	p.clickText("#view [role=tab]", "Resource")
 	p.waitFor(`document.querySelector("#asset-table") !== null`)
-	p.eval(`(() => { const q = document.querySelector("#asset-query"); q.value = "name:inventory*"; return true; })()`, nil)
+	p.eval(`(() => { const q = document.querySelector("#asset-query"); q.value = "name:inventory*";
+		document.querySelector("#asset-type-filter").value = "iam.googleapis.com/ServiceAccount"; return true; })()`, nil)
 	p.clickText("#asset-search-form button", "Search")
 	p.waitFor(`document.querySelector("#asset-table") !== null && document.querySelectorAll("#asset-table tbody tr").length === 1`)
 	var row string
@@ -85,7 +86,7 @@ func TestAssetInventoryThroughThePage(t *testing.T) {
 	p.eval(`(() => { const s = document.querySelector("#asset-type-filter"); s.value = "cloudresourcemanager.googleapis.com/Project";
 		s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`, nil)
 	p.waitFor(`document.querySelector("#asset-empty") !== null`)
-	p.eval(`(() => { const s = document.querySelector("#asset-type-filter"); s.value = "";
+	p.eval(`(() => { const s = document.querySelector("#asset-type-filter"); s.value = "iam.googleapis.com/ServiceAccount";
 		document.querySelector("#asset-query").value = "Inventory"; return true; })()`, nil)
 	p.clickText("#asset-search-form button", "Search")
 	p.waitFor(`document.querySelectorAll("#asset-table tbody tr").length === 1`)

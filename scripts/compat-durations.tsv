@@ -490,6 +490,7 @@ crossservice	c	TestCloudAsset2361CloudSQLAndRun	32
 crossservice	c	TestCloudAsset2361ComputeEngine	90
 crossservice	c	TestCloudAsset2361ExportToBigQuery	41
 crossservice	c	TestCloudAsset2361InventoryAcrossServices	61
+crossservice	c	TestCloudAsset2361ComputeRelationships	90
 crossservice	c	TestCloudAsset2361KubernetesEngine	120
 crossservice	c	TestCloudAsset2366BigQuerySources	25
 crossservice	c	TestCloudAsset2366MoreSources	3
@@ -2193,6 +2194,7 @@ storage	b	TestAgentStudioPromptPageMeetsWCAG	10
 storage	b	TestAgentStudioResponsesThinkingAndCachingMeetWCAG	7
 storage	b	TestAssetInventoryRound2ThroughThePage	9
 storage	b	TestAssetInventoryThroughThePage	21
+storage	b	TestAssetSearchNextThroughThePage	8
 storage	b	TestBillingThroughThePage	16
 storage	b	TestByocChangeVMAndResumeAnInterruptedMove	4
 storage	b	TestByocConnectCreateScaleDelete	16
@@ -2320,6 +2322,8 @@ storage	c	TestBillingBudgetNotifications	4
 storage	c	TestCloudAsset2361ExportToStorage	5
 storage	c	TestCloudAsset2361FeedToPubSub	25
 storage	c	TestCloudAsset2366Analysis	5
+storage	c	TestCloudAsset2361FeedRelationships	40
+storage	c	TestCloudAsset2361SearchNext	5
 storage	c	TestCloudAsset2366ShardSources	60
 storage	c	TestCloudAssetAnalyzeIamPolicyOptions	2
 storage	c	TestCloudIdentityDynamicGroups2103	3
@@ -2335,6 +2339,7 @@ storage	c	TestEnvResolvesNoGoogleName	182
 storage	c	TestFaultInjectionAgainstTheSDKRetry	5
 storage	c	TestGcloudAppEngineTargets	51
 storage	c	TestGcloudAsset2361	20
+storage	c	TestGcloudAsset2361SearchNext	25
 storage	c	TestGcloudAsset2366	9
 storage	c	TestGcloudAssetAnalyzeIamPolicy	5
 storage	c	TestGcloudBilling	48
@@ -2446,6 +2451,7 @@ storage	c	TestTerraformBillingProjectInfoAndBudget	57
 storage	c	TestTerraformClientConfigAndTagLists	14
 storage	c	TestTerraformClientOpenIDUserinfo	20
 storage	c	TestTerraformCloudAsset2361	60
+storage	c	TestTerraformCloudAsset2361SearchNext	60
 storage	c	TestTerraformCloudIdentityGroupAndMembership	27
 storage	c	TestTerraformCloudQuotasPreference	11
 storage	c	TestTerraformCloudTasksQueueIAM	31

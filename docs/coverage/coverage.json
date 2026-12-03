@@ -23288,6 +23288,7 @@
         "method": "google.cloud.asset.v1.AssetService/CreateFeed",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudasset2361_next_test.go:318 TestCloudAsset2361FeedRelationships",
           "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub",
           "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources"
         ]
@@ -23339,6 +23340,7 @@
         "method": "google.cloud.asset.v1.AssetService/ListAssets",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudasset2361_relations_test.go:32 TestCloudAsset2361ComputeRelationships",
           "test/compat/cloudasset2361_services_test.go:161 TestCloudAsset2361CloudSQLAndRun",
           "test/compat/cloudasset2361_services_test.go:250 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
@@ -23376,6 +23378,7 @@
         "method": "google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudasset2361_next_test.go:38 TestCloudAsset2361SearchNext",
           "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
         ]
       },
@@ -23383,6 +23386,8 @@
         "method": "google.cloud.asset.v1.AssetService/SearchAllResources",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudasset2361_next_test.go:38 TestCloudAsset2361SearchNext",
+          "test/compat/cloudasset2361_relations_test.go:32 TestCloudAsset2361ComputeRelationships",
           "test/compat/cloudasset2361_services_test.go:161 TestCloudAsset2361CloudSQLAndRun",
           "test/compat/cloudasset2361_services_test.go:250 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
@@ -23394,6 +23399,7 @@
         "method": "google.cloud.asset.v1.AssetService/UpdateFeed",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudasset2361_next_test.go:318 TestCloudAsset2361FeedRelationships",
           "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
         ]
       },

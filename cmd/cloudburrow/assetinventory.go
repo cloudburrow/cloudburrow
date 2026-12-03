@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -448,41 +450,19 @@ func checkContent(ct assetpb.ContentType, canon string, relTypes []string) error
 	return nil
 }
 
-// relationshipTypes are the relationship types the sources report, by
-// source asset type.
-var relationshipTypes = map[string][]string{
-	"compute.googleapis.com/Instance":    {"COMPUTE_INSTANCE_USE_DISK"},
-	"compute.googleapis.com/Disk":        {"COMPUTE_DISK_USED_BY_INSTANCE"},
-	"pubsub.googleapis.com/Topic":        {"PUBSUB_TOPIC_TO_SUBSCRIPTION"},
-	"pubsub.googleapis.com/Subscription": {"PUBSUB_SUBSCRIPTION_TO_TOPIC"},
-	"container.googleapis.com/Cluster":   {"GKE_CLUSTER_TO_NODE_POOL"},
-	"container.googleapis.com/NodePool":  {"GKE_NODE_POOL_TO_CLUSTER"},
-}
-
-// checkRelationships checks relationshipTypes against assetTypes, as
-// Google does: each must be a relationship of one of the types, and with
-// none given every type asked for must have relationships.
-func checkRelationships(ct assetpb.ContentType, rels []string, want *assetinv.TypeFilter) (map[string]bool, error) {
+// checkRelationships checks relationshipTypes against the request's
+// asset types by Google's catalog of relationship types
+// (assetinv.Relationships): each must be a relationship of one of the
+// types, each type a source of one of them, and with none given every
+// type asked for must have relationships. It returns the types to keep,
+// nil for every one.
+func checkRelationships(ct assetpb.ContentType, rels, assetTypes []string, want *assetinv.TypeFilter) (map[string]bool, error) {
 	if ct != assetpb.ContentType_RELATIONSHIP {
 		return nil, nil
 	}
-	if len(rels) == 0 {
-		return nil, nil
-	}
-	ok := map[string]bool{}
-	for t, rs := range relationshipTypes {
-		if want.Matches(t) {
-			for _, r := range rs {
-				ok[r] = true
-			}
-		}
-	}
-	out := map[string]bool{}
-	for _, r := range rels {
-		if !ok[r] {
-			return nil, apierror.InvalidArgument("Relationship type %q is not supported for the requested asset types.", r)
-		}
-		out[r] = true
+	out, err := assetinv.CheckRelationshipTypes(rels, assetTypes, want)
+	if err != nil {
+		return nil, apierror.InvalidArgument("%v", err)
 	}
 	return out, nil
 }
@@ -513,6 +493,46 @@ func parsePageToken(tok string) (int, error) {
 	if err == nil {
 		if n, err := strconv.Atoi(strings.TrimPrefix(string(b), "o:")); err == nil && n >= 0 && strings.HasPrefix(string(b), "o:") {
 			return n, nil
+		}
+	}
+	return 0, apierror.InvalidArgument("Invalid page token %q.", tok)
+}
+
+// A search's page token carries a digest of the request's other
+// parameters: "The values of all other method parameters must be
+// identical to those in the previous call" (SearchAllResourcesRequest and
+// SearchAllIamPoliciesRequest.page_token); a token sent with others is
+// refused. Google does not publish that refusal's text (UNVERIFIED,
+// re-read 2026-12-02). The page size may change between pages.
+func searchSignature(scope string, q url.Values, params ...string) string {
+	h := sha256.New()
+	h.Write([]byte(scope))
+	for _, p := range params {
+		vs := append([]string(nil), q[p]...)
+		h.Write([]byte{0})
+		h.Write([]byte(p + "=" + strings.Join(vs, "\x00")))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+func searchPageToken(n int, sig string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte("o:" + strconv.Itoa(n) + ":" + sig))
+}
+
+func parseSearchPageToken(tok, sig string) (int, error) {
+	if tok == "" {
+		return 0, nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(tok)
+	if err == nil {
+		p := strings.Split(string(b), ":")
+		if len(p) == 3 && p[0] == "o" {
+			if n, err := strconv.Atoi(p[1]); err == nil && n >= 0 {
+				if p[2] != sig {
+					return 0, apierror.InvalidArgument("Invalid page token %q: the request's other parameters must be identical to those of the call that returned it.", tok)
+				}
+				return n, nil
+			}
 		}
 	}
 	return 0, apierror.InvalidArgument("Invalid page token %q.", tok)
@@ -559,7 +579,7 @@ func (a iamAnalysis) listAssets(r *http.Request, parent string) (any, error) {
 	if err := checkContent(ct, s.canon, q["relationshipTypes"]); err != nil {
 		return nil, err
 	}
-	rels, err := checkRelationships(ct, q["relationshipTypes"], want)
+	rels, err := checkRelationships(ct, q["relationshipTypes"], q["assetTypes"], want)
 	if err != nil {
 		return nil, err
 	}
@@ -733,7 +753,7 @@ func (a iamAnalysis) assetsHistory(r *http.Request, parent string) (any, error) 
 		}
 		if ct == assetpb.ContentType_RELATIONSHIP && rels == nil {
 			f, _ := assetinv.ParseTypes([]string{x.GetAssetType()}, nil)
-			if rels, err = checkRelationships(ct, q["relationshipTypes"], f); err != nil {
+			if rels, err = checkRelationships(ct, q["relationshipTypes"], []string{x.GetAssetType()}, f); err != nil {
 				return nil, err
 			}
 		}
@@ -923,7 +943,8 @@ func (a iamAnalysis) searchResources(r *http.Request, scope string) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	off, err := parsePageToken(q.Get("pageToken"))
+	sig := searchSignature(scope, q, "query", "assetTypes", "orderBy", "readMask")
+	off, err := parseSearchPageToken(q.Get("pageToken"), sig)
 	if err != nil {
 		return nil, err
 	}
@@ -931,12 +952,14 @@ func (a iamAnalysis) searchResources(r *http.Request, scope string) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	tag := a.searchTagger()
 	var results []*assetpb.ResourceSearchResult
 	for _, x := range rs {
 		if !assetinv.Searched(x.AssetType) {
 			continue
 		}
 		res := x.SearchResult()
+		tag(res)
 		if query.Matches(assetinv.SearchDoc(res)) {
 			results = append(results, res)
 		}
@@ -948,7 +971,7 @@ func (a iamAnalysis) searchResources(r *http.Request, scope string) (any, error)
 	}
 	end := off + size
 	if end < len(results) {
-		resp.NextPageToken = pageTokenAt(end)
+		resp.NextPageToken = searchPageToken(end, sig)
 	} else {
 		end = len(results)
 	}
@@ -989,7 +1012,8 @@ func (a iamAnalysis) searchPolicies(r *http.Request, scope string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	off, err := parsePageToken(q.Get("pageToken"))
+	sig := searchSignature(scope, q, "query", "assetTypes", "orderBy")
+	off, err := parseSearchPageToken(q.Get("pageToken"), sig)
 	if err != nil {
 		return nil, err
 	}
@@ -1070,7 +1094,7 @@ func (a iamAnalysis) searchPolicies(r *http.Request, scope string) (any, error) 
 	}
 	end := off + size
 	if end < len(results) {
-		resp.NextPageToken = pageTokenAt(end)
+		resp.NextPageToken = searchPageToken(end, sig)
 	} else {
 		end = len(results)
 	}

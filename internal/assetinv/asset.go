@@ -195,6 +195,19 @@ func (r Resource) SearchResult() *assetpb.ResourceSearchResult {
 			out.AdditionalAttributes = s
 		}
 	}
+	// The relationships the search carries (#2361): Google's types
+	// without the relationship types page's "Not available in the
+	// analysis and search APIs" note.
+	if rels := r.SearchRelationships(); len(rels) > 0 {
+		out.Relationships = map[string]*assetpb.RelatedResources{}
+		for t, xs := range rels {
+			rr := &assetpb.RelatedResources{}
+			for _, x := range xs {
+				rr.RelatedResources = append(rr.RelatedResources, &assetpb.RelatedResource{AssetType: x.AssetType, FullResourceName: x.Name})
+			}
+			out.Relationships[t] = rr
+		}
+	}
 	if s, err := structpb.NewStruct(jsonSafe(r.Data)); err == nil {
 		out.VersionedResources = []*assetpb.VersionedResource{{Version: r.Version, Resource: s}}
 	}

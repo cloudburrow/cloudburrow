@@ -196,7 +196,11 @@ func (d assetDeps) computeAssets(_ context.Context, project string) []assetinv.R
 		return nil
 	}
 	var out []assetinv.Resource
+	members := map[string][]string{}
 	for _, x := range api.AssetResources(project) {
+		if len(x.Members) > 0 {
+			members["//compute.googleapis.com/"+x.Rel] = x.Members
+		}
 		scope := "zones"
 		if x.Location == "global" {
 			scope = "global"
@@ -244,6 +248,7 @@ func (d assetDeps) computeAssets(_ context.Context, project string) []assetinv.R
 		}
 		out = append(out, r)
 	}
+	relateCompute(out, members)
 	return out
 }
 
@@ -319,6 +324,18 @@ func (d assetDeps) storageAssets(ctx context.Context, project string) []assetinv
 		if token = page.NextPageToken; token == "" {
 			break
 		}
+	}
+	// A bucket a backend bucket serves (STORAGE_BUCKET_TO_COMPUTE_BACKEND_BUCKET).
+	if api := d.compute.API(); api != nil && len(out) > 0 {
+		bbs := map[string]string{}
+		for _, x := range api.AssetResources(project) {
+			if x.Collection == "backendBuckets" {
+				if b := astr(x.Data["bucketName"]); b != "" {
+					bbs["//compute.googleapis.com/"+x.Rel] = b
+				}
+			}
+		}
+		relateBucketsToBackendBuckets(out, bbs)
 	}
 	return out
 }
