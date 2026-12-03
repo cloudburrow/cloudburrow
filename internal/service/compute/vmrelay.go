@@ -123,7 +123,7 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 		if err != nil {
 			continue
 		}
-		for _, p := range rulePorts(rule) {
+		for _, p := range s.lbRulePortsLocked(k, rule) {
 			add(netip.AddrPortFrom(ip, uint16(p)), kind == "udp")
 		}
 	}
@@ -350,7 +350,7 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 		if !s.ruleReachableLocked(o, reach) || (s.ruleKindLocked(o) == "udp") != h.UDP {
 			continue
 		}
-		for _, p := range rulePorts(target) {
+		for _, p := range s.lbRulePortsLocked(rk, target) {
 			if p == int(h.Dst.Port()) {
 				rule, src = rk, h.Src
 			}

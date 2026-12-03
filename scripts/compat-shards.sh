@@ -214,7 +214,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
 # TestTerraformContainerAsset2395 (#2395): Cloud Asset Inventory's view of
 # a cluster's Kubernetes objects, through Terraform.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -628,7 +628,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # managedkafka 7 to 9 (2026-12-02, #2358 round 6): the full-disk, Debezium
 # private-IP and schema registry tests add about 540 s, 550 s a part at 7;
 # at 9 none plans over 450 s.
-COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# #2365 round 4 (2026-12-02, Landing 181): the LoadBalancer Service, gcloud
+# and Terraform tests (535 s by their estimates) take gke's 12 parts to
+# about 505 s of tests each; gke goes to 13 to keep them under 480 s.
+COMPAT_SHARD_PARTS="storage:13 served:20 gke:13 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

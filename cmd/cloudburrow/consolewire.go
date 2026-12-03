@@ -783,12 +783,13 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// keep their pages, reached from a workload, a cluster's Nodes tab and
 	// Object Browser.
 	cluster, own := d.cfg.ClusterName(), d.cfg.Cluster.Namespace
+	served := gkeClustersProvider{name: cluster, kubeconfig: kubeconfig, own: own, svc: d.gke, gkeDir: gkeDir(d.cfg)}
 	providers = append(providers,
-		gkeClustersProvider{name: cluster, kubeconfig: kubeconfig, own: own, svc: d.gke, gkeDir: gkeDir(d.cfg)},
+		served,
 		gkeFeaturesProvider{svc: d.gke},
 		gkeWorkloads(kubeconfig, cluster, own).withSeries(series),
 		podsProvider(kubeconfig, metrics, series),
-		gkeServices(kubeconfig, cluster, own),
+		gkeServices(kubeconfig, cluster, own).withServed(served),
 		jobsProvider(kubeconfig),
 		nodesProvider(kubeconfig),
 		gkeClaims(kubeconfig, cluster, own),

@@ -130,7 +130,7 @@ func (s *Server) instanceGroups(c call, l igLoc) (obj, error) {
 		var items []obj
 		state := strings.ToUpper(str(c.body, "instanceState"))
 		for _, m := range s.groupInstancesLocked(g) {
-			vm := s.res[m]
+			vm, _ := s.instanceObjLocked(m)
 			if state == "RUNNING" && str(vm, "status") != stRunning {
 				continue
 			}
@@ -154,7 +154,7 @@ func (s *Server) instanceGroups(c call, l igLoc) (obj, error) {
 		for i, e := range listOf(c.body["instances"]) {
 			im, _ := e.(map[string]any)
 			ir := Rel(str(im, "instance"), c.project)
-			vm, ok := s.res[ir]
+			vm, ok := s.instanceObjLocked(ir)
 			if !ok || !strings.Contains(ir, "/instances/") {
 				return nil, notFound(ir)
 			}
@@ -260,7 +260,7 @@ func (s *Server) groupInstancesLocked(g obj) []string {
 	}
 	var out []string
 	for _, m := range groupMembersLocked(g) {
-		if _, ok := s.res[m]; ok {
+		if _, ok := s.instanceObjLocked(m); ok {
 			out = append(out, m)
 		}
 	}

@@ -122,10 +122,14 @@ type gkeVPCNodes struct {
 	// rulesMade are the clusters whose automatic firewall rules this
 	// process has made sure of.
 	rulesMade map[string]bool
+	// lbs are the clusters' LoadBalancer Services' load balancers
+	// (gkeservicelb.go).
+	lbs *gkeServiceLBs
 }
 
 func (s *computeService) startGKENodes(ctx context.Context) {
-	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}, logged: map[string]map[string]bool{}, rulesMade: map[string]bool{}}
+	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}, logged: map[string]map[string]bool{}, rulesMade: map[string]bool{},
+		lbs: newGKEServiceLBs(s, s.gkeLB, s.gkeLBFile)}
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()
@@ -183,7 +187,8 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 	var nodes []compute.GKENode
 	var masters []compute.GKEMaster
 	gw := e.gateway(ctx)
-	for _, nn := range g.API().NodeNetworks() {
+	nns := g.API().NodeNetworks()
+	for _, nn := range nns {
 		if !e.rulesMade[nn.Cluster] {
 			// GKE's automatic rules (#2365, made with each cluster since)
 			// for a cluster made before them, whose nodes' pods would
@@ -211,6 +216,8 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 	}
 	api.SetGKEMasters(masters)
 	states := api.SetGKENodes(nodes)
+	// The clusters' LoadBalancer Services, on the nodes the API took.
+	e.lbs.sync(ctx, nns, states)
 	errs := e.syncMasters(ctx, masters)
 	if len(states) == 0 {
 		for n := range e.last {

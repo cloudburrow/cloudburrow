@@ -160,7 +160,7 @@ func (s *Server) lbListenLocked(rel string) {
 	}
 	delete(o, "cloudburrowAddress")
 	delete(o, "cloudburrowAddresses")
-	ports := rulePorts(o)
+	ports := s.lbRulePortsLocked(rel, o)
 	if kind == "" || len(ports) == 0 {
 		return
 	}
