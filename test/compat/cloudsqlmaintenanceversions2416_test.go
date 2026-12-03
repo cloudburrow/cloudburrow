@@ -80,11 +80,11 @@ func TestCloudSQLSelfServiceMaintenance2416(t *testing.T) {
 	}
 
 	g := newGcloudSession(t, h)
-	out := g.must("sql", "instances", "describe", name, "--project", g.project, "--format=value(maintenanceVersion,availableMaintenanceVersions)")
+	out := g.must("sql", "instances", "describe", name, "--project", project, "--format=value(maintenanceVersion,availableMaintenanceVersions)")
 	if !strings.Contains(out, old) || !strings.Contains(out, cur) {
 		t.Errorf("gcloud describe: %q", out)
 	}
-	g.must("sql", "instances", "patch", name, "--project", g.project, "--maintenance-version="+cur, "--quiet")
+	g.must("sql", "instances", "patch", name, "--project", project, "--maintenance-version="+cur, "--quiet")
 	in, err = svc.Instances.Get(project, name).Do()
 	if err != nil || in.MaintenanceVersion != cur || len(in.AvailableMaintenanceVersions) != 0 || in.DatabaseInstalledVersion != "POSTGRES_16_15" || in.State != "RUNNABLE" {
 		t.Fatalf("after self-service maintenance: %q %v %q %s %v", in.MaintenanceVersion, in.AvailableMaintenanceVersions, in.DatabaseInstalledVersion, in.State, err)
@@ -97,7 +97,7 @@ func TestCloudSQLSelfServiceMaintenance2416(t *testing.T) {
 	if err != nil || !found {
 		t.Errorf("no finished SELF_SERVICE_MAINTENANCE operation: %v", err)
 	}
-	out = g.must("sql", "instances", "describe", name, "--project", g.project, "--format=value(maintenanceVersion)")
+	out = g.must("sql", "instances", "describe", name, "--project", project, "--format=value(maintenanceVersion)")
 	if strings.TrimSpace(out) != cur {
 		t.Errorf("gcloud describe after: %q", out)
 	}
