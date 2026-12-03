@@ -661,6 +661,8 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # tests take gke from 18 parts to 20 (499 s at 18, 483 at 19, 474 at 20).
 # #2492 (2026-12-03): TestGKEServiceSyncEventsAndWarnings2492 (250 s)
 # takes gke from 20 parts to 21 (481 s at 20, 470 at 21).
+# #2496 (2026-12-03): TestGKEServiceEventAggregationAndSpamFilter2496
+# (120 s) keeps gke at 21 parts (at most 474 s a part; 483 at 20).
 COMPAT_SHARD_PARTS="storage:13 served:24 gke:21 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"

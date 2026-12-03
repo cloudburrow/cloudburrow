@@ -198,9 +198,23 @@ func (l *gkeServiceLBs) forgetLocked(prefix string) {
 			delete(l.pending, k)
 		}
 	}
-	for k := range l.counted {
-		if match(k) {
-			delete(l.counted, k)
+	for k := range l.retries {
+		if match(strings.TrimSuffix(strings.TrimSuffix(k, "|ilb"), "|netlb")) {
+			delete(l.retries, k)
+		}
+	}
+	// A recorder's correlator outlives the Services it recorded on (its
+	// keys hold their UIDs): only a cluster's go with it.
+	if strings.HasSuffix(prefix, "/") {
+		for k := range l.correlators {
+			if strings.HasPrefix(k, prefix) {
+				delete(l.correlators, k)
+			}
+		}
+		for k := range l.queueLimits {
+			if strings.HasPrefix(k, prefix) {
+				delete(l.queueLimits, k)
+			}
 		}
 	}
 }
@@ -435,6 +449,12 @@ func (l *gkeServiceLBs) deliver(ctx context.Context, kc serviceEvents, nn gke.No
 	}
 	if h.netLB {
 		l.pending[key+"|netlb"] = true
+	}
+	// A Service its work queue is retrying is synced again at once (#2496).
+	for ctrl, on := range map[string]bool{"|ilb": h.ilb, "|netlb": h.netLB} {
+		if r := l.retries[key+ctrl]; on && r != nil {
+			r.enqueued = true
+		}
 	}
 	l.mu.Unlock()
 	for _, e := range h.events {

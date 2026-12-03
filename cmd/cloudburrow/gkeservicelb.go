@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/gkelb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
+	"golang.org/x/time/rate"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -422,24 +423,25 @@ type gkeServiceLBs struct {
 	// load balancer (#2492): the loop's next one records
 	// SyncLoadBalancerSuccessful.
 	pending map[string]bool
-	// counted are the Events recorded on each Service (by
-	// cluster/namespace/name, then the Event's key), which a repeat counts
-	// as client-go's EventCorrelator does (#2492); emitMu orders their
-	// writes.
-	counted map[string]map[string]*countedEvent
-	emitMu  sync.Mutex
-}
-
-// countedEvent is an Event recorded: its name and count.
-type countedEvent struct {
-	name  string
-	count int
+	// correlators are client-go's EventCorrelator of each recorder (by
+	// cluster/component, then /namespace for ingress-gce's per-namespace
+	// recorders), which count, combine and rate-limit the Events
+	// (#2492, #2496); emitMu orders their writes.
+	correlators map[string]*eventCorrelator
+	emitMu      sync.Mutex
+	// retries are the failed syncs of ingress-gce's L4 controllers'
+	// Services that their work queues retry (by cluster/namespace/name,
+	// then |ilb or |netlb), and queueLimits each controller's queue's
+	// overall bucket (by cluster, then the controller) (#2496).
+	retries     map[string]*syncRetry
+	queueLimits map[string]*rate.Limiter
 }
 
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
 	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
 		events: map[string]string{}, seen: map[string]k8sService{}, clusters: map[string]gkelb.Cluster{}, watches: map[string]*svcWatch{},
-		added: map[string]string{}, pending: map[string]bool{}, counted: map[string]map[string]*countedEvent{}}
+		added: map[string]string{}, pending: map[string]bool{}, correlators: map[string]*eventCorrelator{}, retries: map[string]*syncRetry{},
+		queueLimits: map[string]*rate.Limiter{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l.made)
@@ -758,7 +760,11 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		k := byKey[key]
 		if res.Err != nil {
 			l.logf(nn.Cluster+"/"+key, "%v", res.Err)
-			l.event(ctx, nn, k, "failed: "+res.Err.Error(), failedEvent(res.Mode, res.Err))
+			if l4Controller(res.Mode) != "" {
+				l.failedSync(ctx, kind, nn, k, res.Mode, res.Err, time.Now())
+			} else {
+				l.event(ctx, nn, k, "failed: "+res.Err.Error(), failedEvent(res.Mode, res.Err))
+			}
 			continue
 		}
 		l.mu.Lock()
@@ -861,44 +867,65 @@ func (l *gkeServiceLBs) occur(ctx context.Context, kc serviceEvents, nn gke.Node
 	l.emit(ctx, kc, nn, k, e)
 }
 
-// emit writes e on k as client-go's recorder does: a new Event, or for
-// a repeat of one already recorded on the Service (the same source,
-// object, type, reason and message: EventCorrelator's key) a count
-// more on that Event (#2492). An Event gone meanwhile (an Event's time
-// to live is an hour) is recorded anew, as client-go does when its patch
-// fails.
+// emit writes e on k now; see emitAt.
 func (l *gkeServiceLBs) emit(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent) {
+	l.emitAt(ctx, kc, nn, k, e, time.Now())
+}
+
+// emitAt writes e on k, made at now, as client-go's recorder does
+// (tools/record/event.go recordToSink and recordEvent, #2496): through
+// the EventCorrelator of e's broadcaster (eventCorrelator), which may
+// combine it with similar Events, count it on an Event written before
+// (a patch of count, lastTimestamp and message), or drop it as spam. A
+// patch whose Event is gone (an Event's time to live is an hour) creates
+// the Event again with the same name and count, as recordEvent does on
+// NotFound; a written Event updates the correlator's state.
+func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent, now time.Time) {
 	key := nn.Cluster + "/" + k.key()
 	l.emitMu.Lock()
 	defer l.emitMu.Unlock()
-	ek := strings.Join([]string{e.component, k.Metadata.UID, e.typ, e.reason, e.message}, "\x00")
-	newName := func() string { return fmt.Sprintf("%s.%x", k.Metadata.Name, time.Now().UnixNano()) }
-	l.mu.Lock()
-	byEvent := l.counted[key]
-	if byEvent == nil {
-		byEvent = map[string]*countedEvent{}
-		l.counted[key] = byEvent
+	ev, skip := l.correlator(nn.Cluster, e.component, k.Metadata.Namespace).correlate(newCorrEvent(k.Metadata.Namespace, k.Metadata.Name, k.Metadata.UID, e, now), now)
+	if skip {
+		return
 	}
-	ce := byEvent[ek]
-	if ce == nil {
-		ce = &countedEvent{name: newName()}
-		byEvent[ek] = ce
-	}
-	ce.count++
-	ev := cluster.ServiceEvent{Namespace: k.Metadata.Namespace, Name: k.Metadata.Name, UID: k.Metadata.UID, Type: e.typ, Reason: e.reason,
-		Message: e.message, Component: e.component, Event: ce.name, Count: ce.count}
-	l.mu.Unlock()
-	err := kc.CreateServiceEvent(ctx, nn.Kind, ev)
-	if err != nil && ev.Count > 1 {
-		l.mu.Lock()
-		ce.name, ce.count = newName(), 1
-		ev.Event, ev.Count = ce.name, 1
-		l.mu.Unlock()
-		err = kc.CreateServiceEvent(ctx, nn.Kind, ev)
+	se := cluster.ServiceEvent{Namespace: ev.Namespace, Name: ev.Name, UID: ev.UID, Type: ev.Type, Reason: ev.Reason, Message: ev.Message,
+		Component: ev.Component, Event: ev.EventName, Count: ev.Count, First: ev.First, Last: ev.Last}
+	err := kc.CreateServiceEvent(ctx, nn.Kind, se)
+	if err != nil && se.Count > 1 && eventNotFound(err) {
+		se.Create = true
+		err = kc.CreateServiceEvent(ctx, nn.Kind, se)
 	}
 	if err != nil {
 		l.logf(key, "cannot record the event %s: %v", e.reason, err)
+		return
 	}
+	l.correlator(nn.Cluster, e.component, k.Metadata.Namespace).updateState(ev)
+}
+
+// correlator is the EventCorrelator of the broadcaster that records
+// component's Events in a cluster's namespace: ingress-gce's recorders
+// Manager makes one broadcaster per namespace (pkg/recorders/manager.go);
+// Kubernetes' service controller one for the cluster.
+func (l *gkeServiceLBs) correlator(clusterName, component, namespace string) *eventCorrelator {
+	key := clusterName + "/" + component
+	if component == gkeLBController {
+		key += "/" + namespace
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c := l.correlators[key]
+	if c == nil {
+		c = newEventCorrelator()
+		l.correlators[key] = c
+	}
+	return c
+}
+
+// eventNotFound tells a kubectl error of an object not found
+// (util.IsKeyNotFoundError's NotFound status).
+func eventNotFound(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "NotFound") || strings.Contains(m, "not found")
 }
 
 // ensured records the Event of k's load balancer made by the loop's
@@ -922,6 +949,8 @@ func (l *gkeServiceLBs) ensured(ctx context.Context, kc serviceEvents, nn gke.No
 	l.mu.Lock()
 	due := l.pending[key+ctrl]
 	delete(l.pending, key+ctrl)
+	// The sync succeeded: its work queue forgets the Service (#2496).
+	delete(l.retries, key+ctrl)
 	l.mu.Unlock()
 	if due {
 		l.occur(ctx, kc, nn, k, ensuredEvent(m, k))
