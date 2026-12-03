@@ -169,6 +169,10 @@ type computeService struct {
 	// memorystore is the Memorystore API, whose instances' service
 	// attachments forwarding rules target (#1578); nil without it.
 	memorystore func() *redisadmin.Server
+	// filestore is Filestore's API, whose PRIVATE_SERVICE_ACCESS
+	// instances' NFS servers resolve peered DNS domains (#2514); nil
+	// without Filestore.
+	filestore func() *filestore.Server
 	// sqlConnector is the address pods dial Cloud SQL's connector
 	// listener at, port 3307 (the cloudburrow-host Service's cluster IP),
 	// or "": where a Private Service Connect endpoint's port 3307 goes
@@ -464,10 +468,11 @@ func (s *computeService) Start(ctx context.Context) error {
 		return s.kafkaRecords()
 	}
 	cd.extra.Store(&extra)
-	// Read when asked: AlloyDB's and Memorystore's are set after Compute
-	// Engine starts.
+	// Read when asked: AlloyDB's, Memorystore's and Filestore's are set
+	// after Compute Engine starts.
 	cd.producers.Store(&producerPods{producer: api.ServiceNetworkingProducerNetwork,
-		servers: func() map[string]string { return producerServers(s.sql, s.alloydb, s.memorystore) },
+		servers: func() map[string]string { return producerServers(s.alloydb, s.memorystore) },
+		addrs:   func() map[string]string { return producerAddrs(s.filestore) },
 		list: func(ctx context.Context) (string, error) {
 			vms := s.vms
 			if vms == nil || vms.installer == nil {
@@ -738,6 +743,22 @@ func (s *computeService) filestoreClients() []filestoreserver.Client {
 		out = append(out, filestoreserver.Client{PodIP: v.PodIP, InternalIP: v.InternalIP})
 	}
 	return out
+}
+
+// coreDNSPods are the running CoreDNS pods' IPs of the instance's
+// cluster, which Filestore's NFS servers ask (#2514); errNoCluster before
+// it is up.
+func (s *computeService) coreDNSPods(ctx context.Context) ([]string, error) {
+	vms := s.vms
+	if vms == nil || vms.installer == nil {
+		return nil, errNoCluster
+	}
+	out, err := vms.installer.Kubectl(ctx, "get", "pods", "-n", "kube-system", "-l", "k8s-app=kube-dns",
+		"--field-selector=status.phase=Running", "-o", "jsonpath={.items[*].status.podIP}")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
 }
 
 func (s *computeService) gkeNetworks() gke.Networks {

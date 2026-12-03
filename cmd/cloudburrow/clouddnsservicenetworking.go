@@ -9,12 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
+	"github.com/cloudburrow/cloudburrow/internal/service/filestore"
 	"github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
-	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
 // Service Networking's DNS (#2487, #2502; internal/service/dns/
@@ -49,17 +48,23 @@ func serviceNetworkingZones(all []compute.SNDNS) []dns.ServiceNetworkingZone {
 	return out
 }
 
-// producerPods are the producer workloads' pods of the instance's cluster
-// whose instance has a private IP on a consumer network with the
-// connection: pod IP to the connection's producer network, which they ask
-// Cloud DNS from (#2487, #2507). They are Cloud SQL's instances' pods
-// (app=sqlinst-SERVER), AlloyDB's instances' (app=alloydb-HASH, a read
-// pool's nodes too) and Memorystore for Redis's PRIVATE_SERVICE_ACCESS
-// instances' (app=redis-ID-HASH, a Standard tier's nodes too). Filestore's
-// servers are Docker containers, not pods, and are not among them yet
-// (#2514); Memorystore for Valkey and Redis Cluster connect by
-// Private Service Connect, not private services access, so have no
-// connection and no peered DNS domains.
+// producerPods are the producer workloads of the instance whose instance
+// has a private IP on a consumer network with the connection: their
+// address to the connection's producer network, which they ask Cloud DNS
+// from (#2487, #2507, #2514). On Google, once a peered DNS domain names a
+// suffix, "the service producer forwards those queries to your VPC network
+// to be resolved", and the supported services "support DNS peering, with
+// the exception of Cloud SQL" (vpc/docs/configure-private-services-access,
+// read 2026-12-03; vpc/docs/private-services-access lists "Cloud SQL
+// (doesn't support DNS peering)"). So they are AlloyDB's instances' pods
+// (app=alloydb-HASH, a read pool's nodes too), Memorystore for Redis's
+// PRIVATE_SERVICE_ACCESS instances' (app=redis-ID-HASH, a Standard tier's
+// nodes too) and Filestore's PRIVATE_SERVICE_ACCESS instances' NFS
+// servers, Docker containers that ask the cluster's CoreDNS
+// (internal/filestoreserver's ResolvConf), by their address on the Docker
+// network. Cloud SQL's instances are not among them. Memorystore for Valkey
+// and Redis Cluster connect by Private Service Connect, not private
+// services access, so have no connection and no peered DNS domains.
 type producerPods struct {
 	// list is the cluster's pods (kubectl get pods -A -o json); nil
 	// before the cluster is up.
@@ -67,6 +72,9 @@ type producerPods struct {
 	// servers are the producer workloads' servers (their pods' app
 	// label) by consumer network (projects/P/global/networks/N).
 	servers func() map[string]string
+	// addrs are producer workloads that are not pods (Filestore's NFS
+	// servers, #2514) by their address, to their consumer network.
+	addrs func() map[string]string
 	// producer is compute.Server.ServiceNetworkingProducerNetwork.
 	producer func(network string) (string, bool)
 
@@ -98,23 +106,34 @@ func (p *producerPods) network(ip net.IP) (string, bool) {
 }
 
 func (p *producerPods) syncLocked(ctx context.Context) map[string]string {
-	if p.list == nil || p.servers == nil || p.producer == nil {
+	if p.producer == nil {
 		return nil
 	}
-	byApp := map[string]string{}
-	for app, network := range p.servers() {
-		if n, ok := p.producer(network); ok {
-			byApp[app] = n
+	out := map[string]string{}
+	if p.addrs != nil {
+		for ip, network := range p.addrs() {
+			if n, ok := p.producer(network); ok {
+				out[ip] = n
+			}
 		}
 	}
-	if len(byApp) == 0 {
-		return nil
+	byApp := map[string]string{}
+	if p.servers != nil {
+		for app, network := range p.servers() {
+			if n, ok := p.producer(network); ok {
+				byApp[app] = n
+			}
+		}
 	}
-	out, err := p.list(ctx)
+	if len(byApp) == 0 || p.list == nil {
+		return out
+	}
+	list, err := p.list(ctx)
 	if err != nil {
-		return nil
+		return out
 	}
-	return producerPodNetworks(out, byApp)
+	maps.Copy(out, producerPodNetworks(list, byApp))
+	return out
 }
 
 // producerPodNetworks maps each running pod whose app label is in byApp
@@ -145,19 +164,13 @@ func producerPodNetworks(kubectlJSON string, byApp map[string]string) map[string
 	return out
 }
 
-// producerServers are Cloud SQL's, AlloyDB's and Memorystore for Redis's
-// servers with a private IP on a consumer network, by server name (their
-// pods' app label), to that network (#2487, #2507). Each source is nil
-// without its service.
-func producerServers(sql func() *sqladmin.Server, alloy func() *alloydb.Server, redis func() *redisadmin.Server) map[string]string {
+// producerServers are AlloyDB's and Memorystore for Redis's servers with
+// a private IP on a consumer network, by server name (their pods' app
+// label), to that network (#2507). Cloud SQL's are not: it does not
+// support DNS peering (producerPods). Each source is nil without its
+// service.
+func producerServers(alloy func() *alloydb.Server, redis func() *redisadmin.Server) map[string]string {
 	out := map[string]string{}
-	if sql != nil {
-		if srv := sql(); srv != nil {
-			for _, ep := range srv.PrivateEndpoints() {
-				out[components.SQLInstancePrefix+ep.Server] = ep.Network
-			}
-		}
-	}
 	if alloy != nil {
 		if srv := alloy(); srv != nil {
 			maps.Copy(out, srv.PrivateServiceAccessServers())
@@ -169,4 +182,17 @@ func producerServers(sql func() *sqladmin.Server, alloy func() *alloydb.Server, 
 		}
 	}
 	return out
+}
+
+// producerAddrs are Filestore's PRIVATE_SERVICE_ACCESS instances' NFS
+// servers, by address on the Docker network, to their network (#2514);
+// none without Filestore.
+func producerAddrs(fs func() *filestore.Server) map[string]string {
+	if fs == nil {
+		return nil
+	}
+	if srv := fs(); srv != nil {
+		return srv.PrivateServiceAccessServers()
+	}
+	return nil
 }
