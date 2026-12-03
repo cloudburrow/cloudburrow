@@ -39,7 +39,7 @@ type AutoPolicy struct {
 	Result string `json:"result,omitempty"`
 }
 
-// Creation results (UNVERIFIED values, see above).
+// Creation results (UNVERIFIED values, docs re-read 2026-12-02; see above).
 const (
 	autoPolicySucceeded = "SUCCEEDED"
 	autoPolicyFailed    = "FAILED"

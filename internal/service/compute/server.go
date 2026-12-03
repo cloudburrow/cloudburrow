@@ -296,6 +296,12 @@ type Server struct {
 	// pods are the pod IPs the running VMs' guests last reported (#1968),
 	// by instance.
 	pods map[string]podSeen
+	// ncc is Network Connectivity Center's state (ncc.go, #2400).
+	ncc NCCState
+	// internalRanges are the Network Connectivity API's (ncc.go, #2400).
+	internalRanges []InternalRange
+	// policyRoutes are its policy-based routes, by priority.
+	policyRoutes []PolicyRoute
 	// natLow is, by NAT gateway key and VM IP, since when a VM of a gateway
 	// with dynamic port allocation has used few of its ports
 	// (natgateways.go), so its ports are halved after natShrinkAfter.

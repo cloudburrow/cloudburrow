@@ -163,6 +163,8 @@ type computeService struct {
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server
 	ncGRPC *grpc.Server
+	// ncStop stops Network Connectivity Center's data plane sync (#2400).
+	ncStop chan struct{}
 	// registry is the project registry, for Shared VPC's organization
 	// rule (#2140); nil allows every project.
 	registry func() *resourcemanager.Registry

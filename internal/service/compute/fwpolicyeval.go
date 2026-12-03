@@ -461,10 +461,12 @@ var fpGoogleAPIRanges = []string{"199.36.153.8/30", "199.36.153.4/30"}
 //
 //   - INTRA_VPC: the network's own subnet ranges (primary, secondary and
 //     internal IPv6);
-//   - VPC_NETWORKS: those of each of nets that is network or ACTIVE-peered
-//     with it (Network Connectivity Center spokes are not served); a
+//   - VPC_NETWORKS: those of each of nets that is network, ACTIVE-peered
+//     with it or a VPC spoke on its Network Connectivity Center hub
+//     whose routes it imports (#2400, ncc.go); a
 //     network deleted, or not connected, holds nothing;
-//   - NON_INTERNET: the network's and its peers' ranges and Google's
+//   - NON_INTERNET: the network's and its peers' ranges, the ranges it
+//     imports from its hub's VPC spokes, and Google's
 //     non-internet ranges, and for a destination this machine's own
 //     networks too (PrivateRanges and the cluster's, where the Google APIs
 //     a VM reaches are served, and the metadata server), and Google APIs'
@@ -479,6 +481,10 @@ func (s *Server) fpContextRangesLocked(ctx, network string, nets []string, src b
 		for _, n := range s.peeredNetworksLocked(network) {
 			peers[n] = true
 		}
+		// VPC spokes on the network's hub (#2400).
+		for _, n := range s.nccImportedNetworksLocked(network) {
+			peers[n] = true
+		}
 		var out []string
 		for _, n := range nets {
 			if rel := fpTargetRel(n); peers[rel] {
@@ -491,6 +497,9 @@ func (s *Server) fpContextRangesLocked(ctx, network string, nets []string, src b
 	for _, n := range s.peeredNetworksLocked(network) {
 		non = append(non, s.fpNetworkRangesLocked(n)...)
 	}
+	// What the network imports from its hub's VPC spokes (#2400).
+	ncc4, ncc6 := s.nccImportedRangesLocked(network)
+	non = append(append(non, ncc4...), ncc6...)
 	non = append(non, fpGoogleNonInternet...)
 	if !src {
 		non = append(non, PrivateRanges...)

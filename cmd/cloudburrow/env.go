@@ -806,7 +806,10 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			// Service Directory (#2357), on the Compute port under
 			// /servicedirectory/: gcloud appends v1/; the Go client's gRPC
 			// dials CLOUDBURROW_COMPUTE_ENDPOINT.
-			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SERVICEDIRECTORY", "http://" + ce + "/servicedirectory/", "read by gcloud; gcloud service-directory namespaces, services and endpoints"})
+			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SERVICEDIRECTORY", "http://" + ce + "/servicedirectory/", "read by gcloud; gcloud service-directory namespaces, services and endpoints"},
+			// The Network Connectivity API (#2400), on the Compute port:
+			// gcloud network-connectivity appends v1/.
+			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_NETWORKCONNECTIVITY", "http://" + ce + "/", "read by gcloud; gcloud network-connectivity hubs, spokes, internal-ranges and policy-based-routes"})
 		if cfg.Endpoints.CloudDNS > 0 {
 			vars = append(vars, envVar{"CLOUDBURROW_CLOUDDNS_SERVER", addr(cfg.Endpoints.CloudDNS),
 				"Cloud DNS's DNS server, UDP and TCP: its public zones answered authoritatively (dig @HOST -p PORT)"})

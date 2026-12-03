@@ -529,6 +529,9 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			computePSCEndpointsProvider{screen}, computePSCPublishedProvider{screen},
 			// Private Service Connect's Connection Policies tab (#2141).
 			ncPoliciesProvider{screen},
+			// Network Connectivity Center, internal ranges and policy-based
+			// routes (#2400, consolencc2400.go).
+			nccHubsProvider{screen}, nccSpokesProvider{screen}, nccRangesProvider{screen}, nccPBRProvider{screen},
 			// Cloud Load Balancing (#2153, consolecomputelb2153.go).
 			computeLBProvider{screen}, computeLBBackendsProvider{screen}, computeLBFrontendsProvider{screen},
 			computeHealthChecksProvider{screen}, computeNEGsProvider{screen}, computeLBCertsProvider{screen},

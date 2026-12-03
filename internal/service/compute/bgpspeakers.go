@@ -396,6 +396,8 @@ func (s *Server) routeViaLocked(self vmNet) string {
 		fmt.Fprintf(&b, "routevia %s %s\n", lr.Prefix, lr.NextHop)
 		done[lr.Prefix] = true
 	}
+	// Network Connectivity Center dynamic routes (#2400, ncc.go).
+	b.WriteString(s.nccRouteViaLocked(self, done))
 	// Static routes through Cloud VPN tunnels (#2383, vpnpath.go).
 	b.WriteString(s.vpnRouteViaLocked(self, done))
 	return b.String()
