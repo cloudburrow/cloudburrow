@@ -424,7 +424,7 @@ func (s *Server) insertDiskLocked(project, scope string, d obj) (obj, error) {
 	}
 	return s.runOpLocked(project, scope, "insert", rel, func(ctx context.Context) error {
 		if err := s.opts.VMs.CreateDisk(ctx, spec); err != nil {
-			return err
+			return sourceGone(err, d)
 		}
 		if sync != nil {
 			// A replicating secondary is cloned as replication has it.

@@ -533,6 +533,11 @@ func waitCompute(c Compute, project, zone string, op map[string]any) error {
 						msg = str(m, "message")
 					}
 				}
+				// A source gone under the work (a restore whose snapshot
+				// went with its vault, #2494) is the operation's 404: NOT_FOUND.
+				if hc, _ := op["httpErrorStatusCode"].(float64); hc == http.StatusNotFound {
+					return errorf(http.StatusNotFound, "NOT_FOUND", "%s", msg)
+				}
 				return errorf(http.StatusInternalServerError, "INTERNAL", "%s", msg)
 			}
 			return nil

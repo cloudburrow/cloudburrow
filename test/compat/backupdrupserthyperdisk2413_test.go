@@ -229,17 +229,67 @@ func TestBackupDRRestoreHyperdiskPerf2424(t *testing.T) {
 			t.Errorf("restore with %d IOPS, %d MiB/s: %v, want 400", c.iops, c.tput, err)
 		}
 	}
+	// gcloud's backups restore disk is --async by default ("Enabled by
+	// default, use --no-async to disable"), so it returns with the
+	// operation running, as against Google (#2494); --no-async polls
+	// operations.get until the restore is done, and the disk is READY.
 	g := newGcloudSession(t, h)
 	if out, err := g.run(nil, "backup-dr", "backups", "restore", "disk", b.GetName(), "--name", rGcloud,
 		"--target-region", region, "--replica-zones", "us-central1-a,us-central1-f", "--target-project", p,
-		"--provisioned-iops", "12000", "--provisioned-throughput", "800", "--quiet"); err != nil {
-		t.Errorf("gcloud backup-dr backups restore disk --provisioned-iops --provisioned-throughput: %v\n%s", err, out)
-	} else if err := regionDiskReady(ctx, rdisks, p, region, rGcloud); err != nil {
-		// gcloud can return before the restore ends (#2491); the vault
-		// is deleted only once the disk is made.
-		t.Errorf("gcloud's restored disk: %v", err)
+		"--provisioned-iops", "12000", "--provisioned-throughput", "800", "--no-async", "--quiet"); err != nil {
+		t.Errorf("gcloud backup-dr backups restore disk --provisioned-iops --provisioned-throughput --no-async: %v\n%s", err, out)
+	} else if d, err := rdisks.Get(ctx, &computepb.GetRegionDiskRequest{Project: p, Region: region, Disk: rGcloud}); err != nil || d.GetStatus() != "READY" {
+		t.Errorf("gcloud --no-async returned before its restore ended: the disk is %s, %v\n%s", d.GetStatus(), err, out)
 	} else if i, tp := perf(rGcloud); i != 12000 || tp != 800 {
 		t.Errorf("gcloud's restored disk: %d IOPS, %d MiB/s, want 12000 and 800", i, tp)
+	}
+
+	// A vault force-deleted while a restore copies from its backup
+	// (#2494): the restore ends promptly, done or failed, never left to a
+	// 10-minute copy timeout; a failed one leaves no disk.
+	rLate := "bhp-late-" + sfx
+	lop, err := bdr.RestoreBackup(ctx, &backupdrpb.RestoreBackupRequest{Name: b.GetName(), TargetEnvironment: env,
+		InstanceProperties: &backupdrpb.RestoreBackupRequest_DiskRestoreProperties{DiskRestoreProperties: &backupdrpb.DiskRestoreProperties{Name: proto.String(rLate)}}})
+	if err != nil {
+		t.Fatalf("restore %s: %v", rLate, err)
+	}
+	t.Cleanup(func() {
+		c, done := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer done()
+		if op, err := rdisks.Delete(c, &computepb.DeleteRegionDiskRequest{Project: p, Region: region, Disk: rLate}); err == nil {
+			_ = op.Wait(c)
+		}
+	})
+	vdop, err := bdr.DeleteBackupVault(ctx, &backupdrpb.DeleteBackupVaultRequest{Name: loc + "/backupVaults/" + vault, Force: true,
+		IgnoreBackupPlanReferences: true})
+	if err != nil {
+		t.Fatalf("force-delete the vault during a restore: %v", err)
+	}
+	if err := vdop.Wait(ctx); err != nil {
+		t.Fatalf("force-delete the vault during a restore: %v", err)
+	}
+	lctx, lcancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer lcancel()
+	start := time.Now()
+	_, lerr := lop.Wait(lctx)
+	switch {
+	case lctx.Err() != nil:
+		t.Errorf("the restore whose vault was deleted under it is not done after %s", time.Since(start).Round(time.Second))
+	case lerr == nil:
+		if err := regionDiskReady(ctx, rdisks, p, region, rLate); err != nil {
+			t.Errorf("the restore finished, but its disk: %v", err)
+		}
+	default:
+		// Its source snapshot is gone: the disk's insert is notFound, as
+		// one from a missing snapshot. Google's docs do not say:
+		// wording UNVERIFIED, re-read 2026-12-03: https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults/delete
+		t.Logf("the restore whose vault was deleted under it failed after %s: %v", time.Since(start).Round(time.Second), lerr)
+		if status.Code(lerr) != codes.NotFound {
+			t.Errorf("the restore whose vault was deleted under it: %v, want NOT_FOUND (its snapshot)", lerr)
+		}
+		if _, err := rdisks.Get(ctx, &computepb.GetRegionDiskRequest{Project: p, Region: region, Disk: rLate}); httpCodeOf(err) != http.StatusNotFound {
+			t.Errorf("the failed restore's disk: %v, want 404", err)
+		}
 	}
 }
 
@@ -411,9 +461,12 @@ func TestBackupDRVMRestoreHyperdiskPerf2491(t *testing.T) {
 	check("grown to 100 GiB, in other replica zones", bigDisk, 100, "us-central1-a", "us-central1-c")
 	g := newGcloudSession(t, h)
 	if out, err := g.run(nil, "backup-dr", "backups", "restore", "compute", b.GetName(), "--name", vmG,
-		"--target-zone", zone, "--target-project", p, "--quiet",
+		"--target-zone", zone, "--target-project", p, "--no-async", "--quiet",
 		"--create-disk", "device-name=ha,name="+gDisk+",replica-zones=projects/"+p+"/zones/us-central1-a projects/"+p+"/zones/us-central1-f"); err != nil {
-		t.Errorf("gcloud backup-dr backups restore compute --create-disk: %v\n%s", err, out)
+		t.Errorf("gcloud backup-dr backups restore compute --create-disk --no-async: %v\n%s", err, out)
+	} else if d, err := rdisks.Get(ctx, &computepb.GetRegionDiskRequest{Project: p, Region: region, Disk: gDisk}); err != nil || d.GetStatus() != "READY" {
+		// --no-async waits for the restore (#2494): its disk is made.
+		t.Errorf("gcloud --no-async returned before its restore ended: the disk is %s, %v\n%s", d.GetStatus(), err, out)
 	} else {
 		check("gcloud's restore", gDisk, 50, "us-central1-a", "us-central1-f")
 	}

@@ -664,7 +664,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2491 (2026-12-03): TestBackupDRRestoreHyperdiskPerf2424 down to 43 s and
 # TestBackupDRVMRestoreHyperdiskPerf2491 (133 s) added: served at most 464 s
 # a part (part 1 379 s with its 85 s), sql 474 s (part 1 353 s with its 120 s).
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# sql from 19 parts to 20 (#2494, 2026-12-03, by compat_part_items over
+# compat-durations.tsv): gcloud's restores now wait (--no-async), so
+# TestBackupDRRestoreHyperdiskPerf2424 takes 82 s and
+# TestBackupDRVMRestoreHyperdiskPerf2491 244 s; at 19 sql planned 482 s, at
+# 20 at most 459 s. served keeps 25, at most 471 s.
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:20 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
