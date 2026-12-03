@@ -1741,6 +1741,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			vectorObjects = colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs}
 		}
 		localAISrv.SetVectorSearch(vectorObjects, filepath.Join(cfg.StateDir, "vertexai", "vectorsearch.json"))
+		// Agent Platform's TensorBoard, Feature Store and RAG Engine
+		// (#2402), kept with the instance's state; feature views sync from
+		// BigQuery and RAG imports read Cloud Storage through the pipeline
+		// runner above.
+		localAISrv.SetAgentPlatformState(filepath.Join(cfg.StateDir, "vertexai", "agentplatform.json"))
 		// Its private endpoints (#2364): VPC networks and private services
 		// access ranges are Compute Engine's, automated endpoints the
 		// Network Connectivity API's, and the networks' VMs reach the

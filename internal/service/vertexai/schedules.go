@@ -495,12 +495,17 @@ func (s *Server) startScheduler() {
 	go func() {
 		t := time.NewTicker(tick)
 		defer t.Stop()
+		last := time.Now()
 		for {
 			select {
 			case <-stop:
 				return
 			case <-t.C:
 				s.runDueSchedules()
+				// Feature views' scheduled syncs (featurestore.go, #2402).
+				now := time.Now()
+				s.runDueSyncs(last, now)
+				last = now
 			}
 		}
 	}()

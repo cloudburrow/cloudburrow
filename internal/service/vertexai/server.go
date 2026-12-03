@@ -100,6 +100,12 @@ type Server struct {
 	vsSnap       atomic.Pointer[vsSnapshot]
 	vsRESTOnce   sync.Once
 	vsTranscoder *rest.Transcoder
+	// ap is Tensorboard's, Feature Store's and RAG Engine's resources
+	// (apstore.go, #2402), served over gRPC and apTranscoder. Guarded by
+	// mu.
+	ap           *apStore
+	apRESTOnce   sync.Once
+	apTranscoder *rest.Transcoder
 }
 
 // NewServer returns a server. A nil generator is valid and makes every
@@ -192,6 +198,8 @@ func (s *Server) Handler() http.Handler {
 	// Vector Search's indexes, index endpoints and MatchService
 	// (vectorsearch.go, #2360).
 	s.vectorSearchRoutes(mux)
+	// RAG Engine's file uploads (rag.go, #2402).
+	mux.HandleFunc("/upload/", s.serveRagUpload)
 	// CloudBurrow's clock (clock.go).
 	mux.HandleFunc(ClockAdvancePath, s.serveClock)
 	mux.HandleFunc("POST /v1/projects/{project}/locations/{location}/pipelineJobs:batchDelete", s.serveNotebookREST)
