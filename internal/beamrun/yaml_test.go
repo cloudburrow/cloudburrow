@@ -163,8 +163,13 @@ func TestYAMLJavaJars(t *testing.T) {
 		"transforms:\n  - type: Create\n  - type: MapToFields\n  - type: WriteToText\n": nil,
 		"transforms:\n  - type: ReadFromBigTable\n    config: {table: t}\n  - type: 'WriteToKafka'\n": {
 			"sdks:java:io:google-cloud-platform:expansion-service:shadowJar", "sdks:java:io:expansion-service:shadowJar"},
-		"- {type: \"ReadFromPostgres\", config: {}}": {"sdks:java:extensions:schemaio-expansion-service:shadowJar"},
-		"- type: ReadFromBigTableX":                  nil,
+		// A JDBC transform's managed replacement expands with the GCP
+		// jar (#2408).
+		"- {type: \"ReadFromPostgres\", config: {}}": {
+			"sdks:java:io:google-cloud-platform:expansion-service:shadowJar", "sdks:java:extensions:schemaio-expansion-service:shadowJar"},
+		"transforms:\n  - type: ReadFromMySql\n  - type: WriteToIceberg\n": {"sdks:java:io:google-cloud-platform:expansion-service:shadowJar",
+			"sdks:java:io:expansion-service:shadowJar", "sdks:java:extensions:schemaio-expansion-service:shadowJar"},
+		"- type: ReadFromBigTableX": nil,
 	} {
 		if got := names(YAMLJarsFor(pipeline)); strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Errorf("YAMLJarsFor(%q) = %v; want %v", pipeline, got, want)

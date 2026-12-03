@@ -480,6 +480,25 @@ var yamlJars = []JavaJar{
 			"WindowInto"}},
 }
 
+// yamlManagedJars are the expansion services a transform's managed
+// replacement expands with, beside the jar that serves it: Beam YAML's
+// JDBC transforms of MySQL, PostgreSQL and SQL Server are Managed I/O
+// transforms whose configuration the schemaio expansion service answers
+// and whose managed replacement expands with Beam's Google Cloud Platform
+// I/O expansion service (Beam 2.78.0's external.py,
+// MANAGED_TRANSFORM_URN_TO_JAR_TARGET_MAPPING). Without it
+// MySQL_To_Iceberg_Yaml's launcher dialed Maven Central for that jar
+// (#2408); MySQL_To_BigQuery_Yaml had it for its WriteToBigQuery.
+var yamlManagedJars = map[string]string{
+	"ReadFromMySql": gcpExpansionTarget, "WriteToMySql": gcpExpansionTarget,
+	"ReadFromPostgres": gcpExpansionTarget, "WriteToPostgres": gcpExpansionTarget,
+	"ReadFromSqlServer": gcpExpansionTarget, "WriteToSqlServer": gcpExpansionTarget,
+}
+
+// gcpExpansionTarget is Beam's Google Cloud Platform I/O expansion
+// service's gradle target.
+const gcpExpansionTarget = "sdks:java:io:google-cloud-platform:expansion-service:shadowJar"
+
 // YAMLJavaJars are the pinned expansion services.
 func YAMLJavaJars() []JavaJar { return append([]JavaJar(nil), yamlJars...) }
 
@@ -503,11 +522,15 @@ func YAMLJarsFor(pipeline string) []JavaJar {
 	}
 	var out []JavaJar
 	for _, j := range yamlJars {
+		need := false
 		for _, t := range j.Transforms {
-			if types[t] {
-				out = append(out, j)
-				break
-			}
+			need = need || types[t]
+		}
+		for t := range types {
+			need = need || yamlManagedJars[t] == j.Target
+		}
+		if need {
+			out = append(out, j)
 		}
 	}
 	return out
