@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +19,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
 	"github.com/cloudburrow/cloudburrow/internal/byoc/azureprov"
 	"github.com/cloudburrow/cloudburrow/internal/byoc/azureprov/azurefake"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // Every test runs against azurefake, a local TLS server: nothing here
@@ -119,6 +123,65 @@ func TestSignInFailsWhenTheBrowserCannotOpen(t *testing.T) {
 	if _, _, err := si.Choose(ctx(t), azurefake.Subscription); err == nil {
 		t.Error("Choose before a sign-in succeeded")
 	}
+}
+
+// TestSignInRedirectListensInThePortRange (#2376): MSAL's redirect
+// listener binds localhost:0, a port of the OS's choosing, unless it is
+// given one; inside an instance with a port range it takes a port of the
+// range, and gives it back once the sign-in is over.
+func TestSignInRedirectListensInThePortRange(t *testing.T) {
+	r := freeRange(t)
+	portrange.Configure(r, nil)
+	t.Cleanup(portrange.Reset)
+	f := fake(t)
+	var redirect string
+	si, err := azureprov.New(f.Options()).BeginSignIn(ctx(t), byoc.SignInOptions{OpenBrowser: func(auth string) error {
+		u, err := url.Parse(auth)
+		if err != nil {
+			return err
+		}
+		redirect = u.Query().Get("redirect_uri")
+		return f.OpenBrowser(auth)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := si.Wait(ctx(t)); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	u, err := url.Parse(redirect)
+	if err != nil {
+		t.Fatalf("redirect_uri %q: %v", redirect, err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	if u.Hostname() != "localhost" || !r.Contains(port) {
+		t.Errorf("redirect_uri = %q, want a localhost port of %s", redirect, r)
+	}
+	if use := portrange.Usage(); len(use.InUse) != 0 {
+		t.Errorf("ports still handed out after the sign-in: %v", use.InUse)
+	}
+}
+
+// freeRange is a block of 20 ports between 20000 and 31899 that nothing
+// holds now.
+func freeRange(t *testing.T) portrange.Range {
+	t.Helper()
+	for lo := 20000; lo < 31900; lo += 100 {
+		free := true
+		for p := lo; p < lo+20 && free; p++ {
+			l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p))
+			if err != nil {
+				free = false
+				continue
+			}
+			_ = l.Close()
+		}
+		if free {
+			return portrange.Range{Lo: lo, Hi: lo + 19}
+		}
+	}
+	t.Skip("no free block of 20 ports between 20000 and 31899")
+	return portrange.Range{}
 }
 
 func TestSilentRefreshSavesTheCache(t *testing.T) {

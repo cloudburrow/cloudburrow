@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -13,7 +14,19 @@ import (
 	"github.com/AzureAD/microsoft-authentication-library-for-go/apps/public"
 
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
+
+// signInPort is the port MSAL's redirect listener binds: one of the
+// instance's range (portrange.Pick, the caller's until it Frees it), or 0
+// without a range, MSAL's own choice as before. The listener binds
+// localhost, which Go binds as 127.0.0.1.
+func signInPort() (int, error) {
+	if _, ok := portrange.Current(); !ok {
+		return 0, nil
+	}
+	return portrange.Pick("127.0.0.1")
+}
 
 // The sign-in is MSAL's interactive browser flow, the one azidentity's
 // InteractiveBrowserCredential wraps: MSAL listens on a localhost port,
@@ -165,6 +178,15 @@ func (s *signIn) Wait(ctx context.Context) ([]byoc.Choice, error) {
 	var iopts []public.AcquireInteractiveOption
 	if open != nil {
 		iopts = append(iopts, public.WithOpenURL(open))
+	}
+	// MSAL's redirect listener binds localhost:0, a port of the OS's
+	// choosing outside the instance's port range, unless it is given one
+	// (#2376): with a range, a port of it, for the sign-in's length.
+	if port, err := signInPort(); err != nil {
+		return nil, fmt.Errorf("azure sign-in: %w", err)
+	} else if port != 0 {
+		defer portrange.Free(port)
+		iopts = append(iopts, public.WithRedirectURI("http://localhost:"+strconv.Itoa(port)))
 	}
 	res, err := client.AcquireTokenInteractive(ctx, []string{o.scope()}, iopts...)
 	if err != nil {
