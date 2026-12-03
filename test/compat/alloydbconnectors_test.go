@@ -33,9 +33,13 @@ const (
 //   - the Python connector (google-cloud-alloydb-connector 1.15.0, pg8000)
 //     and the Java connector (alloydb-jdbc-connector 1.4.1, PostgreSQL
 //     JDBC), through the admin API over TLS, and the connectors' listener
-//     at port 5433 of the address GetConnectionInfo reports;
-//   - the AlloyDB Auth Proxy (v1.18.0, its SHA-256 checked), through the
-//     plaintext admin API, with pg8000 at its local port.
+//     at port 5433 of the public IP GetConnectionInfo reports;
+//   - the AlloyDB Auth Proxy (v1.18.0, its SHA-256 checked, --public-ip),
+//     through the plaintext admin API, with pg8000 at its local port.
+//
+// Each asks for the public IP, as an application outside the cluster's
+// VPC network must on Google (#2462): the network has private services
+// access, so the primary's ip_address is a private IP of its range.
 //
 // They run in a container on an internal Docker network, with no route
 // out, as TestServedClientsSendNothingOffTheMachine's clients do: the sink
@@ -66,10 +70,17 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ip := net.ParseIP(info.GetIpAddress())
+	// The clients outside the VPC network dial the primary's public IP
+	// (#2462), which alloyDBCluster enables: on a network with private
+	// services access (alloyDBPeered), its ip_address is a private IP of
+	// that range, reached only from the network, as on Google.
+	if psa := alloyDBPeered(t, h, h.Project()); psa != nil && !psa.Contains(net.ParseIP(info.GetIpAddress())) {
+		t.Errorf("the primary's ip_address %q is not in the private services access range %s", info.GetIpAddress(), psa)
+	}
+	ip := net.ParseIP(info.GetPublicIpAddress())
 	if ip == nil || ip.To4() == nil || !ip.IsLoopback() {
-		t.Fatalf("the primary's address is %q: the container reaches only IPv4 loopback addresses "+
-			"(start the instance without CLOUDBURROW_ALLOYDB_INSTANCE_ADDRESSES=::1)", info.GetIpAddress())
+		t.Fatalf("the primary's public IP is %q: the container reaches only IPv4 loopback addresses "+
+			"(start the instance without CLOUDBURROW_ALLOYDB_INSTANCE_ADDRESSES=::1)", info.GetPublicIpAddress())
 	}
 	connector := net.JoinHostPort(ip.String(), "5433")
 	if l := os.Getenv(EnvAlloyDBConnector); l != "" {

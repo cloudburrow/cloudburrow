@@ -54,7 +54,7 @@ func TestAlloyDBVectorSearchThroughThePage2317(t *testing.T) {
 	p := open(t)
 	p.navigate("/alloydb/clusters/create?project=" + project)
 	p.waitFor(`document.getElementById("f-clusterId") !== null`)
-	p.submitForm(map[string]string{"clusterId": "vec-cl", "password": "vec-pw-2317", "version": "POSTGRES_17", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "vec-cl", "password": "vec-pw-2317", "version": "POSTGRES_17", "instanceId": "primary"})
 	p.waitFor(listedRow("/alloydb/clusters", "vec-cl"))
 	t.Cleanup(func() {
 		b, _ := json.Marshal(map[string]any{"Path": []string{cluster}, "Action": "delete", "Values": map[string]string{}})

@@ -52,7 +52,7 @@ func TestAlloyDBThroughThePage(t *testing.T) {
 	if version.Value != "POSTGRES_18" || !strings.Contains(version.Label, "PostgreSQL 18 (default)") {
 		t.Errorf("the Database version's default: %+v, want PostgreSQL 18 (default)", version)
 	}
-	p.submitForm(map[string]string{"clusterId": "browser-cl", "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "browser-cl", "password": "burrow-pw", "instanceId": "primary"})
 	cluster := "projects/" + project + "/locations/us-central1/clusters/browser-cl"
 	p.waitFor(listedRow("/alloydb/clusters", "browser-cl"))
 	if got := detail("alloydb", cluster); !strings.Contains(got, "PostgreSQL 18") || !strings.Contains(got, "us-central1") {
@@ -187,7 +187,7 @@ func TestAlloyDBReplicationAndTransfersThroughThePage(t *testing.T) {
 
 	p := open(t)
 	p.navigate("/alloydb/clusters/create?project=" + project)
-	p.submitForm(map[string]string{"clusterId": "xfer-cl", "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "xfer-cl", "password": "burrow-pw", "instanceId": "primary"})
 	cluster := "projects/" + project + "/locations/us-central1/clusters/xfer-cl"
 	secondary := "projects/" + project + "/locations/us-east1/clusters/xfer-sec"
 	p.waitFor(listedRow("/alloydb/clusters", "xfer-cl"))

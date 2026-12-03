@@ -9128,14 +9128,24 @@ function buildCreateForm(spec) {
     let openPanel;
     const button = el("button", { type: "button", class: "secondary", id: `panel-${slug}`, text: name,
       onclick: () => openPanel() });
-    const row = el("div", { class: "form-row field-panel-row" }, button, holder);
+    // A panel that must be saved before the form submits (PanelRequired,
+    // #2461): AlloyDB's Create cluster needs Set up connection on a network
+    // without private services access. Its note stands beside the button
+    // until the dialog is saved, then PanelSavedNote does.
+    const required = members.map((m) => m.field.panelRequired).find(Boolean) || "";
+    const savedText = members.map((m) => m.field.panelSavedNote).find(Boolean) || "";
+    const saveText = members.map((m) => m.field.panelSave).find(Boolean) || "Save";
+    let panelSaved = false;
+    const note = required ? el("p", { class: "form-help field-panel-note", id: `panel-${slug}-note`, text: required }) : null;
+    if (note) button.setAttribute("aria-describedby", note.id);
+    const row = el("div", { class: "form-row field-panel-row" }, ...(note ? [note] : []), button, holder);
     const refresh = () => { row.hidden = !members.some(visible); };
     openPanel = (focusOn) => {
       const before = members.map((m) => (m.isCheck ? m.control.checked : m.control.value));
       let saved = false;
       const { dialog, close } = openModal({ labelledBy: titleId });
       const cancel = el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => close() });
-      const save = el("button", { type: "submit", class: "primary", text: "Save" });
+      const save = el("button", { type: "submit", class: "primary", text: saveText });
       holder.hidden = false;
       dialog.append(el("form", { class: "modal-body field-panel-dialog", novalidate: true,
         onsubmit: (ev) => {
@@ -9143,6 +9153,11 @@ function buildCreateForm(spec) {
           const bad = members.filter((m) => !check(m));
           if (bad.length) { bad[0].control.focus(); return; }
           saved = true;
+          if (note) {
+            panelSaved = true;
+            note.textContent = savedText || required;
+            note.classList.add("is-saved");
+          }
           close();
         } },
         el("h2", { id: titleId, text: name }), holder, el("div", { class: "modal-actions" }, cancel, save)));
@@ -9171,6 +9186,23 @@ function buildCreateForm(spec) {
       }
     }
     members[0].slot = row;
+    if (required) {
+      // Validated with the form: unsaved while drawn, the dialog opens.
+      members[0].panelUnsaved = () => !row.hidden && !panelSaved;
+      // A change of what showed the button asks again.
+      for (const m of members) {
+        for (const n of Object.keys(m.field.visibleWhen || {})) {
+          const other = byName.get(n);
+          if (other && !members.includes(other)) {
+            other.control.addEventListener("change", () => {
+              panelSaved = false;
+              note.textContent = required;
+              note.classList.remove("is-saved");
+            });
+          }
+        }
+      }
+    }
     refresh();
   }
 
@@ -9238,6 +9270,8 @@ function buildCreateForm(spec) {
       for (const entry of entries) {
         if (!check(entry) && !first) first = entry;
       }
+      // A required dialog not yet saved (Field.PanelRequired, #2461).
+      if (!first) first = entries.find((e) => e.panelUnsaved && e.panelUnsaved()) || null;
       if (first) {
         // A field on a tab that is not showing: show its tab first (#1852).
         const panel = first.node.closest && first.node.closest(".form-tab-panel");

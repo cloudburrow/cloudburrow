@@ -29,6 +29,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
@@ -207,6 +208,15 @@ func buildConsole(d consoleDeps) *console.Server {
 	// many people are looking.
 	srv.SetSeries(series)
 	return srv
+}
+
+// computeAPIIf is Compute Engine's API when served is true and it runs,
+// else nil (#2461).
+func computeAPIIf(served bool, c *computeService) func() *compute.Server {
+	if !served || c == nil {
+		return nil
+	}
+	return c.API
 }
 
 // consoleProviders is the console's registry: every screen this instance
@@ -458,7 +468,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			iamPrincipal: metadata.ServiceAccountEmail(d.cfg.DefaultProject()),
 			metrics:      monitoringAdmin{api: monitoringServerOf(d.monitoring)},
 			logs:         d.logging,
-			migrate:      enabled[config.ServiceDataMigration] && d.dataMigration != nil}, alloyDBBackupsProvider{svc: d.alloyDB})
+			migrate:      enabled[config.ServiceDataMigration] && d.dataMigration != nil,
+			compute:      computeAPIIf(enabled[config.ServiceCompute], d.compute)}, alloyDBBackupsProvider{svc: d.alloyDB})
 	}
 	// Database Migration Service (#2252), in process: Migration jobs,
 	// Conversion workspaces, Connection profiles and Private connectivity
