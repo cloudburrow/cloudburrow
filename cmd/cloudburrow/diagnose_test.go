@@ -10,13 +10,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/doctor"
 )
 
 // A stopped instance still gives a bundle: configuration and doctor output,
 // with every cluster step recorded as skipped and why.
 func TestDiagnoseStoppedInstance(t *testing.T) {
 	cfg := formatsConfig(t, "storage,pubsub")
-	b := collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg))
+	b := collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), false)
 	if b.m.ClusterUp || b.m.Running {
 		t.Fatalf("a stopped instance reported cluster_up=%v running=%v", b.m.ClusterUp, b.m.Running)
 	}
@@ -108,5 +110,30 @@ func TestDiagnoseSerialArgs(t *testing.T) {
 	args, file = diagnoseSerialArgs("cloudburrow", "vm-1", true)
 	if got := strings.Join(args, " "); got != "logs vm-1 -n cloudburrow -c vm --tail 2000 --previous" || file != "kubernetes/serial/vm-1.previous.txt" {
 		t.Errorf("previous: %s %s", got, file)
+	}
+}
+
+// -offline leaves the reachability probes out: each endpoint's row reads
+// "unknown: not probed", and no probe ran (#2389).
+func TestDiagnoseOfflineProbesNothing(t *testing.T) {
+	cfg := formatsConfig(t, "storage,pubsub")
+	probed := 0
+	real := diagnoseDoctorEnv
+	diagnoseDoctorEnv = func() doctor.Env {
+		e := real()
+		e.Reach = func(context.Context, string) error { probed++; return nil }
+		return e
+	}
+	t.Cleanup(func() { diagnoseDoctorEnv = real })
+	b := collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), true)
+	if probed != 0 {
+		t.Errorf("-offline probed %d endpoints", probed)
+	}
+	if doc := string(b.files["doctor.txt"]); !strings.Contains(doc, "not probed") {
+		t.Errorf("doctor.txt does not say the endpoints were not probed:\n%s", doc)
+	}
+	collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), false)
+	if probed == 0 {
+		t.Error("without -offline no endpoint was probed")
 	}
 }

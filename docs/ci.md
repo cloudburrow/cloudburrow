@@ -614,14 +614,20 @@ Since a node pulls nothing from outside the machine, the job runs `cloudburrow p
 and the workload images the tests run in a pod (`busybox:1.36`) are pulled the same way
 (`tools/sampleimage -pull-in-throwaway`) on a cache miss, now also in the parts whose instance
 serves Kubernetes Engine, and the watch imports the workload images into each Kubernetes
-Engine node as it starts. That costs each
-part the throwaway cluster's start and the export and import, on top of the pulls the node made
-before; the prefetched images are not kept in the Actions cache (the budget below has no room
-for them).
+Engine node as it starts. The instance's images are prefetched once a run for every part of a
+shard by the `instance-images` job (one matrix entry a shard but `remotehosts`), which uploads
+the cache as `instance-images-<shard>`; a part restores it into `$RUNNER_TEMP/cb/cache`, and its
+own `prefetch` then finds every image there and starts no cluster. Each part prefetching for
+itself took about three minutes of its twelve (PR #2456's run 47148810910: emulators 12/13's
+suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
+part whose artifact is missing prefetches what is missing itself. The prefetched images are not
+kept in the Actions cache (the budget below has no room for them).
 
-The images a node pulls only when a test creates an instance of another version (Cloud SQL's,
-Memorystore's and Managed Kafka's, `components.OnDemandNodeImages`) are pulled once a run by the
-`node-images` job (a group a matrix entry: `postgres`, `mysql`, `memorystore`, `managedkafka`;
+The images a node pulls only when a test creates an instance of another version or a Model
+Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Garden engines',
+`components.OnDemandNodeImages`) are pulled once a run by the
+`node-images` job (a group a matrix entry: `postgres`, `mysql`, `memorystore`, `managedkafka`,
+`modelgarden`;
 nightly-sql-ephemeral.yml's has the first two), through `.github/actions/node-images`, and kept
 as the run's `node-images-<group>` artifact for a day. A part's watch downloads a group's
 artifact only when one of its nodes asks for one of its images (`KINDBLOCK_FETCH_NODE_IMAGES`,
@@ -631,7 +637,9 @@ check, naming it. `check` also names any image a node asked for that no cache he
 (`UNPREFETCHED`).
 
 Inside `gocage` (#2389), a test's `docker build` goes through the cage's relay to the docker
-outside it, which fetches the base images (test/compat/README.md, "Image builds").
+outside it, which fetches the base images (test/compat/README.md, "Image builds"). The media files
+the tests read from outside the repository (`test/compat/testdata/media.tsv`) are fetched by the
+compat parts before the cage ("Fetch the tests' pinned media") into `CLOUDBURROW_TEST_MEDIA`.
 
 ### The upgrade test
 

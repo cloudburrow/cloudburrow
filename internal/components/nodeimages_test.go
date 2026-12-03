@@ -24,14 +24,30 @@ var neverPulledInTests = map[string]string{
 	"AlloyDBOmni15Image":      "Google's AlloyDB Omni terms",
 	"AlloyDBOmni16Image":      "Google's AlloyDB Omni terms",
 	"AlloyDBOmni17Image":      "Google's AlloyDB Omni terms",
+	// internal/modelgarden's engines no CI part deploys: vLLM is
+	// TestModelGardenDeploysHuggingFaceModels', which is opt-in; the
+	// CUDA builds need a GPU node, the arm64 one an arm64 node.
+	"modelgarden.VLLMImage":         "deployed only by an opt-in test",
+	"modelgarden.VLLMCUDAImage":     "a GPU node's",
+	"modelgarden.LlamaCppCUDAImage": "a GPU node's",
+	"modelgarden.TEIArm64Image":     "an arm64 node's",
 }
 
-// pinnedConsts are this package's string constants pinned by digest, read
-// from its source: every image a node of an instance's cluster can be
-// asked to pull.
+// pinnedConsts are the string constants pinned by digest in this package's
+// source and internal/modelgarden's (prefixed "modelgarden."): every image
+// a node of an instance's cluster can be asked to pull.
 func pinnedConsts(t *testing.T) map[string]string {
 	t.Helper()
-	files, err := filepath.Glob("*.go")
+	out := pinnedConstsIn(t, ".", "")
+	for k, v := range pinnedConstsIn(t, "../modelgarden", "modelgarden.") {
+		out[k] = v
+	}
+	return out
+}
+
+func pinnedConstsIn(t *testing.T, dir, prefix string) map[string]string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +77,7 @@ func pinnedConsts(t *testing.T) map[string]string {
 				}
 				s, err := strconv.Unquote(lit.Value)
 				if err == nil && strings.Contains(s, "@sha256:") {
-					out[vs.Names[i].Name] = s
+					out[prefix+vs.Names[i].Name] = s
 				}
 			}
 			return true

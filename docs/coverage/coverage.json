@@ -8142,7 +8142,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/embed16k_test.go:30 TestEmbedContentEmbeds16KVideoThroughThePredictionClient",
-          "test/compat/embedaudio_test.go:71 TestEmbedContentEmbedsAudioThroughThePredictionClient",
+          "test/compat/embedaudio_test.go:74 TestEmbedContentEmbedsAudioThroughThePredictionClient",
           "test/compat/embedaudiotrack_test.go:37 TestEmbedContentEmbedsAVideosAudioTrackThroughThePredictionClient",
           "test/compat/embedavif_test.go:43 TestEmbedContentEmbedsAVIFThroughThePredictionClient",
           "test/compat/embedcontent_test.go:34 TestEmbedContentThroughThePredictionClient",
@@ -8157,7 +8157,7 @@
           "test/compat/embedrest_test.go:318 TestEmbedContentEmbedsSurroundAACAndG711TracksAnd3BitADPCMThroughThePredictionClient",
           "test/compat/embedrest_test.go:405 TestEmbedContentEmbeds2And5BitADPCMAndMP3WAVsThroughThePredictionClient",
           "test/compat/embedrest_test.go:45 TestEmbedContentEmbedsMultichannelWAVAndGrayVideoThroughThePredictionClient",
-          "test/compat/embedvideo_test.go:105 TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient",
+          "test/compat/embedvideo_test.go:108 TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient",
           "test/compat/embedvp9av1_test.go:35 TestEmbedContentEmbedsVP9AndAV1ThroughThePredictionClient",
           "test/compat/embedwavcodecs_test.go:118 TestEmbedContentEmbedsG726WAVThroughThePredictionClient",
           "test/compat/embedwavcodecs_test.go:152 TestEmbedContentEmbedsArithmeticAnd12BitJPEGThroughThePredictionClient",

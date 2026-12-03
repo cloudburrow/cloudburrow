@@ -6,8 +6,10 @@ package marketplacetest
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -112,3 +114,28 @@ func DockerHub(t testing.TB) (*marketplace.DockerHub, *Recorded) {
 	t.Cleanup(srv.Close)
 	return &marketplace.DockerHub{HubURL: srv.URL, AuthURL: srv.URL, RegistryURL: srv.URL, Client: srv.Client(), Arch: "arm64"}, rec
 }
+
+// logoPNG is a 1x1 transparent PNG, every fixture logo's body.
+var logoPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89" +
+	"\x00\x00\x00\rIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82")
+
+// Logos is a transport for console.Marketplace.Logos that answers every
+// logo from marketplace.LogoHosts with a 1x1 PNG, and refuses any other
+// host, so a test's console reads no logo from the CDN.
+func Logos() http.RoundTripper { return logoTransport{} }
+
+type logoTransport struct{}
+
+func (logoTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !marketplace.LogoHosts[r.URL.Hostname()] {
+		return nil, &url.Error{Op: r.Method, URL: r.URL.String(), Err: errNotALogoHost}
+	}
+	rec := httptest.NewRecorder()
+	rec.Header().Set("Content-Type", "image/png")
+	_, _ = rec.Write(logoPNG)
+	resp := rec.Result()
+	resp.Request = r
+	return resp, nil
+}
+
+var errNotALogoHost = errors.New("marketplacetest: not a Marketplace logo host")

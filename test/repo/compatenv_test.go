@@ -23,6 +23,9 @@ import (
 // has a value for them: each is a test-mode switch or a fixture a job makes
 // for itself. Each must still be listed in test/compat/README.md.
 var compatEnvExceptions = map[string]string{
+	// The pinned media files CI fetches before the egress cage (#2389,
+	// test/compat/testdata/media.tsv); no instance reports them.
+	"CLOUDBURROW_TEST_MEDIA": "CI's directory of the tests' pinned media; unset, the tests fetch them",
 	// The image Vertex AI Pipelines' tasks run (#2173), which must already
 	// be on the host's Docker; no instance reports what the host holds.
 	"CLOUDBURROW_TEST_PIPELINE_IMAGE": "opt-in: an image on the host's Docker for pipeline tasks (default python:3-alpine)",

@@ -438,6 +438,25 @@ and send nothing (`gcecheck.go`). `GCE_METADATA_HOST` still turns the check on, 
 `TestTheHarnessNeverProbesTheMetadataServer2389` checks both. The escape probe below puts the
 library's own probes back for its window.
 
+PR #2456's first run under the cage found four more, each from the tests and none from the
+product's workloads:
+
+- `browser.test` links the same Google clients and made the same probe (`EGRESS tcp
+  169.254.169.254:80`, the emulators parts). `test/browser/gcecheck_test.go` stubs both probes
+  in an `init`, as `gcecheck.go` does here.
+- The Marketplace browser tests' in-process console fetched the Docker Hub fixture's logos from
+  Docker Hub's CDN (`djeqr6to3dedg.cloudfront.net`). `console.Marketplace.Logos` is the transport
+  it reads logos through, and the tests give it `marketplacetest.Logos()`, which serves a PNG.
+- `cloudburrow diagnose`, which `TestDiagnoseBundleHoldsNoCredentials` and the KMS test run,
+  probes Docker Hub, `gcr.io`, `ghcr.io` and GitHub for `doctor`'s reachability rows. Both run it
+  with `-offline`, which leaves the probes out ("unknown: not probed").
+- The embedding tests fetched their pinned clips (`jfk.wav`, `sea-turtle.mp4`) from Hugging Face.
+  `testdata/media.tsv` lists every such file with its SHA-256; CI fetches them before the cage
+  into `CLOUDBURROW_TEST_MEDIA` ("Fetch the tests' pinned media"), and the tests read them from
+  there (`prefetchedMedia`), failing rather than fetching when one is missing. Without the
+  variable (a developer's run) they fetch as before. `TestPinnedMediaIsListed` (`test/repo`)
+  holds the tests' pinned media URLs to the list.
+
 `TestGoClientsBlockedAtTheNetworkLayer2389` (`gocage2389_test.go`) is the escape probe. It runs
 only when `CLOUDBURROW_TEST_GOCAGE_PROBE=1`, which ci.yml sets in the storage shard alone, never
 on a developer's host. It refuses to run outside the cage, and first checks that its own
@@ -558,9 +577,11 @@ the product leaves its workloads' egress as it was.
   (`images.Loader`). Nothing runs `ctr images import` by hand.
 - **Images a test asks for.** Some images a node pulls only when a test creates an instance of
   another version: Cloud SQL's other database versions, the connection pooler and XtraBackup,
-  Memorystore's other Redis and Valkey versions, Managed Kafka's brokers
-  (`components.OnDemandNodeImages`, which `TestEveryPinnedNodeImageIsPrefetchedOrOnDemand` holds
-  to every image constant). CI's `node-images` jobs pull each group once a run, outside the block
+  Memorystore's other Redis and Valkey versions, Managed Kafka's brokers, and the Model Garden
+  engines a deployment runs (Text Embeddings Inference, llama.cpp's server, the Python image of
+  the PyTorch and TimesFM runtimes) (`components.OnDemandNodeImages`, which
+  `TestEveryPinnedNodeImageIsPrefetchedOrOnDemand` holds to every image constant of
+  `internal/components` and `internal/modelgarden`). CI's `node-images` jobs pull each group once a run, outside the block
   (`tools/sampleimage -store-only -on-demand`), as the `node-images-<group>` artifact. The watch
   follows each node's containerd log. When a node asks for an image a cache holds, the watch
   imports it into that node, downloading the group's artifact the first time

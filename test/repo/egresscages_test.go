@@ -204,3 +204,107 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 		}
 	}
 }
+
+// TestPinnedMediaIsListed (#2389): a media file a compat or browser test
+// reads from Hugging Face's datasets is fetched by CI before the tests'
+// cage, from test/compat/testdata/media.tsv, and the test reads it from
+// $CLOUDBURROW_TEST_MEDIA (prefetchedMedia) rather than fetch it inside the
+// cage. Every such URL in the tests is in the list with the SHA-256 the
+// test pins, and its file asks prefetchedMedia first.
+func TestPinnedMediaIsListed(t *testing.T) {
+	root := filepath.Join("..", "..")
+	b, err := os.ReadFile(filepath.Join(root, "test", "compat", "testdata", "media.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]string{} // URL -> SHA-256
+	for _, l := range strings.Split(string(b), "\n") {
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		f := strings.Split(l, "\t")
+		if len(f) != 3 || !strings.HasSuffix(f[1], "/"+f[0]) || len(f[2]) != 64 {
+			t.Errorf("media.tsv: a line is not name<TAB>URL<TAB>SHA-256: %q", l)
+			continue
+		}
+		listed[f[1]] = f[2]
+	}
+	media := regexp.MustCompile(`"(https://huggingface\.co/datasets/[^"]+/resolve/[0-9a-f]{40}/[^"]+)"`)
+	sha := regexp.MustCompile(`"([0-9a-f]{64})"`)
+	found := 0
+	for _, dir := range []string{"compat", "browser"} {
+		files, _ := filepath.Glob(filepath.Join(root, "test", dir, "*.go"))
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := string(b)
+			for _, m := range media.FindAllStringSubmatchIndex(src, -1) {
+				found++
+				u := src[m[2]:m[3]]
+				want, ok := listed[u]
+				if !ok {
+					t.Errorf("%s names %s, which test/compat/testdata/media.tsv does not list: CI would not fetch it before the cage", f, u)
+					continue
+				}
+				if s := sha.FindStringSubmatch(src[m[1]:min(len(src), m[1]+300)]); s == nil || s[1] != want {
+					t.Errorf("%s pins %s at a SHA-256 other than media.tsv's %s", f, u, want)
+				}
+				if !strings.Contains(src, "prefetchedMedia(t, ") {
+					t.Errorf("%s fetches %s without asking prefetchedMedia first", f, u)
+				}
+			}
+		}
+	}
+	if found == 0 {
+		t.Error("no test names a pinned Hugging Face media URL: the check reads nothing")
+	}
+	ci := readWorkflow(t, "ci.yml")
+	if !strings.Contains(ci, "done < test/compat/testdata/media.tsv") || !strings.Contains(ci, `echo "CLOUDBURROW_TEST_MEDIA=$d" >> "$GITHUB_ENV"`) {
+		t.Error("ci.yml's compat job no longer fetches media.tsv's files into CLOUDBURROW_TEST_MEDIA before the tests")
+	}
+}
+
+// TestInstanceImagesCoverEveryShard (#2390): every shard whose parts start
+// an instance behind kindblock's block (all but remotehosts) has its
+// instance's images prefetched once a run by the instance-images job, and
+// the compat parts restore them into the state directory's cache before
+// the block and the suite's own prefetch.
+func TestInstanceImagesCoverEveryShard(t *testing.T) {
+	var want []string
+	for _, s := range strings.Fields(compatShard(t, "")["COMPAT_SHARDS"]) {
+		if s != "remotehosts" {
+			want = append(want, s)
+		}
+	}
+	sort.Strings(want)
+	var wf struct {
+		Jobs map[string]struct {
+			Strategy struct {
+				Matrix any `yaml:"matrix"`
+			} `yaml:"strategy"`
+		} `yaml:"jobs"`
+	}
+	ci := readWorkflow(t, "ci.yml")
+	if err := yaml.Unmarshal([]byte(ci), &wf); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := wf.Jobs["instance-images"].Strategy.Matrix.(map[string]any)
+	var got []string
+	if l, ok := m["shard"].([]any); ok {
+		for _, s := range l {
+			got = append(got, s.(string))
+		}
+	}
+	sort.Strings(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("ci.yml's instance-images matrix is %v, want every shard but remotehosts: %v", got, want)
+	}
+	restore := strings.Index(ci, "- name: Restore the shard's instance images")
+	block := strings.Index(ci, "- name: Block the instance's kind nodes' egress")
+	if restore < 0 || block < 0 || restore > block || !strings.Contains(ci[restore:block], "name: instance-images-${{ matrix.shard }}") ||
+		!strings.Contains(ci[restore:block], "path: ${{ runner.temp }}/cb/cache") {
+		t.Error("the compat parts do not restore instance-images-<shard> into $RUNNER_TEMP/cb/cache before the block")
+	}
+}

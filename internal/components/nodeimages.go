@@ -3,6 +3,8 @@ package components
 import (
 	"sort"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 )
 
 // OnDemandNodeImages are the images an instance's cluster nodes pull only
@@ -12,7 +14,13 @@ import (
 // and the physical sync's XtraBackup jobs (mysql); Memorystore's other
 // Redis and Valkey versions, VALKEY_9_1, Google's default engine_version,
 // among them (memorystore); and Managed Service for Apache Kafka's
-// brokers, which run per cluster (managedkafka). `cloudburrow prefetch`
+// brokers, which run per cluster (managedkafka); and the Model Garden
+// engines a deployment on the instance's cluster runs on an amd64 node
+// (modelgarden): Text Embeddings Inference, llama.cpp's server, and the
+// Python image the PyTorch, TimesFM and TabFM runtimes start from (PR
+// #2456's localai, bqforecast and mgtimesfm1 parts). vLLM's images and the
+// CUDA and arm64 builds are not here: no CI part deploys them
+// (TestModelGardenDeploysHuggingFaceModels is opt-in). `cloudburrow prefetch`
 // stores what an instance runs as it starts (its backends), not these. A
 // harness that blocks its nodes' egress (test/tools/kindblock, #2390)
 // caches them beforehand (tools/sampleimage -store-only -on-demand) and
@@ -44,6 +52,7 @@ func OnDemandNodeImages() map[string][]string {
 			MemorystoreValkey72Image: true, MemorystoreValkey90Image: true, MemorystoreValkey91Image: true,
 		}),
 		"managedkafka": {ManagedKafkaImage},
+		"modelgarden":  sorted(map[string]bool{modelgarden.TEIImage: true, modelgarden.LlamaCppImage: true, modelgarden.PythonImage: true}),
 	}
 }
 

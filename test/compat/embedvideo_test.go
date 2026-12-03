@@ -35,6 +35,9 @@ const (
 
 func fetchSeaTurtle(t *testing.T, ctx context.Context) []byte {
 	t.Helper()
+	if b, ok := prefetchedMedia(t, "sea-turtle.mp4", seaTurtleSHA256); ok {
+		return b
+	}
 	// Hugging Face's transient 502s (main run 45102950103, which skipped
 	// this test and so ran it in no shard) are tried again, for up to
 	// about four minutes.

@@ -1,0 +1,8 @@
+# The media files compat and browser tests read from outside the
+# repository, pinned by revision and SHA-256: name, URL, SHA-256. CI fetches
+# them before the tests' cage (test/tools/gocage, #2389) into
+# $CLOUDBURROW_TEST_MEDIA (ci.yml, "Fetch the tests' pinned media"), and a
+# test then reads them from there and fetches nothing. TestPinnedMediaIsListed
+# (test/repo) holds every pinned media URL the tests name to this list.
+jfk.wav	https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/542437c29cc5273cfd29e25c77696f2b349badd7/jfk.wav	aa81c2552465568567e670f3823117e633900d16bd6202346a72f3c8464c74c8
+sea-turtle.mp4	https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/542437c29cc5273cfd29e25c77696f2b349badd7/sea-turtle.mp4	7ff15892d7fe47454892f96af058909a8fd44dad98e89ad8c0a6993b3fde86fd
