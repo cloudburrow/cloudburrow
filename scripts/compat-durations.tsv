@@ -2903,3 +2903,6 @@ vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	2
 served	c	TestZonalCloudDNS2350	5
 served	c	TestServiceNetworkingProducers2489	2
 served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
+vpcvms	c	TestServiceNetworkingProducerDNSZoneFromVM2502	90
+sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	30
+run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	30

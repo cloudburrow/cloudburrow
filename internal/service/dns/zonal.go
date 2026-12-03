@@ -87,7 +87,7 @@ func (s *Server) Zonal(loc string) (*Server, error) {
 	opts.Changed = s.changed
 	// Other services' records and Service Directory zones are the global
 	// service's alone.
-	opts.Automated, opts.ServiceDirectory = nil, nil
+	opts.Automated, opts.ServiceDirectory, opts.ServiceNetworking = nil, nil, nil
 	z, err := New(opts)
 	if err != nil {
 		return nil, err

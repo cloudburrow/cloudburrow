@@ -88,6 +88,10 @@ type Options struct {
 	// Private Service Connect endpoints. Called without the Server's lock;
 	// nil has none.
 	Automated func() []AutoRecord
+	// ServiceNetworking are the zones Service Networking keeps
+	// (servicenetworking.go, #2487 and #2502): peered DNS domains and
+	// producers' DNS zones. Called without the Server's lock; nil has none.
+	ServiceNetworking func() []ServiceNetworkingZone
 	// ServiceDirectory is the instance's Service Directory, which a
 	// Service Directory zone answers from (#2357); nil refuses such zones
 	// 501.
