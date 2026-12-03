@@ -1299,6 +1299,11 @@ func (p spannerProvider) Detail(ctx context.Context, project string, path []stri
 			return p.spannerConfigDetail(ctx, project, path[0], path[2])
 		}
 		return p.spannerTableDetail(ctx, project, path[0], path[1], path[2])
+	case 4, 5:
+		// Query insights' Query Details page and a sampled plan (#2388)
+		if path[2] == spannerInsightsPath {
+			return p.spannerQueryDetails(ctx, project, path[0], path[1], path)
+		}
 	}
 	return console.DeeperThan(3, path), nil
 }
@@ -1543,8 +1548,8 @@ func (p spannerProvider) databaseDetail(ctx context.Context, project, instanceID
 				Actions: []console.Action{spannerCreateDatabaseBackupAction()}},
 			dbSections[0],
 			spannerNotLocal("import-export", "Import/Export", "Spanner's imports and exports are Dataflow jobs that read and write Avro or CSV files in Cloud Storage, and CloudBurrow runs no Dataflow."),
-			spannerNotLocal("query-insights", "Query insights", "query insights read SPANNER_SYS query statistics, which the Spanner emulator does not keep."),
-			spannerNotLocal("lock-insights", "Lock insights", "lock insights read SPANNER_SYS lock statistics, which the Spanner emulator does not keep: it runs one transaction at a time."),
+			p.spannerQueryInsights(ctx, instanceID, dbID, dbName),
+			spannerLockInsights(),
 			spannerNotLocal("key-visualizer", "Key Visualizer", "Key Visualizer draws Spanner's key-access heatmaps, which the emulator does not record."),
 			ddl,
 			{

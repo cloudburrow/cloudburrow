@@ -24,15 +24,16 @@ func TestEmulatorQueryMode(t *testing.T) {
 func TestClaimsRESTQuery(t *testing.T) {
 	const path = "/v1/projects/p/instances/i/databases/d/sessions/s1:executeSql"
 	for body, want := range map[string]bool{
-		`{"sql": "SELECT 1"}`:                            false,
-		`{"sql": "SELECT 1", "queryMode": "NORMAL"}`:     false,
+		// every query, measured for the statistics tables (#2388)
+		`{"sql": "SELECT 1"}`:                            true,
+		`{"sql": "SELECT 1", "queryMode": "NORMAL"}`:     true,
 		`{"sql": "SELECT 1", "queryMode": "PLAN"}`:       true,
 		`{"sql": "SELECT 1", "queryMode": "PROFILE"}`:    true,
 		`{"sql": "SELECT 1", "queryMode": "WITH_STATS"}`: true,
 		`{"sql": "SELECT 1", "queryMode": 1}`:            true,
 		// an optimizer version the front checks (optimizer.go)
 		`{"sql": "SELECT 1", "queryOptions": {"optimizerVersion": "10"}}`:         true,
-		`{"sql": "SELECT 1", "queryOptions": {"optimizerStatisticsPackage": ""}}`: false,
+		`{"sql": "SELECT 1", "queryOptions": {"optimizerStatisticsPackage": ""}}`: true,
 	} {
 		r := httptest.NewRequest("POST", path, strings.NewReader(body))
 		if got := claimsRESTQuery(r); got != want {

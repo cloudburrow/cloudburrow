@@ -5031,6 +5031,10 @@ async function renderDetail(view, route, resourcePath) {
       case "graph":
         // A Dataflow job's graph (#2215).
         return setChildren(panel, note, pipelineGraph(section.jobGraph || {}, section.label));
+      case "spannerplan":
+        // Query insights' sampled plan (#2388), in Spanner Studio's
+        // query plan visualizer.
+        return setChildren(panel, note, spannerExplanation(section.spannerPlan || {}));
       case "result": {
         // An action's answer on a page of its own (#2084): Document AI's
         // analysis page, drawn as its result dialog draws it.

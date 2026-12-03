@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"time"
 
 	"cloud.google.com/go/spanner/apiv1/spannerpb"
 	"google.golang.org/protobuf/proto"
@@ -91,35 +92,55 @@ func (d cacheData) ExecuteBatchDml(ctx context.Context, req *spannerpb.ExecuteBa
 	if out != nil {
 		req = out
 	}
-	return d.s.data.ExecuteBatchDml(ctx, req)
+	// measured for the statistics tables (sysstatsdata2388.go)
+	return d.executeBatchDml(ctx, req, func(r *spannerpb.ExecuteBatchDmlRequest) (*spannerpb.ExecuteBatchDmlResponse, error) {
+		return d.s.data.ExecuteBatchDml(ctx, r)
+	})
 }
 
 func (d cacheData) Read(ctx context.Context, req *spannerpb.ReadRequest) (*spannerpb.ResultSet, error) {
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.s.data.Read(ctx, req)
+	// measured for the statistics tables (sysstatsdata2388.go)
+	e, t, _, start := d.s.startRead(req)
+	rs, err := d.s.data.Read(ctx, req)
+	if err == nil {
+		e.rows, e.bytes = rowsBytes(rs.GetRows(), rs.GetMetadata())
+	}
+	d.s.doneRead(req, e, t, start, rs.GetMetadata().GetTransaction(), err, 0)
+	return rs, err
 }
 
 func (d cacheData) BeginTransaction(ctx context.Context, req *spannerpb.BeginTransactionRequest) (*spannerpb.Transaction, error) {
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.s.data.BeginTransaction(ctx, req)
+	at := d.s.now()
+	tx, err := d.s.data.BeginTransaction(ctx, req)
+	if err == nil {
+		// followed for the transaction statistics (sysstatsdata2388.go)
+		d.s.beginTxn(req, tx, at)
+	}
+	return tx, err
 }
 
 func (d cacheData) Commit(ctx context.Context, req *spannerpb.CommitRequest) (*spannerpb.CommitResponse, error) {
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.s.data.Commit(ctx, req)
+	return d.s.commit(ctx, req, func() (*spannerpb.CommitResponse, error) { return d.s.data.Commit(ctx, req) })
 }
 
 func (d cacheData) Rollback(ctx context.Context, req *spannerpb.RollbackRequest) (*emptypb.Empty, error) {
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.s.data.Rollback(ctx, req)
+	out, err := d.s.data.Rollback(ctx, req)
+	if err == nil {
+		d.s.rollback(req)
+	}
+	return out, err
 }
 
 func (d cacheData) PartitionQuery(ctx context.Context, req *spannerpb.PartitionQueryRequest) (*spannerpb.PartitionResponse, error) {
@@ -165,11 +186,45 @@ func (d cacheData) StreamingRead(req *spannerpb.ReadRequest, stream spannerpb.Sp
 	if err := d.check(stream.Context(), req.GetSession()); err != nil {
 		return err
 	}
-	in, err := d.s.data.StreamingRead(stream.Context(), req)
-	if err != nil {
-		return err
-	}
-	return relay[spannerpb.PartialResultSet](in, stream)
+	return d.streamingRead(stream.Context(), req, stream.Send)
+}
+
+// streamingRead answers StreamingRead once its caller is checked, measured
+// for the statistics tables (sysstatsdata2388.go): the time the front
+// waits on the client to take its rows is the read's client wait.
+func (d cacheData) streamingRead(ctx context.Context, req *spannerpb.ReadRequest, send func(*spannerpb.PartialResultSet) error) error {
+	e, t, _, start := d.s.startRead(req)
+	var wait time.Duration
+	var tx *spannerpb.Transaction
+	count := &streamCount{}
+	err := func() error {
+		in, err := d.s.data.StreamingRead(ctx, req)
+		if err != nil {
+			return err
+		}
+		for first := true; ; first = false {
+			m, err := in.Recv()
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if first {
+				tx = m.GetMetadata().GetTransaction()
+			}
+			count.add(m)
+			sent := time.Now()
+			err = send(m)
+			wait += time.Since(sent)
+			if err != nil {
+				return err
+			}
+		}
+	}()
+	e.rows, e.bytes = count.rows(), count.bytes
+	d.s.doneRead(req, e, t, start, tx, err, wait)
+	return err
 }
 
 func (d cacheData) BatchWrite(req *spannerpb.BatchWriteRequest, stream spannerpb.Spanner_BatchWriteServer) error {

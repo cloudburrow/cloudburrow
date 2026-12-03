@@ -101,6 +101,13 @@ type Instances struct {
 	// optimizers are each database's optimizer options and statistics
 	// packages (optimizer2369.go).
 	optimizers map[string]*dbOptimizer
+	// stats are the query, read and transaction statistics, txns the
+	// read-write transactions they follow, and schemas the schemas that
+	// name the columns a transaction reads (#2388, sysstats2388.go)
+	stats    *sysStats
+	txns     *txnTracker
+	schemaMu sync.Mutex
+	schemas  map[string]cachedPlanSchema
 	// emuOpNames are the emulator's database operations, for listing.
 	emuOpNames []string
 	// configs are the custom instance configurations (configs.go), and
@@ -143,7 +150,8 @@ func newWith(emulator string, opts ...grpc.ServerOption) (*Instances, error) {
 		changes: map[string]*change{}, ops: map[string]*longrunningpb.Operation{}, protected: map[string]bool{}, policies: map[string]*iampolicy.Stored{},
 		backups: map[string]*backup{}, restored: map[string]*databasepb.RestoreInfo{}, schedules: map[string]*schedule{},
 		roleStmts: map[string][]string{}, optimizers: map[string]*dbOptimizer{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
-		splitPoints: map[string][]*databasepb.SplitPoints{}, dbKeys: map[string]*dbKey{}}
+		splitPoints: map[string][]*databasepb.SplitPoints{}, dbKeys: map[string]*dbKey{},
+		stats: newSysStats(), txns: newTxnTracker(), schemas: map[string]cachedPlanSchema{}}
 	s.grpc = grpchttp.NewServer(append([]grpc.ServerOption{grpc.ChainUnaryInterceptor(s.persistAfter)}, opts...)...)
 	instancepb.RegisterInstanceAdminServer(s.grpc, s)
 	databasepb.RegisterDatabaseAdminServer(s.grpc, databases{s: s})
@@ -184,9 +192,11 @@ func (s *Instances) Claims(r *http.Request) bool {
 		if r.URL.Path == getOperation || r.URL.Path == fetchCacheUpdate {
 			return true
 		}
-		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery") {
-			// For the query mode (querymode.go) and the optimizer hints
-			// (optimizer2369.go).
+		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery" ||
+			m == "Read" || m == "StreamingRead" || m == "BeginTransaction" || m == "Commit" || m == "Rollback") {
+			// For the query mode (querymode.go), the optimizer hints
+			// (optimizer2369.go) and the statistics tables
+			// (sysstatsdata2388.go).
 			return true
 		}
 		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && keyedDataMethods[m] {
@@ -198,7 +208,7 @@ func (s *Instances) Claims(r *http.Request) bool {
 		m, ok := strings.CutPrefix(r.URL.Path, instanceService)
 		return ok && (claimed[m] || iamMethods[m])
 	}
-	if claimsRESTQuery(r) || claimsRESTHinted(r) {
+	if r.URL.Path == SysStatsPath || claimsRESTQuery(r) || claimsRESTHinted(r) || claimsRESTData(r) {
 		return true
 	}
 	if restDataDatabase(r) != "" {
@@ -244,12 +254,25 @@ func (s *Instances) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.grpc.ServeHTTP(w, r)
 		return
 	}
+	// a refused data call is refused before its body is read
+	if restDataDatabase(r) != "" && s.restDataRefusal(r) != nil {
+		s.serveRESTDataRefusal(w, r)
+		return
+	}
 	if restExecuteSQL.MatchString(r.URL.Path) && claimsRESTQuery(r) {
 		s.serveRESTQuery(w, r)
 		return
 	}
 	if claimsRESTHinted(r) {
 		s.serveRESTHinted(w, r)
+		return
+	}
+	if r.URL.Path == SysStatsPath {
+		s.serveSysStats(w, r)
+		return
+	}
+	if claimsRESTData(r) {
+		s.serveRESTData(w, r)
 		return
 	}
 	if restDataDatabase(r) != "" {

@@ -135,6 +135,14 @@ section and add its link at the bottom.
   rows in `SPANNER_SYS.SUPPORTED_OPTIMIZER_VERSIONS`, and statistics packages (`ANALYZE`,
   `INFORMATION_SCHEMA.SPANNER_STATISTICS`, `ALTER STATISTICS ... SET OPTIONS (allow_gc = ...)`),
   with the hint, query option and database option taking precedence in that order (#2369).
+- Spanner's statistics tables, in both dialects: `SPANNER_SYS.QUERY_STATS_*`, `READ_STATS_*`,
+  `TXN_STATS_*` and `LOCK_STATS_*` (TOP and TOTAL, a minute, 10 minutes and an hour), filled by every
+  query, DML statement, batch, read and read-write transaction the instance runs, with Google's
+  columns, intervals, retention, TOP rows and fingerprints, and `SPANNER_SYS.DISTRIBUTION_PERCENTILE`
+  and `SPANNER_SYS.DISTRIBUTION_AGG`. The console's Query insights tab draws them: the CPU graphs, the
+  TopN queries and tags table, each query's Query Details page and its sampled plans in the query
+  plan visualizer. The lock statistics have no rows: the emulator never makes a transaction wait
+  (#2388).
 - Spanner Studio's query plan visualizer gains the rest of Google's tools: Run selected, connectors as
   thick as the rows they pass (the count on hover), a zoom control, the execution plan mini-map,
   machine groups in the Query execution timeline that highlight their part of the plan, and
