@@ -476,8 +476,9 @@ func (s *Server) ruleAddressLocked(x lbCtx, b, o obj, internal bool, ports []int
 		// an external one 400 "Specified IP address is in-use and would
 		// result in a conflict.", and a shared internal address's ports
 		// "Forwarding rule's port range is conflicting with forwarding
-		// rule". UNVERIFIED: the rest of each text, without a captured
-		// response.
+		// rule". UNVERIFIED (re-read 2026-12-03,
+		// https://docs.cloud.google.com/load-balancing/docs/forwarding-rule-concepts):
+		// the rest of each text, without a captured response.
 		for _, u := range strs(a, "users") {
 			other := s.res[u]
 			if internal && str(a, "purpose") != "SHARED_LOADBALANCER_VIP" {
