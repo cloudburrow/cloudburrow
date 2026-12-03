@@ -59,6 +59,10 @@
 // resolver does not send out under the node's ndots:0) and a name under
 // one of -dns-upstream-suffixes (docker.internal: the host's gateway).
 //
+// Around compat.test itself (test/tools/gocage, #2389), on the host rather
+// than in a container, it listens on the host's loopback only, on ports
+// the cage picks: -dns-listen, -tcp-listen and -udp-listen.
+//
 // Standard library only: it is built for linux by the test.
 package main
 

@@ -208,6 +208,8 @@ neither list.
 | `CLOUDBURROW_TEST_KIND_EGRESS` | `TestKindNodesBlockGoogleAtTheNetworkLayer`: the directory of `test/tools/kindblock`'s watch (its logs and the probe's expected lines), which `scripts/kind-egress-block.sh start` makes. Unset, the probe skips (#2390) |
 | `CLOUDBURROW_TEST_TOOLS_PREBUILT` | `TestMain` and the tools container: a directory holding the tools shim (`toolshim`) and the sink (`sink`, linux/amd64), built ahead of the run, used instead of building them; ci.yml's `test-binaries` job builds them beside `compat.test`. Unset, they are built from `testdata/tools/shim` and `testdata/egress/sink` |
 | `CLOUDBURROW_TEST_SDKBOX` | `TestSDKBoxBlocksGoogleAtTheNetworkLayer` (#2174): the prebuilt `test/tools/sdkbox` runner, which ci.yml's `test-binaries` job builds beside `compat.test` (the same binary `make compat-python`/`compat-node` run as `SDKBOX`). Unset, the test builds it |
+| `CLOUDBURROW_TEST_GOCAGE_LOG` | `TestGoClientsBlockedAtTheNetworkLayer2389` (#2389): the sink's log of the cage compat.test runs in (`test/tools/gocage`), which the cage sets and nothing else; the probe appends its `GOCAGE-EXPECT` window to it |
+| `CLOUDBURROW_TEST_GOCAGE_PROBE` | `TestGoClientsBlockedAtTheNetworkLayer2389` (#2389): `1` runs the escape probe, which then requires the cage; ci.yml sets it in the storage shard alone, and it is never set on a developer's host |
 | `CLOUDBURROW_TEST_OSV_REQUIRED` | `TestArtifactRegistryVulnerabilityScanning`, `TestGcloudArtifactsVulnerabilityScanning` (#1917), `TestArtifactRegistryLanguagePackageLicenses` (#2072), and the browser suite's `TestCloudRunArtifactRegistryVulnerabilitiesTabThroughThePage` and `TestCloudRunArtifactRegistryLanguageLicensesThroughThePage`: set, a scan that finds the scanner not prefetched fails the test instead of skipping it; CI's run shard sets it after `go run ./tools/osvmirror fetch -dir <state dir>/cache -ecosystems Alpine,Go,Maven,PyPI,npm`; a scan of an ecosystem whose snapshot is not prefetched is reported as not prefetched too |
 | `CLOUDBURROW_TEST_VISION_LABELS` | `TestBigQueryMLAnnotateImageLabels` (#1799): when set, runs ML.ANNOTATE_IMAGE's `LABEL_DETECTION`, for which the instance downloads MediaPipe's EfficientNet-Lite0 classifier (18.6 MB, pinned by SHA-256) from storage.googleapis.com the first time; needs `CLOUDBURROW_TEST_LOCALAI` and `CLOUDBURROW_TEST_BIGQUERY` |
 | `CLOUDBURROW_TEST_VISION_DETECT` | `TestBigQueryMLAnnotateImageDetections` (#1799): when set, runs ML.ANNOTATE_IMAGE's `FACE_DETECTION` and `OBJECT_LOCALIZATION`, for which the instance downloads MediaPipe's EfficientDet-Lite0 object detector (13.8 MB) and BlazeFace short-range face detector (0.2 MB), pinned by SHA-256, from storage.googleapis.com the first time; needs `CLOUDBURROW_TEST_LOCALAI` and `CLOUDBURROW_TEST_BIGQUERY` |
@@ -361,6 +363,92 @@ The test checks these things:
 
 `TestSDKSuitesRunOnlyInTheirBox` (`test/repo`) keeps the two Makefile recipes on `$(SDKBOX)`.
 It also checks that no workflow runs either suite, or installs its clients, any other way.
+
+### compat.test's own Go clients run in a cage (#2389)
+
+`compat.test` (and `browser.test`, and test/e2e's and test/k8s's binaries) builds Google's
+official Go clients in process, on the host. The harness keeps them local by configuration:
+`requireLocal` refuses an endpoint variable that is not loopback, and each client is built with
+the harness's endpoint and options. A client or library that ignored those (a token source that
+refreshes at a hard-coded host, a metadata probe, a metrics exporter) would have reached Google
+from the host, and nothing counted it. `test/tools/gocage` adds the network-layer block.
+
+It cannot be the SDK suites' box. The binary drives the host's Docker with bind mounts of its
+own temporary directories, starts the tools container and the probes' containers as siblings,
+binds loopback ports the instance and those containers dial back (the Cloud SQL connectors'
+`127.0.0.1:3307`, `httptest` servers, the tools and sdkbox relays), runs the CLI against the
+instance's state directory, and runs Chrome against the console. In a container, every one of
+those would need a relay of its own, or would break. So the binary stays on the host, and the
+block goes round its process tree:
+
+- **The cgroup.** `gocage` starts the command in a cgroup v2 of its own
+  (`/sys/fs/cgroup/cloudburrow-gocage/<pid>`). Every process it starts inherits it: Chrome, the
+  CLI, `kubectl`, `kind`, `docker`, `go build`. The command waits, running nothing, until it is
+  in the cgroup.
+- **The rules.** `iptables` and `ip6tables` rules in `OUTPUT` match that cgroup's sockets
+  (`-m cgroup --path`), so nothing else on the host is touched. The Actions runner keeps GitHub,
+  and Docker's containers, whose traffic is forwarded rather than sent, keep their own blocks.
+  - **Allowed:** a connection or datagram to the loopback (the instance's ports, kind's API server,
+    the relays) or to 10/8, 172.16/12 or 192.168/16 (Docker's and kind's networks, the Compute
+    Engine VM containers).
+  - **Sent to the sink:** every DNS query, to any server. The sink (`testdata/egress/sink`, on
+    the loopback) logs the name and answers 198.18.0.1, routed nowhere; `*.localhost` gets
+    127.0.0.1, unlogged. Every other TCP connection and UDP datagram goes to the sink too, which
+    logs it and refuses it.
+  - **Refused and counted:** anything else the nat table did not take, in the filter table, and
+    IPv6 anywhere but `::1` and `fc00::/7`.
+  - **Dropped, not counted:** multicast and broadcast, which stay on the local segment.
+- **The count.** Before the command runs, a control connection to 192.0.2.1 is made from inside
+  the cgroup. The command runs only once the sink has counted it. After the command, any other
+  EGRESS line, or any packet in the filter table's count, fails the run, whatever the tests did.
+- **Modules.** The `go build`s some tests run fetch modules through a GOPROXY relay on the
+  loopback. `gocage` serves the relay from outside the cgroup, from the caller's GOPROXY. It
+  speaks the module proxy protocol only, so it is not a general proxy. No proxy variable goes
+  into the cage.
+- **Fail closed.** `-mode require` (CI, through `test_bin`) runs nothing without cgroup v2,
+  iptables, and root or `sudo -n`.
+- **Where it runs.** `make test-compat`, `test-e2e` and `test-browser`, and `verify-local.sh`,
+  run the binaries through it (`go test -exec`). On a Linux host with `sudo -n` that is the
+  block. On macOS (`-mode auto`, the default) there is no per-process filter short of changing
+  the host's firewall, so `gocage` says so and runs the binary as it is. There, only the
+  configuration checks stand, as before (2026-12-02, open).
+
+A process the command leaves running, such as an instance a test restarted, keeps the cgroup.
+Once the rules are taken down it runs unblocked, and `gocage` names its pids.
+
+The first full run in the cage found one escape of the harness's own: the metadata package's GCE
+check, which `credentials.DetectDefault` and `google.FindDefaultCredentials` run when they find no
+credentials file, sent an HTTP request to `169.254.169.254` from the host (the ADC guard tests).
+`compat.test`'s `TestMain` now replaces the check's two probes with ones that answer "not on GCE"
+and send nothing (`gcecheck.go`). `GCE_METADATA_HOST` still turns the check on, as for any client.
+`TestTheHarnessNeverProbesTheMetadataServer2389` checks both. The escape probe below puts the
+library's own probes back for its window.
+
+`TestGoClientsBlockedAtTheNetworkLayer2389` (`gocage2389_test.go`) is the escape probe. It runs
+only when `CLOUDBURROW_TEST_GOCAGE_PROBE=1`, which ci.yml sets in the storage shard alone, never
+on a developer's host. It refuses to run outside the cage, and first checks that its own
+connection to 192.0.2.1 is counted. Then, from inside `compat.test` itself, it clears the
+emulator, metadata and credentials variables and tries these clients, with no endpoint override:
+
+- the Storage JSON API at `storage.googleapis.com`, with no credentials;
+- the same with authorized-user credentials, whose token request goes to
+  `oauth2.googleapis.com`;
+- the metadata package's GCE check and project lookup (`169.254.169.254` and
+  `metadata.google.internal`);
+- a Pub/Sub gRPC channel to `pubsub.googleapis.com`.
+
+Each must fail in the client, and each must be counted: the lookup of each name, and the
+connection to 198.18.0.1:443 or 169.254.169.254:80. The probe writes `GOCAGE-EXPECT <regexp>`
+lines to the sink's log (`CLOUDBURROW_TEST_GOCAGE_LOG`) before it starts and `GOCAGE-EXPECT-END`
+after. EGRESS lines between them that match are the probe's: `gocage` prints them as `EXPECTED`
+and does not count them against the run. Anything else, before or after, fails it.
+
+`test/tools/gocage`'s own tests (`TestCageBlocksAndCounts`) put the block round a helper on a
+Linux host that allows it. The helper must reach a loopback listener, see a name resolve to
+198.18.0.1, and have its TCP connection, UDP datagram and lookup to TEST-NET addresses logged,
+and the run must fail. `TestCompatBinariesRunOnlyInTheCage2389` (`test/repo`) checks that every
+workflow that sources `test-bin.sh` sets `GOCAGE`. It also checks that every `go test` of these
+packages that runs tests passes `-exec` through the cage, and that the Makefile's recipes do.
 
 The Terraform and OpenTofu modules require `hashicorp/google` exactly. Each test copies
 `testdata/terraform/.terraform.lock.hcl` into its module before init, so a provider package

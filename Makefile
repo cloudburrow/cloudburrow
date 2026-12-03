@@ -395,15 +395,33 @@ test-integration:
 test-upstream:
 	go test -tags=upstream -timeout $(UPSTREAM_TIMEOUT) ./test/upstream/...
 
-## test-e2e: Run the acceptance workflow against a running instance (build tag: e2e)
-.PHONY: test-e2e
-test-e2e:
-	go test -tags=e2e -timeout $(E2E_TIMEOUT) -v ./test/e2e/...
+## gocage: Build the cage the compat, browser and e2e test binaries run in (test/tools/gocage, #2389)
+# The test binaries build Google's official Go clients in process, on the
+# host. go test -exec $(GOCAGE) runs each in a cgroup whose sockets reach
+# only the loopback and the private ranges, every other attempt logged by
+# the sink and refused, and counted against the run (Linux with cgroup v2
+# and sudo -n; GOCAGE_MODE=require fails without it). On macOS, which has no
+# per-process filter, it says so and runs the binary as it is.
+.PHONY: gocage
+GOCAGE ?= $(abspath $(BIN_DIR)/gocage)
+gocage:
+	go build -o $(BIN_DIR)/gocage ./test/tools/gocage
 
-## test-compat: Run official-SDK compatibility tests (build tag: compat)
+## test-e2e: Run the acceptance workflow against a running instance (build tag: e2e), through $(GOCAGE)
+.PHONY: test-e2e
+test-e2e: gocage
+	go test -tags=e2e -exec $(GOCAGE) -timeout $(E2E_TIMEOUT) -v ./test/e2e/...
+
+## test-compat: Run official-SDK compatibility tests (build tag: compat), through $(GOCAGE)
 .PHONY: test-compat
-test-compat:
-	go test -tags=compat -timeout $(COMPAT_TIMEOUT) ./test/...
+test-compat: gocage
+	go test -tags=compat -exec $(GOCAGE) -timeout $(COMPAT_TIMEOUT) ./test/...
+
+## test-browser: Run the console's browser tests against a running instance (build tag: browser), through $(GOCAGE)
+.PHONY: test-browser
+BROWSER_TIMEOUT ?= 60m
+test-browser: gocage
+	go test -tags=browser -exec $(GOCAGE) -timeout $(BROWSER_TIMEOUT) -v ./test/browser/
 
 ## oracle-kms: Compare Cloud KMS against a SHA-pinned fakekms, in its own module (#419; not part of check)
 .PHONY: oracle-kms

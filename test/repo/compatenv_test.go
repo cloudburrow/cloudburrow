@@ -110,6 +110,11 @@ var compatEnvExceptions = map[string]string{
 	// The block round the instance's kind nodes (test/tools/kindblock,
 	// #2390): its directory, which the harness starts before up.
 	"CLOUDBURROW_TEST_KIND_EGRESS": "host fixture: test/tools/kindblock's directory (its logs and expected file)",
+	// compat.test's own cage (test/tools/gocage, #2389): the sink's log,
+	// which only the cage sets, and the escape probe's switch, which only
+	// ci.yml's storage shard sets; an instance has neither.
+	"CLOUDBURROW_TEST_GOCAGE_LOG":   "set by test/tools/gocage inside its cage: the sink's log",
+	"CLOUDBURROW_TEST_GOCAGE_PROBE": "opt-in switch: ci.yml's storage shard runs the cage's escape probe",
 }
 
 var compatVarRE = regexp.MustCompile(`CLOUDBURROW_TEST_[A-Z0-9_]*[A-Z0-9]`)

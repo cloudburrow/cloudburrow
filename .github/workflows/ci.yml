@@ -1179,6 +1179,9 @@ jobs:
           # (CLOUDBURROW_TEST_TOOLS_PREBUILT, test/compat/toolscontainer_test.go).
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
+          # The cage every test binary runs in (test/tools/gocage, #2389):
+          # test_bin runs compat.test and browser.test behind its block.
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/gocage" ./test/tools/gocage
           # The box the Python and Node.js suites run in (test/tools/sdkbox,
           # #2174), which `make compat-python`/`compat-node` run as SDKBOX.
           go build -o "$RUNNER_TEMP/test-binaries/sdkbox" ./test/tools/sdkbox
@@ -1323,9 +1326,13 @@ jobs:
           path: ${{ runner.temp }}/test-binaries
       - name: Put the binaries in place
         run: |
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage"
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            # test_bin runs the test binaries only behind the cage's block
+            # (test/tools/gocage, #2389): a cgroup whose sockets reach the
+            # loopback and the private ranges and nothing else.
+            echo "GOCAGE=$RUNNER_TEMP/test-binaries/gocage"
             # The Python storage suite against the builtin server (#516)
             # runs in its box (test/tools/sdkbox, #2174), never on the
             # host: no setup-python for it.
@@ -1751,10 +1758,14 @@ jobs:
       - name: Put the binaries in place
         run: |
           if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage"
           ./bin/cloudburrow version
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            # test_bin runs the test binaries only behind the cage's block
+            # (test/tools/gocage, #2389): a cgroup whose sockets reach the
+            # loopback and the private ranges and nothing else.
+            echo "GOCAGE=$RUNNER_TEMP/test-binaries/gocage"
             echo "BROWSER_TEST=$RUNNER_TEMP/test-binaries/browser.test"
             echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
             # The Python and Node.js suites' box (#2174): `make
@@ -2236,6 +2247,10 @@ jobs:
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
+          # The escape probe of compat.test's own cage (test/tools/gocage,
+          # #2389): TestGoClientsBlockedAtTheNetworkLayer2389 runs here, in
+          # the storage shard, and nowhere else, never on a developer's host.
+          if [ "$SHARD" = storage ]; then export CLOUDBURROW_TEST_GOCAGE_PROBE=1; fi
           # One set of flags for every command, so up, wait, env, status and
           # stop all name the same instance. Control, Storage and Pub/Sub are
           # OS-assigned on purpose: a fixed port hid the #269 regression.
@@ -2361,9 +2376,12 @@ jobs:
               done
               [ -z "$bad" ]
             }
-            env "${ACCEPTANCE_ENV[@]}" go test -tags=e2e -count=1 -timeout "$(left)" -v ./test/e2e/... | tee e2e.log
+            # Both test binaries run behind the cage's block, as test_bin
+            # runs compat.test (test/tools/gocage, #2389): test/e2e builds
+            # the official Storage and Pub/Sub clients in process.
+            env "${ACCEPTANCE_ENV[@]}" GOCAGE_MODE=require go test -tags=e2e -exec "$GOCAGE" -count=1 -timeout "$(left)" -v ./test/e2e/... | tee e2e.log
             all_passed e2e.log e2e ./test/e2e/... || { echo "the acceptance workflow did not pass"; exit 1; }
-            env "${ACCEPTANCE_ENV[@]}" go test -tags=integration -count=1 -timeout "$(left)" -v ./test/k8s/... | tee k8s.log
+            env "${ACCEPTANCE_ENV[@]}" GOCAGE_MODE=require go test -tags=integration -exec "$GOCAGE" -count=1 -timeout "$(left)" -v ./test/k8s/... | tee k8s.log
             all_passed k8s.log integration ./test/k8s/... || { echo "a test/k8s test did not pass"; exit 1; }
             echo "== acceptance: $(grep -c -- '^--- PASS' e2e.log) e2e and $(grep -c -- '^--- PASS' k8s.log) test/k8s tests passed"
           else

@@ -282,6 +282,8 @@
 # TestSDKBoxBlocksGoogleAtTheNetworkLayer (storage, #2174) is an estimate, 180: 91 s on an
 # M-series Mac with the Python and Node.js box images already built, plus about 90 s to build
 # both on a runner with a cold Docker (40 to 50 s each, measured on the Mac).
+# TestGoClientsBlockedAtTheNetworkLayer2389 (storage, #2389) is an estimate, 30: four refused
+# clients of up to 8 s each, measured in a sealed Linux container at about 25 s.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -2495,6 +2497,7 @@ storage	c	TestTofuAppliesAndDestroysThroughTheWrapper	19
 storage	c	TestTofuSchedulerAndSubscription	18
 storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	83
 storage	c	TestSDKBoxBlocksGoogleAtTheNetworkLayer	180
+storage	c	TestGoClientsBlockedAtTheNetworkLayer2389	30
 vpcvms	b	TestAddressGroupsThroughTheBrowser2160	2
 vpcvms	b	TestBackendAuthenticationThroughTheBrowser2160	2
 vpcvms	b	TestCertificateManagerEditsThroughTheBrowser2160	3
