@@ -328,6 +328,11 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 			// gateway's, not mysqld's: it answers the server while it is on.
 			continue
 		}
+		if sqladmin.IsVectorFlag(f.Name) {
+			// Vector search's flag (#2453) is Cloud SQL's: the server's
+			// image makes the vector functions while it is on.
+			continue
+		}
 		flags = append(flags, components.SQLInstanceFlag{Name: f.Name, Value: f.Value})
 	}
 	if spec.MySQLThreadPool() && !hasFlag(flags, "thread_cache_size") {

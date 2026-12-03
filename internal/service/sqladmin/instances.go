@@ -578,6 +578,11 @@ func (b instanceBody) unsupported() error {
 					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
 						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
 					}
+				} else if IsVectorFlag(f.Name) {
+					// Vector search (#2453): Cloud SQL's, never mysqld's.
+					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
+						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
+					}
 				} else if mlFlags[f.Name] {
 					// Vertex AI integration (#2420): the server's own settings.
 					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
@@ -793,6 +798,9 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		return nil, err
 	}
 	if err := mlIntegrationRefusal(spec); err != nil {
+		return nil, err
+	}
+	if err := vectorRefusal(spec); err != nil {
 		return nil, err
 	}
 	if IsSQLServer(spec.DatabaseVersion) && !replica {
@@ -1254,6 +1262,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, err
 	}
 	if err := mlIntegrationRefusal(next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
+	if err := vectorRefusal(next); err != nil {
 		s.emu.Unlock()
 		return nil, err
 	}
