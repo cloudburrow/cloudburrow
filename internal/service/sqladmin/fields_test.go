@@ -183,7 +183,7 @@ var instanceSamples = map[string][2]string{
 	"maintenanceVersion":                         {`"POSTGRES_17_11.R20260101.00_00"`, "refuse"},
 	"nodeCount":                                  {`2`, "refuse"},
 	"replicationCluster":                         {"", "elsewhere"},
-	"switchTransactionLogsToCloudStorageEnabled": {`true`, "refuse"},
+	"switchTransactionLogsToCloudStorageEnabled": {"", "elsewhere"},
 	// tags are bound by Resource Manager, which fieldsServer has not: 501 (tags_test.go).
 	"tags": {`{"tagKeys/1":"tagValues/2"}`, "refuse"},
 }

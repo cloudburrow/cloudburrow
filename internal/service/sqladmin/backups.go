@@ -34,6 +34,10 @@ type DumpTarget struct {
 	// Version is its databaseVersion, when known: a MySQL 5.7 or 5.6
 	// server runs its recovery steps in its own statements (#1524).
 	Version string
+	// LogStore is the backup store's directory of its shipped transaction
+	// log once switched there (#2422), "" while it is on the server's
+	// volume.
+	LogStore string
 }
 
 // Dumper takes and loads backups.
@@ -183,8 +187,12 @@ func (s *Server) target(e Engine) DumpTarget {
 	s.emu.RLock()
 	defer s.emu.RUnlock()
 	created := s.writes != nil && s.writes.byName[e.Instance()] != nil
-	return DumpTarget{Instance: e.Instance(), MySQL: strings.HasPrefix(e.DatabaseVersion(), "MYSQL_"), Created: created,
+	t := DumpTarget{Instance: e.Instance(), MySQL: strings.HasPrefix(e.DatabaseVersion(), "MYSQL_"), Created: created,
 		Version: e.DatabaseVersion()}
+	if created && s.backups != nil && s.writes.byName[e.Instance()].spec.LogStorage != "" {
+		t.LogStore = s.logStoreDir(e.Instance())
+	}
+	return t
 }
 
 func backupRunJSON(base string, r *BackupRun) map[string]any {

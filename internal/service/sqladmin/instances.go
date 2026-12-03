@@ -52,6 +52,11 @@ type Spec struct {
 	// server here does not change.
 	Settings        map[string]any `json:"settings,omitempty"`
 	SettingsVersion int            `json:"settingsVersion"`
+	// LogStorage is where its point-in-time recovery log is kept (#2422,
+	// logstorage.go): "" on the server's volume (DISK), or
+	// SWITCHING_TO_CLOUD_STORAGE from LogSwitchTime, on the retention clock.
+	LogStorage    string `json:"logStorage,omitempty"`
+	LogSwitchTime string `json:"logSwitchTime,omitempty"`
 	// MasterInstanceName is a read replica's primary (#1330); MasterUp is
 	// whether it is a server `up` runs. ReplicationPassword is the
 	// primary's replication user's, never answered.
@@ -167,6 +172,8 @@ type Spec struct {
 // point-in-time recovery base found no server of its own name.
 func (s *Spec) ownServer() {
 	s.Server, s.RebuildEpoch = "", 0
+	// A new server keeps its own log on its volume (#2422).
+	s.LogStorage, s.LogSwitchTime = "", ""
 }
 
 // ServerName is the name of the instance's server in the cluster.
@@ -704,6 +711,9 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err != nil {
 		return nil, err
 	}
+	if err := switchOnInsert(b.whole); err != nil {
+		return nil, err
+	}
 	if b.Name == "" {
 		return nil, Errorf(http.StatusBadRequest, "Missing parameter: name.")
 	}
@@ -1057,6 +1067,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	b, err := decodeInstance(r)
 	if err != nil {
 		return nil, err
+	}
+	if asked, on := switchRequested(b.whole); asked && on {
+		return s.switchLogs(base, project, name, c, b.whole)
 	}
 	if err := b.unsupported(); err != nil {
 		return nil, err
@@ -1648,11 +1661,12 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	// transactionalLogStorageState is output only (#1524): a MySQL or
 	// PostgreSQL instance with point-in-time recovery keeps its log on the
 	// server's volume beside its data (cmd/cloudburrow/sqlpitr.go), Cloud
-	// SQL's DISK; without it the state is unset ("PITR is disabled",
-	// configure-pitr, re-read 2026-12-02).
+	// SQL's DISK, until it is switched to the backup store (#2422,
+	// logstorage.go); without it the state is unset ("PITR is disabled",
+	// configure-pitr, re-read 2026-12-03).
 	delete(bc, "transactionalLogStorageState")
-	if spec.PITREnabled() && !IsSQLServer(spec.DatabaseVersion) {
-		bc["transactionalLogStorageState"] = "DISK"
+	if st := s.logStorageState(spec); st != "" {
+		bc["transactionalLogStorageState"] = st
 	}
 	if _, ok := bc["transactionLogRetentionDays"]; !ok {
 		bc["transactionLogRetentionDays"] = transactionLogDays(spec)
