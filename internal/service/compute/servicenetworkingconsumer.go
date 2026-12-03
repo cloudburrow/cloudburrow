@@ -15,7 +15,7 @@ package compute
 //     reservedRanges the connection's ranges (name, address,
 //     ipPrefixLength), and, with includeUsedIpRanges, usedIpRanges the
 //     addresses producers (Cloud SQL, AlloyDB) hold in them, each a /32
-//     (the entries' form is UNVERIFIED);
+//     (the entries' form is UNVERIFIED, re-read 2026-12-03);
 //   - services.projects.global.networks.updateConsumerConfig: sets those
 //     flags, the consumer ones on the peering itself, as Compute Engine's
 //     networks.updatePeering would; its operation answers the
@@ -24,8 +24,8 @@ package compute
 //     services.enableVpcServiceControls / disableVpcServiceControls: the
 //     connection's VPC Service Controls switch, kept and read back. Nothing
 //     here is a service perimeter, so it changes no traffic.
-// Each needs the network's connection: NOT_FOUND without one (UNVERIFIED
-// wording, as searchRange's).
+// Each needs the network's connection: NOT_FOUND without one (the wording
+// is UNVERIFIED, re-read 2026-12-03, as searchRange's).
 
 import (
 	"net"
