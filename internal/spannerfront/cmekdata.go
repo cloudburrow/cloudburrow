@@ -104,10 +104,14 @@ func (d cacheData) Read(ctx context.Context, req *spannerpb.ReadRequest) (*spann
 	}
 	// measured for the statistics tables (sysstatsdata2388.go)
 	e, t, _, start := d.s.startRead(req)
-	rs, err := d.s.data.Read(ctx, req)
+	// the time it waits for another transaction's locks is its locking
+	// delay (sysstatslocks2388.go)
+	rctx, locks := withLockSink(ctx)
+	rs, err := d.s.data.Read(rctx, req)
 	if err == nil {
 		e.rows, e.bytes = rowsBytes(rs.GetRows(), rs.GetMetadata())
 	}
+	e.lockWait = locks.total()
 	d.s.doneRead(req, e, t, start, rs.GetMetadata().GetTransaction(), err, 0)
 	return rs, err
 }
@@ -197,8 +201,9 @@ func (d cacheData) streamingRead(ctx context.Context, req *spannerpb.ReadRequest
 	var wait time.Duration
 	var tx *spannerpb.Transaction
 	count := &streamCount{}
+	rctx, locks := withLockSink(ctx)
 	err := func() error {
-		in, err := d.s.data.StreamingRead(ctx, req)
+		in, err := d.s.data.StreamingRead(rctx, req)
 		if err != nil {
 			return err
 		}
@@ -223,6 +228,7 @@ func (d cacheData) streamingRead(ctx context.Context, req *spannerpb.ReadRequest
 		}
 	}()
 	e.rows, e.bytes = count.rows(), count.bytes
+	e.lockWait = locks.total()
 	d.s.doneRead(req, e, t, start, tx, err, wait)
 	return err
 }

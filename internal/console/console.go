@@ -430,6 +430,46 @@ func SectionFilter(ctx context.Context, id string) string {
 	return m[id]
 }
 
+// sectionPickPrefix starts the query parameter that carries a detail
+// section picker's choice: spick.range=6h (Section.Pickers).
+const sectionPickPrefix = "spick."
+
+type sectionPicksKey struct{}
+
+// withSectionPicks keeps a detail request's section picker choices.
+func withSectionPicks(ctx context.Context, q url.Values) context.Context {
+	m := map[string]string{}
+	for k, v := range q {
+		if key, ok := strings.CutPrefix(k, sectionPickPrefix); ok && key != "" && len(v) > 0 {
+			m[key] = strings.TrimSpace(v[0])
+		}
+	}
+	if len(m) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, sectionPicksKey{}, m)
+}
+
+// WithSectionPick is ctx carrying value as the section picker key's
+// choice, as a detail request with spick.KEY=value does.
+func WithSectionPick(ctx context.Context, key, value string) context.Context {
+	m := map[string]string{}
+	if prev, ok := ctx.Value(sectionPicksKey{}).(map[string]string); ok {
+		for k, v := range prev {
+			m[k] = v
+		}
+	}
+	m[key] = value
+	return context.WithValue(ctx, sectionPicksKey{}, m)
+}
+
+// SectionPick is the choice the page sent for the section picker key,
+// empty for its default.
+func SectionPick(ctx context.Context, key string) string {
+	m, _ := ctx.Value(sectionPicksKey{}).(map[string]string)
+	return m[key]
+}
+
 // FilterLister is a provider whose list screen takes a filter the service
 // evaluates (#1228). handleResources calls it instead of List, with the
 // screen's filter text, empty for none; it reports the filter on
@@ -1404,6 +1444,11 @@ type Section struct {
 	// SpannerPlan is the content when Kind is KindSpannerPlan: Spanner
 	// Studio's result for a plan (its plan nodes, planJson and stats).
 	SpannerPlan json.RawMessage `json:"spannerPlan,omitempty"`
+	// Pickers are lists drawn over the section that choose what it shows,
+	// each choice in the address as spick.KEY and read by the provider
+	// with SectionPick: Spanner's Query insights has its Databases list
+	// and its time range (#2388). Choosing one reads the page again.
+	Pickers []*Scope `json:"pickers,omitempty"`
 	// JobGraph is the content when Kind is KindGraph (a Dataflow job's).
 	JobGraph *JobGraph `json:"jobGraph,omitempty"`
 	// Unavailable explains why this one section has no content, so a section
@@ -3903,6 +3948,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
 	defer cancel()
 	ctx = withSectionFilters(ctx, r.URL.Query())
+	ctx = withSectionPicks(ctx, r.URL.Query())
 
 	detail, err := driller.Detail(ctx, r.URL.Query().Get("project"), path)
 	if err != nil {

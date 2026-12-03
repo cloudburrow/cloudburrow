@@ -141,11 +141,20 @@ func New(emulator string) (*Instances, error) { return newWith(emulator) }
 // served through ServeHTTP: grpchttp's, so Stop waits for every call's
 // handler (#1804).
 func newWith(emulator string, opts ...grpc.ServerOption) (*Instances, error) {
-	conn, err := grpc.NewClient(emulator, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// the emulator's lock waits come back with its answers
+	// (sysstatslocks2388.go): read off every data call
+	var s *Instances
+	conn, err := grpc.NewClient(emulator, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			return s.lockUnary(ctx, method, req, reply, cc, invoker, opts...)
+		}),
+		grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+			return s.lockStream(ctx, desc, cc, method, streamer, opts...)
+		}))
 	if err != nil {
 		return nil, err
 	}
-	s := &Instances{emu: instancepb.NewInstanceAdminClient(conn), emuDB: databasepb.NewDatabaseAdminClient(conn),
+	s = &Instances{emu: instancepb.NewInstanceAdminClient(conn), emuDB: databasepb.NewDatabaseAdminClient(conn),
 		emuOps: longrunningpb.NewOperationsClient(conn), data: spannerpb.NewSpannerClient(conn), now: func() time.Time { return time.Now().UTC() },
 		changes: map[string]*change{}, ops: map[string]*longrunningpb.Operation{}, protected: map[string]bool{}, policies: map[string]*iampolicy.Stored{},
 		backups: map[string]*backup{}, restored: map[string]*databasepb.RestoreInfo{}, schedules: map[string]*schedule{},

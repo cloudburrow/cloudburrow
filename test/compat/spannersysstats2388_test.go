@@ -16,7 +16,6 @@ import (
 	"cloud.google.com/go/spanner"
 	spannerdriver "github.com/googleapis/go-sql-spanner"
 	"google.golang.org/api/iterator"
-	"google.golang.org/grpc/codes"
 
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
@@ -80,11 +79,17 @@ func waitForIntervalEnd(t *testing.T) {
 //     counts them all;
 //   - READ_STATS_TOP_MINUTE has the read's columns, TXN_STATS_TOP_MINUTE
 //     the transaction's tag, commit attempts and written columns;
-//   - the 10-minute and hour tables and the LOCK_STATS tables answer with
-//     Google's columns (no lock rows: the emulator never waits on a lock);
+//   - the 10-minute and hour tables answer with Google's columns;
+//   - (round 2) a read-write transaction that waits for an older one's lock
+//     on Singers(2) (the patched emulator's wound-wait) is a
+//     LOCK_STATS_TOP_MINUTE row of that key with its wait and its sampled
+//     requests, counted in LOCK_STATS_TOTAL_MINUTE, and its read's
+//     AVG_LOCKING_DELAY_SECONDS is positive;
 //   - SPANNER_SYS.DISTRIBUTION_PERCENTILE of a distribution (GoogleSQL's
 //     STRUCT and JSON string, PostgreSQL's JSON string) and Google's
-//     DISTRIBUTION_AGG example give a positive latency;
+//     DISTRIBUTION_AGG example give a positive latency, and so does the
+//     percentile of an aggregate in one SELECT (round 2);
+//   - AVG_QUERY_PLAN_CREATION_TIME_SECS is measured (round 2);
 //   - the query's plan was sampled (the console's Query insights reads it);
 //   - the database/sql driver reads the same tables.
 //
@@ -94,7 +99,10 @@ func TestSpannerQueryStatistics2388(t *testing.T) {
 	addr := h.Endpoint(EnvSpanner)
 	rest := h.Endpoint(EnvSpannerREST)
 	t.Setenv("SPANNER_EMULATOR_HOST", addr)
-	ctx := h.Context()
+	// the harness's minute is not enough: the test waits up to a minute
+	// for the interval to end
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	t.Cleanup(cancel)
 	type fixture struct {
 		pg      bool
 		client  *spanner.Client
@@ -145,6 +153,7 @@ func TestSpannerQueryStatistics2388(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read-write transaction: %v", err)
 		}
+		lockConflict(t, ctx, f.client, f.name)
 	}
 	waitForIntervalEnd(t)
 
@@ -248,21 +257,62 @@ func TestSpannerQueryStatistics2388(t *testing.T) {
 				t.Errorf("no transaction tagged cb-txn-2388 in %v", txns)
 			}
 
-			// every table answers, LOCK_STATS with no rows
+			// every table answers
 			for _, table := range []string{"QUERY_STATS_TOP_10MINUTE", "QUERY_STATS_TOP_HOUR", "QUERY_STATS_TOTAL_HOUR", "READ_STATS_TOTAL_MINUTE",
-				"READ_STATS_TOP_10MINUTE", "TXN_STATS_TOTAL_MINUTE", "TXN_STATS_TOP_HOUR", "LOCK_STATS_TOP_MINUTE", "LOCK_STATS_TOTAL_MINUTE",
-				"LOCK_STATS_TOP_10MINUTE", "LOCK_STATS_TOTAL_HOUR"} {
-				rows, names := mustRows("SELECT * FROM SPANNER_SYS." + table)
+				"READ_STATS_TOP_10MINUTE", "TXN_STATS_TOTAL_MINUTE", "TXN_STATS_TOP_HOUR", "LOCK_STATS_TOP_10MINUTE", "LOCK_STATS_TOTAL_HOUR"} {
+				_, names := mustRows("SELECT * FROM SPANNER_SYS." + table)
 				if len(names) == 0 || !containsFold(names, "INTERVAL_END") {
 					t.Errorf("%s columns %v", table, names)
 				}
-				if strings.HasPrefix(table, "LOCK_") && len(rows) != 0 {
-					t.Errorf("%s rows %v", table, rows)
+			}
+			// the lock wait: Google's "row key ranges with the most lock
+			// wait" query, and the read that waited
+			key := f.name("Singers") + "(2)"
+			lockSQL := "SELECT lock_wait_seconds, sample_lock_requests_json_string FROM SPANNER_SYS.LOCK_STATS_TOP_MINUTE WHERE row_range_start_key = b'" + key + "' ORDER BY lock_wait_seconds DESC"
+			if f.pg {
+				lockSQL = "SELECT lock_wait_seconds, sample_lock_requests_json_string FROM spanner_sys.lock_stats_top_minute WHERE row_range_start_key = '" + key + "'::bytea ORDER BY lock_wait_seconds DESC"
+			}
+			locks, _ := mustRows(lockSQL)
+			found = false
+			for _, r := range locks {
+				if positive(r["LOCK_WAIT_SECONDS"]) {
+					found = true
+					if !strings.Contains(r["SAMPLE_LOCK_REQUESTS_JSON_STRING"], `"lock_mode"`) || !strings.Contains(r["SAMPLE_LOCK_REQUESTS_JSON_STRING"], "cb-lock-") {
+						t.Errorf("the conflict's sample lock requests %s", r["SAMPLE_LOCK_REQUESTS_JSON_STRING"])
+					}
 				}
 			}
-			lock, names := mustRows("SELECT * FROM SPANNER_SYS.LOCK_STATS_TOP_MINUTE")
-			if !containsFold(names, "ROW_RANGE_START_KEY") || !containsFold(names, "LOCK_WAIT_SECONDS") || len(lock) != 0 {
-				t.Errorf("LOCK_STATS_TOP_MINUTE %v %v", names, lock)
+			if !found {
+				t.Errorf("no LOCK_STATS_TOP_MINUTE row of %s with a wait in %v", key, locks)
+			}
+			if !f.pg {
+				// GoogleSQL's ARRAY<STRUCT> column
+				rows, _ := mustRows("SELECT s.lock_mode, s.transaction_tag FROM SPANNER_SYS.LOCK_STATS_TOP_MINUTE, UNNEST(sample_lock_requests) AS s WHERE s.transaction_tag LIKE 'cb-lock-%'")
+				if len(rows) == 0 {
+					t.Error("no SAMPLE_LOCK_REQUESTS entry names a tagged transaction")
+				}
+			}
+			ltotal, _ := mustRows("SELECT * FROM SPANNER_SYS.LOCK_STATS_TOTAL_MINUTE")
+			waited := false
+			for _, r := range ltotal {
+				waited = waited || positive(r["TOTAL_LOCK_WAIT_SECONDS"])
+			}
+			if !waited {
+				t.Errorf("LOCK_STATS_TOTAL_MINUTE %v", ltotal)
+			}
+			found = false
+			for _, r := range reads {
+				found = found || strings.Contains(r["READ_COLUMNS"], f.name("BirthDate")) && positive(r["AVG_LOCKING_DELAY_SECONDS"])
+			}
+			if !found {
+				t.Errorf("the read that waited has no AVG_LOCKING_DELAY_SECONDS in %v", reads)
+			}
+			planned := false
+			for _, r := range q {
+				planned = planned || positive(r["AVG_QUERY_PLAN_CREATION_TIME_SECS"])
+			}
+			if !planned {
+				t.Errorf("no row of the query has AVG_QUERY_PLAN_CREATION_TIME_SECS: %v", q)
 			}
 
 			// Google's percentile examples
@@ -294,9 +344,15 @@ FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(CASE WHEN T.LATENCY_DISTRIBUTION_JSON_
 					}
 				}
 			}
-			_, _, err := statsQuery(ctx, c, "SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION_JSON_STRING), 50) FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE")
-			if spanner.ErrCode(err) != codes.Unimplemented {
-				t.Errorf("the percentile of an aggregate in one SELECT = %v, want UNIMPLEMENTED (gaps.md)", err)
+			nested := []string{"SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION_JSON_STRING), 50) AS p FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE WHERE TEXT_FINGERPRINT = " + fp}
+			if !f.pg {
+				nested = append(nested, "SELECT TEXT_FINGERPRINT, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION[OFFSET(0)]), 99) AS p FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE WHERE TEXT_FINGERPRINT = "+fp+" GROUP BY TEXT_FINGERPRINT")
+			}
+			for _, n := range nested {
+				rows, _ := mustRows(n)
+				if len(rows) != 1 || !positive(rows[0]["P"]) {
+					t.Errorf("%s = %v, want a positive latency", n, rows)
+				}
 			}
 
 			// the plan sample Query insights draws
@@ -355,6 +411,53 @@ FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(CASE WHEN T.LATENCY_DISTRIBUTION_JSON_
 				t.Errorf("database/sql: SUM(execution_count) = %d, %v; want at least 6", n, err)
 			}
 		})
+	}
+}
+
+// lockConflict runs two read-write transactions on Singers(2): the older,
+// tagged cb-lock-holder, updates the row and keeps its lock for a second
+// and a half; the younger, cb-lock-waiter, reads the row and updates it,
+// and so waits (wound-wait: a younger transaction waits for an older one).
+func lockConflict(t *testing.T, ctx context.Context, c *spanner.Client, name func(string) string) {
+	t.Helper()
+	held := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		first := true
+		_, err := c.ReadWriteTransactionWithOptions(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+			if _, err := tx.Update(ctx, spanner.Statement{SQL: name("UPDATE Singers SET LastName = 'Held' WHERE SingerId = 2")}); err != nil {
+				return err
+			}
+			if first {
+				first = false
+				close(held)
+			}
+			time.Sleep(1500 * time.Millisecond)
+			return nil
+		}, spanner.TransactionOptions{TransactionTag: "cb-lock-holder"})
+		done <- err
+	}()
+	select {
+	case <-held:
+	case err := <-done:
+		t.Fatalf("the holding transaction: %v", err)
+	}
+	start := time.Now()
+	_, err := c.ReadWriteTransactionWithOptions(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		if _, err := tx.ReadRow(ctx, name("Singers"), spanner.Key{int64(2)}, []string{name("SingerId"), name("BirthDate")}); err != nil {
+			return err
+		}
+		_, err := tx.Update(ctx, spanner.Statement{SQL: name("UPDATE Singers SET FirstName = 'Waited' WHERE SingerId = 2")})
+		return err
+	}, spanner.TransactionOptions{TransactionTag: "cb-lock-waiter"})
+	if err != nil {
+		t.Fatalf("the waiting transaction: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the holding transaction: %v", err)
+	}
+	if w := time.Since(start); w < 500*time.Millisecond {
+		t.Errorf("the younger transaction finished in %v: it did not wait for the older one's lock", w)
 	}
 }
 

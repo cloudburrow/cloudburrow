@@ -232,7 +232,9 @@ func (s *Instances) startRead(req *spannerpb.ReadRequest) (readExec, *txnState, 
 func (s *Instances) doneRead(req *spannerpb.ReadRequest, e readExec, t *txnState, start time.Time, tx *spannerpb.Transaction, err error, wait time.Duration) {
 	now := s.now()
 	e.at = now
-	e.cpu = now.Sub(start) - wait
+	// the engine's time: less the client's wait for the rows and the
+	// read's own wait for locks
+	e.cpu = max(now.Sub(start)-wait-e.lockWait, 0)
 	e.wait = wait
 	if t == nil && tx != nil && req.GetTransaction().GetBegin() != nil {
 		s.txns.begin(tx.GetId(), req.GetSession(), req.GetTransaction().GetBegin(), req.GetRequestOptions().GetTransactionTag(), start)
@@ -424,12 +426,41 @@ type SysStatsSample struct {
 	Scanned     int64     `json:"rowsScanned"`
 }
 
+// SysStatsLockRow is one row key range's lock waits in an interval (a
+// TOTAL row's Key is empty).
+type SysStatsLockRow struct {
+	IntervalEnd time.Time `json:"intervalEnd"`
+	Key         string    `json:"rowRangeStartKey,omitempty"`
+	WaitSeconds float64   `json:"lockWaitSeconds"`
+	Samples     []struct {
+		Column string `json:"column"`
+		Mode   string `json:"lockMode"`
+		Tag    string `json:"transactionTag,omitempty"`
+	} `json:"samples,omitempty"`
+}
+
 // SysStatsReport is a database's query statistics: each interval length's
-// TOP rows and TOTAL rows, and the plan samples.
+// TOP rows and TOTAL rows, and the plan samples; its lock statistics; and
+// the index advisor's recommendations, by fingerprint (round 2).
 type SysStatsReport struct {
-	Top     map[string][]SysStatsRow `json:"top"`
-	Total   map[string][]SysStatsRow `json:"total"`
-	Samples []SysStatsSample         `json:"samples"`
+	Top             map[string][]SysStatsRow     `json:"top"`
+	Total           map[string][]SysStatsRow     `json:"total"`
+	Samples         []SysStatsSample             `json:"samples"`
+	LockTop         map[string][]SysStatsLockRow `json:"lockTop"`
+	LockTotal       map[string][]SysStatsLockRow `json:"lockTotal"`
+	Recommendations map[string][]string          `json:"recommendations,omitempty"`
+}
+
+func sysLockRow(end int64, l *lockAcc) SysStatsLockRow {
+	r := SysStatsLockRow{IntervalEnd: time.Unix(end, 0).UTC(), Key: l.Key, WaitSeconds: l.Wait}
+	for _, s := range l.Samples {
+		r.Samples = append(r.Samples, struct {
+			Column string `json:"column"`
+			Mode   string `json:"lockMode"`
+			Tag    string `json:"transactionTag,omitempty"`
+		}{s.Column, s.Mode, s.Tag})
+	}
+	return r
 }
 
 func sysRow(end int64, q *queryAcc) SysStatsRow {
@@ -451,11 +482,13 @@ func sysRow(end int64, q *queryAcc) SysStatsRow {
 
 // report is database's SysStatsReport at now.
 func (st *sysStats) report(database string, now time.Time) SysStatsReport {
-	out := SysStatsReport{Top: map[string][]SysStatsRow{}, Total: map[string][]SysStatsRow{}, Samples: []SysStatsSample{}}
+	out := SysStatsReport{Top: map[string][]SysStatsRow{}, Total: map[string][]SysStatsRow{}, Samples: []SysStatsSample{},
+		LockTop: map[string][]SysStatsLockRow{}, LockTotal: map[string][]SysStatsLockRow{}}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for g, gr := range statsGrains {
 		top, total := []SysStatsRow{}, []SysStatsRow{}
+		ltop, ltotal := []SysStatsLockRow{}, []SysStatsLockRow{}
 		for _, end := range st.readable(database, g, now) {
 			iv := st.dbs[database].Grains[g][end]
 			for _, q := range topQueries(iv) {
@@ -464,8 +497,15 @@ func (st *sysStats) report(database string, now time.Time) SysStatsReport {
 			if iv.QTotal != nil {
 				total = append(total, sysRow(end, iv.QTotal))
 			}
+			for _, l := range topLocks(iv) {
+				ltop = append(ltop, sysLockRow(end, l))
+			}
+			if iv.LTotal != nil {
+				ltotal = append(ltotal, sysLockRow(end, iv.LTotal))
+			}
 		}
 		out.Top[gr.suffix], out.Total[gr.suffix] = top, total
+		out.LockTop[gr.suffix], out.LockTotal[gr.suffix] = ltop, ltotal
 	}
 	if d := st.dbs[database]; d != nil {
 		for fp, ss := range d.Samples {
@@ -519,5 +559,59 @@ func (s *Instances) serveSysStats(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(j)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(s.stats.report(database, s.now()))
+	rep := s.stats.report(database, s.now())
+	rep.Recommendations = s.recommendations(r.Context(), database, rep)
+	_ = json.NewEncoder(w).Encode(rep)
+}
+
+// recommendations are the index advisor's recommendations for the
+// report's queries (sysstatsadvisor2388.go): each query whose latest
+// sampled plan shows the benefit noticeable asks for.
+func (s *Instances) recommendations(ctx context.Context, database string, rep SysStatsReport) map[string][]string {
+	latest := map[string]SysStatsSample{}
+	for _, smp := range rep.Samples {
+		latest[smp.Fingerprint] = smp
+	}
+	texts := map[string]string{}
+	for _, rows := range rep.Top {
+		for _, row := range rows {
+			if row.Text != "" {
+				texts[row.Fingerprint] = row.Text
+			}
+		}
+	}
+	var sc *planSchema
+	out := map[string][]string{}
+	for fp, smp := range latest {
+		text := texts[fp]
+		if text == "" || !noticeable(smp.Scanned, smp.Rows) {
+			continue
+		}
+		if sc == nil {
+			if sc = s.schemaOf(ctx, database); sc == nil {
+				return nil
+			}
+		}
+		if ddl := indexAdvice(text, sc); len(ddl) > 0 {
+			out[fp] = ddl
+		}
+	}
+	return out
+}
+
+// schemaOf is database's schema for the advisor: the planner's cached
+// one, else read on a session of its own.
+func (s *Instances) schemaOf(ctx context.Context, database string) *planSchema {
+	s.schemaMu.Lock()
+	c, ok := s.schemas[database]
+	s.schemaMu.Unlock()
+	if ok && s.now().Sub(c.at) < schemaCacheTTL {
+		return c.sc
+	}
+	sess, err := s.data.CreateSession(ctx, &spannerpb.CreateSessionRequest{Database: database})
+	if err != nil {
+		return nil
+	}
+	defer func() { _, _ = s.data.DeleteSession(ctx, &spannerpb.DeleteSessionRequest{Name: sess.GetName()}) }()
+	return s.cachedSchema(ctx, sess.GetName())
 }

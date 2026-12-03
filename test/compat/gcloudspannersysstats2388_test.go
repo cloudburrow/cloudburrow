@@ -16,7 +16,8 @@ import (
 // in SPANNER_SYS.QUERY_STATS_TOP_MINUTE with their text and execution
 // count, a tagged read-write DML statement's transaction in
 // TXN_STATS_TOP_MINUTE, and DISTRIBUTION_PERCENTILE gives their 99th
-// percentile latency.
+// percentile latency, and (round 2) the percentile of DISTRIBUTION_AGG in
+// one SELECT their median.
 //
 // covers: google.spanner.v1.Spanner/ExecuteSql
 func TestGcloudSpannerQueryStatistics2388(t *testing.T) {
@@ -69,6 +70,18 @@ func TestGcloudSpannerQueryStatistics2388(t *testing.T) {
 			}
 			if count != 2 || !ok {
 				t.Errorf("QUERY_STATS_TOP_MINUTE through gcloud: %d executions of %q (want 2), percentiles positive %v:\n%s", count, queries[pg], ok, out)
+			}
+			// round 2: the percentile of an aggregate in one SELECT
+			nested := gc("spanner", "databases", "execute-sql", dbs[pg], "--instance="+inst, "--format=json",
+				"--sql=SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(latency_distribution_json_string), 50) AS p FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE")
+			var nr struct {
+				Rows [][]any `json:"rows"`
+			}
+			if err := json.Unmarshal([]byte(nested), &nr); err != nil || len(nr.Rows) != 1 || len(nr.Rows[0]) != 1 {
+				t.Fatalf("the percentile of an aggregate through gcloud: %v\n%s", err, nested)
+			}
+			if v, ok := nr.Rows[0][0].(float64); !ok || v <= 0 {
+				t.Errorf("the percentile of an aggregate through gcloud = %v, want a positive latency", nr.Rows[0][0])
 			}
 			cols := gc("spanner", "databases", "execute-sql", dbs[pg], "--instance="+inst,
 				"--sql=SELECT * FROM SPANNER_SYS.LOCK_STATS_TOP_MINUTE")

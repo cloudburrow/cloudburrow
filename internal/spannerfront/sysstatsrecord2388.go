@@ -202,10 +202,19 @@ type txnTracker struct {
 	aborted     map[string]time.Time
 	sessionLast map[string]bool
 	pdml        map[string]time.Time
+	// endedTags are the tags of the attempts that ended, for the lock
+	// waits that name them after they ended (sysstatslocks2388.go)
+	endedTags map[string]endedTag
+}
+
+type endedTag struct {
+	tag string
+	at  time.Time
 }
 
 func newTxnTracker() *txnTracker {
-	return &txnTracker{open: map[string]*txnState{}, aborted: map[string]time.Time{}, sessionLast: map[string]bool{}, pdml: map[string]time.Time{}}
+	return &txnTracker{open: map[string]*txnState{}, aborted: map[string]time.Time{}, sessionLast: map[string]bool{}, pdml: map[string]time.Time{},
+		endedTags: map[string]endedTag{}}
 }
 
 // txnIdle is how long a transaction the front saw no end of is kept.
@@ -231,6 +240,11 @@ func (tt *txnTracker) begin(id []byte, session string, opts *spannerpb.Transacti
 	for k, t := range tt.pdml {
 		if at.Sub(t) > txnIdle {
 			delete(tt.pdml, k)
+		}
+	}
+	for k, t := range tt.endedTags {
+		if at.Sub(t.at) > txnIdle {
+			delete(tt.endedTags, k)
 		}
 	}
 	if opts.GetPartitionedDml() != nil {
@@ -311,6 +325,9 @@ func (tt *txnTracker) end(id []byte, t *txnState, at time.Time, committed, abort
 	defer tt.mu.Unlock()
 	if len(id) > 0 {
 		delete(tt.open, string(id))
+		if t.tag != "" {
+			tt.endedTags[string(id)] = endedTag{t.tag, at}
+		}
 		if aborted {
 			tt.aborted[string(id)] = at
 		}
@@ -596,6 +613,11 @@ func (r *queryRecord) engineStats(st *spannerpb.ResultSetStats) {
 	if d, ok := engineTime(st); ok {
 		r.engine, r.hasCPU = d, true
 	}
+	// the plan's build time, which the profiled statistics carry as
+	// query_plan_creation_time (planstats.go)
+	if d, ok := parseMsecs(st.GetQueryStats().GetFields()["query_plan_creation_time"].GetStringValue()); ok {
+		r.exec.planTime, r.exec.planKnown = d, true
+	}
 	if n := st.GetQueryStats().GetFields()["rows_scanned"].GetStringValue(); n != "" {
 		r.exec.scanned, _ = strconv.ParseInt(n, 10, 64)
 		r.exec.scannedKnown = true
@@ -630,7 +652,7 @@ func (r *queryRecord) done(ctx context.Context, err error, rows, bytes int64) {
 	if err != nil {
 		r.exec.failed = true
 		r.exec.cancelled, r.exec.timedOut = failure(ctx, err)
-		r.exec.written, r.exec.scannedKnown = 0, false
+		r.exec.written, r.exec.scannedKnown, r.exec.planKnown = 0, false, false
 	}
 	r.s.stats.recordQuery(r.exec)
 	if r.txn != nil {

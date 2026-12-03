@@ -230,8 +230,31 @@ func TestDistributionCalls(t *testing.T) {
 		calls[0].args[0] != "SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION[OFFSET(0)])" || calls[0].args[1] != "99.0" {
 		t.Fatalf("calls = %+v", calls)
 	}
-	if _, _, err := distributionFunctions(nested, false); status.Code(err) != codes.Unimplemented {
-		t.Errorf("the percentile of an aggregate in place = %v, want UNIMPLEMENTED", err)
+	// round 2: the percentile of an aggregate in one SELECT: the query
+	// aggregates inside an outer SELECT that takes the percentile
+	w, err := wrapAggPercentile("SELECT T.fp, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(T.LATENCY_DISTRIBUTION_JSON_STRING), 50) p50, "+
+		"n AS cnt FROM X AS T WHERE a > 1 GROUP BY T.fp, n ORDER BY p50 DESC LIMIT 3", false)
+	if want := "SELECT _cb_q.fp, SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q._cb_d0_json_string, 50) AS p50, _cb_q.cnt FROM (SELECT T.fp, " +
+		"SPANNER_SYS.DISTRIBUTION_AGG(T.LATENCY_DISTRIBUTION_JSON_STRING) AS _cb_d0_json_string, n AS cnt FROM X AS T WHERE a > 1 GROUP BY T.fp, n) AS _cb_q ORDER BY p50 DESC LIMIT 3"; err != nil || w != want {
+		t.Errorf("wrapped = %v\n%s\nwant\n%s", err, w, want)
+	}
+	if out, ok, err := distributionFunctions(nested, false); err != nil || !ok || strings.Contains(strings.ToUpper(out), "SPANNER_SYS.") || !strings.Contains(out, ") AS _cb_q") {
+		t.Errorf("the percentile of an aggregate in place = %v %v %.300s", ok, err, out)
+	}
+	if out, ok, err := distributionFunctions(strings.ReplaceAll(nested, "LATENCY_DISTRIBUTION[OFFSET(0)]", "latency_distribution_json_string"), true); err != nil || !ok ||
+		strings.Contains(strings.ToUpper(out), "SPANNER_SYS.") {
+		t.Errorf("PostgreSQL's percentile of an aggregate = %v %v %.300s", ok, err, out)
+	}
+	for _, bad := range []string{
+		"SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(IF(TRUE, SPANNER_SYS.DISTRIBUTION_AGG(d), NULL), 50) FROM X",
+		"SELECT a + 1, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50) FROM X",
+		"SELECT *, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50) FROM X",
+		"SELECT ROUND(SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50)) FROM X",
+		"WITH w AS (SELECT 1) SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50) FROM X",
+	} {
+		if _, _, err := distributionFunctions(bad, false); status.Code(err) != codes.Unimplemented {
+			t.Errorf("%s = %v, want UNIMPLEMENTED", bad, err)
+		}
 	}
 	sql := "SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(d, 99.0) AS p, f(1, 2) FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION[OFFSET(0)]) AS d FROM X)"
 	out, ok, err := distributionFunctions(sql, false)
