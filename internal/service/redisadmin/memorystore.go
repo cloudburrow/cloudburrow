@@ -345,6 +345,14 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 	if m := r.Scheduled; m != nil {
 		out.MaintenanceSchedule = &memorystorepb.MaintenanceSchedule{StartTime: timestamppb.New(m.Start), EndTime: timestamppb.New(m.Start.Add(maintenanceWindow))}
 	}
+	// Self-service maintenance (#2458): the release the nodes run, the
+	// newer ones of the engine line, and the version last asked for.
+	effective := r.nodeRelease()
+	out.EffectiveMaintenanceVersion = proto.String(effective)
+	out.AvailableMaintenanceVersions = availableReleases(r.releaseLine(), effective)
+	if r.MaintenanceVersion != "" {
+		out.MaintenanceVersion = proto.String(r.MaintenanceVersion)
+	}
 	if r.state == clusterpb.Cluster_UPDATING {
 		ui := &memorystorepb.Instance_StateInfo_UpdateInfo{}
 		if r.pendingShards > 0 {
@@ -695,6 +703,11 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	if version == "" {
 		version = DefaultValkeyVersion
 	}
+	// A new instance runs its line's newest release (#2458), as Google's
+	// create takes no other.
+	if _, err := createRelease(version, in.GetMaintenanceVersion()); err != nil {
+		return nil, err
+	}
 	auth := in.GetAuthorizationMode()
 	switch auth {
 	case memorystorepb.Instance_AUTHORIZATION_MODE_UNSPECIFIED:
@@ -898,6 +911,14 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		case "authorization_mode", "authorizationMode":
 			// Token auth is turned on by an update (#1524); see below.
 			set["authorization_mode"] = true
+		case "maintenance_version", "maintenanceVersion":
+			// Self-service maintenance (#2458), an update of its own.
+			set["maintenance_version"] = true
+		case "simulate_maintenance_event", "simulateMaintenanceEvent":
+			// A maintenance event now (#2458); false asks for nothing.
+			if in.GetSimulateMaintenanceEvent() {
+				set["simulate_maintenance_event"] = true
+			}
 		case "transit_encryption_mode", "transitEncryptionMode", "mode",
 			"psc_auto_connections", "pscAutoConnections":
 			return nil, apierror.InvalidArgument("update_mask path %q is an immutable field of Instance", p)
@@ -936,6 +957,17 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			return nil, apierror.InvalidArgument("cross_instance_replication_config is updated alone, not with other fields")
 		}
 		return s.updateCIR(c, r, in.GetCrossInstanceReplicationConfig())
+	}
+	if set["maintenance_version"] {
+		return s.updateRelease(c, r, in.GetMaintenanceVersion(), set)
+	}
+	if set["simulate_maintenance_event"] {
+		// A maintenance event, as simulate_maintenance_event asks: one
+		// scheduled now, which the maintenance loop applies once this
+		// update is done and the lock is free, replacing every node as a
+		// scheduled event does (#2458).
+		delete(set, "simulate_maintenance_event")
+		defer func(name string) { go c.maintainNow(name) }(r.Name)
 	}
 	next := *r
 	vf := *r.Valkey

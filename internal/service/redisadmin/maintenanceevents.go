@@ -375,7 +375,9 @@ func (c *instances) maintain(name string) {
 // (also an instance name no Redis instance has). :setMaintenanceVersion
 // with {"maintenanceVersion"} puts a Redis instance or cluster on that
 // release of its line (SetMaintenanceRelease, #2446), answering
-// {"name", "operation"} (an instance's operation).
+// {"name", "operation"} (an instance's operation), and a Memorystore for
+// Valkey instance (with {"api":"memorystore"}, or a name no Redis
+// instance has) on a release of its engine_version (#2458).
 const MaintenanceControlPath = "/cloudburrow/v1/"
 
 // ServeMaintenanceControl serves MaintenanceControlPath.
@@ -483,12 +485,25 @@ func (s *Server) ServeMaintenanceControl(w http.ResponseWriter, r *http.Request)
 func (s *Server) serveSetRelease(w http.ResponseWriter, r *http.Request, name string, fail func(int, string)) {
 	var body struct {
 		MaintenanceVersion string `json:"maintenanceVersion"`
+		// API is "memorystore" for a Memorystore for Valkey instance
+		// (#2458); otherwise, as for scheduling, an instance name is a
+		// Redis instance's when one has it, a Valkey instance's when not.
+		API string `json:"api"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		fail(http.StatusBadRequest, "the body is not JSON with a maintenanceVersion: "+err.Error())
 		return
 	}
-	op, err := s.SetMaintenanceRelease(name, body.MaintenanceVersion)
+	if !clusterRE.MatchString(name) && body.API != "memorystore" && s.valkey != nil {
+		if _, err := s.find(name); err != nil {
+			body.API = "memorystore"
+		}
+	}
+	set := s.SetMaintenanceRelease
+	if body.API == "memorystore" {
+		set = s.SetValkeyMaintenanceRelease
+	}
+	op, err := set(name, body.MaintenanceVersion)
 	if err != nil {
 		code := http.StatusBadRequest
 		if e, ok := err.(*apierror.Error); ok {

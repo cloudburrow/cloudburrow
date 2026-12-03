@@ -1043,6 +1043,8 @@ func (c *clusters) upgradeNodes(ctx context.Context, name, version string) error
 	vf := *r.Valkey
 	vf.EngineVersion = version
 	snap.Valkey = &vf
+	// The new line's newest release (#2458).
+	snap.Release, snap.MaintenanceVersion = "", ""
 	old := append([]*clusterNode(nil), r.Nodes...)
 	snap.Nodes = append([]*clusterNode(nil), old...)
 	var fresh []*clusterNode
@@ -1058,6 +1060,7 @@ func (c *clusters) upgradeNodes(ctx context.Context, name, version string) error
 		v := *r.Valkey
 		v.EngineVersion, v.Updated = version, c.now()
 		r.Valkey, r.Nodes, r.NextNode = &v, fresh, snap.NextNode
+		r.Release, r.MaintenanceVersion = "", ""
 		err = c.save(r)
 		// The endpoints follow the new nodes before the old ones go (#1669):
 		// left to the next health check, the primary endpoint carried

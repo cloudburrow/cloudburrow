@@ -360,6 +360,10 @@ func (p valkeyProvider) DetailActions(ctx context.Context, project string, path 
 	}
 	acts := append(memorystoreAuthActions(i.GetAuthorizationMode() == memorystorepb.Instance_TOKEN_AUTH, false), valkeyReplicationActions(i)...)
 	acts = append(acts, valkeyMaintenance(i).actions()...)
+	// Self-service maintenance's View and apply (#2458).
+	if a := memorystoreSelfServiceAction("instance", i.GetEffectiveMaintenanceVersion(), i.GetAvailableMaintenanceVersions()); a != nil {
+		acts = append(acts, *a)
+	}
 	acts = append(acts, valkeyPersistenceView(i).action())
 	if i.GetServerCaMode() == memorystorepb.Instance_SERVER_CA_MODE_CUSTOMER_MANAGED_CAS_CA {
 		// On-demand rotation, customer-managed CAs only (#1918), as gcloud
@@ -390,6 +394,10 @@ func (p valkeyProvider) ActAt(ctx context.Context, project string, path []string
 	if ok, err := valkeyPersistenceAct(ctx, api, srv, name, action, values); ok {
 		// Persistence (#2099).
 		return err
+	}
+	if action == memorystoreSelfServiceID {
+		// Self-service maintenance (#2458).
+		return valkeySelfServiceAct(ctx, api, srv, name, values)
 	}
 	if ok, err := valkeyMaintenanceAct(ctx, api, srv, name, action, values); ok {
 		// Maintenance (#1524).

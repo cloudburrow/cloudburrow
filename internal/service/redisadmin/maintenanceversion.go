@@ -61,6 +61,12 @@ var maintenanceReleases = map[string][]string{
 	"REDIS_7_0":         {PreviousRelease, CurrentRelease},
 	DefaultRedisVersion: {PreviousRelease, CurrentRelease},
 	clusterLine:         {PreviousRelease, CurrentRelease},
+	// Memorystore for Valkey's engine lines (#2458): Valkey 7.2.13, 8.1.9,
+	// 9.0.5 and 9.1.3, then 7.2.14, 8.1.10, 9.0.6 and 9.1.4.
+	"VALKEY_7_2": {PreviousRelease, CurrentRelease},
+	"VALKEY_8_0": {PreviousRelease, CurrentRelease},
+	"VALKEY_9_0": {PreviousRelease, CurrentRelease},
+	"VALKEY_9_1": {PreviousRelease, CurrentRelease},
 }
 
 // The releases of every line (#2446): PreviousRelease is the previous
@@ -217,45 +223,7 @@ func (s *Server) runRelease(r *record, op, release string) (*longrunningpb.Opera
 // event does, and op is done once they are (#2458).
 func (s *Server) SetMaintenanceRelease(name, release string) (string, error) {
 	if clusterRE.MatchString(name) {
-		c := s.clusters
-		if c == nil {
-			return "", apierror.NotFound("Resource '%s' was not found", name)
-		}
-		c.mu.Lock()
-		r, ok := c.byName[name]
-		if !ok {
-			c.mu.Unlock()
-			return "", apierror.NotFound("Resource '%s' was not found", name)
-		}
-		if _, busy := c.busy[name]; busy {
-			c.mu.Unlock()
-			return "", apierror.FailedPrecondition("cluster %s has an operation in progress", name)
-		}
-		if !IsRelease(clusterLine, release) {
-			c.mu.Unlock()
-			return "", apierror.InvalidArgument("maintenance version %q is not a release of Redis Cluster's nodes: %v", release, maintenanceReleases[clusterLine])
-		}
-		if r.state != clusterpb.Cluster_ACTIVE {
-			c.mu.Unlock()
-			return "", apierror.FailedPrecondition("cluster %s is %s: its maintenance version is set only when ACTIVE", name, r.state)
-		}
-		moved := releaseOf(clusterLine, r.Release) != release
-		r.Release, r.MaintenanceVersion = release, ""
-		if err := c.save(r); err != nil {
-			c.mu.Unlock()
-			return "", apierror.Internal(err, "keep cluster %s", name)
-		}
-		op := c.newOperation(name, "update")
-		if !moved {
-			out := c.render(r)
-			c.mu.Unlock()
-			c.finish(op, out, nil)
-			return op, nil
-		}
-		// The nodes are replaced under op (#2458).
-		_, err := c.moveRelease(r, op)
-		c.mu.Unlock()
-		return op, err
+		return s.clusters.setRelease(name, release, "cluster")
 	}
 	isDefault, err := s.find(name)
 	if err != nil {
@@ -286,4 +254,94 @@ func (s *Server) SetMaintenanceRelease(name, release string) (string, error) {
 		return "", err
 	}
 	return op, nil
+}
+
+// SetValkeyMaintenanceRelease puts Memorystore for Valkey instance name on
+// release, any of its engine_version line's (#2458), as
+// SetMaintenanceRelease puts a cluster: its nodes are replaced under the
+// returned operation, done once they run the release's image.
+func (s *Server) SetValkeyMaintenanceRelease(name, release string) (string, error) {
+	return s.valkey.setRelease(name, release, "instance")
+}
+
+// setRelease puts c's resource name (what, for messages) on release of its
+// line, replacing its nodes under the returned operation when that is
+// another release than the one they run.
+func (c *clusters) setRelease(name, release, what string) (string, error) {
+	if c == nil {
+		return "", apierror.NotFound("Resource '%s' was not found", name)
+	}
+	c.mu.Lock()
+	r, ok := c.byName[name]
+	if !ok {
+		c.mu.Unlock()
+		return "", apierror.NotFound("Resource '%s' was not found", name)
+	}
+	if _, busy := c.busy[name]; busy {
+		c.mu.Unlock()
+		return "", apierror.FailedPrecondition("%s %s has an operation in progress", what, name)
+	}
+	line := r.releaseLine()
+	if !IsRelease(line, release) {
+		c.mu.Unlock()
+		return "", apierror.InvalidArgument("maintenance version %q is not a release of %s: %v", release, line, maintenanceReleases[line])
+	}
+	if r.state != clusterpb.Cluster_ACTIVE {
+		c.mu.Unlock()
+		return "", apierror.FailedPrecondition("%s %s is %s: its maintenance version is set only when ACTIVE", what, name, r.state)
+	}
+	moved := releaseOf(line, r.Release) != release
+	r.Release, r.MaintenanceVersion = release, ""
+	if err := c.save(r); err != nil {
+		c.mu.Unlock()
+		return "", apierror.Internal(err, "keep %s %s", what, name)
+	}
+	op := c.newOperation(name, "update")
+	if !moved {
+		out := c.output(r)
+		c.mu.Unlock()
+		c.finish(op, out, nil)
+		return op, nil
+	}
+	// The nodes are replaced under op (#2458).
+	_, err := c.moveRelease(r, op)
+	c.mu.Unlock()
+	return op, err
+}
+
+// updateRelease is a Memorystore for Valkey instance's self-service
+// update of maintenance_version (#2458), as
+// docs.cloud.google.com/memorystore/docs/valkey/self-service-maintenance
+// gives it (read 2026-12-03): availableMaintenanceVersions are the
+// versions it can move to, and `gcloud memorystore instances update
+// --maintenance-version` moves it, "only to a newer maintenance version".
+// The nodes are replaced by ones of the release's image, create before
+// destroy, the data kept, and the operation is done once they are. The
+// version is updated alone (chosen here, as for a Redis cluster: the page
+// does not say). The caller holds c.mu.
+func (s *MemorystoreServer) updateRelease(c *clusters, r *clusterRecord, want string, set map[string]bool) (*longrunningpb.Operation, error) {
+	for f := range set {
+		if f != "maintenance_version" {
+			return nil, apierror.InvalidArgument("maintenance_version is updated alone, not with %s", f)
+		}
+	}
+	line := r.releaseLine()
+	current := releaseOf(line, r.Release)
+	mv, err := moveRelease(line, current, want)
+	if err != nil {
+		return nil, err
+	}
+	v := *r.Valkey
+	v.Updated = c.now()
+	r.Release, r.MaintenanceVersion, r.Valkey = mv, want, &v
+	if err := c.save(r); err != nil {
+		return nil, apierror.Internal(err, "keep instance %s", r.Name)
+	}
+	op := c.newOperation(r.Name, "update")
+	if mv == current {
+		// current_default on the newest release: nothing to replace.
+		c.finish(op, c.renderValkey(r), nil)
+		return s.api.operation(op)
+	}
+	return c.moveRelease(r, op)
 }
