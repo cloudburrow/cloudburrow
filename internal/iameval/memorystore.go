@@ -55,28 +55,44 @@ var RedisCluster = &Service{
 	Name: "redis.googleapis.com",
 	Types: map[string]string{"clusters": "redis.googleapis.com/Cluster", "backupCollections": "redis.googleapis.com/BackupCollection",
 		"backups": "redis.googleapis.com/Backup", "aclPolicies": "redis.googleapis.com/AclPolicy"},
-	Methods: sm(map[string][2]string{
-		"ListClusters":                   {"redis.clusters.list", "parent"},
-		"GetCluster":                     {"redis.clusters.get", "name"},
-		"CreateCluster":                  {"redis.clusters.create", "parent"},
-		"UpdateCluster":                  {"redis.clusters.update", "cluster.name"},
-		"DeleteCluster":                  {"redis.clusters.delete", "name"},
-		"GetClusterCertificateAuthority": {"redis.clusters.get", "name"},
-		"RescheduleClusterMaintenance":   {"redis.clusters.rescheduleMaintenance", "name"},
-		"BackupCluster":                  {"redis.clusters.backup", "name"},
-		"ListBackupCollections":          {"redis.backupCollections.list", "parent"},
-		"GetBackupCollection":            {"redis.backupCollections.get", "name"},
-		"ListBackups":                    {"redis.backups.list", "parent"},
-		"GetBackup":                      {"redis.backups.get", "name"},
-		"DeleteBackup":                   {"redis.backups.delete", "name"},
-		"ExportBackup":                   {"redis.backups.export", "name"},
-		"ListAclPolicies":                {"redis.aclPolicies.list", "parent"},
-		"GetAclPolicy":                   {"redis.aclPolicies.get", "name"},
-		"CreateAclPolicy":                {"redis.aclPolicies.create", "parent"},
-		"UpdateAclPolicy":                {"redis.aclPolicies.update", "acl_policy.name"},
-		"DeleteAclPolicy":                {"redis.aclPolicies.delete", "name"},
-	}, "/google.cloud.redis.cluster.v1.CloudRedisCluster/"),
+	// v1beta1 (#2414) is v1 renamed, its methods checked as v1's.
+	Methods: merge(sm(redisClusterRows, "/google.cloud.redis.cluster.v1.CloudRedisCluster/"),
+		sm(redisClusterRows, "/google.cloud.redis.cluster.v1beta1.CloudRedisCluster/")),
 	Deny: newerDeny,
+}
+
+// redisClusterRows are RedisCluster's methods, the same in v1 and v1beta1.
+var redisClusterRows = map[string][2]string{
+	"ListClusters":                   {"redis.clusters.list", "parent"},
+	"GetCluster":                     {"redis.clusters.get", "name"},
+	"CreateCluster":                  {"redis.clusters.create", "parent"},
+	"UpdateCluster":                  {"redis.clusters.update", "cluster.name"},
+	"DeleteCluster":                  {"redis.clusters.delete", "name"},
+	"GetClusterCertificateAuthority": {"redis.clusters.get", "name"},
+	"RescheduleClusterMaintenance":   {"redis.clusters.rescheduleMaintenance", "name"},
+	"BackupCluster":                  {"redis.clusters.backup", "name"},
+	"ListBackupCollections":          {"redis.backupCollections.list", "parent"},
+	"GetBackupCollection":            {"redis.backupCollections.get", "name"},
+	"ListBackups":                    {"redis.backups.list", "parent"},
+	"GetBackup":                      {"redis.backups.get", "name"},
+	"DeleteBackup":                   {"redis.backups.delete", "name"},
+	"ExportBackup":                   {"redis.backups.export", "name"},
+	"ListAclPolicies":                {"redis.aclPolicies.list", "parent"},
+	"GetAclPolicy":                   {"redis.aclPolicies.get", "name"},
+	"CreateAclPolicy":                {"redis.aclPolicies.create", "parent"},
+	"UpdateAclPolicy":                {"redis.aclPolicies.update", "acl_policy.name"},
+	"DeleteAclPolicy":                {"redis.aclPolicies.delete", "name"},
+}
+
+// merge is every method of each table.
+func merge(tables ...map[string]Method) map[string]Method {
+	out := map[string]Method{}
+	for _, t := range tables {
+		for k, v := range t {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // Valkey is Memorystore for Valkey's table: the permission each method's

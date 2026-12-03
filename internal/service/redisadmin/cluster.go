@@ -272,9 +272,11 @@ type ClusterServer struct {
 // EnableClusters enables.
 func NewClusterServer(api *Server) *ClusterServer { return &ClusterServer{api: api} }
 
-// Register adds the service to a gRPC server or to the JSON transcoder.
+// Register adds the service, v1 and v1beta1 (clusterv1beta1.go, #2414),
+// to a gRPC server or to the JSON transcoder.
 func (s *ClusterServer) Register(g grpc.ServiceRegistrar) {
 	clusterpb.RegisterCloudRedisClusterServer(g, s)
+	s.RegisterV1Beta1(g)
 }
 
 // EnableClusters makes CreateCluster and the rest work over rt, keeping the

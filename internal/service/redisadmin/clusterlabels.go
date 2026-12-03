@@ -20,7 +20,11 @@ import (
 func (s *Server) ClusterLabels(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := s.clusters
-		if c == nil || !strings.HasPrefix(r.URL.Path, "/v1/projects/") ||
+		version := "/v1/"
+		if strings.HasPrefix(r.URL.Path, "/v1beta1/") {
+			version = "/v1beta1/" // #2414
+		}
+		if c == nil || !strings.HasPrefix(r.URL.Path, version+"projects/") ||
 			!(strings.Contains(r.URL.Path, "/clusters") || strings.Contains(r.URL.Path, "/operations")) {
 			next.ServeHTTP(w, r)
 			return
@@ -43,7 +47,7 @@ func (s *Server) ClusterLabels(next http.Handler) http.Handler {
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			r.ContentLength = int64(len(body))
-			name := strings.TrimPrefix(r.URL.Path, "/v1/")
+			name := strings.TrimPrefix(r.URL.Path, version)
 			if r.Method == http.MethodPost {
 				target = name + "/" + r.URL.Query().Get("clusterId")
 			} else {
