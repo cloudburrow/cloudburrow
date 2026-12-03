@@ -29,7 +29,10 @@ import (
 // cluster's IPv6 forwarding rule over IPv6, TCP: the first cluster's pod
 // (externalTrafficPolicy Local) sees the second cluster's pod's own IPv6
 // address as the client, as on Google, where nodes and pods are on the
-// VPC's IPv6.
+// VPC's IPv6. Each node's pods take their IPv6 addresses of the node's
+// own /96 (#2485). Direct IPv6 traffic (#2486): cluster b's node reaches
+// cluster a's node, and a dual-stack VM reaches cluster a's node and its
+// pod, at their own IPv6 addresses (gkeDualStackDirectIPv6_2486).
 //
 // covers: compute.addresses.insert, compute.addresses.get, compute.instances.get
 func TestGKEDualStackCrossClusterIPv6_2483(t *testing.T) {
@@ -123,8 +126,8 @@ func TestGKEDualStackCrossClusterIPv6_2483(t *testing.T) {
 		}
 	}
 	// Each cluster's pods' /96 and each node's own /96.
-	pod6 := map[string]netip.Addr{}
-	podName := map[string]string{}
+	pod6, node6 := map[string]netip.Addr{}, map[string]netip.Addr{}
+	podName, nodeName := map[string]string{}, map[string]string{}
 	used := map[netip.Prefix]string{}
 	for _, c := range []string{"a", "b"} {
 		out := lb5Eventually(t, "cluster "+c+"'s echo pod", func() string {
@@ -142,7 +145,6 @@ func TestGKEDualStackCrossClusterIPv6_2483(t *testing.T) {
 		if o, ok := used[q]; ok {
 			t.Errorf("cluster %s's pods share the /96 %s with %s", c, q, o)
 		}
-		used[q] = "cluster " + c + "'s pods"
 		node, _ := kubectlRun(kcs[c], "", time.Minute, "get", "nodes", "-l", "cloud.google.com/gke-nodepool", "-o", `jsonpath={.items[0].metadata.name}`)
 		node = strings.TrimSpace(node)
 		var nic *computepb.NetworkInterface
@@ -165,7 +167,14 @@ func TestGKEDualStackCrossClusterIPv6_2483(t *testing.T) {
 		if o, ok := used[nq]; ok {
 			t.Errorf("node %s's /96 %s is %s", node, nq, o)
 		}
-		used[nq] = "node " + node + "'s"
+		// The pod's IPv6 address is of its node's /96 (#2485): "the
+		// node's IPv6 address and all Pod IPv6 addresses originate from
+		// the node's designated /96" (kubernetes-engine/docs/concepts/alias-ips).
+		if nq != q {
+			t.Errorf("cluster %s's pod %s is not of its node %s's /96 %s", c, a, node, nq)
+		}
+		used[nq] = "node " + node + "'s and its pods'"
+		nodeName[c], node6[c] = node, na
 	}
 	// An IPv6 address reserved afterwards is of another /96.
 	aname := n("a6")
@@ -202,4 +211,6 @@ func TestGKEDualStackCrossClusterIPv6_2483(t *testing.T) {
 		return strings.TrimSpace(out)
 	}, func(s string) bool { return lb6ClientHost(s) == pod6["b"].String() })
 	t.Logf("from pod %s through %s: %s", pod6["b"], v6, got)
+
+	gkeDualStackDirectIPv6_2486(t, ctx, h, opts, n("net"), n("sub"), zone, region, subnet6, kcs, podName, nodeName, pod6, node6)
 }

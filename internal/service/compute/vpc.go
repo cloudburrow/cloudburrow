@@ -259,6 +259,8 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		for _, c := range subnets6 {
 			fmt.Fprintf(&b, "route6 %s\n", c)
 		}
+		// Dual-stack Kubernetes Engine nodes' IPv6 pod ranges (#2486).
+		b.WriteString(s.gkePodRoutes6Locked(self, reach))
 	}
 	var peerPods []string
 	now := s.opts.Now()

@@ -50,20 +50,74 @@ func (s *Server) ReservePodIPv6Range(cluster, subnetwork string) (string, error)
 		s.gkePodV6 = map[string][2]string{}
 	}
 	s.gkePodV6[cluster] = [2]string{subnetwork, a}
-	return a + "/96", nil
+	// Kept in the state file (#2485): after a restart no address, VM or
+	// cluster takes it before the cluster's nodes are listed again.
+	return a + "/96", s.saveLocked()
 }
 
-// ReleasePodIPv6Range frees a deleted cluster's pod /96.
+// ReleasePodIPv6Range frees a deleted cluster's pod /96 and its nodes'.
 func (s *Server) ReleasePodIPv6Range(cluster string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.gkePodV6, cluster)
+	for node, r := range s.gkeNodeV6 {
+		if r[0] == cluster {
+			delete(s.gkeNodeV6, node)
+		}
+	}
+	_ = s.saveLocked()
+}
+
+// ReserveNodeIPv6Range takes a free /96 of a dual-stack cluster's subnet
+// for its node (#2485), whose address the node takes and whose /112s its
+// pods do, as on GKE; the same one again for the same node. The cluster
+// has its pod range reserved (ReservePodIPv6Range).
+func (s *Server) ReserveNodeIPv6Range(cluster, node string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.gkeNodeV6[node]; ok && r[0] == cluster {
+		return r[1] + "/96", nil
+	}
+	c, ok := s.gkePodV6[cluster]
+	if !ok {
+		return "", fmt.Errorf("cluster %s has no IPv6 pod range", cluster)
+	}
+	sub, ok := s.res[c[0]]
+	if !ok {
+		return "", notFound(c[0])
+	}
+	_, base, err := net.ParseCIDR(str(sub, "ipv6CidrRange"))
+	if err != nil {
+		return "", fmt.Errorf("subnetwork %s has no IPv6 range", c[0])
+	}
+	a, err := s.freeV6Locked(sub, base)
+	if err != nil {
+		return "", err
+	}
+	if s.gkeNodeV6 == nil {
+		s.gkeNodeV6 = map[string][2]string{}
+	}
+	s.gkeNodeV6[node] = [2]string{cluster, a}
+	return a + "/96", s.saveLocked()
+}
+
+// ReleaseNodeIPv6Range frees a removed node's /96.
+func (s *Server) ReleaseNodeIPv6Range(node string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.gkeNodeV6[node]; ok {
+		delete(s.gkeNodeV6, node)
+		_ = s.saveLocked()
+	}
 }
 
 // gkeUsedV6Locked adds the nodes' IPv6 /96s and the clusters' pod /96s
 // to used, as usedV6Locked keys them (each /96's first address).
 func (s *Server) gkeUsedV6Locked(used map[string]bool) {
 	for _, r := range s.gkePodV6 {
+		used[r[1]] = true
+	}
+	for _, r := range s.gkeNodeV6 {
 		used[r[1]] = true
 	}
 	for _, n := range s.gkeNodes {
@@ -85,6 +139,10 @@ func (s *Server) gkeUsedV6Locked(used map[string]bool) {
 func (s *Server) gkeNodeIPv6Locked(n GKENode, sub obj, cur string, old map[string]*gkeNode) string {
 	if n.PodRange6 == "" || str(sub, "ipv6CidrRange") == "" {
 		return ""
+	}
+	// A node with its own /96 reserved (#2485): its pods' /112 is of it.
+	if r, ok := s.gkeNodeV6[n.Name]; ok && r[0] == n.Cluster {
+		return r[1]
 	}
 	if cur != "" {
 		return cur

@@ -180,6 +180,9 @@ apply() {
   # IPv6: the address, its routes and its peers' neighbour entries.
   sed -n 's/^route6 //p' "$RUN/conf" > "$RUN/routes6"
   sed -n 's/^peer6 //p' "$RUN/conf" > "$RUN/peers6"
+  # Dual-stack Kubernetes Engine nodes' IPv6 pod ranges, each through its
+  # node's IPv6 address on the segment (#2486, gkenodes.go).
+  sed -n 's/^routevia6 //p' "$RUN/conf" > "$RUN/routesvia6"
   if [ -n "$addr6" ]; then
     ip -6 addr replace "$addr6/128" dev vpc0 nodad
     ip -6 addr show dev vpc0 scope global | sed -n 's/.* inet6 \([0-9a-f:]*\)\/.*/\1/p' | while read -r a; do
@@ -188,9 +191,12 @@ apply() {
     while read -r cidr; do
       ip -6 route replace "$cidr" dev vpc0 src "$addr6"
     done < "$RUN/routes6"
+    while read -r cidr hop; do
+      ip -6 route replace "$cidr" via "$hop" dev vpc0 onlink src "$addr6"
+    done < "$RUN/routesvia6"
     ip -6 route show dev vpc0 | while read -r cidr _; do
       case "$cidr" in fe80:*) continue ;; esac
-      grep -qx "$cidr" "$RUN/routes6" || ip -6 route del "$cidr" dev vpc0
+      grep -qx "$cidr" "$RUN/routes6" || grep -q "^$cidr " "$RUN/routesvia6" || ip -6 route del "$cidr" dev vpc0
     done
     while read -r ip pmac pod; do
       ip -6 neigh replace "$ip" lladdr "$pmac" dev vpc0 nud permanent

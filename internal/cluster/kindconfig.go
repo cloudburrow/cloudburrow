@@ -152,6 +152,10 @@ type ConfigOptions struct {
 	// ServiceSubnetIPv6 is a dual-stack cluster's Services' IPv6 range
 	// (#2483, GKE's /112 of 2600:2d00:0:4::/64), kind's own when empty.
 	ServiceSubnetIPv6 string
+	// NodePodRanges is a dual-stack cluster whose nodes CloudBurrow gives
+	// their pod ranges (gkenodeipv6.go, #2485): the controller manager's
+	// node IPAM off, and the IPv6 pod range the subnet's /64.
+	NodePodRanges bool
 	// GPUs mounts /dev/null at GPUDevicesMount in the node, which gives
 	// it every GPU of a host whose NVIDIA runtime reads
 	// NVIDIA_VISIBLE_DEVICES from volume mounts (#2209 round 8, gpu.go).
@@ -182,6 +186,9 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 		cfg = WithGPUMount(cfg)
 	}
 	var networking string
+	if v4, v6, ok := strings.Cut(podSubnet, ","); ok && o.NodePodRanges && strings.Contains(v6, ":") {
+		podSubnet = v4 + "," + subnet64(v6)
+	}
 	if podSubnet != "" {
 		networking += "  podSubnet: \"" + podSubnet + "\"\n"
 		if v4, v6, ok := strings.Cut(podSubnet, ","); ok && strings.Contains(v6, ":") && !strings.Contains(v4, ":") {
@@ -192,7 +199,9 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 				svc = strings.Split(svc, ",")[0] + "," + o.ServiceSubnetIPv6
 			}
 			networking += "  ipFamily: dual\n  serviceSubnet: \"" + svc + "\"\n"
-			if m := nodeMaskIPv6(v6); m != 0 {
+			if o.NodePodRanges {
+				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n", "    controllerManager:\n      extraArgs:\n"+nodePodRangesArg, 1)
+			} else if m := nodeMaskIPv6(v6); m != 0 {
 				// A /96 of the subnet's range (#2481): each node a /112
 				// of it, as GKE gives each node's pods a /112.
 				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n",

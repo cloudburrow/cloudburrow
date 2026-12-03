@@ -307,6 +307,9 @@ func (s *gkeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.api = api
+	// A dual-stack cluster's nodes' own /96s, which their pods take
+	// their /112s of (#2485).
+	s.kind.NodeIPv6Range, s.kind.ReleaseNodeIPv6Range = api.ReserveNodeIPv6Range, api.ReleaseNodeIPv6Range
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.GKE)))
 	s.server.Observe(s.calls)
 	if s.tracing != nil {

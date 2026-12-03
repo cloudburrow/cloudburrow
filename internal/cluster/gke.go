@@ -49,6 +49,15 @@ type GKE struct {
 	// serviceV6 are dual-stack clusters' Services' IPv6 ranges the next
 	// Create makes them with, by kind name (SetServiceIPv6Range, #2483).
 	serviceV6 map[string]string
+
+	// NodeIPv6Range reserves node's own /96 of its dual-stack cluster's
+	// subnet, "" for a cluster that is not dual-stack (#2485,
+	// gkenodeipv6.go); ReleaseNodeIPv6Range frees it once the node is
+	// removed. Set before the first Create, nil without Compute Engine.
+	NodeIPv6Range        func(kind, node string) (string, error)
+	ReleaseNodeIPv6Range func(kind, node string)
+	// assignMu serialises giving nodes their pod ranges.
+	assignMu sync.Mutex
 }
 
 // SetServiceIPv6Range is the Services' IPv6 range the next Create of a
@@ -129,10 +138,19 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	// first (#2376).
 	portrange.FreeAll(ConfigPorts(filepath.Join(g.Dir, kind)))
 	// The internal port (internalAPIPort) is CloudBurrow's own way in.
+	// A dual-stack cluster's nodes take their pods' /112s of their own
+	// /96s (gkenodeipv6.go, #2485) when Compute Engine reserves them.
+	_, pods6, dual := strings.Cut(pods, ",")
+	assign := dual && strings.Contains(pods6, ":") && g.NodeIPv6Range != nil && nodeMaskIPv6(pods6) == 112
 	cfg, err := WriteConfigOptions(filepath.Join(g.Dir, kind), ConfigOptions{Mappings: []PortMapping{{HostPort: 0, NodePort: spareAPIPort}, {HostPort: 0, NodePort: internalAPIPort}},
-		PodSubnet: pods, ServiceSubnetIPv6: svc6})
+		PodSubnet: pods, ServiceSubnetIPv6: svc6, NodePodRanges: assign})
 	if err != nil {
 		return GKEAccess{}, err
+	}
+	if assign {
+		if err := os.WriteFile(filepath.Join(g.Dir, kind, clusterPodIPv6File), []byte(pods6+"\n"), 0o644); err != nil {
+			return GKEAccess{}, err
+		}
 	}
 	if len(sans) > 0 {
 		if err := addCertSANs(cfg, sans); err != nil {
@@ -144,6 +162,15 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	}
 	if err := c.WaitReady(ctx, 2*time.Minute); err != nil {
 		return GKEAccess{}, err
+	}
+	if assign {
+		cp6, err := controlPlanePodIPv6(pods6)
+		if err != nil {
+			return GKEAccess{}, err
+		}
+		if err := g.assignNodePodRanges(ctx, kind, kind+"-control-plane", cp6, time.Now().Add(2*time.Minute)); err != nil {
+			return GKEAccess{}, err
+		}
 	}
 	r := g.runner()
 	if standard {
@@ -241,6 +268,9 @@ func (g *GKE) Resize(ctx context.Context, kind, image, pool string, n int) error
 			return fmt.Errorf("remove node %s: %w", name, err)
 		}
 		g.forgetNode(kind, pool, name)
+		if g.ReleaseNodeIPv6Range != nil {
+			g.ReleaseNodeIPv6Range(kind, name)
+		}
 		have = slices.DeleteFunc(have, func(x string) bool { return x == name })
 		return nil
 	}
@@ -341,6 +371,11 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 			return fail(err)
 		}
 	}
+	// Its own /96 of a dual-stack cluster's subnet (#2485).
+	pods6, err := g.nodeIPv6PodRange(ctx, kind, name)
+	if err != nil {
+		return fail(err)
+	}
 	if _, err := r.Run(ctx, "docker", "exec", name, "kubeadm", "join", "--config", "/kind/kubeadm.conf", "--skip-phases=preflight"); err != nil {
 		// Why the kubelet did not come up is in its journal, which goes
 		// with the node container: kept in the error.
@@ -358,6 +393,11 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	// TestTerraformContainerClusterAndNodePool's new pool in ERROR within
 	// ten seconds (main CI 44926873355).
 	deadline = time.Now().Add(3 * time.Minute)
+	if pods6 != "" {
+		if err := g.assignNodePodRanges(ctx, kind, name, pods6, deadline); err != nil {
+			return err
+		}
+	}
 	for {
 		out, err := r.Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "node", name, "-o",
 			`jsonpath={.status.conditions[?(@.type=="Ready")].status}`)
