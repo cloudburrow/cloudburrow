@@ -139,6 +139,39 @@ func (f *TypeFilter) Matches(t string) bool {
 // Empty is whether the filter keeps every type.
 func (f *TypeFilter) Empty() bool { return f == nil || len(f.res) == 0 }
 
+// ForTypes is a filter of exact asset types and of every type of whole
+// services ("pubsub.googleapis.com" keeps pubsub.googleapis.com/Topic and
+// the rest); nil, every type, when both are empty.
+func ForTypes(types, services []string) *TypeFilter {
+	if len(types) == 0 && len(services) == 0 {
+		return nil
+	}
+	f := &TypeFilter{}
+	for _, t := range types {
+		f.res = append(f.res, regexp.MustCompile("^"+regexp.QuoteMeta(t)+"$"))
+	}
+	for _, s := range services {
+		f.res = append(f.res, regexp.MustCompile("^"+regexp.QuoteMeta(s)+"/.*$"))
+	}
+	return f
+}
+
+// Union is a filter keeping what any of fs keeps: nil, every type, when
+// one of them keeps every type.
+func Union(fs ...*TypeFilter) *TypeFilter {
+	out := &TypeFilter{}
+	for _, f := range fs {
+		if f.Empty() {
+			return nil
+		}
+		out.res = append(out.res, f.res...)
+	}
+	if len(out.res) == 0 {
+		return nil
+	}
+	return out
+}
+
 // ParseTypes reads assetTypes: each an asset type or an RE2 regular
 // expression matched against the whole type ("compute.googleapis.com.*",
 // ".*Instance"); one that matches no supported type is refused, as

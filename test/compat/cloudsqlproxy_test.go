@@ -330,9 +330,20 @@ func TestCloudSQLAuthProxyEscapeIsCaught(t *testing.T) {
 	caught := func(lines []string) bool {
 		return has(lines, "EGRESS dns sqladmin.googleapis.com") && has(lines, "EGRESS tcp 198.18.0.1:443")
 	}
+	// The proxy names the host in its output when a client's connection
+	// fails, after its retries of the Admin API: so at least one client
+	// connects, and the loop runs until the attempts are counted and the
+	// output names the host. Stopping it as soon as they were counted
+	// failed main run 46893405408 (sql 10/16, 0.37 s): the proxy's refresh
+	// at startup had been counted before any client connected, so the loop
+	// never dialed, and the output ended at the SIGTERM with no error.
+	named := func() bool { return strings.Contains(p.out.String(), "sqladmin.googleapis.com") }
 	var served []byte
 	deadline := time.Now().Add(2 * time.Minute)
-	for !caught(escapes()) && time.Now().Before(deadline) {
+	for dialed := false; !(dialed && caught(escapes()) && named()) && time.Now().Before(deadline); dialed = true {
+		if dialed {
+			time.Sleep(200 * time.Millisecond)
+		}
 		c, err := toolDial(addr, 10*time.Second)
 		if err != nil {
 			t.Fatalf("dial the proxy's port %s in the tools container: %v", addr, err)
@@ -354,7 +365,7 @@ func TestCloudSQLAuthProxyEscapeIsCaught(t *testing.T) {
 	if len(served) > 0 {
 		t.Errorf("a client of the proxy was served %q, with Google's Admin API out of reach", served)
 	}
-	if !strings.Contains(p.out.String(), "sqladmin.googleapis.com") {
+	if !named() {
 		t.Errorf("the proxy's output does not name the host it failed to reach:\n%s", lastLines(p.out.String(), 20))
 	}
 	t.Logf("stopped and counted: %v", got)

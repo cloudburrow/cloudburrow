@@ -217,20 +217,12 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		return out, nil
 	}
 	rcs, err := a.adm.DescribeTopicConfigs(ctx, topics...)
-	unknown := func() bool {
-		for _, rc := range rcs {
-			if errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
-				return true
-			}
-		}
-		return len(rcs) == 0
-	}
-	// A topic just created may be unknown to the broker asked (fresh), and
-	// a listing's topics may be unknown to a broker that has not yet
-	// caught up with the one that listed them: ask again, for up to ten
-	// seconds.
-	for attempt := 0; attempt < 50 && (len(topics) > 1 || a.fresh(topics[0])); attempt++ {
-		if err == nil && !unknown() {
+	// A topic just created may be unknown to the broker asked (fresh);
+	// with several topics, any one of them may be, and a listing's topics
+	// may be unknown to a broker that has not yet caught up with the one
+	// that listed them.
+	for attempt := 0; attempt < 50 && (len(topics) > 1 || anyFresh(a, topics)); attempt++ {
+		if err == nil && !anyUnknown(rcs) {
 			break
 		}
 		select {
@@ -244,10 +236,12 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		return nil, err
 	}
 	for _, rc := range rcs {
-		if rc.Err != nil && len(topics) > 1 && errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
-			continue // deleted since it was listed
-		}
 		if rc.Err != nil {
+			// Listed a moment ago and gone now: deleted in between, so
+			// it is left out rather than failing the whole call.
+			if len(topics) > 1 && errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
+				continue
+			}
 			return nil, rc.Err
 		}
 		m := map[string]string{}
@@ -261,6 +255,24 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		}
 	}
 	return out, nil
+}
+
+func anyFresh(a *admin, topics []string) bool {
+	for _, t := range topics {
+		if a.fresh(t) {
+			return true
+		}
+	}
+	return false
+}
+
+func anyUnknown(rcs kadm.ResourceConfigs) bool {
+	for _, rc := range rcs {
+		if errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
+			return true
+		}
+	}
+	return len(rcs) == 0
 }
 
 func topicOf(cluster string, d kadm.TopicDetail, configs map[string]string) *mkpb.Topic {
@@ -802,6 +814,32 @@ func (a *admin) waitInSync(ctx context.Context) error {
 // rebalance spreads every topic's partitions over brokers 0..n-1, each
 // partition's replicas on consecutive brokers from a rotating start, as
 // Google rebalances a cluster scaled up with AUTO_REBALANCE_ON_SCALE_UP.
+// waitBrokers waits, up to five minutes, until the cluster's metadata
+// lists n brokers: a broker a resize adds holds no partition yet, so
+// waitInSync does not wait for it, and a client that asks for the brokers
+// as the operation ends must see every one (main CI 46951818774's
+// TestManagedKafkaResize saw 2 of 3).
+func (a *admin) waitBrokers(ctx context.Context, n int) error {
+	deadline := time.Now().Add(5 * time.Minute)
+	for {
+		m, err := a.adm.BrokerMetadata(ctx)
+		if err == nil && len(m.Brokers) >= n {
+			return nil
+		}
+		if err == nil {
+			err = fmt.Errorf("%d of %d brokers in the metadata", len(m.Brokers), n)
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 func (a *admin) rebalance(ctx context.Context, n int) error {
 	details, err := a.adm.ListTopics(ctx)
 	if err != nil {

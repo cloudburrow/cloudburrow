@@ -445,7 +445,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
 # the longest times of that run and 46831933133, add to 6,730 s, 612 s a
 # part at 11; at 16 none plans over 441 s.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
+# served 15 to 17, computevms 7 to 8, sql 16 to 17 and sqlreplicas 12 to 13
+# (2026-12-02): main CI 46951818774's served 5/15 ran out of its test time
+# with TestComputeMIGRepairs2220 (192 s) unplanned, one of 334 tests the
+# durations file had no row for. The rows are now the longest times of that
+# run, 46893405408 and 46863935392 (kept where the file had more), and
+# these counts keep every one of those shards' parts under about 470 s.
+COMPAT_SHARD_PARTS="storage:13 served:17 gke:12 gkeupgrade:6 computevms:8 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
