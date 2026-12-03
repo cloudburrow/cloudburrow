@@ -17068,7 +17068,7 @@
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
       "Implemented": 252,
-      "Unimplemented": 57,
+      "Unimplemented": 67,
       "Verified": 334
     },
     "rows": [
@@ -18142,6 +18142,31 @@
         "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
+        "method": "compute.instanceGroupManagerResizeRequests.cancel",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.instanceGroupManagerResizeRequests.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.instanceGroupManagerResizeRequests.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.instanceGroupManagerResizeRequests.insert",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.instanceGroupManagerResizeRequests.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "compute.instanceGroupManagers.abandonInstances",
         "status": "Verified",
         "tests": [
@@ -18159,6 +18184,7 @@
         "method": "compute.instanceGroupManagers.applyUpdatesToInstances",
         "status": "Verified",
         "tests": [
+          "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139"
         ]
@@ -18206,6 +18232,8 @@
           "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigautoheal2225_test.go:32 TestComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:368 TestTerraformComputeMIGConfig2319",
+          "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
@@ -18222,6 +18250,9 @@
           "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigautoheal2225_test.go:32 TestComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:153 TestComputeMIGInstanceFlexibility2319",
+          "test/compat/computemigconfig2319_test.go:368 TestTerraformComputeMIGConfig2319",
+          "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
@@ -18251,6 +18282,7 @@
         "tests": [
           "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computemigautoheal2225_test.go:32 TestComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigretry2220_test.go:77 TestComputeMIGCreationRetries2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
@@ -18275,6 +18307,9 @@
         "tests": [
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigautoheal2225_test.go:32 TestComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:275 TestGcloudComputeMIGConfig2319",
+          "test/compat/computemigconfig2319_test.go:368 TestTerraformComputeMIGConfig2319",
+          "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
@@ -18535,6 +18570,7 @@
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
+          "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
@@ -19567,6 +19603,31 @@
         "note": "no official-SDK test proves it yet"
       },
       {
+        "method": "compute.regionInstanceGroupManagerResizeRequests.cancel",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.regionInstanceGroupManagerResizeRequests.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.regionInstanceGroupManagerResizeRequests.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.regionInstanceGroupManagerResizeRequests.insert",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.regionInstanceGroupManagerResizeRequests.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "compute.regionInstanceGroupManagers.abandonInstances",
         "status": "Verified",
         "tests": [
@@ -19592,6 +19653,7 @@
         "tests": [
           "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:368 TestTerraformComputeMIGConfig2319",
           "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
@@ -19617,6 +19679,8 @@
         "tests": [
           "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:153 TestComputeMIGInstanceFlexibility2319",
+          "test/compat/computemigconfig2319_test.go:368 TestTerraformComputeMIGConfig2319",
           "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
@@ -19629,6 +19693,9 @@
         "tests": [
           "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:153 TestComputeMIGInstanceFlexibility2319",
+          "test/compat/computemigconfig2319_test.go:275 TestGcloudComputeMIGConfig2319",
+          "test/compat/computemigconfig2319_test.go:368 TestTerraformComputeMIGConfig2319",
           "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
@@ -19656,6 +19723,7 @@
         "tests": [
           "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
+          "test/compat/computemigconfig2319_test.go:153 TestComputeMIGInstanceFlexibility2319",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275"
         ]
       },
@@ -19672,6 +19740,8 @@
         "tests": [
           "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigconfig2319_test.go:153 TestComputeMIGInstanceFlexibility2319",
+          "test/compat/computemigconfig2319_test.go:275 TestGcloudComputeMIGConfig2319",
           "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139"
@@ -19695,7 +19765,8 @@
         "method": "compute.regionInstanceGroupManagers.resize",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computemigconfig2319_test.go:153 TestComputeMIGInstanceFlexibility2319"
         ]
       },
       {

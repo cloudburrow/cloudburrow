@@ -228,7 +228,9 @@ func (p computeGroupsProvider) groupActions(project string, g, mgr map[string]an
 				p.autohealingAction(project, mgr),
 				standbyAction(mgr),
 				statefulAction(mgr),
-				p.targetPoolsAction(project, mgr))
+				p.targetPoolsAction(project, mgr),
+				// #2319, consolemigaicflex2319.go.
+				aicAction(mgr), flexAction(mgr), shapeAction(mgr), sizePolicyAction(mgr))
 			acts = append(acts, picActions()...)
 		}
 	} else {
@@ -808,12 +810,15 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 			console.Property{Label: "Base instance name", Value: vpcStr(mgr, "baseInstanceName")},
 			console.Property{Label: "Workload policy", Value: vpcDash(vpcLast(vpcStr(vmMap(mgr, "resourcePolicies"), "workloadPolicy")))},
 			console.Property{Label: "Target pools", Value: vpcDash(strings.Join(targetPoolNames(mgr), ", "))},
+			console.Property{Label: "Instance flexibility", Value: flexSummary(mgr)},
+			console.Property{Label: "Target size policy", Value: sizePolicyLabel(mgr)},
 			console.Property{Label: "Status", Value: migStatusLabel(mgr)})
 		groups = append(groups, console.PropertyGroup{Heading: "Autoscaling", Properties: p.autoscalingProps(p.autoscalerOf(project, mgr))},
 			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)},
 			console.PropertyGroup{Heading: "Instance lifecycle", Properties: lifecycleProps(mgr)},
 			console.PropertyGroup{Heading: "Standby pool", Properties: standbyProps(mgr)},
-			console.PropertyGroup{Heading: "Stateful configuration", Properties: statefulProps(mgr)})
+			console.PropertyGroup{Heading: "Stateful configuration", Properties: statefulProps(mgr)},
+			console.PropertyGroup{Heading: "All instances configuration", Properties: aicDetailProps(mgr)})
 	}
 	props = append(props, console.Property{Label: "Named ports", Value: vpcDash(strings.Join(ports, ", "))},
 		console.Property{Label: "Description", Value: vpcDash(vpcStr(g, "description"))},
@@ -980,6 +985,10 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 	ig := scope + "/instanceGroups/" + path[1]
 	mg := scope + "/instanceGroupManagers/" + path[1]
 	if ok, err := p.actStateful(project, mg, action, values); ok {
+		return err
+	}
+	// #2319, consolemigaicflex2319.go.
+	if ok, err := p.actMIGConfig(project, mg, action, values); ok {
 		return err
 	}
 	switch action {

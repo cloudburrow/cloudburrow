@@ -3,6 +3,7 @@ package compute
 import (
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -156,6 +157,15 @@ func checkFlexPolicy(cur obj, in any) (obj, error) {
 				out["machineTypes"] = l
 				if r, ok := s["rank"]; ok && r != nil {
 					rf, isNum := r.(float64)
+					switch v := r.(type) {
+					case int:
+						rf, isNum = float64(v), true
+					case string:
+						// An int32 may come as a JSON string too.
+						if n, err := strconv.Atoi(v); err == nil {
+							rf, isNum = float64(n), true
+						}
+					}
 					if !isNum || rf < 0 || rf != math.Trunc(rf) {
 						return nil, invalid("Invalid value for field '%s.instanceSelections[%s].rank': '%v'. Must be a non-negative integer.", f, name, r)
 					}
