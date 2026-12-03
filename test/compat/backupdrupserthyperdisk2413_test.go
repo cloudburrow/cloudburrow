@@ -98,14 +98,14 @@ func TestBackupDRDataSourceUpsert2413(t *testing.T) {
 // TestBackupDRRestoreHyperdiskPerf2424 (#2424), the official
 // cloud.google.com/go/backupdr and compute/apiv1 REST clients, the
 // discovery backupdr/v1 client and gcloud: a Hyperdisk Balanced High
-// Availability regional disk with 8,000 IOPS and 500 MiB/s, backed up
+// Availability regional disk of 50 GiB with 8,000 IOPS and 500 MiB/s, backed up
 // (diskBackupProperties.provisionedIops and provisionedThroughput, which
 // only the discovery client carries), and restored:
 //   - as it is: the restored disk has the source's IOPS and throughput;
 //   - with diskRestoreProperties.provisionedIops and provisionedThroughput:
 //     the restored disk has those;
-//   - beyond Google's documented limits (above 100,000 IOPS, throughput
-//     above IOPS/4): INVALID_ARGUMENT;
+//   - beyond Google's documented limits (above 500 IOPS a GiB, below
+//     3,000, throughput above IOPS/4): INVALID_ARGUMENT;
 //   - through gcloud backup-dr backups restore disk --provisioned-iops
 //     --provisioned-throughput.
 //
@@ -133,7 +133,8 @@ func TestBackupDRRestoreHyperdiskPerf2424(t *testing.T) {
 	src, rSame, rMore, rGcloud := "bhp-src-"+sfx, "bhp-same-"+sfx, "bhp-more-"+sfx, "bhp-g-"+sfx
 	vault, plan := "bhp-v-"+sfx, "bhp-p-"+sfx
 	t.Cleanup(func() {
-		c := context.Background()
+		c, done := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer done()
 		if op, err := bdr.DeleteBackupPlan(c, &backupdrpb.DeleteBackupPlanRequest{Name: loc + "/backupPlans/" + plan}); err == nil {
 			_ = op.Wait(c)
 		}
@@ -147,7 +148,7 @@ func TestBackupDRRestoreHyperdiskPerf2424(t *testing.T) {
 		}
 	})
 	op, err := rdisks.Insert(ctx, &computepb.InsertRegionDiskRequest{Project: p, Region: region, DiskResource: &computepb.Disk{
-		Name: proto.String(src), SizeGb: proto.Int64(200), Type: proto.String("projects/" + p + "/regions/" + region + "/diskTypes/hyperdisk-balanced-high-availability"),
+		Name: proto.String(src), SizeGb: proto.Int64(50), Type: proto.String("projects/" + p + "/regions/" + region + "/diskTypes/hyperdisk-balanced-high-availability"),
 		ProvisionedIops: proto.Int64(8000), ProvisionedThroughput: proto.Int64(500), ReplicaZones: zones}})
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +222,7 @@ func TestBackupDRRestoreHyperdiskPerf2424(t *testing.T) {
 	if i, tp := perf(rMore); i != 20000 || tp != 1000 {
 		t.Errorf("the restored disk: %d IOPS, %d MiB/s, want 20000 and 1000", i, tp)
 	}
-	for _, c := range []struct{ iops, tput int64 }{{200000, 0}, {8000, 2001}, {2000, 0}} {
+	for _, c := range []struct{ iops, tput int64 }{{30000, 0}, {8000, 2001}, {2000, 0}} {
 		if err := restore("bhp-bad-"+sfx, c.iops, c.tput); httpCodeOf(err) != http.StatusBadRequest {
 			t.Errorf("restore with %d IOPS, %d MiB/s: %v, want 400", c.iops, c.tput, err)
 		}
