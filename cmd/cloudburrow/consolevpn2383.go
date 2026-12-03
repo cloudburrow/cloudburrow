@@ -520,7 +520,7 @@ func (c computeScreen) encryptedAttachments(project string) []string {
 // gateway's name, network, region and (HA) VPN gateway IP version, and
 // (#2450) HA VPN over Cloud Interconnect with the encrypted VLAN attachment
 // each of its two interfaces is on.
-// Their labels are UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
+// Their labels are UNVERIFIED (re-read 2026-12-03: how-to/partner/creating-vlan-attachments, ha-vpn-interconnect-internal-ips and ha-vpn-interconnect-deploy-process, read 2026-12-03; deploy-ha-vpn-interconnect still redirects in a loop; Google's console creates the gateways in its Configure HA VPN step, from the attachments' capacity, and names no such fields).
 func vpnGatewayFields(networks, attachments []string) []console.Field {
 	netField := console.Field{Name: "network", Label: "Network", Type: "select", Required: true, Options: networks}
 	if networks == nil {
@@ -1050,7 +1050,14 @@ func (c computeScreen) ipsecRanges(project string) []string {
 // the connection, VLAN ID and MTU (Dedicated), and (#2450) the encryption:
 // IPsec, for HA VPN over Cloud Interconnect, on an encrypted Cloud Router,
 // with its IPsec internal IP address range.
-// Their labels are UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
+// Google's Create VLAN attachments (how-to/partner/creating-vlan-attachments, ha-vpn-interconnect-internal-ips and ha-vpn-interconnect-deploy-process, read 2026-12-03; deploy-ha-vpn-interconnect still redirects in a loop) names the
+// section "Encrypt interconnect", its choice "Set up HA VPN over
+// Interconnect", and the gateway's addressing "VPN Gateway IP addresses"
+// with "Internal regional IP addresses"; those labels are Google's here
+// (#2459). The "None" and external-address options' labels, and Google's
+// encrypted wizard's own steps ("Encrypted interconnect router", the two
+// attachments at once, "Add new IP address range" inline) are UNVERIFIED
+// (re-read 2026-12-03).
 func attachmentFields(routers, interconnects, ranges []string) []console.Field {
 	sel := func(f console.Field, opts []string) console.Field {
 		f.Type, f.Options = "select", opts
@@ -1074,13 +1081,13 @@ func attachmentFields(routers, interconnects, ranges []string) []console.Field {
 		{Name: "vlanTag8021q", Label: "VLAN ID", Type: "text", Pattern: `^[0-9]*$`, VisibleWhen: ded, Help: "2 to 4093; blank picks a free one."},
 		{Name: "mtu", Label: "Maximum transmission unit (MTU)", Type: "select", Default: "1440", Options: []string{"1440", "1460", "1500", "8896"},
 			Help: "An encrypted (IPsec) attachment's is 1440."},
-		{Name: "encryption", Label: "Encryption", Type: "radio", Default: "NONE", Options: []string{"NONE", "IPSEC"},
-			OptionLabels: map[string]string{"NONE": "None", "IPSEC": "IPsec (HA VPN over Cloud Interconnect)"},
-			Help:         "IPsec needs an encrypted Cloud Router, and is fixed once the attachment is made."},
-		sel(console.Field{Name: "ipsecInternalAddresses", Label: "IPsec internal IP address range", VisibleWhen: map[string]string{"encryption": "IPSEC"},
-			OptionLabels: map[string]string{"": "None"},
-			Help: "Optional: a reserved IPsec Interconnect range (IP addresses > Reserve internal static IP address), as REGION/NAME, that the HA VPN gateway interface on this attachment takes its address from. " +
-				"Without one, the gateway's interfaces take external addresses."}, append([]string{""}, ranges...)),
+		{Name: "encryption", Label: "Encrypt interconnect", Type: "radio", Default: "NONE", Options: []string{"NONE", "IPSEC"},
+			OptionLabels: map[string]string{"NONE": "None", "IPSEC": "Set up HA VPN over Interconnect"},
+			Help:         "IPsec encryption: it needs an encrypted interconnect router (Cloud Router), and cannot be added to an attachment later."},
+		sel(console.Field{Name: "ipsecInternalAddresses", Label: "VPN Gateway IP addresses", VisibleWhen: map[string]string{"encryption": "IPSEC"},
+			OptionLabels: map[string]string{"": "Regional external IP addresses"},
+			Help: "Internal regional IP addresses: a reserved IPsec Interconnect range (IP addresses > Reserve internal static IP address, prefix length 26 to 29), as REGION/NAME, that the HA VPN gateway interface on this attachment takes its address from. " +
+				"Otherwise Google Cloud selects regional external IP addresses for the gateway's interfaces; both attachments of a gateway must use the same kind."}, append([]string{""}, ranges...)),
 	}
 }
 

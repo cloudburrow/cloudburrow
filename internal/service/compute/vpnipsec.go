@@ -514,8 +514,13 @@ func (s *Server) vpnSiteTargetLocked(network, ip string) (string, bool) {
 			return k, true
 		}
 	}
-	// Or a VLAN attachment whose link to the site is up (#2383, round 3).
+	// Or a VLAN attachment whose link to the site is up (#2383, round 3),
+	// but not an encrypted one, which carries its HA VPN gateways' IPsec
+	// only (#2451): such a target is reached over the tunnels above.
 	for _, k := range s.linkAttachmentsLocked() {
+		if encryptedAttachment(s.res[k]) {
+			continue
+		}
 		if s.linkNetworkLocked(k) == network && s.attachmentLinkUpLocked(k) && s.tunnelCarriesLocked(network, k, ip) {
 			return k, true
 		}

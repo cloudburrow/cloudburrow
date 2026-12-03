@@ -203,6 +203,18 @@ func TestHAVPNOverInterconnect(t *testing.T) {
 	if ac := f.endpoint(a0Rel, "10.244.1.41"); !strings.Contains(ac, "tunroute 192.168.250.0/29\n") {
 		t.Fatalf("the attachment's endpoint lacks the site's VPN device route:\n%s", ac)
 	}
+	// Cloud DNS forwards to a target of the site over a tunnel, never over
+	// an encrypted attachment, which carries the gateways' IPsec only
+	// (#2451; the router "only exchanges routes for the VPN gateways over
+	// the VLAN attachments, which ensures that only encrypted traffic
+	// egresses the attachments", concepts/ha-vpn-interconnect).
+	f.s.mu.Lock()
+	linkUp := f.s.attachmentLinkUpLocked(a0Rel)
+	_, viaAttachment := f.s.vpnSiteTargetLocked("projects/"+f.p+"/"+nw, "192.168.250.3")
+	f.s.mu.Unlock()
+	if !linkUp || viaAttachment {
+		t.Fatalf("a DNS forwarding target over the encrypted attachment: link up %v, chosen %v", linkUp, viaAttachment)
+	}
 }
 
 // TestIPSECInterconnectRefusals (#2419): a PARTNER_PROVIDER attachment
