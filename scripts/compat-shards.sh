@@ -552,7 +552,17 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # would take its fullest part to 480 s; 7 plan at most 400 s,
 # TestAlloyDBAdvancedQueryInsights2353 alone); sql stays at 16
 # (TestAlloyDBPoolerStatsUsersThroughThePage2386, 60 s: at most 473 s).
-COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
+# alloydb from 16 parts to 20 (#2257 round 7, 2026-12-02): main CI run
+# 46951818774's alloydb 11/16 timed out TestDataMigrationPostgresCloudSQLSelectedDatabases
+# in its CDC wait. The test was not racy: its part planned about 440 s of
+# tests, but the AlloyDB image loads and the instance's start left that
+# runner 6m0s of -timeout, TestAlloyDBExtensionsPostgres16 (224 s) and
+# TestDataMigrationMySQLDumpPath (68 s) ran first, and the test had about
+# 40 s. The 16 parts' runners left 5m27 to 9m49 after setup and ran 156
+# to 384 s of tests (about 0.87 of their plans). At 20 every part of
+# several tests plans at most 360 s (about 313 s run, under the slowest
+# runner's 327); the two 440 s extension tests keep a part each, as at 16.
+COMPAT_SHARD_PARTS="storage:13 served:20 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:22 scale:8 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

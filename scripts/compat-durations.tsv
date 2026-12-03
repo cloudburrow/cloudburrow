@@ -334,6 +334,11 @@
 # TestGKEServedFeatureManagerThroughTheBrowser2357 5 s (given 12);
 # TestGKEServedClusterThroughTheBrowser, which now registers its cluster to
 # the fleet, keeps its row.
+# TestDataMigrationSQLServerHeterogeneous (alloydb) and TestDataMigrationHeterogeneousThroughThePage
+# (sql browser), #2257 round 7, are estimates, 40 and 40: profile, workspace
+# and job requests, a refused seed and gcloud calls, about 15 s and 18 s on a
+# Mac, about twice that on CI's runners; TestDataMigrationSQLServerToPostgres
+# runs only with the SQL Server licence accepted and skips on CI.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -390,6 +395,7 @@ alloydb	c	TestDataMigrationPostgresToAlloyDB	36
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
 alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
 alloydb	c	TestDataMigrationRegionalCloudSQLDestination	300
+alloydb	c	TestDataMigrationSQLServerHeterogeneous	40
 alloydb	c	TestDataMigrationSQLServerProfiles	30
 alloydb	c	TestGcloudAlloyDB	130
 alloydb	c	TestGcloudAlloyDBCMEK	10
@@ -2113,6 +2119,7 @@ sql	b	TestCloudSQLStudioThroughThePage	55
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	72
+sql	b	TestDataMigrationHeterogeneousThroughThePage	40
 sql	b	TestDataMigrationPSCInterfaceThroughThePage	30
 sql	b	TestDataMigrationPhysicalThroughThePage	170
 sql	b	TestDataMigrationRegionalPSCAndScriptThroughThePage	100
