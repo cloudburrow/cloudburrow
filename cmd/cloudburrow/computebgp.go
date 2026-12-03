@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/ipsec"
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
@@ -39,6 +44,14 @@ import (
 // image the first time a router needs a speaker, into an image tagged by
 // the Dockerfile's hash and loaded into the kind cluster; nothing of GoBGP
 // is in CloudBurrow's binary (dependencies.json, "gobgp").
+//
+// The same image holds cbvpnd, Cloud VPN's IKEv2 and ESP daemon (#2383,
+// round 2): CloudBurrow's own internal/ipsec, standard library only, whose
+// sources this binary embeds and the build compiles beside GoBGP. An
+// IKEv2 tunnel's endpoint pod runs it in a third container, "ike", sharing
+// /run/cbvpn with the vpc agent, which writes its configuration there; the
+// loop reads its state file back (SetIKEState). The image's tag hashes
+// those sources too.
 
 const bgpSpeakerLabel = "cloudburrow.dev/bgp-speaker"
 
@@ -46,18 +59,58 @@ const bgpSpeakerLabel = "cloudburrow.dev/bgp-speaker"
 // image of nothing else.
 const gobgpDockerfile = `# GoBGP v3.37.0 (Apache-2.0, https://github.com/osrg/gobgp): Cloud Router's
 # BGP speaker (#2140). Built by CloudBurrow at first use; see dependencies.json.
+# cbvpnd: Cloud VPN's IKEv2 and ESP daemon (#2383), CloudBurrow's own code.
 FROM golang:1.24-alpine@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191 AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
 RUN go install -ldflags=-s github.com/osrg/gobgp/v3/cmd/gobgpd@v3.37.0 github.com/osrg/gobgp/v3/cmd/gobgp@v3.37.0
+COPY cbvpnd /src
+RUN cd /src && GOPROXY=off GOFLAGS=-trimpath go build -ldflags=-s -o /go/bin/cbvpnd ./cmd/cbvpnd
 FROM scratch
-COPY --from=build /go/bin/gobgpd /go/bin/gobgp /usr/bin/
+COPY --from=build /go/bin/gobgpd /go/bin/gobgp /go/bin/cbvpnd /usr/bin/
 ENTRYPOINT ["/usr/bin/gobgpd"]
 `
 
-// gobgpImageRef is the GoBGP image's tag: the Dockerfile's hash.
+// cbvpndMain is cbvpnd's main package in the build context.
+const cbvpndMain = `// Command cbvpnd is Cloud VPN's IKEv2 and ESP daemon (#2383).
+package main
+
+import "github.com/cloudburrow/cloudburrow/internal/ipsec"
+
+func main() { ipsec.Main() }
+`
+
+// cbvpndContext is cbvpnd's build context, by path: a module of its own
+// named as CloudBurrow's (so internal/ipsec may be imported), the daemon's
+// sources but their tests, and its main package.
+func cbvpndContext() map[string][]byte {
+	out := map[string][]byte{"go.mod": []byte("module github.com/cloudburrow/cloudburrow\n\ngo 1.24\n"), "cmd/cbvpnd/main.go": []byte(cbvpndMain)}
+	entries, _ := fs.ReadDir(ipsec.Sources, ".")
+	for _, e := range entries {
+		if n := e.Name(); strings.HasSuffix(n, ".go") && !strings.HasSuffix(n, "_test.go") {
+			if b, err := fs.ReadFile(ipsec.Sources, n); err == nil {
+				out["internal/ipsec/"+n] = b
+			}
+		}
+	}
+	return out
+}
+
+// gobgpImageRef is the GoBGP image's tag: the Dockerfile's and cbvpnd's
+// sources' hash.
 func gobgpImageRef() string {
-	h := sha256.Sum256([]byte(gobgpDockerfile))
-	return "cloudburrow-gobgp:" + hex.EncodeToString(h[:])[:12]
+	h := sha256.New()
+	h.Write([]byte(gobgpDockerfile))
+	ctx := cbvpndContext()
+	paths := make([]string, 0, len(ctx))
+	for p := range ctx {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		fmt.Fprintf(h, "\x00%s\x00%d\x00", p, len(ctx[p]))
+		h.Write(ctx[p])
+	}
+	return "cloudburrow-gobgp:" + hex.EncodeToString(h.Sum(nil))[:12]
 }
 
 type routerSpeakers struct {
@@ -163,6 +216,12 @@ func (b *routerSpeakers) sync(ctx context.Context) error {
 		}
 	}
 	for name, sp := range want {
+		if p, ok := pods[name]; ok && p.phase == "Running" && sp.IPsec {
+			// The tunnel's IKE daemon's state (#2383, round 2).
+			if st, err := b.ikeState(ctx, name); err == nil {
+				api.SetIKEState(sp.Key, st)
+			}
+		}
 		if p, ok := pods[name]; !ok || p.phase != "Running" || !p.ready {
 			continue
 		}
@@ -238,6 +297,21 @@ func bgpPodManifest(ns, name string, sp compute.BGPSpeaker, vmRef, bgpRef, guest
 						"periodSeconds": 2},
 					"resources": map[string]any{"requests": map[string]string{"cpu": "10m", "memory": "32Mi"}}}},
 			"volumes": []any{map[string]any{"name": "config", "secret": map[string]any{"secretName": name}}}}}
+	if sp.IPsec {
+		// cbvpnd (#2383, round 2): it makes vpn0, a TUN device, so it is
+		// privileged; /run/cbvpn is shared with the vpc agent.
+		spec := pod["spec"].(map[string]any)
+		cs := spec["containers"].([]any)
+		mount := map[string]any{"name": "cbvpn", "mountPath": "/run/cbvpn"}
+		vpc := cs[0].(map[string]any)
+		vpc["volumeMounts"] = []any{mount}
+		spec["containers"] = append(cs, map[string]any{"name": "ike", "image": bgpRef, "imagePullPolicy": "Never",
+			"command":         []string{"/usr/bin/cbvpnd", "-config", "/run/cbvpn/config.json", "-state", "/run/cbvpn/state.json"},
+			"securityContext": map[string]any{"privileged": true},
+			"volumeMounts":    []any{mount},
+			"resources":       map[string]any{"requests": map[string]string{"cpu": "10m", "memory": "16Mi"}}})
+		spec["volumes"] = append(spec["volumes"].([]any), map[string]any{"name": "cbvpn", "emptyDir": map[string]any{"medium": "Memory"}})
+	}
 	raw, _ := json.Marshal(pod)
 	return string(raw)
 }
@@ -260,6 +334,15 @@ func ensureGoBGPImage(ctx context.Context, b *computeVMs) (string, error) {
 		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(gobgpDockerfile), 0o644); err != nil {
 			return "", err
 		}
+		for p, b := range cbvpndContext() {
+			f := filepath.Join(dir, "cbvpnd", filepath.FromSlash(p))
+			if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+				return "", err
+			}
+			if err := os.WriteFile(f, b, 0o644); err != nil {
+				return "", err
+			}
+		}
 		if _, err := vmDocker(ctx, "build", "--platform", "linux/"+runtime.GOARCH,
 			"--label", "cloudburrow.dev/owned=true", "--label", "cloudburrow.dev/gobgp=v3.37.0", "-t", ref, dir); err != nil {
 			return "", fmt.Errorf("build the GoBGP image: %w", err)
@@ -270,6 +353,29 @@ func ensureGoBGPImage(ctx context.Context, b *computeVMs) (string, error) {
 	}
 	b.built[ref] = true
 	return ref, nil
+}
+
+// ikeState reads a tunnel endpoint's cbvpnd state file (through the vpc
+// container: the daemon's image has no shell) and returns its tunnel's.
+func (b *routerSpeakers) ikeState(ctx context.Context, pod string) (compute.IKEState, error) {
+	out, err := b.svc.vms.kubectl(ctx, "exec", pod, "-c", "vpc", "--", "cat", "/run/cbvpn/state.json")
+	if err != nil {
+		return compute.IKEState{}, err
+	}
+	return parseIKEState(out)
+}
+
+// parseIKEState is the one tunnel of a cbvpnd state file.
+func parseIKEState(raw string) (compute.IKEState, error) {
+	var st ipsec.State
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return compute.IKEState{}, err
+	}
+	for _, t := range st.Tunnels {
+		return compute.IKEState{Status: t.Status, Detail: t.Detail, Remote: t.Remote, IKE: t.IKE, ESP: t.ESP,
+			InPackets: t.InPackets, OutPackets: t.OutPackets, InBytes: t.InBytes, OutBytes: t.OutBytes}, nil
+	}
+	return compute.IKEState{}, errors.New("no tunnel in cbvpnd's state")
 }
 
 // gobgp runs the GoBGP CLI in pod's gobgpd container.
@@ -286,7 +392,7 @@ func (b *routerSpeakers) speak(ctx context.Context, pod string, sp compute.BGPSp
 	have := localPrefixes(rib)
 	for _, p := range sp.Advertise {
 		if !have[p] {
-			if _, err := b.gobgp(ctx, pod, "global", "rib", "add", "-a", "ipv4", p, "nexthop", sp.IP); err != nil {
+			if _, err := b.gobgp(ctx, pod, "global", "rib", "add", "-a", "ipv4", p, "nexthop", sp.BGPAddr()); err != nil {
 				return compute.BGPState{}, fmt.Errorf("advertise %s from %s: %w", p, pod, err)
 			}
 		}
@@ -431,3 +537,52 @@ func parseNeighbors(neighborJSON string) []compute.BGPNeighbor {
 	sort.Slice(out, func(i, j int) bool { return out[i].Address < out[j].Address })
 	return out
 }
+
+// endpointDial connects, from inside tunnel's endpoint pod and from
+// source (an address the endpoint holds on its loopback), to addr: Cloud
+// DNS's query to a forwarding target on an on-premises network, which
+// leaves through vpn0 and the tunnel (#2383, round 2, vpnipsec.go). The
+// connection carries DNS messages framed as over TCP (RFC 1035 4.2.2);
+// each goes to the target as a UDP datagram, as Cloud DNS forwards, so a
+// target whose answer cannot come back still sees the query (a TCP
+// handshake would not complete).
+func (s *computeService) endpointDial(ctx context.Context, tunnel, source, addr string) (net.Conn, error) {
+	api, vms := s.API(), s.vms
+	if api == nil || vms == nil {
+		return nil, errors.New("no VMs run here")
+	}
+	pod := ""
+	for _, sp := range api.BGPSpeakers() {
+		if sp.Key == tunnel {
+			pod = bgpPodName(sp)
+		}
+	}
+	if pod == "" {
+		return nil, fmt.Errorf("the tunnel %s has no endpoint", tunnel)
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	bg, cancel := context.WithCancel(ctx)
+	in, out, wait, err := k8s.New(vms.cfg.KubeconfigPath(), "", vms.ns()).Duplex(bg, "exec", "-i", pod, "-c", "vpc",
+		"--", "perl", "-e", dnsUDPRelayFromScript, host, port, source)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	go func() { _ = wait() }()
+	return &execConn{in: in, out: out, cancel: cancel, remote: addr}, nil
+}
+
+// dnsUDPRelayFromScript reads DNS messages framed with their 2-byte
+// length from stdin, sends each to ARGV[0]:ARGV[1] over UDP from the
+// address ARGV[2], and writes the datagrams that come back, framed, to
+// stdout; it ends when stdin does.
+const dnsUDPRelayFromScript = `use IO::Socket::INET; use IO::Select; binmode STDIN; binmode STDOUT; $|=1;
+my $s=IO::Socket::INET->new(PeerAddr=>$ARGV[0],PeerPort=>$ARGV[1],LocalAddr=>$ARGV[2],Proto=>"udp") or die "socket: $!";
+my $sel=IO::Select->new(\*STDIN,$s); my $buf="";
+while(my @r=$sel->can_read){for my $h(@r){
+ if($h==$s){my $d; defined(recv($s,$d,65535,0)) or next; syswrite(STDOUT,pack("n",length $d).$d) or exit 0; next}
+ my $d; my $n=sysread(STDIN,$d,65536); exit 0 if !$n; $buf.=$d;
+ while(length($buf)>=2){my $l=unpack("n",$buf); last if length($buf)<2+$l; send($s,substr($buf,2,$l),0); $buf=substr($buf,2+$l)}}}`

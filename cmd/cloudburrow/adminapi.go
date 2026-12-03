@@ -338,6 +338,11 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 		api.Faults().Enabled(string(s))
 	}
 	control.Mount(func(mux *http.ServeMux) { api.Routes(mux) })
+	if d.compute != nil {
+		// The on-premises sites Cloud VPN reaches (#2383, onprem.go).
+		svc := d.compute
+		control.Mount(func(mux *http.ServeMux) { onPremRoutes(mux, api.Authorized, svc) })
+	}
 	return api
 }
 

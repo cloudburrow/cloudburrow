@@ -20,7 +20,7 @@ import (
 // viewing-router-details and nat/docs/set-up-manage-network-address-translation
 // (read 2026-11-22) describe them.
 
-const routerNote = "BGP sessions never come up locally: no VPN tunnel, Interconnect attachment or peer router exists, so every BGP session is Down. " +
+const routerNote = "A BGP session comes up over a Cloud VPN tunnel to another network of this instance, or with a router appliance VM; one over a VLAN attachment or to a peer outside this machine stays Down. " +
 	"A Cloud NAT gateway is what gives a VM without an external IP its internet egress, as on Google."
 
 // --- Cloud Routers ------------------------------------------------------------
@@ -55,12 +55,40 @@ func routerASN(r map[string]any) string {
 	return vpcDash(vpcStr(bgp, "asn"))
 }
 
-func routerSessions(r map[string]any) string {
+// routerSessions is the router's BGP sessions, counted up and down from
+// its getRouterStatus (all down without one).
+func routerSessions(r, status map[string]any) string {
 	n := len(vmMaps(r, "bgpPeers"))
 	if n == 0 {
 		return "—"
 	}
-	return strconv.Itoa(n) + " down"
+	res, _ := status["result"].(map[string]any)
+	up := 0
+	for _, ps := range vmMaps(res, "bgpPeerStatus") {
+		if vpcStr(ps, "status") == "UP" {
+			up++
+		}
+	}
+	switch {
+	case up == 0:
+		return strconv.Itoa(n) + " down"
+	case up == n:
+		return strconv.Itoa(n) + " up"
+	}
+	return fmt.Sprintf("%d up, %d down", up, n-up)
+}
+
+// routerLinks is the VPN tunnels and VLAN attachments its interfaces link.
+func routerLinks(r map[string]any) string {
+	var out []string
+	for _, in := range vmMaps(r, "interfaces") {
+		if t := vpcStr(in, "linkedVpnTunnel"); t != "" {
+			out = append(out, vpcLast(t))
+		} else if a := vpcStr(in, "linkedInterconnectAttachment"); a != "" {
+			out = append(out, vpcLast(a))
+		}
+	}
+	return vpcDash(strings.Join(out, ", "))
 }
 
 func routerNATNames(r map[string]any) string {
@@ -71,13 +99,13 @@ func routerNATNames(r map[string]any) string {
 	return vpcDash(strings.Join(names, ", "))
 }
 
-func routerRow(r map[string]any) console.Resource {
+func routerRow(r, status map[string]any) console.Resource {
 	region := vpcLast(vpcStr(r, "region"))
 	target := []string{region, vpcStr(r, "name")}
 	return console.Resource{Name: vpcStr(r, "name"), Opens: target, Target: target,
 		Actions: []console.Action{routerDelete(target)},
 		Fields: map[string]string{"Network": vpcLast(vpcStr(r, "network")), "Region": region, "Google ASN": routerASN(r),
-			"Interconnect / VPN gateway": "—", "BGP sessions": routerSessions(r), "Cloud NAT gateways": routerNATNames(r)}}
+			"Interconnect / VPN gateway": routerLinks(r), "BGP sessions": routerSessions(r, status), "Cloud NAT gateways": routerNATNames(r)}}
 }
 
 func routerDelete(path []string) console.Action {
@@ -98,7 +126,11 @@ func (p computeRoutersProvider) List(ctx context.Context, project string) (conso
 		return listing, err
 	}
 	for _, r := range rs {
-		listing.Items = append(listing.Items, routerRow(r))
+		var status map[string]any
+		if len(vmMaps(r, "bgpPeers")) > 0 {
+			status, _ = p.call("GET", project, "regions/"+vpcLast(vpcStr(r, "region"))+"/routers/"+vpcStr(r, "name")+"/getRouterStatus", nil, nil)
+		}
+		listing.Items = append(listing.Items, routerRow(r, status))
 	}
 	listing.Total = len(listing.Items)
 	return listing, nil
@@ -276,11 +308,14 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 		peerStatus[vpcStr(ps, "name")] = ps
 	}
 	sessions := console.Listing{Columns: []string{"Peer ASN", "Cloud Router BGP IP", "BGP peer IP", "Status", "Advertised routes", "BFD", "MD5 authentication"},
-		Noun: "BGP sessions", Note: "No peer router exists locally, so each session stays Down; Advertised routes are what the router would advertise once it is up."}
+		Noun: "BGP sessions", Note: "A session over a Cloud VPN tunnel to another network of this instance, or with a router appliance VM, comes up; one to a peer outside this machine stays Down. Advertised routes are what the router advertises once it is up."}
 	for _, peer := range vmMaps(r, "bgpPeers") {
 		ps := peerStatus[vpcStr(peer, "name")]
 		bfd, _ := peer["bfd"].(map[string]any)
 		status := "Down"
+		if vpcStr(ps, "status") == "UP" {
+			status = "Up"
+		}
 		if vpcStr(peer, "enable") == "FALSE" {
 			status = "Disabled"
 		}
@@ -300,6 +335,10 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 		linked := "—"
 		if s := vpcStr(in, "subnetwork"); s != "" {
 			linked = "Subnetwork " + vpcLast(s)
+		} else if t := vpcStr(in, "linkedVpnTunnel"); t != "" {
+			linked = "VPN tunnel " + vpcLast(t)
+		} else if a := vpcStr(in, "linkedInterconnectAttachment"); a != "" {
+			linked = "VLAN attachment " + vpcLast(a)
 		}
 		ifaces.Items = append(ifaces.Items, console.Resource{Name: vpcStr(in, "name"), Fields: map[string]string{"IP range": vpcDash(vpcStr(in, "ipRange")),
 			"Linked to": linked, "Private IP address": vpcDash(vpcStr(in, "privateIpAddress"))}})
@@ -322,7 +361,7 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 		Sections: []console.Section{
 			{ID: "details", Label: "Router details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
 			{ID: "bgp", Label: "BGP sessions", Listing: sessions,
-				Unavailable: "Add BGP session needs a Cloud VPN tunnel or a Cloud Interconnect VLAN attachment, which are not served; a router appliance session (an interface on a subnetwork and a VM as peer) is made through the API."},
+				Unavailable: "Add a BGP session from its VPN tunnel's page (Configure BGP session); a Partner VLAN attachment's is made by its provider, and a router appliance session (an interface on a subnetwork and a VM as peer) through the API."},
 			{ID: "nat", Label: "Cloud NAT gateways", Listing: nats},
 			{ID: "interfaces", Label: "Interfaces", Listing: ifaces},
 			p.routePoliciesSection(project, path),

@@ -154,6 +154,38 @@ var parityRows = []parityRow{
 		Methods:  []string{"compute.routers.patch", "compute.routers.getNatMappingInfo"},
 		Provider: "netservices-nat", Offers: "Network services' Cloud NAT (/net-services/nat/list): every gateway with its status, NAT type, network, region, Cloud Router and IP allocation; Create Cloud NAT gateway (gateway name, NAT type Public or Private, network, region, Cloud Router or Create new router, Source endpoint type, Source subnets all ranges, primary ranges or Custom with subnets and ranges, Cloud NAT IP addresses Automatic or Manual with reserved addresses, Network service tier, Advanced configurations: logging, Endpoint-Independent Mapping, Dynamic Port Allocation, minimum and maximum ports, the five timeouts with Google's defaults); a gateway's details, Allocated external IP addresses and Mapping information (getNatMappingInfo), Edit and Delete; a VM without an external IP reaches the internet only through a gateway of its subnet (#2140); NAT type Private hides the NAT IP, tier and Endpoint-Independent Mapping settings and asks for its Cloud NAT rule (rule number, next hop hybrid connectivity or a Network Connectivity Center hub, the PRIVATE_NAT subnet) (#2140)",
 		Tests: []string{"TestConsoleCloudRouterAndNAT2140", "TestConsolePrivateNATAndRoutePolicies2140", "TestCloudRouterAndNATThroughTheBrowser", "TestCloudRouterAndNATMeetWCAG2140", "TestPrivateNATThroughTheBrowser2140", "TestPrivateNATMeetsWCAG2140"}},
+	{Resource: "Cloud VPN tunnels", Service: "compute",
+		Methods:  []string{"compute.vpnTunnels.insert", "compute.vpnTunnels.get", "compute.vpnTunnels.aggregatedList", "compute.vpnTunnels.delete"},
+		Provider: "hybrid-vpn-tunnels", Offers: "Network Connectivity's VPN page, its Cloud VPN tunnels tab (/hybrid/vpn/list/tunnels, #2383): every tunnel with its region, Cloud VPN gateway and interface, peer VPN gateway, peer IP address, Cloud Router, VPN tunnel status (Established, First handshake, Authorization error and Google's others) and BGP session status; Create VPN connection (High-availability or Classic VPN, name, description, the Cloud VPN gateway and its interface, a Google Cloud or peer VPN gateway and its interface, or Classic's remote peer IP address, Cloud Router, IKE version and IKE pre-shared key, never shown again); a tunnel's page with its detailed status, IKE version and traffic selectors, Configure BGP session (the router's interface on the tunnel, a /30 given when none is, and its BGP peer: name, peer ASN, addresses, advertised route priority) and Delete",
+		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383"}},
+	{Resource: "Cloud VPN gateways", Service: "compute",
+		Methods: []string{"compute.vpnGateways.insert", "compute.vpnGateways.get", "compute.vpnGateways.aggregatedList", "compute.vpnGateways.delete",
+			"compute.vpnGateways.getStatus", "compute.targetVpnGateways.insert", "compute.targetVpnGateways.get", "compute.targetVpnGateways.aggregatedList",
+			"compute.targetVpnGateways.delete"},
+		Provider: "hybrid-vpn-gateways", Offers: "The VPN page's Cloud VPN gateways tab (/hybrid/vpn/list/gateways, #2383): HA and Classic gateways with their network, region, type, interfaces' IP addresses and tunnel count; Create VPN gateway (High-availability or Classic, name, description, network, region, VPN gateway IP version with IPv6 drawn unavailable); a gateway's page with its tunnels, an HA gateway's high availability per peer from getStatus (redundancy met or not) and a Classic one's forwarding rules; Delete",
+		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383"}},
+	{Resource: "Peer VPN gateways", Service: "compute",
+		Methods:  []string{"compute.externalVpnGateways.insert", "compute.externalVpnGateways.list", "compute.externalVpnGateways.delete"},
+		Provider: "hybrid-vpn-peer-gateways", Offers: "The VPN page's Peer VPN gateways tab (/hybrid/vpn/list/peerGateways, #2383): each peer gateway with its interface count and IP addresses; Create peer VPN gateway (name, description, one, two or four interfaces and their IP addresses); Delete",
+		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383"}},
+	{Resource: "Interconnect connections", Service: "compute",
+		Methods: []string{"compute.interconnects.insert", "compute.interconnects.list", "compute.interconnects.get", "compute.interconnects.delete",
+			"compute.interconnects.getDiagnostics", "compute.interconnectLocations.list"},
+		Provider: "hybrid-interconnects", Offers: "Network Connectivity's Interconnect page, its Physical connections tab (/hybrid/interconnects/list/connections, #2383): each Dedicated connection with its location, type, capacity, status (Unprovisioned until an on-premises site is cross-connected to it, round 3) and VLAN attachments; Order connection (name, description, a location of interconnectLocations, capacity, number of circuits, company name, technical contact); a connection's page (round 3) with its status, operational status, requested and provisioned circuits, circuit IDs and bundle status, its Circuits (getDiagnostics: each circuit's status, demarc, LACP and light levels) and ARP table; Delete",
+		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestConsoleInterconnectDetail2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383",
+			"TestInterconnectSiteThroughTheBrowser2383"}},
+	{Resource: "VLAN attachments", Service: "compute",
+		Methods: []string{"compute.interconnectAttachments.insert", "compute.interconnectAttachments.get", "compute.interconnectAttachments.aggregatedList",
+			"compute.interconnectAttachments.patch", "compute.interconnectAttachments.delete"},
+		Provider: "hybrid-interconnect-attachments", Offers: "The Interconnect page's VLAN attachments tab (/hybrid/interconnects/list/attachments, #2383): each attachment with its region, type, connection (a Partner provider's name), Cloud Router, VLAN ID, status and pairing key; Add VLAN attachment (Partner or Dedicated Interconnect, name, description, Cloud Router, the edge availability domain or the connection and VLAN ID, MTU); an attachment's page with its bandwidth, BGP addresses, peer ASN, MTU and operational status, Activate for a Partner attachment its provider has completed (patch adminEnabled), and Delete",
+		Tests: []string{"TestConsoleVPNAndInterconnect2383", "TestVPNAndInterconnectThroughTheBrowser2383", "TestVPNAndInterconnectMeetWCAG2383"}},
+	{Resource: "Cloud VPN and Interconnect API-only methods", Service: "compute",
+		Methods: []string{"compute.vpnTunnels.list", "compute.vpnTunnels.setLabels", "compute.vpnGateways.list", "compute.vpnGateways.setLabels",
+			"compute.vpnGateways.testIamPermissions", "compute.targetVpnGateways.list", "compute.targetVpnGateways.setLabels",
+			"compute.externalVpnGateways.get", "compute.externalVpnGateways.setLabels", "compute.externalVpnGateways.testIamPermissions",
+			"compute.interconnects.patch", "compute.interconnects.setLabels",
+			"compute.interconnectAttachments.list", "compute.interconnectAttachments.setLabels", "compute.interconnectLocations.get"},
+		Excluded: "the VPN and Interconnect pages list with aggregatedList (every region at once) and show no labels (UNVERIFIED that Google's show none, re-read 2026-12-02: network-connectivity/docs/vpn/how-to/viewing-tunnel-details names no labels); setLabels, testIamPermissions, an interconnect's patch and a single location's get are API and gcloud surfaces here"},
 	{Resource: "Cloud Router API-only methods", Service: "compute",
 		Methods: []string{"compute.routers.update", "compute.routers.preview", "compute.routers.getNatIpInfo", "compute.routers.getRoutePolicy",
 			"compute.routers.patchRoutePolicy"},
@@ -2918,6 +2950,14 @@ var parityRows = []parityRow{
 		Routes: []string{"GET /admin/ports"},
 		Screen: "/instance", Offers: "Instance > Port range (#2376): the instance's port range, how many of its ports are handed out and free, how many are left out as fixed, and the ports in use; with no range, that the OS chooses",
 		Tests: []string{"TestInstanceInfoShowsThePortRange", "TestEveryListenerIsInThePortRange"}},
+	{Resource: "On-premises sites",
+		Commands: []string{"onprem"},
+		Routes:   []string{"GET /admin/onprem/sites", "GET /admin/onprem/sites/{name}", "PUT /admin/onprem/sites/{name}", "DELETE /admin/onprem/sites/{name}"},
+		Screen:   "/onprem-sites", Offers: "On-premises sites (#2383, Management tools): each site with its status, public IP addresses, network range, router and its tunnels' status and BGP sessions; " +
+			"Create on-premises site (name, public IP addresses, network range, router ASN, advertised ranges, tunnels with BGP or static ranges, " +
+			"cross-connects to Dedicated Interconnect connections and VLAN attachments with their VLAN ID, addresses and ASNs (round 3), hosts); a site's page with its Details, " +
+			"Tunnels (status, Cloud VPN interface, BGP session, learned routes, IKE and ESP proposals, packets), VLAN attachments (link status, attachment, VLAN ID, BGP session, learned routes, packets), Routes and Hosts; Delete. A host's command is the CLI's only",
+		Tests: []string{"TestConsoleOnPremSites2383", "TestConsoleOnPremAttachments2383", "TestOnPremSitesThroughTheBrowser2383", "TestInterconnectSiteThroughTheBrowser2383"}},
 	{Resource: "Local mail sink",
 		Screen: "/mail", Offers: "Mail (#2214, Management tools and Settings and utilities): the local mail sink's SMTP address, its messages newest first " +
 			"(Subject, From, To, Sent by, Received), a message's headers, text and original, Delete and Delete all; Cloud Monitoring's email channels " +
@@ -3664,6 +3704,9 @@ func adminRoutes(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The on-premises sites' routes (#2383), served beside the admin API's
+	// behind its token (admin.API.Authorized).
+	files = append(files, "onprem.go")
 	re := regexp.MustCompile(`HandleFunc\("([A-Z]+ /admin/[^"]*)"`)
 	out := map[string]bool{}
 	for _, f := range files {

@@ -248,32 +248,53 @@
 # TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
 # TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
 # TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
-# Service Directory round 3 (#2357), on a Mac beside two other instances:
-# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
-# about three times, for gcloud's start in the tools container on CI);
-# TestIAMEnforcementServiceDirectoryRegistrations2357 and
-# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
-# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
-# The spark rows (2026-12-02) are each test's longest passing time in nightly runs
-# 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
-# the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
-# 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
-# 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
-# browser step. Rows over their runs' times are kept.
-# TestDataprocClusters (255 to 601 s in those runs, one test) is split in five
-# for the 15-minute rule (#2276), each cluster test on a cluster of its own;
-# the rows are estimates, about twice each test's longest of two or three
-# runs on an M-series Mac (2026-12-02, where the one test took 194 s):
-# TestDataprocClusters 185 (55 and 92 s; create, get, list, resize,
-# diagnose, delete), TestDataprocClusterStopStart 260 (115 to 130 s),
-# TestDataprocClusterJobs 240 (82 to 119 s) and TestDataprocClusterJobsCancel
 # 170 (71 to 85 s); TestDataprocAutoscalingPolicies, under 2 s, has no row.
+# 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
+# 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
+# 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
+# 42 s (given 85), TestOnPremSitesThroughTheBrowser2383 5 s (given 30, as the VPN pages').
+# 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
+# 74 and 114 s (given 230), TestCloudDNSOverVPNToAnOnPremSite2383 103 and 174 s (given 280),
+# Cloud VPN round 2 (#2383), measured locally 2026-12-02 against one instance (the GoBGP and
+# Cloud VPN round 3 (#2383), measured locally 2026-12-02 against one instance (images built):
+# Service Directory round 3 (#2357), on a Mac beside two other instances:
+# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
+# TestCloudDNSPrivateZonesFromVMs2350 re-pinned 2026-12-02 (#2383 round 2) from its 490 s
+# TestDataprocClusterJobs 240 (82 to 119 s) and TestDataprocClusterJobsCancel
+# TestDataprocClusters (255 to 601 s in those runs, one test) is split in five
+# TestDataprocClusters 185 (55 and 92 s; create, get, list, resize,
+# TestGcloudHAVPNToAnOnPremSite2383 40 s (given 80), TestTerraformHAVPNToAnOnPremSite2383
+# TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
+# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
+# TestIAMEnforcementServiceDirectoryRegistrations2357 and
+# TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
+# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
+# The spark rows (2026-12-02) are each test's longest passing time in nightly runs
+# about three times, for gcloud's start in the tools container on CI);
+# browser step. Rows over their runs' times are kept.
+# diagnose, delete), TestDataprocClusterStopStart 260 (115 to 130 s),
+# estimate (244 s on a busy Mac, doubled), which alone filled vpcvms part 1 past 480 s: CI
+# for the 15-minute rule (#2276), each cluster test on a cluster of its own;
+# main run 46863935392 (vpcvms 1/6, job 143420448527) ran it in 111.5 s; 150 keeps a third
+# on-premises router images already built): TestHAVPNToAnOnPremSiteThroughTheGoClient2383
+# over that, as the shard's other VM tests' rows do.
+# runs on an M-series Mac (2026-12-02, where the one test took 194 s):
+# the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
+# the rows are estimates, about twice each test's longest of two or three
 # Round 5 (#2350), measured locally 2026-12-02: TestCloudDNSRound5FromVMs2350 109 s (given 220,
 # twice, for CI's runners), TestGcloudDNSRound5 8 s (given 15), TestTerraformDNSCrossProject2350
 # 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
+# (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
+# 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
+# 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
+# 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
 # TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
+# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
+# The spark rows (2026-12-02) are each test's longest passing time in nightly runs
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
+# browser step. Rows over their runs' times are kept.
+# the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1696,10 +1717,10 @@ served	b	TestTraceExplorerThroughThePage	2
 served	b	TestVPCNetworkThroughTheBrowser	13
 served	c	TestBackendMutualTLSThroughTheGoClient	11
 served	c	TestBackupDRFilestoreCMEKVault	160
+served	c	TestCertificateManagerDNSAuthorizationCNAME2350	25
 served	c	TestCloudArmorAddressGroupsThroughTheGoClient	5
 served	c	TestCloudArmorBlocksRequestsThroughTheGoClient	5
 served	c	TestCloudCDNCachesThroughTheGoClient	5
-served	c	TestCertificateManagerDNSAuthorizationCNAME2350	25
 served	c	TestCloudDNSRound3ThroughTheGoClient2350	10
 served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127
@@ -1743,6 +1764,8 @@ served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudDNSRound3	15
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudForwardingRuleServiceDirectory2357	40
+served	c	TestGcloudDNSPolicies2350	52
+served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1763,6 +1786,7 @@ served	c	TestGcloudMonitoring	9
 served	c	TestGcloudObservability2117	8
 served	c	TestGcloudObservabilityScopes	3
 served	c	TestGcloudPrivateCA	13
+served	c	TestGcloudVPNAndInterconnect2383	76
 served	c	TestHarnessGuards	13
 served	c	TestIAPBrowserSignInThroughAGoClient	5
 served	c	TestIAPGuardsALoadBalancerThroughTheGoClient	5
@@ -1842,7 +1866,10 @@ served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformDNSRound3	50
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformForwardingRuleServiceDirectory2357	220
+served	c	TestTerraformDNSPolicies2350	120
+served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformFilestore	95
+served	c	TestTerraformHAVPN2383	40
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
 served	c	TestTerraformKMSDataSourcesBatch11	40
@@ -1901,7 +1928,7 @@ spark	c	TestDataprocAssetInventory	45
 spark	c	TestDataprocClusterJobs	240
 spark	c	TestDataprocClusterJobsCancel	170
 spark	c	TestDataprocClusterStopStart	260
-spark	c	TestDataprocClusters	185
+spark	c	TestDataprocClusters	601
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
 spark	c	TestDataprocHDFS	551
@@ -2493,9 +2520,10 @@ vpcvms	b	TestCloudDNSMeetsWCAG2350	42
 vpcvms	b	TestCloudDNSRound3MeetsWCAG2350	15
 vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	12
+vpcvms	b	TestInterconnectSiteThroughTheBrowser2383	60
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
-vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
 vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
+vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12
@@ -2521,6 +2549,7 @@ vpcvms	b	TestOrganizationAddressGroupsThroughTheBrowser2160	2
 vpcvms	b	TestPrivateNATMeetsWCAG2140	6
 vpcvms	b	TestPrivateServiceConnectAndSharedVPCMeetWCAG2140	12
 vpcvms	b	TestPrivateServiceConnectAndSharedVPCThroughTheBrowser2140	2
+vpcvms	b	TestOnPremSitesThroughTheBrowser2383	30
 vpcvms	b	TestRouterNamedSetsThroughTheBrowser2140d	2
 vpcvms	b	TestRouterRoutePoliciesAndNamedSetsMeetWCAG2140d	14
 vpcvms	b	TestRoutingRuleMapsThroughTheBrowser2160	2
@@ -2531,7 +2560,11 @@ vpcvms	b	TestSharedVPCShareSubnetsMeetsWCAG2140	6
 vpcvms	b	TestShieldedVMConsole2181	64
 vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
-vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
+vpcvms	b	TestVPNAndInterconnectMeetWCAG2383	30
+vpcvms	b	TestVPNAndInterconnectThroughTheBrowser2383	30
+vpcvms	c	TestClassicVPNThroughTheGoClient2383	150
+vpcvms	c	TestCloudDNSOverVPNToAnOnPremSite2383	280
+vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	150
 vpcvms	c	TestCloudDNSRound2FromVMs2350	150
 vpcvms	c	TestCloudDNSRound3FromVMs2350	95
 vpcvms	c	TestCloudDNSRound4FromVMs2350	150
@@ -2546,16 +2579,23 @@ vpcvms	c	TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359	286
 vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
 vpcvms	c	TestGcloudDNSRound5	15
 vpcvms	c	TestGcloudFirewallPolicies2359	58
+vpcvms	c	TestGcloudHAVPNToAnOnPremSite2383	80
+vpcvms	c	TestGcloudInterconnectToAnOnPremSite2383	60
 vpcvms	c	TestGcloudStartIAPTunnel	82
+vpcvms	c	TestHAVPNCarriesVMTrafficThroughTheGoClient2383	300
+vpcvms	c	TestHAVPNToAnOnPremSiteThroughTheGoClient2383	230
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
+vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestTerraformDNSCrossProject2350	40
 vpcvms	c	TestTerraformFirewallPolicies2359	54
+vpcvms	c	TestTerraformHAVPNToAnOnPremSite2383	85
+vpcvms	c	TestTerraformInterconnectToAnOnPremSite2383	60
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72
 crossservice	c	TestEventarcTriggerStartsAWorkflow	2
 emulators	b	TestBigQueryLoadFromAFileThroughTheForm	2

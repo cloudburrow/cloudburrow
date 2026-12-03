@@ -65,6 +65,9 @@ type computeService struct {
 	// encryption keys (#2206); nil when kms is not in --services.
 	kms *kmsService
 	api *compute.Server
+	// onprem are the on-premises sites Cloud VPN reaches (#2383,
+	// onprem.go); set once Compute Engine starts.
+	onprem *onPremSites
 	// vpcAccess is Serverless VPC Access (vpcaccess.googleapis.com,
 	// #2140), served on this port beside /compute/v1/, as its connectors
 	// live in the networks served here.
@@ -365,6 +368,18 @@ func (s *computeService) Start(ctx context.Context) error {
 	// Cloud Router's BGP sessions with router appliances (#2140,
 	// computebgp.go).
 	s.startRouterBGP(bg)
+	// Cloud VPN's on-premises sites and its endpoints' dials (#2383,
+	// round 2, onprem.go).
+	ofile := ""
+	if state != "" {
+		ofile = filepath.Join(s.cfg.InstanceDir(), "onprem.json")
+	}
+	s.onprem = newOnPremSites(s, ofile)
+	api.UseOnPremSites(s.onprem.computeSites)
+	api.UseEndpointDial(s.endpointDial)
+	if s.vms != nil {
+		s.onprem.start(bg)
+	}
 	ln, err := net.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Compute)))
 	if err != nil {
 		return fmt.Errorf("compute: %w", err)

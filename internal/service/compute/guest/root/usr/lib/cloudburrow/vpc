@@ -21,6 +21,10 @@
 #     the network (only the instance's own when Cloud DNS answers the
 #     rest), in a block of /etc/hosts, and Google's search domains in
 #     /etc/resolv.conf;
+#   - a Cloud VPN tunnel's endpoint (#2383, vpnpath.go): vpn0, a
+#     point-to-point VXLAN device on UDP 4500 to the peer endpoint's pod,
+#     holding the tunnel's address, a route through it per prefix the
+#     network sends over the tunnel (tunroute), and forwarding;
 #   - the relays (#2160): each VPC address and port of a load balancer or
 #     Secure Web Proxy gateway the instance reaches is redirected (by the
 #     ruleset's relay chain) to a local socat, which opens a connection to
@@ -91,6 +95,8 @@ apply() {
     sed -n 's/^nameserver[[:space:]]*\([0-9.]*\)[[:space:]]*$/\1/p' /etc/resolv.conf
     [ -n "$HOSTIP" ] && echo "$HOSTIP"
     sed -n 's/^peer6\{0,1\} [^ ]* [^ ]* \([0-9.]*\)$/\1/p' "$RUN/conf"
+    sed -n 's/^tunnel [0-9]* \([0-9.]*\) .*/\1/p' "$RUN/conf"
+    sed -n 's/^ipsecpeer //p' "$RUN/conf"
   } | grep -v '^$' | sort -u > "$RUN/pins.new"
   if [ -f "$RUN/pins" ]; then
     while read -r ip; do
@@ -220,7 +226,122 @@ apply() {
     esac
   fi
   log "vpc0 $addr ${addr6:+$addr6 }(VNI $vni), $(wc -l < "$RUN/peers") peers, $(grep -c ' comment ' "$RUN/ruleset") firewall entries"
+  tunnel "$mtu"
   relays
+}
+
+# tunnel keeps a Cloud VPN tunnel endpoint's vpn0 (#2383): "tunnel VNI
+# PEERPOD LOCAL/LEN PEERADDR" makes it, a VXLAN device to the peer
+# endpoint's pod on UDP 4500, with its address; each "tunroute PREFIX"
+# routes PREFIX to the peer's address over it. No tunnel line, no vpn0.
+tunnel() {
+  localaddrs
+  if [ -n "$(val ipsec)" ]; then
+    ipsec "$1"
+    return
+  fi
+  tun=$(val tunnel)
+  if [ -z "$tun" ]; then
+    ip link del vpn0 2>/dev/null
+    rm -f "$RUN/tunnel"
+    return 0
+  fi
+  read -r tvni tpod tlocal tpeer <<TUN
+$tun
+TUN
+  if [ "$(cat "$RUN/tunnel" 2>/dev/null)" != "$tun" ] || ! ip link show vpn0 >/dev/null 2>&1; then
+    ip link del vpn0 2>/dev/null
+    if ! ip link add vpn0 type vxlan id "$tvni" dstport 4500 remote "$tpod" dev eth0; then
+      log "cannot make vpn0"
+      return 1
+    fi
+    echo "$tun" > "$RUN/tunnel"
+  fi
+  ip link set vpn0 mtu "$1" up
+  ip -4 addr show dev vpn0 | sed -n 's/.* inet \([0-9.]*\/[0-9]*\).*/\1/p' | while read -r a; do
+    [ "$a" = "$tlocal" ] || ip addr del "$a" dev vpn0
+  done
+  ip addr replace "$tlocal" dev vpn0
+  echo 1 > /proc/sys/net/ipv4/ip_forward
+  for c in all default vpc0 vpn0; do
+    echo 0 > "/proc/sys/net/ipv4/conf/$c/rp_filter" 2>/dev/null
+  done
+  sed -n 's/^tunroute //p' "$RUN/conf" > "$RUN/tunroutes"
+  while read -r cidr; do
+    ip route replace "$cidr" via "$tpeer" dev vpn0 onlink
+  done < "$RUN/tunroutes"
+  ip -4 route show dev vpn0 | while read -r cidr rest; do
+    case "$rest" in
+      via*) grep -qx "$cidr" "$RUN/tunroutes" || ip route del "$cidr" dev vpn0 ;;
+    esac
+  done
+  log "vpn0 $tlocal to $tpeer (pod $tpod, VNI $tvni), $(wc -l < "$RUN/tunroutes") routes"
+}
+
+# ipsec keeps an IKEv2 tunnel's endpoint (#2383, round 2, vpnipsec.go):
+# "ipsecconf BASE64" is cbvpnd's configuration, written for it to
+# /run/cbvpn/config.json (an emptyDir both containers mount); cbvpnd makes
+# vpn0, a TUN device carrying the tunnel's packets in ESP; "ipsec
+# LOCAL/LEN" is vpn0's address, and each "tunroute PREFIX" a route
+# through it. The entry points' relays (dnat to 127.0.0.1) need
+# route_localnet on vpn0.
+ipsec() {
+  mkdir -p /run/cbvpn
+  if [ -n "$(val ipsecconf)" ]; then
+    val ipsecconf | base64 -d > /run/cbvpn/config.json.new
+    if cmp -s /run/cbvpn/config.json.new /run/cbvpn/config.json; then
+      rm -f /run/cbvpn/config.json.new
+    else
+      mv /run/cbvpn/config.json.new /run/cbvpn/config.json
+    fi
+  fi
+  tlocal=$(val ipsec)
+  if ! ip link show vpn0 >/dev/null 2>&1; then
+    # cbvpnd makes it once it has read its configuration: the loop calls
+    # this again every pass.
+    [ "$1" = quiet ] || log "waiting for cbvpnd's vpn0"
+    return 0
+  fi
+  if [ "$1" = quiet ] && ip -4 addr show dev vpn0 | grep -q " inet $tlocal " &&
+     sed -n 's/^tunroute //p' "$RUN/conf" | cmp -s - "$RUN/tunroutes" 2>/dev/null; then
+    return 0
+  fi
+  ip link set vpn0 up
+  ip -4 addr show dev vpn0 | sed -n 's/.* inet \([0-9.]*\/[0-9]*\).*/\1/p' | while read -r a; do
+    [ "$a" = "$tlocal" ] || ip addr del "$a" dev vpn0
+  done
+  ip addr replace "$tlocal" dev vpn0
+  echo 1 > /proc/sys/net/ipv4/ip_forward
+  for c in all default vpc0 vpn0; do
+    echo 0 > "/proc/sys/net/ipv4/conf/$c/rp_filter" 2>/dev/null
+  done
+  echo 1 > /proc/sys/net/ipv4/conf/vpn0/route_localnet
+  sed -n 's/^tunroute //p' "$RUN/conf" > "$RUN/tunroutes"
+  while read -r cidr; do
+    ip route replace "$cidr" dev vpn0
+  done < "$RUN/tunroutes"
+  ip -4 route show dev vpn0 | while read -r cidr rest; do
+    case "$rest" in
+      *"scope link"*"src"*) continue ;;
+    esac
+    grep -qx "$cidr" "$RUN/tunroutes" || ip route del "$cidr" dev vpn0
+  done
+  log "vpn0 $tlocal over IPsec, $(wc -l < "$RUN/tunroutes") routes"
+}
+
+# localaddrs keeps the "localaddr ADDR/32" lines on lo: a tunnel
+# endpoint's source address for Cloud DNS's queries (vpnipsec.go).
+localaddrs() {
+  sed -n 's/^localaddr //p' "$RUN/conf" > "$RUN/localaddrs.new"
+  if [ -f "$RUN/localaddrs" ]; then
+    while read -r a; do
+      grep -qx "$a" "$RUN/localaddrs.new" || ip addr del "$a" dev lo 2>/dev/null
+    done < "$RUN/localaddrs"
+  fi
+  while read -r a; do
+    ip addr replace "$a" dev lo
+  done < "$RUN/localaddrs.new"
+  mv "$RUN/localaddrs.new" "$RUN/localaddrs"
 }
 
 # running is whether process $1 is alive (not gone, not a zombie).
@@ -304,5 +425,8 @@ while true; do
   fi
   # The applied configuration's relays, restarted if one has exited.
   [ -n "$last" ] && relays
+  # An IPsec tunnel's vpn0, which cbvpnd makes (again when it restarts):
+  # its address and routes.
+  [ -n "$last" ] && [ -n "$(val ipsec)" ] && ipsec quiet
   sleep 2
 done

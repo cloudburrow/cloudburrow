@@ -321,6 +321,14 @@ type Server struct {
 	// dnsInbound is Cloud DNS's inbound listener of a network
 	// (UseDNSEntryPoints, clouddns5.go).
 	dnsInbound func(network string) string
+	// onPremSites are the instance's on-premises sites' VPN routers
+	// (UseOnPremSites, vpnipsec.go), ikeStates what the Cloud VPN tunnel
+	// endpoints' IKE daemons reported, by tunnel, and endpointDial how a
+	// connection is made from inside a tunnel's endpoint
+	// (UseEndpointDial).
+	onPremSites  func() []OnPremSite
+	ikeStates    map[string]IKEState
+	endpointDial func(ctx context.Context, tunnel, source, addr string) (net.Conn, error)
 	// fwDenied is when each denied relayed 5-tuple was last logged
 	// (relayfirewall.go).
 	fwDenied map[string]time.Time

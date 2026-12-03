@@ -63,8 +63,10 @@ const DNSForwardingSource = "35.199.192.1"
 var ErrNoDNSTarget = errors.New("no running VM of the network has the address")
 
 // DNSTargetDial connects over TCP to port 53 of the running VM of network
-// (projects/P/global/networks/N) whose interface has ip: a Cloud DNS
-// forwarding zone's or alternative name server's private target (#2350),
+// (projects/P/global/networks/N) whose interface has ip, or of a network
+// across an ESTABLISHED Cloud VPN tunnel of it (#2383) that routes
+// 35.199.192.0/19 back: a Cloud DNS forwarding zone's or alternative name
+// server's private target (#2350),
 // reached as the load balancers reach an instance, once the network's
 // firewall rules let 35.199.192.0/19 in on the port.
 func (s *Server) DNSTargetDial(ctx context.Context, network, ip string) (net.Conn, error) {
@@ -88,6 +90,20 @@ func (s *Server) DNSTargetDialFrom(ctx context.Context, network, ip, source stri
 	sort.Strings(rels)
 	var ep lbEndpoint
 	found := false
+	if !s.hasVMAddrLocked(rels, network, ip) {
+		// Across a Cloud VPN tunnel of the network (#2383, vpnpath.go): a
+		// VM of the peer network, which routes 35.199.192.0/19 back.
+		if pnw, ok := s.vpnTargetNetworkLocked(Rel(network, ""), ip); ok {
+			network = pnw
+		} else if tunnel, ok := s.vpnSiteTargetLocked(Rel(network, ""), ip); ok && source == DNSForwardingSource {
+			// On an on-premises network across an IPsec tunnel (round 2,
+			// vpnipsec.go): from the tunnel's endpoint, whose answer
+			// comes back only if the site routes 35.199.192.0/19 through
+			// a tunnel of the network.
+			s.mu.Unlock()
+			return s.dialSiteTarget(ctx, tunnel, ip)
+		}
+	}
 	for _, rel := range rels {
 		o := s.res[rel]
 		for i, n := range sliceOf(o["networkInterfaces"]) {
@@ -256,4 +272,17 @@ func (s *Server) SetDNSResolverAddresses(networks []string) []DNSResolverAddress
 		out = append(out, DNSResolverAddress{Network: Rel(str(a, "network"), ""), Subnetwork: sub, Region: region, Address: str(a, "address"), Name: lastSeg(rel)})
 	}
 	return out
+}
+
+// hasVMAddrLocked is whether a VM of rels has ip on an interface of
+// network.
+func (s *Server) hasVMAddrLocked(rels []string, network, ip string) bool {
+	for _, rel := range rels {
+		for _, n := range sliceOf(s.res[rel]["networkInterfaces"]) {
+			if nic := objOf(n); str(nic, "networkIP") == ip && Rel(str(nic, "network"), "") == Rel(network, "") {
+				return true
+			}
+		}
+	}
+	return false
 }

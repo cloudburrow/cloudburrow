@@ -75,7 +75,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	// VPC network (#1936): the Compute Engine API's networking.
 	config.ServiceCompute: {Providers: []string{"vpc-networks", "vpc-firewalls", "vpc-network-firewall-policies", "vpc-hierarchical-firewall-policies", "vpc-routes", "vpc-addresses",
 		"compute-instances", "compute-disks", "compute-snapshots", "compute-images", "compute-machinetypes", "compute-metadata",
-		"vpc-subnets", "vpc-peering", "hybrid-routers", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-dns-outbound", "vpc-addresses-internal", "vpc-routes-effective",
+		"vpc-subnets", "vpc-peering", "hybrid-routers", "hybrid-vpn-tunnels", "hybrid-vpn-gateways", "hybrid-vpn-peer-gateways", "onprem-sites", "hybrid-interconnects", "hybrid-interconnect-attachments", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-dns-outbound", "vpc-addresses-internal", "vpc-routes-effective",
 		"compute-instance-schedules", "compute-snapshot-schedules", "compute-asyncreplication", "compute-consistencygroups", "compute-instance-templates", "compute-instance-groups",
 		"compute-machine-images", "compute-ssh-keys",
 		// Cloud Load Balancing (#2153).

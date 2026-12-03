@@ -71,6 +71,10 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		{"compute.networkFirewallPolicies.getPacketMirroringRule", "GET", "projects/p/global/firewallPolicies/x/getPacketMirroringRule"},
 		{"compute.networkFirewallPolicies.patchPacketMirroringRule", "POST", "projects/p/global/firewallPolicies/x/patchPacketMirroringRule"},
 		{"compute.networkFirewallPolicies.removePacketMirroringRule", "POST", "projects/p/global/firewallPolicies/x/removePacketMirroringRule"},
+		{"compute.interconnects.getMacsecConfig", "GET", "projects/p/global/interconnects/x/getMacsecConfig"},
+		{"compute.interconnects.setName", "POST", "projects/p/global/interconnects/x/setName"},
+		{"compute.interconnectRemoteLocations.list", "GET", "projects/p/global/interconnectRemoteLocations"},
+		{"compute.interconnectRemoteLocations.get", "GET", "projects/p/global/interconnectRemoteLocations/x"},
 	}
 	unserved = append(unserved, lbUnserved...)
 	listed := map[string]bool{}

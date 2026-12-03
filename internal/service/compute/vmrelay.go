@@ -293,6 +293,14 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 			break
 		}
 	}
+	if inst == nil {
+		// An on-premises network's query to an inbound forwarding entry
+		// point, through a Cloud VPN tunnel's endpoint (#2383, round 2,
+		// vpnipsec.go).
+		if sp, ok := s.speakerByTokenLocked(h.Token); ok && sp.Tunnel != "" && sp.IP == h.Src.Addr().String() {
+			return s.relayVPNEntryPointLocked(sp, h)
+		}
+	}
 	if inst == nil || str(inst, "status") != stRunning {
 		s.mu.Unlock()
 		return netip.AddrPort{}, nil, errors.New("the guest token is no running instance's")

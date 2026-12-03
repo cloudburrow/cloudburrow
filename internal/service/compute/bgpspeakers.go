@@ -62,6 +62,28 @@ type BGPSpeaker struct {
 	Advertise []string
 	// Peers are the peers' addresses, by peer name.
 	Peers map[string]string
+	// Tunnel is set on a Cloud VPN tunnel's endpoint (vpnpath.go): the
+	// tunnel, its paired tunnel (PeerTunnel), the address vpn0 holds with
+	// its prefix (Local), and NextHop, the BGP address the endpoint speaks
+	// from and advertises as its next hop (Local's address).
+	Tunnel, PeerTunnel, Local, NextHop string
+	// IPsec is set on an IKEv2 tunnel's endpoint, which runs cbvpnd
+	// (vpnipsec.go), and Site on one whose peer is an on-premises site.
+	IPsec bool
+	Site  string
+	// Attachment is set on a VLAN attachment's endpoint (#2383, round 3,
+	// interconnectpath.go): Tunnel is then the attachment, and the link to
+	// the site is the emulated cross-connect.
+	Attachment bool
+}
+
+// BGPAddr is the address sp speaks BGP from: a tunnel endpoint's vpn0
+// address, else its segment address.
+func (sp BGPSpeaker) BGPAddr() string {
+	if sp.NextHop != "" {
+		return sp.NextHop
+	}
+	return sp.IP
 }
 
 // BGPRoute is a route a peer advertised.
@@ -158,6 +180,8 @@ func (s *Server) speakersLocked() []BGPSpeaker {
 			out = append(out, sp)
 		}
 	}
+	// Cloud VPN tunnels' endpoints (#2383, vpnpath.go).
+	out = append(out, s.vpnSpeakersLocked()...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
 }
@@ -170,7 +194,7 @@ func gobgpdConfig(sp BGPSpeaker, r obj, peers []obj, keys map[string]string, sub
 	var b strings.Builder
 	q := strconv.Quote
 	ka := bgpKeepalive(r)
-	fmt.Fprintf(&b, "[global.config]\n  as = %d\n  router-id = %s\n", sp.ASN, q(sp.IP))
+	fmt.Fprintf(&b, "[global.config]\n  as = %d\n  router-id = %s\n", sp.ASN, q(sp.BGPAddr()))
 	b.WriteString("[global.apply-policy.config]\n  export-policy-list = [\"advertise\"]\n  default-export-policy = \"reject-route\"\n")
 	all := map[string]bool{}
 	var sets, stmts strings.Builder
@@ -185,7 +209,7 @@ func gobgpdConfig(sp BGPSpeaker, r obj, peers []obj, keys map[string]string, sub
 			fmt.Fprintf(&b, "    auth-password = %s\n", q(k))
 		}
 		fmt.Fprintf(&b, "  [neighbors.timers.config]\n    keepalive-interval = %d\n    hold-time = %d\n    connect-retry = 5\n", ka, 3*ka)
-		fmt.Fprintf(&b, "  [neighbors.transport.config]\n    local-address = %s\n", q(sp.IP))
+		fmt.Fprintf(&b, "  [neighbors.transport.config]\n    local-address = %s\n", q(sp.BGPAddr()))
 		prefixes := advertisedFor(p, r, subnets)
 		if len(prefixes) == 0 {
 			continue
@@ -257,6 +281,9 @@ type learnedRoute struct {
 	router, region, peer string
 	priority             int64
 	up                   time.Time
+	// tunnel is the Cloud VPN tunnel it was learned over (#2383), and hop
+	// the address of that tunnel's endpoint on the network's segment.
+	tunnel, hop string
 }
 
 // learnedLocked are the routes network's routers' established sessions
@@ -304,8 +331,12 @@ func (s *Server) learnedLocked(network string) []learnedRoute {
 				if prio < 0 {
 					prio = 0
 				}
+				hop := ""
+				if sp.Tunnel != "" {
+					hop = sp.IP
+				}
 				out = append(out, learnedRoute{BGPRoute: lr, router: sp.Router, region: sp.Region, peer: str(p, "name"),
-					priority: prio, up: n.Up})
+					priority: prio, up: n.Up, tunnel: sp.Tunnel, hop: hop})
 			}
 		}
 	}
@@ -351,12 +382,22 @@ func (s *Server) routeViaLocked(self vmNet) string {
 		return ""
 	}
 	var b strings.Builder
+	done := map[string]bool{}
 	for _, lr := range s.bestLearnedLocked(self.network, regionOfZone(self.zone)) {
+		if lr.tunnel != "" {
+			// Over a Cloud VPN tunnel (#2383): through its endpoint.
+			fmt.Fprintf(&b, "routevia %s %s\n", lr.Prefix, lr.hop)
+			done[lr.Prefix] = true
+			continue
+		}
 		if lr.NextHop == self.ip || !s.forwarderLocked(self.network, lr.NextHop) {
 			continue
 		}
 		fmt.Fprintf(&b, "routevia %s %s\n", lr.Prefix, lr.NextHop)
+		done[lr.Prefix] = true
 	}
+	// Static routes through Cloud VPN tunnels (#2383, vpnpath.go).
+	b.WriteString(s.vpnRouteViaLocked(self, done))
 	return b.String()
 }
 
@@ -401,7 +442,7 @@ func (s *Server) speakerByTokenLocked(token string) (BGPSpeaker, bool) {
 // VM's guest gets them, and its ruleset (speakerNFT).
 func (s *Server) serveSpeakerVPC(w http.ResponseWriter, r *http.Request, sp BGPSpeaker) {
 	s.mu.Lock()
-	inst := obj{"selfLink": bgpRel(sp.Key), "name": "cloud-router", "zone": sp.Region + "-a", "status": stRunning, "_speaker": sp.Key,
+	inst := obj{"selfLink": bgpRel(sp.Key), "name": "cloud-router", "zone": sp.Region + "-a", "status": stRunning, "_speaker": sp.Key, "_vpn": sp.Tunnel,
 		"networkInterfaces": []any{obj{"network": sp.Network, "subnetwork": sp.Subnetwork, "networkIP": sp.IP, "accessConfigs": []any{}}}}
 	text, ok := s.vpcConfigLocked(inst, r.URL.Query().Get("pod"))
 	s.mu.Unlock()
@@ -435,6 +476,15 @@ func speakerNFT(peerPods []string) string {
 // session of r's peer m, and reports whether one is known.
 func (s *Server) peerStatusLocked(rel string, r obj, m map[string]any, ps obj) bool {
 	key := rel + "/" + str(m, "interfaceName")
+	for _, e := range sliceOf(r["interfaces"]) {
+		if i := objOf(e); str(i, "name") == str(m, "interfaceName") && str(i, "linkedVpnTunnel") != "" {
+			// A Cloud VPN tunnel's endpoint speaks for it (#2383).
+			key = str(i, "linkedVpnTunnel")
+		} else if str(i, "name") == str(m, "interfaceName") && str(i, "linkedInterconnectAttachment") != "" {
+			// A VLAN attachment's endpoint (#2383, round 3).
+			key = str(i, "linkedInterconnectAttachment")
+		}
+	}
 	n, ok := s.bgpNeighborLocked(key, str(m, "peerIpAddress"))
 	if !ok {
 		return false
@@ -482,6 +532,11 @@ func bgpUptime(d time.Duration) string {
 func (s *Server) routeObj(network string, lr learnedRoute) obj {
 	o := obj{"kind": "compute#route", "network": network, "destRange": lr.Prefix, "nextHopIp": lr.NextHop,
 		"priority": float64(lr.priority), "routeType": "BGP"}
+	if isAttachment(lr.tunnel) {
+		o["nextHopInterconnectAttachment"] = lr.tunnel
+	} else if lr.tunnel != "" {
+		o["nextHopVpnTunnel"] = lr.tunnel
+	}
 	if len(lr.ASPath) > 0 {
 		var l []any
 		for _, a := range lr.ASPath {

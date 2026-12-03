@@ -254,6 +254,12 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # minute, no VM) makes its workforce pool through Resource Manager too.
 # Firewall policies (#2359) make their folders, projects and secure tags
 # through Resource Manager too, and two VMs whose guests enforce them.
+# Cloud VPN's HA and Classic tests (#2383) boot a VM on each of two
+# networks and carry their traffic through the tunnels' endpoints.
+# Round 2's (#2383) carry a VM's traffic and Cloud DNS's queries through
+# IPsec tunnels to an on-premises site, a router container and hosts on
+# a Docker network of the instance's. Round 3's (#2383) carry them over
+# Cloud Interconnect VLAN attachments to such a site.
 COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
@@ -275,7 +281,10 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350
   FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
   TerraformFirewallPolicies2359 FirewallPolicyRuleFieldsThroughTheGoClient2359
-  FirewallPolicyContextsTagsLogsAndLBOnVMs2359
+  FirewallPolicyContextsTagsLogsAndLBOnVMs2359 HAVPNCarriesVMTrafficThroughTheGoClient2383
+  ClassicVPNThroughTheGoClient2383 HAVPNToAnOnPremSiteThroughTheGoClient2383 CloudDNSOverVPNToAnOnPremSite2383
+  GcloudHAVPNToAnOnPremSite2383 TerraformHAVPNToAnOnPremSite2383
+  InterconnectToAnOnPremSiteThroughTheGoClient2383 GcloudInterconnectToAnOnPremSite2383 TerraformInterconnectToAnOnPremSite2383
   CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
@@ -499,8 +508,21 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # durations file had no row for. The rows are now the longest times of that
 # run, 46893405408 and 46863935392 (kept where the file had more), and
 # these counts keep every one of those shards' parts under about 470 s.
-# Merged for #2400 (2026-12-02): each shard keeps the larger of the two counts.
-COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:8 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
+# vpcvms from 6 parts to 8 (2026-12-02, #2383): Cloud VPN's HA and Classic
+# tests (300 and 150 s, twice their first run's time on a Mac with the GoBGP
+# image to build) and its two browser tests took its parts to 596 s at 6
+# and 510 at 7; at 8 they plan 441 s, and the first 490 for its one pinned
+# item. served's VPN gcloud and Terraform tests add 6 s to its parts.
+# vpcvms from 8 parts to 10 (2026-12-02, #2383 round 2): Cloud VPN's four
+# on-premises site tests (230, 280, 80 and 85 s) and its sites' browser
+# test (30) took its parts to 584 s at 8 and 520 at 9; at 10 none plans
+# over 467 s.
+# vpcvms from 10 parts to 11 (2026-12-02, #2383 round 3): Cloud Interconnect's
+# three on-premises site tests (320, 60 and 60 s) and its browser test (60)
+# took its parts to 517 s at 10; at 11 none plans over 471 s.
+# Merged for #2400 (2026-12-02): each shard keeps the larger count of
+# its branches' (#2359 round 2, #2383 rounds 1-3, #2348).
+COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:8 vpcvms:11 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -775,7 +797,9 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   BackendAuthenticationThroughTheBrowser2160 CustomAuthorizationPolicyThroughTheBrowser2160
   NetworkSecurityRound4MeetsWCAG2160 RoutingRuleMapsThroughTheBrowser2160
   SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160
-  FirewallPoliciesThroughTheBrowser2359"
+  FirewallPoliciesThroughTheBrowser2359
+  VPNAndInterconnectThroughTheBrowser2383 VPNAndInterconnectMeetWCAG2383 OnPremSitesThroughTheBrowser2383
+  InterconnectSiteThroughTheBrowser2383"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need
