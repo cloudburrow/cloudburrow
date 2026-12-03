@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	backupdr "google.golang.org/api/backupdr/v1"
+	"google.golang.org/api/googleapi"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 )
 
@@ -23,12 +25,15 @@ import (
 //     retention, which can be extended and not reduced; an association
 //     moved to a plan in another vault, which gives the instance a data
 //     source there;
+//   - the vault holding that backup, inside its one-day enforced
+//     retention, is not deleted, even with force and
+//     ignoreBackupPlanReferences: FAILED_PRECONDITION (#2498);
 //   - views: fetchUsable, testIamPermissions, the fetchForResourceType
 //     methods and data source references, each listing the Cloud SQL
 //     resources and nothing for another type;
 //   - operations.cancel and operations.delete.
 //
-// covers: backupdr.projects.locations.backupVaults.patch, backupdr.projects.locations.backupPlans.patch, backupdr.projects.locations.backupPlans.revisions.list, backupdr.projects.locations.backupPlans.revisions.get, backupdr.projects.locations.backupPlanAssociations.patch, backupdr.projects.locations.backupVaults.dataSources.patch, backupdr.projects.locations.backupVaults.dataSources.backups.patch
+// covers: backupdr.projects.locations.backupVaults.patch, backupdr.projects.locations.backupVaults.delete, backupdr.projects.locations.backupPlans.patch, backupdr.projects.locations.backupPlans.revisions.list, backupdr.projects.locations.backupPlans.revisions.get, backupdr.projects.locations.backupPlanAssociations.patch, backupdr.projects.locations.backupVaults.dataSources.patch, backupdr.projects.locations.backupVaults.dataSources.backups.patch
 // covers: backupdr.projects.locations.backupVaults.fetchUsable, backupdr.projects.locations.backupVaults.testIamPermissions, backupdr.projects.locations.backupPlanAssociations.fetchForResourceType, backupdr.projects.locations.backupVaults.dataSources.backups.fetchForResourceType, backupdr.projects.locations.dataSourceReferences.list, backupdr.projects.locations.dataSourceReferences.get, backupdr.projects.locations.dataSourceReferences.fetchForResourceType
 // covers: backupdr.projects.locations.operations.cancel, backupdr.projects.locations.operations.delete
 func TestBackupDRUpdatesAndViews(t *testing.T) {
@@ -198,6 +203,22 @@ func TestBackupDRUpdatesAndViews(t *testing.T) {
 		// enforced retention period" (bv-backup-manage, #1844).
 		_, err = bdr.Projects.Locations.BackupVaults.DataSources.Backups.Delete(bk.Name).Do()
 		wantBackupDRCode(t, "deleting a backup inside its enforced retention", err, http.StatusBadRequest, "enforced retention")
+		// "You cannot delete a backup vault until all contained backups
+		// meet their enforced retention and are expired or manually
+		// deleted" (backup-vault-create, #2498): not with force, nor
+		// ignoreBackupPlanReferences.
+		_, err = bdr.Projects.Locations.BackupVaults.Delete(vaultA).Force(true).IgnoreBackupPlanReferences(true).Do()
+		wantBackupDRCode(t, "force-deleting a vault holding a backup inside its enforced retention", err, http.StatusBadRequest, "enforced retention")
+		var ge *googleapi.Error
+		if errors.As(err, &ge) && !strings.Contains(ge.Body, "FAILED_PRECONDITION") {
+			t.Errorf("force-deleting a vault holding a backup inside its enforced retention: %s; want FAILED_PRECONDITION", ge.Body)
+		}
+		if _, err := bdr.Projects.Locations.BackupVaults.DataSources.Backups.Get(bk.Name).Do(); err != nil {
+			t.Errorf("the backup after the refused vault delete: %v", err)
+		}
+		if _, err := bdr.Projects.Locations.BackupVaults.Get(vaultA).Do(); err != nil {
+			t.Errorf("the vault after its refused delete: %v", err)
+		}
 
 		wait(bdr.Projects.Locations.BackupPlanAssociations.Patch(assocName, &backupdr.BackupPlanAssociation{BackupPlan: planB}).
 			UpdateMask("backupPlan").Do())

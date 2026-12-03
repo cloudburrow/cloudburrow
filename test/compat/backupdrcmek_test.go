@@ -58,7 +58,7 @@ func TestBackupDRVaultEncryptionConfig(t *testing.T) {
 
 	vaultID := "cmek-" + suffix
 	vaultName := loc + "/backupVaults/" + vaultID
-	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "86400s",
+	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "0s",
 		EncryptionConfig: &backupdr.EncryptionConfig{KmsKeyName: key}}).BackupVaultId(vaultID).Do())
 	defer func() {
 		if op, err := bdr.Projects.Locations.BackupVaults.Delete(vaultName).Force(true).Do(); err == nil {

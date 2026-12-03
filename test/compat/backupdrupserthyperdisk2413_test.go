@@ -53,7 +53,7 @@ func TestBackupDRDataSourceUpsert2413(t *testing.T) {
 		}
 	})
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: "bup-v-" + sfx,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestBackupDRRestoreHyperdiskPerf2424(t *testing.T) {
 		t.Fatal(err)
 	}
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func TestBackupDRVMRestoreHyperdiskPerf2491(t *testing.T) {
 			{Source: proto.String("regions/" + region + "/disks/" + hd), DeviceName: proto.String("ha")}},
 		NetworkInterfaces: []*computepb.NetworkInterface{{Network: proto.String("global/networks/default")}}}}))
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 	if err != nil {
 		t.Fatal(err)
 	}

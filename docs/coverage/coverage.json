@@ -23236,7 +23236,7 @@
         "method": "backupdr.projects.locations.backupPlanAssociations.fetchForResourceType",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {
@@ -23262,7 +23262,7 @@
         "method": "backupdr.projects.locations.backupPlanAssociations.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
         ]
       },
@@ -23342,7 +23342,7 @@
         "method": "backupdr.projects.locations.backupPlans.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/backupdr1921_test.go:143 TestBackupDRPlanRuleChecks",
           "test/compat/terraform_batch8_test.go:278 TestTerraformBackupDRVaultAndPlanUpdates"
         ]
@@ -23351,14 +23351,14 @@
         "method": "backupdr.projects.locations.backupPlans.revisions.get",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {
         "method": "backupdr.projects.locations.backupPlans.revisions.list",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {
@@ -23383,7 +23383,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.abandonBackup",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:256 TestBackupDRRefusals"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
@@ -23398,7 +23398,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.backups.fetchForResourceType",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {
@@ -23428,7 +23428,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.backups.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {
@@ -23449,7 +23449,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.fetchAccessToken",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:256 TestBackupDRRefusals"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
@@ -23457,7 +23457,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.finalizeBackup",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:256 TestBackupDRRefusals"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
@@ -23478,7 +23478,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.initiateBackup",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:256 TestBackupDRRefusals"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
@@ -23496,7 +23496,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/backupdrupserthyperdisk2413_test.go:33 TestBackupDRDataSourceUpsert2413"
         ]
       },
@@ -23504,7 +23504,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.remove",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:256 TestBackupDRRefusals"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
@@ -23512,7 +23512,7 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.setInternalStatus",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:256 TestBackupDRRefusals"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
@@ -23520,6 +23520,7 @@
         "method": "backupdr.projects.locations.backupVaults.delete",
         "status": "Verified",
         "tests": [
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/backupdr1921_test.go:143 TestBackupDRPlanRuleChecks",
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:435 TestGcloudBackupDRRetentionLockAndPlanDays",
@@ -23534,7 +23535,7 @@
         "method": "backupdr.projects.locations.backupVaults.fetchUsable",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/iamenforcementround12_backup_1879_test.go:52 TestIAMEnforcementBackupDR"
         ]
       },
@@ -23566,7 +23567,7 @@
         "method": "backupdr.projects.locations.backupVaults.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:435 TestGcloudBackupDRRetentionLockAndPlanDays",
           "test/compat/terraform_batch8_test.go:278 TestTerraformBackupDRVaultAndPlanUpdates"
@@ -23576,7 +23577,7 @@
         "method": "backupdr.projects.locations.backupVaults.testIamPermissions",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/iamenforcementround12_backup_1879_test.go:52 TestIAMEnforcementBackupDR"
         ]
       },
@@ -23584,14 +23585,14 @@
         "method": "backupdr.projects.locations.dataSourceReferences.fetchForResourceType",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {
         "method": "backupdr.projects.locations.dataSourceReferences.get",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/terraform_batch12_sql_test.go:207 TestTerraformBackupDRDataSources"
         ]
       },
@@ -23599,7 +23600,7 @@
         "method": "backupdr.projects.locations.dataSourceReferences.list",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews",
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews",
           "test/compat/terraform_batch12_sql_test.go:207 TestTerraformBackupDRDataSources"
         ]
       },
@@ -23685,14 +23686,14 @@
         "method": "backupdr.projects.locations.operations.cancel",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {
         "method": "backupdr.projects.locations.operations.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:34 TestBackupDRUpdatesAndViews"
+          "test/compat/backupdr1462_test.go:39 TestBackupDRUpdatesAndViews"
         ]
       },
       {

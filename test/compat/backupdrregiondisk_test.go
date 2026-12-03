@@ -114,7 +114,7 @@ func TestBackupDRRegionalDiskRoundTrip(t *testing.T) {
 	run("echo original | sudo tee /mnt/disks/data/note.txt && sync")
 
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 	must(err)
 	_, err = vop.Wait(ctx)
 	must(err)

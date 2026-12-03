@@ -149,7 +149,7 @@ func TestBackupDRAlloyDBRoundTrip(t *testing.T) {
 	// The vaults and plans.
 	for _, v := range []string{vault, vault2} {
 		vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: v,
-			BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+			BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 		if err != nil {
 			t.Fatal(err)
 		}

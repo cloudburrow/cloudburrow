@@ -48,7 +48,7 @@ func TestGcloudBackupDR(t *testing.T) {
 		}
 		return out
 	}
-	run("backup-vaults", "create", vault, "--backup-min-enforced-retention", "1d")
+	run("backup-vaults", "create", vault, "--backup-min-enforced-retention", "0d")
 	defer g.run(nil, append([]string{"backup-dr", "backup-vaults", "delete", vault, "--ignore-inactive-datasources",
 		"--ignore-backup-plan-references", "--no-async"}, locFlags...)...)
 	if out := run("backup-vaults", "describe", vault, "--format", "value(state)"); !strings.Contains(out, "ACTIVE") {
