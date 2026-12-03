@@ -67,3 +67,61 @@ func TestWithCloudSQLML2420(t *testing.T) {
 		t.Errorf("WithCloudSQLML: %s %s", got.Image, args)
 	}
 }
+
+// TestCloudSQLMySQLMLBuild2428: MySQL 8.0 and 8.4 have an image of their
+// own version's, whose context has the loadable function, its SQL and the
+// entrypoint; 5.7 and PostgreSQL have none. The server keeps its
+// arguments and gets the gateway's settings in its environment.
+func TestCloudSQLMySQLMLBuild2428(t *testing.T) {
+	for v, major := range map[string]string{"MYSQL_8_0": "8.0", "MYSQL_8_0_41": "8.0", "MYSQL_8_4": "8.4"} {
+		tag, args, ok := CloudSQLMySQLMLBuild(v)
+		base := CloudSQLVersionImages["MYSQL_"+strings.ReplaceAll(major, ".", "_")]
+		if !ok || !strings.HasPrefix(tag, "dev.local/cloudburrow-cloudsql-mysql:"+major+"-ml-") || len(args) != 1 || args[0] != "BASE="+base {
+			t.Errorf("%s: %q %v %v", v, tag, args, ok)
+		}
+	}
+	for _, v := range []string{"MYSQL_5_7", "MYSQL_5_6", "POSTGRES_17", "SQLSERVER_2022_STANDARD"} {
+		if _, _, ok := CloudSQLMySQLMLBuild(v); ok {
+			t.Errorf("%s has a MySQL ML image", v)
+		}
+	}
+	ctx, err := CloudSQLMySQLMLContext()
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]string{}
+	tr := tar.NewReader(bytes.NewReader(ctx))
+	for {
+		hd, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(tr)
+		have[hd.Name] = string(b)
+	}
+	if !strings.Contains(have["cloudsql_ml.c"], "cloudsql_ml_call(") || strings.Contains(have["cloudsql_ml.c"], "#include <mysql") ||
+		!strings.Contains(have["init.sql"], "FUNCTION mysql.ml_embedding(") || !strings.Contains(have["init.sql"], "FUNCTION mysql.ml_predict_row(") ||
+		!strings.Contains(have["entrypoint.sh"], "--init-file=") || !strings.Contains(have["Dockerfile"], "ENTRYPOINT") {
+		t.Errorf("the build context lacks its files: %d files", len(have))
+	}
+	// init.sql is read by mysqld's --init-file, which ends a statement at
+	// every semicolon: one statement a line, none with a semicolon inside.
+	for _, l := range strings.Split(strings.TrimSpace(have["init.sql"]), "\n") {
+		if strings.Count(l, ";") != 1 || !strings.HasSuffix(l, ";") {
+			t.Errorf("init.sql line is not one statement: %s", l)
+		}
+	}
+	b := Backend{Image: CloudSQLMySQL80Image, Args: []string{"mysqld", "--datadir=/var/lib/mysql/data"}, Env: map[string]string{"MYSQL_ROOT_PASSWORD": "x"}}
+	got := WithCloudSQLMySQLML(b, "dev.local/m:1", "http://gw/tok", "srv", "proj", "europe-west1")
+	if got.Image != "dev.local/m:1" || got.PullPolicy != "Never" || strings.Join(got.Args, " ") != "mysqld --datadir=/var/lib/mysql/data" ||
+		got.Env["CLOUDSQL_ML_GATEWAY"] != "http://gw/tok" || got.Env["CLOUDSQL_ML_SERVER"] != "srv" || got.Env["CLOUDSQL_ML_PROJECT"] != "proj" ||
+		got.Env["CLOUDSQL_ML_REGION"] != "europe-west1" || got.Env["MYSQL_ROOT_PASSWORD"] != "x" {
+		t.Errorf("WithCloudSQLMySQLML: %+v", got)
+	}
+	if _, ok := b.Env["CLOUDSQL_ML_GATEWAY"]; ok {
+		t.Error("WithCloudSQLMySQLML changed the backend's own environment")
+	}
+}

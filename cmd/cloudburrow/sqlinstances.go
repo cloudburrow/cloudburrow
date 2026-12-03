@@ -323,6 +323,11 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 			// Cloud SQL's own (#1944), not the server's.
 			continue
 		}
+		if spec.MySQL() && f.Name == sqladmin.MLIntegrationFlag {
+			// MySQL's Vertex AI integration flag (#2428) is the model
+			// gateway's, not mysqld's: it answers the server while it is on.
+			continue
+		}
 		flags = append(flags, components.SQLInstanceFlag{Name: f.Name, Value: f.Value})
 	}
 	if spec.MySQLThreadPool() && !hasFlag(flags, "thread_cache_size") {

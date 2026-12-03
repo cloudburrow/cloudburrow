@@ -118,7 +118,11 @@ func startCloudSQLML(cfg config.Config, logw io.Writer) (*cloudSQLML, error) {
 			return buildSecretAccessor{svc: svc}.AccessSecretVersion(ctx, name)
 		},
 	}
-	h := alloydb.NewModelGateway("/"+token, b, g.known)
+	gw := alloydb.NewModelGateway("/"+token, b, g.known)
+	// MySQL's functions' route (#2428), over the gateway's own calls.
+	h := http.NewServeMux()
+	h.Handle("POST /"+token+"/mysql", mysqlMLHandler("/"+token, gw, g.known))
+	h.Handle("/", gw)
 	g.srv = &http.Server{Handler: hostguard.Wrap(h), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = g.srv.Serve(lis) }()
 	g.addr = lis.Addr().String()
@@ -164,7 +168,7 @@ func (g *cloudSQLML) known(server string) bool {
 // without the extension, and says why: the instance works, and CREATE
 // EXTENSION google_ml_integration answers that it is not available.
 func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
-	if g == nil || !spec.GoogleMLIntegration() || spec.MySQL() {
+	if g == nil || !spec.GoogleMLIntegration() {
 		return
 	}
 	g.buildMu.Lock()
@@ -199,7 +203,7 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 // the gateway's settings, when spec has the integration and the image is
 // built; the gateway then answers the server.
 func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.Backend {
-	if g == nil || !spec.GoogleMLIntegration() || spec.MySQL() {
+	if g == nil || !spec.GoogleMLIntegration() {
 		return b
 	}
 	g.mu.Lock()
@@ -211,6 +215,10 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 	if img == "" {
 		return b
 	}
+	if spec.MySQL() {
+		// MySQL's functions (#2428).
+		return components.WithCloudSQLMySQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
+	}
 	return components.WithCloudSQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
 }
 
@@ -219,8 +227,14 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 // it, #2152), unless it is built, and loads it.
 func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (string, error) {
 	tag, args, ok := components.CloudSQLMLBuild(version)
+	buildContext := components.CloudSQLMLContext
 	if !ok {
-		return "", fmt.Errorf("no google_ml_integration image for %s", version)
+		// MySQL's (#2428).
+		tag, args, ok = components.CloudSQLMySQLMLBuild(version)
+		buildContext = components.CloudSQLMySQLMLContext
+	}
+	if !ok {
+		return "", fmt.Errorf("no Vertex AI integration image for %s", version)
 	}
 	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
 	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err != nil {
@@ -228,7 +242,7 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (st
 		if err != nil {
 			return "", fmt.Errorf("the cluster's node architecture: %w", err)
 		}
-		tarball, err := components.CloudSQLMLContext()
+		tarball, err := buildContext()
 		if err != nil {
 			return "", err
 		}
