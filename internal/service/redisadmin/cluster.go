@@ -184,6 +184,13 @@ type clusterRecord struct {
 	UserEndpoints [][]userConn `json:"userEndpoints,omitempty"`
 	// AclPolicy is the attached ACL policy's name (aclpolicy.go), "" for none.
 	AclPolicy string `json:"aclPolicy,omitempty"`
+	// Release is the maintenance version the nodes run, "" the newest;
+	// MaintenanceVersion the one a self-service update last asked for;
+	// AllowFewerZones allow_fewer_zones_deployment (discoveryfields.go,
+	// #2435).
+	Release            string `json:"release,omitempty"`
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
+	AllowFewerZones    bool   `json:"allowFewerZonesDeployment,omitempty"`
 	// AutoBackup is the automated_backup_config, protojson; LastAutoBackup
 	// the time of the last automated backup (backups.go).
 	AutoBackup     string    `json:"autoBackup,omitempty"`
@@ -859,6 +866,9 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 	r := &clusterRecord{Name: name, UID: newUID(), Created: c.now(), ShardCount: in.GetShardCount(), ReplicaCount: in.GetReplicaCount(),
 		NodeType: nt.String(), AuthMode: auth.String(), RedisConfigs: copyMap(in.GetRedisConfigs()),
 		DeletionProtect: in.GetDeletionProtectionEnabled(), state: clusterpb.Cluster_CREATING, pendingReplicas: -1}
+	if err := clusterExtrasCreate(extrasOf(ctx), r); err != nil {
+		return nil, err
+	}
 	if auth == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH || auth == clusterpb.AuthorizationMode_AUTH_MODE_IAM_AUTH {
 		// The default user's password is the cluster's own; with IAM auth
 		// the allowed tokens are its passwords too (iamauth.go).
@@ -1572,6 +1582,14 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 			set["cross_cluster_replication_config"] = true
 		case "labels":
 			// Set by ClusterLabels, beside the transcoder.
+		case "maintenance_version", "maintenanceVersion", "simulate_maintenance_event", "simulateMaintenanceEvent",
+			"ondemand_maintenance", "ondemandMaintenance", "allow_fewer_zones_deployment", "allowFewerZonesDeployment":
+			// The JSON API's alone (discoveryfields.go, #2435): no
+			// published proto has them, so gRPC refuses them below.
+			if extrasOf(ctx) == nil {
+				return nil, apierror.InvalidArgument("update_mask path %q is not an updatable field of Cluster", p)
+			}
+			set[snakePath(p)] = true
 		case "rotate_server_certificate", "rotateServerCertificate":
 			set["rotate_server_certificate"] = in.GetRotateServerCertificate()
 		case "authorization_mode", "authorizationMode", "transit_encryption_mode", "transitEncryptionMode",
@@ -1607,6 +1625,16 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		return s.updateCCR(c, r, in.GetCrossClusterReplicationConfig())
 	}
 	next := *r
+	maintainNow, err := clusterExtrasUpdate(extrasOf(ctx), set, r, &next)
+	if err != nil {
+		return nil, err
+	}
+	if maintainNow {
+		// A maintenance event now, once this update is done and the
+		// lock is free, as RescheduleClusterMaintenance IMMEDIATE runs
+		// one.
+		defer func(name string) { go c.maintainNow(name) }(r.Name)
+	}
 	if set["shard_count"] {
 		next.ShardCount = in.GetShardCount()
 	}

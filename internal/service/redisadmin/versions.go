@@ -130,6 +130,7 @@ func (c *instances) upgrade(ctx context.Context, sh Shell, from *record, v strin
 		addr := from.addr
 		if r, ok := c.byID[from.Name]; ok {
 			r.Version = v
+			r.MaintenanceVersion = "" // the new line's newest (#2435)
 			addr = r.addr
 			_ = c.save(r)
 		}
@@ -143,6 +144,7 @@ func (c *instances) upgrade(ctx context.Context, sh Shell, from *record, v strin
 	c.mu.Lock()
 	if r, ok := c.byID[from.Name]; ok {
 		r.addr, r.Version = addr, v
+		r.MaintenanceVersion = "" // the new line's newest (#2435)
 		_ = c.save(r)
 	}
 	c.mu.Unlock()
