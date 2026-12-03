@@ -657,7 +657,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # shards' longest part is one item that no count splits (gkeupgrade
 # 600 s, emulators 493 s, localaispeech 513 s, remotehosts 700 s), as in
 # Landing 180; the rest plan at most 478 s a part.
-COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# Landing 182 (#2507, 2026-12-03): TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507
+# (180 s, its private AlloyDB cluster) takes sql from 19 parts to 20 (481 s
+# at 19).
+COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:20 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 # #2408 (2026-12-03): the yaml module's Iceberg templates' three tests
 # (TestDataflowProvidedMySQLIcebergYaml 280, ...PostgreSQLIcebergYaml 260
 # and ...KafkaToIcebergYaml 400, about twice their 138, 129 and 270 s on a

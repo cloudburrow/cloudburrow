@@ -15,9 +15,10 @@ import (
 //     be resolved" (vpc/docs/configure-private-services-access, "Share
 //     private DNS zones with service producers", read 2026-12-03). Here it
 //     is a peering zone of the suffix on the producer network whose target
-//     is the consumer network, so a producer's workload (a Cloud SQL
-//     instance on the connection) resolves names under the suffix as the
-//     consumer network does, and nothing else of the consumer network.
+//     is the consumer network, so a producer's workload (a Cloud SQL,
+//     AlloyDB or Memorystore for Redis instance on the connection, #2507)
+//     resolves names under the suffix as the consumer network does, and
+//     nothing else of the consumer network.
 //   - services.dnsZones.add: "Service producers can use this method to add
 //     private DNS zones in the shared producer host project and matching
 //     peering zones in the consumer project" (servicenetworking reference,
@@ -29,8 +30,13 @@ import (
 //
 // Both kinds of zone are kept by Service Networking and answered here; the
 // consumer project's managedZones.list does not list them (UNVERIFIED,
-// re-read 2026-12-03: neither page says whether Cloud DNS's API lists the
-// consumer peering zone, nor names it).
+// re-read 2026-12-03 for #2508: services.dnsZones/add and the dnsZones
+// resource say only that the consumer peering zone is created "in the
+// consumer project" under the same name; Cloud DNS's ManagedZone has no
+// field marking a zone a producer keeps; dns/docs/zones/zones-overview,
+// dns/docs/zones/peering-zones and vpc/docs/configure-private-services-access
+// never say whether managedZones.list shows it, nor whether the consumer
+// may delete it).
 
 // ServiceNetworkingZone is one zone Service Networking keeps.
 type ServiceNetworkingZone struct {

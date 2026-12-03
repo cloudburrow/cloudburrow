@@ -464,7 +464,10 @@ func (s *computeService) Start(ctx context.Context) error {
 		return s.kafkaRecords()
 	}
 	cd.extra.Store(&extra)
-	cd.producers.Store(&producerPods{sql: s.sql, producer: api.ServiceNetworkingProducerNetwork,
+	// Read when asked: AlloyDB's and Memorystore's are set after Compute
+	// Engine starts.
+	cd.producers.Store(&producerPods{producer: api.ServiceNetworkingProducerNetwork,
+		servers: func() map[string]string { return producerServers(s.sql, s.alloydb, s.memorystore) },
 		list: func(ctx context.Context) (string, error) {
 			vms := s.vms
 			if vms == nil || vms.installer == nil {
