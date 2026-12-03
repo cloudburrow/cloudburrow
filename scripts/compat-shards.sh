@@ -475,6 +475,16 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # Three shards are at a single test that no part count splits:
 # gkeupgrade 600 s, emulators 493 s and localaispeech 513 s; their counts
 # stay. The rest plan at most 468 s a part.
+# #2296 (2026-12-02): TestDataprocYARNHighAvailability is two tests, the
+# RANGER one (rmadmin, the plugins, a failover, the deny policy) 300 and
+# TestDataprocYARNHighAvailabilityJobs (a job across the failover) 195,
+# their 248 s and 160 s on an M-series Mac times 1.2 (the one test's 485 s
+# in CI to its 402 s on that Mac); TestDataprocHAJobDrivers is 345 (285 s),
+# and the #2296/#2351 tests that had no row TestDataprocHDFSHAStoppedMasters
+# 295 (246 s), TestDataprocSecondaryWorkerNames 135 (111 s) and
+# TestDataprocStoppedNodeKeepsAddress 120 (98 s). With land/180's spark
+# rows and fix/2254-ephemeral-nightly-next's TestDataprocHDFS split, the 30
+# parts' spark rows add to 12,277 s and none plans over 444 s (463 at 29).
 # alloydb from 11 parts to 16 (2026-12-02): main CI 46863935392's alloydb
 # 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
 # the longest times of that run and 46831933133, add to 6,730 s, 612 s a

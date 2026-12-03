@@ -677,7 +677,7 @@ func (c *Cluster) submitEco(ctx context.Context, job Job) (Result, error) {
 		suffix = suffix[len(suffix)-40:]
 	}
 	driver := c.master[:len(c.master)-2] + "-d-" + strings.Trim(suffix, "-") + fmt.Sprintf("-%d", time.Now().UnixNano()%1e6)
-	netArgs, _ := c.driverNodeNetwork(job, driver)
+	netArgs, _, driverNode := c.driverNodeNetwork(ctx, job, driver)
 	run := append(append([]string{"run", "--name", driver, "--label", c.label, "--label", "cloudburrow.dataproc.cluster=" + c.spec.ID}, netArgs...),
 		"-v", dir+":"+mount+":ro", "--user", "0:0")
 	vars := sortedKeys(job.QueryVariables)
@@ -846,12 +846,12 @@ func (c *Cluster) submitEco(ctx context.Context, job Job) (Result, error) {
 	default:
 		return Result{}, fmt.Errorf("unknown job kind %q", job.Kind)
 	}
-	return c.runDriver(ctx, job, driver, run)
+	return c.runDriver(ctx, job, driver, driverNode, run)
 }
 
 // runDriver runs a job's driver container to its end, its output the
 // job's driver output.
-func (c *Cluster) runDriver(ctx context.Context, job Job, driver string, run []string) (Result, error) {
+func (c *Cluster) runDriver(ctx context.Context, job Job, driver, node string, run []string) (Result, error) {
 	d := c.d
 	defer func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", driver) }()
 	d.logf("spark: running %s job %s on cluster %s", job.Kind, job.SparkJobID, c.spec.Name)
@@ -864,8 +864,10 @@ func (c *Cluster) runDriver(ctx context.Context, job Job, driver string, run []s
 	if err := cmd.Start(); err != nil {
 		return Result{}, &Unavailable{Msg: "start the job's driver: " + err.Error()}
 	}
+	nodeStopped := c.watchDriverNode(node, driver)
 	tail, output := d.follow(job, stdout, nil)
 	waitErr := cmd.Wait()
+	stopped := nodeStopped()
 	res := Result{DriverOutput: output}
 	if c.yarnEnabled() && (job.Kind == KindHadoop || job.Kind == KindPig) {
 		res.YarnApps = c.YarnApps(context.Background(), output)
@@ -874,6 +876,11 @@ func (c *Cluster) runDriver(ctx context.Context, job Job, driver string, run []s
 		var exit *exec.ExitError
 		if !errors.As(waitErr, &exit) {
 			return res, &Unavailable{Msg: "the job's driver: " + waitErr.Error()}
+		}
+		if stopped {
+			res.Failed = true
+			res.Message = driverNodeStopped(exit.ExitCode())
+			return res, nil
 		}
 		if exit.ExitCode() == 125 {
 			return res, &Unavailable{Msg: "the job's driver did not start: " + strings.Join(tail(), "\n")}
