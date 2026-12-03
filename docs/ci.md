@@ -627,6 +627,24 @@ other attempt, and every outside DNS query, is logged and refused on the node, a
 a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
 are in the part's `compat-log-*` artifact.
 
+RFC 5737's documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), which the
+tests use as "an address outside", are ordered rather than allowed. Nothing to them leaves the node
+either, but they are not sent to the sink ahead of the node's own filter. The nat and filter chains
+let them by, so on a Kubernetes Engine node CloudBurrow's VPC egress firewall (`table inet
+cloudburrow`, at the forward and output hooks' filter priority) judges them first: a deny drops the
+packet and logs it as DENIED. Whatever the firewall lets by is then rejected by kindblock's
+`table ip cbkbdoc`, at priority filter + 10 on the same hooks, a TCP connection with a reset. Its
+count is added to the node's refused packets (`EGRESS refused`). A lookup sent to such an address
+is still the sink's. Sent to the sink at nat's PREROUTING, a pod's connection to 203.0.113.10:443
+was the sink's before the forward hook: the egress deny never saw it
+(`TestGKEAutomaticFirewallRulesAndLogging2365`, PR #2456's run 47197909045, gke 8/18). No test
+expects kindblock's sink to see these ranges: the tools container's, gocage's, sdkbox's and the
+console terminal pod's blocks use 192.0.2.1:443 as their control, and each has a sink of its own,
+ahead of the node's. `TestDocumentationRangesMeetTheVPCFirewallFirst` holds the rules to this
+order. The order was also checked on a kind node with a stand-in VPC chain: the denied address was
+dropped and counted there, the allowed ones were reset by `cbkbdoc`, and no packet left `eth0` or
+was DNAT'd to the sink.
+
 Since a node pulls nothing from outside the machine, the job runs `cloudburrow prefetch` before
 `up`: it pulls the instance's images in a throwaway kind cluster, outside the block, into
 `$RUNNER_TEMP/cb`'s cache, and `up` and the restarts import them from there. The sample images

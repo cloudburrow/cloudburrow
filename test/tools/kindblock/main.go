@@ -28,6 +28,10 @@
 //     is not for the loopback, the cluster's ranges, the kind network or the
 //     host's gateway (where the instance listens) to the sink, which logs
 //     its original destination and refuses it;
+//   - RFC 5737's documentation ranges are the exception (docRanges): the
+//     node's own filter (a Kubernetes Engine node's VPC egress firewall)
+//     judges them first, and a chain after it (docRangesScript) rejects
+//     what it lets by;
 //   - the filter table (chain CBKBF, first in FORWARD and OUTPUT) then
 //     refuses anything that is not for those addresses, or a reply: what
 //     the nat table let by and kube-proxy then sent elsewhere (a Service
@@ -1005,7 +1009,7 @@ func (n *node_) dockerNet() string {
 // rules installs the chains, as the package comment describes, and hooks
 // them first. Re-applying replaces them.
 func (n *node_) rules(ctx context.Context) error {
-	script := "set -e\n" + strings.Join(n.ruleLines(), "\n") + "\n" + hooks + `
+	script := "set -e\n" + docRangesScript + strings.Join(n.ruleLines(), "\n") + "\n" + hooks + `
 if [ -e /proc/net/if_inet6 ]; then
   ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
   ip6tables -A CBKBF6 -o lo -j ACCEPT
@@ -1081,6 +1085,13 @@ func (n *node_) ruleLines() []string {
 		add("iptables -t nat -A CBKB -d %s -j RETURN", a)
 	}
 	dnsToSink("")
+	// RFC 5737's documentation ranges pass the nat table (but for DNS,
+	// above): a node's own filter, CloudBurrow's VPC egress firewall on a
+	// Kubernetes Engine node, judges them first, and docRanges rejects
+	// what it lets by (docRangesScript).
+	for _, d := range docRanges {
+		add("iptables -t nat -A CBKB -d %s -j RETURN", d)
+	}
 	toSink("")
 
 	add("iptables -N CBKBF 2>/dev/null || iptables -F CBKBF")
@@ -1105,6 +1116,12 @@ func (n *node_) ruleLines() []string {
 	for _, a := range n.allowed() {
 		add("iptables -A CBKBF -d %s -j ACCEPT", a)
 	}
+	// Not refused here, at the filter hook's priority, where the VPC
+	// firewall's chain may come after: docRangesScript refuses them after
+	// it.
+	for _, d := range docRanges {
+		add("iptables -A CBKBF -d %s -j RETURN", d)
+	}
 	reject("")
 	// Docker's resolver, reached from a pod through kube-proxy's
 	// route_localnet, arrives by INPUT.
@@ -1112,6 +1129,46 @@ func (n *node_) ruleLines() []string {
 	add("iptables -A CBKBI -d 127.0.0.11/32 -m mark ! --mark %s -j REJECT", m)
 	return r
 }
+
+// docRanges are RFC 5737's documentation ranges (TEST-NET-1 to 3), which
+// no internet route carries and which the compat tests use as "an address
+// outside": TestGKEAutomaticFirewallRulesAndLogging2365's pod dials
+// 203.0.113.10:443 through an egress deny and expects it DENIED and
+// logged. Sent to the sink at nat's PREROUTING, the connection was the
+// sink's before the forward hook, where CloudBurrow's VPC firewall (table
+// inet cloudburrow) judges a pod's traffic: the deny never saw it, and the
+// sink took the connection (PR #2456's run 47197909045, gke 8/18).
+var docRanges = []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"}
+
+// docRangesScript is the order for docRanges: the nat and filter chains
+// let them by, so the forward and output hooks' filter-priority chains
+// (the VPC firewall's) judge them; then this table's chains, at filter + 10,
+// after every one of those, refuse what they let by, a TCP connection with
+// a reset, and count it (docrefused), which keep reports as refused. Nothing
+// to those ranges leaves the node: a deny drops it, and this rejects the
+// rest. Re-made only when missing, so its count runs on.
+const docRangesScript = `nft list table ip cbkbdoc >/dev/null 2>&1 || nft -f - <<'NFT'
+table ip cbkbdoc {
+	set doc {
+		type ipv4_addr
+		flags interval
+		elements = { 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 }
+	}
+	counter docrefused {
+	}
+	chain forward {
+		type filter hook forward priority filter + 10; policy accept;
+		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
+		ip daddr @doc counter name "docrefused" reject
+	}
+	chain output {
+		type filter hook output priority filter + 10; policy accept;
+		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
+		ip daddr @doc counter name "docrefused" reject
+	}
+}
+NFT
+`
 
 // hooks puts each chain's jump first in its built-in chain, moving it there
 // when something (kube-proxy, kindnet) has put its own before it.
@@ -1150,7 +1207,9 @@ func (n *node_) keep(ctx context.Context) {
 		}
 		out, err := n.exec(ctx, hooks+clusterNames+`
 kill -0 "$(cat "$1/pid")" 2>/dev/null || echo SINKDOWN
-iptables -nvxL CBKBF | awk '$3=="REJECT"{s+=$1} END{print "REFUSED", s+0}'
+`+docRangesScript+`
+d=$(nft list counter ip cbkbdoc docrefused | awk '$1=="packets"{print $2}')
+iptables -nvxL CBKBF | awk -v d="${d:-0}" '$3=="REJECT"{s+=$1} END{print "REFUSED", s+d}'
 [ -e /proc/net/if_inet6 ] && ip6tables -nvxL CBKBF6 | awk '$3=="REJECT"{s+=$1} END{print "REFUSED6", s+0}'
 true`, nodeDir)
 		if err != nil {
@@ -1232,6 +1291,7 @@ iptables -t nat -F CBKB; iptables -t nat -X CBKB; iptables -F CBKBF; iptables -X
 while ip6tables -D FORWARD -j CBKBF6 2>/dev/null; do :; done
 while ip6tables -D OUTPUT -j CBKBF6 2>/dev/null; do :; done
 ip6tables -F CBKBF6; ip6tables -X CBKBF6
+nft delete table ip cbkbdoc 2>/dev/null
 [ -s "$1/pid" ] && kill "$(cat "$1/pid")"
 rm -rf -- /cb-kindblock
 true`, nodeDir)

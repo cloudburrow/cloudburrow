@@ -283,3 +283,55 @@ func query(t *testing.T, server, name string) (int, string) {
 	a := r[n-4:]
 	return rcode, netip.AddrFrom4([4]byte{a[0], a[1], a[2], a[3]}).String()
 }
+
+// RFC 5737's ranges are judged by the node's own filter first, CloudBurrow's
+// VPC egress firewall on a Kubernetes Engine node, and refused after it:
+// a packet the firewall denies never reaches the sink, and one it lets by
+// is rejected at a later priority, never forwarded out (PR #2456's run
+// 47197909045, gke 8/18: the sink took a pod's connection to
+// 203.0.113.10:443 before the egress deny saw it). Checked on a kind node
+// too: a deny dropped and counted by a stand-in VPC chain, the allowed
+// addresses reset by docRangesScript, no packet out of eth0, no DNAT.
+func TestDocumentationRangesMeetTheVPCFirewallFirst(t *testing.T) {
+	const sinkDNS = "DNAT 172.18.0.2:25353"
+	n := &node_{addr: netip.MustParsePrefix("172.18.0.2/16"), resolver: "172.18.0.1",
+		hosts: []string{"172.18.0.1"}, cluster: []string{"10.244.0.0/16", "10.96.0.0/16"}}
+	lines := n.ruleLines()
+	for _, dst := range []string{"192.0.2.1:443", "198.51.100.7:80", "203.0.113.10:443"} {
+		for _, proto := range []string{"tcp", "udp"} {
+			p := packet{dst, proto, false, false}
+			// Neither the sink nor a refusal at the filter hook's own
+			// priority, where the VPC firewall's chain may come after.
+			if got := verdict(t, lines, "CBKB", p); got != "RETURN" {
+				t.Errorf("%s %s: the nat table's verdict = %q, want RETURN (the VPC firewall judges it, not the sink)", proto, dst, got)
+			}
+			if got := verdict(t, lines, "CBKBF", p); got != "RETURN" {
+				t.Errorf("%s %s: the filter table's verdict = %q, want RETURN (refused after the VPC firewall)", proto, dst, got)
+			}
+		}
+		// A lookup sent to such an address is still the sink's.
+		if got := verdict(t, lines, "CBKB", packet{strings.Split(dst, ":")[0] + ":53", "udp", false, false}); got != sinkDNS {
+			t.Errorf("DNS to %s: the nat table's verdict = %q, want the sink", dst, got)
+		}
+	}
+	// What the VPC firewall lets by is rejected after it, on both hooks a
+	// node's packet leaves by, for exactly these ranges.
+	if !strings.Contains(docRangesScript, "elements = { "+strings.Join(docRanges, ", ")+" }") {
+		t.Errorf("docRangesScript's set is not docRanges (%v)", docRanges)
+	}
+	for _, hook := range []string{"forward", "output"} {
+		i := strings.Index(docRangesScript, "chain "+hook+" {")
+		if i < 0 {
+			t.Fatalf("docRangesScript has no %s chain", hook)
+		}
+		chain := docRangesScript[i:]
+		chain = chain[:strings.Index(chain, "}")]
+		if !strings.Contains(chain, "type filter hook "+hook+" priority filter + 10;") {
+			t.Errorf("the %s chain does not come after the filter priority's chains (the VPC firewall's):\n%s", hook, chain)
+		}
+		if !strings.Contains(chain, `ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset`) ||
+			!strings.Contains(chain, `ip daddr @doc counter name "docrefused" reject`) {
+			t.Errorf("the %s chain does not reject and count every packet to the ranges:\n%s", hook, chain)
+		}
+	}
+}
