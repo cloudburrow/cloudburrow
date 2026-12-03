@@ -61,6 +61,9 @@ func (f *fakeDocker) Run(_ context.Context, name string, args ...string) (string
 		}
 		f.copied[args[2][strings.Index(args[2], ":")+1:]] = b
 		return "", nil
+	case strings.Contains(c, " stat -c %s /var/cloudburrow-prefetch-export.tar"):
+		// The node's ctr export, which docker cp then copies out.
+		return strconv.Itoa(len(f.export)), nil
 	case strings.Contains(c, " stat -c %s "):
 		return strconv.Itoa(len(f.copied[args[len(args)-1]])), nil
 	case strings.Contains(c, " images import "):

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cloudburrow/cloudburrow/internal/doctor"
@@ -114,26 +115,29 @@ func TestDiagnoseSerialArgs(t *testing.T) {
 }
 
 // -offline leaves the reachability probes out: each endpoint's row reads
-// "unknown: not probed", and no probe ran (#2389).
+// "unknown: not probed", and no probe ran (#2389). Without it the doctor
+// probes every endpoint, concurrently: the count is atomic (run
+// 47181621262's race detector caught a plain one, written by two of those
+// probes at once).
 func TestDiagnoseOfflineProbesNothing(t *testing.T) {
 	cfg := formatsConfig(t, "storage,pubsub")
-	probed := 0
+	var probed atomic.Int64
 	real := diagnoseDoctorEnv
 	diagnoseDoctorEnv = func() doctor.Env {
 		e := real()
-		e.Reach = func(context.Context, string) error { probed++; return nil }
+		e.Reach = func(context.Context, string) error { probed.Add(1); return nil }
 		return e
 	}
 	t.Cleanup(func() { diagnoseDoctorEnv = real })
 	b := collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), true)
-	if probed != 0 {
-		t.Errorf("-offline probed %d endpoints", probed)
+	if n := probed.Load(); n != 0 {
+		t.Errorf("-offline probed %d endpoints", n)
 	}
-	if doc := string(b.files["doctor.txt"]); !strings.Contains(doc, "not probed") {
-		t.Errorf("doctor.txt does not say the endpoints were not probed:\n%s", doc)
+	if doc := string(b.files["doctor.txt"]); strings.Count(doc, "not probed") != len(doctor.Endpoints) {
+		t.Errorf("doctor.txt does not say each of the %d endpoints was not probed:\n%s", len(doctor.Endpoints), doc)
 	}
 	collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), false)
-	if probed == 0 {
-		t.Error("without -offline no endpoint was probed")
+	if n := probed.Load(); n != int64(len(doctor.Endpoints)) {
+		t.Errorf("without -offline %d endpoints were probed, want all %d", n, len(doctor.Endpoints))
 	}
 }
