@@ -396,6 +396,19 @@ snapshot's signed indexes, so the same versions and bytes install), `guest/apt-i
 failed `apt-get update` again, and apt's lists and packages are BuildKit cache mounts, so a later
 attempt keeps what an earlier one fetched.
 
+The snapshot is only the first choice for the indexes. `guest/apt-install` gives `apt-get update`
+from the snapshot 120 s in all across a build's steps (`SNAPSHOT_BUDGET`); when the snapshot's
+indexes are not all fetched in that time, the build falls back to the distribution's live archive
+(`deb.debian.org` and its `debian-security`; `archive.ubuntu.com`, `ports.ubuntu.com` for arm64)
+for the rest of that build, printing `apt-install: FALLBACK to the live archive: ...` with the
+reason. The live indexes' signatures are checked against the base's archive keyring, as the
+snapshot's are, and their Valid-Until is checked (the snapshot's alone skip it). A fallen-back
+image installs the live archive's current versions rather than `APT_SNAPSHOT`'s. In main run
+47311541923 (2026-12-04) snapshot.ubuntu.com answered at 6 to 15 s a file, often 503, and the
+`ubuntu-2404-lts` build's second attempt had fetched only `noble InRelease` after 272 s, while
+archive.ubuntu.com answered in under a second; 120 s for the snapshot plus the fallback's update and
+installs fits an attempt's five minutes.
+
 A run builds a VM image only when what it is built from changed. The job keeps each family's
 `<family>.tar` in the Actions cache under `vm-image-<family>-<os>-<arch>-<hash>`, the hash of
 `internal/service/compute/images.go` (the base images' digests), `internal/service/compute/guest/**`
