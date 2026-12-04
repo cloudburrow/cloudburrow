@@ -252,7 +252,11 @@ func TestCloudAsset2361KubernetesEngine(t *testing.T) {
 	rmEndpoint := h.Endpoint(EnvResourceManager)
 	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_GKE", EnvGKE)
 	h.Endpoint(EnvMetadata)
-	ctx := h.Context()
+	// The cluster's creation alone may take gkeWait's 6 minutes, as a
+	// zonal cluster's does at Google; the calls after it need the rest.
+	// h.Context's minute ran out at the first call after a 1m0s creation
+	// (main run 47239808392, crossservice 21/22).
+	ctx := h.ContextWithin(8 * time.Minute)
 	f := newAssetFixture(t, h, rmEndpoint, "agk-")
 	c := assetClient(t, h, rmEndpoint)
 	g, _ := gkeClients(t, h)
