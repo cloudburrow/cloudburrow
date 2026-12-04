@@ -17,9 +17,10 @@ import (
 // must not fail the build: in main run 47311541923 (2026-12-04)
 // snapshot.ubuntu.com took 6 to 15 s a file and an ubuntu-2404-lts
 // attempt had fetched one InRelease after 272 s of its five minutes.
-// apt-install bounds the snapshot's apt-get update and then falls back,
-// saying so, to the live archive's sources Dockerfile.debian wrote,
-// signed with the same keyring and with Valid-Until checked.
+// apt-install bounds the snapshot's apt-get update and package download
+// and then falls back, saying so, to the live archive's sources
+// Dockerfile.debian wrote, signed with the same keyring and with
+// Valid-Until checked.
 func TestVMImageSnapshotFallsBackToTheLiveArchive(t *testing.T) {
 	dir := filepath.Join("..", "..", "internal", "service", "compute", "guest")
 	read := func(name string) string {
@@ -39,7 +40,7 @@ func TestVMImageSnapshotFallsBackToTheLiveArchive(t *testing.T) {
 	if budget := time.Duration(secs) * time.Second; budget <= 0 || budget > vmimages.AttemptTimeout/2 {
 		t.Errorf("apt-install's SNAPSHOT_BUDGET %s leaves an attempt of %s less than half for the fallback and the installs", budget, vmimages.AttemptTimeout)
 	}
-	for _, want := range []string{"timeout ", "/etc/apt/cloudburrow-live.sources", "FALLBACK to the live archive"} {
+	for _, want := range []string{"timeout ", "--download-only", "/etc/apt/cloudburrow-live.sources", "FALLBACK to the live archive"} {
 		if !strings.Contains(install, want) {
 			t.Errorf("apt-install has no %q", want)
 		}

@@ -32,11 +32,12 @@
 # the live archive's (/etc/apt/cloudburrow-live.sources: deb.debian.org
 # and its debian-security; archive.ubuntu.com, ports.ubuntu.com for other
 # architectures), with the same Signed-By keyring and Valid-Until checked
-# as usual. apt-install gives apt-get update from the snapshot 120 s in
-# all across the build's steps; when the snapshot's indexes are not all
-# fetched in that time it prints "apt-install: FALLBACK to the live
-# archive" with the reason and moves the live sources into place for the
-# rest of the build, which then installs the live archive's current
+# as usual. apt-install gives apt-get update and the packages' download
+# (a package the live archive has superseded comes from the snapshot)
+# 120 s in all across the build's steps; when they have not finished in
+# that time it prints "apt-install: FALLBACK to the live archive" with
+# the reason and moves the live sources into place for the rest of the
+# build, which then installs the live archive's current
 # versions rather than APT_SNAPSHOT's. In main run 47311541923
 # (2026-12-04) snapshot.ubuntu.com took 6 to 15 s a file, often 503, and
 # an attempt had fetched only noble's InRelease after 272 s. A build that

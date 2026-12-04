@@ -397,8 +397,9 @@ failed `apt-get update` again, and apt's lists and packages are BuildKit cache m
 attempt keeps what an earlier one fetched.
 
 The snapshot is only the first choice for the indexes. `guest/apt-install` gives `apt-get update`
-from the snapshot 120 s in all across a build's steps (`SNAPSHOT_BUDGET`); when the snapshot's
-indexes are not all fetched in that time, the build falls back to the distribution's live archive
+and the packages' download (`apt-get install --download-only`: a package the live archive has
+superseded comes from the snapshot) 120 s in all across a build's steps (`SNAPSHOT_BUDGET`); when
+they have not finished in that time, the build falls back to the distribution's live archive
 (`deb.debian.org` and its `debian-security`; `archive.ubuntu.com`, `ports.ubuntu.com` for arm64)
 for the rest of that build, printing `apt-install: FALLBACK to the live archive: ...` with the
 reason. The live indexes' signatures are checked against the base's archive keyring, as the
