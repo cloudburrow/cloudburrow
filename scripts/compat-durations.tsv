@@ -1437,7 +1437,7 @@ managedkafka	c	TestManagedKafkaConnect	152
 managedkafka	c	TestManagedKafkaDebeziumCloudSQL	200
 managedkafka	c	TestManagedKafkaDebeziumPrivateIP	200
 managedkafka	c	TestManagedKafkaFromVMs	240
-managedkafka	c	TestManagedKafkaFullDisk	245
+managedkafka	c	TestManagedKafkaFullDisk	305
 managedkafka	c	TestManagedKafkaMTLS	200
 managedkafka	c	TestManagedKafkaPublicClusterAndDisk	80
 managedkafka	c	TestManagedKafkaResize	170
