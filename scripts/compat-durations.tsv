@@ -358,9 +358,12 @@
 # clients of up to 8 s each, measured in a sealed Linux container at about 25 s.
 # Service Directory round 4 (#2357), on a Mac beside two other instances:
 # TestServiceDirectoryQuotasThroughTheBrowser2357 0.8 s (given 4, as the
-# round-1 page is); TestServiceDirectoryOwnPort2357 and
-# TestServiceDirectoryQuotas2357 are under 2 s, and TestGcloudServiceDirectory
-# (16 s) and TestTerraformServiceDirectory (53 s) keep their rows.
+# round-1 page is); TestServiceDirectoryOwnPort2357 is under 2 s, and
+# TestGcloudServiceDirectory (16 s) and TestTerraformServiceDirectory (53 s)
+# keep their rows. TestServiceDirectoryQuotas2357 is under 2 s too, given 5
+# (twice a Mac's, as a CI runner's, with its Cloud Quotas calls) once it
+# reads the served shard's LOGGING_RESOURCEMANAGER: it read RESOURCEMANAGER
+# alone and skipped in every shard (CI run 47374693358).
 # Service Directory round 5 (#2357), on a Mac beside two other instances:
 # TestGKEServicesRegisteredInServiceDirectory2357 61 s and 53 s (given 140,
 # as TestGKEPodsResolveCloudDNSPrivateZones2350's cluster and probe are),
@@ -2063,6 +2066,7 @@ served	c	TestPrivateCAKMSKeysCMEKAndIssuanceRules	10
 served	c	TestProxylessGRPCClientTLSOverXDSOverTLS	6
 served	c	TestSecureWebProxyThroughTheGoClients	20
 served	c	TestServedClientsSendNothingOffTheMachine	99
+served	c	TestServiceDirectoryQuotas2357	5
 served	c	TestTerraformCertificateManager	40
 served	c	TestTerraformComputeConnectionDraining2226	17
 served	c	TestTerraformComputeFirewallRouteAndPeering	101

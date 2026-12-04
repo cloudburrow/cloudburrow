@@ -173,7 +173,11 @@ func sdExhausted(err error, title string) bool {
 func TestServiceDirectoryQuotas2357(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvServiceDirectory)
-	h.Endpoint(EnvResourceManager)
+	// Cloud Quotas, on the served instance's Resource Manager, which the
+	// served shard exports as LOGGING_RESOURCEMANAGER, so the Resource
+	// Manager suite stays in storage (CI run 47374693358: this test
+	// skipped in every shard).
+	shardEndpoint(h, envLoggingResourceManager, EnvResourceManager)
 	ctx := h.Context()
 	cq, _ := cloudQuotasClients(t, h)
 	qparent := "projects/" + h.Project() + "/locations/global/services/servicedirectory.googleapis.com/quotaInfos/"
