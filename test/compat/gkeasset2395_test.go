@@ -107,7 +107,10 @@ func relatedTo(rels []*assetpb.Asset, name, rel string) []string {
 // covers: google.cloud.asset.v1.AssetService/BatchGetAssetsHistory
 func TestGKEAsset2395KubernetesObjects(t *testing.T) {
 	h := New(t)
-	rmEndpoint := h.Endpoint(EnvResourceManager)
+	// The served instance's Resource Manager, which the gke shard exports
+	// as LOGGING_RESOURCEMANAGER, so the Resource Manager suite stays in
+	// storage (CI run 47374693358: this test skipped in every shard).
+	rmEndpoint := shardEndpoint(h, envLoggingResourceManager, EnvResourceManager)
 	h.Endpoint(EnvMetadata)
 	cg, _ := gkeClients(t, h)
 	opts := computeOpts(t, h) // skips without Compute Engine
@@ -374,7 +377,10 @@ func TestGKEAsset2395KubernetesObjects(t *testing.T) {
 // Kubernetes objects.
 func TestGcloudContainerAsset2395(t *testing.T) {
 	h := New(t)
-	h.Endpoint(EnvResourceManager)
+	// The served instance's Resource Manager, which the gke shard exports
+	// as LOGGING_RESOURCEMANAGER, so the Resource Manager suite stays in
+	// storage (CI run 47374693358: this test skipped in every shard).
+	shardEndpoint(h, envLoggingResourceManager, EnvResourceManager)
 	cm, _ := gkeClients(t, h)
 	g := newGcloudSession(t, h)
 	if _, err := exec.LookPath("kubectl"); err != nil {
@@ -457,7 +463,10 @@ func TestGcloudContainerAsset2395(t *testing.T) {
 // Kubernetes namespaces and nodes, as Google names them.
 func TestTerraformContainerAsset2395(t *testing.T) {
 	h := New(t)
-	h.Endpoint(EnvResourceManager)
+	// The served instance's Resource Manager, which the gke shard exports
+	// as LOGGING_RESOURCEMANAGER, so the Resource Manager suite stays in
+	// storage (CI run 47374693358: this test skipped in every shard).
+	shardEndpoint(h, envLoggingResourceManager, EnvResourceManager)
 	c, _ := gkeClients(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	t.Cleanup(cancel)

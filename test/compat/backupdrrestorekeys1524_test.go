@@ -52,7 +52,10 @@ import (
 // covers: backupdr.projects.locations.backupVaults.dataSources.backups.restore, backupdr.projects.locations.operations.get, compute.disks.get, compute.disks.insert, compute.instances.insert
 func TestBackupDRRestoreEncryptionKeys1524(t *testing.T) {
 	h := New(t)
-	if os.Getenv(EnvKMS) == "" {
+	// The sql shard, which serves Backup and DR, exports its Cloud KMS as
+	// CMEK_KMS, so the KMS suite stays in served (CI run 47374693358: this
+	// test, which read KMS alone, skipped in every shard).
+	if os.Getenv(envCMEKKMS) == "" && os.Getenv(EnvKMS) == "" {
 		t.Skip("needs --services kms")
 	}
 	bdrAddr, computeAddr := backupDRComputeFixture(t, h)

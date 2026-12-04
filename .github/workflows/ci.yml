@@ -3371,10 +3371,12 @@ jobs:
           # generation on it (#2155, #2159), run only on macOS on Apple silicon,
           # which no runner here is. TestCloudSQLServerInstance, and
           # TestCloudSQLServerBackupsAndBAK, ...HAUpgradeAndSQLImport, ...PITR
-          # and ...ReadReplica (#1916), start SQL Server, whose licence only
-          # the end user accepts (CLOUDBURROW_ACCEPT_MSSQL_EULA=Y): CI never
-          # accepts it for them, so they skip in the sql shard and run only
-          # locally; so does
+          # and ...ReadReplica (#1916), TestCloudSQLServerReadPool (#2345,
+          # sqlreplicas), and TestDataMigrationSQLServerMigration and
+          # ...SQLServerToPostgres (#2257, alloydb), start SQL Server, whose
+          # licence only the end user accepts (CLOUDBURROW_ACCEPT_MSSQL_EULA=Y):
+          # CI never accepts it for them, so they skip in their shards and run
+          # only locally; so does
           # TestAlloyDBOmniEngine, which runs Google's AlloyDB Omni, whose
           # terms only the end user accepts (#2207). BigQuery's
           # Spark procedures (#2104) run spark-submit in the 1.8 GB
@@ -3394,7 +3396,7 @@ jobs:
           # (#2029) runs on the patched Spanner emulator the build job's CLI
           # embeds, the pinned prebuilt build (#2263, #2336), so it is not
           # here either.
-          never='^Test(FunctionsFrameworkBuiltWithBuildpacks|FunctionsRebuildReusesLayers|FunctionsBuildBrokenModulePathFails|StorageSignedURLV2RegisteredCert|StorageVersioningPersistentMode|FunctionsSubmitBuildBuildpacks|FunctionsNodejsBuiltWithBuildpacks|FunctionsPythonBuiltWithBuildpacks|FunctionsJavaBuiltWithBuildpacks|FunctionsRubyBuiltWithBuildpacks|FunctionsPHPBuiltWithBuildpacks|FunctionsDotnetBuiltWithBuildpacks|FunctionsAPIBuildsAndServes|GcloudFunctions|TerraformCloudFunctions2Function|FunctionsEventTriggerBuilds|GcloudFunctionsEventTriggers|CloudBuildHostStepsOff|FunctionsV1BuildsAndServes|GcloudFunctionsV1|ConsoleFunctionsV1|TerraformCloudFunctionsFunction|FunctionsSecretsBuildsAndMounts|ModelGardenDeploysHuggingFaceModels|ModelGardenDeploysOnHuggingFacePyTorchInference|ModelGardenDeploysAnONNXModel|ModelGardenDeploysAnMLXModel|ModelGardenDeploysAGGUFModelOnTheAppleGPU|ModelGardenDeploysAnMLXModelOnTheAppleGPU|GenerateContentOnTheAppleGPU|CloudSQLServerInstance|CloudSQLServerBackupsAndBAK|CloudSQLServerHAUpgradeAndSQLImport|CloudSQLServerPITR|CloudSQLServerReadReplica|AlloyDBOmniEngine)$'
+          never='^Test(FunctionsFrameworkBuiltWithBuildpacks|FunctionsRebuildReusesLayers|FunctionsBuildBrokenModulePathFails|StorageSignedURLV2RegisteredCert|StorageVersioningPersistentMode|FunctionsSubmitBuildBuildpacks|FunctionsNodejsBuiltWithBuildpacks|FunctionsPythonBuiltWithBuildpacks|FunctionsJavaBuiltWithBuildpacks|FunctionsRubyBuiltWithBuildpacks|FunctionsPHPBuiltWithBuildpacks|FunctionsDotnetBuiltWithBuildpacks|FunctionsAPIBuildsAndServes|GcloudFunctions|TerraformCloudFunctions2Function|FunctionsEventTriggerBuilds|GcloudFunctionsEventTriggers|CloudBuildHostStepsOff|FunctionsV1BuildsAndServes|GcloudFunctionsV1|ConsoleFunctionsV1|TerraformCloudFunctionsFunction|FunctionsSecretsBuildsAndMounts|ModelGardenDeploysHuggingFaceModels|ModelGardenDeploysOnHuggingFacePyTorchInference|ModelGardenDeploysAnONNXModel|ModelGardenDeploysAnMLXModel|ModelGardenDeploysAGGUFModelOnTheAppleGPU|ModelGardenDeploysAnMLXModelOnTheAppleGPU|GenerateContentOnTheAppleGPU|CloudSQLServerInstance|CloudSQLServerBackupsAndBAK|CloudSQLServerHAUpgradeAndSQLImport|CloudSQLServerPITR|CloudSQLServerReadReplica|CloudSQLServerReadPool|DataMigrationSQLServerMigration|DataMigrationSQLServerToPostgres|AlloyDBOmniEngine)$'
           none=$(comm -23 all.txt ran.txt | grep -vE "$never" | grep -vE "$COMPAT_NIGHTLY_TESTS" || true)
           if [ -n "$none" ]; then
             echo "tests that ran in no shard:"; echo "$none"; exit 1
