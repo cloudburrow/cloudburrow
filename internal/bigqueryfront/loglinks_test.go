@@ -171,10 +171,10 @@ func TestLinkedDatasetStaysReadOnlyAcrossAnEmulatorRestart(t *testing.T) {
 		}
 	}
 	insert(h)
-	watch.fire() // the emulator's process ended
+	watch.fire(false) // the emulator's process ended
 	emu.made = false
-	insert(h)    // the Logging server makes it again on the new emulator
-	watch.fire() // and only then does the front see the emulator back
+	insert(h)        // the Logging server makes it again on the new emulator
+	watch.fire(true) // and only then does the front see the emulator back
 	readOnly(h, "after an emulator restart")
 	readOnly(Wrap(emu, func(o *options) { o.restarts, o.stateDir = &emulatorWatch{}, dir }), "after the front restarted too")
 }

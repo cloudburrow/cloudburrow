@@ -154,7 +154,7 @@ func TestTableDataListPagesByQueryAndKeepsTheSharedIDs(t *testing.T) {
 	}
 	// The emulator restarting drops them too.
 	page("")
-	watch.fire()
+	watch.fire(false)
 	page("")
 	if e.reads != 9 {
 		t.Errorf("after a restart: %d reads, want 9", e.reads)
