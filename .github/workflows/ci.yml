@@ -1029,7 +1029,8 @@ jobs:
   # that creates no other version downloads nothing. Not the Actions cache:
   # its budget has no room for them (docs/ci.md).
   # The workloads group is test/sampleimage's: pinned images a few tests
-  # run in the instance's own cluster (Kubernetes' e2e NFS server).
+  # run in the instance's own cluster (Kubernetes' e2e NFS server, and the
+  # pipeline task image a model's container runs from).
   # TestBlockedNodesGetTheOnDemandImages holds the matrix to OnDemandNodeImages'
   # groups and sampleimage.TestOnlyGroups.
   node-images:
