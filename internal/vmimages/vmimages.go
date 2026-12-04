@@ -37,10 +37,16 @@ const Attempts = 3
 // vm-images job's whole 15 minutes, fetching every package from a slow
 // snapshot.ubuntu.com, while debian-12 took 2m12s and rocky-linux-9 2m49s
 // from nothing cached (locally now, 31s, 5m4s with one attempt stopped,
-// and 1m2s). Three attempts with their waits fit in the job's 15 minutes
-// with its setup; apt's cache mounts (guest/Dockerfile.debian) keep what
-// a stopped attempt fetched.
-var AttemptTimeout = 4 * time.Minute
+// and 1m2s). apt's cache mounts (guest/Dockerfile.debian) keep what a
+// stopped attempt fetched, but a new attempt fetches the indexes' InRelease
+// files again: in main run 47303490173, with snapshot.ubuntu.com answering
+// 503 and 10 to 20 s an index, each four-minute attempt spent 2m20s to
+// 2m30s in apt-get update and all three were stopped. Five minutes leaves
+// an attempt more than half its time for the packages; two attempts with
+// their waits and part of a third fit in CI's -timeout 12m30s, inside the
+// job's 15 minutes with its setup. CI builds only when an image's inputs
+// changed: the vm-images job keeps each family's tar in the Actions cache.
+var AttemptTimeout = 5 * time.Minute
 
 // retryWait is how long Build waits before attempt n+1 (n from 1).
 var retryWait = func(n int) time.Duration { return time.Duration(n) * 15 * time.Second }
