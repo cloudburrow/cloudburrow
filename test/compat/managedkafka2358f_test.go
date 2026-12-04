@@ -22,6 +22,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	mkrest "google.golang.org/api/managedkafka/v1"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
@@ -94,12 +95,39 @@ func TestManagedKafkaFullDisk(t *testing.T) {
 		t.Fatalf("the cluster's effective disk = %+v, %v; want Google's default of 100 GiB", full, err)
 	}
 	mech, _, _ := mkOAuth(t)
+	// A record's delivery is bounded, as the Java producer's
+	// delivery.timeout.ms bounds it. franz-go's idempotent producer
+	// otherwise never fails a batch the leader answered REQUEST_TIMED_OUT
+	// (acks=all, the followers just stopped and still in the ISR): it
+	// retries it for ever, past its context, and every later record of
+	// the partition waits behind it, so NOT_ENOUGH_REPLICAS never reaches
+	// the producer. That was #2497's CI failure: each produce while the
+	// disks were full ran out its 75 s.
 	client := mkKafka(t, h, cl, mech, kgo.RecordRetries(4), kgo.RecordDeliveryTimeout(45*time.Second),
-		kgo.ProducerBatchMaxBytes(1<<16), kgo.RequiredAcks(kgo.AllISRAcks()))
+		kgo.ProducerBatchMaxBytes(1<<16), kgo.RequiredAcks(kgo.AllISRAcks()), kgo.AllowIdempotentProduceCancellation())
 	adm := kadm.NewClient(client)
 	const topic = "orders"
-	if r, err := adm.CreateTopic(ctx, 1, 3, nil, topic); err != nil || r.Err != nil {
-		t.Fatalf("CreateTopic: %v, %v", err, r.Err)
+	// The partition's replicas in the order 0, 1, 2: broker 0, whose disk
+	// stays free, is its preferred leader, so the leader takes the
+	// producer's records and refuses them NOT_ENOUGH_REPLICAS once its
+	// followers stop. Left to chance, the leader was a full broker in
+	// some runs and the free one in others (#2497's CI failure).
+	create := kmsg.NewPtrCreateTopicsRequest()
+	ct := kmsg.NewCreateTopicsRequestTopic()
+	ct.Topic, ct.NumPartitions, ct.ReplicationFactor = topic, -1, -1
+	ra := kmsg.NewCreateTopicsRequestTopicReplicaAssignment()
+	ra.Partition, ra.Replicas = 0, []int32{0, 1, 2}
+	ct.ReplicaAssignment = append(ct.ReplicaAssignment, ra)
+	create.Topics = append(create.Topics, ct)
+	cresp, err := create.RequestWith(ctx, client)
+	if err == nil && len(cresp.Topics) != 1 {
+		err = fmt.Errorf("%d topics in the response", len(cresp.Topics))
+	}
+	if err == nil {
+		err = kerr.ErrorForCode(cresp.Topics[0].ErrorCode)
+	}
+	if err != nil {
+		t.Fatalf("CreateTopics %s, replicas 0, 1, 2: %v", topic, err)
 	}
 	// A produce is given up a little after its minute: a request in
 	// flight to a broker that stopped is not bounded by its context.
@@ -116,6 +144,17 @@ func TestManagedKafkaFullDisk(t *testing.T) {
 		}
 	}
 	eventually(t, "the first record", func() error { return produce("before") })
+	eventually(t, "broker 0 leads the partition", func() error {
+		td, err := adm.ListTopics(ctx, topic)
+		if err != nil {
+			return err
+		}
+		p, ok := td[topic].Partitions[0]
+		if !ok || p.Leader != 0 {
+			return fmt.Errorf("partition 0: %+v", p)
+		}
+		return nil
+	})
 
 	// Brokers 1 and 2's disks filled, leaving 64 KiB.
 	fill := `set -e
