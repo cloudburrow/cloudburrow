@@ -57,6 +57,10 @@ type Replication struct {
 	// RunID is INFO server's run_id, when the server was asked for it: a
 	// server takes a new one each time it starts, and only then.
 	RunID string
+	// PrimaryHost and PrimaryPort are a replica's master_host and
+	// master_port: the address it replicates, as it was given.
+	PrimaryHost string
+	PrimaryPort int
 }
 
 // Replicator is a server that replicates: a DataPlane of a Standard tier
@@ -540,6 +544,7 @@ func (c *instances) failover(ctx context.Context, rs ReplicaSet, from *record, a
 		return fmt.Errorf("instance %s was deleted", from.Name)
 	}
 	r.Primary, r.addr = best, addrs[best]
+	c.follow(r)
 	if err := c.save(r); err != nil {
 		return apierror.Internal(err, "keep instance %s", r.Name)
 	}

@@ -216,6 +216,10 @@ type instances struct {
 	mu   sync.Mutex
 	byID map[string]*record // by resource name
 	busy map[string]string  // resource name -> pending operation
+	// behind are the Standard tier instances that failed over, whose
+	// replicas followPrimaries sees through to the new primary, until the
+	// time each is given (follow).
+	behind map[string]time.Time
 	// cancels cancel the imports and exports in progress, by operation.
 	cancels map[string]context.CancelFunc
 	// objs is this instance's Cloud Storage, for import and export; nil

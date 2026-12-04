@@ -274,6 +274,8 @@ func parseReplication(raw string) Replication {
 		if v, err := strconv.ParseInt(f["master_link_down_since_seconds"], 10, 64); err == nil {
 			st.LinkDownSince = v
 		}
+		st.PrimaryHost = f["master_host"]
+		st.PrimaryPort, _ = strconv.Atoi(f["master_port"])
 	}
 	st.Offset, _ = strconv.ParseInt(f[key], 10, 64)
 	st.ReplID = f["master_replid"]
