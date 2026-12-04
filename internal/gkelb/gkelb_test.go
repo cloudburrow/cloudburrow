@@ -376,7 +376,10 @@ func (c *counting) Call(method, project, path string, query map[string][]string,
 // nothing but the address manager's hold and release of each L4
 // controller's Service's address (#2510: ingress-gce reserves the rule's
 // address under the rule's name and releases it on every sync,
-// pkg/l4/resources/l4.go and pkg/l4/address/manager.go).
+// pkg/l4/resources/l4.go and pkg/l4/address/manager.go), and the target
+// pool load balancer's (#2516: cloud-provider's ensureStaticIP promotes
+// the rule's ephemeral address under the load balancer's name, and the
+// sync releases it once the rule holds it).
 func TestSyncOfEveryModeIsSteady(t *testing.T) {
 	s, _ := fixture(t)
 	api := &counting{API: s}
@@ -394,7 +397,7 @@ func TestSyncOfEveryModeIsSteady(t *testing.T) {
 		}
 	}
 	var holds []string
-	for _, k := range []string{"default/ilb", "default/local", "default/rbs"} {
+	for _, k := range []string{"default/ilb", "default/local", "default/rbs", "default/tp"} {
 		holds = append(holds, "POST regions/us-central1/addresses", "DELETE regions/us-central1/addresses/"+res[k].Rule[strings.LastIndex(res[k].Rule, "/")+1:])
 	}
 	api.writes = nil

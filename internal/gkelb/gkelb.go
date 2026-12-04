@@ -133,6 +133,14 @@ type Service struct {
 	// Families are spec.ipFamilies (IPv4, IPv6), in order; IPv4 alone
 	// when empty (#2426).
 	Families []string
+	// StaticIPNames is the networking.gke.io/load-balancer-ip-addresses
+	// annotation (#2516): the names of the region's static addresses the
+	// backend service based load balancers use, "" when absent.
+	StaticIPNames string
+	// NetworkTier is the cloud.google.com/network-tier annotation of an
+	// external Service (#2516), NetworkTierSet whether it is present.
+	NetworkTier    string
+	NetworkTierSet bool
 }
 
 // IPv4 is whether the Service has the IPv4 family.
@@ -401,7 +409,13 @@ type Result struct {
 	Annotations map[string]string
 	// Err is why it has none, nil when it has.
 	Err error
+	// Events are the Events its sync records besides its outcome's, as
+	// IPv4ToUse's MixedStaticIP (#2516), whatever the outcome.
+	Events []Event
 }
+
+// Event is an Event a sync records: its type and reason, and message.
+type Event struct{ Type, Reason, Message string }
 
 // ResourceAnnotations are every service.kubernetes.io/ resource
 // annotation ingress-gce's L4 controllers set and remove
@@ -636,23 +650,37 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 		} else {
 			x := pl.rule("")[0]
 			keep(x.rel)
+			body := map[string]any{}
+			for k, v := range x.body {
+				body[k] = v
+			}
+			x.body = body
+			var made bool
 			if m != ModeNetLBTargetPool {
 				// The address is held before the rule is made, and the
 				// controller's reservation released after, in all cases
 				// (address.Manager, #2510).
-				ip, release, err := r.holdIPv4(c, s, m, x)
+				ip, release, err := r.holdIPv4(c, s, m, x, &out)
 				if err != nil {
 					return out, err
 				}
 				defer release()
-				body := map[string]any{}
-				for k, v := range x.body {
-					body[k] = v
-				}
 				body["IPAddress"] = ip
-				x.body = body
+				if m == ModeNetLBRBS {
+					body["networkTier"], _ = netLBTier(s)
+				}
+			} else {
+				// cloud-provider's static IP (#2516).
+				ip, release, err := r.targetPoolIP(c, s, x)
+				if err != nil {
+					return out, err
+				}
+				defer func() { release(made) }()
+				body["IPAddress"] = ip
+				body["networkTier"], _ = targetPoolTier(s)
 			}
-			fr, err := r.ensureRule(x)
+			fr, wasMade, err := r.ensureRuleMade(x)
+			made = wasMade
 			if err != nil {
 				return out, err
 			}
@@ -668,6 +696,20 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 		// range, which its firewall rules name.
 		x := pl.rule6("")[0]
 		keep(x.rel)
+		// Its address: IPv6ToUse's, held by the NetLB (#2516).
+		ip, release, err := r.holdIPv6(c, s, m, x)
+		if err != nil {
+			return out, err
+		}
+		defer release()
+		if ip != "" {
+			body := map[string]any{}
+			for k, v := range x.body {
+				body[k] = v
+			}
+			body["IPAddress"] = ip
+			x.body = body
+		}
 		fr, err := r.ensureRule(x)
 		if err != nil {
 			return out, err
@@ -1428,11 +1470,17 @@ func (r *Reconciler) ensurePool(x res) error {
 // ensureRule makes a forwarding rule, or makes it again where its
 // address, ports, protocol or backend differ, and returns it.
 func (r *Reconciler) ensureRule(x res) (map[string]any, error) {
+	fr, _, err := r.ensureRuleMade(x)
+	return fr, err
+}
+
+// ensureRuleMade is ensureRule, and whether it made the rule.
+func (r *Reconciler) ensureRuleMade(x res) (map[string]any, bool, error) {
 	have, err := r.call(http.MethodGet, x.rel, nil)
 	switch {
 	case statusOf(err) == http.StatusNotFound:
 	case err != nil:
-		return nil, fmt.Errorf("get %s: %w", x.rel, err)
+		return nil, false, fmt.Errorf("get %s: %w", x.rel, err)
 	default:
 		cmp := map[string]any{}
 		for _, k := range []string{"IPProtocol", "portRange", "ports", "allPorts", "target", "backendService", "allowGlobalAccess", "IPAddress"} {
@@ -1440,15 +1488,22 @@ func (r *Reconciler) ensureRule(x res) (map[string]any, error) {
 				cmp[k] = v
 			}
 		}
+		if ip, ok := cmp["IPAddress"].(string); ok {
+			// An IPv6 rule's address is its /96.
+			if h := str(have, "IPAddress"); strings.HasSuffix(h, "/96") && !strings.Contains(ip, "/") {
+				cmp["IPAddress"] = ip + "/96"
+			}
+		}
 		if !differs(cmp, have) {
-			return have, nil
+			return have, false, nil
 		}
 		if _, err := r.call(http.MethodDelete, x.rel, nil); err != nil && statusOf(err) != http.StatusNotFound {
-			return nil, fmt.Errorf("delete %s to make it again: %w", x.rel, err)
+			return nil, false, fmt.Errorf("delete %s to make it again: %w", x.rel, err)
 		}
 	}
 	if _, err := r.call(http.MethodPost, coll(x.rel), x.body); err != nil {
-		return nil, &ruleInsertError{rel: x.rel, body: x.body, err: err}
+		return nil, false, &ruleInsertError{rel: x.rel, body: x.body, err: err}
 	}
-	return r.call(http.MethodGet, x.rel, nil)
+	fr, err := r.call(http.MethodGet, x.rel, nil)
+	return fr, true, err
 }

@@ -55,7 +55,12 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 	}
 	v6 := false
 	switch v := str(b, "ipVersion"); v {
-	case "", "IPV4":
+	case "":
+		// A given IPv6 address is an IPv6 address's (#2516: ingress-gce's
+		// address.Manager reserves a load balancer's /96 by its address
+		// and prefixLength 96 alone, pkg/l4/address/manager.go).
+		v6 = region != "" && strings.Contains(str(b, "address"), ":")
+	case "IPV4":
 	case "IPV6":
 		v6 = true
 	default:

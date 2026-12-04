@@ -359,6 +359,10 @@ func (s *computeService) Start(ctx context.Context) error {
 			return api.FirewallPolicyQuotaUsage(container, id, dims), nil
 		})
 	}
+	// The internal forwarding rules quota's usage (#2517).
+	quotalimit.RegisterUsage("compute.googleapis.com", compute.InternalRulesQuotaID, func(project string, dims map[string]string) (int64, error) {
+		return api.InternalRulesQuotaUsage(project, dims), nil
+	})
 	// diskEncryptionKey.kmsKeyName (#2206) wraps a disk's data key with
 	// this instance's Cloud KMS, in process.
 	if s.kms != nil {
