@@ -5,6 +5,25 @@
 # missing or changed), then apt-get install -y --no-install-recommends
 # PACKAGE.... Run from the build context, not in the image.
 #
+# While the distribution's sources still read the indexes from its
+# snapshot service (Dockerfile.debian leaves the live archive's sources
+# beside them, in /etc/apt/cloudburrow-live.sources), apt-get update and
+# the packages' download (apt-get install --download-only: a package the
+# live archive no longer has comes from the snapshot) have SNAPSHOT_BUDGET
+# seconds in all, across every apt-install of the build (the seconds left
+# are kept in /etc/apt/cloudburrow-snapshot-budget). When they have not
+# finished in that time, the build falls back: the live sources replace
+# the snapshot's for this and every later step, saying so in the build
+# log, and the indexes and packages come from the distribution's live
+# archive, their signatures checked against the same
+# archive keyring and their Valid-Until checked too. Main run 47311541923
+# (2026-12-04): snapshot.ubuntu.com answered 6 to 15 s a file, often 503,
+# and the ubuntu-2404-lts build's second attempt had fetched only noble's
+# InRelease after 272 s of its five minutes; archive.ubuntu.com answered
+# in under a second. Locally the same day apt-get update from the
+# snapshot took 88 s and then one superseded package (ca-certificates)
+# took 35 s from it, and the attempt was stopped at five minutes.
+#
 # When the install cannot find a package or a pinned version, the lists
 # are emptied and fetched whole once more before it is tried again: main
 # CI 46926464096 and 46951818774 (2026-12-02) fetched Google's
@@ -12,6 +31,11 @@
 # not binary-amd64 from the cached lists, and google-guest-agent
 # 1:20261021.00-g1, which that index lists, was "not found".
 set -eu
+SNAPSHOT_BUDGET=120
+live=/etc/apt/cloudburrow-live.sources
+budget=/etc/apt/cloudburrow-snapshot-budget
+log=/tmp/cloudburrow-apt-update.log
+
 update() {
   n=1
   until apt-get update; do
@@ -20,7 +44,48 @@ update() {
     sleep $((n * 5))
   done
 }
-update
+
+# bounded WHAT CMD... runs CMD, again while it fails, until the build's
+# snapshot budget is spent; it fails with $why set when CMD did not
+# succeed in time.
+bounded() {
+  what=$1
+  shift
+  left=$(cat "$budget" 2>/dev/null || echo "$SNAPSHOT_BUDGET")
+  why="no time left of the build's ${SNAPSHOT_BUDGET} s for $what"
+  while [ "$left" -gt 0 ]; do
+    start=$(date +%s)
+    { r=0; timeout -k 10 "$left" "$@" 2>&1 || r=$?; echo "$r" > "$log.rc"; } | tee "$log"
+    rc=$(cat "$log.rc")
+    left=$((left - ($(date +%s) - start)))
+    [ "$left" -gt 0 ] || left=0
+    echo "$left" > "$budget"
+    [ "$rc" -ne 0 ] || return 0
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+      why="$1 $2 had not finished when the build's ${SNAPSHOT_BUDGET} s for $what ran out"
+    else
+      why="$1 $2 exit $rc for $what: $(grep -E '^(E|Err):' "$log" | tail -1 | cut -c1-300)"
+    fi
+    [ "$left" -gt 5 ] || break
+    sleep 5
+    left=$((left - 5))
+  done
+  return 1
+}
+
+if [ -f "$live" ]; then
+  if ! bounded "the snapshot's indexes" apt-get update ||
+    ! bounded "the packages (those the live archive no longer has come from the snapshot)" apt-get install -y --download-only --no-install-recommends "$@"; then
+    . /etc/os-release
+    echo "apt-install: FALLBACK to the live archive: $why; reading the indexes from $(grep '^URIs:' "$live" | cut -d' ' -f2 | sort -u | tr '\n' ' ')instead, signatures checked against the archive keyring, Valid-Until checked; the packages are the live archive's current versions, not APT_SNAPSHOT's" >&2
+    mv "$live" "/etc/apt/sources.list.d/$ID.sources"
+    rm -f "$budget" /etc/apt/cloudburrow-*.mirrors
+    update
+  fi
+  rm -f "$log" "$log.rc"
+else
+  update
+fi
 if ! apt-get install -y --no-install-recommends "$@"; then
   echo "apt-install: install failed; fetching every index again" >&2
   find /var/lib/apt/lists -mindepth 1 -maxdepth 1 -type f -delete
