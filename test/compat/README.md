@@ -605,8 +605,12 @@ the product leaves its workloads' egress as it was.
 - **The escape probe.** `TestKindNodesBlockGoogleAtTheNetworkLayer` (`kindblock_test.go`,
   run shard) runs a pod with the official Go Cloud Storage client and no endpoint override
   (`testdata/kindblock/probe`). Its lookups of `storage.googleapis.com`, `oauth2.googleapis.com`
-  and `metadata.google.internal` get 198.18.0.1, the client fails, the instance's metadata
-  server through the cloudburrow-host Service answers, and the node logged each attempt.
+  and `metadata.google.internal` get 198.18.0.1, the client fails, its own GET to
+  169.254.169.254 gets no answer, the instance's metadata server through the cloudburrow-host
+  Service answers, and the node logged each attempt. The GET is the probe's own because the
+  credentials search reaches the address only through `compute/metadata`'s OnGCE, which races a
+  lookup of `metadata.google.internal` against it and cancels the loser: when the sink's answer
+  came first, the GET never dialed and the node had nothing to log (main run 47374693358).
 
 `CLOUDBURROW_TEST_KIND_EGRESS` names the watch's directory; the probe skips without it. On a
 developer's machine, with an instance named `dev`:
