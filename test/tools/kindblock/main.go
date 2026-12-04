@@ -1223,8 +1223,20 @@ var docRanges = []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"}
 // after every one of those, refuse what they let by, a TCP connection with
 // a reset, and count it (docrefused), which keep reports as refused. Nothing
 // to those ranges leaves the node: a deny drops it, and this rejects the
-// rest. Re-made only when missing, so its count runs on.
-const docRangesScript = `nft list table ip cbkbdoc >/dev/null 2>&1 || nft -f - <<'NFT'
+// rest. Re-made only when missing (or made before its reply rule), so its
+// count runs on.
+//
+// A reply is not egress, as in CBKBF (--ctdir REPLY): Cloud NAT's NAT IPs
+// and external addresses are in 203.0.113.0/24 and 192.0.2.0/24
+// (internal/service/compute's regionalPool and ephemeralPool), so a reply
+// to a VM's connection through Cloud NAT is forwarded to 203.0.113.x once
+// the node's masquerade is undone. Rejected here, every reply from
+// TestCloudNATTranslatesVMTraffic2140's echo target, on a bridge network
+// the node is attached to, was refused (PR #2456's run 47228442488, vpcvms
+// 6 and 8: "refused 1 to 3 packets" every 3 seconds, rc=1). A reply exists
+// only for a connection whose first packet the node let out, so nothing
+// new reaches these ranges by it.
+const docRangesScript = `nft list chain ip cbkbdoc forward 2>/dev/null | grep -q 'ct direction reply' || { nft delete table ip cbkbdoc 2>/dev/null || true; nft -f - <<'NFT'
 table ip cbkbdoc {
 	set doc {
 		type ipv4_addr
@@ -1235,16 +1247,19 @@ table ip cbkbdoc {
 	}
 	chain forward {
 		type filter hook forward priority filter + 10; policy accept;
+		ct direction reply return
 		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
 		ip daddr @doc counter name "docrefused" reject
 	}
 	chain output {
 		type filter hook output priority filter + 10; policy accept;
+		ct direction reply return
 		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
 		ip daddr @doc counter name "docrefused" reject
 	}
 }
 NFT
+}
 `
 
 // hooks puts each chain's jump first in its built-in chain, moving it there

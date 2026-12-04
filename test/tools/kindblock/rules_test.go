@@ -334,6 +334,13 @@ func TestDocumentationRangesMeetTheVPCFirewallFirst(t *testing.T) {
 		if !strings.Contains(chain, "type filter hook "+hook+" priority filter + 10;") {
 			t.Errorf("the %s chain does not come after the filter priority's chains (the VPC firewall's):\n%s", hook, chain)
 		}
+		// A reply (a VM's connection out through Cloud NAT, whose NAT IP
+		// is in 203.0.113.0/24) is let by first (PR #2456's run
+		// 47228442488, vpcvms 6 and 8).
+		r := strings.Index(chain, "ct direction reply return")
+		if r < 0 || r > strings.Index(chain, "ip daddr @doc") {
+			t.Errorf("the %s chain does not let a reply by before its rejects:\n%s", hook, chain)
+		}
 		if !strings.Contains(chain, `ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset`) ||
 			!strings.Contains(chain, `ip daddr @doc counter name "docrefused" reject`) {
 			t.Errorf("the %s chain does not reject and count every packet to the ranges:\n%s", hook, chain)
