@@ -119,6 +119,11 @@ func runDelete(args []string, stdout, stderr io.Writer) error {
 	}
 	// Filestore's NFS servers (#2192), which stop keeps, go with it too.
 	deleteFilestoreServers(ctx, cfg, stdout)
+	// Managed Kafka's broker disks are on the Docker VM's loop devices,
+	// which outlive the node unless detached first (#2497).
+	if err := releaseKafkaDisks(ctx, cfg.ClusterName()+"-control-plane"); err != nil {
+		fmt.Fprintf(stderr, "warning: detaching Managed Kafka's broker disks: %v\n", err)
+	}
 	used := instanceNodeImages(ctx, cfg.Name)
 	if err := c.Delete(ctx); err != nil {
 		return describeClusterError(err)

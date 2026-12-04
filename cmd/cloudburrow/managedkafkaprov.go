@@ -40,6 +40,9 @@ type managedKafkaProvisioner struct {
 
 	mu      sync.Mutex
 	tunnels map[string]*netfwd.Forwarder
+	// diskMu orders openDisk and sweepDisks: a disk opened is its
+	// cluster's, which sweepDisks's keep then names (#2497).
+	diskMu  sync.Mutex
 	machine *managedkafka.Machine
 	image   string
 	dnsDone bool

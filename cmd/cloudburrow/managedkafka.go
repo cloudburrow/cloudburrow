@@ -296,6 +296,15 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	go func() {
 		if s.prov.waitCluster(bg) {
 			s.prov.tidy(bg, append(api.Servers(), api.ConnectServers()...))
+			// And the disks of brokers no cluster keeps (#2497).
+			gone, err := s.prov.sweepDisks(bg, api.Servers)
+			switch {
+			case s.logf == nil:
+			case err != nil:
+				s.logf("managedkafka: removing the disks no cluster keeps: %v", err)
+			case len(gone) > 0:
+				s.logf("managedkafka: removed the disks no cluster keeps: %s", strings.Join(gone, ", "))
+			}
 		}
 	}()
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafka)))
