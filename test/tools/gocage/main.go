@@ -31,7 +31,10 @@
 //   - every DNS query, to any server, goes to the sink
 //     (test/compat/testdata/egress/sink) on the loopback, which logs the
 //     name and answers 198.18.0.1, routed nowhere (*.localhost: 127.0.0.1,
-//     unlogged);
+//     unlogged; the host's own name, bare and under each search domain
+//     of /etc/resolv.conf: the host's address, unlogged, as
+//     nss-myhostname answers it, since a runner's name may be in its
+//     cloud's DNS alone);
 //   - every other TCP connection and UDP datagram goes to the sink, which
 //     logs its destination and refuses it; anything else the nat table did
 //     not take is refused by the filter table, and counted there;
@@ -659,6 +662,81 @@ func repoRoot() (string, error) {
 
 type sinkPorts struct{ dns, tcp, udp int }
 
+// selfArg is the sink's -dns-self: the host's own names and its address,
+// or "" when either is unknown (each lookup of the name is then logged,
+// and fails the run, as before). A process that resolves the machine's own
+// name (getaddrinfo of gethostname's, which glibc asks as
+// <name>.<search domain> first) asks the cloud's DNS for it where
+// /etc/hosts lacks it and no nss-myhostname answers it: an Actions runner
+// on EC2 (main run 47239808392, storage 13/13: ip-10-0-138-214.ec2.internal
+// type 1 and 28). That is the machine, not a host off it.
+func selfArg() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return ""
+	}
+	resolv, _ := os.ReadFile("/etc/resolv.conf")
+	names := selfNames(host, string(resolv))
+	addr := outboundAddr()
+	if len(names) == 0 || addr == "" {
+		return ""
+	}
+	return strings.Join(names, ",") + "=" + addr
+}
+
+// selfNames are host's names as a resolver asks them: itself, its first
+// label, and each of those under every search domain (and the domain line)
+// of resolv.conf.
+func selfNames(host, resolv string) []string {
+	host = strings.ToLower(strings.Trim(host, "."))
+	if host == "" {
+		return nil
+	}
+	short, _, _ := strings.Cut(host, ".")
+	bases := []string{host}
+	if short != host {
+		bases = append(bases, short)
+	}
+	var domains []string
+	for _, l := range strings.Split(resolv, "\n") {
+		f := strings.Fields(l)
+		if len(f) > 1 && (f[0] == "search" || f[0] == "domain") {
+			domains = append(domains, f[1:]...)
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(n string) {
+		if n = strings.ToLower(strings.Trim(n, ".")); n != "" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	for _, b := range bases {
+		add(b)
+		for _, d := range domains {
+			add(b + "." + d)
+		}
+	}
+	return out
+}
+
+// outboundAddr is the IPv4 address this host sends from on its default
+// route, as the kernel picks it: a UDP socket's connect sends nothing.
+// Run outside the cage.
+func outboundAddr() string {
+	c, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	ip := c.LocalAddr().(*net.UDPAddr).IP.To4()
+	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+		return ""
+	}
+	return ip.String()
+}
+
 // startSink starts the sink on the loopback, on free ports.
 func (c *cage) startSink(bin string) (sinkPorts, error) {
 	var lastErr error
@@ -668,10 +746,14 @@ func (c *cage) startSink(bin string) (sinkPorts, error) {
 			return p, err
 		}
 		ready := filepath.Join(c.dir, fmt.Sprintf("ready-%d", attempt))
-		cmd := exec.Command(bin, "-log", c.logPath, "-ready", ready,
+		sinkArgs := []string{"-log", c.logPath, "-ready", ready,
 			"-dns-listen", fmt.Sprintf("127.0.0.1:%d", p.dns),
 			"-tcp-listen", fmt.Sprintf("127.0.0.1:%d", p.tcp),
-			"-udp-listen", fmt.Sprintf("127.0.0.1:%d", p.udp))
+			"-udp-listen", fmt.Sprintf("127.0.0.1:%d", p.udp)}
+		if self := selfArg(); self != "" {
+			sinkArgs = append(sinkArgs, "-dns-self", self)
+		}
+		cmd := exec.Command(bin, sinkArgs...)
 		var stderr strings.Builder
 		cmd.Stdout, cmd.Stderr = io.Discard, &stderr
 		if err := cmd.Start(); err != nil {

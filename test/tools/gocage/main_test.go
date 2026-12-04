@@ -201,3 +201,22 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+// selfNames are the names a resolver asks for the host's own: the name,
+// its first label, and each under every search domain, once each.
+func TestSelfNames(t *testing.T) {
+	resolv := "# generated\nnameserver 127.0.0.53\noptions edns0 trust-ad\nsearch ec2.internal corp.example\n"
+	got := strings.Join(selfNames("IP-10-0-138-214", resolv), ",")
+	want := "ip-10-0-138-214,ip-10-0-138-214.ec2.internal,ip-10-0-138-214.corp.example"
+	if got != want {
+		t.Errorf("selfNames = %s, want %s", got, want)
+	}
+	got = strings.Join(selfNames("runner.ec2.internal.", "domain ec2.internal\n"), ",")
+	want = "runner.ec2.internal,runner.ec2.internal.ec2.internal,runner"
+	if got != want {
+		t.Errorf("selfNames of a dotted name = %s, want %s", got, want)
+	}
+	if n := selfNames("", "search x\n"); n != nil {
+		t.Errorf("selfNames of no name = %v", n)
+	}
+}
