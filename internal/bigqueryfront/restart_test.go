@@ -16,9 +16,10 @@ import (
 // them, until it is stopped, which closes them all as a process's end
 // does.
 type fakeProcess struct {
-	l     net.Listener
-	mu    sync.Mutex
-	conns []net.Conn
+	l       net.Listener
+	mu      sync.Mutex
+	conns   []net.Conn
+	stopped bool
 }
 
 func startProcess(t *testing.T, addr string) *fakeProcess {
@@ -42,7 +43,11 @@ func startProcess(t *testing.T, addr string) *fakeProcess {
 				return
 			}
 			p.mu.Lock()
-			p.conns = append(p.conns, c)
+			if p.stopped { // accepted just before the stop
+				_ = c.Close()
+			} else {
+				p.conns = append(p.conns, c)
+			}
 			p.mu.Unlock()
 		}
 	}()
@@ -53,6 +58,7 @@ func (p *fakeProcess) stop() {
 	_ = p.l.Close()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.stopped = true
 	for _, c := range p.conns {
 		_ = c.Close()
 	}
@@ -203,7 +209,7 @@ func TestFrontDropsJobsAtRestart(t *testing.T) {
 	mu.Lock()
 	j1 = ""
 	mu.Unlock()
-	watch.fire()
+	watch.fire(false)
 	if code, job := do(t, h, "GET", base+"/jobs/j1", ""); code != 404 {
 		t.Errorf("after the restart, jobs.get: %d %v, want 404", code, job)
 	}

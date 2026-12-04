@@ -1,12 +1,13 @@
 package bigqueryfront
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,9 +22,10 @@ const panicAnswer = "failed to get projects: googlesqlite: panic runtime error: 
 
 // TestEngineGuard (#989): the emulator's answer that its engine has failed
 // for good is answered 501 with what happened, and every request after it
-// 503 with Retry-After (#1091), which the emulator is not sent; the liveness path fails until the
-// emulator has restarted (its port closed and opened again), and then the
-// guard passes requests on again. Other answers, errors included, pass
+// 503 with Retry-After (#1091), which the emulator is not sent; the
+// liveness path fails until the emulator has restarted (the watch saw its
+// process end and a new one up), and then the guard passes requests on
+// again. Other answers, errors included, pass
 // through as they were.
 func TestEngineGuard(t *testing.T) {
 	var broken atomic.Bool
@@ -45,10 +47,11 @@ func TestEngineGuard(t *testing.T) {
 			_, _ = io.WriteString(w, `{"kind":"bigquery#datasetList"}`)
 		}
 	})
-	var mu sync.Mutex
-	up := true
-	alive := func() bool { mu.Lock(); defer mu.Unlock(); return up }
-	g := &engineGuard{next: emu, alive: alive, poll: time.Millisecond}
+	proc := newWatchedEmulator(t)
+	var ended atomic.Int32
+	proc.watch.onRestart(func() { ended.Add(1) })
+	g := Guard(emu, proc.watch, t.Logf)
+	proc.run()
 	get := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		g.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -85,18 +88,18 @@ func TestEngineGuard(t *testing.T) {
 		t.Errorf("liveness after the panic: %d", w.Code)
 	}
 
-	// The emulator restarts: its port closes, then opens.
-	mu.Lock()
-	up = false
-	mu.Unlock()
-	time.Sleep(20 * time.Millisecond)
+	// The emulator restarts: its process ends, then a new one listens.
+	proc.stop()
+	for deadline := time.Now().Add(5 * time.Second); ended.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the watch did not see the emulator's process end")
+		}
+	}
 	if w := get(EngineLivenessPath); w.Code != 503 {
 		t.Errorf("liveness while the emulator is down: %d", w.Code)
 	}
 	broken.Store(false)
-	mu.Lock()
-	up = true
-	mu.Unlock()
+	proc.start()
 	deadline := time.Now().Add(5 * time.Second)
 	for get(EngineLivenessPath).Code != 200 {
 		if time.Now().After(deadline) {
@@ -117,7 +120,7 @@ func TestEngineGuardWithoutWatch(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, panicAnswer)
 	})
-	g := Guard(emu, "", nil)
+	g := Guard(emu, nil, nil)
 	for range 2 {
 		w := httptest.NewRecorder()
 		g.ServeHTTP(w, httptest.NewRequest("POST", "/bigquery/v2/projects/p/queries", nil))
@@ -129,6 +132,69 @@ func TestEngineGuardWithoutWatch(t *testing.T) {
 	g.ServeHTTP(w, httptest.NewRequest("GET", EngineLivenessPath, nil))
 	if w.Code != 503 {
 		t.Errorf("liveness: %d", w.Code)
+	}
+}
+
+// watchedEmulator is the emulator's port under the front's watch
+// (restart.go): stop ends its process, which closes the connection the
+// watch holds, and start has a new process listen, on a new port: a port
+// freed by a stop can be taken on a shared host before it is listened on
+// again (TestEmulatorWatchNotBeforeFirstUp), so the watch dials whichever
+// process is current, and is refused while none is.
+type watchedEmulator struct {
+	t         *testing.T
+	watch     *emulatorWatch
+	proc      atomic.Pointer[fakeProcess]
+	connected chan struct{}
+}
+
+func newWatchedEmulator(t *testing.T) *watchedEmulator {
+	e := &watchedEmulator{t: t, watch: newEmulatorWatch("unused:0", t.Logf), connected: make(chan struct{}, 1)}
+	e.watch.poll = time.Millisecond
+	e.watch.dial = func() (net.Conn, error) {
+		p := e.proc.Load()
+		if p == nil {
+			return nil, errors.New("connection refused")
+		}
+		c, err := net.DialTimeout("tcp", p.l.Addr().String(), time.Second)
+		if err == nil {
+			select {
+			case e.connected <- struct{}{}:
+			default:
+			}
+		}
+		return c, err
+	}
+	return e
+}
+
+// run starts the process and the watch, and returns once the watch has
+// seen the emulator up: a process that ends before then has not
+// restarted (TestEmulatorWatchNotBeforeFirstUp).
+func (e *watchedEmulator) run() {
+	e.start()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.watch.run(ctx); close(done) }()
+	e.t.Cleanup(func() {
+		cancel()
+		<-done
+		if p := e.proc.Swap(nil); p != nil {
+			p.stop()
+		}
+	})
+	select {
+	case <-e.connected:
+	case <-time.After(5 * time.Second):
+		e.t.Fatal("the watch never reached the emulator")
+	}
+}
+
+func (e *watchedEmulator) start() { e.proc.Store(startProcess(e.t, "127.0.0.1:0")) }
+
+func (e *watchedEmulator) stop() {
+	if p := e.proc.Swap(nil); p != nil {
+		p.stop()
 	}
 }
 
@@ -150,7 +216,7 @@ func TestEngineGuardPassesLargeErrors(t *testing.T) {
 		_, _ = io.WriteString(w, big[100:])
 	})
 	w := httptest.NewRecorder()
-	Guard(emu, "", nil).ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
+	Guard(emu, nil, nil).ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
 	if w.Code != 400 || w.Body.String() != big {
 		t.Errorf("%d, %d bytes", w.Code, w.Body.Len())
 	}
@@ -160,14 +226,20 @@ func TestEngineGuardPassesLargeErrors(t *testing.T) {
 // the engine's failure does: the liveness path fails and requests are
 // answered 503 with Retry-After until the emulator has restarted; then
 // they pass again. It can be asked for again at once.
+//
+// Each restart here is as quick as a restart can be: the old process
+// ends and the new one listens at once. The guard used to poll the port
+// to see it close, and missed a quick restart (main CI run 47303490173,
+// "restart 3: liveness still failing after the emulator restarted"); it
+// now hears of it from the watch, which holds a connection to the
+// emulator.
 func TestRestartEmulatorPath(t *testing.T) {
 	emu := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"kind":"bigquery#datasetList"}`)
 	})
-	var mu sync.Mutex
-	up := true
-	alive := func() bool { mu.Lock(); defer mu.Unlock(); return up }
-	g := &engineGuard{next: emu, alive: alive, poll: time.Millisecond}
+	proc := newWatchedEmulator(t)
+	g := Guard(emu, proc.watch, t.Logf)
+	proc.run()
 	do := func(method, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		g.ServeHTTP(w, httptest.NewRequest(method, path, nil))
@@ -186,13 +258,8 @@ func TestRestartEmulatorPath(t *testing.T) {
 		if w := do("GET", "/bigquery/v2/projects/p/datasets"); w.Code != 503 || w.Header().Get("Retry-After") == "" {
 			t.Errorf("restart %d: a request meanwhile: %d %v", i, w.Code, w.Header())
 		}
-		mu.Lock()
-		up = false
-		mu.Unlock()
-		time.Sleep(10 * time.Millisecond)
-		mu.Lock()
-		up = true
-		mu.Unlock()
+		proc.stop()
+		proc.start()
 		deadline := time.Now().Add(5 * time.Second)
 		for do("GET", EngineLivenessPath).Code != 200 {
 			if time.Now().After(deadline) {

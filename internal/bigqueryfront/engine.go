@@ -3,10 +3,8 @@ package bigqueryfront
 import (
 	"bytes"
 	"fmt"
-	"net"
 	"net/http"
 	"sync"
-	"time"
 )
 
 // The emulator's SQL engine failing for good (#989).
@@ -98,29 +96,24 @@ const maxSniff = 1 << 20
 // engineGuard stands between the front and the emulator (above).
 type engineGuard struct {
 	next http.Handler
-	// alive reports whether the emulator accepts connections; nil means
-	// the guard cannot watch it restart and stays tripped.
-	alive func() bool
-	logf  func(string, ...any)
-	poll  time.Duration
+	// watched: the emulator's watch (restart.go) tells the guard when the
+	// emulator is back after a restart (back); without it the guard
+	// cannot see the emulator restart and stays tripped.
+	watched bool
+	logf    func(string, ...any)
 
 	mu      sync.Mutex
 	tripped bool
 }
 
-// Guard returns next, the path to the emulator at upstream (host:port),
-// guarded against the engine's failure (above).
-func Guard(next http.Handler, upstream string, logf func(string, ...any)) http.Handler {
-	g := &engineGuard{next: next, logf: logf, poll: 100 * time.Millisecond}
-	if upstream != "" {
-		g.alive = func() bool {
-			c, err := net.DialTimeout("tcp", upstream, time.Second)
-			if err != nil {
-				return false
-			}
-			_ = c.Close()
-			return true
-		}
+// Guard returns next, the path to the emulator, guarded against the
+// engine's failure (above); restarts is the emulator's watch, which tells
+// the guard when the emulator has restarted (nil: it is never told).
+func Guard(next http.Handler, restarts *emulatorWatch, logf func(string, ...any)) http.Handler {
+	g := &engineGuard{next: next, logf: logf}
+	if restarts != nil {
+		g.watched = true
+		restarts.onBack(g.back)
 	}
 	return g
 }
@@ -131,8 +124,17 @@ func (g *engineGuard) isTripped() bool {
 	return g.tripped
 }
 
-// trip marks the engine failed and, when it can, watches for the
-// emulator's restart: its port closing, then opening again.
+// trip marks the engine failed, until the emulator is back after a
+// restart (back).
+//
+// Before, trip polled the emulator's port every 100 ms to see it close and
+// then open again: a restart quicker than a poll, or one that came while
+// the polling goroutine was not scheduled (main CI run 47303490173, under
+// -race on a loaded macOS runner), was never seen, and the guard went on
+// failing the restarted emulator's liveness path and answering 503 until
+// the emulator was restarted again. The watch holds a connection to the
+// emulator instead, which its process's end closes at once, so a restart
+// is seen however quick it is.
 func (g *engineGuard) trip(why string) {
 	g.mu.Lock()
 	if g.tripped {
@@ -144,23 +146,18 @@ func (g *engineGuard) trip(why string) {
 	if g.logf != nil {
 		g.logf("bigquery front: %s; failing its liveness path so that it is restarted", why)
 	}
-	if g.alive == nil {
-		return
+}
+
+// back is called when the emulator is back after its process ended: the
+// restarted emulator's engine is new, so the guard passes requests again.
+func (g *engineGuard) back() {
+	g.mu.Lock()
+	was := g.tripped
+	g.tripped = false
+	g.mu.Unlock()
+	if was && g.logf != nil {
+		g.logf("bigquery front: the emulator has restarted")
 	}
-	go func() {
-		for g.alive() {
-			time.Sleep(g.poll)
-		}
-		for !g.alive() {
-			time.Sleep(g.poll)
-		}
-		g.mu.Lock()
-		g.tripped = false
-		g.mu.Unlock()
-		if g.logf != nil {
-			g.logf("bigquery front: the emulator has restarted")
-		}
-	}()
 }
 
 const engineFailed = "Not implemented here: the BigQuery emulator behind CloudBurrow can no longer run any request: its " +
@@ -193,7 +190,7 @@ func (g *engineGuard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g.isTripped() {
-		if g.alive == nil {
+		if !g.watched {
 			// It cannot see the emulator restart, so it never passes
 			// requests again.
 			writeError(w, http.StatusNotImplemented, "notImplemented", engineFailed)
