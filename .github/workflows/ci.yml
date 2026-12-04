@@ -970,6 +970,18 @@ jobs:
   # (CLOUDBURROW_VM_IMAGES) when a VM first needs it. A failed build fails
   # those parts at once, naming this job, rather than build in each; a
   # developer's instance still builds what it does not find.
+  #
+  # Each family's saved tar is kept in the Actions cache, keyed by
+  # everything the image is built from: the Dockerfiles with their pins
+  # (the base images' digests and APT_SNAPSHOT are compute.PublicImages'
+  # and the Dockerfiles'), the guest scripts, and the build itself
+  # (internal/vmimages, tools/vmimages). A run whose inputs are unchanged
+  # builds nothing and reaches no distribution mirror: in main run
+  # 47303490173 snapshot.ubuntu.com answered 503 and 10 to 20 s an index,
+  # ubuntu-2404-lts failed all three attempts, and about 100 compat jobs
+  # failed with it. Saved from main only, restored on every ref, by the
+  # exact key alone: another key's tar is another image (docs/ci.md, "The
+  # Actions cache budget").
   vm-images:
     name: Compute Engine VM images (${{ matrix.family }})
     runs-on: ubuntu-latest
@@ -982,7 +994,14 @@ jobs:
         family: [debian-12, ubuntu-2404-lts, rocky-linux-9]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore the saved image
+        id: vm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vm-images/${{ matrix.family }}.tar
+          key: vm-image-${{ matrix.family }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/service/compute/images.go', 'internal/service/compute/guest/**', 'internal/vmimages/**', 'tools/vmimages/**') }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.vm-cache.outputs.cache-hit != 'true'
         with:
           go-version: "1.27"
           check-latest: false
@@ -990,12 +1009,15 @@ jobs:
       # Go's module downloads, restored only: ci.yml's check job saves them on
       # main, the one Go cache (docs/ci.md, "The Actions cache budget").
       - name: Restore Go's module downloads
+        if: steps.vm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
       - name: Build the image
+        id: build
+        if: steps.vm-cache.outputs.cache-hit != 'true'
         env:
           FAMILY: ${{ matrix.family }}
         run: |
@@ -1005,8 +1027,14 @@ jobs:
           # and -timeout fails the build, saying where it was, before the
           # job's 15 minutes (main run 46394824719: ubuntu-2404-lts printed
           # nothing until the job was cancelled).
-          time go run ./tools/vmimages -timeout 12m -families "$FAMILY" -save "$RUNNER_TEMP/vm-images/$FAMILY.tar"
+          time go run ./tools/vmimages -timeout 12m30s -families "$FAMILY" -save "$RUNNER_TEMP/vm-images/$FAMILY.tar"
           ls -l "$RUNNER_TEMP/vm-images"
+      - name: Save the image (main only)
+        if: steps.vm-cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vm-images/${{ matrix.family }}.tar
+          key: ${{ steps.vm-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vm-image-${{ matrix.family }}

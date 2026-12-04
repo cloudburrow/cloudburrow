@@ -383,8 +383,8 @@ the instance loads a family's tar when a VM first needs that image, and builds i
 is there, as a developer's instance does. If `vm-images` fails, those parts fail at once, naming it,
 rather than each build the images. The build retries apt's, dnf's and curl's fetches inside the
 Dockerfiles, and runs `docker build` again, up to three times, when it still fails. Each attempt
-is stopped after four minutes (`internal/vmimages`, `AttemptTimeout`) and run again, the whole
-build is stopped at 12 minutes (`-timeout 12m`) so it fails, saying where, inside the job's 15, and the job
+is stopped after five minutes (`internal/vmimages`, `AttemptTimeout`) and run again, the whole
+build is stopped at 12m30s (`-timeout 12m30s`) so it fails, saying where, inside the job's 15, and the job
 streams `docker build`'s output step by step (`--progress=plain`): in main run 46394824719 the
 `ubuntu-2404-lts` build printed nothing for the job's whole 15 minutes, while `debian-12` took
 2m12s and `rocky-linux-9` 2m49s. It had not hung: snapshot.ubuntu.com answers a file it has not
@@ -395,6 +395,22 @@ name from the live archive first, the snapshot second (apt mirror lists, checked
 snapshot's signed indexes, so the same versions and bytes install), `guest/apt-install` runs a
 failed `apt-get update` again, and apt's lists and packages are BuildKit cache mounts, so a later
 attempt keeps what an earlier one fetched.
+
+A run builds a VM image only when what it is built from changed. The job keeps each family's
+`<family>.tar` in the Actions cache under `vm-image-<family>-<os>-<arch>-<hash>`, the hash of
+`internal/service/compute/images.go` (the base images' digests), `internal/service/compute/guest/**`
+(the Dockerfiles with `APT_SNAPSHOT`, the Ops Agent and guest agent pins and distroless's
+digest, `apt-install` and the guest scripts) and the build (`internal/vmimages/**`,
+`tools/vmimages/**`): the inputs of the image's tag, `PublicImage.ImageRef`, and the build's
+arguments. On a hit the job uploads the cached tar as the run's `vm-image-<family>` artifact and
+sets up no Go, builds nothing and reaches no mirror. In main run 47303490173 snapshot.ubuntu.com
+answered 503 and took 10 to 20 s an index; each of `ubuntu-2404-lts`'s three four-minute
+attempts spent about 2m30s in `apt-get update` and was stopped, and about 100 compat jobs that load
+the images failed with it. Only exact keys are restored, as another key's tar holds another
+image, and only main saves (below). `rocky-linux-9` installs from Rocky's live repositories, not
+a snapshot, so its cached image keeps the package versions of the main run that built it until an
+input changes. `TestVMImagesAreCachedByTheirInputs` holds the key to the files `ImageRef` and the
+build read.
 
 **Tests split to fit.** Five single tests took longer than a part may. Each is now several
 top-level tests that keep every check it made, and each part's share is in
@@ -593,9 +609,11 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   are saved only by main's runs (`github.ref == 'refs/heads/main'`), under keys of their pins, and
   restored on every ref: a run on another branch reads main's. A landing or pull request never
   saves a copy of its own.
-- **Expected footprint.** About 4.5 GB on main: the model 2.1, the instance's models 0.8, the
-  BigQuery emulator's patch-test cache 0.8 (pushes to main only), Go's module downloads about 0.6,
-  the scanner 0.2, and the emulator binaries, LiteRT-LM image and ISO's files under 0.1 each. A
+- **Expected footprint.** About 5.4 GB on main: the model 2.1, Compute Engine's VM images 0.94
+  (`vm-images`, one tar a family: rocky-linux-9 0.39, debian-12 0.32, ubuntu-2404-lts 0.22), the
+  instance's models 0.8, the BigQuery emulator's patch-test cache 0.8 (pushes to main only), Go's
+  module downloads about 0.6, the scanner 0.2, and the emulator binaries, LiteRT-LM image and ISO's
+  files under 0.1 each. A
   branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
   `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
 
