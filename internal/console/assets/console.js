@@ -13901,8 +13901,9 @@ function computeMachineCard(m, data, running, redraw) {
         "If the move fails, the new VM is deleted and the instance stays here. The console restarts during the move.",
       confirmLabel: "Change VM", consequence: `${m.instance} is deleted only once the instance runs on ${plan.new_name}.`, style: "confirm",
       onConfirm: async () => {
+        let started;
         try {
-          await computeJSON(`${base}/replace`, { method: "POST", body: { preset: s.preset, instance: data.instance } });
+          started = await computeJSON(`${base}/replace`, { method: "POST", body: { preset: s.preset, instance: data.instance } });
         } catch (err) {
           showError(`Change VM failed: ${err.message}`);
           return;
@@ -13910,7 +13911,7 @@ function computeMachineCard(m, data, running, redraw) {
         // The old VM's card goes with it: the instance's section follows,
         // and, drawn again, follows the finished change too.
         const node = document.getElementById("capacity-instance-progress") || progress;
-        followMove(data.instance, node, "capacity-instance-move-steps", showError).then(redraw);
+        followMove(data.instance, node, "capacity-instance-move-steps", showError, started).then(redraw);
       },
     });
   });
@@ -13936,8 +13937,8 @@ function computeMachineCard(m, data, running, redraw) {
       consequence: `${user}'s data on the VM cannot be recovered.`,
       onConfirm: async () => {
         showError("");
-        await computeJSON(`${base}?with_instance_data=true`, { method: "DELETE" });
-        followMove(user, progress, `${idp}-delete-steps`, showError).then(redraw);
+        const started = await computeJSON(`${base}?with_instance_data=true`, { method: "DELETE" });
+        followMove(user, progress, `${idp}-delete-steps`, showError, started).then(redraw);
       },
     }) : confirmDestructive({
       title: `Delete ${m.instance}`,
@@ -14036,13 +14037,14 @@ function computeInstanceSection(data, redraw) {
   };
   const post = async (label, path) => {
     showError("");
+    let started;
     try {
-      await computeJSON(path, { method: "POST", body: {} });
+      started = await computeJSON(path, { method: "POST", body: {} });
     } catch (err) {
       showError(`${label} failed: ${err.message}`);
       return;
     }
-    followMove(instance, progress, `${id}-move-steps`, showError).then(refresh);
+    followMove(instance, progress, `${id}-move-steps`, showError, started).then(refresh);
   };
   const back = el("button", { type: "button", class: "secondary", id: `${id}-move-back`, text: "Move back to this machine",
     onclick: () => confirmDestructive({
@@ -14114,13 +14116,14 @@ function computeMoveButton(m, data, idp, busy, progress, showError, redraw) {
         : `Nothing is removed from ${from} until the instance runs on ${m.instance}.`, style: "confirm",
       onConfirm: async () => {
         showError("");
+        let started;
         try {
-          await computeJSON(`/api/compute/machines/${encodeURIComponent(m.instance)}/move`, { method: "POST", body: { instance } });
+          started = await computeJSON(`/api/compute/machines/${encodeURIComponent(m.instance)}/move`, { method: "POST", body: { instance } });
         } catch (err) {
           showError(`Move failed: ${err.message}`);
           return;
         }
-        followMove(instance, progress, `${idp}-move-steps`, showError).then(redraw);
+        followMove(instance, progress, `${idp}-move-steps`, showError, started).then(redraw);
       },
     }) });
   // A move onto this VM under way (this page reloaded during it) is
@@ -14138,19 +14141,31 @@ function computeMoveButton(m, data, idp, busy, progress, showError, redraw) {
 }
 
 // followMove draws a move's steps until it is done, waiting out the
-// console's own restart.
-async function followMove(instance, node, id, showError) {
+// console's own restart. started is the answer to the request that
+// started it (its first steps), drawn at once: the move stops the up that
+// serves this page, sometimes before the page's first read of its
+// progress, which then fails until the console is back (main run
+// 47374693358: the move's stop step came 260 ms after the request, its
+// 202 130 ms after that, and the page's first read was refused), and the
+// page would show no step of it until then.
+async function followMove(instance, node, id, showError, started) {
   const path = location.pathname;
   const deadline = Date.now() + 3 * 60 * 60 * 1000;
-  let last = null;
+  let last = started && Array.isArray(started.steps) && started.steps.length ? started : null;
+  let first = !!last;
   while (Date.now() < deadline && location.pathname === path) {
     let gap = "";
-    try {
-      last = await computeJSON(`/api/compute/moves/${encodeURIComponent(instance)}`);
-    } catch (err) {
-      gap = err.status === 401
-        ? "The instance restarted with a new admin token: reload the page and enter it to follow the move."
-        : "The console is restarting with the instance; this page reconnects when it is back.";
+    const drawn = first;
+    if (first) {
+      first = false;
+    } else {
+      try {
+        last = await computeJSON(`/api/compute/moves/${encodeURIComponent(instance)}`);
+      } catch (err) {
+        gap = err.status === 401
+          ? "The instance restarted with a new admin token: reload the page and enter it to follow the move."
+          : "The console is restarting with the instance; this page reconnects when it is back.";
+      }
     }
     if (last) {
       setChildren(node, el("ol", { class: "compute-events", id },
@@ -14174,7 +14189,8 @@ async function followMove(instance, node, id, showError) {
     } else if (gap) {
       setChildren(node, el("p", { class: "muted", role: "status", id: `${id}-gap`, text: gap }));
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    // The started answer drawn, its progress is read at once.
+    await new Promise((r) => setTimeout(r, drawn ? 0 : 2000));
   }
   return last;
 }

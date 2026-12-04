@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -147,6 +148,13 @@ func (localCompute) Local() bool                     { return true }
 
 func openByocMove(t *testing.T, mover *scriptedMover) (*byocConsole, *byoc.Manager) {
 	t.Helper()
+	return openByocMoveWrapped(t, mover, nil)
+}
+
+// openByocMoveWrapped is openByocMove with the console's handler wrapped
+// (nil: as it is).
+func openByocMoveWrapped(t *testing.T, mover *scriptedMover, wrap func(http.Handler) http.Handler) (*byocConsole, *byoc.Manager) {
+	t.Helper()
 	b := &byocConsole{aws: awsfake.New(), keys: keychain.NewMemory()}
 	t.Cleanup(b.aws.Close)
 	m, err := byoc.NewManager(byoc.Options{Dir: t.TempDir(), Keychain: b.keys,
@@ -166,7 +174,11 @@ func openByocMove(t *testing.T, mover *scriptedMover) (*byocConsole, *byoc.Manag
 	})
 	s.SetCompute(localCompute{})
 	s.SetMover(mover)
-	srv := httptest.NewServer(s.Handler())
+	h := s.Handler()
+	if wrap != nil {
+		h = wrap(h)
+	}
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	b.p = openAt(t, strings.TrimPrefix(srv.URL, "http://"))
 	t.Cleanup(b.p.forgive)
@@ -286,6 +298,70 @@ func TestByocMoveAnInstanceOntoTheVM(t *testing.T) {
 		p.run(chromedp.KeyEvent(kb.Enter))
 		p.waitFor(`document.querySelector(".modal form[data-confirm=confirm]") === null`)
 	})
+}
+
+// TestByocMoveShowsItsStepsWhenTheConsoleStopsAtOnce: a move stops the
+// up that serves the console, sometimes before the page's first read of
+// its progress (main run 47374693358, TestByocWalkThroughMovesAcrossClouds:
+// the read after the 202 was refused, and the page showed no step until the
+// console came back). The page draws the steps the 202 carried, says the
+// console is restarting, and follows the move to its end once it is back.
+func TestByocMoveShowsItsStepsWhenTheConsoleStopsAtOnce(t *testing.T) {
+	mover := &scriptedMover{moves: map[string]console.MoveStatus{}}
+	var down atomic.Bool
+	b, m := openByocMoveWrapped(t, mover, func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if down.Load() {
+				// The console is gone: the connection closes unanswered.
+				if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
+					c.Close()
+				}
+				return
+			}
+			h.ServeHTTP(w, r)
+			// The move stops the console as its 202 goes out.
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/move") {
+				down.Store(true)
+			}
+		})
+	})
+	p := b.p
+	p.expected = append(p.expected, "Failed to fetch", "ERR_EMPTY_RESPONSE", "ERR_CONNECTION_REFUSED")
+	p.navigate("/settings/compute")
+	p.waitFor(`document.getElementById("compute-token") !== null`)
+	p.setField("#compute-token", byocToken)
+	p.eval(`document.getElementById("compute-token-form").requestSubmit(), true`, nil)
+	p.waitFor(`document.getElementById("compute-aws-card") !== null`)
+	b.connectAWS()
+	if _, err := m.Create(context.Background(), byoc.CreateRequest{Instance: "demo-vm", Connection: "aws-" + awsfake.DefaultAccount,
+		Region: "us-west-2", Preset: byoc.Small, AutoStopMinutes: 60}, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	p.navigate("/compute-capacity")
+	p.waitFor(`document.getElementById("capacity-demo-vm-move") !== null && !document.getElementById("capacity-demo-vm-move").disabled`)
+	p.run(chromedp.Click(chromedp.CSS(`#capacity-demo-vm-move`)))
+	p.waitFor(`document.querySelector(".modal button[type=submit]") !== null`)
+	p.run(chromedp.Click(chromedp.CSS(`.modal button[type=submit]`)))
+
+	// The console is down: the page shows the move's first step, from the
+	// 202, and says the console is restarting.
+	p.waitForWithin(`document.querySelectorAll("#capacity-demo-vm-move-steps li").length > 0 && document.getElementById("capacity-demo-vm-move-steps-gap") !== null`, 30*time.Second)
+	var during struct{ Steps, Gap string }
+	p.eval(`({ Steps: [...document.querySelectorAll("#capacity-demo-vm-move-steps li")].map((li) => li.dataset.step).join(","),
+		Gap: document.getElementById("capacity-demo-vm-move-steps-gap").textContent })`, &during)
+	if !strings.HasPrefix(during.Steps, "queued") || !strings.Contains(during.Gap, "The console is restarting") {
+		t.Fatalf("with the console down the move reads %+v", during)
+	}
+
+	// The console is back: the page follows the move to its end.
+	down.Store(false)
+	p.waitForWithin(`document.getElementById("capacity-demo-vm-move-steps-outcome") !== null`, 30*time.Second)
+	var after struct{ Steps, Outcome string }
+	p.eval(`({ Steps: [...document.querySelectorAll("#capacity-demo-vm-move-steps li")].map((li) => li.dataset.step).join(","),
+		Outcome: document.getElementById("capacity-demo-vm-move-steps-outcome").textContent })`, &after)
+	if after.Steps != "queued,stop,connect,copy,start,verify,done" || !strings.Contains(after.Outcome, "byoc-demo runs on demo-vm") {
+		t.Fatalf("the move's progress, the console back, reads %+v", after)
+	}
 }
 
 // Compute capacity's Change VM (#2209): the slider reaches the GPU size,

@@ -149,11 +149,102 @@ func TestRaceShardsSplitTheCLITestsOnce(t *testing.T) {
 	}
 }
 
+// The repo parts split test/repo's tests: each test in exactly one, none
+// empty, every test RACE_REPO_WEIGHTS weighs is one of test/repo's, and no
+// part plans more than 150 s of them (under -race on an M-series Mac,
+// about 360 s on macos-latest: test/repo alone ran 708 s of rest-1's 15
+// minutes there, main run 47374693358). A part past that needs another
+// part (RACE_REPO_PARTS, and ci.yml's unit matrix), not a longer job.
+func TestRaceShardsSplitTheRepoTestsOnce(t *testing.T) {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl := regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]*)\(t \*testing\.T\)`)
+	tests := map[string]bool{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range decl.FindAllSubmatch(b, -1) {
+			tests[string(m[1])] = true
+		}
+	}
+	if !tests["TestRaceShardsSplitTheRepoTestsOnce"] {
+		t.Fatal("test/repo's test declarations were not read")
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "race-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wm := regexp.MustCompile(`(?s)\nRACE_REPO_WEIGHTS='([^']*)'`).FindSubmatch(raw)
+	if wm == nil {
+		t.Fatal("race-shards.sh has no RACE_REPO_WEIGHTS")
+	}
+	weight := map[string]int{}
+	for _, line := range strings.Split(string(wm[1]), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			t.Fatalf("RACE_REPO_WEIGHTS line %q is not <test> <seconds>", line)
+		}
+		n, err := strconv.Atoi(f[1])
+		if err != nil || n < 1 {
+			t.Errorf("RACE_REPO_WEIGHTS gives %s %q seconds", f[0], f[1])
+		}
+		if !tests[f[0]] {
+			t.Errorf("RACE_REPO_WEIGHTS weighs %s, which is not a test of test/repo", f[0])
+		}
+		weight[f[0]] = n
+	}
+	names := sortedKeys(tests)
+	list := filepath.Join(t.TempDir(), "repo.list")
+	if err := os.WriteFile(list, []byte(strings.Join(names, "\n")+"\nBenchmarkX\nok  \tpkg\t0.1s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	parts := 0
+	for _, part := range raceShards(t, "list") {
+		if !strings.HasPrefix(part, "repo-") {
+			continue
+		}
+		parts++
+		got := raceShards(t, "repo-tests", strings.TrimPrefix(part, "repo-"), list)
+		if len(got) == 0 {
+			t.Errorf("%s runs none of test/repo's %d tests", part, len(names))
+		}
+		load := 0
+		for _, n := range got {
+			if q, ok := seen[n]; ok {
+				t.Errorf("%s is in %s and %s", n, q, part)
+			}
+			seen[n] = part
+			load += weight[n]
+		}
+		if load > 150 {
+			t.Errorf("%s plans %d s of test/repo's tests, over 150: add a repo part", part, load)
+		}
+	}
+	if parts < 2 {
+		t.Errorf("race-shards.sh lists %d repo parts, want test/repo split", parts)
+	}
+	for _, n := range names {
+		if _, ok := seen[n]; !ok {
+			t.Errorf("%s is in no repo part", n)
+		}
+	}
+	if len(seen) != len(names) {
+		t.Errorf("the repo parts run %d names, want the %d tests", len(seen), len(names))
+	}
+}
+
 // Every package make test-race runs is in exactly one of race-shards.sh's
-// parts: the rest parts hold every package but the WebAssembly ones, each
-// once, and each WebAssembly package is a part's (internal/service/vertexai
-// two parts', split by test name, -run and -skip of one pattern), and so is
-// cmd/cloudburrow (cli-1 and cli-2, split by a hash of its tests' names).
+// parts: the rest parts hold every package but the WebAssembly ones,
+// cmd/cloudburrow and test/repo, each once, and each WebAssembly package
+// is a part's (internal/service/vertexai two parts', split by test name,
+// -run and -skip of one pattern), and so are cmd/cloudburrow (cli-1 and
+// cli-2, split by a hash of its tests' names) and test/repo (repo-1 to
+// repo-3, split by its tests' weights).
 func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
@@ -192,11 +283,12 @@ func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 			if !all[p] {
 				t.Errorf("part %s runs %s, which go list ./... does not list", part, p)
 			}
-			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow") {
-				t.Errorf("part %s runs the WebAssembly package %s", part, p)
+			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow" || p == "./test/repo") {
+				t.Errorf("part %s runs %s, which has parts of its own", part, p)
 			}
-			// vertexai's and cmd/cloudburrow's parts split their tests.
-			if q, ok := seen[p]; ok && !((p == "./internal/service/vertexai" || p == "./cmd/cloudburrow") && q != part) {
+			// vertexai's, cmd/cloudburrow's and test/repo's parts split
+			// their tests.
+			if q, ok := seen[p]; ok && !((p == "./internal/service/vertexai" || p == "./cmd/cloudburrow" || p == "./test/repo") && q != part) {
 				t.Errorf("%s is in parts %s and %s", p, q, part)
 			}
 			seen[p] = part

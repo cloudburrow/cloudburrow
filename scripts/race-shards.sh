@@ -11,6 +11,10 @@
 #                                           the packages a part runs
 #   race-shards.sh run <part> <timeout> <wasm-timeout> <wasm-pkg>...
 #                                           runs a part's go test -race
+#   race-shards.sh cli-tests|repo-tests <n> <list-file>
+#                                           the tests of cmd/cloudburrow
+#                                           (test/repo) cli-<n> (repo-<n>)
+#                                           runs, of a -list output
 #
 # The packages that run WebAssembly on wazero (the Makefile's WASM_PKGS)
 # run one package at a time (-p 1) under the wasm timeout, as test-race runs
@@ -25,43 +29,92 @@
 # their names (cli-tests); ci.yml compiles its race test binary once
 # (go test -c -race, the race-binaries job) and both run it, named by
 # CLI_RACE_TEST, from cmd/cloudburrow. Without CLI_RACE_TEST they run go
-# test -race with the half's -run. The other packages are split over RACE_REST_PARTS parts by their measured seconds
-# (RACE_WEIGHTS, macos-latest, run 46314075305; seven parts' worth of
-# packages in four had rest-4 at 13.4 minutes there, so six since),
-# longest first to the lightest part, and those with no weight by a hash
-# of their path.
+# test -race with the half's -run. test/repo, the repository's checks,
+# is in RACE_REPO_PARTS parts of its own, repo-1 to repo-3: alone it took
+# 708 s of rest-1's go test on macos-latest (main run 47374693358, which
+# cancelled the job at its 15 minutes, every package passed; 650 s and
+# 643 s in 47239808392 and 47303490173), up from the 302 it weighed in
+# 46314075305. Its tests are split by their measured seconds
+# (RACE_REPO_WEIGHTS, under -race on an M-series Mac, 295 s in all, about
+# 2.4 times that on macos-latest), longest first to the lightest part, and
+# those with no weight by a hash of their name (repo-tests;
+# TestRaceShardsSplitTheRepoTestsOnce). The other packages are split over
+# RACE_REST_PARTS parts by their measured seconds (RACE_WEIGHTS, each
+# package's longest on macos-latest in main runs 47239808392, 47303490173
+# and 47374693358; seven parts' worth of packages in four had rest-4 at
+# 13.4 minutes in run 46314075305, so six since), longest first to the
+# lightest part, and those with no weight by a hash of their path.
 set -eu
 
 RACE_REST_PARTS=6
 RACE_CLI_PARTS=2
+RACE_REPO_PARTS=3
 VERTEXAI_WASM_TESTS='^(TestSpeechBatchRecognize|TestDocumentAIBatchShards|TestRecognize)$'
-RACE_WEIGHTS='./test/repo 302
-./internal/bigqueryfront 136
-./internal/netfwd 119
-./internal/ocr 93
-./tools/coverage 73
+RACE_WEIGHTS='./internal/bigqueryfront 145
+./internal/netfwd 129
+./tools/coverage 103
+./internal/ocr 82
+./internal/modelgarden 81
+./internal/service/compute 49
 ./test/install 48
-./internal/service/storage 43
-./third_party/aac-go 41
-./internal/archtest 41
-./internal/modelgarden 36
-./internal/service/compute 33
-./internal/adapter/run 32
-./internal/service/kms 25
-./internal/service/resourcemanager 24
+./third_party/aac-go 45
+./internal/archtest 40
+./internal/gkelb 37
+./internal/adapter/run 35
+./internal/service/resourcemanager 33
+./internal/service/storage 31
+./internal/service/kms 30
 ./internal/supervisor 19
-./internal/pubsubfront 14
-./internal/service/workflows 13
-./third_party/govpx/vp9hbd 11
-./internal/speaker 10
-./internal/firestoreadmin 10
+./internal/pubsubfront 17
+./internal/service/datamigration 15
+./internal/sparkproc 15
+./third_party/govpx/vp9hbd 15
+./internal/service/dataform 14
+./internal/service/workflows 14
+./internal/speaker 13
 ./internal/bigtablefront 10
+./internal/firestoreadmin 10
+./third_party/zetasketch/hllplus 10
 ./internal/osvscan 9
-./third_party/zetasketch/hllplus 8
-./internal/service/networkservices 8
-./internal/service/logging 7
-./internal/service/datamigration 7
-./internal/cluster 7'
+./internal/service/networkservices 9
+./internal/service/sqladmin 9
+./internal/vmimages 9
+./internal/admin 8
+./internal/cluster 7
+./internal/console 7
+./internal/service/alloydb 7'
+RACE_REPO_WEIGHTS='TestDocsDoNotDenyVerifiedFeatures 34
+TestNothingAcceptsOracleInstantClientTerms 24
+TestNoFakeGCSServerReferences 22
+TestUnverifiedMarkersAreDated 21
+TestCompatPartsSplitEachShardOnce 15
+TestNothingAcceptsTheGatedModelLicences 14
+TestNothingAcceptsTheAlloyDBOmniTerms 13
+TestCIStepsServicesListEachServiceOnce 12
+TestImageBuildsReachTheCagesRelay 12
+TestOfficialClientsGoThroughLocalclient 12
+TestRaceShardsRunEveryPackageOnce 11
+TestCompatVMShardsSplitTheServedShard 10
+TestVetWarmGroupsCoverEveryDependencyOnce 8
+TestONNXPackages 7
+TestEveryForwardAndPublishTakesItsPortFromTheRange 6
+TestEveryHTTPListenerIsGuarded 6
+TestEveryHostListenerTakesItsPortFromTheRange 6
+TestRaceWarmGroupsCoverEveryDependencyOnce 5
+TestCompatShardsAreComplete 4
+TestCompatTestsSkipWhereTheirEndpointsAreNotServed 4
+TestNoLibraryListensOnAPortOfItsOwn 4
+TestArm64WorkflowRunsCheckUpAndACompatSubset 3
+TestCompatBrowserTestsRunWhereTheirServicesAre 3
+TestCompatGKEShardsSplitTheKubernetesEngineTests 3
+TestCompatTerraformTestsTakeAContextPerCall 3
+TestDocsPinTheLatestRelease 3
+TestFunctionsWorkflowRunsTheGatedTests 3
+TestLicenceIsMIT 3
+TestNightlyPrebuildsAreCachedAndShared 3
+TestNightlyRangerPartsGetTheImage 3
+TestCompatCleanupsDoNotUseACancelledContext 2
+TestVerifyLocalInstanceNamesFit 2'
 
 list() {
   echo vertexai-wasm
@@ -78,14 +131,19 @@ list() {
     echo "rest-$i"
     i=$((i + 1))
   done
+  i=1
+  while [ "$i" -le "$RACE_REPO_PARTS" ]; do
+    echo "repo-$i"
+    i=$((i + 1))
+  done
 }
 
 # rest <n>: the packages of rest-<n>, as ./relative paths.
 rest() {
   # Separate commands, so a go list failure fails the script (sh has no
-  # pipefail) rather than leaving the wasm packages, or cmd/cloudburrow
-  # (the cli part), in a rest part.
-  wasm=$(go list "$@" ./cmd/cloudburrow/)
+  # pipefail) rather than leaving the wasm packages, cmd/cloudburrow
+  # (the cli parts) or test/repo (the repo parts) in a rest part.
+  wasm=$(go list "$@" ./cmd/cloudburrow/ ./test/repo/)
   all=$(go list ./...)
   printf '%s\n' "$all" | grep -vxF -e "$wasm" | sed 's|^github.com/cloudburrow/cloudburrow|.|' |
     RACE_WEIGHTS=$RACE_WEIGHTS LC_ALL=C awk '
@@ -122,6 +180,12 @@ pkgs() {
       [ "$n" -ge 1 ] && [ "$n" -le "$RACE_CLI_PARTS" ] || { echo "race-shards.sh: unknown part $part" >&2; exit 2; }
       echo ./cmd/cloudburrow/
       ;;
+    repo-*)
+      n=${part#repo-}
+      case "$n" in '' | *[!0-9]*) echo "race-shards.sh: unknown part $part" >&2; exit 2 ;; esac
+      [ "$n" -ge 1 ] && [ "$n" -le "$RACE_REPO_PARTS" ] || { echo "race-shards.sh: unknown part $part" >&2; exit 2; }
+      echo ./test/repo/
+      ;;
     rest-*)
       part=${part#rest-}
       case "$part" in '' | *[!0-9]*) echo "race-shards.sh: unknown part rest-$part" >&2; exit 2 ;; esac
@@ -145,12 +209,41 @@ cli_tests() {
     }'
 }
 
+# repo_tests <n> <list>: the tests of test/repo (one a line in the file
+# <list>, as -list prints them) that repo-<n> runs: those with a weight in
+# RACE_REPO_WEIGHTS longest first, each to the lightest part, the others by
+# a hash of their name.
+repo_tests() {
+  grep '^Test' "$2" | RACE_REPO_WEIGHTS=$RACE_REPO_WEIGHTS LC_ALL=C awk '
+      BEGIN { n = split(ENVIRON["RACE_REPO_WEIGHTS"], l, "\n"); for (i = 1; i <= n; i++) { split(l[i], f, " "); w[f[1]] = f[2] } }
+      { print (($1 in w) ? w[$1] : -1) "\t" $1 }' |
+    LC_ALL=C sort -t "	" -k1,1nr -k2,2 |
+    LC_ALL=C awk -F '\t' -v parts="$RACE_REPO_PARTS" -v part="$1" '
+      BEGIN { for (i = 1; i <= parts; i++) load[i] = 0; for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = i }
+      {
+        if ($1 >= 0) {
+          b = 1
+          for (i = 2; i <= parts; i++) if (load[i] < load[b]) b = i
+          load[b] += $1
+        } else {
+          h = 5381
+          for (i = 1; i <= length($2); i++) h = (h * 33 + ord[substr($2, i, 1)]) % 2147483647
+          b = h % parts + 1
+        }
+        if (b == part) print $2
+      }'
+}
+
 cmd=${1:-}
 case "$cmd" in
   list) list ;;
   cli-tests)
     [ $# -eq 3 ] || { echo "usage: race-shards.sh cli-tests <n> <list-file>" >&2; exit 2; }
     cli_tests "$2" "$3"
+    ;;
+  repo-tests)
+    [ $# -eq 3 ] || { echo "usage: race-shards.sh repo-tests <n> <list-file>" >&2; exit 2; }
+    repo_tests "$2" "$3"
     ;;
   pkgs)
     [ $# -ge 2 ] || { echo "usage: race-shards.sh pkgs <part> <wasm-pkg>..." >&2; exit 2; }
@@ -182,6 +275,16 @@ case "$cmd" in
         fi
         exec go test -race -timeout "$timeout" -run "$run" ./cmd/cloudburrow/
         ;;
+      repo-*)
+        n=${part#repo-}
+        tmp=$(mktemp)
+        go test -race -list '.*' ./test/repo/ >"$tmp"
+        run="^($(repo_tests "$n" "$tmp" | paste -sd'|' -))\$"
+        [ "$run" != '^()$' ] || { echo "race-shards.sh: $part has no tests" >&2; exit 1; }
+        echo "== $part: $(repo_tests "$n" "$tmp" | wc -l | tr -d ' ') of test/repo's $(grep -c '^Test' "$tmp") tests"
+        rm -f "$tmp"
+        exec go test -race -timeout "$timeout" -run "$run" ./test/repo/
+        ;;
       vertexai-wasm) set -- -p 1 -timeout "$wasm_timeout" -run "$VERTEXAI_WASM_TESTS" ;;
       vertexai-rest) set -- -p 1 -timeout "$wasm_timeout" -skip "$VERTEXAI_WASM_TESTS" ;;
       embedding | speech) set -- -p 1 -timeout "$wasm_timeout" ;;
@@ -191,5 +294,5 @@ case "$cmd" in
     # shellcheck disable=SC2086
     exec go test -race "$@" $p
     ;;
-  *) echo "usage: race-shards.sh list|pkgs|run ..." >&2; exit 2 ;;
+  *) echo "usage: race-shards.sh list|pkgs|run|cli-tests|repo-tests ..." >&2; exit 2 ;;
 esac

@@ -19,6 +19,16 @@
 # two stand-ins share a host, so there is no second link to save, and the
 # image's gzip -1 and the direct link's setup add about 6 s to the copy. The
 # standin step was 680 with #2297's three stand-in tests (about 12 s on a Mac).
+# The four walk-throughs' rows are their longest times in main runs
+# 47239808392, 47303490173 and 47374693358 (2026-12-04), no longer the
+# estimates: TestByocFirstRunWalkThrough 441 s (was 700),
+# TestByocWalkThroughCarriesAServiceAcrossClouds 451 (635),
+# TestByocWalkThroughMovesAcrossClouds 416 (575; its 312 s failure in
+# 47374693358, a page that drew no move step while the console restarted,
+# ran shorter) and TestByocWalkThroughOnTheAzureVM 336 (517), so no
+# remotehosts part plans past 480 s.
+# TestByocMoveShowsItsStepsWhenTheConsoleStopsAtOnce (storage) is an
+# estimate, 7: 3.6 s on an M-series Mac, as TestByocMoveAnInstanceOntoTheVM.
 # Since #2309 it runs the remotehosts-binaries job's compiled tests, not
 # building them: an estimate, 380, from main run 46411429005's 674 s step
 # (its tests 289 s) and a Mac's run of the prebuilt binaries (the 11 tests
@@ -1586,10 +1596,10 @@ remotehosts	b	TestRemoteComputeConsole	12
 remotehosts	b	TestRemoteComputeConsoleGPUs2209	20
 remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
-remotehosts	w	TestByocFirstRunWalkThrough	700
-remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	635
-remotehosts	w	TestByocWalkThroughMovesAcrossClouds	575
-remotehosts	w	TestByocWalkThroughOnTheAzureVM	517
+remotehosts	w	TestByocFirstRunWalkThrough	441
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	451
+remotehosts	w	TestByocWalkThroughMovesAcrossClouds	416
+remotehosts	w	TestByocWalkThroughOnTheAzureVM	336
 remotehosts	x	standin	386
 run	b	TestAgentPlatformMonitoringThroughThePages	23
 run	b	TestCloudRunAndCICDScreensMeetWCAG	139
@@ -2428,6 +2438,7 @@ storage	b	TestByocConnectionModeAndAutoStopAfterCreate	10
 storage	b	TestByocCreateFollowsTheNewestLoad	5
 storage	b	TestByocFailuresAreShownInPlainWords	11
 storage	b	TestByocMoveAnInstanceOntoTheVM	7
+storage	b	TestByocMoveShowsItsStepsWhenTheConsoleStopsAtOnce	7
 storage	b	TestConnectPageShowsTheEnvironmentAndDownloadsTheBundle	3
 storage	b	TestConsoleCloudIdentity2103	35
 storage	b	TestContrastInBothThemes	17
