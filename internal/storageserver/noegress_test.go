@@ -1,7 +1,6 @@
 package storageserver
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -102,15 +101,20 @@ func TestStorageNoEgress(t *testing.T) {
 	ln.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	var out bytes.Buffer
-	go func() { done <- Run(ctx, []string{"--listen", addr, "--pubsub-emulator", ps.Addr}, &out, io.Discard) }()
+	out := &readyWriter{ready: make(chan struct{})}
+	go func() { done <- Run(ctx, []string{"--listen", addr, "--pubsub-emulator", ps.Addr}, out, io.Discard) }()
 	base := "http://" + addr
-	for i := 0; i < 100; i++ {
-		if resp, err := http.Get(base + "/storage/v1/b?project=p"); err == nil {
-			resp.Body.Close()
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	// Run dials the Pub/Sub emulator and builds the server before it
+	// listens, which took over 2 s on a loaded runner: wait for its
+	// "listening on" line (or its exit) rather than a fixed number of polls.
+	select {
+	case <-out.ready:
+	case err := <-done:
+		cancel()
+		t.Fatalf("the server exited before listening: %v: %s", err, out.String())
+	case <-time.After(60 * time.Second):
+		cancel()
+		t.Fatalf("the server did not listen within 60 s: %s", out.String())
 	}
 	do := func(method, path, body string, hdr map[string]string) *http.Response {
 		t.Helper()
@@ -158,4 +162,29 @@ func TestStorageNoEgress(t *testing.T) {
 	if !strings.Contains(out.String(), "listening on") {
 		t.Errorf("the server did not start: %s", out.String())
 	}
+}
+
+// readyWriter collects Run's stdout and closes ready once the server says it
+// is listening, which it prints only after net.Listen succeeded.
+type readyWriter struct {
+	mu    sync.Mutex
+	buf   strings.Builder
+	ready chan struct{}
+	once  sync.Once
+}
+
+func (w *readyWriter) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf.Write(b)
+	if strings.Contains(w.buf.String(), "listening on") {
+		w.once.Do(func() { close(w.ready) })
+	}
+	return len(b), nil
+}
+
+func (w *readyWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
 }

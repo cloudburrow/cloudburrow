@@ -46,7 +46,10 @@
 # that on CI's runners.
 # #2261's fourth round's are estimates (2026-12-02), about twice their times
 # on an M-series Mac: TestAlloyDBPoolMetrics2261 (alloydbmetrics) 360
-# (176 s) and TestAlloyDBPoolMetricsThroughThePage2261 (sql) 120 (56 s).
+# (176 s) and TestAlloyDBPoolMetricsThroughThePage2261 (sql) 120 (56 s),
+# that one raised to 240 after main CI 47412096122's sql 18/22 ran past
+# 184 s (its tab's three minutes, now fifteen); sql's 22 parts plan at
+# most 413 s with it.
 # #2386's are estimates (2026-12-02), about twice their times on an
 # M-series Mac: TestAlloyDBPoolerStatsConsole2386 (alloydbmetrics) 380
 # (191 s and 141 s) and TestAlloyDBPoolerStatsUsersThroughThePage2386 (sql)
@@ -2212,7 +2215,7 @@ sql	b	TestAlloyDBInsightsThroughThePage2251	183
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
 sql	b	TestAlloyDBParityThroughThePage2251	101
 sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	94
-sql	b	TestAlloyDBPoolMetricsThroughThePage2261	120
+sql	b	TestAlloyDBPoolMetricsThroughThePage2261	240
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	60
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBStudioThroughThePage	67
