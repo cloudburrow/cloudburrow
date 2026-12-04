@@ -1,6 +1,8 @@
 package sqladmin
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -45,9 +47,17 @@ import (
 // is in, whether the call is in the select list, WHERE or ORDER BY, a
 // subquery's block, a derived table's or one side of a UNION. A column
 // qualified by a table name or alias takes that table; an unqualified one
-// takes the block's first base table. A derived table or a common table
-// expression has no index of its own, so a call on one falls back. Google's
-// docs (search-filter-vector-embeddings, read 2026-12-03) show the forms
+// in a block of one table takes that table. In a join, an unqualified
+// column belongs to the one table that has a column of that name, as MySQL
+// resolves it (#2515): the connector cannot see the schema, so it passes
+// the column and the block's tables (then each outer block's) to the
+// server's mysql.cloudsql_vector_search_in, which looks the column up in
+// information_schema.COLUMNS; a column two tables both have is MySQL's
+// own error 1052, "Column ... is ambiguous", which mysqld raises on the
+// call before any row. A derived table or a common table expression has
+// no index of its own, so a call on one falls back; one whose column list
+// leaves the column out cannot have it. Google's docs
+// (search-filter-vector-embeddings, read 2026-12-03) show the forms
 // "ORDER BY approx_distance(...) LIMIT n" after FROM, with or without a
 // WHERE filter, and "SELECT approx_distance(...) dist FROM t ORDER BY
 // dist LIMIT n"; they show no join
@@ -55,7 +65,8 @@ import (
 // an unqualified column in one). "More than one
 // approx_distance call on the same base table" counts the calls each
 // table has: each base table's first call carries the decision for that
-// table.
+// table; in a statement with a call the server resolves, the server
+// counts them, and a later call's decision, 's', is not counted.
 
 // rewriteApproxDistance wraps the first approx_distance call of each base
 // table in q in the search decision; ok is false when q has no call in
@@ -71,10 +82,12 @@ func rewriteApproxDistance(q string) (string, bool) {
 	type call struct {
 		open, close int // token indexes of its ( and )
 		key         string
-		decision    string
+		opts, limit string
+		target      vecTarget
 	}
 	var calls []call
 	count := map[string]int{}
+	runtime := false
 	for i := 0; i+1 < len(toks); i++ {
 		if toks[i].word() != "" && strings.EqualFold(toks[i].word(), "approx_distance") && toks[i].kind != tokString &&
 			toks[i+1].punct('(') && match[i+1] > 0 && (i == 0 || !toks[i-1].punct('.')) {
@@ -85,39 +98,63 @@ func rewriteApproxDistance(q string) (string, bool) {
 				continue
 			}
 			lo, hi, g := queryBlock(toks, match, parent, i)
-			db, table := baseTable(toks, match, parent, ctes, lo, hi, g, args[0])
-			key := db + "\x00" + table
+			target := baseTable(toks, match, parent, ctes, lo, hi, g, args[0])
+			key := target.DB + "\x00" + target.Table
+			if target.Col != "" {
+				// #2515: the server finds the table; each such call is
+				// its own key here.
+				key = fmt.Sprintf("\x01%d", len(calls))
+				runtime = true
+			}
 			count[key]++
 			opts := "NULL"
 			if o := args[2]; len(o) > 0 && plainOptions(o) {
 				opts = q[o[0].start:o[len(o)-1].end]
 			}
-			dbSQL, tableSQL := "NULL", "NULL"
-			if db != "" {
-				dbSQL = sqlString(db)
-			}
-			if table != "" {
-				tableSQL = sqlString(table)
-			}
-			calls = append(calls, call{open: i, close: match[i+1], key: key,
-				decision: fmt.Sprintf("DATABASE(), %s, %s, %s, %s", dbSQL, tableSQL, opts, blockLimit(toks, parent, lo, hi, g))})
+			calls = append(calls, call{open: i, close: match[i+1], key: key, opts: opts,
+				limit: blockLimit(toks, parent, lo, hi, g), target: target})
 			i = match[i+1] - 1 // a call in another's arguments is not searched
 		}
 	}
 	if len(calls) == 0 {
 		return q, false
 	}
+	targets := ""
+	if runtime {
+		ts := make([]vecTarget, len(calls))
+		for k, c := range calls {
+			ts[k] = c.target
+		}
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(ts); err != nil {
+			return q, false
+		}
+		targets = sqlString(strings.TrimSpace(buf.String()))
+	}
 	var b strings.Builder
 	last := 0
 	seen := map[string]bool{}
-	for _, c := range calls {
+	for k, c := range calls {
 		if seen[c.key] {
 			continue
 		}
 		seen[c.key] = true
 		start, end := toks[c.open].start, toks[c.close].end
 		b.WriteString(q[last:start])
-		fmt.Fprintf(&b, "IF(cloudsql_vector_note(mysql.cloudsql_vector_search(%s, %d), 1) <> 0, NULL, %s)", c.decision, count[c.key], q[start:end])
+		if runtime {
+			fmt.Fprintf(&b, "IF(cloudsql_vector_note(mysql.cloudsql_vector_search_in(DATABASE(), %s, %d, %s, %s), 1) <> 0, NULL, %s)", targets, k, c.opts, c.limit, q[start:end])
+		} else {
+			dbSQL, tableSQL := "NULL", "NULL"
+			if c.target.DB != "" {
+				dbSQL = sqlString(c.target.DB)
+			}
+			if c.target.Table != "" {
+				tableSQL = sqlString(c.target.Table)
+			}
+			fmt.Fprintf(&b, "IF(cloudsql_vector_note(mysql.cloudsql_vector_search(DATABASE(), %s, %s, %s, %s, %d), 1) <> 0, NULL, %s)", dbSQL, tableSQL, c.opts, c.limit, count[c.key], q[start:end])
+		}
 		last = end
 	}
 	b.WriteString(q[last:])
@@ -243,9 +280,10 @@ func plainOptions(arg []sqlTok) bool {
 }
 
 // cteNames lists the names WITH gives common table expressions anywhere in
-// the statement, upper case.
-func cteNames(toks []sqlTok, match []int) map[string]bool {
-	names := map[string]bool{}
+// the statement, upper case, with the columns of an explicit column list
+// (nil when it has none).
+func cteNames(toks []sqlTok, match []int) map[string][]string {
+	names := map[string][]string{}
 	for i := 0; i < len(toks); i++ {
 		if !toks[i].is("WITH") {
 			continue
@@ -255,9 +293,11 @@ func cteNames(toks []sqlTok, match []int) map[string]bool {
 			j++
 		}
 		for j < len(toks) && toks[j].nameLike() {
-			names[strings.ToUpper(toks[j].word())] = true
+			name := strings.ToUpper(toks[j].word())
+			names[name] = nil
 			j++
 			if j < len(toks) && toks[j].punct('(') && match[j] > 0 {
+				names[name] = nameList(toks, match, j)
 				j = match[j] + 1 // its column list
 			}
 			if j < len(toks) && toks[j].is("AS") {
@@ -276,10 +316,27 @@ func cteNames(toks []sqlTok, match []int) map[string]bool {
 	return names
 }
 
+// nameList reads the names of the column list whose ( is at token o;
+// nil when it is not a plain list of names.
+func nameList(toks []sqlTok, match []int, o int) []string {
+	cols := []string{}
+	for j := o + 1; j < match[o]; j++ {
+		if (j-o)%2 == 1 && toks[j].nameLike() {
+			cols = append(cols, toks[j].word())
+		} else if (j-o)%2 == 0 && toks[j].punct(',') {
+			continue
+		} else {
+			return nil
+		}
+	}
+	return cols
+}
+
 // tableRef is one table of a FROM clause.
 type tableRef struct {
 	db, name, alias string
-	base            bool // a base table: not derived, not a CTE
+	base            bool     // a base table: not derived, not a CTE
+	cols            []string // a derived table's or CTE's columns, when its column list names them
 }
 
 // stopWords end a table list.
@@ -297,7 +354,7 @@ var notAlias = map[string]bool{"ON": true, "USING": true, "PARTITION": true, "US
 
 // tableRefs reads the table list that starts at token i, at the depth of
 // group g, up to hi.
-func tableRefs(toks []sqlTok, match, parent []int, ctes map[string]bool, i, hi, g int) []tableRef {
+func tableRefs(toks []sqlTok, match, parent []int, ctes map[string][]string, i, hi, g int) []tableRef {
 	var refs []tableRef
 	at := func(j int) bool { return j < hi && parent[j] == g }
 	for at(i) {
@@ -337,6 +394,10 @@ func tableRefs(toks []sqlTok, match, parent []int, ctes map[string]bool, i, hi, 
 			ref := tableRef{}
 			i = match[i] + 1
 			i = readAlias(toks, at, i, &ref)
+			if ref.alias != "" && at(i) && toks[i].punct('(') && match[i] > 0 {
+				ref.cols = nameList(toks, match, i) // its column list
+				i = match[i] + 1
+			}
 			refs = append(refs, ref)
 			continue
 		case t.nameLike():
@@ -346,8 +407,8 @@ func tableRefs(toks []sqlTok, match, parent []int, ctes map[string]bool, i, hi, 
 				ref.db, ref.name = ref.name, toks[i+1].word()
 				i += 2
 			}
-			if ref.db == "" && ctes[strings.ToUpper(ref.name)] {
-				ref.base = false
+			if cols, ok := ctes[strings.ToUpper(ref.name)]; ref.db == "" && ok {
+				ref.base, ref.cols = false, cols
 			}
 			if at(i) && toks[i].is("PARTITION") {
 				i++
@@ -391,27 +452,92 @@ func readAlias(toks []sqlTok, at func(int) bool, i int, ref *tableRef) int {
 	return i
 }
 
-// baseTable gives the database ("" for the session's) and table ("" when
-// it is not a base table, or not known) of the column a call's first
-// argument names, in the block [lo, hi) of group g.
-func baseTable(toks []sqlTok, match, parent []int, ctes map[string]bool, lo, hi, g int, col []sqlTok) (db, table string) {
-	start := -1
+// vecTarget is the base table of an approx_distance call, as the
+// server's decision takes it: DB ("" for the session's) and Table ("" when
+// it is not a base table), or, for an unqualified column that more than
+// one table of its block could have (#2515), Col and the Scopes the server
+// looks it up in.
+type vecTarget struct {
+	DB     string     `json:"d,omitempty"`
+	Table  string     `json:"t,omitempty"`
+	Col    string     `json:"c,omitempty"`
+	Scopes []vecScope `json:"s,omitempty"`
+}
+
+// vecScope is one query block's tables, for the column lookup: its base
+// tables, and whether it also has a derived table or a CTE, whose columns
+// the server cannot look up.
+type vecScope struct {
+	Base    []vecTable `json:"b"`
+	Derived int        `json:"x,omitempty"`
+}
+
+// vecTable is one base table of a scope.
+type vecTable struct {
+	DB    string `json:"d,omitempty"`
+	Table string `json:"t"`
+}
+
+// blockRefs reads the FROM clause (or UPDATE's table list) of the block
+// [lo, hi) of group g; nil when it has none.
+func blockRefs(toks []sqlTok, match, parent []int, ctes map[string][]string, lo, hi, g int) []tableRef {
 	for j := lo; j < hi; j++ {
 		if parent[j] != g {
 			continue
 		}
-		if toks[j].is("FROM") || (toks[j].is("UPDATE") && start < 0) {
-			start = j + 1
+		if toks[j].is("FROM") || toks[j].is("UPDATE") {
+			start := j + 1
 			for start < hi && (toks[start].is("LOW_PRIORITY") || toks[start].is("IGNORE")) {
 				start++
 			}
-			break
+			return tableRefs(toks, match, parent, ctes, start, hi, g)
 		}
 	}
-	if start < 0 {
-		return "", ""
+	return nil
+}
+
+// mayHave reports whether r can have column col: a base table or a
+// derived table may, unless its column list leaves col out.
+func (r tableRef) mayHave(col string) bool {
+	if r.base || r.cols == nil {
+		return true
 	}
-	refs := tableRefs(toks, match, parent, ctes, start, hi, g)
+	for _, c := range r.cols {
+		if strings.EqualFold(c, col) {
+			return true
+		}
+	}
+	return false
+}
+
+// scopeOf gives a block's tables as a lookup scope for column col.
+func scopeOf(refs []tableRef, col string) vecScope {
+	s := vecScope{Base: []vecTable{}}
+	for _, r := range refs {
+		switch {
+		case r.base:
+			s.Base = append(s.Base, vecTable{DB: r.db, Table: r.name})
+		case r.mayHave(col):
+			s.Derived = 1
+		}
+	}
+	return s
+}
+
+// baseTable gives the base table of the column a call's first argument
+// names, in the block [lo, hi) of group g. A qualified column takes the
+// table its qualifier names. An unqualified one in a block of one table
+// takes that table; in a block of more than one (a join, #2515) it takes
+// the table that has a column of that name, which only the server knows:
+// MySQL looks a column up in the block's own tables, then in each outer
+// block's, and refuses one that two tables of a block both have ("Column
+// ... is ambiguous", 1052). So the target names the column and those
+// scopes, innermost first.
+func baseTable(toks []sqlTok, match, parent []int, ctes map[string][]string, lo, hi, g int, col []sqlTok) vecTarget {
+	refs := blockRefs(toks, match, parent, ctes, lo, hi, g)
+	if refs == nil {
+		return vecTarget{}
+	}
 	// The column's qualifier: a.b or a.b.c.
 	var parts []string
 	for k, t := range col {
@@ -427,13 +553,34 @@ func baseTable(toks []sqlTok, match, parent []int, ctes map[string]bool, lo, hi,
 	if len(col)%2 == 0 {
 		parts = nil
 	}
-	pick := func(r tableRef) (string, string) {
+	pick := func(r tableRef) vecTarget {
 		if !r.base {
-			return "", ""
+			return vecTarget{}
 		}
-		return r.db, r.name
+		return vecTarget{DB: r.db, Table: r.name}
 	}
 	switch len(parts) {
+	case 1:
+		// The tables that can have the column: a derived table or CTE
+		// whose column list leaves it out cannot.
+		var may []tableRef
+		for _, r := range refs {
+			if r.mayHave(parts[0]) {
+				may = append(may, r)
+			}
+		}
+		if len(may) == 1 {
+			return pick(may[0])
+		}
+		if len(may) > 1 {
+			t := vecTarget{Col: parts[0], Scopes: []vecScope{scopeOf(refs, parts[0])}}
+			for o := g; o >= 0; {
+				olo, ohi, og := queryBlock(toks, match, parent, o)
+				t.Scopes = append(t.Scopes, scopeOf(blockRefs(toks, match, parent, ctes, olo, ohi, og), parts[0]))
+				o = og
+			}
+			return t
+		}
 	case 2:
 		for _, r := range refs {
 			if r.alias != "" && strings.EqualFold(r.alias, parts[0]) {
@@ -445,21 +592,21 @@ func baseTable(toks []sqlTok, match, parent []int, ctes map[string]bool, lo, hi,
 				return pick(r)
 			}
 		}
-		return "", ""
+		return vecTarget{}
 	case 3:
 		for _, r := range refs {
 			if r.alias == "" && strings.EqualFold(r.db, parts[0]) && strings.EqualFold(r.name, parts[1]) {
 				return pick(r)
 			}
 		}
-		return "", ""
+		return vecTarget{}
 	}
 	for _, r := range refs {
 		if r.base {
-			return r.db, r.name
+			return pick(r)
 		}
 	}
-	return "", ""
+	return vecTarget{}
 }
 
 // blockLimit gives the row count of the block's LIMIT as SQL: NULL when

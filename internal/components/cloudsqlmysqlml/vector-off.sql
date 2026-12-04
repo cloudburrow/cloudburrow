@@ -7,6 +7,8 @@ DROP FUNCTION IF EXISTS l2_squared_distance;
 DROP FUNCTION IF EXISTS approx_distance;
 DROP FUNCTION IF EXISTS cloudsql_vector_counter;
 DROP FUNCTION IF EXISTS cloudsql_vector_note;
+DROP FUNCTION IF EXISTS mysql.cloudsql_vector_search_in;
+DROP FUNCTION IF EXISTS mysql.cloudsql_vector_resolve;
 DROP FUNCTION IF EXISTS mysql.cloudsql_vector_search;
 DROP VIEW IF EXISTS mysql.cloudsql_innodb_vector_indexes_memory;
 DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_create_index;
