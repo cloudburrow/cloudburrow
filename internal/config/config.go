@@ -817,6 +817,16 @@ type LocalAI struct {
 	// cloudburrow_generate on LiteRT-LM's GPU backend as a host process,
 	// cpu the runtime image's in a container.
 	Accelerator string `json:"accelerator,omitempty"`
+	// ModelGardenProxy is an HTTPS proxy (http://HOST:PORT) that the pods of
+	// Model Garden deployments on the instance's cluster reach the internet
+	// through: they download their runtime (PyPI, PyTorch's index) and the
+	// model's weights (Hugging Face) inside the pod. It is set as
+	// HTTPS_PROXY in those pods alone, with the cluster's own names and the
+	// private ranges in NO_PROXY; no other pod gets it. Empty, the pods
+	// connect directly, as before. A network that reaches the internet only
+	// through a proxy needs it; so does the test harness's egress block
+	// (test/tools/kindblock), whose relay takes only those hosts.
+	ModelGardenProxy string `json:"modelGardenProxy,omitempty"`
 }
 
 // MetalAvailable reports whether this machine has the Apple GPU that
@@ -1589,6 +1599,13 @@ func (c *Config) Validate() error {
 		}
 	default:
 		add("localAI.accelerator", c.LocalAI.Accelerator, "must be metal or cpu")
+	}
+
+	if c.LocalAI.ModelGardenProxy != "" {
+		if u, err := url.Parse(c.LocalAI.ModelGardenProxy); err != nil || u.Scheme != "http" || u.Hostname() == "" || u.Port() == "" ||
+			(u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+			add("localAI.modelGardenProxy", c.LocalAI.ModelGardenProxy, "must be an http://HOST:PORT proxy URL, such as http://172.17.0.1:3128")
+		}
 	}
 
 	if c.AppEngineURL != "" {

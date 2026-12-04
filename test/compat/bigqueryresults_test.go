@@ -205,7 +205,7 @@ func bigQueryEmulatorRestarter(t *testing.T) func() {
 		t.Helper()
 		before := status("restartCount")
 		id := strings.TrimPrefix(status("containerID"), "containerd://")
-		if out, err := exec.Command("docker", "exec", node, "crictl", "stop", id).CombinedOutput(); err != nil {
+		if out, err := exec.Command("docker", "exec", node, "crictl", "--timeout="+crictlTimeout, "stop", id).CombinedOutput(); err != nil {
 			t.Fatalf("stop the emulator's container on %s: %v\n%s", node, err, out)
 		}
 		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(time.Second) {

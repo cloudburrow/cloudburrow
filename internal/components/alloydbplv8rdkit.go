@@ -124,7 +124,7 @@ ARG BUDGET=0
 RUN set -eux; \
     if [ ! -d /opt/rdkit/build ]; then \
       apk add --no-cache ` + rdkitBuildDeps + `; \
-      wget -q -O /tmp/rdkit.tar.gz "$RDKIT_URL"; echo "$RDKIT_SHA256  /tmp/rdkit.tar.gz" | sha256sum -c -; \
+      for i in 1 2 3; do wget -q -T 60 -O /tmp/rdkit.tar.gz "$RDKIT_URL" && break; rm -f /tmp/rdkit.tar.gz; sleep $((i * 10)); done; echo "$RDKIT_SHA256  /tmp/rdkit.tar.gz" | sha256sum -c -; \
       mkdir /opt/rdkit; tar -xzf /tmp/rdkit.tar.gz -C /opt/rdkit --strip-components=1; rm /tmp/rdkit.tar.gz; \
       grep -q "^default_version = '4.8.0'" /opt/rdkit/Code/PgSQL/rdkit/rdkit.control; \
       mkdir /opt/rdkit/build; cd /opt/rdkit/build; \
@@ -217,7 +217,7 @@ ARG PLV8_URL
 ARG PLV8_SHA256
 RUN --mount=type=bind,from=rdkit,source=/opt/rdkit,target=/opt/rdkit,rw set -eux; \
     apk add --no-cache --virtual .alloydb-plv8rdkit-build nodejs-dev ` + rdkitBuildDeps + `; \
-    fetch() { wget -q -O "/tmp/$1.tar.gz" "$2"; echo "$3  /tmp/$1.tar.gz" | sha256sum -c -; mkdir "/tmp/$1"; tar -xzf "/tmp/$1.tar.gz" -C "/tmp/$1" --strip-components=1; rm "/tmp/$1.tar.gz"; }; \
+    fetch() { for i in 1 2 3; do wget -q -T 60 -O "/tmp/$1.tar.gz" "$2" && break; rm -f "/tmp/$1.tar.gz"; sleep $((i * 10)); done; echo "$3  /tmp/$1.tar.gz" | sha256sum -c -; mkdir "/tmp/$1"; tar -xzf "/tmp/$1.tar.gz" -C "/tmp/$1" --strip-components=1; rm "/tmp/$1.tar.gz"; }; \
     fetch plv8 "$PLV8_URL" "$PLV8_SHA256"; \
     cd /tmp/plv8; \
     grep -q '^PLV8_VERSION = 3.2.3$' Makefile; \

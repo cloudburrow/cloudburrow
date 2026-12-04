@@ -51,7 +51,7 @@ func restartPubSubEmulator(t *testing.T) {
 	if front.id == "" || emulator.id == "" {
 		t.Fatalf("the pubsub pod %s has containers %v; want front and pubsub", before.name, before.containers)
 	}
-	if out, err := exec.CommandContext(ctx, "docker", "exec", before.node, "crictl", "stop", emulator.id).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "docker", "exec", before.node, "crictl", "--timeout="+crictlTimeout, "stop", emulator.id).CombinedOutput(); err != nil {
 		t.Fatalf("crictl stop the emulator on %s: %v\n%s", before.node, err, out)
 	}
 	for {

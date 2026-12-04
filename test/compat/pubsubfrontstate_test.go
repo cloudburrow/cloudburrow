@@ -78,6 +78,15 @@ func readFrontPod(t *testing.T, ctx context.Context, kc func(context.Context, ..
 // restartPubSubFront stops the Pub/Sub front's container alone (restartFront).
 func restartPubSubFront(t *testing.T) { t.Helper(); restartFront(t, "pubsub", "pubsub") }
 
+// crictlTimeout is crictl's deadline for its call to the node's
+// containerd. Its default, 2 s, is shorter than a StopContainer takes on a
+// node still starting the rest of the instance's pods: emulators 3 and 10
+// of PR #2456's run 47228442488 stopped the BigQuery front (the kubelet saw
+// it go) after crictl had given up ("DeadlineExceeded"), the tests then
+// starting 19 s after the instance did rather than after a minute's build
+// of the tools image.
+const crictlTimeout = "60s"
+
 // restartFront stops the front's container of the pod app alone, as a
 // crash would, through the container runtime of the kind node the pod runs
 // on (the front's image has no shell to be told to exit), and waits for the
@@ -106,7 +115,7 @@ func restartFront(t *testing.T, app, backend string) {
 	if front.id == "" || emulator.id == "" {
 		t.Fatalf("the %s pod %s has containers %v; want front and %s", app, before.name, before.containers, backend)
 	}
-	if out, err := exec.CommandContext(ctx, "docker", "exec", before.node, "crictl", "stop", front.id).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "docker", "exec", before.node, "crictl", "--timeout="+crictlTimeout, "stop", front.id).CombinedOutput(); err != nil {
 		t.Fatalf("crictl stop the front on %s: %v\n%s", before.node, err, out)
 	}
 	for {

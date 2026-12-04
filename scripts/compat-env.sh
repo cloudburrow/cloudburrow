@@ -473,7 +473,14 @@ for n in "${SELECTED[@]}"; do
     # ALLOYDB_CONNECTOR is set only when the AlloyDB connectors' listener is
     # not at their port 5433 (--alloydb-connector, --port-base, or another
     # instance holds it; docs/alloydb.md), so empty is its normal value.
-    if [ -z "$VALUE" ] && [ "$n" = ALLOYDB_CONNECTOR ]; then UNSET+=("$v"); continue; fi
+    # CLOUDSQL_CONNECTOR likewise: `env` exports the Cloud SQL connectors'
+    # listener only when --cloudsql-connector moved it off 127.0.0.1:3307
+    # (#1364), and the tests dial 3307 when it is unset. The managedkafka
+    # shard, which names it and passes no --cloudsql-connector, failed here
+    # before any test ran (main's run 47033607547, PR #2456's 47207823942).
+    if [ -z "$VALUE" ]; then
+      case "$n" in ALLOYDB_CONNECTOR|CLOUDSQL_CONNECTOR) UNSET+=("$v"); continue ;; esac
+    fi
     [ -n "$VALUE" ] || { echo "$v is empty" >&2; dump_sources; exit 1; }
     case "$VALUE" in *:0) echo "env exported an unbound port: $v=$VALUE" >&2; exit 1 ;; esac
   elif [ -z "$VALUE" ]; then

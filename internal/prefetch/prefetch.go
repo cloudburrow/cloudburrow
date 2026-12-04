@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -460,27 +461,70 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 			"--platform", p.Platform, name); err != nil {
 			return fmt.Errorf("pull %s: %w", a.Ref, err)
 		}
-		// Exported to a file in the node and copied out with docker cp,
-		// not streamed through docker exec's stdout: that stream lost its
-		// tail now and then, on a different image each time (Offline
-		// #1805: "archive gcr.io/google.com/cloudsdktool/google-cloud-cli@...:
-		// unexpected EOF"; before it, the kourier and controller images,
-		// one "unexpected EOF" and one "the archive has no manifest.json",
-		// which ctr export writes last), with docker exec exiting 0. docker
-		// cp reads the file through the daemon's archive API.
-		if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "export",
-			"--platform", p.Platform, nodeExport, name); err != nil {
-			return fmt.Errorf("export %s: %w", a.Ref, err)
+		// The pull leaves the platform's layers out of the content store:
+		// kind's containerd discards a layer once unpacked
+		// (discard_unpacked_layers), and a pull that finds the image's
+		// snapshots in place (the node image's own kube-proxy) fetches no
+		// layer at all, so export failed on a missing blob (PR #2456's run
+		// 47223988165: "content digest sha256:443d6222...: not found").
+		// content fetch gets every blob of the platform's image the store
+		// lacks, and only those.
+		if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "content", "fetch",
+			"--platform", p.Platform, name); err != nil {
+			return fmt.Errorf("fetch %s's content: %w", a.Ref, err)
 		}
-		err := p.saveCopied(ctx, a, "docker", "cp", node+":"+nodeExport, "-")
-		// The next image is exported over it; removed so the node's disk
-		// holds one archive at a time.
-		_, _ = p.Runner.Run(ctx, "docker", "exec", node, "rm", "-f", nodeExport)
+		// An archive that comes out incomplete is exported and copied
+		// again; the pull is not repeated.
+		var err error
+		for try := 1; try <= exportTries; try++ {
+			if err = p.exportFromNode(ctx, node, a, name); err == nil || ctx.Err() != nil {
+				break
+			}
+			if try < exportTries {
+				p.logf("  %v; exporting it again (%d of %d)\n", err, try+1, exportTries)
+			}
+		}
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// exportTries is how many times StoreNodeImages exports and copies an
+// image whose archive comes out incomplete. The copy lost its tail now and
+// then, on a different image each time and with every command exiting 0:
+// through docker exec's stdout (Offline #1805: "unexpected EOF", "the
+// archive has no manifest.json"), and through docker cp too (PR #2456's
+// run 47181621262: redis:4.0.14-alpine's archive ended cleanly after its
+// blobs, before index.json, which ctr writes after them; the same images
+// archived whole a run earlier, and do every time on a kind node of the
+// pinned image, amd64 and arm64).
+const exportTries = 3
+
+// exportFromNode exports one image from the node to nodeExport and copies
+// it into the cache, checked: docker cp must deliver every byte of the
+// node's file, and the archive must be whole (Name, complete).
+func (p *Prefetcher) exportFromNode(ctx context.Context, node string, a Artifact, name string) error {
+	// Exported to a file in the node and copied out with docker cp, not
+	// streamed through docker exec's stdout, which lost its tail more
+	// often; docker cp reads the file through the daemon's archive API.
+	// The file is removed after, so the node's disk holds one archive at
+	// a time.
+	defer func() { _, _ = p.Runner.Run(ctx, "docker", "exec", node, "rm", "-f", nodeExport) }()
+	if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "export",
+		"--platform", p.Platform, nodeExport, name); err != nil {
+		return fmt.Errorf("export %s: %w", a.Ref, err)
+	}
+	out, err := p.Runner.Run(ctx, "docker", "exec", node, "stat", "-c", "%s", nodeExport)
+	if err != nil {
+		return fmt.Errorf("export %s: the archive's size in the node: %w", a.Ref, err)
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil || size <= 0 {
+		return fmt.Errorf("export %s: the archive's size in the node is %q", a.Ref, out)
+	}
+	return p.saveCopied(ctx, a, size, "docker", "cp", node+":"+nodeExport, "-")
 }
 
 // nodeExport is where the throwaway node's ctr writes an image's archive:
@@ -490,13 +534,13 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 const nodeExport = "/var/cloudburrow-prefetch-export.tar"
 
 // saveCopied is save for `docker cp CONTAINER:FILE -`, which writes a tar
-// holding the one file: its entry is the archive.
-func (p *Prefetcher) saveCopied(ctx context.Context, a Artifact, name string, args ...string) error {
+// holding the one file, of size bytes: its entry is the archive.
+func (p *Prefetcher) saveCopied(ctx context.Context, a Artifact, size int64, name string, args ...string) error {
 	return writeAtomic(p.Cache.Path(a), func(w io.Writer) error {
 		pr, pw := io.Pipe()
 		done := make(chan error, 1)
 		go func() {
-			err := unwrapCopy(pr, w, CanonicalName(a.Ref))
+			err := unwrapCopy(pr, w, CanonicalName(a.Ref), size)
 			_, _ = io.Copy(io.Discard, pr)
 			done <- err
 		}()
@@ -512,8 +556,9 @@ func (p *Prefetcher) saveCopied(ctx context.Context, a Artifact, name string, ar
 	})
 }
 
-// unwrapCopy names the archive docker cp's tar holds as its first entry.
-func unwrapCopy(r io.Reader, w io.Writer, name string) error {
+// unwrapCopy names the archive docker cp's tar holds as its first entry,
+// which must be size bytes long, the file's size in the node (0: unchecked).
+func unwrapCopy(r io.Reader, w io.Writer, name string, size int64) error {
 	tr := tar.NewReader(r)
 	h, err := tr.Next()
 	if err != nil {
@@ -521,6 +566,9 @@ func unwrapCopy(r io.Reader, w io.Writer, name string) error {
 	}
 	if h.Typeflag != tar.TypeReg {
 		return fmt.Errorf("docker cp's tar holds %s, not a file", h.Name)
+	}
+	if size > 0 && h.Size != size {
+		return fmt.Errorf("docker cp's copy is %d bytes, the archive in the node %d", h.Size, size)
 	}
 	// tr reads the entry's body, and ends with an unexpected EOF when the
 	// copy is short of the size its header gives.
@@ -593,6 +641,7 @@ func Name(r io.Reader, w io.Writer, name string) error {
 	tr := tar.NewReader(r)
 	tw := tar.NewWriter(w)
 	sawIndex := false
+	var read int64
 	entries := map[string]bool{}
 	var legacy []byte
 	for {
@@ -604,6 +653,7 @@ func Name(r io.Reader, w io.Writer, name string) error {
 			return err
 		}
 		entries[h.Name] = true
+		read += h.Size
 		if h.Name != "index.json" && h.Name != "manifest.json" {
 			// Layers are streamed: one can be hundreds of megabytes.
 			if err := tw.WriteHeader(h); err != nil {
@@ -635,7 +685,10 @@ func Name(r io.Reader, w io.Writer, name string) error {
 		}
 	}
 	if !sawIndex {
-		return errors.New("the archive has no OCI index.json; the offline cache needs a Docker that writes one (25 or later)")
+		// A Docker before 25 saves no index.json; an archive cut short
+		// just after an entry ends cleanly without one too (ctr export
+		// writes it after the blobs).
+		return fmt.Errorf("the archive has no OCI index.json (it ended after %d entries, %d bytes): it was cut short, or saved by a Docker before 25", len(entries), read)
 	}
 	if err := complete(legacy, entries); err != nil {
 		return err

@@ -52,7 +52,7 @@ ARG PGAUDIT_VERSION
 ARG PGAUDIT_SHA256
 RUN set -eux; \
     apk add --no-cache --virtual .pgaudit-build build-base openssl-dev krb5-dev; \
-    wget -q -O /tmp/pgaudit.tar.gz "https://github.com/pgaudit/pgaudit/archive/refs/tags/${PGAUDIT_VERSION}.tar.gz"; \
+    for i in 1 2 3; do wget -q -T 60 -O /tmp/pgaudit.tar.gz "https://github.com/pgaudit/pgaudit/archive/refs/tags/${PGAUDIT_VERSION}.tar.gz" && break; rm -f /tmp/pgaudit.tar.gz; sleep $((i * 10)); done; \
     echo "${PGAUDIT_SHA256}  /tmp/pgaudit.tar.gz" | sha256sum -c -; \
     mkdir /tmp/pgaudit; \
     tar -xzf /tmp/pgaudit.tar.gz -C /tmp/pgaudit --strip-components=1; \

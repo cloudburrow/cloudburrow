@@ -267,7 +267,7 @@ RUN set -eux; \
     apk add --no-cache --virtual .alloydb-ext2311-build build-base openssl-dev krb5-dev zlib-dev readline-dev lz4-dev zstd-dev libxml2-dev libxslt-dev icu-dev linux-headers flex bison perl freetds-dev protobuf-c-dev pkgconf; \
     for s in $ALLOYDB_EXT_SOURCES; do \
       n="${s%%=*}"; r="${s#*=}"; u="${r%@*}"; h="${r##*@}"; \
-      wget -q -O "/tmp/$n.tar.gz" "$u"; echo "$h  /tmp/$n.tar.gz" | sha256sum -c -; \
+      for i in 1 2 3; do wget -q -T 60 -O "/tmp/$n.tar.gz" "$u" && break; rm -f "/tmp/$n.tar.gz"; sleep $((i * 10)); done; echo "$h  /tmp/$n.tar.gz" | sha256sum -c -; \
       mkdir "/tmp/$n"; tar -xzf "/tmp/$n.tar.gz" -C "/tmp/$n" --strip-components=1; rm "/tmp/$n.tar.gz"; \
     done; \
     perl -0pi -e 's/\tisExplain = false;\n\n(\tif \(prev_ExecutorEnd_hook\)\n\t\tprev_ExecutorEnd_hook\(queryDesc\);\n\telse\n\t\tstandard_ExecutorEnd\(queryDesc\);\n)/$1\tisExplain = false;\n/' /tmp/hypopg/hypopg.c; \

@@ -657,7 +657,20 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # shards' longest part is one item that no count splits (gkeupgrade
 # 600 s, emulators 493 s, localaispeech 513 s, remotehosts 700 s), as in
 # Landing 180; the rest plan at most 478 s a part.
-COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# #2365's three GKE*ThroughTheBrowser2365 tests (355 s), which ran in no
+# served part (storage's browser step skipped them), join served's browser
+# step: 492 s at 24 parts, served goes to 25, at most 472 s.
+# A shard whose instance serves AlloyDB plans at most about 410 s a part
+# (PR #2456's run 47228442488, sql 5/19: 470 s planned, and its browser
+# test, 270 s, had 218): such a part spends about 212 s before "Check the
+# time setup left" (Load AlloyDB's server images alone 86 s), then about
+# 125 s on the instance's prefetch and `up` and 48 s on compat.test's tools
+# container, which that check does not count, out of the job's 810 s. By
+# compat_part_items: sql from 19 parts to 22 (470 s, 426 at 21, 407 at
+# 22), sqlreplicas from 16 to 18 (458, 413), alloydbmetrics from 7 to 8
+# (460, 400). alloydb's and alloydbai's longest parts are one item each
+# (440 and 450 s), which no count splits.
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -971,8 +984,14 @@ COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAM
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need
 # Compute Engine, which served serves.
-COMPAT_BROWSER_SERVED_SHARD_TESTS='^Test(GKEServed|KubernetesEnginePages|VPCNetwork|ComputeEngine|ComputePermissions|TraceExplorer|LoadBalancing|Filestore|ComputeDiskPerformance|ComputeInstanceSchedules|ComputeRegionalDisks)'
-COMPAT_BROWSER_SERVED_ONLY_TESTS='^Test(GKEServed|VPCNetwork|ComputeEngine|ComputePermissions|TraceExplorer|LoadBalancing|Filestore|ComputeDiskPerformance|ComputeInstanceSchedules|ComputeRegionalDisks)'
+# Kubernetes Engine's private clusters, authorized networks and
+# LoadBalancer Services (#2365) make their clusters through the pages
+# and read them back through GKE, which only served's browser step
+# exports: named GKE*ThroughTheBrowser2365, not GKEServed*, they fell to
+# the storage shard's "the rest", skipped there without GKE, and the
+# skip failed the part (PR #2456's run 47148810910, storage 2, 4, 11).
+COMPAT_BROWSER_SERVED_SHARD_TESTS='^Test(GKEServed|GKE(PrivateCluster|AuthorizedNetworks|LoadBalancerService)ThroughTheBrowser2365|KubernetesEnginePages|VPCNetwork|ComputeEngine|ComputePermissions|TraceExplorer|LoadBalancing|Filestore|ComputeDiskPerformance|ComputeInstanceSchedules|ComputeRegionalDisks)'
+COMPAT_BROWSER_SERVED_ONLY_TESTS='^Test(GKEServed|GKE(PrivateCluster|AuthorizedNetworks|LoadBalancerService)ThroughTheBrowser2365|VPCNetwork|ComputeEngine|ComputePermissions|TraceExplorer|LoadBalancing|Filestore|ComputeDiskPerformance|ComputeInstanceSchedules|ComputeRegionalDisks)'
 COMPAT_BROWSER_RUN_SHARD_TESTS='^Test(AgentPlatformMonitoring|KMS|CloudRun|CloudBuild|LoggingAdmin|LoggingConsole|LoggingAppHub|SecretManager|Eventarc|DocumentAI|Speech|StoragePicker|Workflows|ModelRegistry|Dataform|Colab|VertexAIPipeline|VertexAIMetadata|VertexAITraining|VertexAIDatasets|VectorSearch|Workbench|AppHub|DeveloperConnect)'
 COMPAT_BROWSER_CROSSSERVICE_SHARD_TESTS='^Test(KMS|CloudBuild|LoggingAdmin|LoggingConsole|LoggingAppHub|SecretManager|Eventarc|DocumentAI|Speech|StoragePicker|Workflows|ModelRegistry|Dataform|Colab|VertexAIPipeline|VertexAIMetadata|VertexAITraining|VertexAIDatasets|VectorSearch|Workbench|AppHub|DeveloperConnect)'
 COMPAT_BROWSER_EMULATORS_SHARD_TESTS='^Test(BigQuery|Firestore|Datastore|Bigtable|Spanner)'
@@ -1960,6 +1979,25 @@ compat_part_items() {
         if ($2 > 0) load[b] += $2
         if (b == part) print $3 "\t" $4
       }'
+}
+
+# compat_part_seconds <shard> <items>: the seconds compat-durations.tsv
+# plans for a part's items (compat_part_items' output, "<kind>\t<name>"
+# lines), a test it has no row for counted as nothing. ci.yml's "Check the
+# time setup left" holds the part's remaining time to it.
+compat_part_seconds() {
+  local shard=$1 items=$2
+  [ -r "$COMPAT_DURATIONS" ] || { echo "compat_part_seconds: no $COMPAT_DURATIONS" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v shard="$shard" -v durfile="$COMPAT_DURATIONS" '
+    BEGIN {
+      while ((getline line < durfile) > 0) {
+        if (line ~ /^#/ || line == "") continue
+        split(line, f, "\t")
+        if (f[1] == shard) w[f[2] "\t" f[3]] = f[4] + 0
+      }
+    }
+    NF >= 2 { s += w[$1 "\t" $2] }
+    END { printf "%d\n", s + 0.5 }' "$items"
 }
 
 # The official Spanner clients export built-in metrics to Google's Cloud

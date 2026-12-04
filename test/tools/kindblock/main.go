@@ -17,7 +17,8 @@
 //     namespace, on the node's address;
 //   - the nat table (chain CBKB, first in PREROUTING and OUTPUT) sends every
 //     DNS query (port 53, UDP or TCP) that is not for the cluster's own DNS
-//     (the pod and service ranges) to the sink: CoreDNS's upstream queries,
+//     (the pod and service ranges) or an address of the node itself (a
+//     Cloud DNS cluster's node DNS server) to the sink: CoreDNS's upstream queries,
 //     the node's own and any pod's that asks a server by address. The sink
 //     relays a single-label name (a container on the kind network) and a
 //     name under docker.internal (the host's gateway) to Docker's resolver,
@@ -27,6 +28,10 @@
 //     is not for the loopback, the cluster's ranges, the kind network or the
 //     host's gateway (where the instance listens) to the sink, which logs
 //     its original destination and refuses it;
+//   - RFC 5737's documentation ranges are the exception (docRanges): the
+//     node's own filter (a Kubernetes Engine node's VPC egress firewall)
+//     judges them first, and a chain after it (docRangesScript) rejects
+//     what it lets by;
 //   - the filter table (chain CBKBF, first in FORWARD and OUTPUT) then
 //     refuses anything that is not for those addresses, or a reply: what
 //     the nat table let by and kube-proxy then sent elsewhere (a Service
@@ -69,8 +74,35 @@
 // Kubernetes Engine cluster's nodes start mid-test, after
 // tools/sampleimage: with -images (its cache directory), the watch imports
 // the workload images into each node it blocks, by the same import `up`
-// runs (images.Loader). A pull from outside is a BLOCKED
-// DNS line for the registry, and the pod's ImagePullBackOff.
+// runs (images.Loader). The images a node pulls only when a test creates
+// an instance of a version (components.OnDemandNodeImages: Cloud SQL's,
+// Memorystore's and Managed Kafka's other versions) are cached by CI
+// before the block is up (tools/sampleimage -store-only -on-demand, the
+// node-images job), and -images names that cache too (a comma-separated
+// list of directories): the watch follows each node's containerd log, and
+// when it asks for an image a cache has, imports it into that node, where
+// the kubelet's next try finds it. In CI the cache is a run's artifacts
+// (node-images-<group>, one a group of OnDemandNodeImages), which the
+// watch, with -fetch-artifacts, downloads with gh the first time a node
+// asks for an image of that group: a part that creates no instance of
+// another version downloads nothing. A pull from outside is a BLOCKED DNS
+// line for the registry, and the pod's ImagePullBackOff; one of an image no
+// cache has is printed by check as UNPREFETCHED, naming the node and the
+// image, which the cache's list (OnDemandNodeImages, test/sampleimage)
+// then needs.
+//
+// The one way out is the Model Garden relay (relay.go, -relay-listen): an
+// HTTPS CONNECT proxy on the host, for an exact list of PyPI's, PyTorch's,
+// Hugging Face's and GitHub's download hosts, which only the pods of Model
+// Garden deployments are given (`up --model-garden-proxy`). check prints
+// what it carried (RELAYED) and fails on anything it refused (REFUSED).
+//
+// The sink answers the cluster's own Service names, <service>.<namespace>
+// asked as themselves, NXDOMAIN (-dns-nxdomain-names-file, which keep
+// refreshes from the cluster): an AAAA lookup of an IPv4-only Service
+// walks its search list to the bare name, which CoreDNS sends upstream
+// (PR #2456's run 47148810910: Knative's net-kourier-controller.knative-serving,
+// about 110 a part).
 package main
 
 import (
@@ -80,11 +112,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -122,7 +157,9 @@ func main() {
 	dir := fs.String("dir", os.Getenv("CLOUDBURROW_TEST_KIND_EGRESS"), "the block's directory on the host: its logs, pid and expected file")
 	sink := fs.String("sink", "", "a prebuilt linux sink for the nodes' architecture (default: go build it)")
 	ready := fs.Duration("ready-timeout", 2*time.Minute, "watch: how long the first nodes may take")
-	imgs := fs.String("images", "", "watch: tools/sampleimage's cache directory, whose workload images are imported into each node blocked")
+	fetch := fs.Bool("fetch-artifacts", false, "watch: download the run's node-images-<group> artifact (gh run download, $GITHUB_RUN_ID) the first time a node asks for an on-demand image of that group")
+	relayListen := fs.String("relay-listen", "", "watch: HOST:PORT for the Model Garden relay (relay.go), on an address the block lets pods reach; its URL is written to the directory's relay-url")
+	imgs := fs.String("images", "", "watch: tools/sampleimage's cache directories, comma-separated: the workload images are imported into each node blocked, and any cached image into a node whose containerd asks for it")
 	_ = fs.Parse(os.Args[2:])
 	if *dir == "" {
 		fatalf("-dir (or CLOUDBURROW_TEST_KIND_EGRESS) is required")
@@ -138,7 +175,7 @@ func main() {
 		if *cluster == "" {
 			fatalf("-cluster (or CLOUDBURROW_TEST_CLUSTER) is required")
 		}
-		err = watch(ctx, *cluster, abs, *sink, *imgs, *ready)
+		err = watch(ctx, *cluster, abs, *sink, *imgs, *fetch, *ready, *relayListen)
 	case "check":
 		if *cluster == "" {
 			fatalf("-cluster (or CLOUDBURROW_TEST_CLUSTER) is required")
@@ -188,13 +225,17 @@ func docker(ctx context.Context, args ...string) (string, error) {
 // watcher is a running watch.
 type watcher struct {
 	instance, dir, sink string
-	images              string // tools/sampleimage's cache, or ""
+	images              []string          // tools/sampleimage's cache directories
+	cached              map[string]cached // the images they hold, by CanonicalName
+	fetcher             *fetcher          // -fetch-artifacts, or nil
 
-	mu    sync.Mutex
-	log   *os.File // kindblock.log: what was blocked, and errors
-	out   *os.File // egress.log: the sinks' lines, stamped
-	nodes map[string]context.CancelFunc
-	wg    sync.WaitGroup
+	mu  sync.Mutex
+	log *os.File // kindblock.log: what was blocked, and errors
+	out *os.File // egress.log: the sinks' lines, stamped
+	// relay.log: the Model Garden relay's lines (relay.go), or nil.
+	relayLog *os.File
+	nodes    map[string]context.CancelFunc
+	wg       sync.WaitGroup
 }
 
 func (w *watcher) logf(format string, args ...any) {
@@ -214,12 +255,19 @@ func (w *watcher) egress(node, line string) {
 	fmt.Fprint(os.Stderr, "kindblock: "+l)
 }
 
-func watch(ctx context.Context, instance, dir, sink, imgs string, readyTimeout time.Duration) error {
+func watch(ctx context.Context, instance, dir, sink, imgs string, fetch bool, readyTimeout time.Duration, relayListen string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	w := &watcher{instance: instance, dir: dir, images: imgs, nodes: map[string]context.CancelFunc{}}
 	var err error
+	w := &watcher{instance: instance, dir: dir, images: splitList(imgs), nodes: map[string]context.CancelFunc{}}
+	if fetch {
+		if w.fetcher, err = newFetcher(filepath.Join(dir, "node-images")); err != nil {
+			return err
+		}
+		w.images = append(w.images, w.fetcher.dirs()...)
+	}
+	w.cached = cachedImages(w.images)
 	if w.log, err = os.OpenFile(filepath.Join(dir, "kindblock.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err != nil {
 		return err
 	}
@@ -228,6 +276,22 @@ func watch(ctx context.Context, instance, dir, sink, imgs string, readyTimeout t
 	}
 	if w.sink, err = buildSink(ctx, dir, sink); err != nil {
 		return err
+	}
+	// The Model Garden relay (relay.go), its URL in relay-url for `up
+	// --model-garden-proxy`, before ready.
+	_ = os.Remove(filepath.Join(dir, "relay-url"))
+	if relayListen != "" {
+		if w.relayLog, err = os.OpenFile(filepath.Join(dir, "relay.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err != nil {
+			return err
+		}
+		u, err := w.startRelay(ctx, relayListen)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "relay-url"), []byte(u+"\n"), 0o644); err != nil {
+			return err
+		}
+		w.logf("the Model Garden relay is at %s: CONNECT to port 443 of %d hosts, nothing else", u, len(relayHosts))
 	}
 	if err := os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
 		return err
@@ -313,11 +377,15 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 			}
 			return
 		}
-		if w.images != "" {
-			w.wg.Add(1)
+		if len(w.images) > 0 {
+			w.wg.Add(2)
 			go func() {
 				defer w.wg.Done()
 				n.importWorkloads(nctx)
+			}()
+			go func() {
+				defer w.wg.Done()
+				n.followPulls(nctx)
 			}()
 		}
 		n.keep(nctx)
@@ -331,9 +399,12 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 // ImagePullBackOff until then, and the kubelet's next try finds the image.
 func (n *node_) importWorkloads(ctx context.Context) {
 	l := &images.Loader{Runner: prefetch.ExecRunner{}}
+	if strings.Contains(n.kind, "-gke-") {
+		n.importGroup(ctx, l, "gke")
+	}
 	for _, ref := range sampleimage.Workloads {
-		archive := prefetch.Cache{Dir: n.w.images}.Path(prefetch.Artifact{Kind: prefetch.NodeImage, Ref: ref})
-		if _, err := os.Stat(archive); err != nil {
+		archive := n.w.cached[prefetch.CanonicalName(ref)].archive()
+		if archive == "" {
 			continue // not cached yet: tools/sampleimage has not run
 		}
 		deadline := time.Now().Add(2 * time.Minute)
@@ -355,6 +426,374 @@ func (n *node_) importWorkloads(ctx context.Context) {
 			time.Sleep(3 * time.Second)
 		}
 	}
+}
+
+// importCached imports a cached image into the node, and names it by its
+// tag too when it pins one.
+func (n *node_) importCached(ctx context.Context, l *images.Loader, c cached, archive string) error {
+	if err := l.ImportArchiveInto(ctx, n.name, archive, c.ref); err != nil {
+		return err
+	}
+	if c.tag == "" {
+		return nil
+	}
+	if _, err := docker(ctx, "exec", n.name, "ctr", "--namespace=k8s.io", "images", "tag", "--force", prefetch.CanonicalName(c.ref), c.tag); err != nil {
+		return fmt.Errorf("tag %s as %s: %w", c.ref, c.tag, err)
+	}
+	return nil
+}
+
+// importGroup imports an on-demand group's images into the node, once a
+// node, fetching the run's artifact first. A Kubernetes Engine cluster's
+// node gets the gke group (components.GKENodeImages: kubeadm's kube-proxy,
+// CoreDNS and pause of each served Kubernetes version, and the tests'
+// agnhost) as it is blocked: the upgrade gives its health check Job a
+// minute, which an import on the pull's first refusal would spend part of,
+// and a new pool node's kube-proxy would back off. Any other group is
+// imported whole on the first pull of one of its images (followPulls): a
+// test that runs one Cloud SQL version runs the others, and each image
+// imported only on its own refused pull costs the kubelet's 10 s back-off
+// (PR #2456's run 47207823942, sqlreplicas 5: 22 s a version against
+// main's 12 s). An image the node holds by its tag (a GKE node's own
+// kube-proxy and CoreDNS) is left as it is.
+func (n *node_) importGroup(ctx context.Context, l *images.Loader, group string) {
+	n.groupsMu.Lock()
+	if n.groups == nil {
+		n.groups = map[string]bool{}
+	}
+	done := n.groups[group]
+	n.groups[group] = true
+	n.groupsMu.Unlock()
+	if done {
+		return
+	}
+	have := map[string]bool{}
+	if out, err := docker(ctx, "exec", n.name, "ctr", "--namespace=k8s.io", "images", "ls", "-q"); err == nil {
+		for _, ref := range strings.Fields(out) {
+			have[ref] = true
+		}
+	}
+	for _, ref := range sampleimage.OnDemandGroups()[group] {
+		c := n.w.cached[prefetch.CanonicalName(ref)]
+		if have[prefetch.CanonicalName(ref)] || (c.tag != "" && have[c.tag]) {
+			continue
+		}
+		archive := c.archive()
+		if archive == "" && n.w.fetcher != nil {
+			if err := n.w.fetcher.fetch(ctx, group); err != nil {
+				n.w.logf("ERROR node %s: the run's node-images-%s artifact: %v", n.name, group, err)
+				return
+			}
+			archive = c.archive()
+		}
+		if archive == "" {
+			continue // not cached: a pull of it is UNPREFETCHED
+		}
+		if err := n.importCached(ctx, l, c, archive); err != nil {
+			if ctx.Err() == nil && n.alive(ctx) {
+				n.w.logf("ERROR node %s: import %s: %v", n.name, ref, err)
+			}
+			continue
+		}
+		n.w.logf("imported %s into node %s", ref, n.name)
+	}
+}
+
+// cached is one image the cache directories may hold: its archive's path
+// in each.
+type cached struct {
+	ref      string
+	archives []string
+	// tag is the reference's tag name (registry.k8s.io/pause:3.10.2) when
+	// it pins a tag as well as a digest: a node asked for it by tag
+	// (kubeadm names its images so) finds it once the import is tagged so.
+	tag string
+}
+
+// tagName is ref's fully qualified name with its tag and without its
+// digest, or "" when ref pins no tag.
+func tagName(ref string) string {
+	name, _, hasDigest := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); !hasDigest || i < strings.LastIndex(name, "/") || i < 0 {
+		return ""
+	}
+	return prefetch.CanonicalName(name)
+}
+
+// archive is the first of c's archives that is there, or "".
+func (c cached) archive() string {
+	for _, a := range c.archives {
+		if _, err := os.Stat(a); err == nil {
+			return a
+		}
+	}
+	return ""
+}
+
+// splitList is a comma-separated list, less its empty items.
+func splitList(s string) []string {
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// cachedImages are the images of test/sampleimage (All and every
+// on-demand group) that dirs may hold, by CanonicalName, which is how a
+// node's containerd names a reference whatever form a pod gave it in. Each
+// archive is looked for when it is needed: tools/sampleimage may store a
+// sample image after the watch started.
+func cachedImages(dirs []string) map[string]cached {
+	refs := sampleimage.All()
+	for _, g := range sampleimage.OnDemandGroups() {
+		refs = append(refs, g...)
+	}
+	out := map[string]cached{}
+	for _, ref := range refs {
+		c := cached{ref: ref, tag: tagName(ref)}
+		for _, d := range dirs {
+			c.archives = append(c.archives, prefetch.Cache{Dir: d}.Path(prefetch.Artifact{Kind: prefetch.NodeImage, Ref: ref}))
+		}
+		out[prefetch.CanonicalName(ref)] = c
+		if c.tag != "" {
+			out[c.tag] = c
+		}
+	}
+	return out
+}
+
+// onDemandGroup is each on-demand image's group, by CanonicalName.
+var onDemandGroup = func() map[string]string {
+	out := map[string]string{}
+	for g, refs := range sampleimage.OnDemandGroups() {
+		for _, r := range refs {
+			out[prefetch.CanonicalName(r)] = g
+			if t := tagName(r); t != "" {
+				out[t] = g
+			}
+		}
+	}
+	return out
+}()
+
+// fetcher downloads a group's artifact of this CI run once, for every
+// node that asks.
+type fetcher struct {
+	root  string // <dir>/node-images: a directory a group
+	runID string
+	repo  string
+	// script is .github/scripts/fetch-artifact.sh ($KINDBLOCK_FETCH_SCRIPT),
+	// which downloads an artifact in parallel ranges; "" runs gh run
+	// download, one stream, which ran at 3 to 16 MB/s with 60 jobs at once
+	// (PR #2456's run 47197909045).
+	script string
+
+	mu   sync.Mutex
+	done map[string]chan struct{}
+	errs map[string]error
+}
+
+func newFetcher(root string) (*fetcher, error) {
+	f := &fetcher{root: root, runID: os.Getenv("GITHUB_RUN_ID"), repo: os.Getenv("GITHUB_REPOSITORY"),
+		script: os.Getenv("KINDBLOCK_FETCH_SCRIPT"), done: map[string]chan struct{}{}, errs: map[string]error{}}
+	if f.runID == "" || f.repo == "" {
+		return nil, errors.New("-fetch-artifacts needs GITHUB_RUN_ID and GITHUB_REPOSITORY (a GitHub Actions job), and gh with GH_TOKEN")
+	}
+	return f, nil
+}
+
+// dirs are the cache directories the groups are downloaded into.
+func (f *fetcher) dirs() []string {
+	var out []string
+	for g := range sampleimage.OnDemandGroups() {
+		out = append(out, filepath.Join(f.root, g))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// fetch downloads group's artifact, once; a second caller waits for the
+// first's download and gets its result.
+func (f *fetcher) fetch(ctx context.Context, group string) error {
+	f.mu.Lock()
+	ch, started := f.done[group]
+	if !started {
+		ch = make(chan struct{})
+		f.done[group] = ch
+	}
+	f.mu.Unlock()
+	if started {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.errs[group]
+	}
+	dir := filepath.Join(f.root, group)
+	cmd := exec.CommandContext(ctx, "gh", "run", "download", f.runID, "-R", f.repo, "-n", "node-images-"+group, "-D", dir)
+	if f.script != "" {
+		cmd = exec.CommandContext(ctx, f.script, dir, "node-images-"+group)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		err = fmt.Errorf("%s (run %s, node-images-%s): %v: %s", cmd.Args[0], f.runID, group, err, strings.TrimSpace(string(out)))
+	}
+	f.mu.Lock()
+	f.errs[group] = err
+	f.mu.Unlock()
+	close(ch)
+	return err
+}
+
+// pullRequest matches containerd's CRI log of a pull a kubelet asked for,
+// as journald keeps it: msg="PullImage \"REF\"" (and, after it, its
+// result: "returns image reference", or "failed").
+var pullRequest = regexp.MustCompile(`PullImage \\?"([^"\\]+)\\?"(.?)`)
+
+// pulledRef is the reference a containerd log line asks to pull, or "": a
+// line of the pull's result names it too, and is not a request.
+func pulledRef(line string) string {
+	m := pullRequest.FindStringSubmatch(line)
+	if m == nil || strings.Contains(line, " returns image reference") || strings.Contains(line, `" failed`) || strings.Contains(line, `\" failed`) {
+		return ""
+	}
+	return m[1]
+}
+
+// localRegistry reports whether a reference is one a node pulls from the
+// machine itself: the instance's Artifact Registry on the host's gateway,
+// a registry on the kind network, or a locally loaded image's prefix.
+func localRegistry(ref string) bool {
+	if images.IsLocal(ref) {
+		return true
+	}
+	first := registryHost(ref)
+	if first == "" {
+		return false // Docker Hub's
+	}
+	host := first
+	if h, _, err := net.SplitHostPort(first); err == nil {
+		host = h
+	}
+	if host == "localhost" || host == "host.docker.internal" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".svc.cluster.local") {
+		return true
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+	}
+	return false
+}
+
+// registryHost is the registry host a reference names ("" for Docker
+// Hub's): its first path element when that has a dot or a port, or is
+// localhost.
+func registryHost(ref string) string {
+	first, _, ok := strings.Cut(ref, "/")
+	if !ok || !strings.ContainsAny(first, ".:") && first != "localhost" {
+		return ""
+	}
+	return first
+}
+
+// mirrorServerRE finds a containerd hosts.toml's top-level server = "...".
+var mirrorServerRE = regexp.MustCompile(`(?m)^\s*server\s*=\s*"([^"]+)"`)
+
+// mirrorServer is the server a containerd hosts.toml sends its registry's
+// pulls to, or "".
+func mirrorServer(hostsTOML string) string {
+	m := mirrorServerRE.FindStringSubmatch(hostsTOML)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// mirroredLocally reports whether the node's containerd sends pulls from
+// a registry host to one on the machine: the instance writes a hosts.toml
+// into /etc/containerd/certs.d for every Artifact Registry location
+// ({location}-docker.pkg.dev), whose server is its own registry on the
+// host's gateway (cmd/cloudburrow's registryMirror), so a pull of a
+// repository a test pushed to CloudBurrow's Artifact Registry is answered
+// there and never leaves the machine. PR #2456's run 47207823942 (run
+// 5/20) named such a pull UNPREFETCHED.
+func (n *node_) mirroredLocally(ctx context.Context, host string) bool {
+	if host == "" || strings.ContainsAny(host, "/'\"") || strings.HasPrefix(host, ".") {
+		return false
+	}
+	out, err := n.exec(ctx, `cat "/etc/containerd/certs.d/$1/hosts.toml" 2>/dev/null || true`, host)
+	if err != nil {
+		return false
+	}
+	server := mirrorServer(out)
+	u, err := url.Parse(server)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return localRegistry(u.Host + "/x")
+}
+
+// followPulls follows the node's containerd log and imports each image it
+// is asked to pull that a cache holds, once; one no cache holds, from a
+// registry off the machine, is logged for check (UNPREFETCHED).
+func (n *node_) followPulls(ctx context.Context) {
+	cmd := exec.CommandContext(ctx, "docker", "exec", n.name, "journalctl", "-u", "containerd", "-f", "-n", "all", "-o", "cat", "--no-pager")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		n.w.logf("ERROR node %s: follow its containerd log: %v", n.name, err)
+		return
+	}
+	l := &images.Loader{Runner: prefetch.ExecRunner{}}
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		ref := pulledRef(sc.Text())
+		if ref == "" || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		c := n.w.cached[prefetch.CanonicalName(ref)]
+		group := onDemandGroup[prefetch.CanonicalName(ref)]
+		if c.archive() == "" && (n.w.fetcher == nil || group == "") {
+			if !localRegistry(ref) && !n.mirroredLocally(ctx, registryHost(ref)) {
+				n.w.logf("UNPREFETCHED node %s asked for %s, which no cache (-images) holds: a node behind the block cannot pull it", n.name, ref)
+			}
+			continue
+		}
+		go func() {
+			archive := c.archive()
+			if archive == "" {
+				if err := n.w.fetcher.fetch(ctx, group); err != nil {
+					n.w.logf("ERROR node %s asked for %s: the run's node-images-%s artifact: %v", n.name, ref, group, err)
+					return
+				}
+				if archive = c.archive(); archive == "" {
+					n.w.logf("ERROR node %s asked for %s, which the run's node-images-%s artifact does not hold", n.name, ref, group)
+					return
+				}
+			}
+			if err := n.importCached(ctx, l, c, archive); err != nil {
+				if ctx.Err() == nil && n.alive(ctx) {
+					n.w.logf("ERROR node %s: import %s on its pull: %v", n.name, c.ref, err)
+				}
+				return
+			}
+			n.w.logf("imported %s into node %s on its pull (from %s)", c.ref, n.name, archive)
+			if group != "" {
+				n.importGroup(ctx, l, group)
+			}
+		}()
+	}
+	_ = cmd.Wait()
 }
 
 // buildSink is the sink for the nodes' architecture: -sink's, or go build's.
@@ -385,12 +824,17 @@ type node_ struct {
 	w          *watcher
 	name, kind string
 
-	addr     netip.Prefix // the node's address on the kind network
-	resolver string       // the node's resolver, Docker's, as its resolv.conf names it
-	hosts    []string     // the host's gateway: the resolver's address and host.docker.internal's
-	cluster  []string     // the cluster's pod and service ranges
-	gen      string       // this application's log file suffix
-	refused  int          // the filter table's refusals counted so far
+	addr     netip.Prefix      // the node's address on the kind network
+	resolver string            // the node's resolver, Docker's, as its resolv.conf names it
+	hosts    []string          // the host's gateway: the resolver's address and host.docker.internal's
+	search   []string          // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
+	cluster  []string          // the cluster's pod and service ranges
+	attached map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
+	gen      string            // this application's log file suffix
+	refused  int               // the filter table's refusals counted so far
+
+	groupsMu sync.Mutex
+	groups   map[string]bool // the on-demand groups importGroup has imported
 }
 
 // exec runs a shell script on the node. Its error names the node and the
@@ -451,14 +895,20 @@ func (n *node_) apply(ctx context.Context) error {
 	if err := n.ranges(ctx); err != nil {
 		return err
 	}
+	// The node's search domains, which kubelet gives every pod after the
+	// cluster's own: a lookup walking them must get NXDOMAIN from the
+	// sink, not its 198.18.0.1, or the walk ends there (searchDomains).
+	if out, err := n.exec(ctx, `awk '$1=="search"{for(i=2;i<=NF;i++)print $i}' /etc/resolv.conf`); err == nil {
+		n.search = searchDomains(out)
+	}
 	if err := n.startSink(ctx); err != nil {
 		return err
 	}
 	if err := n.rules(ctx); err != nil {
 		return err
 	}
-	n.w.logf("blocked node %s (%s): only the private ranges (%s, cluster %s), the host's gateway %s but no other address of %q; DNS but the cluster's through the sink",
-		n.name, n.kind, n.addr.Masked(), strings.Join(n.cluster, ", "), strings.Join(n.hosts, ", "), n.dockerNet())
+	n.w.logf("blocked node %s (%s): only the private ranges (%s, cluster %s), the host's gateway %s but no other address of %q; DNS but the cluster's through the sink, NXDOMAIN under the search domains %q",
+		n.name, n.kind, n.addr.Masked(), strings.Join(n.cluster, ", "), strings.Join(n.hosts, ", "), n.dockerNet(), strings.Join(n.search, ","))
 	return nil
 }
 
@@ -510,8 +960,10 @@ func (n *node_) startSink(ctx context.Context) error {
 	ip := n.addr.Addr().String()
 	if _, err := docker(ctx, "exec", "-d", n.name, "sh", "-c",
 		`echo $$ > "$0/pid"; exec "$0/sink" -log "$0/egress-$1.log" -ready "$0/ready" -log-from -dns-listen "$2:$3" -dns-tcp `+
-			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" > "$0/sink.out" 2>&1`,
-		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark)); err != nil {
+			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" `+
+			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" > "$0/sink.out" 2>&1`,
+		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark),
+		strings.Join(n.search, ",")); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -547,6 +999,32 @@ func (n *node_) tail(ctx context.Context) {
 		}
 	}
 	_ = cmd.Wait()
+}
+
+// searchDomains are the node's resolv.conf search domains, one a line,
+// that the sink answers NXDOMAIN under: the runner's cloud's (Azure's
+// <id>.cx.internal.cloudapp.net on a GitHub runner). kubelet appends them
+// to every pod's search list after the cluster's (ns.svc.cluster.local,
+// svc.cluster.local, cluster.local), and under ndots:5 a pod looks up
+// storage.cloudburrow.svc.cluster.local as
+// storage.cloudburrow.svc.cluster.local.<domain> before as itself.
+// CoreDNS sends that name upstream, to the sink; answered 198.18.0.1, it
+// ended the walk, and the pod dialled the sink at the instance's ports
+// (8080, 9007, 9031) rather than its Service (main run 47127606197).
+// The cluster's own domains and the root are never among them: CoreDNS
+// answers those itself, and a root would cover every name.
+func searchDomains(out string) []string {
+	var d []string
+	seen := map[string]bool{}
+	for _, l := range strings.Fields(out) {
+		l = strings.ToLower(strings.Trim(l, "."))
+		if l == "" || seen[l] || l == "cluster.local" || strings.HasSuffix(l, ".cluster.local") || !strings.Contains(l, ".") {
+			continue
+		}
+		seen[l] = true
+		d = append(d, l)
+	}
+	return d
 }
 
 // private are the ranges no packet leaves the machine for: the loopback,
@@ -601,6 +1079,30 @@ func (n *node_) dockerNet() string {
 // rules installs the chains, as the package comment describes, and hooks
 // them first. Re-applying replaces them.
 func (n *node_) rules(ctx context.Context) error {
+	script := "set -e\n" + docRangesScript + strings.Join(n.ruleLines(), "\n") + "\n" + hooks + `
+if [ -e /proc/net/if_inet6 ]; then
+  ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
+  ip6tables -A CBKBF6 -o lo -j RETURN
+  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j RETURN
+  ip6tables -A CBKBF6 -d fe80::/10 -j RETURN
+  ip6tables -A CBKBF6 -d ff00::/8 -j RETURN
+  ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
+  ip6tables -A CBKBF6 -j REJECT
+  for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
+fi`
+	if out, err := n.exec(ctx, script); err != nil {
+		return fmt.Errorf("install the rules: %v %s", err, out)
+	}
+	if out, err := n.exec(ctx, firstCheck); err != nil || out != "" {
+		return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
+	}
+	return nil
+}
+
+// ruleLines are the IPv4 chains' commands, in order: CBKB (nat), CBKBF
+// (filter) and CBKBI (filter, INPUT). A pure function of the node's
+// addresses, which the unit tests evaluate.
+func (n *node_) ruleLines() []string {
 	m := fmt.Sprintf("0x%x", mark)
 	ip := n.addr.Addr().String()
 	var r []string
@@ -624,6 +1126,17 @@ func (n *node_) rules(ctx context.Context) error {
 	add("iptables -t nat -N CBKB 2>/dev/null || iptables -t nat -F CBKB")
 	add("iptables -t nat -A CBKB -m mark --mark %s -j RETURN", m)
 	add("iptables -t nat -A CBKB -d 127.0.0.0/8 -j RETURN")
+	// An address of the node itself is not egress: a Kubernetes Engine
+	// node of a Cloud DNS cluster has the metadata server's address
+	// (169.254.169.254, or NodeLocal DNSCache's 169.254.20.10) on its
+	// loopback interface, where CloudBurrow's node DNS server listens
+	// (internal/cluster's SetNodeDNS, #2350). Sent to the sink, every
+	// lookup there was answered 198.18.0.1: the first of a name's search
+	// path (NODE.ZONE.c.PROJECT.internal) "resolved", and kube-proxy on a
+	// pool node dialled 198.18.0.1:6443 for its control plane (PR #2456's
+	// run 47181621262, gke 10, 15, 17, 18 and served 20). The metadata
+	// address elsewhere (no node holds it) still goes to the sink.
+	add("iptables -t nat -A CBKB -m addrtype --dst-type LOCAL -j RETURN")
 	for _, c := range n.cluster {
 		add("iptables -t nat -A CBKB -d %s -j RETURN", c)
 	}
@@ -642,12 +1155,26 @@ func (n *node_) rules(ctx context.Context) error {
 		add("iptables -t nat -A CBKB -d %s -j RETURN", a)
 	}
 	dnsToSink("")
+	// RFC 5737's documentation ranges pass the nat table (but for DNS,
+	// above): a node's own filter, CloudBurrow's VPC egress firewall on a
+	// Kubernetes Engine node, judges them first, and docRanges rejects
+	// what it lets by (docRangesScript).
+	for _, d := range docRanges {
+		add("iptables -t nat -A CBKB -d %s -j RETURN", d)
+	}
 	toSink("")
 
 	add("iptables -N CBKBF 2>/dev/null || iptables -F CBKBF")
 	add("iptables -A CBKBF -d 127.0.0.11/32 -m mark ! --mark %s -j REJECT", m)
-	add("iptables -A CBKBF -o lo -j ACCEPT")
-	add("iptables -A CBKBF -m conntrack --ctdir REPLY -j ACCEPT")
+	// What the block lets by goes on (RETURN) to the rest of FORWARD and
+	// OUTPUT, as without it: ACCEPT here ended those chains before
+	// kube-proxy's, whose REJECT refuses a connection to a Service with no
+	// ready endpoint. Let by, the SYN left unrouted and the client timed out
+	// instead of being refused and retrying (PR #2456's run 47207823942,
+	// sql 15: Database Migration Service's first query through a new SSH
+	// tunnel's Service, "timeout expired").
+	add("iptables -A CBKBF -o lo -j RETURN")
+	add("iptables -A CBKBF -m conntrack --ctdir REPLY -j RETURN")
 	reject := func(dst string) {
 		d := ""
 		if dst != "" {
@@ -659,37 +1186,81 @@ func (n *node_) rules(ctx context.Context) error {
 	reject(metadataIP + "/32")
 	if dn := n.dockerNet(); dn != "" {
 		for _, h := range n.hosts {
-			add("iptables -A CBKBF -d %s/32 -j ACCEPT", h)
+			add("iptables -A CBKBF -d %s/32 -j RETURN", h)
 		}
 		reject(dn)
 	}
 	for _, a := range n.allowed() {
-		add("iptables -A CBKBF -d %s -j ACCEPT", a)
+		add("iptables -A CBKBF -d %s -j RETURN", a)
+	}
+	// Not refused here, at the filter hook's priority, where the VPC
+	// firewall's chain may come after: docRangesScript refuses them after
+	// it.
+	for _, d := range docRanges {
+		add("iptables -A CBKBF -d %s -j RETURN", d)
 	}
 	reject("")
 	// Docker's resolver, reached from a pod through kube-proxy's
 	// route_localnet, arrives by INPUT.
 	add("iptables -N CBKBI 2>/dev/null || iptables -F CBKBI")
 	add("iptables -A CBKBI -d 127.0.0.11/32 -m mark ! --mark %s -j REJECT", m)
-	script := "set -e\n" + strings.Join(r, "\n") + "\n" + hooks + `
-if [ -e /proc/net/if_inet6 ]; then
-  ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
-  ip6tables -A CBKBF6 -o lo -j ACCEPT
-  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j ACCEPT
-  ip6tables -A CBKBF6 -d fe80::/10 -j ACCEPT
-  ip6tables -A CBKBF6 -d ff00::/8 -j ACCEPT
-  ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
-  ip6tables -A CBKBF6 -j REJECT
-  for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
-fi`
-	if out, err := n.exec(ctx, script); err != nil {
-		return fmt.Errorf("install the rules: %v %s", err, out)
-	}
-	if out, err := n.exec(ctx, firstCheck); err != nil || out != "" {
-		return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
-	}
-	return nil
+	return r
 }
+
+// docRanges are RFC 5737's documentation ranges (TEST-NET-1 to 3), which
+// no internet route carries and which the compat tests use as "an address
+// outside": TestGKEAutomaticFirewallRulesAndLogging2365's pod dials
+// 203.0.113.10:443 through an egress deny and expects it DENIED and
+// logged. Sent to the sink at nat's PREROUTING, the connection was the
+// sink's before the forward hook, where CloudBurrow's VPC firewall (table
+// inet cloudburrow) judges a pod's traffic: the deny never saw it, and the
+// sink took the connection (PR #2456's run 47197909045, gke 8/18).
+var docRanges = []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"}
+
+// docRangesScript is the order for docRanges: the nat and filter chains
+// let them by, so the forward and output hooks' filter-priority chains
+// (the VPC firewall's) judge them; then this table's chains, at filter + 10,
+// after every one of those, refuse what they let by, a TCP connection with
+// a reset, and count it (docrefused), which keep reports as refused. Nothing
+// to those ranges leaves the node: a deny drops it, and this rejects the
+// rest. Re-made only when missing (or made before its reply rule), so its
+// count runs on.
+//
+// A reply is not egress, as in CBKBF (--ctdir REPLY): Cloud NAT's NAT IPs
+// and external addresses are in 203.0.113.0/24 and 192.0.2.0/24
+// (internal/service/compute's regionalPool and ephemeralPool), so a reply
+// to a VM's connection through Cloud NAT is forwarded to 203.0.113.x once
+// the node's masquerade is undone. Rejected here, every reply from
+// TestCloudNATTranslatesVMTraffic2140's echo target, on a bridge network
+// the node is attached to, was refused (PR #2456's run 47228442488, vpcvms
+// 6 and 8: "refused 1 to 3 packets" every 3 seconds, rc=1). A reply exists
+// only for a connection whose first packet the node let out, so nothing
+// new reaches these ranges by it.
+const docRangesScript = `nft list chain ip cbkbdoc forward 2>/dev/null | grep -q 'ct direction reply' || { nft delete table ip cbkbdoc 2>/dev/null || true; nft -f - <<'NFT'
+table ip cbkbdoc {
+	set doc {
+		type ipv4_addr
+		flags interval
+		elements = { 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 }
+	}
+	counter docrefused {
+	}
+	chain forward {
+		type filter hook forward priority filter + 10; policy accept;
+		ct direction reply return
+		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
+		ip daddr @doc counter name "docrefused" reject
+	}
+	chain output {
+		type filter hook output priority filter + 10; policy accept;
+		ct direction reply return
+		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
+		ip daddr @doc counter name "docrefused" reject
+	}
+}
+NFT
+}
+`
 
 // hooks puts each chain's jump first in its built-in chain, moving it there
 // when something (kube-proxy, kindnet) has put its own before it.
@@ -726,9 +1297,11 @@ func (n *node_) keep(ctx context.Context) {
 			return
 		case <-time.After(3 * time.Second):
 		}
-		out, err := n.exec(ctx, hooks+`
+		out, err := n.exec(ctx, hooks+clusterNames+`
 kill -0 "$(cat "$1/pid")" 2>/dev/null || echo SINKDOWN
-iptables -nvxL CBKBF | awk '$3=="REJECT"{s+=$1} END{print "REFUSED", s+0}'
+`+docRangesScript+`
+d=$(nft list counter ip cbkbdoc docrefused | awk '$1=="packets"{print $2}')
+iptables -nvxL CBKBF | awk -v d="${d:-0}" '$3=="REJECT"{s+=$1} END{print "REFUSED", s+d}'
 [ -e /proc/net/if_inet6 ] && ip6tables -nvxL CBKBF6 | awk '$3=="REJECT"{s+=$1} END{print "REFUSED6", s+0}'
 true`, nodeDir)
 		if err != nil {
@@ -745,6 +1318,7 @@ true`, nodeDir)
 			continue
 		}
 		failures = 0
+		n.followAttached(ctx)
 		refused := 0
 		for _, l := range strings.Split(out, "\n") {
 			f := strings.Fields(l)
@@ -762,6 +1336,152 @@ true`, nodeDir)
 		}
 	}
 }
+
+// networksFormat lists the Docker networks a container is connected to,
+// "<name> <address>/<bits>" a line.
+const networksFormat = `{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{$v.IPAddress}}/{{$v.IPPrefixLen}}{{"\n"}}{{end}}`
+
+// attachedSubnets are the subnets of the bridge networks other than the
+// kind network that a node is connected to (networksFormat's lines, and
+// each network's driver), which are neither private nor documentation
+// ranges already: a Docker bridge network is the host's own, so a packet
+// to an address on it never leaves the machine. TestCloudNATTranslatesVMTraffic2140's
+// echo target is such a network, in 198.18.0.0/15 (an --internal network
+// it connects every node to, "an address outside the VPC's private
+// ranges"); the block sent its connection to the sink (PR #2456's run
+// 47207823942, vpcvms 6 and 8). Any other driver (macvlan, ipvlan) can
+// reach a physical network and is left blocked.
+func attachedSubnets(networks, kindNet string, driver func(name string) string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range strings.Split(networks, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 2 || f[0] == kindNet {
+			continue
+		}
+		p, err := netip.ParsePrefix(f[1])
+		if err != nil || !p.Addr().Is4() || p.Bits() < 8 {
+			continue
+		}
+		c := p.Masked().String()
+		if seen[c] || inAny(p, private) || inAny(p, docRanges) || p.Contains(netip.MustParseAddr(metadataIP)) || driver(f[0]) != "bridge" {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// inAny reports whether prefix p lies inside one of cidrs.
+func inAny(p netip.Prefix, cidrs []string) bool {
+	for _, q := range cidrs {
+		if qq := netip.MustParsePrefix(q); qq.Bits() <= p.Bits() && qq.Contains(p.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
+// followAttached lets the node reach each bridge network a test connects
+// it to after its block went up (attachedSubnets), through that network's
+// interface alone: the filter chain lets the subnet by (RETURN, as the
+// other allowed ranges, so the node's own filters still judge it) out of the
+// interface that holds it, so once the network is disconnected the
+// address routes out of eth0 again and is refused, and the rules are then
+// removed. They are inserted first in the nat and filter chains, never by
+// a re-application, which flushes the chains for a moment; a re-applied
+// node starts with none, and gets them again here.
+func (n *node_) followAttached(ctx context.Context) {
+	out, err := docker(ctx, "inspect", "-f", networksFormat, n.name)
+	if err != nil {
+		return
+	}
+	drivers := map[string]string{}
+	subnets := attachedSubnets(out, kindNetwork(), func(name string) string {
+		if d, ok := drivers[name]; ok {
+			return d
+		}
+		d, _ := docker(ctx, "network", "inspect", "-f", "{{.Driver}}", name)
+		drivers[name] = d
+		return d
+	})
+	want := map[string]string{}
+	if len(subnets) > 0 {
+		addrs, err := n.exec(ctx, "ip -4 -o addr show")
+		if err != nil {
+			return
+		}
+		for _, c := range subnets {
+			if dev := interfaceIn(addrs, c); dev != "" {
+				want[c] = dev
+			}
+		}
+	}
+	if n.attached == nil {
+		n.attached = map[string]string{}
+	}
+	for c, dev := range n.attached {
+		if want[c] == dev {
+			continue
+		}
+		_, _ = n.exec(ctx, `iptables -t nat -D CBKB -d "$1" -j RETURN; iptables -D CBKBF -d "$1" -o "$2" -j RETURN; true`, c, dev)
+		delete(n.attached, c)
+		n.w.logf("node %s: bridge network %s (%s) detached", n.name, c, dev)
+	}
+	for c, dev := range want {
+		if _, ok := n.attached[c]; ok {
+			continue
+		}
+		if o, err := n.exec(ctx, `iptables -I CBKBF 1 -d "$1" -o "$2" -j RETURN && iptables -t nat -I CBKB 1 -d "$1" -j RETURN`, c, dev); err != nil {
+			n.w.logf("ERROR node %s: let it reach its attached bridge network %s: %v %s", n.name, c, err, o)
+			continue
+		}
+		n.attached[c] = dev
+		n.w.logf("node %s: bridge network %s on %s, on this machine, is reachable", n.name, c, dev)
+	}
+}
+
+// interfaceIn is the interface `ip -4 -o addr show` lists with an address
+// in cidr, or "".
+func interfaceIn(addrs, cidr string) string {
+	p := netip.MustParsePrefix(cidr)
+	for _, l := range strings.Split(addrs, "\n") {
+		f := strings.Fields(l)
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] != "inet" {
+				continue
+			}
+			if a, err := netip.ParsePrefix(f[i+1]); err == nil && p.Contains(a.Addr()) {
+				dev, _, _ := strings.Cut(strings.TrimSuffix(f[1], ":"), "@")
+				return dev
+			}
+		}
+	}
+	return ""
+}
+
+// kindNetwork is the Docker network kind puts its nodes on.
+func kindNetwork() string {
+	if v := os.Getenv("KIND_EXPERIMENTAL_DOCKER_NETWORK"); v != "" {
+		return v
+	}
+	return "kind"
+}
+
+// clusterNames writes the cluster's Services, <service>.<namespace> a line,
+// to the sink's -dns-nxdomain-names-file, when they changed: a search walk
+// that ends at such a name (an AAAA for an IPv4-only Service) gets
+// NXDOMAIN rather than reaching the sink as an outside name (the sink's
+// package comment). The kubelet's own credentials, which every node has
+// and which may list Services.
+const clusterNames = `if timeout 5 kubectl --kubeconfig /etc/kubernetes/kubelet.conf get services -A \
+  -o jsonpath='{range .items[*]}{.metadata.name}.{.metadata.namespace}{"\n"}{end}' > "$1/cluster-names.new" 2>/dev/null; then
+  [ "$(cat "$1/cluster-names.new")" = "$(cat "$1/cluster-names" 2>/dev/null)" ] || mv "$1/cluster-names.new" "$1/cluster-names"
+fi
+rm -f "$1/cluster-names.new"
+`
 
 // stopWatch stops watch, and removes the block from the instance's running
 // nodes, as they were before.
@@ -797,6 +1517,7 @@ iptables -t nat -F CBKB; iptables -t nat -X CBKB; iptables -F CBKBF; iptables -X
 while ip6tables -D FORWARD -j CBKBF6 2>/dev/null; do :; done
 while ip6tables -D OUTPUT -j CBKBF6 2>/dev/null; do :; done
 ip6tables -F CBKBF6; ip6tables -X CBKBF6
+nft delete table ip cbkbdoc 2>/dev/null
 [ -s "$1/pid" ] && kill "$(cat "$1/pid")"
 rm -rf -- /cb-kindblock
 true`, nodeDir)
@@ -936,9 +1657,21 @@ func check(ctx context.Context, instance, dir string, w io.Writer) error {
 		problems = append(problems, "kindblock watch is not running: nodes started meanwhile were not blocked")
 	}
 	logb, _ := os.ReadFile(filepath.Join(dir, "kindblock.log"))
+	unprefetched, seenUnprefetched := 0, map[string]bool{}
 	for _, l := range strings.Split(string(logb), "\n") {
-		if strings.Contains(l, " ERROR ") {
+		switch {
+		case strings.Contains(l, " ERROR "):
 			problems = append(problems, strings.TrimSpace(l))
+		case strings.Contains(l, " UNPREFETCHED "):
+			// Named, not failed: the test whose pod needed it fails on
+			// its own, as a blocked attempt does. Once each: a restarted
+			// watch reads a node's containerd log from its start again.
+			_, rest, _ := strings.Cut(l, " UNPREFETCHED ")
+			if rest = strings.TrimSpace(rest); !seenUnprefetched[rest] {
+				seenUnprefetched[rest] = true
+				unprefetched++
+				fmt.Fprintln(w, "UNPREFETCHED", rest)
+			}
 		}
 	}
 	// Every running node of the instance has its block, first.
@@ -989,6 +1722,31 @@ kill -0 "$(cat "$1/pid" 2>/dev/null)" 2>/dev/null || echo "the sink"`, nodeDir)
 			counts["BLOCKED"]++
 			fmt.Fprintln(w, "BLOCKED", l)
 		}
+	}
+	if unprefetched > 0 {
+		counts["UNPREFETCHED"] = unprefetched
+	}
+	// The Model Garden relay's lines: what it carried, printed; what it
+	// refused (a host not on its list, a Google host, a method or port it
+	// does not take) fails the run.
+	rb, _ := os.ReadFile(filepath.Join(dir, "relay.log"))
+	relayed, refused, other := relayLines(rb)
+	for _, l := range relayed {
+		fmt.Fprintln(w, "RELAYED", l)
+	}
+	for _, l := range other {
+		fmt.Fprintln(w, "RELAY", l)
+	}
+	for _, l := range refused {
+		fmt.Fprintln(w, "REFUSED", l)
+	}
+	if len(relayed) > 0 {
+		counts["RELAYED"] = len(relayed)
+	}
+	if len(refused) > 0 {
+		counts["REFUSED"] = len(refused)
+		problems = append(problems, fmt.Sprintf("%d requests the Model Garden relay refused (only CONNECT to port 443 of its hosts is carried):\n  %s",
+			len(refused), strings.Join(refused, "\n  ")))
 	}
 	keys := make([]string, 0, len(counts))
 	for k := range counts {

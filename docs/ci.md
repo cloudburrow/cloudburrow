@@ -188,7 +188,8 @@ not fit is split:
   in a cgroup of their own whose sockets iptables lets reach only the loopback and the private
   ranges, every DNS query and every other connection logged by the sink and refused. Any such
   attempt fails the step, after the binary's own result; the cage's lines ("gocage: ...") are on
-  stderr. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
+  stderr. Each attempt is also printed as the sink logs it ("gocage: HH:MM:SS seen: EGRESS ..."),
+  so the test running then can be read off the log: the verdict at the end has no times. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
   `remote-compute-shard.sh` its walk-through browser tests through `$GOCAGE`. The go command the
   tests run inside fetches modules through the cage's GOPROXY relay. Putting the block up and
   taking it down takes about a second a run. The storage shard alone sets
@@ -299,9 +300,10 @@ not fit is split:
     still stop it and check the stop. Each count keeps
     the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
     is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
-    moment the part's tools, images and models are in place (`PART_DEADLINE`, set by "Start the
-    part's clock"), and never more than 13.5 minutes from the job's first step (`JOB_DEADLINE`), so
-    a slow download takes nothing from the tests and the job still ends inside 15.
+    moment the part's tools, images and models are in place and its kind nodes' egress block is up
+    (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13.5 minutes from the
+    job's first step (`JOB_DEADLINE`), so a slow download or the block's start takes nothing from
+    the tests and the job still ends inside 15.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
@@ -597,6 +599,25 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
   `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
 
+### Artifacts in parallel ranges
+
+A compat part downloads its artifacts (the CLI, the test binaries, the VM images, the shard's
+instance images, the generation model, the stand-in binaries, and kindblock's on-demand
+`node-images-<group>`) with `.github/scripts/fetch-artifact.sh`, not `actions/download-artifact`.
+The script asks the API for each artifact's signed blob URL and fetches it in 16 HTTP ranges at
+once, then checks the zip against the API's digest and extracts it. The artifact store's rate is
+per stream: with 60 jobs at once (PR #2456's run 47197909045), `download-artifact`'s one stream ran
+at 3 to 16 MB/s, and a 2 GB `instance-images-storage` took 146 to 619 s. In the same jobs,
+`actions/cache`'s segmented restores ran at 63 to 265 MB/s, and eight ranges of one artifact moved
+5.8 times one stream's bytes in the same 15 s. The Actions cache itself is no home for the instance
+images: the shards' copies are 1.5 to 2.8 GB each, past its 10 GB.
+
+Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
+left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for
+its tests (`compat_part_seconds`). When setup has left less, the part fails there, naming setup's
+total and every download over 60 s, rather than start its tests with a `-timeout` too short for
+them.
+
 ### The kind nodes' egress block
 
 Every job that starts an instance (ci.yml's compat parts but remotehosts', functions.yml,
@@ -606,7 +627,30 @@ arm64.yml and the Cloud SQL ephemeral, spark and dataflow nightlies) runs
 Engine clusters then reach only the loopback, the private ranges and the host's gateway; every
 other attempt, and every outside DNS query, is logged and refused on the node, and an attempt at
 a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
-are in the part's `compat-log-*` artifact.
+are in the part's `compat-log-*` artifact, under `kindblock-logs/` (`kindblock-check.log` at its root).
+
+RFC 5737's documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), which the
+tests use as "an address outside", are ordered rather than allowed. Nothing to them leaves the node
+either, but they are not sent to the sink ahead of the node's own filter. The nat and filter chains
+let them by, so on a Kubernetes Engine node CloudBurrow's VPC egress firewall (`table inet
+cloudburrow`, at the forward and output hooks' filter priority) judges them first: a deny drops the
+packet and logs it as DENIED. Whatever the firewall lets by is then rejected by kindblock's
+`table ip cbkbdoc`, at priority filter + 10 on the same hooks, a TCP connection with a reset. A
+reply is let by first, as in the filter chain: Cloud NAT's NAT IPs are in 203.0.113.0/24, so the
+reply to a VM's connection through Cloud NAT is forwarded to one once the node's masquerade is
+undone (PR #2456's run 47228442488, vpcvms 6 and 8: every reply from
+`TestCloudNATTranslatesVMTraffic2140`'s echo target was refused). A new connection to these ranges is
+still refused. Its
+count is added to the node's refused packets (`EGRESS refused`). A lookup sent to such an address
+is still the sink's. Sent to the sink at nat's PREROUTING, a pod's connection to 203.0.113.10:443
+was the sink's before the forward hook: the egress deny never saw it
+(`TestGKEAutomaticFirewallRulesAndLogging2365`, PR #2456's run 47197909045, gke 8/18). No test
+expects kindblock's sink to see these ranges: the tools container's, gocage's, sdkbox's and the
+console terminal pod's blocks use 192.0.2.1:443 as their control, and each has a sink of its own,
+ahead of the node's. `TestDocumentationRangesMeetTheVPCFirewallFirst` holds the rules to this
+order. The order was also checked on a kind node with a stand-in VPC chain: the denied address was
+dropped and counted there, the allowed ones were reset by `cbkbdoc`, and no packet left `eth0` or
+was DNAT'd to the sink.
 
 Since a node pulls nothing from outside the machine, the job runs `cloudburrow prefetch` before
 `up`: it pulls the instance's images in a throwaway kind cluster, outside the block, into
@@ -614,10 +658,54 @@ Since a node pulls nothing from outside the machine, the job runs `cloudburrow p
 and the workload images the tests run in a pod (`busybox:1.36`) are pulled the same way
 (`tools/sampleimage -pull-in-throwaway`) on a cache miss, now also in the parts whose instance
 serves Kubernetes Engine, and the watch imports the workload images into each Kubernetes
-Engine node as it starts. That costs each
-part the throwaway cluster's start and the export and import, on top of the pulls the node made
-before; the prefetched images are not kept in the Actions cache (the budget below has no room
-for them).
+Engine node as it starts. The instance's images are prefetched once a run for every part of a
+shard by the `instance-images` job (one matrix entry a shard but `remotehosts`), which uploads
+the cache as `instance-images-<shard>`; a part restores it into `$RUNNER_TEMP/cb/cache`, and its
+own `prefetch` then finds every image there and starts no cluster. Each part prefetching for
+itself took about three minutes of its twelve (PR #2456's run 47148810910: emulators 12/13's
+suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
+part whose artifact is missing prefetches what is missing itself. The prefetched images are not
+kept in the Actions cache (the budget below has no room for them).
+
+The images a node pulls only when a test creates an instance of another version or a Model
+Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Garden engines',
+`components.OnDemandNodeImages`) are pulled once a run by the
+`node-images` job (a group a matrix entry: `postgres`, `mysql`, `memorystore`, `managedkafka`,
+`modelgarden`, `gke`: kubeadm's kube-proxy, CoreDNS and pause of each Kubernetes version a
+Kubernetes Engine node can run (`components.GKENodeImages`) and the tests' agnhost, which the watch
+imports into each Kubernetes Engine node that lacks them as it starts; `workloads`: the pinned
+images a few tests run in the instance's own cluster, test/sampleimage's alone (Kubernetes' e2e NFS
+server, which the Cloud Run NFS volume tests mount);
+nightly-sql-ephemeral.yml's has the first two), through `.github/actions/node-images`, and kept
+as the run's `node-images-<group>` artifact for a day. A part's watch downloads a group's
+artifact only when one of its nodes asks for one of its images (`KINDBLOCK_FETCH_NODE_IMAGES`,
+with the job's token and `actions: read`), so a part that creates only default versions downloads
+nothing. The compat parts run whatever `node-images`' result: a missing artifact fails the part's
+check, naming it. `check` also names any image a node asked for that no cache held
+(`UNPREFETCHED`). A test pins such an image in test/sampleimage, never in its own source
+(`TestSuitesPinNodeWorkloadsHere`), and every pin there is preloaded or in a group
+(`TestEveryPinnedTestImageReachesTheBlockedNodes`). A pull from a registry host the node's
+containerd sends to the machine (the `hosts.toml` the instance writes for each
+`{location}-docker.pkg.dev`, CloudBurrow's own Artifact Registry) is local, not `UNPREFETCHED`.
+
+Inside `gocage` (#2389), a test's `docker build` goes through the cage's relay to the docker
+outside it, which fetches the base images (test/compat/README.md, "Image builds"). A command a
+test runs with an environment of its own (only `PATH` and `HOME`, say) still finds the cage's
+`docker` on `PATH`; that shim then reads the real docker and the relay's socket from the cage's
+directory beside its `bin`, not from the variables the test left out (PR #2456's run 47207823942,
+alloydb 16: Database Migration Service's generated SSH script exited 127). The media files
+the tests read from outside the repository (`test/compat/testdata/media.tsv`) are fetched by the
+compat parts before the cage ("Fetch the tests' pinned media") into `CLOUDBURROW_TEST_MEDIA`.
+
+A Model Garden deployment's pod downloads its runtime (PyPI, PyTorch's CPU index, the inference
+toolkit's GitHub archive) and its model's weights (Hugging Face) itself. Behind kindblock, the
+watch runs a relay for those alone (`KINDBLOCK_RELAY=1`, `test/tools/kindblock/relay.go`): an
+HTTPS CONNECT proxy on the Docker bridge's gateway that carries port 443 of an exact list of
+hosts and refuses everything else, Google's above all. The suite step passes its URL to `up
+--model-garden-proxy`, which sets `HTTPS_PROXY` in Model Garden's pods and no other; the rest of
+the cluster has no route out. Every request is a line in `relay.log`, and `check` fails the part
+on any refused one. The list was read from the hosts the downloads actually reach: a new host is a
+REFUSED line naming it.
 
 ### The upgrade test
 

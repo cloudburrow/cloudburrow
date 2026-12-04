@@ -54,6 +54,11 @@ type Marketplace struct {
 	// Repos are the Helm repositories a user added (the Helm source); nil
 	// offers no setting.
 	Repos *marketplace.UserRepos
+	// Logos is the transport products' logos are read through (from
+	// marketplace.LogoHosts); nil is http.DefaultTransport. The browser
+	// tests serve the fixture's logos through it, so their console reads
+	// none from the CDN (the cage round browser.test, #2389).
+	Logos http.RoundTripper
 }
 
 // SetMarketplace offers the Marketplace and the Applications page; nil
@@ -217,7 +222,11 @@ func (s *Server) handleMarketLogo(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 		req.Header.Set("User-Agent", "cloudburrow-marketplace")
-		resp, err := (&http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+		client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		if s.market != nil && s.market.Logos != nil {
+			client.Transport = s.market.Logos
+		}
+		resp, err := client.Do(req)
 		if err != nil {
 			http.Error(w, "logo unreachable", http.StatusBadGateway)
 			return

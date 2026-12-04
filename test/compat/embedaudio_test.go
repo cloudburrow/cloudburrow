@@ -36,6 +36,9 @@ const (
 
 func fetchJFK(t *testing.T, ctx context.Context) []byte {
 	t.Helper()
+	if b, ok := prefetchedMedia(t, "jfk.wav", jfkWAVSHA256); ok {
+		return b
+	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, jfkWAVURL, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

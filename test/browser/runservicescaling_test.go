@@ -26,7 +26,7 @@ import (
 // with Automatic 1-2 and a concurrency target of 0.7 reads back through the
 // official ServicesClient with that ServiceScaling and RevisionScaling; Edit
 // and deploy new revision opens prefilled with them, and switching it to
-// Manual with 1 instance reads back as MANUAL 1.
+// Manual with 1 instance reads back as MANUAL 1. It deploys sampleImage.
 func TestCloudRunServiceScalingThroughTheForms(t *testing.T) {
 	needService(t, "run")
 	addr := strings.TrimPrefix(strings.TrimSpace(os.Getenv(envRun)), "http://")
@@ -67,6 +67,12 @@ func TestCloudRunServiceScalingThroughTheForms(t *testing.T) {
 	p.waitFor(`["f-serviceScalingMode", "f-serviceMinInstances", "f-serviceMaxInstances", "f-manualInstances",
 		"f-cpuUtilization", "f-concurrencyUtilization"].every((id) => document.querySelector("#view #" + id) !== null)`)
 	p.run(chromedp.SendKeys(chromedp.CSS(`#view #f-name`), id))
+	// The pinned sample CI imports into the nodes, not the form's default
+	// :latest tag, which Knative resolves at ghcr.io and the node would pull
+	// from there: behind the harness's egress block (#2390) the revision
+	// never became ready and the edit below was refused (PR #2456's run
+	// 47207823942, run 5/20).
+	setField(p, "#view", "f-image", sampleImage)
 	setField(p, "#view", "f-serviceScalingMode", "AUTOMATIC")
 	setField(p, "#view", "f-serviceMinInstances", "1")
 	setField(p, "#view", "f-serviceMaxInstances", "2")

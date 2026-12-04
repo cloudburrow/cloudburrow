@@ -23,6 +23,9 @@ import (
 // has a value for them: each is a test-mode switch or a fixture a job makes
 // for itself. Each must still be listed in test/compat/README.md.
 var compatEnvExceptions = map[string]string{
+	// The pinned media files CI fetches before the egress cage (#2389,
+	// test/compat/testdata/media.tsv); no instance reports them.
+	"CLOUDBURROW_TEST_MEDIA": "CI's directory of the tests' pinned media; unset, the tests fetch them",
 	// The image Vertex AI Pipelines' tasks run (#2173), which must already
 	// be on the host's Docker; no instance reports what the host holds.
 	"CLOUDBURROW_TEST_PIPELINE_IMAGE": "opt-in: an image on the host's Docker for pipeline tasks (default python:3-alpine)",
@@ -578,6 +581,18 @@ func TestCompatEnvStrictFailsOnAMissingValue(t *testing.T) {
 		t.Errorf("a port of 0: exit %d, stderr %q", code, stderr)
 	}
 
+	// The connectors' listeners are exported only when moved off their
+	// default ports, so --strict leaves them out rather than failing
+	// (managedkafka's parts, main's run 47033607547).
+	_, envFile, statusFile = compatEnvFixture(t, func(env map[string]string) {
+		delete(env, "CLOUDBURROW_CLOUDSQL_CONNECTOR_ENDPOINT")
+		delete(env, "CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT")
+	})
+	code, got, stderr = runCompatEnv(t, envFile, statusFile, "--strict", "--only", "STORAGE,CLOUDSQL_CONNECTOR,ALLOYDB_CONNECTOR")
+	if code != 0 || got["CLOUDBURROW_TEST_STORAGE"] == "" || len(got) != 1 {
+		t.Errorf("connectors at their default ports: exit %d, %v, stderr %q", code, got, stderr)
+	}
+
 	dir, envFile, statusFile := compatEnvFixture(t, nil)
 	if err := os.Remove(filepath.Join(dir, "admin-token")); err != nil {
 		t.Fatal(err)
@@ -615,8 +630,9 @@ func TestWorkflowsSetCompatEnvThroughTheScript(t *testing.T) {
 		`if [ "$SHARD" = emulators ]; then BROWSER_VARS+=,DATASTORE,FIRESTORE,BIGTABLE,SPANNER,KMS,DATATRANSFER,ANALYTICSHUB,BIGQUERY; fi`,
 		`if [ "$SHARD" = memorystore ]; then BROWSER_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT; fi`,
 		`if [ "$SHARD" = storage ]; then BROWSER_VARS+=,LOGGING,STORAGE,PUBSUB,TASKS,SCHEDULER,RESOURCEMANAGER,SERVICEUSAGE,APIKEYS,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,KUBECONFIG,MONITORING; fi`,
-		`if [ "$SHARD" = run ] || [ "$SHARD" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE; fi`,
+		`if [ "$SHARD" = run ] || [ "$SHARD" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE,DATAFORM; fi`,
 		`if [ "$SHARD" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi`,
+		`if [ "$SHARD" = remotehosts ]; then BROWSER_VARS+=,KUBECONFIG; fi`,
 		`scripts/compat-env.sh --strict --only "$BROWSER_VARS"`,
 	} {
 		if !strings.Contains(ci["compat"], want) {
@@ -632,8 +648,9 @@ func TestWorkflowsSetCompatEnvThroughTheScript(t *testing.T) {
 		`if [ "$shard" = emulators ]; then BROWSER_VARS+=,DATASTORE,FIRESTORE,BIGTABLE,SPANNER,KMS,DATATRANSFER,ANALYTICSHUB,BIGQUERY; fi`,
 		`if [ "$shard" = memorystore ]; then BROWSER_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT; fi`,
 		`if [ "$shard" = storage ]; then BROWSER_VARS+=,LOGGING,STORAGE,PUBSUB,TASKS,SCHEDULER,RESOURCEMANAGER,SERVICEUSAGE,APIKEYS,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,KUBECONFIG,MONITORING; fi`,
-		`if [ "$shard" = run ] || [ "$shard" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE; fi`,
+		`if [ "$shard" = run ] || [ "$shard" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE,DATAFORM; fi`,
 		`if [ "$shard" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi`,
+		`if [ "$shard" = remotehosts ]; then BROWSER_VARS+=,KUBECONFIG; fi`,
 		`scripts/compat-env.sh --only "$BROWSER_VARS"`,
 	} {
 		if !strings.Contains(string(verify), want) {

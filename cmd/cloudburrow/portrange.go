@@ -2,6 +2,9 @@ package main
 
 import (
 	"net"
+	"net/url"
+	"os"
+	"regexp"
 	"strconv"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -21,6 +24,50 @@ func confinePorts(cfg config.Config) {
 		return
 	}
 	portrange.Configure(r, fixedPorts(cfg))
+	claimClusterAPIPort(cfg)
+}
+
+// claimClusterAPIPort keeps the port of the instance's kind cluster's API
+// server, which its kubeconfig names, from being handed out again: the
+// cluster was made by an earlier `up`, which picked that port from the
+// range, and keeps it for as long as it exists. On this machine the
+// node's published port is bound and the allocator skips it, but on a
+// compute host it is the host's until remote compute forwards it here,
+// after the cluster starts; before that, the Session Manager tunnel to an
+// AWS VM took it from the range in a moved instance's `up`, so kubectl
+// reached sshd and the move failed with "instance failed to start" (PR #2456's
+// run 47148810910, TestByocFirstRunWalkThrough and its two siblings).
+func claimClusterAPIPort(cfg config.Config) {
+	if p := kubeconfigServerPort(cfg.KubeconfigPath()); p > 0 {
+		portrange.Claim(p)
+	}
+}
+
+var kubeconfigServerRE = regexp.MustCompile(`(?m)^\s*server:\s*(\S+)`)
+
+// kubeconfigServerPort is the port of the first server the kubeconfig at
+// path names on a loopback address, or 0.
+func kubeconfigServerPort(path string) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	m := kubeconfigServerRE.FindSubmatch(b)
+	if m == nil {
+		return 0
+	}
+	u, err := url.Parse(string(m[1]))
+	if err != nil {
+		return 0
+	}
+	if ip := net.ParseIP(u.Hostname()); ip == nil || !ip.IsLoopback() {
+		return 0
+	}
+	p, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return 0
+	}
+	return p
 }
 
 // fixedPorts are the ports the range leaves out: the instance's fixed

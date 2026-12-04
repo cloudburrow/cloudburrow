@@ -81,6 +81,16 @@ func runDiagnose(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		fmt.Fprintln(stderr, err)
 		return errUsage
 	}
+	// -offline leaves out the doctor's reachability probes of the
+	// registries and GitHub (each row then reads "unknown: not probed"):
+	// the bundle of a machine with no route out, and the compat harness's,
+	// whose cage round compat.test counts any connection off the machine
+	// (#2389; PR #2456's storage 5/13 part).
+	offline, rest, err := offlineFlag(rest)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return errUsage
+	}
 	cfg, err := config.Load(config.Options{Args: rest, Output: stderr})
 	if err != nil {
 		return err
@@ -88,7 +98,7 @@ func runDiagnose(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if out == "" {
 		out = diagnoseFileName(cfg, time.Now())
 	}
-	b := collectDiagnostics(ctx, cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg))
+	b := collectDiagnostics(ctx, cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), offline)
 	if err := b.write(out); err != nil {
 		return err
 	}
@@ -150,7 +160,7 @@ var (
 	diagnoseRunner    prefetch.Runner = prefetch.ExecRunner{}
 )
 
-func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admin adminGetter) *bundle {
+func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admin adminGetter, offline bool) *bundle {
 	b := &bundle{files: map[string][]byte{}, m: diagnoseManifest{
 		Format: "cloudburrow-diagnose", Version: 1, Producer: version.Get().String(),
 		Instance: cfg.Name, Created: time.Now().UTC(),
@@ -163,7 +173,11 @@ func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admi
 		b.fail("configuration", err)
 	}
 	var doc bytes.Buffer
-	report := doctor.Run(ctx, diagnoseDoctorEnv(), doctorOptions(cfg))
+	env := diagnoseDoctorEnv()
+	if offline {
+		env.Reach = nil
+	}
+	report := doctor.Run(ctx, env, doctorOptions(cfg))
 	arch := daemonArch(ctx, diagnoseRunner)
 	report.Results = append(report.Results, storageEmbedResult(cfg, arch), bigQueryEmbedResult(cfg, arch), spannerEmbedResult(cfg, arch), ephemeralPortsResult(cfg))
 	report.Write(&doc)

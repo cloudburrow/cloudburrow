@@ -672,6 +672,11 @@ func TestTerraformCloudAsset2366Round6(t *testing.T) {
 	rm := shardEndpoint(h, "CLOUDBURROW_TEST_RUN_RESOURCEMANAGER", EnvResourceManager)
 	h.Endpoint(EnvMetadata)
 	h.Endpoint(EnvStorageTransfer)
+	// Eventarc is served on Cloud Run's port, as invGoogleChannelConfig
+	// asks: without it the storage shard's instance, which serves Storage
+	// Transfer but not Eventarc, ran the module and refused the channel
+	// configuration (PR #2456's run 47148810910, storage 1/13).
+	h.Endpoint(EnvRun)
 	e := invProject(t, h, rm, "atr6-")
 	gcs := instanceStorage(t, h)
 	sfx := invSuffix()

@@ -42,6 +42,8 @@ case "$*" in
   "cp "*" node-1:"*) cp "$2" "` + dir + `/copied-${3##*/}" ;;
   "exec node-1 stat -c %s "*) wc -c < "` + dir + `/copied-${6##*/}" | tr -d ' ' ;;
   *" images import "*) for last; do :; done; sed 's/^archive://' "` + dir + `/copied-${last##*/}" >> "` + node + `" ;;
+  *" images ls name=="*) for last; do :; done; echo "${last#name==} application/vnd.oci.image.index.v1+json sha256:dddd 1.0 MiB linux/arm64 -" ;;
+  *" images tag --force "*) ;;
   "exec node-1 rm -f "*) rm -f "` + dir + `/copied-${5##*/}" ;;
   *) echo "unexpected: docker $*" >&2; exit 97 ;;
 esac

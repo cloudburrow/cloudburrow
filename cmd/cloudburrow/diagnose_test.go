@@ -9,14 +9,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/doctor"
 )
 
 // A stopped instance still gives a bundle: configuration and doctor output,
 // with every cluster step recorded as skipped and why.
 func TestDiagnoseStoppedInstance(t *testing.T) {
 	cfg := formatsConfig(t, "storage,pubsub")
-	b := collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg))
+	b := collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), false)
 	if b.m.ClusterUp || b.m.Running {
 		t.Fatalf("a stopped instance reported cluster_up=%v running=%v", b.m.ClusterUp, b.m.Running)
 	}
@@ -108,5 +111,33 @@ func TestDiagnoseSerialArgs(t *testing.T) {
 	args, file = diagnoseSerialArgs("cloudburrow", "vm-1", true)
 	if got := strings.Join(args, " "); got != "logs vm-1 -n cloudburrow -c vm --tail 2000 --previous" || file != "kubernetes/serial/vm-1.previous.txt" {
 		t.Errorf("previous: %s %s", got, file)
+	}
+}
+
+// -offline leaves the reachability probes out: each endpoint's row reads
+// "unknown: not probed", and no probe ran (#2389). Without it the doctor
+// probes every endpoint, concurrently: the count is atomic (run
+// 47181621262's race detector caught a plain one, written by two of those
+// probes at once).
+func TestDiagnoseOfflineProbesNothing(t *testing.T) {
+	cfg := formatsConfig(t, "storage,pubsub")
+	var probed atomic.Int64
+	real := diagnoseDoctorEnv
+	diagnoseDoctorEnv = func() doctor.Env {
+		e := real()
+		e.Reach = func(context.Context, string) error { probed.Add(1); return nil }
+		return e
+	}
+	t.Cleanup(func() { diagnoseDoctorEnv = real })
+	b := collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), true)
+	if n := probed.Load(); n != 0 {
+		t.Errorf("-offline probed %d endpoints", n)
+	}
+	if doc := string(b.files["doctor.txt"]); strings.Count(doc, "not probed") != len(doctor.Endpoints) {
+		t.Errorf("doctor.txt does not say each of the %d endpoints was not probed:\n%s", len(doctor.Endpoints), doc)
+	}
+	collectDiagnostics(context.Background(), cfg, newKubectl(cfg.KubeconfigPath()), tokenFileAdmin(cfg), false)
+	if n := probed.Load(); n != int64(len(doctor.Endpoints)) {
+		t.Errorf("without -offline %d endpoints were probed, want all %d", n, len(doctor.Endpoints))
 	}
 }

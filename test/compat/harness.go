@@ -184,6 +184,19 @@ func (h *Harness) Context() context.Context {
 	return ctx
 }
 
+// ContextWithin is Context with a deadline of d, for a test whose calls
+// together take longer than Context's minute: Context bounds the whole
+// test, not each call, so a test planned near a minute
+// (scripts/compat-durations.tsv) ran out of it on a busy runner, failing
+// whichever call came next (PR #2456's run 47207823942, crossservice 9 and
+// 12; TestCloudAsset2361InventoryAcrossServices on main too, 61 s and
+// 103 s in runs 46893405408 and 47033607547).
+func (h *Harness) ContextWithin(d time.Duration) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	h.t.Cleanup(cancel)
+	return ctx
+}
+
 // WithoutADC runs fn with the well-known credentials file out of reach.
 //
 // The auth library resolves it as $HOME/.config/gcloud/application_default_

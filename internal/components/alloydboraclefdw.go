@@ -111,13 +111,13 @@ RUN set -eux; \
     mkdir -p /opt/oracle; \
     for z in $ic; do \
       n="${z%%=*}"; r="${z#*=}"; u="${r%@*}"; h="${r##*@}"; \
-      wget -q -O "/tmp/ic-$n.zip" "$u"; echo "$h  /tmp/ic-$n.zip" | sha256sum -c -; \
+      for i in 1 2 3; do wget -q -T 60 -O "/tmp/ic-$n.zip" "$u" && break; rm -f "/tmp/ic-$n.zip"; sleep $((i * 10)); done; echo "$h  /tmp/ic-$n.zip" | sha256sum -c -; \
       unzip -q -o "/tmp/ic-$n.zip" -d /opt/oracle; rm "/tmp/ic-$n.zip"; \
     done; \
     home="$(ls -d /opt/oracle/instantclient_*)"; test -f "$home/sdk/include/oci.h"; \
     [ -e "$home/libclntsh.so" ] || ln -s "$(basename "$(ls "$home"/libclntsh.so.* | sort -V | tail -n 1)")" "$home/libclntsh.so"; \
     path="/etc/ld-musl-$arch.path"; [ -f "$path" ] || printf '/lib\n/usr/local/lib\n/usr/lib\n' > "$path"; echo "$home" >> "$path"; \
-    wget -q -O /tmp/oracle_fdw.tar.gz "$ORACLE_FDW_URL"; echo "$ORACLE_FDW_SHA256  /tmp/oracle_fdw.tar.gz" | sha256sum -c -; \
+    for i in 1 2 3; do wget -q -T 60 -O /tmp/oracle_fdw.tar.gz "$ORACLE_FDW_URL" && break; rm -f /tmp/oracle_fdw.tar.gz; sleep $((i * 10)); done; echo "$ORACLE_FDW_SHA256  /tmp/oracle_fdw.tar.gz" | sha256sum -c -; \
     mkdir /tmp/oracle_fdw; tar -xzf /tmp/oracle_fdw.tar.gz -C /tmp/oracle_fdw --strip-components=1; rm /tmp/oracle_fdw.tar.gz; \
     make -C /tmp/oracle_fdw -j"$(nproc)" ORACLE_HOME="$home" with_llvm=no SHLIB_LINK="-L$home -Wl,--no-as-needed -lgcompat -lclntsh -Wl,-rpath,$home"; \
     make -C /tmp/oracle_fdw ORACLE_HOME="$home" with_llvm=no install; \

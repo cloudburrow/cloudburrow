@@ -1015,6 +1015,125 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The images an instance's kind nodes pull only when a test creates an
+  # instance of another version or a deployment (components.OnDemandNodeImages:
+  # Cloud SQL's PostgreSQL and MySQL versions, Memorystore's Redis and
+  # Valkey versions, Managed Kafka's brokers, the Model Garden engines),
+  # pulled once a run, outside any egress block,
+  # in a throwaway kind cluster, and uploaded as node-images-<group>
+  # (.github/actions/node-images). Behind test/tools/kindblock's block a
+  # node pulls nothing from outside the machine (#2390; main run
+  # 47127606197's Memorystore parts waited on VALKEY_9_1's pull): a part's
+  # watch downloads a group's artifact the first time one of its nodes asks
+  # for an image of it, and imports the image into that node, so a part
+  # that creates no other version downloads nothing. Not the Actions cache:
+  # its budget has no room for them (docs/ci.md).
+  # The workloads group is test/sampleimage's: pinned images a few tests
+  # run in the instance's own cluster (Kubernetes' e2e NFS server, and the
+  # pipeline task image a model's container runs from).
+  # TestBlockedNodesGetTheOnDemandImages holds the matrix to OnDemandNodeImages'
+  # groups and sampleimage.TestOnlyGroups.
+  node-images:
+    name: on-demand node images (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [postgres, mysql, memorystore, managedkafka, modelgarden, gke, workloads]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: ./.github/actions/node-images
+        with:
+          group: ${{ matrix.group }}
+
+  # Every image a shard's instance runs, prefetched once a run for all
+  # the shard's parts (`cloudburrow prefetch`, in a throwaway kind cluster,
+  # outside any egress block) and uploaded as instance-images-<shard>.
+  # Behind test/tools/kindblock's block (#2390) each part prefetched them
+  # itself, about three minutes of its twelve (PR #2456's run 47148810910:
+  # emulators 12/13's suite took 654 s against 288 s before the block, and
+  # its browser step ran out of time); a part now downloads the shard's
+  # copy into its state directory's cache, and its own prefetch finds
+  # everything there and starts no cluster. A part whose copy is missing
+  # (this job failed) prefetches what is missing itself, as before.
+  # TestInstanceImagesCoverEveryShard (test/repo) holds the matrix to
+  # scripts/compat-shards.sh's shards but remotehosts, whose cluster is on
+  # the stand-in host.
+  instance-images:
+    name: instance images (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [changes, build, build-onnx]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.build-onnx.result == 'success' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [storage, served, gke, gkeupgrade, computevms, vpcvms, run, crossservice, scale, emulators, memorystore, sql, sqlreplicas, alloydb, alloydbmetrics, acceptance, iam, localai, localaispeech, alloydbai, bqforecast, mgtimesfm, mgtimesfm1, managedkafka]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same CLI the shard's parts run (the onnx build for the local AI
+      # shards), so the plan is theirs.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && 'cloudburrow-onnx' || 'cloudburrow-cli' }}
+          path: bin
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+          version: v0.33.0
+      - name: Prefetch the shard's instance images
+        run: |
+          if [ -f bin/cloudburrow-onnx ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
+          chmod +x bin/cloudburrow
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          compat_shard "$SHARD"
+          # The part's flags (ci.yml's "Start an instance and run the
+          # compatibility suite"): the cache is the state directory's.
+          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}"
+            --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
+            --services "$SERVICES" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"})
+          # Once more on a failure: a registry's stream cut short now and
+          # then (main run 47148810910's mgtimesfm: "unexpected EOF"); what
+          # the first try stored is kept.
+          for _ in 1 2; do
+            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1; then
+              tail -25 prefetch.log
+              exit 0
+            fi
+            tail -20 prefetch.log
+          done
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instance-images-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cb/cache
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          # Image archives are compressed already.
+          compression-level: 0
+
   # The test binaries the compat parts and the builtin storage job run
   # (.github/scripts/test-bin.sh), compiled once: each compat job compiled
   # the compat package itself for 3 to 6 minutes, and the browser package
@@ -1705,11 +1824,18 @@ jobs:
     # And the localai and localaispeech parts' generation model
     # (localai-models), whatever that job's result: without its copy a
     # part fetches the model itself.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries]
+    # And the shard's instance images (instance-images), whatever its
+    # result: a part without them prefetches them itself.
+    # And the on-demand node images (node-images), whatever its result: a
+    # part's watch downloads one only when a node asks for it, and a missing
+    # artifact then fails the part's kindblock check, naming it.
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
       (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
+      (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure') &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
       (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
@@ -1719,10 +1845,12 @@ jobs:
       # scripts/compat-shards.sh's compat_matrix (the changes job).
       matrix: ${{ fromJSON(needs.changes.outputs.compat-matrix) }}
     # packages: read, for the latest release's LiteRT-LM image on a cache
-    # miss (the localai and localaispeech parts).
+    # miss (the localai and localaispeech parts); actions: read, for the
+    # kindblock watch's download of the run's node-images-<group> artifacts.
     permissions: &compat-permissions
       contents: read
       packages: read
+      actions: read
     env: &compat-env
       SHARD: ${{ matrix.shard }}
       PART: ${{ matrix.part }}
@@ -1733,8 +1861,16 @@ jobs:
     steps: &compat-steps
       # The latest PART_DEADLINE may be: 13.5 minutes from here, the job's
       # first step ("Start the part's clock").
+      # And its start, and where .github/scripts/fetch-artifact.sh notes each
+      # download's seconds, which "Start the part's clock" names when setup
+      # ran long.
       - name: Note the job's deadline
-        run: echo "JOB_DEADLINE=$(( $(date +%s) + 810 ))" >> "$GITHUB_ENV"
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv"
+          } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (the alloydb* shards, and
       # sql and sqlreplicas, the same instance as alloydb) run AlloyDB's
       # servers on the images the alloydb-images job built; without them a
@@ -1773,15 +1909,19 @@ jobs:
 
       # The CLI the build job made (the onnx build's for localai and
       # localaispeech, #1985), and the compat and browser test binaries,
-      # with the lists of their tests.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && 'cloudburrow-onnx' || 'cloudburrow-cli' }}
-          path: bin
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: test-binaries
-          path: ${{ runner.temp }}/test-binaries
+      # with the lists of their tests. Every artifact a part downloads comes
+      # through .github/scripts/fetch-artifact.sh, in parallel ranges:
+      # actions/download-artifact's single stream ran at 3 to 16 MB/s with
+      # 60 jobs at once (docs/ci.md, "Artifacts in parallel ranges").
+      - name: Download the CLI and the test binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLI: ${{ (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && 'cloudburrow-onnx' || 'cloudburrow-cli' }}
+        run: |
+          .github/scripts/fetch-artifact.sh bin "$CLI" & cli=$!
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-binaries" test-binaries & bins=$!
+          wait "$cli"
+          wait "$bins"
       - name: Put the binaries in place
         run: |
           if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
@@ -1800,6 +1940,28 @@ jobs:
             echo "SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
             echo "CLOUDBURROW_TEST_SDKBOX=$RUNNER_TEMP/test-binaries/sdkbox"
           } >> "$GITHUB_ENV"
+
+      # The media files tests read from outside the repository
+      # (test/compat/testdata/media.tsv), fetched here, outside the tests'
+      # cage (test/tools/gocage, #2389), each checked against its SHA-256:
+      # compat.test and browser.test read them from CLOUDBURROW_TEST_MEDIA
+      # and fetch nothing (PR #2456's localai parts, whose embed tests
+      # fetched them from Hugging Face inside the cage). A file that could
+      # not be fetched fails only the tests that read it, naming it.
+      - name: Fetch the tests' pinned media
+        run: |
+          d="$RUNNER_TEMP/test-media"
+          mkdir -p "$d"
+          while IFS="$(printf '\t')" read -r name url sum; do
+            case "$name" in ''|'#'*) continue ;; esac
+            if curl --retry 5 --retry-all-errors -fsSLo "$d/$name" "$url" && echo "$sum  $d/$name" | sha256sum -c --quiet -; then
+              continue
+            fi
+            rm -f "$d/$name"
+            echo "::warning title=test media::$name ($url) could not be fetched or did not match its SHA-256; the tests that read it fail, naming it"
+          done < test/compat/testdata/media.tsv
+          ls -l "$d"
+          echo "CLOUDBURROW_TEST_MEDIA=$d" >> "$GITHUB_ENV"
 
       # This part's share of the shard (compat_part_items): its compat
       # tests, its browser tests, the browser tests on an instance of their
@@ -1918,12 +2080,11 @@ jobs:
         run: |
           echo "::error title=vm-images::the vm-images job ($RESULT) built no Compute Engine VM images, which the $SHARD parts load instead of building them; re-run vm-images (Compute Engine VM images (FAMILY)) and this part"
           exit 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download Compute Engine's VM images
         if: steps.part.outputs.vm == 'true'
-        with:
-          pattern: vm-image-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/vm-images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
       - name: Point the instance at Compute Engine's VM images
         if: steps.part.outputs.vm == 'true'
         run: |
@@ -2135,10 +2296,9 @@ jobs:
           key: ${{ steps.localai-keys.outputs.models }}
       - name: Take the localai-models job's copy of the generation model
         if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech') && steps.localai-models.outputs.cache-hit != 'true' && needs.localai-models.outputs.fetched == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: localai-models
-          path: ${{ runner.temp }}/localai
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/localai" localai-models
       # Checks every file against its pin, and fetches only one that is
       # missing (neither the cache nor the artifact had it).
       - name: Fetch and check the generation model and ONNX Runtime
@@ -2152,19 +2312,6 @@ jobs:
           path: ${{ runner.temp }}/cb/models
           key: localai-instance-models-${{ hashFiles('internal/localai/*.go', '!internal/localai/*_test.go') }}
           restore-keys: localai-instance-models-
-
-      # The part's 12 minutes start here, after its tools, images and
-      # models are in place, so a slow download takes nothing from its
-      # tests (PART_DEADLINE, which every go test's timeout reads). They
-      # never run past 13.5 minutes from the job's first step
-      # (JOB_DEADLINE), which leaves the job's own 15 for the browser
-      # step's restart, the uploads and the teardown.
-      - name: Start the part's clock
-        run: |
-          d=$(( $(date +%s) + 12 * 60 ))
-          [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
-          echo "PART_DEADLINE=$d" >> "$GITHUB_ENV"
-          echo "== $(( d - $(date +%s) )) s for this part's tests"
 
       # The remotehosts shard's stand-in remote hosts (#2209, #2259):
       # scripts/remote-compute-shard.sh runs the stand-in tests of
@@ -2188,11 +2335,11 @@ jobs:
         run: |
           echo "::error title=remotehosts-binaries::the remotehosts-binaries job ($RESULT) built no stand-in test binaries, which this part runs instead of building them; re-run remotehosts-binaries (build the remotehosts stand-in test binaries) and this part"
           exit 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download the stand-in tests' binaries
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
-        with:
-          name: remotehosts-binaries
-          path: ${{ runner.temp }}/remotehosts-binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/remotehosts-binaries" remotehosts-binaries
       - name: Run the stand-in remote hosts' tests
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
         run: |
@@ -2245,13 +2392,76 @@ jobs:
       # host. The product does not block its workloads' egress: this is the
       # harness's opt-in. Not the remotehosts shard, whose cluster is on the
       # stand-in host's Docker.
+      # The shard's instance images, prefetched once a run by the
+      # instance-images job, into the state directory's cache, where the
+      # suite step's `cloudburrow prefetch` finds them and pulls nothing.
+      # Missing (that job failed) is not an error: prefetch pulls them.
+      - name: Restore the shard's instance images
+        if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
+
       - name: Block the instance's kind nodes' egress
         if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        env:
+          # The run's node-images-<group> artifacts, which the watch
+          # downloads the first time a node asks for one of their images
+          # (the node-images job; gh, with this job's token: actions: read).
+          KINDBLOCK_FETCH_NODE_IMAGES: "1"
+          GH_TOKEN: ${{ github.token }}
+          # The Model Garden relay (test/tools/kindblock/relay.go): the
+          # suite step passes its URL to `up --model-garden-proxy`, the
+          # HTTPS_PROXY of Model Garden's pods alone.
+          KINDBLOCK_RELAY: "1"
         run: |
           # And the workload images tools/sampleimage caches, below, into
-          # each Kubernetes Engine node as it starts.
+          # each Kubernetes Engine node as it starts, and into a node that
+          # asks for one.
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci "$RUNNER_TEMP/sample-image"
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+
+      # The part's 12 minutes start here, after its tools, images, models,
+      # instance images and egress block are in place, so a slow download
+      # or the block's start takes nothing from its tests (PART_DEADLINE,
+      # which every go test's timeout reads; PR #2456's run 47207823942
+      # started it before the instance images' restore and the block,
+      # 57 s that gkeupgrade 1/6's TestGKERollbackSafeUpgrade, about 550 s
+      # on main, then lacked). They never run past 13.5 minutes from the
+      # job's first step (JOB_DEADLINE), which leaves the job's own 15 for
+      # the browser step's restart, the uploads and the teardown.
+      - name: Start the part's clock
+        run: |
+          d=$(( $(date +%s) + 12 * 60 ))
+          [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+          echo "PART_DEADLINE=$d" >> "$GITHUB_ENV"
+          echo "== $(( d - $(date +%s) )) s for this part's tests"
+
+      # Setup must leave the part the time its tests are planned at
+      # (compat_part_seconds over scripts/compat-durations.tsv, each test's
+      # longest time); otherwise every go test would start with a -timeout
+      # too short for them (left's 60 s floor) and fail as timeouts that
+      # name no cause (PR #2456's run 47197909045, 60 jobs at once:
+      # downloads of up to 619 s, -timeout 60s). The part fails here
+      # instead, naming setup's total and its slow downloads.
+      - name: Check the time setup left
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          planned=$(compat_part_seconds "$SHARD" "$RUNNER_TEMP/part/items")
+          now=$(date +%s)
+          left=$(( PART_DEADLINE - now ))
+          echo "== setup took $(( now - JOB_START )) s; $left s left of this part's time, $planned s of tests planned"
+          slow=""
+          if [ -s "${FETCH_ARTIFACT_LOG:-}" ]; then
+            slow=$(awk -F '\t' '$2 >= 60 { printf "%s%s %d s", (n++ ? ", " : ""), $1, $2 }' "$FETCH_ARTIFACT_LOG")
+          fi
+          if [ "$left" -lt "$planned" ]; then
+            echo "::error title=setup ran long::setup took $(( now - JOB_START )) s of the job's 15 minutes and left this part $left s, under the $planned s its tests are planned at; slow downloads: ${slow:-none over 60 s} (.github/scripts/fetch-artifact.sh's lines). The tests were not started: re-run the part."
+            exit 1
+          fi
+          [ -z "$slow" ] || echo "::warning title=slow downloads::$slow"
 
       - name: Start an instance and run the compatibility suite
         if: steps.part.outputs.instance == 'true'
@@ -2284,6 +2494,12 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}"
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"})
+          # Behind the egress block, Model Garden's pods download their
+          # runtime and weights through the block's relay alone (PyPI,
+          # PyTorch, Hugging Face, GitHub; test/tools/kindblock/relay.go).
+          if [ -s "$RUNNER_TEMP/kindblock/relay-url" ]; then
+            CB+=(--model-garden-proxy "$(cat "$RUNNER_TEMP/kindblock/relay-url")")
+          fi
           RUNTIME="$RUNNER_TEMP/cb/ci/up.json"
 
           # Every image the instance runs, into its state directory's cache,
@@ -2293,6 +2509,18 @@ jobs:
           # prefetch pulls in a throwaway kind cluster of its own, which the
           # block does not cover, as kind's containerd pulled in the
           # instance's node before.
+          # The tools image (test/compat's toolsImage: its tag is the
+          # Dockerfile's hash) builds while the instance's images are
+          # fetched and it starts; compat.test then finds it built. Built by
+          # compat.test after `up`, it took 55 to 67 s of every part's test
+          # time (PR #2456's run 47207823942). Outside the cages either way:
+          # compat.test's build goes through gocage's docker build relay.
+          tools_build=""
+          if [ -s "$PART_DIR/c" ]; then
+            tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)
+            docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
+            tools_build=$!
+          fi
           if [ "$SHARD" != remotehosts ]; then
             echo "== $(date -u +%T) prefetch the instance's images"
             ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
@@ -2455,6 +2683,9 @@ jobs:
               # shim, image and container) on stderr, "compat: ..." lines,
               # before the first test: main run 46636109120's gke 4/9 spent
               # 3.7 minutes there with nothing in its log.
+              if [ -n "$tools_build" ] && ! wait "$tools_build"; then
+                tail -30 tools-build.log; echo "the tools image ($tools_image) did not build"; exit 1
+              fi
               echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
               rc=$?
@@ -2781,9 +3012,13 @@ jobs:
           # port-forwards the gateway a service's URL is reached through (#2049).
           # And the Firestore and Datastore emulators, where the Eventarc
           # triggers made on a function's Add trigger have their events caused (#2093).
+          # And Dataform, whose API makes the other user's change
+          # TestDataformNewCommitRevertAndConflictThroughThePage2299 pulls
+          # (#2299; PR #2456's run 47207823942, crossservice 13, skipped
+          # it without CLOUDBURROW_TEST_DATAFORM, which counts as failed).
           # The crossservice shard's instance is the run shard's, and its
           # tests are the rest of the run instance's.
-          if [ "$SHARD" = run ] || [ "$SHARD" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE; fi
+          if [ "$SHARD" = run ] || [ "$SHARD" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE,DATAFORM; fi
           # The sql shard's read back through the Cloud SQL Admin API, the Backup
           # and DR Service and Secret Manager, which holds Run SQL's password,
           # and the Compute Engine API, whose VMs and disks Backup and DR backs
@@ -2798,13 +3033,21 @@ jobs:
           # pages make is removed through it by name whatever the test
           # reached, and the kubeconfig the Deploy test cleans up with
           # (#1913, #1925).
-          if [ "$SHARD" = served ]; then BROWSER_VARS+=,GKE,KUBECONFIG,TRACE,LOGGING; fi
+          # And the Compute Engine API, through which the managed instance
+          # groups' configuration and target pools tests (#2319) read back what
+          # the pages made: without it they would skip, which fails the part.
+          if [ "$SHARD" = served ]; then BROWSER_VARS+=,GKE,KUBECONFIG,TRACE,LOGGING,COMPUTE; fi
           # The vpcvms shard's: the Compute Engine API, which the load balancer,
           # router and IPv6 pages' fixtures and read-backs go through (Landing 168).
           if [ "$SHARD" = vpcvms ]; then BROWSER_VARS+=,COMPUTE; fi
           # The localai shard's: the Embeddings page's Cloud Storage objects,
           # and the local AI endpoints (#1985).
           if [ "$SHARD" = localai ]; then BROWSER_VARS+=,STORAGE,LOCALAI,EMBEDDINGS; fi
+          # The remotehosts shard's: the kubeconfig, with which
+          # TestRemoteComputeConsoleGPUs2209 advertises a GPU on the compute
+          # host's node and takes it back (#2209 round 8; PR #2456's run
+          # 47148810910 failed it, remotehosts 1/6, without one).
+          if [ "$SHARD" = remotehosts ]; then BROWSER_VARS+=,KUBECONFIG; fi
           BROWSER_ENV=$(scripts/compat-env.sh --strict --only "$BROWSER_VARS" --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
           eval "$BROWSER_ENV"
           # The sample images the pages deploy, into the restarted
@@ -2920,6 +3163,20 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # The block's logs beside the test logs, in the workspace: with a
+      # path under $RUNNER_TEMP in the list, upload-artifact rooted the
+      # artifact at their common ancestor, compat.log went to
+      # cloudburrow/cloudburrow/compat.log, and "every compat test ran in a
+      # shard" found no part's compat.log or part-items.tsv (PR #2456's run
+      # 47207823942: every part of every shard "did not run").
+      - name: Keep the block's logs with the test logs
+        if: always()
+        run: |
+          mkdir -p kindblock-logs
+          for f in "$RUNNER_TEMP"/kindblock/*.log "$RUNNER_TEMP"/kindblock/watch.out; do
+            [ ! -f "$f" ] || cp "$f" kindblock-logs/
+          done
+
       # The shard's test logs, for compat-coverage.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -2939,8 +3196,7 @@ jobs:
             walk.log
             prefetch.log
             kindblock-check.log
-            ${{ runner.temp }}/kindblock/*.log
-            ${{ runner.temp }}/kindblock/watch.out
+            kindblock-logs
           retention-days: 7
           if-no-files-found: ignore
 
@@ -2983,7 +3239,7 @@ jobs:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
     if: *compat-if
     strategy:
       fail-fast: false
@@ -3125,7 +3381,7 @@ jobs:
   # failure, so a broken main is a single thing to watch.
   report-main-failure:
     name: report main failure
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3155,7 +3411,7 @@ jobs:
   # And a green main closes that issue, so it never outlives the problem.
   report-main-recovered:
     name: report main recovered
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3183,7 +3439,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, compat, compat-b, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, compat, compat-b, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
