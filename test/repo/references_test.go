@@ -53,7 +53,9 @@ func TestNoFakeGCSServerReferences(t *testing.T) {
 			continue // binary
 		}
 		for i, line := range strings.Split(string(b), "\n") {
-			if retired.MatchString(line) {
+			// This test's own name is no reference: scripts/race-shards.sh
+			// weighs it to split test/repo's tests.
+			if retired.MatchString(strings.ReplaceAll(line, "TestNoFakeGCSServerReferences", "")) {
 				t.Errorf("%s:%d names fake-gcs-server: %s", f, i+1, strings.TrimSpace(line))
 			}
 		}

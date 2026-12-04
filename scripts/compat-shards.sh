@@ -670,6 +670,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 22), sqlreplicas from 16 to 18 (458, 413), alloydbmetrics from 7 to 8
 # (460, 400). alloydb's and alloydbai's longest parts are one item each
 # (440 and 450 s), which no count splits.
+# remotehosts' four walk-throughs carry their measured times since main
+# runs 47239808392, 47303490173 and 47374693358 (they were estimates, up
+# to 700 s): its 6 parts plan at most 451 s, each walk-through and the
+# stand-in step still a part of its own.
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"

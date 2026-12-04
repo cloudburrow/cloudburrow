@@ -260,10 +260,15 @@ not fit is split:
   - `embedding` and `speech` are one WebAssembly package each.
   - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
     them from the binary `race-binaries` compiles; see below.
-  - `rest-1` to `rest-6` hold every other package. They are balanced by the seconds in
-    `RACE_WEIGHTS` (macos-latest, run 46314075305), and a package with no weight goes to a part
-    chosen by a hash of its path. They were four until `rest-4` took 13.4 minutes on macOS in that
-    run, too close to the 15-minute limit.
+  - `rest-1` to `rest-6` hold every other package but `test/repo`. They are balanced by the
+    seconds in `RACE_WEIGHTS` (each package's longest on macos-latest in main runs 47239808392,
+    47303490173 and 47374693358), and a package with no weight goes to a part chosen by a hash of
+    its path. They were four until `rest-4` took 13.4 minutes on macOS in run 46314075305, too
+    close to the 15-minute limit.
+  - `repo-1` to `repo-3` are `test/repo`, its tests split in three by the seconds in
+    `RACE_REPO_WEIGHTS` (under `-race` on an M-series Mac), a test with no weight by a hash of its
+    name (`TestRaceShardsSplitTheRepoTestsOnce`). It was a package of `rest-1` until it took 708 s
+    there on macOS (main run 47374693358), and the job ran out its 15 minutes.
 
   `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. On macOS,
   `build-macos` builds the CLI around the Linux build's storage server and logging agent (Linux
