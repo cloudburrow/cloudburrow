@@ -28,6 +28,8 @@ type haNode struct {
 	offset  int64
 	linkUp  bool
 	down    bool // does not answer
+	// replicaOfs counts the REPLICAOF commands the node was sent.
+	replicaOfs int
 }
 
 // haCluster runs the fake nodes, as a Provisioner and ReplicaSet.
@@ -122,6 +124,7 @@ func (d haData) ReplicaOf(_ context.Context, host string, _ int) error {
 	n.primary = host
 	n.linkUp = host != ""
 	n.offset = d.h.primaryOffset
+	n.replicaOfs++
 	return nil
 }
 
@@ -135,7 +138,7 @@ func (d haData) Replication(context.Context) (Replication, error) {
 	if n.primary == "" {
 		return Replication{Primary: true, Offset: d.h.primaryOffset}, nil
 	}
-	return Replication{Offset: n.offset, LinkUp: n.linkUp}, nil
+	return Replication{Offset: n.offset, LinkUp: n.linkUp, PrimaryHost: n.primary, PrimaryPort: 6379}, nil
 }
 
 func newHA(t *testing.T) (*Server, *haCluster) {
@@ -338,8 +341,8 @@ func TestStandardTierChecks(t *testing.T) {
 }
 
 func TestParseReplication(t *testing.T) {
-	st := parseReplication("# Replication\r\nrole:slave\r\nmaster_link_status:up\r\nslave_repl_offset:420\r\nmaster_repl_offset:420\r\n")
-	if st.Primary || !st.LinkUp || st.Offset != 420 {
+	st := parseReplication("# Replication\r\nrole:slave\r\nmaster_host:r-n1.ns.svc.cluster.local\r\nmaster_port:6379\r\nmaster_link_status:up\r\nslave_repl_offset:420\r\nmaster_repl_offset:420\r\n")
+	if st.Primary || !st.LinkUp || st.Offset != 420 || st.PrimaryHost != "r-n1.ns.svc.cluster.local" || st.PrimaryPort != 6379 {
 		t.Fatalf("%+v", st)
 	}
 	if st := parseReplication("role:master\nmaster_repl_offset:99\n"); !st.Primary || st.Offset != 99 {
@@ -385,5 +388,64 @@ func TestAutomaticFailover(t *testing.T) {
 	h.mu.Unlock()
 	if route != srv+"-n1" {
 		t.Fatalf("the Service selects %s", route)
+	}
+}
+
+// TestAutomaticFailoverOldPrimaryRejoins (main run 47394547755): the
+// failed old primary's node, whose pod starts again as a replica of the
+// instance's Service, is made a replica of the new primary at its own
+// address once it answers, whether its link through the Service is down
+// (waiting on the stopping old pod) or up (to the stopping old pod); once
+// it replicates the new primary's address it is left alone.
+func TestAutomaticFailoverOldPrimaryRejoins(t *testing.T) {
+	old := healthEvery
+	healthEvery = 10 * time.Millisecond
+	t.Cleanup(func() { healthEvery = old })
+	for _, linked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "link down", true: "link up"}[linked], func(t *testing.T) {
+			s, h := newHA(t)
+			id := map[bool]string{false: "rejoin-down", true: "rejoin-up"}[linked]
+			createHA(t, s, id, &redispb.Instance{Tier: redispb.Instance_STANDARD_HA, MemorySizeGb: 1})
+			name := haParent + "/instances/" + id
+			srv := ServerName(name)
+			h.mu.Lock()
+			h.nodes[srv+"-n0"].down = true
+			h.mu.Unlock()
+			for i := 0; ; i++ {
+				after, _ := s.GetInstance(context.Background(), &redispb.GetInstanceRequest{Name: name})
+				if after.GetCurrentLocationId() == "us-central1-b" && after.GetState() == redispb.Instance_READY {
+					break
+				}
+				if i == 300 {
+					t.Fatalf("no failover: %s %s", after.GetCurrentLocationId(), after.GetState())
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// The pod started again: a replica of the instance's Service.
+			h.mu.Lock()
+			n0 := h.nodes[srv+"-n0"]
+			n0.down, n0.primary, n0.linkUp, n0.replicaOfs = false, srv+".svc", linked, 0
+			h.mu.Unlock()
+			want := srv + "-n1.svc"
+			for i := 0; ; i++ {
+				h.mu.Lock()
+				got, up := n0.primary, n0.linkUp
+				h.mu.Unlock()
+				if got == want && up {
+					break
+				}
+				if i == 300 {
+					t.Fatalf("the old primary's node replicates %q (link up %v), want %q", got, up, want)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			time.Sleep(20 * healthEvery)
+			h.mu.Lock()
+			sent := n0.replicaOfs
+			h.mu.Unlock()
+			if sent != 1 {
+				t.Fatalf("the old primary's node was sent %d REPLICAOF, want 1", sent)
+			}
+		})
 	}
 }
