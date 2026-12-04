@@ -86,6 +86,13 @@ func TestCageBlocksAndCounts(t *testing.T) {
 			t.Errorf("the output has no %q", want)
 		}
 	}
+	// The host's own name is the machine: answered, never counted.
+	if host, err := os.Hostname(); err == nil && host != "" {
+		short, _, _ := strings.Cut(strings.ToLower(host), ".")
+		if strings.Contains(strings.ToLower(string(out)), "egress dns "+short) {
+			t.Errorf("the lookup of the host's own name %s was counted as an attempt off the machine", host)
+		}
+	}
 }
 
 // TestCageHelper is what TestCageBlocksAndCounts runs in the cage.
@@ -110,6 +117,12 @@ func TestCageHelper(t *testing.T) {
 	c.Close()
 	if line != "loopback\n" {
 		t.Errorf("the loopback listener said %q", line)
+	}
+	// The host's own name resolves to the host, not the sink (selfArg).
+	if host, err := os.Hostname(); err == nil && host != "" {
+		if a, err := net.LookupHost(host); err != nil || len(a) == 0 || a[0] == "198.18.0.1" {
+			t.Errorf("the host's own name %s resolved to %v (%v), want the host's address", host, a, err)
+		}
 	}
 	addrs, err := net.LookupHost("cage-probe.example")
 	if err != nil || len(addrs) == 0 || addrs[0] != "198.18.0.1" {

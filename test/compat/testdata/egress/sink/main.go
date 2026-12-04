@@ -81,7 +81,14 @@
 //
 // Around compat.test itself (test/tools/gocage, #2389), on the host rather
 // than in a container, it listens on the host's loopback only, on ports
-// the cage picks: -dns-listen, -tcp-listen and -udp-listen.
+// the cage picks: -dns-listen, -tcp-listen and -udp-listen. There
+// -dns-self names the host's own name, as it is asked (the bare host name
+// and the host name under each of the host's search domains), and its
+// address: such a name is answered with that address, unlogged, as glibc's
+// nss-myhostname answers it on a host whose /etc/hosts lacks it. It is the
+// machine itself, not a name off it: a runner whose name is only in its
+// cloud's DNS (main run 47239808392, storage 13/13: a lookup of
+// ip-10-0-138-214.ec2.internal, the runner's own name, failed the part).
 //
 // Standard library only: it is built for linux by the test.
 package main
@@ -128,7 +135,30 @@ var (
 
 	// -log-from: each line names the address the attempt came from.
 	logFrom bool
+
+	// -dns-self: the host's own names, and its IPv4 address.
+	selfNames map[string]bool
+	selfAddr  net.IP
 )
+
+// parseSelf reads -dns-self's value, name,name,...=IPv4.
+func parseSelf(v string) (map[string]bool, net.IP, error) {
+	names, addr, ok := strings.Cut(v, "=")
+	ip := net.ParseIP(addr).To4()
+	if !ok || ip == nil {
+		return nil, nil, fmt.Errorf("bad -dns-self %q: want name,name,...=IPv4", v)
+	}
+	out := map[string]bool{}
+	for _, n := range strings.Split(names, ",") {
+		if n = strings.ToLower(strings.Trim(strings.TrimSpace(n), ".")); n != "" {
+			out[n] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil, fmt.Errorf("bad -dns-self %q: no name", v)
+	}
+	return out, ip, nil
+}
 
 // fromSuffix is " from IP" under -log-from, for a line about an attempt
 // from addr.
@@ -171,7 +201,15 @@ func main() {
 	tcpListen := flag.String("tcp-listen", ":9999", "where redirected TCP connections arrive")
 	udpListen := flag.String("udp-listen", ":9998", "where redirected UDP datagrams arrive")
 	flag.BoolVar(&logFrom, "log-from", false, "end each line with the address the attempt came from")
+	dnsSelf := flag.String("dns-self", "", "name,name,...=IPv4: the host's own names, answered with its address, unlogged")
 	flag.Parse()
+	if *dnsSelf != "" {
+		var err error
+		if selfNames, selfAddr, err = parseSelf(*dnsSelf); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
 	upServer = *dnsUpstream
 	for _, s := range strings.Split(*dnsUpstreamSuffixes, ",") {
 		if s = strings.ToLower(strings.Trim(strings.TrimSpace(s), ".")); s != "" {
@@ -484,6 +522,10 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 	// <service>.localhost: no query that leaves the machine.
 	lower := strings.ToLower(strings.TrimSuffix(name, "."))
 	local := lower == "localhost" || strings.HasSuffix(lower, ".localhost")
+	// The host's own name (-dns-self) is the host: answered with its
+	// address, unlogged.
+	self := selfNames[lower]
+	local = local || self
 	if fwdSuffix != "" && !local {
 		switch {
 		case lower == fwdSuffix || strings.HasSuffix(lower, "."+fwdSuffix):
@@ -514,7 +556,10 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 		egress("dns %s type %d%s", name, qtype, fromSuffix(from))
 	}
 	answer := []byte{198, 18, 0, 1}
-	if local {
+	switch {
+	case self:
+		answer = selfAddr
+	case local:
 		answer = []byte{127, 0, 0, 1}
 	}
 

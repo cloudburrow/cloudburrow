@@ -75,6 +75,17 @@ const Agnhost = "registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1
 // Cloud Run NFS volume tests (test/compat's runNFSServer) mount.
 const NFSServer = "registry.k8s.io/e2e-test-images/volume/nfs@sha256:c3e380bb5a92095288b4dd586a250c560612afbabf53fb2a057e99fff75f038f"
 
+// PipelineTaskImage is the pipeline task image (dependencies.json's
+// realTools.pipelineTaskImage, python:3.15.2-alpine3.24 by its index
+// digest), which ci.yml pulls into the host's Docker as
+// CLOUDBURROW_TEST_PIPELINE_IMAGE. The training tests run it on the
+// host's Docker, but a batch prediction or an endpoint of a model whose
+// container it is runs it as a revision in the instance's cluster, whose
+// node pulls it (main run 47239808392, crossservice 6/22:
+// TestVertexAITrainingThroughThePages' batch prediction failed "Back-off
+// pulling image docker.io/library/python@sha256:0f95...", UNPREFETCHED).
+const PipelineTaskImage = "docker.io/library/python@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd"
+
 // onDemandTestImages are the test workloads each on-demand group carries
 // besides components.OnDemandNodeImages' product images: the gke group,
 // which a Kubernetes Engine cluster's nodes import, has Agnhost (PR
@@ -82,8 +93,9 @@ const NFSServer = "registry.k8s.io/e2e-test-images/volume/nfs@sha256:c3e380bb5a9
 // the workloads group, which no product image is in, has the images a
 // few tests run in the instance's own cluster, which only the parts that
 // run those tests download (NFSServer: PR #2456's run 47207823942, run 13
-// and crossservice 3, 6 and 16, UNPREFETCHED volume/nfs).
-var onDemandTestImages = map[string][]string{"gke": {Agnhost}, "workloads": {NFSServer}}
+// and crossservice 3, 6 and 16, UNPREFETCHED volume/nfs; PipelineTaskImage:
+// main run 47239808392, crossservice 6).
+var onDemandTestImages = map[string][]string{"gke": {Agnhost}, "workloads": {NFSServer, PipelineTaskImage}}
 
 // TestOnlyGroups are OnDemandGroups' groups that only onDemandTestImages
 // has: ci.yml's node-images matrix lists them after

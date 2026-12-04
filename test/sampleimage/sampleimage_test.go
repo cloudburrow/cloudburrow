@@ -1,6 +1,7 @@
 package sampleimage
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -80,5 +81,30 @@ func TestSuitesPinNodeWorkloadsHere(t *testing.T) {
 				t.Errorf("%s pins %s: pin it in test/sampleimage, in All or an on-demand group", f, m)
 			}
 		}
+	}
+}
+
+// PipelineTaskImage is dependencies.json's realTools.pipelineTaskImage,
+// the image ci.yml pulls as CLOUDBURROW_TEST_PIPELINE_IMAGE: a node that
+// runs the tests' model container finds the digest they deploy.
+func TestPipelineTaskImageIsThePinnedOne(t *testing.T) {
+	b, err := os.ReadFile("../../dependencies.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inv struct {
+		Components struct {
+			RealTools struct {
+				PipelineTaskImage struct{ Image, Digest string }
+			}
+		}
+	}
+	if err := json.Unmarshal(b, &inv); err != nil {
+		t.Fatal(err)
+	}
+	pin := inv.Components.RealTools.PipelineTaskImage
+	repo, _, _ := strings.Cut(pin.Image, ":")
+	if want := "docker.io/library/" + repo + "@" + pin.Digest; pin.Digest == "" || PipelineTaskImage != want {
+		t.Errorf("PipelineTaskImage = %s; want %s, dependencies.json's realTools.pipelineTaskImage", PipelineTaskImage, want)
 	}
 }

@@ -29543,7 +29543,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
-          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
+          "test/compat/managedkafka2358c_test.go:268 TestManagedKafkaMTLS",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -29561,7 +29561,7 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:224 TestManagedKafkaValidation",
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
+          "test/compat/managedkafka2358c_test.go:268 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
@@ -29654,7 +29654,7 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:224 TestManagedKafkaValidation",
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
+          "test/compat/managedkafka2358c_test.go:268 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
@@ -29747,7 +29747,7 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafka2358b_test.go:600 TestManagedKafkaResize",
-          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
+          "test/compat/managedkafka2358c_test.go:268 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafka2358f_test.go:57 TestManagedKafkaFullDisk",
@@ -29788,7 +29788,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
-          "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
+          "test/compat/managedkafka2358c_test.go:383 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
@@ -29807,7 +29807,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
-          "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
+          "test/compat/managedkafka2358c_test.go:383 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
@@ -29822,7 +29822,7 @@
           {
             "code": "INVALID_ARGUMENT",
             "case": "the wording of the 200-task limit",
-            "test": "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink"
+            "test": "test/compat/managedkafka2358c_test.go:383 TestManagedKafkaBigQuerySink"
           }
         ]
       },
@@ -29860,7 +29860,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
-          "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
+          "test/compat/managedkafka2358c_test.go:383 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafka2358f_test.go:152 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
