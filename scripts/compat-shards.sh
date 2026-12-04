@@ -660,7 +660,17 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2365's three GKE*ThroughTheBrowser2365 tests (355 s), which ran in no
 # served part (storage's browser step skipped them), join served's browser
 # step: 492 s at 24 parts, served goes to 25, at most 472 s.
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# A shard whose instance serves AlloyDB plans at most about 410 s a part
+# (PR #2456's run 47228442488, sql 5/19: 470 s planned, and its browser
+# test, 270 s, had 218): such a part spends about 212 s before "Check the
+# time setup left" (Load AlloyDB's server images alone 86 s), then about
+# 125 s on the instance's prefetch and `up` and 48 s on compat.test's tools
+# container, which that check does not count, out of the job's 810 s. By
+# compat_part_items: sql from 19 parts to 22 (470 s, 426 at 21, 407 at
+# 22), sqlreplicas from 16 to 18 (458, 413), alloydbmetrics from 7 to 8
+# (460, 400). alloydb's and alloydbai's longest parts are one item each
+# (440 and 450 s), which no count splits.
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
