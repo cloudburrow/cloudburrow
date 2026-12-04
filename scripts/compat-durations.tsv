@@ -383,6 +383,14 @@
 # 22 s (given 45), TestTerraformNetworkConnectivityCenter2400 27 s (given 55),
 # TestNCCThroughTheBrowser2400 4 s and TestNCCMeetsWCAG2400 11 s (given 30 each);
 # TestNCCHubsThroughTheGoClient2400 is under 2 s.
+# Behind the egress cages (PR #2456) crossservice part 15 of 22 ran past its
+# time (main run 47239808392: browser.test's 3m49s ended in
+# TestVertexAITrainingHyperparameterTuningThroughThePages' cleanup): its
+# tests' longest times there and in PR #2456's run 47207823942 are
+# TestCloudAsset2366Round6 252 s (185; its Workbench instance 155 s and
+# 117 s), TestAppHubRegistersADataformRepository 65 s (22),
+# TestDataformUnitTestsAndSSHThroughThePage 41 s and
+# TestEventarcCreatePipelineWithEnrollmentsAndCloudRun 35 s.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -486,7 +494,7 @@ computevms	c	TestGcloudComputeInstances	135
 computevms	c	TestShieldedVMHTTPSMetadataServer2179	136
 computevms	c	TestTerraformComputeInstance	110
 computevms	c	TestVMMetadataServerFromInsideTheVM2177	68
-crossservice	b	TestAppHubRegistersADataformRepository	40
+crossservice	b	TestAppHubRegistersADataformRepository	65
 crossservice	b	TestAppHubRegistersALoadBalancer2363	46
 crossservice	b	TestAppHubThroughThePage	38
 crossservice	b	TestCloudBuildDependenciesAndPoolMachineTypesThroughThePages	24
@@ -511,7 +519,7 @@ crossservice	b	TestDataformFileSearchThroughThePage1868	20
 crossservice	b	TestDataformNewCommitRevertAndConflictThroughThePage2299	32
 crossservice	b	TestDataformRemoteBranchesThroughThePage2299	30
 crossservice	b	TestDataformThroughThePage	80
-crossservice	b	TestDataformUnitTestsAndSSHThroughThePage	33
+crossservice	b	TestDataformUnitTestsAndSSHThroughThePage	41
 crossservice	b	TestDeveloperConnectAccountConnectorsThroughThePage	20
 crossservice	b	TestDocumentAIAnalysisPageThroughThePage	7
 crossservice	b	TestDocumentAIAndSpeechRound3MeetWCAG	12
@@ -527,7 +535,7 @@ crossservice	b	TestDocumentAIUploadTestOptionsThroughThePage	14
 crossservice	b	TestEventarcAdvancedDeliveryThroughTheBrowser	45
 crossservice	b	TestEventarcAdvancedPagesThroughTheBrowser	4
 crossservice	b	TestEventarcAdvancedScreensMeetWCAG	26
-crossservice	b	TestEventarcCreatePipelineWithEnrollmentsAndCloudRun	25
+crossservice	b	TestEventarcCreatePipelineWithEnrollmentsAndCloudRun	35
 crossservice	b	TestEventarcCreateTriggerNewFieldsThroughTheBrowser	31
 crossservice	b	TestEventarcTriggersPageThroughTheBrowser	19
 crossservice	b	TestKMSAutokeyConfigurationSourceThroughTheBrowser	14
@@ -594,7 +602,7 @@ crossservice	c	TestCloudAsset2366QueryAssets	25
 crossservice	c	TestCloudAsset2366MoreVerified	80
 crossservice	c	TestCloudAsset2366Packages	480
 crossservice	c	TestCloudAsset2366Round5	30
-crossservice	c	TestCloudAsset2366Round6	160
+crossservice	c	TestCloudAsset2366Round6	255
 crossservice	c	TestCloudAsset2366Sources	70
 crossservice	c	TestCloudAsset2395KubernetesExportAndFeeds	110
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
