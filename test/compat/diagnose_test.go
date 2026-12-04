@@ -36,7 +36,10 @@ func TestDiagnoseBundleHoldsNoCredentials(t *testing.T) {
 	forbidden := diagnoseForbidden(t, h, instanceDir)
 
 	out := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	if b, err := exec.Command(cli, append([]string{"diagnose", "-o", out}, flags...)...).CombinedOutput(); err != nil {
+	// -offline: the doctor's reachability probes of the registries and
+	// GitHub would leave the machine, which the cage round compat.test
+	// refuses and counts (#2389).
+	if b, err := exec.Command(cli, append([]string{"diagnose", "-o", out, "-offline"}, flags...)...).CombinedOutput(); err != nil {
 		t.Fatalf("cloudburrow diagnose: %v\n%s", err, b)
 	}
 	checkDiagnoseBundle(t, readBundle(t, out), forbidden)

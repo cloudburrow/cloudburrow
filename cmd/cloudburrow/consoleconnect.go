@@ -214,7 +214,7 @@ func (c consoleConnect) Diagnose(ctx context.Context, authorization string) (str
 		_, body := c.adminGet(ctx, authorization, path)
 		return body, nil
 	}
-	b := collectDiagnostics(ctx, c.cfg, newKubectl(c.cfg.KubeconfigPath()), pageToken)
+	b := collectDiagnostics(ctx, c.cfg, newKubectl(c.cfg.KubeconfigPath()), pageToken, false)
 	var buf bytes.Buffer
 	if err := b.writeTo(&buf); err != nil {
 		return "", nil, err

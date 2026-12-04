@@ -157,8 +157,22 @@ func servicesSteps(t *testing.T, bash string) []servicesStep {
 // jobMatrix resolves a job's `matrix: ${{ fromJSON(needs.J.outputs.O) }}`
 // to the compat_matrix call that writes it: job J's output O is
 // steps.S.outputs.K, and the workflow echoes "K=$(compat_matrix ARGS)".
+// A matrix that lists shards alone (`shard: [a, b]`, the instance-images
+// job, which works a whole shard) is a part 0 of 0 a shard.
 func jobMatrix(t *testing.T, bash, file, body string, wf workflowFile, jobName string, matrix any) []compatMatrixEntry {
 	t.Helper()
+	if lit, ok := matrix.(map[string]any); ok && len(lit) == 1 {
+		shards, _ := lit["shard"].([]any)
+		var out []compatMatrixEntry
+		for _, sh := range shards {
+			if name, ok := sh.(string); ok {
+				out = append(out, compatMatrixEntry{Shard: name})
+			}
+		}
+		if len(out) > 0 && len(out) == len(shards) {
+			return out
+		}
+	}
 	expr, _ := matrix.(string)
 	m := matrixFromOutput.FindStringSubmatch(strings.TrimSpace(expr))
 	if m == nil {

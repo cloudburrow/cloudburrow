@@ -95,6 +95,8 @@ Flags:
     	log level: trace, debug, info, warn, error
   -mode string
     	state mode: ephemeral or persistent
+  -model-garden-proxy string
+    	an http://HOST:PORT HTTPS proxy for the pods of Model Garden deployments on the instance's cluster alone (their HTTPS_PROXY), which download their runtime and model weights from PyPI, PyTorch and Hugging Face
   -name string
     	instance name; scopes the cluster, namespace and every owned resource
   -namespace string

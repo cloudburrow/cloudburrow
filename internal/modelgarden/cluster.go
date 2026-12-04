@@ -142,12 +142,20 @@ type KubeCluster struct {
 	// otherwise it is what host.docker.internal resolves to in the node
 	// (Docker Desktop, which forwards it to the host's loopback).
 	HostAddress func(ctx context.Context) (string, error)
+	// Proxy, when set, is the HTTPS proxy the deployments' pods download
+	// through (config.LocalAI.ModelGardenProxy).
+	Proxy string
 
 	mu   sync.Mutex
 	fwds map[string]func()
 	port map[string]int
 	arch string
 }
+
+// noProxy is the Model Garden pods' NO_PROXY with a Proxy: the cluster's
+// own names and the private ranges (the cluster's, the kind network, the
+// host's gateway) never go through it.
+const noProxy = "localhost,127.0.0.1,.svc,.cluster.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
 func (c *KubeCluster) kube() *k8s.Runner {
 	if c.Kube != nil {
@@ -209,6 +217,17 @@ func (c *KubeCluster) Manifests(w Workload) (deployment, service []byte) {
 	// an ungated model's pod starts without one.
 	env = append(env, map[string]any{"name": "HF_TOKEN", "valueFrom": map[string]any{"secretKeyRef": map[string]any{
 		"name": sname, "key": skey, "optional": true}}})
+	// The instance's proxy, in this pod alone (config.LocalAI.ModelGardenProxy):
+	// pip, the Hub's clients, TEI and llama.cpp's libcurl read either case.
+	// A GKE deployment's manifests (Bare) are the user's, for their cluster.
+	if c.Proxy != "" && !w.Bare {
+		for _, k := range []string{"HTTPS_PROXY", "https_proxy"} {
+			env = append(env, map[string]any{"name": k, "value": c.Proxy})
+		}
+		for _, k := range []string{"NO_PROXY", "no_proxy"} {
+			env = append(env, map[string]any{"name": k, "value": noProxy})
+		}
+	}
 	health := w.HealthRoute
 	if health == "" {
 		health = "/health"

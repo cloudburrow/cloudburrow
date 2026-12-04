@@ -203,7 +203,7 @@ func modelGardenFor(cfg config.Config, srv *vertexai.Server, logs *loggingServic
 	g := &modelgarden.Manager{Instance: cfg.Name, StateFile: filepath.Join(cfg.StateDir, "modelgarden", "deployments.json"),
 		Models: hf, Docker: modelgarden.DockerCLI{},
 		Cluster: &modelgarden.KubeCluster{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace,
-			Instance: cfg.Name, ClusterName: cfg.ClusterName()},
+			Instance: cfg.Name, ClusterName: cfg.ClusterName(), Proxy: cfg.LocalAI.ModelGardenProxy},
 		Accelerator: cfg.LocalAI.Accelerator}
 	if ok, _ := hostai.Metal(); ok {
 		if dir, err := hostai.CacheDir(); err == nil {

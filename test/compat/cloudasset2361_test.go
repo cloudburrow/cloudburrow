@@ -108,7 +108,7 @@ func TestCloudAsset2361InventoryAcrossServices(t *testing.T) {
 	psEndpoint := h.Endpoint(EnvPubSub)
 	h.Endpoint(EnvKMS)
 	h.Endpoint(EnvMetadata)
-	ctx := h.Context()
+	ctx := h.ContextWithin(4 * time.Minute)
 	f := newAssetFixture(t, h, rmEndpoint, "ai6-")
 	num := assetProjectNumber(t, h, rmEndpoint, f.project)
 	c := assetClient(t, h, rmEndpoint)
@@ -587,7 +587,7 @@ func TestCloudAsset2361ExportToBigQuery(t *testing.T) {
 	h.Endpoint(EnvBigQuery)
 	h.Endpoint(EnvMetadata)
 	bq, bqProject := bigqueryClient(t, h)
-	ctx := h.Context()
+	ctx := h.ContextWithin(3 * time.Minute)
 	c := assetClient(t, h, rmEndpoint)
 	ds := fmt.Sprintf("asset_export_%d", time.Now().UnixNano()%1e9)
 	if err := bq.Dataset(ds).Create(ctx, nil); err != nil {

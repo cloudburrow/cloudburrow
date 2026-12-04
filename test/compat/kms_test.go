@@ -863,7 +863,7 @@ func TestKMSDiagnoseCarriesNoKeyMaterial(t *testing.T) {
 		t.Fatalf("found %d values to look for, want the markers, two ciphertexts and some material", len(secrets))
 	}
 	bundle := filepath.Join(t.TempDir(), "bundle.tar.gz")
-	if b, err := exec.Command(cli, append([]string{"diagnose", "-o", bundle}, flags...)...).CombinedOutput(); err != nil {
+	if b, err := exec.Command(cli, append([]string{"diagnose", "-o", bundle, "-offline"}, flags...)...).CombinedOutput(); err != nil {
 		t.Fatalf("cloudburrow diagnose: %v\n%s", err, b)
 	}
 	f, err := os.Open(bundle)

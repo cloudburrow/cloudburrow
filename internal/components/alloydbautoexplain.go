@@ -72,7 +72,7 @@ func alloyDBInsightsExplainArgs(version string) []string {
 // prefix, and 18's module magic) becomes alloydb_insights_explain's, and
 // the plan line says "insights plan:"; each edit is checked.
 const alloyDBInsightsExplainRun = `    u="${ALLOYDB_INSIGHTS_EXPLAIN%@*}"; h="${ALLOYDB_INSIGHTS_EXPLAIN##*@}"; d=/tmp/` + AlloyDBInsightsExplain + `; mkdir "$d"; \
-    wget -q -O "$d/auto_explain.c" "$u"; echo "$h  $d/auto_explain.c" | sha256sum -c -; \
+    for i in 1 2 3; do wget -q -T 60 -O "$d/auto_explain.c" "$u" && break; rm -f "$d/auto_explain.c"; sleep $((i * 10)); done; echo "$h  $d/auto_explain.c" | sha256sum -c -; \
     sed -e 's/"auto_explain/"` + AlloyDBInsightsExplain + `/g' -e 's/ms  plan:\\n/ms  insights plan:\\n/' "$d/auto_explain.c" > "$d/` + AlloyDBInsightsExplain + `.c"; \
     f="$d/` + AlloyDBInsightsExplain + `.c"; test "$(grep -c '"auto_explain' "$f")" = 0; grep -q '"` + AlloyDBInsightsExplain + `.log_min_duration"' "$f"; \
     grep -q '("` + AlloyDBInsightsExplain + `")' "$f"; grep -q 'ms  insights plan:' "$f"; \

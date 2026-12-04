@@ -37,7 +37,7 @@ func TestMarketplaceDeploysHelmChart(t *testing.T) {
 	s := console.New("", func(context.Context) console.Status { return console.Status{} })
 	s.SetMarketplace(&console.Marketplace{
 		Catalog: marketplace.NewCatalog(charts.ArtifactHub(), charts.Repo("rancher", "Rancher")),
-		Kube:    kube, Repos: repos,
+		Kube:    kube, Repos: repos, Logos: marketplacetest.Logos(),
 		Clusters: oneCluster{console.MarketCluster{Name: "cloudburrow-test", Location: "local", Status: "Running", Own: true, Kubeconfig: kubeconfig}}})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)

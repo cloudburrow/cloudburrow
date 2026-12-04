@@ -485,7 +485,7 @@ Bigtable, like the others, starts from its pinned image with no network access (
 | Command | Effect |
 |---|---|
 | `cloudburrow doctor` | Check workstation prerequisites, changing nothing |
-| `cloudburrow diagnose -o bundle.tar.gz` | Collect a redacted diagnostics bundle to attach to a bug report |
+| `cloudburrow diagnose -o bundle.tar.gz` | Collect a redacted diagnostics bundle to attach to a bug report; `-offline` leaves out the registry and GitHub reachability probes |
 | `cloudburrow env` | Print the environment that points Google tooling at this instance |
 | `cloudburrow up` | Create the environment and run in the foreground; `--detach` returns once it is ready; `--offline` uses only the cache |
 | `cloudburrow wait` | Wait for an instance to be ready (exit 0 ready, 1 failed, 2 timed out) |

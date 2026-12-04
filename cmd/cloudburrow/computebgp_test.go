@@ -84,3 +84,48 @@ func TestBGPSpeakerPod(t *testing.T) {
 		t.Fatal("the GoBGP build is not pinned")
 	}
 }
+
+// A speaker whose peers are advertised other prefixes keeps its pod: the
+// prefix sets' entries change in the running gobgpd (PR #2456's run
+// 47207823942, vpcvms 5 and 10: a new pod left the on-premises site's
+// session IDLE).
+func TestBGPSpeakerPodKeepsItsSessionsAcrossAdvertisements(t *testing.T) {
+	cfg := func(prefixes ...string) string {
+		var b strings.Builder
+		b.WriteString("[global.config]\n  as = 64512\n  router-id = \"169.254.88.1\"\n")
+		b.WriteString("[[neighbors]]\n  [neighbors.config]\n    neighbor-address = \"169.254.88.2\"\n    peer-as = 65088\n")
+		b.WriteString("[[defined-sets.neighbor-sets]]\n  neighbor-set-name = \"peer0\"\n  neighbor-info-list = [\"169.254.88.2/32\"]\n")
+		b.WriteString("[[defined-sets.prefix-sets]]\n  prefix-set-name = \"peer0\"\n")
+		for _, p := range prefixes {
+			b.WriteString("  [[defined-sets.prefix-sets.prefix-list]]\n    ip-prefix = \"" + p + "\"\n    masklength-range = \"" + p[strings.Index(p, "/")+1:] + ".." + p[strings.Index(p, "/")+1:] + "\"\n")
+		}
+		b.WriteString("[[policy-definitions]]\n  name = \"advertise\"\n  [[policy-definitions.statements]]\n    name = \"peer0\"\n")
+		return b.String()
+	}
+	sp := compute.BGPSpeaker{Token: "bgp0123456789abcdef01234567", IP: "10.88.1.250", Config: cfg("10.88.1.0/24")}
+	sp2 := sp
+	sp2.Config = cfg("10.88.1.0/24", "35.199.192.0/19")
+	if bgpPodName(sp) != bgpPodName(sp2) {
+		t.Fatal("a new advertisement makes a new pod")
+	}
+	if sc := bgpSessionConfig(sp2.Config); strings.Contains(sc, "ip-prefix") || !strings.Contains(sc, "prefix-set-name = \"peer0\"") || !strings.Contains(sc, "[[policy-definitions]]") {
+		t.Fatalf("the sessions' configuration:\n%s", sc)
+	}
+	sets := bgpPrefixSets(sp2.Config)
+	if len(sets) != 1 || sets["peer0"]["35.199.192.0/19"] != "19..19" || sets["peer0"]["10.88.1.0/24"] != "24..24" {
+		t.Fatalf("prefix sets: %v", sets)
+	}
+	if n := bgpSetNeighbors(sp2.Config); n["peer0"] != "169.254.88.2" {
+		t.Fatalf("set neighbors: %v", n)
+	}
+	have := parsePrefixSets(`[{"defined_type":0,"name":"peer0","prefixes":[{"ip_prefix":"10.88.1.0/24","mask_length_min":24,"mask_length_max":24}]}]`)
+	if have["peer0"]["10.88.1.0/24"] != "24..24" {
+		t.Fatalf("gobgp's prefix sets: %v", have)
+	}
+	// A new peer is a new session: a new pod.
+	sp3 := sp
+	sp3.Config = strings.Replace(sp.Config, "[[defined-sets", "[[neighbors]]\n  [neighbors.config]\n    neighbor-address = \"169.254.88.6\"\n[[defined-sets", 1)
+	if bgpPodName(sp3) == bgpPodName(sp) {
+		t.Fatal("a new peer keeps the pod")
+	}
+}

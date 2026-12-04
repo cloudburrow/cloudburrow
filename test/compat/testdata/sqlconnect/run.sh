@@ -21,6 +21,12 @@ args="$args -forward 127.0.0.1:3307=$relay:$SQLCONNECT_CONNECTOR_PORT"
 /egress/sink $args >/tmp/sink.log 2>&1 &
 sleep 1
 export CLOUDSDK_CONFIG=/tmp/gcloud
+# SQLCONNECT_GET_SERVER_PUBLIC_KEY=1: the mysql client gcloud runs asks
+# for the server's RSA key, as --get-server-public-key makes it, from its
+# option file (gcloud passes the client no flags of the test's choosing).
+if [ "${SQLCONNECT_GET_SERVER_PUBLIC_KEY:-}" = 1 ]; then
+  printf '[client]\nget-server-public-key\n' >"$HOME/.my.cnf"
+fi
 mode=$1
 shift
 case "$mode" in

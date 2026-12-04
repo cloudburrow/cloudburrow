@@ -141,12 +141,14 @@ func TestNightlySQLEphemeralIsPinnedAndReadOnly(t *testing.T) {
 	for name, j := range jobs {
 		n := strings.Count(j, "permissions:")
 		switch {
-		case name == "job-durations":
+		// job-durations reads the run's jobs; sql-ephemeral's kindblock
+		// watch downloads the run's node-images-<group> artifacts (#2390).
+		case name == "job-durations" || name == "sql-ephemeral":
 			if n != 1 || !strings.Contains(j, "    permissions:\n      contents: read\n      actions: read\n") {
-				t.Errorf("%s's job-durations does not ask for exactly contents: read and actions: read", nightlySQLWorkflow)
+				t.Errorf("%s's %s does not ask for exactly contents: read and actions: read", nightlySQLWorkflow, name)
 			}
 		case n != 0:
-			t.Errorf("%s's %s job sets permissions; only job-durations reads more than the repository", nightlySQLWorkflow, name)
+			t.Errorf("%s's %s job sets permissions; only job-durations and sql-ephemeral read more than the repository", nightlySQLWorkflow, name)
 		}
 	}
 	if strings.Contains(body, "secrets.") {

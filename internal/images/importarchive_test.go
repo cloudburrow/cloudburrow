@@ -45,6 +45,10 @@ func (n *nodeRunner) Run(_ context.Context, name string, args ...string) (string
 	case strings.Contains(c, " images import "):
 		n.imported = true
 		return "unpacking ref (sha256:abc)...done\n", nil
+	case strings.Contains(c, " images ls name=="):
+		ref := strings.TrimPrefix(args[len(args)-1], "name==")
+		return "REF TYPE DIGEST SIZE PLATFORMS LABELS\n" + ref +
+			" application/vnd.oci.image.index.v1+json sha256:" + strings.Repeat("d", 64) + " 2.1 MiB linux/amd64 -\n", nil
 	case strings.Contains(c, " images ls -q"):
 		if n.imported {
 			return "gcr.io/x/img@sha256:1\n", nil
@@ -146,6 +150,37 @@ func TestImportArchiveReportsAnImageTheCRILacks(t *testing.T) {
 	for _, want := range []string{"does not have " + testRef, "ctr lists it", "unpacking ref"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want %q in it", err, want)
+		}
+	}
+}
+
+// An image imported under a tag is named by its digest too, as a pull
+// names it, so the CRI reports a repo digest for it (run 18/20 of PR
+// #2456's run 47207823942: the gateway's imageID had none). One pinned by
+// digest is left as the import named it.
+func TestImportArchiveNamesATagByItsDigest(t *testing.T) {
+	r := &nodeRunner{}
+	const tag = "docker.io/envoyproxy/envoy:v1.37-latest"
+	if err := (&Loader{ClusterName: "c", Runner: r}).ImportArchive(context.Background(), archiveFile(t), tag); err != nil {
+		t.Fatal(err)
+	}
+	want := "docker exec node-1 ctr --namespace=k8s.io images tag --force " + tag + " docker.io/envoyproxy/envoy@sha256:" + strings.Repeat("d", 64)
+	if r.ran(want) != 1 {
+		t.Errorf("no %q in:\n%s", want, strings.Join(r.calls, "\n"))
+	}
+	r = &nodeRunner{}
+	if err := (&Loader{ClusterName: "c", Runner: r}).ImportArchive(context.Background(), archiveFile(t), testRef); err != nil {
+		t.Fatal(err)
+	}
+	if r.ran("docker exec node-1 ctr --namespace=k8s.io images tag") != 0 {
+		t.Errorf("named a digest-pinned image again:\n%s", strings.Join(r.calls, "\n"))
+	}
+	for ref, want := range map[string]string{
+		"localhost:5000/img:v1": "localhost:5000/img", "busybox:1.36": "busybox", "localhost:5000/img": "",
+		"gcr.io/x/img@sha256:1": "", "gcr.io/x/img:v1@sha256:1": "",
+	} {
+		if got, _ := tagged(ref); got != want {
+			t.Errorf("tagged(%s) = %q, want %q", ref, got, want)
 		}
 	}
 }

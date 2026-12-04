@@ -18,6 +18,12 @@ import (
 func TestGcloudFleetServiceDirectory2357(t *testing.T) {
 	h := New(t)
 	hub := fleetClient(t, h)
+	// enable checks and enables servicedirectory.googleapis.com through
+	// Service Usage, which the served shard exports as GKE_SERVICEUSAGE:
+	// without it gcloud-setup left serviceusage on its refusing
+	// placeholder, 127.0.0.1:1, and enable failed with a connection
+	// refused (PR #2456's run 47148810910, served 5/24).
+	shardEndpoint(h, "CLOUDBURROW_TEST_GKE_SERVICEUSAGE", EnvServiceUsage)
 	gcloud := gcloudBinary(t)
 	cli := os.Getenv(EnvCLI)
 	if cli == "" {

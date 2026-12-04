@@ -331,7 +331,53 @@ func (l *Loader) importInto(ctx context.Context, node, archive, inNode string, s
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
+	return l.nameByDigest(ctx, node, ref)
+}
+
+// nameByDigest gives an image imported under a tag the digest name a pull
+// gives it too (repository@sha256:...): ctr's import names it by the tag
+// alone, so the CRI reported no repo digest, and a container's imageID was
+// the bare config ID. The Cloud Run adapter's placeholder revision runs
+// the gateway's image by the digest in that imageID, and found none
+// behind the harness's egress block (PR #2456's run 47207823942, run
+// 18/20: "find the gateway's image for the placeholder revision"); a
+// workload asking for the image by digest would have pulled it again. A
+// reference already pinned by digest is named so by the import.
+func (l *Loader) nameByDigest(ctx context.Context, node, ref string) error {
+	repo, ok := tagged(ref)
+	if !ok {
+		return nil
+	}
+	out, err := l.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "ls", "name=="+ref)
+	if err != nil {
+		return fmt.Errorf("read %s's digest in %s: %w", ref, node, err)
+	}
+	digest := ""
+	for _, line := range strings.Split(out, "\n") {
+		if f := strings.Fields(line); len(f) >= 3 && f[0] == ref && strings.HasPrefix(f[2], "sha256:") {
+			digest = f[2]
+		}
+	}
+	if digest == "" {
+		return fmt.Errorf("read %s's digest in %s: ctr listed %q", ref, node, strings.TrimSpace(out))
+	}
+	if _, err := l.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "tag", "--force", ref, repo+"@"+digest); err != nil {
+		return fmt.Errorf("name %s by its digest in %s: %w", ref, node, err)
+	}
 	return nil
+}
+
+// tagged is a reference's repository when it names a tag and no digest.
+func tagged(ref string) (string, bool) {
+	if strings.Contains(ref, "@") {
+		return "", false
+	}
+	slash := strings.LastIndex(ref, "/")
+	colon := strings.LastIndex(ref, ":")
+	if colon <= slash {
+		return "", false
+	}
+	return ref[:colon], true
 }
 
 // ExecRunner is the real command runner.

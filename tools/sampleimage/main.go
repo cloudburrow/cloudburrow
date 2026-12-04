@@ -22,6 +22,16 @@
 // preload; a developer's instance pulls them on first use as a user's
 // would. With -offline it refuses a cache miss instead of pulling.
 //
+// With -on-demand GROUPS it works on test/sampleimage.OnDemand's images
+// instead (components.OnDemandNodeImages: the database and cache versions a
+// node pulls only when a test creates an instance of one), and with
+// -store-only it fills the cache and imports nothing, pulling each miss in
+// a throwaway kind cluster of the pinned node image: ci.yml's node-images
+// job, before any part's egress block is up, whose cache test/tools/kindblock
+// then imports from when a node asks for one of them (#2390).
+//
+//	go run ./tools/sampleimage -store-only -on-demand postgres -cache "$RUNNER_TEMP/node-images"
+//
 // With -pull-in-throwaway a miss is pulled in a throwaway kind cluster of
 // its own (cloudburrow-sampleimage-*, the instance's node image), deleted
 // afterwards, instead of the instance's node: in CI the instance's nodes
@@ -44,6 +54,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/test/sampleimage"
@@ -67,19 +78,68 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 	offline := fs.Bool("offline", false, "refuse an image the cache lacks rather than pull it")
 	throwaway := fs.Bool("pull-in-throwaway", false, "pull a miss in a throwaway kind cluster rather than the instance's node (whose egress the harness blocks)")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the whole preload may take")
+	onDemand := fs.String("on-demand", "", "comma-separated groups of components.OnDemandNodeImages to work on instead of the sample images")
+	storeOnly := fs.Bool("store-only", false, "fill the cache, pulling each miss in a throwaway kind cluster, and import nothing")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *dir == "" || *cluster == "" {
+	refs := sampleimage.All()
+	if *onDemand != "" {
+		var err error
+		if refs, err = sampleimage.OnDemand(strings.Split(*onDemand, ",")...); err != nil {
+			return err
+		}
+	}
+	if *dir == "" || (*cluster == "" && !*storeOnly) {
 		return errors.New("-cache and -cluster (or CLOUDBURROW_TEST_CLUSTER) are required")
 	}
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
+	if *storeOnly {
+		return store(ctx, prefetch.Cache{Dir: *dir}, r, refs, throwawayNodeOf(r, func(context.Context) (string, error) { return config.DefaultNodeImage, nil }), out)
+	}
 	p := preloader{Cache: prefetch.Cache{Dir: *dir}, Cluster: *cluster, Runner: r, Offline: *offline, Out: out}
 	if *throwaway {
 		p.PullNode = throwawayNode(r)
 	}
-	return preload(ctx, p, sampleimage.All())
+	return preload(ctx, p, refs)
+}
+
+// store caches each of refs the cache lacks, pulled in the node pull
+// returns, and imports nothing.
+func store(ctx context.Context, cache prefetch.Cache, r prefetch.Runner, refs []string,
+	pull func(ctx context.Context, instanceNode string) (string, func(), error), out io.Writer) error {
+	var missing []prefetch.Artifact
+	for _, ref := range refs {
+		a := Artifact(ref)
+		if cache.Has(a) {
+			fmt.Fprintf(out, "cached: %s (%s)\n", ref, cache.Path(a))
+			continue
+		}
+		missing = append(missing, a)
+		fmt.Fprintf(out, "not cached: %s; pulling it once in a throwaway kind cluster\n", ref)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	arch, err := r.Run(ctx, "docker", "version", "--format", "{{.Server.Arch}}")
+	if err != nil {
+		return fmt.Errorf("the Docker daemon's architecture: %w", err)
+	}
+	pf := &prefetch.Prefetcher{
+		Cache: cache, Runner: r, Out: out, Platform: "linux/" + strings.TrimSpace(arch),
+		Node: func(ctx context.Context) (string, func(), error) { return pull(ctx, "") },
+	}
+	if err := pf.StoreNodeImages(ctx, missing); err != nil {
+		return err
+	}
+	for _, a := range missing {
+		if !cache.Has(a) {
+			return fmt.Errorf("%s is not in %s after the pull", a.Ref, cache.Dir)
+		}
+	}
+	fmt.Fprintf(out, "stored %d image(s) in %s\n", len(missing), cache.Dir)
+	return nil
 }
 
 // throwawayNode starts a kind cluster of its own, of the instance's node
@@ -87,9 +147,22 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 // stop deletes it.
 func throwawayNode(r prefetch.Runner) func(ctx context.Context, instanceNode string) (string, func(), error) {
 	return func(ctx context.Context, instanceNode string) (string, func(), error) {
-		image, err := r.Run(ctx, "docker", "inspect", "--format", "{{.Config.Image}}", instanceNode)
+		return throwawayNodeOf(r, func(ctx context.Context) (string, error) {
+			image, err := r.Run(ctx, "docker", "inspect", "--format", "{{.Config.Image}}", instanceNode)
+			if err != nil {
+				return "", fmt.Errorf("the instance's node image: %w", err)
+			}
+			return image, nil
+		})(ctx, instanceNode)
+	}
+}
+
+// throwawayNodeOf is throwawayNode with the node image from nodeImage.
+func throwawayNodeOf(r prefetch.Runner, nodeImage func(context.Context) (string, error)) func(ctx context.Context, instanceNode string) (string, func(), error) {
+	return func(ctx context.Context, _ string) (string, func(), error) {
+		image, err := nodeImage(ctx)
 		if err != nil {
-			return "", nil, fmt.Errorf("the instance's node image: %w", err)
+			return "", nil, err
 		}
 		suffix := make([]byte, 4)
 		if _, err := rand.Read(suffix); err != nil {

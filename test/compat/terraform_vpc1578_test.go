@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -402,7 +404,13 @@ func TestTerraformComputeRouterAndNAT(t *testing.T) {
 	addrs, _ := computeapi.NewAddressesRESTClient(ctx, opts...)
 	m := newTFModule(t)
 	p := m.project
+	// An id whose a2 the provider sends first, so destroy keeps a2 on the
+	// NAT (see google_compute_router_nat.nat's depends_on) every run.
 	id := tfID("tfnat", 14)
+	for !natIPsHashFirst(id+"-a2", id+"-a1") {
+		time.Sleep(time.Microsecond)
+		id = tfID("tfnat", 14)
+	}
 	const region = "europe-west1"
 	module := func(desc string, prio, minPorts int, filter string, ips string) string {
 		return fmt.Sprintf(`
@@ -461,6 +469,11 @@ resource "google_compute_router_nat" "nat" {
   region                             = %[2]q
   nat_ip_allocate_option             = "MANUAL_ONLY"
   initial_nat_ips                    = [google_compute_address.a1.self_link]
+  # Destroying google_compute_router_nat_address leaves the NAT its first
+  # address (natIps[:1], hashicorp/google 8.12.0), in the provider's set
+  # order: a2 first for about half the ids. a2 is then in use until the NAT
+  # itself is deleted, as against Google, so the NAT is destroyed first.
+  depends_on = [google_compute_address.a2]
   source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
   min_ports_per_vm                   = %[5]d
   subnetwork {
@@ -620,6 +633,20 @@ output "a1" { value = "${data.google_compute_address.a1.address} ${data.google_c
 	tfNotFound(t, "the router", err)
 	_, err = addrs.Get(ctx, &computepb.GetAddressRequest{Project: p, Region: region, Address: id + "-a1"})
 	tfNotFound(t, "address a1", err)
+}
+
+// natIPsHashFirst: hashicorp/google's nat_ips sets
+// (computeRouterNatIPsHash, 8.12.0) list an address by the decimal string
+// of the CRC-32 of its name, in string order; a comes before b.
+func natIPsHashFirst(a, b string) bool {
+	code := func(s string) string {
+		v := int(crc32.ChecksumIEEE([]byte(s)))
+		if v < 0 {
+			v = -v
+		}
+		return strconv.Itoa(v)
+	}
+	return code(a) < code(b)
 }
 
 // TestTerraformComputeGlobalLoadBalancer (#1578): a global external
