@@ -8,7 +8,7 @@
 //
 // It runs only in that pod, never on the host. It prints one line per
 // step: "LOOKUP <name> <addresses|error>", "CREDENTIALS <error|found>",
-// "STORAGE <error|ok>", "INSTANCE <status|error>" and "DONE".
+// "METADATA <status|error>", "STORAGE <error|ok>", "INSTANCE <status|error>" and "DONE".
 package main
 
 import (
@@ -51,6 +51,15 @@ func main() {
 	} else {
 		fmt.Println("CREDENTIALS found")
 	}
+	// The metadata server by address, unconditionally. The search above
+	// asks it only through cloud.google.com/go/compute/metadata's OnGCE,
+	// which races a lookup of metadata.google.internal against a GET to
+	// 169.254.169.254 and cancels the loser off GCE: the block answers the
+	// lookup with the sink's address at once, so that GET is sometimes
+	// cancelled before it dials, and the node logs no connection to the
+	// address (main run 47374693358, compat part 4). A client that skips
+	// the check, or takes GCE_METADATA_HOST's default, dials it anyway.
+	metadataGet(ctx, "http://169.254.169.254/computeMetadata/v1/project/project-id")
 	// The client, at its default endpoint.
 	sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
 	c, err := storage.NewClient(sctx, option.WithoutAuthentication())
@@ -92,6 +101,25 @@ func lookup(ctx context.Context, r *net.Resolver, name string) {
 		return
 	}
 	fmt.Println("LOOKUP", name, strings.Join(addrs, ","))
+}
+
+// metadataGet asks the metadata server at u as a client does, with its
+// header, on a client of its own (no cancelled race, no shared
+// connection), and prints "METADATA <status|error>".
+func metadataGet(ctx context.Context, u string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		fmt.Println("METADATA", oneLine(err))
+		return
+	}
+	req.Header.Set("Metadata-Flavor", "Google")
+	resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{}}).Do(req)
+	if err != nil {
+		fmt.Println("METADATA", oneLine(err))
+		return
+	}
+	resp.Body.Close()
+	fmt.Println("METADATA", resp.StatusCode)
 }
 
 func oneLine(err error) string { return strings.ReplaceAll(err.Error(), "\n", " ") }

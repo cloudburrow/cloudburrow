@@ -26,7 +26,9 @@ const envKindEgress = "CLOUDBURROW_TEST_KIND_EGRESS"
 // in the instance's cluster with the official Go Cloud Storage client and
 // no endpoint override, no credentials and no proxy variable
 // (testdata/kindblock/probe), which therefore goes for Google: the metadata
-// server, by address and by name, then storage.googleapis.com. Each attempt
+// server, by address and by name, then storage.googleapis.com; and, as
+// the credentials search's own check may cancel its GET to the address
+// before it dials, a GET of the probe's own to 169.254.169.254. Each attempt
 // must be refused and logged on the node, every lookup of a Google name
 // must get the sink's 198.18.0.1 (DNS for googleapis.com is dead, through
 // the node's resolver and through the cluster's DNS), and the instance's
@@ -199,6 +201,15 @@ spec:
 	if hasLine(logs, "STORAGE ok") || hasLine(logs, "CREDENTIALS found") {
 		t.Errorf("the probe's client reached something outside the cluster:\n%s", logs)
 	}
+	// The probe's own GET to 169.254.169.254 (the node's line for it is
+	// below): it ran, and no metadata server answered it. The credentials
+	// search alone does not always dial the address: OnGCE cancels its GET
+	// when the lookup of metadata.google.internal answers first.
+	if !hasLinePrefix(logs, "METADATA ") {
+		t.Errorf("the probe did not print its METADATA line")
+	} else if hasLine(logs, "METADATA 200") {
+		t.Errorf("the probe's GET to 169.254.169.254 was answered:\n%s", logs)
+	}
 	if instanceURL != "" && !hasLine(logs, "INSTANCE 200") {
 		t.Errorf("the probe did not reach the instance's metadata server through cloudburrow-host (%s)", instanceURL)
 	}
@@ -263,6 +274,15 @@ func kindBlockLines(t *testing.T, dir, node, podIP, unique string, since int64) 
 func hasLine(s, want string) bool {
 	for _, l := range strings.Split(s, "\n") {
 		if strings.TrimSpace(l) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLinePrefix(s, prefix string) bool {
+	for _, l := range strings.Split(s, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), prefix) {
 			return true
 		}
 	}
