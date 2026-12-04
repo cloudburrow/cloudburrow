@@ -635,7 +635,12 @@ either, but they are not sent to the sink ahead of the node's own filter. The na
 let them by, so on a Kubernetes Engine node CloudBurrow's VPC egress firewall (`table inet
 cloudburrow`, at the forward and output hooks' filter priority) judges them first: a deny drops the
 packet and logs it as DENIED. Whatever the firewall lets by is then rejected by kindblock's
-`table ip cbkbdoc`, at priority filter + 10 on the same hooks, a TCP connection with a reset. Its
+`table ip cbkbdoc`, at priority filter + 10 on the same hooks, a TCP connection with a reset. A
+reply is let by first, as in the filter chain: Cloud NAT's NAT IPs are in 203.0.113.0/24, so the
+reply to a VM's connection through Cloud NAT is forwarded to one once the node's masquerade is
+undone (PR #2456's run 47228442488, vpcvms 6 and 8: every reply from
+`TestCloudNATTranslatesVMTraffic2140`'s echo target was refused). A new connection to these ranges is
+still refused. Its
 count is added to the node's refused packets (`EGRESS refused`). A lookup sent to such an address
 is still the sink's. Sent to the sink at nat's PREROUTING, a pod's connection to 203.0.113.10:443
 was the sink's before the forward hook: the egress deny never saw it
