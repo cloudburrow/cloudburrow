@@ -2404,8 +2404,11 @@ type Server struct {
 	instanceSrc InstanceSource
 	// mail is the local mail sink (mail.go), or nil; clocks the Instance
 	// page's service clocks.
-	mail              MailSource
-	clocks            []Clock
+	mail   MailSource
+	clocks []Clock
+	// communication is the Communication page's preferences
+	// (communication.go, #2480), or nil.
+	communication     CommunicationSource
 	instanceTokenFile string
 	// computeSrc is where the instance's compute runs (#2209); nil is this
 	// machine's Docker.
@@ -2509,6 +2512,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/instance/seed", s.handleInstanceSeed)
 	s.cloudRoutes(mux)
 	mux.HandleFunc("GET /api/mail", s.handleMail)
+	mux.HandleFunc("GET /api/communication", s.handleCommunication)
+	mux.HandleFunc("POST /api/communication", s.handleCommunicationSet)
 	mux.HandleFunc("GET /api/mail/{id}", s.handleMailMessage)
 	mux.HandleFunc("DELETE /api/mail", s.handleMailDelete)
 	mux.HandleFunc("GET /api/clocks", s.handleClocks)

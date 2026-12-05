@@ -1520,6 +1520,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	sqlAdminSrv := newSQLAdminServer(cfg, forwarders, mysqlCreds, stderr)
 	if sqlAdminSrv != nil {
 		sqlAdminRef = sqlAdminSrv
+		// Cloud SQL's maintenance notifications (#2441) go to the local
+		// mail sink, the console's Mail page, never anywhere else.
+		if mailSink.Addr() != "" {
+			sqlAdminSrv.SetMailer(mailSink)
+		}
 		// Cloud SQL's metrics in Cloud Monitoring (#2141).
 		if monitoringSvc != nil {
 			monitoringSvc.sql = func() *sqladmin.Server { return sqlAdminRef }
@@ -2405,6 +2410,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// The Mail page (#2214): the local mail sink's messages.
 		if mailSink.Addr() != "" {
 			consoleSrv.SetMail(mailSink)
+		}
+		// The Communication page (#2480): Cloud SQL's maintenance
+		// notification preferences.
+		if sqlAdminRef != nil {
+			consoleSrv.SetCommunication(sqlAdminRef)
 		}
 		// The Instance page's clocks (#2214): CloudBurrow's clock:advance
 		// calls, by the UI parity rule.

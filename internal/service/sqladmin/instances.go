@@ -286,6 +286,8 @@ func (s *Server) EnableInstanceWrites(p Provisioner, statePath string) {
 	s.emu.Lock()
 	defer s.emu.Unlock()
 	s.writes = &instances{prov: p, path: statePath, byName: map[string]*created{}, sources: map[string]*SourceRep{}}
+	// The maintenance notification preference (#2441), kept beside them.
+	s.loadNotifications(statePath)
 }
 
 // restore brings back the recorded instances and prunes the rest, in the
@@ -1189,6 +1191,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	if err := checkReplicationSetting(b.raw, cur); err != nil {
 		return nil, err
 	}
+	if err := checkDenyPeriodVersion(b.raw, cur, s.Clock()); err != nil {
+		return nil, err
+	}
 	// Custom constraints on sqladmin.googleapis.com/Instance (#1895), on
 	// the instance as the patch or update would leave it.
 	if orgpolicy.SourceSet() {
@@ -1425,6 +1430,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		}
 	}
 	next.SettingsVersion++
+	prev := c.spec
 	c.spec = next
 	if restart {
 		c.state = "MAINTENANCE"
@@ -1433,6 +1439,12 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	s.emu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	// A deny maintenance period that now covers the scheduled event:
+	// the instance skips it and the opted-in users are told it is
+	// canceled (#2480).
+	if m := next.Maintenance; m != nil && denied(next, m.Start) && !denied(prev, m.Start) {
+		s.notifyMaintenance(next, *m, noticeCanceled)
 	}
 	if msPITROff {
 		s.mslog.mu.Lock()
