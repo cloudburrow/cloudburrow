@@ -369,21 +369,59 @@ func (s *Server) maintenanceLoop(stop <-chan struct{}) {
 
 func (s *Server) maintenanceTick(now time.Time) {
 	var due []string
-	s.emu.RLock()
+	s.emu.Lock()
+	scheduled := false
 	for name, c := range s.writes.byName {
 		if m := c.spec.Maintenance; m != nil && !m.Start.After(now) && c.state == "RUNNABLE" {
 			due = append(due, name)
 		}
+		if m := releaseEvent(c.spec, c.state, now); m != nil {
+			spec := c.spec
+			spec.Maintenance = m
+			c.spec = spec
+			scheduled = true
+		}
 	}
-	s.emu.RUnlock()
+	if scheduled {
+		_ = s.saveLocked()
+	}
+	s.emu.Unlock()
 	for _, name := range due {
 		s.goBackground(func() { s.runMaintenance(name, now) })
 	}
 }
 
+// releaseEvent is the maintenance event Cloud SQL schedules on an
+// instance with a newer maintenance version (#2432), nil when none is
+// due: "Cloud SQL typically schedules a maintenance update event once
+// every few months", a notification is sent "at least one week before
+// maintenance is scheduled", and "The latest maintenance version is
+// applied in the next scheduled maintenance update" (postgres/maintenance,
+// read 2026-12-03). Here a newer release is the only update there is, so
+// a primary that is behind (one put on an older release, or kept from
+// before its version's newest was pinned) gets an event in its first
+// maintenance window a week away; its read replicas are maintained with
+// it. A stopped instance, or one with an event, gets none. UNVERIFIED
+// (re-read 2026-12-03, the page above): how long after a release
+// Google schedules the event.
+func releaseEvent(spec Spec, state string, now time.Time) *Maintenance {
+	if spec.Maintenance != nil || state != "RUNNABLE" || spec.Stopped() || spec.MasterInstanceName != "" {
+		return nil
+	}
+	if t := eventTarget(spec); t == "" || t == spec.maintenanceVersion() {
+		return nil
+	}
+	m := &Maintenance{Start: nextWindow(spec, now.Add(7*24*time.Hour))}
+	m.Deadline = deadlineFor(spec, m.Start)
+	return m
+}
+
 // runMaintenance performs name's event, due at now: skipped in a deny
 // period or on a stopped instance, otherwise a restart of its server in
-// a MAINTENANCE operation, the instance MAINTENANCE meanwhile. A
+// a MAINTENANCE operation, the instance MAINTENANCE meanwhile. The event
+// moves the instance, and each replica it maintains, to its newest
+// maintenance version (eventTarget, #2432), starting its servers on that
+// release's image. A
 // primary's read replicas and read pools are maintained first, each in a
 // MAINTENANCE operation of its own, in the primary's window: "Cloud SQL
 // always maintains read replicas before the primary instance", "If the
@@ -425,7 +463,9 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 }
 
 // maintain restarts name's servers, every node of a read pool's, in a
-// MAINTENANCE operation, the instance MAINTENANCE meanwhile.
+// MAINTENANCE operation, the instance MAINTENANCE meanwhile. An instance
+// behind its newest maintenance version is moved to it (#2432): its
+// servers start on that release's image.
 func (s *Server) maintain(name string, now time.Time) {
 	s.emu.Lock()
 	c := s.writes.byName[name]
@@ -435,6 +475,13 @@ func (s *Server) maintain(name string, now time.Time) {
 	}
 	c.state = "MAINTENANCE"
 	spec := c.spec
+	update := false
+	if t := eventTarget(spec); t != "" && t != spec.maintenanceVersion() {
+		spec.MaintenanceVersion = t
+		c.spec = spec
+		update = true
+		_ = s.saveLocked()
+	}
 	s.emu.Unlock()
 	op := s.pending("http://"+s.Addr()+"/v1/", spec.Project, name, "MAINTENANCE")
 	// The server certificate, with AUTOMATIC_ROTATION_DURING_MAINTENANCE
@@ -448,7 +495,11 @@ func (s *Server) maintain(name string, now time.Time) {
 		}
 		ctx, cancel := context.WithTimeout(s.lifetime(), timeout)
 		defer cancel()
-		err = s.restartServers(ctx, spec)
+		if update {
+			err = s.startServers(ctx, spec)
+		} else {
+			err = s.restartServers(ctx, spec)
+		}
 	}
 	s.emu.Lock()
 	if s.writes.byName[name] == c && c.state == "MAINTENANCE" {

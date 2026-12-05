@@ -337,6 +337,16 @@ func (s *Server) restartServers(ctx context.Context, spec Spec) error {
 	return nil
 }
 
+// startServers starts spec's servers, every node of a read pool, on
+// spec's image: a maintenance event's update to a newer release (#2432),
+// as self-service maintenance's bringUp does.
+func (s *Server) startServers(ctx context.Context, spec Spec) error {
+	if spec.ReadPool() {
+		return s.startPoolNodes(ctx, spec, 1, spec.NodeCount)
+	}
+	return s.writes.prov.Start(ctx, spec)
+}
+
 // keptServers are the servers of spec's instance Prune keeps.
 func keptServers(spec Spec) []string {
 	if spec.ReadPool() {

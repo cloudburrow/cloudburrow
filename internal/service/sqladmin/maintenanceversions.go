@@ -211,3 +211,71 @@ func (s *Server) selfServiceMaintenance(base, project, name string, c *created, 
 	})
 	return op, nil
 }
+
+// engineMaintenanceVersion is e's maintenance version: a created
+// instance's own, else the newest of its version, which the servers `up`
+// runs are (their images are each version's newest release).
+func (s *Server) engineMaintenanceVersion(e Engine) string {
+	if s.writes != nil {
+		s.emu.RLock()
+		c := s.writes.byName[e.Instance()]
+		var spec Spec
+		if c != nil {
+			spec = c.spec
+		}
+		s.emu.RUnlock()
+		if c != nil {
+			return spec.maintenanceVersion()
+		}
+	}
+	return components.CloudSQLLatestMaintenance(e.DatabaseVersion())
+}
+
+// restoreMaintenanceRefusal is restoreBackup's refusal of a target whose
+// maintenance version is older than the backup's source's (#2432): the
+// sqladmin v1 reference's ignoreMaintenanceVersion, "If true, the restore
+// operation proceeds even if the target instance's maintenance version is
+// older than the source instance's maintenance version" (read
+// 2026-12-03). The source's is the one it ran when the backup was taken.
+// Only releases of one databaseVersion are compared.
+// UNVERIFIED (re-read 2026-12-03, the reference above and the restoring-backups pages, none
+// given): the status and wording, whether a backup of another
+// databaseVersion is compared by its release date, and whether the
+// source's version is read at the backup or at the restore.
+func (s *Server) restoreMaintenanceRefusal(run BackupRun, e Engine) error {
+	if run.MaintenanceVersion == "" || run.DatabaseVersion != e.DatabaseVersion() {
+		return nil
+	}
+	target := s.engineMaintenanceVersion(e)
+	ti, si := releaseIndex(run.DatabaseVersion, target), releaseIndex(run.DatabaseVersion, run.MaintenanceVersion)
+	if ti < 0 || si < 0 || ti >= si {
+		return nil
+	}
+	return Errorf(http.StatusBadRequest, "Invalid request: the target instance's maintenance version, %s, is older than the source "+
+		"instance's, %s. Update the target instance's maintenance version first, or set ignoreMaintenanceVersion to restore anyway.",
+		target, run.MaintenanceVersion)
+}
+
+// eventTarget is the release a maintenance event moves spec's instance
+// to (#2432): its version's newest, "The latest maintenance version is
+// applied in the next scheduled maintenance update" (postgres/maintenance,
+// read 2026-12-03). A MySQL instance keeps its minor version, as its
+// self-service maintenance does. "" for a version with no releases (SQL
+// Server's), whose event only restarts the instance.
+func eventTarget(spec Spec) string {
+	cur := spec.maintenanceVersion()
+	if cur == "" {
+		return ""
+	}
+	rs := components.CloudSQLMaintenanceReleases[spec.DatabaseVersion]
+	for i := len(rs) - 1; i >= 0; i-- {
+		mv := rs[i].MaintenanceVersion
+		if !spec.MySQL() || components.CloudSQLMaintenanceMinor(mv) == components.CloudSQLMaintenanceMinor(cur) {
+			if releaseIndex(spec.DatabaseVersion, mv) < releaseIndex(spec.DatabaseVersion, cur) {
+				return cur
+			}
+			return mv
+		}
+	}
+	return cur
+}

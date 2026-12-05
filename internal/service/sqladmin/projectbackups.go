@@ -378,7 +378,7 @@ func (s *Server) takeFinalBackup(project string, e Engine, fb finalBackup) error
 	b.mu.Lock()
 	run := &BackupRun{ID: b.newIDLocked(), Project: project, Instance: e.Instance(), DatabaseVersion: e.DatabaseVersion(),
 		Type: "FINAL", Description: fb.description, Status: "RUNNING", EnqueuedTime: now, StartTime: now, WindowStartTime: now,
-		ExpiryTime: fb.expiry, TTLDays: fb.ttlDays}
+		ExpiryTime: fb.expiry, TTLDays: fb.ttlDays, MaintenanceVersion: s.engineMaintenanceVersion(e)}
 	b.runs[run.ID] = run
 	_ = b.saveLocked()
 	b.mu.Unlock()

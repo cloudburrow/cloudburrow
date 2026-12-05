@@ -79,6 +79,11 @@ type BackupRun struct {
 	KMSKey        string `json:"kmsKey,omitempty"`
 	KMSKeyVersion string `json:"kmsKeyVersion,omitempty"`
 	WrappedKey    []byte `json:"wrappedKey,omitempty"`
+	// MaintenanceVersion is the source instance's maintenance version when
+	// the backup was taken (#2432): restoreBackup refuses a target on an
+	// older one unless ignoreMaintenanceVersion is set. It is CloudBurrow's
+	// record, not a field of the BackupRun or Backup resources.
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
 }
 
 type backupStore struct {
@@ -382,7 +387,7 @@ func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, descriptio
 	b.mu.Lock()
 	run := &BackupRun{ID: b.newIDLocked(), Project: project, Instance: e.Instance(), DatabaseVersion: e.DatabaseVersion(),
 		Type: typ, Description: description, Status: "RUNNING", EnqueuedTime: now, StartTime: now, WindowStartTime: now,
-		BackupDR: backupDR, Location: loc}
+		BackupDR: backupDR, Location: loc, MaintenanceVersion: s.engineMaintenanceVersion(e)}
 	if version != "" {
 		run.KMSKey, run.KMSKeyVersion, run.WrappedKey = spec.KMSKey, version, wrapped
 	}
@@ -537,6 +542,7 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 		Backup              string          `json:"backup"`
 		BackupdrBackup      string          `json:"backupdrBackup"`
 		RestoreInstanceSets json.RawMessage `json:"restoreInstanceSettings"`
+		IgnoreMaintenance   bool            `json:"ignoreMaintenanceVersion"`
 	}
 	if err := decode(r, &body); err != nil {
 		return nil, err
@@ -595,6 +601,11 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 	}
 	if err := sqlServerRestoreRefusal(cp.DatabaseVersion, e.DatabaseVersion()); err != nil {
 		return nil, err
+	}
+	if !body.IgnoreMaintenance {
+		if err := s.restoreMaintenanceRefusal(cp, e); err != nil {
+			return nil, err
+		}
 	}
 	if IsSQLServer(e.DatabaseVersion()) {
 		if _, _, _, _, err := s.msOf(e.Instance()); err != nil {
