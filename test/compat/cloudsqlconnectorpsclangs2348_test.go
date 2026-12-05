@@ -66,11 +66,7 @@ func sqlPSCConnectorsRootFS(ctx context.Context, t *testing.T) string {
 	}
 	image := fmt.Sprintf("cloudburrow-compat-sqlpscconnectors:%x", sum.Sum(nil))[:len("cloudburrow-compat-sqlpscconnectors:")+12]
 	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		start := time.Now()
-		if b, err := exec.CommandContext(ctx, "docker", "build", "-t", image, src).CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", image, err, b)
-		}
-		t.Logf("built %s in %s", image, time.Since(start).Round(time.Second))
+		buildTestImage(ctx, t, image, src)
 	}
 	id, _ := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Output()
 	t.Logf("the connectors' image: %s %s", image, strings.TrimSpace(string(id)))

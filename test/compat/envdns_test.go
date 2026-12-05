@@ -341,9 +341,7 @@ func envDNSImage(ctx context.Context, t *testing.T) string {
 	}
 	image := fmt.Sprintf("cloudburrow-compat-envdns:%x", sum.Sum(nil))[:len("cloudburrow-compat-envdns:")+12]
 	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		if b, err := exec.CommandContext(ctx, "docker", "build", "-t", image, src).CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", image, err, b)
-		}
+		buildTestImage(ctx, t, image, src)
 	}
 	return image
 }

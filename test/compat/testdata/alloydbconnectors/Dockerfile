@@ -7,8 +7,9 @@ FROM node:24.11.1-bookworm-slim@sha256:48abc13a19400ca3985071e287bd405a1d9930677
 # The Debian archive at one fixed time through snapshot.debian.org (#2258), so
 # a rebuild installs the same package versions and no build depends on a live
 # mirror's health; the snapshot's Release files are past their Valid-Until,
-# their signatures still checked against the base's keyring. Retried.
-RUN printf '%s\n' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
+# their signatures still checked against the base's keyring. Retried, and a
+# stalled connection given up after 30 s (apt's default is 120 s).
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
  && printf '%s\n' \
       'Types: deb' 'URIs: http://snapshot.debian.org/archive/debian/20261120T000000Z' \
       'Suites: bookworm bookworm-updates' 'Components: main' \
@@ -24,7 +25,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
     google-cloud-alloydb-connector[pg8000]==1.15.0
 COPY pom.xml /java/pom.xml
-RUN cd /java && mvn -q -B dependency:copy-dependencies -DoutputDirectory=/java/lib && rm -rf /root/.m2
+# Maven 3.8 waits 30 minutes on a stalled download by default: a minute
+# here, and the whole resolution retried (what it fetched is kept).
+RUN cd /java && for i in 1 2 3; do \
+      mvn -q -B -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000 dependency:copy-dependencies -DoutputDirectory=/java/lib && break; \
+      [ "$i" = 3 ] && exit 1; sleep 5; \
+    done && rm -rf /root/.m2
 # The Auth Proxy, checked against the SHA-256 its release page lists
 # (github.com/GoogleCloudPlatform/alloydb-auth-proxy/releases/tag/v1.18.0).
 ARG TARGETARCH
@@ -33,7 +39,7 @@ RUN case "$TARGETARCH" in \
       arm64) sum=eaec142da7592086c09e4c4e775bef137af878386d03c283fc9bb536c1f01ff6 ;; \
       *) echo "no pinned Auth Proxy for $TARGETARCH" >&2; exit 1 ;; \
     esac \
- && curl -fsSL -o /usr/local/bin/alloydb-auth-proxy \
+ && curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSL -o /usr/local/bin/alloydb-auth-proxy \
       "https://storage.googleapis.com/alloydb-auth-proxy/v1.18.0/alloydb-auth-proxy.linux.$TARGETARCH" \
  && echo "$sum  /usr/local/bin/alloydb-auth-proxy" | sha256sum -c - \
  && chmod 755 /usr/local/bin/alloydb-auth-proxy

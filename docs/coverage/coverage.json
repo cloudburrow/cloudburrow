@@ -17503,8 +17503,8 @@
           "test/compat/cloudsqlconnector_test.go:63 TestCloudSQLConnectorDialsBothServers",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:172 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:182 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
@@ -17551,8 +17551,8 @@
           "test/compat/cloudsqlconnector_test.go:63 TestCloudSQLConnectorDialsBothServers",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:172 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:182 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
@@ -17764,9 +17764,9 @@
           "test/compat/cloudsqladminverbs_test.go:137 TestCloudSQLDataAPIAndFinalBackup",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:172 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:182 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:488 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:484 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -17923,9 +17923,9 @@
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:172 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:182 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:488 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:484 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -18048,9 +18048,9 @@
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:172 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:182 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:488 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:484 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -19324,7 +19324,7 @@
         "method": "compute.diskTypes.aggregatedList",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -20634,7 +20634,7 @@
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance"
         ]
@@ -20650,8 +20650,8 @@
         "tests": [
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:172 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:182 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
@@ -20754,8 +20754,8 @@
           "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:172 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:182 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
@@ -21822,7 +21822,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -21830,21 +21830,21 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.addResourcePolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.bulkInsert",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -21852,7 +21852,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -21860,7 +21860,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -21871,14 +21871,14 @@
           "test/compat/backupdrupserthyperdisk2413_test.go:115 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.getIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/terraform_compute1578r9_test.go:464 TestTerraformComputeResourceIAM"
         ]
       },
@@ -21890,7 +21890,7 @@
           "test/compat/backupdrupserthyperdisk2413_test.go:115 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
           "test/compat/computediskcmek_test.go:77 TestComputeDiskCMEKThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -21898,14 +21898,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.removeResourcePolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -21913,14 +21913,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.setIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/terraform_compute1578r9_test.go:464 TestTerraformComputeResourceIAM"
         ]
       },
@@ -21929,35 +21929,35 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.startAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.stopAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.stopGroupAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.testIamPermissions",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22491,7 +22491,7 @@
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22797,7 +22797,7 @@
         "method": "compute.resourcePolicies.aggregatedList",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22805,7 +22805,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -22814,7 +22814,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -22830,7 +22830,7 @@
           "test/compat/computediskcmek_test.go:161 TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient",
           "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
           "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -22838,7 +22838,7 @@
         "method": "compute.resourcePolicies.list",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {

@@ -17,8 +17,9 @@
 # no room for them (docs/ci.md, "The Actions cache budget").
 #
 # A name with a * or ? is a glob over the run's artifacts (vm-image-*), each
-# match extracted into <dir> (download-artifact's merge-multiple); a plain
-# name must exist. Each artifact's zip is checked against the digest the
+# match extracted into <dir> (download-artifact's merge-multiple), from a
+# listing checked whole (list, below); a plain name is asked of the API by
+# name, and must exist. The script fails unless every match was fetched. Each artifact's zip is checked against the digest the
 # API gives (download-artifact's digest-mismatch: error), extracted, and
 # deleted, and its size, time and rate are printed.
 #
@@ -57,16 +58,59 @@ shift
 streams=${FETCH_STREAMS:-16}
 api=${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY
 
-# list: every artifact of the run, "<id>\t<name>\t<size>\t<digest>".
+# get <url>: the API's JSON answer, or a failure (never an empty answer
+# taken for an empty list).
+get() {
+  curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
+    -H "Accept: application/vnd.github+json" "$1"
+}
+
+# rows: an answer's unexpired artifacts, "<id>\t<name>\t<size>\t<digest>".
+rows() {
+  jq -r '.artifacts[] | select(.expired | not) | [.id, .name, .size_in_bytes, (.digest // "")] | @tsv'
+}
+
+# named <name>: the run's artifact of exactly that name, filtered by the
+# API, so no paging can skip it.
+named() {
+  local out
+  out=$(get "$api/actions/runs/$GITHUB_RUN_ID/artifacts?name=$1&per_page=100") || return 1
+  rows <<<"$out" | sort -t$'\t' -k1,1nr | head -n 1
+}
+
+# list: every artifact of the run, "<id>\t<name>\t<size>\t<digest>", from
+# a pass over the pages that saw the list hold still. The pages are offsets
+# into a list newest first, and a run's other jobs add artifacts to it (and
+# overwrite: true deletes them) while a pass pages through it: an artifact
+# removed ahead of a page boundary moves the first row of the next page onto
+# the page already read, and the pass never sees it. That dropped
+# alloydb-images-16, row 103 of the 145, from main's run 47571039571, though
+# it had been uploaded 24 minutes before. A pass counts: when every page gave
+# the same total_count and the pass saw that many distinct artifacts, no row
+# moved; otherwise it pages through again, and after 8 passes it fails.
 list() {
-  local page=1 out
-  while :; do
-    out=$(curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
-      -H "Accept: application/vnd.github+json" "$api/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100&page=$page")
-    jq -r '.artifacts[] | select(.expired | not) | [.id, .name, .size_in_bytes, (.digest // "")] | @tsv' <<<"$out"
-    [ "$(jq '.artifacts | length' <<<"$out")" -eq 100 ] || break
-    page=$((page + 1))
+  local pass page out total totals n got all
+  for pass in 1 2 3 4 5 6 7 8; do
+    all="" totals="" page=1
+    while :; do
+      out=$(get "$api/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100&page=$page") || return 1
+      total=$(jq -e '.total_count' <<<"$out") || { echo "fetch-artifact.sh: page $page of the run's artifacts has no total_count" >&2; return 1; }
+      n=$(jq '.artifacts | length' <<<"$out")
+      case " $totals " in *" $total "*) ;; *) totals="$totals $total" ;; esac
+      all+=$(jq -r '.artifacts[] | [.id, .name, .size_in_bytes, (.digest // ""), .expired] | @tsv' <<<"$out")$'\n'
+      [ "$n" -gt 0 ] && [ $((page * 100)) -lt "$total" ] || break
+      page=$((page + 1))
+    done
+    got=$(cut -f1 <<<"$all" | grep -c . || true)
+    if [ "$totals" = " $total" ] && [ "$got" -eq "$total" ] && [ "$(cut -f1 <<<"$all" | grep . | sort -u | grep -c .)" -eq "$got" ]; then
+      awk -F'\t' '$5 == "false" { print $1 "\t" $2 "\t" $3 "\t" $4 }' <<<"$all"
+      return 0
+    fi
+    echo "fetch-artifact.sh: the run's artifacts changed while pass $pass paged through them ($got rows, total_count$totals); paging again" >&2
+    sleep "$pass"
   done
+  echo "fetch-artifact.sh: the run's artifacts never held still for a whole pass in 8 tries" >&2
+  return 1
 }
 
 # previous <name>: the newest unexpired artifact of exactly that name from
@@ -75,8 +119,7 @@ list() {
 # its head repository is another.
 previous() {
   local out
-  out=$(curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
-    -H "Accept: application/vnd.github+json" "$api/actions/artifacts?name=$1&per_page=100")
+  out=$(get "$api/actions/artifacts?name=$1&per_page=100") || return 1
   jq -r --arg name "$1" --argjson run "$GITHUB_RUN_ID" '[.artifacts[]
     | select((.expired | not) and .name == $name and .workflow_run.head_branch == "main"
         and .workflow_run.head_repository_id == .workflow_run.repository_id and .workflow_run.id != $run)]
@@ -90,7 +133,7 @@ range() {
   local url=$1 first=$2 last=$3 file=$4 want=$(($3 - $2 + 1)) i
   for i in 1 2 3 4 5 6; do
     if curl -fsS --connect-timeout 20 --speed-limit 1024 --speed-time 60 -r "$first-$last" -o "$file" "$url" &&
-      [ "$(stat -c %s "$file")" -eq "$want" ]; then
+      [ "$(wc -c <"$file" | tr -d ' ')" -eq "$want" ]; then
       return 0
     fi
     echo "fetch-artifact.sh: range $first-$last: try $i of 6 failed" >&2
@@ -113,7 +156,7 @@ fetch() {
   url=$(curl -fsS --retry 5 --retry-all-errors -o /dev/null -w '%{redirect_url}' \
     -H "Authorization: Bearer $GH_TOKEN" "$api/actions/artifacts/$id/zip")
   [ -n "$url" ] || { echo "fetch-artifact.sh: no download URL for $name" >&2; return 1; }
-  work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/fetch-artifact.XXXXXX")
+  work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/fetch-artifact.XXXXXX") || return 1
   part=$(( (size + streams - 1) / streams ))
   [ "$part" -ge $((8 << 20)) ] || part=$((8 << 20))
   n=0
@@ -127,13 +170,16 @@ fetch() {
   for p in "${pids[@]}"; do wait "$p" || ok=0; done
   [ "$ok" = 1 ] || { echo "fetch-artifact.sh: $name: a range failed six times" >&2; clean "$work"; return 1; }
   # The parts, in order, into the zip, each deleted as it is copied.
-  for p in "$work"/0*; do cat "$p" >>"$work/a.zip"; rm -- "$p"; done
+  for p in "$work"/0*; do
+    cat "$p" >>"$work/a.zip" || { echo "fetch-artifact.sh: $name: could not join its ranges" >&2; clean "$work"; return 1; }
+    rm -- "$p"
+  done
   if [ -n "$digest" ]; then
     got=sha256:$(sha256sum "$work/a.zip" | cut -d' ' -f1)
     [ "$got" = "$digest" ] || { echo "fetch-artifact.sh: $name: digest $got, the API's $digest" >&2; clean "$work"; return 1; }
   fi
-  mkdir -p "$dest"
-  unzip -q -o "$work/a.zip" -d "$dest"
+  mkdir -p "$dest" || { clean "$work"; return 1; }
+  unzip -q -o "$work/a.zip" -d "$dest" || { echo "fetch-artifact.sh: $name: unzip failed" >&2; clean "$work"; return 1; }
   clean "$work"
   local secs=$(( $(date +%s) - start ))
   [ "$secs" -gt 0 ] || secs=1
@@ -144,31 +190,59 @@ fetch() {
 if [ "$from_main" = 1 ]; then
   for want in "$@"; do
     case $want in *[!A-Za-z0-9._-]*) echo "fetch-artifact.sh: --from-main takes plain names, not $want" >&2; exit 2 ;; esac
-    found=$(previous "$want")
+    found=$(previous "$want") || exit 1
     if [ "$lookup" = 1 ]; then
       if [ -n "$found" ]; then echo found=true; else echo found=false; fi
       exit 0
     fi
     [ -n "$found" ] || { echo "fetch-artifact.sh: no earlier run on main kept an artifact $want" >&2; exit 3; }
     IFS=$'\t' read -r id name size digest <<<"$found"
-    fetch "$id" "$name" "$size" "$digest"
+    fetch "$id" "$name" "$size" "$digest" </dev/null
   done
   exit 0
 fi
 
-all=$(list)
+# The whole list only for a glob; a plain name asks the API for just that
+# artifact. Every match is fetched or the script fails: a glob that matched
+# five artifacts and extracted four is a failure, not a success.
+all=""
 for want in "$@"; do
-  matched=0
-  while IFS=$'\t' read -r id name size digest; do
-    [ -n "$id" ] || continue
-    # shellcheck disable=SC2053 # want is a glob on purpose
-    if [[ $name == $want ]]; then
-      matched=1
-      fetch "$id" "$name" "$size" "$digest"
-    fi
-  done <<<"$all"
-  if [ "$matched" = 0 ]; then
+  case $want in *[*?]*)
+    all=$(list) || exit 1
+    break
+    ;;
+  esac
+done
+for want in "$@"; do
+  case $want in
+  *[*?]*)
+    matches=""
+    while IFS=$'\t' read -r id name size digest; do
+      # shellcheck disable=SC2053 # want is a glob on purpose
+      if [ -n "$id" ] && [[ $name == $want ]]; then
+        matches+="$id"$'\t'"$name"$'\t'"$size"$'\t'"$digest"$'\n'
+      fi
+    done <<<"$all"
+    ;;
+  *)
+    matches=$(named "$want") || exit 1
+    ;;
+  esac
+  wanted=$(grep -c . <<<"$matches" || true)
+  if [ "$wanted" -eq 0 ]; then
     echo "fetch-artifact.sh: run $GITHUB_RUN_ID has no artifact $want" >&2
     exit 1
   fi
+  fetched=0
+  while IFS=$'\t' read -r id name size digest; do
+    [ -n "$id" ] || continue
+    # Its stdin is not the list: nothing it runs may read the rows away.
+    fetch "$id" "$name" "$size" "$digest" </dev/null || exit 1
+    fetched=$((fetched + 1))
+  done <<<"$matches"
+  if [ "$fetched" -ne "$wanted" ]; then
+    echo "fetch-artifact.sh: $want matched $wanted artifacts and $fetched were fetched" >&2
+    exit 1
+  fi
+  case $want in *[*?]*) echo "fetch-artifact.sh: $want: all $fetched matches: $(cut -f2 <<<"$matches" | grep . | sort | tr '\n' ' ')" ;; esac
 done

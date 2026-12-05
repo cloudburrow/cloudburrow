@@ -4,6 +4,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -149,7 +150,8 @@ func TestStorageBatchOperationsThroughThePage(t *testing.T) {
 
 // TestStorageInventoryReportsThroughThePage (#1957), in the storage shard.
 // Create report configuration on Cloud Storage > Inventory reports, from a
-// bucket to a second one in its location, from today to tomorrow, makes a
+// bucket to a second one in its location, from today to tomorrow on the
+// instance's clock (the form's default start date), makes a
 // configuration the official Storage Insights client reads; its first
 // report is written into the destination's inv/ folder with its manifest,
 // and the configuration's Report history lists it. Advance clock
@@ -179,10 +181,24 @@ func TestStorageInventoryReportsThroughThePage(t *testing.T) {
 		_ = gcs.Bucket(src).Object("two").Delete(context.Background())
 	})
 	parent := "projects/" + project + "/locations/us-central1"
-	now := time.Now().UTC()
+	// Today is the instance clock's, not the host's: the shard's other
+	// tests move that clock forward and never back
+	// (TestStorageTransferScheduleFollowsTheInstanceClock by 2 h), and the
+	// reports follow it. Main's run 47571039571 ran this at 22:05 UTC after
+	// that move: the host's today was the clock's yesterday, so the first
+	// report was the host's tomorrow, and with the clock a day on the
+	// configuration had ended. A clock a minute from midnight is moved past
+	// it first, so the day cannot turn between here and the form.
+	now := insightsClock(t, 0)
+	if midnight := now.Truncate(24 * time.Hour).Add(24 * time.Hour); midnight.Sub(now) < time.Minute {
+		now = insightsClock(t, midnight.Sub(now)+time.Second)
+	}
 
 	p := open(t)
 	p.navigate("/storage/inventory-reports/create?project=" + project)
+	// The form's Start date defaults to that day too, as its help says.
+	p.waitFor(fmt.Sprintf(`(() => { const f = document.querySelector("#f-startDate"); return !!f && f.value === %q; })()`,
+		now.Format("2006-01-02")))
 	p.submitForm(map[string]string{"displayName": "browser-" + suffix, "sourceBucket": "gs://" + src + "/",
 		"destinationBucket": "gs://" + dst + "/", "destinationPath": "inv", "startDate": now.Format("2006-01-02"),
 		"endDate": now.AddDate(0, 0, 1).Format("2006-01-02")}, "displayName")
@@ -237,6 +253,25 @@ func TestStorageInventoryReportsThroughThePage(t *testing.T) {
 		_, err := c.GetReportConfig(ctx, &storageinsightspb.GetReportConfigRequest{Name: cfg.GetName()})
 		return err != nil
 	})
+}
+
+// insightsClock moves the storage companions' shared clock (a CloudBurrow
+// extension, POST /cloudburrow/v1/clock:advance) forward by d, and returns
+// its time after the move; d == 0 only reads it.
+func insightsClock(t *testing.T, d time.Duration) time.Time {
+	t.Helper()
+	base := "http://" + endpoint(t, envStorageInsights) + "/cloudburrow/v1/clock"
+	code, body := do(t, http.MethodGet, base, "", "")
+	if d > 0 {
+		code, body = do(t, http.MethodPost, base+":advance", fmt.Sprintf(`{"duration":"%ds"}`, int64(d/time.Second)), "")
+	}
+	var clock struct {
+		Now time.Time `json:"now"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &clock) != nil || clock.Now.IsZero() {
+		t.Fatalf("the instance clock: %d %s", code, body)
+	}
+	return clock.Now.UTC()
 }
 
 // TestStorageTransferThroughThePage (#1957), in the storage shard. Create

@@ -41,9 +41,17 @@ func newVMShell(t *testing.T, computeAddr, project string) vmShell {
 		var err error
 		deadline := time.Now().Add(3 * time.Minute)
 		for {
+			// No address yet is the guest restarting (the force-attach
+			// fences zone a's VM by remounting its disks, after the
+			// attach's own operation is done), waited for like a refused
+			// dial. Main run 47565211487 failed here at once.
 			var c *ssh.Client
-			c, err = ssh.Dial("tcp", vmSSHAddress(t, computeAddr, project, zone, vm), &ssh.ClientConfig{User: "tester",
-				Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 10 * time.Second})
+			var addr string
+			addr, err = lookupVMSSHAddress(computeAddr, project, zone, vm)
+			if err == nil {
+				c, err = ssh.Dial("tcp", addr, &ssh.ClientConfig{User: "tester",
+					Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 10 * time.Second})
+			}
 			if err == nil {
 				s, err2 := c.NewSession()
 				if err2 == nil {
