@@ -84,10 +84,12 @@ func TestConsoleHAVPNOverInterconnect2450(t *testing.T) {
 	}
 	atts := computeAttachmentsProvider{screen}
 	form := atts.CreateFormFor(ctx, project)
-	if got := vpcFieldNames(form); !strings.HasSuffix(got, "mtu,encryption,ipsecInternalAddresses") {
+	// Encrypt interconnect first, as Google's section is; its encrypted
+	// choice is the wizard (#2465), its last field the attachments' MTU.
+	if got := vpcFieldNames(form); !strings.HasPrefix(got, "encryption,type,name,") || !strings.HasSuffix(got, "attachment2RangeName,attachment2RangeCidr,mtu") {
 		t.Fatalf("Add VLAN attachments fields = %s", got)
 	}
-	if f := form[len(form)-1]; strings.Join(f.Options, ",") != ","+region+"/range-0,"+region+"/range-1" {
+	if f := vpcField(form, "attachment1Range"); strings.Join(f.Options, ",") != region+"/range-0,"+region+"/range-1,"+haVPNWizardNew {
 		t.Fatalf("the IPsec ranges offered = %v", f.Options)
 	}
 	att := func(name, router, vlan, rng string) error {
@@ -110,12 +112,14 @@ func TestConsoleHAVPNOverInterconnect2450(t *testing.T) {
 	if detailProp(d, "Encryption") != "IPsec" || detailProp(d, "IPsec internal IP address ranges") != "range-0" || detailProp(d, "MTU") != "1440" {
 		t.Fatalf("a0's page = %+v", d)
 	}
+	// Configure HA VPN (#2465) while no gateway uses it, then Configure
+	// BGP session, then Delete.
 	acts := atts.DetailActions(ctx, project, []string{region, "a0"})
-	if len(acts) != 2 || acts[0].ID != "configureBgp" {
+	if len(acts) != 3 || acts[0].ID != "configureHaVpn" || acts[1].ID != "configureBgp" || acts[2].ID != "delete" {
 		t.Fatalf("a0's actions = %+v", acts)
 	}
 	if err := atts.ActAt(ctx, project, []string{region, "a0"}, "configureBgp", map[string]string{"peerName": "p0", "peerAsn": "65020",
-		"peerIpAddress": acts[0].Fields[2].Default, "priority": "100"}); err != nil {
+		"peerIpAddress": acts[1].Fields[2].Default, "priority": "100"}); err != nil {
 		t.Fatal(err)
 	}
 	r, err := screen.call("GET", project, "regions/"+region+"/routers/enc", nil, nil)

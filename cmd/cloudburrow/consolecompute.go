@@ -1740,8 +1740,9 @@ func (p computeAddressesProvider) ListActions(ctx context.Context, project strin
 		// The option's label is UNVERIFIED (re-read 2026-12-03: how-to/partner/creating-vlan-attachments, ha-vpn-interconnect-internal-ips and ha-vpn-interconnect-deploy-process, read 2026-12-03; deploy-ha-vpn-interconnect still redirects in a loop). Google's
 		// console instead adds the range inside Create VLAN attachments
 		// ("VPN Gateway IP addresses" > "Internal regional IP addresses" >
-		// "Add new IP address range": Name and IP range); gcloud's addresses
-		// create --purpose=IPSEC_INTERCONNECT is the way kept here.
+		// "Add new IP address range": Name and IP range), as the encrypted
+		// Add VLAN attachments wizard here does too (#2465); this purpose,
+		// gcloud's addresses create --purpose=IPSEC_INTERCONNECT, is kept.
 		{ID: "reserve-internal", Label: "Reserve internal static IP address", Submit: "Reserve", Fields: []console.Field{name, desc,
 			{Name: "ipVersion", Label: "IP version", Type: "radio", Default: "IPv4", Options: []string{"IPv4", "IPv6"}, VisibleWhen: subnetPurpose,
 				Help: "IPv6 reserves a /96 of a dual-stack subnet with internal IPv6 access; give it to a VM as its interface's IPv6 address."},

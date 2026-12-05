@@ -1015,7 +1015,7 @@ func (computeAttachmentsProvider) CreateTitle() string  { return "Add VLAN attac
 func (computeAttachmentsProvider) CreateSubmit() string { return "Create" }
 
 func (computeAttachmentsProvider) CreateForm() (string, []console.Field) {
-	return "Add VLAN attachment", attachmentFields(nil, nil, nil)
+	return "Add VLAN attachment", attachmentFields(nil, nil, nil, nil, nil)
 }
 
 func (p computeAttachmentsProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
@@ -1025,7 +1025,7 @@ func (p computeAttachmentsProvider) CreateFormFor(ctx context.Context, project s
 			ics = append(ics, vpcStr(x, "name"))
 		}
 	}
-	return attachmentFields(p.regionalNames(project, "routers"), ics, p.ipsecRanges(project))
+	return attachmentFields(p.regionalNames(project, "routers"), ics, p.ipsecRanges(project), p.networkNames(ctx, project), p.encryptedRouters(project))
 }
 
 // ipsecRanges are the project's IPSEC_INTERCONNECT addresses, as
@@ -1054,11 +1054,14 @@ func (c computeScreen) ipsecRanges(project string) []string {
 // section "Encrypt interconnect", its choice "Set up HA VPN over
 // Interconnect", and the gateway's addressing "VPN Gateway IP addresses"
 // with "Internal regional IP addresses"; those labels are Google's here
-// (#2459). The "None" and external-address options' labels, and Google's
-// encrypted wizard's own steps ("Encrypted interconnect router", the two
-// attachments at once, "Add new IP address range" inline) are UNVERIFIED
-// (re-read 2026-12-03).
-func attachmentFields(routers, interconnects, ranges []string) []console.Field {
+// (#2459). Encrypt interconnect comes first, as Google's section does, and
+// its Set up HA VPN over Interconnect is Google's encrypted wizard
+// (#2465, consolehavpnwizard2465.go): VPC Network, Encrypted interconnect
+// router, VLAN attachment 1 and 2, and VPN Gateway IP addresses with Add
+// new IP address range, going on to Configure HA VPN. The "None" and
+// external-address options' labels are UNVERIFIED (re-read 2026-12-03).
+// ranges are the IPsec Interconnect ranges the wizard offers.
+func attachmentFields(routers, interconnects, ranges, networks, encRouters []string) []console.Field {
 	sel := func(f console.Field, opts []string) console.Field {
 		f.Type, f.Options = "select", opts
 		if opts == nil {
@@ -1066,32 +1069,33 @@ func attachmentFields(routers, interconnects, ranges []string) []console.Field {
 		}
 		return f
 	}
-	ded := map[string]string{"type": "DEDICATED"}
-	return []console.Field{
+	plain := map[string]string{"encryption": "NONE"}
+	ded := map[string]string{"type": "DEDICATED", "encryption": "NONE"}
+	out := []console.Field{
+		{Name: "encryption", Label: "Encrypt interconnect", Type: "radio", Default: "NONE", Options: []string{"NONE", "IPSEC"},
+			OptionLabels: map[string]string{"NONE": "None", "IPSEC": "Set up HA VPN over Interconnect"},
+			Help:         "Set up HA VPN over Interconnect adds two IPsec-encrypted VLAN attachments on an encrypted interconnect router, then goes on to Configure HA VPN. Encryption cannot be added to an attachment later."},
 		{Name: "type", Label: "Connection type", Type: "radio", Default: "PARTNER", Options: []string{"PARTNER", "DEDICATED"},
 			OptionLabels: map[string]string{"PARTNER": "Partner Interconnect", "DEDICATED": "Dedicated Interconnect"}},
-		{Name: "name", Label: "VLAN attachment name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp},
-		{Name: "description", Label: "Description", Type: "text"},
-		sel(console.Field{Name: "router", Label: "Cloud Router", Required: true, Help: "As REGION/NAME; for Partner Interconnect its Google ASN must be 16550."}, routers),
+		{Name: "name", Label: "VLAN attachment name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp, VisibleWhen: plain},
+		{Name: "description", Label: "Description", Type: "text", VisibleWhen: plain},
+		sel(console.Field{Name: "router", Label: "Cloud Router", Required: true, VisibleWhen: plain, Help: "As REGION/NAME; for Partner Interconnect its Google ASN must be 16550."}, routers),
 		{Name: "edgeAvailabilityDomain", Label: "Redundancy", Type: "radio", Default: "AVAILABILITY_DOMAIN_1",
-			Options: []string{"AVAILABILITY_DOMAIN_1", "AVAILABILITY_DOMAIN_2", "AVAILABILITY_DOMAIN_ANY"}, VisibleWhen: map[string]string{"type": "PARTNER"},
+			Options: []string{"AVAILABILITY_DOMAIN_1", "AVAILABILITY_DOMAIN_2", "AVAILABILITY_DOMAIN_ANY"}, VisibleWhen: map[string]string{"type": "PARTNER", "encryption": "NONE"},
 			OptionLabels: map[string]string{"AVAILABILITY_DOMAIN_1": "Edge availability domain 1", "AVAILABILITY_DOMAIN_2": "Edge availability domain 2",
 				"AVAILABILITY_DOMAIN_ANY": "Any"}},
 		sel(console.Field{Name: "interconnect", Label: "Interconnect connection", Required: true, VisibleWhen: ded}, interconnects),
 		{Name: "vlanTag8021q", Label: "VLAN ID", Type: "text", Pattern: `^[0-9]*$`, VisibleWhen: ded, Help: "2 to 4093; blank picks a free one."},
-		{Name: "mtu", Label: "Maximum transmission unit (MTU)", Type: "select", Default: "1440", Options: []string{"1440", "1460", "1500", "8896"},
-			Help: "An encrypted (IPsec) attachment's is 1440."},
-		{Name: "encryption", Label: "Encrypt interconnect", Type: "radio", Default: "NONE", Options: []string{"NONE", "IPSEC"},
-			OptionLabels: map[string]string{"NONE": "None", "IPSEC": "Set up HA VPN over Interconnect"},
-			Help:         "IPsec encryption: it needs an encrypted interconnect router (Cloud Router), and cannot be added to an attachment later."},
-		sel(console.Field{Name: "ipsecInternalAddresses", Label: "VPN Gateway IP addresses", VisibleWhen: map[string]string{"encryption": "IPSEC"},
-			OptionLabels: map[string]string{"": "Regional external IP addresses"},
-			Help: "Internal regional IP addresses: a reserved IPsec Interconnect range (IP addresses > Reserve internal static IP address, prefix length 26 to 29), as REGION/NAME, that the HA VPN gateway interface on this attachment takes its address from. " +
-				"Otherwise Google Cloud selects regional external IP addresses for the gateway's interfaces; both attachments of a gateway must use the same kind."}, append([]string{""}, ranges...)),
 	}
+	out = append(out, encryptedWizardFields(networks, encRouters, interconnects, ranges)...)
+	return append(out, console.Field{Name: "mtu", Label: "Maximum transmission unit (MTU)", Type: "select", Default: "1440", Options: []string{"1440", "1460", "1500", "8896"},
+		Help: "An encrypted (IPsec) attachment's is 1440."})
 }
 
 func (p computeAttachmentsProvider) Create(ctx context.Context, project string, values map[string]string) (string, error) {
+	if values["encryption"] == "IPSEC" && values["router"] == "" {
+		return p.createEncryptedPair(project, values)
+	}
 	name := strings.TrimSpace(values["name"])
 	region, router, err := splitRegional(values["router"], "Cloud Router")
 	if err != nil {
@@ -1181,10 +1185,18 @@ func (p computeAttachmentsProvider) DetailActions(ctx context.Context, project s
 	if vpcStr(a, "type") == "PARTNER" && a["adminEnabled"] != true {
 		return []console.Action{{ID: "activate", Label: "Activate", Confirm: "Activate VLAN attachment " + path[1] + "? Traffic can then pass once the BGP session is up."}, d}
 	}
-	if vpcStr(a, "type") == "DEDICATED" && vpcStr(a, "router") != "" {
-		return []console.Action{attachmentBGPAction(a), d}
+	var acts []console.Action
+	// An encrypted attachment no HA VPN gateway uses yet goes on to
+	// Configure HA VPN (#2465), as Google's wizard does.
+	if vpcStr(a, "encryption") == "IPSEC" && vpcStr(a, "router") != "" {
+		if s := p.haVPNSetup(project, a); !s.onGateway {
+			acts = append(acts, configureHaVpnAction(a, s))
+		}
 	}
-	return []console.Action{d}
+	if vpcStr(a, "type") == "DEDICATED" && vpcStr(a, "router") != "" {
+		acts = append(acts, attachmentBGPAction(a))
+	}
+	return append(acts, d)
 }
 
 // attachmentBGPAction is a Dedicated attachment's Configure BGP session
@@ -1256,6 +1268,8 @@ func (p computeAttachmentsProvider) ActAt(ctx context.Context, project string, p
 		return err
 	case "configureBgp":
 		return p.configureBGP(project, path, values)
+	case "configureHaVpn":
+		return p.configureHaVpn(project, path, values)
 	}
 	return fmt.Errorf("%s is not available here", action)
 }

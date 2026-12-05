@@ -18,7 +18,8 @@ import (
 // this Cloud Router for Cloud Interconnect with encryption); IP addresses'
 // Reserve internal static IP address reserves two IPsec Interconnect
 // ranges; the Interconnect page orders a Dedicated connection and adds two
-// IPsec VLAN attachments on the encrypted router, each with its range, and
+// IPsec VLAN attachments on the encrypted router, each with its range (the
+// encrypted wizard, one attachment a form, #2465), and
 // each attachment's page configures its BGP session; Create VPN gateway
 // puts an HA VPN gateway on the two attachments; a peer VPN gateway names
 // the on-premises site's VPN device addresses; Create VPN connection makes
@@ -90,11 +91,19 @@ func TestHAVPNOverInterconnectThroughTheBrowser2450(t *testing.T) {
 	p.waitFor(`location.pathname === "/hybrid/interconnects/list/connections" && ` + rowReady("hvi-ic"))
 	atts := []string{"hvi-att-0", "hvi-att-1"}
 	p.navigate("/hybrid/interconnects/list/attachments" + q)
+	// One attachment a form (#2465: the encrypted wizard's VLAN attachment
+	// 2 left blank), on the router and the ranges made on their own pages;
+	// each goes on to its Configure HA VPN, left for Create VPN gateway.
 	for i, n := range atts {
+		p.navigate("/hybrid/interconnects/list/attachments" + q)
 		p.clickText("#view button", "Add VLAN attachment")
-		p.submitForm(map[string]string{"type": "DEDICATED", "name": n, "router": region + "/hvi-enc", "interconnect": "hvi-ic",
-			"vlanTag8021q": fmt.Sprint(461 + i), "mtu": "1440", "encryption": "IPSEC", "ipsecInternalAddresses": fmt.Sprintf("%s/hvi-range-%d", region, i)}, "name")
-		p.waitFor(`location.pathname === "/hybrid/interconnects/list/attachments" && ` + rowReady(n))
+		p.waitFor(`document.querySelector('input[name="f-encryption-choice"][value="IPSEC"]') !== null`)
+		p.eval(`(() => { document.querySelector('input[name="f-encryption-choice"][value="IPSEC"]').click(); return true; })()`, nil)
+		p.submitForm(map[string]string{"type": "DEDICATED", "network": "default", "encryptedRouter": region + "/hvi-enc", "attachment1Name": n,
+			"attachment1Interconnect": "hvi-ic", "attachment1Vlan": fmt.Sprint(461 + i), "attachment2Name": "", "mtu": "1440", "encryption": "IPSEC",
+			"gatewayAddresses": "INTERNAL", "attachment1Range": fmt.Sprintf("%s/hvi-range-%d", region, i)}, "network")
+		p.waitForWithin(fmt.Sprintf(`location.pathname === %q && document.querySelector("#f-gatewayName") !== null`,
+			"/hybrid/interconnects/list/attachments/"+region+"/"+n), time.Minute)
 	}
 	type attachment struct{ customer, cloudRouter, vlan string }
 	var got []attachment

@@ -720,6 +720,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (256 s) and TestValkeySelfServiceApplyThroughThePage2458 (90 s) keep
 # memorystore at 13 parts, each planning at most 472 s (compat_part_items,
 # 2026-12-03).
+# #2465 (2026-12-03), by compat_part_items over compat-durations.tsv: its
+# two browser tests (120 s) leave vpcvms at 15 parts (476 s at most, 460 at
+# 16).
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:13 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
@@ -1031,7 +1034,8 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   BGPSessionRoutesThroughTheBrowser2412 BGPSessionRoutesMeetWCAG2412
   InterconnectSiteThroughTheBrowser2383
   NCCThroughTheBrowser2400 NCCMeetsWCAG2400
-  HAVPNOverInterconnectThroughTheBrowser2450 HAVPNOverInterconnectMeetWCAG2450"
+  HAVPNOverInterconnectThroughTheBrowser2450 HAVPNOverInterconnectMeetWCAG2450
+  HAVPNOverInterconnectWizardThroughTheBrowser2465 HAVPNOverInterconnectWizardMeetsWCAG2465"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need
