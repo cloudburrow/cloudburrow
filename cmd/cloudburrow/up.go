@@ -564,6 +564,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if filestoreSvc != nil && computeSvc != nil {
 		filestoreSvc.networks = computeSvc.filestoreNetworks
 		filestoreSvc.clients = computeSvc.filestoreClients
+		// Its PRIVATE_SERVICE_ACCESS instances' NFS servers ask the
+		// cluster's CoreDNS, as their producer network (#2514).
+		filestoreSvc.resolvers = computeSvc.coreDNSPods
+		computeSvc.filestore = filestoreSvc.API
 	}
 	filestoreSvc.register(coord)
 	// Dataflow (#2215), in process; its jobs run on Flink's Beam job

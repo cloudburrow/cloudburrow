@@ -15,10 +15,12 @@ import (
 //     be resolved" (vpc/docs/configure-private-services-access, "Share
 //     private DNS zones with service producers", read 2026-12-03). Here it
 //     is a peering zone of the suffix on the producer network whose target
-//     is the consumer network, so a producer's workload (a Cloud SQL,
-//     AlloyDB or Memorystore for Redis instance on the connection, #2507)
-//     resolves names under the suffix as the consumer network does, and
-//     nothing else of the consumer network.
+//     is the consumer network, so a producer's workload (an AlloyDB,
+//     Memorystore for Redis or Filestore instance on the connection,
+//     #2507, #2514) resolves names under the suffix as the consumer
+//     network does, and nothing else of the consumer network. Not Cloud
+//     SQL's: the supported services "support DNS peering, with the
+//     exception of Cloud SQL" (the same page, read 2026-12-03).
 //   - services.dnsZones.add: "Service producers can use this method to add
 //     private DNS zones in the shared producer host project and matching
 //     peering zones in the consumer project" (servicenetworking reference,

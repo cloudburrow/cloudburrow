@@ -42,14 +42,19 @@ func snDNSOp(t *testing.T, c *sn.APIService, what string, op *sn.Operation, err 
 // TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487 (#2487), through
 // the official servicenetworking/v1, dns/v1, sqladmin/v1 and compute
 // clients: a Cloud SQL instance with a private IP on a connected network
-// is a service producer's workload. Once a peered DNS domain names a
-// suffix, "the service producer forwards those queries to your VPC
-// network to be resolved" (vpc/docs/configure-private-services-access,
-// read 2026-12-03): a lookup inside the instance's pod (getent, through
-// kubectl with the instance's own kubeconfig) resolves a record of the
-// consumer network's private zone under the suffix, and not before the
-// peered DNS domain exists, nor after it is deleted. A private zone of
-// the consumer network outside the suffix is never resolved there.
+// does NOT resolve the network's peered DNS domains. Google: "These
+// supported services support DNS peering, with the exception of Cloud
+// SQL" (vpc/docs/configure-private-services-access, read 2026-12-03), and
+// the supported services list "Cloud SQL (doesn't support DNS peering)"
+// (vpc/docs/private-services-access, read 2026-12-03); AlloyDB,
+// Memorystore for Redis and Filestore do (#2507, #2514). So a lookup inside
+// the instance's pod (getent, through kubectl with the instance's own
+// kubeconfig) finds no record of the consumer network's private zone under
+// the suffix before the peered DNS domain exists, while it exists (the
+// domain listed by peeredDnsDomains.list, and the lookup polled for as
+// long as the producers that support it take to answer), nor after it is
+// deleted. The pod's resolver does answer the cluster's own names
+// throughout, so no answer is Cloud SQL's behaviour, not a broken lookup.
 func TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487(t *testing.T) {
 	h := New(t)
 	addr := sqlComputeEndpoint(h)
@@ -101,13 +106,15 @@ func TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487(t *testing.T) {
 	}
 	resolve := func(host string) string {
 		out, _ := kubectl("exec", pod, "--", "getent", "ahostsv4", strings.TrimSuffix(host, "."))
-		if f := strings.Fields(out); len(f) > 0 && strings.Count(f[0], ".") == 3 {
-			return f[0]
-		}
-		return ""
+		return firstIPv4(out)
+	}
+	// The control: the pod's resolver answers.
+	const control = "kubernetes.default.svc.cluster.local"
+	if !dnsEventually(60*time.Second, func() bool { return resolve(control) != "" }) {
+		t.Fatalf("%s from the Cloud SQL instance's pod: no answer; its resolver does not work", control)
 	}
 	if got := resolve("db." + peered); got != "" {
-		t.Fatalf("db.%s from the producer before the peered DNS domain: %q; want no answer", peered, got)
+		t.Fatalf("db.%s from the Cloud SQL instance's pod before the peered DNS domain: %q; want no answer", peered, got)
 	}
 
 	c := snClient(t, addr)
@@ -121,17 +128,37 @@ func TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487(t *testing.T) {
 			_, _ = c.Services.Projects.Global.Networks.PeeredDnsDomains.Delete(parent + "/peeredDnsDomains/ct-pdd-" + sfx).Do()
 		}
 	})
-	if !dnsEventually(90*time.Second, func() bool { return resolve("db."+peered) == "10.71.0.77" }) {
-		t.Fatalf("db.%s from the Cloud SQL instance's pod: %q; want 10.71.0.77 through the consumer network's private zone", peered, resolve("db."+peered))
+	list, err := c.Services.Projects.Global.Networks.PeeredDnsDomains.List(parent).Do()
+	if err != nil {
+		t.Fatalf("peeredDnsDomains.list: %v", err)
+	}
+	found := false
+	for _, d := range list.PeeredDnsDomains {
+		found = found || (d.Name == "ct-pdd-"+sfx && d.DnsSuffix == peered)
+	}
+	if !found {
+		t.Fatalf("peeredDnsDomains.list: %+v; want ct-pdd-%s for %s", list.PeeredDnsDomains, sfx, peered)
+	}
+	// As long as AlloyDB's and Memorystore's pods take to answer (#2507).
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := resolve("db." + peered); got != "" {
+			t.Fatalf("db.%s from the Cloud SQL instance's pod while the peered DNS domain exists: %q; want no answer "+
+				"(Cloud SQL doesn't support DNS peering)", peered, got)
+		}
+		time.Sleep(3 * time.Second)
 	}
 	if got := resolve("db." + other); got != "" {
-		t.Errorf("db.%s (the consumer's zone outside the peered suffix) from the producer: %q; want no answer", other, got)
+		t.Errorf("db.%s (the consumer's zone outside the peered suffix) from the Cloud SQL instance's pod: %q; want no answer", other, got)
+	}
+	if resolve(control) == "" {
+		t.Errorf("%s from the Cloud SQL instance's pod: no answer while the peered DNS domain exists", control)
 	}
 	op2, err = c.Services.Projects.Global.Networks.PeeredDnsDomains.Delete(parent + "/peeredDnsDomains/ct-pdd-" + sfx).Do()
 	snDNSOp(t, c, "peeredDnsDomains.delete", op2, err)
 	deleted = true
-	if !dnsEventually(60*time.Second, func() bool { return resolve("db."+peered) == "" }) {
-		t.Errorf("db.%s still resolves from the producer after the peered DNS domain was deleted", peered)
+	if got := resolve("db." + peered); got != "" {
+		t.Errorf("db.%s from the Cloud SQL instance's pod after the peered DNS domain was deleted: %q; want no answer", peered, got)
 	}
 }
 

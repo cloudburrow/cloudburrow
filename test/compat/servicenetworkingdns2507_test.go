@@ -21,7 +21,9 @@ import (
 )
 
 // Peered DNS domains from AlloyDB's and Memorystore for Redis's workloads
-// (#2507), as from Cloud SQL's (#2487): once a peered DNS domain names a
+// (#2507) and Filestore's (#2514), not Cloud SQL's (#2487, which "doesn't
+// support DNS peering", vpc/docs/private-services-access, read
+// 2026-12-03): once a peered DNS domain names a
 // suffix, "the service producer forwards those queries to your VPC network
 // to be resolved" (vpc/docs/configure-private-services-access, read
 // 2026-12-03). Memorystore for Valkey and Redis Cluster are not producers
@@ -35,24 +37,13 @@ import (
 // snPeeredLookupFromPod checks a producer workload's pod (label app=app
 // in the instance's namespace, through kubectl with the instance's own
 // kubeconfig) against a peered DNS domain of the consumer network
-// projects/project/global/networks/network: a private zone of the network
-// under the suffix answers there only while the peered DNS domain exists,
-// and a private zone of the network outside it never does. ip is the
-// record's address.
+// projects/project/global/networks/network (snPeeredLookup).
 func snPeeredLookupFromPod(t *testing.T, addr, project, network, app, prefix, ip string) {
 	t.Helper()
 	kubeconfig := strings.TrimSpace(os.Getenv(envKubeconfig))
 	if kubeconfig == "" {
 		t.Skipf("%s is required to look up from the workload's pod", envKubeconfig)
 	}
-	dnsSvc := dnsServiceAt(t, addr)
-	sfx := dnsSuffix()
-	nw := "projects/" + project + "/global/networks/" + network
-	peered := prefix + "corp" + sfx + ".example."
-	other := prefix + "other" + sfx + ".example."
-	dnsPrivateZone(t, dnsSvc, project, prefix+"-z-"+sfx, peered, ip, []string{nw}, nil)
-	dnsPrivateZone(t, dnsSvc, project, prefix+"-o-"+sfx, other, ip, []string{nw}, nil)
-
 	kubectl := func(args ...string) (string, error) {
 		out, err := exec.Command("kubectl", append([]string{"--kubeconfig", kubeconfig, "-n", "cloudburrow"}, args...)...).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
@@ -65,15 +56,37 @@ func snPeeredLookupFromPod(t *testing.T, addr, project, network, app, prefix, ip
 	}) {
 		t.Fatalf("no running pod with app=%s", app)
 	}
-	resolve := func(host string) string {
+	snPeeredLookup(t, addr, project, network, prefix, ip, pod, func(host string) string {
 		out, _ := kubectl("exec", pod, "--", "getent", "ahostsv4", strings.TrimSuffix(host, "."))
-		if f := strings.Fields(out); len(f) > 0 && strings.Count(f[0], ".") == 3 {
-			return f[0]
-		}
-		return ""
+		return firstIPv4(out)
+	})
+}
+
+// firstIPv4 is getent ahostsv4's first address, or "".
+func firstIPv4(out string) string {
+	if f := strings.Fields(out); len(f) > 0 && strings.Count(f[0], ".") == 3 {
+		return f[0]
 	}
+	return ""
+}
+
+// snPeeredLookup checks a producer workload (where, whose lookups resolve
+// makes) against a peered DNS domain of the consumer network
+// projects/project/global/networks/network: a private zone of the network
+// under the suffix answers there only while the peered DNS domain exists,
+// and a private zone of the network outside it never does. ip is the
+// record's address.
+func snPeeredLookup(t *testing.T, addr, project, network, prefix, ip, where string, resolve func(host string) string) {
+	t.Helper()
+	dnsSvc := dnsServiceAt(t, addr)
+	sfx := dnsSuffix()
+	nw := "projects/" + project + "/global/networks/" + network
+	peered := prefix + "corp" + sfx + ".example."
+	other := prefix + "other" + sfx + ".example."
+	dnsPrivateZone(t, dnsSvc, project, prefix+"-z-"+sfx, peered, ip, []string{nw}, nil)
+	dnsPrivateZone(t, dnsSvc, project, prefix+"-o-"+sfx, other, ip, []string{nw}, nil)
 	if got := resolve("db." + peered); got != "" {
-		t.Fatalf("db.%s from %s before the peered DNS domain: %q; want no answer", peered, pod, got)
+		t.Fatalf("db.%s from %s before the peered DNS domain: %q; want no answer", peered, where, got)
 	}
 	c := snClient(t, addr)
 	// Service Networking names the network by its project's number.
@@ -88,16 +101,16 @@ func snPeeredLookupFromPod(t *testing.T, addr, project, network, app, prefix, ip
 		}
 	})
 	if !dnsEventually(90*time.Second, func() bool { return resolve("db."+peered) == ip }) {
-		t.Fatalf("db.%s from %s: %q; want %s through the consumer network's private zone", peered, pod, resolve("db."+peered), ip)
+		t.Fatalf("db.%s from %s: %q; want %s through the consumer network's private zone", peered, where, resolve("db."+peered), ip)
 	}
 	if got := resolve("db." + other); got != "" {
-		t.Errorf("db.%s (the consumer's zone outside the peered suffix) from %s: %q; want no answer", other, pod, got)
+		t.Errorf("db.%s (the consumer's zone outside the peered suffix) from %s: %q; want no answer", other, where, got)
 	}
 	op, err = c.Services.Projects.Global.Networks.PeeredDnsDomains.Delete(parent + "/peeredDnsDomains/" + name).Do()
 	snDNSOp(t, c, "peeredDnsDomains.delete", op, err)
 	deleted = true
 	if !dnsEventually(60*time.Second, func() bool { return resolve("db."+peered) == "" }) {
-		t.Errorf("db.%s still resolves from %s after the peered DNS domain was deleted", peered, pod)
+		t.Errorf("db.%s still resolves from %s after the peered DNS domain was deleted", peered, where)
 	}
 }
 

@@ -208,3 +208,25 @@ func (s *Server) placeLocked(in *filestorepb.Instance, project string, rec *inst
 	set(block)
 	return nil
 }
+
+// PrivateServiceAccessServers are the NFS servers of the instances with
+// connect mode PRIVATE_SERVICE_ACCESS: each server's address on the Docker
+// network to the instance's VPC network (projects/P/global/networks/N).
+// They are the producer workloads of that network's private services
+// access connection, which resolve its peered DNS domains (#2514).
+func (s *Server) PrivateServiceAccessServers() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for name, r := range s.instances {
+		if r.IP == "" || len(r.I.GetNetworks()) == 0 {
+			continue
+		}
+		n := r.I.Networks[0]
+		if n.GetConnectMode() != filestorepb.NetworkConfig_PRIVATE_SERVICE_ACCESS {
+			continue
+		}
+		out[r.IP] = networkRel(projectOf(name), n.GetNetwork())
+	}
+	return out
+}

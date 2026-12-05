@@ -3086,8 +3086,8 @@ served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestGcloudBackupDR	60
 vpcvms	c	TestServiceNetworkingProducerDNSZoneFromVM2502	90
-sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	30
-run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	30
+sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
+run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 # #2500, #2501 (2026-12-03, a local instance with backupdr, compute, filestore, gke, cloudsql, cloudsql-mysql, kms, logging):
 # TestBackupDRProjectLien is new, 75 s (it waits out a 60-second enforced retention); in sql and served, as the other Backup
 # and DR Cloud SQL tests. TestBackupDRJobLogsStoredBytesAndOnDemandRetention now creates its own Cloud SQL instance in a
@@ -3101,3 +3101,4 @@ sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	75
+served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
