@@ -15,3 +15,5 @@ DROP VIEW IF EXISTS mysql.cloudsql_innodb_vector_indexes_memory;
 DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_create_index;
 DROP VIEW IF EXISTS mysql.cloudsql_innodb_vector_indexes;
 DROP VIEW IF EXISTS mysql.cloudsql_innodb_all_vector_indexes;
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_alter;
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_ddl_check;

@@ -38,5 +38,16 @@ fi
 # Cloudsql_vector_knn_fallback while the flag is on.
 if [ "${1:-}" = mysqld ] && [ "${CLOUDSQL_VECTOR:-}" = on ]; then
 	set -- "$@" --plugin-load-add=cloudsql_vector.so
+	# #2464: the instance's iterative-filtering flags are the global
+	# values of the plugin's session variables. "loose-": the data
+	# directory's initialisation runs mysqld without the plugin.
+	case "${CLOUDSQL_VECTOR_ITERATIVE_FILTERING:-}" in
+	on | ON | On) set -- "$@" --loose-cloudsql-vector-iterative-filtering=ON ;;
+	esac
+	n=${CLOUDSQL_VECTOR_ITERATIVE_FILTERING_MAX_NEIGHBORS:-}
+	case "$n" in
+	'' | *[!0-9]*) ;;
+	*) set -- "$@" --loose-cloudsql-vector-iterative-filtering-max-neighbors="$n" ;;
+	esac
 fi
 exec docker-entrypoint.sh "$@"

@@ -646,6 +646,49 @@ struct vec_plugin {
 #define VEC_MYSQL_VERSION_ID 0
 #endif
 static struct vec_daemon vec_daemon_info = {VEC_MYSQL_VERSION_ID << 8};
+/* #2464: the session variables cloudsql_vector_iterative_filtering
+ * ("SET SESSION cloudsql_vector_iterative_filtering=on"; "turned off for
+ * all sessions") and cloudsql_vector_iterative_filtering_max_neighbors
+ * ("SET cloudsql_vector_iterative_filtering_max_neighbors=600"; default
+ * 500, minimum 10, maximum 1000), as search-filter-vector-embeddings
+ * gives them (read 2026-12-05). The plugin is named cloudsql_vector, so
+ * mysqld names them cloudsql_vector_<name>; the instance's flags are
+ * their global values (--cloudsql-vector-iterative-filtering...). These
+ * are MYSQL_THDVAR_BOOL and MYSQL_THDVAR_LONG as the manual's "Server
+ * Plugin Status and System Variables" gives them: the header, the
+ * session offset (-1 until mysqld sets it), the default, for a long its
+ * bounds and block size, and the resolver mysqld fills in. A NULL check
+ * or update is mysqld's own for the type. Search is exact (every leaf),
+ * so a filtered search returns every match up to LIMIT whatever they
+ * are. */
+#define VEC_PLUGIN_VAR_BOOL 0x0001
+#define VEC_PLUGIN_VAR_LONG 0x0003
+#define VEC_PLUGIN_VAR_THDLOCAL 0x0100
+#define VEC_PLUGIN_VAR_HEADER \
+	int flags;            \
+	const char *name;     \
+	const char *comment;  \
+	void *check;          \
+	void *update
+
+static struct {
+	VEC_PLUGIN_VAR_HEADER;
+	int offset;
+	const _Bool def_val;
+	_Bool *(*resolve)(void *thd, int offset);
+} vec_sysvar_iterative = {VEC_PLUGIN_VAR_BOOL | VEC_PLUGIN_VAR_THDLOCAL, "iterative_filtering",
+			  "Fetch more neighbors from the vector index until the LIMIT is found", NULL, NULL, -1, 0, NULL};
+
+static struct {
+	VEC_PLUGIN_VAR_HEADER;
+	int offset;
+	long def_val, min_val, max_val, blk_sz;
+	long *(*resolve)(void *thd, int offset);
+} vec_sysvar_max_neighbors = {VEC_PLUGIN_VAR_LONG | VEC_PLUGIN_VAR_THDLOCAL, "iterative_filtering_max_neighbors",
+			      "The most neighbors iterative filtering requests", NULL, NULL, -1, 500, 10, 1000, 0, NULL};
+
+static void *vec_sysvars[] = {&vec_sysvar_iterative, &vec_sysvar_max_neighbors, NULL};
+
 static struct vec_show_var vec_status[] = {
     {"Cloudsql_vector_knn_fallback", (char *)&vec_knn_fallback, VEC_SHOW_LONGLONG, VEC_SHOW_SCOPE_GLOBAL},
     {0, 0, VEC_SHOW_UNDEF, VEC_SHOW_SCOPE_UNDEF},
@@ -657,6 +700,6 @@ int _mysql_plugin_interface_version_ = 0x010B;
 int _mysql_sizeof_struct_st_plugin_ = sizeof(struct vec_plugin);
 struct vec_plugin _mysql_plugin_declarations_[] = {
     {3, &vec_daemon_info, "cloudsql_vector", "CloudBurrow", "Cloud SQL for MySQL's vector search counters", 0, NULL, NULL, NULL,
-     0x0100, vec_status, NULL, NULL, 0},
+     0x0100, vec_status, vec_sysvars, NULL, 0},
     {0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, 0, NULL, NULL, NULL, 0},
 };
