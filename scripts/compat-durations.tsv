@@ -3035,3 +3035,6 @@ vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	2
 served	c	TestZonalCloudDNS2350	5
 sql	c	TestCloudSQLPhysicalBackups2418	60
 sql	c	TestGcloudSQLPhysicalBackups2418	40
+# #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
+sql	c	TestBackupDRRestoreHyperdiskPerf2424	215
+served	c	TestBackupDRRestoreHyperdiskPerf2424	215
