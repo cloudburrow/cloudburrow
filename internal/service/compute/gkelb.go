@@ -179,6 +179,13 @@ func (s *Server) gkeNodeIngressLocked(rel string, f l4Flow) (bool, *FirewallLogE
 	if !ok || !f.src.IsValid() || !f.dst.IsValid() {
 		return false, nil
 	}
+	if f.dst.Addr().Is6() && f.src.Addr().Is4() && f.src.Addr().IsLoopback() {
+		// This machine's own client of an IPv6 rule (#2426), whose
+		// listener takes it over IPv4 loopback, is its IPv6 loopback to
+		// the IPv6 firewall rules: no IPv4 source reaches an IPv6
+		// address on Google.
+		f.src = netip.AddrPortFrom(netip.IPv6Loopback(), f.src.Port())
+	}
 	inst := s.gkeNodeObjLocked(n)
 	self, ok := vmNetOf(rel, inst)
 	if !ok {

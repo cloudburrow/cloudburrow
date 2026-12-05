@@ -14,9 +14,11 @@ import (
 // (kubernetes-engine/docs/how-to/dual-stack-network, re-read 2026-12-02:
 // "the subnet ... must be dual-stack"; a VPC-native cluster only). GKE's
 // automatic rule gke-CLUSTER-HASH-ipv6-all then allows the cluster's
-// IPv6 traffic from that range (firewalls.go). The nodes and pods carry
-// IPv4 only here (docs/gaps.md), so the rule is made and listed but has
-// no IPv6 traffic of the cluster's to decide.
+// IPv6 traffic from that range (firewalls.go). Its kind cluster is
+// dual-stack (#2426, kindPodRange), so its Services can ask for IPv6 and
+// its pods take IPv6 addresses inside their nodes, but the nodes' segment
+// of the network carries IPv4 only (docs/gaps.md), so the rule is made
+// and listed but has no IPv6 traffic of the cluster's to decide.
 
 // checkDualStack checks and completes a dual-stack cluster's
 // ipAllocationPolicy against its subnet: it must be VPC-native and its
@@ -64,4 +66,23 @@ func (s *Server) checkDualStack(c *containerpb.Cluster, project, location string
 		return nil
 	}
 	return nil
+}
+
+// DualStackPodIPv6Range is the IPv6 pod range of a dual-stack cluster's
+// kind cluster (#2426): kind's own dual-stack default, a ULA /56 of which
+// each node takes a /64. On Google a dual-stack cluster's pods take IPv6
+// addresses of the subnet's range; here they take these, which only the
+// nodes route (docs/gaps.md).
+const DualStackPodIPv6Range = "fd00:10:244::/56"
+
+// kindPodRange is the pod range c's kind cluster is made with: its IPv4
+// one, and for a dual-stack cluster DualStackPodIPv6Range after it, which
+// makes the kind cluster dual-stack (ipFamily dual), so its Services can
+// ask for IPv6 (ipFamilyPolicy, ipFamilies) and its pods and nodes carry
+// IPv6 (#2426).
+func kindPodRange(c *containerpb.Cluster, podRange string) string {
+	if podRange == "" || c.GetIpAllocationPolicy().GetStackType() != containerpb.StackType_IPV4_IPV6 {
+		return podRange
+	}
+	return podRange + "," + DualStackPodIPv6Range
 }

@@ -400,7 +400,7 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 			}
 		}
 		if pr, ok := s.backend.(PodRanger); ok {
-			pr.SetPodRange(kind, podRange)
+			pr.SetPodRange(kind, kindPodRange(c, podRange))
 		}
 		// A Private Service Connect based cluster's endpoint takes an
 		// address of its subnet (controlplane.go).
