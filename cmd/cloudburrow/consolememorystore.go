@@ -406,7 +406,8 @@ func (p memorystoreProvider) Detail(ctx context.Context, project string, path []
 		}
 		d.Sections = append(d.Sections, console.Section{ID: "server-ca", Label: "Server CA", Kind: console.KindText, Text: text.String()})
 	}
-	d.Sections = append(d.Sections, memorystorePropsTab("maintenance", "Maintenance", memorystoreMaintenanceSummary(inst)), memorystoreMonitoring("instance"))
+	d.Sections = append(d.Sections, memorystorePropsTab("maintenance", "Maintenance",
+		append(memorystoreSelfServiceProps(inst.GetMaintenanceVersion(), inst.GetAvailableMaintenanceVersions()), memorystoreMaintenanceSummary(inst)...)), memorystoreMonitoring("instance"))
 	if memorystoreID(name) == redisadmin.InstanceID {
 		return d, nil
 	}
@@ -581,6 +582,10 @@ func (p memorystoreProvider) DetailActions(ctx context.Context, project string, 
 	}
 	if ierr == nil {
 		upgrade = append(upgrade, memorystoreMaintenanceActions(inst)...)
+		// Self-service maintenance's View and apply (#2447).
+		if a := memorystoreSelfServiceAction("instance", inst.GetMaintenanceVersion(), inst.GetAvailableMaintenanceVersions()); a != nil {
+			upgrade = append(upgrade, *a)
+		}
 	}
 	return append(upgrade, []console.Action{
 		{ID: "export", Label: "Export", Fields: []console.Field{{Name: "uri", Label: "Destination", Type: "text", Required: true,
@@ -627,6 +632,8 @@ func (p memorystoreProvider) ActAt(ctx context.Context, project string, path []s
 		return p.api().RotateServerCA(ctx, name)
 	case "schedule-maintenance", "cancel-maintenance", "reschedule-maintenance":
 		return p.maintenanceAct(ctx, name, action, values)
+	case memorystoreSelfServiceID:
+		return p.instanceSelfServiceAct(ctx, name, values)
 	case "upgrade":
 		op, err := p.api().UpgradeInstance(ctx, &redispb.UpgradeInstanceRequest{Name: name, RedisVersion: values["redisVersion"]})
 		if err != nil {

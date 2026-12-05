@@ -2092,8 +2092,8 @@ var parityRows = []parityRow{
 
 	{Resource: "Memorystore Redis cluster maintenance", Service: "memorystore",
 		Methods:  []string{"CloudRedisCluster/RescheduleClusterMaintenance"},
-		Provider: "memorystore-clusters", Offers: "a cluster's page shows its maintenance window and scheduled maintenance; Edit maintenance window (Default or Custom with its day and time, maintenance_policy, #2099); Reschedule maintenance (IMMEDIATE or SPECIFIC_TIME) while one is scheduled; CloudBurrow's own Schedule maintenance and Cancel maintenance, standing in for Memorystore scheduling an update (#1524)",
-		Tests: []string{"TestMemorystoreClusterAndValkeyMaintenanceThroughThePage", "TestMemorystorePersistenceAndMaintenanceWindowThroughThePage"}},
+		Provider: "memorystore-clusters", Offers: "a cluster's page shows its maintenance window and scheduled maintenance; Edit maintenance window (Default or Custom with its day and time, maintenance_policy, #2099); Reschedule maintenance (IMMEDIATE or SPECIFIC_TIME) while one is scheduled; CloudBurrow's own Schedule maintenance and Cancel maintenance, standing in for Memorystore scheduling an update (#1524); the Maintenance tab's Maintenance version (effectiveMaintenanceVersion) and Self-service maintenance (Update available or No updates are available) with View and apply, Google's Self-service maintenance dialog (Choose maintenance version, Apply) updating maintenanceVersion, and Simulate maintenance event (simulateMaintenanceEvent, gcloud's --simulate-maintenance-event), confirmed (#2447)",
+		Tests: []string{"TestMemorystoreClusterAndValkeyMaintenanceThroughThePage", "TestMemorystorePersistenceAndMaintenanceWindowThroughThePage", "TestMemorystoreSelfServiceMaintenance2447", "TestMemorystoreSelfServiceMaintenanceThroughThePage2447"}},
 
 	// Memorystore for Valkey (#1519)
 	{Resource: "Memorystore for Valkey ACL policies", Service: "memorystore",
@@ -2153,8 +2153,8 @@ var parityRows = []parityRow{
 		Tests: []string{"TestConsoleMemorystoreStandardTier"}},
 	{Resource: "Memorystore maintenance reschedule", Service: "memorystore",
 		Methods:  []string{"CloudRedis/RescheduleMaintenance"},
-		Provider: "memorystore", Offers: "Edit's maintenance window day and hour (maintenance_policy); a created instance's page with its window, scheduled maintenance and reschedule deadline; Reschedule maintenance (IMMEDIATE, NEXT_AVAILABLE_WINDOW or SPECIFIC_TIME) while one is scheduled, and CloudBurrow's own Schedule maintenance and Cancel maintenance (#1524)",
-		Tests: []string{"TestMemorystoreMaintenanceThroughThePage"}},
+		Provider: "memorystore", Offers: "Edit's maintenance window day and hour (maintenance_policy); a created instance's page with its window, scheduled maintenance and reschedule deadline; Reschedule maintenance (IMMEDIATE, NEXT_AVAILABLE_WINDOW or SPECIFIC_TIME) while one is scheduled, and CloudBurrow's own Schedule maintenance and Cancel maintenance (#1524); the Maintenance tab's Maintenance version and Self-service maintenance (Update available or No updates are available) with View and apply, Google's Self-service maintenance dialog (Choose maintenance version, Apply) updating maintenance_version (#2447)",
+		Tests: []string{"TestMemorystoreMaintenanceThroughThePage", "TestMemorystoreSelfServiceMaintenance2447", "TestMemorystoreSelfServiceMaintenanceThroughThePage2447"}},
 	// Cloud Scheduler
 	{Resource: "Cloud Scheduler jobs", Service: "scheduler",
 		Methods:  []string{"CloudScheduler/CreateJob", "CloudScheduler/DeleteJob", "CloudScheduler/GetJob", "CloudScheduler/ListJobs", "CloudScheduler/PauseJob", "CloudScheduler/ResumeJob", "CloudScheduler/RunJob"},
