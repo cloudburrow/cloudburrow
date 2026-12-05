@@ -304,6 +304,28 @@ compute --create-disk`) and `TestVMRestoreHAPerfAndReplicaZones2491` (unit) (#24
 discovery `backupdr/v1` client for `diskBackupProperties`, which `cloud.google.com/go/backupdr`'s
 protos lack, and gcloud) and `TestRestoreHyperdiskBalancedHAPerf2424` (unit).
 
+### gcloud's restores return at once; a vault deleted during a restore (#2494)
+
+- gcloud `backup-dr backups restore disk` and `restore compute` are `--async` by default
+  ("Enabled by default, use `--no-async` to disable",
+  <https://docs.cloud.google.com/sdk/gcloud/reference/backup-dr/backups/restore/disk>; Cloud SDK 593.0.0's
+  `restore/disk.py` and `compute.py` set the flag's default to true). So they return with the restore's
+  operation still running, against Google as here; the operation itself ends only when the disk or VM is
+  made. With `--no-async` gcloud polls `operations.get` until it is done, and the restored disk is READY
+  when gcloud returns: `TestBackupDRRestoreHyperdiskPerf2424` and `TestBackupDRVMRestoreHyperdiskPerf2491`
+  run gcloud that way.
+- Google's docs do not say what a restore does when its vault is deleted under it (re-read 2026-12-03:
+  <https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults/delete>
+  documents `force` as "any data source from this backup vault will also be deleted"). They do say a vault
+  cannot be deleted until every backup in it is past its enforced retention
+  (<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create>), which
+  `backupVaults.delete` with `force` does not enforce here yet (#2498). A restore whose backup's snapshot
+  goes before its copy reads it fails at once, NOT_FOUND with Compute Engine's
+  "The resource '…/global/snapshots/…' was not found" (wording UNVERIFIED, re-read 2026-12-03: <https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults/delete>), and leaves no disk; a copy
+  already reading it finishes. Before, such a copy waited out a 10-minute timeout.
+  `TestBackupDRRestoreHyperdiskPerf2424` (compat), `TestCopyVerdict2494`, `TestSourceGone2494` and
+  `TestWaitComputeNotFound2494` (unit).
+
 ## Data sources made by an upsert (#2413)
 
 `dataSources.patch` with `allowMissing` ("Enable upsert") makes the missing data source in its

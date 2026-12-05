@@ -3052,3 +3052,9 @@ served	c	TestBackupDRRestoreHyperdiskPerf2424	43
 # cleanup no longer held by the delete of a disk still being restored; TestBackupDRVMRestoreHyperdiskPerf2491
 sql	c	TestBackupDRVMRestoreHyperdiskPerf2491	133
 served	c	TestBackupDRVMRestoreHyperdiskPerf2491	133
+# #2494 (2026-12-03, a local instance with backupdr and compute): gcloud's restores run with --no-async,
+# so they wait for the restore; TestBackupDRRestoreHyperdiskPerf2424 also restores during a forced vault delete
+sql	c	TestBackupDRRestoreHyperdiskPerf2424	82
+served	c	TestBackupDRRestoreHyperdiskPerf2424	82
+sql	c	TestBackupDRVMRestoreHyperdiskPerf2491	244
+served	c	TestBackupDRVMRestoreHyperdiskPerf2491	244
