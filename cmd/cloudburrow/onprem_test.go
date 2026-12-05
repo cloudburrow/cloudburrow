@@ -159,7 +159,7 @@ func TestOnPremSiteAttachments(t *testing.T) {
 		Attachments: []OnPremAttachmentSpec{
 			{Name: "ded", Attachment: att, VLAN: 100, InsideIP: "169.254.40.2/29", CloudRouterIP: "169.254.40.1", BGPPeerASN: 64514},
 			{Name: "par", Attachment: "projects/p/regions/us-central1/interconnectAttachments/par", VLAN: 2, InsideIP: "169.254.41.2/29",
-				CloudRouterIP: "169.254.41.1", BGPPeerASN: 16550, LocalASN: 65100}}}
+				CloudRouterIP: "169.254.41.1", BGPPeerASN: 16550, LocalASN: 65100, MTU: 8896}}}
 	if err := sp.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +171,10 @@ func TestOnPremSiteAttachments(t *testing.T) {
 	if c := cfg.Tunnels[0]; c.Initiator || c.LocalID != "169.254.40.2" || c.RemoteID != "169.254.40.1" || c.Device != "ic0" ||
 		c.PSK != compute.AttachmentLinkKey(att, 100) {
 		t.Fatalf("the Dedicated attachment's link: %+v", c)
+	}
+	// Its MTU: the attachment's default 1440, or the one given (#2383, round 4).
+	if cfg.Tunnels[0].MTU != 1440 || cfg.Tunnels[1].MTU != 8896 {
+		t.Fatalf("the links' MTUs: %+v", cfg.Tunnels)
 	}
 	g := files["gobgpd.toml"]
 	for _, want := range []string{`router-id = "192.168.40.254"`, `neighbor-address = "169.254.40.1"`, "peer-as = 64514", "peer-as = 16550",
@@ -187,6 +191,7 @@ func TestOnPremSiteAttachments(t *testing.T) {
 	}
 	for _, bad := range []func(*OnPremSiteSpec){
 		func(s *OnPremSiteSpec) { s.Attachments[0].VLAN = 1 },
+		func(s *OnPremSiteSpec) { s.Attachments[0].MTU = 9000 },
 		func(s *OnPremSiteSpec) { s.Attachments[0].Attachment = "ded" },
 		func(s *OnPremSiteSpec) { s.Attachments[1].Attachment = att },
 		func(s *OnPremSiteSpec) { s.Attachments[0].InsideIP = "10.0.0.2/29" },

@@ -186,6 +186,8 @@ var parityRows = []parityRow{
 			"compute.interconnects.patch", "compute.interconnects.setLabels",
 			"compute.interconnectAttachments.list", "compute.interconnectAttachments.setLabels", "compute.interconnectLocations.get"},
 		Excluded: "the VPN and Interconnect pages list with aggregatedList (every region at once) and show no labels (UNVERIFIED that Google's show none, re-read 2026-12-02: network-connectivity/docs/vpn/how-to/viewing-tunnel-details names no labels); setLabels, testIamPermissions, an interconnect's patch and a single location's get are API and gcloud surfaces here"},
+	{Resource: "Cloud Router BGP routes", Service: "compute",
+		Methods: []string{"compute.routers.listBgpRoutes"}, Issue: 2412},
 	{Resource: "Cloud Router API-only methods", Service: "compute",
 		Methods: []string{"compute.routers.update", "compute.routers.preview", "compute.routers.getNatIpInfo", "compute.routers.getRoutePolicy",
 			"compute.routers.patchRoutePolicy"},

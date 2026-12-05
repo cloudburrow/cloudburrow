@@ -93,6 +93,8 @@ func (s *Server) routers(c call, region string) (obj, error) {
 		return s.natMappingInfo(c, region, p[3])
 	case n == 5 && get && p[4] == "getNatIpInfo":
 		return s.natIPInfo(c, region, p[3])
+	case n == 5 && get && p[4] == "listBgpRoutes":
+		return s.listBgpRoutes(c, region, p[3])
 	case n == 5 && routePolicyMethods[p[4]] != "":
 		return s.routePolicies(c, region, p[3], p[4])
 	case n == 5 && post && p[4] == "preview":
@@ -102,7 +104,7 @@ func (s *Server) routers(c call, region string) (obj, error) {
 		}
 		return obj{"resource": r}, nil
 	}
-	return nil, unimplemented("%s %s/%s: CloudBurrow serves routers' insert, get, list, patch, update, delete, preview, getRouterStatus, getNatMappingInfo, getNatIpInfo, route policies and named sets; listBgpRoutes is not served",
+	return nil, unimplemented("%s %s/%s: CloudBurrow serves routers' insert, get, list, patch, update, delete, preview, getRouterStatus, getNatMappingInfo, getNatIpInfo, listBgpRoutes, route policies and named sets",
 		c.method, coll, strings.Join(p[3:], "/"))
 }
 
