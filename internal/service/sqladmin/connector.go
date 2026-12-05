@@ -596,7 +596,12 @@ func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 	}
 	defer up.Close()
 	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(up, client); closeWrite(up); done <- struct{}{} }()
+	toServer := func() { _, _ = io.Copy(up, client) }
+	if mc, ok := client.(myClientConn); ok && s.vectorOn(target) {
+		// Vector search (#2453): VECTOR columns rewritten for mysqld.
+		toServer = func() { _ = copyVectorCommands(up, mc, tc, mc.caps) }
+	}
+	go func() { toServer(); closeWrite(up); done <- struct{}{} }()
 	go func() { _, _ = io.Copy(tc, up); _ = tc.CloseWrite(); done <- struct{}{} }()
 	<-done
 	<-done

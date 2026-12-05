@@ -1,11 +1,25 @@
 #!/bin/bash
-# Cloud SQL for MySQL's Vertex AI integration (#2428): the image's
-# entrypoint. mysqld refuses loadable functions while it initialises a
-# data directory (--initialize runs with the grant tables skipped), so a
-# new data directory gets the functions from docker-entrypoint-initdb.d,
-# after its initialisation, and an initialised one from --init-file, at
-# every start. CloudBurrow's own code (Apache-2.0).
+# Cloud SQL for MySQL's Vertex AI integration (#2428) and vector search
+# (#2453): the image's entrypoint. It writes the start's SQL: the ML
+# functions when the integration is on (CLOUDSQL_ML_GATEWAY set), and the
+# vector functions made or dropped as cloudsql_vector (CLOUDSQL_VECTOR) is
+# on or off. mysqld refuses loadable functions while it initialises a data
+# directory (--initialize runs with the grant tables skipped), so a new
+# data directory gets that SQL from docker-entrypoint-initdb.d, after its
+# initialisation, and an initialised one from --init-file, at every start.
+# CloudBurrow's own code (Apache-2.0).
 set -e
+start=/etc/cloudsql-ml/start.sql
+: >"$start"
+if [ -n "${CLOUDSQL_ML_GATEWAY:-}" ]; then
+	cat /etc/cloudsql-ml/init.sql >>"$start"
+fi
+if [ "${CLOUDSQL_VECTOR:-}" = on ]; then
+	cat /etc/cloudsql-ml/vector-on.sql >>"$start"
+else
+	cat /etc/cloudsql-ml/vector-off.sql >>"$start"
+fi
+cp "$start" /docker-entrypoint-initdb.d/cloudsql-ml.sql
 datadir=/var/lib/mysql
 for a in "$@"; do
 	case "$a" in
@@ -13,6 +27,6 @@ for a in "$@"; do
 	esac
 done
 if [ "${1:-}" = mysqld ] && [ -d "$datadir/mysql" ]; then
-	set -- "$@" --init-file=/etc/cloudsql-ml/init.sql
+	set -- "$@" --init-file="$start"
 fi
 exec docker-entrypoint.sh "$@"

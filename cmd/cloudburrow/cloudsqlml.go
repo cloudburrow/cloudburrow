@@ -168,7 +168,7 @@ func (g *cloudSQLML) known(server string) bool {
 // without the extension, and says why: the instance works, and CREATE
 // EXTENSION google_ml_integration answers that it is not available.
 func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
-	if g == nil || !spec.GoogleMLIntegration() {
+	if g == nil || !g.wants(spec) {
 		return
 	}
 	g.buildMu.Lock()
@@ -203,8 +203,19 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 // the gateway's settings, when spec has the integration and the image is
 // built; the gateway then answers the server.
 func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.Backend {
-	if g == nil || !spec.GoogleMLIntegration() {
+	if g == nil || !g.wants(spec) {
 		return b
+	}
+	if !spec.GoogleMLIntegration() {
+		// Vector search alone (#2453): the image, with its vector
+		// functions, and no model gateway.
+		g.mu.Lock()
+		img := g.images[spec.DatabaseVersion]
+		g.mu.Unlock()
+		if img == "" {
+			return b
+		}
+		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn())
 	}
 	g.mu.Lock()
 	img := g.images[spec.DatabaseVersion]
@@ -216,8 +227,9 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		return b
 	}
 	if spec.MySQL() {
-		// MySQL's functions (#2428).
-		return components.WithCloudSQLMySQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
+		// MySQL's functions (#2428), and its vector functions (#2453).
+		b = components.WithCloudSQLMySQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
+		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn())
 	}
 	return components.WithCloudSQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
 }
@@ -260,4 +272,11 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (st
 		return "", err
 	}
 	return tag, nil
+}
+
+// wants reports whether spec's server runs the integration's image: with
+// settings.enableGoogleMlIntegration, or, on MySQL, with cloudsql_vector
+// on (#2453), whose functions the same image has.
+func (g *cloudSQLML) wants(spec sqladmin.Spec) bool {
+	return spec.GoogleMLIntegration() || spec.VectorOn()
 }

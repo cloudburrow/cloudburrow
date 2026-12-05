@@ -709,6 +709,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2450 (2026-12-03), by compat_part_items over compat-durations.tsv: its
 # two browser tests (140 s) take vpcvms from 14 parts to 15 (490 s at 14,
 # 460 at 15, every part at most 480).
+# sql from 19 parts to 20 (#2453, 2026-12-03): TestCloudSQLMySQLVector2453
+# (150 s; 82 s on a Mac with its image's build) took sql's fullest part from
+# 472 s of tests to 483; 20 plan at most 456 s.
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:13 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"

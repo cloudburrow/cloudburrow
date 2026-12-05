@@ -32,25 +32,40 @@ var cloudSQLMySQLMLInit []byte
 //go:embed cloudsqlmysqlml/entrypoint.sh
 var cloudSQLMySQLMLEntrypoint []byte
 
+// Cloud SQL for MySQL's vector search (#2453): the vector functions'
+// loadable library (cloudsqlmysqlml/cloudsql_vector.c, built as
+// cloudsql_ml.c is) and the SQL that makes them when cloudsql_vector is
+// on and drops them when it is off.
+//
+//go:embed cloudsqlmysqlml/cloudsql_vector.c
+var cloudSQLMySQLVectorSource []byte
+
+//go:embed cloudsqlmysqlml/vector-on.sql
+var cloudSQLMySQLVectorOn []byte
+
+//go:embed cloudsqlmysqlml/vector-off.sql
+var cloudSQLMySQLVectorOff []byte
+
 // CloudSQLMySQLMLInitFile is where the image keeps init.sql.
 const CloudSQLMySQLMLInitFile = "/etc/cloudsql-ml/init.sql"
 
-// CloudSQLMySQLMLDockerfile builds the loadable function in a stage of
-// BASE's own, so it links against that image's C library, and copies it
-// and init.sql into BASE, with an entrypoint that makes the functions at
-// each start.
+// CloudSQLMySQLMLDockerfile builds the loadable functions in a stage of
+// BASE's own, so they link against that image's C library, and copies
+// them and their SQL into BASE, with an entrypoint that makes the
+// functions at each start.
 const CloudSQLMySQLMLDockerfile = `ARG BASE=mysql
 FROM ${BASE} AS build
-COPY cloudsql_ml.c /tmp/cloudsql_ml.c
+COPY cloudsql_ml.c cloudsql_vector.c /tmp/
 RUN set -eux; \
     microdnf install -y --nodocs gcc; \
-    gcc -O2 -Wall -fPIC -shared -o /tmp/cloudsql_ml.so /tmp/cloudsql_ml.c
+    gcc -O2 -Wall -fPIC -shared -o /tmp/cloudsql_ml.so /tmp/cloudsql_ml.c; \
+    gcc -O2 -Wall -fPIC -shared -o /tmp/cloudsql_vector.so /tmp/cloudsql_vector.c -lm
 FROM ${BASE}
-COPY --from=build /tmp/cloudsql_ml.so /usr/lib64/mysql/plugin/cloudsql_ml.so
+COPY --from=build /tmp/cloudsql_ml.so /tmp/cloudsql_vector.so /usr/lib64/mysql/plugin/
 COPY init.sql ` + CloudSQLMySQLMLInitFile + `
-COPY init.sql /docker-entrypoint-initdb.d/cloudsql-ml.sql
+COPY vector-on.sql vector-off.sql /etc/cloudsql-ml/
 COPY entrypoint.sh /usr/local/bin/cloudsql-ml-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/cloudsql-ml-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/cloudsql-ml-entrypoint.sh && chown mysql:mysql /etc/cloudsql-ml /docker-entrypoint-initdb.d
 ENTRYPOINT ["cloudsql-ml-entrypoint.sh"]
 CMD ["mysqld"]
 `
@@ -63,7 +78,8 @@ func CloudSQLMySQLMLContext() ([]byte, error) {
 	for _, f := range []struct {
 		name string
 		data []byte
-	}{{"Dockerfile", []byte(CloudSQLMySQLMLDockerfile)}, {"cloudsql_ml.c", cloudSQLMySQLMLSource}, {"init.sql", cloudSQLMySQLMLInit}, {"entrypoint.sh", cloudSQLMySQLMLEntrypoint}} {
+	}{{"Dockerfile", []byte(CloudSQLMySQLMLDockerfile)}, {"cloudsql_ml.c", cloudSQLMySQLMLSource}, {"init.sql", cloudSQLMySQLMLInit}, {"entrypoint.sh", cloudSQLMySQLMLEntrypoint},
+		{"cloudsql_vector.c", cloudSQLMySQLVectorSource}, {"vector-on.sql", cloudSQLMySQLVectorOn}, {"vector-off.sql", cloudSQLMySQLVectorOff}} {
 		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0o644, Size: int64(len(f.data))}); err != nil {
 			return nil, err
 		}
@@ -98,7 +114,8 @@ func CloudSQLMySQLMLBuild(version string) (tag string, args []string, ok bool) {
 		return "", nil, false
 	}
 	h := sha256.New()
-	for _, b := range [][]byte{[]byte(CloudSQLMySQLMLDockerfile), cloudSQLMySQLMLSource, cloudSQLMySQLMLInit, cloudSQLMySQLMLEntrypoint, []byte(base)} {
+	for _, b := range [][]byte{[]byte(CloudSQLMySQLMLDockerfile), cloudSQLMySQLMLSource, cloudSQLMySQLMLInit, cloudSQLMySQLMLEntrypoint,
+		cloudSQLMySQLVectorSource, cloudSQLMySQLVectorOn, cloudSQLMySQLVectorOff, []byte(base)} {
 		h.Write(b)
 		h.Write([]byte{0})
 	}
@@ -121,6 +138,24 @@ func WithCloudSQLMySQLML(b Backend, image, gateway, server, project, region stri
 	env["CLOUDSQL_ML_SERVER"] = server
 	env["CLOUDSQL_ML_PROJECT"] = project
 	env["CLOUDSQL_ML_REGION"] = region
+	b.Env = env
+	return b
+}
+
+// WithCloudSQLMySQLVector runs b from image, a build of
+// CloudSQLMySQLMLBuild's, with cloudsql_vector on or off (#2453): the
+// entrypoint makes the vector functions at each start when it is on, and
+// drops them when it is off.
+func WithCloudSQLMySQLVector(b Backend, image string, on bool) Backend {
+	b.Image, b.PullPolicy = image, "Never"
+	env := make(map[string]string, len(b.Env)+1)
+	for k, v := range b.Env {
+		env[k] = v
+	}
+	env["CLOUDSQL_VECTOR"] = "off"
+	if on {
+		env["CLOUDSQL_VECTOR"] = "on"
+	}
 	b.Env = env
 	return b
 }
