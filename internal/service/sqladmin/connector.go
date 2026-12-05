@@ -22,6 +22,7 @@ package sqladmin
 // restarts. Keys never leave the host and are never printed.
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -45,6 +46,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -597,12 +599,24 @@ func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 	defer up.Close()
 	done := make(chan struct{}, 2)
 	toServer := func() { _, _ = io.Copy(up, client) }
+	toClient := func() { _, _ = io.Copy(tc, up) }
 	if mc, ok := client.(myClientConn); ok && s.vectorOn(target) {
-		// Vector search (#2453): VECTOR columns rewritten for mysqld.
-		toServer = func() { _ = copyVectorCommands(up, mc, tc, mc.caps) }
+		// Vector search (#2453): VECTOR columns rewritten for mysqld;
+		// a vector index's MUTATIONS triggers made once it is (#2470).
+		armed := new(atomic.Bool)
+		toServer = func() { _ = copyVectorCommandsArmed(up, mc, tc, mc.caps, armed) }
+		var onIndex func()
+		if vt, ok := target.(vectorTriggerer); ok {
+			onIndex = func() {
+				ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
+				defer cancel()
+				_ = vt.EnsureVectorTriggers(ctx)
+			}
+		}
+		toClient = func() { _ = copyVectorReplies(tc, up, mc.caps, armed, onIndex) }
 	}
 	go func() { toServer(); closeWrite(up); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(tc, up); _ = tc.CloseWrite(); done <- struct{}{} }()
+	go func() { toClient(); _ = tc.CloseWrite(); done <- struct{}{} }()
 	<-done
 	<-done
 }

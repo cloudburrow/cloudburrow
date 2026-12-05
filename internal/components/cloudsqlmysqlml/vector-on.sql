@@ -8,8 +8,9 @@ CREATE FUNCTION IF NOT EXISTS approx_distance RETURNS REAL SONAME 'cloudsql_vect
 CREATE FUNCTION IF NOT EXISTS cloudsql_vector_counter RETURNS INTEGER SONAME 'cloudsql_vector.so';
 CREATE FUNCTION IF NOT EXISTS cloudsql_vector_note RETURNS INTEGER SONAME 'cloudsql_vector.so';
 CREATE TABLE IF NOT EXISTS mysql.cloudsql_vector_indexes (db VARCHAR(64) NOT NULL, tbl VARCHAR(64) NOT NULL, index_name VARCHAR(64) NOT NULL, column_name VARCHAR(64) NOT NULL, dimension INT NOT NULL, dist_measure VARCHAR(16) NOT NULL, num_leaves BIGINT NOT NULL, PRIMARY KEY (db, tbl)) ENGINE=InnoDB;
-CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_all_vector_indexes AS SELECT v.index_name AS INDEX_NAME, CONCAT(v.db, '.', v.tbl) AS TABLE_NAME, 'TREE_SQ' AS INDEX_TYPE, v.dimension AS DIMENSION, v.dist_measure AS DIST_MEASURE, 'Ready' AS STATUS, 'INDEX_READY_TO_USE' AS STATE, v.num_leaves AS NUM_LEAVES, v.num_leaves AS NUM_LEAVES_TO_SEARCH, cloudsql_vector_counter('q', CONCAT(v.db, '.', v.tbl), 0) AS QUERIES, cloudsql_vector_counter('m', CONCAT(v.db, '.', v.tbl), 0) AS MUTATIONS, v.num_leaves * v.dimension * 8 AS TREE_MEMORY FROM mysql.cloudsql_vector_indexes v WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
-CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes AS SELECT * FROM mysql.cloudsql_innodb_all_vector_indexes;
+CREATE TABLE IF NOT EXISTS mysql.cloudsql_vector_index_configs (db VARCHAR(64) NOT NULL, tbl VARCHAR(64) NOT NULL, config JSON NOT NULL, PRIMARY KEY (db, tbl)) ENGINE=InnoDB;
+CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes AS SELECT v.index_name AS INDEX_NAME, CONCAT(v.db, '.', v.tbl) AS TABLE_NAME, 'TREE_SQ' AS INDEX_TYPE, v.dimension AS DIMENSION, v.dist_measure AS DIST_MEASURE, 'Ready' AS STATUS, 'INDEX_READY_TO_USE' AS STATE, v.num_leaves AS NUM_LEAVES, v.num_leaves AS NUM_LEAVES_TO_SEARCH, cloudsql_vector_counter('q', CONCAT(v.db, '.', v.tbl), 0) AS QUERIES, cloudsql_vector_counter('m', CONCAT(v.db, '.', v.tbl), 0) AS MUTATIONS, v.num_leaves * v.dimension * 8 AS TREE_MEMORY FROM mysql.cloudsql_vector_indexes v WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
+CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_all_vector_indexes AS SELECT ii.INDEX_ID AS id, it.TABLE_ID AS table_id, CAST(0 AS UNSIGNED) AS sub_table_id, 'INDEX_READY_TO_USE' AS state, 0 AS corrupted, COALESCE(c.config, JSON_OBJECT('INDEX_TYPE', JSON_OBJECT('value', 'TREE_SQ', 'source', 'D'), 'QUANTIZER', JSON_OBJECT('value', 'SQ8', 'source', 'D'), 'DISTANCE_MEASURE', JSON_OBJECT('value', v.dist_measure, 'source', 'C'), 'NUM_LEAVES', JSON_OBJECT('value', v.num_leaves, 'source', 'G'), 'NUM_LEAVES_TO_SEARCH', JSON_OBJECT('value', v.num_leaves, 'source', 'G'), 'DIMENSION', JSON_OBJECT('value', v.dimension, 'source', 'G'))) AS config FROM mysql.cloudsql_vector_indexes v JOIN information_schema.INNODB_TABLES it ON it.NAME = CONCAT(v.db, '/', v.tbl) JOIN information_schema.INNODB_INDEXES ii ON ii.TABLE_ID = it.TABLE_ID AND ii.NAME = v.index_name LEFT JOIN mysql.cloudsql_vector_index_configs c ON c.db = v.db AND c.tbl = v.tbl;
 CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes_memory AS SELECT 'ENABLED' AS STATE, CAST(@@CLOUDSQL_VECTOR_MAX_MEM_SIZE@@ AS UNSIGNED) AS TOTAL_MEMORY, CAST(COALESCE(SUM(TREE_MEMORY), 0) AS UNSIGNED) AS INDEX_MEMORY, CAST(0 AS UNSIGNED) AS TRAINING_MEMORY, COUNT(*) AS LOADED_INDEX FROM mysql.cloudsql_innodb_vector_indexes;
 DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_create_index;
 DELIMITER $$
@@ -24,6 +25,7 @@ BEGIN
 	DECLARE v_n BIGINT;
 	DECLARE v_msg VARCHAR(512);
 	DECLARE v_q TEXT;
+	DECLARE v_leaves_src CHAR(1) DEFAULT IF(in_leaves IS NULL, 'G', 'C');
 	IF v_db IS NULL THEN
 		SIGNAL SQLSTATE '3D000' SET MYSQL_ERRNO = 1046, MESSAGE_TEXT = 'No database selected';
 	END IF;
@@ -56,7 +58,7 @@ BEGIN
 	IF EXISTS (SELECT 1 FROM information_schema.STATISTICS s JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = s.TABLE_SCHEMA AND c.TABLE_NAME = s.TABLE_NAME AND c.COLUMN_NAME = s.COLUMN_NAME WHERE s.TABLE_SCHEMA = v_db AND s.TABLE_NAME = in_table AND s.INDEX_NAME = 'PRIMARY' AND c.DATA_TYPE IN ('bit', 'binary', 'varbinary', 'json', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'tinytext', 'text', 'mediumtext', 'longtext', 'geometry', 'point', 'linestring', 'polygon', 'multipoint', 'multilinestring', 'multipolygon', 'geomcollection', 'geometrycollection')) THEN
 		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1235, MESSAGE_TEXT = 'A vector index can''t use a primary key of type BIT, BINARY, VARBINARY, JSON, BLOB, TEXT or spatial data';
 	END IF;
-	IF EXISTS (SELECT 1 FROM mysql.cloudsql_innodb_all_vector_indexes WHERE TABLE_NAME = CONCAT(v_db, '.', in_table)) THEN
+	IF EXISTS (SELECT 1 FROM mysql.cloudsql_innodb_vector_indexes WHERE TABLE_NAME = CONCAT(v_db, '.', in_table)) THEN
 		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1235, MESSAGE_TEXT = 'This version of MySQL doesn''t yet support ''more than one vector index per table''';
 	END IF;
 	SET @cloudsql_vector_rows = NULL;
@@ -83,6 +85,7 @@ BEGIN
 	DEALLOCATE PREPARE cloudsql_vector_stmt;
 	SET @cloudsql_vector_q = NULL;
 	REPLACE INTO mysql.cloudsql_vector_indexes VALUES (v_db, in_table, in_index, in_column, v_len DIV 4, in_measure, in_leaves);
+	REPLACE INTO mysql.cloudsql_vector_index_configs VALUES (v_db, in_table, JSON_OBJECT('INDEX_TYPE', JSON_OBJECT('value', 'TREE_SQ', 'source', 'D'), 'QUANTIZER', JSON_OBJECT('value', 'SQ8', 'source', 'D'), 'DISTANCE_MEASURE', JSON_OBJECT('value', in_measure, 'source', 'C'), 'NUM_LEAVES', JSON_OBJECT('value', in_leaves, 'source', v_leaves_src), 'NUM_LEAVES_TO_SEARCH', JSON_OBJECT('value', in_leaves, 'source', 'G'), 'DIMENSION', JSON_OBJECT('value', v_len DIV 4, 'source', 'G')));
 	DO cloudsql_vector_counter('r', CONCAT(v_db, '.', in_table), 0);
 END$$
 DROP FUNCTION IF EXISTS mysql.cloudsql_vector_search$$
@@ -92,7 +95,7 @@ BEGIN
 	DECLARE v_measure VARCHAR(16);
 	DECLARE v_want VARCHAR(64);
 	DECLARE v_why VARCHAR(128);
-	SET v_measure = (SELECT DIST_MEASURE FROM mysql.cloudsql_innodb_all_vector_indexes WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
+	SET v_measure = (SELECT DIST_MEASURE FROM mysql.cloudsql_innodb_vector_indexes WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
 	SET v_want = UPPER(REGEXP_REPLACE(REGEXP_SUBSTR(LOWER(in_opts), 'distance_measure[[:space:]]*=[[:space:]]*[a-z0-9_]+'), '^distance_measure[[:space:]]*=[[:space:]]*', ''));
 	IF v_measure IS NULL THEN
 		SET v_why = 'there is no vector index on the base table';
