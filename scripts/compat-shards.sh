@@ -787,7 +787,17 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # preload).
 # sql from 20 parts to 21 (#2520, 2026-12-05): TestCloudSQLMySQLVectorOuterRefs2520
 # (67 s) on the mysql-vector stack took sql's fullest part to 482 s of tests; 21 plan at most 459 s.
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:22 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:15 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# Landing 182 (2026-12-05), by compat_part_items over the merged
+# compat-durations.tsv and the landing's own test lists: served from 25
+# parts to 26 (494 s at 25, 475 at 26), gke 22 to 25 (519, 497 at 23, 489
+# at 24, 475 at 25), vpcvms 15 to 17 (534, 501 at 16, 472 at 17),
+# crossservice 22 to 23 (484; 480 at 23, its first part's one item), sql 22
+# to 25 (526, 502 at 23, 480 at 24, 461 at 25: a margin for its AlloyDB
+# setup), managedkafka 9 to 10 (485, 449). Every other part plans at most
+# 480 s but the one-item parts no count splits: gkeupgrade 600 s,
+# emulators 540 s (TestFirestoreCompactsItsVersionsBeforeTheHeapFills) and
+# localaispeech 513 s.
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:25 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
