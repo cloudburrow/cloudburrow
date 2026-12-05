@@ -1146,3 +1146,7 @@ func (p *memorystoreProvisioner) poolTLS(ctx context.Context, spec redisadmin.Sp
 	}
 	return &redisadmin.TLSFiles{Cert: chain, Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), CA: spec.TransitCA}, nil
 }
+
+// ServesLoopback6 is redisadmin.Loopback6Runtime (#2513): the nodes'
+// tunnels also listen on [::1] when they bind 127.0.0.1.
+func (p *memorystoreProvisioner) ServesLoopback6() bool { return p.byFamily() }

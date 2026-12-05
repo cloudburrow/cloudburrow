@@ -127,8 +127,8 @@ type valkeyFields struct {
 type valkeyNetwork struct {
 	Project string `json:"project"`
 	Network string `json:"network"`
-	// IPVersion is the connection's ip_version, IPV4 (#2505); "" in a
-	// record kept before it is IPV4 too.
+	// IPVersion is the connection's ip_version, IPV4 or IPV6 (#2505,
+	// #2513); "" in a record kept before it is IPV4.
 	IPVersion string `json:"ipVersion,omitempty"`
 }
 
@@ -136,24 +136,79 @@ type valkeyNetwork struct {
 // memorystore.googleapis.com v1 and v1beta document as "Optional.
 // Immutable. The IP version used for the PSC auto-created endpoint. If not
 // specified, defaults to IPV4." and returns the version it is created
-// with. IPV6 is not served: Google documents no IPv6 endpoint for
-// Memorystore for Valkey (the networking page, the REST reference and the
-// release notes name none), so what an IPv6 auto-created endpoint's
-// forwarding rule and address are is unknown; the 501 and its wording are
-// UNVERIFIED (re-read 2026-12-03:
-// https://docs.cloud.google.com/memorystore/docs/valkey/networking).
+// with. IPV6 is checked against the host and the network by
+// checkPSCIPv6 (#2513).
 func pscIPVersion(v memorystorepb.IpVersion) (memorystorepb.IpVersion, error) {
 	switch v {
 	case memorystorepb.IpVersion_IP_VERSION_UNSPECIFIED, memorystorepb.IpVersion_IPV4:
 		return memorystorepb.IpVersion_IPV4, nil
 	case memorystorepb.IpVersion_IPV6:
-		return 0, apierror.Unimplemented("psc_auto_connections.ip_version IPV6 is not supported locally: CloudBurrow creates IPv4 PSC auto-created endpoints only")
+		return memorystorepb.IpVersion_IPV6, nil
 	}
 	return 0, apierror.InvalidArgument("psc_auto_connections.ip_version %d is not an IpVersion", v)
 }
 
-// ipVersion is the ip_version a network's connections answer: IPV4, also
-// for a record kept before ip_version was.
+// IPv6 PSC auto-created endpoints (#2513). Google's Memorystore for
+// Valkey pages document none (its networking page, REST reference and
+// release notes, re-read 2026-12-05:
+// https://docs.cloud.google.com/memorystore/docs/valkey/networking); the
+// field is in the protos and gcloud beta only. What service connectivity
+// automation does with an IPv6 endpoint is documented by Network
+// Connectivity (https://docs.cloud.google.com/vpc/docs/about-service-connection-policies,
+// read 2026-12-05): "Dual-stack subnets support both IPv4 and IPv6
+// endpoints. IPv6-only subnets support IPv6 endpoints." and "If the
+// service connection policy doesn't have a compatible subnet, the request
+// fails, and no endpoint is created." An IPv6 endpoint to the instance's
+// IPv4 service attachment is supported: "Private Service Connect
+// automatically translates between the two IP versions."
+//
+// Here, as an IPv4 connection answers the host address the instance's
+// clients reach (127.0.0.1), an IPv6 connection answers the host's IPv6
+// loopback, ::1, on the same port: the nodes' tunnels and the primary and
+// reader endpoints listen there too (netfwd Loopback6, endpoint.go). When
+// this instance serves Compute Engine, the consumer network needs a
+// subnetwork in the instance's region with an internal IPv6 range
+// (dual-stack or IPv6-only, ipv6AccessType INTERNAL). UNVERIFIED (named
+// in docs/gaps.md): which subnets Google consults (the policy's, as the
+// page says, where these are the network's own), the error's code and
+// wording, and Google's address, an internal IPv6 address of the subnet
+// in a Compute Engine forwarding rule, which a dual-stack VM reaches.
+
+// pscIPv6Host is the address an IPv6 connection answers.
+const pscIPv6Host = "::1"
+
+// Loopback6Runtime is a ClusterRuntime whose host tunnels also listen on
+// the host's IPv6 loopback (::1) at their ports (#2513).
+type Loopback6Runtime interface {
+	ServesLoopback6() bool
+}
+
+// IPv6Subnets is a Networks that names the subnetworks of a network in a
+// region with an internal IPv6 range (#2513).
+type IPv6Subnets interface {
+	InternalIPv6Subnetworks(network, region string) []string
+}
+
+// checkPSCIPv6 checks the IPV6 networks of nets (#2513): the host must
+// serve ::1, and, when Compute Engine is served, each network must have a
+// subnetwork in region an IPv6 endpoint takes its address from.
+func (s *MemorystoreServer) checkPSCIPv6(c *clusters, nets []valkeyNetwork, region string) error {
+	for _, n := range nets {
+		if n.ipVersion() != memorystorepb.IpVersion_IPV6 {
+			continue
+		}
+		if lr, ok := c.rt.(Loopback6Runtime); !ok || !lr.ServesLoopback6() {
+			return apierror.Unimplemented("psc_auto_connections.ip_version IPV6 is not supported by this instance: its host tunnels do not listen on [::1] (bind address other than 127.0.0.1)")
+		}
+		if v6, ok := s.api.vpc().(IPv6Subnets); ok && len(v6.InternalIPv6Subnetworks(n.Network, region)) == 0 {
+			return apierror.InvalidArgument("psc_auto_connections: network %s has no subnetwork in %s with an internal IPv6 range (a dual-stack or IPv6-only subnetwork, ipv6AccessType INTERNAL) for an IPV6 Private Service Connect endpoint", n.Network, region)
+		}
+	}
+	return nil
+}
+
+// ipVersion is the ip_version a network's connections answer: IPV4 for a
+// record kept before ip_version was.
 func (n valkeyNetwork) ipVersion() memorystorepb.IpVersion {
 	if v, ok := memorystorepb.IpVersion_value[n.IPVersion]; ok && v != 0 {
 		return memorystorepb.IpVersion(v)
@@ -446,6 +501,9 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 				continue
 			}
 			host, port := splitAddr(cn.addr, "", 0)
+			if net.ipVersion() == memorystorepb.IpVersion_IPV6 {
+				host = pscIPv6Host
+			}
 			id := fmt.Sprintf("%s-psc-%d-%d", r.UID[:8], i, j)
 			pac := &memorystorepb.PscAutoConnection{
 				Ports:               &memorystorepb.PscAutoConnection_Port{Port: port},
@@ -655,9 +713,8 @@ func networks(in *memorystorepb.Instance) ([]valkeyNetwork, bool, error) {
 				if n.ipVersion() != v {
 					// One pair of endpoints per network (the networking
 					// page); its connections share one version. UNVERIFIED
-					// (re-read 2026-12-03:
-					// https://docs.cloud.google.com/memorystore/docs/valkey/networking):
-					// unreachable while IPV6 is refused.
+					// (re-read 2026-12-05:
+					// https://docs.cloud.google.com/memorystore/docs/valkey/networking).
 					return apierror.InvalidArgument("the PSC auto connections of network %s ask for different ip_version values", n.Network)
 				}
 				return nil
@@ -811,6 +868,9 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 		if err := s.api.checkPSCNetworks("psc_auto_connections.network", n.Network); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.checkPSCIPv6(c, nets, m[2]); err != nil {
+		return nil, err
 	}
 	if err := valkeyZoneDist(in.GetZoneDistributionConfig()).check(m[2]); err != nil {
 		return nil, err
@@ -1114,6 +1174,19 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 	if set["endpoints"] {
 		nets, _, err := networks(&memorystorepb.Instance{Endpoints: in.GetEndpoints()})
 		if err != nil {
+			return nil, err
+		}
+		for _, n := range nets {
+			for _, o := range vf.Networks {
+				if o.Network == n.Network && o.ipVersion() != n.ipVersion() {
+					// "Immutable" (the field's documentation); the error
+					// is UNVERIFIED (#2513, re-read 2026-12-05:
+					// https://docs.cloud.google.com/memorystore/docs/valkey/networking).
+					return nil, apierror.InvalidArgument("endpoints: the PSC auto connections of network %s are %s; ip_version is immutable", n.Network, o.ipVersion())
+				}
+			}
+		}
+		if err := s.checkPSCIPv6(c, nets, nodesOwnerRE.FindStringSubmatch(r.Name)[2]); err != nil {
 			return nil, err
 		}
 		if next.UserEndpoints, err = c.checkUserEndpoints(r, valkeyPSCIn(in.GetEndpoints()), len(nets), "endpoints"); err != nil {

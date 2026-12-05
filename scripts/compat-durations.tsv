@@ -311,6 +311,7 @@
 # #2520 (2026-12-05): TestCloudSQLMySQLVectorOuterRefs2520 (sql) twice its measured time on a Mac with the MySQL image built, 67 (33.4 s); until a CI run gives its own.
 # #2540 (2026-12-05): TestCloudSQLMySQLVectorLookupCost2540 (sql) twice its measured time on a Mac with the MySQL image built, 44 (22.1 s; 64.1 s on the run that built the image); until a CI run gives its own.
 # #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
+# #2513 (2026-12-05): TestValkeyPscIPVersion2505 lost its IPV6 refusals (33 s on a Mac, carried as 66) to TestValkeyPscIPv6_2513 (memorystore, c, 64 s, carried as 128).
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -1713,7 +1714,8 @@ memorystore	c	TestRedisInstanceTags2457	66
 memorystore	c	TestValkeyMaintenanceV1Beta2467	232
 memorystore	c	TestValkeyV1BetaMethods2473	82
 memorystore	c	TestGcloudBetaMemorystore2473	72
-memorystore	c	TestValkeyPscIPVersion2505	152
+memorystore	c	TestValkeyPscIPVersion2505	66
+memorystore	c	TestValkeyPscIPv6_2513	128
 memorystore	c	TestValkeyRescheduleMaintenance	53
 mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
 mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185
