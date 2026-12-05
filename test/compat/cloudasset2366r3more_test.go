@@ -212,6 +212,8 @@ func invBackupDR(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	// served: one a project.
 	ms := loc + "/managementServers/inv-ms"
 	if os.Getenv(envSQLCompute) != "" || os.Getenv(EnvCompute) != "" {
+		// Its PRIVATE_SERVICE_ACCESS network needs the connection (#2488).
+		backupDRConnectDefault(t, h, e.project)
 		wait(l.ManagementServers.Create(loc, &backupdr.ManagementServer{Type: "BACKUP_RESTORE", Networks: []*backupdr.NetworkConfig{{
 			Network: "projects/" + e.project + "/global/networks/default", PeeringMode: "PRIVATE_SERVICE_ACCESS"}}}).
 			ManagementServerId("inv-ms").Context(ctx).Do())

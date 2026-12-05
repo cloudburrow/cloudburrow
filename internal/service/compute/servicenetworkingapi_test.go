@@ -150,10 +150,17 @@ func TestServiceNetworkingAPI(t *testing.T) {
 	if l, err := c.Services.Connections.List(parent).Network(numbered).Do(); err != nil || len(l.Connections) != 0 {
 		t.Errorf("list after delete = %+v, %v", l, err)
 	}
-	// Unserved methods answer 501.
-	_, err = c.Services.Validate(parent, &sn.ValidateConsumerConfigRequest{ConsumerNetwork: numbered}).Do()
-	if err == nil || !strings.Contains(err.Error(), "501") {
-		t.Errorf("validate = %v, want 501", err)
+	// validate is served (#2489): the network is no longer peered.
+	v, err := c.Services.Validate(parent, &sn.ValidateConsumerConfigRequest{ConsumerNetwork: numbered, ValidateNetwork: true}).Do()
+	if err != nil || v.ValidationError != "NETWORK_NOT_PEERED" {
+		t.Errorf("validate after delete = %+v %v, want NETWORK_NOT_PEERED", v, err)
+	}
+	// A path that is no method of the API answers 501.
+	if resp, err := http.Post(hs.URL+"/v1/"+parent+":bogus", "application/json", strings.NewReader("{}")); err != nil ||
+		resp.StatusCode != http.StatusNotImplemented {
+		t.Errorf("POST %s:bogus = %v %v, want 501", parent, resp, err)
+	} else {
+		resp.Body.Close()
 	}
 	// Another service is refused.
 	if _, err := c.Services.Connections.List("services/other.googleapis.com").Network(numbered).Do(); err == nil {

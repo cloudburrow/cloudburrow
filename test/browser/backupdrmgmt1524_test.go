@@ -37,6 +37,10 @@ func TestBackupDRManagementServerAndDefaultPlanThroughThePage1524(t *testing.T) 
 	t.Cleanup(func() { consoleDo(t, http.MethodDelete, "/api/resources/projects?name="+project, "") })
 	loc := "projects/" + project + "/locations/us-central1"
 	name := loc + "/managementServers/ms-page"
+	// The management server's PRIVATE_SERVICE_ACCESS network needs its
+	// Service Networking connection where Compute Engine is served
+	// (#2488): Create connection on the VPC network page.
+	psaConnectThroughTheConsole(t, project, "default", "br-bdr-psa", "10.232.0.0", "16")
 
 	p := open(t)
 	p.navigate("/backupdr-overview?project=" + project)

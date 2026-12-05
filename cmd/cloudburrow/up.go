@@ -1628,8 +1628,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		backupDRRef = backupDRSrv
 		// Compute Engine VMs and disks (#2075), backed up through the
 		// Compute Engine API in process once it is started.
+		// The API is also backupdr.PrivateServicesAccess, so a management
+		// server's PRIVATE_SERVICE_ACCESS network needs its Service
+		// Networking connection (#2488).
 		backupDRSrv.SetCompute(func() backupdr.Compute {
 			if api := computeSvc.API(); api != nil {
+				var _ backupdr.PrivateServicesAccess = api
 				return api
 			}
 			return nil

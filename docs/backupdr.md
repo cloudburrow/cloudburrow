@@ -471,7 +471,10 @@ Assured Workloads**.
 - `requestId` must be a UUID other than the zero UUID.
 - `type` is `BACKUP_RESTORE`.
 - `networks` is optional, at most one ("only a single network is supported"), and peered by
-  `PRIVATE_SERVICE_ACCESS`, the only mode. With Compute Engine served, the network must exist.
+  `PRIVATE_SERVICE_ACCESS`, the only mode. With Compute Engine served, the network must exist
+  and have a private services access connection (a `VPC_PEERING` range connected to
+  `servicenetworking.googleapis.com`, #2488); without one, create is `FAILED_PRECONDITION`
+  (wording UNVERIFIED, re-read 2026-12-03: Google's pages quote no error, https://docs.cloud.google.com/backup-disaster-recovery/docs/deployment/deployment-plan).
 - `description` is 2048 characters or less.
 - A management server is `READY` once created. Create and delete return done operations.
 - `list` takes a region or `-`.

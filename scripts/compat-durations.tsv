@@ -3033,6 +3033,8 @@ sql	c	TestCloudSQLDatabaseVersions	38
 sql	c	TestCloudSQLIAMDatabaseRoles1524	30
 sql	c	TestCloudSQLMajorVersionUpgrade	47
 sql	c	TestGcloudSQLPointInTimeRestoreRefused	2
+sql	c	TestServiceNetworkingProducers2489	2
+sql	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 storage	b	TestByocPermissionsForTheAdministrator	17
 storage	b	TestCancelDiscardsWithoutAskingEscapeAsks	10
 storage	b	TestDomainVerificationThroughThePage	2
@@ -3046,15 +3048,13 @@ served	c	TestZonalCloudDNS2350	5
 sql	c	TestCloudSQLPhysicalBackups2418	60
 sql	c	TestGcloudSQLPhysicalBackups2418	40
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
-sql	c	TestBackupDRRestoreHyperdiskPerf2424	43
-served	c	TestBackupDRRestoreHyperdiskPerf2424	43
-# #2491 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424 from 215 s to 43 s, its
-# cleanup no longer held by the delete of a disk still being restored; TestBackupDRVMRestoreHyperdiskPerf2491
-sql	c	TestBackupDRVMRestoreHyperdiskPerf2491	133
-served	c	TestBackupDRVMRestoreHyperdiskPerf2491	133
-# #2494 (2026-12-03, a local instance with backupdr and compute): gcloud's restores run with --no-async,
-# so they wait for the restore; TestBackupDRRestoreHyperdiskPerf2424 also restores during a forced vault delete
 sql	c	TestBackupDRRestoreHyperdiskPerf2424	82
 served	c	TestBackupDRRestoreHyperdiskPerf2424	82
+# #2491 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424 from 215 s to 43 s, its
+# cleanup no longer held by the delete of a disk still being restored; TestBackupDRVMRestoreHyperdiskPerf2491
 sql	c	TestBackupDRVMRestoreHyperdiskPerf2491	244
 served	c	TestBackupDRVMRestoreHyperdiskPerf2491	244
+# #2494 (2026-12-03, a local instance with backupdr and compute): gcloud's restores run with --no-async,
+# so they wait for the restore; TestBackupDRRestoreHyperdiskPerf2424 also restores during a forced vault delete
+served	c	TestServiceNetworkingProducers2489	2
+served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
