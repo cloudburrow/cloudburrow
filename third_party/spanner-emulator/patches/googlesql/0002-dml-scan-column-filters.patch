@@ -1,0 +1,97 @@
+CloudBurrow patch 2 to GoogleSQL 2026.7.2 (google/googlesql, tag
+2026.7.2, Apache-2.0), as the Cloud Spanner emulator v1.5.58 builds it.
+It is applied after the emulator's own build/bazel/googlesql.patch and
+CloudBurrow's patch 0001 (both are concatenated into
+build/bazel/cloudburrow_googlesql.patch).
+
+Upstream file: googlesql/reference_impl/algebrizer.cc.
+
+Why (cloudburrow/cloudburrow#2388):
+
+AlgebrizeDescendantsOfDMLStatement algebrized a DELETE's or an UPDATE's
+table scan with no filter conjuncts, so the scan's EvaluatorTableIterator
+never received column filters (SetColumnFilterMap) and had to read every
+row; DMLDeleteValueExpr / DMLUpdateValueExpr then applied the WHERE
+clause. A SELECT's table scan already gets them (push_down_filters). The
+Cloud Spanner emulator reads, and locks, what the iterator reads, so a
+DML statement on one row locked the whole table (Spanner locks the rows
+it reads). The DML table scan now gets the WHERE clause's conjuncts that
+reference only that table's columns (and parameters and constants), as a
+SELECT's does; with no FROM clause only. The filters are a hint: the
+DML expression still evaluates the WHERE clause on each row returned, and
+no FilterOp is added (a volatile conjunct is never turned into a filter).
+
+diff --git a/googlesql/reference_impl/algebrizer.cc b/googlesql/reference_impl/algebrizer.cc
+index d0b418b..a5718cf 100644
+--- a/googlesql/reference_impl/algebrizer.cc
++++ b/googlesql/reference_impl/algebrizer.cc
+@@ -7509,6 +7509,45 @@ absl::Status Algebrizer::AlgebrizeDescendantsOfDMLStatement(
+   // that could be generalized, but it seems reasonable to create all columns
+   // before resolving any expressions.
+ 
++  // CloudBurrow: the scan of a DELETE's or an UPDATE's table gets column
++  // filters from the WHERE clause's conjuncts, as a SELECT's table scan gets
++  // them from a filter over it (push_down_filters), so that an
++  // EvaluatorTableIterator can read only the rows that may match (the Cloud
++  // Spanner emulator reads, and locks, only those keys). Only conjuncts that
++  // reference the table's columns alone (and parameters and constants) are
++  // used, and the WHERE clause is still evaluated on every row the scan
++  // returns: the filters are a hint the iterator may ignore.
++  auto populate_dml_table_scan =
++      [&](const ResolvedTableScan* table_scan, const ResolvedExpr* where_expr,
++          bool has_from_scan) -> absl::Status {
++    if (!algebrizer_options_.push_down_filters || where_expr == nullptr ||
++        has_from_scan) {
++      return PopulateResolvedScanMap(table_scan, resolved_scan_map);
++    }
++    GOOGLESQL_RETURN_IF_ERROR(CheckHints(table_scan->hint_list()));
++    absl::flat_hash_set<ResolvedColumn> table_columns(
++        table_scan->column_list().begin(), table_scan->column_list().end());
++    std::vector<std::unique_ptr<FilterConjunctInfo>> conjunct_infos;
++    GOOGLESQL_RETURN_IF_ERROR(AddFilterConjunctsTo(where_expr, &conjunct_infos));
++    std::vector<FilterConjunctInfo*> active_conjuncts;
++    for (const std::unique_ptr<FilterConjunctInfo>& info : conjunct_infos) {
++      bool table_only = true;
++      for (const ResolvedColumn& column : info->referenced_columns) {
++        if (!table_columns.contains(column)) {
++          table_only = false;
++          break;
++        }
++      }
++      if (table_only) active_conjuncts.push_back(info.get());
++    }
++    GOOGLESQL_ASSIGN_OR_RETURN(std::unique_ptr<RelationalOp> relational_op,
++                     AlgebrizeTableScan(table_scan, &active_conjuncts));
++    const auto ret =
++        resolved_scan_map->emplace(table_scan, std::move(relational_op));
++    GOOGLESQL_RET_CHECK(ret.second);
++    return absl::OkStatus();
++  };
++
+   // TODO: Add MERGE support.
+   const ResolvedTableScan* resolved_table_scan_or_null = nullptr;
+   switch (ast_root->node_kind()) {
+@@ -7517,8 +7556,9 @@ absl::Status Algebrizer::AlgebrizeDescendantsOfDMLStatement(
+ 
+       resolved_table_scan_or_null = stmt->table_scan();
+       if (resolved_table_scan_or_null != nullptr) {
+-        GOOGLESQL_RETURN_IF_ERROR(PopulateResolvedScanMap(resolved_table_scan_or_null,
+-                                                resolved_scan_map));
++        GOOGLESQL_RETURN_IF_ERROR(populate_dml_table_scan(
++            resolved_table_scan_or_null, stmt->where_expr(),
++            /*has_from_scan=*/false));
+       }
+ 
+       if (stmt->array_offset_column() != nullptr) {
+@@ -7544,8 +7584,9 @@ absl::Status Algebrizer::AlgebrizeDescendantsOfDMLStatement(
+ 
+       resolved_table_scan_or_null = stmt->table_scan();
+       if (resolved_table_scan_or_null != nullptr) {
+-        GOOGLESQL_RETURN_IF_ERROR(PopulateResolvedScanMap(resolved_table_scan_or_null,
+-                                                resolved_scan_map));
++        GOOGLESQL_RETURN_IF_ERROR(populate_dml_table_scan(
++            resolved_table_scan_or_null, stmt->where_expr(),
++            /*has_from_scan=*/stmt->from_scan() != nullptr));
+         GOOGLESQL_RETURN_IF_ERROR(AlgebrizeDefaultAndGeneratedExpressions(
+             resolved_table_scan_or_null, column_expr_map,
+             stmt->generated_column_expr_list(),

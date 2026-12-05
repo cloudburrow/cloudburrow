@@ -104,7 +104,7 @@ func TestSpannerConsoleParityPages(t *testing.T) {
 	p.waitFor(`document.querySelector("#view .side-nav #tab-studio") !== null`)
 	got := menu()
 	wantMenu := []string{"Overview", "Spanner Studio", "Indexes", "Views", "Change streams", "Sequences", "Roles",
-		"Backup/Restore", "Backup schedules", "Import/Export", "Query insights", "Lock insights", "Key Visualizer"}
+		"Backup/Restore", "Backup schedules", "Import/Export", "Query insights", "Transaction insights", "Lock insights", "Key Visualizer"}
 	if len(got) < len(wantMenu) || !slices.Equal(got[:len(wantMenu)], wantMenu) {
 		t.Errorf("the database's menu is %v; want %v first", got, wantMenu)
 	}

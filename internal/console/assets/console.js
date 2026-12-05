@@ -4238,6 +4238,16 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
         // window that turns it on or off.
         const cellAction = c === nameColumn() ? null : (item.actions || []).find((a) => a.column === c);
         const value = (item.fields || {})[c] || "—";
+        // Resource.CellLinks (#2388 round 3): a value that links to another
+        // page, as Sample lock requests' View transactions.
+        const cellLink = c === nameColumn() ? null : (item.cellLinks || {})[c];
+        if (cellLink) {
+          const url = new URL(detailHref(route, cellLink.opens), location.origin);
+          for (const [k, v] of Object.entries(cellLink.query || {})) url.searchParams.set(k, v);
+          cells.push(el("td", {}, el("a", { href: url.pathname + url.search, text: value,
+            "aria-label": `${value}: ${item.name}` })));
+          continue;
+        }
         cells.push(c === nameColumn() ? nameCell : cellAction
           ? el("td", {}, el("button", { type: "button", class: "link-button is-inline row-cell-action", text: value,
               disabled: busy ? "disabled" : null, "aria-label": `${c}: ${value}. ${cellAction.label} for ${item.name}`,
@@ -4727,6 +4737,17 @@ function listMenusBar(section, list, redraw) {
     controls.push(el("label", { class: "list-menu-label", for: id }, el("span", { text: "Sort" }), select));
   }
   return el("div", { class: "list-menus", role: "group", "aria-label": `${section.label} filters and sort` }, ...controls);
+}
+
+// seriesChartCard is a listing section's chart of its series
+// (Section.SeriesTitle).
+function seriesChartCard(section, name) {
+  const rows = section.series.map((sv) => ({ name: sv.unit ? `${sv.label} (${sv.unit})` : sv.label,
+    fields: { points: JSON.stringify((sv.points || []).filter((p) => p.value !== undefined && p.value !== null)) } }));
+  return el("div", { class: "card query-load-chart" },
+    el("h2", { text: section.seriesTitle }),
+    section.series[0].unavailable ? el("p", { class: "unavailable", text: section.series[0].unavailable })
+      : explorerChart(rows, `${section.seriesTitle} for ${name}`));
 }
 
 function detailHref(route, path) {
@@ -5256,7 +5277,11 @@ async function renderDetail(view, route, resourcePath) {
       const box = sectionFilterBox(section.id, list.serverFilter, reload);
       note = note ? el("div", {}, note, box) : box;
       if (list.serverFilter.value && !(list.items || []).length) {
-        return setChildren(into, note, list.serverFilter.error ? null
+        // the section's chart stays over a search with no rows: Spanner's
+        // Transaction insights graphs all transactions whatever the
+        // filter (#2388 round 3)
+        const chart = section.seriesTitle && (section.series || []).length ? seriesChartCard(section, name) : null;
+        return setChildren(into, note, chart, list.serverFilter.error ? null
           : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
     }
@@ -5280,12 +5305,7 @@ async function renderDetail(view, route, resourcePath) {
     // A chart of the section's series over its rows (#2141): Cloud SQL's
     // Query insights' database load, a line per wait class.
     if (section.seriesTitle && (section.series || []).length) {
-      const rows = section.series.map((sv) => ({ name: sv.unit ? `${sv.label} (${sv.unit})` : sv.label,
-        fields: { points: JSON.stringify((sv.points || []).filter((p) => p.value !== undefined && p.value !== null)) } }));
-      const card = el("div", { class: "card query-load-chart" },
-        el("h2", { text: section.seriesTitle }),
-        section.series[0].unavailable ? el("p", { class: "unavailable", text: section.series[0].unavailable })
-          : explorerChart(rows, `${section.seriesTitle} for ${name}`));
+      const card = seriesChartCard(section, name);
       note = note ? el("div", {}, note, card) : card;
     }
     // A workflow execution's Steps (#2004): the visualization panel of
@@ -7518,6 +7538,21 @@ function sectionPickers(section, reload) {
                      role: "group", "aria-label": `${section.label} options` },
     ...section.pickers.map((p) => {
       const id = `section-pick-${section.id}-${p.key}`;
+      // Scope.Input (#2388 round 3): a box, as a custom time range's From
+      // and To, whose change reads the page again.
+      if (p.input) {
+        const box = el("input", { id, type: p.input, name: `spick.${p.key}`, value: p.selected || "" });
+        box.addEventListener("change", () => {
+          const params = new URLSearchParams(location.search);
+          if (box.value) params.set(`spick.${p.key}`, box.value);
+          else params.delete(`spick.${p.key}`);
+          params.set("tab", section.id);
+          history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+          announce(`${p.label} ${box.value}`);
+          reload();
+        });
+        return el("label", { for: id, class: "section-picker" }, el("span", { text: p.label }), " ", box);
+      }
       const select = el("select", { id, name: `spick.${p.key}` },
         ...(p.options || []).map((o) =>
           el("option", { value: o.id, text: o.label || o.id, selected: o.id === p.selected })));

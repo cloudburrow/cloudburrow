@@ -174,6 +174,9 @@ func (d cacheData) executeBatchDml(ctx context.Context, req *spannerpb.ExecuteBa
 	rec := d.s.startQuery(ctx, &spannerpb.ExecuteSqlRequest{Session: req.GetSession(), Sql: batchText(stmts),
 		Transaction: req.GetTransaction(), RequestOptions: req.GetRequestOptions()})
 	rec.exec.stmts = int64(len(stmts))
+	// each statement's bytes written come back in the call's trailer
+	// (round 3)
+	ctx, sink := withLockSink(ctx)
 	resp, err := run(req)
 	if err == nil && len(resp.GetResultSets()) > 0 {
 		rec.began(resp.GetResultSets()[0].GetMetadata().GetTransaction())
@@ -186,15 +189,31 @@ func (d cacheData) executeBatchDml(ctx context.Context, req *spannerpb.ExecuteBa
 		written += rs.GetStats().GetRowCountExact()
 	}
 	rec.exec.written = written
+	stmtBytes, bytesKnown := sink.written()
+	if bytesKnown && err == nil && len(stmtBytes) == len(stmts) {
+		var sum int64
+		for _, n := range stmtBytes {
+			sum += n
+		}
+		rec.exec.bytesWritten, rec.exec.bytesKnown = sum, true
+	} else {
+		stmtBytes = nil
+	}
 	if rec.txn != nil && err == nil {
-		// each statement's columns and rows
+		// each statement's columns, rows and bytes
 		for i, st := range req.GetStatements() {
-			var n int64
+			var n, b int64
 			if i < len(resp.GetResultSets()) {
 				n = resp.GetResultSets()[i].GetStats().GetRowCountExact()
 			}
+			if i < len(stmtBytes) {
+				b = stmtBytes[i]
+			}
 			read, write, del, ops := d.s.statementEffects(ctx, &spannerpb.ExecuteSqlRequest{Session: req.GetSession(), Sql: st.GetSql()}, n)
-			d.s.txns.note(rec.txn, req.GetRequestOptions().GetTransactionTag(), read, write, del, ops, 0)
+			for _, o := range ops {
+				o.Bytes = b
+			}
+			d.s.txns.note(rec.txn, req.GetRequestOptions().GetTransactionTag(), read, write, del, ops, b)
 		}
 		txn := rec.txn
 		rec.txn = nil
@@ -439,6 +458,43 @@ type SysStatsLockRow struct {
 	} `json:"samples,omitempty"`
 }
 
+// SysStatsTxnRow is one transaction's statistics in an interval (a TOTAL
+// row has no fingerprint, tag or columns), for Transaction insights
+// (round 3).
+type SysStatsTxnRow struct {
+	IntervalEnd     time.Time `json:"intervalEnd"`
+	Fingerprint     string    `json:"fingerprint,omitempty"`
+	Tag             string    `json:"transactionTag,omitempty"`
+	ReadColumns     []string  `json:"readColumns,omitempty"`
+	WriteColumns    []string  `json:"writeColumns,omitempty"`
+	DeleteTables    []string  `json:"deleteTables,omitempty"`
+	Attempts        int64     `json:"attempts"`
+	Commits         int64     `json:"commitAttempts"`
+	Aborts          int64     `json:"aborts"`
+	TotalLatency    float64   `json:"totalLatencySeconds"`
+	CommitLatency   float64   `json:"commitLatencySeconds"`
+	Bytes           float64   `json:"bytes"`
+	Participants    float64   `json:"participants"`
+	AvgLatency      float64   `json:"avgTotalLatencySeconds"`
+	AvgCommit       float64   `json:"avgCommitLatencySeconds"`
+	AvgBytes        float64   `json:"avgBytes"`
+	AvgParticipants float64   `json:"avgParticipants"`
+}
+
+func sysTxnRow(end int64, x *txnAcc, top bool) SysStatsTxnRow {
+	r := SysStatsTxnRow{IntervalEnd: time.Unix(end, 0).UTC(), Attempts: x.Attempts, Commits: x.Commits, Aborts: x.Aborts,
+		TotalLatency: x.TotalLatency, CommitLatency: x.CommitLat, Bytes: x.Bytes, Participants: x.Participants}
+	if top {
+		r.Fingerprint, r.Tag = strconv.FormatInt(x.FP, 10), x.Tag
+		r.ReadColumns, r.WriteColumns, r.DeleteTables = x.ReadCols, x.WriteCols, x.DelTables
+	}
+	if x.Commits > 0 {
+		n := float64(x.Commits)
+		r.AvgLatency, r.AvgCommit, r.AvgBytes, r.AvgParticipants = x.TotalLatency/n, x.CommitLat/n, x.Bytes/n, x.Participants/n
+	}
+	return r
+}
+
 // SysStatsReport is a database's query statistics: each interval length's
 // TOP rows and TOTAL rows, and the plan samples; its lock statistics; and
 // the index advisor's recommendations, by fingerprint (round 2).
@@ -449,6 +505,10 @@ type SysStatsReport struct {
 	LockTop         map[string][]SysStatsLockRow `json:"lockTop"`
 	LockTotal       map[string][]SysStatsLockRow `json:"lockTotal"`
 	Recommendations map[string][]string          `json:"recommendations,omitempty"`
+	// TxnTop and TxnTotal are the TXN_STATS_TOP_* and TOTAL_* rows
+	// (round 3: Transaction insights).
+	TxnTop   map[string][]SysStatsTxnRow `json:"txnTop"`
+	TxnTotal map[string][]SysStatsTxnRow `json:"txnTotal"`
 }
 
 func sysLockRow(end int64, l *lockAcc) SysStatsLockRow {
@@ -483,12 +543,14 @@ func sysRow(end int64, q *queryAcc) SysStatsRow {
 // report is database's SysStatsReport at now.
 func (st *sysStats) report(database string, now time.Time) SysStatsReport {
 	out := SysStatsReport{Top: map[string][]SysStatsRow{}, Total: map[string][]SysStatsRow{}, Samples: []SysStatsSample{},
-		LockTop: map[string][]SysStatsLockRow{}, LockTotal: map[string][]SysStatsLockRow{}}
+		LockTop: map[string][]SysStatsLockRow{}, LockTotal: map[string][]SysStatsLockRow{},
+		TxnTop: map[string][]SysStatsTxnRow{}, TxnTotal: map[string][]SysStatsTxnRow{}}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for g, gr := range statsGrains {
 		top, total := []SysStatsRow{}, []SysStatsRow{}
 		ltop, ltotal := []SysStatsLockRow{}, []SysStatsLockRow{}
+		ttop, ttotal := []SysStatsTxnRow{}, []SysStatsTxnRow{}
 		for _, end := range st.readable(database, g, now) {
 			iv := st.dbs[database].Grains[g][end]
 			for _, q := range topQueries(iv) {
@@ -503,9 +565,16 @@ func (st *sysStats) report(database string, now time.Time) SysStatsReport {
 			if iv.LTotal != nil {
 				ltotal = append(ltotal, sysLockRow(end, iv.LTotal))
 			}
+			for _, x := range topTxns(iv) {
+				ttop = append(ttop, sysTxnRow(end, x, true))
+			}
+			if iv.TTotal != nil {
+				ttotal = append(ttotal, sysTxnRow(end, iv.TTotal, false))
+			}
 		}
 		out.Top[gr.suffix], out.Total[gr.suffix] = top, total
 		out.LockTop[gr.suffix], out.LockTotal[gr.suffix] = ltop, ltotal
+		out.TxnTop[gr.suffix], out.TxnTotal[gr.suffix] = ttop, ttotal
 	}
 	if d := st.dbs[database]; d != nil {
 		for fp, ss := range d.Samples {

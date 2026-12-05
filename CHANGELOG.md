@@ -177,7 +177,13 @@ section and add its link at the bottom.
   `LOCK_STATS_*` and a read's `AVG_LOCKING_DELAY_SECONDS`; `AVG_QUERY_PLAN_CREATION_TIME_SECS` is
   measured; `DISTRIBUTION_PERCENTILE(DISTRIBUTION_AGG(...))` works in one SELECT; the console's
   Query insights is the instance's, with its Databases list, time ranges and the index advisor's
-  Recommendation, and Lock insights is local (#2388).
+  Recommendation, and Lock insights is local (#2388). Round 3: the patched emulator locks rows and
+  key ranges, so read-write transactions on different rows no longer wait for each other (patch
+  0009, with GoogleSQL patch 0002 passing a DML statement's WHERE to its scan); a DML statement's
+  `AVG_BYTES_WRITTEN` is measured; `TXN_STATS_*` have Google's isolation columns; the percentile of an
+  aggregate works inside expressions, with unnamed columns, DISTINCT, WITH and UNION; the console
+  gains Transaction insights and Transaction details, Lock insights' View transactions and a custom
+  time range (#2388).
 - Spanner Studio's query plan visualizer gains the rest of Google's tools: Run selected, connectors as
   thick as the rows they pass (the count on hover), a zoom control, the execution plan mini-map,
   machine groups in the Query execution timeline that highlight their part of the plan, and

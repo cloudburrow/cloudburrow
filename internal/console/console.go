@@ -67,6 +67,11 @@ type Resource struct {
 	// is drawn in italics, as Google's console draws it, and opens like any
 	// other row.
 	Absent bool `json:"absent,omitempty"`
+	// CellLinks make a column's value a link to another page of the same
+	// service: Spanner's Lock insights' Sample lock requests has a View
+	// transactions link a row, which opens Transaction insights filtered
+	// to the row's column (#2388 round 3).
+	CellLinks map[string]CellLink `json:"cellLinks,omitempty"`
 	// Actions are the operations available on this resource.
 	Actions []Action `json:"actions,omitempty"`
 	// ActsOn is the path this row's actions address, when it is not the
@@ -168,6 +173,14 @@ type InfoTab struct {
 	// click Add principal" (#1847). With several rows checked, Add principal
 	// grants the role on each of them.
 	Permissions bool `json:"permissions,omitempty"`
+}
+
+// CellLink is a link drawn in a row's column (Resource.CellLinks): the
+// resource path it opens and the query parameters it adds (a tab, a
+// section's filter).
+type CellLink struct {
+	Opens []string          `json:"opens"`
+	Query map[string]string `json:"query,omitempty"`
 }
 
 // Listing is a page of resources.
