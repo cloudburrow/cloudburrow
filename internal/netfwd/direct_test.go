@@ -299,3 +299,39 @@ func TestConnectionScoped(t *testing.T) {
 		}
 	}
 }
+
+// An API server that will not upgrade the session (an older one, or one
+// without the kubelet's WebSocket protocol) marks the tunnel unsupported,
+// and the Forwarder goes back to kubectl; a pod that is gone (404) does not.
+func TestDirectTunnelRefusedUpgradeIsUnsupported(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusBadRequest: true, http.StatusNotFound: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "no", status)
+		}))
+		local, err := freePort(kubeBind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stderr := &syncBuffer{}
+		proc, err := startDirect(&rest.Config{Host: srv.URL}, "ns", "node-0", kubeBind, local, 6379, stderr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(kubeBind, strconv.Itoa(local)), 2*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = proc.Wait()
+		c.Close()
+		srv.Close()
+		if got := directUnsupported(proc); got != want {
+			t.Errorf("HTTP %d: unsupported = %v, want %v (stderr %q)", status, got, want, stderr.String())
+		}
+		f := New(Target{Name: "x", Namespace: "ns", ServicePort: 1}, "/nonexistent/kubeconfig", "")
+		f.directRefused(proc)
+		if f.noDirect != want {
+			t.Errorf("HTTP %d: noDirect = %v, want %v", status, f.noDirect, want)
+		}
+		f.Release()
+	}
+}

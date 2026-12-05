@@ -104,8 +104,11 @@ type Forwarder struct {
 	// kube runs kubectl against the Target's namespace, with the
 	// kubeconfig New was given and kubectl's default context.
 	kube *k8s.Runner
-	// kubeconfig is New's, for the in-process tunnel to a pod (direct.go).
+	// kubeconfig is New's, for the in-process tunnel to a pod (direct.go);
+	// noDirect is set once the API server refused its protocol, and the
+	// tunnel is kubectl's from then on.
 	kubeconfig string
+	noDirect   bool
 
 	mu sync.Mutex
 	// proc is the running kubectl port-forward.
@@ -449,13 +452,16 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 		select {
 		case <-done:
 			f.repickRefusedKubePort(errOut)
+			f.directRefused(proc)
 			return fmt.Errorf("%w: kubectl exited: %s", ErrForwardFailed, errOut.tail())
 		case <-ctx.Done():
 			f.stopProcess(context.Background())
 			return ctx.Err()
 		default:
 		}
-		if err := f.carries(addr, errOut); err == nil {
+		err := f.carries(addr, errOut)
+		f.directRefused(proc)
+		if err == nil {
 			// A listener on addr that is not this kubectl's is another
 			// process's: a tunnel through it carries someone else's traffic.
 			if msg, refused := errOut.listenRefused(); refused {
@@ -479,7 +485,10 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 // and kubectl port-forward for the Service fallback, or without a
 // kubeconfig.
 func (f *Forwarder) portForward(listenAddr, resource string, listenPort, remote int, spec string, errOut io.Writer) (k8s.Process, error) {
-	if pod, ok := strings.CutPrefix(resource, "pod/"); ok && directForward && f.kubeconfig != "" {
+	f.mu.Lock()
+	noDirect := f.noDirect
+	f.mu.Unlock()
+	if pod, ok := strings.CutPrefix(resource, "pod/"); ok && directForward && f.kubeconfig != "" && !noDirect {
 		cfg, err := directRESTConfig(f.kubeconfig, "")
 		if err == nil {
 			return startDirect(cfg, f.target.Namespace, pod, listenAddr, listenPort, remote, errOut)
@@ -487,6 +496,19 @@ func (f *Forwarder) portForward(listenAddr, resource string, listenPort, remote 
 		f.logf("tunnel %s: %v; using kubectl port-forward", f.Name(), err)
 	}
 	return f.kube.PortForward(listenAddr, resource, spec, io.Discard, errOut)
+}
+
+// directRefused turns the in-process tunnel off for this Forwarder when
+// the API server would not carry its session, so the next launch is
+// kubectl's.
+func (f *Forwarder) directRefused(proc k8s.Process) {
+	if !directUnsupported(proc) {
+		return
+	}
+	f.mu.Lock()
+	f.noDirect = true
+	f.mu.Unlock()
+	f.logf("tunnel %s: the API server refused the in-process port-forward; using kubectl port-forward", f.Name())
 }
 
 // repickRefusedKubePort gives a guarded tunnel a new kubectl port when

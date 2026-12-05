@@ -156,7 +156,10 @@ type directProcess struct {
 
 	mu    sync.Mutex
 	ended bool
-	err   error
+	// unsupported is a session the API server refused to upgrade, or that
+	// spoke another protocol: the Forwarder goes back to kubectl.
+	unsupported bool
+	err         error
 	// local is every connection being carried, and its session, closed
 	// when the tunnel ends.
 	local map[net.Conn]struct{}
@@ -262,6 +265,11 @@ func (p *directProcess) carry(c net.Conn) {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
 			msg = fmt.Sprintf("%s: %s", resp.Status, strings.TrimSpace(string(body)))
+			// A pod that is gone is 404; anything else refused the
+			// protocol itself.
+			if resp.StatusCode != http.StatusNotFound {
+				p.setUnsupported()
+			}
 		}
 		// kubectl's words for a stream the pod side refused, which launch
 		// reads; the tunnel ends, and the supervisor binds again.
@@ -278,6 +286,7 @@ func (p *directProcess) carry(c net.Conn) {
 		_ = ws.Close()
 	}()
 	if ws.Subprotocol() != portForwardProtocol {
+		p.setUnsupported()
 		writeLine(p.stderr, "error forwarding port %d: unable to negotiate protocol: want %q, server returned %q", p.remote, portForwardProtocol, ws.Subprotocol())
 		p.end(errors.New("unable to negotiate protocol"))
 		return
@@ -371,6 +380,24 @@ func (p *directProcess) carry(c net.Conn) {
 			p.end(errors.New(msg))
 		}
 	}
+}
+
+func (p *directProcess) setUnsupported() {
+	p.mu.Lock()
+	p.unsupported = true
+	p.mu.Unlock()
+}
+
+// directUnsupported reports whether proc is an in-process tunnel whose
+// session the API server would not carry.
+func directUnsupported(proc k8s.Process) bool {
+	p, ok := proc.(*directProcess)
+	if !ok {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.unsupported
 }
 
 // connectionScoped reports whether the pod's error is about the one
