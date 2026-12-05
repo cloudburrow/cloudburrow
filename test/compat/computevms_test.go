@@ -285,16 +285,30 @@ func TestComputeVMsThroughTheGoClient(t *testing.T) {
 // generated types do not carry).
 func vmSSHAddress(t *testing.T, addr, project, zone, name string) string {
 	t.Helper()
-	resp, err := http.Get("http://" + addr + "/compute/v1/projects/" + project + "/zones/" + zone + "/instances/" + name)
+	a, err := lookupVMSSHAddress(addr, project, zone, name)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return a
+}
+
+// lookupVMSSHAddress is vmSSHAddress's lookup, with an error where the
+// instance has none: while CloudBurrow restarts a RUNNING instance to
+// remount its disks (attachDisk, detachDisk, a force-attach's fence), its
+// status stays RUNNING, as Google's does, but its guest is down and no
+// port is forwarded.
+func lookupVMSSHAddress(addr, project, zone, name string) (string, error) {
+	resp, err := http.Get("http://" + addr + "/compute/v1/projects/" + project + "/zones/" + zone + "/instances/" + name)
+	if err != nil {
+		return "", err
+	}
 	defer resp.Body.Close()
 	var v struct {
-		SSH string `json:"cloudburrowSshAddress"`
+		Status string `json:"status"`
+		SSH    string `json:"cloudburrowSshAddress"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil || v.SSH == "" {
-		t.Fatalf("no SSH address: %v", err)
+		return "", fmt.Errorf("no SSH address for %s/%s (HTTP %d, status %q): %v", zone, name, resp.StatusCode, v.Status, err)
 	}
-	return v.SSH
+	return v.SSH, nil
 }

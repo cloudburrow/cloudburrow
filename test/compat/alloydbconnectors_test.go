@@ -205,9 +205,7 @@ func alloyDBConnectorsImage(ctx context.Context, t *testing.T) (string, string) 
 	}
 	image := fmt.Sprintf("cloudburrow-compat-alloydbconnectors:%x", sum.Sum(nil))[:len("cloudburrow-compat-alloydbconnectors:")+12]
 	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		if b, err := exec.CommandContext(ctx, "docker", "build", "-t", image, src).CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", image, err, b)
-		}
+		buildTestImage(ctx, t, image, src)
 	}
 	arch, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Arch}}").Output()
 	if err != nil {
