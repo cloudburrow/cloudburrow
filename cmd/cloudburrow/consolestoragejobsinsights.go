@@ -233,13 +233,44 @@ func (p storageInventoryProvider) List(ctx context.Context, project string) (con
 }
 
 func (storageInventoryProvider) CreateForm() (string, []console.Field) {
+	return "Create report configuration", inventoryCreateFields(time.Now().UTC())
+}
+
+// CreateFormFor implements console.ProjectCreateFormer: the form whose
+// Start date and End date default to today on the instance's clock, which
+// Advance clock moves and the reports follow, not the host's. With the
+// clock a day on, a configuration from the host's today and the reports
+// it was meant to write are already behind it.
+func (p storageInventoryProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
+	return inventoryCreateFields(p.clock(ctx))
+}
+
+// clock is the Storage Insights clock's time (GET /cloudburrow/v1/clock),
+// or the host's when the service does not answer.
+func (p storageInventoryProvider) clock(ctx context.Context) time.Time {
+	var now struct {
+		Now string `json:"now"`
+	}
+	if p.endpoint != "" {
+		if err := storageCall(ctx, http.MethodGet, "http://"+p.endpoint+"/cloudburrow/v1/clock", nil, &now); err == nil {
+			if t, err := time.Parse(time.RFC3339Nano, now.Now); err == nil {
+				return t.UTC()
+			}
+		}
+	}
+	return time.Now().UTC()
+}
+
+// inventoryCreateFields are Create report configuration's fields, the
+// dates defaulting to now's day (UTC).
+func inventoryCreateFields(now time.Time) []console.Field {
 	const (
 		identify = "Identify your report configuration"
 		metadata = "Choose metadata fields"
 		dest     = "Choose a file format and a destination"
 		schedule = "Scheduling options"
 	)
-	today := time.Now().UTC().Format("2006-01-02")
+	today := now.UTC().Format("2006-01-02")
 	fields := []console.Field{
 		{Name: "displayName", Label: "Display name", Type: "text", Section: identify, Pattern: `^.{0,256}$`, Help: "Up to 256 characters."},
 		{Name: "sourceBucket", Label: "Source bucket", Type: "text", Required: true, Section: identify, Browse: "storage",
@@ -255,7 +286,7 @@ func (storageInventoryProvider) CreateForm() (string, []console.Field) {
 		}
 		fields = append(fields, console.Field{Name: "field." + f, Label: f, Type: "checkbox", Default: def, Section: metadata, Help: help})
 	}
-	return "Create report configuration", append(fields,
+	return append(fields,
 		console.Field{Name: "format", Label: "File format", Type: "radio", Section: dest, Default: "csv",
 			Options: []string{"csv", "parquet"}, OptionLabels: map[string]string{"csv": "CSV", "parquet": "Apache Parquet"}},
 		console.Field{Name: "delimiter", Label: "Delimiter", Type: "text", Section: dest, Default: ",", ShowWhen: "format=csv"},
@@ -526,11 +557,12 @@ func (p storageInventoryProvider) ActAtResult(ctx context.Context, _ string, pat
 }
 
 var (
-	_ console.PageCreator  = storageInventoryProvider{}
-	_ console.CreateTitler = storageInventoryProvider{}
-	_ console.Driller      = storageInventoryProvider{}
-	_ console.Editor       = storageInventoryProvider{}
-	_ console.Deleter      = storageInventoryProvider{}
-	_ console.ListActor    = storageInventoryProvider{}
-	_ console.ResultActor  = storageInventoryProvider{}
+	_ console.PageCreator         = storageInventoryProvider{}
+	_ console.CreateTitler        = storageInventoryProvider{}
+	_ console.ProjectCreateFormer = storageInventoryProvider{}
+	_ console.Driller             = storageInventoryProvider{}
+	_ console.Editor              = storageInventoryProvider{}
+	_ console.Deleter             = storageInventoryProvider{}
+	_ console.ListActor           = storageInventoryProvider{}
+	_ console.ResultActor         = storageInventoryProvider{}
 )

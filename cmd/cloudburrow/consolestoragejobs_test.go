@@ -245,6 +245,18 @@ func TestConsoleStorageInventoryReports(t *testing.T) {
 	if _, ok := f.called("DELETE /v1/projects/p1/locations/us-central1/reportConfigs/c1"); !ok {
 		t.Error("Delete did not call reportConfigs.delete")
 	}
+	// The create page's dates default to today on the instance's clock (the
+	// fake's 2026-11-19), which Advance clock moves and the reports follow,
+	// not the host's.
+	dates := map[string]string{}
+	for _, fd := range p.CreateFormFor(ctx, "p1") {
+		if fd.Name == "startDate" || fd.Name == "endDate" {
+			dates[fd.Name] = fd.Default
+		}
+	}
+	if dates["startDate"] != "2026-11-19" || dates["endDate"] != "2026-11-19" {
+		t.Errorf("the create page's dates default to %v; want the instance clock's 2026-11-19", dates)
+	}
 	if err := p.ActAt(ctx, "p1", nil, actStorageJobsClock, map[string]string{"duration": "1d"}); err != nil {
 		t.Fatal(err)
 	}

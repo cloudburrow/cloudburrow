@@ -697,8 +697,59 @@ func (s *Server) dropConnectLocked(name string) {
 	_ = s.saveLocked()
 }
 
-// connectREST calls a Connect cluster's workers' REST API.
+// connectRebalanceWait bounds how long connectREST waits through a
+// rebalance of the workers. A var for the tests.
+var connectRebalanceWait = 60 * time.Second
+
+// rebalancing is whether a Connect REST answer is the workers' "come back
+// in a moment": while the group rebalances, or a worker has not yet read a
+// configuration change, Kafka Connect answers 409 Conflict with "Cannot
+// complete request momentarily due to stale configuration (typically
+// caused by a concurrent config change)", "... due to no known leader URL,
+// likely because a rebalance was underway" or "Cannot complete request
+// because of a conflicting operation (e.g. worker rebalance)". Its other
+// 409, "Connector X already exists", is no such thing.
+func rebalancing(b []byte, code int) bool {
+	if code != http.StatusConflict {
+		return false
+	}
+	m := strings.ToLower(restErr(b, code))
+	return strings.Contains(m, "momentarily") || strings.Contains(m, "rebalanc") || strings.Contains(m, "conflicting operation")
+}
+
+// connectREST calls a Connect cluster's workers' REST API. It waits
+// through the workers' rebalances (rebalancing), trying the call again
+// for up to connectRebalanceWait, as Google's service does not hand its
+// workers' momentary 409 to the caller; a rebalance that outlasts that is
+// UNAVAILABLE, a retryable code, never an internal error. Main's run
+// 47571039571 had RestartConnector fail with a 500 carrying the workers'
+// "stale configuration" 409 right after a connector update.
 func (s *Server) connectREST(ctx context.Context, cluster, method, path string, body any) ([]byte, int, error) {
+	deadline := time.Now().Add(connectRebalanceWait)
+	wait := 250 * time.Millisecond
+	for {
+		b, code, err := s.connectRESTOnce(ctx, cluster, method, path, body)
+		if err != nil || !rebalancing(b, code) {
+			return b, code, err
+		}
+		if time.Now().Add(wait).After(deadline) {
+			return nil, 0, &apierror.Error{Code: codes.Unavailable,
+				Message: "the Connect cluster's workers are rebalancing; retry shortly: " + restErr(b, code)}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, 0, &apierror.Error{Code: codes.Unavailable,
+				Message: "the Connect cluster's workers are rebalancing; retry shortly: " + restErr(b, code), Cause: ctx.Err()}
+		case <-time.After(wait):
+		}
+		if wait < 4*time.Second {
+			wait *= 2
+		}
+	}
+}
+
+// connectRESTOnce is one call of connectREST.
+func (s *Server) connectRESTOnce(ctx context.Context, cluster, method, path string, body any) ([]byte, int, error) {
 	s.mu.Lock()
 	r, err := s.connectLocked(cluster)
 	if err != nil {
@@ -739,6 +790,27 @@ func (s *Server) connectREST(ctx context.Context, cluster, method, path string, 
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	return b, resp.StatusCode, nil
+}
+
+// restError is a Connect REST error answer as the API's error, its code
+// the one Google's service gives for the same condition rather than an
+// internal error for every answer: a request the workers refuse is
+// INVALID_ARGUMENT, a conflict left after connectREST's wait ABORTED (the
+// code for a concurrent change, to retry), workers that cannot serve it
+// now UNAVAILABLE, a timeout DEADLINE_EXCEEDED.
+func restError(b []byte, code int, format string, a ...any) error {
+	msg := fmt.Sprintf(format, a...) + ": " + restErr(b, code)
+	switch code {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return apierror.InvalidArgument("%s", msg)
+	case http.StatusConflict:
+		return &apierror.Error{Code: codes.Aborted, Message: msg, Reason: "aborted"}
+	case http.StatusServiceUnavailable, http.StatusBadGateway:
+		return &apierror.Error{Code: codes.Unavailable, Message: msg}
+	case http.StatusGatewayTimeout, http.StatusRequestTimeout:
+		return &apierror.Error{Code: codes.DeadlineExceeded, Message: msg}
+	}
+	return apierror.Internal(errors.New(restErr(b, code)), "%s", msg)
 }
 
 // restErr is a Connect REST error's message.
@@ -842,7 +914,7 @@ func (s *Server) status(ctx context.Context, cluster, id string) (*connectorStat
 		return nil, nil
 	}
 	if code/100 != 2 {
-		return nil, apierror.Internal(errors.New(restErr(b, code)), "the connector's status: %s", restErr(b, code))
+		return nil, restError(b, code, "the connector's status")
 	}
 	var st connectorStatus
 	if err := json.Unmarshal(b, &st); err != nil {
@@ -943,7 +1015,7 @@ func (s *Server) putConnector(ctx context.Context, cluster, id string, configs m
 	case code == http.StatusBadRequest:
 		return apierror.InvalidArgument("connector %s: %s", id, restErr(b, code))
 	case code == http.StatusConflict:
-		return &apierror.Error{Code: codes.Unavailable, Message: "the Connect cluster's workers are rebalancing; retry shortly"}
+		return &apierror.Error{Code: codes.Unavailable, Message: "the Connect cluster's workers are rebalancing; retry shortly: " + restErr(b, code)}
 	}
 	return apierror.Internal(errors.New(restErr(b, code)), "connector %s: %s", id, restErr(b, code))
 }
@@ -1112,7 +1184,7 @@ func (c *connectServer) DeleteConnector(ctx context.Context, req *mkpb.DeleteCon
 		return nil, err
 	}
 	if code/100 != 2 && code != http.StatusNotFound {
-		return nil, apierror.Internal(errors.New(restErr(b, code)), "delete connector %s: %s", id, restErr(b, code))
+		return nil, restError(b, code, "delete connector %s", id)
 	}
 	s.mu.Lock()
 	delete(s.connectors, req.GetName())
@@ -1155,7 +1227,7 @@ func (s *Server) connectorAction(ctx context.Context, name, method, verb string)
 			}
 			return s.connectorAction(ctx, name, method, verb)
 		}
-		return apierror.Internal(errors.New(restErr(b, code)), "%s connector %s: %s", verb, id, restErr(b, code))
+		return restError(b, code, "%s connector %s", strings.SplitN(verb, "?", 2)[0], id)
 	}
 	return nil
 }
