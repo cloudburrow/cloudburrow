@@ -258,7 +258,8 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	}
 	// Discovery-only fields (#2435) outside the labels (#1519).
 	redisJSON := s.api.DiscoveryFields(s.api.ClusterLabels(redisadmin.NewRESTHandler(register)))
-	valkeyJSON := redisadmin.NewMemorystoreRESTHandler(registerValkey)
+	// Its discovery-only fields (#2473), v1 and v1beta.
+	valkeyJSON := s.api.MemorystoreDiscoveryFields(redisadmin.NewMemorystoreRESTHandler(registerValkey))
 	if s.wrapRedisJSON != nil {
 		redisJSON = s.wrapRedisJSON(redisJSON)
 	}
