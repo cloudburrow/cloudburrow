@@ -219,7 +219,7 @@ func TestAlloyDBPoolerStatsConsole2386(t *testing.T) {
 func alloyDBInstancePorts(t *testing.T, h *Harness, cluster string, in *alloydbpb.Instance) (direct, pooler string) {
 	t.Helper()
 	if alloyDBOwnAddress(in) {
-		return net.JoinHostPort(in.GetIpAddress(), "5432"), net.JoinHostPort(in.GetIpAddress(), "6432")
+		return net.JoinHostPort(in.GetPublicIpAddress(), "5432"), net.JoinHostPort(in.GetPublicIpAddress(), "6432")
 	}
 	var page struct {
 		Sections []struct {

@@ -75,8 +75,8 @@ func alloyDBOmniCluster(ctx context.Context, t *testing.T, c *alloydb.AlloyDBAdm
 	if _, err := waitLRO(ctx, op); err != nil {
 		t.Fatal(err)
 	}
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}, DatabaseFlags: flags}})
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}, DatabaseFlags: flags})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +105,7 @@ func TestAlloyDBOmniRefusedWithoutAcceptance(t *testing.T) {
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
+	alloyDBPeered(t, h, project)
 	suffix := time.Now().UnixNano() % 1e6
 	for transport, c := range clients {
 		id := fmt.Sprintf("omni-%s-%d", transport, suffix)
@@ -169,6 +170,7 @@ func TestAlloyDBOmniEngine(t *testing.T) {
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
+	alloyDBPeered(t, h, project)
 	suffix := time.Now().UnixNano() % 1e6
 	primary := alloyDBOmniCluster(ctx, t, c, loc, network, fmt.Sprintf("omni16-%d", suffix), alloydbpb.DatabaseVersion_POSTGRES_16,
 		map[string]string{"google_columnar_engine.enabled": "on", "google_columnar_engine.memory_size_in_mb": "256",

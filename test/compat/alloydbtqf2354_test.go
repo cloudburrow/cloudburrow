@@ -125,6 +125,7 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 	loc := "projects/" + project + "/locations/us-central1"
 	id := fmt.Sprintf("tqf-%d", time.Now().UnixNano()%1e6)
 	name := loc + "/clusters/" + id
+	alloyDBPeered(t, h, project)
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		NetworkConfig:   &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + project + "/global/networks/default"},
 		DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_17, InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
@@ -135,8 +136,8 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { alloyDBDelete(t, c, name) })
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,9 +169,9 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 	if tqfEligible(ctx, t, pg, eligible) {
 		t.Error("EXPLAIN shows the query eligible on a cluster with no read pool")
 	}
-	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: &alloydbpb.Instance{
+	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: alloyDBPublic(&alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 1},
-		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}

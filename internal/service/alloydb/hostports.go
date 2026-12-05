@@ -44,7 +44,7 @@ func (s *Server) HostPorts(name string) (direct, pooler string) {
 	if !ok || s.conn == nil {
 		return "", ""
 	}
-	if ip := in.GetIpAddress(); ip != "" && ip != s.connectorHost() {
+	if ip := s.hostAddrLocked(name, in); ip != "" && ip != s.connectorHost() {
 		return net.JoinHostPort(ip, strconv.Itoa(s.conn.ports[kindDirect])), net.JoinHostPort(ip, strconv.Itoa(s.conn.ports[kindPooler]))
 	}
 	if p := s.hostPorts[name]; len(p) == 2 {
@@ -54,11 +54,13 @@ func (s *Server) HostPorts(name string) (direct, pooler string) {
 	return "", ""
 }
 
-// sharesAddress is whether in has no address of its own: it has the
-// shared address, or none (a Private Service Connect cluster's); the
-// caller holds mu.
+// sharesAddress is whether in has no address of its own on this host: its
+// host address (hostAddrLocked: a private IP's is the one it was given
+// here) is the shared address, or none (a Private Service Connect
+// cluster's); the caller holds mu.
 func (s *Server) sharesAddress(in *alloydbpb.Instance) bool {
-	return in.GetIpAddress() == "" || in.GetIpAddress() == s.connectorHost()
+	a := s.hostAddrLocked(in.GetName(), in)
+	return a == "" || a == s.connectorHost()
 }
 
 // syncHostPorts gives each instance with no address of its own its ports,

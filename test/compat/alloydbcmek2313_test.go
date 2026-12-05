@@ -64,6 +64,7 @@ func TestAlloyDBCMEK(t *testing.T) {
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
+	alloyDBPeered(t, h, project)
 	suffix := time.Now().UnixNano() % 1e6
 	agent := alloyDBAgent(project)
 	key := aiCMEKKey(t, h, k, "us-central1", fmt.Sprintf("adb-%d", suffix), agent)
@@ -102,8 +103,8 @@ func TestAlloyDBCMEK(t *testing.T) {
 		strings.Join(got.GetEncryptionInfo().GetKmsKeyVersions(), ",") != v1 {
 		t.Fatalf("GetCluster over REST: %v, %v; want encryption_info with %s", got.GetEncryptionInfo(), err, v1)
 	}
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +206,8 @@ func TestAlloyDBCMEK(t *testing.T) {
 	if rcl.GetEncryptionInfo().GetEncryptionType() != alloydbpb.EncryptionInfo_GOOGLE_DEFAULT_ENCRYPTION {
 		t.Errorf("the restored cluster's encryption_info = %v, want Google's default", rcl.GetEncryptionInfo())
 	}
-	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: restored, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: restored, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +246,7 @@ func TestGcloudAlloyDBCMEK(t *testing.T) {
 	run := func(a ...string) (string, error) {
 		return g.run(nil, append(append([]string{"alloydb"}, a...), "--project", g.project, "--quiet")...)
 	}
+	alloyDBPeered(t, h, g.project)
 	if out, err := run("clusters", "create", id+"-eu", "--region", "us-central1", "--password", "burrow-pw", "--network", "default",
 		"--kms-key", away); err == nil || !strings.Contains(out, "INVALID_ARGUMENT") && !strings.Contains(out, "location") {
 		t.Errorf("gcloud with a key in another region: %v\n%s", err, out)

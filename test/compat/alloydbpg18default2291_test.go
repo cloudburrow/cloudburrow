@@ -37,6 +37,7 @@ import (
 func alloyDBNewCluster(ctx context.Context, t *testing.T, h *Harness, c *alloydb.AlloyDBAdminClient, id string, version alloydbpb.DatabaseVersion) *alloydbpb.Cluster {
 	t.Helper()
 	loc := "projects/" + h.Project() + "/locations/us-central1"
+	alloyDBPeered(t, h, h.Project())
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		DatabaseVersion: version,
 		NetworkConfig:   &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + h.Project() + "/global/networks/default"},
@@ -55,8 +56,8 @@ func alloyDBNewCluster(ctx context.Context, t *testing.T, h *Harness, c *alloydb
 // alloyDBNewPrimary creates cluster's primary with flags.
 func alloyDBNewPrimary(ctx context.Context, t *testing.T, c *alloydb.AlloyDBAdminClient, cluster string, flags map[string]string) *alloydbpb.Instance {
 	t.Helper()
-	op, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: cluster, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}, DatabaseFlags: flags}})
+	op, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: cluster, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}, DatabaseFlags: flags})})
 	if err != nil {
 		t.Fatal(err)
 	}

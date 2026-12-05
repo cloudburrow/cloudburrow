@@ -40,6 +40,7 @@ func TestGcloudAlloyDB(t *testing.T) {
 			_ = op.Wait(alloyDBWait(t))
 		}
 	})
+	alloyDBPeered(t, h, g.project)
 	run("clusters", "create", id, "--region", "us-central1", "--password", "burrow-pw", "--network", "default")
 	cl, err := c.GetCluster(ctx, &alloydbpb.GetClusterRequest{Name: name})
 	if err != nil || cl.GetState() != alloydbpb.Cluster_READY || !strings.HasSuffix(cl.GetNetworkConfig().GetNetwork(), "/networks/default") {
@@ -176,6 +177,7 @@ output "database_version" {
 	}
 	m.write(conf("30000"))
 	m.must("init", "-input=false", "-no-color")
+	alloyDBPeered(t, h, m.project)
 	m.apply()
 	name := "projects/" + m.project + "/locations/us-central1/clusters/" + id
 	in, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name + "/instances/primary"})

@@ -32,6 +32,7 @@ func alloyDBCluster(ctx context.Context, t *testing.T, h *Harness, c *alloydb.Al
 	loc := "projects/" + h.Project() + "/locations/" + region
 	id := fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano()%1e6)
 	name := loc + "/clusters/" + id
+	alloyDBPeered(t, h, h.Project())
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + h.Project() + "/global/networks/default"},
 		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
@@ -46,6 +47,7 @@ func alloyDBCluster(ctx context.Context, t *testing.T, h *Harness, c *alloydb.Al
 		primary = &alloydbpb.Instance{}
 	}
 	primary.InstanceType = alloydbpb.Instance_PRIMARY
+	alloyDBPublic(primary)
 	if primary.MachineConfig == nil {
 		primary.MachineConfig = &alloydbpb.Instance_MachineConfig{CpuCount: 2}
 	}
@@ -361,7 +363,7 @@ func TestAlloyDBSecondaryClusters(t *testing.T) {
 			t.Errorf("upgrading %s: %v, want FAILED_PRECONDITION", n, err)
 		}
 	}
-	iop, err := c.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: sname, InstanceId: "secondary", Instance: &alloydbpb.Instance{}})
+	iop, err := c.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: sname, InstanceId: "secondary", Instance: alloyDBPublic(&alloydbpb.Instance{})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,9 +462,9 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	d := alloyDBDialer(t, h)
 	pg := alloyDBConn(ctx, t, d, primary.GetName(), "postgres", "burrow-pw")
 	alloyDBExec(ctx, t, pg, "CREATE TABLE orders (id int)", "INSERT INTO orders VALUES (1), (2)")
-	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: &alloydbpb.Instance{
+	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: alloyDBPublic(&alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 2},
-		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,8 +472,8 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pool.GetIpAddress() == "" || pool.GetIpAddress() == primary.GetIpAddress() && alloyDBOwnAddress(pool) {
-		t.Errorf("the read pool's address %q, the primary's %q", pool.GetIpAddress(), primary.GetIpAddress())
+	if pool.GetPublicIpAddress() == "" || pool.GetPublicIpAddress() == primary.GetPublicIpAddress() && alloyDBOwnAddress(pool) {
+		t.Errorf("the read pool's address %q, the primary's %q", pool.GetPublicIpAddress(), primary.GetPublicIpAddress())
 	}
 	// The connector reaches the read pool by its instance URI, at its
 	// own address (the default, private IP). Where neither instance has
@@ -483,15 +485,15 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	if alloyDBOwnAddress(pool) || alloyDBOwnAddress(primary) {
 		alloyDBExpectRows(ctx, t, d, pool.GetName(), 2, true)
 	} else if runtime.GOOS != "darwin" {
-		t.Errorf("on %s every instance has its own loopback address, but the read pool and the primary share %s", runtime.GOOS, pool.GetIpAddress())
+		t.Errorf("on %s every instance has its own loopback address, but the read pool and the primary share %s", runtime.GOOS, pool.GetPublicIpAddress())
 		alloyDBExpectRows(ctx, t, d, pool.GetName(), 2, true)
 	} else {
-		t.Logf("the read pool and the primary share %s (no spare loopback address here): the read pool is not told apart by the connector", pool.GetIpAddress())
+		t.Logf("the read pool and the primary share %s (no spare loopback address here): the read pool is not told apart by the connector", pool.GetPublicIpAddress())
 		alloyDBExpectRows(ctx, t, d, pool.GetName(), 2, false)
 	}
 	for _, in := range []*alloydbpb.Instance{primary, pool} {
 		if !alloyDBOwnAddress(in) && runtime.GOOS != "darwin" {
-			t.Errorf("on %s %s has no address of its own: %s", runtime.GOOS, in.GetName(), in.GetIpAddress())
+			t.Errorf("on %s %s has no address of its own: %s", runtime.GOOS, in.GetName(), in.GetPublicIpAddress())
 		}
 		// Its 5432: at its address, or, with none of its own (macOS
 		// without lo0 aliases), at the port of its own the console shows
@@ -602,7 +604,7 @@ func alloyDBBackend(ctx context.Context, t *testing.T, conn *pgx.Conn) int {
 // alloyDBOwnAddress is whether in has an address of its own rather than
 // the host's shared one (127.0.0.1): every instance on Linux.
 func alloyDBOwnAddress(in *alloydbpb.Instance) bool {
-	return in.GetIpAddress() != "" && in.GetIpAddress() != "127.0.0.1"
+	return in.GetPublicIpAddress() != "" && in.GetPublicIpAddress() != "127.0.0.1"
 }
 
 func alloyDBDirectErr(ctx context.Context, ip string, port int, user, password, sslmode string) (*pgx.Conn, error) {

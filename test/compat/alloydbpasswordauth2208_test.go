@@ -37,6 +37,8 @@ func alloyDBIAMDialerOptions(h *Harness) []alloydbconn.Option {
 		alloydbconn.WithAdminAPIEndpoint("http://" + h.Endpoint(EnvAlloyDB)),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
 		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		// The host reaches an instance at its public IP (#2455).
+		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := os.Getenv(EnvAlloyDBConnector); listener != "" {
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {

@@ -6627,7 +6627,7 @@
           "test/compat/alloydbextensions2311_test.go:443 TestAlloyDBExtensions2311Postgres17",
           "test/compat/alloydbextensions2311_test.go:449 TestAlloyDBExtensions2311Postgres18",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
-          "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
+          "test/compat/alloydbpg18default2291_test.go:317 TestAlloyDBPgAudit18Default2291",
           "test/compat/backupdr1921_test.go:252 TestBackupDRJobLogsStoredBytesAndOnDemandRetention",
           "test/compat/backupdr1922_test.go:46 TestBackupDRRestoreToANewInstance",
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
@@ -30085,7 +30085,7 @@
         "method": "google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbprivate2448_test.go:229 TestDataflowProvidedIcebergToAlloyDBYaml",
+          "test/compat/alloydbprivate2448_test.go:200 TestDataflowProvidedIcebergToAlloyDBYaml",
           "test/compat/dataflowcdcgen2256_test.go:108 TestDataflowProvidedCdcDataGeneratorMySQL",
           "test/compat/dataflowcdcgen2256_test.go:69 TestDataflowProvidedCdcDataGeneratorSpanner",
           "test/compat/dataflowclickhouse2266_test.go:109 TestGcloudDataflowProvidedBigQueryToClickHouse",
@@ -30374,17 +30374,17 @@
         "tests": [
           "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
           "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:507 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:610 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:724 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:549 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
-          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
@@ -30413,16 +30413,16 @@
         "tests": [
           "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
           "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:507 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:610 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:724 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:549 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
-          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
@@ -30433,7 +30433,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigration_test.go:662 TestDataMigrationUnserved",
           "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
           "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
@@ -30442,10 +30442,10 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeleteConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:507 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
@@ -30470,16 +30470,16 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:507 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:610 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:724 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:549 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
-          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
@@ -30489,7 +30489,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigration_test.go:662 TestDataMigrationUnserved",
           "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
           "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
@@ -30513,7 +30513,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:662 TestDataMigrationUnserved"
         ]
       },
       {
@@ -30528,7 +30528,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/GenerateTcpProxyScript",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:662 TestDataMigrationUnserved"
         ],
         "note": "returns UNIMPLEMENTED (in-process check)"
       },
@@ -30539,7 +30539,7 @@
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
-          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
@@ -30564,7 +30564,7 @@
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
@@ -30573,7 +30573,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigration_test.go:662 TestDataMigrationUnserved",
           "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
           "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
@@ -30620,7 +30620,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
+          "test/compat/datamigration_test.go:662 TestDataMigrationUnserved",
           "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
@@ -30630,13 +30630,13 @@
         "tests": [
           "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
           "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:610 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:549 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
-          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
@@ -30647,7 +30647,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -30688,15 +30688,15 @@
         "tests": [
           "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
           "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:507 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:610 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:724 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:549 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
-          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
@@ -30738,11 +30738,11 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:507 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:610 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:724 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:549 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
@@ -31635,14 +31635,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/BatchCreateInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:598 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
@@ -31650,7 +31650,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:134 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
@@ -31664,8 +31664,8 @@
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbomniml2290_test.go:59 TestAlloyDBOmniModelRelay2290",
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
-          "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
-          "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
+          "test/compat/alloydbpg18default2291_test.go:317 TestAlloyDBPgAudit18Default2291",
+          "test/compat/alloydbpg18default2291_test.go:90 TestAlloyDBDefaultVersion2291",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
@@ -31677,7 +31677,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
@@ -31694,15 +31694,15 @@
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbomniml2290_test.go:59 TestAlloyDBOmniModelRelay2290",
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
-          "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
-          "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
+          "test/compat/alloydbpg18default2291_test.go:317 TestAlloyDBPgAudit18Default2291",
+          "test/compat/alloydbpg18default2291_test.go:90 TestAlloyDBDefaultVersion2291",
           "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
           "test/compat/alloydbpostgis2310_test.go:180 TestAlloyDBExtensionsPostgres17",
           "test/compat/alloydbpostgis2310_test.go:187 TestAlloyDBExtensionsPostgres18",
-          "test/compat/alloydbprivate2448_test.go:87 TestAlloyDBPrivateIPReachableFromAVM",
+          "test/compat/alloydbprivate2448_test.go:58 TestAlloyDBPrivateIPReachableFromAVM",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
           "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
@@ -31713,7 +31713,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
-          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters",
+          "test/compat/alloydbreplication_test.go:307 TestAlloyDBSecondaryClusters",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
@@ -31722,7 +31722,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
-          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters",
+          "test/compat/alloydbreplication_test.go:307 TestAlloyDBSecondaryClusters",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
@@ -31730,13 +31730,13 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbextensions2311_test.go:424 TestAlloyDBExtensions2311Postgres14",
           "test/compat/alloydbextensions2311_test.go:430 TestAlloyDBExtensions2311Postgres15",
           "test/compat/alloydbextensions2311_test.go:437 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbextensions2311_test.go:443 TestAlloyDBExtensions2311Postgres17",
           "test/compat/alloydbextensions2311_test.go:449 TestAlloyDBExtensions2311Postgres18",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpasswordauth2208_test.go:66 TestAlloyDBPasswordAuthentication",
           "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
@@ -31749,37 +31749,37 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:134 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ExecuteSql",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpasswordauth2208_test.go:66 TestAlloyDBPasswordAuthentication",
           "test/compat/alloydbtqf2354_test.go:100 TestAlloyDBQueryForwarding2354"
         ]
       },
@@ -31787,21 +31787,21 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ExportCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:96 TestAlloyDBExportAndImport"
+          "test/compat/alloydbreplication_test.go:98 TestAlloyDBExportAndImport"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/FailoverInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:598 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GenerateClientCertificate",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL"
         ]
       },
@@ -31809,7 +31809,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
@@ -31817,10 +31817,10 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:134 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
-          "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
+          "test/compat/alloydbpg18default2291_test.go:90 TestAlloyDBDefaultVersion2291",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
         ],
         "unverified": [
@@ -31835,17 +31835,17 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetConnectionInfo",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL",
-          "test/compat/alloydbprivate2448_test.go:87 TestAlloyDBPrivateIPReachableFromAVM",
-          "test/compat/alloydbreplication_test.go:455 TestAlloyDBConnectionPoolingAndAddresses"
+          "test/compat/alloydbprivate2448_test.go:58 TestAlloyDBPrivateIPReachableFromAVM",
+          "test/compat/alloydbreplication_test.go:457 TestAlloyDBConnectionPoolingAndAddresses"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
@@ -31858,85 +31858,85 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ImportCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:96 TestAlloyDBExportAndImport"
+          "test/compat/alloydbreplication_test.go:98 TestAlloyDBExportAndImport"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/InjectFault",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:598 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListBackups",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:134 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListDatabases",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListSupportedDatabaseFlags",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle",
-          "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291"
+          "test/compat/alloydb_test.go:134 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydbpg18default2291_test.go:90 TestAlloyDBDefaultVersion2291"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListUsers",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/PromoteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydbreplication_test.go:307 TestAlloyDBSecondaryClusters"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/RestartInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/RestoreCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/alloydbcmekvault2313_test.go:39 TestBackupDRAlloyDBCMEKVault",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
@@ -31946,39 +31946,39 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/SwitchoverCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydbreplication_test.go:307 TestAlloyDBSecondaryClusters"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:134 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations",
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:598 TestAlloyDBInstanceOperations",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbextensions2311_test.go:437 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
-          "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
+          "test/compat/alloydbpg18default2291_test.go:194 TestAlloyDBUpgradePaths2291",
           "test/compat/alloydbpoolmetrics2261_test.go:42 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/alloydbreplication_test.go:455 TestAlloyDBConnectionPoolingAndAddresses",
+          "test/compat/alloydbreplication_test.go:457 TestAlloyDBConnectionPoolingAndAddresses",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
           "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
         ]
@@ -31987,16 +31987,16 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpgradeCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations",
-          "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
-          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydb_test.go:598 TestAlloyDBInstanceOperations",
+          "test/compat/alloydbpg18default2291_test.go:194 TestAlloyDBUpgradePaths2291",
+          "test/compat/alloydbreplication_test.go:307 TestAlloyDBSecondaryClusters"
         ]
       }
     ]
