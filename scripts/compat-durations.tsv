@@ -2970,3 +2970,5 @@ storage	b	TestStorageRequesterPaysAndWebsiteThroughTheBrowser1868	13
 storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	2
 served	c	TestZonalCloudDNS2350	5
+sql	c	TestCloudSQLPhysicalBackups2418	60
+sql	c	TestGcloudSQLPhysicalBackups2418	40

@@ -238,9 +238,9 @@ var databaseFields = map[string]fieldRule{
 // them.
 var backupRunFields = map[string]fieldRule{
 	"description": kept, "type": kept,
-	"backupKind": refusedValues("a backup here is a logical dump of the server's databases, not a disk snapshot "+
-		"or a physical backup", "SNAPSHOT"),
-	"location": kept,
+	// SNAPSHOT or PHYSICAL (#2418): physicalbackup.go.
+	"backupKind": backupKindField,
+	"location":   kept,
 	"diskEncryptionConfiguration": {how: fieldRefused, refuse: func(f string, v any) error {
 		if notSet(v) {
 			return nil

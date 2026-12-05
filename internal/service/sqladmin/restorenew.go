@@ -181,6 +181,9 @@ func (s *Server) restoreToNewInstance(r *http.Request, base, project, dest strin
 	if err := s.copyRefusal(spec.DatabaseVersion, "restoring a backup to a new instance"); err != nil {
 		return nil, err
 	}
+	if err := physicalVersionRefusal(cp, spec.DatabaseVersion); err != nil {
+		return nil, err
+	}
 	if !IsSQLServer(spec.DatabaseVersion) && !s.engineServed(spec.DatabaseVersion) {
 		return nil, Errorf(http.StatusPreconditionFailed, "Invalid request: a %s instance runs an image this instance was not started with.",
 			spec.DatabaseVersion)

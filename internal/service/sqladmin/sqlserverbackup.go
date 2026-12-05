@@ -219,6 +219,14 @@ func (s *Server) loadFrom(ctx context.Context, t DumpTarget, dir string) error {
 	if IsSQLServer(t.Version) {
 		return s.msLoad(ctx, t.Instance, dir)
 	}
+	if IsPhysicalDir(dir) {
+		// A PHYSICAL backup (#2418): its copy is loaded as one.
+		p, ok := s.backups.dumper.(PhysicalDumper)
+		if !ok {
+			return unimplemented("restoring a PHYSICAL backup", "this server's backup store takes logical dumps only")
+		}
+		return p.PhysicalLoad(ctx, t, dir)
+	}
 	return s.backups.dumper.Load(ctx, t, dir)
 }
 
