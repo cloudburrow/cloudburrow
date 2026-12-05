@@ -8515,7 +8515,8 @@
         "method": "google.cloud.speech.v2.Speech/BatchRecognize",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:321 TestSpeechBatchRecognize",
+          "test/compat/speech_test.go:329 TestSpeechBatchRecognize",
+          "test/compat/speech_test.go:402 TestSpeechBatchRecognizeModels",
           "test/compat/speechdiarization2131_test.go:97 TestSpeechDiarization2131PerChannelAndBatch"
         ]
       },
@@ -8523,14 +8524,14 @@
         "method": "google.cloud.speech.v2.Speech/CreateCustomClass",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/CreatePhraseSet",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources",
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources",
           "test/compat/speechcmek1950_test.go:26 TestSpeechCMEK"
         ]
       },
@@ -8538,7 +8539,7 @@
         "method": "google.cloud.speech.v2.Speech/CreateRecognizer",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:80 TestSpeechRecognizers",
+          "test/compat/speech_test.go:81 TestSpeechRecognizers",
           "test/compat/speechcmek1950_test.go:26 TestSpeechCMEK"
         ]
       },
@@ -8546,21 +8547,21 @@
         "method": "google.cloud.speech.v2.Speech/DeleteCustomClass",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/DeletePhraseSet",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/DeleteRecognizer",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:80 TestSpeechRecognizers"
+          "test/compat/speech_test.go:81 TestSpeechRecognizers"
         ]
       },
       {
@@ -8574,14 +8575,14 @@
         "method": "google.cloud.speech.v2.Speech/GetCustomClass",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/GetPhraseSet",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources",
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources",
           "test/compat/speechcmek1950_test.go:26 TestSpeechCMEK"
         ]
       },
@@ -8589,7 +8590,7 @@
         "method": "google.cloud.speech.v2.Speech/GetRecognizer",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:80 TestSpeechRecognizers",
+          "test/compat/speech_test.go:81 TestSpeechRecognizers",
           "test/compat/speechcmek1950_test.go:26 TestSpeechCMEK"
         ]
       },
@@ -8597,29 +8598,29 @@
         "method": "google.cloud.speech.v2.Speech/ListCustomClasses",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/ListPhraseSets",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/ListRecognizers",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:80 TestSpeechRecognizers"
+          "test/compat/speech_test.go:81 TestSpeechRecognizers"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/Recognize",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:321 TestSpeechBatchRecognize",
-          "test/compat/speech_test.go:80 TestSpeechRecognizers",
+          "test/compat/speech_test.go:329 TestSpeechBatchRecognize",
+          "test/compat/speech_test.go:81 TestSpeechRecognizers",
           "test/compat/speechdiarization2131_test.go:66 TestSpeechDiarization2131",
           "test/compat/speechdiarization2131_test.go:97 TestSpeechDiarization2131PerChannelAndBatch",
           "test/compat/speechfeatures_test.go:139 TestSpeechRecognitionFeatures1799Languages",
@@ -8641,21 +8642,21 @@
         "method": "google.cloud.speech.v2.Speech/UndeleteCustomClass",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/UndeletePhraseSet",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/UndeleteRecognizer",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:80 TestSpeechRecognizers"
+          "test/compat/speech_test.go:81 TestSpeechRecognizers"
         ]
       },
       {
@@ -8669,21 +8670,21 @@
         "method": "google.cloud.speech.v2.Speech/UpdateCustomClass",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/UpdatePhraseSet",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:192 TestSpeechAdaptationResources"
+          "test/compat/speech_test.go:193 TestSpeechAdaptationResources"
         ]
       },
       {
         "method": "google.cloud.speech.v2.Speech/UpdateRecognizer",
         "status": "Verified",
         "tests": [
-          "test/compat/speech_test.go:80 TestSpeechRecognizers",
+          "test/compat/speech_test.go:81 TestSpeechRecognizers",
           "test/compat/speechcmek1950_test.go:26 TestSpeechCMEK"
         ]
       }
@@ -12015,7 +12016,7 @@
           "test/compat/consoledocs_test.go:108 TestConsoleFirestoreDocumentCreateEditDelete",
           "test/compat/consolefirestorenested_test.go:102 TestConsoleFirestoreEditValuesInsideMapsAndArrays",
           "test/compat/emulatorkill1611_test.go:111 TestFirestoreAfterTheEmulatorIsKilled",
-          "test/compat/firestorecompact1969_test.go:40 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
+          "test/compat/firestorecompact1969_test.go:41 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
           "test/compat/firestorepersist1615_test.go:165 TestFirestoreAcrossRestart",
           "test/compat/firestorepersist1615_test.go:64 TestFirestoreSurvivesAPodRestart",
           "test/compat/firestorepitrreads1942_test.go:51 TestFirestorePointInTimeReadsThroughEveryReadMethod",
@@ -12043,7 +12044,7 @@
         "tests": [
           "test/compat/consolefirestoreforeignref_test.go:26 TestConsoleFirestoreEditFieldRefusesAForeignReference",
           "test/compat/consolefirestorenested_test.go:102 TestConsoleFirestoreEditValuesInsideMapsAndArrays",
-          "test/compat/firestorecompact1969_test.go:40 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
+          "test/compat/firestorecompact1969_test.go:41 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
           "test/compat/firestorepersist1615_test.go:120 TestFirestoreRestartSetup",
           "test/compat/firestorepersist1615_test.go:64 TestFirestoreSurvivesAPodRestart",
           "test/compat/iamenforcementfirestorerules_test.go:30 TestIAMEnforcementFirestoreClientSDKRules",
@@ -12107,7 +12108,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/emulatorkill1611_test.go:111 TestFirestoreAfterTheEmulatorIsKilled",
-          "test/compat/firestorecompact1969_test.go:40 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
+          "test/compat/firestorecompact1969_test.go:41 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
           "test/compat/firestoremethods_test.go:247 TestFirestoreSnapshotListener"
         ]
       },
@@ -12314,7 +12315,7 @@
           "test/compat/consolefirestoreadmin_test.go:89 TestConsoleFirestoreDatabaseEditsIndexesAndFieldOverrides",
           "test/compat/emulatorkill1611_test.go:111 TestFirestoreAfterTheEmulatorIsKilled",
           "test/compat/firestoreadmin_test.go:47 TestFirestoreAdminDatabases",
-          "test/compat/firestorecompact1969_test.go:40 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
+          "test/compat/firestorecompact1969_test.go:41 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
           "test/compat/firestoredatastoremode1880_test.go:231 TestFirestoreCMEK",
           "test/compat/firestoredatastoremode1880_test.go:354 TestGcloudFirestoreDatastoreModeAndKMSKey",
           "test/compat/firestoredatastoremode1880_test.go:69 TestFirestoreDatastoreModeDatabases",
@@ -14685,10 +14686,11 @@
           "test/compat/bigquerymlseries_test.go:72 TestBigQueryMLSeveralSeriesIDs",
           "test/compat/bigquerymlservice_test.go:210 TestBigQueryMLAnnotateImageLabels",
           "test/compat/bigquerymlservice_test.go:261 TestBigQueryMLAnnotateImageDetections",
-          "test/compat/bigquerymlservice_test.go:331 TestBigQueryMLTranscribe",
+          "test/compat/bigquerymlservice_test.go:340 TestBigQueryMLTranscribe",
           "test/compat/bigquerymlservice_test.go:41 TestBigQueryMLAnnotateImage",
-          "test/compat/bigquerymlservice_test.go:623 TestBigQueryMLTranslate",
-          "test/compat/bigquerymlservice_test.go:806 TestBigQueryMLUnderstandText",
+          "test/compat/bigquerymlservice_test.go:472 TestBigQueryMLTranscribeChannelsAndNormalization",
+          "test/compat/bigquerymlservice_test.go:674 TestBigQueryMLTranslate",
+          "test/compat/bigquerymlservice_test.go:857 TestBigQueryMLUnderstandText",
           "test/compat/bigquerymltensorflow_test.go:42 TestBigQueryMLImportedTensorFlowModel",
           "test/compat/bigquerymltensorflowgen_test.go:69 TestBigQueryMLTensorFlowImportGenerated",
           "test/compat/bigquerymltensorflowkeras_test.go:67 TestBigQueryMLTensorFlowKeras",
@@ -14806,7 +14808,9 @@
           "test/compat/logginganalyticsviews_test.go:191 TestLoggingLinkedDatasetViewsRetentionAndDeleteLog",
           "test/compat/logginganalyticsviews_test.go:269 TestLoggingLinkedDatasetAcrossRestarts",
           "test/compat/orgpolicycustom1891_test.go:436 TestOrgPolicyEnforcementBigQueryDDL",
-          "test/compat/transcribe1799_test.go:34 TestBigQueryMLTranscribeLongAndAMR"
+          "test/compat/transcribe1799_test.go:147 TestBigQueryMLTranscribeAMR",
+          "test/compat/transcribe1799_test.go:174 TestBigQueryMLTranscribeLongMP3",
+          "test/compat/transcribe1799_test.go:198 TestBigQueryMLTranscribeStereoMP3"
         ]
       },
       {
@@ -14852,7 +14856,7 @@
           "test/compat/bigquerymlseries_test.go:140 TestBigQueryMLSeqSplit",
           "test/compat/bigquerymlseries_test.go:72 TestBigQueryMLSeveralSeriesIDs",
           "test/compat/bigquerymlservice_test.go:41 TestBigQueryMLAnnotateImage",
-          "test/compat/bigquerymlservice_test.go:806 TestBigQueryMLUnderstandText",
+          "test/compat/bigquerymlservice_test.go:857 TestBigQueryMLUnderstandText",
           "test/compat/bigquerymltensorflow_test.go:42 TestBigQueryMLImportedTensorFlowModel",
           "test/compat/bigquerymltensorflowgen_test.go:69 TestBigQueryMLTensorFlowImportGenerated",
           "test/compat/bigquerymltensorflowkeras_test.go:67 TestBigQueryMLTensorFlowKeras",
@@ -32679,16 +32683,16 @@
         "method": "google.container.v1.ClusterManager/CompleteControlPlaneUpgrade",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:313 TestGKERollbackSafeUpgrade",
-          "test/compat/gkemethods_test.go:422 TestGKERollbackSafeUpgradeComplete",
-          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo"
+          "test/compat/gkemethods_test.go:315 TestGKERollbackSafeUpgrade",
+          "test/compat/gkemethods_test.go:437 TestGKERollbackSafeUpgradeComplete",
+          "test/compat/gkemethods_test.go:573 TestGcloudContainerRotationLocationsAndUpgradeInfo"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/CompleteIPRotation",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:573 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },
@@ -32752,7 +32756,7 @@
         "method": "google.container.v1.ClusterManager/FetchClusterUpgradeInfo",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:573 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },
@@ -32760,7 +32764,7 @@
         "method": "google.container.v1.ClusterManager/FetchNodePoolUpgradeInfo",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:573 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },
@@ -32873,7 +32877,7 @@
         "method": "google.container.v1.ClusterManager/SetLocations",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:573 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo",
           "test/compat/gkezones_test.go:59 TestGKENodeZones"
         ]
@@ -32945,7 +32949,7 @@
         "method": "google.container.v1.ClusterManager/StartIPRotation",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:573 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },
@@ -32958,6 +32962,7 @@
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
+          "test/compat/gkemethods_test.go:377 TestGKERollbackSafeUpgradeRollback",
           "test/compat/gkeprom_test.go:47 TestGKEMetricPackagesAndManagedPrometheus"
         ]
       },

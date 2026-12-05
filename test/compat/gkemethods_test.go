@@ -303,11 +303,13 @@ func TestGKERotationLocationsAndUpgradeInfo(t *testing.T) {
 // refused. A soak shorter than six
 // hours is refused, and so is completing with nothing to complete.
 //
-// The checks are two tests, each on a cluster of its own, so that neither
+// The checks are three tests, each on a cluster of its own, so that none
 // runs past what a CI part may take (docs/ci.md, "No job over 15 minutes";
-// as one test they took up to 563 s): step one, the soak's refusals, the
-// rollback and a rollback-safe upgrade again after it here, and step two
-// in TestGKERollbackSafeUpgradeComplete.
+// step one, the soak, the rollback and step one again took up to 600 s as
+// one test): step one and the soak's refusals here, the rollback and a
+// rollback-safe upgrade again after it in
+// TestGKERollbackSafeUpgradeRollback, and step two in
+// TestGKERollbackSafeUpgradeComplete.
 //
 // covers: google.container.v1.ClusterManager/CompleteControlPlaneUpgrade
 func TestGKERollbackSafeUpgrade(t *testing.T) {
@@ -336,20 +338,7 @@ func TestGKERollbackSafeUpgrade(t *testing.T) {
 		t.Errorf("after step one: master %s, emulated %s; want %s emulating %s", c.GetCurrentMasterVersion(), c.GetCurrentEmulatedVersion(), newer, older)
 	}
 	kc := gkeKubeconfig(t, c)
-	minorOf := func(v string) string { return strings.Split(v, ".")[1] }
-	emulation := func() string {
-		out, err := exec.Command("kubectl", "--kubeconfig", kc, "get", "--raw", "/version").CombinedOutput()
-		if err != nil {
-			t.Fatalf("GET /version: %v\n%s", err, out)
-		}
-		var v struct {
-			Minor          string `json:"minor"`
-			EmulationMinor string `json:"emulationMinor"`
-		}
-		_ = json.Unmarshal(out, &v)
-		return v.Minor + "/" + v.EmulationMinor
-	}
-	if got, want := emulation(), minorOf(newer)+"/"+minorOf(older); got != want {
+	if got, want := gkeEmulation(t, kc), gkeMinorOf(newer)+"/"+gkeMinorOf(older); got != want {
 		t.Errorf("during the soak the API server's minor/emulated minor = %s, want %s", got, want)
 	}
 	info, err := g.FetchClusterUpgradeInfo(ctx, &containerpb.FetchClusterUpgradeInfoRequest{Name: name})
@@ -375,6 +364,32 @@ func TestGKERollbackSafeUpgrade(t *testing.T) {
 	_, err = g.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: &containerpb.ClusterUpdate{
 		DesiredNodeVersion: newer, DesiredNodePoolId: "default-pool"}})
 	wantPrivateCACode(t, "a node upgrade past the emulated version", err, codes.FailedPrecondition)
+}
+
+// TestGKERollbackSafeUpgradeRollback (#2100): the rollback, as
+// TestGKERollbackSafeUpgrade describes: after step one, an upgrade to the
+// previous version rolls the control plane back (the API server and the
+// control plane's kubelet run it again, it emulates nothing, the
+// rollback-safe status is gone and the upgrade details record it), and a
+// rollback-safe upgrade works again after it.
+//
+// covers: google.container.v1.ClusterManager/UpdateCluster
+func TestGKERollbackSafeUpgradeRollback(t *testing.T) {
+	gk := newGKERollbackSafe(t, "rollback-safe-2100-rollback")
+	g, ctx, name, project, zone, older, newer := gk.g, gk.ctx, gk.name, gk.project, gk.zone, gk.older, gk.newer
+	op, err := g.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: &containerpb.ClusterUpdate{
+		DesiredMasterVersion: newer, DesiredRollbackSafeUpgrade: &containerpb.RollbackSafeUpgrade{ControlPlaneSoakDuration: durationpb.New(6 * time.Hour)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gkeWaitLong(t, g, project, zone, op, 15*time.Minute); got.GetError() != nil {
+		t.Fatalf("step one: %v", got.GetError())
+	}
+	c, err := g.GetCluster(ctx, &containerpb.GetClusterRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kc := gkeKubeconfig(t, c)
 	// The rollback: the control plane runs the previous version again.
 	op, err = g.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: &containerpb.ClusterUpdate{DesiredMasterVersion: older}})
 	if err != nil {
@@ -387,14 +402,14 @@ func TestGKERollbackSafeUpgrade(t *testing.T) {
 	if c.GetCurrentMasterVersion() != older || c.GetCurrentEmulatedVersion() != older {
 		t.Errorf("after the rollback: master %s, emulated %s; want %s", c.GetCurrentMasterVersion(), c.GetCurrentEmulatedVersion(), older)
 	}
-	if got := emulation(); got != minorOf(older)+"/" && got != minorOf(older)+"/"+minorOf(older) {
-		t.Errorf("after the rollback the API server's minor/emulated minor = %s, want %s", got, minorOf(older))
+	if got := gkeEmulation(t, kc); got != gkeMinorOf(older)+"/" && got != gkeMinorOf(older)+"/"+gkeMinorOf(older) {
+		t.Errorf("after the rollback the API server's minor/emulated minor = %s, want %s", got, gkeMinorOf(older))
 	}
 	cpKubelet := gkeKubectl(t, kc, "", "get", "nodes", "-l", "node-role.kubernetes.io/control-plane", "-o", "jsonpath={.items[0].status.nodeInfo.kubeletVersion}")
 	if !strings.HasPrefix(older, strings.TrimPrefix(cpKubelet, "v")) {
 		t.Errorf("after the rollback the control plane's kubelet is %s, want %s", cpKubelet, older)
 	}
-	info, _ = g.FetchClusterUpgradeInfo(ctx, &containerpb.FetchClusterUpgradeInfoRequest{Name: name})
+	info, _ := g.FetchClusterUpgradeInfo(ctx, &containerpb.FetchClusterUpgradeInfoRequest{Name: name})
 	if info.GetRollbackSafeUpgradeStatus() != nil {
 		t.Errorf("rollback-safe status after the rollback = %v", info.GetRollbackSafeUpgradeStatus())
 	}
@@ -469,6 +484,25 @@ func TestGKERollbackSafeUpgradeComplete(t *testing.T) {
 	wantPrivateCACode(t, "a downgrade after step two", err, codes.InvalidArgument)
 }
 
+// gkeMinorOf is a version's minor: 35 of 1.35.2-gke.1.
+func gkeMinorOf(v string) string { return strings.Split(v, ".")[1] }
+
+// gkeEmulation is the cluster's API server's "minor/emulated minor", from
+// its /version.
+func gkeEmulation(t *testing.T, kc string) string {
+	t.Helper()
+	out, err := exec.Command("kubectl", "--kubeconfig", kc, "get", "--raw", "/version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("GET /version: %v\n%s", err, out)
+	}
+	var v struct {
+		Minor          string `json:"minor"`
+		EmulationMinor string `json:"emulationMinor"`
+	}
+	_ = json.Unmarshal(out, &v)
+	return v.Minor + "/" + v.EmulationMinor
+}
+
 // gkeRollbackSafe is a rollback-safe upgrade test's cluster, created at
 // the older of two versions with no automatic upgrades, and deleted after.
 type gkeRollbackSafe struct {
@@ -504,11 +538,14 @@ func newGKERollbackSafe(t *testing.T, cluster string) *gkeRollbackSafe {
 	return gk
 }
 
-// gkeWaitLong is gkeWait with a longer deadline.
+// gkeWaitLong is gkeWait with a longer deadline. It polls every second
+// and logs each operation's time, which compat-durations.tsv's estimates
+// of the rollback-safe tests' phases are refreshed from.
 func gkeWaitLong(t *testing.T, g *container.ClusterManagerClient, project, location string, op *containerpb.Operation, d time.Duration) *containerpb.Operation {
 	t.Helper()
 	name := "projects/" + project + "/locations/" + location + "/operations/" + op.GetName()
-	deadline := time.Now().Add(d)
+	began := time.Now()
+	deadline := began.Add(d)
 	for time.Now().Before(deadline) {
 		got, err := g.GetOperation(context.Background(), &containerpb.GetOperationRequest{Name: name})
 		if err != nil {
@@ -518,9 +555,10 @@ func gkeWaitLong(t *testing.T, g *container.ClusterManagerClient, project, locat
 			if got.GetError() != nil {
 				t.Fatalf("operation %s (%s) failed: %v", got.GetName(), got.GetOperationType(), got.GetError())
 			}
+			t.Logf("%s %s: done in %s", got.GetOperationType(), got.GetDetail(), time.Since(began).Round(time.Second))
 			return got
 		}
-		time.Sleep(3 * time.Second)
+		time.Sleep(time.Second)
 	}
 	t.Fatalf("operation %s did not finish in %s", name, d)
 	return nil

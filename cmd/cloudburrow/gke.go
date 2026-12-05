@@ -174,6 +174,10 @@ func (b gkeBackend) UpgradeControlPlane(ctx context.Context, kind, image string)
 	return b.g.UpgradeControlPlane(ctx, kind, image)
 }
 
+func (b gkeBackend) UpgradeControlPlaneEmulating(ctx context.Context, kind, image, minor string) error {
+	return b.g.UpgradeControlPlaneEmulating(ctx, kind, image, minor)
+}
+
 func (b gkeBackend) PoolNodes(ctx context.Context, kind, pool string) ([]gke.Node, error) {
 	nodes, err := b.g.PoolNodes(ctx, kind, pool)
 	out := make([]gke.Node, 0, len(nodes))

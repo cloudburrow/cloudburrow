@@ -407,6 +407,27 @@
 # 117 s), TestAppHubRegistersADataformRepository 65 s (22),
 # TestDataformUnitTestsAndSSHThroughThePage 41 s and
 # TestEventarcCreatePipelineWithEnrollmentsAndCloudRun 35 s.
+# The oversized single tests (2026-12-05, fix/ci-oversized-parts):
+# TestDataprocClusters (spark) 180 and TestDataprocHDFS 310 are their
+# longest times in nightly runs 47065743335, 47364586661 and 47539155241
+# (124 to 172 s, 229 to 305 s): the 601 and 551 were each test's time
+# before its split (#2276, #2254). The rest are estimates from main runs
+# 47571039571, 47303490173 and 47239808392, each the old test's longest
+# time shared by its phases' times in those logs: TestGKERollbackSafeUpgrade
+# (544 to 600 s) is step one and the soak, 360 (create 52 to 66 s, a
+# step one about 250), and TestGKERollbackSafeUpgradeRollback the rest,
+# 490 (600 less the soak's checks and about 17 % for a step one's restart
+# of its own and a step one again's image copy, which the engine no
+# longer makes); TestFirestoreCompactsItsVersionsBeforeTheHeapFills writes
+# three quarters of what it did (540 s to 405); TestBigQueryMLTranscribe
+# (532 s, ten transcriptions) 330 for six and
+# TestBigQueryMLTranscribeChannelsAndNormalization 280 for five;
+# TestBigQueryMLTranscribeLongAndAMR (496 s: setup and AMR 108, the
+# 81-second MP3 192, the stereo MP3 167 in 47571039571) is
+# TestBigQueryMLTranscribeAMR 120, ...LongMP3 250 and ...StereoMP3 220,
+# each with the setup; TestSpeechBatchRecognize (487 s, seven
+# transcriptions) 290 for four and TestSpeechBatchRecognizeModels 220 for
+# three.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1132,7 +1153,7 @@ emulators	c	TestFirestoreAfterTheEmulatorIsKilled	52
 emulators	c	TestFirestoreBackupRestoreClone	61
 emulators	c	TestFirestoreCMEK	10
 emulators	c	TestFirestoreCallsReachMetricsAndTheRequestLog	2
-emulators	c	TestFirestoreCompactsItsVersionsBeforeTheHeapFills	540
+emulators	c	TestFirestoreCompactsItsVersionsBeforeTheHeapFills	405
 emulators	c	TestFirestoreFrontRestartKeepsItsState	4
 emulators	c	TestFirestoreMongoDB	6
 emulators	c	TestFirestoreMongoDBDatabaseRoles	15
@@ -1295,7 +1316,8 @@ gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	174
 gkeupgrade	c	TestGKEBlueGreenCompleteNodePoolUpgrade	120
 gkeupgrade	c	TestGKERollbackNodePoolUpgrade	153
-gkeupgrade	c	TestGKERollbackSafeUpgrade	600
+gkeupgrade	c	TestGKERollbackSafeUpgrade	360
+gkeupgrade	c	TestGKERollbackSafeUpgradeRollback	490
 gkeupgrade	c	TestGKERollbackSafeUpgradeComplete	353
 gkeupgrade	c	TestGKERotationLocationsAndUpgradeInfo	119
 gkeupgrade	c	TestGKEUpgradeMasterThenNodePool	397
@@ -1423,10 +1445,14 @@ localai	c	TestStreamingPredictOnTheGenerationModel	12
 localai	c	TestTerraformAgentPlatformModelGardenDeployment	52
 localai	c	TestTerraformDocumentAIProcessorDefaultVersion	61
 localai	c	TestV1Beta1PredictionClientServesWhatV1Serves	6
-localaispeech	c	TestBigQueryMLTranscribe	513
-localaispeech	c	TestBigQueryMLTranscribeLongAndAMR	496
+localaispeech	c	TestBigQueryMLTranscribe	330
+localaispeech	c	TestBigQueryMLTranscribeChannelsAndNormalization	280
+localaispeech	c	TestBigQueryMLTranscribeAMR	120
+localaispeech	c	TestBigQueryMLTranscribeLongMP3	250
+localaispeech	c	TestBigQueryMLTranscribeStereoMP3	220
 localaispeech	c	TestSpeechAdaptationBoost	99
-localaispeech	c	TestSpeechBatchRecognize	487
+localaispeech	c	TestSpeechBatchRecognize	290
+localaispeech	c	TestSpeechBatchRecognizeModels	220
 localaispeech	c	TestSpeechDiarization2131	333
 localaispeech	c	TestSpeechDiarization2131PerChannelAndBatch	197
 localaispeech	c	TestSpeechDiarization2131V1	368
@@ -2167,10 +2193,10 @@ spark	c	TestDataprocAssetInventory	45
 spark	c	TestDataprocClusterJobs	240
 spark	c	TestDataprocClusterJobsCancel	170
 spark	c	TestDataprocClusterStopStart	260
-spark	c	TestDataprocClusters	601
+spark	c	TestDataprocClusters	180
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
-spark	c	TestDataprocHDFS	551
+spark	c	TestDataprocHDFS	310
 spark	c	TestDataprocHDFSHAStoppedMasters	295
 spark	c	TestDataprocHAJobDrivers	345
 spark	c	TestDataprocHDFSHighAvailability	310

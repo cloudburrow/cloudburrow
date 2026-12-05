@@ -441,6 +441,11 @@ top-level tests that keep every check it made, and each part's share is in
 | `TestSpeechDiarization2131` (localaispeech) | 646 to 862 | the same, plus `...PerChannelAndBatch` and `...V1` |
 | `TestSpeechRecognitionFeatures1799` (localaispeech) | 621 to 813 | the same, plus `...Languages`, `...AMR` and `...Denoise` |
 | `TestGKERollbackSafeUpgrade` (gkeupgrade) | 546 to 563 | the same, plus `TestGKERollbackSafeUpgradeComplete` |
+| `TestGKERollbackSafeUpgrade` (gkeupgrade), again | 544 to 600 | the same, plus `TestGKERollbackSafeUpgradeRollback` (and a rollback-safe step one restarts the control plane once less, and a step one again after a rollback copies no images) |
+| `TestFirestoreCompactsItsVersionsBeforeTheHeapFills` (emulators) | 301 to 540 | the same, writing one and a half heaps rather than two |
+| `TestBigQueryMLTranscribe` (localaispeech) | 513 to 532 | the same, plus `TestBigQueryMLTranscribeChannelsAndNormalization` |
+| `TestBigQueryMLTranscribeLongAndAMR` (localaispeech) | 467 to 496 | `TestBigQueryMLTranscribeAMR`, `TestBigQueryMLTranscribeLongMP3`, `TestBigQueryMLTranscribeStereoMP3` |
+| `TestSpeechBatchRecognize` (localaispeech) | 303 to 487 | the same, plus `TestSpeechBatchRecognizeModels` |
 | `TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient` (computevms) | 412 to more than 527 | `TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient`, `TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient`, `TestComputeDiskAsyncReplicationThroughTheGoClient`, `TestComputePlacementPoliciesThroughTheGoClient`, `TestComputeInstanceScheduleStartsTheVMThroughTheGoClient`, a VM each |
 
 The walk-through's three tests each run on an instance of their own (`remote-compute-shard.sh

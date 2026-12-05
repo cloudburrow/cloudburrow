@@ -23,8 +23,9 @@ import (
 // Firestore emulator keeps every version of a document in its heap, so 8
 // documents of 10 KB overwritten 100,000 times filled a 1 GiB heap and the
 // JVM exited, losing up to 30 seconds of writes. The official Go client
-// now overwrites 8 such documents until twice the emulator's heap has
-// been written (under a reduced --emulator-heap-mib this stays fast), and
+// now overwrites 8 such documents until one and a half times the
+// emulator's heap has been written, more than it can hold without a
+// compaction (under a reduced --emulator-heap-mib this stays fast), and
 // leaves a small ledger document every 50 writes: the front compacts the
 // emulator's versions on the way (it restarts the JVM in its container,
 // the documents exported and imported back), the emulator's container
@@ -55,7 +56,7 @@ func TestFirestoreCompactsItsVersionsBeforeTheHeapFills(t *testing.T) {
 	}
 	heapMiB, _ := strconv.Atoi(string(m[1]))
 	if heapMiB > 1024 {
-		t.Skipf("the emulator's heap is %d MiB: filling it twice takes too long; run with --emulator-heap-mib 256", heapMiB)
+		t.Skipf("the emulator's heap is %d MiB: filling it one and a half times takes too long; run with --emulator-heap-mib 256", heapMiB)
 	}
 	before := readFrontPod(t, ctx, kc, "firestore")
 	compactionsBefore := countFrontLog(t, ctx, kc, before.name, "compacted the emulator's versions")
@@ -89,8 +90,13 @@ func TestFirestoreCompactsItsVersionsBeforeTheHeapFills(t *testing.T) {
 		}
 	}()
 
+	// One and a half heaps: twice the heap took up to 540 s on CI's
+	// runners with its 1 GiB heap (301 s and three compactions in main run
+	// 47571039571), past what a CI part may take (docs/ci.md, "No job over
+	// 15 minutes"); half a heap more than it holds still needs a
+	// compaction to survive.
 	const docs, size, ledgerEvery = 8, 10_000, 50
-	total := 2 * heapMiB << 20 / size
+	total := 3 * heapMiB << 20 / (2 * size)
 	t.Logf("the emulator's heap is %d MiB: writing %d overwrites of %d bytes to %d documents", heapMiB, total, size, docs)
 	pad := strings.Repeat("x", size)
 	var written atomic.Int64

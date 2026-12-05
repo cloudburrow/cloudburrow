@@ -249,6 +249,82 @@ const controlPlaneImages = `^registry.k8s.io/(kube-(apiserver|controller-manager
 // version with `kubeadm upgrade apply`, keeping etcd's data, then its
 // kubelet. image must be one minor newer at most, as kubeadm requires.
 func (g *GKE) UpgradeControlPlane(ctx context.Context, kind, image string) error {
+	return g.upgradeControlPlane(ctx, kind, image, "")
+}
+
+// UpgradeControlPlaneEmulating is UpgradeControlPlane for a rollback-safe
+// upgrade's step one (#2100): the components kubeadm wrote are given
+// --emulated-version=minor before the control plane's kubelet restarts, so
+// the restart the new kubelet makes anyway brings them up with it, rather
+// than a restart of their own after the upgrade (SetEmulatedVersion, which
+// the caller still runs, then finds the flag there and only waits for it).
+func (g *GKE) UpgradeControlPlaneEmulating(ctx context.Context, kind, image, minor string) error {
+	return g.upgradeControlPlane(ctx, kind, image, minor)
+}
+
+// controlPlaneImagesRE is controlPlaneImages, for the images' references.
+var controlPlaneImagesRE = regexp.MustCompile(controlPlaneImages)
+
+// imageDigests is `ctr images ls`'s output as "reference digest" pairs.
+func imageDigests(out string) map[string]bool {
+	m := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[0] == "REF" {
+			continue
+		}
+		m[f[0]+" "+f[2]] = true
+	}
+	return m
+}
+
+// hasControlPlaneImages reports whether the control plane cp already holds
+// every control-plane image of the helper's node image, each by its digest:
+// a rollback-safe upgrade again after a rollback finds the newer version's
+// images still there, and copies none.
+func (g *GKE) hasControlPlaneImages(ctx context.Context, helper, cp string) bool {
+	r := g.runner()
+	var want map[string]bool
+	for i := 0; ; i++ {
+		out, err := r.Run(ctx, "docker", "exec", helper, "ctr", "-n", "k8s.io", "images", "ls")
+		if err == nil {
+			want = imageDigests(out)
+			break
+		}
+		if i >= 30 || ctx.Err() != nil {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Second):
+		}
+	}
+	n := 0
+	for k := range want {
+		if !controlPlaneImagesRE.MatchString(k) {
+			delete(want, k)
+			continue
+		}
+		n++
+	}
+	if n == 0 {
+		return false
+	}
+	out, err := r.Run(ctx, "docker", "exec", cp, "ctr", "-n", "k8s.io", "images", "ls")
+	if err != nil {
+		return false
+	}
+	have := imageDigests(out)
+	for k := range want {
+		if !have[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *GKE) upgradeControlPlane(ctx context.Context, kind, image, minor string) error {
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
@@ -289,33 +365,40 @@ ctr -n k8s.io images export --local --platform linux/$a /upgrade-images.tar.part
 tar -tf /upgrade-images.tar.part >/dev/null
 mv /upgrade-images.tar.part /upgrade-images.tar
 echo $a $(sha256sum /upgrade-images.tar | cut -d' ' -f1)`
-	out, err := r.Run(ctx, "docker", "exec", helper, "sh", "-c", export)
-	if err != nil {
-		return fmt.Errorf("export %s's control-plane images: %w", version, err)
+	files := map[string]string{"/usr/bin/kubeadm": "kubeadm", "/usr/bin/kubelet": "kubelet", "/usr/bin/kubectl": "kubectl"}
+	present := g.hasControlPlaneImages(ctx, helper, cp)
+	var arch, sum string
+	if !present {
+		out, err := r.Run(ctx, "docker", "exec", helper, "sh", "-c", export)
+		if err != nil {
+			return fmt.Errorf("export %s's control-plane images: %w", version, err)
+		}
+		f := strings.Fields(out)
+		if len(f) != 2 || len(f[1]) != 64 {
+			return fmt.Errorf("export %s's control-plane images: unexpected output %q", version, strings.TrimSpace(out))
+		}
+		arch, sum = f[0], f[1]
+		files["/upgrade-images.tar"] = "upgrade-images.tar"
 	}
-	f := strings.Fields(out)
-	if len(f) != 2 || len(f[1]) != 64 {
-		return fmt.Errorf("export %s's control-plane images: unexpected output %q", version, strings.TrimSpace(out))
-	}
-	arch, sum := f[0], f[1]
-	files := map[string]string{"/upgrade-images.tar": "upgrade-images.tar", "/usr/bin/kubeadm": "kubeadm", "/usr/bin/kubelet": "kubelet", "/usr/bin/kubectl": "kubectl"}
 	for src, dst := range files {
 		if _, err := r.Run(ctx, "docker", "cp", helper+":"+src, filepath.Join(stage, dst)); err != nil {
 			return fmt.Errorf("copy %s out of %s: %w", src, image, err)
 		}
 	}
-	if _, err := r.Run(ctx, "docker", "cp", filepath.Join(stage, "upgrade-images.tar"), cp+":/kind/upgrade-images.tar"); err != nil {
-		return fmt.Errorf("copy the control-plane images in: %w", err)
-	}
-	import_ := `set -e
+	if !present {
+		if _, err := r.Run(ctx, "docker", "cp", filepath.Join(stage, "upgrade-images.tar"), cp+":/kind/upgrade-images.tar"); err != nil {
+			return fmt.Errorf("copy the control-plane images in: %w", err)
+		}
+		import_ := `set -e
 if ! echo "$2  $1" | sha256sum -c - >/dev/null 2>&1; then
   echo "the copied archive $1 ($(stat -c %s "$1") bytes) is not the exported one" >&2; exit 1
 fi
 ctr -n k8s.io images import --local --platform "linux/$3" "$1"`
-	_, err = r.Run(ctx, "docker", "exec", cp, "sh", "-c", import_, "sh", "/kind/upgrade-images.tar", sum, arch)
-	_, _ = r.Run(context.WithoutCancel(ctx), "docker", "exec", cp, "rm", "-f", "/kind/upgrade-images.tar")
-	if err != nil {
-		return fmt.Errorf("import the control-plane images: %w", err)
+		_, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", import_, "sh", "/kind/upgrade-images.tar", sum, arch)
+		_, _ = r.Run(context.WithoutCancel(ctx), "docker", "exec", cp, "rm", "-f", "/kind/upgrade-images.tar")
+		if err != nil {
+			return fmt.Errorf("import the control-plane images: %w", err)
+		}
 	}
 	// What the control plane runs now is kept, for a rollback-safe
 	// upgrade's way back (RollbackControlPlane).
@@ -338,6 +421,11 @@ ctr -n k8s.io images import --local --platform "linux/$3" "$1"`
 	for _, b := range []string{"kubelet", "kubectl"} {
 		if _, err := r.Run(ctx, "docker", "cp", filepath.Join(stage, b), cp+":/usr/bin/"+b); err != nil {
 			return fmt.Errorf("install %s %s: %w", b, version, err)
+		}
+	}
+	if minor != "" {
+		if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", emulationScript, "sh", minor); err != nil {
+			return fmt.Errorf("set the emulated version: %w", err)
 		}
 	}
 	if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", "systemctl daemon-reload && systemctl restart kubelet"); err != nil {

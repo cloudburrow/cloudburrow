@@ -118,7 +118,7 @@ COMPAT_LOCALAI_TEST_NAMES="
   BigQueryMLAnnotateImageDetections BigQueryMLAnnotateImageLabels
   BigQueryMLImportedONNXModel BigQueryMLImportedONNXModelOverImages
   BigQueryMLProcessDocument BigQueryMLProcessDocumentLongPDF
-  BigQueryMLTranscribeLongAndAMR
+  BigQueryMLTranscribeAMR BigQueryMLTranscribeLongMP3 BigQueryMLTranscribeStereoMP3
   DocumentAIFormParserAndExtractors DocumentAILayoutParserOffice
   SpeechFeatureMatrix2127 SpeechV1Channels2131Recognize
   SpeechV1Channels2131LongRunning SpeechV1Channels2131Streaming
@@ -127,6 +127,7 @@ COMPAT_LOCALAI_TEST_NAMES="
   BigQueryMLRemoteConnectionPermissions BigQueryMLRemoteDefaultConnection
   BigQueryMLRemoteGenerateEmbedding BigQueryMLRemoteGenerateText
   BigQueryMLRemoteGenerationOptions BigQueryMLTranscribe
+  BigQueryMLTranscribeChannelsAndNormalization
   BigQueryMLTranslate BigQueryMLUnderstandText
   BigQueryObjectRefAIFunctions BigQueryObjectRefEmbeddingsAndSearch
   BigQueryVectorSearchAutonomousEmbeddings
@@ -181,6 +182,7 @@ COMPAT_LOCALAI_TEST_NAMES="
   ModelGardenDeploysAnMLXModel ModelGardenHuggingFacePublisherModel
   RawPredictOnTheEmbeddingModel RawPredictOnTheGenerationModel
   SpeechAdaptationBoost SpeechAdaptationResources SpeechBatchRecognize SpeechDiarization2131
+  SpeechBatchRecognizeModels
   SpeechDiarization2131PerChannelAndBatch SpeechDiarization2131V1
   SpeechRecognitionFeatures1799 SpeechRecognitionFeatures1799Languages
   SpeechRecognitionFeatures1799AMR SpeechRecognitionFeatures1799Denoise
@@ -226,6 +228,7 @@ COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformC
 # 577 s. These took 2,080 s of that, which leaves gke about 1,480 s with
 # its three tests that never ran (about 30 minutes in all).
 COMPAT_GKE_UPGRADE_TEST_NAMES="GKERollbackSafeUpgrade GKERollbackSafeUpgradeComplete GKEUpgradeMasterThenNodePool
+  GKERollbackSafeUpgradeRollback
   GcloudContainerClustersUpgrade GKERotationLocationsAndUpgradeInfo
   GcloudContainerRotationLocationsAndUpgradeInfo GKERollbackNodePoolUpgrade
   GcloudContainerNodePoolsRollback GKEAutoUpgradePausesPastItsWindow
@@ -674,7 +677,14 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # runs 47239808392, 47303490173 and 47374693358 (they were estimates, up
 # to 700 s): its 6 parts plan at most 451 s, each walk-through and the
 # stand-in step still a part of its own.
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# The oversized single tests (fix/ci-oversized-parts, 2026-12-05): each
+# test that alone planned over 480 s is split or trimmed
+# (scripts/compat-durations.tsv's note), and gkeupgrade goes from 6 parts
+# to 7 (at 6 its parts planned up to 509 s once TestGKERollbackSafeUpgrade
+# was two tests; at 7 at most 490, TestGKERollbackSafeUpgradeRollback
+# alone) and localaispeech from 11 to 12 (509 s at 11, 480 at 12).
+# emulators stays at 13 (at most 453 s) and spark at 30 (449).
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:7 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
