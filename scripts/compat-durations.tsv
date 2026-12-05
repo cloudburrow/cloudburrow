@@ -1546,6 +1546,7 @@ memorystore	c	TestGcloudMemorystoreValkey	42
 memorystore	c	TestGcloudRedis	18
 memorystore	c	TestGcloudBetaRedisCluster	48
 memorystore	c	TestGcloudBetaRedisInstances	18
+memorystore	c	TestGcloudRedisMaintenanceVersion2435	35
 memorystore	c	TestGcloudRedisCluster	42
 memorystore	c	TestGcloudRedisCustomerManagedKey	16
 memorystore	c	TestGcloudRedisExportImport	14
@@ -1623,6 +1624,7 @@ memorystore	c	TestRedisClusterServerCAModes	32
 memorystore	c	TestRedisClusterServerCertRotation	34
 memorystore	c	TestRedisClusterV1Beta1	20
 memorystore	c	TestRedisInstancesV1Beta1	14
+memorystore	c	TestRedisDiscoveryFields2435	22
 memorystore	c	TestTerraformMemorystore1557	98
 memorystore	c	TestTerraformMemorystore1563	61
 memorystore	c	TestTerraformMemorystoreACLPolicy	14

@@ -249,6 +249,7 @@ func (s *Server) describe(ctx context.Context) (*redispb.Instance, error) {
 		AuthEnabled:           false,
 		TransitEncryptionMode: redispb.Instance_DISABLED,
 		Nodes:                 []*redispb.NodeInfo{{Id: "node-0", Zone: Zone}},
+		MaintenanceVersion:    newestRelease(versionOr(RedisVersion(info.Version))),
 	}, nil
 }
 

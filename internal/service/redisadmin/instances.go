@@ -170,6 +170,10 @@ type record struct {
 	// the data key it wrapped, and Sealed the secrets above sealed with
 	// the data key, which then are not kept in the clear.
 	CustomerManagedKey string `json:"customerManagedKey,omitempty"`
+
+	// MaintenanceVersion is the release the instance runs
+	// (maintenanceversion.go, #2435): "" is its line's newest.
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
 	WrappedKey         []byte `json:"wrappedKey,omitempty"`
 	Sealed             []byte `json:"sealed,omitempty"`
 	dek                []byte
@@ -474,7 +478,9 @@ func (c *instances) render(r *record) *redispb.Instance {
 		PersistenceConfig:     r.Persistence.render(c.now()),
 		MaintenancePolicy:     renderPolicy(r.Maintenance),
 		MaintenanceSchedule:   r.Scheduled.render(c.now()),
+		MaintenanceVersion:    releaseOf(r.version(), r.MaintenanceVersion),
 	}
+	inst.AvailableMaintenanceVersions = availableReleases(r.version(), inst.MaintenanceVersion)
 	if r.tlsOn() {
 		inst.TransitEncryptionMode = redispb.Instance_SERVER_AUTHENTICATION
 	}
@@ -535,6 +541,13 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 	if in == nil {
 		return nil, apierror.InvalidArgument("instance is required")
 	}
+	if err := extrasOf(ctx).applyInstance(in, true); err != nil {
+		return nil, err
+	}
+	release, err := createRelease(versionOr(in.GetRedisVersion()), in.GetMaintenanceVersion())
+	if err != nil {
+		return nil, err
+	}
 	if err := checkCreate(in); err != nil {
 		return nil, err
 	}
@@ -551,7 +564,7 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 	}
 	r := &record{Name: name, DisplayName: in.GetDisplayName(), Labels: copyMap(in.GetLabels()), LocationID: loc,
 		MemorySizeGB: in.GetMemorySizeGb(), RedisConfigs: copyMap(in.GetRedisConfigs()), Created: c.now(),
-		Server: ServerName(name), state: redispb.Instance_CREATING, Version: in.GetRedisVersion()}
+		Server: ServerName(name), state: redispb.Instance_CREATING, Version: in.GetRedisVersion(), MaintenanceVersion: release}
 	if mp := in.GetMaintenancePolicy(); mp != nil {
 		kept, err := maintenancePolicy(mp, c.now(), c.now())
 		if err != nil {
@@ -559,7 +572,6 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 		}
 		r.Maintenance = kept
 	}
-	var err error
 	if r.AuthorizedNetwork, r.ConnectMode, r.ReservedIPRange, err = instanceNetwork(in, name, m[1]); err != nil {
 		return nil, err
 	}
@@ -670,6 +682,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 	if in == nil {
 		return nil, apierror.InvalidArgument("instance is required")
 	}
+	if err := extrasOf(ctx).applyInstance(in, false); err != nil {
+		return nil, err
+	}
 	isDefault, err := s.find(in.GetName())
 	if err != nil {
 		return nil, err
@@ -706,6 +721,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 			// The /28 range read replicas need: there are no VPC
 			// addresses here, so it is accepted and not kept.
 			set["secondary_ip_range"] = true
+		case "maintenance_version", "maintenanceVersion":
+			// Self-service maintenance (maintenanceversion.go, #2435).
+			set["maintenance_version"] = true
 		default:
 			return nil, apierror.InvalidArgument("update_mask path %q is not an updatable field of Instance", p)
 		}
@@ -777,6 +795,15 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 		if err := c.configAll(ctx, r, settings); err != nil {
 			return nil, apierror.InvalidArgument("the server refused the change: %v", err)
 		}
+	}
+	if set["maintenance_version"] {
+		// Every release of a line is today its one pinned image, so the
+		// only move that succeeds (current_default) keeps the server.
+		mv, err := moveRelease(r.version(), releaseOf(r.version(), r.MaintenanceVersion), in.GetMaintenanceVersion())
+		if err != nil {
+			return nil, err
+		}
+		next.MaintenanceVersion = mv
 	}
 	if set["maintenance_policy"] {
 		next.Maintenance = ""

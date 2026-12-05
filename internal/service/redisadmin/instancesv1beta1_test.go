@@ -247,10 +247,12 @@ func TestInstanceV1Beta1JSON(t *testing.T) {
 	}
 }
 
-// TestDiscoveryOnlyFieldsRefused (#2433, follow-up #2435): a field
-// Google's discovery documents list but no published proto has, such as
-// a cluster's maintenanceVersion or an instance's satisfiesPzi, is
-// refused INVALID_ARGUMENT by name, not silently dropped.
+// TestDiscoveryOnlyFieldsRefused (#2433): the transcoder alone refuses a
+// field Google's discovery documents list but no published proto has,
+// such as a cluster's maintenanceVersion or an instance's satisfiesPzi,
+// INVALID_ARGUMENT by name, never silently dropping it; the JSON API
+// serves them through DiscoveryFields (#2435,
+// TestInstanceDiscoveryFields2435).
 func TestDiscoveryOnlyFieldsRefused(t *testing.T) {
 	s, _, _ := newCreating(t, store.NewMemory())
 	tr := Transcoder()
