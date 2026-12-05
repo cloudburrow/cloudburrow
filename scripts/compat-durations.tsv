@@ -2877,6 +2877,7 @@ sql	c	TestCloudSQLAuthProxyEscapeIsCaught	21
 sql	c	TestCloudSQLDatabaseVersions	38
 sql	c	TestCloudSQLIAMDatabaseRoles1524	30
 sql	c	TestCloudSQLMajorVersionUpgrade	47
+sql	c	TestCloudSQLPITRFromStore	80
 sql	c	TestGcloudSQLPointInTimeRestoreRefused	2
 storage	b	TestByocPermissionsForTheAdministrator	17
 storage	b	TestCancelDiscardsWithoutAskingEscapeAsks	10

@@ -1152,9 +1152,22 @@ with no restart. Each closed log file is shipped into `<backup store>/transactio
 at the switch, each minute, after each base and before each recovery: PostgreSQL's archived WAL
 segments are moved there, and a point-in-time clone's `restore_command` replays them from the
 store; MySQL's closed binary logs are copied there (Cloud SQL "still retains copies of binary logs
-on disk" for replication), and the clone's stop is found in the store's copies, the replay itself
-being MySQL's replication applier reading the server's copies (the image has no `mysqlbinlog`;
-#2422's follow-up). Prune drops the store's files with the bases they served. Refused, with
+on disk" for replication), and the clone's stop is found in the store's copies. The replay reads
+the store's copies too (#2478): "Cloud SQL uses transaction logs from Cloud Storage for PITR", and
+keeps its disk copies only for the shorter of `transactionLogRetentionDays` and the
+`expire_logs_days` or `binlog_expire_logs_seconds` flags (configure-pitr, "Transaction log storage
+and configuration after the switch", read 2026-12-05), which MySQL itself enforces on the server's
+copies, as it does a `PURGE BINARY LOGS`. The image has no `mysqlbinlog` (and it is GPL), so the
+files from the base's to the stop's are copied into the clone as the relay log of a replication
+channel of its own (`cloudsqlpitr`), and the clone's applier runs them from the base's position
+(`CHANGE REPLICATION SOURCE TO RELAY_LOG_FILE=..., RELAY_LOG_POS=...`) until the stop's
+(`START REPLICA SQL_THREAD UNTIL RELAY_LOG_FILE=..., RELAY_LOG_POS=...`); a copy keeps the
+source's positions, and the channel is reset afterwards. A recovery into a range the server has
+purged from its disk therefore works from the store alone. On MySQL 5.7 the clone's replication
+repositories are put in tables first, as a channel needs; MySQL 5.6 has no channels and replays
+from the source's disk as before (5.7's and 5.6's store replay is not yet run by a test, 2026-12-05:
+their images are linux/amd64 only). A clone to `binLogCoordinates` reads the coordinates' file
+from the store too. Prune drops the store's files with the bases they served. Refused, with
 Google's messages: SQL Server ("Switching the storage location of the transaction logs used for
 PITR is not supported for instances with database type %s."), a replica, an instance without the
 log ("PostgreSQL/MySQL transactional logging is not enabled on this instance."), one switching

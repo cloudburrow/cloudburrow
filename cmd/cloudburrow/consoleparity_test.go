@@ -1748,7 +1748,7 @@ var parityRows = []parityRow{
 		Tests: []string{"TestCloudSQLMaintenanceThroughThePage"}},
 	{Resource: "Cloud SQL point-in-time recovery", Service: "sqladmin",
 		Methods:  []string{"sql.projects.instances.getLatestRecoveryTime"},
-		Provider: "cloudsql-instances", Offers: "Point-in-time recovery on Create instance and Edit instance; the earliest and latest recovery times on the instance's page, and Point-in-time restore, a clone to a time (#1330); on a MySQL instance with binary logging, Clone to binary log position, a clone to binLogCoordinates (#1421); on Create instance of SQL Server too (#1916)",
+		Provider: "cloudsql-instances", Offers: "Point-in-time recovery on Create instance and Edit instance; the earliest and latest recovery times on the instance's page, and Point-in-time restore, a clone to a time (#1330); on a MySQL instance with binary logging, Clone to binary log position, a clone to binLogCoordinates (#1421); on Create instance of SQL Server too (#1916); Transaction log storage on the instance's page and, while it is DISK, Switch transaction logs to Cloud Storage (switchTransactionLogsToCloudStorageEnabled, #2422, #2478)",
 		Tests: []string{"TestConsoleCloudSQLPointInTimeRestore", "TestCloudSQLConsoleSQLServer"}},
 	{Resource: "Cloud SQL read replicas", Service: "sqladmin",
 		Methods:  []string{"sql.instances.promoteReplica", "sql.instances.stopReplica", "sql.instances.startReplica"},
