@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -36,6 +37,21 @@ import (
 // start and after each resync check that finds it due), so needsUpdate
 // compares it with the stored one: equal but for TrafficDistribution, a
 // pointer, which the internal controller compares by address.
+//
+// The informer resyncs every --sync-period (10 minutes, pkg/flags/
+// flags.go; pkg/context/context.go gives the Service informer that
+// resync period): each Service it holds reaches the update handlers as
+// both old and new, and each controller enqueues one whose load
+// balancer it keeps, so each sync records SyncLoadBalancerSuccessful
+// again (#2492), which the Event recorder counts.
+//
+// The watch starts when a new cluster's API is up, before its create
+// operation is DONE (#2493, startWatch), as ingress-gce's informer runs
+// from the control plane's start, so a Service created and changed
+// early gets its ADD and its change's Events.
+
+// gkeResyncPeriod is ingress-gce's --sync-period.
+var gkeResyncPeriod = 10 * time.Minute
 
 // serviceEvents records a Service's Event.
 type serviceEvents interface {
@@ -49,32 +65,106 @@ type serviceWatcher interface {
 	WatchServices(ctx context.Context, kind, resourceVersion string) (io.ReadCloser, error)
 }
 
-// svcWatch is one cluster's running watch.
+// svcWatch is one cluster's running watch; listed is closed once its
+// first list is done.
 type svcWatch struct {
 	kind   string
 	cancel context.CancelFunc
 	done   chan struct{}
+	listed chan struct{}
 }
 
-// watch starts the cluster's Service watch unless it runs.
-func (l *gkeServiceLBs) watch(ctx context.Context, kc serviceWatcher, nn gke.NodeNetwork) {
+// watch starts the cluster's Service watch unless it runs, and returns
+// it.
+func (l *gkeServiceLBs) watch(ctx context.Context, kc serviceWatcher, nn gke.NodeNetwork) *svcWatch {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
 	if w := l.watches[nn.Cluster]; w != nil {
 		if w.kind == nn.Kind {
-			return
+			return w
 		}
-		l.unwatch(nn.Cluster)
+		l.unwatchLocked(nn.Cluster)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	w := &svcWatch{kind: nn.Kind, cancel: cancel, done: make(chan struct{})}
+	w := &svcWatch{kind: nn.Kind, cancel: cancel, done: make(chan struct{}), listed: make(chan struct{})}
 	l.watches[nn.Cluster] = w
 	go func() {
 		defer close(w.done)
-		l.watchServices(ctx, kc, nn)
+		l.watchServices(ctx, kc, nn, w.listed)
 	}()
+	return w
+}
+
+// startWatch starts a new cluster's Service watch when its API is up,
+// before its create operation is DONE (#2493), and waits for its first
+// list, so every Service made after the operation is DONE reaches the
+// watch as an add and each of its changes as an update. A cluster whose
+// API does not answer yet is left to the loop's first sync.
+func (l *gkeServiceLBs) startWatch(ctx context.Context, kc gkeClusterAPI, nn gke.NodeNetwork) {
+	if l.ctx == nil {
+		return
+	}
+	uid, err := l.kubeSystemUID(ctx, kc, nn.Kind)
+	if err != nil {
+		return
+	}
+	l.mu.Lock()
+	l.clusters[nn.Cluster] = gkelbClusterOf(nn, uid)
+	l.mu.Unlock()
+	w := l.watch(l.ctx, kc, nn)
+	t := time.NewTimer(30 * time.Second)
+	defer t.Stop()
+	select {
+	case <-w.listed:
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+// gkeClusterAPI is a cluster's API as the loop and the watch use it
+// (*cluster.GKE).
+type gkeClusterAPI interface {
+	serviceWatcher
+	KubeSystemUID(ctx context.Context, kind string) (string, error)
+}
+
+// kubeSystemUID is the kind cluster's kube-system UID, kept once read.
+func (l *gkeServiceLBs) kubeSystemUID(ctx context.Context, kc gkeClusterAPI, kind string) (string, error) {
+	l.wmu.Lock()
+	uid := l.uids[kind]
+	l.wmu.Unlock()
+	if uid != "" {
+		return uid, nil
+	}
+	uid, err := kc.KubeSystemUID(ctx, kind)
+	if err != nil {
+		return "", err
+	}
+	l.wmu.Lock()
+	l.uids[kind] = uid
+	l.wmu.Unlock()
+	return uid, nil
+}
+
+// gkeClusterUp is gke.Options.ClusterUp: the new cluster's Service watch
+// (#2493), once the load balancer loop runs.
+func (s *computeService) gkeClusterUp(ctx context.Context, nn gke.NodeNetwork) {
+	l := s.gkeLBs.Load()
+	if l == nil || s.gke == nil || s.gke.kind == nil {
+		return
+	}
+	l.startWatch(ctx, s.gke.kind, nn)
 }
 
 // unwatch ends the cluster's watch and forgets its Services.
 func (l *gkeServiceLBs) unwatch(clusterName string) {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	l.unwatchLocked(clusterName)
+}
+
+// unwatchLocked is unwatch, with wmu held.
+func (l *gkeServiceLBs) unwatchLocked(clusterName string) {
 	if w := l.watches[clusterName]; w != nil {
 		w.cancel()
 		<-w.done
@@ -83,14 +173,34 @@ func (l *gkeServiceLBs) unwatch(clusterName string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.clusters, clusterName)
+	l.forgetLocked(clusterName + "/")
+}
+
+// forgetLocked forgets what is kept of each Service whose key (cluster/
+// namespace/name) is prefix or starts with it, a cluster's with
+// "cluster/", with mu held.
+func (l *gkeServiceLBs) forgetLocked(prefix string) {
+	match := func(k string) bool {
+		return k == prefix || strings.HasPrefix(k, prefix) && strings.HasSuffix(prefix, "/")
+	}
 	for k := range l.seen {
-		if strings.HasPrefix(k, clusterName+"/") {
+		if match(k) {
 			delete(l.seen, k)
 		}
 	}
 	for k := range l.added {
-		if strings.HasPrefix(k, clusterName+"/") {
+		if match(k) {
 			delete(l.added, k)
+		}
+	}
+	for k := range l.pending {
+		if match(strings.TrimSuffix(strings.TrimSuffix(k, "|ilb"), "|netlb")) {
+			delete(l.pending, k)
+		}
+	}
+	for k := range l.counted {
+		if match(k) {
+			delete(l.counted, k)
 		}
 	}
 }
@@ -107,14 +217,21 @@ var errShortWatch = errors.New("very short watch: unexpected watch close - watch
 // fails its list until the loop sees it gone (a sync, a few seconds), so
 // a failing list is logged only once it has failed for ten tries in a
 // row.
-func (l *gkeServiceLBs) watchServices(ctx context.Context, kc serviceWatcher, nn gke.NodeNetwork) {
+func (l *gkeServiceLBs) watchServices(ctx context.Context, kc serviceWatcher, nn gke.NodeNetwork, first chan struct{}) {
 	failed := 0
 	rv, listed := "", false
+	// The informer's resync, from its start (#2492).
+	resync := time.NewTicker(gkeResyncPeriod)
+	defer resync.Stop()
 	for ctx.Err() == nil {
 		var err error
 		if !listed {
 			if rv, err = l.relist(ctx, kc, nn); err == nil {
 				failed, listed = 0, true
+				if first != nil {
+					close(first)
+					first = nil
+				}
 			} else {
 				failed++
 			}
@@ -122,7 +239,7 @@ func (l *gkeServiceLBs) watchServices(ctx context.Context, kc serviceWatcher, nn
 		if listed {
 			start := time.Now()
 			var n int
-			rv, n, err = l.follow(ctx, kc, nn, rv)
+			rv, n, err = l.follow(ctx, kc, nn, rv, resync.C)
 			if err == nil && n == 0 && time.Since(start) < time.Second {
 				err = errShortWatch
 			}
@@ -169,12 +286,12 @@ func (l *gkeServiceLBs) relist(ctx context.Context, kc serviceWatcher, nn gke.No
 	l.mu.Lock()
 	for k := range l.seen {
 		if strings.HasPrefix(k, nn.Cluster+"/") && !live[k] {
-			delete(l.seen, k)
+			l.forgetLocked(k)
 		}
 	}
 	for k := range l.added {
 		if strings.HasPrefix(k, nn.Cluster+"/") && !live[k] {
-			delete(l.added, k)
+			l.forgetLocked(k)
 		}
 	}
 	l.mu.Unlock()
@@ -184,21 +301,53 @@ func (l *gkeServiceLBs) relist(ctx context.Context, kc serviceWatcher, nn gke.No
 // follow reads the watch from rv until it ends, and returns the last
 // resourceVersion it delivered (rv for none) and how many events it
 // delivered: a nil error when the API server closed it, an error for an
-// ERROR event (such as 410 Gone).
-func (l *gkeServiceLBs) follow(ctx context.Context, kc serviceWatcher, nn gke.NodeNetwork, rv string) (string, int, error) {
+// ERROR event (such as 410 Gone). Each tick of resync resyncs the
+// Services, between two of the watch's events.
+func (l *gkeServiceLBs) follow(ctx context.Context, kc serviceWatcher, nn gke.NodeNetwork, rv string, resync <-chan time.Time) (string, int, error) {
 	r, err := kc.WatchServices(ctx, nn.Kind, rv)
 	if err != nil {
 		return rv, 0, err
 	}
 	defer r.Close()
-	dec := json.NewDecoder(r)
+	type watchEvent struct {
+		Type   string
+		Object json.RawMessage
+	}
+	type decoded struct {
+		ev  watchEvent
+		err error
+	}
+	events := make(chan decoded)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		dec := json.NewDecoder(r)
+		for {
+			var d decoded
+			d.err = dec.Decode(&d.ev)
+			select {
+			case events <- d:
+			case <-stop:
+				return
+			}
+			if d.err != nil {
+				return
+			}
+		}
+	}()
 	n := 0
 	for {
-		var ev struct {
-			Type   string
-			Object json.RawMessage
+		var d decoded
+		select {
+		case <-ctx.Done():
+			return rv, n, ctx.Err()
+		case <-resync:
+			l.resync(ctx, kc, nn)
+			continue
+		case d = <-events:
 		}
-		if err := dec.Decode(&ev); err != nil {
+		ev := d.ev
+		if err := d.err; err != nil {
 			if errors.Is(err, io.EOF) {
 				return rv, n, nil
 			}
@@ -221,12 +370,31 @@ func (l *gkeServiceLBs) follow(ctx context.Context, kc serviceWatcher, nn gke.No
 		case "ADDED", "MODIFIED":
 			l.observe(ctx, kc, nn, k)
 		case "DELETED":
-			key := nn.Cluster + "/" + k.key()
 			l.mu.Lock()
-			delete(l.seen, key)
-			delete(l.added, key)
+			l.forgetLocked(nn.Cluster + "/" + k.key())
 			l.mu.Unlock()
 		}
+	}
+}
+
+// resync is the informer's resync: each Service it holds reaches the
+// handlers as both old and new (#2492).
+func (l *gkeServiceLBs) resync(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork) {
+	l.mu.Lock()
+	c, known := l.clusters[nn.Cluster]
+	var svcs []k8sService
+	for key, k := range l.seen {
+		if strings.HasPrefix(key, nn.Cluster+"/") {
+			svcs = append(svcs, k)
+		}
+	}
+	l.mu.Unlock()
+	if !known {
+		return
+	}
+	sort.Slice(svcs, func(i, j int) bool { return svcs[i].key() < svcs[j].key() })
+	for _, k := range svcs {
+		l.deliver(ctx, kc, nn, k, handle(c, &k, k))
 	}
 }
 
@@ -251,8 +419,26 @@ func (l *gkeServiceLBs) observe(ctx context.Context, kc serviceEvents, nn gke.No
 		l.add(ctx, kc, nn, c, k)
 		return
 	}
-	for _, e := range changeEvents(c, prev, k) {
-		l.recordEvent(ctx, kc, nn, k, "changed: "+e.reason+" "+e.message, e)
+	l.deliver(ctx, kc, nn, k, handle(c, &prev, k))
+}
+
+// deliver records the handlers' Events for the Service k, and marks it
+// for a sync by each controller that enqueued it: the loop's next sync
+// of its load balancer records SyncLoadBalancerSuccessful for each
+// (#2492), as the controllers' queues sync a Service once for however
+// many times it was enqueued meanwhile.
+func (l *gkeServiceLBs) deliver(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, h handled) {
+	key := nn.Cluster + "/" + k.key()
+	l.mu.Lock()
+	if h.ilb {
+		l.pending[key+"|ilb"] = true
+	}
+	if h.netLB {
+		l.pending[key+"|netlb"] = true
+	}
+	l.mu.Unlock()
+	for _, e := range h.events {
+		l.occur(ctx, kc, nn, k, e)
 	}
 }
 
@@ -268,7 +454,5 @@ func (l *gkeServiceLBs) add(ctx context.Context, kc serviceEvents, nn gke.NodeNe
 	}
 	l.added[key] = k.Metadata.UID
 	l.mu.Unlock()
-	for i, e := range addEvents(c, k) {
-		l.recordEvent(ctx, kc, nn, k, fmt.Sprintf("added %s %d", k.Metadata.UID, i), e)
-	}
+	l.deliver(ctx, kc, nn, k, handle(c, nil, k))
 }

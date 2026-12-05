@@ -390,8 +390,12 @@ type gkeServiceLBs struct {
 	// made are the relative names of each cluster's load balancers'
 	// resources.
 	made map[string][]string
-	// uids are each kind cluster's kube-system UID.
+	// uids are each kind cluster's kube-system UID; wmu guards them and
+	// watches, which a new cluster's create operation starts (#2493).
 	uids map[string]string
+	wmu  sync.Mutex
+	// ctx is the loop's, which the clusters' watches run in.
+	ctx context.Context
 	// errs are the last error each Service's load balancer met, logged
 	// once.
 	errs map[string]string
@@ -407,19 +411,35 @@ type gkeServiceLBs struct {
 	seen map[string]k8sService
 	// clusters are each cluster's load balancer settings, by cluster.
 	clusters map[string]gkelb.Cluster
-	// watches are each cluster's running Service watch, by cluster; the
-	// loop's alone.
+	// watches are each cluster's running Service watch, by cluster.
 	watches map[string]*svcWatch
 	// added are the UID of each Service (by cluster/namespace/name) whose
 	// first sighting, ingress-gce's informer's add, was handled (#2442),
 	// by the watch or the loop, whichever saw it first.
 	added map[string]string
+	// pending are the Services (cluster/namespace/name, then |ilb or
+	// |netlb) a controller enqueued since its last sync of the Service's
+	// load balancer (#2492): the loop's next one records
+	// SyncLoadBalancerSuccessful.
+	pending map[string]bool
+	// counted are the Events recorded on each Service (by
+	// cluster/namespace/name, then the Event's key), which a repeat counts
+	// as client-go's EventCorrelator does (#2492); emitMu orders their
+	// writes.
+	counted map[string]map[string]*countedEvent
+	emitMu  sync.Mutex
+}
+
+// countedEvent is an Event recorded: its name and count.
+type countedEvent struct {
+	name  string
+	count int
 }
 
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
 	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
 		events: map[string]string{}, seen: map[string]k8sService{}, clusters: map[string]gkelb.Cluster{}, watches: map[string]*svcWatch{},
-		added: map[string]string{}}
+		added: map[string]string{}, pending: map[string]bool{}, counted: map[string]map[string]*countedEvent{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l.made)
@@ -645,13 +665,9 @@ func (l *gkeServiceLBs) logf(key, format string, args ...any) {
 
 func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn gke.NodeNetwork, states []compute.GKENodeState) {
 	kind := l.svc.gke.kind
-	uid := l.uids[nn.Kind]
-	if uid == "" {
-		u, err := kind.KubeSystemUID(ctx, nn.Kind)
-		if err != nil {
-			return // the cluster's API is not up: its load balancers stay
-		}
-		uid, l.uids[nn.Kind] = u, u
+	uid, err := l.kubeSystemUID(ctx, kind, nn.Kind)
+	if err != nil {
+		return // the cluster's API is not up: its load balancers stay
 	}
 	raw, err := kind.Get(ctx, nn.Kind, "/api/v1/services")
 	if err != nil {
@@ -661,9 +677,7 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return
 	}
-	c := gkelb.Cluster{Project: nn.Project, Region: nn.Region, ClusterID: nn.ClusterID, KubeSystemUID: uid,
-		Network: nn.Network, Subnetwork: nn.Subnetwork, NodeTag: nn.NodeTag, Subsetting: nn.L4Subsetting, Version: nn.MasterVersion,
-		DualStack: nn.IPv6Range != ""}
+	c := gkelbClusterOf(nn, uid)
 	var nodes []gkelb.Node
 	for _, st := range states {
 		if st.Cluster == nn.Cluster {
@@ -681,7 +695,10 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	l.mu.Lock()
 	l.clusters[nn.Cluster] = c
 	l.mu.Unlock()
-	l.watch(ctx, kind, nn)
+	if l.ctx == nil {
+		l.ctx = ctx
+	}
+	l.watch(l.ctx, kind, nn)
 	for _, k := range list.Items {
 		byKey[k.key()] = k
 		// ingress-gce's ADD, unless the watch has handled the Service's
@@ -752,7 +769,7 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 				l.logf(nn.Cluster+"/"+key, "cannot set the annotations: %v", err)
 			}
 		}
-		l.event(ctx, nn, k, "ensured", ensuredEvent(res.Mode, k))
+		l.ensured(ctx, kind, nn, k, res.Mode)
 		if p, ok := statusPatch(k, res.IPs...); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, true, p); err != nil {
 				l.logf(nn.Cluster+"/"+key, "cannot set the status: %v", err)
@@ -766,6 +783,12 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		if k.wanted() {
 			continue
 		}
+		// A sync of a Service that no longer wants its load balancer
+		// deletes it, and records no SyncLoadBalancerSuccessful.
+		l.mu.Lock()
+		delete(l.pending, nn.Cluster+"/"+k.key()+"|ilb")
+		delete(l.pending, nn.Cluster+"/"+k.key()+"|netlb")
+		l.mu.Unlock()
 		if p, ok := annotationsPatch(k, nil); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, false, p); err != nil {
 				l.logf(nn.Cluster+"/"+k.key(), "cannot remove the annotations: %v", err)
@@ -825,10 +848,94 @@ func (l *gkeServiceLBs) recordEvent(ctx context.Context, kc serviceEvents, nn gk
 	}
 	l.events[key] = outcome
 	l.mu.Unlock()
-	if err := kc.CreateServiceEvent(ctx, nn.Kind, cluster.ServiceEvent{Namespace: k.Metadata.Namespace, Name: k.Metadata.Name,
-		UID: k.Metadata.UID, Type: e.typ, Reason: e.reason, Message: e.message, Component: e.component}); err != nil {
+	l.emit(ctx, kc, nn, k, e)
+}
+
+// occur records e on k each time it occurs, as an ingress-gce handler's
+// or sync's Event is (#2492); the Service's next outcome is recorded
+// after it whatever it is.
+func (l *gkeServiceLBs) occur(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent) {
+	l.mu.Lock()
+	l.events[nn.Cluster+"/"+k.key()] = "occurred: " + e.reason + " " + e.message
+	l.mu.Unlock()
+	l.emit(ctx, kc, nn, k, e)
+}
+
+// emit writes e on k as client-go's recorder does: a new Event, or for
+// a repeat of one already recorded on the Service (the same source,
+// object, type, reason and message: EventCorrelator's key) a count
+// more on that Event (#2492). An Event gone meanwhile (an Event's time
+// to live is an hour) is recorded anew, as client-go does when its patch
+// fails.
+func (l *gkeServiceLBs) emit(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent) {
+	key := nn.Cluster + "/" + k.key()
+	l.emitMu.Lock()
+	defer l.emitMu.Unlock()
+	ek := strings.Join([]string{e.component, k.Metadata.UID, e.typ, e.reason, e.message}, "\x00")
+	newName := func() string { return fmt.Sprintf("%s.%x", k.Metadata.Name, time.Now().UnixNano()) }
+	l.mu.Lock()
+	byEvent := l.counted[key]
+	if byEvent == nil {
+		byEvent = map[string]*countedEvent{}
+		l.counted[key] = byEvent
+	}
+	ce := byEvent[ek]
+	if ce == nil {
+		ce = &countedEvent{name: newName()}
+		byEvent[ek] = ce
+	}
+	ce.count++
+	ev := cluster.ServiceEvent{Namespace: k.Metadata.Namespace, Name: k.Metadata.Name, UID: k.Metadata.UID, Type: e.typ, Reason: e.reason,
+		Message: e.message, Component: e.component, Event: ce.name, Count: ce.count}
+	l.mu.Unlock()
+	err := kc.CreateServiceEvent(ctx, nn.Kind, ev)
+	if err != nil && ev.Count > 1 {
+		l.mu.Lock()
+		ce.name, ce.count = newName(), 1
+		ev.Event, ev.Count = ce.name, 1
+		l.mu.Unlock()
+		err = kc.CreateServiceEvent(ctx, nn.Kind, ev)
+	}
+	if err != nil {
 		l.logf(key, "cannot record the event %s: %v", e.reason, err)
 	}
+}
+
+// ensured records the Event of k's load balancer made by the loop's
+// sync: for ingress-gce's L4 controllers' load balancers,
+// SyncLoadBalancerSuccessful each time a controller had enqueued the
+// Service since its last sync (#2492: processServiceCreateOrUpdate and
+// syncInternal record it on each successful sync); the service
+// controller's EnsuredLoadBalancer once for a legacy one.
+func (l *gkeServiceLBs) ensured(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, m gkelb.Mode) {
+	key := nn.Cluster + "/" + k.key()
+	ctrl := ""
+	switch m {
+	case gkelb.ModeILBSubsetting:
+		ctrl = "|ilb"
+	case gkelb.ModeNetLBRBS:
+		ctrl = "|netlb"
+	default:
+		l.event(ctx, nn, k, "ensured", ensuredEvent(m, k))
+		return
+	}
+	l.mu.Lock()
+	due := l.pending[key+ctrl]
+	delete(l.pending, key+ctrl)
+	l.mu.Unlock()
+	if due {
+		l.occur(ctx, kc, nn, k, ensuredEvent(m, k))
+		l.mu.Lock()
+		l.events[key] = "ensured"
+		l.mu.Unlock()
+	}
+}
+
+// gkelbClusterOf is the cluster's load balancer settings.
+func gkelbClusterOf(nn gke.NodeNetwork, kubeSystemUID string) gkelb.Cluster {
+	return gkelb.Cluster{Project: nn.Project, Region: nn.Region, ClusterID: nn.ClusterID, KubeSystemUID: kubeSystemUID,
+		Network: nn.Network, Subnetwork: nn.Subnetwork, NodeTag: nn.NodeTag, Subsetting: nn.L4Subsetting, Version: nn.MasterVersion,
+		DualStack: nn.IPv6Range != ""}
 }
 
 // ensuredEvent is the Event of k's load balancer made: ingress-gce's

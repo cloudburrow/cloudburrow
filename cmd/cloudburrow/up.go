@@ -527,6 +527,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		computeSvc.privateca = privateCASvc
 		if gkeSvc != nil {
 			gkeSvc.networks = computeSvc.gkeNetworks
+			gkeSvc.clusterUp = computeSvc.gkeClusterUp
 		}
 	}
 	computeSvc.register(coord)

@@ -133,6 +133,12 @@ type Options struct {
 	// MachineType looks a predefined machine type up in Compute Engine's
 	// catalog (machine.go); nil knows custom and shaped types only.
 	MachineType func(name string) (MachineShape, bool)
+	// ClusterUp is called when a new cluster's API is up, before its
+	// create operation reports DONE, with the cluster as NodeNetworks
+	// gives it (a cluster whose pods have a range of their own): its
+	// Service watch starts there (#2493), as ingress-gce's informer runs
+	// from the control plane's start. nil calls nothing.
+	ClusterUp func(ctx context.Context, nn NodeNetwork)
 }
 
 // Server is the Kubernetes Engine API.

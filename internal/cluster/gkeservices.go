@@ -56,18 +56,36 @@ type ServiceEvent struct {
 	Namespace, Name, UID string
 	// Type is Normal or Warning; Component the recorder's source.
 	Type, Reason, Message, Component string
+	// Event is the Event object's name ("" names a new one as client-go's
+	// recorder does: the object's name, a dot and the time in hexadecimal
+	// nanoseconds). Count above 1 makes this a repeat of that Event, as
+	// client-go's EventCorrelator counts one (#2492): the Event's count,
+	// lastTimestamp and message are patched, and no Event is made.
+	Event string
+	Count int
 }
 
-// CreateServiceEvent records e in the cluster kind, named as client-go's
-// recorder names an Event (the object's name, a dot and a unique
-// suffix), from a file in the cluster's directory that is removed after.
+// CreateServiceEvent records e in the cluster kind, a new Event from a
+// file in the cluster's directory that is removed after, or for a repeat
+// (Count above 1) the count of the Event e.Event.
 func (g *GKE) CreateServiceEvent(ctx context.Context, kind string, e ServiceEvent) error {
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
 	now := time.Now().UTC()
-	name := fmt.Sprintf("%s.%x", e.Name, now.UnixNano())
 	ts := now.Format(time.RFC3339)
+	if e.Count > 1 && e.Event != "" {
+		b, err := json.Marshal(map[string]any{"count": e.Count, "lastTimestamp": ts, "message": e.Message})
+		if err != nil {
+			return err
+		}
+		_, err = g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "-n", e.Namespace, "patch", "event", e.Event, "--type=merge", "-p", string(b))
+		return err
+	}
+	name := e.Event
+	if name == "" {
+		name = fmt.Sprintf("%s.%x", e.Name, now.UnixNano())
+	}
 	b, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "Event",
 		"metadata":       map[string]any{"name": name, "namespace": e.Namespace},
 		"involvedObject": map[string]any{"apiVersion": "v1", "kind": "Service", "namespace": e.Namespace, "name": e.Name, "uid": e.UID},
