@@ -141,7 +141,8 @@ func (s *Server) placeLocked(in *filestorepb.Instance, project string, rec *inst
 				// says only that the range "must be one of the ranges
 				// associated with the private service access connection" (read
 				// 2026-11-23).
-				return apierror.InvalidArgument("reserved_ip_range %q is not an IP range allocated for private services access on %s", r, network)
+				return apierror.InvalidArgument("reserved_ip_range %q is not an IP range allocated for private services access on %s "+
+					"and connected to servicenetworking.googleapis.com (#2482)", r, network)
 			}
 		} else {
 			ranges = nets.AllocatedRanges(network)
@@ -149,7 +150,8 @@ func (s *Server) placeLocked(in *filestorepb.Instance, project string, rec *inst
 		if len(ranges) == 0 {
 			// UNVERIFIED wording (re-read 2026-11-23:
 			// https://docs.cloud.google.com/filestore/docs/creating-instances).
-			return apierror.FailedPrecondition("Network %s has no private services access connection: allocate an IP range for it (a global address with purpose VPC_PEERING) before creating an instance with connect mode PRIVATE_SERVICE_ACCESS", network)
+			return apierror.FailedPrecondition("Network %s has no private services access connection: allocate an IP range for it (a global address with purpose VPC_PEERING) "+
+				"and connect it to servicenetworking.googleapis.com (services.connections.create) before creating an instance with connect mode PRIVATE_SERVICE_ACCESS", network)
 		}
 		names := make([]string, 0, len(ranges))
 		for k := range ranges {

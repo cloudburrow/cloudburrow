@@ -693,16 +693,21 @@ func (s *computeService) networkUsers(rel string) []string {
 // The networks each service checks against: nil interfaces (not a nil
 // *compute.Server in one) without Compute, so each checks nothing.
 
+// Memorystore for Redis's PRIVATE_SERVICE_ACCESS and Filestore's
+// PRIVATE_SERVICE_ACCESS connect mode take their ranges from the
+// network's Service Networking connection, as Cloud SQL and AlloyDB do
+// (#2482): a range allocated with no connection is no range.
+
 func (s *computeService) memorystoreNetworks() redisadmin.Networks {
 	if api := s.API(); api != nil {
-		return api
+		return connectedNetworks{api}
 	}
 	return nil
 }
 
 func (s *computeService) filestoreNetworks() filestore.Networks {
 	if api := s.API(); api != nil {
-		return api
+		return connectedNetworks{api}
 	}
 	return nil
 }

@@ -1605,6 +1605,7 @@ memorystore	c	TestMemorystoreIAMConditions	23
 memorystore	c	TestMemorystoreInTransitEncryption	35
 memorystore	c	TestMemorystoreInTransitEncryptionBefore60	52
 memorystore	c	TestMemorystoreInstanceNetwork	20
+memorystore	c	TestMemorystorePrivateServiceAccessNeedsTheConnection2482	15
 memorystore	c	TestMemorystoreLocationsOperationsMaintenance	12
 memorystore	c	TestMemorystoreMaintenanceWindowSchedules	27
 memorystore	c	TestMemorystoreRDBAcrossRestart	9
@@ -2022,6 +2023,7 @@ served	b	TestLoadBalancingWizardThroughTheBrowser2153	3
 served	b	TestTraceExplorerMeetsWCAG	16
 served	b	TestTraceExplorerThroughThePage	2
 served	b	TestVPCNetworkThroughTheBrowser	13
+served	b	TestVPCNetworkPrivateServicesAccessCreateConnection2482	5
 served	c	TestBackendMutualTLSThroughTheGoClient	11
 served	c	TestBackupDRFilestoreCMEKVault	160
 served	c	TestCertificateManagerDNSAuthorizationCNAME2350	25
@@ -2057,6 +2059,7 @@ served	c	TestFilestoreCMEKEncryptsTheShareAtRest	84
 served	c	TestFilestoreCMEKTagsAndReplication	104
 served	c	TestFilestoreExportIPRangesMatchVMAndPodAddresses	211
 served	c	TestFilestoreInstancesSnapshotsAndBackups	53
+served	c	TestFilestorePrivateServiceAccessNeedsTheConnection2482	40
 served	c	TestFilestoreMultishareInstancesAndShares	27
 served	c	TestFilestorePerformanceLimitsAreEnforced	41
 served	c	TestGcloudAndTerraformInterceptingSinks	12

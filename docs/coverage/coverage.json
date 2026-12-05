@@ -7273,8 +7273,8 @@
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
-          "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:492 TestGcloudAIVectorSearchPrivateEndpoints",
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {
@@ -7285,8 +7285,8 @@
           "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
-          "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:492 TestGcloudAIVectorSearchPrivateEndpoints",
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {
@@ -7299,8 +7299,8 @@
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
-          "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:492 TestGcloudAIVectorSearchPrivateEndpoints",
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {
@@ -7312,8 +7312,8 @@
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
-          "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:492 TestGcloudAIVectorSearchPrivateEndpoints",
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {
@@ -7341,8 +7341,8 @@
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:249 TestVectorSearchPrivateEndpointsFromAVM",
-          "test/compat/vectorsearchprivate2364_test.go:489 TestGcloudAIVectorSearchPrivateEndpoints",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:492 TestGcloudAIVectorSearchPrivateEndpoints",
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {
@@ -7362,7 +7362,7 @@
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {
@@ -7373,7 +7373,7 @@
           "test/compat/vectorsearch2360_test.go:559 TestTerraformVertexAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {
@@ -7385,7 +7385,7 @@
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
           "test/compat/vectorsearchprivate2364_test.go:113 TestVectorSearchCMEK",
-          "test/compat/vectorsearchprivate2364_test.go:580 TestTerraformVertexAIVectorSearchPrivate"
+          "test/compat/vectorsearchprivate2364_test.go:586 TestTerraformVertexAIVectorSearchPrivate"
         ]
       },
       {

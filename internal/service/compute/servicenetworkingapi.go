@@ -24,10 +24,12 @@ package compute
 //   - operations.get, list, delete and cancel. Every mutation finishes
 //     before it answers, so its operation is done when returned.
 //
+//   - services.projects.global.networks.get and updateConsumerConfig, and
+//     the VPC Service Controls methods (#2482, servicenetworkingconsumer.go).
+//
 // Every other method (addSubnetwork, validate, the dnsRecordSets,
-// dnsZones, roles, VPC Service Controls and consumer-config methods) is a
-// service producer's, or needs Google's own producer project, and answers
-// 501.
+// dnsZones and roles methods) is a service producer's, or needs Google's
+// own producer project, and answers 501.
 //
 // The connection's network is projects/{project}/global/networks/{network}
 // with {project} the consumer project's number, as Google names it; a
@@ -37,7 +39,7 @@ package compute
 // UpdateConnection.", which Terraform's provider matches, and "Producer
 // services (e.g. CloudSQL, Cloud Memstore, etc.) are still using this
 // connection." from configure-private-services-access's troubleshooting,
-// both read 2026-12-03); the others' wording is UNVERIFIED.
+// both read 2026-12-03); the others' wording is UNVERIFIED (re-read 2026-12-03).
 
 import (
 	"crypto/rand"
@@ -176,8 +178,11 @@ func (s *Server) serveServiceNetworking(r *http.Request) (any, error) {
 		}
 		return s.snPeeredDNSDomains(r.Method, "projects/"+m[2]+"/global/networks/"+m[3], m[4], body)
 	}
+	if v, ok, err := s.serveServiceNetworkingConsumer(r, path, body); ok {
+		return v, err
+	}
 	return nil, apierror.Unimplemented("Not available locally: Service Networking's %s %s is not served (only services.connections, "+
-		"services.searchRange, peeredDnsDomains and operations are).", r.Method, r.URL.Path)
+		"services.searchRange, peeredDnsDomains, networks.get, updateConsumerConfig, the VPC Service Controls methods and operations are).", r.Method, r.URL.Path)
 }
 
 func snService(name string) error {
