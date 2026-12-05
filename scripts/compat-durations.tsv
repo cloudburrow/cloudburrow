@@ -1470,6 +1470,7 @@ managedkafka	c	TestManagedKafkaFromVMs	240
 managedkafka	c	TestManagedKafkaFullDisk	420
 managedkafka	c	TestManagedKafkaMTLS	200
 managedkafka	c	TestManagedKafkaPublicClusterAndDisk	80
+managedkafka	c	TestManagedKafkaResetRemovesConnectWorkers	150
 managedkafka	c	TestManagedKafkaResize	170
 managedkafka	c	TestManagedKafkaSchemaRegistrySerde	50
 managedkafka	c	TestTerraformManagedKafka	134

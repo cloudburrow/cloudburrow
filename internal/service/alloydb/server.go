@@ -836,13 +836,33 @@ func (s *Server) Resume(ctx context.Context) {
 	}
 }
 
+// resetPoll is how often a reset looks whether the operations it waits
+// for are done.
+var resetPoll = 200 * time.Millisecond
+
 // ResetProject deletes project's records and servers; "" deletes
-// everything.
+// everything. An operation still running in the project is waited for
+// first, so the nodes it starts are removed too (#2401).
 func (s *Server) ResetProject(ctx context.Context, project string) error {
-	s.mu.Lock()
 	prefix := "projects/" + project + "/"
 	if project == "" {
 		prefix = ""
+	}
+	for {
+		s.mu.Lock()
+		running := false
+		for k, op := range s.ops {
+			running = running || strings.HasPrefix(k, prefix) && !op.GetDone()
+		}
+		if !running {
+			break // locked
+		}
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(resetPoll):
+		}
 	}
 	var servers []string
 	for k := range s.instances {

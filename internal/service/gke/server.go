@@ -308,15 +308,29 @@ func (s *Server) DeleteAll(ctx context.Context, project string) error {
 			delete(s.clusters, k)
 		}
 	}
+	var running []chan struct{}
 	for k, o := range s.ops {
 		if project == "" || o.project == project {
 			if o.cancel != nil {
 				o.cancel()
 			}
+			if o.done != nil {
+				running = append(running, o.done)
+			}
 			delete(s.ops, k)
 		}
 	}
 	s.mu.Unlock()
+	// A cancelled create may still be making its containers: the backing
+	// cluster is deleted once it has stopped, or it would be found absent
+	// and left (#2401).
+	for _, done := range running {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	var errs []error
 	for _, e := range gone {
 		if err := s.backend.Delete(ctx, e.kind); err != nil {

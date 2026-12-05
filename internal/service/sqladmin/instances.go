@@ -435,7 +435,16 @@ func (s *Server) settle(c *created, opID string, err error) {
 		}
 	}
 	spec, ok := c.spec, s.writes.byName[c.spec.Name] == c && c.state == "RUNNABLE"
+	// Deleted or reset while it started (ResetProject): what the start
+	// made after the servers were removed goes too (#2401).
+	cur := s.writes.byName[c.spec.Name]
+	orphan := (cur == nil || cur == c) && c.state == "PENDING_DELETE"
 	s.emu.Unlock()
+	if orphan {
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
+		_ = s.removeServers(ctx, spec)
+		cancel()
+	}
 	if ok {
 		// Its automatic Private Service Connect endpoints (#2141).
 		s.syncAutoConnections(spec, false)

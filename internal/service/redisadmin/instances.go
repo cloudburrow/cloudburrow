@@ -346,6 +346,14 @@ func (c *instances) run(name, op string, spec Spec) {
 	}
 	c.mu.Lock()
 	r, ok := c.byID[name]
+	if !ok {
+		// Reset meanwhile (ResetProject): what started goes (#2401).
+		gone := snap
+		if gone.Name == "" {
+			gone.Server = spec.Server
+		}
+		go func() { _ = c.removeServers(c.bg, gone) }()
+	}
 	if ok && err != nil && op != "" {
 		// A create that failed leaves no instance, as Google's does.
 		delete(c.byID, name)

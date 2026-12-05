@@ -463,7 +463,8 @@ func (s *Server) LaunchFlexTemplate(ctx context.Context, req *dataflowpb.LaunchF
 			return nil, apierror.AlreadyExists("The workflow could not be created. Causes: There is already an active job named %s. If you want to submit a second job, try again by setting a different name.", job.Name)
 		}
 	}
-	r := &jobRec{job: job, flex: true, flexTemp: env.GetTempLocation()}
+	launchCtx, launchCancel := context.WithCancel(s.base)
+	r := &jobRec{job: job, flex: true, flexTemp: env.GetTempLocation(), launchCancel: launchCancel, launchDone: make(chan struct{})}
 	key := jobKey(job.ProjectId, loc, job.Id)
 	s.jobs[key] = r
 	s.addMessageLocked(r, dataflowpb.JobMessageImportance_JOB_MESSAGE_BASIC, "Starting the Flex Template launcher for image "+image+".")
@@ -504,7 +505,9 @@ func (s *Server) LaunchFlexTemplate(ctx context.Context, req *dataflowpb.LaunchF
 		defer s.wg.Done()
 		// The launcher ends with the server (Close cancels base), as a
 		// job's run does.
-		err := s.opts.Launcher.Launch(s.base, fl)
+		err := s.opts.Launcher.Launch(launchCtx, fl)
+		launchCancel()
+		close(r.launchDone)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		// Unless the program's job took the launch's place (adopted).

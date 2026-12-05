@@ -837,6 +837,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var firebaseRulesRef *firebaserules.Server
 	// And the Cloud SQL Admin API and Backup and DR (#1541, #1542).
 	var sqlAdminRef *sqladmin.Server
+	var vertexAIRef *vertexai.Server
 	if managedKafkaSvc != nil {
 		// Managed Kafka Connect's PostgreSQL sources reach the instance's
 		// Cloud SQL (#2358 round 4).
@@ -891,6 +892,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		storageJobs:      func() *storageJobs { return storageJobsRef },
 		firebaseRules:    func() *firebaserules.Server { return firebaseRulesRef },
 		sqlAdmin:         func() *sqladmin.Server { return sqlAdminRef },
+		vertexAI:         func() *vertexai.Server { return vertexAIRef },
 		backupDR:         func() *backupdr.Server { return backupDRRef },
 		projectStore: func() store.Store {
 			if projectRegistry == nil {
@@ -1670,6 +1672,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the custom prediction containers it runs (#1193), so it is started even
 	// with no model: the official aiplatform client reaches them through it.
 	localAISrv = withPredictionEndpoints(cfg, localAISrv, runSvc, ingressAddr)
+	// A reset removes what it runs for a project (#2401).
+	vertexAIRef = localAISrv
 	if alloyDBSvc != nil {
 		// AlloyDB AI's model gateway answers Vertex AI's models from the
 		// local Agent Platform endpoint (#2285), and reads secret_manager
