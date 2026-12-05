@@ -30,7 +30,8 @@ func TestCloudSQLMySQLVectorBuild2453(t *testing.T) {
 	if strings.Contains(src, "#include <mysql") || strings.Contains(src, "#include \"mysql") {
 		t.Error("cloudsql_vector.c includes a MySQL header")
 	}
-	fns := []string{"string_to_vector", "vector_to_string", "vector_distance", "cosine_distance", "dot_product", "l2_squared_distance", "approx_distance"}
+	fns := []string{"string_to_vector", "vector_to_string", "vector_distance", "cosine_distance", "dot_product", "l2_squared_distance", "approx_distance",
+		"cloudsql_vector_counter", "cloudsql_vector_note", "cloudsql_vector_first"}
 	for _, f := range fns {
 		if !strings.Contains(src, "bool "+f+"_init(") || !strings.Contains(have["vector-on.sql"], "CREATE FUNCTION IF NOT EXISTS "+f+" RETURNS ") ||
 			!strings.Contains(have["vector-off.sql"], "DROP FUNCTION IF EXISTS "+f+";") {

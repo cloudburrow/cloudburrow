@@ -571,6 +571,42 @@ long long cloudsql_vector_note(UDF_INIT *initid, UDF_ARGS *args, unsigned char *
 	return 0;
 }
 
+/* cloudsql_vector_first() returns 1 the first time it is evaluated in a
+ * statement execution and 0 afterwards (#2540). The connector puts it
+ * before cloudsql_vector_note in an AND, which mysqld evaluates left to
+ * right and stops at the first false operand (Item_cond_and::val_int), so
+ * the decision's stored function, which reads information_schema, runs
+ * once per execution rather than for every row the block reads (and for
+ * every outer row of a correlated subquery). Its state lives in initid,
+ * as cloudsql_vector_note's does, so both reset together; the decision
+ * cannot change within one execution. */
+bool cloudsql_vector_first_init(UDF_INIT *initid, UDF_ARGS *args, char *message) {
+	if (args->arg_count != 0) {
+		snprintf(message, VEC_ERRMSG, "cloudsql_vector_first takes no arguments");
+		return true;
+	}
+	initid->ptr = calloc(1, 1);
+	if (!initid->ptr) {
+		snprintf(message, VEC_ERRMSG, "cloudsql_vector_first: out of memory");
+		return true;
+	}
+	initid->maybe_null = false;
+	initid->const_item = false;
+	return false;
+}
+
+void cloudsql_vector_first_deinit(UDF_INIT *initid) { free(initid->ptr); }
+
+long long cloudsql_vector_first(UDF_INIT *initid, UDF_ARGS *args, unsigned char *is_null, unsigned char *error) {
+	(void)args;
+	(void)is_null;
+	(void)error;
+	if (initid->ptr[0])
+		return 0;
+	initid->ptr[0] = 1;
+	return 1;
+}
+
 /* The daemon plugin: MYSQL_DAEMON_PLUGIN, whose descriptor and status
  * variables are as the manual gives them. */
 enum vec_show_type { VEC_SHOW_UNDEF, VEC_SHOW_BOOL, VEC_SHOW_INT, VEC_SHOW_LONG, VEC_SHOW_LONGLONG };

@@ -94,7 +94,7 @@ func TestApproxDistanceJoins2515(t *testing.T) {
 	// The statement around the calls is kept byte for byte.
 	q := "SELECT /* j */ b.id FROM authors a JOIN books b ON a.id = b.id ORDER BY approx_distance(embedding, v, 'distance_measure=cosine') LIMIT 4 -- end"
 	out, _, _ := RewriteVectorSQL(q)
-	want := `SELECT /* j */ b.id FROM authors a JOIN books b ON a.id = b.id ORDER BY IF(cloudsql_vector_note(mysql.cloudsql_vector_search_in(DATABASE(), '[{"c":"embedding","s":[{"b":[{"t":"authors"},{"t":"books"}]}]}]', 0, 'distance_measure=cosine', 4), 1) <> 0, NULL, approx_distance(embedding, v, 'distance_measure=cosine')) LIMIT 4 -- end`
+	want := `SELECT /* j */ b.id FROM authors a JOIN books b ON a.id = b.id ORDER BY IF(cloudsql_vector_first() <> 0 AND cloudsql_vector_note(mysql.cloudsql_vector_search_in(DATABASE(), '[{"c":"embedding","s":[{"b":[{"t":"authors"},{"t":"books"}]}]}]', 0, 'distance_measure=cosine', 4), 1) <> 0, NULL, approx_distance(embedding, v, 'distance_measure=cosine')) LIMIT 4 -- end`
 	if out != want {
 		t.Errorf("RewriteVectorSQL(%q) =\n%q; want\n%q", q, out, want)
 	}
