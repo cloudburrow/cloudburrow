@@ -8,9 +8,10 @@
 # build time; nothing runs a connector or a Google client in this build.
 #
 # The Debian archive at one fixed time through snapshot.debian.org, as
-# testdata/alloydbconnectors does (#2258).
+# testdata/alloydbconnectors does (#2258), a stalled connection given up
+# after 30 s and retried.
 FROM node:24.11.1-bookworm-slim@sha256:48abc13a19400ca3985071e287bd405a1d99306770eb81d61202fb6b65cf0b57 AS base
-RUN printf '%s\n' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
  && printf '%s\n' \
       'Types: deb' 'URIs: http://snapshot.debian.org/archive/debian/20261120T000000Z' \
       'Suites: bookworm bookworm-updates' 'Components: main' \
@@ -29,7 +30,12 @@ FROM base AS java
 RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless maven ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY pom.xml Probe.java /java/
-RUN cd /java && mvn -q -B dependency:copy-dependencies -DoutputDirectory=/java/lib && rm -rf /root/.m2 \
+# Maven 3.8 waits 30 minutes on a stalled download by default: a minute
+# here, and the whole resolution retried (what it fetched is kept).
+RUN cd /java && for i in 1 2 3; do \
+      mvn -q -B -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000 dependency:copy-dependencies -DoutputDirectory=/java/lib && break; \
+      [ "$i" = 3 ] && exit 1; sleep 5; \
+    done && rm -rf /root/.m2 \
  && mkdir classes && javac -cp '/java/lib/*' -d classes Probe.java
 RUN jlink --no-header-files --no-man-pages --compress=2 --output /jre \
       --add-modules java.base,java.desktop,java.management,java.naming,java.net.http,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.naming.dns,jdk.localedata
@@ -40,7 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
     cloud-sql-python-connector[pg8000,pymysql]==1.24.1 pg8000==1.31.7 PyMySQL==1.2.4
 COPY package.json /node/package.json
-RUN cd /node && npm install --omit=dev --no-audit --no-fund && npm cache clean --force \
+RUN cd /node && npm install --omit=dev --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 && npm cache clean --force \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-*
 COPY --from=java /java /java
 COPY --from=java /jre /jre

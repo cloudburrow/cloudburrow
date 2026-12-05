@@ -282,9 +282,7 @@ func egressImage(ctx context.Context, t *testing.T) (string, string) {
 	}
 	image := fmt.Sprintf("cloudburrow-compat-egress:%x", sha256.Sum256(dockerfile))[:len("cloudburrow-compat-egress:")+12]
 	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		if b, err := exec.CommandContext(ctx, "docker", "build", "-t", image, src).CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", image, err, b)
-		}
+		buildTestImage(ctx, t, image, src)
 	}
 
 	arch, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Arch}}").Output()
