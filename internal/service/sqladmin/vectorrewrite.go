@@ -185,6 +185,13 @@ func copyVectorCommands(up io.Writer, client io.Reader, toClient io.Writer, caps
 // when it sends a vector index's creation (#2470), a DROP INDEX or an
 // ALTER TABLE (#2475), for copyVectorReplies.
 func copyVectorCommandsArmed(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed *atomic.Bool) error {
+	return copyVectorCommandsHooked(up, client, toClient, caps, armed, nil, nil)
+}
+
+// copyVectorCommandsHooked is copyVectorCommandsArmed, which, before it
+// sends a statement renaming a table, runs beforeRename with it and sets
+// always, so the reply, OK or error, syncs the triggers (#2506).
+func copyVectorCommandsHooked(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed, always *atomic.Bool, beforeRename func(string)) error {
 	if caps&myCompress != 0 {
 		_, err := io.Copy(up, client)
 		return err
@@ -227,6 +234,12 @@ func copyVectorCommandsArmed(up io.Writer, client io.Reader, toClient io.Writer,
 				}
 				if armed != nil && body[0] == myComQuery && armsVectorTriggers(string(body[off:])) {
 					armed.Store(true)
+					if always != nil && isVectorRename(string(body[off:])) {
+						if beforeRename != nil {
+							beforeRename(string(body[off:]))
+						}
+						always.Store(true)
+					}
 				}
 			}
 		}

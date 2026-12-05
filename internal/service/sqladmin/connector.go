@@ -604,8 +604,19 @@ func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 		// Vector search (#2453): VECTOR columns rewritten for mysqld;
 		// the MUTATIONS triggers made to follow the vector indexes once
 		// an index is made (#2470), or one may be dropped (#2475).
-		armed := new(atomic.Bool)
-		toServer = func() { _ = copyVectorCommandsArmed(up, mc, tc, mc.caps, armed) }
+		armed, always := new(atomic.Bool), new(atomic.Bool)
+		// A rename (#2506): the renamed tables' MUTATIONS triggers are
+		// dropped before it is sent, and made again for the new names
+		// when the reply comes.
+		var beforeRename func(string)
+		if vr, ok := target.(vectorRenamer); ok {
+			beforeRename = func(q string) {
+				ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
+				defer cancel()
+				_ = vr.DropVectorTriggersFor(ctx, q)
+			}
+		}
+		toServer = func() { _ = copyVectorCommandsHooked(up, mc, tc, mc.caps, armed, always, beforeRename) }
 		var onIndex func()
 		if vt, ok := target.(vectorTriggerer); ok {
 			onIndex = func() {
@@ -614,7 +625,7 @@ func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 				_ = vt.EnsureVectorTriggers(ctx)
 			}
 		}
-		toClient = func() { _ = copyVectorReplies(tc, up, mc.caps, armed, onIndex) }
+		toClient = func() { _ = copyVectorRepliesHooked(tc, up, mc.caps, armed, always, onIndex) }
 	}
 	go func() { toServer(); closeWrite(up); done <- struct{}{} }()
 	go func() { toClient(); _ = tc.CloseWrite(); done <- struct{}{} }()

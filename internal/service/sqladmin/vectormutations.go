@@ -136,6 +136,11 @@ func (m *MySQL) EnsureVectorTriggers(ctx context.Context) error {
 		return err
 	}
 	defer db.Close()
+	// A renamed table's index takes its metadata with it first (#2506).
+	carried, err := followVectorRenames(ctx, db)
+	if err != nil {
+		return err
+	}
 	// The indexed column is the index's own (its key part), which a
 	// renamed column changes, not the one recorded when it was made.
 	var indexes []vectorIndexed
@@ -164,7 +169,7 @@ func (m *MySQL) EnsureVectorTriggers(ctx context.Context) error {
 			return myError(err)
 		}
 	}
-	return nil
+	return carryVectorCounters(ctx, db, carried)
 }
 
 // myRows runs query and calls scan on each of its rows.
@@ -194,8 +199,8 @@ func isVectorIndexCall(q string) bool {
 // vectorTriggersChange matches the statements after whose OK the
 // MUTATIONS triggers are made to follow the indexes again (#2475): DROP
 // INDEX, and ALTER TABLE, which can drop an index, or drop or rename its
-// column.
-var vectorTriggersChange = regexp.MustCompile(`(?is)^[\s(]*(?:DROP\s+INDEX|ALTER\s+(?:ONLINE\s+|IGNORE\s+)*TABLE)\b`)
+// column, or rename the table, as RENAME TABLE does (#2506).
+var vectorTriggersChange = regexp.MustCompile(`(?is)^[\s(]*(?:DROP\s+INDEX|ALTER\s+(?:ONLINE\s+|IGNORE\s+)*TABLE|RENAME\s+TABLES?)\b`)
 
 // armsVectorTriggers reports whether the OK of statement q, as sent to
 // the server, has the connector sync the MUTATIONS triggers.
@@ -210,6 +215,14 @@ func armsVectorTriggers(q string) bool {
 // of the change (#2470, #2475). A compressed protocol
 // is copied unchanged.
 func copyVectorReplies(toClient io.Writer, up io.Reader, caps uint32, armed *atomic.Bool, onIndex func()) error {
+	return copyVectorRepliesHooked(toClient, up, caps, armed, nil, onIndex)
+}
+
+// copyVectorRepliesHooked is copyVectorReplies, where a first reply
+// packet of any kind runs onIndex when always is set: a rename's, whose
+// MUTATIONS triggers the connector dropped before sending it, so an
+// error has them made again too (#2506).
+func copyVectorRepliesHooked(toClient io.Writer, up io.Reader, caps uint32, armed, always *atomic.Bool, onIndex func()) error {
 	if caps&myCompress != 0 {
 		_, err := io.Copy(toClient, up)
 		return err
@@ -226,8 +239,12 @@ func copyVectorReplies(toClient io.Writer, up io.Reader, caps uint32, armed *ato
 		if _, err := io.ReadFull(r, pkt[4:]); err != nil {
 			return err
 		}
-		if hdr[3] == 1 && armed.Swap(false) && n > 0 && pkt[4] == 0x00 && onIndex != nil {
-			onIndex()
+		if hdr[3] == 1 {
+			ok := armed.Swap(false) && n > 0 && pkt[4] == 0x00
+			anyReply := always != nil && always.Swap(false)
+			if (ok || anyReply) && onIndex != nil {
+				onIndex()
+			}
 		}
 		if _, err := toClient.Write(pkt); err != nil {
 			return err
