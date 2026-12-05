@@ -337,6 +337,8 @@ type tableRef struct {
 	db, name, alias string
 	base            bool     // a base table: not derived, not a CTE
 	cols            []string // a derived table's or CTE's columns, when its column list names them
+	open            int      // a derived table's ( token
+	lateral         bool     // a LATERAL derived table
 }
 
 // stopWords end a table list.
@@ -356,6 +358,7 @@ var notAlias = map[string]bool{"ON": true, "USING": true, "PARTITION": true, "US
 // group g, up to hi.
 func tableRefs(toks []sqlTok, match, parent []int, ctes map[string][]string, i, hi, g int) []tableRef {
 	var refs []tableRef
+	lateral := false
 	at := func(j int) bool { return j < hi && parent[j] == g }
 	for at(i) {
 		t := toks[i]
@@ -382,6 +385,7 @@ func tableRefs(toks []sqlTok, match, parent []int, ctes map[string][]string, i, 
 			}
 			continue
 		case t.is("LATERAL"):
+			lateral = true
 			i++
 			continue
 		case t.punct('(') && match[i] > 0:
@@ -391,7 +395,8 @@ func tableRefs(toks []sqlTok, match, parent []int, ctes map[string][]string, i, 
 				i = match[i] + 1
 				continue
 			}
-			ref := tableRef{}
+			ref := tableRef{open: i, lateral: lateral}
+			lateral = false
 			i = match[i] + 1
 			i = readAlias(toks, at, i, &ref)
 			if ref.alias != "" && at(i) && toks[i].punct('(') && match[i] > 0 {
@@ -515,6 +520,8 @@ func scopeOf(refs []tableRef, col string) vecScope {
 	s := vecScope{Base: []vecTable{}}
 	for _, r := range refs {
 		switch {
+		case r.base && r.db == "" && strings.EqualFold(r.name, "DUAL"):
+			// FROM DUAL: no table.
 		case r.base:
 			s.Base = append(s.Base, vecTable{DB: r.db, Table: r.name})
 		case r.mayHave(col):
@@ -569,33 +576,36 @@ func baseTable(toks []sqlTok, match, parent []int, ctes map[string][]string, lo,
 				may = append(may, r)
 			}
 		}
-		if len(may) == 1 {
+		// In a subquery, a column no table of the block has is an outer
+		// block's (a correlated reference, #2520): only the server can
+		// tell, so a block of one base table, or of none that can have
+		// it, goes to the server too when an outer block it sees has a
+		// table.
+		outer := outerBlocks(toks, match, parent, ctes, g)
+		seen := false
+		for _, o := range outer {
+			if s := scopeOf(o, parts[0]); len(s.Base) > 0 || s.Derived > 0 {
+				seen = true
+			}
+		}
+		if len(may) == 1 && !(seen && may[0].base) {
 			return pick(may[0])
 		}
-		if len(may) > 1 {
+		if len(may) > 1 || seen {
 			t := vecTarget{Col: parts[0], Scopes: []vecScope{scopeOf(refs, parts[0])}}
-			for o := g; o >= 0; {
-				olo, ohi, og := queryBlock(toks, match, parent, o)
-				t.Scopes = append(t.Scopes, scopeOf(blockRefs(toks, match, parent, ctes, olo, ohi, og), parts[0]))
-				o = og
+			for _, o := range outer {
+				t.Scopes = append(t.Scopes, scopeOf(o, parts[0]))
 			}
 			return t
 		}
-	case 2:
-		for _, r := range refs {
-			if r.alias != "" && strings.EqualFold(r.alias, parts[0]) {
-				return pick(r)
-			}
+		if len(may) == 0 {
+			return vecTarget{}
 		}
-		for _, r := range refs {
-			if r.alias == "" && strings.EqualFold(r.name, parts[0]) {
-				return pick(r)
-			}
-		}
-		return vecTarget{}
-	case 3:
-		for _, r := range refs {
-			if r.alias == "" && strings.EqualFold(r.db, parts[0]) && strings.EqualFold(r.name, parts[1]) {
+	case 2, 3:
+		// A qualifier names a table of the block, else of the innermost
+		// outer block it sees that has it (#2520).
+		for _, rs := range append([][]tableRef{refs}, outerBlocks(toks, match, parent, ctes, g)...) {
+			if r, ok := qualifiedRef(rs, parts); ok {
 				return pick(r)
 			}
 		}
@@ -607,6 +617,75 @@ func baseTable(toks []sqlTok, match, parent []int, ctes map[string][]string, lo,
 		}
 	}
 	return vecTarget{}
+}
+
+// qualifiedRef finds the table a column's qualifier (parts without the
+// column's own name) names among refs: an alias, else an unaliased
+// table's name, or db.table.
+func qualifiedRef(refs []tableRef, parts []string) (tableRef, bool) {
+	if len(parts) == 2 {
+		for _, r := range refs {
+			if r.alias != "" && strings.EqualFold(r.alias, parts[0]) {
+				return r, true
+			}
+		}
+		for _, r := range refs {
+			if r.alias == "" && strings.EqualFold(r.name, parts[0]) {
+				return r, true
+			}
+		}
+		return tableRef{}, false
+	}
+	for _, r := range refs {
+		if r.alias == "" && strings.EqualFold(r.db, parts[0]) && strings.EqualFold(r.name, parts[1]) {
+			return r, true
+		}
+	}
+	return tableRef{}, false
+}
+
+// outerBlocks gives the tables of each outer block the block of group g
+// sees, innermost first, as MySQL resolves an outer reference: a
+// subquery sees its enclosing block's tables; a derived table does not
+// see the tables of the FROM clause it is in, unless it is LATERAL, and
+// then only those before it, but does see the blocks around that one
+// (MySQL 8.0.14 and later); a parenthesised SELECT of a UNION sees no
+// other SELECT's tables. A block without FROM adds nothing.
+func outerBlocks(toks []sqlTok, match, parent []int, ctes map[string][]string, g int) [][]tableRef {
+	var out [][]tableRef
+	for o := g; o >= 0; {
+		olo, ohi, og := queryBlock(toks, match, parent, o)
+		refs := blockRefs(toks, match, parent, ctes, olo, ohi, og)
+		switch k, lateral := derivedIn(match, parent, refs, o); {
+		case k < 0:
+			if refs != nil {
+				out = append(out, refs)
+			}
+		case lateral:
+			out = append(out, refs[:k:k])
+		}
+		o = og
+	}
+	return out
+}
+
+// derivedIn gives the index in refs of the derived table whose ( is at
+// token o, and whether it is LATERAL; -1 when it is not one of refs. A
+// subquery in extra parentheses, ((SELECT ...)), counts by its outermost
+// one.
+func derivedIn(match, parent []int, refs []tableRef, o int) (int, bool) {
+	for {
+		for k, r := range refs {
+			if !r.base && r.open == o && o > 0 {
+				return k, r.lateral
+			}
+		}
+		p := parent[o]
+		if p < 0 || p != o-1 || match[p] != match[o]+1 {
+			return -1, false
+		}
+		o = p
+	}
 }
 
 // blockLimit gives the row count of the block's LIMIT as SQL: NULL when

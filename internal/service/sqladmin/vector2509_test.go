@@ -116,12 +116,11 @@ func TestApproxDistanceBlocks2509(t *testing.T) {
 		// A FROM inside a function's arguments is not the block's.
 		{"SELECT EXTRACT(YEAR FROM d), TRIM(LEADING 'x' FROM s) FROM t ORDER BY " + ad + " LIMIT 8",
 			[]string{"NULL, 't', 'distance_measure=cosine', 8, 1"}},
-		// The call in a subquery takes the subquery's table and LIMIT.
-		{"SELECT * FROM u WHERE id IN (SELECT id FROM (SELECT id FROM t ORDER BY " + ad + " LIMIT 5) s) LIMIT 100",
-			[]string{"NULL, 't', 'distance_measure=cosine', 5, 1"}},
+		// The call in a subquery takes the subquery's table and LIMIT (a
+		// subquery that sees an outer block's tables goes to the server,
+		// which may resolve the column there: TestApproxDistanceOuterRefs2520).
 		{"SELECT s.id FROM (SELECT id, " + ad + " d FROM t ORDER BY d LIMIT 9) AS s JOIN u ON u.id = s.id LIMIT 2",
 			[]string{"NULL, 't', 'distance_measure=cosine', 9, 1"}},
-		{"SELECT (SELECT id FROM t ORDER BY " + ad + " LIMIT 1) FROM u", []string{"NULL, 't', 'distance_measure=cosine', 1, 1"}},
 		// A call on a derived table or a CTE has no base table.
 		{"SELECT id FROM (SELECT * FROM t) s ORDER BY approx_distance(s.embedding, v, 'distance_measure=cosine') LIMIT 3",
 			[]string{"NULL, NULL, 'distance_measure=cosine', 3, 1"}},
