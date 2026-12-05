@@ -108,3 +108,28 @@ func TestServerHandsTheConnectionOn(t *testing.T) {
 		t.Errorf("direct: %q", b)
 	}
 }
+
+// TestIPv6HeaderRoundTrip2481 (#2481): a dual-stack VM's connection to an
+// IPv6 forwarding rule is relayed with an AF_INET6 header, TCP and UDP.
+func TestIPv6HeaderRoundTrip2481(t *testing.T) {
+	for _, udp := range []bool{false, true} {
+		h := Header{Src: netip.MustParseAddrPort("[2600:1900:4000:1::]:40000"), Dst: netip.MustParseAddrPort("[2600:1900:4000:1::1:0]:80"),
+			Token: "tok-6", UDP: udp}
+		b := Encode(h)
+		want := byte(0x21)
+		if udp {
+			want = 0x22
+		}
+		if b[13] != want {
+			t.Fatalf("udp=%v: family 0x%02x, want 0x%02x", udp, b[13], want)
+		}
+		got, err := Read(bufio.NewReader(bytes.NewReader(b)))
+		if err != nil || got != h {
+			t.Fatalf("udp=%v: read %+v, %v; want %+v", udp, got, err, h)
+		}
+	}
+	// An IPv4 header is still AF_INET.
+	if b := Encode(Header{Src: netip.MustParseAddrPort("10.0.0.5:0"), Dst: netip.MustParseAddrPort("10.0.0.9:443"), Token: "t"}); b[13] != 0x11 {
+		t.Fatalf("IPv4 family 0x%02x", b[13])
+	}
+}

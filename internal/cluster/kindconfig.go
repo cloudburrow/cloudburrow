@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -131,6 +132,18 @@ func WriteConfigPods(dir string, mappings []PortMapping, podSubnet string) (stri
 // kind's own defaults, IPv4 first.
 const DualStackServiceSubnet = "10.96.0.0/16,fd00:10:96::/112"
 
+// nodeMaskIPv6 is the IPv6 pod range's per-node prefix length when
+// kind's own (/64) does not fit in it (a range longer than /64): 16 bits
+// longer, the most the controller manager allows (a /112 of a /96,
+// #2481); 0 when kind's fits.
+func nodeMaskIPv6(cidr string) int {
+	p, err := netip.ParsePrefix(cidr)
+	if err != nil || !p.Addr().Is6() || p.Bits() <= 64 {
+		return 0
+	}
+	return min(p.Bits()+16, 128)
+}
+
 // ConfigOptions are a kind configuration's settings.
 type ConfigOptions struct {
 	Mappings []PortMapping
@@ -172,6 +185,12 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 			// An IPv4 and an IPv6 pod range: a dual-stack cluster
 			// (#2426), its Services' ranges kind's own two.
 			networking += "  ipFamily: dual\n  serviceSubnet: \"" + DualStackServiceSubnet + "\"\n"
+			if m := nodeMaskIPv6(v6); m != 0 {
+				// A /96 of the subnet's range (#2481): each node a /112
+				// of it, as GKE gives each node's pods a /112.
+				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n",
+					fmt.Sprintf("    controllerManager:\n      extraArgs:\n        - name: node-cidr-mask-size-ipv6\n          value: \"%d\"\n", m), 1)
+			}
 		}
 	}
 	if apiPort != 0 {

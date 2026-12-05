@@ -144,6 +144,29 @@ ip rule show | grep -q 'fwmark 0x2365/0x2365 lookup 2365' || {
   ip rule add fwmark 0x2365/0x2365 lookup 2365 priority 2365
 }
 ip route replace local 0.0.0.0/0 dev lo table 2365
+# The same for an IPv6 rule's clients (#2481), on a dual-stack cluster's
+# node.
+if [ -f /proc/net/if_inet6 ]; then
+  nft -f - <<'NFT' || echo "cannot apply the load balancers' IPv6 source table" >&2
+table ip6 cloudburrow-lb6
+delete table ip6 cloudburrow-lb6
+table ip6 cloudburrow-lb6 {
+  chain out {
+    type route hook output priority mangle; policy accept;
+    meta mark & 0x23650000 == 0x23650000 ct mark set ct mark | 0x23650000
+  }
+  chain pre {
+    type filter hook prerouting priority mangle; policy accept;
+    ct mark & 0x23650000 == 0x23650000 meta mark set meta mark | 0x2365
+  }
+}
+NFT
+  ip -6 rule show | grep -q 'fwmark 0x2365/0x2365 lookup 2365' || {
+    while ip -6 rule del lookup 2365 2>/dev/null; do :; done
+    ip -6 rule add fwmark 0x2365/0x2365 lookup 2365 priority 2365
+  }
+  ip -6 route replace local ::/0 dev lo table 2365 2>/dev/null
+fi
 # The node's relay to the load balancers its network reaches (#2365,
 # round 5, compute's gkenoderelay.go): restarted when its lines change or
 # it is gone.

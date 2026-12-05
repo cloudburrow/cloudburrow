@@ -32,3 +32,23 @@ func TestDualStackKindConfig2426(t *testing.T) {
 		}
 	}
 }
+
+// TestDualStackKindConfigSubnetPods2481 (#2481): a /96 of the subnet's
+// IPv6 range as the IPv6 pod range gives each node a /112 of it; kind's
+// own /56 keeps its /64 per node.
+func TestDualStackKindConfigSubnetPods2481(t *testing.T) {
+	for pods, want := range map[string]string{"10.4.0.0/14,2600:1900:4000:7f3c:ffff:1234::/96": "112", "10.4.0.0/14,fd00:10:244::/56": ""} {
+		path, err := WriteConfigPods(t.TempDir(), nil, pods)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := strings.Contains(string(b), "        - name: node-cidr-mask-size-ipv6\n          value: \"112\"\n")
+		if has != (want != "") || strings.Contains(string(b), "node-cidr-mask-size-ipv6") != (want != "") {
+			t.Errorf("%s: node mask set %v, want %q:\n%s", pods, has, want, b)
+		}
+	}
+}

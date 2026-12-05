@@ -302,6 +302,17 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	}
 	relayText, relayChain := s.relayConfigLocked(self, str(inst, "_guestToken"), reach)
 	b.WriteString(relayText)
+	// What the VM relay (#2160) carries itself, with the VM's identity:
+	// those stay out of the DNAT chain and relay6 (#2481), which keep the
+	// rest.
+	relayed := map[string]bool{}
+	if relayChain != "" {
+		for _, v := range s.relayVIPsLocked(self, reach) {
+			if !v.udp {
+				relayed[v.dst.String()] = true
+			}
+		}
+	}
 	hook := "output"
 	var table string
 	if isNAT {
@@ -345,7 +356,7 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		// IPv6 internal load balancers (vpcservices.go): through relay6.
 		for _, v := range s.vpcServicesLocked(self, reach) {
-			if v.v6 && self.ip6 != "" {
+			if v.v6 && self.ip6 != "" && !relayed[net.JoinHostPort(v.ip, strconv.Itoa(v.port))] {
 				fmt.Fprintf(&b, "relay6 %s %d %s\n", v.ip, v.port, v.to)
 				if !hasStr(self.relay6, v.ip) {
 					self.relay6 = append(self.relay6, v.ip)
@@ -377,15 +388,6 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	b.WriteString("nft\n")
 	svcs := s.vpcServicesLocked(self, reach)
 	if relayChain != "" {
-		// The VM relay (#2160) carries the load balancers and endpoints it
-		// relays itself, with the VM's identity: those stay out of the
-		// DNAT chain, which keeps the rest.
-		relayed := map[string]bool{}
-		for _, v := range s.relayVIPsLocked(self, reach) {
-			if !v.udp {
-				relayed[v.dst.String()] = true
-			}
-		}
 		kept := svcs[:0]
 		for _, sv := range svcs {
 			if !relayed[net.JoinHostPort(sv.ip, strconv.Itoa(sv.port))] {

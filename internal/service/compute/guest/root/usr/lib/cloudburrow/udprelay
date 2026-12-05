@@ -9,17 +9,23 @@
 # datagram as a frame (a 2-byte big-endian length and the datagram), and
 # the replies back the same way, which go back to the client. A flow idle
 # for 600 seconds is closed.
-#   udprelay LOCAL HOST PORT HEADERFILE
+# An IPv6 forwarding rule's (#2481) is redirected to ::1, its BIND.
+#   udprelay LOCAL HOST PORT HEADERFILE [BIND]
 use strict;
 use warnings;
 use IO::Socket::INET;
 use IO::Select;
 
-my ($lp, $host, $rport, $hdrf) = @ARGV;
+my ($lp, $host, $rport, $hdrf, $bind) = @ARGV;
+$bind = '127.0.0.1' unless defined $bind && $bind ne '';
 open(my $hf, '<:raw', $hdrf) or die "the header: $!";
 my $hdr = do { local $/; <$hf> };
 close $hf;
-my $u = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $lp, Proto => 'udp', ReuseAddr => 1)
+# IO::Socket::IP (core Perl since 5.20) only for IPv6, so an image whose
+# Perl splits it out still relays IPv4.
+my $u = $bind =~ /:/
+  ? do { require IO::Socket::IP; IO::Socket::IP->new(LocalHost => $bind, LocalPort => $lp, Proto => 'udp', ReuseAddr => 1) }
+  : IO::Socket::INET->new(LocalAddr => $bind, LocalPort => $lp, Proto => 'udp', ReuseAddr => 1)
   or die "udp $lp: $!";
 my $sel = IO::Select->new($u);
 my (%tcp, %peer, %buf, %seen);

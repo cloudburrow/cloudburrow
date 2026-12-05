@@ -19556,7 +19556,7 @@
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
-          "test/compat/gkeservicelb5_2365_test.go:448 TestGKEInternalServiceFromAnotherCluster2365",
+          "test/compat/gkeservicelb5_2365_test.go:453 TestGKEInternalServiceFromAnotherCluster2365",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
           "test/compat/terraform_vpc1578_test.go:77 TestTerraformComputeFirewallRouteAndPeering"
         ]
@@ -19570,8 +19570,8 @@
           "test/compat/gkecontrolplanecli2365_test.go:200 TestGKEDualStackIPv6AllRule2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/gkelbipv6_2426_test.go:63 TestGKEDualStackLoadBalancerServices2426",
-          "test/compat/gkeservicelb5_2365_test.go:284 TestGKELoadBalancerClientsUDPAndMixed2365",
-          "test/compat/gkeservicelb5_2365_test.go:561 TestGcloudContainerMixedProtocolService2365",
+          "test/compat/gkeservicelb5_2365_test.go:289 TestGKELoadBalancerClientsUDPAndMixed2365",
+          "test/compat/gkeservicelb5_2365_test.go:566 TestGcloudContainerMixedProtocolService2365",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365",
           "test/compat/terraform_vpc1578_test.go:77 TestTerraformComputeFirewallRouteAndPeering"
@@ -19589,7 +19589,7 @@
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
           "test/compat/gkelbfollowups2427_test.go:49 TestGKELoadBalancerFollowUps2427",
-          "test/compat/gkeservicelb5_2365_test.go:448 TestGKEInternalServiceFromAnotherCluster2365",
+          "test/compat/gkeservicelb5_2365_test.go:453 TestGKEInternalServiceFromAnotherCluster2365",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
           "test/compat/terraform_vpc1578_test.go:77 TestTerraformComputeFirewallRouteAndPeering"
@@ -19659,6 +19659,7 @@
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/gkelbipv6_2426_test.go:63 TestGKEDualStackLoadBalancerServices2426",
+          "test/compat/gkelbipv6_2481_test.go:210 TestTerraformContainerDualStackService2481",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
@@ -19693,9 +19694,10 @@
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/gkelbipv6_2426_test.go:63 TestGKEDualStackLoadBalancerServices2426",
+          "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/gkeservicelb2365_test.go:49 TestGKELoadBalancerServices2365",
-          "test/compat/gkeservicelb5_2365_test.go:284 TestGKELoadBalancerClientsUDPAndMixed2365",
-          "test/compat/gkeservicelb5_2365_test.go:561 TestGcloudContainerMixedProtocolService2365",
+          "test/compat/gkeservicelb5_2365_test.go:289 TestGKELoadBalancerClientsUDPAndMixed2365",
+          "test/compat/gkeservicelb5_2365_test.go:566 TestGcloudContainerMixedProtocolService2365",
           "test/compat/gkeservicelb6_2365_test.go:33 TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365",
           "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140"
@@ -20568,6 +20570,7 @@
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
+          "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -20635,6 +20638,7 @@
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
+          "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
@@ -21623,8 +21627,8 @@
         "tests": [
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
           "test/compat/gkeservicelb2365_test.go:49 TestGKELoadBalancerServices2365",
-          "test/compat/gkeservicelb5_2365_test.go:284 TestGKELoadBalancerClientsUDPAndMixed2365",
-          "test/compat/gkeservicelb5_2365_test.go:561 TestGcloudContainerMixedProtocolService2365",
+          "test/compat/gkeservicelb5_2365_test.go:289 TestGKELoadBalancerClientsUDPAndMixed2365",
+          "test/compat/gkeservicelb5_2365_test.go:566 TestGcloudContainerMixedProtocolService2365",
           "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365"
         ]
       },
@@ -23298,6 +23302,7 @@
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/gkelbipv6_2426_test.go:63 TestGKEDualStackLoadBalancerServices2426",
+          "test/compat/gkelbipv6_2481_test.go:210 TestTerraformContainerDualStackService2481",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
