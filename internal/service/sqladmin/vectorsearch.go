@@ -22,10 +22,16 @@ import (
 // this index since server start", information-schema).
 //
 // The connector wraps the first approx_distance call on each base table in
-// IF(cloudsql_vector_note(mysql.cloudsql_vector_search(...), 1) <> 0,
-// NULL, call). The server's function makes the decision; the loadable
-// function counts it once per execution, at the first row, and returns
-// 0, so the call's value is returned. mysqld 8.0.46 crashes when a
+// IF(cloudsql_vector_first() <> 0 AND
+// cloudsql_vector_note(mysql.cloudsql_vector_search(...), 1) <> 0, NULL,
+// call). The server's function makes the decision; the loadable function
+// counts it once per execution, at the first row, and returns 0, so the
+// call's value is returned. cloudsql_vector_first() is 1 only at the
+// first row of an execution, and mysqld stops an AND at its first false
+// operand, so the stored function, which reads information_schema, runs
+// once per execution, not for every row the block reads or every outer
+// row of a correlated subquery (#2540: a correlated subquery over 1000
+// rows inside a 1000-row query took minutes). mysqld 8.0.46 crashes when a
 // subquery or a DETERMINISTIC stored function is an argument of a
 // loadable function. A stored function's SIGNAL of a warning does not
 // reach the client, so the loadable function pushes the fallback's
@@ -144,7 +150,7 @@ func rewriteApproxDistance(q string) (string, bool) {
 		start, end := toks[c.open].start, toks[c.close].end
 		b.WriteString(q[last:start])
 		if runtime {
-			fmt.Fprintf(&b, "IF(cloudsql_vector_note(mysql.cloudsql_vector_search_in(DATABASE(), %s, %d, %s, %s), 1) <> 0, NULL, %s)", targets, k, c.opts, c.limit, q[start:end])
+			fmt.Fprintf(&b, "IF(cloudsql_vector_first() <> 0 AND cloudsql_vector_note(mysql.cloudsql_vector_search_in(DATABASE(), %s, %d, %s, %s), 1) <> 0, NULL, %s)", targets, k, c.opts, c.limit, q[start:end])
 		} else {
 			dbSQL, tableSQL := "NULL", "NULL"
 			if c.target.DB != "" {
@@ -153,7 +159,7 @@ func rewriteApproxDistance(q string) (string, bool) {
 			if c.target.Table != "" {
 				tableSQL = sqlString(c.target.Table)
 			}
-			fmt.Fprintf(&b, "IF(cloudsql_vector_note(mysql.cloudsql_vector_search(DATABASE(), %s, %s, %s, %s, %d), 1) <> 0, NULL, %s)", dbSQL, tableSQL, c.opts, c.limit, count[c.key], q[start:end])
+			fmt.Fprintf(&b, "IF(cloudsql_vector_first() <> 0 AND cloudsql_vector_note(mysql.cloudsql_vector_search(DATABASE(), %s, %s, %s, %s, %d), 1) <> 0, NULL, %s)", dbSQL, tableSQL, c.opts, c.limit, count[c.key], q[start:end])
 		}
 		last = end
 	}

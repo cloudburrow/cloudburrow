@@ -24,7 +24,7 @@ import (
 // subquery's own table still wins when it has the column; a derived table
 // that is not LATERAL does not see the FROM clause it is in (MySQL's 1054).
 // Google's search-filter-vector-embeddings (read 2026-12-05) shows no
-// subquery or outer reference: UNVERIFIED that Cloud SQL resolves the base
+// subquery or outer reference: UNVERIFIED (re-read 2026-12-05) that Cloud SQL resolves the base
 // table the same way; the fallbacks follow its rules for the table the
 // column resolves to.
 // covers: sql.instances.insert, sql.instances.get, sql.instances.delete
