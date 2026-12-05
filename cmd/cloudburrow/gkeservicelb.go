@@ -410,11 +410,16 @@ type gkeServiceLBs struct {
 	// watches are each cluster's running Service watch, by cluster; the
 	// loop's alone.
 	watches map[string]*svcWatch
+	// added are the UID of each Service (by cluster/namespace/name) whose
+	// first sighting, ingress-gce's informer's add, was handled (#2442),
+	// by the watch or the loop, whichever saw it first.
+	added map[string]string
 }
 
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
 	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
-		events: map[string]string{}, seen: map[string]k8sService{}, clusters: map[string]gkelb.Cluster{}, watches: map[string]*svcWatch{}}
+		events: map[string]string{}, seen: map[string]k8sService{}, clusters: map[string]gkelb.Cluster{}, watches: map[string]*svcWatch{},
+		added: map[string]string{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l.made)
@@ -670,13 +675,19 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	rules := map[string]ruleRoute{}
 	// Each change ingress-gce's L4 controllers see records its Event
 	// (#2427) as the cluster's Service watch delivers it (#2438), so two
-	// updates between two of this loop's reads record two.
-	l.watch(ctx, kind, nn)
+	// updates between two of this loop's reads record two. The cluster's
+	// settings first: the watch's first list records each Service's ADD
+	// by its mode (#2442).
 	l.mu.Lock()
 	l.clusters[nn.Cluster] = c
 	l.mu.Unlock()
+	l.watch(ctx, kind, nn)
 	for _, k := range list.Items {
 		byKey[k.key()] = k
+		// ingress-gce's ADD, unless the watch has handled the Service's
+		// first sighting already (#2442), so it comes before the
+		// Service's sync Events.
+		l.add(ctx, kind, nn, c, k)
 		if !k.wanted() {
 			continue
 		}
@@ -708,16 +719,13 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 			r.v6 = strings.HasSuffix(rel, "-ipv6")
 			rules[rel] = r
 		}
-		// The first Event of a Service this loop sees: the service
-		// controller's EnsuringLoadBalancer, or ingress-gce's L4
-		// controllers' ADD, as their informer sees the Service
-		// (l4controller.go, l4netlbcontroller.go).
-		switch m := gkelb.ModeOf(c, s); {
-		case l.lastEvent(nn.Cluster+"/"+k.key()) != "":
-		case m == gkelb.ModeNetLBTargetPool || m == gkelb.ModeILBLegacy:
+		// A legacy load balancer's first Event: the service
+		// controller's EnsuringLoadBalancer, which its sync records.
+		// ingress-gce's L4 controllers' ADD is their informer's add
+		// handler's (l.add, #2442).
+		if m := gkelb.ModeOf(c, s); (m == gkelb.ModeNetLBTargetPool || m == gkelb.ModeILBLegacy) &&
+			l.lastEvent(nn.Cluster+"/"+k.key()) == "" {
 			l.event(ctx, nn, k, "ensuring", gkeEvent{"Normal", "EnsuringLoadBalancer", "Ensuring load balancer", gkeServiceController})
-		default:
-			l.event(ctx, nn, k, "added", gkeEvent{"Normal", "ADD", k.key(), gkeLBController})
 		}
 	}
 	l.routes.mu.Lock()

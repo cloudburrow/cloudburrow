@@ -129,30 +129,118 @@ func onlyStatusAnnotationsChanged(a, b map[string]string) bool {
 	return true
 }
 
-// changeEvent is the Event ingress-gce's L4 controllers record for the
-// Service's change from old to cur on cluster c, false for none.
+// changeEvent is the first spec-change Event ingress-gce's L4 controllers
+// record for the Service's change from old to cur on cluster c, false for
+// none: changeEvents' first that is not the L4LBConfig warning.
 func changeEvent(c gkelb.Cluster, old, cur k8sService) (gkeEvent, bool) {
-	ev := func(reason, msg string) (gkeEvent, bool) {
-		return gkeEvent{"Normal", reason, msg, gkeLBController}, true
+	for _, e := range changeEvents(c, old, cur) {
+		if e.reason != reasonL4LBConfigAnnotationRemoved {
+			return e, true
+		}
 	}
+	return gkeEvent{}, false
+}
+
+// The L4LBConfig annotation and the warning both controllers record when
+// an update removes it (ingress-gce pkg/l4/annotations/service.go's
+// L4LBConfigKey, pkg/l4/controllers/l4lbcommon.go's
+// ReasonL4LBConfigAnnotationRemoved, master, read 2026-12-03). The
+// warning reads the annotation alone, not the L4LBConfig it names, so it
+// is recorded although CloudBurrow serves no L4LBConfig: Google documents
+// neither the resource nor the annotation for GKE (#2442, docs/gaps.md).
+const (
+	l4LBConfigKey                     = "networking.gke.io/l4lb-config"
+	reasonL4LBConfigAnnotationRemoved = "L4LBConfigAnnotationRemoved"
+)
+
+// l4LBConfigRemoved is whether the update from old to cur removed the
+// L4LBConfig annotation.
+func l4LBConfigRemoved(old, cur k8sService) bool {
+	_, had := old.Metadata.Annotations[l4LBConfigKey]
+	_, has := cur.Metadata.Annotations[l4LBConfigKey]
+	return had && !has
+}
+
+// l4LBConfigWarning is the warning's Event.
+var l4LBConfigWarning = gkeEvent{"Warning", reasonL4LBConfigAnnotationRemoved, "L4LBConfig annotation has been removed", gkeLBController}
+
+// changeEvents are the Events ingress-gce's L4 controllers' update
+// handlers record for the Service's change from old to cur on cluster c,
+// in order: the internal controller's needsUpdate (l4controller.go), then
+// the external one's shouldProcessService and needsUpdate
+// (l4netlbcontroller.go). Each records the L4LBConfig warning where its
+// source does, and its first difference.
+func changeEvents(c gkelb.Cluster, old, cur k8sService) []gkeEvent {
+	var out []gkeEvent
+	ev := func(e [2]string) gkeEvent { return gkeEvent{"Normal", e[0], e[1], gkeLBController} }
 	// The internal controller runs with GKE subsetting; it skips a
 	// Service of another loadBalancerClass.
 	if c.Subsetting {
 		cls := cur.Spec.LoadBalancerClass
 		if cls == nil || *cls == gkeClassInternal {
+			// The warning after the Type check, for a Service that
+			// wants the internal load balancer before and after.
+			ow, _ := wants(old, true)
+			nw, _ := wants(cur, true)
+			if ow && nw && l4LBConfigRemoved(old, cur) {
+				out = append(out, l4LBConfigWarning)
+			}
 			if e, ok := ilbChange(old, cur); ok {
-				return ev(e[0], e[1])
+				out = append(out, ev(e))
 			}
 		}
 	}
 	// The external controller handles a Service backend service based
-	// before or after the change (isRBSBasedService).
+	// before or after the change (isRBSBasedService); its
+	// shouldProcessService records the warning before needsUpdate.
 	if rbs(c, old) || rbs(c, cur) {
+		if l4LBConfigRemoved(old, cur) {
+			out = append(out, l4LBConfigWarning)
+		}
 		if e, ok := netLBChange(old, cur); ok {
-			return ev(e[0], e[1])
+			out = append(out, ev(e))
 		}
 	}
-	return gkeEvent{}, false
+	return out
+}
+
+// hasFinalizer is whether k carries the finalizer f.
+func hasFinalizer(k k8sService, f string) bool {
+	for _, g := range k.Metadata.Finalizers {
+		if g == f {
+			return true
+		}
+	}
+	return false
+}
+
+// addEvents are the ADD Events ingress-gce's L4 controllers' add handlers
+// record when their informer first sees the Service (#2442): the
+// internal controller's for a Service that wants its load balancer or
+// carries its finalizer (needsDeletion: being deleted, or no longer
+// wanting it), the external one's for a backend service based Service
+// (isRBSBasedService) that wants its load balancer, or carries its
+// finalizer or class and is being deleted or no longer wants it
+// (needsAddition, needsDeletion). Its message is the Service's key.
+func addEvents(c gkelb.Cluster, k k8sService) []gkeEvent {
+	var out []gkeEvent
+	add := gkeEvent{"Normal", "ADD", k.key(), gkeLBController}
+	cls := k.Spec.LoadBalancerClass
+	if c.Subsetting && (cls == nil || *cls == gkeClassInternal) {
+		if w, _ := wants(k, true); w || hasFinalizer(k, gkelb.Finalizer(gkelb.ModeILBSubsetting)) {
+			out = append(out, add)
+		}
+	}
+	if cls != nil && *cls != gkeClassExternal {
+		return out
+	}
+	fin := hasFinalizer(k, gkelb.Finalizer(gkelb.ModeNetLBRBS))
+	isRBS := k.Spec.Type == "LoadBalancer" && (fin || gkelb.ModeOf(c, lbServiceOf(k)) == gkelb.ModeNetLBRBS)
+	w, _ := wants(k, false)
+	if isRBS && (w || ((fin || cls != nil) && (k.Metadata.DeletionTimestamp != "" || !w))) {
+		out = append(out, add)
+	}
+	return out
 }
 
 // rbs is whether k is a backend service based external load balancer's

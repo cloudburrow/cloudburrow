@@ -21,6 +21,7 @@ type fakeServiceWatcher struct {
 	streams []string
 	rvs     []string
 	events  []cluster.ServiceEvent
+	gets    int
 }
 
 func (f *fakeServiceWatcher) Get(_ context.Context, kind, path string) ([]byte, error) {
@@ -29,6 +30,7 @@ func (f *fakeServiceWatcher) Get(_ context.Context, kind, path string) ([]byte, 
 	if path != "/api/v1/services" || kind != "cloudburrow-gke-x" {
 		return nil, io.ErrUnexpectedEOF
 	}
+	f.gets++
 	l := f.lists[0]
 	if len(f.lists) > 1 {
 		f.lists = f.lists[1:]
@@ -65,7 +67,8 @@ func (f *fakeServiceWatcher) recorded() []cluster.ServiceEvent {
 
 // Two updates of a Service that land between two of the loop's reads each
 // record their Event, as ingress-gce's informer hands each update to its
-// controllers' needsUpdate (#2438): the Service watch delivers both.
+// controllers' needsUpdate (#2438): the Service watch delivers both. The
+// first list's sighting is the add handler's ADD, first (#2442).
 func TestGKEServiceWatchRecordsEachUpdate2438(t *testing.T) {
 	svc := func(rv, ann, policy string) string {
 		return `{"metadata":{"name":"mix","namespace":"default","uid":"u1","resourceVersion":"` + rv + `",
@@ -90,17 +93,22 @@ func TestGKEServiceWatchRecordsEachUpdate2438(t *testing.T) {
 	l.watch(ctx, f, nn)
 	var got []cluster.ServiceEvent
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		if got = f.recorded(); len(got) >= 2 {
+		if got = f.recorded(); len(got) >= 3 {
 			break
 		}
 	}
-	// The relist after the stream ends sees no change: nothing more.
+	// The watch the API server closed is opened again from the last
+	// event's resourceVersion, with no relist (#2442): nothing more.
 	time.Sleep(1500 * time.Millisecond)
 	got = f.recorded()
 	l.unwatch(nn.Cluster)
-	if len(got) != 2 {
-		t.Fatalf("events %+v, want the Annotations and ExternalTrafficPolicy ones", got)
+	if len(got) != 3 {
+		t.Fatalf("events %+v, want ADD, then the Annotations and ExternalTrafficPolicy ones", got)
 	}
+	if got[0].Reason != "ADD" || got[0].Message != "default/mix" {
+		t.Errorf("first event %+v, want ADD default/mix", got[0])
+	}
+	got = got[1:]
 	if got[0].Reason != "Annotations" || got[0].Message != "map[cloud.google.com/l4-rbs:enabled] -> map[a:b cloud.google.com/l4-rbs:enabled]" ||
 		got[1].Reason != "ExternalTrafficPolicy" || got[1].Message != "Cluster -> Local" {
 		t.Errorf("events %+v", got)
@@ -114,7 +122,13 @@ func TestGKEServiceWatchRecordsEachUpdate2438(t *testing.T) {
 	rvs := append([]string(nil), f.rvs...)
 	f.mu.Unlock()
 	if len(rvs) < 2 || rvs[0] != "10" || rvs[1] != "12" {
-		t.Errorf("watched from %v, want 10 then the relist's 12", rvs)
+		t.Errorf("watched from %v, want 10 then the last event's 12", rvs)
+	}
+	f.mu.Lock()
+	gets := f.gets
+	f.mu.Unlock()
+	if gets != 1 {
+		t.Errorf("listed %d times, want once: a cleanly closed watch is not a relist", gets)
 	}
 	if len(l.watches) != 0 || len(l.seen) != 0 || len(l.clusters) != 0 {
 		t.Errorf("after unwatch: %d watches, %d seen, %d clusters", len(l.watches), len(l.seen), len(l.clusters))
