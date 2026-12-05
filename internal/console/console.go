@@ -762,6 +762,13 @@ type Field struct {
 	PanelSave      string `json:"panelSave,omitempty"`
 	PanelRequired  string `json:"panelRequired,omitempty"`
 	PanelSavedNote string `json:"panelSavedNote,omitempty"`
+	// PanelCall, given on a member, is the "service:call" of the Studio
+	// call the Panel dialog's submit makes before it closes, with the
+	// form's values as the body (#2466): Google's Set up connection
+	// creates the private services access connection at Create
+	// connection, before the resource is created. An error stays in the
+	// dialog; an answer's "note" replaces PanelSavedNote.
+	PanelCall string `json:"panelCall,omitempty"`
 	// PickFrom, on a "picklist" field (PicklistFieldType), is the
 	// "service:call" of the Studio call that answers what the field's
 	// picker offers, as Google's Create role and Edit role have Add

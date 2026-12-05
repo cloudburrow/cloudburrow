@@ -9,12 +9,24 @@ package main
 // (#2455). Set up connection allocates the range, automatically or a named
 // one, as configure-connectivity's Allocate IP range does; Show allocated
 // IP range option picks one of a peered network's ranges for the cluster
-// (network_config.allocated_ip_range). The wording inside Set up
-// connection is UNVERIFIED (re-read 2026-12-03): Google's pages name only the
-// button's steps outside the create page.
+// (network_config.allocated_ip_range).
+//
+// Create connection makes the connection there and then (#2466), as
+// Google's does: it allocates the range and creates Service Networking's
+// connection on the network (compute.ConnectServiceNetworking), before the
+// cluster is created. The dialog's wording is Google's Set up connection
+// steps for a private IP on Cloud SQL's create page
+// (https://docs.cloud.google.com/sql/docs/postgres/configure-private-ip,
+// read 2026-12-03), the same console step: Allocate an IP range, Use an
+// automatically allocated IP range in your network, Select one or more
+// existing IP ranges or create a new one, Create connection, and "Private
+// service connection for network VPC_NETWORK_NAME has been successfully
+// created". The step's Continue between the range and Create connection
+// is not drawn: the dialog ends in Create connection.
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"sort"
@@ -92,15 +104,15 @@ func (p alloyDBProvider) CreateFormFor(_ context.Context, project string) []cons
 			out = append(out, f)
 			continue
 		}
-		out = append(out, alloyDBNetworkFields(f.Section, nets, ranges)...)
+		out = append(out, alloyDBNetworkFields(f.Section, nets, ranges, true)...)
 	}
 	return out
 }
 
 // alloyDBNetworkFields are Network, Set up connection's fields (on the
-// networks with no range) and Show allocated IP range option's (on those
-// with one).
-func alloyDBNetworkFields(section string, nets []string, ranges map[string][]string) []console.Field {
+// networks with no range) and, with allocated, Show allocated IP range
+// option's (on those with one).
+func alloyDBNetworkFields(section string, nets []string, ranges map[string][]string, allocated bool) []console.Field {
 	labels := map[string]string{}
 	def := nets[0]
 	var peered, unpeered []string
@@ -123,12 +135,13 @@ func alloyDBNetworkFields(section string, nets []string, ranges map[string][]str
 		const panel = "Set up connection"
 		out = append(out,
 			console.Field{Name: "psaAllocation", Label: "Allocate an IP range", Type: "radio", Section: section, Panel: panel,
-				PanelSave: "Create connection", PanelRequired: "Private services access connection required: this network has no " +
-					"range allocated for Google's services, and AlloyDB refuses a cluster without one (NETWORK_NOT_PEERED).",
-				PanelSavedNote: "Private services access connection set up: its range is allocated on the network when the cluster is created.",
+				PanelSave: "Create connection", PanelCall: "alloydb:" + alloyDBSetUpConnectionCall,
+				PanelRequired: "Private service connection required. This network has no range allocated for Google's services, " +
+					"and AlloyDB refuses a cluster without one (NETWORK_NOT_PEERED).",
+				PanelSavedNote: "Private service connection has been successfully created.",
 				Options:        []string{alloyDBPSAAuto, alloyDBPSACustom}, Default: alloyDBPSAAuto,
-				OptionLabels: map[string]string{alloyDBPSAAuto: "Use an automatically allocated IP range",
-					alloyDBPSACustom: "Allocate a new IP range"},
+				OptionLabels: map[string]string{alloyDBPSAAuto: "Use an automatically allocated IP range in your network",
+					alloyDBPSACustom: "Select one or more existing IP ranges or create a new one"},
 				VisibleWhen: map[string]string{"network": on},
 				Help:        fmt.Sprintf("The automatic range is a free /%d of the network, named google-managed-services-NETWORK.", alloyDBPSAAutoPrefix)},
 			console.Field{Name: "psaRangeName", Label: "Name", Type: "text", Section: section, Panel: panel, Required: true,
@@ -141,7 +154,7 @@ func alloyDBNetworkFields(section string, nets []string, ranges map[string][]str
 				Help:        "A CIDR block not used on the network, such as 10.100.0.0/16."},
 		)
 	}
-	if len(peered) > 0 {
+	if allocated && len(peered) > 0 {
 		all := []string{""}
 		by := map[string][]string{}
 		for _, n := range nets {
@@ -157,9 +170,48 @@ func alloyDBNetworkFields(section string, nets []string, ranges map[string][]str
 	return out
 }
 
+// alloyDBSetUpConnectionCall is the Studio call Set up connection's Create
+// connection makes (Field.PanelCall).
+const alloyDBSetUpConnectionCall = "setupconnection"
+
+// alloyDBCreateConnection is Create connection (#2466): the form's values
+// in body, it allocates the network's range as Set up connection asks and
+// creates Service Networking's connection with the network's ranges, and
+// answers Google's note.
+func (p alloyDBProvider) alloyDBCreateConnection(project string, body json.RawMessage) (any, error) {
+	api := p.alloyDBComputeAPI()
+	if api == nil {
+		return nil, fmt.Errorf("Set up connection needs Compute Engine, which this instance does not serve")
+	}
+	var v map[string]string
+	if err := json.Unmarshal(body, &v); err != nil {
+		return nil, fmt.Errorf("Set up connection: %w", err)
+	}
+	network := strings.TrimSpace(v["network"])
+	if project == "" || !strings.HasPrefix(network, "projects/"+project+"/global/networks/") {
+		return nil, fmt.Errorf("Network: %q is not a network of project %s", network, project)
+	}
+	if v["psaAllocation"] == "" {
+		v["psaAllocation"] = alloyDBPSAAuto
+	}
+	if err := p.alloyDBSetUpConnection(project, network, v); err != nil {
+		return nil, err
+	}
+	var names []string
+	for n := range api.AllocatedRanges(network) {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if err := api.ConnectServiceNetworking(network, names); err != nil {
+		return nil, fmt.Errorf("creating the private service connection: %w", err)
+	}
+	short := network[strings.LastIndex(network, "/")+1:]
+	return map[string]string{"note": "Private service connection for network " + short + " has been successfully created"}, nil
+}
+
 // alloyDBSetUpConnection allocates network's private services access range
-// as values' Set up connection asks, when it asked (its fields are sent only
-// while the network has none). Without Compute Engine it does nothing.
+// as values' Set up connection asks (Create connection), unless the
+// network has one. Without Compute Engine it does nothing.
 func (p alloyDBProvider) alloyDBSetUpConnection(project, network string, values map[string]string) error {
 	choice := values["psaAllocation"]
 	api := p.alloyDBComputeAPI()
