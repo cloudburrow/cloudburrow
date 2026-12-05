@@ -510,7 +510,15 @@ func (s *computeService) Start(ctx context.Context) error {
 	iaprest := iap.NewRESTHandler(ia)
 	nsrest := networksecurity.NewRESTHandler(ns)
 	nsvrest := networkservices.NewRESTHandler(nsv)
+	// The Service Networking API (#2476): its connections are the
+	// networks' servicenetworking-googleapis-com peerings.
+	snrest := api.ServiceNetworkingHandler()
+	api.SetServiceNetworkingUsers(s.serviceNetworkingUsers)
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if compute.ServiceNetworkingHandles(r.URL.Path) {
+			snrest.ServeHTTP(w, r)
+			return
+		}
 		if iap.Handles(r.URL.Path) {
 			iaprest.ServeHTTP(w, r)
 			return
@@ -752,16 +760,57 @@ func (n gkeComputeNetworks) DeleteClusterFirewalls(network, prefix string) error
 // alloyDBNetworks is sqlNetworks for AlloyDB (#2448).
 func (s *computeService) alloyDBNetworks() alloydb.Networks {
 	if api := s.API(); api != nil {
-		return api
+		return connectedNetworks{api}
 	}
 	return nil
 }
 
 func (s *computeService) sqlNetworks() sqladmin.Networks {
 	if api := s.API(); api != nil {
-		return api
+		return connectedNetworks{api}
 	}
 	return nil
+}
+
+// connectedNetworks are Compute Engine's networks as a producer (Cloud
+// SQL, AlloyDB) sees them through private services access (#2476): a
+// network's ranges are those its Service Networking connection reserves,
+// so a range allocated with no connection is no range, and the producer
+// refuses the network with NETWORK_NOT_PEERED, as Google's do.
+type connectedNetworks struct{ *compute.Server }
+
+func (n connectedNetworks) AllocatedRanges(network string) map[string]*net.IPNet {
+	return n.ConnectedRanges(network)
+}
+
+func (n connectedNetworks) AllocatedRange(network, name string) (*net.IPNet, bool) {
+	return n.ConnectedRange(network, name)
+}
+
+// serviceNetworkingUsers are the private IPs Cloud SQL's and AlloyDB's
+// instances hold on network, which Service Networking's deleteConnection
+// refuses to pull from under them (#2476).
+func (s *computeService) serviceNetworkingUsers(network string) []string {
+	var out []string
+	if s.sql != nil {
+		if srv := s.sql(); srv != nil {
+			for _, ep := range srv.PrivateEndpoints() {
+				if ep.Network == network {
+					out = append(out, ep.IP)
+				}
+			}
+		}
+	}
+	if s.alloydb != nil {
+		if srv := s.alloydb(); srv != nil {
+			for _, ep := range srv.PrivateEndpoints() {
+				if ep.Network == network {
+					out = append(out, ep.IP)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // computeResetter forgets the networks, as a reset forgets every

@@ -77,6 +77,7 @@ var apiLibrary = map[string]apiLibraryInfo{
 	"workflowexecutions.googleapis.com":   {"Developer tools", "Executes workflows, lists their executions, their step entries and callbacks, and cancels them.", "workflows"},
 	"compute.googleapis.com":              {"Compute", "Creates and runs virtual machines on Google Cloud Platform; CloudBurrow serves its VPC networking: networks, subnets, firewall rules, routes and IP addresses.", ""},
 	"networkconnectivity.googleapis.com":  {"Networking", "Connects VPC networks to Google and partner services through service connection policies, which make Private Service Connect endpoints for them.", ""},
+	"servicenetworking.googleapis.com":    {"Networking", "Provides automatic management of network configurations necessary for certain services: the private services access connections that peer a VPC network with the producers of Cloud SQL and AlloyDB.", ""},
 	"vpcaccess.googleapis.com":            {"Networking", "Manages Serverless VPC Access connectors, which let serverless services such as Cloud Run reach a VPC network; CloudBurrow records them, and carries no traffic through them.", ""},
 	"servicedirectory.googleapis.com":     {"Networking", "Registers services' namespaces, services and endpoints, looked up by the API or by DNS through Cloud DNS's Service Directory zones.", ""},
 	"dns.googleapis.com":                  {"Networking", "Publishes and resolves domain names: public zones on a local authoritative server, private zones to the VPC networks and Kubernetes Engine clusters they are bound to.", ""},

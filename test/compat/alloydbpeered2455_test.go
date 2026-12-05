@@ -76,6 +76,9 @@ func alloyDBPeered(t *testing.T, h *Harness, project string) *net.IPNet {
 	case computeCode(err) != 409:
 		t.Fatalf("allocating the private services access range %s on %s's default network: %v", alloyDBPSAName, project, err)
 	}
+	// A range is peered only once Service Networking connects it, as
+	// `gcloud services vpc-peerings connect` does (#2476).
+	psaConnect(t, addr, project, "default", alloyDBPSAName)
 	r, err := gaddrs.Get(ctx, &computepb.GetGlobalAddressRequest{Project: project, Address: alloyDBPSAName})
 	if err != nil {
 		t.Fatal(err)

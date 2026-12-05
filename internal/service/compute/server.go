@@ -239,6 +239,10 @@ type Server struct {
 	xdsOnce sync.Once
 	xdsGRPC *grpc.Server
 
+	// snUsers and snOps are the Service Networking API's (#2476).
+	snUsers func(network string) []string
+	snOps   snOps
+
 	mu sync.Mutex
 	// kms is Cloud KMS, for disks' customer-managed keys (#2206).
 	kms KeyService

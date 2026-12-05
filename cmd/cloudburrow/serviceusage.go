@@ -70,6 +70,7 @@ var serviceUsageAPIs = []struct {
 	// The Network Connectivity API's service connectivity automation
 	// (#2141), on the Compute Engine port.
 	{config.ServiceCompute, serviceusage.API{Name: "networkconnectivity.googleapis.com", Title: "Network Connectivity API"}},
+	{config.ServiceCompute, serviceusage.API{Name: "servicenetworking.googleapis.com", Title: "Service Networking API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "vpcaccess.googleapis.com", Title: "Serverless VPC Access API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "certificatemanager.googleapis.com", Title: "Certificate Manager API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "dns.googleapis.com", Title: "Cloud DNS API"}},

@@ -47,9 +47,10 @@ const (
 const alloyDBPSAAutoPrefix = 16
 
 // psaNetworks are project's VPC networks (projects/P/global/networks/N),
-// sorted, and by network the names of the ranges allocated on it for
-// private services access (VPC_PEERING global addresses), sorted; nil
-// without Compute Engine.
+// sorted, and by network the names of the ranges its private services
+// access connection reserves (VPC_PEERING global addresses that Service
+// Networking's connection carries, #2476), sorted: a range allocated with
+// no connection does not count, as on Google. nil without Compute Engine.
 func psaNetworks(api *compute.Server, project string) ([]string, map[string][]string) {
 	if api == nil || project == "" {
 		return nil, nil
@@ -70,7 +71,7 @@ func psaNetworks(api *compute.Server, project string) ([]string, map[string][]st
 		rel := "projects/" + project + "/global/networks/" + name
 		nets = append(nets, rel)
 		var rs []string
-		for n := range api.AllocatedRanges(rel) {
+		for n := range api.ConnectedRanges(rel) {
 			rs = append(rs, n)
 		}
 		sort.Strings(rs)
@@ -136,7 +137,7 @@ func alloyDBNetworkFields(section string, nets []string, ranges map[string][]str
 		out = append(out,
 			console.Field{Name: "psaAllocation", Label: "Allocate an IP range", Type: "radio", Section: section, Panel: panel,
 				PanelSave: "Create connection", PanelCall: "alloydb:" + alloyDBSetUpConnectionCall,
-				PanelRequired: "Private service connection required. This network has no range allocated for Google's services, " +
+				PanelRequired: "Private service connection required. This network has no private service connection to Google's services, " +
 					"and AlloyDB refuses a cluster without one (NETWORK_NOT_PEERED).",
 				PanelSavedNote: "Private service connection has been successfully created.",
 				Options:        []string{alloyDBPSAAuto, alloyDBPSACustom}, Default: alloyDBPSAAuto,
@@ -202,7 +203,7 @@ func (p alloyDBProvider) alloyDBCreateConnection(project string, body json.RawMe
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if err := api.ConnectServiceNetworking(network, names); err != nil {
+	if err := api.CreateServiceNetworkingConnection(network, names); err != nil {
 		return nil, fmt.Errorf("creating the private service connection: %w", err)
 	}
 	short := network[strings.LastIndex(network, "/")+1:]

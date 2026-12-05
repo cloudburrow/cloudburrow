@@ -502,7 +502,7 @@ func (p computeNetworksProvider) networkDetail(project, name string) (console.De
 			{ID: "firewalls", Label: "Firewalls", Listing: fws},
 			{ID: "routes", Label: "Routes", Listing: routes},
 			{ID: "peering", Label: "VPC network peering", Listing: peeringListing(n)},
-			{ID: "psa", Label: "Private services access", Listing: p.allocatedRanges(project, name)},
+			p.privateServicesAccess(project, name),
 			// The effective firewalls (#2359): the policies' rules and the
 			// VPC firewall rules, as networks.getEffectiveFirewalls gives
 			// them (the tab's place is UNVERIFIED, re-read 2026-12-01:
@@ -564,8 +564,65 @@ func (p computeNetworksProvider) staticInternal(project, network string) console
 	return l
 }
 
-// allocatedRanges is a network's Private services access tab: its
-// Allocated IP ranges for services.
+// privateServicesAccess is a network's Private services access tab, with
+// Google's two tabs inside it (vpc/docs/configure-private-services-access,
+// read 2026-12-03): Allocated IP ranges for services and Private
+// connections to services, whose Create connection makes Service
+// Networking's connection through services.connections.create's own path
+// (#2476).
+func (p computeNetworksProvider) privateServicesAccess(project, network string) console.Section {
+	ranges := p.allocatedRanges(project, network)
+	conns := console.Listing{Columns: []string{"Connection name", "Assigned allocation", "Service producer"}, Noun: "private connections to services",
+		TableTitle: "Private connections to services"}
+	api := p.api()
+	rel := "projects/" + project + "/global/networks/" + network
+	if api != nil {
+		if rs, ok := api.ServiceNetworkingRanges(rel); ok {
+			conns.Items = append(conns.Items, console.Resource{Name: compute.ServiceNetworkingPeering, Fields: map[string]string{
+				"Connection name": compute.ServiceNetworkingPeering, "Assigned allocation": strings.Join(rs, ", "),
+				"Service producer": "Google Cloud Platform"}})
+		}
+	}
+	conns.Total = len(conns.Items)
+	sec := console.Section{ID: "psa", Label: "Private services access", Tabs: []console.Section{
+		{ID: "psa-ranges", Label: "Allocated IP ranges for services", Listing: ranges},
+		{ID: "psa-connections", Label: "Private connections to services", Listing: conns},
+	}}
+	if act, ok := p.psaConnectAction(project, network); ok {
+		sec.Actions = []console.Action{act}
+	}
+	return sec
+}
+
+// psaConnectAction is Private connections to services' Create connection:
+// the network's allocated ranges to assign, offered while it has no
+// connection.
+func (p computeNetworksProvider) psaConnectAction(project, network string) (console.Action, bool) {
+	api := p.api()
+	if api == nil {
+		return console.Action{}, false
+	}
+	rel := "projects/" + project + "/global/networks/" + network
+	if _, ok := api.ServiceNetworkingRanges(rel); ok {
+		return console.Action{}, false
+	}
+	var names []string
+	for n := range api.AllocatedRanges(rel) {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	act := console.Action{ID: "psaconnect", Label: "Create connection", Submit: "Connect", Fields: []console.Field{
+		{Name: "producer", Label: "Connected service producer", Type: "select", Options: []string{"Google Cloud Platform"}, Default: "Google Cloud Platform"},
+		{Name: "ranges", Label: "Assigned allocation", Type: console.MultiSelectFieldType, Options: names, Required: true,
+			Help: "The network's allocated IP ranges for services that the connection reserves for Google's service producers."},
+	}}
+	if len(names) == 0 {
+		act.Unavailable = "Allocate an IP range for services first (IP addresses, Allocate IP range for private services access)."
+	}
+	return act, true
+}
+
+// allocatedRanges is a network's Allocated IP ranges for services.
 func (p computeNetworksProvider) allocatedRanges(project, network string) console.Listing {
 	l := console.Listing{Columns: []string{"Internal IP range", "Description"}, Noun: "allocated IP ranges for services",
 		TableTitle: "Allocated IP ranges for services",
@@ -802,6 +859,9 @@ func (p computeNetworksProvider) DetailActions(ctx context.Context, project stri
 			return nil
 		}
 		acts := []console.Action{addSubnetAction(nil)}
+		if act, ok := p.psaConnectAction(project, path[0]); ok {
+			acts = append(acts, act)
+		}
 		if n["autoCreateSubnetworks"] == true {
 			acts = append(acts, console.Action{ID: "custommode", Label: "Switch to custom mode",
 				Confirm: "Switch " + path[0] + " to custom subnet mode? Its subnets stay; new regions get none. This cannot be undone."})
@@ -833,6 +893,12 @@ func (p computeNetworksProvider) ActAt(ctx context.Context, project string, path
 		case "custommode":
 			_, err := p.call("POST", project, "global/networks/"+path[0]+"/switchToCustomMode", nil, nil)
 			return err
+		case "psaconnect":
+			api := p.api()
+			if api == nil {
+				return errors.New("Create connection needs Compute Engine")
+			}
+			return api.CreateServiceNetworkingConnection("projects/"+project+"/global/networks/"+path[0], console.ParseMultiSelect(values["ranges"]))
 		case "delete":
 			return p.Delete(ctx, project, path[0])
 		}
