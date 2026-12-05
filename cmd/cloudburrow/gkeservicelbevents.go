@@ -185,6 +185,60 @@ func addEvents(c gkelb.Cluster, k k8sService) []gkeEvent {
 type handled struct {
 	events     []gkeEvent
 	ilb, netLB bool
+	// svc is whether Kubernetes' service controller's update handler
+	// enqueued the Service (#2511): needsUpdate or needsCleanup.
+	svc bool
+}
+
+// svcNeedsUpdate is the service controller's needsUpdate
+// (kubernetes/cloud-provider controllers/service/controller.go, master
+// e951bd602, read 2026-12-03): whether an update from old to cur is one
+// its informer's UpdateFunc enqueues (with needsCleanup). A resync's
+// delivery (old equal to cur) is not.
+func svcNeedsUpdate(old, cur k8sService) bool {
+	// wantsLoadBalancer: a LoadBalancer Service with no class.
+	wl := func(k k8sService) bool { return k.Spec.Type == "LoadBalancer" && k.Spec.LoadBalancerClass == nil }
+	o, n := old.Spec, cur.Spec
+	switch {
+	case !wl(old) && !wl(cur):
+		return false
+	case wl(old) != wl(cur):
+		return true
+	case !reflect.DeepEqual(o.LoadBalancerSourceRanges, n.LoadBalancerSourceRanges):
+		return true
+	case !svcPortsEqualForLB(o.Ports, n.Ports) || o.SessionAffinity != n.SessionAffinity:
+		return true
+	case !reflect.DeepEqual(o.SessionAffinityConfig, n.SessionAffinityConfig):
+		return true
+	case o.LoadBalancerIP != n.LoadBalancerIP, !reflect.DeepEqual(o.ExternalIPs, n.ExternalIPs) && !(len(o.ExternalIPs) == 0 && len(n.ExternalIPs) == 0):
+		return true
+	case !reflect.DeepEqual(old.Metadata.Annotations, cur.Metadata.Annotations) && !(len(old.Metadata.Annotations) == 0 && len(cur.Metadata.Annotations) == 0):
+		return true
+	case old.Metadata.UID != cur.Metadata.UID, o.ExternalTrafficPolicy != n.ExternalTrafficPolicy, o.HealthCheckNodePort != n.HealthCheckNodePort:
+		return true
+	}
+	return len(o.IPFamilies) != len(n.IPFamilies)
+}
+
+// svcPortsEqualForLB is the service controller's portsEqualForLB: its
+// portEqualForLB also compares appProtocol.
+func svcPortsEqualForLB(a, b []corev1.ServicePort) bool {
+	if !portsEqualForLB(a, b) {
+		return false
+	}
+	for i := range a {
+		if !reflect.DeepEqual(a[i].AppProtocol, b[i].AppProtocol) {
+			return false
+		}
+	}
+	return true
+}
+
+// svcNeedsCleanup is the service controller's needsCleanup: it carries
+// the load balancer cleanup finalizer and is being deleted or is no
+// LoadBalancer.
+func svcNeedsCleanup(k k8sService) bool {
+	return hasFinalizer(k, "service.kubernetes.io/load-balancer-cleanup") && (k.Metadata.DeletionTimestamp != "" || k.Spec.Type != "LoadBalancer")
 }
 
 // The finalizers whose unexpected removal both controllers warn of
@@ -238,6 +292,7 @@ var conflictingConfiguration = gkeEvent{"Warning", "ConflictingConfiguration",
 // and the resync.
 func handle(c gkelb.Cluster, old *k8sService, cur k8sService) handled {
 	var h handled
+	h.svc = old != nil && (svcNeedsUpdate(*old, cur) || svcNeedsCleanup(cur))
 	ev := func(e [2]string) gkeEvent { return gkeEvent{"Normal", e[0], e[1], gkeLBController} }
 	add := gkeEvent{"Normal", "ADD", cur.key(), gkeLBController}
 	resync := old != nil && old.Metadata.ResourceVersion != "" && old.Metadata.ResourceVersion == cur.Metadata.ResourceVersion

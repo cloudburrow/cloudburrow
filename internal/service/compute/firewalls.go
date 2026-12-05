@@ -284,8 +284,15 @@ func (s *Server) updateFirewall(project, name string, b obj, replace bool) (obj,
 // reserved. Google's addresses documentation does not say it for
 // forwarding rules (UNVERIFIED, re-read 2026-12-03 in ingress-gce's
 // pkg/l4/address; docs/gaps.md).
+//
+// A regional internal one held by load-balancing forwarding rules is
+// releasable too (#2510): "With the gcloud CLI or API, you can release it
+// whether or not it's in use ... it remains attached to the resource
+// until the resource is deleted" (vpc/docs/reserve-static-internal-ip-
+// address, re-read 2026-12-03), and ingress-gce's internal controller
+// releases the address it held after each sync (pkg/l4/resources/l4.go).
 func (s *Server) releasableLocked(a obj, users []string) bool {
-	if str(a, "addressType") == "INTERNAL" || !strings.Contains(str(a, "region"), "/regions/") {
+	if !strings.Contains(str(a, "region"), "/regions/") || (str(a, "addressType") == "INTERNAL" && len(users) == 0) {
 		return false
 	}
 	for _, u := range users {

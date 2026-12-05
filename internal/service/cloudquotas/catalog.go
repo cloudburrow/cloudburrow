@@ -273,6 +273,17 @@ var Catalog = []Quota{
 		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
 	},
 	{
+		// #2511: the documented metric; the page gives no default, and 500
+		// is the limit of the error text ingress-gce's tests capture
+		// (pkg/l4/utils/errors_test.go, kubernetes/ingress-gce master
+		// 3b16d969d, read 2026-12-03). Google's quota is per VPC network;
+		// a preference here sets it for every network of the project.
+		Service: "compute.googleapis.com", QuotaID: "INTERNAL-FORWARDING-RULES-PER-NETWORK-per-project",
+		Metric: "compute.googleapis.com/internal_lb_forwarding_rules_per_vpc_network", MetricDisplayName: "Internal passthrough Network Load Balancer forwarding rules per network",
+		QuotaDisplayName: "Internal passthrough Network Load Balancer forwarding rules per network", MetricUnit: "1/{project}", Default: 500, Enforced: true,
+		Source: "https://docs.cloud.google.com/load-balancing/docs/quotas",
+	},
+	{
 		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-GLOBAL-NETWORK-FIREWALL-POLICY-per-project",
 		Metric: "compute.googleapis.com/rule_attributes_per_global_network_firewall_policy", MetricDisplayName: "Rule attributes per global network firewall policy",
 		QuotaDisplayName: "Rule attributes per global network firewall policy", MetricUnit: "1/{project}", Default: 2000, Enforced: true,

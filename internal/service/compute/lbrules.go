@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 )
 
 // Load-balancing forwarding rules (#2153), as
@@ -366,6 +368,11 @@ func (s *Server) insertLBRule(x lbCtx, b obj) (obj, error) {
 			return nil, invalid("Invalid value for field 'resource.target': '%s'. An active proxy-only subnetwork (purpose REGIONAL_MANAGED_PROXY) is required in the same region and VPC network as the forwarding rule.", str(b, "target"))
 		}
 	}
+	if scheme == "INTERNAL" {
+		if err := s.internalRuleQuotaLocked(x.project, str(o, "network")); err != nil {
+			return nil, err
+		}
+	}
 	if v, ok := b["allowGlobalAccess"].(bool); ok && v {
 		if !internal {
 			return nil, invalid("Invalid value for field 'resource.allowGlobalAccess': 'true'. Global access is for internal load balancers.")
@@ -455,7 +462,9 @@ func (s *Server) ruleAddressLocked(x lbCtx, b, o obj, internal bool, ports []int
 				addrRel = k
 			}
 		}
-		if addrRel == "" && !(ref == "127.0.0.1" && !internal) {
+		// An internal rule may name any free address of its subnet
+		// (#2510), below.
+		if addrRel == "" && !internal && ref != "127.0.0.1" {
 			return invalid("Invalid value for field 'resource.IPAddress': '%s'. The address must be reserved first, or left unset for an ephemeral one.", ref)
 		}
 	}
@@ -547,6 +556,39 @@ func (s *Server) ruleAddressLocked(x lbCtx, b, o obj, internal bool, ports []int
 			return invalid("Invalid value for field 'resource.subnetwork': ''. Subnetwork should be specified for custom subnetmode network")
 		}
 		sub = subnetRel(strings.Split(net, "/")[1], x.region, lastSeg(net))
+	}
+	if ref != "" {
+		// An unreserved address of the subnet (forwarding-rule-concepts:
+		// an internal rule's IP address is "an address from the subnet's
+		// primary IP range", reserved or not; #2510). One outside it is
+		// Google's 400, as ingress-gce's IsIPOutOfRangeError matches it
+		// (pkg/l4/utils/errors_test.go, kubernetes/ingress-gce master
+		// 3b16d969d, read 2026-12-03), and one in use the 409 of an
+		// address in use.
+		subRel := Rel(sub, x.project)
+		if !strings.Contains(subRel, "/") {
+			subRel = subnetRel(x.project, x.region, subRel)
+		}
+		so, ok := s.res[subRel]
+		if !ok {
+			return notFound(subRel)
+		}
+		n, _ := ParseCIDR(str(so, "ipCidrRange"))
+		ip := net.ParseIP(ref).To4()
+		if ip == nil || n == nil || !n.Contains(ip) {
+			return invalid("Invalid value for field 'resource.ipAddress': '%s'. Requested internal IP address is outside the network/subnetwork range.", ref)
+		}
+		if reservedAddr(n, ip) {
+			return invalid("Invalid value for field 'resource.ipAddress': '%s'. The address is reserved by Google Cloud in subnetwork '%s'.", ref, lastSeg(subRel))
+		}
+		if u := s.usedInSubnetLocked(subRel)[ip.String()]; u != "" {
+			return errf(http.StatusConflict, "resourceInUseByAnotherResource", "IP_IN_USE_BY_ANOTHER_RESOURCE - IP '%s' is already being used by another resource.", ip)
+		}
+		if str(so, "network") != str(o, "network") {
+			return invalid("Invalid value for field 'resource.subnetwork': '%s'. The subnetwork is not in network '%s'.", sub, lastSeg(str(o, "network")))
+		}
+		o["IPAddress"], o["subnetwork"] = ip.String(), subRel
+		return nil
 	}
 	if err := s.regionalInternal(x.project, x.region, obj{"subnetwork": sub}, tmp, "", ""); err != nil {
 		return err
@@ -798,4 +840,43 @@ func (s *Server) ruleIPv6Locked(x lbCtx, b, o obj, internal bool, ports []int) e
 		o["network"] = str(so, "network")
 	}
 	return nil
+}
+
+// The internal passthrough Network Load Balancer forwarding rules quota
+// (#2511): INTERNAL_FORWARDING_RULES_PER_NETWORK, "the maximum number of
+// forwarding rules for internal passthrough Network Load Balancers that
+// you can create, in aggregate, in all regions of a VPC network"
+// (load-balancing/docs/quotas, re-read 2026-12-03, metric
+// compute.googleapis.com/internal_lb_forwarding_rules_per_vpc_network).
+// The page gives no default: 500 and the error's text are the ones
+// ingress-gce's tests capture ("QUOTA_EXCEEDED - Quota
+// 'INTERNAL_FORWARDING_RULES_PER_NETWORK' exceeded.  Limit: 500.0
+// globally.", 403; pkg/l4/utils/errors_test.go, kubernetes/ingress-gce
+// master 3b16d969d, read 2026-12-03). A Cloud Quotas preference changes
+// it (quotalimit).
+const (
+	InternalRulesQuotaID      = "INTERNAL-FORWARDING-RULES-PER-NETWORK-per-project"
+	InternalRulesQuotaDefault = 500
+)
+
+// internalRuleQuotaLocked refuses one more INTERNAL forwarding rule on
+// network past the quota.
+func (s *Server) internalRuleQuotaLocked(project, network string) error {
+	limit := quotalimit.Limit(project, "compute.googleapis.com", InternalRulesQuotaID, nil, InternalRulesQuotaDefault)
+	if s.internalRulesLocked(network) < limit {
+		return nil
+	}
+	return errf(http.StatusForbidden, "quotaExceeded", "QUOTA_EXCEEDED - Quota 'INTERNAL_FORWARDING_RULES_PER_NETWORK' exceeded.  Limit: %d.0 globally.", limit)
+}
+
+// internalRulesLocked counts the INTERNAL forwarding rules on network, in
+// every region.
+func (s *Server) internalRulesLocked(network string) int64 {
+	var n int64
+	for k, o := range s.res {
+		if strings.Contains(k, "/forwardingRules/") && str(o, "loadBalancingScheme") == "INTERNAL" && str(o, "network") == network {
+			n++
+		}
+	}
+	return n
 }

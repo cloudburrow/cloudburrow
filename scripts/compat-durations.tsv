@@ -274,6 +274,7 @@
 # #2442 (2026-12-03, a Mac): TestGKEServiceEventOrderAndL4LBConfig2442 44 s (110); TestGKELoadBalancerFollowUps2427 58 s and TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365 269 s, of which most waited for an auto-upgrade before its delete (both rows kept). Re-time them from the first run.
 # #2492/#2493 (2026-12-03, a Mac): TestGKEServiceSyncEventsAndWarnings2492 102 s, 82 of them the cluster's create on a loaded machine (250); TestGKEServiceEventOrderAndL4LBConfig2442 53 s without its wait for a first Service's ADD (110 kept). Re-time them from the first run.
 # #2496 (2026-12-03, a Mac): TestGKEServiceEventAggregationAndSpamFilter2496 56 s, about 40 of them the cluster's create (120, for a loaded runner). Re-time it from the first run.
+# #2510/#2511 (2026-12-03, a Mac): TestGKEServiceLoadBalancerIPAndQuota2510 43 s, about 30 of them the cluster's create; it carries about 2.5 times that (110). Re-time it from the first run.
 # #2426 (2026-12-03, a Mac): TestGKEDualStackLoadBalancerServices2426 38 s (a 1.36 dual-stack cluster, two Services); it carries about 2.5 times that (100). Re-time it from the first run.
 # #2481 (2026-12-03, a Mac, the VM image loaded): TestGcloudContainerDualStackIPv6FromAVM2481 146 s (gcloud's dual-stack cluster, a dual-stack VM), TestTerraformContainerDualStackService2481 91 s; each carries about 2.5 times that (365, 230). Re-time them from the first run.
 # #2483 (2026-12-03, a Mac): TestGKEDualStackCrossClusterIPv6_2483 81 s (two dual-stack clusters, a pod's IPv6 through the other's rule); about 2.5 times that (205). Re-time it from the first run.
@@ -1361,6 +1362,7 @@ gke	c	TestGKEServiceEventOrderAndL4LBConfig2442	110
 gke	c	TestGKEServiceSyncEventsAndWarnings2492	250
 gke	c	TestGKEServiceEventAggregationAndSpamFilter2496	120
 gke	c	TestGKEServiceAddressInUseUserError2503	150
+gke	c	TestGKEServiceLoadBalancerIPAndQuota2510	110
 gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230

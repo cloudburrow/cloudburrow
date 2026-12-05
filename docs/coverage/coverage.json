@@ -19729,6 +19729,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
+          "test/compat/gkeserviceaddress2510_test.go:41 TestGKEServiceLoadBalancerIPAndQuota2510",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140"
         ]
       },
@@ -19757,6 +19758,7 @@
           "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/gkelbipv6_2426_test.go:63 TestGKEDualStackLoadBalancerServices2426",
           "test/compat/gkelbipv6_2481_test.go:210 TestTerraformContainerDualStackService2481",
+          "test/compat/gkeserviceaddress2510_test.go:41 TestGKEServiceLoadBalancerIPAndQuota2510",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
@@ -23385,6 +23387,7 @@
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
+          "test/compat/gkeserviceaddress2510_test.go:41 TestGKEServiceLoadBalancerIPAndQuota2510",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },

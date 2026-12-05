@@ -450,8 +450,10 @@ func (l *gkeServiceLBs) deliver(ctx context.Context, kc serviceEvents, nn gke.No
 	if h.netLB {
 		l.pending[key+"|netlb"] = true
 	}
-	// A Service its work queue is retrying is synced again at once (#2496).
-	for ctrl, on := range map[string]bool{"|ilb": h.ilb, "|netlb": h.netLB} {
+	// A Service its work queue is retrying is synced again at once
+	// (#2496), the service controller's too (#2511): the informer's
+	// enqueue adds it to the queue while the rate-limited add waits.
+	for ctrl, on := range map[string]bool{"|ilb": h.ilb, "|netlb": h.netLB, svcController: h.svc} {
 		if r := l.retries[key+ctrl]; on && r != nil {
 			r.enqueued = true
 		}

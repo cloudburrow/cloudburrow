@@ -427,9 +427,11 @@ type gkeServiceLBs struct {
 	// correlators are client-go's EventCorrelator of each recorder (by
 	// cluster/component, then /namespace for ingress-gce's per-namespace
 	// recorders), which count, combine and rate-limit the Events
-	// (#2492, #2496); emitMu orders their writes.
+	// (#2492, #2496); recorders are their write queues (#2511), and
+	// eventWG counts the queues retrying a write.
 	correlators map[string]*eventCorrelator
-	emitMu      sync.Mutex
+	recorders   map[string]*recorderEvents
+	eventWG     sync.WaitGroup
 	// retries are the failed syncs of ingress-gce's L4 controllers'
 	// Services that their work queues retry (by cluster/namespace/name,
 	// then |ilb or |netlb), and queueLimits each controller's queue's
@@ -444,7 +446,7 @@ type gkeServiceLBs struct {
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
 	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
 		events: map[string]string{}, seen: map[string]k8sService{}, clusters: map[string]gkelb.Cluster{}, watches: map[string]*svcWatch{},
-		added: map[string]string{}, pending: map[string]bool{}, correlators: map[string]*eventCorrelator{}, retries: map[string]*syncRetry{},
+		added: map[string]string{}, pending: map[string]bool{}, correlators: map[string]*eventCorrelator{}, recorders: map[string]*recorderEvents{}, retries: map[string]*syncRetry{},
 		queueLimits: map[string]*rate.Limiter{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
@@ -881,22 +883,92 @@ func (l *gkeServiceLBs) emit(ctx context.Context, kc serviceEvents, nn gke.NodeN
 // patch whose Event is gone (an Event's time to live is an hour) creates
 // the Event again with the same name and count, as recordEvent does on
 // NotFound; a written Event updates the correlator's state.
+//
+// Each recorder (each broadcaster: the service controller's, and
+// ingress-gce's one per namespace) writes its Events in order through a
+// queue of its own (#2511), as each broadcaster's watcher goroutine does:
+// an Event whose write must be retried keeps the later Events of its
+// recorder waiting behind it, on a goroutine, and never the other
+// recorders' or the caller. A recorder with nothing waiting writes at
+// once, in the caller.
 func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent, now time.Time) {
+	q := l.recorderQueue(nn.Cluster, e.component, k.Metadata.Namespace)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.retrying {
+		q.backlog = append(q.backlog, func() {
+			if cont := l.writeEvent(ctx, kc, nn, k, e, now, false); cont != nil {
+				cont()
+			}
+		})
+		return
+	}
+	if cont := l.writeEvent(ctx, kc, nn, k, e, now, true); cont != nil {
+		q.retrying = true
+		q.backlog = append(q.backlog, cont)
+		l.eventWG.Add(1)
+		go l.drainRecorder(q)
+	}
+}
+
+// recorderEvents is one recorder's write queue: backlog are the writes
+// waiting while retrying, which one goroutine runs in order.
+type recorderEvents struct {
+	mu       sync.Mutex
+	retrying bool
+	backlog  []func()
+}
+
+// recorderQueue is the queue of the recorder of component (and, for
+// ingress-gce's, namespace) on the cluster, the correlator's key.
+func (l *gkeServiceLBs) recorderQueue(clusterName, component, namespace string) *recorderEvents {
+	key := clusterName + "/" + component
+	if component == gkeLBController {
+		key += "/" + namespace
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	q := l.recorders[key]
+	if q == nil {
+		q = &recorderEvents{}
+		l.recorders[key] = q
+	}
+	return q
+}
+
+// drainRecorder runs q's backlog until it is empty.
+func (l *gkeServiceLBs) drainRecorder(q *recorderEvents) {
+	defer l.eventWG.Done()
+	for {
+		q.mu.Lock()
+		if len(q.backlog) == 0 {
+			q.retrying = false
+			q.mu.Unlock()
+			return
+		}
+		job := q.backlog[0]
+		q.backlog = q.backlog[1:]
+		q.mu.Unlock()
+		job()
+	}
+}
+
+// waitEvents waits until no recorder is retrying a write.
+func (l *gkeServiceLBs) waitEvents() { l.eventWG.Wait() }
+
+// writeEvent correlates e and writes it. Its first try runs here; with
+// once, a write to retry is returned as the rest of its tries, to run on
+// the recorder's queue, else they run here. nil when done.
+func (l *gkeServiceLBs) writeEvent(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent, now time.Time, once bool) func() {
 	key := nn.Cluster + "/" + k.key()
-	l.emitMu.Lock()
-	defer l.emitMu.Unlock()
 	ev, skip := l.correlator(nn.Cluster, e.component, k.Metadata.Namespace).correlate(newCorrEvent(k.Metadata.Namespace, k.Metadata.Name, k.Metadata.UID, e, now), now)
 	if skip {
-		return
+		return nil
 	}
 	se := cluster.ServiceEvent{Namespace: ev.Namespace, Name: ev.Name, UID: ev.UID, Type: ev.Type, Reason: ev.Reason, Message: ev.Message,
 		Component: ev.Component, Event: ev.EventName, Count: ev.Count, First: ev.First, Last: ev.Last}
-	// recordToSink's loop (#2504): a write that fails other than by the
-	// server's refusal is tried again, at most maxTriesPerEvent tries in
-	// all, sleeping eventRetrySleep between them (the first sleep a random
-	// part of it). The broadcaster writes its Events one at a time, so
-	// the later ones wait meanwhile.
-	for tries := 0; ; {
+	// try is one try, true when the write is done (written, or given up).
+	try := func(tries int) (bool, error) {
 		// Each try patches a repeat, and creates it again if it is gone.
 		err := kc.CreateServiceEvent(ctx, nn.Kind, se)
 		if err != nil && se.Count > 1 && eventNotFound(err) {
@@ -906,31 +978,50 @@ func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.Nod
 		}
 		if err == nil {
 			l.correlator(nn.Cluster, e.component, k.Metadata.Namespace).updateState(ev)
-			return
+			return true, nil
 		}
 		if !eventWriteRetryable(err) {
 			l.logf(key, "cannot record the event %s (will not retry): %v", e.reason, err)
-			return
+			return true, nil
 		}
-		tries++
-		if tries >= maxTriesPerEvent {
+		if tries+1 >= maxTriesPerEvent {
 			l.logf(key, "cannot record the event %s (retry limit exceeded): %v", e.reason, err)
-			return
-		}
-		d := l.eventRetrySleep
-		if d == 0 {
-			d = defaultEventRetrySleep
-		}
-		if tries == 1 {
-			d = time.Duration(float64(d) * rand.Float64())
+			return true, nil
 		}
 		l.logf(key, "cannot record the event %s (may retry after sleeping): %v", e.reason, err)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(d):
+		return false, err
+	}
+	// recordToSink's loop (#2504): a write that fails other than by the
+	// server's refusal is tried again, at most maxTriesPerEvent tries in
+	// all, sleeping eventRetrySleep between them (the first sleep a random
+	// part of it).
+	rest := func(tries int) {
+		for ; ; tries++ {
+			d := l.eventRetrySleep
+			if d == 0 {
+				d = defaultEventRetrySleep
+			}
+			if tries == 1 {
+				d = time.Duration(float64(d) * rand.Float64())
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(d):
+			}
+			if done, _ := try(tries); done {
+				return
+			}
 		}
 	}
+	if done, _ := try(0); done {
+		return nil
+	}
+	if once {
+		return func() { rest(1) }
+	}
+	rest(1)
+	return nil
 }
 
 // client-go's recordToSink (tools/record/event.go, master, read
