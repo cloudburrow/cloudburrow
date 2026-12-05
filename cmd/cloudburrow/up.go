@@ -1645,6 +1645,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return nil
 		})
+		// A Hyperdisk Balanced High Availability disk's restored IOPS
+		// and throughput follow Compute Engine's rules (#2424).
+		backupDRSrv.SetHyperdiskPerf(backupDRHyperdiskPerf{})
 		// AlloyDB clusters and Filestore instances (#1524), through
 		// their services in process.
 		useBackupDRWorkloads(backupDRSrv, alloyDBSvc, filestoreSvc)

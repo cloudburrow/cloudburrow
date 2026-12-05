@@ -11,6 +11,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore"
 )
 
@@ -215,4 +216,19 @@ func useBackupDRWorkloads(srv *backupdr.Server, adb *alloyDBService, fs *filesto
 			return nil
 		})
 	}
+}
+
+// backupDRHyperdiskPerf is Compute Engine's provisioned-performance rules
+// for Hyperdisk Balanced High Availability, which Backup and DR's disk
+// restores apply (#2424).
+type backupDRHyperdiskPerf struct{}
+
+func (backupDRHyperdiskPerf) HAType() string { return compute.HyperdiskBalancedHA }
+
+func (backupDRHyperdiskPerf) HAPerfDefaults(size int64) (iops, tput int64) {
+	return compute.HAPerfDefaults(size)
+}
+
+func (backupDRHyperdiskPerf) HAPerfRanges(size, iops int64) (iopsLo, iopsHi, tputLo, tputHi int64) {
+	return compute.HAPerfRanges(size, iops)
 }
