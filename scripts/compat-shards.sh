@@ -299,7 +299,8 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   FirewallPolicyRuleFieldsThroughTheGoClient2359 FirewallPolicyContextsTagsLogsAndLBOnVMs2359
   HAVPNCarriesVMTrafficThroughTheGoClient2383 ClassicVPNThroughTheGoClient2383
   NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400
-  NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425"
+  NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425
+  ServiceNetworkingProducerDNSZoneFromVM2502"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark

@@ -3076,3 +3076,6 @@ served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 # was the run's first test, paying the AlloyDB start); their rows stay:
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestGcloudBackupDR	60
+vpcvms	c	TestServiceNetworkingProducerDNSZoneFromVM2502	90
+sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	30
+run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	30

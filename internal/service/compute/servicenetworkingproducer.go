@@ -41,10 +41,10 @@ package compute
 // Each is kept with the consumer network, and goes with it. Errors'
 // wording is UNVERIFIED (re-read 2026-12-03: the reference quotes none).
 //
-// Not done here: the producer's private zones are not served by Cloud
-// DNS's resolver to the consumer network's VMs (its peering zone is a
-// record of this API, not a Cloud DNS managed zone of the consumer
-// project), and no producer workload runs in the subnets.
+// Cloud DNS answers the producer's private zones to the consumer network
+// through its peering zone (#2502, servicenetworkingdns.go and the dns
+// package's servicenetworking.go); neither zone is a managed zone of
+// Cloud DNS's API. No producer workload runs in the subnets.
 
 import (
 	"encoding/binary"

@@ -77,6 +77,9 @@ type cloudDNS struct {
 	// Apache Kafka's, #2358 round 5), read with Compute Engine's; nil is
 	// none.
 	extra atomic.Pointer[func() []dns.AutoRecord]
+	// producers are Service Networking's producer workloads' pods
+	// (clouddnsservicenetworking.go, #2487); nil before they are set.
+	producers atomic.Pointer[producerPods]
 }
 
 // startCloudDNS makes the API and starts the DNS server and the loop that
@@ -119,6 +122,9 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		ServiceDirectory: sdDirectory{s: sd},
 		// Cross-project binding's same organization (#2350, round 5).
 		Organization: org,
+		// Service Networking's peered DNS domains and producer DNS zones
+		// (#2487, #2502).
+		ServiceNetworking: func() []dns.ServiceNetworkingZone { return serviceNetworkingZones(api.ServiceNetworkingDNS()) },
 	})
 	if err != nil {
 		return nil, err
@@ -189,6 +195,11 @@ func (c *cloudDNS) pod(ip net.IP) (dns.PodInfo, bool) {
 		return dns.PodInfo{Network: v.Network, Instance: v.Name, Zone: v.Zone, Project: v.Project, ID: v.ID, IPv6Only: v.IPv6Only}, true
 	}
 	if n, ok := c.runPod(ip); ok {
+		return dns.PodInfo{Network: n}, true
+	}
+	// A Service Networking producer's pod asks from the producer network
+	// (#2487).
+	if n, ok := c.producers.Load().network(ip); ok {
 		return dns.PodInfo{Network: n}, true
 	}
 	// A pod not seen yet: a Cloud Run job's execution asks at once, before

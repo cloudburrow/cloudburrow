@@ -468,6 +468,14 @@ func (s *computeService) Start(ctx context.Context) error {
 		return s.kafkaRecords()
 	}
 	cd.extra.Store(&extra)
+	cd.producers.Store(&producerPods{sql: s.sql, producer: api.ServiceNetworkingProducerNetwork,
+		list: func(ctx context.Context) (string, error) {
+			vms := s.vms
+			if vms == nil || vms.installer == nil {
+				return "", errNoCluster
+			}
+			return vms.installer.Kubectl(ctx, "get", "pods", "-A", "-o", "json")
+		}})
 	cd.setRunRefresh(s.runRefresh)
 	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
 	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {
