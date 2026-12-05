@@ -53,7 +53,10 @@ func TestAlloyDBPoolMetricsThroughThePage2261(t *testing.T) {
 		}
 	}
 
-	p := open(t)
+	// The tab outlives the waits below (a create, a restart with the
+	// pooler, a sample a minute): three minutes ran out on a loaded runner
+	// (main CI 47412096122, sql 18/22, 184 s).
+	p := openWithin(t, 15*time.Minute)
 	p.navigate("/alloydb/clusters/create?project=" + project)
 	p.waitFor(`document.getElementById("f-clusterId") !== null`)
 	p.submitForm(map[string]string{"clusterId": "mcp-cl", "password": "burrow-pw", "version": "POSTGRES_16", "instanceId": "primary"}, "clusterId")
