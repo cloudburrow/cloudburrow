@@ -179,6 +179,51 @@ var Catalog = []Quota{
 		QuotaDisplayName: "Active VPC spokes per hub", MetricUnit: "1/{project}", Default: 250,
 		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
 	},
+	// The page's other quotas (#2425): subnet routes per route table and
+	// routing VPCs per hub enforced (limits.go); the rest listed only,
+	// since CloudBurrow does not propagate what they count.
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ROUTES-per-route-table",
+		Metric: "networkconnectivity.googleapis.com/routes_per_route_table", MetricDisplayName: "Subnet routes per hub route table",
+		QuotaDisplayName: "Subnet routes per hub route table", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ROUTING-VPCS-per-hub",
+		Metric: "networkconnectivity.googleapis.com/routing_vpcs_per_hub", MetricDisplayName: "Routing VPC networks per hub",
+		QuotaDisplayName: "Routing VPC networks per hub", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "DYNAMIC-ROUTE-PREFIXES-per-hub-route-table-per-route-region",
+		Metric: "networkconnectivity.googleapis.com/dynamic_route_prefixes_per_hub_route_table_per_route_region", MetricDisplayName: "Dynamic routes per hub",
+		QuotaDisplayName: "Dynamic routes per hub route table per route region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "STATIC-ROUTES-per-hub",
+		Metric: "networkconnectivity.googleapis.com/static_routes_per_hub", MetricDisplayName: "Static routes with an internal passthrough Network Load Balancer next hop per hub",
+		QuotaDisplayName: "Static routes with an internal passthrough Network Load Balancer next hop per hub", MetricUnit: "1/{project}", Default: -1,
+		Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "PSC-GLOBAL-GAPI-ROUTES-per-route-table",
+		Metric: "networkconnectivity.googleapis.com/psc_global_gapi_routes_per_route_table", MetricDisplayName: "Private Service Connect endpoints for global Google APIs per route table",
+		QuotaDisplayName: "Private Service Connect endpoints for global Google APIs per route table", MetricUnit: "1/{project}", Default: -1,
+		Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "PSC-ILB-CONSUMER-FORWARDING-RULES-per-hub",
+		Metric: "networkconnectivity.googleapis.com/psc_ilb_consumer_forwarding_rules_per_hub", MetricDisplayName: "Private Service Connect forwarding rules per hub",
+		QuotaDisplayName: "Private Service Connect forwarding rules per hub", MetricUnit: "1/{project}", Default: -1,
+		Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "GATEWAY-SPOKES-per-hub-per-region",
+		Metric: "networkconnectivity.googleapis.com/gateway_spokes_per_hub_per_region", MetricDisplayName: "Gateway spokes per hub per region",
+		QuotaDisplayName: "Gateway spokes per hub per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
 	// Organization-level quotas (#2102): IAM's quotas page lists these per
 	// organization, read 2026-11-21.
 	{

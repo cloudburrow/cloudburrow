@@ -159,3 +159,57 @@ func TestQuota413(t *testing.T) {
 		t.Fatalf("JSON quota refusal: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// TestRouteQuotas (#2425): subnet routes per hub route table, checked as
+// a VPC spoke turns ACTIVE, and routing VPC networks per hub, as a
+// hybrid spoke brings a new one; both the hub's project's quotas.
+func TestRouteQuotas(t *testing.T) {
+	ctx := context.Background()
+	quotalimit.Use(nil)
+	s, f := newHubTest(t)
+	const g = "projects/p/locations/global"
+	hub := g + "/hubs/h"
+	ok(s.CreateHub(ctx, &ncpb.CreateHubRequest{Parent: g, HubId: "h", Hub: &ncpb.Hub{}}))
+	quotalimit.Use(fakeQuotas{QuotaSubnetRoutes: 3, QuotaRoutingVPCs: 0})
+	t.Cleanup(func() { quotalimit.Use(nil) })
+	// a's primary and secondary ranges: 2 subnet routes; b's two subnets
+	// would make 4.
+	ok(s.CreateSpoke(ctx, &ncpb.CreateSpokeRequest{Parent: g, SpokeId: "sa", Spoke: vpcSpoke(hub, "projects/p/global/networks/a", "")}))
+	_, err := s.CreateSpoke(ctx, &ncpb.CreateSpokeRequest{Parent: g, SpokeId: "sb", Spoke: vpcSpoke(hub, "projects/p/global/networks/b", "")})
+	if status.Code(err) != codes.ResourceExhausted || !strings.Contains(err.Error(), "'Subnet routes per hub route table'") {
+		t.Fatalf("a fourth subnet route: %v", err)
+	}
+	// d's one subnet makes 3: within the quota.
+	ok(s.CreateSpoke(ctx, &ncpb.CreateSpokeRequest{Parent: g, SpokeId: "sd", Spoke: vpcSpoke(hub, "projects/p/global/networks/d", "")}))
+	// Another project's spoke waits for review; accepting it is refused.
+	ok(s.CreateSpoke(ctx, &ncpb.CreateSpokeRequest{Parent: "projects/q/locations/global", SpokeId: "sc", Spoke: vpcSpoke(hub, "projects/q/global/networks/c", "")}))
+	if _, err := s.AcceptHubSpoke(ctx, &ncpb.AcceptHubSpokeRequest{Name: hub, SpokeUri: "projects/q/locations/global/spokes/sc"}); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("accept past the subnet routes quota: %v", err)
+	}
+
+	// Routing VPCs: none allowed, then one; a second network's spoke is
+	// refused, the first network's second spoke is not.
+	tunnel := func(id, uri string) error {
+		_, err := s.CreateSpoke(ctx, &ncpb.CreateSpokeRequest{Parent: "projects/p/locations/us-central1", SpokeId: id, Spoke: &ncpb.Spoke{Hub: hub,
+			LinkedVpnTunnels: &ncpb.LinkedVpnTunnels{Uris: []string{uri}}}})
+		return err
+	}
+	if err := tunnel("t1", "projects/p/regions/us-central1/vpnTunnels/t1"); status.Code(err) != codes.ResourceExhausted ||
+		!strings.Contains(err.Error(), "'Routing VPC networks per hub'") {
+		t.Fatalf("a routing VPC past 0: %v", err)
+	}
+	quotalimit.Use(fakeQuotas{QuotaRoutingVPCs: 1})
+	if err := tunnel("t1", "projects/p/regions/us-central1/vpnTunnels/t1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []Link{{Rel: "projects/p/regions/us-central1/vpnTunnels/t2", Network: "projects/p/global/networks/routing", Region: "us-central1", HA: true},
+		{Rel: "projects/p/regions/us-central1/vpnTunnels/t3", Network: "projects/p/global/networks/a", Region: "us-central1", HA: true}} {
+		f.links[l.Rel] = l
+	}
+	if err := tunnel("t2", "projects/p/regions/us-central1/vpnTunnels/t2"); err != nil {
+		t.Fatalf("the same routing VPC's second spoke: %v", err)
+	}
+	if err := tunnel("t3", "projects/p/regions/us-central1/vpnTunnels/t3"); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("a second routing VPC past 1: %v", err)
+	}
+}

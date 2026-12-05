@@ -296,7 +296,8 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350
   FirewallPolicyRuleFieldsThroughTheGoClient2359 FirewallPolicyContextsTagsLogsAndLBOnVMs2359
   HAVPNCarriesVMTrafficThroughTheGoClient2383 ClassicVPNThroughTheGoClient2383
-  NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400"
+  NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400
+  NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -686,7 +687,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2412 and #2423 (Landing 182, 2026-12-03), by compat_part_items over
 # compat-durations.tsv: their three tests (320 s) take vpcvms from 13
 # parts to 14 (503 s at 13, 468 at 14).
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:14 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# vpcvms from 14 parts to 15 (2026-12-03, #2425): the VLAN attachment
+# and per-route hash policy-based route VM tests (340 s and 140 s) take
+# its parts to 501 s at 14; at 15 none plans over 467 s. served keeps 24
+# (478 s; the route quota and internal range tests are 5 s each).
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

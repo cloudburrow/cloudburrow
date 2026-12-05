@@ -614,6 +614,9 @@ func (s *Server) AcceptHubSpoke(_ context.Context, req *ncpb.AcceptHubSpokeReque
 		if err := s.checkActiveVPCSpokesLocked(sp.GetHub()); err != nil {
 			return nil, err
 		}
+		if err := s.checkSubnetRoutesLocked(sp); err != nil {
+			return nil, err
+		}
 	}
 	sp.State = ncpb.State_ACTIVE
 	sp.Reasons = dropReason(sp.Reasons, ncpb.Spoke_StateReason_PENDING_REVIEW, ncpb.Spoke_StateReason_REJECTED)

@@ -12,7 +12,7 @@
 #     appliance per prefix Cloud Router learned over BGP (routevia),
 #     including a Network Connectivity Center hub's (#2400), and a routing
 #     rule per policy-based route (pbr), to its load balancer's backends
-#     by a multipath route's hash;
+#     by a hash of each route's own fields (#2425);
 #   - IPv6 (dual-stack interfaces, #2140): the instance's IPv6 address on
 #     vpc0, an on-link route per dual-stack /64 of the network and a
 #     permanent neighbour and forwarding entry per peer's IPv6 address, so
@@ -123,52 +123,99 @@ apply() {
   while read -r cidr hop; do
     ip route replace "$cidr" via "$hop" dev vpc0 onlink src "$addr"
   done < "$RUN/routesvia"
-  # Policy-based routes (#2400, compute/ncc.go): PREF PROTO SRC DST HOPS
-  # IIF, each a routing rule at preference PREF (of traffic arriving on
-  # IIF, or any) to a table of its own holding a default route through
-  # HOPS on the segment, a multipath route when the load balancer has
-  # several backends, whose hash takes the fields pbrhash names (its
-  # session affinity's); or to the main table for "default"
-  # (DEFAULT_ROUTING); pbrkeep ranges (the cluster's, the metadata
-  # server's) and the pinned underlay addresses stay on main, ahead of
-  # them. Every rule of 19000-29999 is replaced each time.
+  # Policy-based routes (#2400, #2425, compute/ncc.go): PREF PROTO SRC
+  # DST HOPS IIF HASH, each a routing rule at preference PREF (of traffic
+  # arriving on IIF, or any) to a table of its own holding a default
+  # route through its one hop on the segment, a blackhole when the load
+  # balancer drops, or to the main table for "default"
+  # (DEFAULT_ROUTING). A route through several backends hashes each
+  # connection on its own load balancer's fields (HASH, its session
+  # affinity's: src_ip 0x1, dst_ip 0x2, ip_proto 0x4, src_port 0x10,
+  # dst_port 0x20): the cloudburrow-pbr table marks a matching packet
+  # with jhash of them, the first matching route's only, and the route
+  # has one rule per backend, by that mark, to a table through it.
+  # pbrkeep ranges (the cluster's, the metadata server's) and the pinned
+  # underlay addresses stay on main, ahead of them. Every rule of
+  # 19000-29999 is replaced each time.
   ip rule show | sed -n 's/^\(19[0-9][0-9][0-9]\|2[0-9][0-9][0-9][0-9]\):.*/\1/p' | sort -u | while read -r pref; do
     while ip rule del pref "$pref" 2>/dev/null; do :; done
   done
   sed -n 's/^pbr //p' "$RUN/conf" > "$RUN/pbr"
+  { echo "table ip cloudburrow-pbr"; echo "delete table ip cloudburrow-pbr"; } > "$RUN/pbr.nft"
   if [ -s "$RUN/pbr" ]; then
-    hf=$(val pbrhash)
-    if [ -n "$hf" ]; then
-      if echo "$hf" > /proc/sys/net/ipv4/fib_multipath_hash_fields 2>/dev/null; then
-        echo 3 > /proc/sys/net/ipv4/fib_multipath_hash_policy
-      else
-        echo 1 > /proc/sys/net/ipv4/fib_multipath_hash_policy 2>/dev/null
-      fi
-    fi
     k=19000
     { sed -n 's/^pbrkeep //p' "$RUN/conf"; sed 's/$/\/32/' "$RUN/pins" 2>/dev/null; } | while read -r cidr; do
       ip rule add pref "$k" to "$cidr" lookup main
       k=$((k + 1))
     done
-    while read -r pref proto src dst hop iif; do
+    : > "$RUN/pbr.pre"
+    : > "$RUN/pbr.out"
+    while read -r pref proto src dst hop iif hash; do
       sel=""
-      [ "$src" = all ] || sel="$sel from $src"
-      [ "$dst" = all ] || sel="$sel to $dst"
-      [ "$proto" = all ] || sel="$sel ipproto $proto"
-      [ -z "$iif" ] || [ "$iif" = any ] || sel="$sel iif $iif"
+      nsel=""
+      [ "$src" = all ] || { sel="$sel from $src"; nsel="$nsel ip saddr $src"; }
+      [ "$dst" = all ] || { sel="$sel to $dst"; nsel="$nsel ip daddr $dst"; }
+      [ "$proto" = all ] || { sel="$sel ipproto $proto"; nsel="$nsel meta l4proto $proto"; }
+      if [ -n "$iif" ] && [ "$iif" != any ]; then
+        sel="$sel iif $iif"
+        nsel="$nsel iifname \"$iif\""
+      fi
+      so=""
+      [ -n "$addr" ] && so="src $addr"
+      hops=$(echo "$hop" | tr ',' ' ')
+      nh=$(echo $hops | wc -w)
+      mark=""
       if [ "$hop" = default ]; then
         ip rule add pref "$pref" $sel lookup main
-      else
-        nh=""
-        for h in $(echo "$hop" | tr ',' ' '); do
-          nh="$nh nexthop via $h dev vpc0 onlink"
-        done
-        so=""
-        [ -n "$addr" ] && so="src $addr"
-        ip route replace default table "$pref" $so $nh
+      elif [ "$hop" = blackhole ]; then
+        ip route replace blackhole default table "$pref"
         ip rule add pref "$pref" $sel lookup "$pref"
+      elif [ "$nh" -eq 1 ]; then
+        ip route replace default table "$pref" $so via "$hop" dev vpc0 onlink
+        ip rule add pref "$pref" $sel lookup "$pref"
+      else
+        case "${hash:-0x37}" in
+          0x1) fields="ip saddr" ;;
+          0x3) fields="ip saddr . ip daddr" ;;
+          0x7) fields="ip saddr . ip daddr . meta l4proto" ;;
+          *) fields="ip saddr . ip daddr . meta l4proto . th sport . th dport" ;;
+        esac
+        base=$((pref * 1000 + 1))
+        mark="meta mark set jhash $fields mod $nh offset $base"
+        i=0
+        for h in $hops; do
+          t=$((base + i))
+          ip route replace default table "$t" $so via "$h" dev vpc0 onlink
+          ip rule add pref "$pref" $sel fwmark "$t" lookup "$t"
+          i=$((i + 1))
+        done
+        # The guest's own traffic is routed once before it is marked: this
+        # unmarked rule, after the marked ones, gives that first lookup
+        # vpc0 and its source address; the mark then reroutes it.
+        ip rule add pref "$pref" $sel lookup "$base"
+      fi
+      # The first matching route alone marks: a matching packet is
+      # accepted out of the chain.
+      echo "    $nsel $mark accept" >> "$RUN/pbr.pre"
+      if [ -z "$iif" ] || [ "$iif" = any ]; then
+        echo "    $nsel $mark accept" >> "$RUN/pbr.out"
       fi
     done < "$RUN/pbr"
+    {
+      echo "table ip cloudburrow-pbr {"
+      echo "  chain pre {"
+      echo "    type filter hook prerouting priority mangle; policy accept;"
+      cat "$RUN/pbr.pre"
+      echo "  }"
+      echo "  chain out {"
+      echo "    type route hook output priority mangle; policy accept;"
+      cat "$RUN/pbr.out"
+      echo "  }"
+      echo "}"
+    } >> "$RUN/pbr.nft"
+  fi
+  if ! nft -f "$RUN/pbr.nft"; then
+    log "cannot apply the policy-based routes' marks"
   fi
   # Cloud NAT (natgateways.go): the internet through the NAT gateway's
   # pod at the subnet's gateway address; private ranges, the cluster's and
