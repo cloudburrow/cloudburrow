@@ -19,6 +19,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // The tunnel to a pod, in process (#2521).
@@ -105,7 +106,7 @@ func startDirect(cfg *rest.Config, namespace, pod, listenAddr string, local, rem
 		header.Set("Authorization", r.Header.Get("Authorization"))
 	}
 	addr := net.JoinHostPort(listenAddr, strconv.Itoa(local))
-	ln, err := net.Listen("tcp", addr)
+	ln, err := portrange.Listen("tcp", addr) // a port chosen from the range (freePort)
 	if err != nil {
 		writeLine(stderr, "Unable to listen on port %d: unable to listen on %s: %v", local, addr, err)
 		p := &directProcess{done: make(chan struct{}), err: err}
