@@ -162,14 +162,10 @@ func TestCloudSQLDatabaseVersions(t *testing.T) {
 				t.Errorf("instance: version %s installed %s state %s upgradable %d", in.DatabaseVersion,
 					in.DatabaseInstalledVersion, in.State, len(in.UpgradableDatabaseVersions))
 			}
-			old := map[string]bool{"POSTGRES_9_6": true, "POSTGRES_10": true, "POSTGRES_11": true, "POSTGRES_12": true}[v.name]
+			// PostgreSQL 9.6 to 12 list their flags too since #1524 round 5.
 			flags, err := svc.Flags.List().DatabaseVersion(v.name).Do()
-			if old {
-				// The flag table here is Cloud SQL's for PostgreSQL 13 and later.
-				wantHTTP(t, "flags.list "+v.name, err, 501)
-				flags = &sqladmin.FlagsListResponse{}
-			} else if err != nil || len(flags.Items) < 100 {
-				t.Errorf("flags.list %s: %v", v.name, err)
+			if err != nil || len(flags.Items) < 100 {
+				t.Fatalf("flags.list %s: %v", v.name, err)
 			}
 			for _, f := range flags.Items {
 				if len(f.AppliesTo) != 1 || f.AppliesTo[0] != v.name {
