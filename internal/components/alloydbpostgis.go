@@ -93,7 +93,7 @@ ARG PGROUTING_URL
 ARG PGROUTING_SHA256
 RUN set -eux; \
     apk add --no-cache --virtual .alloydb-postgis-build build-base perl file pcre2-dev geos-dev proj-dev gdal-dev sfcgal-dev json-c-dev protobuf-c-dev libxml2-dev boost-dev cmake linux-headers; \
-    fetch() { wget -q -O "/tmp/$1.tar.gz" "$2"; echo "$3  /tmp/$1.tar.gz" | sha256sum -c -; mkdir "/tmp/$1"; tar -xzf "/tmp/$1.tar.gz" -C "/tmp/$1" --strip-components=1; rm "/tmp/$1.tar.gz"; }; \
+    fetch() { for i in 1 2 3; do wget -q -T 60 -O "/tmp/$1.tar.gz" "$2" && break; rm -f "/tmp/$1.tar.gz"; sleep $((i * 10)); done; echo "$3  /tmp/$1.tar.gz" | sha256sum -c -; mkdir "/tmp/$1"; tar -xzf "/tmp/$1.tar.gz" -C "/tmp/$1" --strip-components=1; rm "/tmp/$1.tar.gz"; }; \
     fetch postgis "$POSTGIS_URL" "$POSTGIS_SHA256"; \
     cd /tmp/postgis; \
     ./configure --with-pgconfig="$(command -v pg_config)" --with-sfcgal --with-raster --with-topology --with-address-standardizer --with-protobuf --without-interrupt-tests; \

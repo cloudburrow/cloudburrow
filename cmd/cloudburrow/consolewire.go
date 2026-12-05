@@ -29,6 +29,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
@@ -209,6 +210,15 @@ func buildConsole(d consoleDeps) *console.Server {
 	return srv
 }
 
+// computeAPIIf is Compute Engine's API when served is true and it runs,
+// else nil (#2461).
+func computeAPIIf(served bool, c *computeService) func() *compute.Server {
+	if !served || c == nil {
+		return nil
+	}
+	return c.API
+}
+
 // consoleProviders is the console's registry: every screen this instance
 // serves, in navigation order.
 //
@@ -324,6 +334,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			datasetsProvider{api: api},
 			// Agent Platform Vector Search (consolevectorsearch.go, #2360).
 			vectorIndexesProvider{api: api}, vectorEndpointsProvider{api: api},
+			// TensorBoard, Feature Store and RAG Engine (consoleagentplatform.go, #2402).
+			tensorboardsProvider{api: api}, featureGroupsProvider{api: api}, featureOnlineStoresProvider{api: api}, ragCorporaProvider{api: api},
 			// Agent Platform's Monitoring page (consolemodelmonitoring.go, #2214).
 			modelMonitorsProvider{api: api}, monitoringSchedulesProvider{colabSchedulesProvider{api: api}}, mdmJobsProvider{api: api})
 		// Vertex AI Workbench's Instances (consoleworkbench.go, #2173).
@@ -458,14 +470,16 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			iamPrincipal: metadata.ServiceAccountEmail(d.cfg.DefaultProject()),
 			metrics:      monitoringAdmin{api: monitoringServerOf(d.monitoring)},
 			logs:         d.logging,
-			migrate:      enabled[config.ServiceDataMigration] && d.dataMigration != nil}, alloyDBBackupsProvider{svc: d.alloyDB})
+			migrate:      enabled[config.ServiceDataMigration] && d.dataMigration != nil,
+			compute:      computeAPIIf(enabled[config.ServiceCompute], d.compute)}, alloyDBBackupsProvider{svc: d.alloyDB})
 	}
 	// Database Migration Service (#2252), in process: Migration jobs,
 	// Conversion workspaces, Connection profiles and Private connectivity
 	// configurations.
 	if enabled[config.ServiceDataMigration] && d.dataMigration != nil {
 		providers = append(providers, dmsJobsProvider{svc: d.dataMigration}, dmsConversionProvider{svc: d.dataMigration},
-			dmsProfilesProvider{svc: d.dataMigration}, dmsPrivateProvider{svc: d.dataMigration})
+			dmsProfilesProvider{svc: d.dataMigration, compute: computeAPIIf(enabled[config.ServiceCompute] && enabled[config.ServiceAlloyDB], d.compute)},
+			dmsPrivateProvider{svc: d.dataMigration})
 	}
 	if enabled[config.ServiceAppHub] && d.appHub != nil {
 		providers = append(providers, appHubProvider{svc: d.appHub}, appHubDiscoveredProvider{svc: d.appHub}, appHubSettingsProvider{svc: d.appHub})
@@ -522,6 +536,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			computeSubnetsProvider{screen}, computePeeringProvider{screen},
 			// Cloud Router and Cloud NAT (#2140).
 			computeRoutersProvider{screen}, computeNATProvider{screen}, computeSharedVPCProvider{screen},
+			// A Cloud Router's BGP sessions tab (#2412).
+			computeBGPSessionsProvider{screen},
 			// Cloud VPN and Cloud Interconnect (#2383, consolevpn2383.go).
 			computeVPNTunnelsProvider{screen}, computeVPNGatewaysProvider{screen}, computePeerVPNGatewaysProvider{screen},
 			// On-premises sites (#2383 round 2, consoleonprem2383.go).

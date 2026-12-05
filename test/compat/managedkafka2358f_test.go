@@ -22,6 +22,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	mkrest "google.golang.org/api/managedkafka/v1"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
@@ -53,6 +54,11 @@ func mkBrokerDeployment(cluster string, n int) string {
 // 200 GiB through the JSON API (gcloud's --broker-disk), the brokers serve
 // again and the producer's record is taken.
 //
+// The test keeps to a budget (#2497): every wait is bounded by one
+// deadline, a produce that does not return is given up at its own, and a
+// failure names the brokers' pods (a broker whose disk stays full
+// restarts again and again, CrashLoopBackOff), never hanging.
+//
 // covers: google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster
 func TestManagedKafkaFullDisk(t *testing.T) {
 	h := New(t)
@@ -63,28 +69,92 @@ func TestManagedKafkaFullDisk(t *testing.T) {
 	}
 	project := h.Project()
 	svc := mkDiscovery(t, h)
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	id := fmt.Sprintf("full-%d", time.Now().UnixNano()%1e6)
 	cl := mkCreateWith(t, h, project, id, func(*mkpb.Cluster) {})
+	// The brokers' pods, named when the test fails (before the cluster's
+	// deletion, which t.Cleanup runs after this).
+	pods := func() string {
+		out, _ := kubectlRun(kc, "", 30*time.Second, "-n", "cloudburrow", "get", "pods", "-o", "wide", "--no-headers")
+		var lines []string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, strings.TrimSuffix(mkBrokerDeployment(cl.GetName(), 0), "-0")) {
+				lines = append(lines, l)
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("the brokers' pods:\n%s", pods())
+		}
+	})
 	full, err := svc.Projects.Locations.Clusters.Get(cl.GetName()).View("CLUSTER_VIEW_FULL").Context(ctx).Do()
 	if err != nil || full.EffectiveCapacityConfig == nil || full.EffectiveCapacityConfig.BrokerDiskSizeGib != 100 {
 		t.Fatalf("the cluster's effective disk = %+v, %v; want Google's default of 100 GiB", full, err)
 	}
 	mech, _, _ := mkOAuth(t)
+	// A record's delivery is bounded, as the Java producer's
+	// delivery.timeout.ms bounds it. franz-go's idempotent producer
+	// otherwise never fails a batch the leader answered REQUEST_TIMED_OUT
+	// (acks=all, the followers just stopped and still in the ISR): it
+	// retries it for ever, past its context, and every later record of
+	// the partition waits behind it, so NOT_ENOUGH_REPLICAS never reaches
+	// the producer. That was #2497's CI failure: each produce while the
+	// disks were full ran out its 75 s.
 	client := mkKafka(t, h, cl, mech, kgo.RecordRetries(4), kgo.RecordDeliveryTimeout(45*time.Second),
-		kgo.ProducerBatchMaxBytes(1<<16), kgo.RequiredAcks(kgo.AllISRAcks()))
+		kgo.ProducerBatchMaxBytes(1<<16), kgo.RequiredAcks(kgo.AllISRAcks()), kgo.AllowIdempotentProduceCancellation())
 	adm := kadm.NewClient(client)
 	const topic = "orders"
-	if r, err := adm.CreateTopic(ctx, 1, 3, nil, topic); err != nil || r.Err != nil {
-		t.Fatalf("CreateTopic: %v, %v", err, r.Err)
+	// The partition's replicas in the order 0, 1, 2: broker 0, whose disk
+	// stays free, is its preferred leader, so the leader takes the
+	// producer's records and refuses them NOT_ENOUGH_REPLICAS once its
+	// followers stop. Left to chance, the leader was a full broker in
+	// some runs and the free one in others (#2497's CI failure).
+	create := kmsg.NewPtrCreateTopicsRequest()
+	ct := kmsg.NewCreateTopicsRequestTopic()
+	ct.Topic, ct.NumPartitions, ct.ReplicationFactor = topic, -1, -1
+	ra := kmsg.NewCreateTopicsRequestTopicReplicaAssignment()
+	ra.Partition, ra.Replicas = 0, []int32{0, 1, 2}
+	ct.ReplicaAssignment = append(ct.ReplicaAssignment, ra)
+	create.Topics = append(create.Topics, ct)
+	cresp, err := create.RequestWith(ctx, client)
+	if err == nil && len(cresp.Topics) != 1 {
+		err = fmt.Errorf("%d topics in the response", len(cresp.Topics))
 	}
+	if err == nil {
+		err = kerr.ErrorForCode(cresp.Topics[0].ErrorCode)
+	}
+	if err != nil {
+		t.Fatalf("CreateTopics %s, replicas 0, 1, 2: %v", topic, err)
+	}
+	// A produce is given up a little after its minute: a request in
+	// flight to a broker that stopped is not bounded by its context.
 	produce := func(v string) error {
 		pctx, pcancel := context.WithTimeout(ctx, time.Minute)
 		defer pcancel()
-		return client.ProduceSync(pctx, &kgo.Record{Topic: topic, Value: []byte(v)}).FirstErr()
+		done := make(chan error, 1)
+		go func() { done <- client.ProduceSync(pctx, &kgo.Record{Topic: topic, Value: []byte(v)}).FirstErr() }()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(time.Minute + 15*time.Second):
+			return fmt.Errorf("the produce did not return in %v", time.Minute+15*time.Second)
+		}
 	}
 	eventually(t, "the first record", func() error { return produce("before") })
+	eventually(t, "broker 0 leads the partition", func() error {
+		td, err := adm.ListTopics(ctx, topic)
+		if err != nil {
+			return err
+		}
+		p, ok := td[topic].Partitions[0]
+		if !ok || p.Leader != 0 {
+			return fmt.Errorf("partition 0: %+v", p)
+		}
+		return nil
+	})
 
 	// Brokers 1 and 2's disks filled, leaving 64 KiB.
 	fill := `set -e
@@ -103,7 +173,7 @@ df -k "$d" | awk 'NR==2 {print "free KiB:", $4}'`
 		return errors.Is(err, kerr.NotEnoughReplicas) || errors.Is(err, kerr.NotEnoughReplicasAfterAppend)
 	}
 	var last error
-	for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline) && ctx.Err() == nil; {
 		last = produce("while-full")
 		if refused(last) {
 			break
@@ -122,7 +192,7 @@ df -k "$d" | awk 'NR==2 {print "free KiB:", $4}'`
 	}
 	mkWaitOp(t, ctx, svc, op)
 	var ok error
-	for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline) && ctx.Err() == nil; {
 		if ok = produce("after-grow"); ok == nil {
 			break
 		}
@@ -186,6 +256,7 @@ func TestManagedKafkaDebeziumPrivateIP(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: project, Address: rng})
 	})
+	psaConnect(t, computeAddr, project, "default", rng)
 	other := fmt.Sprintf("dbzp-net-%d", sfx)
 	computeNetwork(t, computeAddr, project, other, "10.152.0.0/22", "")
 	otherSubnet := "projects/" + project + "/regions/us-central1/subnetworks/" + other + "-s"

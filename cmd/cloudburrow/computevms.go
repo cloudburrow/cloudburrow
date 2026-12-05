@@ -181,16 +181,84 @@ func (b *computeVMs) copyPVCCmd(ctx context.Context, src, dst, script string) er
 				map[string]any{"name": "dst", "persistentVolumeClaim": map[string]any{"claimName": dst}}}}}
 	m, _ := json.Marshal(pod)
 	_, _ = b.kubectl(ctx, "delete", "pod", name, "--ignore-not-found", "--wait=true")
+	// A source already gone (a snapshot deleted with its vault) fails the
+	// copy now, not after the pod's 10 minutes of failed mounts (#2491).
+	if _, err := b.kubectl(ctx, "get", "pvc", src, "-o", "name"); err != nil {
+		return fmt.Errorf("copy %s to %s: %w: %v", src, dst, errCopySourceGone, err)
+	}
 	if err := b.installer.Apply(ctx, string(m)); err != nil {
 		return err
 	}
 	defer func() {
 		_, _ = b.kubectl(context.Background(), "delete", "pod", name, "--ignore-not-found", "--wait=false")
 	}()
-	if _, err := b.kubectl(ctx, "wait", "--for=jsonpath={.status.phase}=Succeeded", "pod/"+name, "--timeout=10m"); err != nil {
-		return fmt.Errorf("copy %s to %s: %w", src, dst, err)
+	// The copy is watched rather than waited on in one call: a pod that
+	// fails, or a source deleted before the pod could mount it (a vault
+	// force-deleted during a restore, #2494), ends the copy at once, not
+	// after 10 minutes of failed mounts. A source deleted once the pod is
+	// Running stays until the copy ends (the claim's protection
+	// finalizer), so that copy finishes.
+	deadline := time.Now().Add(copyPVCTimeout)
+	for {
+		out, err := b.kubectl(ctx, "get", "pod/"+name, "pvc/"+src, "--ignore-not-found", "-o",
+			`jsonpath={range .items[*]}{.kind}|{.status.phase}|{.metadata.deletionTimestamp}{"\n"}{end}`)
+		if err == nil {
+			done, verr := copyVerdict(out)
+			if verr != nil {
+				return fmt.Errorf("copy %s to %s: %w", src, dst, verr)
+			}
+			if done {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("copy %s to %s: not done after %s", src, dst, copyPVCTimeout)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("copy %s to %s: %w", src, dst, ctx.Err())
+		case <-time.After(copyPVCPoll):
+		}
 	}
-	return nil
+}
+
+// copyPVCTimeout bounds a copy; copyPVCPoll is how often it is checked.
+var copyPVCTimeout, copyPVCPoll = 10 * time.Minute, 2 * time.Second
+
+// errCopySourceGone is a copy whose source claim was deleted before its
+// pod could mount it.
+var errCopySourceGone = compute.ErrSourceGone
+
+// copyVerdict reads `kubectl get pod/<copy> pvc/<src>` lines of
+// kind|phase|deletionTimestamp: done when the pod Succeeded; an error when
+// it Failed or is gone, or when the source claim is gone or being deleted
+// while the pod is not yet Running.
+func copyVerdict(out string) (bool, error) {
+	var podPhase string
+	pod, srcLive := false, false
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.Split(strings.TrimSpace(l), "|")
+		if len(f) != 3 {
+			continue
+		}
+		switch f[0] {
+		case "Pod":
+			pod, podPhase = true, f[1]
+		case "PersistentVolumeClaim":
+			srcLive = f[2] == ""
+		}
+	}
+	switch {
+	case !pod:
+		return false, errors.New("the copy pod is gone")
+	case podPhase == "Succeeded":
+		return true, nil
+	case podPhase == "Failed":
+		return false, errors.New("the copy failed")
+	case podPhase != "Running" && !srcLive:
+		return false, errCopySourceGone
+	}
+	return false, nil
 }
 
 func (b *computeVMs) CreateDisk(ctx context.Context, d compute.DiskSpec) error {
@@ -199,6 +267,8 @@ func (b *computeVMs) CreateDisk(ctx context.Context, d compute.DiskSpec) error {
 	}
 	if d.SourceSnapshot != "" {
 		if err := b.copyPVC(ctx, d.SourceSnapshot, d.Key); err != nil {
+			// The disk is not made: its claim goes too.
+			_, _ = b.kubectl(context.Background(), "delete", "pvc", d.Key, "--ignore-not-found", "--wait=false")
 			return err
 		}
 		return b.rekey(ctx, d.Key, d.SizeGb, d.SourceDataKey, d.DataKey)

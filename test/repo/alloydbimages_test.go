@@ -91,7 +91,7 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 			t.Errorf(".github/actions/alloydb-images does not contain %q", want)
 		}
 	}
-	if !regexp.MustCompile(`(?s)download-artifact@[^\n]*\n\s+with:\n\s+pattern: alloydb-images-\*\n`).MatchString(load) {
+	if !strings.Contains(load, `run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" 'alloydb-images-*'`) {
 		t.Error(".github/actions/load-alloydb-images does not download every alloydb-images-* artifact")
 	}
 	lm := regexp.MustCompile(`for major in ([0-9 ]+); do`).FindStringSubmatch(load)
@@ -237,7 +237,13 @@ func checkAlloyDBImagesWorkflow(t *testing.T, file, consumer string, loadMajors 
 		}
 		return false
 	}
-	for _, shard := range consumerShards(t, file, jobs, consumer) {
+	shards := consumerShards(t, file, jobs, consumer)
+	// ci.yml's compat parts are two jobs, compat and compat-b, the second
+	// the first by alias with a matrix of its own (GitHub's 256-job cap).
+	if _, ok := jobs[consumer+"-b"]; ok {
+		shards = append(shards, consumerShards(t, file, jobs, consumer+"-b")...)
+	}
+	for _, shard := range shards {
 		if got, serves := requires(shard), servesAlloyDB(t, shard); got != serves {
 			t.Errorf("%s: shard %s: its instance serves AlloyDB: %v; Require AlloyDB's server images covers it: %v", file, shard, serves, got)
 		}

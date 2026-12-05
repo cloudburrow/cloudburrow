@@ -23,6 +23,9 @@ type Networks interface {
 	// AllocatedRange is the range of a VPC_PEERING global address name
 	// allocated on network.
 	AllocatedRange(network, name string) (*net.IPNet, bool)
+	// AllocatedRanges are every such range on network, by name: those of
+	// its Service Networking connection (#2482).
+	AllocatedRanges(network string) map[string]*net.IPNet
 }
 
 // SetNetworks makes the API check networks against nets(), read at each
@@ -51,6 +54,19 @@ func (s *Server) checkInstanceVPC(in *redispb.Instance, r *record) error {
 	}
 	if !nets.HasNetwork(r.AuthorizedNetwork, "") {
 		return apierror.InvalidArgument("authorized_network %q does not exist: create the network first (Compute Engine networks.insert)", r.AuthorizedNetwork)
+	}
+	// PRIVATE_SERVICE_ACCESS needs the network's private services access
+	// connection (#2482): "Before you can create a Memorystore for Redis
+	// instance that uses private services access, you must establish a
+	// private services access connection"
+	// (https://docs.cloud.google.com/memorystore/docs/redis/networking,
+	// read 2026-12-03). The error text is UNVERIFIED (re-read 2026-12-03).
+	if r.ConnectMode == redispb.Instance_PRIVATE_SERVICE_ACCESS.String() {
+		if len(nets.AllocatedRanges(r.AuthorizedNetwork)) == 0 {
+			return apierror.FailedPrecondition("network %s has no private services access connection: allocate an IP range on it (a global address "+
+				"with purpose VPC_PEERING) and connect it to servicenetworking.googleapis.com before creating an instance with connect mode "+
+				"PRIVATE_SERVICE_ACCESS", r.AuthorizedNetwork)
+		}
 	}
 	if r.ConnectMode == redispb.Instance_PRIVATE_SERVICE_ACCESS.String() && rangeNameRE.MatchString(r.ReservedIPRange) {
 		if _, ok := nets.AllocatedRange(r.AuthorizedNetwork, r.ReservedIPRange); !ok {

@@ -535,6 +535,10 @@ func (s *Server) dataSourceJSON(d *dataSource) map[string]any {
 		"totalStoredBytes":      strconv.FormatInt(s.storedBytes(d.Name+"/"), 10),
 		"backupConfigInfo":      cfg,
 		"dataSourceGcpResource": gcp}
+	if d.Upserted && d.Association == "" {
+		// An upserted data source names no resource (#2413).
+		delete(out, "dataSourceGcpResource")
+	}
 	if len(d.Labels) > 0 {
 		out["labels"] = d.Labels
 	}
@@ -836,6 +840,7 @@ func (s *Server) backup(assocName, ruleID string, onDemand bool, retentionDays i
 	s.mu.Lock()
 	job := s.startJobLocked(BackupRestoreJobsLog, d.Project, locationOfName(d.Name), jobPayload)
 	s.st.Backups[b.Name] = b
+	s.lienForLocked(b.Name)
 	if ruleID != "" {
 		a.LastBackup[ruleID] = lastBackup{State: "PENDING", Time: a.LastBackup[ruleID].Time}
 	}

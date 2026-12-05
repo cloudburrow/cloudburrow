@@ -42,6 +42,11 @@ type Scope struct {
 	// "custom:START/END" (RFC 3339, UTC), which Selected then holds, as
 	// AlloyDB's advanced query insights' Custom range (#2353).
 	Custom bool `json:"custom,omitempty"`
+	// Input, on a detail section's picker (Section.Pickers), draws a box
+	// of that HTML input type instead of a list, its value Selected: a
+	// Spanner insights dashboard's custom time range has From and To
+	// datetime-local boxes (#2388 round 3).
+	Input string `json:"input,omitempty"`
 }
 
 // ScopeOption is one choice in a Scope.

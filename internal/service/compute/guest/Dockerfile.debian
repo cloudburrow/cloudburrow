@@ -27,6 +27,22 @@
 # archive.ubuntu.com). Ubuntu reads only the suites and components the
 # image installs from.
 #
+# The snapshot is the first choice, but a dead or slow snapshot service
+# does not stop the build. Beside the snapshot's sources this step writes
+# the live archive's (/etc/apt/cloudburrow-live.sources: deb.debian.org
+# and its debian-security; archive.ubuntu.com, ports.ubuntu.com for other
+# architectures), with the same Signed-By keyring and Valid-Until checked
+# as usual. apt-install gives apt-get update and the packages' download
+# (a package the live archive has superseded comes from the snapshot)
+# 120 s in all across the build's steps; when they have not finished in
+# that time it prints "apt-install: FALLBACK to the live archive" with
+# the reason and moves the live sources into place for the rest of the
+# build, which then installs the live archive's current
+# versions rather than APT_SNAPSHOT's. In main run 47311541923
+# (2026-12-04) snapshot.ubuntu.com took 6 to 15 s a file, often 503, and
+# an attempt had fetched only noble's InRelease after 272 s. A build that
+# did not fall back removes the live sources in its last step.
+#
 # Downloads are retried, apt's and curl's (every error, not only transient
 # ones), and a stalled fetch times out rather than hang the build;
 # apt-install runs apt-get update again while an index failed. apt's lists
@@ -64,7 +80,15 @@ RUN . /etc/os-release \
         'Types: deb' 'URIs: mirror+file:/etc/apt/cloudburrow-debian-security.mirrors' \
         "Suites: ${VERSION_CODENAME}-security" 'Components: main' \
         'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
-        > /etc/apt/sources.list.d/debian.sources ;; \
+        > /etc/apt/sources.list.d/debian.sources \
+        && printf '%s\n' \
+        'Types: deb' 'URIs: http://deb.debian.org/debian' \
+        "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates" 'Components: main' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' '' \
+        'Types: deb' 'URIs: http://deb.debian.org/debian-security' \
+        "Suites: ${VERSION_CODENAME}-security" 'Components: main' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+        > /etc/apt/cloudburrow-live.sources ;; \
       ubuntu) case "$(dpkg --print-architecture)" in \
           amd64|i386) live=http://archive.ubuntu.com/ubuntu ;; \
           *) live=http://ports.ubuntu.com/ubuntu-ports ;; \
@@ -75,7 +99,13 @@ RUN . /etc/os-release \
         "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-security" \
         'Components: main universe' \
         'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' 'Check-Valid-Until: no' \
-        > /etc/apt/sources.list.d/ubuntu.sources ;; \
+        > /etc/apt/sources.list.d/ubuntu.sources \
+        && printf '%s\n' \
+        'Types: deb' "URIs: $live" \
+        "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-security" \
+        'Components: main universe' \
+        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
+        > /etc/apt/cloudburrow-live.sources ;; \
       *) echo "no archive snapshot for $ID" >&2; exit 1 ;; \
     esac \
  && rm -f /etc/apt/sources.list
@@ -120,6 +150,7 @@ RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/l
  && groupadd -r cloudburrow-guestagent
 COPY root/ /
 RUN chmod 0755 /usr/lib/cloudburrow/* \
+ && rm -f /etc/apt/cloudburrow-live.sources /etc/apt/cloudburrow-snapshot-budget \
  && systemctl mask systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-control.socket getty.target console-getty.service systemd-logind.service \
  && systemctl enable cloudburrow-network.service cloudburrow-vpc.service cloudburrow-relay6.service cloudburrow-guest-agent.service google-startup-scripts.service \
     cloudburrow-ops-agent-fence.service cloudburrow-metadata-server.service google-cloud-ops-agent.service \

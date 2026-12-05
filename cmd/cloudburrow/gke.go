@@ -165,6 +165,10 @@ func (b gkeBackend) SetNodeDNS(ctx context.Context, kind string, d gke.NodeDNS, 
 // SetPodRange is the pod range a cluster is made with (#2365).
 func (b gkeBackend) SetPodRange(kind, cidr string) { b.g.SetPodRange(kind, cidr) }
 
+// SetServiceIPv6Range is a dual-stack cluster's Services' IPv6 range
+// (#2483).
+func (b gkeBackend) SetServiceIPv6Range(kind, cidr string) { b.g.SetServiceIPv6Range(kind, cidr) }
+
 // SetCertSANs is the addresses besides kind's a cluster's API server
 // certificate is made for: its private endpoint (#2365).
 func (b gkeBackend) SetCertSANs(kind string, sans []string) { b.g.SetCertSANs(kind, sans) }
@@ -307,6 +311,9 @@ func (s *gkeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.api = api
+	// A dual-stack cluster's nodes' own /96s, which their pods take
+	// their /112s of (#2485).
+	s.kind.NodeIPv6Range, s.kind.ReleaseNodeIPv6Range = api.ReserveNodeIPv6Range, api.ReleaseNodeIPv6Range
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.GKE)))
 	s.server.Observe(s.calls)
 	if s.tracing != nil {

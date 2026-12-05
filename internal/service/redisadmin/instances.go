@@ -41,6 +41,10 @@ type Spec struct {
 	Configs map[string]string
 	// Version is the redis_version the server runs (#1386): its image.
 	Version string
+	// Release is the maintenance version of Version's line the server
+	// runs (#2446): PreviousRelease is the line's previous patch image;
+	// "" and CurrentRelease its image.
+	Release string
 	// RDBSeconds, above 0, is RDB persistence (#1384): a snapshot once
 	// that many seconds have passed with a change, in place of the
 	// CloudBurrow instance's mode's own.
@@ -170,6 +174,10 @@ type record struct {
 	// the data key it wrapped, and Sealed the secrets above sealed with
 	// the data key, which then are not kept in the clear.
 	CustomerManagedKey string `json:"customerManagedKey,omitempty"`
+
+	// MaintenanceVersion is the release the instance runs
+	// (maintenanceversion.go, #2435): "" is its line's newest.
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
 	WrappedKey         []byte `json:"wrappedKey,omitempty"`
 	Sealed             []byte `json:"sealed,omitempty"`
 	dek                []byte
@@ -190,6 +198,7 @@ type record struct {
 func (r *record) spec() Spec {
 	return Spec{Server: r.Server, MaxMemory: maxMemory(r.MemorySizeGB, r.RedisConfigs),
 		Password: r.AuthString, Configs: serverConfigs(r.RedisConfigs), RDBSeconds: r.Persistence.seconds(), Version: r.version(),
+		Release:       releaseOf(r.version(), r.MaintenanceVersion),
 		NoPersistence: r.Persistence.seconds() == 0,
 		TransitCA:     r.TransitCA, TransitCAKey: r.TransitCAKey, TransitTrust: r.caPEM(),
 		CMEKKey: r.CustomerManagedKey, CMEKWrapped: r.WrappedKey}
@@ -216,6 +225,10 @@ type instances struct {
 	mu   sync.Mutex
 	byID map[string]*record // by resource name
 	busy map[string]string  // resource name -> pending operation
+	// behind are the Standard tier instances that failed over, whose
+	// replicas followPrimaries sees through to the new primary, until the
+	// time each is given (follow).
+	behind map[string]time.Time
 	// cancels cancel the imports and exports in progress, by operation.
 	cancels map[string]context.CancelFunc
 	// objs is this instance's Cloud Storage, for import and export; nil
@@ -342,6 +355,14 @@ func (c *instances) run(name, op string, spec Spec) {
 	}
 	c.mu.Lock()
 	r, ok := c.byID[name]
+	if !ok {
+		// Reset meanwhile (ResetProject): what started goes (#2401).
+		gone := snap
+		if gone.Name == "" {
+			gone.Server = spec.Server
+		}
+		go func() { _ = c.removeServers(c.bg, gone) }()
+	}
 	if ok && err != nil && op != "" {
 		// A create that failed leaves no instance, as Google's does.
 		delete(c.byID, name)
@@ -462,7 +483,9 @@ func (c *instances) render(r *record) *redispb.Instance {
 		PersistenceConfig:     r.Persistence.render(c.now()),
 		MaintenancePolicy:     renderPolicy(r.Maintenance),
 		MaintenanceSchedule:   r.Scheduled.render(c.now()),
+		MaintenanceVersion:    releaseOf(r.version(), r.MaintenanceVersion),
 	}
+	inst.AvailableMaintenanceVersions = availableReleases(r.version(), inst.MaintenanceVersion)
 	if r.tlsOn() {
 		inst.TransitEncryptionMode = redispb.Instance_SERVER_AUTHENTICATION
 	}
@@ -523,12 +546,27 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 	if in == nil {
 		return nil, apierror.InvalidArgument("instance is required")
 	}
+	if err := extrasOf(ctx).applyInstance(in, true); err != nil {
+		return nil, err
+	}
+	var tags map[string]string
+	if e := extrasOf(ctx); e != nil {
+		tags = e.tags
+	}
+	release, err := createRelease(versionOr(in.GetRedisVersion()), in.GetMaintenanceVersion())
+	if err != nil {
+		return nil, err
+	}
 	if err := checkCreate(in); err != nil {
 		return nil, err
 	}
 	name := req.GetParent() + "/instances/" + id
 	if name == s.inst.Name() {
 		return nil, apierror.AlreadyExists("Resource '%s' already exists", name)
+	}
+	// Tags whose keys or values do not exist refuse the create (#2457).
+	if err := s.checkInstanceTags(name, tags); err != nil {
+		return nil, err
 	}
 	loc := in.GetLocationId()
 	if loc == "" {
@@ -539,7 +577,7 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 	}
 	r := &record{Name: name, DisplayName: in.GetDisplayName(), Labels: copyMap(in.GetLabels()), LocationID: loc,
 		MemorySizeGB: in.GetMemorySizeGb(), RedisConfigs: copyMap(in.GetRedisConfigs()), Created: c.now(),
-		Server: ServerName(name), state: redispb.Instance_CREATING, Version: in.GetRedisVersion()}
+		Server: ServerName(name), state: redispb.Instance_CREATING, Version: in.GetRedisVersion(), MaintenanceVersion: release}
 	if mp := in.GetMaintenancePolicy(); mp != nil {
 		kept, err := maintenancePolicy(mp, c.now(), c.now())
 		if err != nil {
@@ -547,7 +585,6 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 		}
 		r.Maintenance = kept
 	}
-	var err error
 	if r.AuthorizedNetwork, r.ConnectMode, r.ReservedIPRange, err = instanceNetwork(in, name, m[1]); err != nil {
 		return nil, err
 	}
@@ -601,8 +638,16 @@ func (s *Server) CreateInstance(ctx context.Context, req *redispb.CreateInstance
 		c.mu.Unlock()
 		return nil, err
 	}
+	// The tags are bound as the instance is made, once its name is known
+	// to be free (#2457); a binding made before a failure is taken back.
+	if err := s.bindInstanceTags(name, tags); err != nil {
+		c.mu.Unlock()
+		s.unbindInstanceTags(name)
+		return nil, err
+	}
 	if err := c.save(r); err != nil {
 		c.mu.Unlock()
+		s.unbindInstanceTags(name)
 		return nil, apierror.Internal(err, "keep instance %s", name)
 	}
 	c.byID[name] = r
@@ -658,6 +703,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 	if in == nil {
 		return nil, apierror.InvalidArgument("instance is required")
 	}
+	if err := extrasOf(ctx).applyInstance(in, false); err != nil {
+		return nil, err
+	}
 	isDefault, err := s.find(in.GetName())
 	if err != nil {
 		return nil, err
@@ -694,6 +742,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 			// The /28 range read replicas need: there are no VPC
 			// addresses here, so it is accepted and not kept.
 			set["secondary_ip_range"] = true
+		case "maintenance_version", "maintenanceVersion":
+			// Self-service maintenance (maintenanceversion.go, #2435).
+			set["maintenance_version"] = true
 		default:
 			return nil, apierror.InvalidArgument("update_mask path %q is not an updatable field of Instance", p)
 		}
@@ -766,6 +817,20 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 			return nil, apierror.InvalidArgument("the server refused the change: %v", err)
 		}
 	}
+	moveTo := ""
+	if set["maintenance_version"] {
+		// A newer release is another image (#2446): the server runs again
+		// on it, its data kept, once the other fields are saved.
+		current := releaseOf(r.version(), r.MaintenanceVersion)
+		mv, err := moveRelease(r.version(), current, in.GetMaintenanceVersion())
+		if err != nil {
+			return nil, err
+		}
+		if mv != current {
+			moveTo = mv
+		}
+		next.MaintenanceVersion = current
+	}
 	if set["maintenance_policy"] {
 		next.Maintenance = ""
 		if mp := in.GetMaintenancePolicy(); mp != nil {
@@ -814,7 +879,13 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 			return nil, apierror.Internal(err, "open the read endpoint of %s", r.Name)
 		}
 	}
+	if moveTo != "" && rescale {
+		return nil, apierror.InvalidArgument("maintenance_version is updated alone, not with replica_count or read_replicas_mode")
+	}
 	op := c.newOperation(r.Name, "update")
+	if moveTo != "" {
+		return s.runRelease(r, op, moveTo)
+	}
 	if rescale {
 		// Nodes are started or removed: the instance is UPDATING until
 		// they are.
@@ -872,6 +943,30 @@ func (s *Server) DeleteInstance(ctx context.Context, req *redispb.DeleteInstance
 			_ = c.ops.Fail(op, apierror.Internal(err, "delete instance %s", r.Name))
 			return
 		}
+		// Its tag bindings go with it (#2457).
+		s.unbindInstanceTags(r.Name)
 		c.finish(op, &emptypb.Empty{})
 	})
+}
+
+// PrivateServiceAccessServers are the servers of every instance kept with
+// connect mode PRIVATE_SERVICE_ACCESS, by server name, to the instance's
+// authorized network (projects/P/global/networks/N): Service Networking's
+// producer workloads on that network's connection (#2507).
+func (s *Server) PrivateServiceAccessServers() map[string]string {
+	if s.created == nil {
+		return nil
+	}
+	s.created.mu.Lock()
+	defer s.created.mu.Unlock()
+	out := map[string]string{}
+	for _, r := range s.created.byID {
+		if r.ConnectMode != redispb.Instance_PRIVATE_SERVICE_ACCESS.String() {
+			continue
+		}
+		for _, srv := range r.servers() {
+			out[srv] = r.AuthorizedNetwork
+		}
+	}
+	return out
 }

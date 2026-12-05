@@ -87,6 +87,7 @@ func TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK(t *testing.T) {
 		}
 	})
 	run("connection-profiles", "create", "postgresql", srcID, "--host", src.ip, "--port", "5432", "--username", "postgres", "--password", dmsSourcePass, "--no-async")
+	alloyDBPeered(t, h, project)
 	run("connection-profiles", "create", "alloydb", dstID, "--password", "Adb-pass1", "--primary-id", "primary", "--cpu-count", "2",
 		"--network", "projects/"+project+"/global/networks/default", "--kms-key", key, "--no-async")
 	p, err := c.GetConnectionProfile(ctx, &dmspb.GetConnectionProfileRequest{Name: parent + "/connectionProfiles/" + dstID})

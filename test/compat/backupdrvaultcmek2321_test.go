@@ -42,7 +42,7 @@ func bdrVaultWithKey(ctx context.Context, t *testing.T, bdr *backupdr.Client, lo
 		}
 	})
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour),
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0),
 			EncryptionConfig: &backupdrpb.BackupVault_EncryptionConfig{KmsKeyName: &key}}})
 	if err != nil {
 		t.Fatal(err)

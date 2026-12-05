@@ -280,14 +280,17 @@ func TestEmbeddingsPageEmbedsAudioAndCloudStorage(t *testing.T) {
 	if !loaded {
 		t.Skipf("%s is not loaded; load it on the Local models page (TestEmbedContentEmbedsAudioThroughThePredictionClient does)", model2)
 	}
-	resp, err := http.Get(jfkWAVURL)
-	if err != nil {
-		t.Skipf("fetching the test clip: %v", err)
-	}
-	clip, err := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if sum := sha256.Sum256(clip); err != nil || hex.EncodeToString(sum[:]) != jfkWAVSHA256 {
-		t.Fatalf("the test clip: SHA-256 %x, %v", sum, err)
+	clip, ok := prefetchedMedia(t, "jfk.wav", jfkWAVSHA256)
+	if !ok {
+		resp, err := http.Get(jfkWAVURL)
+		if err != nil {
+			t.Skipf("fetching the test clip: %v", err)
+		}
+		clip, err = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if sum := sha256.Sum256(clip); err != nil || hex.EncodeToString(sum[:]) != jfkWAVSHA256 {
+			t.Fatalf("the test clip: SHA-256 %x, %v", sum, err)
+		}
 	}
 	project := servedProject(t)
 	bucket := fmt.Sprintf("browser-embed-%d", time.Now().UnixNano()%1e12)

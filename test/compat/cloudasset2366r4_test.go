@@ -1069,6 +1069,7 @@ func invAlloyDB(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMad
 	c := alloyDBClients(e.t, h)["grpc"]
 	loc := "projects/" + e.project + "/locations/us-central1"
 	network := "projects/" + e.project + "/global/networks/default"
+	alloyDBPeered(e.t, h, e.project)
 	cop, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "inv-adb", Cluster: &alloydbpb.Cluster{
 		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}, DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_16,
 		InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: "Adb-pass1"}, DisplayName: "before"}})

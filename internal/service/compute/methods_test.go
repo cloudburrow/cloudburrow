@@ -67,7 +67,6 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		{"compute.regionInstanceGroups.testIamPermissions", "POST", "projects/p/regions/us-central1/instanceGroups/x/testIamPermissions"},
 		{"compute.autoscalers.testIamPermissions", "POST", "projects/p/zones/us-central1-a/autoscalers/x/testIamPermissions"},
 		{"compute.regionAutoscalers.testIamPermissions", "POST", "projects/p/regions/us-central1/autoscalers/x/testIamPermissions"},
-		{"compute.routers.listBgpRoutes", "GET", "projects/p/regions/us-central1/routers/x/listBgpRoutes"},
 		{"compute.projects.moveDisk", "POST", "projects/p/moveDisk"},
 		{"compute.serviceAttachments.getIamPolicy", "GET", "projects/p/regions/us-central1/serviceAttachments/x/getIamPolicy"},
 		{"compute.serviceAttachments.setIamPolicy", "POST", "projects/p/regions/us-central1/serviceAttachments/x/setIamPolicy"},

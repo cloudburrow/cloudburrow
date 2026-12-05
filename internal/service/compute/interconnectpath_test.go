@@ -52,7 +52,8 @@ func TestInterconnectToAnOnPremSite(t *testing.T) {
 	if ic["state"] != "ACTIVE" || ic["operationalStatus"] != "OS_ACTIVE" || ic["provisionedLinkCount"] != 2.0 || len(sliceOf(ic["circuitInfos"])) != 2 {
 		t.Fatalf("cross-connected: %v", ic)
 	}
-	if a = f.must("GET", reg+"/interconnectAttachments/ded", nil); a["state"] != "ACTIVE" || a["operationalStatus"] != "OS_ACTIVE" {
+	// ACTIVE, but not turned up until its link is (#2383, round 4).
+	if a = f.must("GET", reg+"/interconnectAttachments/ded", nil); a["state"] != "ACTIVE" || a["operationalStatus"] != "OS_UNPROVISIONED" {
 		t.Fatalf("the attachment, its connection provisioned: %v", a)
 	}
 	sp, ok := speaker()
@@ -66,6 +67,14 @@ func TestInterconnectToAnOnPremSite(t *testing.T) {
 		c.PSK == AttachmentLinkKey(aRel, 101) || !strings.Contains(conf, "ipsec 169.254.40.1/29\n") {
 		t.Fatalf("the attachment's link:\n%s", conf)
 	}
+	// The link's MTU is the attachment's (#2383, round 4): 1440 by default.
+	if c.MTU != 1440 {
+		t.Fatalf("the link's MTU: %d", c.MTU)
+	}
+	f.must("PATCH", reg+"/interconnectAttachments/ded", obj{"mtu": 8896.0})
+	if c := ipsecConfOf(t, f.endpoint(aRel, "10.244.1.20")); c.MTU != 8896 {
+		t.Fatalf("a jumbo attachment's link MTU: %d", c.MTU)
+	}
 	// BGP over it: an interface linking it, a peer at the customer router.
 	f.must("PATCH", reg+"/routers/r-a", obj{
 		"interfaces": []any{obj{"name": "ia", "linkedInterconnectAttachment": reg + "/interconnectAttachments/ded"}},
@@ -74,7 +83,14 @@ func TestInterconnectToAnOnPremSite(t *testing.T) {
 	if sp.Interface != "ia" || sp.Peers["pa"] != "169.254.40.2" || !strings.Contains(sp.Config, `neighbor-address = "169.254.40.2"`) {
 		t.Fatalf("the endpoint's sessions: %+v", sp)
 	}
+	f.s.SetIKEState(aRel, IKEState{Status: "AUTHORIZATION_ERROR"})
+	if a = f.must("GET", reg+"/interconnectAttachments/ded", nil); a["operationalStatus"] != "OS_UNPROVISIONED" {
+		t.Fatalf("the link down (a VLAN mismatch): %v", a)
+	}
 	f.s.SetIKEState(aRel, IKEState{Status: "ESTABLISHED"})
+	if a = f.must("GET", reg+"/interconnectAttachments/ded", nil); a["state"] != "ACTIVE" || a["operationalStatus"] != "OS_ACTIVE" {
+		t.Fatalf("the link up: %v", a)
+	}
 	f.s.SetBGPState(aRel, BGPState{Neighbors: []BGPNeighbor{{Address: "169.254.40.2", State: 6, Up: f.s.opts.Now().Add(-time.Minute),
 		Learned: []BGPRoute{{Prefix: "192.168.40.0/24", NextHop: "169.254.40.2", MED: 100, ASPath: []uint32{65040}}}}}})
 	rs := f.must("GET", reg+"/routers/r-a/getRouterStatus", nil)
@@ -109,6 +125,9 @@ func TestInterconnectToAnOnPremSite(t *testing.T) {
 	if _, ok := speaker(); ok {
 		t.Fatal("a disabled attachment's endpoint")
 	}
+	if a = f.must("GET", reg+"/interconnectAttachments/ded", nil); a["operationalStatus"] != "OS_ACTIVE" {
+		t.Fatalf("disabled, still turned up: %v", a)
+	}
 	f.must("PATCH", reg+"/interconnectAttachments/ded", obj{"adminEnabled": true})
 	f.must("PATCH", "global/interconnects/ic", obj{"adminEnabled": false})
 	if _, ok := speaker(); ok {
@@ -119,6 +138,9 @@ func TestInterconnectToAnOnPremSite(t *testing.T) {
 	site.Addr = ""
 	if ic = f.must("GET", "global/interconnects/ic", nil); ic["state"] != "UNPROVISIONED" || ic["provisionedLinkCount"] != 0.0 {
 		t.Fatalf("the site stopped: %v", ic)
+	}
+	if a = f.must("GET", reg+"/interconnectAttachments/ded", nil); a["state"] != "UNPROVISIONED" || a["operationalStatus"] != "OS_UNPROVISIONED" {
+		t.Fatalf("the site stopped, the attachment: %v", a)
 	}
 	if c := f.code("GET", "global/interconnects/ic/getDiagnostics", nil); c != http.StatusOK {
 		t.Fatalf("getDiagnostics: %d", c)

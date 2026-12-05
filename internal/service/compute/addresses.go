@@ -226,6 +226,10 @@ func (s *Server) regionalInternal(project, region string, b, o obj, purpose, add
 	case "":
 		purpose = "GCE_ENDPOINT"
 	case "GCE_ENDPOINT", "SHARED_LOADBALANCER_VIP", "DNS_RESOLVER":
+	case "IPSEC_INTERCONNECT":
+		// A range reserved for an encrypted VLAN attachment's HA VPN
+		// gateways (#2419, interconnectipsec.go).
+		return s.ipsecInterconnectRangeLocked(project, region, b, o, addr)
 	case "VPC_PEERING", "PRIVATE_SERVICE_CONNECT":
 		return invalid("Invalid value for field 'resource.purpose': '%s'. This purpose is for global addresses.", purpose)
 	default:

@@ -31,6 +31,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
@@ -190,6 +191,32 @@ func (n *kafkaNet) privateServices(network, hostIP string) []compute.PrivateServ
 			Forwards: []compute.PortForward{{Port: components.KafkaAdvertisedMTLSPort, TargetIP: hostIP, TargetPort: components.KafkaAdvertisedMTLSPort}}})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].IP < out[j].IP })
+	return out
+}
+
+// dataflowServices are network's endpoints as a Dataflow job's private
+// services (dataflowprivate.go): each address's port 9092 and 9192 sent
+// on to the front's (front, a host address), its name resolving to it,
+// the front's certificate of ca.
+func (n *kafkaNet) dataflowServices(network, front, mtls string, ca []byte) []beamrun.PrivateService {
+	if n == nil || front == "" {
+		return nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []beamrun.PrivateService
+	for _, e := range n.ips {
+		if e.Network != network {
+			continue
+		}
+		out = append(out, beamrun.PrivateService{Name: "managedkafka " + e.Host, IP: e.IP, Port: components.KafkaAdvertisedPort,
+			Target: front, Hosts: []string{e.Host}, TrustCA: ca})
+		if mtls != "" {
+			out = append(out, beamrun.PrivateService{Name: "managedkafka " + e.Host + " mTLS", IP: e.IP,
+				Port: components.KafkaAdvertisedMTLSPort, Target: mtls, TrustCA: ca})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].IP+out[i].Name < out[j].IP+out[j].Name })
 	return out
 }
 

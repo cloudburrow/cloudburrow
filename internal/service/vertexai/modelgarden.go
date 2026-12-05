@@ -721,6 +721,14 @@ func documentAIPath(p string) bool {
 // serveREST hands a request the routes above did not take to the transcoder,
 // or answers the not-found body when Model Garden is not served.
 func (s *Server) serveREST(w http.ResponseWriter, r *http.Request, body []byte) {
+	// Tensorboard, Feature Store and RAG Engine (#2402, aprest.go).
+	if apPath(r.Method, r.URL.Path) {
+		if body != nil {
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+		}
+		s.agentPlatformREST().ServeHTTP(w, r)
+		return
+	}
 	v2 := strings.HasPrefix(r.URL.Path, "/v2/") && (strings.Contains(r.URL.Path, "/recognizers") || strings.Contains(r.URL.Path, "/customClasses") ||
 		strings.Contains(r.URL.Path, "/phraseSets") || strings.Contains(r.URL.Path, "/operations/") || strings.HasSuffix(r.URL.Path, "/config"))
 	// Document AI's datasets, v1beta3's DocumentService (#2106).

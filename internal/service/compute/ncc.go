@@ -526,17 +526,24 @@ func (s *Server) checkInternalRangesLocked(network string, n *net.IPNet, named s
 }
 
 // PolicyRoute is a Network Connectivity API policy-based route as a VM's
-// guest applies it (#2400): its matching traffic, by priority (the lowest
-// first), goes to a running backend of the internal passthrough Network
-// Load Balancer at NextHopILB, which must forward IP, or, DefaultRouting,
-// follows the VM's other routes, past the lower-priority policy-based
-// routes.
+// guest, or a Cloud VPN tunnel's or VLAN attachment's endpoint, applies it
+// (#2400): its matching traffic, by priority (the lowest first), goes to
+// the internal passthrough Network Load Balancer at NextHopILB, which
+// hashes it to one of its backends (ilbHopsLocked), which must forward
+// IP; or, DefaultRouting, follows the other routes, past the
+// lower-priority policy-based routes. A route of the whole network
+// (AllVMs and Hybrid) applies to its VMs, VPN tunnels and VLAN
+// attachments; one with Tags to its VMs with one of them; one with
+// AttachmentRegion to its VLAN attachments in that region, or in every
+// region when it is "all".
 type PolicyRoute struct {
 	Name, Network      string
 	Priority           int
 	Protocol, Src, Dst string
 	Tags               []string
 	AllVMs             bool
+	Hybrid             bool
+	AttachmentRegion   string
 	NextHopILB         string
 	DefaultRouting     bool
 }
@@ -569,73 +576,178 @@ func (s *Server) ilbRuleLocked(network, ip string) (obj, bool) {
 	return nil, false
 }
 
-// ilbBackendLocked is the address of the first running backend VM (by
-// name) of network's internal passthrough load balancer at ip.
-func (s *Server) ilbBackendLocked(network, ip string) string {
+// ilbHopsLocked are the backends network's internal passthrough load
+// balancer at ip distributes a policy-based route's traffic to, and the
+// fields of its hash. As load-balancing/docs/internal (Traffic
+// distribution, re-read 2026-12-03) describes it, the load balancer
+// sends a new connection to an eligible backend chosen by a hash of the
+// fields its session affinity names: NONE and CLIENT_IP_PORT_PROTO the
+// 5-tuple, CLIENT_IP_PROTO the 3-tuple, CLIENT_IP the 2-tuple,
+// CLIENT_IP_NO_DESTINATION the source address. The eligible backends
+// are the healthy ones, or all of them when none is healthy; with
+// failover backends (backends[].failover), those failover-overview
+// (re-read 2026-12-03) lists: no healthy primary, the healthy failover
+// ones; no healthy failover, the healthy primary ones; failoverRatio
+// 0, the healthy primary ones; the healthy primary share at least the
+// ratio, the healthy primary ones; else the healthy failover ones. With
+// none healthy at all, the unhealthy primary ones, or none (drop is
+// true) when failoverPolicy.dropTrafficIfUnhealthy is set. The guest
+// hashes each route on its own fields (pbrRulesLocked): src_ip 0x1,
+// dst_ip 0x2, ip_proto 0x4, src_port 0x10, dst_port 0x20. The hops are
+// the backends' VPC addresses, sorted.
+func (s *Server) ilbHopsLocked(network, ip string) (hops []string, fields string, drop bool) {
 	fr, ok := s.ilbRuleLocked(network, ip)
 	if !ok {
-		return ""
+		return nil, "", false
 	}
-	bs, ok := s.res[Rel(str(fr, "backendService"), "")]
+	set, ok := s.backendSetLocked(Rel(str(fr, "backendService"), ""))
 	if !ok {
-		return ""
+		return nil, "", false
 	}
-	var ips []string
-	for _, be := range sliceOf(bs["backends"]) {
-		g, ok := s.res[Rel(str(objOf(be), "group"), "")]
-		if !ok {
-			continue
-		}
-		for _, m := range s.groupInstancesLocked(g) {
-			if v, ok := vmNetOf(m, s.res[m]); ok && v.running && v.network == network {
-				ips = append(ips, m+" "+v.ip)
+	var primary, primaryHealthy, failover, failoverHealthy []string
+	seen := map[string]bool{}
+	for _, g := range set.groups {
+		fo, _ := g.backend["failover"].(bool)
+		for _, ep := range g.endpoints {
+			if !ep.hasVM || !ep.running || ep.vmNet.network != network || ep.vmNet.ip == "" || seen[ep.vmNet.ip] {
+				continue
+			}
+			seen[ep.vmNet.ip] = true
+			healthy := s.endpointHealthyLocked(set, ep)
+			switch {
+			case fo && healthy:
+				failover, failoverHealthy = append(failover, ep.vmNet.ip), append(failoverHealthy, ep.vmNet.ip)
+			case fo:
+				failover = append(failover, ep.vmNet.ip)
+			case healthy:
+				primary, primaryHealthy = append(primary, ep.vmNet.ip), append(primaryHealthy, ep.vmNet.ip)
+			default:
+				primary = append(primary, ep.vmNet.ip)
 			}
 		}
 	}
-	sort.Strings(ips)
-	if len(ips) == 0 {
-		return ""
+	policy := objOf(set.bs["failoverPolicy"])
+	hops, drop = pbrEligible(primary, primaryHealthy, failover, failoverHealthy, numOr(policy, "failoverRatio", 0), policy["dropTrafficIfUnhealthy"] == true)
+	sort.Strings(hops)
+	return hops, pbrHashFields(str(set.bs, "sessionAffinity")), drop
+}
+
+// pbrEligible is the eligible backends of failover-overview's rules
+// (ilbHopsLocked), drop when there are none by dropTrafficIfUnhealthy.
+// Without failover backends it is the healthy ones, else every one.
+func pbrEligible(primary, primaryHealthy, failover, failoverHealthy []string, ratio float64, dropUnhealthy bool) ([]string, bool) {
+	if len(failover) == 0 {
+		if len(primaryHealthy) > 0 {
+			return append([]string{}, primaryHealthy...), false
+		}
+		return append([]string{}, primary...), false
 	}
-	return ips[0][strings.LastIndex(ips[0], " ")+1:]
+	switch {
+	case len(primaryHealthy) == 0 && len(failoverHealthy) == 0:
+		if dropUnhealthy {
+			return nil, true
+		}
+		return append([]string{}, primary...), false
+	case len(primaryHealthy) == 0:
+		return append([]string{}, failoverHealthy...), false
+	case len(failoverHealthy) == 0, ratio == 0, float64(len(primaryHealthy))/float64(len(primary)) >= ratio:
+		return append([]string{}, primaryHealthy...), false
+	}
+	return append([]string{}, failoverHealthy...), false
+}
+
+// pbrHashFields are the kernel's multipath hash fields of a session
+// affinity (ilbHopsLocked).
+func pbrHashFields(affinity string) string {
+	switch affinity {
+	case "CLIENT_IP_NO_DESTINATION":
+		return "0x1"
+	case "CLIENT_IP":
+		return "0x3"
+	case "CLIENT_IP_PROTO":
+		return "0x7"
+	}
+	return "0x37"
+}
+
+// pbrKeep is what policy-based routes never take: the cluster's ranges
+// and the metadata server's address.
+func pbrKeep() []string {
+	return append(append([]string{}, ClusterCIDRs...), "169.254.169.254/32")
 }
 
 // pbrLinesLocked are the policy-based routes inst's guest applies, as
-// `pbr PREF PROTO SRC DST HOP` lines (HOP an address on the segment, or
-// "default"), and `pbrkeep CIDR` for what they never take: the cluster's
-// ranges and the metadata server's address. A range holding the VM's own
-// address is "all": the guest's own traffic is chosen its source after
-// the routing rules.
+// `pbr PREF PROTO SRC DST HOPS any HASH` lines (HOPS the next hops'
+// addresses on the segment, comma-separated, "default", or "blackhole"
+// when the load balancer drops; HASH the fields its session affinity
+// hashes, or "-"), and `pbrkeep CIDR` for what they never take. A range
+// holding the VM's own address is "all": the guest's own traffic is
+// chosen its source after the routing rules.
 func (s *Server) pbrLinesLocked(self vmNet, inst obj) string {
 	if self.gateway || self.speaker || self.ip == "" || len(s.policyRoutes) == 0 {
 		return ""
 	}
 	tags := strsAny(objOf(inst["tags"])["items"])
+	return s.pbrRulesLocked(self.network, self.ip, "any", func(pr PolicyRoute) bool {
+		return pr.AllVMs || (len(pr.Tags) > 0 && anyIn(tags, pr.Tags))
+	})
+}
+
+// pbrEndpointLinesLocked are the policy-based routes a Cloud VPN tunnel's
+// or VLAN attachment's endpoint applies to what arrives over its link
+// (vpn0): the network's routes for every VM, VPN and Interconnect, and,
+// on an attachment's, the routes of its region's VLAN attachments.
+func (s *Server) pbrEndpointLinesLocked(sp BGPSpeaker) string {
+	if len(s.policyRoutes) == 0 {
+		return ""
+	}
+	return s.pbrRulesLocked(Rel(sp.Network, ""), "", "vpn0", func(pr PolicyRoute) bool {
+		return pr.Hybrid || (sp.Attachment && pr.AttachmentRegion != "" && (pr.AttachmentRegion == "all" || pr.AttachmentRegion == sp.Region))
+	})
+}
+
+// pbrRulesLocked are the pbr lines of network's routes that applies
+// takes, for traffic arriving on iif ("any" for a VM's own); selfIP, when
+// set, is never a next hop, and a source range holding it is "all".
+func (s *Server) pbrRulesLocked(network, selfIP, iif string, applies func(PolicyRoute) bool) string {
 	var b strings.Builder
 	n := 0
 	for _, pr := range s.policyRoutes {
-		if pr.Network != self.network || (!pr.AllVMs && !anyIn(tags, pr.Tags)) {
+		if pr.Network != network || !applies(pr) {
 			continue
 		}
-		hop := "default"
+		hop, hash := "default", "-"
 		if !pr.DefaultRouting {
-			if hop = s.ilbBackendLocked(self.network, pr.NextHopILB); hop == "" || hop == self.ip {
+			hops, fields, drop := s.ilbHopsLocked(network, pr.NextHopILB)
+			var l []string
+			for _, h := range hops {
+				if h != selfIP {
+					l = append(l, h)
+				}
+			}
+			switch {
+			case drop:
+				hop = "blackhole"
+			case len(l) == 0:
 				continue
+			default:
+				hop, hash = strings.Join(l, ","), fields
 			}
 		}
 		src, dst := pr.Src, pr.Dst
-		if _, sn, err := net.ParseCIDR(src); err == nil && sn.Contains(net.ParseIP(self.ip)) {
+		if _, sn, err := net.ParseCIDR(src); err == nil && (src == "0.0.0.0/0" || (selfIP != "" && sn.Contains(net.ParseIP(selfIP)))) {
 			src = "all"
 		}
 		if dst == "0.0.0.0/0" {
 			dst = "all"
 		}
-		fmt.Fprintf(&b, "pbr %d %s %s %s %s\n", 20000+n, pr.Protocol, src, dst, hop)
+		fmt.Fprintf(&b, "pbr %d %s %s %s %s %s %s\n", 20000+n, pr.Protocol, src, dst, hop, iif, hash)
 		n++
 	}
 	if n == 0 {
 		return ""
 	}
-	for _, c := range append(append([]string{}, ClusterCIDRs...), "169.254.169.254/32") {
+	for _, c := range pbrKeep() {
 		fmt.Fprintf(&b, "pbrkeep %s\n", c)
 	}
 	return b.String()

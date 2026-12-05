@@ -46,11 +46,11 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
-//go:embed image/Dockerfile image/cloudburrow_colab.py image/relay.py image/requirements.txt image/spark.txt image/build-requirements.txt image/fetch_gcloud.py image/cloudburrow_endpoints.py image/jupyter_server_config.py image/ipython_kernel_config.py image/overrides.json
+//go:embed image/Dockerfile image/cloudburrow_colab.py image/relay.py image/requirements.txt image/spark.txt image/build-requirements.txt image/fetch_gcloud.py image/cloudburrow_endpoints.py image/jupyter_server_config.py image/ipython_kernel_config.py image/overrides.json image/plugins-aiohttp.patch image/apply_patch.py
 var context_ embed.FS
 
 var contextFiles = []string{"Dockerfile", "cloudburrow_colab.py", "relay.py", "requirements.txt", "spark.txt", "build-requirements.txt", "fetch_gcloud.py",
-	"cloudburrow_endpoints.py", "jupyter_server_config.py", "ipython_kernel_config.py", "overrides.json"}
+	"cloudburrow_endpoints.py", "jupyter_server_config.py", "ipython_kernel_config.py", "overrides.json", "plugins-aiohttp.patch", "apply_patch.py"}
 
 // Tag is the runtime image's tag: its build context's hash, so a changed
 // Dockerfile or kernel is a new image, never a stale one.

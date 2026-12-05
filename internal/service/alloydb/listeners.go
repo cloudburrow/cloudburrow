@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,7 +85,13 @@ type Connector struct {
 	shared net.Listener
 	// own are the listeners at each instance address, by address.
 	own map[string][]net.Listener
-	wg  sync.WaitGroup
+	// named are the listeners on the ports of their own of the instances
+	// that have no address of their own (hostports.go), by instance.
+	named map[string][]net.Listener
+	// private are the host listeners of each private IP's 5433, 5432
+	// and 6432, by address (privateip.go).
+	private map[string][]net.Listener
+	wg      sync.WaitGroup
 }
 
 // ServeConnector listens on addr (host:5433) for the connectors, and at
@@ -102,7 +109,7 @@ func (s *Server) ServeConnector(addr string) (*Connector, error) {
 func (s *Server) ServeConnectorOn(ln net.Listener) *Connector {
 	_, p, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ := strconv.Atoi(p)
-	c := &Connector{s: s, shared: ln, own: map[string][]net.Listener{}}
+	c := &Connector{s: s, shared: ln, own: map[string][]net.Listener{}, named: map[string][]net.Listener{}}
 	c.ports = [3]int{port, DirectPort, PoolerPort}
 	if p := s.opts.Ports; p != nil {
 		c.ports[kindDirect], c.ports[kindPooler] = p.Direct, p.Pooler
@@ -111,15 +118,20 @@ func (s *Server) ServeConnectorOn(ln net.Listener) *Connector {
 		}
 	}
 	c.wg.Add(1)
-	go c.accept(ln, kindConnector, "")
+	go c.accept(ln, kindConnector, "", "")
 	s.mu.Lock()
 	s.conn = c
 	host := s.connectorHost()
 	var addrs []string
 	for _, k := range sortedKeys(s.instances, "") {
-		if ip := s.instances[k].GetIpAddress(); ip != "" && ip != host {
+		if ip := s.hostAddrLocked(k, s.instances[k]); ip != "" && ip != host && !s.isPrivateIP(ip) {
 			addrs = append(addrs, ip)
 		}
+	}
+	// Then the instances with a private IP (#2448): their host address,
+	// the first free, and their private IP's listeners.
+	for _, k := range sortedKeys(s.instances, "") {
+		s.placePrivateLocked(k, s.instances[k])
 	}
 	s.mu.Unlock()
 	for _, ip := range addrs {
@@ -127,6 +139,11 @@ func (s *Server) ServeConnectorOn(ln net.Listener) *Connector {
 			s.logf("alloydb: listening at instance address %s: %v", ip, err)
 		}
 	}
+	// The ports of their own of the instances with no address of their
+	// own (hostports.go).
+	s.mu.Lock()
+	s.syncHostPorts()
+	s.mu.Unlock()
 	return c
 }
 
@@ -150,7 +167,18 @@ func (c *Connector) Close() error {
 			_ = ln.Close()
 		}
 	}
-	c.own = map[string][]net.Listener{}
+	for _, lns := range c.named {
+		for _, ln := range lns {
+			_ = ln.Close()
+		}
+	}
+	for _, lns := range c.private {
+		for _, ln := range lns {
+			_ = ln.Close()
+		}
+	}
+	c.own, c.private = map[string][]net.Listener{}, nil
+	c.named = map[string][]net.Listener{}
 	c.mu.Unlock()
 	c.wg.Wait()
 	return err
@@ -171,7 +199,7 @@ func (c *Connector) listenAt(ip string) error {
 	}
 	lns := []net.Listener{first}
 	c.wg.Add(1)
-	go c.accept(first, kindConnector, ip)
+	go c.accept(first, kindConnector, ip, "")
 	for _, k := range []listenKind{kindDirect, kindPooler} {
 		ln, err := portrange.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(c.ports[k])))
 		if err != nil {
@@ -180,7 +208,7 @@ func (c *Connector) listenAt(ip string) error {
 		}
 		lns = append(lns, ln)
 		c.wg.Add(1)
-		go c.accept(ln, k, ip)
+		go c.accept(ln, k, ip, "")
 	}
 	c.own[ip] = lns
 	return nil
@@ -212,6 +240,9 @@ func (s *Server) allocateAddress() string {
 	for _, in := range s.instances {
 		taken[in.GetIpAddress()] = true
 	}
+	for _, a := range s.listen {
+		taken[a] = true
+	}
 	for _, ip := range s.opts.InstanceAddresses {
 		if taken[ip] || ip == host {
 			continue
@@ -230,12 +261,18 @@ func (s *Server) allocateAddress() string {
 // releaseAddress stops the listeners at a removed instance's own address;
 // the caller holds mu.
 func (s *Server) releaseAddress(in *alloydbpb.Instance) {
-	if ip := in.GetIpAddress(); ip != "" && ip != s.connectorHost() {
+	if s.isPrivateIP(in.GetIpAddress()) {
+		s.conn.releasePrivate(in.GetIpAddress())
+	}
+	if ip := s.hostAddrLocked(in.GetName(), in); ip != "" && ip != s.connectorHost() && !s.isPrivateIP(ip) {
 		s.conn.release(ip)
 	}
+	delete(s.listen, in.GetName())
 }
 
-func (c *Connector) accept(ln net.Listener, kind listenKind, ip string) {
+// accept serves ln's connections: of the instance address ip, or, for an
+// instance's own port at the shared address, of the instance named name.
+func (c *Connector) accept(ln net.Listener, kind listenKind, ip, name string) {
 	defer c.wg.Done()
 	for {
 		conn, err := ln.Accept()
@@ -246,20 +283,27 @@ func (c *Connector) accept(ln net.Listener, kind listenKind, ip string) {
 		case kindConnector:
 			go c.serveConnector(conn, ip)
 		default:
-			go c.serveDirect(conn, ip, kind == kindPooler)
+			go c.serveDirect(conn, ip, name, kind == kindPooler)
 		}
 	}
 }
 
+// tlsConfig is the TLS configuration of a listener at the address local.
+// A client that sends no server name (the connectors dialling an address)
+// gets a certificate for local that also names the IP addresses of the
+// instances served there, private and public, as Google's instance
+// certificate names its PSC, private and public IPs: a connector checks
+// the address GetConnectionInfo answered, the private IP, though the
+// connection reached the instance at its listener (#2461: an instance on
+// a network with private services access has a private IP of its range).
 func (c *Connector) tlsConfig(local string, clientCert bool) *tls.Config {
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			name := hello.ServerName
-			if name == "" {
-				name = local
+			if hello.ServerName != "" {
+				return c.s.ca.serverCert(hello.ServerName)
 			}
-			return c.s.ca.serverCert(name)
+			return c.s.ca.serverCert(local, c.s.servedIPs(local)...)
 		},
 	}
 	if clientCert {
@@ -363,7 +407,7 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 	iam := s.isIAMRole(cluster, user)
 	if !iam && autoEmail == "" {
 		_ = raw.SetDeadline(time.Time{})
-		pipeConsole(client, io.MultiReader(bytes.NewReader(startup), messages), addr, console)
+		s.pipePooled(client, io.MultiReader(bytes.NewReader(startup), messages), addr, console, startup, raw.RemoteAddr())
 		return
 	}
 	email := autoEmail
@@ -387,6 +431,12 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 		_, _ = client.Write(pgwire.Fatal("28P01", "IAM authentication failed for user \""+user+"\""))
 		return
 	}
+	// A pooled sign-in is matched to the pooler's client (poolerclients.go).
+	var match *clientMatch
+	if s.isPoolerAddr(addr) {
+		match = s.clients.track(addr, startup, raw.RemoteAddr())
+		defer match.done()
+	}
 	backend, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		_, _ = client.Write(pgwire.Fatal("08006", err.Error()))
@@ -404,9 +454,9 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 	}
 	_ = backend.SetDeadline(time.Time{})
 	_ = raw.SetDeadline(time.Time{})
-	var answers io.Reader = br
+	answers := match.watch(br)
 	if console != "" {
-		answers = consoleReader(br, console)
+		answers = s.consoleReader(answers, console, addr)
 	}
 	splice(client, messages, backend, answers)
 }
@@ -425,19 +475,34 @@ func (s *Server) isIAMRole(cluster, role string) bool {
 }
 
 // pipe copies between client (read through r) and the server at addr.
-func pipe(client net.Conn, r io.Reader, addr string) { pipeConsole(client, r, addr, "") }
-
-// pipeConsole is pipe, with the server's answers a pooler's statistics
-// console's, named console (consoleReader), unless console is "".
-func pipeConsole(client net.Conn, r io.Reader, addr, console string) {
+func pipe(client net.Conn, r io.Reader, addr string) {
 	backend, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		return
 	}
 	defer backend.Close()
-	var answers io.Reader = backend
+	splice(client, r, backend, backend)
+}
+
+// pipePooled is pipe for a sign-in with startup, from the address from:
+// at a pooler's address, matched to the pooler's client
+// (poolerclients.go), and with the answers of a pooler's statistics
+// console, named console, as the client sees them (consoleReader),
+// unless console is "".
+func (s *Server) pipePooled(client net.Conn, r io.Reader, addr, console string, startup []byte, from net.Addr) {
+	var match *clientMatch
+	if s.isPoolerAddr(addr) {
+		match = s.clients.track(addr, startup, from)
+		defer match.done()
+	}
+	backend, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	if err != nil {
+		return
+	}
+	defer backend.Close()
+	answers := match.watch(backend)
 	if console != "" {
-		answers = consoleReader(backend, console)
+		answers = s.consoleReader(answers, console, addr)
 	}
 	splice(client, r, backend, answers)
 }
@@ -482,11 +547,16 @@ func pgRefuse(w io.Writer, code, msg string) {
 }
 
 // serveDirect serves one direct connection to an instance's address: on
-// 5432 its PostgreSQL, on 6432 its pooler.
-func (c *Connector) serveDirect(raw net.Conn, ip string, pooled bool) {
+// 5432 its PostgreSQL, on 6432 its pooler. With name, it is a connection
+// to the port of its own (hostports.go) of the instance named name, at
+// the shared address ip.
+func (c *Connector) serveDirect(raw net.Conn, ip, name string, pooled bool) {
 	defer raw.Close()
 	_ = raw.SetDeadline(time.Now().Add(30 * time.Second))
 	in, ok := c.s.instanceAt(ip)
+	if name != "" {
+		in, ok = c.s.instanceNamed(name)
+	}
 	if !ok {
 		return
 	}
@@ -547,6 +617,17 @@ func (c *Connector) serveDirect(raw net.Conn, ip string, pooled bool) {
 	c.s.signInAndPipe(client, r, raw, in.GetName()[:strings.Index(in.GetName(), "/instances/")], "", addr, psvOn(in))
 }
 
+// instanceNamed is the instance named name.
+func (s *Server) instanceNamed(name string) (*alloydbpb.Instance, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	in, ok := s.instances[name]
+	if !ok {
+		return nil, false
+	}
+	return clone(in), true
+}
+
 // peekedConn reads what a bufio.Reader buffered before the connection.
 type peekedConn struct {
 	net.Conn
@@ -560,7 +641,7 @@ func (s *Server) instanceAt(ip string) (*alloydbpb.Instance, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, k := range sortedKeys(s.instances, "") {
-		if s.instances[k].GetIpAddress() == ip {
+		if s.instances[k].GetIpAddress() == ip || s.listen[k] == ip {
 			return clone(s.instances[k]), true
 		}
 	}
@@ -617,7 +698,7 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 		}
 	case ip != "":
 		for _, k := range insts {
-			if s.instances[k].GetIpAddress() == ip {
+			if s.instances[k].GetIpAddress() == ip || s.listen[k] == ip {
 				in = s.instances[k]
 			}
 		}
@@ -629,7 +710,7 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 		host := s.connectorHost()
 		var shared []*alloydbpb.Instance
 		for _, k := range insts {
-			if s.instances[k].GetIpAddress() == host {
+			if s.hostAddrLocked(k, s.instances[k]) == host {
 				shared = append(shared, s.instances[k])
 			}
 		}
@@ -669,4 +750,29 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 	}
 	addr, err = s.serverAddr(in, in.GetConnectionPoolConfig().GetEnabled(), true)
 	return addr, psvOn(in), err
+}
+
+// servedIPs are the IP addresses (ip_address and public_ip_address), sorted,
+// of the instances a listener at local serves: those whose own address,
+// private IP or shared host address it is.
+func (s *Server) servedIPs(local string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := map[string]bool{}
+	for k, in := range s.instances {
+		if s.hostAddrLocked(k, in) != local && in.GetIpAddress() != local {
+			continue
+		}
+		for _, ip := range []string{in.GetIpAddress(), in.GetPublicIpAddress()} {
+			if net.ParseIP(ip) != nil && ip != local {
+				seen[ip] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for ip := range seen {
+		out = append(out, ip)
+	}
+	sort.Strings(out)
+	return out
 }

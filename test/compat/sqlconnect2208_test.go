@@ -26,6 +26,24 @@ import (
 // mysql image (testdata/sqlconnect). A wrong password is refused with the
 // server's own words, and the right one runs a statement.
 //
+// MySQL 8.4's accounts use caching_sha2_password ("Starting in Cloud SQL
+// for MySQL 8.4, the caching_sha2_password plugin is the default
+// authentication plugin", docs.cloud.google.com/sql/docs/mysql/features),
+// and Google's server-side proxy offers the client no TLS of its own
+// (#2348), so to the stock client the Auth Proxy's local port is a TCP
+// connection without TLS. A password the server has not cached, which a
+// wrong one always is (the server answers "perform full authentication"
+// whether the cache has no entry or the scramble does not match it), then
+// needs the server's RSA key, and the client asks for it only with
+// --get-server-public-key ("Users that have caching_sha2_password
+// authentication might need to use get-server-public-key flag when
+// connecting", the same page; cloud-sql-proxy#2317 shows ERROR 2061 over
+// TCP without it). Without the flag the client stops before it sends the
+// password, with its own ERROR 2061; with it, the server refuses the wrong
+// password with "Access denied". The test checks both, and that the right
+// password signs in both ways. MySQL 8.0's accounts use
+// mysql_native_password, which has no full-authentication step.
+//
 // The containers are on an internal Docker network, with no route out, so
 // nothing they run can reach Google whatever it is configured with; a
 // relay, the only container that reaches the host, forwards the
@@ -198,6 +216,10 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 		}
 		marker := "right-" + suffix
 		query, refused := fmt.Sprintf("SELECT '%s' AS marker;\n", marker), fmt.Sprintf(`password authentication failed for user "%s"`, e.user)
+		// stockRefused is what the stock client prints for a wrong
+		// password: the server's refusal, or, for a caching_sha2_password
+		// account, the client's own ERROR 2061 (see above).
+		stockRefused, sha2 := refused, false
 		connect := []string{"connect", e.instance, "--user", e.user, "--port", "9470"}
 		if e.client == "psql" {
 			query += "\\q\n"
@@ -205,14 +227,31 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 		} else {
 			query += "exit\n"
 			refused = fmt.Sprintf("Access denied for user '%s'", e.user)
+			stockRefused = refused
+			if sha2 = mysqlCachingSHA2Default(in.DatabaseVersion); sha2 {
+				stockRefused = "ERROR 2061 (HY000): Authentication plugin 'caching_sha2_password' reported error: Authentication requires secure connection."
+			}
 		}
+		// The server's RSA key, for gcloud's client, from an option file
+		// (run.sh writes ~/.my.cnf); the Auth Proxy's client takes the flag.
+		publicKey := []string{"-e", "SQLCONNECT_GET_SERVER_PUBLIC_KEY=1"}
 		t.Run("gcloud-sql-connect-"+e.instance, func(t *testing.T) {
 			out, err := run(t, e, "wrong-"+e.password+"\n"+query, nil, connect...)
-			if err == nil || !strings.Contains(out, refused) || strings.Contains(out, marker+"\n") {
+			if err == nil || !strings.Contains(out, stockRefused) || strings.Contains(out, marker+"\n") {
 				t.Errorf("a wrong password through gcloud sql connect: %v\n%s", err, out)
 			}
 			if !strings.Contains(out, "Starting Cloud SQL Proxy") {
 				t.Errorf("gcloud sql connect did not start the Cloud SQL Proxy:\n%s", out)
+			}
+			if sha2 {
+				out, err = run(t, e, "wrong-"+e.password+"\n"+query, publicKey, connect...)
+				if err == nil || !strings.Contains(out, refused) || strings.Contains(out, marker+"\n") {
+					t.Errorf("a wrong password through gcloud sql connect, with the server's public key: %v\n%s", err, out)
+				}
+				out, err = run(t, e, e.password+"\n"+query, publicKey, connect...)
+				if err != nil || !regexp.MustCompile(`(?m)^\|?\s*`+marker+`\s*\|?\s*$`).MatchString(out) {
+					t.Errorf("the right password through gcloud sql connect, with the server's public key: %v\n%s", err, out)
+				}
 			}
 			out, err = run(t, e, e.password+"\n"+query, nil, connect...)
 			if err != nil || !regexp.MustCompile(`(?m)^\|?\s*`+marker+`\s*\|?\s*$`).MatchString(out) {
@@ -238,8 +277,20 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 			}
 			script := append([]string{"proxy", in.ConnectionName, port}, client...)
 			out, err := run(t, e, "", pw("wrong-"+e.password), script...)
-			if err == nil || !strings.Contains(out, refused) || !strings.Contains(out, "PROXY Listening on 127.0.0.1:"+port) {
+			if err == nil || !strings.Contains(out, stockRefused) || !strings.Contains(out, "PROXY Listening on 127.0.0.1:"+port) {
 				t.Errorf("a wrong password through the Auth Proxy: %v\n%s", err, out)
+			}
+			if sha2 {
+				withKey := append([]string{"proxy", in.ConnectionName, port}, client[0], "--get-server-public-key")
+				withKey = append(withKey, client[1:]...)
+				out, err = run(t, e, "", pw("wrong-"+e.password), withKey...)
+				if err == nil || !strings.Contains(out, refused) || strings.Contains(out, "\n"+marker+"\n") {
+					t.Errorf("a wrong password through the Auth Proxy, with the server's public key: %v\n%s", err, out)
+				}
+				out, err = run(t, e, "", pw(e.password), withKey...)
+				if err != nil || !strings.Contains(out, "\n"+marker+"\n") || !strings.Contains(out, "EXIT 0") {
+					t.Errorf("the right password through the Auth Proxy, with the server's public key: %v\n%s", err, out)
+				}
 			}
 			out, err = run(t, e, "", pw(e.password), script...)
 			if err != nil || !strings.Contains(out, "\n"+marker+"\n") || !strings.Contains(out, "EXIT 0") {
@@ -247,6 +298,21 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mysqlCachingSHA2Default reports whether a Cloud SQL for MySQL version
+// creates its users with caching_sha2_password: 8.4 on ("Starting in
+// Cloud SQL for MySQL 8.4, the caching_sha2_password plugin is the
+// default authentication plugin"); 8.0 uses mysql_native_password, as 5.7
+// and 5.6 do.
+func mysqlCachingSHA2Default(version string) bool {
+	switch {
+	case !strings.HasPrefix(version, "MYSQL_"),
+		strings.HasPrefix(version, "MYSQL_5_"),
+		strings.HasPrefix(version, "MYSQL_8_0"):
+		return false
+	}
+	return true
 }
 
 // sqlConnectImage builds testdata/sqlconnect's target ("postgres" or

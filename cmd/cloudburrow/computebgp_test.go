@@ -28,7 +28,15 @@ func TestGoBGPOutputParsed(t *testing.T) {
 		len(rs[0].ASPath) != 1 || rs[0].ASPath[0] != 65001 {
 		t.Fatalf("routes: %+v", rs)
 	}
-	if rs := parseRoutes(`{"10.0.0.0/8":[{"attrs":[{"type":3,"nexthop":"10.1.1.1"}]}]}`); rs[0].MED != -1 {
+	if rs[0].Origin != 2 {
+		t.Fatalf("origin: %+v", rs)
+	}
+	// Communities (type 8), as gobgp v3 prints them (#2383, round 4).
+	if rs := parseRoutes(`{"10.9.0.0/16":[{"attrs":[{"type":1,"value":0},{"type":8,"communities":[4259840100]},{"type":3,"nexthop":"10.1.1.1"}]}]}`); rs[0].Origin != 0 ||
+		len(rs[0].Communities) != 1 || rs[0].Communities[0] != 65000<<16|100 {
+		t.Fatalf("communities: %+v", rs)
+	}
+	if rs := parseRoutes(`{"10.0.0.0/8":[{"attrs":[{"type":3,"nexthop":"10.1.1.1"}]}]}`); rs[0].MED != -1 || rs[0].Origin != -1 {
 		t.Fatalf("no MED: %+v", rs)
 	}
 	if !md5Failed(`{"Err":"protocol not available","Key":"172.29.77.11","Topic":"Peer","level":"warning","msg":"failed to set md5"}`, "172.29.77.11") {
@@ -82,5 +90,50 @@ func TestBGPSpeakerPod(t *testing.T) {
 	}
 	if !strings.Contains(gobgpDockerfile, "@sha256:") || !strings.Contains(gobgpDockerfile, "gobgpd@v3.37.0") {
 		t.Fatal("the GoBGP build is not pinned")
+	}
+}
+
+// A speaker whose peers are advertised other prefixes keeps its pod: the
+// prefix sets' entries change in the running gobgpd (PR #2456's run
+// 47207823942, vpcvms 5 and 10: a new pod left the on-premises site's
+// session IDLE).
+func TestBGPSpeakerPodKeepsItsSessionsAcrossAdvertisements(t *testing.T) {
+	cfg := func(prefixes ...string) string {
+		var b strings.Builder
+		b.WriteString("[global.config]\n  as = 64512\n  router-id = \"169.254.88.1\"\n")
+		b.WriteString("[[neighbors]]\n  [neighbors.config]\n    neighbor-address = \"169.254.88.2\"\n    peer-as = 65088\n")
+		b.WriteString("[[defined-sets.neighbor-sets]]\n  neighbor-set-name = \"peer0\"\n  neighbor-info-list = [\"169.254.88.2/32\"]\n")
+		b.WriteString("[[defined-sets.prefix-sets]]\n  prefix-set-name = \"peer0\"\n")
+		for _, p := range prefixes {
+			b.WriteString("  [[defined-sets.prefix-sets.prefix-list]]\n    ip-prefix = \"" + p + "\"\n    masklength-range = \"" + p[strings.Index(p, "/")+1:] + ".." + p[strings.Index(p, "/")+1:] + "\"\n")
+		}
+		b.WriteString("[[policy-definitions]]\n  name = \"advertise\"\n  [[policy-definitions.statements]]\n    name = \"peer0\"\n")
+		return b.String()
+	}
+	sp := compute.BGPSpeaker{Token: "bgp0123456789abcdef01234567", IP: "10.88.1.250", Config: cfg("10.88.1.0/24")}
+	sp2 := sp
+	sp2.Config = cfg("10.88.1.0/24", "35.199.192.0/19")
+	if bgpPodName(sp) != bgpPodName(sp2) {
+		t.Fatal("a new advertisement makes a new pod")
+	}
+	if sc := bgpSessionConfig(sp2.Config); strings.Contains(sc, "ip-prefix") || !strings.Contains(sc, "prefix-set-name = \"peer0\"") || !strings.Contains(sc, "[[policy-definitions]]") {
+		t.Fatalf("the sessions' configuration:\n%s", sc)
+	}
+	sets := bgpPrefixSets(sp2.Config)
+	if len(sets) != 1 || sets["peer0"]["35.199.192.0/19"] != "19..19" || sets["peer0"]["10.88.1.0/24"] != "24..24" {
+		t.Fatalf("prefix sets: %v", sets)
+	}
+	if n := bgpSetNeighbors(sp2.Config); n["peer0"] != "169.254.88.2" {
+		t.Fatalf("set neighbors: %v", n)
+	}
+	have := parsePrefixSets(`[{"defined_type":0,"name":"peer0","prefixes":[{"ip_prefix":"10.88.1.0/24","mask_length_min":24,"mask_length_max":24}]}]`)
+	if have["peer0"]["10.88.1.0/24"] != "24..24" {
+		t.Fatalf("gobgp's prefix sets: %v", have)
+	}
+	// A new peer is a new session: a new pod.
+	sp3 := sp
+	sp3.Config = strings.Replace(sp.Config, "[[defined-sets", "[[neighbors]]\n  [neighbors.config]\n    neighbor-address = \"169.254.88.6\"\n[[defined-sets", 1)
+	if bgpPodName(sp3) == bgpPodName(sp) {
+		t.Fatal("a new peer keeps the pod")
 	}
 }

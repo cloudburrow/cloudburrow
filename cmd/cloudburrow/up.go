@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/apikeys"
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
@@ -51,6 +52,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/admin"
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -546,6 +548,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// AlloyDB for PostgreSQL (#2191), in process; its instances are
 	// servers in the cluster, so it is registered after the cluster.
 	alloyDBSvc := newAlloyDBService(cfg, stderr)
+	// Its instances take their private IPs from Compute Engine's private
+	// services access ranges, and the networks' VMs reach them (#2448).
+	if alloyDBSvc != nil && computeSvc != nil {
+		alloyDBSvc.networks = computeSvc.alloyDBNetworks
+		computeSvc.alloydb = alloyDBSvc.API
+	}
 	// Filestore (#2192), in process; its instances' NFS servers run in
 	// Docker beside the cluster, and their networks are Compute Engine's.
 	filestoreSvc := newFilestoreService(cfg)
@@ -556,6 +564,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if filestoreSvc != nil && computeSvc != nil {
 		filestoreSvc.networks = computeSvc.filestoreNetworks
 		filestoreSvc.clients = computeSvc.filestoreClients
+		// Its PRIVATE_SERVICE_ACCESS instances' NFS servers ask the
+		// cluster's CoreDNS, as their producer network (#2514).
+		filestoreSvc.resolvers = computeSvc.coreDNSPods
+		computeSvc.filestore = filestoreSvc.API
 	}
 	filestoreSvc.register(coord)
 	// Dataflow (#2215), in process; its jobs run on Flink's Beam job
@@ -838,6 +850,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var firebaseRulesRef *firebaserules.Server
 	// And the Cloud SQL Admin API and Backup and DR (#1541, #1542).
 	var sqlAdminRef *sqladmin.Server
+	var vertexAIRef *vertexai.Server
 	if managedKafkaSvc != nil {
 		// Managed Kafka Connect's PostgreSQL sources reach the instance's
 		// Cloud SQL (#2358 round 4).
@@ -892,6 +905,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		storageJobs:      func() *storageJobs { return storageJobsRef },
 		firebaseRules:    func() *firebaserules.Server { return firebaseRulesRef },
 		sqlAdmin:         func() *sqladmin.Server { return sqlAdminRef },
+		vertexAI:         func() *vertexai.Server { return vertexAIRef },
 		backupDR:         func() *backupdr.Server { return backupDRRef },
 		projectStore: func() store.Store {
 			if projectRegistry == nil {
@@ -1493,13 +1507,29 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if memorystoreAdminSvc != nil {
 			redis = memorystoreAdminSvc.listInstances
 		}
-		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc))
+		// And the Managed Service for Apache Kafka clusters connected to
+		// its subnets (#2266 round 6).
+		var kafka func(network string) []beamrun.PrivateService
+		if managedKafkaSvc != nil {
+			kafka = managedKafkaSvc.dataflowServices
+		}
+		// And the AlloyDB instances with a private IP on it (#2448).
+		var alloy func() *alloydb.Server
+		if alloyDBSvc != nil {
+			alloy = alloyDBSvc.API
+		}
+		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc), kafka, alloy)
 		// And the Compute Engine VMs on it (#2266), as workers on it.
 		dataflowSvc.vpc = dataflowVPC(computeSvc)
 	}
 	sqlAdminSrv := newSQLAdminServer(cfg, forwarders, mysqlCreds, stderr)
 	if sqlAdminSrv != nil {
 		sqlAdminRef = sqlAdminSrv
+		// Cloud SQL's maintenance notifications (#2441) go to the local
+		// mail sink, the console's Mail page, never anywhere else.
+		if mailSink.Addr() != "" {
+			sqlAdminSrv.SetMailer(mailSink)
+		}
 		// Cloud SQL's metrics in Cloud Monitoring (#2141).
 		if monitoringSvc != nil {
 			monitoringSvc.sql = func() *sqladmin.Server { return sqlAdminRef }
@@ -1599,11 +1629,18 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A folder's and the organization's resourceBackupConfigs.fetch
 		// answer the projects under them (#1536), in process.
 		backupDRSrv.UseHierarchy(backupDRHierarchy{reg: projects})
+		// A backup inside its enforced retention places a lien on its
+		// project, as Google's does (#2501).
+		backupDRSrv.UseLiens(backupDRLiens{reg: projects})
 		backupDRRef = backupDRSrv
 		// Compute Engine VMs and disks (#2075), backed up through the
 		// Compute Engine API in process once it is started.
+		// The API is also backupdr.PrivateServicesAccess, so a management
+		// server's PRIVATE_SERVICE_ACCESS network needs its Service
+		// Networking connection (#2488).
 		backupDRSrv.SetCompute(func() backupdr.Compute {
 			if api := computeSvc.API(); api != nil {
+				var _ backupdr.PrivateServicesAccess = api
 				return api
 			}
 			return nil
@@ -1671,6 +1708,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the custom prediction containers it runs (#1193), so it is started even
 	// with no model: the official aiplatform client reaches them through it.
 	localAISrv = withPredictionEndpoints(cfg, localAISrv, runSvc, ingressAddr)
+	// A reset removes what it runs for a project (#2401).
+	vertexAIRef = localAISrv
 	if alloyDBSvc != nil {
 		// AlloyDB AI's model gateway answers Vertex AI's models from the
 		// local Agent Platform endpoint (#2285), and reads secret_manager
@@ -1683,6 +1722,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			alloyDBSvc.localAI = la.Addr
 		}
 		alloyDBSvc.secrets = secretsSvc
+	}
+	// Cloud SQL's Vertex AI integration (#2420) answers from the same
+	// local Agent Platform endpoint and Secret Manager.
+	if localAISrv != nil {
+		la := localAISrv
+		sqlML.SetBackends(la.Addr, secretsSvc)
+	} else {
+		sqlML.SetBackends(nil, secretsSvc)
 	}
 	// Model Garden's Hugging Face downloads (#1840), shared by the console
 	// and ModelGardenService.Deploy, which serves them on that endpoint.
@@ -1802,6 +1849,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			vectorObjects = colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs}
 		}
 		localAISrv.SetVectorSearch(vectorObjects, filepath.Join(cfg.StateDir, "vertexai", "vectorsearch.json"))
+		// Agent Platform's TensorBoard, Feature Store and RAG Engine
+		// (#2402), kept with the instance's state; feature views sync from
+		// BigQuery and RAG imports read Cloud Storage through the pipeline
+		// runner above.
+		localAISrv.SetAgentPlatformState(filepath.Join(cfg.StateDir, "vertexai", "agentplatform.json"))
 		// Its private endpoints (#2364): VPC networks and private services
 		// access ranges are Compute Engine's, automated endpoints the
 		// Network Connectivity API's, and the networks' VMs reach the
@@ -2028,6 +2080,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := alloyDBSvc.OmniRelayAddr(); a != "" {
 			live[alloyDBOmniRelayService] = a
 		}
+		if a := sqlML.Addr(); a != "" {
+			// Cloud SQL's model gateway, for its servers' pods (#2420).
+			live[cloudSQLMLService] = a
+		}
 		if a := filestoreSvc.Addr(); a != "" {
 			live["filestore"] = a
 		}
@@ -2149,7 +2205,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// So is it whenever a pod asks the host's Resource Manager or, with
 	// enforcement on, its evaluator (clusterAsksHost, #2393).
 	if runEnabled || clusterAsksHost(cfg) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
-		managedKafkaSvc != nil {
+		managedKafkaSvc != nil || sqlML != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
@@ -2197,6 +2253,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if gkeLogs {
 			published["logging"] = true
+		}
+		// Cloud SQL's servers call their model gateway (#2420).
+		if sqlML != nil {
+			published[cloudSQLMLService] = true
 		}
 		// AlloyDB's servers call AlloyDB AI's model gateway (#2285).
 		if alloyDBSvc != nil {
@@ -2363,6 +2423,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if mailSink.Addr() != "" {
 			consoleSrv.SetMail(mailSink)
 		}
+		// The Communication page (#2480): Cloud SQL's maintenance
+		// notification preferences.
+		if sqlAdminRef != nil {
+			consoleSrv.SetCommunication(sqlAdminRef)
+		}
 		// The Instance page's clocks (#2214): CloudBurrow's clock:advance
 		// calls, by the UI parity rule.
 		if localAISrv != nil {
@@ -2393,6 +2458,30 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				return err
 			}, stdout)
 		}
+	}
+
+	// The Memorystore lines' previous releases' images, when prefetched,
+	// likewise (#2446): only a resource put on that release runs one.
+	// A server put on one of them waits for its import, or imports it
+	// itself (memorystoreReleases, #2458).
+	if rels := prefetch.ReleaseArtifacts(cached.plan); len(rels) > 0 {
+		byRef := map[string]prefetch.Artifact{}
+		var refs []string
+		for _, a := range rels {
+			byRef[a.Ref] = a
+			refs = append(refs, a.Ref)
+		}
+		memorystoreReleases.set(func(ctx context.Context, ref string) error {
+			_, err := cached.loader().LoadOptional(ctx, byRef[ref])
+			return err
+		}, refs)
+		go func() {
+			for _, ref := range refs {
+				if err := memorystoreReleases.ensure(ctx, ref); err != nil {
+					fmt.Fprintf(stdout, "offline cache: %v\n", err)
+				}
+			}
+		}()
 	}
 
 	// The dispatch worker exists only once the service has started.

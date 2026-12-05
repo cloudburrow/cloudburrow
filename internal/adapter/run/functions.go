@@ -595,6 +595,17 @@ func (f *FunctionsServer) deploy(ctx context.Context, opName, name string, build
 		}
 		deployed, _ := res.(*runpb.Service)
 		functions.mu.Lock()
+		if _, ok := functions.fns[name]; !ok {
+			// Deleted, or its project reset, while it deployed: the
+			// service it made goes too (#2401).
+			functions.mu.Unlock()
+			if _, err := f.s.DeleteService(ctx, &runpb.DeleteServiceRequest{Name: svcName}); err != nil && apierror.From(err).Code != codes.NotFound {
+				f.fail(opName, name, err)
+				return
+			}
+			_ = f.s.ops.Fail(opName, functionNotFound(name))
+			return
+		}
 		if sf, ok := functions.fns[name]; ok {
 			sf.fn.ServiceConfig.Service = svcName
 			if deployed != nil {

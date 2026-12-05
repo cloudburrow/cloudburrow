@@ -5,9 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestJudge(t *testing.T) {
@@ -148,5 +152,71 @@ func TestRelay(t *testing.T) {
 	}
 	if n := c.fetched.Load(); n != 1 {
 		t.Errorf("fetched = %d, want 1", n)
+	}
+}
+
+// TestWatchLogPrintsEachAttemptAsItComes: the sink's lines, as they are
+// appended, each once with the time; the control connection and other
+// lines left out; a line cut mid-write printed once it is whole.
+func TestWatchLogPrintsEachAttemptAsItComes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "egress.log")
+	if err := os.WriteFile(path, []byte(control+"\nEGRESS dns example.org type 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out syncBuffer
+	stop := watchLog(path, &out)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString("GOCAGE-EXPECT x\nEGRESS tcp 198.18.0.1")
+	time.Sleep(700 * time.Millisecond)
+	_, _ = f.WriteString(":443\n")
+	_ = f.Close()
+	stop()
+	got := out.String()
+	for _, want := range []string{" seen: EGRESS dns example.org type 1\n", " seen: EGRESS tcp 198.18.0.1:443\n"} {
+		if strings.Count(got, want) != 1 {
+			t.Errorf("watchLog printed:\n%s\nwant %q once", got, want)
+		}
+	}
+	if strings.Contains(got, "192.0.2.1") || strings.Contains(got, "GOCAGE-EXPECT") || strings.Count(got, "\n") != 2 {
+		t.Errorf("watchLog printed more than the attempts:\n%s", got)
+	}
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// selfNames are the names a resolver asks for the host's own: the name,
+// its first label, and each under every search domain, once each.
+func TestSelfNames(t *testing.T) {
+	resolv := "# generated\nnameserver 127.0.0.53\noptions edns0 trust-ad\nsearch ec2.internal corp.example\n"
+	got := strings.Join(selfNames("IP-10-0-138-214", resolv), ",")
+	want := "ip-10-0-138-214,ip-10-0-138-214.ec2.internal,ip-10-0-138-214.corp.example"
+	if got != want {
+		t.Errorf("selfNames = %s, want %s", got, want)
+	}
+	got = strings.Join(selfNames("runner.ec2.internal.", "domain ec2.internal\n"), ",")
+	want = "runner.ec2.internal,runner.ec2.internal.ec2.internal,runner"
+	if got != want {
+		t.Errorf("selfNames of a dotted name = %s, want %s", got, want)
+	}
+	if n := selfNames("", "search x\n"); n != nil {
+		t.Errorf("selfNames of no name = %v", n)
 	}
 }

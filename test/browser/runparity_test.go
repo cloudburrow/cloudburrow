@@ -86,6 +86,9 @@ func TestCloudRunGooglePagesThroughTheBrowser(t *testing.T) {
 	}
 
 	p.run(chromedp.SendKeys(chromedp.CSS(`#view #f-name`), id))
+	// The pinned sample CI imports into the nodes, not the form's :latest
+	// default, which a node behind the egress block cannot pull (#2390).
+	setField(p, "#view", "f-image", sampleImage)
 	p.clickText("#view .is-radio label", "Allow public access")
 	p.clickText(`#view button[type="submit"]`, "Create")
 	// Create stays on the form until the revision is ready, for up to the

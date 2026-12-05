@@ -170,7 +170,7 @@ func aclRules(v string) ([]*clusterpb.AclRule, error) {
 
 // DetailActions implements console.PathActor.
 func (p redisClusterProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
-	api, _, err := p.api()
+	api, srv, err := p.api()
 	if err != nil {
 		return nil
 	}
@@ -184,6 +184,13 @@ func (p redisClusterProvider) DetailActions(ctx context.Context, project string,
 	}
 	acts := append(memorystoreAuthActions(c.GetAuthorizationMode() == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH, true), redisClusterMaintenance(c).actions()...)
 	acts = append(acts, clusterPersistenceView(c).action())
+	// Self-service maintenance and Simulate maintenance event (#2447).
+	if eff, av, ok := srv.ClusterMaintenanceVersions(name); ok {
+		if a := memorystoreSelfServiceAction("cluster", eff, av); a != nil {
+			acts = append(acts, *a)
+		}
+	}
+	acts = append(acts, memorystoreSimulateAction())
 	// Cross-region replication (#1577).
 	acts = append(acts, redisClusterReplicationActions(c)...)
 	if c.GetServerCaMode() == clusterpb.ServerCaMode_SERVER_CA_MODE_CUSTOMER_MANAGED_CAS_CA {
@@ -217,6 +224,10 @@ func (p redisClusterProvider) ActAt(ctx context.Context, project string, path []
 	}
 	if ok, err := clusterMaintenanceAct(ctx, api, srv, name, action, values); ok {
 		// Maintenance (#1524).
+		return err
+	}
+	if ok, err := clusterSelfServiceAct(ctx, api, srv, name, action, values); ok {
+		// Self-service maintenance (#2447).
 		return err
 	}
 	if ok, err := redisClusterReplicationAct(ctx, api, srv, c, action, values); ok {
@@ -349,6 +360,10 @@ func (p valkeyProvider) DetailActions(ctx context.Context, project string, path 
 	}
 	acts := append(memorystoreAuthActions(i.GetAuthorizationMode() == memorystorepb.Instance_TOKEN_AUTH, false), valkeyReplicationActions(i)...)
 	acts = append(acts, valkeyMaintenance(i).actions()...)
+	// Self-service maintenance's View and apply (#2458).
+	if a := memorystoreSelfServiceAction("instance", i.GetEffectiveMaintenanceVersion(), i.GetAvailableMaintenanceVersions()); a != nil {
+		acts = append(acts, *a)
+	}
 	acts = append(acts, valkeyPersistenceView(i).action())
 	if i.GetServerCaMode() == memorystorepb.Instance_SERVER_CA_MODE_CUSTOMER_MANAGED_CAS_CA {
 		// On-demand rotation, customer-managed CAs only (#1918), as gcloud
@@ -379,6 +394,10 @@ func (p valkeyProvider) ActAt(ctx context.Context, project string, path []string
 	if ok, err := valkeyPersistenceAct(ctx, api, srv, name, action, values); ok {
 		// Persistence (#2099).
 		return err
+	}
+	if action == memorystoreSelfServiceID {
+		// Self-service maintenance (#2458).
+		return valkeySelfServiceAct(ctx, api, srv, name, values)
 	}
 	if ok, err := valkeyMaintenanceAct(ctx, api, srv, name, action, values); ok {
 		// Maintenance (#1524).

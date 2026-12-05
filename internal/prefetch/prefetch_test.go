@@ -252,6 +252,27 @@ type fakeRunner struct {
 	loadAs map[string]string
 	// copied holds what docker cp put in the node, by path.
 	copied map[string][]byte
+	// copies are what successive docker cp of the node's export deliver,
+	// before archive: a copy cut short (#2456).
+	copies [][]byte
+	// exportSize, when set, is the export's size stat reports in the
+	// node; otherwise the size of what the next docker cp delivers.
+	exportSize int
+}
+
+// nextCopy is what the next docker cp of the node's export delivers;
+// peek leaves it for that copy.
+func (f *fakeRunner) nextCopy(peek bool) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.copies) == 0 {
+		return f.archive
+	}
+	b := f.copies[0]
+	if !peek {
+		f.copies = f.copies[1:]
+	}
+	return b
 }
 
 func (f *fakeRunner) record(name string, args []string) string {
@@ -290,10 +311,19 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string
 		f.copied[args[2][strings.Index(args[2], ":")+1:]] = b
 		f.mu.Unlock()
 		return "", nil
+	case strings.Contains(c, " stat -c %s "+nodeExport):
+		if f.exportSize > 0 {
+			return strconv.Itoa(f.exportSize), nil
+		}
+		return strconv.Itoa(len(f.nextCopy(true))), nil
 	case strings.Contains(c, " stat -c %s "):
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return strconv.Itoa(len(f.copied[args[len(args)-1]])), nil
+	case strings.Contains(c, " images ls name=="):
+		// The digest the imported image's name points at (Loader.nameByDigest).
+		return strings.TrimPrefix(args[len(args)-1], "name==") + " application/vnd.oci.image.index.v1+json sha256:" +
+			strings.Repeat("d", 64) + " 1.0 MiB linux/amd64 -\n", nil
 	case strings.Contains(c, " images import "):
 		f.mu.Lock()
 		f.present[strings.TrimPrefix(string(f.copied[args[len(args)-1]]), "archive:")] = true
@@ -307,11 +337,12 @@ func (f *fakeRunner) RunStdout(_ context.Context, w io.Writer, name string, args
 	f.record(name, args)
 	if name == "docker" && len(args) > 0 && args[0] == "cp" {
 		// docker cp CONTAINER:FILE - writes a tar holding the file.
+		body := f.nextCopy(false)
 		tw := tar.NewWriter(w)
-		if err := tw.WriteHeader(&tar.Header{Name: path.Base(args[1]), Mode: 0o644, Size: int64(len(f.archive)), Typeflag: tar.TypeReg}); err != nil {
+		if err := tw.WriteHeader(&tar.Header{Name: path.Base(args[1]), Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
 			return err
 		}
-		if _, err := tw.Write(f.archive); err != nil {
+		if _, err := tw.Write(body); err != nil {
 			return err
 		}
 		return tw.Close()
@@ -363,6 +394,8 @@ func TestPrefetcherStoresEverythingOnce(t *testing.T) {
 		"docker save dev.local/cloudburrow-storage:abc",
 		"docker save dev.local/cloudburrow-bigquery:def",
 		"docker exec helper-node ctr --namespace=k8s.io images pull --platform linux/arm64 gcr.io/sdk@sha256:sdk",
+		// Every blob of the platform's image, for the export (#2456).
+		"docker exec helper-node ctr --namespace=k8s.io content fetch --platform linux/arm64 gcr.io/sdk@sha256:sdk",
 		"docker exec helper-node ctr --namespace=k8s.io images export --platform linux/arm64 " + nodeExport + " docker.io/envoyproxy/envoy:v1.37-latest",
 		"docker cp helper-node:" + nodeExport + " -",
 		"docker exec helper-node rm -f " + nodeExport,
@@ -600,11 +633,11 @@ func TestUnwrapCopyRefusesAShortCopy(t *testing.T) {
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := unwrapCopy(bytes.NewReader(full.Bytes()), io.Discard, "docker.io/library/x:1"); err != nil {
+	if err := unwrapCopy(bytes.NewReader(full.Bytes()), io.Discard, "docker.io/library/x:1", int64(len(a))); err != nil {
 		t.Fatalf("a whole copy: %v", err)
 	}
 	short := full.Bytes()[:512+len(a)/2]
-	if err := unwrapCopy(bytes.NewReader(short), io.Discard, "docker.io/library/x:1"); err == nil {
+	if err := unwrapCopy(bytes.NewReader(short), io.Discard, "docker.io/library/x:1", 0); err == nil {
 		t.Fatal("a copy cut short was accepted")
 	}
 }
@@ -628,5 +661,86 @@ func TestPrefetcherBuildsThePatchedSpannerImage(t *testing.T) {
 	}
 	if strings.Contains(p.Runner.(*fakeRunner).joined(), " pull") {
 		t.Error("the Spanner image was pulled")
+	}
+}
+
+// cutAfterBlobs is a node export cut short after its blobs, ending cleanly
+// as a tar: what PR #2456's run 47181621262 got for redis:4.0.14-alpine
+// ("the archive has no OCI index.json").
+func cutAfterBlobs(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for name, body := range map[string]string{"blobs/sha256/cfg": "{}", "blobs/sha256/layer": "layer bytes"} {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func nodeImagePrefetcher(t *testing.T, r *fakeRunner) (*Prefetcher, Artifact) {
+	t.Helper()
+	c := Cache{Dir: t.TempDir()}
+	a := Artifact{Kind: NodeImage, Ref: "redis:4.0.14-alpine@sha256:aaf7c123077a5e45ab2328b5ef7e201b5720616efac498d55e65a7afbb96ae20"}
+	return &Prefetcher{Cache: c, Runner: r, Platform: "linux/amd64",
+		Node: func(context.Context) (string, func(), error) { return "helper-node", func() {}, nil }}, a
+}
+
+// A node image whose copy comes out incomplete is exported and copied
+// again, not pulled again, and cached whole (#2456).
+func TestStoreNodeImagesExportsAgainAfterAnIncompleteCopy(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{present: map[string]bool{}, archive: archive(t, true), copies: [][]byte{cutAfterBlobs(t), cutAfterBlobs(t)}}
+	p, a := nodeImagePrefetcher(t, r)
+	if err := p.StoreNodeImages(context.Background(), []Artifact{a}); err != nil {
+		t.Fatal(err)
+	}
+	calls := r.joined()
+	if n := strings.Count(calls, " images export "); n != 3 {
+		t.Errorf("exported %d times, want 3 (two copies cut short):\n%s", n, calls)
+	}
+	if n := strings.Count(calls, " images pull "); n != 1 {
+		t.Errorf("pulled %d times, want 1:\n%s", n, calls)
+	}
+	if n := strings.Count(calls, " rm -f "+nodeExport); n != 3 {
+		t.Errorf("removed the node's export %d times, want after each of 3:\n%s", n, calls)
+	}
+	b, err := os.ReadFile(p.Cache.Path(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := entries(t, b); !strings.Contains(e["index.json"], CanonicalName(a.Ref)) || e["blobs/sha256/layer"] == "" {
+		t.Errorf("the cached archive is not the whole one, named: %v", e)
+	}
+}
+
+// One that is incomplete every time fails, saying why, and caches
+// nothing: a copy shorter than the node's file, or an archive without its
+// index.
+func TestStoreNodeImagesRefusesAnArchiveIncompleteEveryTime(t *testing.T) {
+	t.Parallel()
+	for name, r := range map[string]*fakeRunner{
+		"short copy": {present: map[string]bool{}, archive: archive(t, true), exportSize: len(archive(t, true)) + 512},
+		"no index":   {present: map[string]bool{}, archive: cutAfterBlobs(t)},
+	} {
+		p, a := nodeImagePrefetcher(t, r)
+		err := p.StoreNodeImages(context.Background(), []Artifact{a})
+		want := map[string]string{"short copy": "docker cp's copy is", "no index": "has no OCI index.json (it ended after 2 entries"}[name]
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want an error with %q", name, err, want)
+		}
+		if n := strings.Count(r.joined(), " images export "); n != exportTries {
+			t.Errorf("%s: exported %d times, want %d", name, n, exportTries)
+		}
+		if p.Cache.Has(a) {
+			t.Errorf("%s: an incomplete archive was cached", name)
+		}
 	}
 }

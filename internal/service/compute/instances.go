@@ -762,8 +762,10 @@ func (s *Server) insertInstance(c call, zone string) (obj, error) {
 	s.res[rel] = norm(o)
 	vm := s.vmSpecLocked(s.res[rel])
 	var specs []DiskSpec
+	var srcs []obj
 	for _, d := range created {
 		specs = append(specs, s.diskSpecLocked(s.res[d]))
+		srcs = append(srcs, obj{"sourceSnapshot": str(s.res[d], "sourceSnapshot")})
 	}
 	return s.runOpLocked(c.project, "zones/"+zone, "insert", rel, func(ctx context.Context) error {
 		for i, d := range specs {
@@ -771,7 +773,7 @@ func (s *Server) insertInstance(c call, zone string) (obj, error) {
 				for _, m := range specs[:i] {
 					_ = s.opts.VMs.DeleteDisk(context.Background(), m)
 				}
-				return err
+				return sourceGone(err, srcs[i])
 			}
 		}
 		err := s.unsealDisks(ctx, vm.Encrypted())

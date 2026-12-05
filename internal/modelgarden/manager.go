@@ -217,6 +217,15 @@ type Manager struct {
 	loaded    bool
 	endpoints map[string]*Endpoint
 	models    map[string]*Model
+	// deploys are the Runs in flight, with their projects: a reset
+	// cancels and waits for its project's (#2405). mu guards it.
+	deploys map[*deployRun]string
+}
+
+// deployRun is a Run in flight.
+type deployRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 type persisted struct {
@@ -505,10 +514,30 @@ func (m *Manager) setProgress(project, location, epID, msg string, pct int) {
 // answers its health route. On failure the deployed model is FAILED and
 // its container removed; the Endpoint and Model stay, as on Google.
 func (m *Manager) Run(ctx context.Context, project, location string, p Prepared) error {
+	ctx, cancel := context.WithCancel(ctx)
+	dr := &deployRun{cancel: cancel, done: make(chan struct{})}
+	defer close(dr.done)
+	defer cancel()
+	m.mu.Lock()
+	if m.deploys == nil {
+		m.deploys = map[*deployRun]string{}
+	}
+	m.deploys[dr] = project
+	var startedC, startedR string
+	if ep := m.endpoints[key(project, location, p.Endpoint)]; ep != nil && ep.Deployed != nil && ep.Deployed.ID == p.DeployedModel {
+		startedC, startedR = ep.Deployed.Container, ep.Deployed.Runtime
+	}
+	m.mu.Unlock()
 	err := m.run(ctx, project, location, p)
 	m.mu.Lock()
+	delete(m.deploys, dr)
 	ep := m.endpoints[key(project, location, p.Endpoint)]
 	var container, runtime string
+	if startedC != "" && (ep == nil || ep.Deployed == nil || ep.Deployed.Container != startedC) {
+		// Undeployed, or its project reset, while it started: what it
+		// started goes (#2401).
+		container, runtime = startedC, startedR
+	}
 	if ep != nil && ep.Deployed != nil && ep.Deployed.ID == p.DeployedModel {
 		if err != nil {
 			ep.Deployed.State, ep.Deployed.Message = StateFailed, scrub(err.Error(), p.token)
@@ -913,6 +942,57 @@ func (m *Manager) DeleteEndpoint(project, location, epID string) error {
 	delete(m.endpoints, key(project, location, epID))
 	m.save()
 	return nil
+}
+
+// ResetProject deletes project's endpoints and models ("" every
+// project's) at once, deployed or not, and frees their deployed models'
+// containers, cluster workloads and host servers (#2401). A deployment
+// still starting is cancelled and waited for (#2405): it frees what it
+// started when it is done (Run).
+func (m *Manager) ResetProject(ctx context.Context, project string) error {
+	type gone struct{ runtime, container, ep string }
+	var free []gone
+	var runs []*deployRun
+	m.mu.Lock()
+	for dr, p := range m.deploys {
+		if project == "" || p == project {
+			runs = append(runs, dr)
+		}
+	}
+	m.load()
+	for k, e := range m.endpoints {
+		if project != "" && e.Project != project {
+			continue
+		}
+		if e.Deployed != nil && e.Deployed.Container != "" {
+			free = append(free, gone{e.Deployed.Runtime, e.Deployed.Container, e.ID})
+		}
+		delete(m.endpoints, k)
+	}
+	for k, x := range m.models {
+		if project == "" || x.Project == project {
+			delete(m.models, k)
+		}
+	}
+	m.save()
+	m.mu.Unlock()
+	var errs []error
+	for _, dr := range runs {
+		dr.cancel()
+	}
+	for _, dr := range runs {
+		select {
+		case <-dr.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	for _, g := range free {
+		if err := m.removeRuntime(ctx, g.runtime, g.container, g.ep); err != nil {
+			errs = append(errs, fmt.Errorf("remove the serving workload %s: %w", g.container, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // DeleteModel deletes a model that is not deployed. The downloaded files

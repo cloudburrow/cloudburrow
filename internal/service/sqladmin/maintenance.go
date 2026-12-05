@@ -52,6 +52,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/components"
 )
 
 // Maintenance is a scheduled maintenance event.
@@ -66,6 +68,11 @@ type Maintenance struct {
 // with {"startTime", "scheduleDeadlineTime"} (both optional, RFC 3339)
 // schedules an event on a created instance and answers its
 // scheduledMaintenance; :cancelMaintenance removes it.
+// :setMaintenanceVersion with {"maintenanceVersion"} puts the instance on
+// one of its version's releases, older ones included, restarting its
+// servers on that release's image (#2416): what an instance created
+// before a newer release was pinned would run, so its
+// availableMaintenanceVersions and self-service maintenance can be used.
 const MaintenanceControlPrefix = "/cloudburrow/v1/projects/"
 
 // rescheduleNotice is how long before its start an event can last be
@@ -339,6 +346,10 @@ func (s *Server) rescheduleMaintenance(r *http.Request, base, project, name stri
 	op := s.done(base, project, namedEngine(name), "RESCHEDULE_MAINTENANCE", name)
 	if typ == "IMMEDIATE" {
 		s.goBackground(func() { s.runMaintenance(name, now) })
+	} else {
+		// "You receive a new notification of upcoming maintenance when
+		// the maintenance event is rescheduled" (#2441).
+		s.notifyUpcoming(spec, next, true)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -362,21 +373,64 @@ func (s *Server) maintenanceLoop(stop <-chan struct{}) {
 
 func (s *Server) maintenanceTick(now time.Time) {
 	var due []string
-	s.emu.RLock()
+	var notices []Spec
+	s.emu.Lock()
+	scheduled := false
 	for name, c := range s.writes.byName {
 		if m := c.spec.Maintenance; m != nil && !m.Start.After(now) && c.state == "RUNNABLE" {
 			due = append(due, name)
 		}
+		if m := releaseEvent(c.spec, c.state, now); m != nil {
+			spec := c.spec
+			spec.Maintenance = m
+			c.spec = spec
+			scheduled = true
+			notices = append(notices, spec)
+		}
 	}
-	s.emu.RUnlock()
+	if scheduled {
+		_ = s.saveLocked()
+	}
+	s.emu.Unlock()
+	for _, spec := range notices {
+		s.notifyUpcoming(spec, *spec.Maintenance, false)
+	}
 	for _, name := range due {
 		s.goBackground(func() { s.runMaintenance(name, now) })
 	}
 }
 
+// releaseEvent is the maintenance event Cloud SQL schedules on an
+// instance with a newer maintenance version (#2432), nil when none is
+// due: "Cloud SQL typically schedules a maintenance update event once
+// every few months", a notification is sent "at least one week before
+// maintenance is scheduled", and "The latest maintenance version is
+// applied in the next scheduled maintenance update" (postgres/maintenance,
+// read 2026-12-03). Here a newer release is the only update there is, so
+// a primary that is behind (one put on an older release, or kept from
+// before its version's newest was pinned) gets an event in its first
+// maintenance window a week away; its read replicas are maintained with
+// it. A stopped instance, or one with an event, gets none. UNVERIFIED
+// (re-read 2026-12-03, the page above): how long after a release
+// Google schedules the event.
+func releaseEvent(spec Spec, state string, now time.Time) *Maintenance {
+	if spec.Maintenance != nil || state != "RUNNABLE" || spec.Stopped() || spec.MasterInstanceName != "" {
+		return nil
+	}
+	if t := eventTarget(spec); t == "" || t == spec.maintenanceVersion() {
+		return nil
+	}
+	m := &Maintenance{Start: nextWindow(spec, now.Add(7*24*time.Hour))}
+	m.Deadline = deadlineFor(spec, m.Start)
+	return m
+}
+
 // runMaintenance performs name's event, due at now: skipped in a deny
 // period or on a stopped instance, otherwise a restart of its server in
-// a MAINTENANCE operation, the instance MAINTENANCE meanwhile. A
+// a MAINTENANCE operation, the instance MAINTENANCE meanwhile. The event
+// moves the instance, and each replica it maintains, to its newest
+// maintenance version (eventTarget, #2432), starting its servers on that
+// release's image. A
 // primary's read replicas and read pools are maintained first, each in a
 // MAINTENANCE operation of its own, in the primary's window: "Cloud SQL
 // always maintains read replicas before the primary instance", "If the
@@ -392,6 +446,7 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 		return
 	}
 	spec := c.spec
+	event := *spec.Maintenance
 	spec.Maintenance = nil
 	c.spec = spec
 	skip := spec.ActivationPolicy == "NEVER" || denied(spec, now)
@@ -411,23 +466,43 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 	if skip {
 		return
 	}
+	// "Started maintenance" and "Completed maintenance" (#2480), the
+	// primary's, for the whole event.
+	s.notifyMaintenance(spec, event, noticeStarted)
 	for _, rn := range replicas {
 		s.maintain(rn, now)
 	}
-	s.maintain(name, now)
+	if s.maintain(name, now) {
+		s.emu.RLock()
+		if c := s.writes.byName[name]; c != nil {
+			spec = c.spec
+		}
+		s.emu.RUnlock()
+		s.notifyMaintenance(spec, event, noticeCompleted)
+	}
 }
 
 // maintain restarts name's servers, every node of a read pool's, in a
-// MAINTENANCE operation, the instance MAINTENANCE meanwhile.
-func (s *Server) maintain(name string, now time.Time) {
+// MAINTENANCE operation, the instance MAINTENANCE meanwhile. An instance
+// behind its newest maintenance version is moved to it (#2432): its
+// servers start on that release's image. It is whether the instance
+// was maintained and serves again.
+func (s *Server) maintain(name string, now time.Time) bool {
 	s.emu.Lock()
 	c := s.writes.byName[name]
 	if c == nil || c.state != "RUNNABLE" || c.scaling || c.repairing {
 		s.emu.Unlock()
-		return
+		return false
 	}
 	c.state = "MAINTENANCE"
 	spec := c.spec
+	update := false
+	if t := eventTarget(spec); t != "" && t != spec.maintenanceVersion() {
+		spec.MaintenanceVersion = t
+		c.spec = spec
+		update = true
+		_ = s.saveLocked()
+	}
 	s.emu.Unlock()
 	op := s.pending("http://"+s.Addr()+"/v1/", spec.Project, name, "MAINTENANCE")
 	// The server certificate, with AUTOMATIC_ROTATION_DURING_MAINTENANCE
@@ -441,7 +516,11 @@ func (s *Server) maintain(name string, now time.Time) {
 		}
 		ctx, cancel := context.WithTimeout(s.lifetime(), timeout)
 		defer cancel()
-		err = s.restartServers(ctx, spec)
+		if update {
+			err = s.startServers(ctx, spec)
+		} else {
+			err = s.restartServers(ctx, spec)
+		}
 	}
 	s.emu.Lock()
 	if s.writes.byName[name] == c && c.state == "MAINTENANCE" {
@@ -452,20 +531,24 @@ func (s *Server) maintain(name string, now time.Time) {
 	}
 	s.emu.Unlock()
 	s.finish(op["name"].(string), err)
+	return err == nil
 }
 
 // serveMaintenanceControl serves MaintenanceControlPrefix.
 func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	rest := strings.TrimPrefix(r.URL.Path, MaintenanceControlPrefix)
 	parts := strings.Split(rest, "/")
+	if len(parts) == 2 && parts[1] == NotificationsControlPath && parts[0] != "" {
+		return s.serveNotificationsControl(r, parts[0])
+	}
 	if r.Method != http.MethodPost || len(parts) != 3 || parts[1] != "instances" {
 		return nil, Errorf(http.StatusNotFound, "%s %s is not a CloudBurrow maintenance control path: POST %s{project}/instances/{instance}:scheduleMaintenance or :cancelMaintenance",
 			r.Method, r.URL.Path, MaintenanceControlPrefix)
 	}
 	project := parts[0]
 	name, verb, _ := strings.Cut(parts[2], ":")
-	if verb != "scheduleMaintenance" && verb != "cancelMaintenance" {
-		return nil, Errorf(http.StatusNotFound, "%s is not a CloudBurrow maintenance control verb: scheduleMaintenance or cancelMaintenance", verb)
+	if verb != "scheduleMaintenance" && verb != "cancelMaintenance" && verb != "setMaintenanceVersion" {
+		return nil, Errorf(http.StatusNotFound, "%s is not a CloudBurrow maintenance control verb: scheduleMaintenance, cancelMaintenance or setMaintenanceVersion", verb)
 	}
 	c, err := s.createdFor(project, name, "maintenance events")
 	if err != nil {
@@ -474,20 +557,30 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	var body struct {
 		StartTime            string `json:"startTime"`
 		ScheduleDeadlineTime string `json:"scheduleDeadlineTime"`
+		MaintenanceVersion   string `json:"maintenanceVersion"`
 	}
 	if r.Body != nil {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err.Error() != "EOF" {
 			return nil, Errorf(http.StatusBadRequest, "Invalid request: %v.", err)
 		}
 	}
+	if verb == "setMaintenanceVersion" {
+		return s.setMaintenanceVersion(c, name, body.MaintenanceVersion)
+	}
 	now := time.Now().UTC()
 	s.emu.Lock()
 	spec := c.spec
 	if verb == "cancelMaintenance" {
+		was := spec.Maintenance
 		spec.Maintenance = nil
 		c.spec = spec
 		err := s.saveLocked()
 		s.emu.Unlock()
+		// "If Cloud SQL cancels a maintenance event, you receive a
+		// notification that maintenance is canceled" (#2480).
+		if err == nil && was != nil {
+			s.notifyMaintenance(spec, *was, noticeCanceled)
+		}
 		return map[string]any{}, err
 	}
 	m := &Maintenance{Start: nextWindow(spec, now.Add(7*24*time.Hour))}
@@ -517,6 +610,39 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	}
 	if !m.Start.After(now) {
 		s.goBackground(func() { s.maintenanceTick(now) })
+	} else {
+		s.notifyUpcoming(spec, *m, false)
 	}
 	return map[string]any{"scheduledMaintenance": m.scheduledJSON(now)}, nil
+}
+
+// setMaintenanceVersion is the control endpoint's :setMaintenanceVersion
+// (#2416): c, named name, restarted on release mv of its version.
+func (s *Server) setMaintenanceVersion(c *created, name, mv string) (any, error) {
+	s.emu.Lock()
+	if releaseIndex(c.spec.DatabaseVersion, mv) < 0 {
+		s.emu.Unlock()
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: %q is not a maintenance version of %s: %v.", mv, c.spec.DatabaseVersion,
+			components.CloudSQLMaintenanceReleases[c.spec.DatabaseVersion])
+	}
+	if c.state != "RUNNABLE" || c.scaling || c.repairing {
+		s.emu.Unlock()
+		return nil, Errorf(http.StatusConflict, "Operation failed because another operation was already in progress (the instance is %s).", c.state)
+	}
+	spec := c.spec
+	spec.MaintenanceVersion = mv
+	c.spec = spec
+	c.state = "MAINTENANCE"
+	err := s.saveLocked()
+	s.emu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	s.bringUp(name, "")
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	if c.state != "RUNNABLE" {
+		return nil, Errorf(http.StatusInternalServerError, "instance %s did not start on %s: %s", name, mv, c.failure)
+	}
+	return map[string]any{"maintenanceVersion": mv}, nil
 }

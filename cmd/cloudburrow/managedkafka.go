@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
@@ -178,6 +179,15 @@ func (s *managedKafkaService) BrokersAddr() string {
 	return s.front.Addr()
 }
 
+// dataflowServices are the clusters' endpoints on network as a Dataflow
+// job's private services (dataflowprivate.go); nil before Start.
+func (s *managedKafkaService) dataflowServices(network string) []beamrun.PrivateService {
+	if s == nil || s.front == nil {
+		return nil
+	}
+	return s.net.dataflowServices(network, s.front.Addr(), s.front.MTLSAddr(), s.front.CAPEM())
+}
+
 // managedKafkaCAFile is where the front's CA is, for clients to trust.
 func managedKafkaCAFile(cfg config.Config) string {
 	return filepath.Join(cfg.InstanceDir(), managedkafka.CAFile)
@@ -296,6 +306,15 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	go func() {
 		if s.prov.waitCluster(bg) {
 			s.prov.tidy(bg, append(api.Servers(), api.ConnectServers()...))
+			// And the disks of brokers no cluster keeps (#2497).
+			gone, err := s.prov.sweepDisks(bg, api.Servers)
+			switch {
+			case s.logf == nil:
+			case err != nil:
+				s.logf("managedkafka: removing the disks no cluster keeps: %v", err)
+			case len(gone) > 0:
+				s.logf("managedkafka: removed the disks no cluster keeps: %s", strings.Join(gone, ", "))
+			}
 		}
 	}()
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafka)))

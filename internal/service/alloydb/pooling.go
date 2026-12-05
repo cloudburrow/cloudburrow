@@ -105,9 +105,10 @@ func checkPooling(in *alloydbpb.Instance) error {
 // poolers per instance"), one a serving node here (a primary's active
 // node, each node of a read pool), whose statistics consoles are
 // alloydb_mcp_stats_1 to alloydb_mcp_stats_{pooler_count} (#2386, statsconsole.go).
-// UNVERIFIED (re-read 2026-12-02: docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling):
-// how many poolers Google runs on a node (its pooler_scaling_type); the
-// page says only that the IDs run from 1 to the number running.
+// UNVERIFIED (re-read 2026-12-03: docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling):
+// how many poolers Google runs on a node; the page says only "The ID is
+// 1, up to the number of poolers running on the instance", and names no
+// sizing.
 func stampPooling(in *alloydbpb.Instance) {
 	pc := in.GetConnectionPoolConfig()
 	if pc == nil {

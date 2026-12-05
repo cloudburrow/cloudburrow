@@ -65,7 +65,7 @@ func TestGKERollbackAndClockOnTheConsole(t *testing.T) {
 	}
 
 	acts := p.ListActions(ctx, "pc")
-	if len(acts) != 1 || acts[0].ID != actGKEClock || acts[0].Unavailable != "" || !strings.Contains(acts[0].Label, "CloudBurrow extension") {
+	if len(acts) != 2 || acts[0].ID != actGKEClock || acts[0].Unavailable != "" || !strings.Contains(acts[0].Label, "CloudBurrow extension") {
 		t.Fatalf("list actions = %+v", acts)
 	}
 	before := api.Now()
@@ -81,5 +81,24 @@ func TestGKERollbackAndClockOnTheConsole(t *testing.T) {
 	}
 	if _, err := p.ActAtResult(ctx, "pc", nil, actGKEClock, map[string]string{"duration": "soon"}); err == nil {
 		t.Error("a malformed duration was accepted")
+	}
+
+	// The auto-repair delay (#2499): GKE's ten minutes until set, 0s puts
+	// them back.
+	if a := acts[1]; a.ID != actGKERepairDelay || a.Unavailable != "" || !strings.Contains(a.Label, "CloudBurrow extension") {
+		t.Fatalf("repair delay action = %+v", a)
+	}
+	if api.RepairAfter() != gke.DefaultRepairAfter {
+		t.Fatalf("repair delay before any setting = %s, want %s", api.RepairAfter(), gke.DefaultRepairAfter)
+	}
+	out, err = p.ActAtResult(ctx, "pc", nil, actGKERepairDelay, map[string]string{"delay": "45s"})
+	if err != nil || api.RepairAfter() != 45*time.Second || out == nil || out.Items[0].Fields["Repair after"] != "45s" {
+		t.Fatalf("set 45s: %v, delay %s, result %+v", err, api.RepairAfter(), out)
+	}
+	if _, err := p.ActAtResult(ctx, "pc", nil, actGKERepairDelay, map[string]string{"delay": "soon"}); err == nil || api.RepairAfter() != 45*time.Second {
+		t.Errorf("a malformed delay: %v, delay %s", err, api.RepairAfter())
+	}
+	if _, err := p.ActAtResult(ctx, "pc", nil, actGKERepairDelay, map[string]string{"delay": "0s"}); err != nil || api.RepairAfter() != gke.DefaultRepairAfter {
+		t.Errorf("0s: %v, delay %s, want GKE's %s", err, api.RepairAfter(), gke.DefaultRepairAfter)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
+	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
 
 // Per-project resets for the Cloud SQL Admin API (#1541), Backup and DR
@@ -56,4 +57,21 @@ func (r artifactRegistryResetter) Reset(ctx context.Context) error { return r.Re
 
 func (artifactRegistryResetter) ResetProject(_ context.Context, project string) error {
 	return runadapter.ResetArtifactRegistry(project)
+}
+
+// vertexAIResetter removes what Agent Platform (Vertex AI) runs for a
+// project (#2401): its endpoints' deployed models, Workbench instances and
+// Colab Enterprise runtimes, which a reset left running.
+type vertexAIResetter struct{ srv func() *vertexai.Server }
+
+func (r *vertexAIResetter) Name() string { return "aiplatform" }
+
+func (r *vertexAIResetter) Reset(ctx context.Context) error { return r.ResetProject(ctx, "") }
+
+func (r *vertexAIResetter) ResetProject(ctx context.Context, project string) error {
+	srv := r.srv()
+	if srv == nil {
+		return nil
+	}
+	return srv.ResetProject(ctx, project)
 }

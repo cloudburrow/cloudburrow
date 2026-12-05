@@ -113,7 +113,7 @@ Set by `scripts/compat-env.sh` from a running instance:
 | `CLOUDBURROW_TEST_RUN_RESOURCEMANAGER`, `CLOUDBURROW_TEST_RUN_SERVICEUSAGE` | as `RESOURCEMANAGER` and `SERVICEUSAGE` | gcloud's Resource Manager and Service Usage overrides in the run shard: `gcloud functions deploy --trigger-service-account` reads the project number through the one and checks `run.googleapis.com` is enabled through the other (main run 38929852240), so neither suite runs twice; the run shard's browser suite enables the Container Scanning API through `RUN_SERVICEUSAGE` (#1912) |
 | `CLOUDBURROW_TEST_RUN_APIKEYS` | as `APIKEYS` | the API key a Cloud Build webhook trigger's URL carries (`?key=`), made through the API Keys API in the run shard, so the API Keys suite stays in storage (#1915) |
 | `CLOUDBURROW_TEST_GKE_SERVICEUSAGE` | as `SERVICEUSAGE` | gcloud's Service Usage override in the served shard: `gcloud container clusters create` checks `container.googleapis.com` is enabled through it (#1913), so the Service Usage suite does not run there too |
-| `CLOUDBURROW_TEST_LOGGING_RESOURCEMANAGER` | as `RESOURCEMANAGER` | the Cloud Logging folder and organization tests, which make a folder (#1395), in the served shard, so the Resource Manager tests stay in storage |
+| `CLOUDBURROW_TEST_LOGGING_RESOURCEMANAGER` | as `RESOURCEMANAGER` | the Cloud Logging folder and organization tests, which make a folder (#1395), and the other served and gke shard tests that need Resource Manager beside their own service (Service Directory's quotas, #2357; Cloud Asset Inventory's GKE objects, #2395), so the Resource Manager tests stay in storage |
 | `CLOUDBURROW_TEST_SINK_LOGGING`, `CLOUDBURROW_TEST_SINK_STORAGE`, `CLOUDBURROW_TEST_SINK_PUBSUB` | as `LOGGING`, `STORAGE` and `PUBSUB` | the Cloud Logging sinks that deliver to Cloud Storage, Pub/Sub and BigQuery (#1404), in the emulators shard beside BigQuery, and `gcloud logging copy` and `CopyLogEntries` to a bucket (#1394) |
 | `CLOUDBURROW_TEST_CMEK_KMS` | as `KMS` | the customer-managed keys of Memorystore (memorystore shard) and of Cloud SQL and a Backup and DR vault (sql shard) (#1568), and of Spanner's databases and backups (emulators shard, #1950), so the Cloud KMS tests stay in served |
 | `CLOUDBURROW_TEST_SQL_SERVICEUSAGE` | as `SERVICEUSAGE` | gcloud privateca roots create's `generateServiceIdentity` of the CA service agent (#1834), in the sql shard, so the Service Usage tests stay in storage |
@@ -408,6 +408,17 @@ block goes round its process tree:
   loopback. `gocage` serves the relay from outside the cgroup, from the caller's GOPROXY. It
   speaks the module proxy protocol only, so it is not a general proxy. No proxy variable goes
   into the cage.
+- **Image builds.** BuildKit's client fetches a base image's registry token itself, so a
+  `docker build` or `docker buildx build` from inside the cgroup failed at Docker Hub's token
+  endpoint (main run 47127606197's `cloudburrow-compat-tools`). `gocage` puts a `docker` shim
+  first on the command's PATH (`dockerrelay.go`). The shim runs every other docker command as
+  the real docker does, through the daemon, which is outside the cgroup. A build it hands
+  over a socket in the cage's directory to `gocage`, outside the cgroup, which runs it with the
+  caller's arguments, directory and `DOCKER_*`/`BUILDX_*` variables and streams its output back.
+  The relay runs builds and nothing else, and refuses one that would push (`--push`, a
+  registry output). Nothing in the cgroup gains a route out: what the build fetches, the
+  outside docker fetches, as a developer's would. `TestImageBuildsReachTheCagesRelay`
+  (`test/repo`) checks that no test runs docker by an absolute path, past the shim.
 - **Fail closed.** `-mode require` (CI, through `test_bin`) runs nothing without cgroup v2,
   iptables, and root or `sudo -n`.
 - **Where it runs.** `make test-compat`, `test-e2e` and `test-browser`, and `verify-local.sh`,
@@ -426,6 +437,25 @@ credentials file, sent an HTTP request to `169.254.169.254` from the host (the A
 and send nothing (`gcecheck.go`). `GCE_METADATA_HOST` still turns the check on, as for any client.
 `TestTheHarnessNeverProbesTheMetadataServer2389` checks both. The escape probe below puts the
 library's own probes back for its window.
+
+PR #2456's first run under the cage found four more, each from the tests and none from the
+product's workloads:
+
+- `browser.test` links the same Google clients and made the same probe (`EGRESS tcp
+  169.254.169.254:80`, the emulators parts). `test/browser/gcecheck_test.go` stubs both probes
+  in an `init`, as `gcecheck.go` does here.
+- The Marketplace browser tests' in-process console fetched the Docker Hub fixture's logos from
+  Docker Hub's CDN (`djeqr6to3dedg.cloudfront.net`). `console.Marketplace.Logos` is the transport
+  it reads logos through, and the tests give it `marketplacetest.Logos()`, which serves a PNG.
+- `cloudburrow diagnose`, which `TestDiagnoseBundleHoldsNoCredentials` and the KMS test run,
+  probes Docker Hub, `gcr.io`, `ghcr.io` and GitHub for `doctor`'s reachability rows. Both run it
+  with `-offline`, which leaves the probes out ("unknown: not probed").
+- The embedding tests fetched their pinned clips (`jfk.wav`, `sea-turtle.mp4`) from Hugging Face.
+  `testdata/media.tsv` lists every such file with its SHA-256; CI fetches them before the cage
+  into `CLOUDBURROW_TEST_MEDIA` ("Fetch the tests' pinned media"), and the tests read them from
+  there (`prefetchedMedia`), failing rather than fetching when one is missing. Without the
+  variable (a developer's run) they fetch as before. `TestPinnedMediaIsListed` (`test/repo`)
+  holds the tests' pinned media URLs to the list.
 
 `TestGoClientsBlockedAtTheNetworkLayer2389` (`gocage2389_test.go`) is the escape probe. It runs
 only when `CLOUDBURROW_TEST_GOCAGE_PROBE=1`, which ci.yml sets in the storage shard alone, never
@@ -515,12 +545,25 @@ the product leaves its workloads' egress as it was.
   cluster's pod and service ranges, the emulated VPCs and their Filestore and Compute Engine
   addresses; RFC 6598's; the link's) and the host's gateway, where the instance listens. Not
   the rest of Docker Desktop's 192.168.65.0/24 (its resolver and its HTTP proxy), and not
-  169.254.169.254.
+  169.254.169.254 unless the node holds it. An address of the node itself passes: a Cloud DNS
+  cluster's nodes have 169.254.169.254 on their loopback, where CloudBurrow's node DNS server
+  listens.
 - **What does not.** Every other connection and datagram, and every DNS query but the
   cluster's own (CoreDNS's, which forwards an outside name to the node's resolver), go to a
   sink on the node (`testdata/egress/sink`). It logs each one and refuses it, answering a query
   with 198.18.0.1, which is routed nowhere; only a single-label name and `*.docker.internal`
   are answered from Docker's resolver. IPv6 off the link is refused.
+- **The search walk.** A pod resolves a cluster name (`storage.cloudburrow.svc.cluster.local`)
+  with `ndots:5` through its search list, which ends with the node's own search domains (an
+  Azure-hosted runner's `<id>.cx.internal.cloudapp.net`). CoreDNS forwards such a suffixed name
+  upstream, to the sink, and the sink's 198.18.0.1 answer ended the walk before the bare name was
+  tried: the pod connected to 198.18.0.1's 8080, 9007 and 9031, the instance's own fronts, and
+  was refused (main run 47127606197). The watch reads each node's search domains and the sink
+  answers NXDOMAIN, unlogged, for a name under one of them, so the walk goes on to the cluster's
+  name. The names themselves, Google's among them, are still answered 198.18.0.1 and logged.
+  `rules_test.go` checks the rules' verdicts (the instance's ports on the host's gateway, the
+  cluster and the kind network pass; everything off the machine goes to the sink) and the
+  sink's answers.
 - **The verdict.** `scripts/kind-egress-block.sh check` runs last. It prints every blocked
   attempt and fails the job on any attempt at a Google host (`*.googleapis.com`, `*.google.com`,
   `gcr.io`, `*.pkg.dev`, `metadata.google.internal`, 169.254.169.254, Google's DNS and the
@@ -534,11 +577,40 @@ the product leaves its workloads' egress as it was.
   nodes start mid-test, so the watch (`start`'s fourth argument, the sample image cache)
   imports the workload images into each node it blocks, with the import `up` runs
   (`images.Loader`). Nothing runs `ctr images import` by hand.
+- **Images a test asks for.** Some images a node pulls only when a test creates an instance of
+  another version: Cloud SQL's other database versions, the connection pooler and XtraBackup,
+  Memorystore's other Redis and Valkey versions, Managed Kafka's brokers, and the Model Garden
+  engines a deployment runs (Text Embeddings Inference, llama.cpp's server, the Python image of
+  the PyTorch and TimesFM runtimes), and, for each Kubernetes version a Kubernetes Engine node can
+  be made at or upgraded to, kubeadm's kube-proxy, CoreDNS and pause (the upgrade's health check),
+  with the tests' agnhost (`gke`: `components.GKENodeImages` and `sampleimage.Agnhost`, imported
+  into each Kubernetes Engine node that lacks them as it starts, and named by their tags, which
+  kubeadm and the tests ask for) (`components.OnDemandNodeImages`, which
+  `TestEveryPinnedNodeImageIsPrefetchedOrOnDemand` holds to every image constant of
+  `internal/components` and `internal/modelgarden`). CI's `node-images` jobs pull each group once a run, outside the block
+  (`tools/sampleimage -store-only -on-demand`), as the `node-images-<group>` artifact. The watch
+  follows each node's containerd log. When a node asks for an image a cache holds, the watch
+  imports it into that node, downloading the group's artifact the first time
+  (`KINDBLOCK_FETCH_NODE_IMAGES=1`). An image no cache holds is named in `check`'s output as
+  `UNPREFETCHED`; a failed download fails the check.
+- **Model Garden's downloads.** A Model Garden deployment's pod installs its runtime from PyPI and
+  PyTorch's index and fetches the model from Hugging Face. The watch's relay
+  (`test/tools/kindblock/relay.go`) is an HTTPS CONNECT proxy for exactly those hosts (and
+  GitHub's, for the PyTorch runtime's toolkit), which `up --model-garden-proxy` gives Model
+  Garden's pods alone. `check` prints each `RELAYED` request and fails on each `REFUSED` one.
+- **The cluster's own names.** A pod's AAAA lookup of an IPv4-only Service (Knative's
+  `net-kourier-controller.knative-serving`) walks its search list to the bare name, which CoreDNS
+  sends upstream. The sink answers the cluster's `<service>.<namespace>` names NXDOMAIN, unlogged,
+  from a list the watch refreshes in each node.
 - **The escape probe.** `TestKindNodesBlockGoogleAtTheNetworkLayer` (`kindblock_test.go`,
   run shard) runs a pod with the official Go Cloud Storage client and no endpoint override
   (`testdata/kindblock/probe`). Its lookups of `storage.googleapis.com`, `oauth2.googleapis.com`
-  and `metadata.google.internal` get 198.18.0.1, the client fails, the instance's metadata
-  server through the cloudburrow-host Service answers, and the node logged each attempt.
+  and `metadata.google.internal` get 198.18.0.1, the client fails, its own GET to
+  169.254.169.254 gets no answer, the instance's metadata server through the cloudburrow-host
+  Service answers, and the node logged each attempt. The GET is the probe's own because the
+  credentials search reaches the address only through `compute/metadata`'s OnGCE, which races a
+  lookup of `metadata.google.internal` against it and cancels the loser: when the sink's answer
+  came first, the GET never dialed and the node had nothing to log (main run 47374693358).
 
 `CLOUDBURROW_TEST_KIND_EGRESS` names the watch's directory; the probe skips without it. On a
 developer's machine, with an instance named `dev`:

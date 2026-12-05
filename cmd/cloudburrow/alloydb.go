@@ -88,6 +88,10 @@ type alloyDBService struct {
 	host      func() *clusterHost
 	// keys is Cloud KMS for customer-managed keys (#2313); nil without kms.
 	keys *cmek.Keys
+	// networks are Compute Engine's networks, whose private services
+	// access ranges the instances' private IPs are taken from (#2448);
+	// nil without compute.
+	networks func() alloydb.Networks
 
 	server *grpctransport.Server
 	api    *alloydb.Server
@@ -171,7 +175,7 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg),
 		// Google's interval unless the instance was started with a shorter
 		// one (--alloydb-key-check-interval, #2313).
-		KeyCheckEvery: time.Duration(s.cfg.AlloyDB.KeyCheckInterval)}
+		KeyCheckEvery: time.Duration(s.cfg.AlloyDB.KeyCheckInterval), Networks: s.networks}
 	if net.ParseIP(s.cfg.BindAddress) == nil || net.ParseIP(s.cfg.BindAddress).IsUnspecified() {
 		opts.ConnectorHost = "127.0.0.1"
 	}
@@ -201,6 +205,15 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		// The addresses instances take, in order: on macOS those an
 		// administrator aliased onto lo0 (docs/alloydb.md).
 		opts.InstanceAddresses = strings.Split(v, ",")
+	}
+	if v := strings.TrimSpace(os.Getenv("CLOUDBURROW_ALLOYDB_INSTANCE_PORTS")); v != "" {
+		// The ports instances with no address of their own take for
+		// their 5432 and 6432 (#2386, docs/alloydb.md), as low-high.
+		ports, err := alloyDBInstancePorts(v)
+		if err != nil {
+			s.logf("AlloyDB: CLOUDBURROW_ALLOYDB_INSTANCE_PORTS: %v; the system picks the instances' ports", err)
+		}
+		opts.InstancePorts = ports
 	}
 	api, err := alloydb.NewServer(state, filepath.Join(s.cfg.InstanceDir(), "alloydb-ca.json"), opts)
 	if err != nil {
@@ -282,6 +295,15 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		bg := context.Background()
 		if err := s.engine.Prune(bg, api.Servers()); err != nil {
 			s.logf("AlloyDB: pruning servers: %v", err)
+		}
+		// The encrypted volumes no server keeps: a deletion interrupted,
+		// or a cluster deleted with its servers' volumes open (#2519).
+		// Before Resume: a stale mapping of a kept server's name would be
+		// mounted in place of its volume.
+		if gone, err := s.engine.sweepVolumes(bg, api.Servers); err != nil {
+			s.logf("AlloyDB: releasing the encrypted volumes no server keeps: %v", err)
+		} else if len(gone) > 0 {
+			s.logf("AlloyDB: released the encrypted volumes no server keeps: %s", strings.Join(gone, ", "))
 		}
 		api.Resume(bg)
 	}()
@@ -489,13 +511,18 @@ type alloyDBEngine struct {
 	// growers stop the watches that grow the open encrypted volumes, by
 	// server (#2313).
 	growers map[string]func()
+	// volMu orders the opening of encrypted volumes and sweepVolumes, and
+	// opened are the servers whose volumes this run opened (#2519): a
+	// volume opened meanwhile is never swept.
+	volMu  sync.Mutex
+	opened map[string]bool
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
 	e := &alloyDBEngine{cfg: cfg, logw: logw,
 		inst: &components.Installer{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace, Instance: cfg.Name},
 		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{},
-		growers: map[string]func(){}}
+		growers: map[string]func(){}, opened: map[string]bool{}}
 	// sqlDumper names a created instance's server sqlinst-<name>; an
 	// AlloyDB server's Deployment is its name alone.
 	e.dump = &sqlDumper{cfg: cfg, exec: func(d string) func(context.Context, io.Reader, io.Writer, ...string) error {
@@ -1001,4 +1028,19 @@ func (e *alloyDBEngine) Close() {
 			_ = f.Stop(context.Background())
 		}
 	}
+}
+
+// alloyDBInstancePorts are the ports of a range low-high (#2386).
+func alloyDBInstancePorts(v string) ([]int, error) {
+	lo, hi, ok := strings.Cut(strings.TrimSpace(v), "-")
+	a, errA := strconv.Atoi(strings.TrimSpace(lo))
+	b, errB := strconv.Atoi(strings.TrimSpace(hi))
+	if !ok || errA != nil || errB != nil || a < 1 || b > 65535 || a > b {
+		return nil, fmt.Errorf("%q is not a range of ports low-high", v)
+	}
+	out := make([]int, 0, b-a+1)
+	for p := a; p <= b; p++ {
+		out = append(out, p)
+	}
+	return out, nil
 }

@@ -233,9 +233,9 @@ func TestDistributionCalls(t *testing.T) {
 	// round 2: the percentile of an aggregate in one SELECT: the query
 	// aggregates inside an outer SELECT that takes the percentile
 	w, err := wrapAggPercentile("SELECT T.fp, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(T.LATENCY_DISTRIBUTION_JSON_STRING), 50) p50, "+
-		"n AS cnt FROM X AS T WHERE a > 1 GROUP BY T.fp, n ORDER BY p50 DESC LIMIT 3", false)
-	if want := "SELECT _cb_q.fp, SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q._cb_d0_json_string, 50) AS p50, _cb_q.cnt FROM (SELECT T.fp, " +
-		"SPANNER_SYS.DISTRIBUTION_AGG(T.LATENCY_DISTRIBUTION_JSON_STRING) AS _cb_d0_json_string, n AS cnt FROM X AS T WHERE a > 1 GROUP BY T.fp, n) AS _cb_q ORDER BY p50 DESC LIMIT 3"; err != nil || w != want {
+		"n AS cnt FROM X AS T WHERE a > 1 GROUP BY T.fp, n ORDER BY p50 DESC LIMIT 3", false, 0)
+	if want := "SELECT _cb_q._cb_c0 AS fp, SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q._cb_d0_json_string, 50) AS p50, _cb_q._cb_c1 AS cnt FROM (SELECT T.fp AS _cb_c0, " +
+		"SPANNER_SYS.DISTRIBUTION_AGG(T.LATENCY_DISTRIBUTION_JSON_STRING) AS _cb_d0_json_string, n AS _cb_c1 FROM X AS T WHERE a > 1 GROUP BY T.fp, n) AS _cb_q ORDER BY p50 DESC LIMIT 3"; err != nil || w != want {
 		t.Errorf("wrapped = %v\n%s\nwant\n%s", err, w, want)
 	}
 	if out, ok, err := distributionFunctions(nested, false); err != nil || !ok || strings.Contains(strings.ToUpper(out), "SPANNER_SYS.") || !strings.Contains(out, ") AS _cb_q") {
@@ -245,16 +245,58 @@ func TestDistributionCalls(t *testing.T) {
 		strings.Contains(strings.ToUpper(out), "SPANNER_SYS.") {
 		t.Errorf("PostgreSQL's percentile of an aggregate = %v %v %.300s", ok, err, out)
 	}
+	// round 3: the nested forms
+	const pa = "SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50)"
+	const pq = "SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q._cb_d0, 50)"
+	for in, want := range map[string]string{
+		// an expression around the aggregate moves inside
+		"SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(IF(k > 0, SPANNER_SYS.DISTRIBUTION_AGG(d), NULL), 50) AS p FROM X GROUP BY k": "SELECT " + pq + " AS p FROM (SELECT IF(k > 0, SPANNER_SYS.DISTRIBUTION_AGG(d), NULL) AS _cb_d0 FROM X GROUP BY k) AS _cb_q",
+		// one around the percentile stays outside
+		"SELECT ROUND(" + pa + " * 1000, 2) AS ms FROM X": "SELECT ROUND(" + pq + " * 1000, 2) AS ms FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(d) AS _cb_d0 FROM X) AS _cb_q",
+		// an unnamed column has no name outside
+		"SELECT a + 1, COUNT(*), " + pa + " FROM X GROUP BY a": "SELECT IF(TRUE, _cb_q._cb_c0, NULL), IF(TRUE, _cb_q._cb_c1, NULL), " + pq + " FROM (SELECT a + 1 AS _cb_c0, COUNT(*) AS _cb_c1, SPANNER_SYS.DISTRIBUTION_AGG(d) AS _cb_d0 FROM X GROUP BY a) AS _cb_q",
+		// DISTINCT is the outer SELECT's
+		"SELECT DISTINCT k, " + pa + " AS p FROM X GROUP BY k": "SELECT DISTINCT _cb_q._cb_c0 AS k, " + pq + " AS p FROM (SELECT k AS _cb_c0, SPANNER_SYS.DISTRIBUTION_AGG(d) AS _cb_d0 FROM X GROUP BY k) AS _cb_q",
+		// WITH: the main query
+		"WITH w AS (SELECT 1 AS one) SELECT " + pa + " AS p FROM X": "WITH w AS (SELECT 1 AS one) SELECT " + pq + " AS p FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(d) AS _cb_d0 FROM X) AS _cb_q",
+		// a common table expression's own
+		"WITH w AS (SELECT " + pa + " AS p FROM X) SELECT p FROM w": "WITH w AS (SELECT " + pq + " AS p FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(d) AS _cb_d0 FROM X) AS _cb_q) SELECT p FROM w",
+		// UNION: the branch, without the whole query's ORDER BY
+		"SELECT 'a' AS s, " + pa + " AS p FROM X UNION ALL SELECT 'b', 1.0 FROM Y ORDER BY p": "SELECT _cb_q._cb_c0 AS s, " + pq + " AS p FROM (SELECT 'a' AS _cb_c0, SPANNER_SYS.DISTRIBUTION_AGG(d) AS _cb_d0 FROM X) AS _cb_q UNION ALL SELECT 'b', 1.0 FROM Y ORDER BY p",
+		"SELECT 'b' AS s, 1.0 AS p FROM Y UNION ALL SELECT 'a', " + pa + " FROM X ORDER BY p": "SELECT 'b' AS s, 1.0 AS p FROM Y UNION ALL SELECT IF(TRUE, _cb_q._cb_c0, NULL), " + pq + " FROM (SELECT 'a' AS _cb_c0, SPANNER_SYS.DISTRIBUTION_AGG(d) AS _cb_d0 FROM X) AS _cb_q ORDER BY p",
+	} {
+		toks, _ := lexSQL(in, false)
+		pos := 0
+		for _, t := range toks {
+			if t.kind == tkIdent && strings.EqualFold(t.text, "DISTRIBUTION_PERCENTILE") {
+				pos = t.start - len("SPANNER_SYS.")
+				break
+			}
+		}
+		if got, err := wrapAggPercentileAt(in, false, pos); err != nil || got != want {
+			t.Errorf("%s\n= %v\n%s\nwant\n%s", in, err, got, want)
+		}
+		if out, ok, err := distributionFunctions(in, false); err != nil || !ok || strings.Contains(strings.ToUpper(out), "SPANNER_SYS.") {
+			t.Errorf("%s rewritten = %v %v %.200s", in, ok, err, out)
+		}
+	}
+	// PostgreSQL names a function call after the function
+	if got, err := wrapAggPercentile("SELECT count(*), "+pa+" FROM x", true, 0); err != nil || !strings.HasPrefix(got, `SELECT _cb_q._cb_c0 AS "count", `) {
+		t.Errorf("PostgreSQL's count(*) = %v %s", err, got)
+	}
 	for _, bad := range []string{
-		"SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(IF(TRUE, SPANNER_SYS.DISTRIBUTION_AGG(d), NULL), 50) FROM X",
-		"SELECT a + 1, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50) FROM X",
-		"SELECT *, SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50) FROM X",
-		"SELECT ROUND(SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50)) FROM X",
-		"WITH w AS (SELECT 1) SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(d), 50) FROM X",
+		"SELECT *, " + pa + " FROM X",
+		"SELECT " + pa + " / COUNT(*) FROM X",
+		"SELECT " + pa + " + a FROM X GROUP BY a",
+		"SELECT AS STRUCT " + pa + " AS p FROM X",
+		"SELECT k FROM X GROUP BY k HAVING " + pa + " > 1",
 	} {
 		if _, _, err := distributionFunctions(bad, false); status.Code(err) != codes.Unimplemented {
 			t.Errorf("%s = %v, want UNIMPLEMENTED", bad, err)
 		}
+	}
+	if _, _, err := distributionFunctions("SELECT a + 1, "+pa+" FROM x GROUP BY a", true); status.Code(err) != codes.Unimplemented {
+		t.Errorf("PostgreSQL's unnamed expression = %v, want UNIMPLEMENTED", err)
 	}
 	sql := "SELECT SPANNER_SYS.DISTRIBUTION_PERCENTILE(d, 99.0) AS p, f(1, 2) FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(LATENCY_DISTRIBUTION[OFFSET(0)]) AS d FROM X)"
 	out, ok, err := distributionFunctions(sql, false)

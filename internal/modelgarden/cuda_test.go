@@ -220,3 +220,57 @@ func TestKubeClusterGPUs2209(t *testing.T) {
 		t.Errorf("observe = %+v", o)
 	}
 }
+
+// A KubeCluster with a Proxy gives its deployments' pods HTTPS_PROXY and
+// NO_PROXY, in both cases; one without, and a GKE deployment's manifests
+// (Bare, the user's), have neither (PR #2456: the CI's egress block lets
+// those pods out through its relay alone).
+func TestKubeClusterProxyIsTheModelGardenPodsAlone(t *testing.T) {
+	env := func(c *KubeCluster, w Workload) map[string]string {
+		dep, _ := c.Manifests(w)
+		var d struct {
+			Spec struct {
+				Template struct {
+					Spec struct {
+						Containers []struct {
+							Env []struct{ Name, Value string }
+						}
+					}
+				}
+			}
+		}
+		if err := json.Unmarshal(dep, &d); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, e := range d.Spec.Template.Spec.Containers[0].Env {
+			out[e.Name] = e.Value
+		}
+		return out
+	}
+	const proxy = "http://172.17.0.1:41234"
+	got := env(&KubeCluster{Namespace: "ns", Instance: "inst", Proxy: proxy}, Workload{Name: "mg-1", Image: TEIImage})
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy"} {
+		if got[k] != proxy {
+			t.Errorf("%s = %q, want %q", k, got[k], proxy)
+		}
+	}
+	for _, k := range []string{"NO_PROXY", "no_proxy"} {
+		if !strings.Contains(got[k], ".svc") || !strings.Contains(got[k], "10.0.0.0/8") {
+			t.Errorf("%s = %q, want the cluster's names and the private ranges", k, got[k])
+		}
+	}
+	if _, ok := got["HTTP_PROXY"]; ok {
+		t.Error("HTTP_PROXY is set: the relay takes HTTPS CONNECT only")
+	}
+	for name, c := range map[string]*KubeCluster{
+		"no proxy": {Namespace: "ns", Instance: "inst"},
+	} {
+		if e := env(c, Workload{Name: "mg-1", Image: TEIImage}); e["HTTPS_PROXY"] != "" || e["NO_PROXY"] != "" {
+			t.Errorf("%s: env %v", name, e)
+		}
+	}
+	if e := env(&KubeCluster{Namespace: "default", Proxy: proxy}, Workload{Name: "mg-1", Image: TEIImage, Bare: true}); e["HTTPS_PROXY"] != "" {
+		t.Errorf("a GKE deployment's manifests carry the instance's proxy: %v", e)
+	}
+}

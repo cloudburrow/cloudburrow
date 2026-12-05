@@ -166,7 +166,13 @@ func TestManagedKafkaCMEK(t *testing.T) {
 func mkCAS(t *testing.T, h *Harness, id string) (string, func(subject *privatecapb.Subject) tls.Certificate) {
 	t.Helper()
 	cas := privateCAClients(t, h)["grpc"]
-	ctx := h.Context()
+	// The issuer is called after the cluster is created, which may take
+	// minutes (a broker image imported on first use; tens of minutes at
+	// Google): h.Context's minute, from here, ran out before the first
+	// certificate (main run 47239808392, managedkafka 8/9:
+	// TestManagedKafkaMTLS, "issue a client certificate: context deadline
+	// exceeded" 83 s in).
+	ctx := h.ContextWithin(10 * time.Minute)
 	_, pool := sqlCAHierarchy(t, ctx, cas, h.Project(), id)
 	return pool, func(subject *privatecapb.Subject) tls.Certificate {
 		t.Helper()

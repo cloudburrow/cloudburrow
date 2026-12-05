@@ -97,9 +97,12 @@ func (s *Server) takePITRBase(name string) error {
 	}
 	ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 	defer cancel()
-	t := DumpTarget{Instance: name, MySQL: spec.MySQL(), Created: true, Version: spec.DatabaseVersion}
+	t := s.pitrTarget(name, spec)
 	if err := p.PITRBase(ctx, t); err != nil {
 		return err
+	}
+	if sh, ok := p.(LogShipper); ok && t.LogStore != "" {
+		_ = sh.ShipLogs(ctx, t, t.LogStore)
 	}
 	_ = p.Prune(ctx, t, s.retentionStart(spec))
 	return nil
@@ -448,13 +451,18 @@ func (s *Server) sweepRetention() {
 		for name, c := range s.writes.byName {
 			// A SQL Server instance's chain is pruned by its cycle (#1916).
 			if c.spec.PITREnabled() && c.state == "RUNNABLE" && !IsSQLServer(c.spec.DatabaseVersion) {
-				dues = append(dues, due{DumpTarget{Instance: name, MySQL: c.spec.MySQL(), Created: true, Version: c.spec.DatabaseVersion}, s.retentionStart(c.spec)})
+				dues = append(dues, due{s.pitrTarget(name, c.spec), s.retentionStart(c.spec)})
 			}
 		}
 	}
 	s.emu.RUnlock()
+	sh, ships := p.(LogShipper)
 	for _, d := range dues {
 		ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
+		if ships && d.t.LogStore != "" {
+			// The switched instance's newly closed log, into the store.
+			_ = sh.ShipLogs(ctx, d.t, d.t.LogStore)
+		}
 		_ = p.Prune(ctx, d.t, d.start)
 		cancel()
 	}

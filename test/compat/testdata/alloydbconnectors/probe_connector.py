@@ -21,7 +21,10 @@ try:
     # The connector logs the token's expiry, so it needs one (google-auth's
     # naive UTC).
     expiry = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=1)
-    with Connector(credentials=Credentials(token=tok, expiry=expiry), alloydb_api_endpoint=api) as connector:
+    # The primary's public IP (#2462): its ip_address is a private IP of
+    # the network's private services access range, reached only from the
+    # VPC network, as on Google.
+    with Connector(credentials=Credentials(token=tok, expiry=expiry), alloydb_api_endpoint=api, ip_type="PUBLIC") as connector:
         conn = connector.connect(inst, "pg8000", user="postgres", password=os.environ["ADB_PASSWORD"], db="postgres")
         cur = conn.cursor()
         cur.execute("CREATE TABLE IF NOT EXISTS connector_probe (client text)")

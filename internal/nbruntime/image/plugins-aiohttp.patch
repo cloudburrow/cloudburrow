@@ -1,0 +1,76 @@
+CloudBurrow's patch to Google's Workbench JupyterLab plugins (#2490), applied
+by apply_patch.py to the installed wheels at image build, under site-packages.
+Upstream (Apache-2.0, Google LLC; each wheel's LICENSE stays installed in its
+.dist-info/licenses): dataproc-jupyter-plugin 0.1.99, gcs-jupyter-plugin 0.1.3
+and scheduler-jupyter-plugin 0.1.9 from PyPI, the wheels requirements.txt
+hash-pins. It lets them run on aiohttp 3.14: the scheduler plugin's two
+import-time aiohttp.ClientSession()s go (a lazy one, made inside the event
+loop, for executor.Client; vertex.Client's __init__ already sets the caller's),
+and the three wheels' metadata requires aiohttp>=3.9.5, not ~=3.9.5.
+
+--- a/dataproc_jupyter_plugin-0.1.99.dist-info/METADATA	2026-12-03 15:45:18
++++ b/dataproc_jupyter_plugin-0.1.99.dist-info/METADATA	2026-12-03 15:45:26
+@@ -223,7 +223,7 @@
+ Classifier: Programming Language :: Python :: 3.11
+ Requires-Python: >=3.8
+ Requires-Dist: aiofiles<23,>=22.1.0
+-Requires-Dist: aiohttp~=3.9.5
++Requires-Dist: aiohttp>=3.9.5
+ Requires-Dist: anywidget<0.10.0,>=0.9.0
+ Requires-Dist: cachetools>=4.2.4
+ Requires-Dist: google-cloud-jupyter-config>=0.0.11
+--- a/gcs_jupyter_plugin-0.1.3.dist-info/METADATA	2026-12-03 15:45:18
++++ b/gcs_jupyter_plugin-0.1.3.dist-info/METADATA	2026-12-03 15:45:26
+@@ -1811,7 +1811,7 @@
+ Classifier: Programming Language :: Python :: 3.12
+ Classifier: Programming Language :: Python :: 3.13
+ Requires-Python: >=3.9
+-Requires-Dist: aiohttp~=3.9.5
++Requires-Dist: aiohttp>=3.9.5
+ Requires-Dist: google-cloud-jupyter-config>=0.0.10
+ Requires-Dist: google-cloud-storage~=2.18.2
+ Requires-Dist: jupyter-server<3,>=2.4.0
+--- a/scheduler_jupyter_plugin/services/executor.py	2026-12-03 15:45:18
++++ b/scheduler_jupyter_plugin/services/executor.py	2026-12-03 15:45:26
+@@ -56,7 +56,16 @@
+ 
+ 
+ class Client:
+-    client_session = aiohttp.ClientSession()
++    # CloudBurrow (#2490): made on first use, inside the running event
++    # loop; aiohttp 3.10 and later refuse a ClientSession made at import,
++    # when no loop runs ("no running event loop").
++    _client_session = None
++
++    @property
++    def client_session(self):
++        if Client._client_session is None or Client._client_session.closed:
++            Client._client_session = aiohttp.ClientSession()
++        return Client._client_session
+ 
+     def __init__(self, credentials, log, client_session):
+         self.log = log
+--- a/scheduler_jupyter_plugin/services/vertex.py	2026-12-03 15:45:18
++++ b/scheduler_jupyter_plugin/services/vertex.py	2026-12-03 15:45:26
+@@ -37,7 +37,9 @@
+ 
+ 
+ class Client:
+-    client_session = aiohttp.ClientSession()
++    # CloudBurrow (#2490): no ClientSession at import (aiohttp 3.10 and
++    # later refuse one with no running event loop); __init__ sets the
++    # caller's session.
+ 
+     def __init__(self, credentials, log, client_session):
+         self.log = log
+--- a/scheduler_jupyter_plugin-0.1.9.dist-info/METADATA	2026-12-03 15:45:18
++++ b/scheduler_jupyter_plugin-0.1.9.dist-info/METADATA	2026-12-03 15:45:26
+@@ -7382,7 +7382,7 @@
+ Classifier: Programming Language :: Python :: 3.13
+ Requires-Python: >=3.8
+ Requires-Dist: aiofiles<23,>=22.1.0
+-Requires-Dist: aiohttp~=3.9.5
++Requires-Dist: aiohttp>=3.9.5
+ Requires-Dist: cron-descriptor>=1.4.5
+ Requires-Dist: gcs-jupyter-plugin
+ Requires-Dist: google-cloud-compute

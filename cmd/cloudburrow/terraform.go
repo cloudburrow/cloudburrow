@@ -370,6 +370,11 @@ var terraformEndpoints = []terraformEndpoint{
 	// UNIMPLEMENTED, locally.
 	{config.ServiceCompute, "network_connectivity_custom_endpoint", "GOOGLE_NETWORK_CONNECTIVITY_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{config.ServiceCompute, "network_connectivityv1_custom_endpoint", "GOOGLE_NETWORK_CONNECTIVITYV1_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// Service Networking (#2476), on the Compute Engine port under /v1/
+	// services/ and /v1/operations: google_service_networking_connection
+	// and google_service_networking_peered_dns_domain in
+	// TestTerraformServiceNetworkingConnection2476.
+	{config.ServiceCompute, "service_networking_custom_endpoint", "GOOGLE_SERVICE_NETWORKING_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	// Certificate Manager, Network Security, Network Services, Identity-Aware
 	// Proxy and Serverless VPC Access (#2153, #2160, #1578), each on the
 	// Compute Engine port under /v1/ beside Compute Engine's /compute/v1/,

@@ -100,7 +100,10 @@ func TestBackupDRRestoreEncryptionThroughThePage1524(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "86400s"}).BackupVaultId(vault).Do()
+	// A 0-day minimum enforced retention, Google's documented minimum
+	// ("The minimum is 0 days"), so the cleanup's force delete goes
+	// through (#2498, #2500); nothing here asserts the retention.
+	op, err := bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "0s"}).BackupVaultId(vault).Do()
 	wait("backupVaults.create", op, err)
 	op, err = bdr.Projects.Locations.BackupPlans.Create(loc, &backupdr.BackupPlan{BackupVault: loc + "/backupVaults/" + vault,
 		ResourceType: "compute.googleapis.com/Disk", BackupRules: []*backupdr.BackupRule{{RuleId: "daily", BackupRetentionDays: 7,

@@ -128,7 +128,7 @@ func TestGKEFilestoreBackupDRRoundTrip(t *testing.T) {
 
 	// The vault, the plan, and the associations.
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 	if err != nil {
 		t.Fatal(err)
 	}

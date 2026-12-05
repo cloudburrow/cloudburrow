@@ -359,6 +359,9 @@ func (s *Server) vpnStaticRoutesLocked(network string) []obj {
 func (s *Server) vpnEndpointConfigLocked(sp BGPSpeaker, peerPods []string) (string, string) {
 	var b strings.Builder
 	b.WriteString("forward\n")
+	// Policy-based routes of its network's VPN tunnels and VLAN
+	// attachments (#2400, ncc.go), on what arrives over the link.
+	b.WriteString(s.pbrEndpointLinesLocked(sp))
 	if sp.IPsec {
 		// IKEv2 and ESP (vpnipsec.go).
 		lines, table := s.ipsecEndpointConfigLocked(sp, peerPods)

@@ -67,6 +67,10 @@ type Runtime struct {
 	// official image's -python3-r- variant), which SparkR workloads and
 	// Dataproc clusters run in; "" when none is pinned.
 	RImage string
+	// Python is the Python a cluster image version's nodes run (#2490):
+	// its node image is RImage (or Image) with it; nil runs the Spark
+	// image's own.
+	Python *NodePython
 	// Kernel is how a Jupyter session's kernel image is built on Image
 	// (KernelImage), nil when none is pinned for this runtime's Spark.
 	Kernel *KernelRuntime

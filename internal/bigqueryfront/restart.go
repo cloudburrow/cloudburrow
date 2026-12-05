@@ -49,8 +49,9 @@ type emulatorWatch struct {
 	idle, poll time.Duration
 	logf       func(string, ...any)
 
-	mu   sync.Mutex
-	subs []func()
+	mu    sync.Mutex
+	subs  []func()
+	backs []func()
 }
 
 // newEmulatorWatch returns a watch of the emulator at upstream (host:port).
@@ -71,9 +72,27 @@ func (e *emulatorWatch) onRestart(f func()) {
 	e.subs = append(e.subs, f)
 }
 
-func (e *emulatorWatch) fire() {
+// onBack has f called when the emulator is back after its process ended
+// (only then: not when it first comes up). The engine's guard (engine.go)
+// waits for it: the watch holds a connection to the emulator, so it sees
+// even a restart quicker than any poll of the port, which a guard that
+// dialed the port every so often to see it close could miss, and then
+// fail the liveness path of the restarted emulator (main CI run
+// 47303490173).
+func (e *emulatorWatch) onBack(f func()) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.backs = append(e.backs, f)
+}
+
+// fire calls the subscribers to every restart, then, when the emulator is
+// back, those to its coming back.
+func (e *emulatorWatch) fire(back bool) {
 	e.mu.Lock()
 	subs := append([]func(){}, e.subs...)
+	if back {
+		subs = append(subs, e.backs...)
+	}
 	e.mu.Unlock()
 	for _, f := range subs {
 		f()
@@ -101,7 +120,7 @@ func (e *emulatorWatch) run(ctx context.Context) {
 			if e.logf != nil {
 				e.logf("bigquery front: the emulator's process ended; dropping what the front kept of its jobs")
 			}
-			e.fire()
+			e.fire(false)
 		}
 	}
 	for ctx.Err() == nil {
@@ -118,7 +137,7 @@ func (e *emulatorWatch) run(ctx context.Context) {
 			if e.logf != nil {
 				e.logf("bigquery front: the emulator is back")
 			}
-			e.fire()
+			e.fire(true)
 		}
 		seen = true
 		stop := context.AfterFunc(ctx, func() { _ = c.Close() })

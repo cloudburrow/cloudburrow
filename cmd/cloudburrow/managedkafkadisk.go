@@ -22,8 +22,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
 )
@@ -72,16 +74,61 @@ if [ -n "$loop" ]; then
   resize2fs "$loop" >/dev/null
 fi
 `
-	// kafkaDiskRemoveSh unmounts $2 and deletes the image $1.
-	kafkaDiskRemoveSh = `img=$1; mnt=$2
-i=0
-while mountpoint -q "$mnt"; do
-  umount "$mnt" 2>/dev/null && break
-  i=$((i+1)); [ $i -lt 60 ] || { echo "$mnt is busy" >&2; exit 1; }; sleep 1
+	// kafkaDiskRemoveSh unmounts $2 and deletes the image $1 (#2497). A
+	// mount still busy after a minute (a broker's pod not yet gone) is
+	// detached lazily: the file system, and the loop device (its
+	// autoclear set when it was mounted), go when the last process using
+	// it does. A loop device still on the image is detached, so none
+	// outlives the disk: the Docker VM has only a few.
+	kafkaDiskRemoveSh = kafkaDiskFreeFn + `free_disk "$1" "$2"
+`
+	// kafkaDiskSweepSh removes every broker disk on the node, image or
+	// mount, whose broker is not among $3...: the disks of clusters gone
+	// while `up` was not running, or whose deletion was interrupted
+	// (#2497). $1 is the images' directory and $2 the mounts'.
+	kafkaDiskSweepSh = kafkaDiskFreeFn + `store=$1; root=$2; shift 2
+keep=" $* "; rc=0
+for p in "$root"/* "$store"/*.img; do
+  [ -e "$p" ] || continue
+  b=${p##*/}; b=${b%.img}
+  case $keep in *" $b "*) continue;; esac
+  keep="$keep$b "
+  echo "$b"
+  free_disk "$store/$b.img" "$root/$b" || rc=1
 done
-rmdir "$mnt" 2>/dev/null
-rm -f "$img"
+exit $rc
+`
+	// kafkaDiskReleaseSh detaches every broker disk on the node, its
+	// mount (lazily) and its loop device, before the node is deleted
+	// (#2497): the loop devices are the Docker VM's, not the node's. Only
+	// loop devices on this node's images (losetup -j matches the file
+	// itself) are touched, never another instance's.
+	kafkaDiskReleaseSh = `store=$1; root=$2
+for m in "$root"/*; do
+  mountpoint -q "$m" 2>/dev/null && umount -l "$m"
+done
+for img in "$store"/*.img; do
+  [ -e "$img" ] || continue
+  for l in $(losetup -j "$img" -O NAME -n 2>/dev/null); do losetup -d "$l" 2>/dev/null || true; done
+done
 exit 0
+`
+	// kafkaDiskFreeFn defines free_disk IMG MNT: kafkaDiskRemoveSh's
+	// unmount, loop detach and delete.
+	kafkaDiskFreeFn = `free_disk() {
+  i=0
+  while mountpoint -q "$2"; do
+    umount "$2" 2>/dev/null && break
+    i=$((i+1))
+    if [ $i -ge 60 ]; then umount -l "$2" && break; echo "$2 is busy" >&2; return 1; fi
+    sleep 1
+  done
+  rmdir "$2" 2>/dev/null
+  if [ -e "$1" ]; then
+    for l in $(losetup -j "$1" -O NAME -n 2>/dev/null); do losetup -d "$l" 2>/dev/null || true; done
+  fi
+  rm -f "$1"
+}
 `
 )
 
@@ -107,27 +154,38 @@ func (p *managedKafkaProvisioner) openDisk(ctx context.Context, spec managedkafk
 	if !safePath.MatchString(img) || !safePath.MatchString(mnt) {
 		return "", fmt.Errorf("broker %d's disk path %q", n, img)
 	}
-	if _, err := nodeSh(ctx, p.diskNode(), nil, kafkaDiskOpenSh, img, mnt, strconv.FormatInt(diskBytes(spec), 10)); err != nil {
+	p.diskMu.Lock()
+	defer p.diskMu.Unlock()
+	if _, err := diskSh(ctx, p.diskNode(), nil, kafkaDiskOpenSh, img, mnt, strconv.FormatInt(diskBytes(spec), 10)); err != nil {
 		return "", fmt.Errorf("broker %d's disk of %d GiB: %w", n, spec.EffectiveDiskGiB, err)
 	}
 	return mnt + "/data", nil
 }
 
 // GrowDisks grows every broker's disk to spec's size, in place, and
-// restarts a broker that is not running, as one whose disk filled
-// (managedkafka.DiskGrower).
+// restarts a broker whose disk filled (managedkafka.DiskGrower): Kafka
+// stops a broker whose only log directory fails, and Kubernetes starts it
+// again and again on its full disk, each time after a longer back-off
+// (CrashLoopBackOff, up to five minutes). A broker not ready, or whose
+// container stopped in the last ten minutes (ready between two of those
+// restarts), is restarted at once on the larger disk (#2497). Each node script has diskScriptTimeout, so a stuck one fails
+// the operation rather than holding it.
 func (p *managedKafkaProvisioner) GrowDisks(ctx context.Context, spec managedkafka.Spec) error {
 	if !spec.SizedDisk || !p.waitCluster(ctx) {
 		return ctx.Err()
 	}
 	for n := 0; n < spec.Count(); n++ {
 		img, mnt := diskPaths(spec.BrokerName(n))
-		if _, err := nodeSh(ctx, p.diskNode(), nil, kafkaDiskGrowSh, img, mnt, strconv.FormatInt(diskBytes(spec), 10)); err != nil {
+		sctx, cancel := context.WithTimeout(ctx, diskScriptTimeout)
+		_, err := diskSh(sctx, p.diskNode(), nil, kafkaDiskGrowSh, img, mnt, strconv.FormatInt(diskBytes(spec), 10))
+		cancel()
+		if err != nil {
 			return fmt.Errorf("grow broker %d's disk to %d GiB: %w", n, spec.EffectiveDiskGiB, err)
 		}
 		name := spec.BrokerName(n)
-		out, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "get", "deployment/"+name, "-o", "jsonpath={.status.readyReplicas}")
-		if err == nil && strings.TrimSpace(out) == "1" {
+		out, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "get", "pods", "-l", "app="+name,
+			"-o", `jsonpath={range .items[*]}{.status.containerStatuses[0].ready} {.status.containerStatuses[0].lastState.terminated.finishedAt}{"\n"}{end}`)
+		if err == nil && brokerHealthy(out, time.Now()) {
 			continue
 		}
 		if _, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "rollout", "restart", "deployment/"+name); err != nil {
@@ -137,9 +195,71 @@ func (p *managedKafkaProvisioner) GrowDisks(ctx context.Context, spec managedkaf
 	return nil
 }
 
+// diskScriptTimeout bounds each GrowDisks node script.
+const diskScriptTimeout = 2 * time.Minute
+
+// brokerHealthy reports whether a broker's pods, as "READY [FINISHED]"
+// lines (FINISHED the RFC 3339 time its container last stopped), are one
+// ready pod whose container has not stopped in the ten minutes to now.
+func brokerHealthy(pods string, now time.Time) bool {
+	lines := strings.Split(strings.TrimSpace(pods), "\n")
+	if len(lines) != 1 {
+		return false
+	}
+	f := strings.Fields(lines[0])
+	if len(f) == 0 || f[0] != "true" {
+		return false
+	}
+	if len(f) == 1 {
+		return true
+	}
+	at, err := time.Parse(time.RFC3339, f[1])
+	return err == nil && now.Sub(at) > 10*time.Minute
+}
+
+// diskSh runs a disk script on the node; a variable for the unit tests.
+var diskSh = nodeSh
+
 // removeDisk unmounts broker's disk and deletes its image.
 func (p *managedKafkaProvisioner) removeDisk(ctx context.Context, broker string) error {
 	img, mnt := diskPaths(broker)
-	_, err := nodeSh(ctx, p.diskNode(), nil, kafkaDiskRemoveSh, img, mnt)
+	_, err := diskSh(ctx, p.diskNode(), nil, kafkaDiskRemoveSh, img, mnt)
 	return err
+}
+
+// sweepDisks removes the disks on the node of every broker not in keep:
+// a cluster deleted while its deletion was interrupted, or gone with an
+// ephemeral run, leaves its disks mounted, each on one of the Docker VM's
+// few loop devices (#2497). keep is read under diskMu, so a disk opened
+// meanwhile is named in it. It returns the brokers whose disks it removed.
+func (p *managedKafkaProvisioner) sweepDisks(ctx context.Context, keep func() []string) ([]string, error) {
+	p.diskMu.Lock()
+	defer p.diskMu.Unlock()
+	var brokers []string
+	for _, k := range keep() {
+		if strings.HasPrefix(k, managedkafka.ServerPrefix) && safePath.MatchString("/"+k) {
+			brokers = append(brokers, k)
+		}
+	}
+	out, err := diskSh(ctx, p.diskNode(), nil, kafkaDiskSweepSh,
+		append([]string{managedKafkaDiskStore, managedKafkaDiskMount}, brokers...)...)
+	return strings.Fields(out), err
+}
+
+// releaseKafkaDisks detaches every Managed Kafka broker disk on node, its
+// mount and its loop device, before the node is deleted (#2497); a node
+// that is not running has none.
+func releaseKafkaDisks(ctx context.Context, node string) error {
+	if !nodeRunning(ctx, node) {
+		return nil
+	}
+	_, err := diskSh(ctx, node, nil, kafkaDiskReleaseSh, managedKafkaDiskStore, managedKafkaDiskMount)
+	return err
+}
+
+// nodeRunning reports whether the local container node runs; a variable
+// for the unit tests.
+var nodeRunning = func(ctx context.Context, node string) bool {
+	out, err := exec.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Running}}", node).Output()
+	return err == nil && strings.TrimSpace(string(out)) == "true"
 }

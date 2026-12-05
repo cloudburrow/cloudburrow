@@ -93,7 +93,7 @@ func TestBackupDRAlloyDBRestoresThroughThePages(t *testing.T) {
 	p := openWithin(t, 15*time.Minute)
 	p.navigate("/alloydb/clusters?project=" + project)
 	p.clickText("#view button", "Create cluster")
-	p.submitForm(map[string]string{"clusterId": cl, "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": cl, "password": "burrow-pw", "instanceId": "primary"})
 	p.waitFor(listedRow("/alloydb/clusters", cl))
 	for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(2 * time.Second) {
 		_, got := detail("alloydb", cluster)

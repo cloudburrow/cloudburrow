@@ -15,6 +15,7 @@ import (
 	computeapi "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	dnsv1 "google.golang.org/api/dns/v1"
+	"google.golang.org/api/iterator"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -50,7 +51,7 @@ func (l *onPremLab) waitAttachments(what string, within time.Duration, ok func(s
 	}
 }
 
-// covers: compute.interconnects.insert, compute.interconnects.get, compute.interconnects.getDiagnostics, compute.interconnectAttachments.insert, compute.interconnectAttachments.patch, compute.routers.update, compute.routers.getRouterStatus
+// covers: compute.interconnects.insert, compute.interconnects.get, compute.interconnects.getDiagnostics, compute.interconnectAttachments.insert, compute.interconnectAttachments.patch, compute.routers.update, compute.routers.getRouterStatus, compute.routers.listBgpRoutes
 //
 // TestInterconnectToAnOnPremSiteThroughTheGoClient2383 (#2383, round 3),
 // the official compute/apiv1 REST and dns/v1 clients, as network-
@@ -268,7 +269,8 @@ func TestInterconnectToAnOnPremSiteThroughTheGoClient2383(t *testing.T) {
 			t.Fatalf("cross-connected: %v", x)
 		}
 	}
-	if a := getAtt(ded); a.GetState() != "ACTIVE" || a.GetOperationalStatus() != "OS_ACTIVE" {
+	// ACTIVE, but not turned up while its link is down (#2383, round 4).
+	if a := getAtt(ded); a.GetState() != "ACTIVE" || a.GetOperationalStatus() != "OS_UNPROVISIONED" {
 		t.Fatalf("the Dedicated attachment, its connection provisioned: %v", a)
 	}
 	// VLAN 101 is not the attachment's: no link.
@@ -309,6 +311,47 @@ func TestInterconnectToAnOnPremSiteThroughTheGoClient2383(t *testing.T) {
 			t.Fatalf("the sessions over the attachments: %v; the site: %s", rs, l.siteJSON())
 		}
 	}
+	// Both links up: both attachments turned up (#2383, round 4).
+	for _, n := range []string{ded, par} {
+		if a := getAtt(n); a.GetState() != "ACTIVE" || a.GetOperationalStatus() != "OS_ACTIVE" {
+			t.Fatalf("attachment %s, its link up: %v", n, a)
+		}
+	}
+	// listBgpRoutes (#2383, round 4): the Dedicated session's learned
+	// route is the site's range from its ASN; it is advertised the
+	// subnet with the default priority as the MED, from the router's ASN.
+	bgpRoutes := func(kind string) []*computepb.BgpRoute {
+		var out []*computepb.BgpRoute
+		it := l.routers.ListBgpRoutes(ctx, &computepb.ListBgpRoutesRoutersRequest{Project: l.p, Region: l.region, Router: l.network,
+			Peer: proto.String("peer-ded"), AddressFamily: proto.String("IPV4"), RouteType: proto.String(kind)})
+		for {
+			r, err := it.Next()
+			if err == iterator.Done {
+				return out
+			}
+			if err != nil {
+				t.Fatalf("listBgpRoutes %s: %v", kind, err)
+			}
+			out = append(out, r)
+		}
+	}
+	learned := bgpRoutes("LEARNED")
+	if len(learned) != 1 || learned[0].GetDestination().GetPrefix() != lan || len(learned[0].GetAsPaths()) != 1 ||
+		learned[0].GetAsPaths()[0].GetAsns32()[0] != 65092 || learned[0].GetAsPaths()[0].GetType() != "AS_PATH_TYPE_SEQUENCE" {
+		t.Fatalf("listBgpRoutes LEARNED: %v", learned)
+	}
+	advertised := bgpRoutes("ADVERTISED")
+	adv := false
+	for _, r := range advertised {
+		adv = adv || (r.GetDestination().GetPrefix() == l.cidr && r.GetMed() == 100)
+	}
+	if !adv {
+		t.Fatalf("listBgpRoutes ADVERTISED: %v", advertised)
+	}
+	if _, err := l.routers.ListBgpRoutes(ctx, &computepb.ListBgpRoutesRoutersRequest{Project: l.p, Region: l.region, Router: l.network,
+		Peer: proto.String("peer-ded"), RouteType: proto.String("LEARNED")}).Next(); err == nil || err == iterator.Done {
+		t.Fatalf("listBgpRoutes without addressFamily: %v", err)
+	}
 	d := diag()
 	arp := false
 	for _, e := range d.GetArpCaches() {
@@ -323,6 +366,11 @@ func TestInterconnectToAnOnPremSiteThroughTheGoClient2383(t *testing.T) {
 	// Traffic both ways.
 	v.eventually("the VM reaches the site's host", vm, "curl -s -m 5 http://192.168.92.10/", "ONPREM-web")
 	l.hostEventually(st, "the site's host reaches the VM", "web", "curl -s -m 5 http://"+ips[vm]+"/", "VM-"+vm)
+	// The link's MTU is the attachment's, 1440 (#2383, round 4): a
+	// 1460-byte datagram with DF set is refused on the way with the
+	// link's MTU, which the VM then routes by.
+	v.eventually("the attachment's MTU learned by path MTU discovery", vm,
+		"head -c 1432 /dev/zero | socat -u - UDP:192.168.92.10:9; sleep 1; ip route get 192.168.92.10", "mtu 1440")
 	l.wait(l.fws.Insert(ctx, &computepb.InsertFirewallRequest{Project: l.p, FirewallResource: &computepb.Firewall{
 		Name: proto.String(l.network + "-deny"), Network: proto.String(l.netRel()), SourceRanges: []string{lan}, Priority: proto.Int32(100),
 		Denied: []*computepb.Denied{{IPProtocol: proto.String("tcp"), Ports: []string{"80"}}}}}))
@@ -364,7 +412,7 @@ func TestInterconnectToAnOnPremSiteThroughTheGoClient2383(t *testing.T) {
 	})
 }
 
-// covers: compute.interconnects.getDiagnostics, compute.interconnectAttachments.insert, compute.routers.patch
+// covers: compute.interconnects.getDiagnostics, compute.interconnectAttachments.insert, compute.routers.patch, compute.routers.listBgpRoutes
 //
 // TestGcloudInterconnectToAnOnPremSite2383 (#2383, round 3), gcloud's
 // compute commands as ordering-connections and creating-vlan-attachments
@@ -448,6 +496,18 @@ func TestGcloudInterconnectToAnOnPremSite2383(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("routers get-status: %q; the site: %s", got, l.siteJSON())
 		}
+	}
+	// list-bgp-routes (#2383, round 4): INBOUND is the learned routes.
+	if got = gc("compute", "routers", "list-bgp-routes", n, rg, "--peer=peer-0", "--address-family=IPV4", "--route-direction=INBOUND",
+		"--format=value(destination.prefix)", pr); !strings.Contains(got, "192.168.93.0/24") {
+		t.Fatalf("routers list-bgp-routes INBOUND: %q", got)
+	}
+	if got = gc("compute", "routers", "list-bgp-routes", n, rg, "--peer=peer-0", "--address-family=IPV4", "--route-direction=OUTBOUND",
+		"--format=value(destination.prefix)", pr); !strings.Contains(got, "10.93.1.0/24") {
+		t.Fatalf("routers list-bgp-routes OUTBOUND: %q", got)
+	}
+	if got = gc("compute", "interconnects", "attachments", "describe", n, rg, "--format=value(operationalStatus)", pr); !strings.Contains(got, "OS_ACTIVE") {
+		t.Fatalf("attachments describe, the link up: %q", got)
 	}
 	if got = gc("compute", "interconnects", "get-diagnostics", n, "--format=json", pr); !strings.Contains(got, "LINK_OPERATIONAL_STATUS_UP") ||
 		!strings.Contains(got, "169.254.93.2") {

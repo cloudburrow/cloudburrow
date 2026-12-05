@@ -281,7 +281,7 @@ func (d *Daemon) ikeMessage(kind sockKind, raw []byte, addr *net.UDPAddr) {
 	ps, skOff, err := parsePayloads(h.next, raw[headerLen:])
 	if err != nil {
 		if !h.response() && h.exch == exchIKESAInit {
-			d.send(kind, addr, plainMessage(h.spiI, 0, exchIKESAInit, flagResponse, h.id, []payload{notifyPayload(nInvalidSyntax, nil)}))
+			d.send(kind, d.rx, addr, plainMessage(h.spiI, 0, exchIKESAInit, flagResponse, h.id, []payload{notifyPayload(nInvalidSyntax, nil)}))
 		}
 		return
 	}
@@ -319,11 +319,11 @@ func (d *Daemon) initRequest(kind sockKind, addr *net.UDPAddr, h header, ps []pa
 	key := halfOpenKey{h.spiI, addr.String()}
 	if sa := d.halfOpen[key]; sa != nil {
 		// A retransmission: answer it with the same response.
-		d.send(kind, addr, sa.msg2)
+		d.send(kind, d.rx, addr, sa.msg2)
 		return
 	}
 	refuse := func(n uint16, data []byte) {
-		d.send(kind, addr, plainMessage(h.spiI, 0, exchIKESAInit, flagResponse, 0, []payload{notifyPayload(n, data)}))
+		d.send(kind, d.rx, addr, plainMessage(h.spiI, 0, exchIKESAInit, flagResponse, 0, []payload{notifyPayload(n, data)}))
 	}
 	sap, kep, np := find(ps, plSA), find(ps, plKE), find(ps, plNonce)
 	if sap == nil || kep == nil || np == nil || len(np.body) < 16 || len(np.body) > 256 {
@@ -392,6 +392,7 @@ func (d *Daemon) initRequest(kind sockKind, addr *net.UDPAddr, h header, ps []pa
 		nr:         randBytes(32),
 		sock:       kind,
 		peer:       addr,
+		local:      d.rx,
 		peerNextID: 1,
 		created:    now,
 		lastRecv:   now,
@@ -413,7 +414,7 @@ func (d *Daemon) initRequest(kind sockKind, addr *net.UDPAddr, h header, ps []pa
 	sa.msg2 = plainMessage(sa.spiI, sa.spiR, exchIKESAInit, flagResponse, 0, reply)
 	d.sas[sa.spiR] = sa
 	d.halfOpen[key] = sa
-	d.send(kind, addr, sa.msg2)
+	d.send(kind, d.rx, addr, sa.msg2)
 }
 
 // markBySource marks the tunnel an unauthenticated IKE_SA_INIT most
@@ -651,7 +652,7 @@ func (d *Daemon) saRequest(sa *ikeSA, kind sockKind, addr *net.UDPAddr, h header
 	if h.id+1 == sa.peerNextID && sa.lastResp != nil {
 		// A retransmission (RFC 7296 §2.1): answer it with the same
 		// response, from the cache, without processing it again.
-		d.send(kind, addr, sa.lastResp)
+		d.send(kind, d.rx, addr, sa.lastResp)
 		return
 	}
 	if h.id != sa.peerNextID || sa.state == stDead {
@@ -666,7 +667,7 @@ func (d *Daemon) saRequest(sa *ikeSA, kind sockKind, addr *net.UDPAddr, h header
 	d.updatePeer(sa, kind, addr)
 	respond := func(pl []payload) {
 		sa.lastResp = d.encrypt(sa, h.exch, h.id, true, pl)
-		d.send(kind, addr, sa.lastResp)
+		d.send(kind, d.rx, addr, sa.lastResp)
 	}
 	switch {
 	case h.exch == exchIKEAuth && sa.state == stInitDone:

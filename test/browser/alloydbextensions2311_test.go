@@ -57,7 +57,7 @@ func TestAlloyDBExtensionsListThroughThePage2311(t *testing.T) {
 	p.navigate("/alloydb/clusters?project=" + project)
 	p.clickText("#view button", "Create cluster")
 	p.waitFor(`["f-clusterId", "f-password", "f-instanceId"].every((id) => document.getElementById(id) !== null)`)
-	p.submitForm(map[string]string{"clusterId": "ext-cl", "password": "Ext-pw-2311", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "ext-cl", "password": "Ext-pw-2311", "instanceId": "primary"})
 	cluster := "projects/" + project + "/locations/us-central1/clusters/ext-cl"
 	p.waitFor(listedRow("/alloydb/clusters", "ext-cl"))
 	t.Cleanup(func() {

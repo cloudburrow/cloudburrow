@@ -29,7 +29,8 @@ name: Cloud SQL ephemeral nightly
 # instance. It pulls the pinned apache/spark images by digest first, and
 # is given the jars the CLI otherwise fetches from Maven Central on first
 # use (Google's connectors, the table formats'), which the spark-jars job
-# fetches once and keeps in actions/cache, keyed by their pins. Its
+# fetches once and carries from night to night as an artifact named by
+# their pins (fetch-artifact.sh --from-main). Its
 # browser step (#2234) brings the instance up again and runs the console
 # tests only this shard's instance serves (compat_browser_select spark in
 # scripts/compat-shards.sh): Dataproc's pages and BigQuery Studio's notebook
@@ -131,7 +132,10 @@ jobs:
           restore-keys: go-mod-
       - id: go
         run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restored only: ci.yml saves the binaries under this key, and this
+      # workflow saves nothing to the Actions cache (docs/ci.md, "The
+      # Actions cache budget").
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: internal/bigqueryimage/bin/bigquery-emulator-*
           key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
@@ -168,6 +172,7 @@ jobs:
         with:
           go-version: "1.27"
           check-latest: false
+          cache: false
       # The emulator binaries the bigquery-emulator job built, each checked
       # against the sums it reported, as in ci.yml's build job.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -206,6 +211,7 @@ jobs:
         with:
           go-version: "1.27"
           check-latest: false
+          cache: false
       - name: go test -c
         run: |
           mkdir -p "$RUNNER_TEMP/test-binaries"
@@ -240,10 +246,13 @@ jobs:
   # 1,206 s, most of it v1's; TestDataflowProvidedBigQueryToParquet 875 s),
   # more than a part may take.
   # Built here once a module, by tools/prebuild as that first launch builds
-  # it, kept in actions/cache keyed by the pins and the build's Maven
-  # commands (the python module's by yaml.go's packages too), so a night
-  # whose pins are unchanged builds nothing, and given to the dataflow parts
-  # as an artifact.
+  # it, and uploaded as an artifact named by the pins and the build's Maven
+  # commands (the python module's by yaml.go's packages too), kept four
+  # days: the dataflow parts' artifact, and the next night's, which fetches
+  # it (fetch-artifact.sh --from-main) and builds nothing when the pins are
+  # unchanged. Not the Actions cache: 22 modules of 1 to 1.8 GB held half
+  # its 10 GB and evicted main's caches (docs/ci.md, "The Actions cache
+  # budget").
   # A module's cold build is longer than a job may take: v1's ran past 15
   # minutes (nightly run 46214741398), a v2 module's 8.7 to 15 (run
   # 46804332705: googlecloud-to-googlecloud's Maven build 647 s; 895 s in
@@ -267,6 +276,11 @@ jobs:
     name: build the Dataflow templates (${{ matrix.module }}, stage 1/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # actions: read for fetch-artifact.sh --from-main, an earlier night's
+    # artifact.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -279,28 +293,31 @@ jobs:
       - id: key
         name: Key the module's build by its pins
         run: sh .github/scripts/dataflow-stage.sh key "$MODULE" | tee -a "$GITHUB_OUTPUT"
-      # Nothing to do when the build is cached from an earlier night.
+      # Nothing to do when an earlier night on main kept the build as an
+      # artifact of the same key (.github/scripts/fetch-artifact.sh
+      # --from-main).
       - id: built
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
+        name: Look for the build an earlier night kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: bash .github/scripts/fetch-artifact.sh --from-main --lookup "$KEY" | tee -a "$GITHUB_OUTPUT"
       - name: Go on from the earlier stages
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         run: sh .github/scripts/dataflow-stage.sh unpack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stages"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         with:
           go-version: "1.27"
           check-latest: false
+          cache: false
       - name: Build the module, for 6 minutes at most
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         run: |
           go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 6m
           sh .github/scripts/dataflow-stage.sh pack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stage-1.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         with:
           name: dataflow-stage-1-${{ steps.key.outputs.slug }}
           path: ${{ runner.temp }}/stage-1.tar
@@ -313,6 +330,11 @@ jobs:
     name: build the Dataflow templates (${{ matrix.module }}, stage 2/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # actions: read for fetch-artifact.sh --from-main, an earlier night's
+    # artifact.
+    permissions:
+      contents: read
+      actions: read
     needs: [dataflow-templates-1]
     strategy:
       fail-fast: false
@@ -326,36 +348,39 @@ jobs:
       - id: key
         name: Key the module's build by its pins
         run: sh .github/scripts/dataflow-stage.sh key "$MODULE" | tee -a "$GITHUB_OUTPUT"
-      # Nothing to do when the build is cached from an earlier night.
+      # Nothing to do when an earlier night on main kept the build as an
+      # artifact of the same key (.github/scripts/fetch-artifact.sh
+      # --from-main).
       - id: built
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
+        name: Look for the build an earlier night kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: bash .github/scripts/fetch-artifact.sh --from-main --lookup "$KEY" | tee -a "$GITHUB_OUTPUT"
       # What the earlier stages added: the libraries Maven fetched, and
       # the build, if one finished it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         with:
           pattern: dataflow-stage-[0-9]-${{ steps.key.outputs.slug }}
           path: ${{ runner.temp }}/stages
           merge-multiple: true
       - name: Go on from the earlier stages
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         run: sh .github/scripts/dataflow-stage.sh unpack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stages"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         with:
           go-version: "1.27"
           check-latest: false
+          cache: false
       - name: Build the module, for 6 minutes at most
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         run: |
           go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 6m
           sh .github/scripts/dataflow-stage.sh pack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stage-2.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.found != 'true'
         with:
           name: dataflow-stage-2-${{ steps.key.outputs.slug }}
           path: ${{ runner.temp }}/stage-2.tar
@@ -368,6 +393,11 @@ jobs:
     name: build the Dataflow templates (${{ matrix.module }}, stage 3/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # actions: read for fetch-artifact.sh --from-main, an earlier night's
+    # artifact.
+    permissions:
+      contents: read
+      actions: read
     needs: [dataflow-templates-2]
     strategy:
       fail-fast: false
@@ -382,11 +412,19 @@ jobs:
       - id: key
         name: Key the module's build by its pins
         run: sh .github/scripts/dataflow-stage.sh key "$MODULE" | tee -a "$GITHUB_OUTPUT"
+      # The build an earlier night on main kept, as an artifact of the
+      # same key; a failed download is built instead.
       - id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
-          key: ${{ steps.key.outputs.key }}
+        name: Fetch the build an earlier night kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          if bash .github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP" "$KEY"; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          elif [ $? -ne 3 ]; then
+            echo "::warning title=dataflow-templates::$KEY: the earlier night's artifact did not download; building it"
+          fi
       # What the two stages added: the libraries Maven fetched, and the
       # build, if one finished it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -403,6 +441,7 @@ jobs:
         with:
           go-version: "1.27"
           check-latest: false
+          cache: false
       # The Maven repository (m2) is left out: a part never builds.
       - name: Build the module
         if: steps.cache.outputs.cache-hit != 'true'
@@ -413,16 +452,13 @@ jobs:
           tar -C "$RUNNER_TEMP/cb/dataflow-templates" --exclude=./m2 -cf "$RUNNER_TEMP/dataflow-templates-$SLUG.tar" .
           tar -tf "$RUNNER_TEMP/dataflow-templates-$SLUG.tar" | cut -d/ -f2 | sort -u
           ls -la "$RUNNER_TEMP/dataflow-templates-$SLUG.tar"
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.cache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
-          key: ${{ steps.key.outputs.key }}
+      # Named by the key, kept four days: the dataflow parts' artifact,
+      # and the next night's, which fetches it rather than build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dataflow-templates-${{ steps.key.outputs.slug }}
+          name: ${{ steps.key.outputs.key }}
           path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
-          retention-days: 1
+          retention-days: 4
           compression-level: 0
           if-no-files-found: error
           overwrite: true
@@ -432,25 +468,40 @@ jobs:
   # cluster with RANGER (internal/sparkproc/ranger): a Maven build, most of
   # TestDataprocRangerComponent's 963 to 1,185 s when it was one test.
   # Built here once by tools/prebuild, as that first cluster builds it, kept
-  # as a saved image in
-  # actions/cache keyed by its build context (the files its tag hashes), and
-  # given to the spark parts that run a Ranger test as an artifact.
+  # as a saved image in an artifact named by its build context (the files
+  # its tag hashes), kept four days, which the spark parts that run a
+  # Ranger test load and the next night fetches (fetch-artifact.sh
+  # --from-main) instead of building.
   ranger-image:
     name: build the Ranger Admin image
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # actions: read for fetch-artifact.sh --from-main, an earlier night's
+    # artifact.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The image an earlier night on main kept, as an artifact of the
+      # same key; a failed download is built instead.
       - id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ranger-image.tar
-          key: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}
+        name: Fetch the image an earlier night kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}
+        run: |
+          if bash .github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP" "$KEY"; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          elif [ $? -ne 3 ]; then
+            echo "::warning title=ranger-image::$KEY: the earlier night's artifact did not download; building it"
+          fi
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           go-version: "1.27"
           check-latest: false
+          cache: false
       - name: Build the image
         if: steps.cache.outputs.cache-hit != 'true'
         # docker build's output streams here step by step; each attempt is
@@ -462,16 +513,13 @@ jobs:
           tag=$(go run ./tools/prebuild ranger -timeout 12m)
           docker save -o "$RUNNER_TEMP/ranger-image.tar" "$tag"
           ls -la "$RUNNER_TEMP/ranger-image.tar"
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.cache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/ranger-image.tar
-          key: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}
+      # Named by the key, kept four days: the spark parts' artifact
+      # (dataproc-ranger-*), and the next night's.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ranger-image
+          name: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}
           path: ${{ runner.temp }}/ranger-image.tar
-          retention-days: 1
+          retention-days: 4
           compression-level: 0
           if-no-files-found: error
           overwrite: true
@@ -481,8 +529,9 @@ jobs:
   # dataprocecosystem.go): Google's BigQuery connector for each Spark, the
   # Spark Connect server, Google's Cloud Storage connector for Hadoop
   # (dataproc/) and the table formats' jars (dataproc/lake/), as
-  # dependencies.json pins them. Fetched here once, kept in actions/cache
-  # keyed by those pins, and given to every spark part as an artifact, in
+  # dependencies.json pins them. Fetched here once, carried from night to
+  # night as an artifact named by those pins (fetch-artifact.sh
+  # --from-main), and given to every spark part as that artifact, in
   # the CLI's layout; the CLI checks each SHA-256 anyway. When each part
   # fetched its own, Maven Central answered 429 Too Many Requests to the
   # parts starting together (run 46316992350, spark 14/26: the 4.0
@@ -492,6 +541,11 @@ jobs:
     name: fetch the Spark runner's jars
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # actions: read for fetch-artifact.sh --from-main, an earlier night's
+    # artifact.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: List the jars, each with its directory under models/spark
@@ -507,11 +561,19 @@ jobs:
           cat "$RUNNER_TEMP/spark-jars.tsv"
           [ "$(wc -l < "$RUNNER_TEMP/spark-jars.tsv")" -ge 10 ] || { echo "dependencies.json names fewer Spark jars than expected"; exit 1; }
           echo "hash=$(sha256sum < "$RUNNER_TEMP/spark-jars.tsv" | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      # The jars an earlier night on main kept, as an artifact of the
+      # same key; a failed download is fetched instead.
       - id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/spark-jars
-          key: spark-jars-${{ steps.key.outputs.hash }}
+        name: Fetch the jars an earlier night kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: spark-jars-${{ steps.key.outputs.hash }}
+        run: |
+          if bash .github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP/spark-jars" "$KEY"; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          elif [ $? -ne 3 ]; then
+            echo "::warning title=spark-jars::$KEY: the earlier night's artifact did not download; fetching the jars"
+          fi
       # Maven Central's 429s are waited out: curl retries every error,
       # 15 s apart, honouring Retry-After.
       - name: Fetch the jars
@@ -523,16 +585,13 @@ jobs:
             curl --retry 10 --retry-all-errors --retry-delay 15 -fsSLo "$f" "$url"
             echo "$sum  $f" | sha256sum -c -
           done < "$RUNNER_TEMP/spark-jars.tsv"
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.cache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/spark-jars
-          key: spark-jars-${{ steps.key.outputs.hash }}
+      # Named by the key, kept four days: the spark parts' artifact
+      # (spark-jars-*), and the next night's.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spark-jars
+          name: spark-jars-${{ steps.key.outputs.hash }}
           path: ${{ runner.temp }}/spark-jars
-          retention-days: 1
+          retention-days: 4
           compression-level: 0
           if-no-files-found: error
           overwrite: true
@@ -647,6 +706,37 @@ jobs:
         with:
           major: ${{ matrix.major }}
 
+  # The Cloud SQL versions' images the instance's kind nodes pull only when
+  # a test creates an instance of one (components.OnDemandNodeImages'
+  # postgres and mysql groups), as ci.yml's node-images job: pulled once,
+  # outside any egress block, and uploaded as node-images-<group>, which a
+  # part's kindblock watch downloads the first time a node asks for one of
+  # its images (#2390).
+  node-images:
+    name: on-demand node images (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [postgres, mysql]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: ./.github/actions/node-images
+        with:
+          group: ${{ matrix.group }}
+
   sql-ephemeral:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }}, ephemeral)
     runs-on: ubuntu-latest
@@ -659,11 +749,19 @@ jobs:
     # AlloyDB's server images (alloydb-images), as ci.yml's compat job: a
     # failed alloydb-images job stops the parts whose instance serves
     # AlloyDB at once ("Require AlloyDB's server images"), naming it.
-    needs: [matrix, build, test-binaries, alloydb-images]
+    # And the Cloud SQL versions' images (node-images), whatever its result:
+    # a missing artifact fails the part's kindblock check, naming it.
+    needs: [matrix, build, test-binaries, alloydb-images, node-images]
     if: >-
       !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
       needs.test-binaries.result == 'success' &&
-      (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure')
+      (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure')
+    # actions: read, for the kindblock watch's download of the run's
+    # node-images-<group> artifacts.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.sql) }}
@@ -689,6 +787,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
+          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cloudburrow-cli
@@ -764,6 +863,11 @@ jobs:
       # before `up`, checked after the suite; it fails the job on any
       # attempt to reach a Google host from them.
       - name: Block the instance's kind nodes' egress
+        env:
+          # The node-images job's artifacts, downloaded by the watch the
+          # first time a node asks for one of their images.
+          KINDBLOCK_FETCH_NODE_IMAGES: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
@@ -971,8 +1075,9 @@ jobs:
       # (<state-dir>/models/spark), so that no part asks Maven Central.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: spark-jars
+          pattern: spark-jars-*
           path: ${{ runner.temp }}/cb/models/spark
+          merge-multiple: true
 
       # The apache/spark images (about 1.5 GB each) beside the kind cluster.
       # A part's images fit the runner's 81 GB free (run 46214741398), so
@@ -1009,8 +1114,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.part.outputs.ranger == 'true'
         with:
-          name: ranger-image
+          pattern: dataproc-ranger-*
           path: ${{ runner.temp }}/ranger-image
+          merge-multiple: true
       - name: Load the Ranger Admin image
         if: steps.part.outputs.ranger == 'true'
         run: |
@@ -1507,7 +1613,7 @@ jobs:
     name: no job took longer than 15 minutes, or its budget
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

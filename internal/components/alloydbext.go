@@ -137,7 +137,7 @@ ARG PG_TEXTSEARCH_URL=
 ARG PG_TEXTSEARCH_SHA256=
 RUN set -eux; \
     apk add --no-cache --virtual .alloydb-ext-build build-base openssl-dev krb5-dev zlib-dev readline-dev libedit-dev lz4-dev zstd-dev libxml2-dev libxslt-dev icu-dev linux-headers flex bison; \
-    fetch() { wget -q -O "/tmp/$1.tar.gz" "$2"; echo "$3  /tmp/$1.tar.gz" | sha256sum -c -; mkdir "/tmp/$1"; tar -xzf "/tmp/$1.tar.gz" -C "/tmp/$1" --strip-components=1; rm "/tmp/$1.tar.gz"; }; \
+    fetch() { for i in 1 2 3; do wget -q -T 60 -O "/tmp/$1.tar.gz" "$2" && break; rm -f "/tmp/$1.tar.gz"; sleep $((i * 10)); done; echo "$3  /tmp/$1.tar.gz" | sha256sum -c -; mkdir "/tmp/$1"; tar -xzf "/tmp/$1.tar.gz" -C "/tmp/$1" --strip-components=1; rm "/tmp/$1.tar.gz"; }; \
     fetch pg_hint_plan "$PG_HINT_PLAN_URL" "$PG_HINT_PLAN_SHA256"; \
     make -C /tmp/pg_hint_plan USE_PGXS=1 with_llvm=no install; \
     fetch pg_cron "$PG_CRON_URL" "$PG_CRON_SHA256"; \

@@ -21,6 +21,7 @@ import (
 	computeapi "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"cloud.google.com/go/container/apiv1/containerpb"
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 	"golang.org/x/crypto/ssh"
 	"google.golang.org/api/iterator"
 	"google.golang.org/protobuf/proto"
@@ -28,8 +29,9 @@ import (
 
 // gkeEchoImage answers its client's address: netexec's /clientip over
 // HTTP on 8080 and "clientip" over UDP on 8081 (Kubernetes' e2e test
-// image).
-const gkeEchoImage = "registry.k8s.io/e2e-test-images/agnhost:2.53"
+// image), pinned: the gke node-image group a harness behind an egress
+// block imports holds it (test/sampleimage.OnDemandGroups).
+const gkeEchoImage = sampleimage.Agnhost
 
 // gkeEchoDeployment is a Deployment of gkeEchoImage.
 func gkeEchoDeployment(replicas int) string {

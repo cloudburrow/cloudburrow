@@ -141,7 +141,8 @@ func (s *Server) placeLocked(in *filestorepb.Instance, project string, rec *inst
 				// says only that the range "must be one of the ranges
 				// associated with the private service access connection" (read
 				// 2026-11-23).
-				return apierror.InvalidArgument("reserved_ip_range %q is not an IP range allocated for private services access on %s", r, network)
+				return apierror.InvalidArgument("reserved_ip_range %q is not an IP range allocated for private services access on %s "+
+					"and connected to servicenetworking.googleapis.com (#2482)", r, network)
 			}
 		} else {
 			ranges = nets.AllocatedRanges(network)
@@ -149,7 +150,8 @@ func (s *Server) placeLocked(in *filestorepb.Instance, project string, rec *inst
 		if len(ranges) == 0 {
 			// UNVERIFIED wording (re-read 2026-11-23:
 			// https://docs.cloud.google.com/filestore/docs/creating-instances).
-			return apierror.FailedPrecondition("Network %s has no private services access connection: allocate an IP range for it (a global address with purpose VPC_PEERING) before creating an instance with connect mode PRIVATE_SERVICE_ACCESS", network)
+			return apierror.FailedPrecondition("Network %s has no private services access connection: allocate an IP range for it (a global address with purpose VPC_PEERING) "+
+				"and connect it to servicenetworking.googleapis.com (services.connections.create) before creating an instance with connect mode PRIVATE_SERVICE_ACCESS", network)
 		}
 		names := make([]string, 0, len(ranges))
 		for k := range ranges {
@@ -205,4 +207,26 @@ func (s *Server) placeLocked(in *filestorepb.Instance, project string, rec *inst
 	}
 	set(block)
 	return nil
+}
+
+// PrivateServiceAccessServers are the NFS servers of the instances with
+// connect mode PRIVATE_SERVICE_ACCESS: each server's address on the Docker
+// network to the instance's VPC network (projects/P/global/networks/N).
+// They are the producer workloads of that network's private services
+// access connection, which resolve its peered DNS domains (#2514).
+func (s *Server) PrivateServiceAccessServers() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for name, r := range s.instances {
+		if r.IP == "" || len(r.I.GetNetworks()) == 0 {
+			continue
+		}
+		n := r.I.Networks[0]
+		if n.GetConnectMode() != filestorepb.NetworkConfig_PRIVATE_SERVICE_ACCESS {
+			continue
+		}
+		out[r.IP] = networkRel(projectOf(name), n.GetNetwork())
+	}
+	return out
 }

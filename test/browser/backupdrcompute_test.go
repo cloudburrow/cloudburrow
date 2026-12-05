@@ -159,7 +159,10 @@ func TestBackupDRComputeRestoresThroughThePages(t *testing.T) {
 	}
 	run(vm, "echo original | sudo tee /mnt/disks/data/note.txt && sync")
 
-	op, err := bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "86400s"}).BackupVaultId(vault).Do()
+	// A 0-day minimum enforced retention, Google's documented minimum
+	// ("The minimum is 0 days"), so the cleanup's force delete goes
+	// through (#2498, #2500); nothing here asserts the retention.
+	op, err := bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "0s"}).BackupVaultId(vault).Do()
 	wait("backupVaults.create", op, err)
 	dsOf := map[string]string{}
 	for kind, res := range map[string][2]string{"vm": {"compute.googleapis.com/Instance", "projects/" + project + "/zones/" + zone + "/instances/" + vm},

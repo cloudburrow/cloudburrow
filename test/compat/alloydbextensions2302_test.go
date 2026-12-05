@@ -121,10 +121,24 @@ func alloyDBCheckExtensions(ctx context.Context, t *testing.T, pg *pgx.Conn, ver
 		}
 		time.Sleep(time.Second)
 	}
-	if s := alloyDBScalar(ctx, t, pg, "SELECT coalesce(min(status), 'none') FROM cron.job_run_details"); s != "succeeded" && s != "none" {
+	alloyDBExec(ctx, t, pg, "SELECT cron.unschedule('tick')")
+	// A job each second always has a run in flight (starting, connecting,
+	// sending or running), so judge only the finished ones: once a run has
+	// finished, every finished run must have succeeded. With
+	// cron.log_run off there are no rows at all.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+		if alloyDBScalar(ctx, t, pg, "SELECT (count(*) = 0 OR count(*) FILTER (WHERE status IN ('succeeded', 'failed')) > 0)::text FROM cron.job_run_details") == "true" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("no pg_cron run finished in 30 s: %s", alloyDBScalar(ctx, t, pg,
+				"SELECT string_agg(DISTINCT status, ', ') FROM cron.job_run_details"))
+			break
+		}
+	}
+	if s := alloyDBScalar(ctx, t, pg, "SELECT coalesce(string_agg(status || ': ' || coalesce(return_message, ''), '; '), '') FROM cron.job_run_details WHERE status NOT IN ('succeeded', 'starting', 'connecting', 'sending', 'running')"); s != "" {
 		t.Errorf("pg_cron's runs: %s", s)
 	}
-	alloyDBExec(ctx, t, pg, "SELECT cron.unschedule('tick')")
 
 	// pg_hint_plan, preloaded: a hint turns the index scan into a scan of
 	// the table.

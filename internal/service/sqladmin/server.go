@@ -126,6 +126,9 @@ type Server struct {
 	epMu   sync.Mutex
 	epLast endpoints
 
+	// notify is the maintenance notifications (#2441, maintenancenotify.go).
+	notify notifier
+
 	mu  sync.Mutex
 	ops map[string]map[string]any // by operation name
 	// opOrder is creation order, for operations.list.
@@ -846,6 +849,11 @@ func (s *Server) instance(ctx context.Context, base, project string, e Engine) (
 	}
 	if installed != "" {
 		in["databaseInstalledVersion"] = installed
+		// The release of the image the server runs (#2416); a created
+		// instance's own is set by createdJSON.
+		if mv := upMaintenanceVersion(e.DatabaseVersion(), installed); mv != "" {
+			in["maintenanceVersion"] = mv
+		}
 	}
 	s.emu.RLock()
 	rs := s.replicaNamesLocked(project, e.Instance())

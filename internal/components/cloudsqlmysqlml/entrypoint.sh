@@ -1,0 +1,42 @@
+#!/bin/bash
+# Cloud SQL for MySQL's Vertex AI integration (#2428) and vector search
+# (#2453): the image's entrypoint. It writes the start's SQL: the ML
+# functions when the integration is on (CLOUDSQL_ML_GATEWAY set), and the
+# vector functions made or dropped as cloudsql_vector (CLOUDSQL_VECTOR) is
+# on or off. mysqld refuses loadable functions while it initialises a data
+# directory (--initialize runs with the grant tables skipped), so a new
+# data directory gets that SQL from docker-entrypoint-initdb.d, after its
+# initialisation, and an initialised one from --init-file, at every start.
+# CloudBurrow's own code (Apache-2.0).
+set -e
+start=/etc/cloudsql-ml/start.sql
+: >"$start"
+if [ -n "${CLOUDSQL_ML_GATEWAY:-}" ]; then
+	cat /etc/cloudsql-ml/init.sql >>"$start"
+fi
+mem=${CLOUDSQL_VECTOR_MAX_MEM_SIZE:-1073741824}
+case "$mem" in
+'' | *[!0-9]*) mem=1073741824 ;;
+esac
+if [ "${CLOUDSQL_VECTOR:-}" = on ]; then
+	# #2463: TOTAL_MEMORY is cloudsql_vector_max_mem_size.
+	sed "s/@@CLOUDSQL_VECTOR_MAX_MEM_SIZE@@/$mem/g" /etc/cloudsql-ml/vector-on.sql >>"$start"
+else
+	cat /etc/cloudsql-ml/vector-off.sql >>"$start"
+fi
+cp "$start" /docker-entrypoint-initdb.d/cloudsql-ml.sql
+datadir=/var/lib/mysql
+for a in "$@"; do
+	case "$a" in
+	--datadir=*) datadir="${a#--datadir=}" ;;
+	esac
+done
+if [ "${1:-}" = mysqld ] && [ -d "$datadir/mysql" ]; then
+	set -- "$@" --init-file="$start"
+fi
+# #2463: the library's daemon plugin serves the status variable
+# Cloudsql_vector_knn_fallback while the flag is on.
+if [ "${1:-}" = mysqld ] && [ "${CLOUDSQL_VECTOR:-}" = on ]; then
+	set -- "$@" --plugin-load-add=cloudsql_vector.so
+fi
+exec docker-entrypoint.sh "$@"

@@ -42,6 +42,8 @@ case "$*" in
   "cp "*" node-1:"*) cp "$2" "` + dir + `/copied-${3##*/}" ;;
   "exec node-1 stat -c %s "*) wc -c < "` + dir + `/copied-${6##*/}" | tr -d ' ' ;;
   *" images import "*) for last; do :; done; sed 's/^archive://' "` + dir + `/copied-${last##*/}" >> "` + node + `" ;;
+  *" images ls name=="*) for last; do :; done; echo "${last#name==} application/vnd.oci.image.index.v1+json sha256:dddd 1.0 MiB linux/arm64 -" ;;
+  *" images tag --force "*) ;;
   "exec node-1 rm -f "*) rm -f "` + dir + `/copied-${5##*/}" ;;
   *) echo "unexpected: docker $*" >&2; exit 97 ;;
 esac
@@ -134,8 +136,16 @@ func TestUpOfflineNeverPullsOrDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	arts := fillCache(t, cfg)
-	if len(arts) != 3 || arts[2].Ref != terminal.Image || !arts[2].Optional {
-		t.Fatalf("artifacts = %+v, want the node image, the Memorystore image and the optional terminal image", arts)
+	// The previous maintenance releases' images (#2446) are optional, as
+	// the terminal's is, between them.
+	rels := len(components.MemorystorePreviousImages)
+	if len(arts) != 3+rels || arts[len(arts)-1].Ref != terminal.Image || !arts[len(arts)-1].Optional || arts[1].Optional {
+		t.Fatalf("artifacts = %+v, want the node image, the Memorystore image, the optional release images and the optional terminal image", arts)
+	}
+	for _, a := range arts[2 : 2+rels] {
+		if !a.Optional || a.What != prefetch.ReleaseWhat {
+			t.Fatalf("artifact %+v, want an optional previous release image", a)
+		}
 	}
 
 	ctx := context.Background()

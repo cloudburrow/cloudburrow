@@ -22,6 +22,12 @@
 #include "utils/builtins.h"
 #include "lib/stringinfo.h"
 
+/* PostgreSQL 12, Cloud SQL's oldest version with the extension (#2420),
+ * names alignments by their letters only. */
+#ifndef TYPALIGN_INT
+#define TYPALIGN_INT 'i'
+#endif
+
 PG_MODULE_MAGIC;
 
 PG_FUNCTION_INFO_V1(google_ml_cloudburrow_post);

@@ -37,6 +37,14 @@ RUN pip install --no-cache-dir --require-hashes --no-deps --only-binary :all: -r
 # pyspark-client 4.0.1 is the same client alone, the version of the
 # runtime 3.0 sessions' Spark.
 RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary :all: -r /opt/cloudburrow/spark.txt
+# Google's dataproc-, gcs- and scheduler-jupyter-plugin run on the lock's
+# aiohttp 3.14 with CloudBurrow's patch (#2490): the scheduler plugin's
+# import-time aiohttp sessions are made lazily, inside the event loop, and
+# the three wheels' metadata accepts aiohttp >= 3.9.5. apply_patch.py fails
+# the build unless every hunk matches the pinned wheels exactly.
+COPY plugins-aiohttp.patch apply_patch.py /opt/cloudburrow/
+RUN python3 -I /opt/cloudburrow/apply_patch.py /opt/cloudburrow/plugins-aiohttp.patch /usr/local/lib/python3.12/site-packages && \
+    python3 -I -m compileall -q /usr/local/lib/python3.12/site-packages/scheduler_jupyter_plugin/services
 
 # A Workbench instance's Google Cloud CLI (fetch_gcloud.py: Google's
 # versioned archive, SHA-256 pinned), which Google's JupyterLab plugins

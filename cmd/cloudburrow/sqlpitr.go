@@ -181,16 +181,26 @@ func (d *sqlDumper) Prune(ctx context.Context, t sqladmin.DumpTarget, before tim
 		return nil
 	}
 	id := strconv.FormatInt(keep, 10)
+	// Each prints the first log file the kept base needs, which a switched
+	// instance's store is pruned to as well (#2422).
+	var first bytes.Buffer
 	if t.MySQL {
-		return d.sh(ctx, t, nil, io.Discard, mysqlPITRPrelude+`cd "$R/base"
+		err = d.sh(ctx, t, nil, &first, mysqlPITRPrelude+`cd "$R/base"
 for b in *.sql; do n=${b%.sql}; [ "$n" -lt "$1" ] 2>/dev/null && rm -f "$b"; done
 f=$(sed -n "s/.*SOURCE_LOG_FILE='\([^']*\)'.*/\1/p" "$1.sql" | head -1)
-[ -z "$f" ] || mysql $MYSQL_LOCAL -e "PURGE BINARY LOGS TO '$f'"`, id)
-	}
-	return d.sh(ctx, t, nil, io.Discard, pgPITRPrelude+`cd "$R/base"
+[ -z "$f" ] || mysql $MYSQL_LOCAL -e "PURGE BINARY LOGS TO '$f'"
+echo "$f"`, id)
+	} else {
+		err = d.sh(ctx, t, nil, &first, pgPITRPrelude+`cd "$R/base"
 for b in *; do [ "$b" -lt "$1" ] 2>/dev/null && rm -rf "$b"; done
 seg=$(sed -n 's/^START WAL LOCATION: .*(file \([0-9A-F]*\))$/\1/p' "$1/backup_label")
-[ -z "$seg" ] || pg_archivecleanup "$R/wal" "$seg"`, id)
+[ -z "$seg" ] || pg_archivecleanup "$R/wal" "$seg"
+echo "$seg"`, id)
+	}
+	if f := strings.TrimSpace(first.String()); err == nil && t.LogStore != "" && f != "" {
+		err = pruneStore(t.LogStore, f, t.MySQL)
+	}
+	return err
 }
 
 // baseFor is the newest base complete by at.
@@ -264,7 +274,11 @@ if [ "$(psql -U postgres -d template1 -AtX -c 'SHOW server_version_num')" -lt 10
 else
   seg=$(psql -U postgres -d template1 -AtX -c 'SELECT pg_walfile_name(pg_switch_wal())')
 fi
-i=0; until [ -f "$R/wal/$seg" ]; do i=$((i+1)); [ $i -lt 120 ] || { echo "WAL segment $seg was not archived" >&2; exit 1; }; sleep 0.5; done
+i=0; until [ -f "$R/wal/$seg" ]; do i=$((i+1)); [ $i -lt 120 ] || { echo "WAL segment $seg was not archived" >&2; exit 1; }; sleep 0.5; done`
+	// The archive the replay reads: the volume's, or, once the instance's
+	// log is switched to the backup store (#2422), the store's, shipped up
+	// to the segment just archived and copied back for the scratch server.
+	replay := pgPITRPrelude + `W="$R/restore"; A="$3"
 rm -rf "$W"; cp -a "$R/base/$1" "$W"; rm -f "$W/postmaster.pid"; chown -R postgres "$W"; chmod 700 "$W"
 # Before PostgreSQL 12 the recovery settings are recovery.conf's, whose
 # presence starts recovery; since 12 they are settings, and
@@ -274,7 +288,7 @@ case "$(cat "$W/PG_VERSION")" in
   *) conf="$W/postgresql.auto.conf"; touch "$W/recovery.signal" ;;
 esac
 cat >> "$conf" <<EOF
-restore_command = 'cp $R/wal/%f %p'
+restore_command = 'cp $A/%f %p'
 recovery_target_time = '$2'
 recovery_target_action = 'promote'
 EOF
@@ -288,13 +302,26 @@ x=""
 for s in wal_level max_connections max_worker_processes max_wal_senders max_prepared_transactions max_locks_per_transaction; do
   v=$(psql -U postgres -d template1 -AtX -c "SHOW $s") && x="$x -c $s=$v"
 done
-"$asuser" postgres pg_ctl -D "$W" -l "$W/recovery.log" -w -t 280 -o "-c port=` + pgRecoveryPort + ` -c listen_addresses='' -c unix_socket_directories=$W -c archive_mode=off$x" start >/dev/null || { tail -5 "$W/recovery.log" >&2; exit 1; }
+"$asuser" postgres pg_ctl -D "$W" -l "$W/recovery.log" -w -t 280 -o "-c port=` + pgRecoveryPort + ` -c listen_addresses='' -c unix_socket_directories=$W -c archive_mode=off$x" start >/dev/null 2>&1 || { echo "the scratch server did not start: $(tail -5 "$W/recovery.log" | tr '\n' ' ')" >&2; exit 1; }
 i=0; until [ "$("$asuser" postgres psql -h "$W" -p ` + pgRecoveryPort + ` -U postgres -d template1 -AtX -c 'SELECT pg_is_in_recovery()')" = f ]; do
   i=$((i+1)); [ $i -lt 280 ] || { tail -5 "$W/recovery.log" >&2; exit 1; }; sleep 1
 done`
-	stop := pgPITRPrelude + `W="$R/restore"; [ -d "$W" ] && "$asuser" postgres pg_ctl -D "$W" -m fast -w stop >/dev/null 2>&1; rm -rf "$W"`
+	stop := pgPITRPrelude + `W="$R/restore"; [ -d "$W" ] && "$asuser" postgres pg_ctl -D "$W" -m fast -w stop >/dev/null 2>&1; rm -rf "$W" "$R/restore-wal"`
 	defer func() { _ = d.sh(context.Background(), src, nil, io.Discard, stop) }()
-	if err := d.sh(ctx, src, nil, io.Discard, start, strconv.FormatInt(id, 10), target); err != nil {
+	if err := d.sh(ctx, src, nil, io.Discard, start); err != nil {
+		return err
+	}
+	archive := pgPITRDir + "/wal"
+	if src.LogStore != "" {
+		if err := d.shipLogs(ctx, src, src.LogStore); err != nil {
+			return err
+		}
+		archive = pgPITRDir + "/restore-wal"
+		if err := d.pushStore(ctx, src, src.LogStore, archive); err != nil {
+			return err
+		}
+	}
+	if err := d.sh(ctx, src, nil, io.Discard, replay, strconv.FormatInt(id, 10), target, archive); err != nil {
 		return err
 	}
 	exec := d.exec(d.deployment(src))
@@ -494,6 +521,13 @@ func (d *sqlDumper) mysqlCopyTo(ctx context.Context, src, dst sqladmin.DumpTarge
 		return fmt.Errorf("the base's binary log position %q: %w", lines[0], err)
 	}
 	logDir, logs := lines[1], lines[2:]
+	if src.LogStore != "" {
+		// Every log up to now is closed: into the store, where the stop is
+		// found (#2422).
+		if err := d.shipLogs(ctx, src, src.LogStore); err != nil {
+			return err
+		}
+	}
 	stopFile, stopPos, err := stop(logDir, logs, baseFile, basePos)
 	if err != nil {
 		return err
@@ -539,12 +573,7 @@ func (d *sqlDumper) mysqlStopAt(ctx context.Context, src sqladmin.DumpTarget, lo
 		if name == baseFile {
 			from = basePos
 		}
-		path := filepath.Join(dir, "binlog")
-		if err := d.toFile(ctx, src, path, `exec cat "$1/$2"`, logDir, name); err != nil {
-			return "", 0, fmt.Errorf("read the binary log %s: %w", name, err)
-		}
-		raw, err := os.ReadFile(path)
-		_ = os.Remove(path)
+		raw, err := d.readBinlog(ctx, src, logDir, name, dir)
 		if err != nil {
 			return "", 0, err
 		}
@@ -621,4 +650,21 @@ func (d *sqlDumper) toFile(ctx context.Context, t sqladmin.DumpTarget, path, scr
 		err = cerr
 	}
 	return err
+}
+
+// readBinlog reads one of src's binary logs: the backup store's copy once
+// its log is switched there (#2422), else the server's.
+func (d *sqlDumper) readBinlog(ctx context.Context, src sqladmin.DumpTarget, logDir, name, dir string) ([]byte, error) {
+	if src.LogStore != "" {
+		if raw, err := os.ReadFile(filepath.Join(src.LogStore, name)); err == nil {
+			return raw, nil
+		}
+	}
+	path := filepath.Join(dir, "binlog")
+	if err := d.toFile(ctx, src, path, `exec cat "$1/$2"`, logDir, name); err != nil {
+		return nil, fmt.Errorf("read the binary log %s: %w", name, err)
+	}
+	raw, err := os.ReadFile(path)
+	_ = os.Remove(path)
+	return raw, err
 }

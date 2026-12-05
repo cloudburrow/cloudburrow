@@ -31,7 +31,10 @@
 //   - every DNS query, to any server, goes to the sink
 //     (test/compat/testdata/egress/sink) on the loopback, which logs the
 //     name and answers 198.18.0.1, routed nowhere (*.localhost: 127.0.0.1,
-//     unlogged);
+//     unlogged; the host's own name, bare and under each search domain
+//     of /etc/resolv.conf: the host's address, unlogged, as
+//     nss-myhostname answers it, since a runner's name may be in its
+//     cloud's DNS alone);
 //   - every other TCP connection and UDP datagram goes to the sink, which
 //     logs its destination and refuses it; anything else the nat table did
 //     not take is refused by the filter table, and counted there;
@@ -122,6 +125,9 @@ var proxyVars = []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "
 var private = []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 
 func main() {
+	if filepath.Base(os.Args[0]) == "docker" {
+		os.Exit(dockerShim())
+	}
 	if os.Getenv(envInside) == "1" {
 		os.Exit(inside())
 	}
@@ -259,6 +265,7 @@ type cage struct {
 	sink    *exec.Cmd
 	relay   *http.Server
 	fetched atomic.Int64
+	docker  *dockerRelay
 
 	rules bool
 }
@@ -298,9 +305,22 @@ func (c *cage) run(args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	env := append(os.Environ(), envInside+"=1", envCgroup+"="+c.cgroup, envProxy+"="+proxyURL, envLogPath+"="+c.logPath)
+	// The docker build relay (dockerrelay.go): the command's docker is
+	// this binary, which sends an image build out of the cage, here.
+	if real, err := exec.LookPath("docker"); err == nil {
+		if real, err = filepath.Abs(real); err != nil {
+			return 0, err
+		}
+		var bin string
+		if c.docker, bin, err = startDockerRelay(c.dir, real, self); err != nil {
+			return 0, fmt.Errorf("the docker build relay: %v", err)
+		}
+		env = append(withPath(env, bin), envDockerReal+"="+real, envDockerSock+"="+filepath.Join(c.dir, "docker.sock"))
+	}
 	cmd := exec.Command(self, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), envInside+"=1", envCgroup+"="+c.cgroup, envProxy+"="+proxyURL, envLogPath+"="+c.logPath)
+	cmd.Env = env
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
@@ -318,13 +338,16 @@ func (c *cage) run(args []string) (int, error) {
 		_ = cmd.Wait()
 		return 0, fmt.Errorf("move the command into its cgroup: %v", err)
 	}
+	stopWatch := watchLog(c.logPath, os.Stderr)
 	rc := status(cmd.Wait())
 	if rc == 125 {
 		// inside's own failure: the block was not proven, nothing ran.
+		stopWatch()
 		return 125, nil
 	}
 	// The sink logs an attempt as it sees it; a moment for the last one.
 	time.Sleep(time.Second)
+	stopWatch()
 	data, err := os.ReadFile(c.logPath)
 	if err != nil {
 		return 0, err
@@ -340,6 +363,11 @@ func (c *cage) run(args []string) (int, error) {
 	if n := c.fetched.Load(); n > 0 {
 		logf("%d module requests went through the GOPROXY relay", n)
 	}
+	if c.docker != nil {
+		if n := c.docker.builds.Load(); n > 0 {
+			logf("%d image builds went through the docker build relay, outside the cage", n)
+		}
+	}
 	if len(escapes) > 0 {
 		fmt.Fprintf(os.Stderr, "gocage: a process of %s tried to leave the machine; the block stopped it at the network layer:\n  %s\n",
 			filepath.Base(args[0]), strings.Join(tally(escapes), "\n  "))
@@ -351,6 +379,65 @@ func (c *cage) run(args []string) (int, error) {
 	logf("no connection attempt off the machine (the control was counted, %d the probe's)", len(v.expected))
 	return rc, nil
 }
+
+// watchLog prints each attempt the sink logs as it comes, with the time,
+// so the log of the run shows which test made it: the verdict at the end
+// tallies them without times (PR #2456's run 47207823942, storage 5: two
+// lookups of the runner's own name, which none of the part's tests could
+// be told apart by). The control connection is left out; at most
+// watchLogMax lines are printed. stop reads what is left and returns.
+func watchLog(path string, w io.Writer) (stop func()) {
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		var off int64
+		var partial string
+		printed := 0
+		read := func() {
+			f, err := os.Open(path)
+			if err != nil {
+				return
+			}
+			defer f.Close()
+			if _, err := f.Seek(off, io.SeekStart); err != nil {
+				return
+			}
+			b, _ := io.ReadAll(f)
+			off += int64(len(b))
+			lines := strings.Split(partial+string(b), "\n")
+			partial = lines[len(lines)-1]
+			for _, l := range lines[:len(lines)-1] {
+				if !strings.HasPrefix(l, "EGRESS ") || l == control {
+					continue
+				}
+				if printed++; printed <= watchLogMax {
+					fmt.Fprintf(w, "gocage: %s seen: %s\n", time.Now().UTC().Format("15:04:05"), l)
+				} else if printed == watchLogMax+1 {
+					fmt.Fprintf(w, "gocage: %s more attempts; the verdict counts them all\n", time.Now().UTC().Format("15:04:05"))
+				}
+			}
+		}
+		t := time.NewTicker(500 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				read()
+				return
+			case <-t.C:
+				read()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-finished
+	}
+}
+
+// watchLogMax is how many attempts watchLog prints.
+const watchLogMax = 50
 
 // verdict is what a cage's log says.
 type verdict struct {
@@ -507,6 +594,23 @@ func cageEnv(environ []string, goproxy, logPath string) []string {
 	return append(out, "GOPROXY="+goproxy, envLogPath+"="+logPath)
 }
 
+// withPath is environ with dir first in PATH.
+func withPath(environ []string, dir string) []string {
+	out := make([]string, 0, len(environ)+1)
+	path := ""
+	for _, kv := range environ {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+			continue
+		}
+		out = append(out, kv)
+	}
+	if path == "" {
+		return append(out, "PATH="+dir)
+	}
+	return append(out, "PATH="+dir+string(os.PathListSeparator)+path)
+}
+
 // sinkBinary is the sink for this host: -sink, GOCAGE_SINK, CLOUDBURROW_TEST_TOOLS_PREBUILT's
 // (linux/amd64, ci.yml's test-binaries job) on amd64, or go build's from
 // the repository the working directory is in.
@@ -558,6 +662,81 @@ func repoRoot() (string, error) {
 
 type sinkPorts struct{ dns, tcp, udp int }
 
+// selfArg is the sink's -dns-self: the host's own names and its address,
+// or "" when either is unknown (each lookup of the name is then logged,
+// and fails the run, as before). A process that resolves the machine's own
+// name (getaddrinfo of gethostname's, which glibc asks as
+// <name>.<search domain> first) asks the cloud's DNS for it where
+// /etc/hosts lacks it and no nss-myhostname answers it: an Actions runner
+// on EC2 (main run 47239808392, storage 13/13: ip-10-0-138-214.ec2.internal
+// type 1 and 28). That is the machine, not a host off it.
+func selfArg() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return ""
+	}
+	resolv, _ := os.ReadFile("/etc/resolv.conf")
+	names := selfNames(host, string(resolv))
+	addr := outboundAddr()
+	if len(names) == 0 || addr == "" {
+		return ""
+	}
+	return strings.Join(names, ",") + "=" + addr
+}
+
+// selfNames are host's names as a resolver asks them: itself, its first
+// label, and each of those under every search domain (and the domain line)
+// of resolv.conf.
+func selfNames(host, resolv string) []string {
+	host = strings.ToLower(strings.Trim(host, "."))
+	if host == "" {
+		return nil
+	}
+	short, _, _ := strings.Cut(host, ".")
+	bases := []string{host}
+	if short != host {
+		bases = append(bases, short)
+	}
+	var domains []string
+	for _, l := range strings.Split(resolv, "\n") {
+		f := strings.Fields(l)
+		if len(f) > 1 && (f[0] == "search" || f[0] == "domain") {
+			domains = append(domains, f[1:]...)
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(n string) {
+		if n = strings.ToLower(strings.Trim(n, ".")); n != "" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	for _, b := range bases {
+		add(b)
+		for _, d := range domains {
+			add(b + "." + d)
+		}
+	}
+	return out
+}
+
+// outboundAddr is the IPv4 address this host sends from on its default
+// route, as the kernel picks it: a UDP socket's connect sends nothing.
+// Run outside the cage.
+func outboundAddr() string {
+	c, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	ip := c.LocalAddr().(*net.UDPAddr).IP.To4()
+	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+		return ""
+	}
+	return ip.String()
+}
+
 // startSink starts the sink on the loopback, on free ports.
 func (c *cage) startSink(bin string) (sinkPorts, error) {
 	var lastErr error
@@ -567,10 +746,14 @@ func (c *cage) startSink(bin string) (sinkPorts, error) {
 			return p, err
 		}
 		ready := filepath.Join(c.dir, fmt.Sprintf("ready-%d", attempt))
-		cmd := exec.Command(bin, "-log", c.logPath, "-ready", ready,
+		sinkArgs := []string{"-log", c.logPath, "-ready", ready,
 			"-dns-listen", fmt.Sprintf("127.0.0.1:%d", p.dns),
 			"-tcp-listen", fmt.Sprintf("127.0.0.1:%d", p.tcp),
-			"-udp-listen", fmt.Sprintf("127.0.0.1:%d", p.udp))
+			"-udp-listen", fmt.Sprintf("127.0.0.1:%d", p.udp)}
+		if self := selfArg(); self != "" {
+			sinkArgs = append(sinkArgs, "-dns-self", self)
+		}
+		cmd := exec.Command(bin, sinkArgs...)
 		var stderr strings.Builder
 		cmd.Stdout, cmd.Stderr = io.Discard, &stderr
 		if err := cmd.Start(); err != nil {
@@ -806,6 +989,7 @@ func (c *cage) teardown() {
 	if c.relay != nil {
 		_ = c.relay.Close()
 	}
+	c.docker.close()
 	if c.dir != "" {
 		_ = os.RemoveAll(c.dir)
 	}

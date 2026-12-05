@@ -47,7 +47,7 @@ func (s *Server) operation(name string) (*longrunningpb.Operation, error) {
 			}
 		}
 	}
-	return out, nil
+	return v1beta1Typed(out, op.Metadata), nil
 }
 
 // Operation returns an operation CreateInstance, UpdateInstance or

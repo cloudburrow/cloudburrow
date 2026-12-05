@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
 )
 
@@ -52,6 +53,11 @@ type Spec struct {
 	// server here does not change.
 	Settings        map[string]any `json:"settings,omitempty"`
 	SettingsVersion int            `json:"settingsVersion"`
+	// LogStorage is where its point-in-time recovery log is kept (#2422,
+	// logstorage.go): "" on the server's volume (DISK), or
+	// SWITCHING_TO_CLOUD_STORAGE from LogSwitchTime, on the retention clock.
+	LogStorage    string `json:"logStorage,omitempty"`
+	LogSwitchTime string `json:"logSwitchTime,omitempty"`
 	// MasterInstanceName is a read replica's primary (#1330); MasterUp is
 	// whether it is a server `up` runs. ReplicationPassword is the
 	// primary's replication user's, never answered.
@@ -129,6 +135,9 @@ type Spec struct {
 	// Maintenance is the maintenance event scheduled on the instance
 	// (#1524, maintenance.go), nil while none is.
 	Maintenance *Maintenance `json:"scheduledMaintenance,omitempty"`
+	// MaintenanceVersion is the instance's maintenance version (#2416,
+	// maintenanceversions.go): the release whose image its servers run.
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
 	// MSSQLEULA is who accepted Microsoft's SQL Server licence for a SQL
 	// Server instance, when and how (#1916, sqlserver.go): its server is
 	// given ACCEPT_EULA=Y only when it is set. SAPassword is its sa login's,
@@ -167,6 +176,8 @@ type Spec struct {
 // point-in-time recovery base found no server of its own name.
 func (s *Spec) ownServer() {
 	s.Server, s.RebuildEpoch = "", 0
+	// A new server keeps its own log on its volume (#2422).
+	s.LogStorage, s.LogSwitchTime = "", ""
 }
 
 // ServerName is the name of the instance's server in the cluster.
@@ -252,6 +263,9 @@ type created struct {
 	// repairing is set while a read pool's nodes are repaired (#2345,
 	// readpoolrepair2345.go): it stays RUNNABLE too.
 	repairing bool
+	// stopScale cancels the read pool change running (reshapePool), for
+	// a reset (#2405).
+	stopScale context.CancelFunc
 }
 
 // instances are the created instances, guarded by Server.emu.
@@ -272,6 +286,8 @@ func (s *Server) EnableInstanceWrites(p Provisioner, statePath string) {
 	s.emu.Lock()
 	defer s.emu.Unlock()
 	s.writes = &instances{prov: p, path: statePath, byName: map[string]*created{}, sources: map[string]*SourceRep{}}
+	// The maintenance notification preference (#2441), kept beside them.
+	s.loadNotifications(statePath)
 }
 
 // restore brings back the recorded instances and prunes the rest, in the
@@ -435,7 +451,16 @@ func (s *Server) settle(c *created, opID string, err error) {
 		}
 	}
 	spec, ok := c.spec, s.writes.byName[c.spec.Name] == c && c.state == "RUNNABLE"
+	// Deleted or reset while it started (ResetProject): what the start
+	// made after the servers were removed goes too (#2401).
+	cur := s.writes.byName[c.spec.Name]
+	orphan := (cur == nil || cur == c) && c.state == "PENDING_DELETE"
 	s.emu.Unlock()
+	if orphan {
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
+		_ = s.removeServers(ctx, spec)
+		cancel()
+	}
 	if ok {
 		// Its automatic Private Service Connect endpoints (#2141).
 		s.syncAutoConnections(spec, false)
@@ -578,6 +603,16 @@ func (b instanceBody) unsupported() error {
 					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
 						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
 					}
+				} else if IsVectorFlag(f.Name) {
+					// Vector search (#2453, #2460): Cloud SQL's, never mysqld's.
+					if err := vectorFlagValue(f.Name, f.Value, *b.Settings.DatabaseFlags); err != nil {
+						return err
+					}
+				} else if mlFlags[f.Name] {
+					// Vertex AI integration (#2420): the server's own settings.
+					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
+						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
+					}
 				} else if strings.HasPrefix(f.Name, "cloudsql.") || strings.HasPrefix(f.Name, "cloudsql_") {
 					return unimplemented("the database flag "+f.Name,
 						"it is a Cloud SQL flag, not the server's (Cloud SQL's extensions are not served); only flags the server itself takes, and cloudsql.iam_authentication, are taken")
@@ -704,6 +739,9 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err != nil {
 		return nil, err
 	}
+	if err := switchOnInsert(b.whole); err != nil {
+		return nil, err
+	}
 	if b.Name == "" {
 		return nil, Errorf(http.StatusBadRequest, "Missing parameter: name.")
 	}
@@ -785,6 +823,12 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		return nil, err
 	}
 	if err := sqlServerRefusal(spec); err != nil {
+		return nil, err
+	}
+	if err := mlIntegrationRefusal(spec); err != nil {
+		return nil, err
+	}
+	if err := vectorRefusal(spec); err != nil {
 		return nil, err
 	}
 	if IsSQLServer(spec.DatabaseVersion) && !replica {
@@ -981,6 +1025,15 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			return nil, err
 		}
 	}
+	// A new instance runs its version's newest release (#2416). Terraform's
+	// google_sql_database_instance says maintenance_version "can not be
+	// set during creation": another is refused.
+	spec.MaintenanceVersion = components.CloudSQLLatestMaintenance(spec.DatabaseVersion)
+	if mv, _ := b.whole["maintenanceVersion"].(string); mv != "" && mv != spec.MaintenanceVersion {
+		s.emu.Unlock()
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: maintenanceVersion cannot be set when an instance is created; "+
+			"a new %s instance runs %s. Update it with instances.patch once it is created.", spec.DatabaseVersion, spec.MaintenanceVersion)
+	}
 	c := &created{spec: spec, engine: s.engineFor(spec), state: "PENDING_CREATE"}
 	s.writes.byName[b.Name] = c
 	err = s.saveLocked()
@@ -1058,6 +1111,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	if err != nil {
 		return nil, err
 	}
+	if asked, on := switchRequested(b.whole); asked && on {
+		return s.switchLogs(base, project, name, c, b.whole)
+	}
 	if err := b.unsupported(); err != nil {
 		return nil, err
 	}
@@ -1068,6 +1124,20 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, err
 	}
 	upgrade := b.DatabaseVersion != "" && b.DatabaseVersion != c.spec.DatabaseVersion
+	// Self-service maintenance (#2416): a maintenanceVersion other than
+	// the instance's.
+	if mv, _ := b.whole["maintenanceVersion"].(string); mv != "" {
+		s.emu.RLock()
+		cur := c.spec.maintenanceVersion()
+		s.emu.RUnlock()
+		if mv != cur {
+			if upgrade {
+				return nil, Errorf(http.StatusBadRequest, "Invalid request: you can't use self-service maintenance to upgrade the database "+
+					"major version of an instance: change databaseVersion and maintenanceVersion in separate requests.")
+			}
+			return s.selfServiceMaintenance(base, project, name, c, b, mv, replace)
+		}
+	}
 	s.emu.RLock()
 	wasStopped := c.spec.Stopped()
 	wasPool, wasReplica, wasRegional := c.spec.ReadPool(), c.spec.MasterInstanceName != "", c.spec.Regional()
@@ -1119,6 +1189,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, err
 	}
 	if err := checkReplicationSetting(b.raw, cur); err != nil {
+		return nil, err
+	}
+	if err := checkDenyPeriodVersion(b.raw, cur, s.Clock()); err != nil {
 		return nil, err
 	}
 	// Custom constraints on sqladmin.googleapis.com/Instance (#1895), on
@@ -1245,6 +1318,14 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		s.emu.Unlock()
 		return nil, err
 	}
+	if err := mlIntegrationRefusal(next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
+	if err := vectorRefusal(next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
 	if err := legacyRefusal(next); err != nil {
 		s.emu.Unlock()
 		return nil, err
@@ -1298,7 +1379,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	// Managed connection pooling on or off, or its flags changed, starts
 	// the server again with its pooler (#2141).
 	pooling := next.poolingKey() != c.spec.poolingKey()
-	restart := !flagsEqual(serverFlags(next.Flags), serverFlags(c.spec.Flags)) || c.state == "FAILED" || haChange || activation || pooling
+	// Vertex AI integration on or off (#2420) runs the server from its
+	// google_ml_integration image, or not.
+	mlChange := next.GoogleMLIntegration() != c.spec.GoogleMLIntegration()
+	restart := !flagsEqual(serverFlags(next.Flags), serverFlags(c.spec.Flags)) || c.state == "FAILED" || haChange || activation || pooling || mlChange
 	// "If you enable PITR on an existing instance, then the instance
 	// restarts" (SQL Server's configure-pitr, read 2026-11-28); its start
 	// takes the log chain's first bases (#1916). Turned off, the chain's
@@ -1346,6 +1430,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		}
 	}
 	next.SettingsVersion++
+	prev := c.spec
 	c.spec = next
 	if restart {
 		c.state = "MAINTENANCE"
@@ -1354,6 +1439,12 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	s.emu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	// A deny maintenance period that now covers the scheduled event:
+	// the instance skips it and the opted-in users are told it is
+	// canceled (#2480).
+	if m := next.Maintenance; m != nil && denied(next, m.Start) && !denied(prev, m.Start) {
+		s.notifyMaintenance(next, *m, noticeCanceled)
 	}
 	if msPITROff {
 		s.mslog.mu.Lock()
@@ -1579,6 +1670,7 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	} else if up := upgradable(spec.DatabaseVersion); len(up) > 0 {
 		in["upgradableDatabaseVersions"] = up
 	}
+	maintenanceVersionJSON(in, spec)
 	if spec.MySQL() {
 		in["instanceType"] = "CLOUD_SQL_INSTANCE"
 	}
@@ -1648,11 +1740,12 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	// transactionalLogStorageState is output only (#1524): a MySQL or
 	// PostgreSQL instance with point-in-time recovery keeps its log on the
 	// server's volume beside its data (cmd/cloudburrow/sqlpitr.go), Cloud
-	// SQL's DISK; without it the state is unset ("PITR is disabled",
-	// configure-pitr, re-read 2026-12-02).
+	// SQL's DISK, until it is switched to the backup store (#2422,
+	// logstorage.go); without it the state is unset ("PITR is disabled",
+	// configure-pitr, re-read 2026-12-03).
 	delete(bc, "transactionalLogStorageState")
-	if spec.PITREnabled() && !IsSQLServer(spec.DatabaseVersion) {
-		bc["transactionalLogStorageState"] = "DISK"
+	if st := s.logStorageState(spec); st != "" {
+		bc["transactionalLogStorageState"] = st
 	}
 	if _, ok := bc["transactionLogRetentionDays"]; !ok {
 		bc["transactionLogRetentionDays"] = transactionLogDays(spec)

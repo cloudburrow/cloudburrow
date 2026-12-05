@@ -17,6 +17,15 @@ runs:
       with:
         go-version: "1.27"
         check-latest: false
+        cache: false
+    # Go's module downloads, restored only: ci.yml's check job saves them on
+    # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+    - name: Restore Go's module downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod/cache/download
+        key: go-mod-${{ hashFiles('go.sum') }}
+        restore-keys: go-mod-
     - name: Build the extensions image
       shell: bash
       env:

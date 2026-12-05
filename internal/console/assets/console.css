@@ -3176,3 +3176,34 @@ tr.log-entry.is-located { outline: 2px solid var(--accent); outline-offset: -2px
 .df-step-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
 .df-step-props dt { color: var(--text-muted); }
 .df-step-props dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Communication (#2480): each row's Email choice, On or Off, as Google's
+   radio buttons under Email; the address field fits a 320 px screen. */
+.communication-choice {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.communication-choice .radio-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+#communication-email {
+  display: block;
+  width: 100%;
+  max-width: 400px;
+  box-sizing: border-box;
+}
+#communication-table td,
+#communication-table th[scope="row"] {
+  overflow-wrap: anywhere;
+}
+/* Positioned, the scroll box is the containing block of the Email
+   choices' .sr-only legends, which would otherwise widen the page past a
+   narrow window (WCAG 1.4.10). */
+#communication-rows .table-wrap { position: relative; }

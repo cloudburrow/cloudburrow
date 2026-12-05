@@ -43,6 +43,7 @@ const AP_DOCS = "https://docs.cloud.google.com/gemini-enterprise-agent-platform/
 const COLAB_TABS = ["notebooks", "runtimes", "runtime-templates", "executions", "schedules"].map((p) => `${AP}/colab/${p}`);
 // Agent Platform's Monitoring page's tabs (#2214).
 const VS_TABS = ["/agent-platform/matching-engine/indexes", "/agent-platform/matching-engine/index-endpoints"];
+const FS_TABS = ["/agent-platform/feature-store", "/agent-platform/feature-store/online-stores"];
 const MONITOR_TABS = ["/agent-platform/model-monitoring/model-monitors", "/agent-platform/model-monitoring/schedules", "/agent-platform/model-monitoring/deployment-jobs"];
 
 function agentPlatformRoutes() {
@@ -69,8 +70,13 @@ function agentPlatformRoutes() {
       "A catalogue of the agents, endpoints and MCP servers in an organization", AP_DOCS + "agents"),
     absent(`${AP}/evaluation`, "Evaluation", "Agent Builder", "the Gen AI evaluation service (Agent Platform Evals)",
       "Evaluate models and agents against datasets and metrics", AP_DOCS + "optimize/evaluation/evaluate-agents"),
-    absent(`${AP}/rag`, "RAG Engine", "Agent Builder", "projects.locations.ragCorpora",
-      "Corpora of your documents for retrieval-augmented generation", AP_DOCS + "build"),
+    // RAG Engine (#2402): its corpora, files imported from Cloud Storage and
+    // Test retrieval (https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-engine/rag-quickstart,
+    // read 2026-12-02).
+    page(`${AP}/rag`, "RAG Engine", "Agent Builder", { service: "vertex-rag-corpora", listedWhenOff: true, kind: "Corpus",
+      api: "projects.locations.ragCorpora", about: "Corpora of your documents for retrieval-augmented generation",
+      docs: "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-engine/rag-overview",
+      instead: "Start CloudBurrow with --services including run and storage, and pull a local embedding model." }),
     // Agent Studio.
     page(AP_PATHS.studio, "Studio", "Agent Studio", { service: "playground", screen: "playground", listedWhenOff: true }),
     page(AP_PATHS.embeddings, "Embeddings", "Agent Studio", { service: "ai-embed", screen: "embeddings", listedWhenOff: true }),
@@ -143,8 +149,19 @@ function agentPlatformRoutes() {
       api: "projects.locations.datasets", about: "Managed image, text, video and tabular datasets for training",
       docs: "https://docs.cloud.google.com/vertex-ai/docs/image-data/classification/create-dataset",
       instead: "Start CloudBurrow with --services including run and storage: a dataset imports its items from Cloud Storage." }),
-    absent(`${AP}/feature-store`, "Feature Store", "Model development", "projects.locations.featureOnlineStores",
-      "Feature groups and online stores", AP_DOCS + "machine-learning"),
+    // Feature Store (#2402): Feature groups and Online stores
+    // (https://docs.cloud.google.com/vertex-ai/docs/featurestore/latest/overview,
+    // read 2026-12-02).
+    page(`${AP}/feature-store`, "Feature Store", "Model development", { service: "vertex-feature-groups", listedWhenOff: true, tabTitle: "Feature groups",
+      pageTabs: FS_TABS, kind: "Feature group",
+      api: "projects.locations.featureGroups", about: "Feature groups and their features, registered on BigQuery tables",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/featurestore/latest/create-featuregroup",
+      instead: "Start CloudBurrow with --services including run and bigquery." }),
+    page(`${AP}/feature-store/online-stores`, "Feature Store", "Model development", { service: "vertex-feature-online-stores", listedWhenOff: true, tabTitle: "Online store",
+      navHidden: true, navAs: `${AP}/feature-store`, pageTabs: FS_TABS, kind: "Online store",
+      api: "projects.locations.featureOnlineStores", about: "Online stores, their feature views synced from BigQuery, and online serving",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/featurestore/latest/create-onlinestore",
+      instead: "Start CloudBurrow with --services including run and bigquery." }),
     // Training (#2210): "go to the Training pipelines page", whose Create
     // opens Train new model, and its Custom jobs tab
     // (https://docs.cloud.google.com/vertex-ai/docs/training/create-training-pipeline,
@@ -192,8 +209,15 @@ function agentPlatformRoutes() {
       api: "projects.locations.schedules", about: "Recurring pipeline runs, with Pause, Resume and Delete",
       docs: "https://docs.cloud.google.com/vertex-ai/docs/pipelines/schedule-pipeline-run",
       instead: "Start CloudBurrow with --services including run and storage." }),
-    absent(`${AP}/experiments`, "Experiments", "Model development", "projects.locations.metadataStores (experiments)",
-      "Experiment runs and their parameters and metrics", AP_DOCS + "machine-learning"),
+    // Experiments' TensorBoard instances (#2402): Create, and a TensorBoard's
+    // experiments, runs and time series
+    // (https://docs.cloud.google.com/vertex-ai/docs/experiments/tensorboard-setup,
+    // read 2026-12-02). The TensorBoard web app is not served.
+    page(`${AP}/experiments/tensorboard-instances`, "Experiments", "Model development", { service: "vertex-tensorboards", listedWhenOff: true,
+      tabTitle: "TensorBoard instances", kind: "TensorBoard instance",
+      api: "projects.locations.tensorboards", about: "TensorBoard instances and their experiments, runs and time series",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/experiments/tensorboard-introduction",
+      instead: "Start CloudBurrow with --services including run." }),
     // Vertex ML Metadata (#2205): "go to the Metadata page", which "lists
     // the artifacts that have been created in the default metadata store",
     // with a Region drop-down list
@@ -276,6 +300,10 @@ const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list
 // Network Connectivity Center's tabs (#2400): its hubs and Spokes, the
 // Spokes tab's path UNVERIFIED (re-read 2026-12-02: working-with-hubs-spokes).
 const NCC_TABS = ["/hybrid/hubs/list", "/hybrid/hubs/spokes"];
+// The Cloud Router page's tabs (#2412): Cloud Routers and BGP sessions
+// (network-connectivity/docs/router/how-to/list-routes); the second's path
+// is UNVERIFIED (re-read 2026-12-03).
+const ROUTER_TABS = ["/hybrid/routers/list", "/hybrid/routers/bgpSessions"];
 const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/internal"];
 // Private Service Connect's tabs (#2140): Connected endpoints and
 // Published services (vpc/docs/configure-private-service-connect-apis,
@@ -886,8 +914,13 @@ const ROUTES = [
 
   // Cloud Router (#2140, network-connectivity/docs/router): Network
   // Connectivity's Cloud Routers page.
-  { path: "/hybrid/routers/list", service: "hybrid-routers", icon: "vpc", title: "Cloud Routers", kind: "Cloud Router",
-    section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  { path: "/hybrid/routers/list", service: "hybrid-routers", icon: "vpc", title: "Cloud Routers", tabTitle: "Cloud Routers", kind: "Cloud Router",
+    pageTabs: ROUTER_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
+  // Its BGP sessions tab (#2412, network-connectivity/docs/router/how-to/list-routes:
+  // "On the Cloud Router page, click the BGP sessions tab"); a session opens
+  // its BGP session details page under its router's.
+  { path: "/hybrid/routers/bgpSessions", service: "hybrid-router-bgp-sessions", icon: "vpc", title: "Cloud Routers", tabTitle: "BGP sessions", kind: "BGP session",
+    navHidden: true, navAs: "/hybrid/routers/list", pageTabs: ROUTER_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
   // Network Connectivity Center (#2400, network-connectivity/docs/network-connectivity-center).
   { path: "/hybrid/hubs/list", service: "ncc-hubs", icon: "vpc", title: "Network Connectivity Center", tabTitle: "Hubs", kind: "Hub",
     pageTabs: NCC_TABS, section: "Networking", product: "hybrid", productTitle: "Network Connectivity" },
@@ -1349,6 +1382,10 @@ const ROUTES = [
   // and Model Monitoring's email notifications among it. CloudBurrow's own
   // page, also reached from Settings and utilities.
   { path: "/mail", service: null, screen: "mail", title: "Mail", section: "Management tools" },
+  // Communication (#2480), Google's user preferences page at the same
+  // address: the notifications each user opts in to, per project. Reached
+  // from Settings and utilities, as Google's Preferences.
+  { path: "/user-preferences/communication", service: null, screen: "communication", title: "Communication", section: "Management tools" },
   // Billing (#2109), Google's Billing menu: Manage billing accounts, the
   // projects' Account management, Budgets & alerts and Pricing. Every
   // account is local: nothing asks for or shows payment details.
@@ -1526,6 +1563,8 @@ const ICONS = {
   // Compute capacity (#2209): a gauge, for a VM's size.
   "compute-capacity": '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><path d="M4 20h16"/>',
   mail:      '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  // Communication (#2480): a bell with a check, for chosen notifications.
+  communication: '<path d="M18 15v-4a6 6 0 1 0-12 0v4l-2 2h16z"/><path d="M10 20h4"/><path d="M15 7l2 2 3-3"/>',
   dashboard: '<rect x="3" y="3" width="8" height="10" rx="1"/><rect x="13" y="3" width="8" height="6" rx="1"/><rect x="3" y="15" width="8" height="6" rx="1"/><rect x="13" y="11" width="8" height="10" rx="1"/>',
 };
 
@@ -4214,6 +4253,16 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
         // window that turns it on or off.
         const cellAction = c === nameColumn() ? null : (item.actions || []).find((a) => a.column === c);
         const value = (item.fields || {})[c] || "—";
+        // Resource.CellLinks (#2388 round 3): a value that links to another
+        // page, as Sample lock requests' View transactions.
+        const cellLink = c === nameColumn() ? null : (item.cellLinks || {})[c];
+        if (cellLink) {
+          const url = new URL(detailHref(route, cellLink.opens), location.origin);
+          for (const [k, v] of Object.entries(cellLink.query || {})) url.searchParams.set(k, v);
+          cells.push(el("td", {}, el("a", { href: url.pathname + url.search, text: value,
+            "aria-label": `${value}: ${item.name}` })));
+          continue;
+        }
         cells.push(c === nameColumn() ? nameCell : cellAction
           ? el("td", {}, el("button", { type: "button", class: "link-button is-inline row-cell-action", text: value,
               disabled: busy ? "disabled" : null, "aria-label": `${c}: ${value}. ${cellAction.label} for ${item.name}`,
@@ -4703,6 +4752,17 @@ function listMenusBar(section, list, redraw) {
     controls.push(el("label", { class: "list-menu-label", for: id }, el("span", { text: "Sort" }), select));
   }
   return el("div", { class: "list-menus", role: "group", "aria-label": `${section.label} filters and sort` }, ...controls);
+}
+
+// seriesChartCard is a listing section's chart of its series
+// (Section.SeriesTitle).
+function seriesChartCard(section, name) {
+  const rows = section.series.map((sv) => ({ name: sv.unit ? `${sv.label} (${sv.unit})` : sv.label,
+    fields: { points: JSON.stringify((sv.points || []).filter((p) => p.value !== undefined && p.value !== null)) } }));
+  return el("div", { class: "card query-load-chart" },
+    el("h2", { text: section.seriesTitle }),
+    section.series[0].unavailable ? el("p", { class: "unavailable", text: section.series[0].unavailable })
+      : explorerChart(rows, `${section.seriesTitle} for ${name}`));
 }
 
 function detailHref(route, path) {
@@ -5232,7 +5292,11 @@ async function renderDetail(view, route, resourcePath) {
       const box = sectionFilterBox(section.id, list.serverFilter, reload);
       note = note ? el("div", {}, note, box) : box;
       if (list.serverFilter.value && !(list.items || []).length) {
-        return setChildren(into, note, list.serverFilter.error ? null
+        // the section's chart stays over a search with no rows: Spanner's
+        // Transaction insights graphs all transactions whatever the
+        // filter (#2388 round 3)
+        const chart = section.seriesTitle && (section.series || []).length ? seriesChartCard(section, name) : null;
+        return setChildren(into, note, chart, list.serverFilter.error ? null
           : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
     }
@@ -5256,12 +5320,7 @@ async function renderDetail(view, route, resourcePath) {
     // A chart of the section's series over its rows (#2141): Cloud SQL's
     // Query insights' database load, a line per wait class.
     if (section.seriesTitle && (section.series || []).length) {
-      const rows = section.series.map((sv) => ({ name: sv.unit ? `${sv.label} (${sv.unit})` : sv.label,
-        fields: { points: JSON.stringify((sv.points || []).filter((p) => p.value !== undefined && p.value !== null)) } }));
-      const card = el("div", { class: "card query-load-chart" },
-        el("h2", { text: section.seriesTitle }),
-        section.series[0].unavailable ? el("p", { class: "unavailable", text: section.series[0].unavailable })
-          : explorerChart(rows, `${section.seriesTitle} for ${name}`));
+      const card = seriesChartCard(section, name);
       note = note ? el("div", {}, note, card) : card;
     }
     // A workflow execution's Steps (#2004): the visualization panel of
@@ -7494,6 +7553,21 @@ function sectionPickers(section, reload) {
                      role: "group", "aria-label": `${section.label} options` },
     ...section.pickers.map((p) => {
       const id = `section-pick-${section.id}-${p.key}`;
+      // Scope.Input (#2388 round 3): a box, as a custom time range's From
+      // and To, whose change reads the page again.
+      if (p.input) {
+        const box = el("input", { id, type: p.input, name: `spick.${p.key}`, value: p.selected || "" });
+        box.addEventListener("change", () => {
+          const params = new URLSearchParams(location.search);
+          if (box.value) params.set(`spick.${p.key}`, box.value);
+          else params.delete(`spick.${p.key}`);
+          params.set("tab", section.id);
+          history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+          announce(`${p.label} ${box.value}`);
+          reload();
+        });
+        return el("label", { for: id, class: "section-picker" }, el("span", { text: p.label }), " ", box);
+      }
       const select = el("select", { id, name: `spick.${p.key}` },
         ...(p.options || []).map((o) =>
           el("option", { value: o.id, text: o.label || o.id, selected: o.id === p.selected })));
@@ -9128,24 +9202,65 @@ function buildCreateForm(spec) {
     let openPanel;
     const button = el("button", { type: "button", class: "secondary", id: `panel-${slug}`, text: name,
       onclick: () => openPanel() });
-    const row = el("div", { class: "form-row field-panel-row" }, button, holder);
+    // A panel that must be saved before the form submits (PanelRequired,
+    // #2461): AlloyDB's Create cluster needs Set up connection on a network
+    // without private services access. Its note stands beside the button
+    // until the dialog is saved, then PanelSavedNote does.
+    const required = members.map((m) => m.field.panelRequired).find(Boolean) || "";
+    const savedText = members.map((m) => m.field.panelSavedNote).find(Boolean) || "";
+    const saveText = members.map((m) => m.field.panelSave).find(Boolean) || "Save";
+    // A call the dialog's submit makes before it closes (PanelCall, #2466):
+    // Set up connection's Create connection creates the connection then.
+    const panelCall = members.map((m) => m.field.panelCall).find(Boolean) || "";
+    let panelSaved = false;
+    const note = required ? el("p", { class: "form-help field-panel-note", id: `panel-${slug}-note`, text: required }) : null;
+    if (note) button.setAttribute("aria-describedby", note.id);
+    const row = el("div", { class: "form-row field-panel-row" }, ...(note ? [note] : []), button, holder);
     const refresh = () => { row.hidden = !members.some(visible); };
     openPanel = (focusOn) => {
       const before = members.map((m) => (m.isCheck ? m.control.checked : m.control.value));
       let saved = false;
       const { dialog, close } = openModal({ labelledBy: titleId });
       const cancel = el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => close() });
-      const save = el("button", { type: "submit", class: "primary", text: "Save" });
+      const save = el("button", { type: "submit", class: "primary", text: saveText });
+      const failure = el("p", { class: "form-error", role: "alert", hidden: true });
       holder.hidden = false;
       dialog.append(el("form", { class: "modal-body field-panel-dialog", novalidate: true,
-        onsubmit: (ev) => {
+        onsubmit: async (ev) => {
           ev.preventDefault();
           const bad = members.filter((m) => !check(m));
           if (bad.length) { bad[0].control.focus(); return; }
+          let doneText = savedText;
+          if (panelCall) {
+            const [svc, call] = panelCall.split(":");
+            const values = {};
+            for (const e of entries) {
+              if (!e.inactive) values[e.field.name] = valueText(e);
+            }
+            failure.hidden = true;
+            save.disabled = true;
+            save.textContent = `${saveText}…`;
+            try {
+              const res = await send(`/api/studio/${encodeURIComponent(svc)}?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`,
+                "POST", values);
+              if (res && res.note) doneText = res.note;
+            } catch (err) {
+              failure.textContent = err.message;
+              failure.hidden = false;
+              save.disabled = false;
+              save.textContent = saveText;
+              return;
+            }
+          }
           saved = true;
+          if (note) {
+            panelSaved = true;
+            note.textContent = doneText || required;
+            note.classList.add("is-saved");
+          }
           close();
         } },
-        el("h2", { id: titleId, text: name }), holder, el("div", { class: "modal-actions" }, cancel, save)));
+        el("h2", { id: titleId, text: name }), holder, failure, el("div", { class: "modal-actions" }, cancel, save)));
       dialog.addEventListener("cb-closed", () => {
         if (!saved) {
           members.forEach((m, i) => {
@@ -9171,6 +9286,23 @@ function buildCreateForm(spec) {
       }
     }
     members[0].slot = row;
+    if (required) {
+      // Validated with the form: unsaved while drawn, the dialog opens.
+      members[0].panelUnsaved = () => !row.hidden && !panelSaved;
+      // A change of what showed the button asks again.
+      for (const m of members) {
+        for (const n of Object.keys(m.field.visibleWhen || {})) {
+          const other = byName.get(n);
+          if (other && !members.includes(other)) {
+            other.control.addEventListener("change", () => {
+              panelSaved = false;
+              note.textContent = required;
+              note.classList.remove("is-saved");
+            });
+          }
+        }
+      }
+    }
     refresh();
   }
 
@@ -9238,6 +9370,8 @@ function buildCreateForm(spec) {
       for (const entry of entries) {
         if (!check(entry) && !first) first = entry;
       }
+      // A required dialog not yet saved (Field.PanelRequired, #2461).
+      if (!first) first = entries.find((e) => e.panelUnsaved && e.panelUnsaved()) || null;
       if (first) {
         // A field on a tab that is not showing: show its tab first (#1852).
         const panel = first.node.closest && first.node.closest(".form-tab-panel");
@@ -11548,7 +11682,7 @@ function linesToMap(text) {
 //
 // A value the API returns once, such as an HMAC key's secret (#792), is handed
 // to onOneTime and to nothing else: the operation is recorded with the name.
-async function submitCreate(route, spec, values, onOneTime = () => {}) {
+async function submitCreate(route, spec, values, onOneTime = () => {}, onNext = () => {}) {
   const op = recordOperation(`${spec.label} in ${route.title}`);
   try {
     // A provider whose create outlasts the default minute is given its
@@ -11561,6 +11695,7 @@ async function submitCreate(route, spec, values, onOneTime = () => {}) {
     // recognised as the same operation rather than shown twice.
     op.succeeded(res.name, res.operation);
     if (res.oneTime) onOneTime(res.oneTime);
+    if (res.next) onNext(res.next);
     return res.name;
   } catch (err) {
     op.failed(err.message, err.operation);
@@ -11887,13 +12022,21 @@ async function renderCreatePage(view, route) {
     setBusy(primary, true);
     try {
       let once = null;
+      let then = null;
       const name = await submitCreate(target, caps.create,
-        created ? { ...fields.values(), _created: created } : fields.values(), (o) => { once = o; });
+        created ? { ...fields.values(), _created: created } : fields.values(), (o) => { once = o; }, (n) => { then = n; });
       notify(`Created ${name}`);
       announce(`Created ${name}`);
       // A create that goes on to an action of what it made (#1851): Create
       // key ring opens the ring's page with Create key.
-      if (caps.create.then && name) {
+      // Or to the page of what it made that its values decide (#2465):
+      // the encrypted Add VLAN attachments wizard goes on to the first
+      // attachment's Configure HA VPN.
+      if (then && then.path && then.path.length) {
+        const next = new URL(detailHref(target, then.path), location.origin);
+        if (then.action) next.searchParams.set("action", then.action);
+        navigate(next.pathname + next.search);
+      } else if (caps.create.then && name) {
         const next = new URL(detailHref(target, [name]), location.origin);
         next.searchParams.set("action", caps.create.then);
         navigate(next.pathname + next.search);
@@ -12979,6 +13122,7 @@ function dispatch(view) {
   if (match.screen === "compute-operation") return renderComputeOperation(view);
   if (match.screen === "compute-capacity") return renderComputeCapacity(view);
   if (match.screen === "mail") return renderMail(view);
+  if (match.screen === "communication") return renderCommunication(view);
   if (match.screen === "monitoring") return renderMonitoring(view);
   if (match.screen === "metrics-explorer") return renderMetricsExplorer(view, match);
   if (match.screen === "trace-explorer") return renderTraceExplorer(view, match);
@@ -13901,8 +14045,9 @@ function computeMachineCard(m, data, running, redraw) {
         "If the move fails, the new VM is deleted and the instance stays here. The console restarts during the move.",
       confirmLabel: "Change VM", consequence: `${m.instance} is deleted only once the instance runs on ${plan.new_name}.`, style: "confirm",
       onConfirm: async () => {
+        let started;
         try {
-          await computeJSON(`${base}/replace`, { method: "POST", body: { preset: s.preset, instance: data.instance } });
+          started = await computeJSON(`${base}/replace`, { method: "POST", body: { preset: s.preset, instance: data.instance } });
         } catch (err) {
           showError(`Change VM failed: ${err.message}`);
           return;
@@ -13910,7 +14055,7 @@ function computeMachineCard(m, data, running, redraw) {
         // The old VM's card goes with it: the instance's section follows,
         // and, drawn again, follows the finished change too.
         const node = document.getElementById("capacity-instance-progress") || progress;
-        followMove(data.instance, node, "capacity-instance-move-steps", showError).then(redraw);
+        followMove(data.instance, node, "capacity-instance-move-steps", showError, started).then(redraw);
       },
     });
   });
@@ -13936,8 +14081,8 @@ function computeMachineCard(m, data, running, redraw) {
       consequence: `${user}'s data on the VM cannot be recovered.`,
       onConfirm: async () => {
         showError("");
-        await computeJSON(`${base}?with_instance_data=true`, { method: "DELETE" });
-        followMove(user, progress, `${idp}-delete-steps`, showError).then(redraw);
+        const started = await computeJSON(`${base}?with_instance_data=true`, { method: "DELETE" });
+        followMove(user, progress, `${idp}-delete-steps`, showError, started).then(redraw);
       },
     }) : confirmDestructive({
       title: `Delete ${m.instance}`,
@@ -14036,13 +14181,14 @@ function computeInstanceSection(data, redraw) {
   };
   const post = async (label, path) => {
     showError("");
+    let started;
     try {
-      await computeJSON(path, { method: "POST", body: {} });
+      started = await computeJSON(path, { method: "POST", body: {} });
     } catch (err) {
       showError(`${label} failed: ${err.message}`);
       return;
     }
-    followMove(instance, progress, `${id}-move-steps`, showError).then(refresh);
+    followMove(instance, progress, `${id}-move-steps`, showError, started).then(refresh);
   };
   const back = el("button", { type: "button", class: "secondary", id: `${id}-move-back`, text: "Move back to this machine",
     onclick: () => confirmDestructive({
@@ -14114,13 +14260,14 @@ function computeMoveButton(m, data, idp, busy, progress, showError, redraw) {
         : `Nothing is removed from ${from} until the instance runs on ${m.instance}.`, style: "confirm",
       onConfirm: async () => {
         showError("");
+        let started;
         try {
-          await computeJSON(`/api/compute/machines/${encodeURIComponent(m.instance)}/move`, { method: "POST", body: { instance } });
+          started = await computeJSON(`/api/compute/machines/${encodeURIComponent(m.instance)}/move`, { method: "POST", body: { instance } });
         } catch (err) {
           showError(`Move failed: ${err.message}`);
           return;
         }
-        followMove(instance, progress, `${idp}-move-steps`, showError).then(redraw);
+        followMove(instance, progress, `${idp}-move-steps`, showError, started).then(redraw);
       },
     }) });
   // A move onto this VM under way (this page reloaded during it) is
@@ -14138,19 +14285,31 @@ function computeMoveButton(m, data, idp, busy, progress, showError, redraw) {
 }
 
 // followMove draws a move's steps until it is done, waiting out the
-// console's own restart.
-async function followMove(instance, node, id, showError) {
+// console's own restart. started is the answer to the request that
+// started it (its first steps), drawn at once: the move stops the up that
+// serves this page, sometimes before the page's first read of its
+// progress, which then fails until the console is back (main run
+// 47374693358: the move's stop step came 260 ms after the request, its
+// 202 130 ms after that, and the page's first read was refused), and the
+// page would show no step of it until then.
+async function followMove(instance, node, id, showError, started) {
   const path = location.pathname;
   const deadline = Date.now() + 3 * 60 * 60 * 1000;
-  let last = null;
+  let last = started && Array.isArray(started.steps) && started.steps.length ? started : null;
+  let first = !!last;
   while (Date.now() < deadline && location.pathname === path) {
     let gap = "";
-    try {
-      last = await computeJSON(`/api/compute/moves/${encodeURIComponent(instance)}`);
-    } catch (err) {
-      gap = err.status === 401
-        ? "The instance restarted with a new admin token: reload the page and enter it to follow the move."
-        : "The console is restarting with the instance; this page reconnects when it is back.";
+    const drawn = first;
+    if (first) {
+      first = false;
+    } else {
+      try {
+        last = await computeJSON(`/api/compute/moves/${encodeURIComponent(instance)}`);
+      } catch (err) {
+        gap = err.status === 401
+          ? "The instance restarted with a new admin token: reload the page and enter it to follow the move."
+          : "The console is restarting with the instance; this page reconnects when it is back.";
+      }
     }
     if (last) {
       setChildren(node, el("ol", { class: "compute-events", id },
@@ -14174,7 +14333,8 @@ async function followMove(instance, node, id, showError) {
     } else if (gap) {
       setChildren(node, el("p", { class: "muted", role: "status", id: `${id}-gap`, text: gap }));
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    // The started answer drawn, its progress is read at once.
+    await new Promise((r) => setTimeout(r, drawn ? 0 : 2000));
   }
   return last;
 }
@@ -14518,6 +14678,136 @@ async function renderMail(view, selected) {
   const want = selected || decodeURIComponent(location.hash.slice(1));
   const pick = msgs.find((m) => m.id === want);
   if (pick) open(pick, rows[msgs.indexOf(pick)]);
+}
+
+// --- Communication (#2480) ------------------------------------------------
+//
+// Google's user preferences page of that name
+// (/user-preferences/communication): "In the row for Cloud SQL, Maintenance
+// window, select the radio button under Email to turn it ON", per user and
+// per project, "Changes to notifications are automatically saved"
+// (set-maintenance-window and managing-notifications, read 2026-12-03).
+// CloudBurrow signs no one in, so the user is the email address given
+// here, remembered in this browser; the emails go to the Mail page only.
+const COMMUNICATION_EMAIL_KEY = "cloudburrow.communication.email";
+
+function communicationEmail() {
+  try { return localStorage.getItem(COMMUNICATION_EMAIL_KEY) || ""; } catch { return ""; }
+}
+
+function rememberCommunicationEmail(v) {
+  try { localStorage.setItem(COMMUNICATION_EMAIL_KEY, v); } catch { /* private window: not remembered */ }
+}
+
+const communicationEmailValid = (v) => /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(v);
+
+async function renderCommunication(view) {
+  const settings = document.getElementById("settings-panel");
+  if (settings && overlayOpen(settings)) {
+    hideOverlay(settings);
+    document.getElementById("settings").setAttribute("aria-expanded", "false");
+  }
+  const here = location.pathname;
+  const project = currentProject();
+  const header = () => pageHeader("Communication",
+    "Choose the notifications you receive about the current project. Changes are saved automatically.");
+  if (!project) {
+    setChildren(view, header(), el("p", { class: "muted", id: "communication-no-project",
+      text: "Select a project in the toolbar: notification preferences are kept for each project." }));
+    return;
+  }
+  const status = el("p", { class: "muted", id: "communication-status", role: "status", "aria-live": "polite" });
+  const error = el("p", { class: "form-error", id: "communication-error", role: "alert", hidden: true });
+  const input = el("input", { type: "email", id: "communication-email", autocomplete: "email", spellcheck: "false",
+    placeholder: "you@example.com", value: communicationEmail(), "aria-describedby": "communication-email-help" });
+  const table = el("div", { id: "communication-rows" });
+  const showError = (msg) => { error.textContent = msg; error.hidden = !msg; };
+
+  const draw = (rows, email) => {
+    const usable = communicationEmailValid(email);
+    const body = rows.map((r) => {
+      const name = `communication-${r.id}-email`;
+      const radio = (value, label) => {
+        const input = el("input", { type: "radio", name, value, id: `${name}-${value}`, disabled: !usable });
+        input.checked = (value === "on") === !!r.email;
+        input.addEventListener("change", () => { if (input.checked) save(r, value === "on"); });
+        return el("label", { class: "radio-label", for: `${name}-${value}` }, input, ` ${label}`);
+      };
+      return el("tr", { "data-id": r.id },
+        el("td", { text: r.product }),
+        el("th", { scope: "row", text: r.name }),
+        el("td", { text: r.description }),
+        el("td", {}, el("fieldset", { class: "communication-choice", id: name },
+          el("legend", { class: "sr-only", text: `${r.product}, ${r.name}: Email` }),
+          radio("on", "On"), radio("off", "Off"))));
+    });
+    setChildren(table, el("div", { class: "table-wrap" }, el("table", { class: "table", id: "communication-table" },
+      el("caption", { class: "sr-only", text: `Notifications for project ${project}` }),
+      el("thead", {}, el("tr", {}, ...["Product", "Notification", "Description", "Email"].map((h) => el("th", { scope: "col", text: h })))),
+      el("tbody", {}, ...body))));
+    status.textContent = usable ? `Email goes to ${email}, in the local mail sink (Mail).` :
+      "Enter your email address to choose your notifications.";
+  };
+
+  const load = async () => {
+    const email = input.value.trim();
+    showError("");
+    if (email && !communicationEmailValid(email)) {
+      showError("Enter an email address, such as you@example.com.");
+      return;
+    }
+    try {
+      const q = new URLSearchParams({ project, email });
+      const res = await fetch(`/api/communication?${q}`, { headers: { Accept: "application/json" } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `/api/communication responded ${res.status}`);
+      if (location.pathname !== here) return;
+      draw(body.notifications || [], email);
+    } catch (err) {
+      if (location.pathname !== here) return;
+      setChildren(table, errorState("Notifications unavailable", err.message, load));
+    }
+  };
+
+  const save = async (row, on) => {
+    const email = input.value.trim();
+    showError("");
+    try {
+      const res = await fetch("/api/communication", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, email, id: row.id, enabled: on }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `the console responded ${res.status}`);
+      rememberCommunicationEmail(email);
+      notify(`${row.product}, ${row.name}: email ${on ? "on" : "off"}`);
+      draw(body.notifications || [], email);
+      const back = document.getElementById(`communication-${row.id}-email-${on ? "on" : "off"}`);
+      if (back) back.focus();
+    } catch (err) {
+      showError(`Not saved: ${err.message}`);
+      load();
+    }
+  };
+
+  input.addEventListener("change", () => {
+    const v = input.value.trim();
+    if (communicationEmailValid(v)) rememberCommunicationEmail(v);
+    load();
+  });
+
+  setChildren(view, header(),
+    el("section", { class: "card", id: "communication-user" },
+      el("h2", { text: "Your email address" }),
+      el("label", { for: "communication-email", text: "Email address" }),
+      input,
+      el("p", { class: "form-help", id: "communication-email-help",
+        text: "Google sends notifications to your Google Account's address. CloudBurrow signs no one in, so give the address that " +
+          "stands for you; each user opts in separately. The emails stay on this machine, on the Mail page." }),
+      el("p", {}, el("a", { href: "/mail", id: "communication-mail-link", text: "Open Mail" }))),
+    el("section", { class: "card", id: "communication-project" },
+      el("h2", { text: `Project ${project}` }),
+      status, error, table));
+  if (location.pathname !== here) return;
+  load();
 }
 
 // instanceComputeCard says where the instance's compute runs (#2209): this
@@ -15952,6 +16242,11 @@ async function main() {
     });
   }
   initUploadSetting();
+  // Communication (#2480) is per project: its link carries the current one.
+  document.getElementById("settings-communication-link").addEventListener("click", (e) => {
+    const p = currentProject();
+    e.currentTarget.setAttribute("href", "/user-preferences/communication" + (p ? `?project=${encodeURIComponent(p)}` : ""));
+  });
   initAbout();
   initPanel("account", "account-panel");
   // Opening the bell is what "seen" means, and it is also when the panel is

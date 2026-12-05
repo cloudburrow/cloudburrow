@@ -68,7 +68,7 @@ func TestAlloyDBCMEKThroughThePage(t *testing.T) {
 		t.Errorf("the key field is labelled %q", form.KeyLabel)
 	}
 	p.run(chromedp.SendKeys(chromedp.CSS(`#f-kmsKey`), key))
-	p.submitForm(map[string]string{"clusterId": "browser-cmek", "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "browser-cmek", "password": "burrow-pw", "instanceId": "primary"})
 	p.waitFor(listedRow("/alloydb/clusters", "browser-cmek"))
 
 	qd := url.Values{"project": {project}, "name": {cluster}}

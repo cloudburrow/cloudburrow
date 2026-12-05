@@ -47,7 +47,8 @@ func marketConsole(t *testing.T, hub *marketplace.DockerHub) (*tab, *marketplace
 	}
 	s := console.New("", func(context.Context) console.Status { return console.Status{} })
 	s.SetMarketplace(&console.Marketplace{Catalog: marketplace.NewCatalog(hub), Kube: marketplace.Kube{Invoker: inv},
-		Clusters: oneCluster{console.MarketCluster{Name: "cloudburrow-test", Location: "local", Status: "Running", Own: true, Kubeconfig: kubeconfig}}})
+		Clusters: oneCluster{console.MarketCluster{Name: "cloudburrow-test", Location: "local", Status: "Running", Own: true, Kubeconfig: kubeconfig}},
+		Logos:    marketplacetest.Logos()})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	p := openAt(t, strings.TrimPrefix(srv.URL, "http://"))

@@ -40,6 +40,9 @@ type managedKafkaProvisioner struct {
 
 	mu      sync.Mutex
 	tunnels map[string]*netfwd.Forwarder
+	// diskMu orders openDisk and sweepDisks: a disk opened is its
+	// cluster's, which sweepDisks's keep then names (#2497).
+	diskMu  sync.Mutex
 	machine *managedkafka.Machine
 	image   string
 	dnsDone bool
@@ -545,6 +548,26 @@ spec:
 	p.agents[label] = email
 	p.mu.Unlock()
 	return net.JoinHostPort(label+"."+ns+".svc.cluster.local", port), nil
+}
+
+var _ managedkafka.AgentRemover = (*managedKafkaProvisioner)(nil)
+
+// RemoveAgent deletes email's metadata alias (agentMetadataHost) once no
+// Connect cluster runs as it (managedkafka.AgentRemover, #2401): only a
+// Service this provisioner made, by its label, never another's of the
+// same name.
+func (p *managedKafkaProvisioner) RemoveAgent(ctx context.Context, email string) error {
+	label := metadata.AccountHostLabel(email)
+	p.mu.Lock()
+	delete(p.agents, label)
+	p.mu.Unlock()
+	if !p.waitCluster(ctx) {
+		return ctx.Err()
+	}
+	_, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "delete", "service",
+		"-l", labelManagedKafkaAgent+"=true", "--field-selector", "metadata.name="+label,
+		"--ignore-not-found", "--wait=false")
+	return err
 }
 
 // metadataAccount is the service agent a metadata host's first label

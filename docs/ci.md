@@ -188,7 +188,8 @@ not fit is split:
   in a cgroup of their own whose sockets iptables lets reach only the loopback and the private
   ranges, every DNS query and every other connection logged by the sink and refused. Any such
   attempt fails the step, after the binary's own result; the cage's lines ("gocage: ...") are on
-  stderr. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
+  stderr. Each attempt is also printed as the sink logs it ("gocage: HH:MM:SS seen: EGRESS ..."),
+  so the test running then can be read off the log: the verdict at the end has no times. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
   `remote-compute-shard.sh` its walk-through browser tests through `$GOCAGE`. The go command the
   tests run inside fetches modules through the cage's GOPROXY relay. Putting the block up and
   taking it down takes about a second a run. The storage shard alone sets
@@ -259,10 +260,15 @@ not fit is split:
   - `embedding` and `speech` are one WebAssembly package each.
   - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
     them from the binary `race-binaries` compiles; see below.
-  - `rest-1` to `rest-6` hold every other package. They are balanced by the seconds in
-    `RACE_WEIGHTS` (macos-latest, run 46314075305), and a package with no weight goes to a part
-    chosen by a hash of its path. They were four until `rest-4` took 13.4 minutes on macOS in that
-    run, too close to the 15-minute limit.
+  - `rest-1` to `rest-6` hold every other package but `test/repo`. They are balanced by the
+    seconds in `RACE_WEIGHTS` (each package's longest on macos-latest in main runs 47239808392,
+    47303490173 and 47374693358), and a package with no weight goes to a part chosen by a hash of
+    its path. They were four until `rest-4` took 13.4 minutes on macOS in run 46314075305, too
+    close to the 15-minute limit.
+  - `repo-1` to `repo-3` are `test/repo`, its tests split in three by the seconds in
+    `RACE_REPO_WEIGHTS` (under `-race` on an M-series Mac), a test with no weight by a hash of its
+    name (`TestRaceShardsSplitTheRepoTestsOnce`). It was a package of `rest-1` until it took 708 s
+    there on macOS (main run 47374693358), and the job ran out its 15 minutes.
 
   `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. On macOS,
   `build-macos` builds the CLI around the Linux build's storage server and logging agent (Linux
@@ -270,8 +276,18 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 178 in all. The `changes` job writes the matrix (`compat_matrix`), and
-  each part is a job named `official SDK compatibility (<shard> <part>/<parts>)`.
+  shard its number of parts, 265 in all. Each part is a job named
+  `official SDK compatibility (<shard> <part>/<parts>)`.
+  - GitHub makes no job at all of a matrix over 256 (Landing 181's run 47111099326, with 265 parts
+    in one matrix, ran no compat part). So the parts are two jobs with the same steps, `compat`
+    and `compat-b`. `compat-b` takes `compat`'s condition, permissions, environment and steps by
+    YAML alias, and only its matrix is its own. The `changes` job writes both matrices with
+    `compat_matrix`, each with whole shards in `COMPAT_SHARDS`' order: `compat-matrix` (storage
+    to scale, 132 parts) and `compat-matrix-b` (emulators to remotehosts, 133). It fails, naming
+    the matrix, if either is over 256.
+  - `TestCompatMatricesFitGitHubsCap` keeps each matrix under 200, so new parts leave room. Past
+    that, it names the shard to move to the next matrix. `compat-coverage`, `ci-green` and the main
+    reports need both jobs.
   `compat_part_items` decides what a part runs. It takes the shard's compat tests (the
   `COMPAT_RUN`/`COMPAT_SKIP` selection), its browser tests (`compat_browser_select`), its browser
   tests on an instance of their own, and its own steps (`SHARD_STEPS`, the `remotehosts` stand-in
@@ -289,9 +305,10 @@ not fit is split:
     still stop it and check the stop. Each count keeps
     the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
     is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
-    moment the part's tools, images and models are in place (`PART_DEADLINE`, set by "Start the
-    part's clock"), and never more than 13.5 minutes from the job's first step (`JOB_DEADLINE`), so
-    a slow download takes nothing from the tests and the job still ends inside 15.
+    moment the part's tools, images and models are in place and its kind nodes' egress block is up
+    (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13.5 minutes from the
+    job's first step (`JOB_DEADLINE`), so a slow download or the block's start takes nothing from
+    the tests and the job still ends inside 15.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
@@ -371,8 +388,8 @@ the instance loads a family's tar when a VM first needs that image, and builds i
 is there, as a developer's instance does. If `vm-images` fails, those parts fail at once, naming it,
 rather than each build the images. The build retries apt's, dnf's and curl's fetches inside the
 Dockerfiles, and runs `docker build` again, up to three times, when it still fails. Each attempt
-is stopped after four minutes (`internal/vmimages`, `AttemptTimeout`) and run again, the whole
-build is stopped at 12 minutes (`-timeout 12m`) so it fails, saying where, inside the job's 15, and the job
+is stopped after five minutes (`internal/vmimages`, `AttemptTimeout`) and run again, the whole
+build is stopped at 12m30s (`-timeout 12m30s`) so it fails, saying where, inside the job's 15, and the job
 streams `docker build`'s output step by step (`--progress=plain`): in main run 46394824719 the
 `ubuntu-2404-lts` build printed nothing for the job's whole 15 minutes, while `debian-12` took
 2m12s and `rocky-linux-9` 2m49s. It had not hung: snapshot.ubuntu.com answers a file it has not
@@ -383,6 +400,36 @@ name from the live archive first, the snapshot second (apt mirror lists, checked
 snapshot's signed indexes, so the same versions and bytes install), `guest/apt-install` runs a
 failed `apt-get update` again, and apt's lists and packages are BuildKit cache mounts, so a later
 attempt keeps what an earlier one fetched.
+
+The snapshot is only the first choice for the indexes. `guest/apt-install` gives `apt-get update`
+and the packages' download (`apt-get install --download-only`: a package the live archive has
+superseded comes from the snapshot) 120 s in all across a build's steps (`SNAPSHOT_BUDGET`); when
+they have not finished in that time, the build falls back to the distribution's live archive
+(`deb.debian.org` and its `debian-security`; `archive.ubuntu.com`, `ports.ubuntu.com` for arm64)
+for the rest of that build, printing `apt-install: FALLBACK to the live archive: ...` with the
+reason. The live indexes' signatures are checked against the base's archive keyring, as the
+snapshot's are, and their Valid-Until is checked (the snapshot's alone skip it). A fallen-back
+image installs the live archive's current versions rather than `APT_SNAPSHOT`'s. In main run
+47311541923 (2026-12-04) snapshot.ubuntu.com answered at 6 to 15 s a file, often 503, and the
+`ubuntu-2404-lts` build's second attempt had fetched only `noble InRelease` after 272 s, while
+archive.ubuntu.com answered in under a second; 120 s for the snapshot plus the fallback's update and
+installs fits an attempt's five minutes.
+
+A run builds a VM image only when what it is built from changed. The job keeps each family's
+`<family>.tar` in the Actions cache under `vm-image-<family>-<os>-<arch>-<hash>`, the hash of
+`internal/service/compute/images.go` (the base images' digests), `internal/service/compute/guest/**`
+(the Dockerfiles with `APT_SNAPSHOT`, the Ops Agent and guest agent pins and distroless's
+digest, `apt-install` and the guest scripts) and the build (`internal/vmimages/**`,
+`tools/vmimages/**`): the inputs of the image's tag, `PublicImage.ImageRef`, and the build's
+arguments. On a hit the job uploads the cached tar as the run's `vm-image-<family>` artifact and
+sets up no Go, builds nothing and reaches no mirror. In main run 47303490173 snapshot.ubuntu.com
+answered 503 and took 10 to 20 s an index; each of `ubuntu-2404-lts`'s three four-minute
+attempts spent about 2m30s in `apt-get update` and was stopped, and about 100 compat jobs that load
+the images failed with it. Only exact keys are restored, as another key's tar holds another
+image, and only main saves (below). `rocky-linux-9` installs from Rocky's live repositories, not
+a snapshot, so its cached image keeps the package versions of the main run that built it until an
+input changes. `TestVMImagesAreCachedByTheirInputs` holds the key to the files `ImageRef` and the
+build read.
 
 **Tests split to fit.** Five single tests took longer than a part may. Each is now several
 top-level tests that keep every check it made, and each part's share is in
@@ -576,16 +623,79 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   `make vet` has fetched every module a package imports. The build cache is not kept: what
   setup-go restored was mostly the `modules` job's, which compiles little of the repository, so
   the jobs were already sized for a cold build.
-- **Saved from main, restored everywhere.** The generation model (`localai-models`), the
-  LiteRT-LM image, the instance's models, ISO's conformance files and the vulnerability scanner
-  are saved only by main's runs (`github.ref == 'refs/heads/main'`), under keys of their pins, and
-  restored on every ref: a run on another branch reads main's. A landing or pull request never
-  saves a copy of its own.
-- **Expected footprint.** About 4.5 GB on main: the model 2.1, the instance's models 0.8, the
-  BigQuery emulator's patch-test cache 0.8 (pushes to main only), Go's module downloads about 0.6,
-  the scanner 0.2, and the emulator binaries, LiteRT-LM image and ISO's files under 0.1 each. A
-  branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
-  `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
+- **Saved from main, restored everywhere.** Every cache of 100 MB or more is saved only by
+  main's runs (`github.ref == 'refs/heads/main'`), under keys of their pins, and restored on every
+  ref: a run on another branch reads main's. A landing or pull request never saves a copy of its
+  own; the BigQuery emulator's patch-test caches, which a landing branch's push saved too (0.8
+  GB), are now saved from main alone. Only the emulator binaries (90 MB), the sample images and
+  ISO's files are still saved by a branch that changes their inputs.
+- **The on-demand node images.** Each `node-images` group's Docker Hub images are cached, keyed
+  by their pins (`node-images-v1-<group>-<os>-<arch>-<sha256 of tools/sampleimage -on-demand
+  <group> -registry docker.io -list>`, `.github/actions/node-images`): main run 47412096122's
+  postgres group got Docker Hub's anonymous `toomanyrequests`. A hit pulls none of them; a miss
+  restores the group's newest older entry, `-prune`s the images no longer pinned and pulls only
+  the new pins; only ci.yml on main saves. The other registries' images (registry.k8s.io's,
+  ghcr.io's: the whole `gke` group, llama.cpp and Text Embeddings Inference in `modelgarden`,
+  the NFS server in `workloads`, about 0.7 GB) are pulled every run and not cached.
+  TestNodeImagesAreCachedByTheirPins holds the action to this.
+- **The nightly saves nothing.** `nightly-sql-ephemeral.yml` restores ci.yml's caches (the
+  emulator binaries, Go's module downloads) and saves none. Its own builds, the Dataflow
+  templates (1 to 1.8 GB a module, 22 modules), the Ranger Admin image (0.6 GB) and the Spark
+  jars (0.6 GB), held 7 GB of the 10 on 2026-12-05 and evicted main's VM and node images. They
+  now go from night to night as artifacts named by their pins (`dataflow-templates-<module>-<pins>`,
+  `dataproc-ranger-<hash>`, `spark-jars-<hash>`), kept four days: each job first fetches the newest
+  one an earlier run on main uploaded (`.github/scripts/fetch-artifact.sh --from-main`) and builds
+  only when there is none. Artifacts do not count against the cache's 10 GB.
+- **No setup-go cache anywhere.** The AlloyDB actions and the nightly's jobs had `setup-go`'s
+  own cache on, which saved `setup-go-*` entries of their own; every `setup-go` now has
+  `cache: false`.
+- **The budget.** What main keeps at once, measured with
+  `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref` on
+  2026-12-05 and rounded up, leaving 1.4 GB of GitHub's 10 GB free: room for one key's new entry
+  while its old one, no longer restored, waits to be evicted (the generation model, the largest,
+  changes only with its pins). TestActionsCacheBudget fails when any workflow or action saves a
+  cache this table lacks, when the total leaves less than that, when a cache of 100 MB or more is
+  saved from another ref than main, or when the nightly saves one.
+
+| Cache (key prefix) | Saved by | Size (MB) |
+|---|---|---|
+| `localai-models-` | ci.yml `localai-models` (the generation model) | 2250 |
+| `node-images-v1-mysql-` | `.github/actions/node-images` (MySQL 5.6 to 8.0, XtraBackup) | 1300 |
+| `vm-image-` | ci.yml `vm-images` (rocky-linux-9 400, debian-12 340, ubuntu-2404-lts 230) | 970 |
+| `node-images-v1-postgres-` | `.github/actions/node-images` (PostgreSQL 9.6 to 18, PgBouncer) | 850 |
+| `localai-instance-models-` | ci.yml `compat` (localai 1) | 800 |
+| `bigquery-emulator-tests-` | ci.yml `bigquery-emulator-patches` (Go's caches) | 800 |
+| `go-mod-` | ci.yml `check` (Go's module downloads) | 600 |
+| `node-images-v1-managedkafka-` | `.github/actions/node-images` (Kafka brokers) | 240 |
+| `osv-scanner-` | ci.yml `compat` (run 1) | 220 |
+| `node-images-v1-memorystore-` | `.github/actions/node-images` (Redis, Valkey) | 110 |
+| `litert-lm-` | litert-lm-image.yml, ci.yml `compat` | 90 |
+| `bigquery-emulator-` | ci.yml `bigquery-emulator`, functions.yml, upgrade.yml | 90 |
+| `alloydb-rdkit-` | `.github/actions/alloydb-rdkit` | 80 |
+| `node-images-v1-modelgarden-` | `.github/actions/node-images` (python:3.11-slim) | 60 |
+| `node-images-v1-workloads-` | `.github/actions/node-images` (the pipeline task's python) | 30 |
+| `sample-image-` | ci.yml `compat` | 30 |
+| `iso-14496-26-ed2-` | ci.yml `unit`, `compat` (localai 1) | 5 |
+| **Total** | | **8525** |
+
+### Artifacts in parallel ranges
+
+A compat part downloads its artifacts (the CLI, the test binaries, the VM images, the shard's
+instance images, the generation model, the stand-in binaries, and kindblock's on-demand
+`node-images-<group>`) with `.github/scripts/fetch-artifact.sh`, not `actions/download-artifact`.
+The script asks the API for each artifact's signed blob URL and fetches it in 16 HTTP ranges at
+once, then checks the zip against the API's digest and extracts it. The artifact store's rate is
+per stream: with 60 jobs at once (PR #2456's run 47197909045), `download-artifact`'s one stream ran
+at 3 to 16 MB/s, and a 2 GB `instance-images-storage` took 146 to 619 s. In the same jobs,
+`actions/cache`'s segmented restores ran at 63 to 265 MB/s, and eight ranges of one artifact moved
+5.8 times one stream's bytes in the same 15 s. The Actions cache itself is no home for the instance
+images: the shards' copies are 1.5 to 2.8 GB each, past its 10 GB.
+
+Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
+left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for
+its tests (`compat_part_seconds`). When setup has left less, the part fails there, naming setup's
+total and every download over 60 s, rather than start its tests with a `-timeout` too short for
+them.
 
 ### The kind nodes' egress block
 
@@ -596,7 +706,30 @@ arm64.yml and the Cloud SQL ephemeral, spark and dataflow nightlies) runs
 Engine clusters then reach only the loopback, the private ranges and the host's gateway; every
 other attempt, and every outside DNS query, is logged and refused on the node, and an attempt at
 a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
-are in the part's `compat-log-*` artifact.
+are in the part's `compat-log-*` artifact, under `kindblock-logs/` (`kindblock-check.log` at its root).
+
+RFC 5737's documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), which the
+tests use as "an address outside", are ordered rather than allowed. Nothing to them leaves the node
+either, but they are not sent to the sink ahead of the node's own filter. The nat and filter chains
+let them by, so on a Kubernetes Engine node CloudBurrow's VPC egress firewall (`table inet
+cloudburrow`, at the forward and output hooks' filter priority) judges them first: a deny drops the
+packet and logs it as DENIED. Whatever the firewall lets by is then rejected by kindblock's
+`table ip cbkbdoc`, at priority filter + 10 on the same hooks, a TCP connection with a reset. A
+reply is let by first, as in the filter chain: Cloud NAT's NAT IPs are in 203.0.113.0/24, so the
+reply to a VM's connection through Cloud NAT is forwarded to one once the node's masquerade is
+undone (PR #2456's run 47228442488, vpcvms 6 and 8: every reply from
+`TestCloudNATTranslatesVMTraffic2140`'s echo target was refused). A new connection to these ranges is
+still refused. Its
+count is added to the node's refused packets (`EGRESS refused`). A lookup sent to such an address
+is still the sink's. Sent to the sink at nat's PREROUTING, a pod's connection to 203.0.113.10:443
+was the sink's before the forward hook: the egress deny never saw it
+(`TestGKEAutomaticFirewallRulesAndLogging2365`, PR #2456's run 47197909045, gke 8/18). No test
+expects kindblock's sink to see these ranges: the tools container's, gocage's, sdkbox's and the
+console terminal pod's blocks use 192.0.2.1:443 as their control, and each has a sink of its own,
+ahead of the node's. `TestDocumentationRangesMeetTheVPCFirewallFirst` holds the rules to this
+order. The order was also checked on a kind node with a stand-in VPC chain: the denied address was
+dropped and counted there, the allowed ones were reset by `cbkbdoc`, and no packet left `eth0` or
+was DNAT'd to the sink.
 
 Since a node pulls nothing from outside the machine, the job runs `cloudburrow prefetch` before
 `up`: it pulls the instance's images in a throwaway kind cluster, outside the block, into
@@ -604,10 +737,54 @@ Since a node pulls nothing from outside the machine, the job runs `cloudburrow p
 and the workload images the tests run in a pod (`busybox:1.36`) are pulled the same way
 (`tools/sampleimage -pull-in-throwaway`) on a cache miss, now also in the parts whose instance
 serves Kubernetes Engine, and the watch imports the workload images into each Kubernetes
-Engine node as it starts. That costs each
-part the throwaway cluster's start and the export and import, on top of the pulls the node made
-before; the prefetched images are not kept in the Actions cache (the budget below has no room
-for them).
+Engine node as it starts. The instance's images are prefetched once a run for every part of a
+shard by the `instance-images` job (one matrix entry a shard but `remotehosts`), which uploads
+the cache as `instance-images-<shard>`; a part restores it into `$RUNNER_TEMP/cb/cache`, and its
+own `prefetch` then finds every image there and starts no cluster. Each part prefetching for
+itself took about three minutes of its twelve (PR #2456's run 47148810910: emulators 12/13's
+suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
+part whose artifact is missing prefetches what is missing itself. The prefetched images are not
+kept in the Actions cache (the budget below has no room for them).
+
+The images a node pulls only when a test creates an instance of another version or a Model
+Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Garden engines',
+`components.OnDemandNodeImages`) are pulled once a run by the
+`node-images` job (a group a matrix entry: `postgres`, `mysql`, `memorystore`, `managedkafka`,
+`modelgarden`, `gke`: kubeadm's kube-proxy, CoreDNS and pause of each Kubernetes version a
+Kubernetes Engine node can run (`components.GKENodeImages`) and the tests' agnhost, which the watch
+imports into each Kubernetes Engine node that lacks them as it starts; `workloads`: the pinned
+images a few tests run in the instance's own cluster, test/sampleimage's alone (Kubernetes' e2e NFS
+server, which the Cloud Run NFS volume tests mount);
+nightly-sql-ephemeral.yml's has the first two), through `.github/actions/node-images`, and kept
+as the run's `node-images-<group>` artifact for a day. A part's watch downloads a group's
+artifact only when one of its nodes asks for one of its images (`KINDBLOCK_FETCH_NODE_IMAGES`,
+with the job's token and `actions: read`), so a part that creates only default versions downloads
+nothing. The compat parts run whatever `node-images`' result: a missing artifact fails the part's
+check, naming it. `check` also names any image a node asked for that no cache held
+(`UNPREFETCHED`). A test pins such an image in test/sampleimage, never in its own source
+(`TestSuitesPinNodeWorkloadsHere`), and every pin there is preloaded or in a group
+(`TestEveryPinnedTestImageReachesTheBlockedNodes`). A pull from a registry host the node's
+containerd sends to the machine (the `hosts.toml` the instance writes for each
+`{location}-docker.pkg.dev`, CloudBurrow's own Artifact Registry) is local, not `UNPREFETCHED`.
+
+Inside `gocage` (#2389), a test's `docker build` goes through the cage's relay to the docker
+outside it, which fetches the base images (test/compat/README.md, "Image builds"). A command a
+test runs with an environment of its own (only `PATH` and `HOME`, say) still finds the cage's
+`docker` on `PATH`; that shim then reads the real docker and the relay's socket from the cage's
+directory beside its `bin`, not from the variables the test left out (PR #2456's run 47207823942,
+alloydb 16: Database Migration Service's generated SSH script exited 127). The media files
+the tests read from outside the repository (`test/compat/testdata/media.tsv`) are fetched by the
+compat parts before the cage ("Fetch the tests' pinned media") into `CLOUDBURROW_TEST_MEDIA`.
+
+A Model Garden deployment's pod downloads its runtime (PyPI, PyTorch's CPU index, the inference
+toolkit's GitHub archive) and its model's weights (Hugging Face) itself. Behind kindblock, the
+watch runs a relay for those alone (`KINDBLOCK_RELAY=1`, `test/tools/kindblock/relay.go`): an
+HTTPS CONNECT proxy on the Docker bridge's gateway that carries port 443 of an exact list of
+hosts and refuses everything else, Google's above all. The suite step passes its URL to `up
+--model-garden-proxy`, which sets `HTTPS_PROXY` in Model Garden's pods and no other; the rest of
+the cluster has no route out. Every request is a line in `relay.log`, and `check` fails the part
+on any refused one. The list was read from the hosts the downloads actually reach: a new host is a
+REFUSED line naming it.
 
 ### The upgrade test
 

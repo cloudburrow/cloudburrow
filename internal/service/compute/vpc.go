@@ -240,6 +240,15 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		// Dynamic routes Cloud Router learned (bgpspeakers.go).
 		b.WriteString(s.routeViaLocked(self))
+		if isGateway && !isNAT {
+			// A Cloud Run gateway (connector or Direct VPC egress) follows
+			// them as a VM does (#2417), so what Cloud Run sends to a
+			// learned prefix (GatewayRanges) reaches an on-premises site
+			// through a tunnel or attachment, as its traffic does on Google.
+			g := self
+			g.gateway = false
+			b.WriteString(s.routeViaLocked(g))
+		}
 		// Kubernetes Engine nodes' pod ranges (gkenodes.go).
 		b.WriteString(s.gkePodRoutesLocked(self, reach))
 		// Policy-based routes (#2400, ncc.go).
@@ -259,6 +268,8 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		for _, c := range subnets6 {
 			fmt.Fprintf(&b, "route6 %s\n", c)
 		}
+		// Dual-stack Kubernetes Engine nodes' IPv6 pod ranges (#2486).
+		b.WriteString(s.gkePodRoutes6Locked(self, reach))
 	}
 	var peerPods []string
 	now := s.opts.Now()
@@ -472,7 +483,7 @@ func (s *Server) peeredNetworksLocked(network string) []string {
 	}
 	var out []string
 	for _, e := range s.peeringsLocked(o) {
-		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGKEPeering(m) {
+		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGooglePeering(m) {
 			out = append(out, Rel(str(m, "network"), ""))
 		}
 	}

@@ -120,6 +120,7 @@ import (
 	_ "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	_ "cloud.google.com/go/managedkafka/schemaregistry/apiv1/schemaregistrypb"
 	_ "cloud.google.com/go/memorystore/apiv1/memorystorepb"
+	_ "cloud.google.com/go/memorystore/apiv1beta/memorystorepb"
 	_ "cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	_ "cloud.google.com/go/monitoring/dashboard/apiv1/dashboardpb"
 	_ "cloud.google.com/go/networkconnectivity/apiv1/networkconnectivitypb"
@@ -151,6 +152,10 @@ import (
 	_ "google.golang.org/genproto/googleapis/cloud/location"
 	_ "google.golang.org/genproto/googleapis/devtools/containeranalysis/v1"
 	_ "google.golang.org/genproto/googleapis/grafeas/v1"
+
+	// The Redis Cluster v1beta1 descriptor, which no Go package publishes
+	// (#2414).
+	_ "github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 )
 
 // area is one generated page.
@@ -272,7 +277,11 @@ var areas = []area{
 		// Managed datasets (#2210).
 		"google.cloud.aiplatform.v1.DatasetService",
 		// Vector Search (#2360).
-		"google.cloud.aiplatform.v1.IndexService", "google.cloud.aiplatform.v1.IndexEndpointService", "google.cloud.aiplatform.v1.MatchService"},
+		"google.cloud.aiplatform.v1.IndexService", "google.cloud.aiplatform.v1.IndexEndpointService", "google.cloud.aiplatform.v1.MatchService",
+		// TensorBoard, Feature Store and RAG Engine (#2402).
+		"google.cloud.aiplatform.v1.TensorboardService", "google.cloud.aiplatform.v1.FeatureRegistryService",
+		"google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService", "google.cloud.aiplatform.v1.FeatureOnlineStoreService",
+		"google.cloud.aiplatform.v1.VertexRagDataService", "google.cloud.aiplatform.v1.VertexRagService"},
 		// The runtime templates' IAM policies (#2105): the IAMPolicy mixin,
 		// whose keys the kms area holds, so named by their discovery IDs.
 		Extra: []string{"aiplatform.projects.locations.notebookRuntimeTemplates.getIamPolicy",
@@ -295,11 +304,25 @@ var areas = []area{
 		// Model Monitoring v2 and its schedules of runs (#2214).
 		"google.cloud.aiplatform.v1beta1.ModelMonitoringService", "google.cloud.aiplatform.v1beta1.ScheduleService",
 		// Vector Search's queries, as the Python SDK sends them (#2360).
-		"google.cloud.aiplatform.v1beta1.MatchService"}},
+		"google.cloud.aiplatform.v1beta1.MatchService",
+		// TensorBoard, Feature Store and RAG Engine, v1's methods bridged
+		// as gcloud's beta track and the v1beta1 clients call them (#2402).
+		"google.cloud.aiplatform.v1beta1.TensorboardService", "google.cloud.aiplatform.v1beta1.FeatureRegistryService",
+		"google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService", "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService",
+		"google.cloud.aiplatform.v1beta1.VertexRagDataService", "google.cloud.aiplatform.v1beta1.VertexRagService"}},
 	// The Memorystore for Redis admin API (#1302), over the one Valkey
 	// server --services memorystore runs, and Memorystore for Redis
 	// Cluster and Memorystore for Valkey (#1519) on the same port.
 	{Key: "memorystore", Title: "Memorystore for Redis", Own: true, Services: []string{"google.cloud.redis.v1.CloudRedis", "google.cloud.redis.cluster.v1.CloudRedisCluster", "google.cloud.memorystore.v1.Memorystore"}},
+	// Redis Cluster's v1beta1 API, v1's renamed (#2414): a page of its
+	// own, its methods' names being v1's.
+	{Key: "redisclusterv1beta1", Title: "Memorystore for Redis Cluster v1beta1", Own: true, Services: []string{"google.cloud.redis.cluster.v1beta1.CloudRedisCluster"}},
+	// The Redis instances v1beta1 API (#2433), v1's served under
+	// Google's published v1beta1 proto: a page of its own.
+	{Key: "redisv1beta1", Title: "Memorystore for Redis v1beta1", Own: true, Services: []string{"google.cloud.redis.v1beta1.CloudRedis"}},
+	// Memorystore for Valkey's v1beta API (#2467), v1's served under
+	// Google's published v1beta proto: a page of its own.
+	{Key: "memorystorev1beta", Title: "Memorystore for Valkey v1beta", Own: true, Services: []string{"google.cloud.memorystore.v1beta.Memorystore"}},
 	// Pub/Sub's IAM (#1367) is the google.iam.v1.IAMPolicy mixin, which the
 	// kms area lists (mixin keys are global), served by the Pub/Sub front
 	// over gRPC and REST: its rows are named by the REST methods' discovery

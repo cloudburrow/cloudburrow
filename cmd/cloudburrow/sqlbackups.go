@@ -136,6 +136,17 @@ type mysqlArchiver struct {
 	// bare is a created instance's server, which has no default database
 	// for Import to recreate.
 	bare bool
+	// env, when set, replaces mysqlRootEnv: a physical backup's scratch
+	// server is reached over its own socket (#2418).
+	env string
+}
+
+// rootEnv is the prelude of every script m runs.
+func (m *mysqlArchiver) rootEnv() string {
+	if m.env != "" {
+		return m.env
+	}
+	return mysqlRootEnv
 }
 
 // mysqlSystem are MySQL's own databases, which a backup leaves out: the
@@ -147,7 +158,7 @@ func (m *mysqlArchiver) sh(ctx context.Context, stdin io.Reader, stdout io.Write
 	for i, a := range args {
 		quoted[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
 	}
-	script := mysqlRootEnv + `exec ` + tool + " $MYSQL_LOCAL " + strings.Join(quoted, " ")
+	script := m.rootEnv() + `exec ` + tool + " $MYSQL_LOCAL " + strings.Join(quoted, " ")
 	return m.exec(ctx, stdin, stdout, "sh", "-c", script)
 }
 
@@ -316,7 +327,8 @@ iam=$(mysql $MYSQL_LOCAL -N -B -e "SELECT COUNT(*) FROM information_schema.table
 
 func (m *mysqlArchiver) exportAccounts(ctx context.Context, w admin.EntryWriter) error {
 	var out bytes.Buffer
-	if err := m.exec(ctx, nil, &out, "sh", "-c", mysqlExportAccounts); err != nil {
+	script := m.rootEnv() + strings.TrimPrefix(mysqlExportAccounts, mysqlRootEnv)
+	if err := m.exec(ctx, nil, &out, "sh", "-c", script); err != nil {
 		return fmt.Errorf("dump the accounts: %w", err)
 	}
 	return w.Add(mysqlAccountsEntry, int64(out.Len()), &out)

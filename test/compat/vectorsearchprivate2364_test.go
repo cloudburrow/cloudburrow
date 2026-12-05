@@ -296,6 +296,9 @@ func TestVectorSearchPrivateEndpointsFromAVM(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: p, Address: rng})
 	})
+	// The range is peered only once Service Networking connects it, as
+	// `gcloud services vpc-peerings connect` does (#2482).
+	psaConnect(t, h.Endpoint(EnvCompute), p, "default", rng)
 	ra, err := gaddrs.Get(ctx, &computepb.GetGlobalAddressRequest{Project: p, Address: rng})
 	if err != nil {
 		t.Fatal(err)
@@ -514,6 +517,9 @@ func TestGcloudAIVectorSearchPrivateEndpoints(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: p, Address: rng})
 	})
+	// The range is peered only once Service Networking connects it, as
+	// `gcloud services vpc-peerings connect` does (#2482).
+	psaConnect(t, h.Endpoint(EnvCompute), p, "default", rng)
 	ra, _ := gaddrs.Get(ctx, &computepb.GetGlobalAddressRequest{Project: p, Address: rng})
 	ic, err := aiplatform.NewIndexClient(ctx, vertexOpts(endpoint)...)
 	if err != nil {
@@ -613,6 +619,9 @@ func TestTerraformVertexAIVectorSearchPrivate(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: p, Address: rng})
 	})
+	// The range is peered only once Service Networking connects it, as
+	// `gcloud services vpc-peerings connect` does (#2482).
+	psaConnect(t, h.Endpoint(EnvCompute), p, "default", rng)
 	deployed := "tf_vpc_" + suffix
 	m.write(fmt.Sprintf(`
 resource "google_vertex_ai_index" "i" {

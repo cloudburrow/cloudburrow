@@ -93,6 +93,8 @@ func (s *Server) routers(c call, region string) (obj, error) {
 		return s.natMappingInfo(c, region, p[3])
 	case n == 5 && get && p[4] == "getNatIpInfo":
 		return s.natIPInfo(c, region, p[3])
+	case n == 5 && get && p[4] == "listBgpRoutes":
+		return s.listBgpRoutes(c, region, p[3])
 	case n == 5 && routePolicyMethods[p[4]] != "":
 		return s.routePolicies(c, region, p[3], p[4])
 	case n == 5 && post && p[4] == "preview":
@@ -102,7 +104,7 @@ func (s *Server) routers(c call, region string) (obj, error) {
 		}
 		return obj{"resource": r}, nil
 	}
-	return nil, unimplemented("%s %s/%s: CloudBurrow serves routers' insert, get, list, patch, update, delete, preview, getRouterStatus, getNatMappingInfo, getNatIpInfo, route policies and named sets; listBgpRoutes is not served",
+	return nil, unimplemented("%s %s/%s: CloudBurrow serves routers' insert, get, list, patch, update, delete, preview, getRouterStatus, getNatMappingInfo, getNatIpInfo, listBgpRoutes, route policies and named sets",
 		c.method, coll, strings.Join(p[3:], "/"))
 }
 
@@ -219,8 +221,20 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 	if d := str(b, "description"); d != "" {
 		r["description"] = d
 	}
-	if v, ok := b["encryptedInterconnectRouter"].(bool); ok && v {
-		return nil, unimplemented("encryptedInterconnectRouter: HA VPN over Cloud Interconnect is not served")
+	// A router "dedicated for use with encrypted VLAN attachments" (#2419,
+	// rest/v1/routers, read 2026-12-03): HA VPN over Cloud Interconnect's
+	// Cloud Interconnect tier (interconnectipsec.go). It is set when the
+	// router is made; changing it later is refused (UNVERIFIED (re-read 2026-12-03)
+	// wording).
+	enc := old != nil && old["encryptedInterconnectRouter"] == true
+	if v, ok := b["encryptedInterconnectRouter"].(bool); ok {
+		if old != nil && v != enc {
+			return nil, invalid("Invalid value for field 'resource.encryptedInterconnectRouter': '%v'. It cannot be changed after the router is made.", v)
+		}
+		enc = v
+	}
+	if enc {
+		r["encryptedInterconnectRouter"] = true
 	}
 	if l := sliceOf(b["md5AuthenticationKeys"]); len(l) > 0 {
 		var keys []any
@@ -1352,17 +1366,44 @@ func (s *Server) routerStatus(project, region, name string) (obj, error) {
 
 // advertisedLocked are the subnet ranges a router advertises by default:
 // those of its network in its region, or in every region when the
-// network's dynamic routing mode is GLOBAL.
+// network's dynamic routing mode is GLOBAL. A subnet's ranges are its
+// primary range and its secondary ranges, as each has a subnet route
+// (vpc/docs/routes, "Subnet routes"; network-connectivity/docs/router/
+// concepts/advertised-routes, "Local IPv4 subnet ranges", read
+// 2026-12-03), so a VPC-native Kubernetes Engine cluster's pod range is
+// advertised (#2417). A cluster's pod range here is its cluster_ipv4_cidr
+// rather than a secondary range its subnet holds (gke/podrange.go), so
+// each node's subnet carries its cluster's range as one.
 func (s *Server) advertisedLocked(r obj) []string {
+	if encryptedRouter(r) {
+		// The VPN gateways' prefixes only (#2419, interconnectipsec.go).
+		return s.encryptedAdvertisedLocked(r)
+	}
 	network, region := str(r, "network"), lastSeg(str(r, "region"))
 	global := false
 	if rc, ok := s.res[network]["routingConfig"].(map[string]any); ok && str(rc, "routingMode") == "GLOBAL" {
 		global = true
 	}
 	var out []string
+	seen := map[string]bool{}
+	add := func(c string) {
+		if c != "" && !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
 	for k, o := range s.res {
 		if strings.Contains(k, "/subnetworks/") && str(o, "network") == network && (global || lastSeg(str(o, "region")) == region) {
-			out = append(out, str(o, "ipCidrRange"))
+			add(str(o, "ipCidrRange"))
+			for _, e := range sliceOf(o["secondaryIpRanges"]) {
+				add(str(objOf(e), "ipCidrRange"))
+			}
+		}
+	}
+	for _, n := range s.gkeNodes {
+		sub, ok := s.res[n.Subnetwork]
+		if ok && n.Network == network && (global || lastSeg(str(sub, "region")) == region) {
+			add(n.ClusterPodRange)
 		}
 	}
 	// A hybrid spoke's hub ranges (#2400, ncc.go).

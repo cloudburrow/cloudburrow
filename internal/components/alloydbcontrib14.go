@@ -64,7 +64,7 @@ func alloyDBContrib14Args(version string) []string {
 // the trusted marks. Each edit to pg_stat_statements is checked.
 const alloyDBContrib14Run = `    if [ -n "$ALLOYDB_CONTRIB15" ]; then \
       u="${ALLOYDB_CONTRIB15%@*}"; h="${ALLOYDB_CONTRIB15##*@}"; \
-      wget -q -O /tmp/pg15.tar.gz "$u"; echo "$h  /tmp/pg15.tar.gz" | sha256sum -c -; \
+      for i in 1 2 3; do wget -q -T 60 -O /tmp/pg15.tar.gz "$u" && break; rm -f /tmp/pg15.tar.gz; sleep $((i * 10)); done; echo "$h  /tmp/pg15.tar.gz" | sha256sum -c -; \
       top="$(tar -tzf /tmp/pg15.tar.gz | head -1)"; top="${top%/}"; mkdir /tmp/pg15; \
       tar -xzf /tmp/pg15.tar.gz -C /tmp/pg15 --strip-components=2 "$top/contrib/btree_gist" "$top/contrib/pageinspect" "$top/contrib/pg_stat_statements"; \
       rm /tmp/pg15.tar.gz; \

@@ -130,9 +130,12 @@ func TestDataMigrationExistingDestinationThroughThePage(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
+			// The job's detail first: a tab already past its limit fails
+			// the eval, which hid it (PR #2456's run 47207823942, sql 15).
+			t.Errorf("the job's objects after Fetch source objects: %s", body)
 			var alert string
 			p.eval(`[...document.querySelectorAll("[role=alert], .toast, .error")].map((e) => e.textContent.trim()).join(" | ")`, &alert)
-			t.Fatalf("the job's objects after Fetch source objects (the page says %q): %s", alert, body)
+			t.Fatalf("the page says %q", alert)
 		}
 		time.Sleep(3 * time.Second)
 	}

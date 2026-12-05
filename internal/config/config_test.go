@@ -69,6 +69,18 @@ func TestValidateRejects(t *testing.T) {
 			wantMsg:   "between 0 and 65535",
 		},
 		{
+			name:      "model garden proxy without a port",
+			mutate:    func(c *Config) { c.LocalAI.ModelGardenProxy = "http://172.17.0.1" },
+			wantField: "localAI.modelGardenProxy",
+			wantMsg:   "http://HOST:PORT",
+		},
+		{
+			name:      "model garden proxy over https",
+			mutate:    func(c *Config) { c.LocalAI.ModelGardenProxy = "https://proxy.example:3128" },
+			wantField: "localAI.modelGardenProxy",
+			wantMsg:   "http://HOST:PORT",
+		},
+		{
 			name:      "duplicate ports",
 			mutate:    func(c *Config) { c.Endpoints.Storage = c.Endpoints.Control },
 			wantField: "endpoints.storage",

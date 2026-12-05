@@ -111,6 +111,9 @@ type Server struct {
 	// networks are the Compute Engine networks checked against (vpc.go,
 	// #1936); nil, or nil from it, checks none.
 	networks func() Networks
+	// tags binds a created instance's tags in Resource Manager (tags.go,
+	// #2457); nil, or nil from it, refuses tags.
+	tags func() TagBinder
 	// psc is every instance's service attachments (userpsc.go, #1578).
 	pscOnce sync.Once
 	psc     *pscRegistry
@@ -249,6 +252,7 @@ func (s *Server) describe(ctx context.Context) (*redispb.Instance, error) {
 		AuthEnabled:           false,
 		TransitEncryptionMode: redispb.Instance_DISABLED,
 		Nodes:                 []*redispb.NodeInfo{{Id: "node-0", Zone: Zone}},
+		MaintenanceVersion:    newestRelease(versionOr(RedisVersion(info.Version))),
 	}, nil
 }
 

@@ -138,6 +138,10 @@ func (p cloudSQLInstancesProvider) studio() dbStudioBackend {
 // StudioCall implements console.Studio for AlloyDB Studio: a cluster's,
 // signed in to its primary instance.
 func (p alloyDBProvider) StudioCall(ctx context.Context, project, call string, body json.RawMessage) (any, error) {
+	if call == alloyDBSetUpConnectionCall {
+		// Create cluster's Set up connection (#2466), not a Studio call.
+		return p.alloyDBCreateConnection(project, body)
+	}
 	return p.studio().call(ctx, project, call, body)
 }
 

@@ -38,6 +38,13 @@ func alloyDBCheckVectorRecall(ctx context.Context, t *testing.T, pg *pgx.Conn) {
 		"INSERT INTO t1 SELECT i, ARRAY[(i % 97) / 97.0, (i % 89) / 89.0, (i % 83) / 83.0]::vector FROM generate_series(1, 20000) i",
 		"CREATE INDEX t1_scann ON t1 USING scann (val cosine) WITH (mode = 'AUTO')",
 		"CREATE INDEX t1_hnsw ON t1 USING hnsw (val vector_cosine_ops)", "ANALYZE t1")
+	// The new index's build counts the session's own 20,000 inserts, which
+	// it has not yet reported: counted as changes since the build, they
+	// made it due at once, and automatic maintenance rebuilt it
+	// concurrently with this ANALYZE (run 47181621262: "deadlock detected").
+	if v := alloyDBScalar(ctx, t, pg, "SELECT ins::text FROM scann_internal.index_creation WHERE indexrelid = 't1_scann'::regclass"); v != "20000" {
+		t.Errorf("t1_scann's build recorded %s inserts, want the table's 20000", v)
+	}
 	q := `SELECT * FROM evaluate_query_recall( $$ SELECT id FROM t1 ORDER BY val <=> '[1000,1000,49000]' LIMIT 10 $$, ` +
 		`'{"scann.num_leaves_to_search":1, "scann.pre_reordering_num_neighbors":10, "hnsw.ef_search": 1}', ARRAY['scann', 'hnsw', 'ivfflat'])`
 	rows, err := pg.Query(ctx, q)

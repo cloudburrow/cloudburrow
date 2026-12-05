@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -136,10 +137,164 @@ func (s *computeService) startRouterBGP(ctx context.Context) {
 }
 
 // bgpPodName is the pod (and Secret) of speaker sp: its token and its
-// configuration's hash.
+// sessions' configuration's hash (bgpSessionConfig). What each peer is
+// advertised (the prefix sets' entries) is left out: the loop changes it
+// in the running gobgpd (syncPrefixSets), as Cloud Router changes a
+// session's advertised routes without resetting it. A new pod drops the
+// sessions with no NOTIFICATION, and for a Cloud VPN tunnel's endpoint the
+// tunnel's SA too: the peer holds the old session until its hold timer
+// and its idle hold time (PR #2456's run 47207823942, vpcvms 5 and 10:
+// TestCloudDNSOverVPNToAnOnPremSite2383's custom advertisement and
+// TestNCCHybridSpokeOverHAVPN2400's VPC spoke left the on-premises site's
+// session IDLE past their two minutes).
 func bgpPodName(sp compute.BGPSpeaker) string {
-	h := sha256.Sum256([]byte(sp.Config + "\n" + sp.IP))
+	h := sha256.Sum256([]byte(bgpSessionConfig(sp.Config) + "\n" + sp.IP))
 	return "cb-bgp-" + sp.Token[3:13] + "-" + hex.EncodeToString(h[:])[:8]
+}
+
+// The lines of a prefix set's entry in gobgpdConfig's TOML.
+const (
+	prefixListLine = "  [[defined-sets.prefix-sets.prefix-list]]"
+	prefixSetLine  = "  prefix-set-name = "
+	ipPrefixLine   = "    ip-prefix = "
+	maskRangeLine  = "    masklength-range = "
+)
+
+// bgpSessionConfig is a gobgpd configuration without its prefix sets'
+// entries.
+func bgpSessionConfig(config string) string {
+	var b strings.Builder
+	skip := false
+	for _, l := range strings.SplitAfter(config, "\n") {
+		t := strings.TrimRight(l, "\n")
+		switch {
+		case t == prefixListLine:
+			skip = true
+			continue
+		case skip && (strings.HasPrefix(t, ipPrefixLine) || strings.HasPrefix(t, maskRangeLine)):
+			continue
+		}
+		skip = false
+		b.WriteString(l)
+	}
+	return b.String()
+}
+
+// bgpPrefixSets are a gobgpd configuration's prefix sets: by name, each
+// entry as `gobgp policy prefix add` takes it (prefix, mask range).
+func bgpPrefixSets(config string) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	set, prefix := "", ""
+	for _, l := range strings.Split(config, "\n") {
+		switch {
+		case strings.HasPrefix(l, prefixSetLine):
+			set, _ = strconv.Unquote(strings.TrimPrefix(l, prefixSetLine))
+			out[set] = map[string]string{}
+		case strings.HasPrefix(l, ipPrefixLine) && set != "":
+			prefix, _ = strconv.Unquote(strings.TrimPrefix(l, ipPrefixLine))
+			out[set][prefix] = ""
+		case strings.HasPrefix(l, maskRangeLine) && set != "" && prefix != "":
+			r, _ := strconv.Unquote(strings.TrimPrefix(l, maskRangeLine))
+			out[set][prefix] = r
+			prefix = ""
+		case strings.HasPrefix(l, "[") && !strings.HasPrefix(l, "  "):
+			set, prefix = "", ""
+		}
+	}
+	return out
+}
+
+// bgpSetNeighbors are the neighbor each neighbor set of a gobgpd
+// configuration names (gobgpdConfig names a peer's prefix set as its
+// neighbor set).
+func bgpSetNeighbors(config string) map[string]string {
+	out := map[string]string{}
+	set := ""
+	for _, l := range strings.Split(config, "\n") {
+		switch {
+		case strings.HasPrefix(l, "  neighbor-set-name = "):
+			set, _ = strconv.Unquote(strings.TrimPrefix(l, "  neighbor-set-name = "))
+		case strings.HasPrefix(l, "  neighbor-info-list = [") && set != "":
+			v := strings.TrimSuffix(strings.TrimPrefix(l, "  neighbor-info-list = ["), "]")
+			if a, err := strconv.Unquote(strings.TrimSpace(v)); err == nil {
+				out[set] = strings.TrimSuffix(a, "/32")
+			}
+			set = ""
+		}
+	}
+	return out
+}
+
+// parsePrefixSets are the entries of `gobgp policy prefix -j`, by set:
+// each prefix and its mask range ("24..24").
+func parsePrefixSets(raw string) map[string]map[string]string {
+	var list []struct {
+		Name     string `json:"name"`
+		Prefixes []struct {
+			IPPrefix string `json:"ip_prefix"`
+			Min      int    `json:"mask_length_min"`
+			Max      int    `json:"mask_length_max"`
+		} `json:"prefixes"`
+	}
+	_ = json.Unmarshal([]byte(raw), &list)
+	out := map[string]map[string]string{}
+	for _, d := range list {
+		m := map[string]string{}
+		for _, p := range d.Prefixes {
+			m[p.IPPrefix] = fmt.Sprintf("%d..%d", p.Min, p.Max)
+		}
+		out[d.Name] = m
+	}
+	return out
+}
+
+// syncPrefixSets makes the running gobgpd's prefix sets sp's
+// configuration's, adding before removing, and has each peer whose set
+// changed sent its routes again under the policy (a soft reset out: an
+// UPDATE, the session kept).
+func (b *routerSpeakers) syncPrefixSets(ctx context.Context, pod string, sp compute.BGPSpeaker) error {
+	want := bgpPrefixSets(sp.Config)
+	if len(want) == 0 {
+		return nil
+	}
+	raw, err := b.gobgp(ctx, pod, "policy", "prefix", "-j")
+	if err != nil {
+		return fmt.Errorf("read %s's prefix sets: %w", pod, err)
+	}
+	have := parsePrefixSets(raw)
+	peers := bgpSetNeighbors(sp.Config)
+	names := make([]string, 0, len(want))
+	for n := range want {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		changed := false
+		for p, r := range want[n] {
+			if hr, ok := have[n][p]; ok && hr == r {
+				continue
+			}
+			if _, err := b.gobgp(ctx, pod, "policy", "prefix", "add", n, p, r); err != nil {
+				return fmt.Errorf("advertise %s to %s's peer %s: %w", p, pod, n, err)
+			}
+			changed = true
+		}
+		for p, r := range have[n] {
+			if wr, ok := want[n][p]; ok && wr == r {
+				continue
+			}
+			if _, err := b.gobgp(ctx, pod, "policy", "prefix", "del", n, p, r); err != nil {
+				return fmt.Errorf("withdraw %s from %s's peer %s: %w", p, pod, n, err)
+			}
+			changed = true
+		}
+		if a := peers[n]; changed && a != "" {
+			if _, err := b.gobgp(ctx, pod, "neighbor", a, "softresetout"); err != nil {
+				return fmt.Errorf("send %s's peer %s its routes: %w", pod, a, err)
+			}
+		}
+	}
+	return nil
 }
 
 // bgpPod is a speaker pod as kubectl lists it.
@@ -385,6 +540,9 @@ func (b *routerSpeakers) gobgp(ctx context.Context, pod string, args ...string) 
 
 // speak puts sp's prefixes in its RIB and reads its sessions.
 func (b *routerSpeakers) speak(ctx context.Context, pod string, sp compute.BGPSpeaker) (compute.BGPState, error) {
+	if err := b.syncPrefixSets(ctx, pod, sp); err != nil {
+		return compute.BGPState{}, err
+	}
 	rib, err := b.gobgp(ctx, pod, "global", "rib", "-a", "ipv4", "-j")
 	if err != nil {
 		return compute.BGPState{}, fmt.Errorf("read %s's RIB: %w", pod, err)
@@ -422,6 +580,13 @@ func (b *routerSpeakers) speak(ctx context.Context, pod string, sp compute.BGPSp
 			return compute.BGPState{}, fmt.Errorf("read what %s advertised: %w", n.Address, err)
 		}
 		ns[i].Learned = parseRoutes(adj)
+		// What the session sends the peer, after the export policy
+		// (listBgpRoutes' ADVERTISED routes, #2383 round 4).
+		out, err := b.gobgp(ctx, pod, "neighbor", n.Address, "adj-out", "-a", "ipv4", "-j")
+		if err != nil {
+			return compute.BGPState{}, fmt.Errorf("read what %s is advertised: %w", n.Address, err)
+		}
+		ns[i].Advertised = parseRoutes(out)
 	}
 	return compute.BGPState{Neighbors: ns}, nil
 }
@@ -441,10 +606,12 @@ func md5Failed(logs, address string) bool {
 type gobgpPath struct {
 	Neighbor string `json:"neighbor-ip"`
 	Attrs    []struct {
-		Type    int    `json:"type"`
-		NextHop string `json:"nexthop"`
-		Metric  *int64 `json:"metric"`
-		ASPaths []struct {
+		Type        int      `json:"type"`
+		Value       *int     `json:"value"`
+		NextHop     string   `json:"nexthop"`
+		Metric      *int64   `json:"metric"`
+		Communities []uint32 `json:"communities"`
+		ASPaths     []struct {
 			ASNs []uint32 `json:"asns"`
 		} `json:"as_paths"`
 	} `json:"attrs"`
@@ -473,9 +640,13 @@ func parseRoutes(adjJSON string) []compute.BGPRoute {
 	var out []compute.BGPRoute
 	for p, paths := range rib {
 		for _, x := range paths {
-			r := compute.BGPRoute{Prefix: p, MED: -1}
+			r := compute.BGPRoute{Prefix: p, MED: -1, Origin: -1}
 			for _, a := range x.Attrs {
 				switch a.Type {
+				case 1:
+					if a.Value != nil {
+						r.Origin = *a.Value
+					}
 				case 2:
 					for _, seg := range a.ASPaths {
 						r.ASPath = append(r.ASPath, seg.ASNs...)
@@ -486,6 +657,8 @@ func parseRoutes(adjJSON string) []compute.BGPRoute {
 					if a.Metric != nil {
 						r.MED = *a.Metric
 					}
+				case 8:
+					r.Communities = append(r.Communities, a.Communities...)
 				}
 			}
 			out = append(out, r)

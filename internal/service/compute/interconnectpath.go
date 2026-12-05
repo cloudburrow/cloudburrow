@@ -39,10 +39,11 @@ import (
 // holds cloudRouterIpAddress; gobgpd speaks for the router's BGP peers on
 // the interface linking the attachment; what they learn becomes the
 // network's dynamic routes through the endpoint, as over a tunnel, with
-// the attachment as nextHopInterconnectAttachment. The link carries at
-// most 1400-byte packets (TCP's MSS is clamped to it) whatever the
-// attachment's mtu says: the cross-connect runs over the machine's own
-// 1500-byte network (docs/gaps.md).
+// the attachment as nextHopInterconnectAttachment. vpn0's MTU is the
+// attachment's mtu (1440 by default, or 1460, 1500 or 8896; round 4), and
+// TCP's MSS is clamped to it: an ESP-in-UDP datagram larger than the
+// machine's own 1500-byte network is fragmented on the way and
+// reassembled at the far end, so a jumbo frame crosses whole.
 
 // AttachmentLinkKey is the key of attachment rel's emulated cross-connect
 // at VLAN ID vlan: the attachment's endpoint and the site's router both
@@ -82,16 +83,61 @@ func carriesAttachment(a obj) bool {
 	return (t == "DEDICATED" || t == "PARTNER") && a["adminEnabled"] == true
 }
 
-// attachmentStateLocked is attachment a's state and operationalStatus as
-// read: a Dedicated one follows its connection's provisioning.
-func (s *Server) attachmentStateLocked(a obj) (string, string) {
+// attachmentRawStateLocked is attachment a's state: a Dedicated one
+// follows its connection's provisioning.
+func (s *Server) attachmentRawStateLocked(a obj) string {
 	if str(a, "type") != "DEDICATED" {
-		return str(a, "state"), str(a, "operationalStatus")
+		return str(a, "state")
 	}
 	if s.interconnectProvisionedLocked(str(a, "interconnect")) {
-		return "ACTIVE", "OS_ACTIVE"
+		return "ACTIVE"
 	}
-	return "UNPROVISIONED", "OS_UNPROVISIONED"
+	return "UNPROVISIONED"
+}
+
+// attachmentStateLocked is attachment a's state and operationalStatus as
+// read. Google's OS_ACTIVE is "turned up and ready to use", OS_UNPROVISIONED
+// "not ready to use yet, because turnup is not complete" (rest/v1/
+// interconnectAttachments, read 2026-12-03). Here turnup is the emulated
+// cross-connect (#2383, round 4): an ACTIVE customer attachment is
+// OS_ACTIVE while a running site names it (cross-connected to its
+// connection, for a Dedicated one) and its link has its SAs, or while it
+// is disabled by its owner (a turned-up attachment that carries nothing);
+// otherwise it is OS_UNPROVISIONED. A Partner provider's side reads its
+// customer's. That Google's operationalStatus drops when the link does is
+// UNVERIFIED (re-read 2026-12-03, compute/docs/reference/rest/v1/interconnectAttachments).
+func (s *Server) attachmentStateLocked(a obj) (string, string) {
+	st := s.attachmentRawStateLocked(a)
+	switch str(a, "type") {
+	case "PARTNER_PROVIDER":
+		if c := s.res[pairRel(str(a, "_customer"))]; c != nil {
+			_, ops := s.attachmentStateLocked(c)
+			return st, ops
+		}
+		return st, str(a, "operationalStatus")
+	case "DEDICATED", "PARTNER":
+	default:
+		return st, str(a, "operationalStatus")
+	}
+	if st != "ACTIVE" || s.onPremSites == nil {
+		return st, "OS_UNPROVISIONED"
+	}
+	rel := str(a, "selfLink")
+	for _, site := range s.onPremSites() {
+		if site.Addr == "" || !hasStr(site.Attachments, rel) {
+			continue
+		}
+		if str(a, "type") == "DEDICATED" && !hasStr(site.CrossConnects, str(a, "interconnect")) {
+			continue
+		}
+		if !carriesAttachment(a) {
+			return st, "OS_ACTIVE"
+		}
+		if ike, ok := s.ikeStateLocked(rel); ok && ike.Status == "ESTABLISHED" {
+			return st, "OS_ACTIVE"
+		}
+	}
+	return st, "OS_UNPROVISIONED"
 }
 
 // attachmentSiteLocked is the site at the other end of attachment rel's
@@ -103,7 +149,7 @@ func (s *Server) attachmentSiteLocked(rel string, a obj) (OnPremSite, bool) {
 	if s.onPremSites == nil || !carriesAttachment(a) {
 		return OnPremSite{}, false
 	}
-	if st, _ := s.attachmentStateLocked(a); st != "ACTIVE" {
+	if s.attachmentRawStateLocked(a) != "ACTIVE" {
 		return OnPremSite{}, false
 	}
 	ic := str(a, "interconnect")
@@ -201,13 +247,17 @@ func (s *Server) attachmentSpeakersLocked(hops map[string]string) []BGPSpeaker {
 	return out
 }
 
+// attachmentMTU is the MTU of attachment a's link: its mtu, 1440 when
+// unset, as Google defaults it.
+func attachmentMTU(a obj) int { return int(numOr(a, "mtu", 1440)) }
+
 // attachmentIKEConfigLocked is cbvpnd's configuration of attachment
 // endpoint sp's link, and the site's address it reaches.
 func (s *Server) attachmentIKEConfigLocked(sp BGPSpeaker) (ikeTunnelConfig, string) {
 	a := s.res[sp.Tunnel]
 	ip := func(k string) string { v, _, _ := strings.Cut(str(a, k), "/"); return v }
 	tc := ikeTunnelConfig{Name: lastSeg(sp.Tunnel), Initiator: true, LocalID: ip("cloudRouterIpAddress"), RemoteID: ip("customerRouterIpAddress"),
-		PSK: AttachmentLinkKey(sp.Tunnel, int(numOr(a, "vlanTag8021q", 0))), Device: "vpn0", MTU: vpnTunnelMTU}
+		PSK: AttachmentLinkKey(sp.Tunnel, int(numOr(a, "vlanTag8021q", 0))), Device: "vpn0", MTU: attachmentMTU(a)}
 	site, _ := s.attachmentSiteLocked(sp.Tunnel, a)
 	tc.Remote = site.Addr
 	return tc, site.Addr
@@ -223,12 +273,10 @@ func (s *Server) attachmentLinkUpLocked(rel string) bool {
 	return ok && st.Status == "ESTABLISHED"
 }
 
-// decorateAttachment sets a Dedicated attachment's state from its
-// connection's provisioning.
+// decorateAttachment sets an attachment's state (a Dedicated one's from
+// its connection's provisioning) and operationalStatus (from its link).
 func decorateAttachment(s *Server, o obj) obj {
-	if str(o, "type") == "DEDICATED" {
-		o["state"], o["operationalStatus"] = s.attachmentStateLocked(o)
-	}
+	o["state"], o["operationalStatus"] = s.attachmentStateLocked(o)
 	return o
 }
 

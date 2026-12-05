@@ -37,6 +37,8 @@ type vpcVMs struct {
 	insts  *computeapi.InstancesClient
 	signer ssh.Signer
 	key    string
+	// forward are the VMs made with IP forwarding (canIpForward).
+	forward map[string]bool
 }
 
 func newVPCVMs(ctx context.Context, t *testing.T, h *Harness, zone string) *vpcVMs {
@@ -66,7 +68,7 @@ func (v *vpcVMs) make(nics map[string]*computepb.NetworkInterface) map[string]st
 				Name: proto.String(name), MachineType: proto.String("zones/" + v.zone + "/machineTypes/e2-small"),
 				Disks: []*computepb.AttachedDisk{{Boot: proto.Bool(true), AutoDelete: proto.Bool(true),
 					InitializeParams: &computepb.AttachedDiskInitializeParams{SourceImage: proto.String("projects/debian-cloud/global/images/family/debian-12")}}},
-				NetworkInterfaces: []*computepb.NetworkInterface{nic},
+				NetworkInterfaces: []*computepb.NetworkInterface{nic}, CanIpForward: proto.Bool(v.forward[name]),
 				Metadata: &computepb.Metadata{Items: []*computepb.Items{{Key: proto.String("startup-script"), Value: proto.String(lbWebScript)},
 					{Key: proto.String("ssh-keys"), Value: proto.String(v.key)}}}}})
 			if err == nil {

@@ -1,11 +1,11 @@
 package repo
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
 // scripts/compat-shards.sh is what each shard of ci.yml's compat job starts
@@ -49,51 +50,34 @@ func compatShard(t *testing.T, shard string) map[string]string {
 	return vars
 }
 
-// The shards the script knows are the compat job's matrix, in its order:
-// the changes job writes it with compat_matrix, one entry a part of each
-// shard (COMPAT_SHARD_PARTS), and the compat job reads it.
+// The shards the script knows are the compat jobs' matrices, in their
+// order: the changes job writes them with compat_matrix, one entry a part
+// of each shard (COMPAT_SHARD_PARTS), and the compat and compat-b jobs read
+// them, each shard whole in one of them.
 func TestCompatShardsMatchTheCIMatrix(t *testing.T) {
 	_, ci := workflowJobs(t, "ci.yml")
-	if !strings.Contains(ci["compat"], "matrix: ${{ fromJSON(needs.changes.outputs.compat-matrix) }}") {
-		t.Fatal("ci.yml's compat job does not read its matrix from the changes job's compat-matrix")
-	}
-	if !strings.Contains(ci["changes"], "compat-matrix: ${{ steps.matrix.outputs.compat }}") ||
-		!strings.Contains(ci["changes"], `echo "compat=$(compat_matrix)" >> "$GITHUB_OUTPUT"`) {
-		t.Fatal("ci.yml's changes job does not write compat-matrix with compat_matrix")
-	}
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash is not on PATH")
 	}
-	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "compat-shards.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command(bash, "-c", `set -eu; . "$1"; compat_matrix`, "bash", script).Output()
-	if err != nil {
-		t.Fatalf("compat_matrix: %v", err)
-	}
-	var m struct {
-		Include []struct {
-			Shard string `json:"shard"`
-			Part  int    `json:"part"`
-			Parts int    `json:"parts"`
-		} `json:"include"`
-	}
-	if err := json.Unmarshal(out, &m); err != nil {
-		t.Fatalf("compat_matrix printed %q: %v", out, err)
+	var include []compatMatrixEntry
+	for _, m := range ciCompatMatrices(t, bash, ci) {
+		include = append(include, m.entries...)
 	}
 	var shards []string
-	for i, e := range m.Include {
+	for i, e := range include {
 		if e.Part == 1 {
+			if slices.Contains(shards, e.Shard) {
+				t.Errorf("shard %s is in more than one compat matrix", e.Shard)
+			}
 			shards = append(shards, e.Shard)
-		} else if i == 0 || m.Include[i-1].Shard != e.Shard || m.Include[i-1].Part != e.Part-1 {
-			t.Errorf("compat_matrix's entry %d, part %d of %s, does not follow part %d", i, e.Part, e.Shard, e.Part-1)
+		} else if i == 0 || include[i-1].Shard != e.Shard || include[i-1].Part != e.Part-1 {
+			t.Errorf("the compat matrices' entry %d, part %d of %s, does not follow part %d", i, e.Part, e.Shard, e.Part-1)
 		}
 		if e.Parts < 1 || e.Part > e.Parts {
-			t.Errorf("compat_matrix's entry %d is part %d of %d of %s", i, e.Part, e.Parts, e.Shard)
+			t.Errorf("the compat matrices' entry %d is part %d of %d of %s", i, e.Part, e.Parts, e.Shard)
 		}
-		if i+1 == len(m.Include) || m.Include[i+1].Shard != e.Shard {
+		if i+1 == len(include) || include[i+1].Shard != e.Shard {
 			if e.Part != e.Parts {
 				t.Errorf("%s ends at part %d of %d", e.Shard, e.Part, e.Parts)
 			}
@@ -104,9 +88,170 @@ func TestCompatShardsMatchTheCIMatrix(t *testing.T) {
 		t.Errorf("COMPAT_SHARDS = %q, compat_matrix's shards = %q", got, want)
 	}
 	// Every part's job is the shard's, named with its part.
-	if !strings.Contains(ci["compat"], "name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})") {
-		t.Error("ci.yml's compat job is not named for its shard and part")
+	for _, job := range []string{"compat", "compat-b"} {
+		if !strings.Contains(ci[job], "name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})") {
+			t.Errorf("ci.yml's %s job is not named for its shard and part", job)
+		}
 	}
+}
+
+// githubMatrixCap is the most jobs GitHub Actions makes of one matrix: past
+// it, it makes none (Landing 181's run 47111099326, 265 compat parts in one
+// matrix, ran no compat job at all). compatMatrixHeadroom is where a compat
+// matrix must stop, so that new parts do not reach the cap unnoticed.
+const (
+	githubMatrixCap      = 256
+	compatMatrixHeadroom = 200
+)
+
+// ciCompatMatrix is one of ci.yml's compat matrices: the job that runs it,
+// the changes job's output it reads, the shards of its compat_matrix call
+// and its entries.
+type ciCompatMatrix struct {
+	job, output string
+	shards      []string
+	entries     []compatMatrixEntry
+}
+
+// ciCompatMatrices returns ci.yml's compat matrices, in the order of the
+// changes job's outputs: each job whose matrix is a compat-matrix* output
+// of the changes job, with the compat_matrix call the matrix step writes it
+// with.
+func ciCompatMatrices(t *testing.T, bash string, ci map[string]string) []ciCompatMatrix {
+	t.Helper()
+	changes := ci["changes"]
+	consumers := map[string]string{}
+	for id, body := range ci {
+		if m := regexp.MustCompile(`(?m)^      matrix: \$\{\{ fromJSON\(needs\.changes\.outputs\.(compat-matrix[a-z0-9-]*)\) \}\}$`).FindStringSubmatch(body); m != nil {
+			if other, ok := consumers[m[1]]; ok {
+				t.Errorf("ci.yml's %s and %s jobs both run the changes job's %s", other, id, m[1])
+			}
+			consumers[m[1]] = id
+		}
+	}
+	var out []ciCompatMatrix
+	for _, o := range regexp.MustCompile(`(?m)^      (compat-matrix[a-z0-9-]*): \$\{\{ steps\.matrix\.outputs\.([a-z0-9_]+) \}\}$`).FindAllStringSubmatch(changes, -1) {
+		job, ok := consumers[o[1]]
+		if !ok {
+			t.Errorf("no ci.yml job runs the changes job's %s", o[1])
+			continue
+		}
+		delete(consumers, o[1])
+		c := regexp.MustCompile(`(?m)^\s+echo "` + regexp.QuoteMeta(o[2]) + `=\$\(compat_matrix ([a-z0-9 ]+)\)" >> "\$GITHUB_OUTPUT"$`).FindStringSubmatch(changes)
+		if c == nil {
+			t.Errorf("ci.yml's changes job does not write its %s output with compat_matrix <shard>...", o[2])
+			continue
+		}
+		out = append(out, ciCompatMatrix{job: job, output: o[1], shards: strings.Fields(c[1]), entries: compatMatrix(t, bash, c[1])})
+	}
+	for o, job := range consumers {
+		t.Errorf("ci.yml's %s job runs the changes job's %s, which it does not write", job, o)
+	}
+	if len(out) == 0 {
+		t.Fatal("ci.yml's changes job writes no compat matrix")
+	}
+	return out
+}
+
+// No compat matrix reaches GitHub's cap of 256 jobs, nor the headroom
+// under it; a matrix past the headroom names its last shard, to move to
+// the next matrix (or a new compat-c job), with its parts. Every matrix's
+// own check in the changes job fails on the cap, too, so a run says why
+// rather than run no part. And the compat-b job is the compat job with only
+// its matrix its own: its condition, permissions, environment and steps
+// are the compat job's by YAML alias, and its needs the same list.
+func TestCompatMatricesFitGitHubsCap(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	matrices := ciCompatMatrices(t, bash, ci)
+	if len(matrices) < 2 {
+		t.Errorf("ci.yml has %d compat matrix, want the parts split over compat and compat-b", len(matrices))
+	}
+	total := 0
+	for i, m := range matrices {
+		n := len(m.entries)
+		total += n
+		t.Logf("%s (%s): %d parts, %s", m.job, m.output, n, strings.Join(m.shards, " "))
+		if n > githubMatrixCap {
+			t.Errorf("ci.yml's %s job's matrix has %d parts: GitHub makes no job of a matrix over %d", m.job, n, githubMatrixCap)
+		}
+		if n > compatMatrixHeadroom {
+			last := m.shards[len(m.shards)-1]
+			parts := 0
+			for _, e := range m.entries {
+				if e.Shard == last {
+					parts++
+				}
+			}
+			next := "a new compat matrix job"
+			if i+1 < len(matrices) {
+				next = matrices[i+1].job + "'s"
+			}
+			t.Errorf("ci.yml's %s job's matrix has %d parts, over the headroom of %d under GitHub's cap of %d: move shard %s (%d parts) to %s matrix in the changes job's matrix step", m.job, n, compatMatrixHeadroom, githubMatrixCap, last, parts, next)
+		}
+	}
+	if all := compatMatrix(t, bash, ""); total != len(all) {
+		t.Errorf("ci.yml's compat matrices have %d parts, compat_matrix %d", total, len(all))
+	}
+	if !strings.Contains(ci["changes"], `[ "$n" -le 256 ] || { echo "::error::the $k matrix has $n parts, over GitHub's 256: move a shard to the other"; exit 1; }`) {
+		t.Error("ci.yml's changes job does not fail on a compat matrix over GitHub's cap")
+	}
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]map[string]any `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+	a, b := wf.Jobs["compat"], wf.Jobs["compat-b"]
+	if a == nil || b == nil {
+		t.Fatal("ci.yml has no compat or compat-b job")
+	}
+	for k := range mergeKeys(a, b) {
+		if k == "strategy" {
+			continue
+		}
+		if !reflect.DeepEqual(a[k], b[k]) {
+			t.Errorf("ci.yml's compat-b job's %s is not the compat job's", k)
+		}
+	}
+	for _, alias := range []string{"if: *compat-if", "permissions: *compat-permissions", "env: *compat-env", "steps: *compat-steps"} {
+		if !strings.Contains(ci["compat-b"], "    "+alias+"\n") {
+			t.Errorf("ci.yml's compat-b job does not take %q", alias)
+		}
+	}
+	// Whatever needs the compat parts needs both jobs.
+	for id, body := range ci {
+		needs := regexp.MustCompile(`(?m)^    needs: \[([^\]]*)\]`).FindStringSubmatch(body)
+		if needs == nil {
+			continue
+		}
+		list := strings.Split(strings.ReplaceAll(needs[1], " ", ""), ",")
+		if slices.Contains(list, "compat") != slices.Contains(list, "compat-b") {
+			t.Errorf("ci.yml's %s job needs one of compat and compat-b, not both", id)
+		}
+	}
+	if !strings.Contains(ci["compat-coverage"], "(needs.compat.result != 'skipped' || needs.compat-b.result != 'skipped')") {
+		t.Error("ci.yml's compat-coverage does not run when either compat job ran")
+	}
+}
+
+func mergeKeys(a, b map[string]any) map[string]bool {
+	keys := map[string]bool{}
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	return keys
 }
 
 // compat_part_items splits each shard's tests over its parts: every compat
@@ -678,5 +823,116 @@ func TestCompatShardLogListsNameEveryShard(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "for s in "+list+"; do") {
 		t.Errorf("scripts/verify-local.sh does not loop over %q", list)
+	}
+}
+
+// TestCompatBrowserTestsRunWhereTheirServicesAre: a browser test that asks
+// for a service's endpoint (endpoint(t, envX) in its own body) is a browser
+// candidate only of shards whose browser step exports that variable. The
+// browser step fails a part on any test that does not pass, a skip
+// included, so a test placed where its service is missing fails the wrong
+// shard: #2365's GKE*ThroughTheBrowser2365 tests, named outside served's
+// GKEServed pattern, fell to the storage shard's "the rest" and skipped
+// there without CLOUDBURROW_TEST_GKE (PR #2456's run 47148810910, storage
+// 2, 4 and 11).
+func TestCompatBrowserTestsRunWhereTheirServicesAre(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	// The browser package's variables: envX = "CLOUDBURROW_TEST_Y".
+	consts := map[string]string{}
+	bodies := map[string]string{}
+	files, err := filepath.Glob(filepath.Join("..", "browser", "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	constRE := regexp.MustCompile(`(?m)^\s*(?:const\s+)?(env[A-Za-z0-9]+)\s*=\s*"CLOUDBURROW_TEST_([A-Z0-9_]+)"`)
+	funcRE := regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\) \{\n`)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(b)
+		for _, m := range constRE.FindAllStringSubmatch(src, -1) {
+			consts[m[1]] = m[2]
+		}
+		locs := funcRE.FindAllStringSubmatchIndex(src, -1)
+		for _, l := range locs {
+			end := len(src)
+			if e := strings.Index(src[l[1]:], "\n}\n"); e >= 0 {
+				end = l[1] + e
+			}
+			bodies[src[l[2]:l[3]]] = src[l[1]:end]
+		}
+	}
+	callRE := regexp.MustCompile(`\bendpoint\(t, (env[A-Za-z0-9]+)\)`)
+	needs := map[string][]string{}
+	for name, body := range bodies {
+		for _, m := range callRE.FindAllStringSubmatch(body, -1) {
+			if v, ok := consts[m[1]]; ok {
+				needs[name] = append(needs[name], v)
+			}
+		}
+	}
+	if len(needs["TestGKEPrivateClusterThroughTheBrowser2365"]) == 0 {
+		t.Fatal("found no endpoint(t, envGKE) in TestGKEPrivateClusterThroughTheBrowser2365: the check reads nothing")
+	}
+	// Each shard's browser variables, from ci.yml's browser step.
+	_, ci := workflowJobs(t, "ci.yml")
+	base := regexp.MustCompile(`(?m)^\s+BROWSER_VARS=([A-Z0-9_,]+)$`).FindStringSubmatch(ci["compat"])
+	if base == nil {
+		t.Fatal("ci.yml's browser step sets no BROWSER_VARS")
+	}
+	vars := map[string]map[string]bool{}
+	add := func(shard, list string) {
+		if vars[shard] == nil {
+			vars[shard] = map[string]bool{}
+		}
+		for _, v := range strings.Split(list, ",") {
+			if v != "" {
+				vars[shard][v] = true
+			}
+		}
+	}
+	shards := strings.Fields(compatShard(t, "")["COMPAT_BROWSER_SHARDS"])
+	for _, s := range shards {
+		add(s, base[1])
+	}
+	for _, m := range regexp.MustCompile(`(?m)^\s+if (\[ "\$SHARD" = [a-z]+ \](?: \|\| \[ "\$SHARD" = [a-z]+ \])*); then BROWSER_VARS\+=([A-Z0-9_,]+); fi$`).FindAllStringSubmatch(ci["compat"], -1) {
+		for _, s := range regexp.MustCompile(`"\$SHARD" = ([a-z]+)`).FindAllStringSubmatch(m[1], -1) {
+			add(s[1], m[2])
+		}
+	}
+	// Each shard's browser candidates.
+	dir := t.TempDir()
+	list := strings.Join(sortedKeys(browserTestNames(t)), "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "browser.list"), []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compat.list"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "compat-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range shards {
+		out, err := exec.Command(bash, "-c", `set -eu; . "$1"; compat_part_candidates "$2" "$3/compat.list" "$3/browser.list"`, "bash", script, s, dir).CombinedOutput()
+		if err != nil {
+			t.Fatalf("compat_part_candidates %s: %v\n%s", s, err, out)
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			kind, name, ok := strings.Cut(line, "\t")
+			if !ok || (kind != "b" && kind != "w") {
+				continue
+			}
+			for _, v := range needs[name] {
+				if !vars[s][v] {
+					t.Errorf("%s is a browser test of the %s shard, whose browser step does not export CLOUDBURROW_TEST_%s, which it reads", name, s, v)
+				}
+			}
+		}
 	}
 }

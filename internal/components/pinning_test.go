@@ -22,9 +22,13 @@ func TestComponentImagesArePinnedByDigest(t *testing.T) {
 		"CloudSQLPostgres13Image": CloudSQLPostgres13Image, "CloudSQLPostgres14Image": CloudSQLPostgres14Image,
 		"CloudSQLPostgres15Image": CloudSQLPostgres15Image, "CloudSQLPostgres16Image": CloudSQLPostgres16Image,
 		"CloudSQLPostgres18Image": CloudSQLPostgres18Image, "CloudSQLMySQL80Image": CloudSQLMySQL80Image,
-		"CloudSQLMySQL57Image":    CloudSQLMySQL57Image,
-		"CloudSQLMySQL56Image":    CloudSQLMySQL56Image,
-		"CloudSQLPostgres96Image": CloudSQLPostgres96Image, "CloudSQLPostgres10Image": CloudSQLPostgres10Image,
+		"CloudSQLMySQL57Image":        CloudSQLMySQL57Image,
+		"CloudSQLMySQL56Image":        CloudSQLMySQL56Image,
+		"CloudSQLPostgres1614Image":   CloudSQLPostgres1614Image,
+		"CloudSQLPostgres1710Image":   CloudSQLPostgres1710Image,
+		"CloudSQLPostgres184Image":    CloudSQLPostgres184Image,
+		"CloudSQLMySQL8411PriorImage": CloudSQLMySQL8411PriorImage,
+		"CloudSQLPostgres96Image":     CloudSQLPostgres96Image, "CloudSQLPostgres10Image": CloudSQLPostgres10Image,
 		"CloudSQLPostgres11Image": CloudSQLPostgres11Image, "CloudSQLPostgres12Image": CloudSQLPostgres12Image,
 		"XtraBackup80Image": XtraBackup80Image, "XtraBackup24Image": XtraBackup24Image,
 		"PgBouncerImage": PgBouncerImage, "ManagedKafkaImage": ManagedKafkaImage,
@@ -32,6 +36,12 @@ func TestComponentImagesArePinnedByDigest(t *testing.T) {
 		_, digest, ok := strings.Cut(image, "@sha256:")
 		if !ok || len(digest) != 64 {
 			t.Errorf("%s = %q is not pinned by a sha256 digest", name, image)
+		}
+	}
+	// The previous maintenance releases' images (#2446).
+	for _, image := range MemorystorePreviousImages {
+		if _, digest, ok := strings.Cut(image, "@sha256:"); !ok || len(digest) != 64 {
+			t.Errorf("previous release image %q is not pinned by a sha256 digest", image)
 		}
 	}
 }

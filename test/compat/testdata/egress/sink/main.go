@@ -58,10 +58,37 @@
 // single-label name (a container's on the kind network, which Docker's
 // resolver does not send out under the node's ndots:0) and a name under
 // one of -dns-upstream-suffixes (docker.internal: the host's gateway).
+// -dns-nxdomain-under names the node's own search domains (the runner's
+// cloud's, such as Azure's <id>.cx.internal.cloudapp.net): a name under
+// one of them is the resolver walking its search list (a pod's
+// storage.cloudburrow.svc.cluster.local, five labels under ndots:5, is
+// asked as storage.cloudburrow.svc.cluster.local.<domain> before as
+// itself), and is answered NXDOMAIN, unlogged, so the resolver goes on to
+// the name itself. Answering it 198.18.0.1, as any other name, ended the
+// walk there: the pod dialled the sink rather than the instance's Service
+// (main run 47127606197). The name itself is then answered by the
+// cluster's DNS, relayed, or logged as any other.
+// -dns-nxdomain-names-file names a file of the cluster's own Service names,
+// <service>.<namespace> a line, which the watch keeps current: such a name
+// asked as itself is the end of a search walk whose cluster suffix gave no
+// record of the type asked (an AAAA for an IPv4-only Service: CoreDNS
+// answers net-kourier-controller.knative-serving.svc.cluster.local's A but
+// has no AAAA, and the client walks on to the bare name, which CoreDNS
+// sends upstream; PR #2456's run 47148810910 logged 107 a part). It is
+// answered NXDOMAIN, unlogged, as a search domain's name is. Only a name
+// two labels long that is an existing Service's is: a public name is not
+// one.
 //
 // Around compat.test itself (test/tools/gocage, #2389), on the host rather
 // than in a container, it listens on the host's loopback only, on ports
-// the cage picks: -dns-listen, -tcp-listen and -udp-listen.
+// the cage picks: -dns-listen, -tcp-listen and -udp-listen. There
+// -dns-self names the host's own name, as it is asked (the bare host name
+// and the host name under each of the host's search domains), and its
+// address: such a name is answered with that address, unlogged, as glibc's
+// nss-myhostname answers it on a host whose /etc/hosts lacks it. It is the
+// machine itself, not a name off it: a runner whose name is only in its
+// cloud's DNS (main run 47239808392, storage 13/13: a lookup of
+// ip-10-0-138-214.ec2.internal, the runner's own name, failed the part).
 //
 // Standard library only: it is built for linux by the test.
 package main
@@ -97,9 +124,41 @@ var (
 	upServer   string
 	upSuffixes []string
 
+	// -dns-nxdomain-under.
+	nxUnder []string
+
+	// -dns-nxdomain-names-file: the file, and its names as last read.
+	nxNamesFile string
+	nxNamesMu   sync.Mutex
+	nxNamesMod  time.Time
+	nxNames     map[string]bool
+
 	// -log-from: each line names the address the attempt came from.
 	logFrom bool
+
+	// -dns-self: the host's own names, and its IPv4 address.
+	selfNames map[string]bool
+	selfAddr  net.IP
 )
+
+// parseSelf reads -dns-self's value, name,name,...=IPv4.
+func parseSelf(v string) (map[string]bool, net.IP, error) {
+	names, addr, ok := strings.Cut(v, "=")
+	ip := net.ParseIP(addr).To4()
+	if !ok || ip == nil {
+		return nil, nil, fmt.Errorf("bad -dns-self %q: want name,name,...=IPv4", v)
+	}
+	out := map[string]bool{}
+	for _, n := range strings.Split(names, ",") {
+		if n = strings.ToLower(strings.Trim(strings.TrimSpace(n), ".")); n != "" {
+			out[n] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil, fmt.Errorf("bad -dns-self %q: no name", v)
+	}
+	return out, ip, nil
+}
 
 // fromSuffix is " from IP" under -log-from, for a line about an attempt
 // from addr.
@@ -137,14 +196,29 @@ func main() {
 	dnsTCP := flag.Bool("dns-tcp", false, "answer queries over TCP too, rather than log the connection")
 	dnsUpstream := flag.String("dns-upstream", "", "a resolver to relay single-label names and -dns-upstream-suffixes' to, unlogged")
 	dnsUpstreamSuffixes := flag.String("dns-upstream-suffixes", "", "comma-separated suffixes -dns-upstream also relays")
+	dnsNXUnder := flag.String("dns-nxdomain-under", "", "comma-separated search domains: a name under one is answered NXDOMAIN, unlogged")
+	flag.StringVar(&nxNamesFile, "dns-nxdomain-names-file", "", "a file of names, one a line, answered NXDOMAIN, unlogged (the cluster's <service>.<namespace>); re-read when it changes")
 	tcpListen := flag.String("tcp-listen", ":9999", "where redirected TCP connections arrive")
 	udpListen := flag.String("udp-listen", ":9998", "where redirected UDP datagrams arrive")
 	flag.BoolVar(&logFrom, "log-from", false, "end each line with the address the attempt came from")
+	dnsSelf := flag.String("dns-self", "", "name,name,...=IPv4: the host's own names, answered with its address, unlogged")
 	flag.Parse()
+	if *dnsSelf != "" {
+		var err error
+		if selfNames, selfAddr, err = parseSelf(*dnsSelf); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
 	upServer = *dnsUpstream
 	for _, s := range strings.Split(*dnsUpstreamSuffixes, ",") {
 		if s = strings.ToLower(strings.Trim(strings.TrimSpace(s), ".")); s != "" {
 			upSuffixes = append(upSuffixes, s)
+		}
+	}
+	for _, s := range strings.Split(*dnsNXUnder, ",") {
+		if s = strings.ToLower(strings.Trim(strings.TrimSpace(s), ".")); s != "" {
+			nxUnder = append(nxUnder, s)
 		}
 	}
 	fwdMark = *mark
@@ -448,6 +522,10 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 	// <service>.localhost: no query that leaves the machine.
 	lower := strings.ToLower(strings.TrimSuffix(name, "."))
 	local := lower == "localhost" || strings.HasSuffix(lower, ".localhost")
+	// The host's own name (-dns-self) is the host: answered with its
+	// address, unlogged.
+	self := selfNames[lower]
+	local = local || self
 	if fwdSuffix != "" && !local {
 		switch {
 		case lower == fwdSuffix || strings.HasSuffix(lower, "."+fwdSuffix):
@@ -467,10 +545,21 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 		}
 	}
 	if !local {
+		for _, s := range nxUnder {
+			if strings.HasSuffix(lower, "."+s) {
+				return nxdomain(q, end), ""
+			}
+		}
+		if clusterName(lower) {
+			return nxdomain(q, end), ""
+		}
 		egress("dns %s type %d%s", name, qtype, fromSuffix(from))
 	}
 	answer := []byte{198, 18, 0, 1}
-	if local {
+	switch {
+	case self:
+		answer = selfAddr
+	case local:
 		answer = []byte{127, 0, 0, 1}
 	}
 
@@ -490,6 +579,28 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 		resp = append(resp, answer...)
 	}
 	return resp, ""
+}
+
+// clusterName reports whether name is one of -dns-nxdomain-names-file's,
+// re-reading the file when its modification time has changed.
+func clusterName(name string) bool {
+	if nxNamesFile == "" || name == "" {
+		return false
+	}
+	nxNamesMu.Lock()
+	defer nxNamesMu.Unlock()
+	if fi, err := os.Stat(nxNamesFile); err == nil && !fi.ModTime().Equal(nxNamesMod) {
+		if b, err := os.ReadFile(nxNamesFile); err == nil {
+			names := map[string]bool{}
+			for _, l := range strings.Split(string(b), "\n") {
+				if l = strings.ToLower(strings.Trim(strings.TrimSpace(l), ".")); strings.Count(l, ".") == 1 {
+					names[l] = true
+				}
+			}
+			nxNames, nxNamesMod = names, fi.ModTime()
+		}
+	}
+	return nxNames[name]
 }
 
 // relayDNS relays one query to server over network (udp or tcp), on a

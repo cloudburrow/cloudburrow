@@ -151,6 +151,15 @@ dial rule (`TestManagedKafkaFromVMs`, with franz-go on the VM). The zone's name 
 TTL are UNVERIFIED (docs re-read 2026-12-02: Google says only "You can find the actual broker IP
 addresses and URLs in Cloud DNS").
 
+### From Dataflow jobs
+
+A Dataflow job on a connected network reaches the cluster as its VMs do (#2266 round 6). Its
+launcher and workers resolve the bootstrap and broker names to their addresses in the subnet. Google's
+Kafka templates then read the cluster at its bootstrap address with
+`kafkaReadAuthenticationMode=APPLICATION_DEFAULT_CREDENTIALS`, signing in as the job's service
+account from the metadata server. The job's JVMs trust the instance's CA, which stands in for the
+publicly trusted certificate of Google's brokers (`TestDataflowProvidedManagedKafkaToBigQuery`).
+
 With franz-go, for example (the compat test `TestManagedKafkaClusterTopicsAndGroups` does this):
 
 ```go
@@ -386,10 +395,18 @@ them, as on Google.
   stops, as Kafka does when its only log directory fails. Producers then see
   `NotEnoughReplicasException`, as in Google's
   [troubleshooting](https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-clusters)
-  (read 2026-12-02). A larger `disk_size_gib` grows every broker's file system in place and
-  restarts a stopped broker, as Google says increasing the disk makes "the cluster operational".
-  The machine's own disk must have the room: a broker's image can fill it first. Clusters made
-  before round 5 keep their volumes.
+  (read 2026-12-02; re-read 2026-12-03: "brokers can't roll active segments or write new
+  segments", the in-sync replicas drop, and "increase the broker disk size" is the fix). Until
+  then Kubernetes starts the stopped broker again and again on its full disk (CrashLoopBackOff).
+  A larger `disk_size_gib` grows every broker's file system in place and restarts at once each
+  broker that is not ready or stopped in the last ten minutes (#2497), as Google says increasing
+  the disk makes "the cluster operational". The machine's own disk must have the room: a broker's
+  image can fill it first. Clusters made before round 5 keep their volumes.
+
+  Each broker's image is on a loop device of the machine's (Docker's VM has few). Deleting a
+  cluster detaches its disks, a busy one lazily; `up` removes the disks of brokers no cluster
+  keeps (a deletion interrupted, an ephemeral run's clusters); and `cloudburrow delete` detaches
+  every one of the instance's before its node goes (#2497).
 
   The cluster defaults are Google's: `min.insync.replicas=2` and `default.replication.factor=3`
   (create-topic, read 2026-12-02).

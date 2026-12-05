@@ -61,8 +61,15 @@ func (f *fakeDocker) Run(_ context.Context, name string, args ...string) (string
 		}
 		f.copied[args[2][strings.Index(args[2], ":")+1:]] = b
 		return "", nil
+	case strings.Contains(c, " stat -c %s /var/cloudburrow-prefetch-export.tar"):
+		// The node's ctr export, which docker cp then copies out.
+		return strconv.Itoa(len(f.export)), nil
 	case strings.Contains(c, " stat -c %s "):
 		return strconv.Itoa(len(f.copied[args[len(args)-1]])), nil
+	case strings.Contains(c, " images ls name=="):
+		// The digest the imported image's name points at (Loader.nameByDigest).
+		return strings.TrimPrefix(args[len(args)-1], "name==") + " application/vnd.oci.image.index.v1+json sha256:" +
+			strings.Repeat("d", 64) + " 1.0 MiB linux/amd64 -\n", nil
 	case strings.Contains(c, " images import "):
 		// The archive names its image (io.containerd.image.name), which
 		// the test's archives carry as their whole content or, for one
@@ -288,5 +295,81 @@ func TestTheSuitesDeployOnlyThePreloadedDigests(t *testing.T) {
 	}
 	if !strings.Contains(string(ci), "go run ./tools/sampleimage ") {
 		t.Error("ci.yml does not run tools/sampleimage, so the suites' instances would pull the sample images at test time")
+	}
+}
+
+// The node-images action keys its cache by a group's Docker Hub images,
+// as -registry docker.io -list prints them (docs/ci.md, "The Actions cache
+// budget"): Docker Hub's anonymous pulls are the rate-limited ones.
+func TestRegistryAndList(t *testing.T) {
+	for ref, want := range map[string]string{
+		"postgres:9.6-alpine@sha256:8342":              "docker.io",
+		"percona/percona-xtrabackup:8.0":               "docker.io",
+		"docker.io/library/python@sha256:0f95":         "docker.io",
+		"index.docker.io/library/redis:7":              "docker.io",
+		"ghcr.io/ggml-org/llama.cpp:server":            "ghcr.io",
+		"registry.k8s.io/pause:3.10.1":                 "registry.k8s.io",
+		"localhost/x:1":                                "localhost",
+		"localhost:5000/x:1":                           "localhost:5000",
+		"registry.k8s.io/e2e-test-images/volume/nfs@x": "registry.k8s.io",
+	} {
+		if got := Registry(ref); got != want {
+			t.Errorf("Registry(%q) = %q, want %q", ref, got, want)
+		}
+	}
+
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"-on-demand", "workloads", "-registry", "docker.io", "-list"}, &fakeDocker{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), sampleimage.PipelineTaskImage+"\n"; got != want {
+		t.Errorf("-on-demand workloads -registry docker.io -list printed %q, want %q", got, want)
+	}
+	out.Reset()
+	if err := run(context.Background(), []string{"-on-demand", "workloads", "-list"}, &fakeDocker{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(out.String(), "\n"); got != 2 {
+		t.Errorf("-on-demand workloads -list printed %d lines, want 2:\n%s", got, out.String())
+	}
+}
+
+// -prune leaves exactly the listed images' archives (and anything that is
+// not an image archive) in a cache restored from older pins.
+func TestPruneKeepsOnlyTheListedImages(t *testing.T) {
+	cache := prefetch.Cache{Dir: t.TempDir()}
+	keep := sampleimage.PipelineTaskImage
+	stale := "docker.io/library/python@sha256:" + strings.Repeat("1", 64)
+	for _, ref := range []string{keep, stale} {
+		p := cache.Path(Artifact(ref))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("archive:"+ref), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := filepath.Join(cache.Dir, "images", "notes.txt")
+	if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Prune(cache, []string{keep}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !cache.Has(Artifact(keep)) {
+		t.Error("Prune removed a listed image's archive")
+	}
+	if cache.Has(Artifact(stale)) {
+		t.Error("Prune kept an archive of an image not listed")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("Prune removed a file that is no image archive")
+	}
+	if err := Prune(prefetch.Cache{Dir: filepath.Join(cache.Dir, "absent")}, []string{keep}, &out); err != nil {
+		t.Errorf("Prune of an empty cache: %v", err)
+	}
+	if err := run(context.Background(), []string{"-prune", "-cache", cache.Dir, "-cluster", "x"}, &fakeDocker{}, &out); err == nil {
+		t.Error("-prune without -store-only was accepted")
 	}
 }

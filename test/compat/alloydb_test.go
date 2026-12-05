@@ -87,6 +87,10 @@ func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 		// to start (gRPC refuses one), so nothing leaves the machine
 		// (TestAlloyDBConnectorsSendRealSQL's go client proves it).
 		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		// The host is outside the cluster's VPC network: it reaches an
+		// instance at its public IP (#2455), unless a dial asks for its
+		// PSC DNS name (WithPSC).
+		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := os.Getenv(EnvAlloyDBConnector); listener != "" {
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -138,6 +142,7 @@ func TestAlloyDBClusterLifecycle(t *testing.T) {
 				t.Errorf("a cluster with no network: %v, want INVALID_ARGUMENT", err)
 			}
 			network := "projects/" + h.Project() + "/global/networks/default"
+			alloyDBPeered(t, h, h.Project())
 			if _, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "Bad_Id",
 				Cluster: &alloydbpb.Cluster{NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}}}); alloyDBCode(err) != codes.InvalidArgument {
 				t.Errorf("a bad cluster ID: %v, want INVALID_ARGUMENT", err)
@@ -220,6 +225,7 @@ func TestAlloyDBInstancesConnectorAndBackups(t *testing.T) {
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
+	alloyDBPeered(t, h, project)
 	suffix := time.Now().UnixNano() % 1e6
 	id := fmt.Sprintf("e2e-%d", suffix)
 	name := loc + "/clusters/" + id
@@ -247,9 +253,9 @@ func TestAlloyDBInstancesConnectorAndBackups(t *testing.T) {
 		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}}); alloyDBCode(err) != codes.FailedPrecondition {
 		t.Errorf("a read pool with no primary: %v, want FAILED_PRECONDITION", err)
 	}
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2},
-		DatabaseFlags: map[string]string{"max_connections": "200"}}})
+		DatabaseFlags: map[string]string{"max_connections": "200"}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,9 +357,9 @@ func TestAlloyDBInstancesConnectorAndBackups(t *testing.T) {
 
 	// A read pool replicates the primary, and the connector reaches it by
 	// its PSC DNS name (WithPSC).
-	pop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: &alloydbpb.Instance{
+	pop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "pool", Instance: alloyDBPublic(&alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 2},
-		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,8 +511,11 @@ func alloyDBRestore(ctx context.Context, t *testing.T, c *alloydb.AlloyDBAdminCl
 		t.Fatalf("RestoreCluster %s: %v", id, err)
 	}
 	name := loc + "/clusters/" + id
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	primary := &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}
+	if !req.GetCluster().GetPscConfig().GetPscEnabled() {
+		alloyDBPublic(primary)
+	}
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: primary})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -553,6 +562,7 @@ func TestAlloyDBBetaClient(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = g.Close(); _ = r.Close() })
 	loc := "projects/" + h.Project() + "/locations/us-central1"
+	alloyDBPeered(t, h, h.Project())
 	for transport, c := range map[string]*alloydbbeta.AlloyDBAdminClient{"grpc": g, "rest": r} {
 		id := fmt.Sprintf("beta-%s-%d", transport, time.Now().UnixNano()%1e6)
 		op, err := c.CreateCluster(ctx, &betapb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &betapb.Cluster{
@@ -592,6 +602,7 @@ func TestAlloyDBInstanceOperations(t *testing.T) {
 	loc := "projects/" + h.Project() + "/locations/us-central1"
 	id := fmt.Sprintf("ops-%d", time.Now().UnixNano()%1e6)
 	name := loc + "/clusters/" + id
+	alloyDBPeered(t, h, h.Project())
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		NetworkConfig:   &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + h.Project() + "/global/networks/default"},
 		DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_15, InitialUser: &alloydbpb.UserPassword{Password: "burrow-pw"}}})
@@ -607,9 +618,9 @@ func TestAlloyDBInstanceOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	bop, err := c.BatchCreateInstances(ctx, &alloydbpb.BatchCreateInstancesRequest{Parent: name, Requests: &alloydbpb.CreateInstanceRequests{
-		CreateInstanceRequests: []*alloydbpb.CreateInstanceRequest{{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
+		CreateInstanceRequests: []*alloydbpb.CreateInstanceRequest{{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
 			InstanceType: alloydbpb.Instance_PRIMARY, AvailabilityType: alloydbpb.Instance_REGIONAL,
-			MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}}}}})
+			MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

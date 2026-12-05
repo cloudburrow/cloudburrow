@@ -63,6 +63,8 @@ kind cannot move a cluster to another node image, so the upgrade is done the way
 
 The windows are hours or days away, so the Kubernetes Engine clock can be moved forward with a CloudBurrow extension (Google has none): `POST /cloudburrow/v1/clock:advance` with `{"duration": "3600s"}` on the API's port, never back, answers `{"now", "advancedBy"}` and starts the automatic upgrades now due; the clusters list's **Advance Kubernetes Engine clock (CloudBurrow extension)** does the same. The clock is the instance's, kept in memory.
 
+**Node auto-repair** ([docs](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-auto-repair)): a node of a pool with `management.autoRepair` (every new pool's default) that has been `NotReady` for about ten minutes, as Google documents ("approximately 10 minutes"), is drained and made again under its own name in an `AUTO_REPAIR_NODES` operation; a dual-stack node keeps its IPv6 /96, its pods' IPv4 /24 and IPv6 /112 (#2495, #2499). The delay is GKE's on every instance; tests shorten it with a CloudBurrow extension (Google has none): `POST /cloudburrow/v1/autoRepair:setDelay` with `{"delay": "30s"}` on the API's port (`{"delay": "0s"}` puts the ten minutes back; `GET` reads it) answers `{"repairAfter", "default"}`; the clusters list's **Set auto-repair delay (CloudBurrow extension)** does the same. The setting is the instance's, kept in memory: `cloudburrow up` starts at ten minutes.
+
 ```sh
 gcloud container clusters create demo --zone us-central1-a --num-nodes 1 --issue-client-certificate --cluster-version 1.35
 gcloud container clusters upgrade demo --zone us-central1-a --master --cluster-version 1.36

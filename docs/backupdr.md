@@ -48,7 +48,7 @@ the regions CloudBurrow lists, and `-` lists every location's vaults, plans and 
 | `backupPlanAssociations` | `create`, `get`, `list`, `delete`, `triggerBackup` | `resource` is `projects/{project}/instances/{instance}` (with or without `//sqladmin.googleapis.com/`), `resourceType` `sqladmin.googleapis.com/Instance`; the instance must exist. An instance is protected by one association at a time. Creating it makes a data source in the plan's vault (or reuses the one an earlier association left there); `rulesConfigInfo` reports each rule's last backup. Deleting it stops protection; the data source and its backups stay. `triggerBackup` with a `ruleId` takes an on-demand backup, kept for the rule's retention or `customRetentionDays`. |
 | `backupVaults.dataSources` | `get`, `list` | The instance protected (`dataSourceGcpResource.cloudSqlInstanceDatasourceProperties`: name, version, tier, create time), `backupCount`, and `backupConfigInfo` (last backup state and consistency time, the plan and association). `configState` is ACTIVE while an association applies, PASSIVE after. |
 | `backupVaults.dataSources.backups` | `get`, `list`, `delete` | `state` CREATING, ACTIVE or ERROR from the Cloud SQL backup underneath, `backupType` SCHEDULED or ON_DEMAND, `consistencyTime` when it finished, `expireTime` from the retention, `cloudSqlInstanceBackupProperties` and `gcpBackupPlanInfo`. `-` as the data source lists a vault's every backup. `delete` inside the backup's `enforcedRetentionEndTime` is FAILED_PRECONDITION: "you can delete a backup only after it has exceeded its minimum enforced retention period" (#1844). |
-| Updates (#1462) | `backupVaults.patch`, `backupPlans.patch`, `backupPlanAssociations.patch`, `dataSources.patch`, `backups.patch` | `updateMask` is required (camelCase or snake_case); a field outside these is 400. A vault: description, labels, `backupMinimumEnforcedRetentionDuration`, `accessRestriction`, `effectiveTime`, with `validateOnly`. A plan: description, labels, `backupRules`, `logRetentionDays`, checked as on create. An association: `backupPlan` only, as Google documents; a plan in another vault gives the instance a data source there, and the old one goes PASSIVE. A data source: labels (`allowMissing` is refused, since data sources are made by associations). A backup: `expireTime`, `enforcedRetentionEndTime` (extended, never reduced; `expireTime` cannot come before it), labels, description. |
+| Updates (#1462) | `backupVaults.patch`, `backupPlans.patch`, `backupPlanAssociations.patch`, `dataSources.patch`, `backups.patch` | `updateMask` is required (camelCase or snake_case); a field outside these is 400. A vault: description, labels, `backupMinimumEnforcedRetentionDuration`, `accessRestriction`, `effectiveTime`, with `validateOnly`. A plan: description, labels, `backupRules`, `logRetentionDays`, checked as on create. An association: `backupPlan` only, as Google documents; a plan in another vault gives the instance a data source there, and the old one goes PASSIVE. A data source: labels, with `allowMissing` an upsert (#2413, below). A backup: `expireTime`, `enforcedRetentionEndTime` (extended, never reduced; `expireTime` cannot come before it), labels, description. |
 | `backupPlans.revisions` | `get`, `list` | Each create and patch of a plan is a revision, `v0`, `v1`, …, newest first: the current one ACTIVE, the others INACTIVE, each with its `backupPlanSnapshot`. The plan reports `revisionId` and `revisionName`; associations and data sources name the current one, and each backup the one it was taken under. |
 | Views (#1462) | `backupVaults.fetchUsable`, `backupVaults.testIamPermissions`, `backupPlanAssociations.fetchForResourceType`, `backups.fetchForResourceType`, `dataSourceReferences.get`, `list`, `fetchForResourceType` | Over what the service holds; a resource type other than `sqladmin.googleapis.com/Instance` lists nothing. `testIamPermissions` returns every permission asked (IAM is not enforced). A data source reference is `{location}/dataSourceReferences/{data source id}`, the project-level view of the data source. |
 | `operations` | `get`, `list`, `cancel`, `delete` | `cancel` sets `requestedCancellation` on a running operation (a backup already being dumped still finishes); `delete` forgets the record. Every mutation returns a `google.longrunning.Operation` with `OperationMetadata`: done at once, with the resource as its response, except `triggerBackup`, whose operation runs until the backup is taken (or fails, with the error). Operations are kept in memory. |
@@ -268,6 +268,103 @@ As Google's restore pages and the restore reference document them (re-read 2026-
 `TestBackupDRRestoreEncryptionKeys1524` (official Backup and DR, Compute Engine and Cloud KMS Go
 clients, and gcloud) and `TestBackupDRRestoreEncryptionThroughThePage1524` (browser).
 
+## Provisioned IOPS and throughput through a restore (#2424)
+
+A Hyperdisk Balanced High Availability disk's backup records its `provisionedIops` and
+`provisionedThroughput` in `diskBackupProperties` ("The number of IOPS provisioned for the source
+disk"). A restore gives the new disk:
+
+- `diskRestoreProperties.provisionedIops` and `provisionedThroughput` ("how many IOPS to provision
+  for the disk", "how much throughput"), gcloud's `--provisioned-iops` and
+  `--provisioned-throughput`, when set;
+- otherwise the backed-up disk's, when it is restored as its own type; otherwise the type's
+  defaults. Throughput left out is the backed-up (or default) one, brought within the range the
+  IOPS allow.
+
+The values must lie within Google's limits for the type (re-read 2026-12-03:
+<https://docs.cloud.google.com/compute/docs/disks/hd-types/hyperdisk-balanced-ha>): 3,000 to
+100,000 IOPS and at most 500 per GiB (a 4 or 5 GiB volume exactly 500 per GiB), and throughput from
+MAX(140, IOPS/256) to MIN(2,400, IOPS/4) MiB/s; outside them the restore is INVALID_ARGUMENT
+(wording UNVERIFIED, re-read 2026-12-03). A `pd-*` type (but `pd-extreme`'s IOPS) takes neither, INVALID_ARGUMENT; the
+other Hyperdisk types and `pd-extreme` are 501, as Compute Engine here serves their performance
+for no disk. A Hyperdisk Balanced High Availability disk is regional: restoring one with
+`diskTargetEnvironment` is INVALID_ARGUMENT.
+
+`computeInstanceRestoreProperties.disks[]` (an `AttachedDisk`, whose `initializeParams` has only
+`replicaZones` and `diskName`) carries no provisioned performance: a VM's restore gives each such
+disk its backed-up IOPS and throughput, also when `disks[].diskSizeGb` grows it (a larger disk only
+widens the IOPS range). A restored regional disk takes `initializeParams.replicaZones` (gcloud's
+`--create-disk replica-zones=`) when set, else the default ones ("restored with default replica
+zones if not specified"): the VM's zone and the region's next; `replicaZones` for a zonal disk is
+INVALID_ARGUMENT (wording UNVERIFIED, re-read 2026-12-03: <https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults.dataSources.backups/restore>). `TestBackupDRVMRestoreHyperdiskPerf2491`
+(official Backup and DR and Compute Engine Go clients, and gcloud `backup-dr backups restore
+compute --create-disk`) and `TestVMRestoreHAPerfAndReplicaZones2491` (unit) (#2491).
+
+`TestBackupDRRestoreHyperdiskPerf2424` (official Backup and DR and Compute Engine Go clients, the
+discovery `backupdr/v1` client for `diskBackupProperties`, which `cloud.google.com/go/backupdr`'s
+protos lack, and gcloud) and `TestRestoreHyperdiskBalancedHAPerf2424` (unit).
+
+### gcloud's restores return at once; a vault deleted during a restore (#2494)
+
+- gcloud `backup-dr backups restore disk` and `restore compute` are `--async` by default
+  ("Enabled by default, use `--no-async` to disable",
+  <https://docs.cloud.google.com/sdk/gcloud/reference/backup-dr/backups/restore/disk>; Cloud SDK 593.0.0's
+  `restore/disk.py` and `compute.py` set the flag's default to true). So they return with the restore's
+  operation still running, against Google as here; the operation itself ends only when the disk or VM is
+  made. With `--no-async` gcloud polls `operations.get` until it is done, and the restored disk is READY
+  when gcloud returns: `TestBackupDRRestoreHyperdiskPerf2424` and `TestBackupDRVMRestoreHyperdiskPerf2491`
+  run gcloud that way.
+- Google's docs do not say what a restore does when its vault is deleted under it (re-read 2026-12-03:
+  <https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults/delete>
+  documents `force` as "any data source from this backup vault will also be deleted"). They do say a vault
+  cannot be deleted until every backup in it is past its enforced retention
+  (<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create>), which
+  `backupVaults.delete` enforces here, with or without `force` (#2498). A restore whose backup's snapshot
+  goes before its copy reads it fails at once, NOT_FOUND with Compute Engine's
+  "The resource '…/global/snapshots/…' was not found" (wording UNVERIFIED, re-read 2026-12-03: <https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults/delete>), and leaves no disk; a copy
+  already reading it finishes. Before, such a copy waited out a 10-minute timeout.
+  `TestBackupDRRestoreHyperdiskPerf2424` (compat), `TestCopyVerdict2494`, `TestSourceGone2494` and
+  `TestWaitComputeNotFound2494` (unit).
+
+## Data sources made by an upsert (#2413)
+
+`dataSources.patch` with `allowMissing` ("Enable upsert") makes the missing data source in its
+vault, which must exist (NOT_FOUND otherwise), with the mask's fields (labels) from the body. Its ID
+follows the other Backup and DR IDs' rule (1 to 63 lowercase letters, digits and hyphens),
+INVALID_ARGUMENT otherwise; `requestId` must be a UUID. Google does not say what an upserted data
+source protects (re-read 2026-12-03: the reference says only "Enable upsert"), and only a backup
+plan association, or the appliance, points a data source at a resource
+(`dataSourceGcpResource.gcpResourcename` is output only). So it protects nothing: `configState`
+`PASSIVE` ("no longer protected (but may have backups under it)"), `backupCount` 0, no
+`dataSourceGcpResource`. A second patch updates it like any data source, and its vault is deleted
+with `force` or `ignoreInactiveDatasources`. `TestBackupDRDataSourceUpsert2413` (official Go
+client) and `TestDataSourcePatchAllowMissing2413` (unit). gcloud has no command for it: Cloud SDK
+594.0.1's `backup-dr data-sources` has only `describe` and `list` (no `update`, no `--allow-missing`;
+checked 2026-12-03, #2491).
+
+## Enforced retention and the project lien (#2498, #2501)
+
+A backup inside its enforced retention (`enforcedRetentionEndTime` still ahead) cannot be deleted,
+and neither can its vault, even with `force` and `ignoreBackupPlanReferences`: "You cannot delete a
+backup vault until all contained backups meet their enforced retention and are expired or manually
+deleted" (<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create>).
+
+Its project cannot be deleted either. "Backup and DR automatically applies a project-level lien to any
+project containing a backup vault with backups protected by enforced retention" (same page): taking such
+a backup places a Resource Manager lien on the vault's project, restricting
+`resourcemanager.projects.delete`. `gcloud alpha resource-manager liens list --project=PROJECT` (or
+`liens.list`) shows it, and `gcloud projects delete` is refused with "A lien to prevent deletion was
+placed on the project by [backupdr.googleapis.com]. Remove the lien to allow deletion." If you delete the
+lien, the next backup with enforced retention places it again, as Google documents ("If you create a new
+backup with enforced retention in the project, Backup and DR re-applies the lien automatically",
+<https://docs.cloud.google.com/backup-disaster-recovery/docs/configuration/project-liens>).
+
+The lien is lifted once no backup in the project is inside its enforced retention: each was deleted,
+expired, or is past its `enforcedRetentionEndTime`. Google's pages don't say when Backup and DR lifts it,
+nor give the lien's origin or reason, so `backupdr.googleapis.com` and the reason here are UNVERIFIED
+(re-read 2026-12-03:
+<https://docs.cloud.google.com/backup-disaster-recovery/docs/configuration/project-liens>). A vault with a 0-day minimum enforced retention (the documented minimum) places no lien.
+
 ## What is refused
 
 Each answers 501 UNIMPLEMENTED with the reason:
@@ -276,12 +373,10 @@ Each answers 501 UNIMPLEMENTED with the reason:
   workload types served. (A Compute Engine, AlloyDB or Filestore plan or association without its
   service is FAILED_PRECONDITION, naming `--services`.)
 - **Restore settings Compute Engine here does not serve**: restore properties such as storage
-  pools, provisioned IOPS, reservations, confidential VMs, `instanceEncryptionKey` (gcloud's
-  `--instance-kms-key`) and GPUs. Disk keys and `clearOverridesFieldMask` are served since #1524
-  (below).
-- **`dataSources.patch` with `allowMissing`** ("Enable upsert"): a data source is made by a backup
-  plan association, or by the appliance protocol below, never by an upsert; Google does not say
-  what an upserted data source would protect (re-read 2026-12-02).
+  pools, reservations, confidential VMs, `instanceEncryptionKey` (gcloud's
+  `--instance-kms-key`) and GPUs, and provisioned IOPS or throughput for a disk type other than
+  Hyperdisk Balanced High Availability. Disk keys and `clearOverridesFieldMask` are served since
+  #1524, and Hyperdisk Balanced High Availability's provisioned performance since #2424 (below).
 - **The appliance protocol** (`dataSources.initiateBackup`, `finalizeBackup`, `abandonBackup`,
   `fetchAccessToken`, `setInternalStatus`, `remove`): what a backup/recovery appliance calls. It
   cannot be built locally, for these reasons (re-read 2026-12-01):
@@ -399,7 +494,10 @@ Assured Workloads**.
 - `requestId` must be a UUID other than the zero UUID.
 - `type` is `BACKUP_RESTORE`.
 - `networks` is optional, at most one ("only a single network is supported"), and peered by
-  `PRIVATE_SERVICE_ACCESS`, the only mode. With Compute Engine served, the network must exist.
+  `PRIVATE_SERVICE_ACCESS`, the only mode. With Compute Engine served, the network must exist
+  and have a private services access connection (a `VPC_PEERING` range connected to
+  `servicenetworking.googleapis.com`, #2488); without one, create is `FAILED_PRECONDITION`
+  (wording UNVERIFIED, re-read 2026-12-03: Google's pages quote no error, https://docs.cloud.google.com/backup-disaster-recovery/docs/deployment/deployment-plan).
 - `description` is 2048 characters or less.
 - A management server is `READY` once created. Create and delete return done operations.
 - `list` takes a region or `-`.

@@ -51,7 +51,7 @@ func TestAlloyDBOmniTermsCheckboxThroughThePage(t *testing.T) {
 	}
 
 	// Left unchecked, the cluster runs PostgreSQL.
-	p.submitForm(map[string]string{"clusterId": "omni-off", "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "omni-off", "password": "burrow-pw", "instanceId": "primary"})
 	cluster := "projects/" + project + "/locations/us-central1/clusters/omni-off"
 	p.waitFor(listedRow("/alloydb/clusters", "omni-off"))
 	q := url.Values{"project": {project}, "name": {cluster}}

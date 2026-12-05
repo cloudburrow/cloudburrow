@@ -827,22 +827,23 @@ func (a *admin) waitInSync(ctx context.Context) error {
 	}
 }
 
-// rebalance spreads every topic's partitions over brokers 0..n-1, each
-// partition's replicas on consecutive brokers from a rotating start, as
-// Google rebalances a cluster scaled up with AUTO_REBALANCE_ON_SCALE_UP.
 // waitBrokers waits, up to five minutes, until the cluster's metadata
 // lists n brokers: a broker a resize adds holds no partition yet, so
 // waitInSync does not wait for it, and a client that asks for the brokers
 // as the operation ends must see every one (main CI 46951818774's
-// TestManagedKafkaResize saw 2 of 3).
+// TestManagedKafkaResize saw 2 of 3). Each broker answers Metadata from
+// its own copy of the controller's metadata log, which can lag the others
+// (main CI 47412096122 saw 2 of 3 again after one broker had listed 3), so
+// every broker must list all n before the operation ends.
 func (a *admin) waitBrokers(ctx context.Context, n int) error {
 	deadline := time.Now().Add(5 * time.Minute)
 	for {
 		m, err := a.adm.BrokerMetadata(ctx)
 		if err == nil && len(m.Brokers) >= n {
-			return nil
-		}
-		if err == nil {
+			if err = a.everyBrokerLists(ctx, m.Brokers, n); err == nil {
+				return nil
+			}
+		} else if err == nil {
 			err = fmt.Errorf("%d of %d brokers in the metadata", len(m.Brokers), n)
 		}
 		if time.Now().After(deadline) {
@@ -856,6 +857,26 @@ func (a *admin) waitBrokers(ctx context.Context, n int) error {
 	}
 }
 
+// everyBrokerLists asks each of brokers, directly, for the brokers it
+// knows, and reports the first that lists fewer than n.
+func (a *admin) everyBrokerLists(ctx context.Context, brokers kadm.BrokerDetails, n int) error {
+	for _, b := range brokers {
+		req := kmsg.NewPtrMetadataRequest()
+		req.Topics = []kmsg.MetadataRequestTopic{}
+		resp, err := a.cl.Broker(int(b.NodeID)).Request(ctx, req)
+		if err != nil {
+			return fmt.Errorf("broker %d: %w", b.NodeID, err)
+		}
+		if got := len(resp.(*kmsg.MetadataResponse).Brokers); got < n {
+			return fmt.Errorf("broker %d lists %d of %d brokers", b.NodeID, got, n)
+		}
+	}
+	return nil
+}
+
+// rebalance spreads every topic's partitions over brokers 0..n-1, each
+// partition's replicas on consecutive brokers from a rotating start, as
+// Google rebalances a cluster scaled up with AUTO_REBALANCE_ON_SCALE_UP.
 func (a *admin) rebalance(ctx context.Context, n int) error {
 	details, err := a.adm.ListTopics(ctx)
 	if err != nil {

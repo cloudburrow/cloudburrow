@@ -4,8 +4,9 @@
 # internal network, a default route onto it so the nat table sees every
 # attempt, and the sink, which logs each one. EGRESS_FORWARDS lists the
 # sink's forwarders, listen=relay-port: the instance's admin API (plaintext
-# and TLS) and the connectors' listener at the instance's address, port
-# 5433, which is where the connectors dial.
+# and TLS) and the connectors' listener at the instance's public IP, port
+# 5433, which is where the connectors dial: each client asks for the public
+# IP (#2462), as an application outside the VPC network must on Google.
 set -u
 relay=$(getent hosts relay | awk '{print $1}')
 if [ -z "$relay" ]; then echo "FAIL setup: no relay"; exit 1; fi
@@ -37,7 +38,7 @@ for client in "$@"; do
             -cp '/java/lib/*' /egress/Probe.java || echo "FAIL java: exit $?" ;;
     proxy)
       alloydb-auth-proxy "$ADB_INSTANCE" --alloydbadmin-api-endpoint "http://$ADB_API" --token "$ADB_TOKEN" \
-        --port 5000 --address 127.0.0.1 --disable-built-in-telemetry > /tmp/proxy.log 2>&1 &
+        --port 5000 --address 127.0.0.1 --public-ip --disable-built-in-telemetry > /tmp/proxy.log 2>&1 &
       for _ in $(seq 1 60); do grep -q "ready for new connections" /tmp/proxy.log && break; sleep 0.5; done
       timeout 120 /py/bin/python -I /egress/probe_proxy.py || echo "FAIL proxy: exit $?"
       kill %2 2>/dev/null; sleep 1

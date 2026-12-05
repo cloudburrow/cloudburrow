@@ -144,10 +144,36 @@ const AlloyDBConnectorPoolerPort = 6435
 // AlloyDBConnectorPoolerPort for the connectors, with the same settings.
 func AlloyDBPoolers(settings map[string]string) []Sidecar {
 	direct := CloudSQLPooler(AlloyDBPoolerPort, settings)
+	direct.Command = []string{"sh", "-c", alloyDBPoolerScript(poolerScript)}
 	proxied := CloudSQLPooler(AlloyDBConnectorPoolerPort, settings)
 	proxied.Name = PoolerContainer + "-connectors"
-	proxied.Command = []string{"sh", "-c", strings.Replace(poolerScript, poolerHBA, connectorPoolerHBA, 1)}
+	proxied.Command = []string{"sh", "-c", alloyDBPoolerScript(strings.Replace(poolerScript, poolerHBA, connectorPoolerHBA, 1))}
 	return []Sidecar{direct, proxied}
+}
+
+// AlloyDBPgBouncerAlias is the name an AlloyDB pooler knows the server's
+// database pgbouncer by (#2386). PgBouncer keeps the name pgbouncer for
+// its console, and no [databases] entry may take it, so the server's
+// listeners, which every client of the poolers comes through, send a
+// sign-in to pgbouncer here, and the console's rows and the metrics name
+// it pgbouncer again (poolstats.ServerDatabase). A server database of
+// this name is the one that cannot be reached through a pooler.
+const AlloyDBPgBouncerAlias = "cloudburrow_pgbouncer_database"
+
+// alloyDBPoolerScript is script with AlloyDB's differences from Cloud
+// SQL's pooler (#2386): the server's pgbouncer database by
+// AlloyDBPgBouncerAlias, and no sign-in for a role with the REPLICATION
+// attribute, which Google's managed connection pooling does not support
+// ("Connections from users with the PostgreSQL REPLICATION role aren't
+// supported", docs.cloud.google.com/alloydb/docs/configure-managed-
+// connection-pooling, Limitations, re-read 2026-12-02): auth_query finds
+// no password for one, so PgBouncer refuses it as it refuses an unknown
+// user. A superuser is exempt: CloudBurrow's postgres is a PostgreSQL
+// superuser, which has the attribute; Google's postgres is no superuser.
+func alloyDBPoolerScript(script string) string {
+	script = strings.Replace(script, "* = host=127.0.0.1 port=5432\n",
+		"* = host=127.0.0.1 port=5432\n"+AlloyDBPgBouncerAlias+" = host=127.0.0.1 port=5432 dbname=pgbouncer\n", 1)
+	return strings.Replace(script, `WHERE usename = \$1`, `WHERE usename = \$1 AND (usesuper OR NOT userepl)`, 1)
 }
 
 // poolerHBA is the pooler's hba.conf (poolerScript): trust only for
