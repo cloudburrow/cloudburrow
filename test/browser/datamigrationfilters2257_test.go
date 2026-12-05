@@ -70,6 +70,9 @@ func TestDataMigrationSelectedDatabasesThroughThePage(t *testing.T) {
 	p.submitForm(map[string]string{"kind": "postgresql", "profileId": srcID, "displayName": "Two databases", "host": ip, "port": "5432",
 		"username": "postgres", "password": "Src-pass1"}, "profileId")
 	p.waitForWithin(listedRow("/dbmigrate/connection-profiles", srcID), time.Minute)
+	// The destination cluster's network needs private services access
+	// (#2461), allocated first on VPC network's IP addresses page.
+	alloyDBPSAThroughThePage(p, project)
 	p.navigate("/dbmigrate/connection-profiles/create?project=" + project)
 	p.submitForm(map[string]string{"kind": "alloydb", "profileId": dstID, "adbPassword": "Adb-pass1", "network": "default",
 		"primaryId": "primary", "cpu": "2", "useCmek": "true", "cmekKey": key}, "profileId")

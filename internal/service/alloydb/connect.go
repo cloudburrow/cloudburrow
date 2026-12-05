@@ -49,6 +49,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -160,11 +161,13 @@ func serial() *big.Int {
 	return n
 }
 
-// serverCert is the certificate for name, a DNS name or an IP address.
-func (a *authority) serverCert(name string) (*tls.Certificate, error) {
+// serverCert is the certificate for name, a DNS name or an IP address,
+// and the IP addresses also, as further names.
+func (a *authority) serverCert(name string, also ...string) (*tls.Certificate, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if c, ok := a.certs[name]; ok && time.Now().Before(c.Leaf.NotAfter.Add(-time.Hour)) {
+	ck := strings.Join(append([]string{name}, also...), "|")
+	if c, ok := a.certs[ck]; ok && time.Now().Before(c.Leaf.NotAfter.Add(-time.Hour)) {
 		return c, nil
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -185,13 +188,18 @@ func (a *authority) serverCert(name string) (*tls.Certificate, error) {
 	} else {
 		tmpl.DNSNames = []string{name}
 	}
+	for _, n := range also {
+		if ip := net.ParseIP(n); ip != nil && !ip.Equal(net.ParseIP(name)) {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		}
+	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, a.cert, &key.PublicKey, a.key)
 	if err != nil {
 		return nil, err
 	}
 	leaf, _ := x509.ParseCertificate(der)
 	c := &tls.Certificate{Certificate: [][]byte{der, a.cert.Raw}, PrivateKey: key, Leaf: leaf}
-	a.certs[name] = c
+	a.certs[ck] = c
 	return c, nil
 }
 

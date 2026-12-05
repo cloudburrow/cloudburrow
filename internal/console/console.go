@@ -752,6 +752,16 @@ type Field struct {
 	// The fields stay the form's: their values are submitted with it, and
 	// the button is drawn while any of them is visible.
 	Panel string `json:"panel,omitempty"`
+	// PanelSave is the Panel dialog's submit button where Google's is not
+	// Save: AlloyDB's Set up connection ends in Create connection (#2461).
+	// PanelRequired, given on a member, makes the dialog a step the form
+	// cannot skip: the note it holds stands beside the button, and while
+	// the button is drawn and the dialog unsaved, submitting opens the
+	// dialog instead; PanelSavedNote replaces the note once it is saved,
+	// and a change of a field the members' VisibleWhen reads asks again.
+	PanelSave      string `json:"panelSave,omitempty"`
+	PanelRequired  string `json:"panelRequired,omitempty"`
+	PanelSavedNote string `json:"panelSavedNote,omitempty"`
 	// PickFrom, on a "picklist" field (PicklistFieldType), is the
 	// "service:call" of the Studio call that answers what the field's
 	// picker offers, as Google's Create role and Edit role have Add

@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -287,15 +288,22 @@ func (c *Connector) accept(ln net.Listener, kind listenKind, ip, name string) {
 	}
 }
 
+// tlsConfig is the TLS configuration of a listener at the address local.
+// A client that sends no server name (the connectors dialling an address)
+// gets a certificate for local that also names the IP addresses of the
+// instances served there, private and public, as Google's instance
+// certificate names its PSC, private and public IPs: a connector checks
+// the address GetConnectionInfo answered, the private IP, though the
+// connection reached the instance at its listener (#2461: an instance on
+// a network with private services access has a private IP of its range).
 func (c *Connector) tlsConfig(local string, clientCert bool) *tls.Config {
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			name := hello.ServerName
-			if name == "" {
-				name = local
+			if hello.ServerName != "" {
+				return c.s.ca.serverCert(hello.ServerName)
 			}
-			return c.s.ca.serverCert(name)
+			return c.s.ca.serverCert(local, c.s.servedIPs(local)...)
 		},
 	}
 	if clientCert {
@@ -742,4 +750,29 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 	}
 	addr, err = s.serverAddr(in, in.GetConnectionPoolConfig().GetEnabled(), true)
 	return addr, psvOn(in), err
+}
+
+// servedIPs are the IP addresses (ip_address and public_ip_address), sorted,
+// of the instances a listener at local serves: those whose own address,
+// private IP or shared host address it is.
+func (s *Server) servedIPs(local string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := map[string]bool{}
+	for k, in := range s.instances {
+		if s.hostAddrLocked(k, in) != local && in.GetIpAddress() != local {
+			continue
+		}
+		for _, ip := range []string{in.GetIpAddress(), in.GetPublicIpAddress()} {
+			if net.ParseIP(ip) != nil && ip != local {
+				seen[ip] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for ip := range seen {
+		out = append(out, ip)
+	}
+	sort.Strings(out)
+	return out
 }

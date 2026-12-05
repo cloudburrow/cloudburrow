@@ -16,6 +16,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
 // The console's AlloyDB pages (#2191), as Google's menu has them: Clusters
@@ -125,6 +126,10 @@ type alloyDBProvider struct {
 	// migrate is whether Database Migration Service is served (#2252):
 	// the Clusters page then has Google's Migrate button.
 	migrate bool
+	// compute is Compute Engine's API when it is served (#2461): Create
+	// cluster's Network lists its VPC networks, and Set up connection
+	// allocates a private services access range on one.
+	compute func() *compute.Server
 }
 
 // ListActions is the Clusters page's Migrate button (#2252), which opens
@@ -217,9 +222,14 @@ func (p alloyDBProvider) Create(ctx context.Context, project string, values map[
 	if err != nil {
 		return "", err
 	}
+	// Set up connection's range first (#2461), which the cluster needs.
+	if err := p.alloyDBSetUpConnection(project, network, values); err != nil {
+		return "", err
+	}
 	op, err := s.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: parent, ClusterId: id, Cluster: &alloydbpb.Cluster{
-		DatabaseVersion: version, NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}, EncryptionConfig: enc,
-		InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: values["password"]}}})
+		DatabaseVersion: version, EncryptionConfig: enc,
+		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network, AllocatedIpRange: strings.TrimSpace(values["allocatedIpRange"])},
+		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: values["password"]}}})
 	if err != nil {
 		return "", err
 	}
