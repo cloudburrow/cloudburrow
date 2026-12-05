@@ -66,7 +66,7 @@ func TestAddressManagerHoldsAndReleases2510(t *testing.T) {
 	}
 	err := res["default/out"].Err
 	var ipc *gkelb.IPConfigurationError
-	want := `addrMgr.HoldAddress() returned error IP configuration error: "10.9.0.5" address not found. Check if the IP is valid and is reserved in your VPC.`
+	want := `EnsureInternalLoadBalancer error: addrMgr.HoldAddress() returned error IP configuration error: "10.9.0.5" address not found. Check if the IP is valid and is reserved in your VPC.`
 	if err == nil || err.Error() != want || !errors.As(err, &ipc) || !gkelb.IsUserError(err) {
 		t.Errorf("out: %v (user error %v), want %q", err, gkelb.IsUserError(err), want)
 	}

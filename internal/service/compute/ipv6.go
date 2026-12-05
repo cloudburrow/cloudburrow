@@ -442,9 +442,40 @@ func (s *Server) regionalIPv6Locked(project, region, typ string, b, o obj) error
 	if t := str(b, "networkTier"); typ == "EXTERNAL" && t != "" && t != "PREMIUM" {
 		return invalid("Invalid value for field 'resource.networkTier': '%s'. External IPv6 addresses are in the Premium tier.", t)
 	}
+	// ipv6EndpointType (compute/docs/reference/rest/v1/addresses, re-read
+	// 2026-12-05: "The endpoint type of this address, which should be VM
+	// or NETLB. This is used for deciding which type of endpoint this
+	// address can be used after the external IPv6 address reservation"),
+	// VM when unset (#2518).
+	et := str(b, "ipv6EndpointType")
+	switch et {
+	case "":
+		et = "VM"
+	case "VM", "NETLB":
+	default:
+		return invalid("Invalid value for field 'resource.ipv6EndpointType': '%s'. Must be one of [NETLB, VM]", et)
+	}
 	_, base, err := net.ParseCIDR(str(so, "ipv6CidrRange"))
 	if err != nil {
 		return invalid("Invalid value for field 'resource.subnetwork': the subnetwork has no IPv6 range.")
+	}
+	if typ == "EXTERNAL" && str(b, "address") != "" {
+		// Promoting an external forwarding rule's ephemeral /96, as
+		// ingress-gce's address.Manager does on each sync of a backend
+		// service based external load balancer's IPv6 rule ("promoting
+		// an existing load balancer IPv6 address to static",
+		// pkg/l4/address/manager.go, master 3b16d969d; #2518): IN_USE by
+		// the rule, a NETLB address. UNVERIFIED (re-read 2026-12-05
+		// compute/docs/reference/rest/v1/addresses): the promoted
+		// address's ipv6EndpointType, which no page states.
+		if ip := net.ParseIP(str(b, "address")); ip != nil {
+			if fr := s.ephemeralV6RuleLocked(project, region, ip.String()+"/96"); fr != "" {
+				o["address"], o["ipVersion"], o["prefixLength"] = ip.String(), "IPV6", 96.0
+				o["subnetwork"], o["_network"], o["ipv6EndpointType"] = sub, str(so, "network"), "NETLB"
+				o["networkTier"], o["status"], o["users"], o["_promote"] = "PREMIUM", "IN_USE", []any{fr}, fr
+				return nil
+			}
+		}
 	}
 	addr, static, err := s.wantV6Locked(so, base, str(b, "address"), "resource.address")
 	if err != nil {
@@ -454,13 +485,26 @@ func (s *Server) regionalIPv6Locked(project, region, typ string, b, o obj) error
 		return invalid("Invalid value for field 'resource.address': '%s'. The IP address is already reserved.", addr)
 	}
 	o["address"], o["ipVersion"], o["prefixLength"] = addr, "IPV6", 96.0
-	o["subnetwork"], o["_network"], o["ipv6EndpointType"] = sub, str(so, "network"), "VM" // addressNetwork
+	o["subnetwork"], o["_network"], o["ipv6EndpointType"] = sub, str(so, "network"), et // addressNetwork
 	if typ == "INTERNAL" {
 		o["purpose"] = "GCE_ENDPOINT"
 	} else {
 		o["networkTier"] = "PREMIUM"
 	}
 	return nil
+}
+
+// ephemeralV6RuleLocked is the region's external IPv6 forwarding rule
+// whose ephemeral (unreserved) address is cidr (address/96), "" for none.
+func (s *Server) ephemeralV6RuleLocked(project, region, cidr string) string {
+	prefix := "projects/" + project + "/regions/" + region + "/forwardingRules/"
+	for k, fr := range s.res {
+		if strings.HasPrefix(k, prefix) && str(fr, "ipVersion") == "IPV6" && str(fr, "_address") == "" &&
+			str(fr, "IPAddress") == cidr && strings.HasPrefix(str(fr, "loadBalancingScheme"), "EXTERNAL") {
+			return k
+		}
+	}
+	return ""
 }
 
 // globalIPv6Locked fills o, a new global external IPv6 address

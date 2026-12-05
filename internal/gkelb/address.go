@@ -393,9 +393,11 @@ func (e notFoundError) Status() (int, string) { return http.StatusNotFound, e.ms
 
 // ipv4ToUse is IPv4ToUse: the static IP name annotation's IPv4 address
 // and its name (with the MixedStaticIP Event when spec.loadBalancerIP is
-// set too), else spec.loadBalancerIP, else the existing rule's address
-// when its subnet is the one asked for, else "".
-func (r *Reconciler) ipv4ToUse(c Cluster, s Service, ruleRel, subnet string, out *Result) (string, string, error) {
+// set too), else spec.loadBalancerIP, which must be IPv4 (#2518), else
+// the existing rule's address when its subnet is the one asked for, else
+// "". legacy is cloud-provider's legacy internal load balancer, which
+// reads neither the annotation nor refuses an IPv6 loadBalancerIP.
+func (r *Reconciler) ipv4ToUse(c Cluster, s Service, ruleRel, subnet string, legacy bool, out *Result) (string, string, error) {
 	a, name, err := r.annotatedAddress(c, s, false)
 	if err != nil {
 		return "", "", err
@@ -406,6 +408,9 @@ func (r *Reconciler) ipv4ToUse(c Cluster, s Service, ruleRel, subnet string, out
 				`Found both .Spec.LoadBalancerIP and "networking.gke.io/load-balancer-ip-addresses" annotation. Consider using annotation only.`})
 		}
 		return str(a, "address"), name, nil
+	}
+	if s.IP != "" && isIPv6(s.IP) && !legacy {
+		return "", "", ipv6LoadBalancerIPError(s.IP)
 	}
 	if s.IP != "" && !strings.Contains(s.IP, ":") {
 		return s.IP, "", nil
@@ -421,9 +426,15 @@ func (r *Reconciler) ipv4ToUse(c Cluster, s Service, ruleRel, subnet string, out
 }
 
 // ipv6ToUse is IPv6ToUse: the static IP name annotation's IPv6 address
-// and its name, else spec.loadBalancerIP when it is IPv6 (CloudBurrow's
-// #2426 form), else the existing IPv6 rule's address, without its /96,
-// when its subnet is the one asked for, else "".
+// and its name, else the existing IPv6 rule's address, without its /96,
+// when its subnet is the one asked for, else "". spec.loadBalancerIP
+// never names the IPv6 address (#2518, kubernetes/ingress-gce master
+// 3b16d969d pkg/l4/address/to_use.go, and
+// kubernetes-engine/docs/concepts/service-load-balancer-parameters: "You
+// can't use the spec.loadBalancerIP field to specify an IPv6 address"):
+// an IPv6 one is the user's IPConfigurationError, and so is any on an
+// IPv6-only Service; an IPv4 one on a dual-stack Service is the IPv4
+// rule's alone.
 func (r *Reconciler) ipv6ToUse(c Cluster, s Service, ruleRel, subnet string) (string, string, error) {
 	a, name, err := r.annotatedAddress(c, s, true)
 	if err != nil {
@@ -432,8 +443,13 @@ func (r *Reconciler) ipv6ToUse(c Cluster, s Service, ruleRel, subnet string) (st
 	if a != nil {
 		return strings.Split(str(a, "address"), "/")[0], name, nil
 	}
-	if strings.Contains(s.IP, ":") {
-		return s.IP, "", nil
+	if s.IP != "" {
+		if isIPv6(s.IP) {
+			return "", "", ipv6LoadBalancerIPError(s.IP)
+		}
+		if !s.IPv4() {
+			return "", "", loadBalancerIPOnIPv6OnlyServiceError(s.IP)
+		}
 	}
 	fr, err := r.call(http.MethodGet, ruleRel, nil)
 	if err != nil {
@@ -443,6 +459,25 @@ func (r *Reconciler) ipv6ToUse(c Cluster, s Service, ruleRel, subnet string) (st
 		return "", "", nil
 	}
 	return strings.Split(str(fr, "IPAddress"), "/")[0], "", nil
+}
+
+// isIPv6 is k8s.io/utils/net's IsIPv6String.
+func isIPv6(ip string) bool {
+	a := net.ParseIP(ip)
+	return a != nil && a.To4() == nil
+}
+
+// ipv6LoadBalancerIPError is to_use.go's ipv6LoadBalancerIPError: an IPv6
+// spec.loadBalancerIP (#2518).
+func ipv6LoadBalancerIPError(ip string) error {
+	return &IPConfigurationError{IP: ip, Reason: fmt.Sprintf("spec.loadBalancerIP does not support IPv6 addresses; reserve a static IPv6 address and set its name in the %q annotation instead", StaticIPAnnotation)}
+}
+
+// loadBalancerIPOnIPv6OnlyServiceError is to_use.go's
+// loadBalancerIPOnIPv6OnlyServiceError: spec.loadBalancerIP on an
+// IPv6-only Service (#2518).
+func loadBalancerIPOnIPv6OnlyServiceError(ip string) error {
+	return &IPConfigurationError{IP: ip, Reason: fmt.Sprintf("spec.loadBalancerIP is not supported on IPv6-only Services (spec.ipFamilies: [IPv6]) because it can only specify an IPv4 address; remove spec.loadBalancerIP, or reserve a static IPv6 address and set its name in the %q annotation", StaticIPAnnotation)}
 }
 
 // relName is a resource reference's relative name (projects/...), from a
@@ -470,8 +505,12 @@ func (r *Reconciler) holdIPv4(c Cluster, s Service, m Mode, x res, out *Result) 
 	if m == ModeILBLegacy {
 		ls.StaticIPNames = ""
 	}
-	target, name, err := r.ipv4ToUse(c, ls, x.rel, subnet, out)
+	target, name, err := r.ipv4ToUse(c, ls, x.rel, subnet, m == ModeILBLegacy, out)
 	if err != nil {
+		if m == ModeILBSubsetting {
+			// L4.EnsureInternalLoadBalancer's wrap (pkg/l4/resources/l4.go).
+			err = fmt.Errorf("EnsureInternalLoadBalancer error: address.IPv4ToUse returned error: %w", err)
+		}
 		return "", func() {}, err
 	}
 	am := &addressManager{r: r, project: c.Project, region: c.Region, name: last(x.rel), serviceName: s.Key(),
@@ -491,7 +530,18 @@ func (r *Reconciler) holdIPv4(c Cluster, s Service, m Mode, x res, out *Result) 
 	}
 	ip, err := am.holdAddress()
 	if err != nil {
-		return "", func() {}, fmt.Errorf("addrMgr.HoldAddress() returned error %w", err)
+		switch m {
+		case ModeILBSubsetting:
+			// L4.EnsureInternalLoadBalancer's wrap (pkg/l4/resources/l4.go,
+			// master 3b16d969d).
+			err = fmt.Errorf("EnsureInternalLoadBalancer error: addrMgr.HoldAddress() returned error %w", err)
+		case ModeNetLBRBS:
+			// HoldExternalIPv4 returns it as it is (pkg/l4/address/hold.go,
+			// #2518).
+		default:
+			err = fmt.Errorf("addrMgr.HoldAddress() returned error %w", err)
+		}
+		return "", func() {}, err
 	}
 	return ip, func() { _ = am.releaseAddress() }, nil
 }
@@ -508,6 +558,9 @@ func (r *Reconciler) holdIPv6(c Cluster, s Service, m Mode, x res) (string, func
 	subnet, _ := x.body["subnetwork"].(string)
 	target, name, err := r.ipv6ToUse(c, s, x.rel, subnet)
 	if err != nil {
+		if m == ModeILBSubsetting {
+			err = fmt.Errorf("EnsureInternalLoadBalancer error: address.IPv6ToUse returned error: %w", err)
+		}
 		return "", func() {}, err
 	}
 	if m != ModeNetLBRBS {

@@ -1724,8 +1724,20 @@ func (p computeAddressesProvider) ListActions(ctx context.Context, project strin
 	return []console.Action{
 		{ID: "reserve-external", Label: "Reserve external static IP address", Submit: "Reserve", Fields: []console.Field{name, desc,
 			{Name: "networkTier", Label: "Network Service Tier", Type: "radio", Default: "Premium", Options: []string{"Premium", "Standard"}},
+			{Name: "ipVersion", Label: "IP version", Type: "radio", Default: "IPv4", Options: []string{"IPv4", "IPv6"}},
 			{Name: "ipType", Label: "Type", Type: "radio", Default: "Regional", Options: []string{"Regional", "Global"}},
 			func() console.Field { f := computeRegionField("region"); f.VisibleWhen = regional; return f }(),
+			// A regional external IPv6 address: a /96 of a dual-stack
+			// subnet with external IPv6 access, and its endpoint type
+			// (vpc/docs/reserve-static-external-ip-address, "Reserve a
+			// new static external IPv6 address", re-read 2026-12-05:
+			// Endpoint type VM or Network Load Balancer; #2518).
+			{Name: "subnetwork6", Label: "Subnetwork", Type: "text", Required: true, Default: "default",
+				VisibleWhen: map[string]string{"ipType": "Regional", "ipVersion": "IPv6"},
+				Help:        "A dual-stack subnet of the region with external IPv6 access."},
+			{Name: "endpointType", Label: "Endpoint type", Type: "radio", Default: "VM", Options: []string{"VM", "Network Load Balancer"},
+				VisibleWhen: map[string]string{"ipType": "Regional", "ipVersion": "IPv6"},
+				Help:        "Network Load Balancer for a backend service based external passthrough Network Load Balancer's forwarding rule, such as a GKE Service's networking.gke.io/load-balancer-ip-addresses."},
 			p.attachToField(project, regional),
 		}},
 		// Google's Reserve internal static IP address
@@ -1867,6 +1879,13 @@ func (p computeAddressesProvider) ActAt(ctx context.Context, project string, pat
 	switch action {
 	case "reserve-external":
 		b["networkTier"] = strings.ToUpper(vpcOr(values["networkTier"], "Premium"))
+		if values["ipVersion"] == "IPv6" {
+			b["ipVersion"] = "IPV6"
+			if values["ipType"] != "Global" {
+				b["subnetwork"] = "regions/" + region + "/subnetworks/" + strings.TrimSpace(vpcOr(values["subnetwork6"], "default"))
+				b["ipv6EndpointType"] = map[bool]string{true: "NETLB", false: "VM"}[values["endpointType"] == "Network Load Balancer"]
+			}
+		}
 		if values["ipType"] == "Global" {
 			_, err := p.call("POST", project, "global/addresses", nil, b)
 			return err
