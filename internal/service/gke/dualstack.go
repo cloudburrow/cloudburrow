@@ -146,8 +146,44 @@ type PodIPv6Ranges interface {
 	// ReservePodIPv6Range takes a free /96 of subnetwork (a relative
 	// name) for cluster, the same one again for the same cluster.
 	ReservePodIPv6Range(cluster, subnetwork string) (string, error)
-	// ReleasePodIPv6Range frees it.
+	// ReleasePodIPv6Range frees it, and its nodes' /96s.
 	ReleasePodIPv6Range(cluster string)
+	// ReserveNodeIPv6Range takes a free /96 of the cluster's subnetwork
+	// for its node (#2485), the same one again for the same node.
+	ReserveNodeIPv6Range(cluster, node string) (string, error)
+	// ReleaseNodeIPv6Range frees a removed node's.
+	ReleaseNodeIPv6Range(node string)
+}
+
+// ReserveNodeIPv6Range is node's own /96 of its cluster's subnet, which
+// its pods take their /112 of (#2485): Compute Engine's reservation for
+// a dual-stack cluster of kind, "" for another cluster or without
+// Compute Engine.
+func (s *Server) ReserveNodeIPv6Range(kind, node string) (string, error) {
+	r := s.podIPv6Ranges()
+	if r == nil {
+		return "", nil
+	}
+	s.mu.Lock()
+	name := ""
+	for n, e := range s.clusters {
+		ip := e.cluster.GetIpAllocationPolicy()
+		if e.kind == kind && ip.GetStackType() == containerpb.StackType_IPV4_IPV6 && ip.GetSubnetIpv6CidrBlock() != "" {
+			name = n
+		}
+	}
+	s.mu.Unlock()
+	if name == "" {
+		return "", nil
+	}
+	return r.ReserveNodeIPv6Range(name, node)
+}
+
+// ReleaseNodeIPv6Range frees a removed node's /96.
+func (s *Server) ReleaseNodeIPv6Range(_, node string) {
+	if r := s.podIPv6Ranges(); r != nil {
+		r.ReleaseNodeIPv6Range(node)
+	}
 }
 
 // ServiceRanger is a Backend whose next Create of a dual-stack kind makes

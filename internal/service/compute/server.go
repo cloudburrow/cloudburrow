@@ -288,6 +288,10 @@ type Server struct {
 	// gkePodV6 are dual-stack clusters' pod IPv6 /96s, subnetwork and
 	// address by cluster (gkenodesipv6.go, #2483).
 	gkePodV6 map[string][2]string
+	// gkeNodeV6 are dual-stack clusters' nodes' own IPv6 /96s, cluster
+	// and address by node (gkenodesipv6.go, #2485). Both are kept in
+	// the state file.
+	gkeNodeV6 map[string][2]string
 	// bgpStates are what Cloud Router's speakers reported, by speaker key
 	// (bgpspeakers.go).
 	bgpStates map[string]BGPState
@@ -446,6 +450,10 @@ type state struct {
 	// CSEKIngress is the key rsaEncryptedKey is unwrapped with
 	// (diskkeys.go).
 	CSEKIngress string `json:"csekIngress,omitempty"`
+	// GKEPodIPv6 and GKENodeIPv6 are dual-stack clusters' reserved IPv6
+	// /96s (#2485, gkenodesipv6.go).
+	GKEPodIPv6  map[string][2]string `json:"gkePodIPv6,omitempty"`
+	GKENodeIPv6 map[string][2]string `json:"gkeNodeIPv6,omitempty"`
 }
 
 func (s *Server) restore() error {
@@ -479,6 +487,7 @@ func (s *Server) restore() error {
 		s.seeded = st.Seeded
 	}
 	s.csekPEM = st.CSEKIngress
+	s.gkePodV6, s.gkeNodeV6 = st.GKEPodIPv6, st.GKENodeIPv6
 	return nil
 }
 
@@ -487,7 +496,8 @@ func (s *Server) saveLocked() error {
 	if s.opts.State == "" {
 		return nil
 	}
-	b, err := json.Marshal(state{Resources: s.res, Operations: s.ops, DefaultDeleted: s.defaultDeleted, Seeded: s.seeded, Automated: s.automated, CSEKIngress: s.csekPEM})
+	b, err := json.Marshal(state{Resources: s.res, Operations: s.ops, DefaultDeleted: s.defaultDeleted, Seeded: s.seeded, Automated: s.automated, CSEKIngress: s.csekPEM,
+		GKEPodIPv6: s.gkePodV6, GKENodeIPv6: s.gkeNodeV6})
 	if err != nil {
 		return err
 	}

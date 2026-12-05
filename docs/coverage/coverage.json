@@ -18908,7 +18908,7 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
-          "test/compat/gkeipv6nodes_2483_test.go:35 TestGKEDualStackCrossClusterIPv6_2483",
+          "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkeservicelb6_2365_test.go:33 TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365",
           "test/compat/terraform_vpc1578_test.go:394 TestTerraformComputeRouterAndNAT"
         ]
@@ -18920,7 +18920,7 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
-          "test/compat/gkeipv6nodes_2483_test.go:35 TestGKEDualStackCrossClusterIPv6_2483",
+          "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/havpninterconnect2419_test.go:277 TestGcloudHAVPNOverInterconnect2419",
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
           "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13",
@@ -19590,6 +19590,7 @@
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
+          "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkelbfollowups2427_test.go:49 TestGKELoadBalancerFollowUps2427",
           "test/compat/gkeservicelb5_2365_test.go:453 TestGKEInternalServiceFromAnotherCluster2365",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
@@ -20573,7 +20574,7 @@
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
-          "test/compat/gkeipv6nodes_2483_test.go:35 TestGKEDualStackCrossClusterIPv6_2483",
+          "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
@@ -20643,6 +20644,7 @@
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
+          "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",

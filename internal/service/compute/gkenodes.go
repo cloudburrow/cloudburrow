@@ -116,6 +116,16 @@ func (s *Server) SetGKENodes(nodes []GKENode) []GKENodeState {
 		s.pods = map[string]podSeen{}
 	}
 	now := s.opts.Now()
+	// The nodes that keep their addresses first, so a new node's address
+	// is chosen with theirs taken: a node missing from one listing (its
+	// cluster's kubectl failing) came back after another cluster's new
+	// node, and the two took one address (#2486).
+	nodes = append([]GKENode(nil), nodes...)
+	sort.SliceStable(nodes, func(i, j int) bool {
+		_, oi := old[nodes[i].rel()]
+		_, oj := old[nodes[j].rel()]
+		return oi && !oj
+	})
 	var out []GKENodeState
 	for _, n := range nodes {
 		if _, ok := s.res[n.Network]; !ok {
@@ -246,13 +256,27 @@ func (s *Server) gkePodRoutesLocked(self vmNet, reach map[string]bool) string {
 		}
 		lines = append(lines, fmt.Sprintf("routevia %s %s\n", n.PodRange, n.IP))
 	}
-	if self.ip6 != "" && cluster != "" {
-		// Another dual-stack cluster's nodes' IPv6 pod ranges, through
-		// each node's IPv6 address (#2483): a node's config only.
-		for rel, n := range s.gkeNodes {
-			if rel != self.rel && reach[n.Network] && n.PodRange6 != "" && n.IP6 != "" && n.Cluster != cluster {
-				lines = append(lines, fmt.Sprintf("routevia6 %s %s\n", n.PodRange6, n.IP6))
-			}
+	sort.Strings(lines)
+	return strings.Join(lines, "")
+}
+
+// gkePodRoutes6Locked are the routevia6 lines of the dual-stack nodes'
+// IPv6 pod ranges on reach's networks, each through its node's IPv6
+// address (#2483), for a dual-stack VM or node: but self's own and those
+// of self's own cluster. A VM reaches a VPC-native pod's IPv6 address
+// directly, as on Google (#2486).
+func (s *Server) gkePodRoutes6Locked(self vmNet, reach map[string]bool) string {
+	if self.ip6 == "" {
+		return ""
+	}
+	cluster := ""
+	if n, ok := s.gkeNodes[self.rel]; ok {
+		cluster = n.Cluster
+	}
+	var lines []string
+	for rel, n := range s.gkeNodes {
+		if rel != self.rel && reach[n.Network] && n.PodRange6 != "" && n.IP6 != "" && (cluster == "" || n.Cluster != cluster) {
+			lines = append(lines, fmt.Sprintf("routevia6 %s %s\n", n.PodRange6, n.IP6))
 		}
 	}
 	sort.Strings(lines)
@@ -312,6 +336,7 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 		for _, c := range subnets6 {
 			fmt.Fprintf(&b, "route6 %s\n", c)
 		}
+		b.WriteString(s.gkePodRoutes6Locked(self, reach))
 	}
 	now := s.opts.Now()
 	var peerPods []string
