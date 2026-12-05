@@ -215,7 +215,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		if img == "" {
 			return b
 		}
-		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize())
+		return withVectorIterative(components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize()), spec)
 	}
 	g.mu.Lock()
 	img := g.images[spec.DatabaseVersion]
@@ -229,7 +229,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 	if spec.MySQL() {
 		// MySQL's functions (#2428), and its vector functions (#2453).
 		b = components.WithCloudSQLMySQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
-		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize())
+		return withVectorIterative(components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize()), spec)
 	}
 	return components.WithCloudSQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
 }
@@ -279,4 +279,11 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (st
 // on (#2453), whose functions the same image has.
 func (g *cloudSQLML) wants(spec sqladmin.Spec) bool {
 	return spec.GoogleMLIntegration() || spec.VectorOn()
+}
+
+// withVectorIterative passes spec's iterative-filtering flags (#2464) to
+// b's vector plugin.
+func withVectorIterative(b components.Backend, spec sqladmin.Spec) components.Backend {
+	on, n := spec.VectorIterative()
+	return components.WithCloudSQLMySQLVectorIterative(b, on, n)
 }

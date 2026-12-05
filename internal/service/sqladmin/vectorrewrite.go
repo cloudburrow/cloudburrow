@@ -192,6 +192,14 @@ func copyVectorCommandsArmed(up io.Writer, client io.Reader, toClient io.Writer,
 // sends a statement renaming a table, runs beforeRename with it and sets
 // always, so the reply, OK or error, syncs the triggers (#2506).
 func copyVectorCommandsHooked(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed, always *atomic.Bool, beforeRename func(string)) error {
+	return copyVectorCommandsGuarded(up, client, toClient, caps, armed, always, beforeRename, nil)
+}
+
+// copyVectorCommandsGuarded is copyVectorCommandsHooked, which sends a
+// statement altering a table whose name has a vector index (has) as the
+// server's mysql.cloudsql_vector_alter call, which refuses the DDL Cloud
+// SQL refuses on such a table (#2464).
+func copyVectorCommandsGuarded(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed, always *atomic.Bool, beforeRename func(string), has func(db, tbl string) bool) error {
 	if caps&myCompress != 0 {
 		_, err := io.Copy(up, client)
 		return err
@@ -229,10 +237,16 @@ func copyVectorCommandsHooked(up io.Writer, client io.Reader, toClient io.Writer
 					}
 					continue
 				}
+				orig := ""
+				if !changed && has != nil && body[0] == myComQuery {
+					if g, ok := guardVectorDDL(out, has); ok {
+						orig, out, changed = out, g, true
+					}
+				}
 				if changed && len(out)+off < myMaxPayload {
 					body = append(append([]byte{}, body[:off]...), out...)
 				}
-				if armed != nil && body[0] == myComQuery && armsVectorTriggers(string(body[off:])) {
+				if armed != nil && body[0] == myComQuery && (armsVectorTriggers(string(body[off:])) || (orig != "" && armsVectorTriggers(orig))) {
 					armed.Store(true)
 					if always != nil && isVectorRename(string(body[off:])) {
 						if beforeRename != nil {

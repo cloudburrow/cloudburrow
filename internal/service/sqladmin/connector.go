@@ -616,7 +616,17 @@ func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 				_ = vr.DropVectorTriggersFor(ctx, q)
 			}
 		}
-		toServer = func() { _ = copyVectorCommandsHooked(up, mc, tc, mc.caps, armed, always, beforeRename) }
+		// The DDL a table with a vector index refuses (#2464).
+		var has func(db, tbl string) bool
+		if vg, ok := target.(vectorDDLGuarder); ok {
+			has = func(db, tbl string) bool {
+				ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
+				defer cancel()
+				ok, err := vg.HasVectorIndexNamed(ctx, db, tbl)
+				return err == nil && ok
+			}
+		}
+		toServer = func() { _ = copyVectorCommandsGuarded(up, mc, tc, mc.caps, armed, always, beforeRename, has) }
 		var onIndex func()
 		if vt, ok := target.(vectorTriggerer); ok {
 			onIndex = func() {

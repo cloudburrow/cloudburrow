@@ -309,6 +309,7 @@
 # #2515 (2026-12-03): TestCloudSQLMySQLVectorJoins2515 (sql) twice its longer measured time on a Mac with the MySQL image built, 56 (27.9 s and 19.5 s); until a CI run gives its own.
 # #2520 (2026-12-05): TestCloudSQLMySQLVectorOuterRefs2520 (sql) twice its measured time on a Mac with the MySQL image built, 67 (33.4 s); until a CI run gives its own.
 # #2540 (2026-12-05): TestCloudSQLMySQLVectorLookupCost2540 (sql) twice its measured time on a Mac with the MySQL image built, 44 (22.1 s; 64.1 s on the run that built the image); until a CI run gives its own.
+# #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -2432,6 +2433,7 @@ sql	c	TestCloudSQLMySQLVectorQueryForms2509	46
 sql	c	TestCloudSQLMySQLVectorJoins2515	56
 sql	c	TestCloudSQLMySQLVectorOuterRefs2520	67
 sql	c	TestCloudSQLMySQLVectorLookupCost2540	44
+sql	c	TestCloudSQLMySQLVectorIndexDDL2464	33
 sql	c	TestCloudSQLInstanceWrites	58
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	201
