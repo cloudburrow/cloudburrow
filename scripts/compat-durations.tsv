@@ -294,6 +294,7 @@
 # #2457, #2467 (2026-12-03): TestRedisInstanceTags2457 (memorystore, c, 33 s) and TestValkeyMaintenanceV1Beta2467 (memorystore, c, 116 s) carry twice their time on a Mac (one run each), until a CI run gives its own.
 # #2440/#2441 (2026-12-03): TestCloudSQLDenyPeriodOnOldMaintenanceVersion2440 (sql) carries twice its measured time on a Mac (42 s), 84; TestCloudSQLMySQLMaintenanceAndNotifications2441 (sql) 120, an estimate (the 2432 PostgreSQL test's 90 plus a MySQL self-service restart; not run: disk under 60 GB); TestCloudSQLMaintenanceNotification2441 (sql) twice its measured 27 s, 54; until a CI run gives their own.
 # #2479/#2480 (2026-12-03): TestCloudSQLMySQLMaintenanceAndNotifications2441 (sql) twice its measured time on a Mac, 124 (60, 59 and, with #2480's canceled notification, 62 s), replacing the estimate of 120; TestCloudSQLMaintenanceNotification2441 (sql) 58, its 54 plus #2480's canceled step, an estimate (its rerun stopped at Docker Hub's 429 on postgres:17.10-alpine); TestCloudSQLCommunicationPageOptIn2480 (sql, b) twice its measured 10 s, 20; until a CI run gives their own.
+# #2484 (2026-12-03): TestCloudSQLMaintenanceNotification2441 (sql) twice its longer measured time on a Mac with #2480's canceled step, 66 (31.6 s and 32.7 s, the 17.10 image loaded into the kind node), replacing the estimate of 58; until a CI run gives its own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -2421,7 +2422,7 @@ sql	c	TestCloudSQLSelfServiceMaintenance2416	74
 sql	c	TestCloudSQLMaintenanceScheduleAndRestore2432	90
 sql	c	TestCloudSQLDenyPeriodOnOldMaintenanceVersion2440	84
 sql	c	TestCloudSQLMySQLMaintenanceAndNotifications2441	124
-sql	c	TestCloudSQLMaintenanceNotification2441	58
+sql	c	TestCloudSQLMaintenanceNotification2441	66
 sql	c	TestCloudSQLServerCertRotationDuringMaintenance	16
 sql	c	TestCloudSQLServerCertificates	27
 sql	c	TestCloudSQLStopAndStart	77
