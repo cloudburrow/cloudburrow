@@ -706,7 +706,6 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487 now holds its
 # negative lookup 60 s (90 s a row), and sql at 20 plans at most 462 s, run
 # at 20 at most 439 s.
-COMPAT_SHARD_PARTS="sql:20 served:25"
 # #2408 (2026-12-03): the yaml module's Iceberg templates' three tests
 # (TestDataflowProvidedMySQLIcebergYaml 280, ...PostgreSQLIcebergYaml 260
 # and ...KafkaToIcebergYaml 400, about twice their 138, 129 and 270 s on a

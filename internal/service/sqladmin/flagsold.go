@@ -85,6 +85,10 @@ var pgDottedSince = map[string]int{
 	"hnsw.":                             11,
 	"pg_textsearch.":                    17,
 	"cloudsql.enable_pg_textsearch":     17,
+	// Vertex AI integration (#2420): PostgreSQL 12 and later, as
+	// flagsdata.go's pgFrom(12) for them says.
+	"google_ml_integration.":                12,
+	"cloudsql.enable_google_ml_integration": 12,
 }
 
 // oldOnlyFlags are the table's flags of 9.6 alone.

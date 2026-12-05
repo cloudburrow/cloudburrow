@@ -33,7 +33,7 @@ import (
 // Create VPN gateway's VLAN attachments, a tunnel's and a Dedicated
 // attachment's Configure BGP session.
 //
-// UNVERIFIED (2026-12-03): the external-address option's label, the
+// UNVERIFIED (re-read 2026-12-03): the external-address option's label, the
 // labels of the peer VPN gateway and Cloud Router choices inside Configure
 // HA VPN, Generate keys (not offered: a key is typed), Capacity and the
 // BGP IP fields of each attachment (Google picks them here), and the
