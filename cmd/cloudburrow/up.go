@@ -1694,6 +1694,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		alloyDBSvc.secrets = secretsSvc
 	}
+	// Cloud SQL's Vertex AI integration (#2420) answers from the same
+	// local Agent Platform endpoint and Secret Manager.
+	if localAISrv != nil {
+		la := localAISrv
+		sqlML.SetBackends(la.Addr, secretsSvc)
+	} else {
+		sqlML.SetBackends(nil, secretsSvc)
+	}
 	// Model Garden's Hugging Face downloads (#1840), shared by the console
 	// and ModelGardenService.Deploy, which serves them on that endpoint.
 	hfModels, garden := modelGardenFor(cfg, localAISrv, loggingSvc)
@@ -2043,6 +2051,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := alloyDBSvc.OmniRelayAddr(); a != "" {
 			live[alloyDBOmniRelayService] = a
 		}
+		if a := sqlML.Addr(); a != "" {
+			// Cloud SQL's model gateway, for its servers' pods (#2420).
+			live[cloudSQLMLService] = a
+		}
 		if a := filestoreSvc.Addr(); a != "" {
 			live["filestore"] = a
 		}
@@ -2164,7 +2176,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// So is it whenever a pod asks the host's Resource Manager or, with
 	// enforcement on, its evaluator (clusterAsksHost, #2393).
 	if runEnabled || clusterAsksHost(cfg) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
-		managedKafkaSvc != nil {
+		managedKafkaSvc != nil || sqlML != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
@@ -2212,6 +2224,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if gkeLogs {
 			published["logging"] = true
+		}
+		// Cloud SQL's servers call their model gateway (#2420).
+		if sqlML != nil {
+			published[cloudSQLMLService] = true
 		}
 		// AlloyDB's servers call AlloyDB AI's model gateway (#2285).
 		if alloyDBSvc != nil {

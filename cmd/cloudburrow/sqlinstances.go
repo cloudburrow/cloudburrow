@@ -331,6 +331,8 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 		flags = append(flags, components.SQLInstanceFlag{Name: "thread_cache_size", Value: "0"})
 	}
 	b := components.CloudSQLInstanceBackend(spec.ServerName(), spec.DatabaseVersion, true, spec.RootPassword, flags)
+	// Vertex AI integration (#2420): google_ml_integration's image.
+	b = sqlML.with(b, spec)
 	if spec.PGPooling() {
 		// Managed connection pooling (#2141): PgBouncer beside the
 		// server, on Google's 6432.
@@ -564,6 +566,7 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 	if err := p.ensureThreadPoolImage(ctx, spec); err != nil {
 		return err
 	}
+	sqlML.ensure(ctx, spec)
 	primary := spec.PrimaryNode()
 	p.mu.Lock()
 	p.primaries[spec.ServerName()] = primary

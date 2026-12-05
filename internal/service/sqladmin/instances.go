@@ -590,6 +590,11 @@ func (b instanceBody) unsupported() error {
 					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
 						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
 					}
+				} else if mlFlags[f.Name] {
+					// Vertex AI integration (#2420): the server's own settings.
+					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
+						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
+					}
 				} else if strings.HasPrefix(f.Name, "cloudsql.") || strings.HasPrefix(f.Name, "cloudsql_") {
 					return unimplemented("the database flag "+f.Name,
 						"it is a Cloud SQL flag, not the server's (Cloud SQL's extensions are not served); only flags the server itself takes, and cloudsql.iam_authentication, are taken")
@@ -797,6 +802,9 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		return nil, err
 	}
 	if err := sqlServerRefusal(spec); err != nil {
+		return nil, err
+	}
+	if err := mlIntegrationRefusal(spec); err != nil {
 		return nil, err
 	}
 	if IsSQLServer(spec.DatabaseVersion) && !replica {
@@ -1257,6 +1265,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		s.emu.Unlock()
 		return nil, err
 	}
+	if err := mlIntegrationRefusal(next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
 	if err := legacyRefusal(next); err != nil {
 		s.emu.Unlock()
 		return nil, err
@@ -1310,7 +1322,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	// Managed connection pooling on or off, or its flags changed, starts
 	// the server again with its pooler (#2141).
 	pooling := next.poolingKey() != c.spec.poolingKey()
-	restart := !flagsEqual(serverFlags(next.Flags), serverFlags(c.spec.Flags)) || c.state == "FAILED" || haChange || activation || pooling
+	// Vertex AI integration on or off (#2420) runs the server from its
+	// google_ml_integration image, or not.
+	mlChange := next.GoogleMLIntegration() != c.spec.GoogleMLIntegration()
+	restart := !flagsEqual(serverFlags(next.Flags), serverFlags(c.spec.Flags)) || c.state == "FAILED" || haChange || activation || pooling || mlChange
 	// "If you enable PITR on an existing instance, then the instance
 	// restarts" (SQL Server's configure-pitr, read 2026-11-28); its start
 	// takes the log chain's first bases (#1916). Turned off, the chain's

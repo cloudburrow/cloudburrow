@@ -252,6 +252,9 @@ type Server struct {
 	ml       *mlGateway
 	mlOnce   sync.Once
 	mlModels map[string]map[string][]MLModel
+	// mlKnown, set on a gateway of NewModelGateway's (#2420), decides
+	// which servers it serves in place of the clusters' instances.
+	mlKnown func(server string) bool
 	// mlProxies are the proxy models' function types each server's
 	// databases store (#2286), by server and database; mu guards it.
 	mlProxies map[string]map[string][]string

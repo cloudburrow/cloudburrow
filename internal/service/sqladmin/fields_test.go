@@ -233,7 +233,7 @@ var settingsSamples = map[string][2]string{
 	"timeZone":                  {`"UTC"`, "refuse"},
 	"connectionPoolConfig":      {`{"connectionPoolingEnabled":false}`, "echo"},
 	"connectorEnforcement":      {`"REQUIRED"`, "echo"},
-	"enableGoogleMlIntegration": {`true`, "refuse"},
+	"enableGoogleMlIntegration": {`true`, "echo"},
 	"passwordValidationPolicy":  {`{"enablePasswordPolicy":true,"minLength":12}`, "echo"},
 	"readPoolAutoScaleConfig":   {`{"enabled":true}`, "refuse"},
 }
