@@ -843,30 +843,60 @@ func (s *Server) ruleIPv6Locked(x lbCtx, b, o obj, internal bool, ports []int) e
 }
 
 // The internal passthrough Network Load Balancer forwarding rules quota
-// (#2511): INTERNAL_FORWARDING_RULES_PER_NETWORK, "the maximum number of
-// forwarding rules for internal passthrough Network Load Balancers that
-// you can create, in aggregate, in all regions of a VPC network"
-// (load-balancing/docs/quotas, re-read 2026-12-03, metric
-// compute.googleapis.com/internal_lb_forwarding_rules_per_vpc_network).
-// The page gives no default: 500 and the error's text are the ones
-// ingress-gce's tests capture ("QUOTA_EXCEEDED - Quota
+// (#2511, #2517): INTERNAL_FORWARDING_RULES_PER_NETWORK, "a per-network
+// quota defining the maximum number of forwarding rules for internal
+// passthrough Network Load Balancers", in aggregate across all regions of
+// a VPC network (load-balancing/docs/quotas, re-read 2026-12-03, metric
+// compute.googleapis.com/quota/internal_lb_forwarding_rules_per_vpc_network).
+// Neither that page nor vpc/docs/quota (re-read 2026-12-03: its per-network
+// tables list no default, and 300 and 600 appear only in its
+// effective-limits example) gives a default: 500 and the error's text are
+// the ones ingress-gce's tests capture ("QUOTA_EXCEEDED - Quota
 // 'INTERNAL_FORWARDING_RULES_PER_NETWORK' exceeded.  Limit: 500.0
 // globally.", 403; pkg/l4/utils/errors_test.go, kubernetes/ingress-gce
-// master 3b16d969d, read 2026-12-03). A Cloud Quotas preference changes
-// it (quotalimit).
+// master 3b16d969d, read 2026-12-03). UNVERIFIED 2026-12-03: the default.
+// A Cloud Quotas preference changes it per network, by Compute Engine's
+// network_id dimension (docs/quotas/terminology, read 2026-12-03, names
+// network_id as Compute Engine's service-specific dimension; the network's
+// numeric ID), or for every network without one (quotalimit).
 const (
 	InternalRulesQuotaID      = "INTERNAL-FORWARDING-RULES-PER-NETWORK-per-project"
 	InternalRulesQuotaDefault = 500
 )
 
 // internalRuleQuotaLocked refuses one more INTERNAL forwarding rule on
-// network past the quota.
+// network past its quota.
 func (s *Server) internalRuleQuotaLocked(project, network string) error {
-	limit := quotalimit.Limit(project, "compute.googleapis.com", InternalRulesQuotaID, nil, InternalRulesQuotaDefault)
+	limit := quotalimit.Limit(project, "compute.googleapis.com", InternalRulesQuotaID,
+		map[string]string{"network_id": str(s.res[Rel(network, project)], "id")}, InternalRulesQuotaDefault)
 	if s.internalRulesLocked(network) < limit {
 		return nil
 	}
 	return errf(http.StatusForbidden, "quotaExceeded", "QUOTA_EXCEEDED - Quota 'INTERNAL_FORWARDING_RULES_PER_NETWORK' exceeded.  Limit: %d.0 globally.", limit)
+}
+
+// InternalRulesQuotaUsage is project's usage of the quota (#2517), for
+// Cloud Quotas' QUOTA_DECREASE_BELOW_USAGE check: the INTERNAL forwarding
+// rules of the network whose ID dims' network_id is, or, with none, of
+// the project's network that has the most (a preference without the
+// dimension sets every network's value).
+func (s *Server) InternalRulesQuotaUsage(project string, dims map[string]string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	project = strings.TrimPrefix(project, "projects/")
+	var most int64
+	for k, o := range s.res {
+		if !strings.HasPrefix(k, "projects/"+project+"/global/networks/") || strings.Count(k, "/") != 4 {
+			continue
+		}
+		if id := dims["network_id"]; id != "" && str(o, "id") != id {
+			continue
+		}
+		if n := s.internalRulesLocked(k); n > most {
+			most = n
+		}
+	}
+	return most
 }
 
 // internalRulesLocked counts the INTERNAL forwarding rules on network, in

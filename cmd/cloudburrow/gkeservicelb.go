@@ -538,7 +538,10 @@ func lbServiceOf(k k8sService) gkelb.Service {
 		GlobalAccess:        a["networking.gke.io/internal-load-balancer-allow-global-access"] == "true",
 		Subnet:              a["networking.gke.io/internal-load-balancer-subnet"],
 		Families:            k.Spec.IPFamilies,
+		StaticIPNames:       a[gkelb.StaticIPAnnotation],
 	}
+	// The network tier annotation (#2516), of an external Service.
+	s.NetworkTier, s.NetworkTierSet = a["cloud.google.com/network-tier"]
 	if c := k.Spec.LoadBalancerClass; c != nil {
 		s.Internal = *c == gkeClassInternal
 		s.RBS = *c == gkeClassExternal
@@ -764,6 +767,11 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	}
 	for key, res := range results {
 		k := byKey[key]
+		// The sync's own Events, as IPv4ToUse's MixedStaticIP (#2516),
+		// by the L4 controllers' recorder.
+		for _, e := range res.Events {
+			l.occur(ctx, kind, nn, k, gkeEvent{e.Type, e.Reason, e.Message, gkeLBController})
+		}
 		if res.Err != nil {
 			l.logf(nn.Cluster+"/"+key, "%v", res.Err)
 			// Each controller's work queue retries it (#2496, #2504).

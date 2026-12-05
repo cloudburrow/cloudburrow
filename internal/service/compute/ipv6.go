@@ -414,6 +414,12 @@ func (s *Server) wantV6Locked(sub obj, base *net.IPNet, want, field string) (str
 // or chosen.
 func (s *Server) regionalIPv6Locked(project, region, typ string, b, o obj) error {
 	sub := Rel(str(b, "subnetwork"), project)
+	if sub == "" && typ == "EXTERNAL" && str(b, "address") != "" {
+		// A given external /96 names its subnetwork (#2516: ingress-gce
+		// leaves the subnetwork out of an external IPv6 address it
+		// reserves by its address, pkg/l4/address/manager.go).
+		sub = s.subnetOfV6Locked(project, region, str(b, "address"))
+	}
 	if sub == "" {
 		return required("resource.subnetwork")
 	}
@@ -503,4 +509,23 @@ func (s *Server) freeGlobalV6Locked(seed string) (string, error) {
 		}
 	}
 	return "", errf(http.StatusBadRequest, "ipSpaceExhausted", "No free global IPv6 address.")
+}
+
+// subnetOfV6Locked is the region's dual-stack subnetwork whose external
+// IPv6 range holds addr, "" when none does.
+func (s *Server) subnetOfV6Locked(project, region, addr string) string {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return ""
+	}
+	prefix := "projects/" + project + "/regions/" + region + "/subnetworks/"
+	for k, so := range s.res {
+		if !strings.HasPrefix(k, prefix) || str(so, "ipv6AccessType") != "EXTERNAL" {
+			continue
+		}
+		if _, n, err := net.ParseCIDR(str(so, "ipv6CidrRange")); err == nil && n.Contains(ip) {
+			return k
+		}
+	}
+	return ""
 }

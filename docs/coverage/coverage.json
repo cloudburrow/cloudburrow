@@ -19001,6 +19001,7 @@
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
+          "test/compat/gkeserviceaddress2516_test.go:48 TestGKEServiceStaticIPAndTier2516",
           "test/compat/gkeservicelb6_2365_test.go:33 TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365",
           "test/compat/gkeserviceusererror2503_test.go:36 TestGKEServiceAddressInUseUserError2503",
           "test/compat/terraform_vpc1578_test.go:394 TestTerraformComputeRouterAndNAT"
@@ -19014,6 +19015,7 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
+          "test/compat/gkeserviceaddress2516_test.go:48 TestGKEServiceStaticIPAndTier2516",
           "test/compat/gkeserviceusererror2503_test.go:36 TestGKEServiceAddressInUseUserError2503",
           "test/compat/havpninterconnect2419_test.go:277 TestGcloudHAVPNOverInterconnect2419",
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
@@ -26312,6 +26314,7 @@
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
           "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced",
           "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
+          "test/compat/gkeserviceaddress2516_test.go:48 TestGKEServiceStaticIPAndTier2516",
           "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357"
         ]
       },
@@ -26321,6 +26324,7 @@
         "tests": [
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
           "test/compat/cloudquotasparents2102_test.go:32 TestCloudQuotasFolderAndOrganizationParents",
+          "test/compat/gkeserviceaddress2516_test.go:48 TestGKEServiceStaticIPAndTier2516",
           "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357"
         ]
       },
