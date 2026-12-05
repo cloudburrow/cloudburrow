@@ -10733,7 +10733,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458"
         ]
       },
       {
@@ -10741,6 +10742,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_batch12_emulators_test.go:169 TestTerraformRedisClusterACLPolicy"
         ]
       },
@@ -10829,6 +10831,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_batch12_emulators_test.go:169 TestTerraformRedisClusterACLPolicy"
         ]
       },
@@ -10858,7 +10861,8 @@
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/GetBackupCollection",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458"
         ]
       },
       {
@@ -10873,6 +10877,7 @@
           "test/compat/memorystoreclustermaintenance_test.go:74 TestRedisClusterRescheduleMaintenance",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
           "test/compat/rediscluster_autoendpoints1578_test.go:34 TestRedisClusterAutoAndUserEndpoints1578",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
           "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
@@ -10966,6 +10971,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_batch12_emulators_test.go:169 TestTerraformRedisClusterACLPolicy"
         ]
       },
@@ -10982,6 +10988,7 @@
           "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/rediscluster_autoendpoints1578_test.go:34 TestRedisClusterAutoAndUserEndpoints1578",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
           "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
@@ -11087,6 +11094,7 @@
           "test/compat/memorystoretls1768_test.go:33 TestMemorystoreInTransitEncryptionBefore60",
           "test/compat/memorystoretls_test.go:43 TestMemorystoreInTransitEncryption",
           "test/compat/memorystorewindows1909_test.go:52 TestMemorystoreMaintenanceWindowSchedules",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_batch4_test.go:140 TestTerraformRedisMaintenancePolicy",
           "test/compat/terraform_redis_test.go:112 TestTerraformRedisStandardTier",
           "test/compat/terraform_redis_test.go:173 TestTerraformRedisInTransitEncryption",
@@ -11142,6 +11150,7 @@
           "test/compat/memorystoreimport_test.go:179 TestMemorystoreRDBPersistence",
           "test/compat/memorystorenetwork1906_test.go:29 TestMemorystoreInstanceNetwork",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
+          "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_batch4_test.go:140 TestTerraformRedisMaintenancePolicy",
           "test/compat/terraform_redis_test.go:112 TestTerraformRedisStandardTier",
           "test/compat/terraform_redis_test.go:28 TestTerraformRedisInstance"

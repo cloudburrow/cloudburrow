@@ -2,6 +2,11 @@ package redisadmin
 
 import (
 	"context"
+	"fmt"
+
+	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
+	redispb "cloud.google.com/go/redis/apiv1/redispb"
+	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
@@ -24,12 +29,21 @@ import (
 //     maintenanceVersion field) moves it, "to a newer version only".
 //
 // A maintenance version is a release of CloudBurrow's pinned server image
-// for a line: each redis_version (and the Redis Cluster nodes) has one
-// pinned image today, so each has one release, and none has a newer one
-// to move to; a move is refused as Google refuses one that is not newer.
-// More releases of a line (an image each, as Cloud SQL's #2416 pins) are
-// the follow-up. The release IDs are Google's shape (date based, such as
-// "20210712_00_00"); Google's own IDs for its builds are not published.
+// for a line. Each redis_version, and the Redis Cluster nodes, has two
+// releases since #2446: PreviousRelease, the line's previous patch build
+// (Redis 3.2.11, 4.0.13, 5.0.13, 6.2.23, 7.0.14, Valkey 8.1.9), and
+// CurrentRelease, the image the line ran before (3.2.12, 4.0.14, 5.0.14,
+// 6.2.24, 7.0.15, Valkey 8.1.10), each pinned by digest
+// (components.MemorystoreRelease...). A resource on PreviousRelease lists
+// CurrentRelease in availableMaintenanceVersions, and a self-service
+// update to it runs the resource's servers again on the newer image, its
+// data kept: an instance's is snapshotted and loaded as an upgrade's is,
+// and a cluster's nodes are replaced one by one, create-before-destroy,
+// as a maintenance event does. A new resource runs CurrentRelease, as
+// Google's create takes none but the newest; CloudBurrow's control
+// endpoint (MaintenanceControlPath, :setMaintenanceVersion) puts one on
+// an older release. The release IDs are Google's shape (date based, such
+// as "20210712_00_00"); Google's own IDs for its builds are not published.
 
 // clusterLine is the release line of Redis Cluster nodes.
 const clusterLine = "cluster"
@@ -40,13 +54,32 @@ const currentDefault = "current_default"
 // maintenanceReleases are each line's releases, oldest first: the last is
 // the newest, which a new instance or cluster runs.
 var maintenanceReleases = map[string][]string{
-	"REDIS_3_2":         {"20261201_00_00"},
-	"REDIS_4_0":         {"20261201_00_00"},
-	"REDIS_5_0":         {"20261201_00_00"},
-	"REDIS_6_X":         {"20261201_00_00"},
-	"REDIS_7_0":         {"20261201_00_00"},
-	DefaultRedisVersion: {"20261201_00_00"},
-	clusterLine:         {"20261201_00_00"},
+	"REDIS_3_2":         {PreviousRelease, CurrentRelease},
+	"REDIS_4_0":         {PreviousRelease, CurrentRelease},
+	"REDIS_5_0":         {PreviousRelease, CurrentRelease},
+	"REDIS_6_X":         {PreviousRelease, CurrentRelease},
+	"REDIS_7_0":         {PreviousRelease, CurrentRelease},
+	DefaultRedisVersion: {PreviousRelease, CurrentRelease},
+	clusterLine:         {PreviousRelease, CurrentRelease},
+}
+
+// The releases of every line (#2446): PreviousRelease is the previous
+// patch build of the line's server, CurrentRelease the newest, which a
+// new resource runs.
+const (
+	PreviousRelease = "20261101_00_00"
+	CurrentRelease  = "20261201_00_00"
+)
+
+// IsRelease is whether release is one of line's: a redis_version, or
+// "cluster" for the Redis Cluster nodes.
+func IsRelease(line, release string) bool {
+	for _, r := range maintenanceReleases[line] {
+		if r == release {
+			return true
+		}
+	}
+	return false
 }
 
 // versionOr is v, or the default redis_version for "".
@@ -149,4 +182,108 @@ func WithClusterMaintenance(ctx context.Context, version string, simulate bool) 
 		e.maintenanceVersion = &version
 	}
 	return context.WithValue(ctx, discoveryKey{}, e)
+}
+
+// runRelease runs created instance r's servers again on release's image,
+// its data kept (an upgrade within its line), under operation op: the
+// instance is UPDATING until it is done. The caller holds c.mu and has
+// checked the move.
+func (s *Server) runRelease(r *record, op, release string) (*longrunningpb.Operation, error) {
+	c := s.created
+	sh, ok := c.prov.(Shell)
+	if !ok {
+		return nil, apierror.Unimplemented("self-service maintenance is not supported by this instance's servers")
+	}
+	r.state = redispb.Instance_UPDATING
+	c.busy[r.Name] = op
+	from := *r
+	return s.launch(op, func() {
+		ctx, cancel := c.cancellable(op)
+		defer cancel()
+		err := c.upgrade(ctx, sh, &from, from.version(), release)
+		if err != nil {
+			err = fmt.Errorf("self-service maintenance to %s: %w", release, err)
+		}
+		c.done(from.Name, op, redispb.Instance_READY, err)
+	})
+}
+
+// SetMaintenanceRelease puts instance or cluster name on release, any of
+// its line's, older ones included (#2446): CloudBurrow's own call
+// (MaintenanceControlPath, :setMaintenanceVersion), not a Memorystore
+// API, which Google's create (the newest only) leaves no other way to.
+// An instance's servers run again on the release's image under the
+// returned operation; a cluster's nodes are replaced, as a maintenance
+// event does, and op is done once they are (#2458).
+func (s *Server) SetMaintenanceRelease(name, release string) (string, error) {
+	if clusterRE.MatchString(name) {
+		c := s.clusters
+		if c == nil {
+			return "", apierror.NotFound("Resource '%s' was not found", name)
+		}
+		c.mu.Lock()
+		r, ok := c.byName[name]
+		if !ok {
+			c.mu.Unlock()
+			return "", apierror.NotFound("Resource '%s' was not found", name)
+		}
+		if _, busy := c.busy[name]; busy {
+			c.mu.Unlock()
+			return "", apierror.FailedPrecondition("cluster %s has an operation in progress", name)
+		}
+		if !IsRelease(clusterLine, release) {
+			c.mu.Unlock()
+			return "", apierror.InvalidArgument("maintenance version %q is not a release of Redis Cluster's nodes: %v", release, maintenanceReleases[clusterLine])
+		}
+		if r.state != clusterpb.Cluster_ACTIVE {
+			c.mu.Unlock()
+			return "", apierror.FailedPrecondition("cluster %s is %s: its maintenance version is set only when ACTIVE", name, r.state)
+		}
+		moved := releaseOf(clusterLine, r.Release) != release
+		r.Release, r.MaintenanceVersion = release, ""
+		if err := c.save(r); err != nil {
+			c.mu.Unlock()
+			return "", apierror.Internal(err, "keep cluster %s", name)
+		}
+		op := c.newOperation(name, "update")
+		if !moved {
+			out := c.render(r)
+			c.mu.Unlock()
+			c.finish(op, out, nil)
+			return op, nil
+		}
+		// The nodes are replaced under op (#2458).
+		_, err := c.moveRelease(r, op)
+		c.mu.Unlock()
+		return op, err
+	}
+	isDefault, err := s.find(name)
+	if err != nil {
+		return "", err
+	}
+	if isDefault {
+		return "", apierror.FailedPrecondition("instance %s is the server `cloudburrow up` runs, which has no maintenance version to set", name)
+	}
+	c := s.created
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.byID[name]
+	if !IsRelease(r.version(), release) {
+		return "", apierror.InvalidArgument("maintenance version %q is not a release of %s: %v", release, r.version(), maintenanceReleases[r.version()])
+	}
+	op, err := c.claim(r, "update")
+	if err != nil {
+		return "", err
+	}
+	if releaseOf(r.version(), r.MaintenanceVersion) == release {
+		delete(c.busy, r.Name)
+		c.finish(op, c.render(r))
+		return op, nil
+	}
+	if _, err := s.runRelease(r, op, release); err != nil {
+		delete(c.busy, r.Name)
+		r.state = redispb.Instance_READY
+		return "", err
+	}
+	return op, nil
 }

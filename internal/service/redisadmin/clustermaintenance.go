@@ -55,6 +55,7 @@ import (
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	memorystorepb "cloud.google.com/go/memorystore/apiv1/memorystorepb"
 	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
@@ -319,11 +320,20 @@ func (c *clusters) maintain(name string) {
 	}()
 	ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 	defer cancel()
+	if err := c.replaceNodes(ctx, name); err != nil {
+		log.Printf("memorystore: %s: maintenance: %v", name, err)
+	}
+}
+
+// replaceNodes replaces every node of name, shard by shard,
+// create-before-destroy, as a maintenance event does: each new node runs
+// the cluster's image as it is now (its release's, #2446).
+func (c *clusters) replaceNodes(ctx context.Context, name string) error {
 	c.mu.Lock()
 	r, ok := c.byName[name]
 	if !ok {
 		c.mu.Unlock()
-		return
+		return apierror.NotFound("Resource '%s' was not found", name)
 	}
 	snap := *r
 	snap.Nodes = append([]*clusterNode(nil), r.Nodes...)
@@ -341,9 +351,8 @@ func (c *clusters) maintain(name string) {
 	}
 	for _, old := range order {
 		if err := c.replaceNode(ctx, &snap, old); err != nil {
-			log.Printf("memorystore: %s: maintenance: replace %s: %v", name, old.Server, err)
 			c.keepNodes(name, &snap)
-			return
+			return fmt.Errorf("replace %s: %w", old.Server, err)
 		}
 		c.keepNodes(name, &snap)
 		c.removeNodes([]*clusterNode{old})
@@ -352,6 +361,35 @@ func (c *clusters) maintain(name string) {
 	if c.api != nil && c.api.events != nil {
 		c.api.events("memorystore", "maintenance", name, map[string]string{"nodes": fmt.Sprint(len(order))})
 	}
+	return nil
+}
+
+// moveRelease runs name's nodes on its release's image under operation
+// op (#2458): the cluster is UPDATING, and op is done, only once every
+// node is replaced, as Google's self-service update completes once the
+// nodes run the new version. The caller holds c.mu and has saved the
+// cluster's new release.
+func (c *clusters) moveRelease(r *clusterRecord, op string) (*longrunningpb.Operation, error) {
+	r.state, r.message = clusterpb.Cluster_UPDATING, "applying the maintenance version"
+	c.busy[r.Name] = op
+	name := r.Name
+	return c.api.launch(op, func() {
+		ctx, cancel := context.WithTimeout(c.bg, clusterWait)
+		defer cancel()
+		err := c.replaceNodes(ctx, name)
+		if err != nil {
+			err = fmt.Errorf("self-service maintenance: %w", err)
+		}
+		c.mu.Lock()
+		delete(c.busy, name)
+		var out proto.Message
+		if r, ok := c.byName[name]; ok {
+			r.state, r.message = clusterpb.Cluster_ACTIVE, ""
+			out = c.render(r)
+		}
+		c.mu.Unlock()
+		c.finish(op, out, err)
+	})
 }
 
 // keepNodes makes snap's nodes name's, and keeps them.

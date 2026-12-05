@@ -189,6 +189,22 @@ type Plan struct {
 	// Terminal is the console terminal's image when the console is
 	// enabled (#824): internal/terminal's pinned Cloud SDK image.
 	Terminal string
+	// Releases are optional node images nothing `up` starts runs: each
+	// Memorystore line's previous maintenance release (#2446), which only
+	// a resource put on that release runs.
+	Releases []string
+}
+
+// ReleaseWhat is how a previous maintenance release's image is described.
+const ReleaseWhat = "Memorystore previous maintenance release image (optional)"
+
+// ReleaseArtifacts are the plan's optional release images.
+func ReleaseArtifacts(p Plan) []Artifact {
+	var out []Artifact
+	for _, ref := range p.Releases {
+		out = append(out, Artifact{Kind: NodeImage, What: ReleaseWhat, Ref: ref, Optional: true})
+	}
+	return out
 }
 
 // TerminalWhat is how the terminal image is described in the cache's
@@ -208,7 +224,7 @@ type KnativeManifest struct {
 
 // Artifacts lists what the plan needs, in the order `up` needs it: the node
 // image, the storage image, the backends, then Knative, then the optional
-// terminal image. The images a
+// release images (#2446) and terminal image. The images a
 // Knative YAML names are known only from the YAML, so they are listed when
 // it is cached; until then the YAML itself is the first thing missing.
 func (c Cache) Artifacts(p Plan) []Artifact {
@@ -255,6 +271,7 @@ func (c Cache) Artifacts(p Plan) []Artifact {
 		out = append(out, Artifact{Kind: NodeImage, What: "Knative image", Ref: ref,
 			Unpinned: !strings.Contains(ref, "@sha256:")})
 	}
+	out = append(out, ReleaseArtifacts(p)...)
 	if p.Terminal != "" {
 		out = append(out, TerminalArtifact(p.Terminal))
 	}

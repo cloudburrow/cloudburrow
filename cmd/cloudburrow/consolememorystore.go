@@ -336,9 +336,9 @@ func (p memorystoreProvider) Detail(ctx context.Context, project string, path []
 	if err != nil {
 		return console.Detail{Unavailable: "cannot read the instance: " + consoleErr(err)}, nil
 	}
-	// Google's instance page (#1862): Overview, Configuration,
-	// Connections, then the Server CA, Maintenance, and Monitoring, which
-	// reads Cloud Monitoring's metrics.
+	// Google's instance page (#1862): Overview, with its Maintenance
+	// section (#2452), Configuration, Connections, then the Server CA and
+	// Monitoring, which reads Cloud Monitoring's metrics.
 	overview := []console.Property{
 		{Label: "State", Value: inst.GetState().String()},
 		{Label: "Display name", Value: orDash(inst.GetDisplayName())},
@@ -391,8 +391,16 @@ func (p memorystoreProvider) Detail(ctx context.Context, project string, path []
 	if m := inst.GetStatusMessage(); m != "" {
 		overview = append(overview, console.Property{Label: "Status", Value: m})
 	}
+	// Google's Overview tab has a Maintenance section, with the
+	// maintenance version, "Update available" and View and Apply
+	// (docs.cloud.google.com/memorystore/docs/redis/self-service-maintenance,
+	// #2452), and the instance's window and scheduled maintenance.
+	ov := memorystorePropsTab("overview", "Overview", overview)
+	if m := append(memorystoreSelfServiceProps(inst.GetMaintenanceVersion(), inst.GetAvailableMaintenanceVersions()), memorystoreMaintenanceSummary(inst)...); len(m) > 0 {
+		ov.Groups = append(ov.Groups, console.PropertyGroup{Heading: "Maintenance", Properties: m})
+	}
 	d := console.Detail{Sections: []console.Section{
-		memorystorePropsTab("overview", "Overview", overview),
+		ov,
 		memorystorePropsTab("configuration", "Configuration", config),
 		memorystorePropsTab("connections", "Connections", conns),
 	}}
@@ -406,8 +414,7 @@ func (p memorystoreProvider) Detail(ctx context.Context, project string, path []
 		}
 		d.Sections = append(d.Sections, console.Section{ID: "server-ca", Label: "Server CA", Kind: console.KindText, Text: text.String()})
 	}
-	d.Sections = append(d.Sections, memorystorePropsTab("maintenance", "Maintenance",
-		append(memorystoreSelfServiceProps(inst.GetMaintenanceVersion(), inst.GetAvailableMaintenanceVersions()), memorystoreMaintenanceSummary(inst)...)), memorystoreMonitoring("instance"))
+	d.Sections = append(d.Sections, memorystoreMonitoring("instance"))
 	if memorystoreID(name) == redisadmin.InstanceID {
 		return d, nil
 	}

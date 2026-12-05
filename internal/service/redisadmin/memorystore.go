@@ -69,6 +69,10 @@ const DefaultValkeyVersion = "VALKEY_9_1"
 // before engine versions were (#1557) keeps: Valkey 8.1.
 const redisClusterEngineVersion = "VALKEY_8_0"
 
+// RedisClusterEngine is the engine_version a Redis cluster's nodes' Spec
+// names: VALKEY_8_0 (#2446).
+func RedisClusterEngine() string { return redisClusterEngineVersion }
+
 // valkeyNodeSizes are the GB a node of each node_type holds (its total
 // node capacity), as Memorystore for Valkey's node specification
 // (https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification,

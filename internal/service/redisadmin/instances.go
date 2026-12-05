@@ -41,6 +41,10 @@ type Spec struct {
 	Configs map[string]string
 	// Version is the redis_version the server runs (#1386): its image.
 	Version string
+	// Release is the maintenance version of Version's line the server
+	// runs (#2446): PreviousRelease is the line's previous patch image;
+	// "" and CurrentRelease its image.
+	Release string
 	// RDBSeconds, above 0, is RDB persistence (#1384): a snapshot once
 	// that many seconds have passed with a change, in place of the
 	// CloudBurrow instance's mode's own.
@@ -194,6 +198,7 @@ type record struct {
 func (r *record) spec() Spec {
 	return Spec{Server: r.Server, MaxMemory: maxMemory(r.MemorySizeGB, r.RedisConfigs),
 		Password: r.AuthString, Configs: serverConfigs(r.RedisConfigs), RDBSeconds: r.Persistence.seconds(), Version: r.version(),
+		Release:       releaseOf(r.version(), r.MaintenanceVersion),
 		NoPersistence: r.Persistence.seconds() == 0,
 		TransitCA:     r.TransitCA, TransitCAKey: r.TransitCAKey, TransitTrust: r.caPEM(),
 		CMEKKey: r.CustomerManagedKey, CMEKWrapped: r.WrappedKey}
@@ -796,14 +801,19 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 			return nil, apierror.InvalidArgument("the server refused the change: %v", err)
 		}
 	}
+	moveTo := ""
 	if set["maintenance_version"] {
-		// Every release of a line is today its one pinned image, so the
-		// only move that succeeds (current_default) keeps the server.
-		mv, err := moveRelease(r.version(), releaseOf(r.version(), r.MaintenanceVersion), in.GetMaintenanceVersion())
+		// A newer release is another image (#2446): the server runs again
+		// on it, its data kept, once the other fields are saved.
+		current := releaseOf(r.version(), r.MaintenanceVersion)
+		mv, err := moveRelease(r.version(), current, in.GetMaintenanceVersion())
 		if err != nil {
 			return nil, err
 		}
-		next.MaintenanceVersion = mv
+		if mv != current {
+			moveTo = mv
+		}
+		next.MaintenanceVersion = current
 	}
 	if set["maintenance_policy"] {
 		next.Maintenance = ""
@@ -853,7 +863,13 @@ func (s *Server) UpdateInstance(ctx context.Context, req *redispb.UpdateInstance
 			return nil, apierror.Internal(err, "open the read endpoint of %s", r.Name)
 		}
 	}
+	if moveTo != "" && rescale {
+		return nil, apierror.InvalidArgument("maintenance_version is updated alone, not with replica_count or read_replicas_mode")
+	}
 	op := c.newOperation(r.Name, "update")
+	if moveTo != "" {
+		return s.runRelease(r, op, moveTo)
+	}
 	if rescale {
 		// Nodes are started or removed: the instance is UPDATING until
 		// they are.

@@ -281,6 +281,7 @@
 # #2430 (2026-12-03): TestCloudSQLSelfServiceMaintenance2416 (sql) carries twice its longer measured time on a Mac (27 s and 37 s, two runs, the 16.14 image pulled by the kind node), as an estimate of a CI runner's, until a CI run gives its own; #2431's TestCloudSQLSelfServiceMaintenanceThroughThePage2431 (sql, b) likewise, 58 (29 s).
 # #2432 (2026-12-03): TestCloudSQLMaintenanceScheduleAndRestore2432 (sql) carries twice its measured time on a Mac (44 s, the 17.10 image pulled by the kind node), 90, as an estimate until a CI run gives its own.
 # #2447 (2026-12-03): TestMemorystoreSelfServiceMaintenanceThroughThePage2447 (memorystore, b) carries twice its time on a Mac (36 s, one run), as an estimate of a CI runner's, until a CI run gives its own.
+# #2458, #2452 (2026-12-03): TestRedisSecondMaintenanceRelease2458 (memorystore, c, 114 s) and TestMemorystoreSelfServiceApplyThroughThePage2452 (memorystore, b, 64 s) carry twice their time on a Mac (one run each), as an estimate of a CI runner's, until a CI run gives its own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -1532,6 +1533,7 @@ memorystore	b	TestMemorystoreReleaseAndClockThroughThePage	91
 memorystore	b	TestMemorystoreRotateServerCAThroughThePage	45
 memorystore	b	TestMemorystoreScreensMeetWCAG	20
 memorystore	b	TestMemorystoreSelfServiceMaintenanceThroughThePage2447	72
+memorystore	b	TestMemorystoreSelfServiceApplyThroughThePage2452	128
 memorystore	b	TestMemorystoreTokenAuthBackupsAndACLThroughThePage	57
 memorystore	b	TestMemorystoreTurnOnTokenAuthThroughThePage1524	39
 memorystore	b	TestMemorystoreValkeyChooseVersion91	11
@@ -1634,6 +1636,7 @@ memorystore	c	TestRedisClusterServerCertRotation	34
 memorystore	c	TestRedisClusterV1Beta1	20
 memorystore	c	TestRedisInstancesV1Beta1	14
 memorystore	c	TestRedisDiscoveryFields2435	22
+memorystore	c	TestRedisSecondMaintenanceRelease2458	229
 memorystore	c	TestTerraformMemorystore1557	98
 memorystore	c	TestTerraformMemorystore1563	61
 memorystore	c	TestTerraformMemorystoreACLPolicy	14

@@ -37,7 +37,8 @@ func msTabProps(d console.Detail, id string) map[string]console.Property {
 // opens the Self-service maintenance dialog, its Choose maintenance version
 // listing the newer versions, newest first chosen, applied with Apply; with
 // none, No updates are available and the dialog holds the running version.
-// On a created instance and cluster, the Maintenance tab shows the running
+// On a created instance (its Overview tab's Maintenance section, #2452) and
+// cluster (its Maintenance tab), the page shows the running
 // version, View and apply's Apply of it gets Memorystore's refusal, and
 // the cluster's Simulate maintenance event runs.
 func TestMemorystoreSelfServiceMaintenance2447(t *testing.T) {
@@ -94,11 +95,19 @@ func TestMemorystoreSelfServiceMaintenance2447(t *testing.T) {
 		if err != nil || d.Unavailable != "" {
 			t.Fatalf("%s: Detail = %+v, %v", tc.id, d, err)
 		}
-		m := msTabProps(d, "maintenance")
+		// The instance's in the Overview tab's Maintenance section, as
+		// Google's is (#2452); the cluster's on its Maintenance tab.
+		tab := "overview"
+		if tc.cluster {
+			tab = "maintenance"
+		} else if sectionByID(d, "maintenance") != nil {
+			t.Errorf("%s: the instance has a Maintenance tab; Google's shows maintenance in the Overview tab", tc.id)
+		}
+		m := msTabProps(d, tab)
 		mv := m["Maintenance version"].Value
 		if len(mv) != len("20261201_00_00") || m["Self-service maintenance"].Value != "No updates are available" ||
 			m["Self-service maintenance"].Action != memorystoreSelfServiceID {
-			t.Errorf("%s: Maintenance tab = %+v", tc.id, m)
+			t.Errorf("%s: %s tab = %+v", tc.id, tab, m)
 		}
 		acts := tc.p.DetailActions(ctx, "p", path)
 		a := msAction(acts, memorystoreSelfServiceID)

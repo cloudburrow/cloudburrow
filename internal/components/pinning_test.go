@@ -38,4 +38,10 @@ func TestComponentImagesArePinnedByDigest(t *testing.T) {
 			t.Errorf("%s = %q is not pinned by a sha256 digest", name, image)
 		}
 	}
+	// The previous maintenance releases' images (#2446).
+	for _, image := range MemorystorePreviousImages {
+		if _, digest, ok := strings.Cut(image, "@sha256:"); !ok || len(digest) != 64 {
+			t.Errorf("previous release image %q is not pinned by a sha256 digest", image)
+		}
+	}
 }
