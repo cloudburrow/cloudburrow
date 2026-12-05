@@ -1357,6 +1357,7 @@ gke	c	TestGKELoadBalancerFollowUps2427	145
 gke	c	TestGKEServiceEventOrderAndL4LBConfig2442	110
 gke	c	TestGKEServiceSyncEventsAndWarnings2492	250
 gke	c	TestGKEServiceEventAggregationAndSpamFilter2496	120
+gke	c	TestGKEServiceAddressInUseUserError2503	150
 gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230

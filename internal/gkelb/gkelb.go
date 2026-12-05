@@ -454,24 +454,20 @@ type Reconciler struct {
 	API API
 }
 
-// UserError is a sync's error that the Service's spec causes, which
-// ingress-gce's L4 controllers do not retry: their syncWrapper's
-// skipUserError returns nil for an error resources.IsUserError tells
-// (pkg/l4/controllers/l4lbcommon.go, pkg/l4/resources/user_error.go,
-// kubernetes/ingress-gce master, read 2026-12-03), so the work queue
-// forgets the Service until its next update or resync (#2496).
-// CloudBurrow marks the spec checks it makes before any API call
-// (ports, protocols, mixed protocols, IPv6); an API error is retried.
+// UserError is a sync's error that the Service's spec causes
+// (l4utils.UserError), which ingress-gce's L4 controllers do not retry:
+// their syncWrapper's skipUserError returns nil for an error
+// resources.IsUserError tells (pkg/l4/controllers/l4lbcommon.go,
+// pkg/l4/resources/user_error.go, kubernetes/ingress-gce master, read
+// 2026-12-03), so the work queue forgets the Service until its next
+// update or resync (#2496). CloudBurrow marks the spec checks it makes
+// before any API call (ports, protocols, mixed protocols, IPv6); the
+// Compute Engine errors ingress-gce counts as the user's are told by
+// IsUserError (usererror.go, #2503).
 type UserError struct{ Err error }
 
 func (e UserError) Error() string { return e.Err.Error() }
 func (e UserError) Unwrap() error { return e.Err }
-
-// IsUserError tells a UserError in err's chain.
-func IsUserError(err error) bool {
-	var u UserError
-	return errors.As(err, &u)
-}
 
 // statusOf is an API error's HTTP status, 0 for another error.
 func statusOf(err error) int {
@@ -566,6 +562,15 @@ type plan struct {
 }
 
 func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string)) (Result, error) {
+	res, err := r.ensureMode(c, nodes, s, keep)
+	if err != nil && (res.Mode == ModeILBSubsetting || res.Mode == ModeNetLBRBS) {
+		// ingress-gce's L4 controllers' errors (#2503).
+		err = l4RuleError(err)
+	}
+	return res, err
+}
+
+func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(string)) (Result, error) {
 	m := ModeOf(c, s)
 	out := Result{Mode: m}
 	if len(s.Ports) == 0 {
@@ -1427,7 +1432,7 @@ func (r *Reconciler) ensureRule(x res) (map[string]any, error) {
 		}
 	}
 	if _, err := r.call(http.MethodPost, coll(x.rel), x.body); err != nil {
-		return nil, fmt.Errorf("create %s: %w", x.rel, err)
+		return nil, &ruleInsertError{rel: x.rel, body: x.body, err: err}
 	}
 	return r.call(http.MethodGet, x.rel, nil)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
@@ -435,6 +436,9 @@ type gkeServiceLBs struct {
 	// overall bucket (by cluster, then the controller) (#2496).
 	retries     map[string]*syncRetry
 	queueLimits map[string]*rate.Limiter
+	// eventRetrySleep is recordToSink's sleep between tries of a failed
+	// Event write (#2504); 0 is client-go's 10 s.
+	eventRetrySleep time.Duration
 }
 
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
@@ -760,11 +764,8 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		k := byKey[key]
 		if res.Err != nil {
 			l.logf(nn.Cluster+"/"+key, "%v", res.Err)
-			if l4Controller(res.Mode) != "" {
-				l.failedSync(ctx, kind, nn, k, res.Mode, res.Err, time.Now())
-			} else {
-				l.event(ctx, nn, k, "failed: "+res.Err.Error(), failedEvent(res.Mode, res.Err))
-			}
+			// Each controller's work queue retries it (#2496, #2504).
+			l.failedSync(ctx, kind, nn, k, res.Mode, res.Err, time.Now())
 			continue
 		}
 		l.mu.Lock()
@@ -890,16 +891,64 @@ func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.Nod
 	}
 	se := cluster.ServiceEvent{Namespace: ev.Namespace, Name: ev.Name, UID: ev.UID, Type: ev.Type, Reason: ev.Reason, Message: ev.Message,
 		Component: ev.Component, Event: ev.EventName, Count: ev.Count, First: ev.First, Last: ev.Last}
-	err := kc.CreateServiceEvent(ctx, nn.Kind, se)
-	if err != nil && se.Count > 1 && eventNotFound(err) {
-		se.Create = true
-		err = kc.CreateServiceEvent(ctx, nn.Kind, se)
+	// recordToSink's loop (#2504): a write that fails other than by the
+	// server's refusal is tried again, at most maxTriesPerEvent tries in
+	// all, sleeping eventRetrySleep between them (the first sleep a random
+	// part of it). The broadcaster writes its Events one at a time, so
+	// the later ones wait meanwhile.
+	for tries := 0; ; {
+		// Each try patches a repeat, and creates it again if it is gone.
+		err := kc.CreateServiceEvent(ctx, nn.Kind, se)
+		if err != nil && se.Count > 1 && eventNotFound(err) {
+			re := se
+			re.Create = true
+			err = kc.CreateServiceEvent(ctx, nn.Kind, re)
+		}
+		if err == nil {
+			l.correlator(nn.Cluster, e.component, k.Metadata.Namespace).updateState(ev)
+			return
+		}
+		if !eventWriteRetryable(err) {
+			l.logf(key, "cannot record the event %s (will not retry): %v", e.reason, err)
+			return
+		}
+		tries++
+		if tries >= maxTriesPerEvent {
+			l.logf(key, "cannot record the event %s (retry limit exceeded): %v", e.reason, err)
+			return
+		}
+		d := l.eventRetrySleep
+		if d == 0 {
+			d = defaultEventRetrySleep
+		}
+		if tries == 1 {
+			d = time.Duration(float64(d) * rand.Float64())
+		}
+		l.logf(key, "cannot record the event %s (may retry after sleeping): %v", e.reason, err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(d):
+		}
 	}
-	if err != nil {
-		l.logf(key, "cannot record the event %s: %v", e.reason, err)
-		return
+}
+
+// client-go's recordToSink (tools/record/event.go, master, read
+// 2026-12-03): maxTriesPerEvent and defaultSleepDuration.
+const (
+	maxTriesPerEvent       = 12
+	defaultEventRetrySleep = 10 * time.Second
+)
+
+// eventWriteRetryable tells a failed Event write that recordEvent
+// retries: not the server's refusal of it (an errors.StatusError, which
+// kubectl prints as "Error from server"), which it abandons, but a
+// transport error, such as an API server that cannot be reached.
+func eventWriteRetryable(err error) bool {
+	if errors.Is(err, cluster.ErrNotOwned) {
+		return false
 	}
-	l.correlator(nn.Cluster, e.component, k.Metadata.Namespace).updateState(ev)
+	return !strings.Contains(err.Error(), "Error from server")
 }
 
 // correlator is the EventCorrelator of the broadcaster that records
@@ -943,7 +992,11 @@ func (l *gkeServiceLBs) ensured(ctx context.Context, kc serviceEvents, nn gke.No
 	case gkelb.ModeNetLBRBS:
 		ctrl = "|netlb"
 	default:
-		l.event(ctx, nn, k, "ensured", ensuredEvent(m, k))
+		// The service controller's queue forgets the Service (#2504).
+		l.mu.Lock()
+		delete(l.retries, key+svcController)
+		l.mu.Unlock()
+		l.recordEvent(ctx, kc, nn, k, "ensured", ensuredEvent(m, k))
 		return
 	}
 	l.mu.Lock()

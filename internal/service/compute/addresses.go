@@ -232,7 +232,9 @@ func (s *Server) regionalInternal(project, region string, b, o obj, purpose, add
 			return nil
 		}
 	}
-	return errf(http.StatusBadRequest, "ipSpaceExhausted", "IP space of '%s' is exhausted.", sub)
+	// Google's text, as ingress-gce's IsIPSpaceExhaustedError matches it
+	// (pkg/l4/utils/errors_test.go, read 2026-12-03; #2503).
+	return errf(http.StatusBadRequest, "ipSpaceExhausted", "IP_SPACE_EXHAUSTED_WITH_DETAILS - IP space of '%s' is exhausted. Insufficient free IP addresses in the IP range '%s'.", sub, n)
 }
 
 func (s *Server) usedInSubnetLocked(sub string) map[string]string {
