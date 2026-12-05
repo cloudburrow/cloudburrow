@@ -37,6 +37,7 @@ Do not edit these files by hand.
 | [Memorystore for Redis](memorystore.md) | 73 | 73 | 0 | 0 | 0 | 0 | 0 | 1 |
 | [Memorystore for Redis Cluster v1beta1](redisclusterv1beta1.md) | 30 | 6 | 0 | 0 | 24 | 0 | 0 | 0 |
 | [Memorystore for Redis v1beta1](redisv1beta1.md) | 11 | 6 | 0 | 0 | 5 | 0 | 0 | 0 |
+| [Memorystore for Valkey v1beta](memorystorev1beta.md) | 32 | 5 | 0 | 0 | 27 | 0 | 0 | 0 |
 | [Pub/Sub](pubsub.md) | 47 | 47 | 0 | 0 | 0 | 0 | 0 | 4 |
 | [Cloud Storage (JSON API)](storage.md) | 86 | 83 | 0 | 3 | 0 | 0 | 0 | 33 |
 | [Cloud Storage (gRPC API v2)](storagegrpc.md) | 31 | 30 | 0 | 0 | 1 | 0 | 0 | 0 |

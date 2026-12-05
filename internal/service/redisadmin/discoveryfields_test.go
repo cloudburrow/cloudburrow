@@ -40,6 +40,9 @@ func call(t *testing.T, srv *httptest.Server, method, path, body string) (int, s
 // ignored.
 func TestInstanceDiscoveryFields2435(t *testing.T) {
 	s, _, _ := newCreating(t, store.NewMemory())
+	// Tags are bound in Resource Manager since #2457 (tags2457_test.go).
+	bound := &recordingBinder{}
+	s.SetTags(func() TagBinder { return bound })
 	tr := Transcoder()
 	s.Register(tr)
 	NewInstanceV1Beta1Server(s).Register(tr)
@@ -58,6 +61,9 @@ func TestInstanceDiscoveryFields2435(t *testing.T) {
 	}
 	if err != nil || inst.GetMaintenanceVersion() != newest || len(inst.GetAvailableMaintenanceVersions()) != 0 {
 		t.Fatalf("v1 instance = %v, %v; want maintenance_version %s and none newer", inst, err, newest)
+	}
+	if want := RedisFullResourcePrefix + parent + "/instances/i"; len(bound.bound) != 1 || bound.bound[0] != want+" 123/environment=production" {
+		t.Errorf("bound %v; want %s's tag", bound.bound, want)
 	}
 	_, b = call(t, srv, http.MethodGet, "/v1beta1/"+parent+"/instances/i", "")
 	var got map[string]any
@@ -175,3 +181,17 @@ func TestMaintenanceReleases2435(t *testing.T) {
 		t.Errorf("a move to a newer release = %q, %v", got, err)
 	}
 }
+
+// recordingBinder accepts every tag, recording the bindings made.
+type recordingBinder struct{ bound []string }
+
+func (b *recordingBinder) BindTags(resource string, tags map[string]string, validateOnly bool) error {
+	if !validateOnly {
+		for k, v := range tags {
+			b.bound = append(b.bound, resource+" "+k+"="+v)
+		}
+	}
+	return nil
+}
+
+func (b *recordingBinder) UnbindTags(string) error { return nil }

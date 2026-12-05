@@ -2063,6 +2063,16 @@ var parityRows = []parityRow{
 			"CloudRedis/GetInstance", "CloudRedis/GetInstanceAuthString", "CloudRedis/ImportInstance", "CloudRedis/ListInstances",
 			"CloudRedis/RescheduleMaintenance", "CloudRedis/UpdateInstance", "CloudRedis/UpgradeInstance"},
 		Excluded: "v1beta1's methods over the same instances as v1's, which the console offers through v1 in the Memorystore for Redis rows (#2433)"},
+	{Resource: "Memorystore for Valkey v1beta, as v1", Service: "memorystorev1beta",
+		Methods: []string{"Memorystore/AddAuthToken", "Memorystore/AddTokenAuthUser", "Memorystore/BackupInstance", "Memorystore/CreateAclPolicy",
+			"Memorystore/CreateInstance", "Memorystore/DeleteAclPolicy", "Memorystore/DeleteAuthToken", "Memorystore/DeleteBackup",
+			"Memorystore/DeleteInstance", "Memorystore/DeleteTokenAuthUser", "Memorystore/ExportBackup", "Memorystore/FinishMigration",
+			"Memorystore/GetAclPolicy", "Memorystore/GetAclPolicyRevision", "Memorystore/GetAuthToken", "Memorystore/GetBackup",
+			"Memorystore/GetBackupCollection", "Memorystore/GetCertificateAuthority", "Memorystore/GetInstance", "Memorystore/GetSharedRegionalCertificateAuthority",
+			"Memorystore/GetTokenAuthUser", "Memorystore/ListAclPolicies", "Memorystore/ListAclPolicyRevisions", "Memorystore/ListAuthTokens",
+			"Memorystore/ListBackupCollections", "Memorystore/ListBackups", "Memorystore/ListInstances", "Memorystore/ListTokenAuthUsers",
+			"Memorystore/RescheduleMaintenance", "Memorystore/StartMigration", "Memorystore/UpdateAclPolicy", "Memorystore/UpdateInstance"},
+		Excluded: "v1beta's methods over the same instances, backups, ACL policies and token auth users as v1's, which the console offers through v1 in the Memorystore for Valkey rows (#2467)"},
 
 	// Memorystore for Redis Cluster (#1519)
 	{Resource: "Memorystore Redis clusters", Service: "memorystore",

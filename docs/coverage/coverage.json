@@ -5571,6 +5571,7 @@
         "tests": [
           "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/parametermanager2063_test.go:208 TestParameterManagerTags",
+          "test/compat/redistags2457_test.go:41 TestRedisInstanceTags2457",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
           "test/compat/resourcemanagerregionaltags_test.go:54 TestResourceManagerRegionalTagBindings",
           "test/compat/resourcemanagertags_test.go:94 TestResourceManagerV3Tags",
@@ -5585,6 +5586,7 @@
           "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/parametermanager2063_test.go:208 TestParameterManagerTags",
+          "test/compat/redistags2457_test.go:41 TestRedisInstanceTags2457",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
           "test/compat/resourcemanagerregionaltags_test.go:54 TestResourceManagerRegionalTagBindings",
           "test/compat/resourcemanagertags_test.go:94 TestResourceManagerV3Tags",
@@ -10712,7 +10714,8 @@
           "test/compat/terraform_memorystore1557_test.go:26 TestTerraformMemorystore1557",
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
-          "test/compat/valkeymaintenance2458_test.go:66 TestValkeyMaintenanceVersions2458"
+          "test/compat/valkeymaintenance2458_test.go:66 TestValkeyMaintenanceVersions2458",
+          "test/compat/valkeyv1beta2467_test.go:54 TestValkeyMaintenanceV1Beta2467"
         ]
       },
       {
@@ -11025,6 +11028,7 @@
           "test/compat/memorystoretls_test.go:43 TestMemorystoreInTransitEncryption",
           "test/compat/memorystoreupgrade_test.go:28 TestMemorystoreVersionsAndUpgrade",
           "test/compat/memorystorewindows1909_test.go:52 TestMemorystoreMaintenanceWindowSchedules",
+          "test/compat/redistags2457_test.go:41 TestRedisInstanceTags2457",
           "test/compat/terraform_batch4_test.go:140 TestTerraformRedisMaintenancePolicy",
           "test/compat/terraform_redis_test.go:112 TestTerraformRedisStandardTier",
           "test/compat/terraform_redis_test.go:173 TestTerraformRedisInTransitEncryption",
@@ -11039,6 +11043,7 @@
           "test/compat/gcloudredis_test.go:24 TestGcloudRedis",
           "test/compat/memorystorecreate_test.go:51 TestMemorystoreCreateConnectUpdateDelete",
           "test/compat/memorystoretls1768_test.go:184 TestTerraformRedisInTransitEncryptionBefore60",
+          "test/compat/redistags2457_test.go:41 TestRedisInstanceTags2457",
           "test/compat/terraform_batch4_test.go:140 TestTerraformRedisMaintenancePolicy",
           "test/compat/terraform_redis_test.go:112 TestTerraformRedisStandardTier",
           "test/compat/terraform_redis_test.go:173 TestTerraformRedisInTransitEncryption",
@@ -11424,6 +11429,186 @@
         "method": "google.cloud.redis.v1beta1.CloudRedis/UpgradeInstance",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
+      }
+    ]
+  },
+  {
+    "Key": "memorystorev1beta",
+    "Title": "Memorystore for Valkey v1beta",
+    "counts": {
+      "Implemented": 27,
+      "Verified": 5
+    },
+    "rows": [
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/AddAuthToken",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/AddTokenAuthUser",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/BackupInstance",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/CreateAclPolicy",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/CreateInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2467_test.go:54 TestValkeyMaintenanceV1Beta2467"
+        ]
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteAclPolicy",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteAuthToken",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteBackup",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2467_test.go:54 TestValkeyMaintenanceV1Beta2467"
+        ]
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/DeleteTokenAuthUser",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ExportBackup",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/FinishMigration",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetAclPolicy",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetAclPolicyRevision",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetAuthToken",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetBackup",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetBackupCollection",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetCertificateAuthority",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2467_test.go:54 TestValkeyMaintenanceV1Beta2467"
+        ]
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetSharedRegionalCertificateAuthority",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/GetTokenAuthUser",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ListAclPolicies",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ListAclPolicyRevisions",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ListAuthTokens",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ListBackupCollections",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ListBackups",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ListInstances",
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2467_test.go:54 TestValkeyMaintenanceV1Beta2467"
+        ]
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/ListTokenAuthUsers",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/RescheduleMaintenance",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/StartMigration",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/UpdateAclPolicy",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.memorystore.v1beta.Memorystore/UpdateInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/valkeyv1beta2467_test.go:54 TestValkeyMaintenanceV1Beta2467"
+        ]
       }
     ]
   },

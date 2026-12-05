@@ -723,7 +723,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2465 (2026-12-03), by compat_part_items over compat-durations.tsv: its
 # two browser tests (120 s) leave vpcvms at 15 parts (476 s at most, 460 at
 # 16).
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:13 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# #2457, #2467: TestRedisInstanceTags2457 (66 s) and
+# TestValkeyMaintenanceV1Beta2467 (232 s) took memorystore's 13 parts to
+# 490-498 s (the first with its 125 s preload); at 14 each plans at most
+# 464 s (compat_part_items, 2026-12-03).
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:14 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

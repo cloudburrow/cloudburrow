@@ -27,6 +27,7 @@ func init() {
 		"google.cloud.redis.cluster.v1.CloudRedisCluster":      RedisCluster,
 		"google.cloud.redis.cluster.v1beta1.CloudRedisCluster": RedisCluster,
 		"google.cloud.memorystore.v1.Memorystore":              Valkey,
+		"google.cloud.memorystore.v1beta.Memorystore":          Valkey,
 		"google.cloud.run.v2.Revisions":                        Run,
 		"google.cloud.run.v2.Executions":                       Run,
 		"google.cloud.run.v2.Tasks":                            Run,

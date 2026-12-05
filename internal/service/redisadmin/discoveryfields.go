@@ -45,7 +45,7 @@ import (
 //     false, which JSON leaves out, as Google's does.
 //
 // Instance (v1 and v1beta1): tags (input only, immutable) are checked and
-// accepted on create, refused on update; satisfiesPzi and satisfiesPzs as
+// bound in Resource Manager on create (tags.go, #2457), refused on update; satisfiesPzi and satisfiesPzs as
 // a cluster's. v1beta1's Instance also has v1's maintenanceVersion,
 // availableMaintenanceVersions, customerManagedKey and suspensionReasons,
 // which v1beta1's proto lacks: they are read from and answered as v1's.

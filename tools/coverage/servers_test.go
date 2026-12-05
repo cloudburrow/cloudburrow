@@ -298,7 +298,9 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	redisadmin.NewInstanceV1Beta1Server(redis).Register(srv) // #2433
 	redisadmin.NewClusterServer(redis).Register(srv)
 	redis.EnableValkey(context.Background(), nil, nil, nil)
-	redisadmin.NewMemorystoreServer(redis).Register(srv)
+	valkey := redisadmin.NewMemorystoreServer(redis)
+	valkey.Register(srv)
+	valkey.RegisterV1Beta(srv) // #2467
 	// With Model Garden deployments (#1840), which an empty request never
 	// reaches: no state file is written, no container started.
 	ai := vertexai.NewServer(nil)
