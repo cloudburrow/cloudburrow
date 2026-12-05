@@ -51,6 +51,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/admin"
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -1494,7 +1495,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if memorystoreAdminSvc != nil {
 			redis = memorystoreAdminSvc.listInstances
 		}
-		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc))
+		// And the Managed Service for Apache Kafka clusters connected to
+		// its subnets (#2266 round 6).
+		var kafka func(network string) []beamrun.PrivateService
+		if managedKafkaSvc != nil {
+			kafka = managedKafkaSvc.dataflowServices
+		}
+		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc), kafka)
 		// And the Compute Engine VMs on it (#2266), as workers on it.
 		dataflowSvc.vpc = dataflowVPC(computeSvc)
 	}
