@@ -524,6 +524,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 			{Name: "flags", Label: "Database flags", Type: "text", Default: formatFlags(st.DatabaseFlags),
 				Help: "name=value pairs, separated by commas, passed to the server, which restarts with them."},
 			{Name: "deletionProtection", Label: "Deletion protection", Type: "checkbox", Default: strconv.FormatBool(st.DeletionProtectionEnabled)},
+			sqlVertexAIField("", st.EnableGoogleMlIntegration),
 			// Connector enforcement (#1524), settings.connectorEnforcement.
 			{Name: "connectorEnforcement", Label: "Allow only Cloud SQL connectors", Type: "checkbox",
 				Default: strconv.FormatBool(st.ConnectorEnforcement == "REQUIRED"),
@@ -613,7 +614,8 @@ func (p cloudSQLInstancesProvider) Edit(ctx context.Context, project string, pat
 		BackupConfiguration: &sqladminapi.BackupConfiguration{Enabled: v["backupsEnabled"] == "true",
 			StartTime: strings.TrimSpace(v["backupStartTime"]), Location: strings.TrimSpace(v["backupLocation"]),
 			ForceSendFields: []string{"Enabled"}},
-		ForceSendFields: []string{"DeletionProtectionEnabled", "UserLabels", "DatabaseFlags"}}
+		EnableGoogleMlIntegration: v["enableGoogleMlIntegration"] == "true",
+		ForceSendFields:           []string{"DeletionProtectionEnabled", "UserLabels", "DatabaseFlags", "EnableGoogleMlIntegration"}}
 	for _, l := range labels {
 		st.UserLabels[l[0]] = l[1]
 	}

@@ -61,6 +61,9 @@ type cloudSQLML struct {
 	failed  map[string]bool
 	// build makes a version's image (cloudSQLMLImage); tests replace it.
 	build func(ctx context.Context, version string) (string, error)
+	// present, when set, stands in for looking up a version's image
+	// that is already built (tests): "" when it is not.
+	present func(ctx context.Context, version string) string
 
 	srv  *http.Server
 	addr string
@@ -182,7 +185,27 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 	}
 	build := g.build
 	if build == nil {
-		build = func(ctx context.Context, version string) (string, error) { return cloudSQLMLImage(ctx, g.cfg, version) }
+		build = func(ctx context.Context, version string) (string, error) {
+			return cloudSQLMLImage(ctx, g.cfg, version, true)
+		}
+	}
+	if g.pgOff(spec) {
+		// Without the setting (#2429) the image is used only once this
+		// instance has built it, for a server of this version that had
+		// the setting: never built for this server alone.
+		present := g.present
+		if present == nil {
+			present = func(ctx context.Context, version string) string {
+				img, _ := cloudSQLMLImage(ctx, g.cfg, version, false)
+				return img
+			}
+		}
+		if img := present(ctx, v); img != "" {
+			g.mu.Lock()
+			g.images[v] = img
+			g.mu.Unlock()
+		}
+		return
 	}
 	img, err := build(ctx, v)
 	if err != nil {
@@ -205,6 +228,18 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.Backend {
 	if g == nil || !g.wants(spec) {
 		return b
+	}
+	if g.pgOff(spec) {
+		// PostgreSQL without the setting (#2429): the extension stays,
+		// its calls refused for want of the gateway.
+		g.mu.Lock()
+		img := g.images[spec.DatabaseVersion]
+		g.servers[spec.ServerName()] = false
+		g.mu.Unlock()
+		if img == "" {
+			return b
+		}
+		return components.WithCloudSQLMLOff(b, img)
 	}
 	if !spec.GoogleMLIntegration() {
 		// Vector search alone (#2453): the image, with its vector
@@ -237,7 +272,8 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 // cloudSQLMLImage builds version's image for the cluster's nodes'
 // architecture, labelled for the instance (whose stop or delete removes
 // it, #2152), unless it is built, and loads it.
-func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (string, error) {
+// Without build, a version whose image is not built is "", nil.
+func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string, build bool) (string, error) {
 	tag, args, ok := components.CloudSQLMLBuild(version)
 	buildContext := components.CloudSQLMLContext
 	if !ok {
@@ -250,6 +286,9 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (st
 	}
 	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
 	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err != nil {
+		if !build {
+			return "", nil
+		}
 		arch, err := loader.NodeArchitecture(ctx, cfg.KubeconfigPath())
 		if err != nil {
 			return "", fmt.Errorf("the cluster's node architecture: %w", err)
@@ -278,5 +317,18 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (st
 // settings.enableGoogleMlIntegration, or, on MySQL, with cloudsql_vector
 // on (#2453), whose functions the same image has.
 func (g *cloudSQLML) wants(spec sqladmin.Spec) bool {
-	return spec.GoogleMLIntegration() || spec.VectorOn()
+	return spec.GoogleMLIntegration() || spec.VectorOn() || g.pgOff(spec)
+}
+
+// pgOff reports whether spec is a PostgreSQL server of a version with
+// google_ml_integration (12 and later) without
+// settings.enableGoogleMlIntegration (#2429): Google's extensions page
+// lists the extension there with no condition (re-read 2026-12-05), so
+// such a server runs the image whenever this instance has built it.
+func (g *cloudSQLML) pgOff(spec sqladmin.Spec) bool {
+	if spec.GoogleMLIntegration() || spec.MySQL() {
+		return false
+	}
+	_, _, ok := components.CloudSQLMLBuild(spec.DatabaseVersion)
+	return ok
 }
