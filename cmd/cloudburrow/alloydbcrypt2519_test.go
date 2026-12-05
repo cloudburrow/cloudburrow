@@ -161,14 +161,21 @@ func TestAlloyDBCryptRelease(t *testing.T) {
 	f.mapping(other, 2, "", false)
 	f.mapping(d, 3, f.store+"/"+d+"/"+compute.CryptFile+" (deleted)", false)
 	f.mapping(f.prefix+"short", 4, "", false)
+	// A former node's image, as the kernel names it once the node's /var
+	// volume is gone (seen on the Docker VM, 2026-12-05).
+	g := f.name('9')
+	f.mapping(g, 5, strings.TrimPrefix(f.store, filepath.Dir(f.store))+"/"+g+"/"+compute.CryptFile+" (deleted)", false)
+	// Another directory's image of the same name is not the instance's.
+	h := f.name('8')
+	f.mapping(h, 6, "/elsewhere/"+h+"/"+compute.CryptFile, false)
 	out, err := f.run("release")
 	if err != nil {
 		t.Fatalf("release: %v\n%s", err, f.calls("dmsetup"))
 	}
-	if got, want := strings.Fields(out), []string{a, d}; !reflect.DeepEqual(got, want) {
+	if got, want := strings.Fields(out), []string{a, d, g}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("released %q, want %q", got, want)
 	}
-	for _, n := range []string{f.name('b'), other, f.prefix + "short"} {
+	for _, n := range []string{f.name('b'), other, f.prefix + "short", h} {
 		if !f.exists("table-" + n) {
 			t.Errorf("%s was removed: not the instance's own image", n)
 		}
@@ -176,7 +183,7 @@ func TestAlloyDBCryptRelease(t *testing.T) {
 	if f.exists("table-"+a) || f.exists("table-"+d) || f.exists("mounted-"+a) {
 		t.Errorf("a released volume is still mapped or mounted")
 	}
-	if got, want := f.calls("losetup"), []string{"-d /dev/loop0", "-d /dev/loop3"}; !reflect.DeepEqual(got, want) {
+	if got, want := f.calls("losetup"), []string{"-d /dev/loop0", "-d /dev/loop3", "-d /dev/loop5"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("losetup calls %q, want %q", got, want)
 	}
 	// Release keeps the images: a next up opens them again.

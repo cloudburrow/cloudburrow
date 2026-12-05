@@ -336,7 +336,10 @@ func releaseAlloyDBVolumes(ctx context.Context, cfg config.Config) error {
 //     then its image.
 //
 // Only mappings named for the instance (the prefix and 24 hex digits)
-// whose loop device's backing file is that name's own image are touched,
+// whose loop device's backing file is that name's own image are touched
+// (the kernel names a former node's image, its /var volume gone, from
+// below the volume: /lib/cloudburrow-alloydb/NAME/..., so the store's
+// leading directories may be missing),
 // and a loop device is detached only while its backing file is still that
 // image: never another instance's. A mount busy is detached lazily, and a
 // mapping still open is removed by the kernel once its last user closes it
@@ -353,10 +356,13 @@ ours() {
   case $rest in *[!0-9a-f]*) return 1;; esac
 }
 own_image() {
-  case $(cat "$sys"/block/"$2"/loop/backing_file 2>/dev/null) in
-    "$store/$1/$file"|"$store/$1/$file (deleted)") return 0;;
-  esac
-  return 1
+  bf=$(cat "$sys"/block/"$2"/loop/backing_file 2>/dev/null) || return 1
+  bf=${bf% (deleted)}
+  s=$store
+  while :; do
+    [ "$bf" = "$s/$1/$file" ] && return 0
+    case ${s#/} in */*) s=/${s#/*/};; *) return 1;; esac
+  done
 }
 loop_of() {
   dev=$(dmsetup table "$1" 2>/dev/null | awk '$3 == "crypt" { print $7; exit }')
