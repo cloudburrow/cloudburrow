@@ -188,6 +188,10 @@ type Options struct {
 	// KeyCheckEvery is how often RunKeyChecks checks the customer-managed
 	// keys (#2313); 0 is DefaultKeyCheckEvery.
 	KeyCheckEvery time.Duration
+	// Networks are Compute Engine's networks (nil when it is not served):
+	// an instance of a cluster whose network has a private services
+	// access range takes its private IP from it (#2448, privateip.go).
+	Networks func() Networks
 }
 
 // Server serves google.cloud.alloydb.v1.AlloyDBAdmin.
@@ -197,8 +201,12 @@ type Server struct {
 	opts  Options
 	state string
 
-	mu        sync.Mutex
-	clusters  map[string]*alloydbpb.Cluster
+	mu       sync.Mutex
+	clusters map[string]*alloydbpb.Cluster
+	// listen are the host addresses of the instances whose ip_address is
+	// a private IP of a private services access range, by instance name
+	// (#2448): their own loopback address, or the shared one.
+	listen    map[string]string
 	instances map[string]*alloydbpb.Instance
 	backups   map[string]*alloydbpb.Backup
 	users     map[string]*alloydbpb.User

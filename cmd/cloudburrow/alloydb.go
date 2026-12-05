@@ -88,6 +88,10 @@ type alloyDBService struct {
 	host      func() *clusterHost
 	// keys is Cloud KMS for customer-managed keys (#2313); nil without kms.
 	keys *cmek.Keys
+	// networks are Compute Engine's networks, whose private services
+	// access ranges the instances' private IPs are taken from (#2448);
+	// nil without compute.
+	networks func() alloydb.Networks
 
 	server *grpctransport.Server
 	api    *alloydb.Server
@@ -171,7 +175,7 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg),
 		// Google's interval unless the instance was started with a shorter
 		// one (--alloydb-key-check-interval, #2313).
-		KeyCheckEvery: time.Duration(s.cfg.AlloyDB.KeyCheckInterval)}
+		KeyCheckEvery: time.Duration(s.cfg.AlloyDB.KeyCheckInterval), Networks: s.networks}
 	if net.ParseIP(s.cfg.BindAddress) == nil || net.ParseIP(s.cfg.BindAddress).IsUnspecified() {
 		opts.ConnectorHost = "127.0.0.1"
 	}

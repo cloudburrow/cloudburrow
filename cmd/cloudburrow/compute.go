@@ -26,6 +26,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
@@ -162,6 +163,9 @@ type computeService struct {
 	// reach (#2141); nil without Cloud SQL.
 	sql    func() *sqladmin.Server
 	svcIPs *serviceIPs
+	// alloydb is AlloyDB's API, whose instances' private IPs the VPC
+	// networks reach (#2448); nil without AlloyDB.
+	alloydb func() *alloydb.Server
 	// memorystore is the Memorystore API, whose instances' service
 	// attachments forwarding rules target (#1578); nil without it.
 	memorystore func() *redisadmin.Server
@@ -743,6 +747,14 @@ func (n gkeComputeNetworks) SetClusterFirewalls(f gke.FirewallSpec) error {
 // DeleteClusterFirewalls removes a deleted cluster's automatic rules.
 func (n gkeComputeNetworks) DeleteClusterFirewalls(network, prefix string) error {
 	return n.DeleteGKEClusterFirewalls(network, prefix)
+}
+
+// alloyDBNetworks is sqlNetworks for AlloyDB (#2448).
+func (s *computeService) alloyDBNetworks() alloydb.Networks {
+	if api := s.API(); api != nil {
+		return api
+	}
+	return nil
 }
 
 func (s *computeService) sqlNetworks() sqladmin.Networks {

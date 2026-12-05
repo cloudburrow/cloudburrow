@@ -87,7 +87,10 @@ type Connector struct {
 	// named are the listeners on the ports of their own of the instances
 	// that have no address of their own (hostports.go), by instance.
 	named map[string][]net.Listener
-	wg    sync.WaitGroup
+	// private are the host listeners of each private IP's 5433, 5432
+	// and 6432, by address (privateip.go).
+	private map[string][]net.Listener
+	wg      sync.WaitGroup
 }
 
 // ServeConnector listens on addr (host:5433) for the connectors, and at
@@ -120,9 +123,14 @@ func (s *Server) ServeConnectorOn(ln net.Listener) *Connector {
 	host := s.connectorHost()
 	var addrs []string
 	for _, k := range sortedKeys(s.instances, "") {
-		if ip := s.instances[k].GetIpAddress(); ip != "" && ip != host {
+		if ip := s.hostAddrLocked(k, s.instances[k]); ip != "" && ip != host && !s.isPrivateIP(ip) {
 			addrs = append(addrs, ip)
 		}
+	}
+	// Then the instances with a private IP (#2448): their host address,
+	// the first free, and their private IP's listeners.
+	for _, k := range sortedKeys(s.instances, "") {
+		s.placePrivateLocked(k, s.instances[k])
 	}
 	s.mu.Unlock()
 	for _, ip := range addrs {
@@ -163,7 +171,12 @@ func (c *Connector) Close() error {
 			_ = ln.Close()
 		}
 	}
-	c.own = map[string][]net.Listener{}
+	for _, lns := range c.private {
+		for _, ln := range lns {
+			_ = ln.Close()
+		}
+	}
+	c.own, c.private = map[string][]net.Listener{}, nil
 	c.named = map[string][]net.Listener{}
 	c.mu.Unlock()
 	c.wg.Wait()
@@ -226,6 +239,9 @@ func (s *Server) allocateAddress() string {
 	for _, in := range s.instances {
 		taken[in.GetIpAddress()] = true
 	}
+	for _, a := range s.listen {
+		taken[a] = true
+	}
 	for _, ip := range s.opts.InstanceAddresses {
 		if taken[ip] || ip == host {
 			continue
@@ -244,9 +260,13 @@ func (s *Server) allocateAddress() string {
 // releaseAddress stops the listeners at a removed instance's own address;
 // the caller holds mu.
 func (s *Server) releaseAddress(in *alloydbpb.Instance) {
-	if ip := in.GetIpAddress(); ip != "" && ip != s.connectorHost() {
+	if s.isPrivateIP(in.GetIpAddress()) {
+		s.conn.releasePrivate(in.GetIpAddress())
+	}
+	if ip := s.hostAddrLocked(in.GetName(), in); ip != "" && ip != s.connectorHost() && !s.isPrivateIP(ip) {
 		s.conn.release(ip)
 	}
+	delete(s.listen, in.GetName())
 }
 
 // accept serves ln's connections: of the instance address ip, or, for an
@@ -613,7 +633,7 @@ func (s *Server) instanceAt(ip string) (*alloydbpb.Instance, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, k := range sortedKeys(s.instances, "") {
-		if s.instances[k].GetIpAddress() == ip {
+		if s.instances[k].GetIpAddress() == ip || s.listen[k] == ip {
 			return clone(s.instances[k]), true
 		}
 	}
@@ -670,7 +690,7 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 		}
 	case ip != "":
 		for _, k := range insts {
-			if s.instances[k].GetIpAddress() == ip {
+			if s.instances[k].GetIpAddress() == ip || s.listen[k] == ip {
 				in = s.instances[k]
 			}
 		}
@@ -682,7 +702,7 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 		host := s.connectorHost()
 		var shared []*alloydbpb.Instance
 		for _, k := range insts {
-			if s.instances[k].GetIpAddress() == host {
+			if s.hostAddrLocked(k, s.instances[k]) == host {
 				shared = append(shared, s.instances[k])
 			}
 		}

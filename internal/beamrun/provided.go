@@ -241,6 +241,9 @@ var ProvidedFlexNames = map[string]string{
 	"PostgreSQL_To_Iceberg_Yaml": PipelineYAMLModule,
 	"Iceberg_To_MySql_Yaml":      PipelineYAMLModule,
 	"Iceberg_To_PostgreSQL_Yaml": PipelineYAMLModule,
+	// #2448: Iceberg to AlloyDB, whose jdbcUrl is an AlloyDB instance's
+	// private IP on the job's network (Beam's WriteToPostgres).
+	"Iceberg_To_AlloyDB_Yaml": PipelineYAMLModule,
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }

@@ -279,10 +279,17 @@ func (s *Server) stampAddresses(in *alloydbpb.Instance, c *alloydbpb.Cluster) {
 	}
 	host := s.connectorHost()
 	if in.GetIpAddress() == "" && !c.GetPscConfig().GetPscEnabled() {
-		in.IpAddress = s.allocateAddress()
+		// An address of the network's private services access range
+		// when it has one (#2448), else a loopback address.
+		if ip := s.privateIPLocked(c); ip != "" {
+			in.IpAddress = ip
+		} else {
+			in.IpAddress = s.allocateAddress()
+		}
 	}
-	if in.GetIpAddress() != "" {
-		host = in.GetIpAddress()
+	s.placePrivateLocked(in.GetName(), in)
+	if a := s.hostAddrLocked(in.GetName(), in); a != "" {
+		host = a
 	}
 	in.PublicIpAddress = ""
 	if in.GetNetworkConfig().GetEnablePublicIp() {
