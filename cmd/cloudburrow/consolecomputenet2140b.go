@@ -296,6 +296,10 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 	if p.api() == nil {
 		return console.Detail{Unavailable: computeNotStarted}, nil
 	}
+	if len(path) == 4 && path[2] == bgpSessionsTab {
+		// A BGP session's page with its routes (#2412).
+		return p.bgpSessionDetail(project, path)
+	}
 	r, err := p.router(project, path)
 	if err != nil {
 		return console.Detail{Unavailable: err.Error()}, nil
@@ -308,7 +312,7 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 		peerStatus[vpcStr(ps, "name")] = ps
 	}
 	sessions := console.Listing{Columns: []string{"Peer ASN", "Cloud Router BGP IP", "BGP peer IP", "Status", "Advertised routes", "BFD", "MD5 authentication"},
-		Noun: "BGP sessions", Note: "A session over a Cloud VPN tunnel to another network of this instance, or with a router appliance VM, comes up; one to a peer outside this machine stays Down. Advertised routes are what the router advertises once it is up."}
+		Noun: "BGP sessions", Note: "A session over a Cloud VPN tunnel to another network of this instance, or with a router appliance VM, comes up; one to a peer outside this machine stays Down. Advertised routes are what the router advertises once it is up. Select a session for its BGP session details, with its advertised and learned routes."}
 	for _, peer := range vmMaps(r, "bgpPeers") {
 		ps := peerStatus[vpcStr(peer, "name")]
 		bfd, _ := peer["bfd"].(map[string]any)
@@ -319,12 +323,19 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 		if vpcStr(peer, "enable") == "FALSE" {
 			status = "Disabled"
 		}
-		sessions.Items = append(sessions.Items, console.Resource{Name: vpcStr(peer, "name"), Status: status, Fields: map[string]string{
-			"Peer ASN": vpcStr(peer, "peerAsn"), "Cloud Router BGP IP": vpcDash(vpcStr(peer, "ipAddress")), "BGP peer IP": vpcDash(vpcStr(peer, "peerIpAddress")),
-			"Status": status, "Advertised routes": strconv.Itoa(len(vmMaps(ps, "advertisedRoutes"))),
-			"BFD": vpcTitle(strings.ToLower(vpcOr(vpcStr(bfd, "sessionInitializationMode"), "DISABLED"))), "MD5 authentication": vpcOnOff(vpcStr(peer, "md5AuthenticationKeyName") != "")}})
+		sessions.Items = append(sessions.Items, console.Resource{Name: vpcStr(peer, "name"), Status: status,
+			Link: bgpSessionHref(project, path[0], path[1], vpcStr(peer, "name")), Fields: map[string]string{
+				"Peer ASN": vpcStr(peer, "peerAsn"), "Cloud Router BGP IP": vpcDash(vpcStr(peer, "ipAddress")), "BGP peer IP": vpcDash(vpcStr(peer, "peerIpAddress")),
+				"Status": status, "Advertised routes": strconv.Itoa(len(vmMaps(ps, "advertisedRoutes"))),
+				"BFD": vpcTitle(strings.ToLower(vpcOr(vpcStr(bfd, "sessionInitializationMode"), "DISABLED"))), "MD5 authentication": vpcOnOff(vpcStr(peer, "md5AuthenticationKeyName") != "")}})
 	}
 	sessions.Total = len(sessions.Items)
+	// The hint stands in for the table only while there is no session:
+	// with one, the section lists them (#2412: it hid them before).
+	noSessions := ""
+	if sessions.Total == 0 {
+		noSessions = "Add a BGP session from its VPN tunnel's page (Configure BGP session); a Partner VLAN attachment's is made by its provider, and a router appliance session (an interface on a subnetwork and a VM as peer) through the API."
+	}
 	nats := console.Listing{Columns: natColumns(), Noun: "Cloud NAT gateways"}
 	for _, n := range vmMaps(r, "nats") {
 		nats.Items = append(nats.Items, natRow(r, n))
@@ -360,8 +371,7 @@ func (p computeRoutersProvider) Detail(ctx context.Context, project string, path
 	return console.Detail{Title: path[1], Heading: "Router details",
 		Sections: []console.Section{
 			{ID: "details", Label: "Router details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
-			{ID: "bgp", Label: "BGP sessions", Listing: sessions,
-				Unavailable: "Add a BGP session from its VPN tunnel's page (Configure BGP session); a Partner VLAN attachment's is made by its provider, and a router appliance session (an interface on a subnetwork and a VM as peer) through the API."},
+			{ID: "bgp", Label: "BGP sessions", Listing: sessions, Unavailable: noSessions},
 			{ID: "nat", Label: "Cloud NAT gateways", Listing: nats},
 			{ID: "interfaces", Label: "Interfaces", Listing: ifaces},
 			p.routePoliciesSection(project, path),

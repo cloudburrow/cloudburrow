@@ -291,6 +291,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   HAVPNToAnOnPremSiteThroughTheGoClient2383 CloudDNSOverVPNToAnOnPremSite2383
   GcloudHAVPNToAnOnPremSite2383 TerraformHAVPNToAnOnPremSite2383
   InterconnectToAnOnPremSiteThroughTheGoClient2383 GcloudInterconnectToAnOnPremSite2383 TerraformInterconnectToAnOnPremSite2383
+  InterconnectAttachmentMTUsThroughTheGoClient2423
   CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350
   FirewallPolicyRuleFieldsThroughTheGoClient2359 FirewallPolicyContextsTagsLogsAndLBOnVMs2359
@@ -682,6 +683,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # Connectivity Center's policy-based route VM test (310 s) takes its parts
 # to 502 s of tests at 13 by compat_part_items; at 14 none plans over
 # 467 s. served keeps 24 (TestNCCLimitsAndQuotas2400 is 5 s).
+# #2412 and #2423 (Landing 182, 2026-12-03), by compat_part_items over
+# compat-durations.tsv: their three tests (320 s) take vpcvms from 13
+# parts to 14 (503 s at 13, 468 at 14).
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:14 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
@@ -990,6 +994,7 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160
   FirewallPoliciesThroughTheBrowser2359
   VPNAndInterconnectThroughTheBrowser2383 VPNAndInterconnectMeetWCAG2383 OnPremSitesThroughTheBrowser2383
+  BGPSessionRoutesThroughTheBrowser2412 BGPSessionRoutesMeetWCAG2412
   InterconnectSiteThroughTheBrowser2383
   NCCThroughTheBrowser2400 NCCMeetsWCAG2400"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
