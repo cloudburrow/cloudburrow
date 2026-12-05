@@ -302,6 +302,9 @@ type gkeVPCNodes struct {
 	// listed are each cluster's nodes and control plane as its last
 	// listing that succeeded gave them (listedOrKept).
 	listed map[string]gkeListed
+	// masq are each cluster's ip-masq-agent configuration as last read
+	// (gkeipmasq.go, #2444).
+	masq map[string]*gkeMasq
 }
 
 // gkeListed is one cluster's nodes and control plane from one listing.
@@ -428,9 +431,24 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 		// A cluster being made or deleted has no listing yet or any more;
 		// a running cluster's failed listing keeps its last (#2495).
 		l := e.listedOrKept(nn.Cluster, now, err == nil, running)
-		nodes = append(nodes, l.nodes...)
+		// The cluster's ip-masq-agent ConfigMap (#2444, gkeipmasq.go).
+		if e.masq == nil {
+			e.masq = map[string]*gkeMasq{}
+		}
+		e.masq[nn.Cluster] = masqOf(ctx, g.kind, nn, e.masq[nn.Cluster], time.Now())
+		dests, custom := e.masq[nn.Cluster].destinations()
+		for i := range l.nodes {
+			n := l.nodes[i]
+			n.NonMasquerade, n.MasqCustom = dests, custom
+			nodes = append(nodes, n)
+		}
 		if l.master != nil {
 			masters = append(masters, *l.master)
+		}
+	}
+	for c := range e.masq {
+		if !running[c] {
+			delete(e.masq, c)
 		}
 	}
 	api.SetGKEMasters(masters)
