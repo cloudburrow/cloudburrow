@@ -1354,7 +1354,14 @@ func (s *Server) routerStatus(project, region, name string) (obj, error) {
 
 // advertisedLocked are the subnet ranges a router advertises by default:
 // those of its network in its region, or in every region when the
-// network's dynamic routing mode is GLOBAL.
+// network's dynamic routing mode is GLOBAL. A subnet's ranges are its
+// primary range and its secondary ranges, as each has a subnet route
+// (vpc/docs/routes, "Subnet routes"; network-connectivity/docs/router/
+// concepts/advertised-routes, "Local IPv4 subnet ranges", read
+// 2026-12-03), so a VPC-native Kubernetes Engine cluster's pod range is
+// advertised (#2417). A cluster's pod range here is its cluster_ipv4_cidr
+// rather than a secondary range its subnet holds (gke/podrange.go), so
+// each node's subnet carries its cluster's range as one.
 func (s *Server) advertisedLocked(r obj) []string {
 	network, region := str(r, "network"), lastSeg(str(r, "region"))
 	global := false
@@ -1362,9 +1369,25 @@ func (s *Server) advertisedLocked(r obj) []string {
 		global = true
 	}
 	var out []string
+	seen := map[string]bool{}
+	add := func(c string) {
+		if c != "" && !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
 	for k, o := range s.res {
 		if strings.Contains(k, "/subnetworks/") && str(o, "network") == network && (global || lastSeg(str(o, "region")) == region) {
-			out = append(out, str(o, "ipCidrRange"))
+			add(str(o, "ipCidrRange"))
+			for _, e := range sliceOf(o["secondaryIpRanges"]) {
+				add(str(objOf(e), "ipCidrRange"))
+			}
+		}
+	}
+	for _, n := range s.gkeNodes {
+		sub, ok := s.res[n.Subnetwork]
+		if ok && n.Network == network && (global || lastSeg(str(sub, "region")) == region) {
+			add(n.ClusterPodRange)
 		}
 	}
 	// A hybrid spoke's hub ranges (#2400, ncc.go).

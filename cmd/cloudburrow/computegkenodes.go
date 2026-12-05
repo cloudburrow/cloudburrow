@@ -98,8 +98,27 @@ bridge fdb show dev vpc0 | while read -r pmac kw dst _; do
   case "$pmac" in 42:01:*|42:02:*) grep -q " $pmac " "$RUN/peers" || bridge fdb del "$pmac" dev vpc0 dst "$dst" self ;; esac
 done
 # The pods keep their addresses on the network, as a VPC-native
-# cluster's do: kind's masquerade leaves what leaves through vpc0.
-iptables -t nat -C POSTROUTING -o vpc0 -j RETURN 2>/dev/null || iptables -t nat -I POSTROUTING 1 -o vpc0 -j RETURN
+# cluster's do, to the IP masquerade agent's default non-masquerade
+# destinations (#2417); to any other destination through vpc0 (a site's
+# public range learned over a tunnel) they leave from the node's address.
+# kind's masquerade leaves what leaves through vpc0 (ACCEPT ends the nat
+# chain's walk).
+# Rebuilt only when it changes: while it is rebuilt, kind's masquerade
+# would take a new connection.
+podrange=$(val podrange)
+mkey="$podrange $(sed -n 's/^nonmasq //p' "$RUN/conf" | tr '\n' ' ')"
+if [ "$mkey" != "$(cat "$RUN/masq.key" 2>/dev/null)" ] || ! iptables -t nat -C CLOUDBURROW-MASQ -j ACCEPT 2>/dev/null; then
+  iptables -t nat -N CLOUDBURROW-MASQ 2>/dev/null
+  iptables -t nat -F CLOUDBURROW-MASQ
+  if [ -n "$podrange" ]; then
+    sed -n 's/^nonmasq //p' "$RUN/conf" | while read -r c; do iptables -t nat -A CLOUDBURROW-MASQ -d "$c" -j ACCEPT; done
+    iptables -t nat -A CLOUDBURROW-MASQ -s "$podrange" -j MASQUERADE
+  fi
+  iptables -t nat -A CLOUDBURROW-MASQ -j ACCEPT
+  echo "$mkey" > "$RUN/masq.key"
+fi
+while iptables -t nat -D POSTROUTING -o vpc0 -j RETURN 2>/dev/null; do :; done
+iptables -t nat -C POSTROUTING -o vpc0 -j CLOUDBURROW-MASQ 2>/dev/null || iptables -t nat -I POSTROUTING 1 -o vpc0 -j CLOUDBURROW-MASQ
 # A load balancer's connections arrive from their clients' addresses
 # (#2365, round 5): the relay's socket, marked, sends from the client's
 # address; the mark goes to the connection (ct mark), and its replies get

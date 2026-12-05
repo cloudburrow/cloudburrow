@@ -277,6 +277,16 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	}
 	b.WriteString(s.routeViaLocked(self))
 	b.WriteString(s.gkePodRoutesLocked(self, reach))
+	// The pods' range and the destinations their addresses are kept to,
+	// as GKE's IP masquerade agent's defaults keep them (#2417,
+	// GKENonMasqueradeCIDRs); what else the pods send through vpc0 leaves
+	// from the node's address.
+	if n.ClusterPodRange != "" {
+		fmt.Fprintf(&b, "podrange %s\n", n.ClusterPodRange)
+		for _, c := range GKENonMasqueradeCIDRs {
+			fmt.Fprintf(&b, "nonmasq %s\n", c)
+		}
+	}
 	now := s.opts.Now()
 	var peerPods []string
 	for _, m := range reachable {
@@ -314,6 +324,16 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	b.WriteString(strings.TrimSuffix(gkeNodeNFT(self, members, in, eg, n.PodRange, n.ClusterPodRange, x), "}\n") + relayNFT + "}\n")
 	return b.String(), true
 }
+
+// GKENonMasqueradeCIDRs are the IP masquerade agent's default
+// non-masquerade destinations, which a pod's packets keep its address to:
+// "GKE changes source Pod IP addresses to source node IP addresses for
+// packets sent to destinations outside of the default non-masquerade
+// destinations" (kubernetes-engine/docs/concepts/ip-masquerade-agent, read
+// 2026-12-03), and link-local, which masqLinkLocal (false by default)
+// leaves.
+var GKENonMasqueradeCIDRs = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "192.0.0.0/24",
+	"192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "169.254.0.0/16"}
 
 // gkeNodeExtras are what a node's table needs beyond its rules: its own
 // address on Docker's network, its cluster's other nodes' (theirs there

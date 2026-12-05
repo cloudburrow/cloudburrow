@@ -691,7 +691,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and per-route hash policy-based route VM tests (340 s and 140 s) take
 # its parts to 501 s at 14; at 15 none plans over 467 s. served keeps 24
 # (478 s; the route quota and internal range tests are 5 s each).
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# #2417 (Landing 182, 2026-12-03): TestGKEPodsAndAnOnPremSiteOverHAVPN2417
+# (400 s) takes gke from 18 parts to 19 (481 s at 18, 470 at 19);
+# TestRunDirectVPCEgressReachesAnOnPremSite2417 (80 s) leaves crossservice's
+# 22 parts at most 480 s (the one-item part).
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
