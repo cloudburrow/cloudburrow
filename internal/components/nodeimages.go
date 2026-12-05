@@ -13,7 +13,7 @@ import (
 // (CloudSQLVersionImages) with the managed connection pooler (postgres)
 // and the physical sync's XtraBackup jobs (mysql); Memorystore's other
 // Redis and Valkey versions, VALKEY_9_1, Google's default engine_version,
-// among them (memorystore); and Managed Service for Apache Kafka's
+// among them, and the previous maintenance releases' servers (memorystore); and Managed Service for Apache Kafka's
 // brokers, which run per cluster (managedkafka); and the Model Garden
 // engines a deployment on the instance's cluster runs on an amd64 node
 // (modelgarden): Text Embeddings Inference, llama.cpp's server, and the
@@ -75,9 +75,9 @@ var GKENodeImages = map[string][]string{
 func OnDemandNodeImages() map[string][]string {
 	postgres := map[string]bool{PgBouncerImage: true}
 	mysql := map[string]bool{XtraBackup80Image: true, XtraBackup24Image: true}
-	for version, ref := range CloudSQLVersionImages {
+	add := func(version, ref string) {
 		if ref == CloudSQLImage || ref == CloudSQLMySQLImage {
-			continue // each engine's default: a backend
+			return // each engine's default: a backend
 		}
 		if strings.HasPrefix(version, "MYSQL_") {
 			mysql[ref] = true
@@ -85,14 +85,32 @@ func OnDemandNodeImages() map[string][]string {
 			postgres[ref] = true
 		}
 	}
+	for version, ref := range CloudSQLVersionImages {
+		add(version, ref)
+	}
+	// The earlier maintenance releases a self-service maintenance moves
+	// an instance from (#2416, #2432): an instance created on one, or
+	// restored to one, runs its image.
+	for version, releases := range CloudSQLMaintenanceReleases {
+		for _, r := range releases {
+			add(version, r.Image)
+		}
+	}
+	memorystore := map[string]bool{
+		MemorystoreRedis32Image: true, MemorystoreRedis40Image: true, MemorystoreRedis50Image: true,
+		MemorystoreRedis62Image: true, MemorystoreRedis70Image: true,
+		MemorystoreValkey72Image: true, MemorystoreValkey90Image: true, MemorystoreValkey91Image: true,
+	}
+	// The previous maintenance releases' servers (#2446, #2458, #2472):
+	// `cloudburrow prefetch` keeps them, and a harness behind an egress
+	// block imports one when a server is put on it.
+	for _, ref := range MemorystorePreviousImages {
+		memorystore[ref] = true
+	}
 	return map[string][]string{
-		"postgres": sorted(postgres),
-		"mysql":    sorted(mysql),
-		"memorystore": sorted(map[string]bool{
-			MemorystoreRedis32Image: true, MemorystoreRedis40Image: true, MemorystoreRedis50Image: true,
-			MemorystoreRedis62Image: true, MemorystoreRedis70Image: true,
-			MemorystoreValkey72Image: true, MemorystoreValkey90Image: true, MemorystoreValkey91Image: true,
-		}),
+		"postgres":     sorted(postgres),
+		"mysql":        sorted(mysql),
+		"memorystore":  sorted(memorystore),
 		"managedkafka": {ManagedKafkaImage},
 		"modelgarden":  sorted(map[string]bool{modelgarden.TEIImage: true, modelgarden.LlamaCppImage: true, modelgarden.PythonImage: true}),
 		"gke":          gkeNodeImages(),

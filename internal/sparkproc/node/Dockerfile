@@ -19,7 +19,7 @@
 # (PYSPARK_PYTHON=python3), the Jupyter component's server and kernels and a
 # job's driver all run the image version's Python. Ubuntu's own
 # /usr/bin/python3 stays, for apt.
-ARG BASE
+ARG BASE=apache/spark:3.5.9-scala2.12-java17-python3-ubuntu@sha256:f3d6eaa8bab8ec2e38f3c3918a5b2f8b253c95bcb19f9e87ad0e0cdacf9df2d5
 FROM ${BASE}
 USER root
 COPY python.tar.gz /tmp/cb-python.tar.gz
