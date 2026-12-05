@@ -695,9 +695,14 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (400 s) takes gke from 18 parts to 19 (481 s at 18, 470 at 19);
 # TestRunDirectVPCEgressReachesAnOnPremSite2417 (80 s) leaves crossservice's
 # 22 parts at most 480 s (the one-item part).
+# #2408 (2026-12-03): the yaml module's Iceberg templates' three tests
+# (TestDataflowProvidedMySQLIcebergYaml 280, ...PostgreSQLIcebergYaml 260
+# and ...KafkaToIcebergYaml 400, about twice their 138, 129 and 270 s on a
+# loaded Mac) put the dataflow shard's fullest part at 481 s at 42 parts;
+# at 43 every part plans at most 480 s.
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh

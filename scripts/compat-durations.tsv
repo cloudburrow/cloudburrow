@@ -890,6 +890,9 @@ dataflow	c	TestDataflowProvidedPubSubToPubSubYaml	60
 dataflow	c	TestDataflowProvidedGCSToBigQueryYaml	150
 dataflow	c	TestTerraformDataflowProvidedWordCountYaml	160
 dataflow	c	TestDataflowProvidedPubSubIcebergBigtableYaml	400
+dataflow	c	TestDataflowProvidedMySQLIcebergYaml	280
+dataflow	c	TestDataflowProvidedPostgreSQLIcebergYaml	260
+dataflow	c	TestDataflowProvidedKafkaToIcebergYaml	400
 emulators	b	TestBigQueryAnalysisRulesOnTheTablePage	2
 emulators	b	TestBigQueryAnalyticsHubEditThroughThePage	26
 emulators	b	TestBigQueryAnalyticsHubThroughThePage	16
