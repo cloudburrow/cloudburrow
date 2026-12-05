@@ -31,7 +31,7 @@ func TestRewriteVectorIndex2460(t *testing.T) {
 	}
 	for _, q := range []string{
 		"SELECT 'information_schema.innodb_vector_indexes'",
-		"SELECT * FROM information_schema.innodb_vector_indexes_memory",
+		"SELECT * FROM information_schema.innodb_vector_indexes_memory_x",
 		"DROP INDEX vectorIndex ON books",
 		"ALTER TABLE books DROP INDEX vectorIndex",
 	} {

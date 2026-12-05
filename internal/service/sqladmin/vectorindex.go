@@ -41,7 +41,7 @@ var (
 	addVectorIndex = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+` + vectorIdent + `(?:\s*\.\s*` + vectorIdent +
 		`)?\s+ADD\s+VECTOR\s+(?:INDEX|KEY)\s+` + vectorIdent + `\s*\(\s*` + vectorIdent + `\s*\)(.*?)[\s;]*$`)
 	vectorIndexOption = regexp.MustCompile(`(?is)^\s*(USING|QUANTIZER|DISTANCE_MEASURE|NUM_LEAVES)(\s*=\s*|\s+)([A-Za-z0-9_+-]+)`)
-	vectorViews       = regexp.MustCompile("(?i)(?:\\binformation_schema|`information_schema`)\\s*\\.\\s*(?:`(innodb_(?:all_)?vector_indexes)`|(innodb_(?:all_)?vector_indexes)\\b)")
+	vectorViews       = regexp.MustCompile("(?i)(?:\\binformation_schema|`information_schema`)\\s*\\.\\s*(?:`(innodb_(?:all_)?vector_indexes(?:_memory)?)`|(innodb_(?:all_)?vector_indexes(?:_memory)?)\\b)")
 	vectorTable       = regexp.MustCompile(`(?is)^\s*(?:CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+)` +
 		vectorIdent + `(?:\s*\.\s*` + vectorIdent + `)?`)
 	vectorPartition = regexp.MustCompile(`(?i)\bPARTITION\s+BY\b`)

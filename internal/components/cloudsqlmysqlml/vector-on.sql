@@ -5,9 +5,12 @@ CREATE FUNCTION IF NOT EXISTS cosine_distance RETURNS REAL SONAME 'cloudsql_vect
 CREATE FUNCTION IF NOT EXISTS dot_product RETURNS REAL SONAME 'cloudsql_vector.so';
 CREATE FUNCTION IF NOT EXISTS l2_squared_distance RETURNS REAL SONAME 'cloudsql_vector.so';
 CREATE FUNCTION IF NOT EXISTS approx_distance RETURNS REAL SONAME 'cloudsql_vector.so';
+CREATE FUNCTION IF NOT EXISTS cloudsql_vector_counter RETURNS INTEGER SONAME 'cloudsql_vector.so';
+CREATE FUNCTION IF NOT EXISTS cloudsql_vector_note RETURNS INTEGER SONAME 'cloudsql_vector.so';
 CREATE TABLE IF NOT EXISTS mysql.cloudsql_vector_indexes (db VARCHAR(64) NOT NULL, tbl VARCHAR(64) NOT NULL, index_name VARCHAR(64) NOT NULL, column_name VARCHAR(64) NOT NULL, dimension INT NOT NULL, dist_measure VARCHAR(16) NOT NULL, num_leaves BIGINT NOT NULL, PRIMARY KEY (db, tbl)) ENGINE=InnoDB;
-CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_all_vector_indexes AS SELECT v.index_name AS INDEX_NAME, CONCAT(v.db, '.', v.tbl) AS TABLE_NAME, 'TREE_SQ' AS INDEX_TYPE, v.dimension AS DIMENSION, v.dist_measure AS DIST_MEASURE, 'Ready' AS STATUS, 'INDEX_READY_TO_USE' AS STATE, v.num_leaves AS NUM_LEAVES, v.num_leaves AS NUM_LEAVES_TO_SEARCH, 0 AS QUERIES, 0 AS MUTATIONS, v.num_leaves * v.dimension * 8 AS TREE_MEMORY FROM mysql.cloudsql_vector_indexes v WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
+CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_all_vector_indexes AS SELECT v.index_name AS INDEX_NAME, CONCAT(v.db, '.', v.tbl) AS TABLE_NAME, 'TREE_SQ' AS INDEX_TYPE, v.dimension AS DIMENSION, v.dist_measure AS DIST_MEASURE, 'Ready' AS STATUS, 'INDEX_READY_TO_USE' AS STATE, v.num_leaves AS NUM_LEAVES, v.num_leaves AS NUM_LEAVES_TO_SEARCH, cloudsql_vector_counter('q', CONCAT(v.db, '.', v.tbl), 0) AS QUERIES, cloudsql_vector_counter('m', CONCAT(v.db, '.', v.tbl), 0) AS MUTATIONS, v.num_leaves * v.dimension * 8 AS TREE_MEMORY FROM mysql.cloudsql_vector_indexes v WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
 CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes AS SELECT * FROM mysql.cloudsql_innodb_all_vector_indexes;
+CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes_memory AS SELECT 'ENABLED' AS STATE, CAST(@@CLOUDSQL_VECTOR_MAX_MEM_SIZE@@ AS UNSIGNED) AS TOTAL_MEMORY, CAST(COALESCE(SUM(TREE_MEMORY), 0) AS UNSIGNED) AS INDEX_MEMORY, CAST(0 AS UNSIGNED) AS TRAINING_MEMORY, COUNT(*) AS LOADED_INDEX FROM mysql.cloudsql_innodb_vector_indexes;
 DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_create_index;
 DELIMITER $$
 CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_create_index(IN cur_db VARCHAR(64), IN in_db VARCHAR(64), IN in_table VARCHAR(64), IN in_column VARCHAR(64), IN in_index VARCHAR(64), IN in_measure VARCHAR(16), IN in_leaves BIGINT) SQL SECURITY DEFINER
@@ -80,5 +83,31 @@ BEGIN
 	DEALLOCATE PREPARE cloudsql_vector_stmt;
 	SET @cloudsql_vector_q = NULL;
 	REPLACE INTO mysql.cloudsql_vector_indexes VALUES (v_db, in_table, in_index, in_column, v_len DIV 4, in_measure, in_leaves);
+	DO cloudsql_vector_counter('r', CONCAT(v_db, '.', in_table), 0);
+END$$
+DROP FUNCTION IF EXISTS mysql.cloudsql_vector_search$$
+CREATE DEFINER=`root`@`localhost` FUNCTION mysql.cloudsql_vector_search(cur_db VARCHAR(64), in_db VARCHAR(64), in_table VARCHAR(64), in_opts VARCHAR(1024), in_limit BIGINT, in_calls INT) RETURNS VARCHAR(256) NOT DETERMINISTIC READS SQL DATA SQL SECURITY DEFINER
+BEGIN
+	DECLARE v_db VARCHAR(64) DEFAULT COALESCE(in_db, cur_db);
+	DECLARE v_measure VARCHAR(16);
+	DECLARE v_want VARCHAR(64);
+	DECLARE v_why VARCHAR(128);
+	SET v_measure = (SELECT DIST_MEASURE FROM mysql.cloudsql_innodb_all_vector_indexes WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
+	SET v_want = UPPER(REGEXP_REPLACE(REGEXP_SUBSTR(LOWER(in_opts), 'distance_measure[[:space:]]*=[[:space:]]*[a-z0-9_]+'), '^distance_measure[[:space:]]*=[[:space:]]*', ''));
+	IF v_measure IS NULL THEN
+		SET v_why = 'there is no vector index on the base table';
+	ELSEIF v_want IS NOT NULL AND v_want <> v_measure THEN
+		SET v_why = 'the vector index uses a different distance measure';
+	ELSEIF in_limit IS NULL THEN
+		SET v_why = 'no LIMIT is specified';
+	ELSEIF in_limit > 10000 THEN
+		SET v_why = 'the LIMIT is greater than 10000';
+	ELSEIF in_calls > 1 THEN
+		SET v_why = 'more than one approx_distance call on the same base table';
+	END IF;
+	IF v_why IS NULL THEN
+		RETURN CONCAT('q', v_db, '.', in_table);
+	END IF;
+	RETURN CONCAT('f', v_why);
 END$$
 DELIMITER ;

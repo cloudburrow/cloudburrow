@@ -215,7 +215,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		if img == "" {
 			return b
 		}
-		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn())
+		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize())
 	}
 	g.mu.Lock()
 	img := g.images[spec.DatabaseVersion]
@@ -229,7 +229,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 	if spec.MySQL() {
 		// MySQL's functions (#2428), and its vector functions (#2453).
 		b = components.WithCloudSQLMySQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
-		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn())
+		return components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize())
 	}
 	return components.WithCloudSQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
 }

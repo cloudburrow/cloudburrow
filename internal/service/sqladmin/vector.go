@@ -92,6 +92,20 @@ func (s Spec) VectorOn() bool {
 	return false
 }
 
+// VectorMaxMemSize is the instance's cloudsql_vector_max_mem_size, or
+// its default, 1073741824 (the flags page, read 2026-12-03):
+// information_schema.innodb_vector_indexes_memory's TOTAL_MEMORY (#2463).
+func (s Spec) VectorMaxMemSize() int64 {
+	for _, f := range s.Flags {
+		if f.Name == "cloudsql_vector_max_mem_size" {
+			if n, err := strconv.ParseInt(f.Value, 10, 64); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 1073741824
+}
+
 // mysql8036 reports whether a MySQL version is 8.0.36 or later: MYSQL_8_0
 // is 8.0.46 here (components.CloudSQLMySQL80Image).
 func mysql8036(v string) bool {

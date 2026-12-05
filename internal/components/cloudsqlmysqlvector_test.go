@@ -73,8 +73,8 @@ func TestCloudSQLMySQLVectorBuild2453(t *testing.T) {
 		t.Error("the image does not build or make the vector functions")
 	}
 	b := Backend{Image: CloudSQLMySQL80Image, Env: map[string]string{"MYSQL_ROOT_PASSWORD": "x"}}
-	on := WithCloudSQLMySQLVector(b, "dev.local/m:1", true)
-	off := WithCloudSQLMySQLVector(b, "dev.local/m:1", false)
+	on := WithCloudSQLMySQLVector(b, "dev.local/m:1", true, 2147483648)
+	off := WithCloudSQLMySQLVector(b, "dev.local/m:1", false, 2147483648)
 	if on.Image != "dev.local/m:1" || on.PullPolicy != "Never" || on.Env["CLOUDSQL_VECTOR"] != "on" || off.Env["CLOUDSQL_VECTOR"] != "off" ||
 		on.Env["MYSQL_ROOT_PASSWORD"] != "x" || on.Env["CLOUDSQL_ML_GATEWAY"] != "" {
 		t.Errorf("WithCloudSQLMySQLVector: %+v / %+v", on, off)
