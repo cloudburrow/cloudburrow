@@ -1119,15 +1119,42 @@ connection landed on (node `i`'s for ID `i+1`), and the console's rows name the 
 client did. A user `stats_users` does not list is refused with PgBouncer's `not allowed` (SQLSTATE
 08P01) once its password is checked (a wrong password is PgBouncer's `SASL authentication failed`,
 08P01, against a SCRAM secret), and a command a stats user may not run (`RELOAD`, `PAUSE`,
-`SHOW FDS` and PgBouncer's other admin commands) with `admin access needed`. Another pooler's or
+`KILL_CLIENT` and PgBouncer's other admin commands) with `admin access needed`. Another pooler's or
 the other side's statistics database is not a console: the sign-in goes on to the server, which
-answers `database "…" does not exist` (3D000), as does `pgbouncer`, PgBouncer's own name. Verified
-by `TestAlloyDBPoolerStatsConsole2386` (the official Go client and connector, and pgx) and
-`TestAlloyDBPoolerStatsUsersThroughThePage2386` (browser).
-UNVERIFIED (re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>): Google documents no error of the console, so these are
-PgBouncer's; how many poolers Google runs on a node. A client's address in `SHOW CLIENTS` is the
-pooler's port-forward's here, not the client's, and a database named `pgbouncer` cannot be
-reached through a pooler.
+answers `database "…" does not exist` (3D000).
+
+Round 2 (#2386, docs re-read 2026-12-03):
+
+- **Client addresses.** `SHOW CLIENTS` (and `SHOW SOCKETS`) give each client the address and port
+  it connected from, as Google's does: on 6432 the client's own, through the Auth Proxy and the
+  connectors the address the connector's TLS connection came from. Every client of a pooler comes
+  through CloudBurrow's listeners and the CLI's port-forward, and PgBouncer has no PROXY protocol,
+  so each pooled sign-in is matched to PgBouncer's client: when the pooler has signed it in, the
+  newest `SHOW CLIENTS` row of its user and database that is no other client's (PgBouncer's unique
+  client `id`) is recorded with its address, before its first `ReadyForQuery` is passed on.
+  Sign-ins of one user to one database through one pooler are matched one at a time.
+- **A database named `pgbouncer`.** PgBouncer keeps the name `pgbouncer` for its console, so the
+  poolers know the server's database `pgbouncer` as `cloudburrow_pgbouncer_database`; the listeners
+  send a sign-in to `pgbouncer` there, and the console's rows and the `database/conn_pool/*`
+  metrics name it `pgbouncer`. A server database named `cloudburrow_pgbouncer_database` is the one
+  a pooler cannot reach.
+- **REPLICATION roles.** Google's Limitations: "Connections from users with the PostgreSQL
+  REPLICATION role aren't supported." The poolers find no password for a role with the
+  `REPLICATION` attribute, so PgBouncer refuses it with its `no such user` (08P01); it signs in on
+  5432 as before. A superuser is exempt: CloudBurrow's `postgres` is a PostgreSQL superuser, which
+  has the attribute, where Google's `postgres` is not one.
+- **Port 6432 everywhere.** An instance with no address of its own (macOS without `lo0` aliases, or
+  a Private Service Connect cluster's) has its 5432 and 6432 at ports of its own (see
+  [Connecting](#connecting)), so the console is reached on every host.
+
+Verified by `TestAlloyDBPoolerStatsConsole2386` (the official Go client and connector, pgx, and psql
+from the official `postgres` image) and `TestAlloyDBPoolerStatsUsersThroughThePage2386` (browser).
+UNVERIFIED (re-read 2026-12-03: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>): Google documents no error of the console, so `not allowed`,
+`SASL authentication failed`, `admin access needed` and a REPLICATION role's `no such user` are
+PgBouncer's; the page says how many poolers run only as "The ID is `1`, up to the number of poolers
+running on the instance" and names no sizing, so CloudBurrow runs one a serving node; the address
+the Auth Proxy pooler's console shows for a client of the Auth Proxy (Google's proxy may show its
+own).
 
 ## Connecting
 
@@ -1181,6 +1208,18 @@ a connection reaches the one instance of the client certificate's cluster with n
 own, else the cluster's primary; a read pool is then reached by its PSC DNS name (`WithPSC()`),
 under `alloydb-psc.localhost`, which resolves to this host: give the cluster
 `psc_config.psc_enabled`.
+
+Such an instance, and every instance of a Private Service Connect cluster, has its 5432 and its
+6432 at two ports of its own on the connectors' address instead (#2386): they serve what an address
+of its own serves on 5432 and 6432 (TLS, `ssl_mode`, `require_connectors`, the pooler and its
+statistics consoles). The cluster's **Connectivity** shows the primary's as **Port 5432 (direct)**
+and **Port 6432 (connection pooling)**, and the Instances list has both columns (Column display
+options) for every instance. Set `CLOUDBURROW_ALLOYDB_INSTANCE_PORTS=low-high` (for example
+`27700-27739`) to have them taken in order from that range; without it the system picks free
+ports. An instance keeps its ports across restarts while they are free, and deleting it frees them.
+Verified by `TestHostPorts`, and on macOS by `TestAlloyDBPoolerStatsConsole2386`,
+`TestAlloyDBConnectionPoolingAndAddresses`, `TestAlloyDBPoolMetrics2261` and
+`TestAlloyDBPasswordAuthentication`, which reach 5432 and 6432 there.
 
 **Where the connectors' listener binds** (#2376). The connectors dial port 5433, a constant in
 each, at the address `GetConnectionInfo` reports. By default the listener binds

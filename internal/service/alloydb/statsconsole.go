@@ -24,16 +24,19 @@ package alloydb
 // one stats_users does not list is refused with its "not allowed". A
 // statistics database of another pooler, or of the other side, is no
 // console here: the sign-in goes on to the server, which has no such
-// database. PgBouncer's own name, pgbouncer, is not its console through
-// these listeners.
-// UNVERIFIED (re-read 2026-12-02: docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling):
+// database. PgBouncer's own name, pgbouncer, is the server's database of
+// that name through these listeners: the poolers know it as
+// components.AlloyDBPgBouncerAlias, and the console's rows name it
+// pgbouncer. A client's address in SHOW CLIENTS is the one it connected
+// to these listeners from (poolerclients.go).
+// UNVERIFIED (re-read 2026-12-03: docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling):
 // Google documents no error of the console; these are PgBouncer's (an
 // unlisted user's "not allowed", SQLSTATE 08P01; a command a stats user
-// may not run, "admin access needed"). A client's address in SHOW CLIENTS
-// is the pooler's port-forward's here.
+// may not run, "admin access needed").
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"io"
 	"strings"
@@ -102,8 +105,9 @@ func (s *Server) statsConsole(startup []byte, addr string) (out []byte, to, cons
 		return startup, addr, "", nil
 	}
 	if db == pgbouncerConsole {
-		// The server's answer for a database it does not have.
-		return nil, "", "", pgwire.Fatal("3D000", "database \""+db+"\" does not exist")
+		// The server's database pgbouncer, which the poolers know by
+		// another name: PgBouncer keeps pgbouncer for its console.
+		return withStartupParam(startup, "database", components.AlloyDBPgBouncerAlias), addr, "", nil
 	}
 	for i, srv := range serversOf(in) {
 		if StatsDatabase(i, connectors) != db {
@@ -124,20 +128,23 @@ func (s *Server) statsConsole(startup []byte, addr string) (out []byte, to, cons
 	return startup, addr, "", nil
 }
 
-// consoleReader is src, the console's messages, with the rows that name
-// PgBouncer's console database naming it as the client did (name).
-func consoleReader(src io.Reader, name string) io.Reader {
+// consoleReader is src, the answers of the console of the pooler at
+// pooler, as the client sees them (consoleRows).
+func (s *Server) consoleReader(src io.Reader, name, pooler string) io.Reader {
 	pr, pw := io.Pipe()
-	go func() { _ = pw.CloseWithError(consoleRows(pw, src, name)) }()
+	go func() { _ = pw.CloseWithError(s.consoleRows(pw, src, name, pooler)) }()
 	return pr
 }
 
-// consoleRows copies the console's messages from src to dst, renaming
-// pgbouncer to name in the columns that name a database: each result's
-// database column, and its name column beside one (SHOW DATABASES).
-func consoleRows(dst io.Writer, src io.Reader, name string) error {
+// consoleRows copies the console's messages from src to dst as the
+// client sees them: PgBouncer's console database pgbouncer named as the
+// client did (name), the server's database pgbouncer by its name rather
+// than components.AlloyDBPgBouncerAlias, and a client's address and port
+// (SHOW CLIENTS, SHOW SOCKETS) the address it connected to this server's
+// listeners from, rather than the port-forward's (poolerclients.go).
+func (s *Server) consoleRows(dst io.Writer, src io.Reader, name, pooler string) error {
 	r := bufio.NewReader(src)
-	var cols []bool
+	var cols map[string]int
 	for {
 		t, body, err := pgwire.ReadMsg(r)
 		if err != nil {
@@ -145,10 +152,13 @@ func consoleRows(dst io.Writer, src io.Reader, name string) error {
 		}
 		switch t {
 		case 'T':
-			cols = databaseColumns(body)
+			cols = columnIndexes(body)
 		case 'D':
 			if cols != nil {
-				body = renameInRow(body, cols, pgbouncerConsole, name)
+				if vals, ok := rowValues(body); ok {
+					s.consoleRow(vals, cols, name, pooler)
+					body = encodeRow(vals)
+				}
 			}
 		}
 		if _, err := dst.Write(pgwire.Msg(t, body)); err != nil {
@@ -157,63 +167,117 @@ func consoleRows(dst io.Writer, src io.Reader, name string) error {
 	}
 }
 
-// databaseColumns marks a RowDescription's columns that name a database,
-// nil when none does.
-func databaseColumns(body []byte) []bool {
+// consoleRow rewrites one row of a result whose columns are cols (by name).
+func (s *Server) consoleRow(vals [][]byte, cols map[string]int, name, pooler string) {
+	get := func(col string) (string, bool) {
+		i, ok := cols[col]
+		if !ok || i >= len(vals) || vals[i] == nil {
+			return "", false
+		}
+		return string(vals[i]), true
+	}
+	set := func(col, v string) {
+		if i, ok := cols[col]; ok && i < len(vals) && vals[i] != nil {
+			vals[i] = []byte(v)
+		}
+	}
+	db, hasDB := get("database")
+	if n, ok := get("name"); ok && hasDB {
+		// SHOW DATABASES: name is the pooler's, database the server's.
+		switch n {
+		case pgbouncerConsole:
+			set("name", name)
+			if db == pgbouncerConsole {
+				set("database", name)
+			}
+		case components.AlloyDBPgBouncerAlias:
+			set("name", pgbouncerConsole)
+		}
+	} else if hasDB {
+		switch db {
+		case pgbouncerConsole:
+			set("database", name)
+		case components.AlloyDBPgBouncerAlias:
+			set("database", pgbouncerConsole)
+		}
+	}
+	if typ, ok := get("type"); ok && typ != "C" {
+		return
+	}
+	id, ok := get("id")
+	if !ok {
+		return
+	}
+	if _, ok := cols["addr"]; !ok {
+		return
+	}
+	if host, port, ok := s.clients.addrOf(pooler, id); ok {
+		set("addr", host)
+		set("port", port)
+	}
+}
+
+// columnIndexes is a RowDescription's columns by name, nil when none
+// is one consoleRow rewrites.
+func columnIndexes(body []byte) map[string]int {
 	if len(body) < 2 {
 		return nil
 	}
 	n := int(binary.BigEndian.Uint16(body))
 	rest := body[2:]
-	names := make([]string, 0, n)
+	out := map[string]int{}
 	for i := 0; i < n; i++ {
-		end := strings.IndexByte(string(rest), 0)
+		end := bytes.IndexByte(rest, 0)
 		if end < 0 || len(rest) < end+1+18 {
 			return nil
 		}
-		names = append(names, string(rest[:end]))
+		if _, dup := out[string(rest[:end])]; !dup {
+			out[string(rest[:end])] = i
+		}
 		rest = rest[end+1+18:]
 	}
-	var out []bool
-	for _, c := range names {
-		if c == "database" {
-			out = make([]bool, n)
-		}
-	}
-	if out == nil {
+	_, db := out["database"]
+	_, addr := out["addr"]
+	if !db && !addr {
 		return nil
-	}
-	for i, c := range names {
-		out[i] = c == "database" || c == "name"
 	}
 	return out
 }
 
-// renameInRow is a DataRow with the marked columns' value from renamed to.
-func renameInRow(body []byte, cols []bool, from, to string) []byte {
+// rowValues is a DataRow's values, nil for NULL.
+func rowValues(body []byte) ([][]byte, bool) {
 	if len(body) < 2 {
-		return body
+		return nil, false
 	}
 	n := int(binary.BigEndian.Uint16(body))
-	out := append([]byte{}, body[:2]...)
 	rest := body[2:]
+	out := make([][]byte, 0, n)
 	for i := 0; i < n; i++ {
 		if len(rest) < 4 {
-			return body
+			return nil, false
 		}
 		l := int32(binary.BigEndian.Uint32(rest))
 		rest = rest[4:]
 		if l < 0 {
-			out = binary.BigEndian.AppendUint32(out, uint32(l))
+			out = append(out, nil)
 			continue
 		}
 		if int(l) > len(rest) {
-			return body
+			return nil, false
 		}
-		v := rest[:l]
+		out = append(out, rest[:l:l])
 		rest = rest[l:]
-		if i < len(cols) && cols[i] && string(v) == from {
-			v = []byte(to)
+	}
+	return out, true
+}
+
+// encodeRow is the DataRow of vals.
+func encodeRow(vals [][]byte) []byte {
+	out := binary.BigEndian.AppendUint16(nil, uint16(len(vals)))
+	for _, v := range vals {
+		if v == nil {
+			out = binary.BigEndian.AppendUint32(out, 0xFFFFFFFF)
+			continue
 		}
 		out = binary.BigEndian.AppendUint32(out, uint32(len(v)))
 		out = append(out, v...)

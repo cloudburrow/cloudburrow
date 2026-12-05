@@ -30234,7 +30234,7 @@
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
-          "test/compat/alloydbpoolerstats2386_test.go:43 TestAlloyDBPoolerStatsConsole2386",
+          "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
@@ -30250,7 +30250,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
+          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
@@ -30259,7 +30259,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
+          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
@@ -30274,7 +30274,7 @@
           "test/compat/alloydbextensions2311_test.go:443 TestAlloyDBExtensions2311Postgres17",
           "test/compat/alloydbextensions2311_test.go:449 TestAlloyDBExtensions2311Postgres18",
           "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
-          "test/compat/alloydbpoolerstats2386_test.go:43 TestAlloyDBPoolerStatsConsole2386",
+          "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
@@ -30324,7 +30324,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ExportCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:95 TestAlloyDBExportAndImport"
+          "test/compat/alloydbreplication_test.go:96 TestAlloyDBExportAndImport"
         ]
       },
       {
@@ -30367,7 +30367,7 @@
         "tests": [
           "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL",
-          "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses"
+          "test/compat/alloydbreplication_test.go:455 TestAlloyDBConnectionPoolingAndAddresses"
         ]
       },
       {
@@ -30377,7 +30377,7 @@
           "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
-          "test/compat/alloydbpoolerstats2386_test.go:43 TestAlloyDBPoolerStatsConsole2386",
+          "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
           "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
@@ -30394,7 +30394,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ImportCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:95 TestAlloyDBExportAndImport"
+          "test/compat/alloydbreplication_test.go:96 TestAlloyDBExportAndImport"
         ]
       },
       {
@@ -30451,7 +30451,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/PromoteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters"
         ]
       },
       {
@@ -30475,7 +30475,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/SwitchoverCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters"
         ]
       },
       {
@@ -30505,9 +30505,9 @@
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
-          "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
+          "test/compat/alloydbpoolmetrics2261_test.go:42 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses",
+          "test/compat/alloydbreplication_test.go:455 TestAlloyDBConnectionPoolingAndAddresses",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
           "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
         ]
@@ -30525,7 +30525,7 @@
         "tests": [
           "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations",
           "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydbreplication_test.go:305 TestAlloyDBSecondaryClusters"
         ]
       }
     ]
@@ -33398,7 +33398,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
-          "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
+          "test/compat/alloydbpoolmetrics2261_test.go:42 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
           "test/compat/alloydbtqf2354_test.go:100 TestAlloyDBQueryForwarding2354",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",
@@ -33442,7 +33442,7 @@
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbomniml2290_test.go:59 TestAlloyDBOmniModelRelay2290",
-          "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
+          "test/compat/alloydbpoolmetrics2261_test.go:42 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
           "test/compat/alloydbtqf2354_test.go:100 TestAlloyDBQueryForwarding2354",
