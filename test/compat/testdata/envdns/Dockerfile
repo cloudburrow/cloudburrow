@@ -12,8 +12,9 @@ FROM node:24.11.1-bookworm-slim@sha256:48abc13a19400ca3985071e287bd405a1d9930677
 # The Debian archive at one fixed time through snapshot.debian.org (#2258), so
 # a rebuild installs the same package versions and no build depends on a live
 # mirror's health; the snapshot's Release files are past their Valid-Until,
-# their signatures still checked against the base's keyring. Retried.
-RUN printf '%s\n' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
+# their signatures still checked against the base's keyring. Retried, and a
+# stalled connection given up after 30 s (apt's default is 120 s).
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
  && printf '%s\n' \
       'Types: deb' 'URIs: http://snapshot.debian.org/archive/debian/20261120T000000Z' \
       'Suites: bookworm bookworm-updates' 'Components: main' \
@@ -28,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
     google-cloud-kms==3.19.0 google-auth==2.63.1 google-api-core==2.44.0
 RUN mkdir /node && cd /node && npm init -y >/dev/null \
- && npm install --no-audit --no-fund @google-cloud/kms@6.3.0 google-gax@6.17.0 google-auth-library@11.3.4 @grpc/grpc-js
+ && npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 @google-cloud/kms@6.3.0 google-gax@6.17.0 google-auth-library@11.3.4 @grpc/grpc-js
 RUN apt-get update && apt-get install -y --no-install-recommends curl openjdk-17-jdk-headless maven \
  && rm -rf /var/lib/apt/lists/*
 # The archive for this architecture, checked against dependencies.json's
@@ -38,9 +39,14 @@ RUN case "$(uname -m)" in \
       x86_64) a=x86_64 sum=42c32b7553c712f71fcf6f124546c0519437f53755f47f9bd0c957998cd6b826 ;; \
       *) echo "no pinned gcloud archive for $(uname -m)" >&2; exit 1 ;; \
     esac \
- && curl --retry 5 --retry-all-errors -fsSLo /tmp/gcloud.tar.gz "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-593.0.0-linux-$a.tar.gz" \
+ && curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSLo /tmp/gcloud.tar.gz "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-593.0.0-linux-$a.tar.gz" \
  && echo "$sum  /tmp/gcloud.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/gcloud.tar.gz -C /opt && rm /tmp/gcloud.tar.gz
 COPY pom.xml Probe.java /java/
-RUN cd /java && mvn -q -B dependency:copy-dependencies -DoutputDirectory=/java/lib \
+# Maven 3.8 waits 30 minutes on a stalled download by default: a minute
+# here, and the whole resolution retried (what it fetched is kept).
+RUN cd /java && for i in 1 2 3; do \
+      mvn -q -B -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000 dependency:copy-dependencies -DoutputDirectory=/java/lib && break; \
+      [ "$i" = 3 ] && exit 1; sleep 5; \
+    done \
  && javac -cp '/java/lib/*' -d /java Probe.java && rm -rf /root/.m2
