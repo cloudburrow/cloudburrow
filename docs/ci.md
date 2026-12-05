@@ -623,18 +623,60 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   `make vet` has fetched every module a package imports. The build cache is not kept: what
   setup-go restored was mostly the `modules` job's, which compiles little of the repository, so
   the jobs were already sized for a cold build.
-- **Saved from main, restored everywhere.** The generation model (`localai-models`), the
-  LiteRT-LM image, the instance's models, ISO's conformance files and the vulnerability scanner
-  are saved only by main's runs (`github.ref == 'refs/heads/main'`), under keys of their pins, and
-  restored on every ref: a run on another branch reads main's. A landing or pull request never
-  saves a copy of its own.
-- **Expected footprint.** About 5.4 GB on main: the model 2.1, Compute Engine's VM images 0.94
-  (`vm-images`, one tar a family: rocky-linux-9 0.39, debian-12 0.32, ubuntu-2404-lts 0.22), the
-  instance's models 0.8, the BigQuery emulator's patch-test cache 0.8 (pushes to main only), Go's
-  module downloads about 0.6, the scanner 0.2, and the emulator binaries, LiteRT-LM image and ISO's
-  files under 0.1 each. A
-  branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
-  `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
+- **Saved from main, restored everywhere.** Every cache of 100 MB or more is saved only by
+  main's runs (`github.ref == 'refs/heads/main'`), under keys of their pins, and restored on every
+  ref: a run on another branch reads main's. A landing or pull request never saves a copy of its
+  own; the BigQuery emulator's patch-test caches, which a landing branch's push saved too (0.8
+  GB), are now saved from main alone. Only the emulator binaries (90 MB), the sample images and
+  ISO's files are still saved by a branch that changes their inputs.
+- **The on-demand node images.** Each `node-images` group's Docker Hub images are cached, keyed
+  by their pins (`node-images-v1-<group>-<os>-<arch>-<sha256 of tools/sampleimage -on-demand
+  <group> -registry docker.io -list>`, `.github/actions/node-images`): main run 47412096122's
+  postgres group got Docker Hub's anonymous `toomanyrequests`. A hit pulls none of them; a miss
+  restores the group's newest older entry, `-prune`s the images no longer pinned and pulls only
+  the new pins; only ci.yml on main saves. The other registries' images (registry.k8s.io's,
+  ghcr.io's: the whole `gke` group, llama.cpp and Text Embeddings Inference in `modelgarden`,
+  the NFS server in `workloads`, about 0.7 GB) are pulled every run and not cached.
+  TestNodeImagesAreCachedByTheirPins holds the action to this.
+- **The nightly saves nothing.** `nightly-sql-ephemeral.yml` restores ci.yml's caches (the
+  emulator binaries, Go's module downloads) and saves none. Its own builds, the Dataflow
+  templates (1 to 1.8 GB a module, 22 modules), the Ranger Admin image (0.6 GB) and the Spark
+  jars (0.6 GB), held 7 GB of the 10 on 2026-12-05 and evicted main's VM and node images. They
+  now go from night to night as artifacts named by their pins (`dataflow-templates-<module>-<pins>`,
+  `dataproc-ranger-<hash>`, `spark-jars-<hash>`), kept four days: each job first fetches the newest
+  one an earlier run on main uploaded (`.github/scripts/fetch-artifact.sh --from-main`) and builds
+  only when there is none. Artifacts do not count against the cache's 10 GB.
+- **No setup-go cache anywhere.** The AlloyDB actions and the nightly's jobs had `setup-go`'s
+  own cache on, which saved `setup-go-*` entries of their own; every `setup-go` now has
+  `cache: false`.
+- **The budget.** What main keeps at once, measured with
+  `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref` on
+  2026-12-05 and rounded up, leaving 1.4 GB of GitHub's 10 GB free: room for one key's new entry
+  while its old one, no longer restored, waits to be evicted (the generation model, the largest,
+  changes only with its pins). TestActionsCacheBudget fails when any workflow or action saves a
+  cache this table lacks, when the total leaves less than that, when a cache of 100 MB or more is
+  saved from another ref than main, or when the nightly saves one.
+
+| Cache (key prefix) | Saved by | Size (MB) |
+|---|---|---|
+| `localai-models-` | ci.yml `localai-models` (the generation model) | 2250 |
+| `node-images-v1-mysql-` | `.github/actions/node-images` (MySQL 5.6 to 8.0, XtraBackup) | 1300 |
+| `vm-image-` | ci.yml `vm-images` (rocky-linux-9 400, debian-12 340, ubuntu-2404-lts 230) | 970 |
+| `node-images-v1-postgres-` | `.github/actions/node-images` (PostgreSQL 9.6 to 18, PgBouncer) | 850 |
+| `localai-instance-models-` | ci.yml `compat` (localai 1) | 800 |
+| `bigquery-emulator-tests-` | ci.yml `bigquery-emulator-patches` (Go's caches) | 800 |
+| `go-mod-` | ci.yml `check` (Go's module downloads) | 600 |
+| `node-images-v1-managedkafka-` | `.github/actions/node-images` (Kafka brokers) | 240 |
+| `osv-scanner-` | ci.yml `compat` (run 1) | 220 |
+| `node-images-v1-memorystore-` | `.github/actions/node-images` (Redis, Valkey) | 110 |
+| `litert-lm-` | litert-lm-image.yml, ci.yml `compat` | 90 |
+| `bigquery-emulator-` | ci.yml `bigquery-emulator`, functions.yml, upgrade.yml | 90 |
+| `alloydb-rdkit-` | `.github/actions/alloydb-rdkit` | 80 |
+| `node-images-v1-modelgarden-` | `.github/actions/node-images` (python:3.11-slim) | 60 |
+| `node-images-v1-workloads-` | `.github/actions/node-images` (the pipeline task's python) | 30 |
+| `sample-image-` | ci.yml `compat` | 30 |
+| `iso-14496-26-ed2-` | ci.yml `unit`, `compat` (localai 1) | 5 |
+| **Total** | | **8525** |
 
 ### Artifacts in parallel ranges
 

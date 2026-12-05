@@ -142,13 +142,15 @@ func TestNightlySQLEphemeralIsPinnedAndReadOnly(t *testing.T) {
 		n := strings.Count(j, "permissions:")
 		switch {
 		// job-durations reads the run's jobs; sql-ephemeral's kindblock
-		// watch downloads the run's node-images-<group> artifacts (#2390).
-		case name == "job-durations" || name == "sql-ephemeral":
+		// watch downloads the run's node-images-<group> artifacts (#2390);
+		// the prebuild jobs fetch an earlier night's artifact
+		// (fetch-artifact.sh --from-main).
+		case name == "job-durations" || name == "sql-ephemeral" || nightlyCarried[name]:
 			if n != 1 || !strings.Contains(j, "    permissions:\n      contents: read\n      actions: read\n") {
 				t.Errorf("%s's %s does not ask for exactly contents: read and actions: read", nightlySQLWorkflow, name)
 			}
 		case n != 0:
-			t.Errorf("%s's %s job sets permissions; only job-durations and sql-ephemeral read more than the repository", nightlySQLWorkflow, name)
+			t.Errorf("%s's %s job sets permissions; only job-durations, sql-ephemeral and the prebuild jobs read more than the repository", nightlySQLWorkflow, name)
 		}
 	}
 	if strings.Contains(body, "secrets.") {
@@ -263,8 +265,18 @@ func TestNightlyPartsAreCheckedAndTimed(t *testing.T) {
 	}
 }
 
+// nightlyCarried are the nightly's prebuild jobs, which carry their builds
+// from night to night as artifacts (fetch-artifact.sh --from-main).
+var nightlyCarried = map[string]bool{
+	"dataflow-templates-1": true, "dataflow-templates-2": true, "dataflow-templates": true,
+	"ranger-image": true, "spark-jars": true,
+}
+
 // What the instance builds on a test's first use is built once, in jobs
-// of their own, cached, and given to the parts: one dataflow-templates job
+// of their own, carried from night to night as artifacts named by their
+// pins (fetch-artifact.sh --from-main; never the Actions cache, whose
+// 10 GB has no room for them: docs/ci.md, "The Actions cache budget"),
+// and given to the parts: one dataflow-templates job
 // per module of beamrun.ProvidedModules, whose builds the dataflow parts
 // that launch a provided template are given, and the Ranger Admin image,
 // which the spark parts that run a Ranger test load.
@@ -279,11 +291,12 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 		t.Errorf("%s's dataflow-templates modules are %v; beamrun.ProvidedModules is %v", nightlySQLWorkflow, mods, want)
 	}
 	for _, want := range []string{
-		"uses: actions/cache/restore@", "uses: actions/cache/save@",
+		`bash .github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP" "$KEY"`,
+		"KEY: ${{ steps.key.outputs.key }}", "actions: read",
 		`run: sh .github/scripts/dataflow-stage.sh key "$MODULE" | tee -a "$GITHUB_OUTPUT"`,
 		`go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE"` + "\n",
 		"--exclude=./m2",
-		"name: dataflow-templates-${{ steps.key.outputs.slug }}",
+		"name: ${{ steps.key.outputs.key }}\n          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar\n          retention-days: 4\n",
 		"needs: [dataflow-templates-2]",
 		"pattern: dataflow-stage-[0-9]-${{ steps.key.outputs.slug }}",
 		`sh .github/scripts/dataflow-stage.sh unpack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stages"`,
@@ -309,7 +322,8 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 			t.Errorf("%s's dataflow-templates-%d modules are %v; want dataflow-templates' %v", nightlySQLWorkflow, n, got, mods)
 		}
 		for _, want := range []string{
-			"MODULE: ${{ matrix.module }}", "lookup-only: true", "key: ${{ steps.key.outputs.key }}",
+			"MODULE: ${{ matrix.module }}", `bash .github/scripts/fetch-artifact.sh --from-main --lookup "$KEY" | tee -a "$GITHUB_OUTPUT"`,
+			"KEY: ${{ steps.key.outputs.key }}", "if: steps.built.outputs.found != 'true'", "actions: read",
 			`run: sh .github/scripts/dataflow-stage.sh key "$MODULE" | tee -a "$GITHUB_OUTPUT"`,
 			`go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 6m` + "\n",
 			fmt.Sprintf(`sh .github/scripts/dataflow-stage.sh pack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stage-%d.tar"`, n),
@@ -337,7 +351,9 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	}
 	ri := jobs["ranger-image"]
 	for _, want := range []string{
-		"key: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}",
+		"KEY: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}",
+		`bash .github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP" "$KEY"`,
+		"name: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}\n          path: ${{ runner.temp }}/ranger-image.tar\n          retention-days: 4\n",
 		"tag=$(go run ./tools/prebuild ranger -timeout 12m)",
 		`docker save -o "$RUNNER_TEMP/ranger-image.tar" "$tag"`,
 	} {
@@ -346,6 +362,7 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 		}
 	}
 	if !strings.Contains(jobs["spark"], "needs: [matrix, build, test-binaries, ranger-image, spark-jars]") ||
+		!strings.Contains(jobs["spark"], "pattern: dataproc-ranger-*\n          path: ${{ runner.temp }}/ranger-image\n") ||
 		!strings.Contains(jobs["spark"], `docker load -i "$RUNNER_TEMP/ranger-image/ranger-image.tar"`) {
 		t.Errorf("%s's spark parts are not given the ranger-image job's image", nightlySQLWorkflow)
 	}
@@ -356,13 +373,14 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	sj := jobs["spark-jars"]
 	for _, want := range []string{
 		"dependencies.json", `then "."`, `then "dataproc"`, `then "dataproc/lake"`,
-		"key: spark-jars-${{ steps.key.outputs.hash }}", `sha256sum -c -`, "name: spark-jars",
+		"KEY: spark-jars-${{ steps.key.outputs.hash }}", `sha256sum -c -`, "name: spark-jars-${{ steps.key.outputs.hash }}",
+		`bash .github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP/spark-jars" "$KEY"`,
 	} {
 		if !strings.Contains(sj, want) {
 			t.Errorf("%s's spark-jars job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
-	if !strings.Contains(jobs["spark"], "name: spark-jars\n          path: ${{ runner.temp }}/cb/models/spark") ||
+	if !strings.Contains(jobs["spark"], "pattern: spark-jars-*\n          path: ${{ runner.temp }}/cb/models/spark\n          merge-multiple: true") ||
 		strings.Contains(jobs["spark"], "actions/cache/save@") {
 		t.Errorf("%s's spark parts are not given the spark-jars job's jars in <state-dir>/models/spark, or save a cache of their own", nightlySQLWorkflow)
 	}
