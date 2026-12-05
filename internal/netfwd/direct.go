@@ -63,6 +63,16 @@ const (
 // directDialTimeout bounds one session's WebSocket handshake.
 var directDialTimeout = 10 * time.Second
 
+// directChunk is the most the tunnel reads from a local connection, and
+// so carries in one message. The streaming server (wsstream, over
+// golang.org/x/net/websocket) takes each WebSocket frame for a whole
+// message and its first byte for the channel, so every message has to go
+// in a single frame: the dialer's write buffer holds a whole one, its
+// channel byte included, where gorilla's default of 4096 bytes split a
+// larger write into frames, and the streaming server dropped or misrouted
+// all but the first (#2521).
+const directChunk = 32 * 1024
+
 // directRESTConfig is the API server the kubeconfig names, at its current
 // context, or at context when that is set.
 func directRESTConfig(kubeconfig, context string) (*rest.Config, error) {
@@ -122,6 +132,7 @@ func startDirect(cfg *rest.Config, namespace, pod, listenAddr string, local, rem
 			TLSClientConfig:  tlsConfig,
 			HandshakeTimeout: directDialTimeout,
 			Subprotocols:     []string{portForwardProtocol},
+			WriteBufferSize:  directChunk + 1,
 		},
 		remote: remote,
 		stderr: stderr,
@@ -298,7 +309,7 @@ func (p *directProcess) carry(c net.Conn) {
 	localDone := make(chan struct{})
 	go func() {
 		defer close(localDone)
-		buf := make([]byte, 32*1024)
+		buf := make([]byte, directChunk)
 		for {
 			n, err := c.Read(buf)
 			if n > 0 {

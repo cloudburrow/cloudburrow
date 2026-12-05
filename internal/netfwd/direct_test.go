@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	xwebsocket "golang.org/x/net/websocket"
 	"k8s.io/client-go/rest"
 )
 
@@ -333,5 +334,135 @@ func TestDirectTunnelRefusedUpgradeIsUnsupported(t *testing.T) {
 			t.Errorf("HTTP %d: noDirect = %v, want %v", status, f.noDirect, want)
 		}
 		f.Release()
+	}
+}
+
+// echoBackend echoes every byte it reads.
+func echoBackend(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, _ = io.Copy(c, c)
+			}()
+		}
+	}()
+	return ln
+}
+
+// streamingServerPortForward serves the portforward subresource as the
+// kubelet's, and containerd's, streaming server does: through
+// golang.org/x/net/websocket and wsstream, which takes each WebSocket
+// frame for a whole message (websocket.Message.Receive reads one frame)
+// and its first byte for the channel. A message the client split into
+// frames reaches it as several messages, the later ones on whatever
+// channel their first byte names.
+func streamingServerPortForward(t *testing.T, backend string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(xwebsocket.Server{
+		Handshake: func(c *xwebsocket.Config, r *http.Request) error {
+			for _, p := range c.Protocol {
+				if p == portForwardProtocol {
+					c.Protocol = []string{p}
+					return nil
+				}
+			}
+			return errors.New("no supported protocol")
+		},
+		Handler: func(ws *xwebsocket.Conn) {
+			defer ws.Close()
+			port, _ := strconv.Atoi(ws.Request().URL.Query().Get("ports"))
+			var pb [2]byte
+			binary.LittleEndian.PutUint16(pb[:], uint16(port))
+			var wmu sync.Mutex
+			send := func(ch byte, b []byte) error {
+				wmu.Lock()
+				defer wmu.Unlock()
+				return xwebsocket.Message.Send(ws, append([]byte{ch}, b...))
+			}
+			_ = send(dataChannel, pb[:])
+			_ = send(errorChannel, pb[:])
+			pc, err := net.Dial("tcp", backend)
+			if err != nil {
+				_ = send(errorChannel, []byte(err.Error()))
+				return
+			}
+			defer pc.Close()
+			go func() {
+				for {
+					var msg []byte
+					if err := xwebsocket.Message.Receive(ws, &msg); err != nil {
+						_ = pc.(*net.TCPConn).CloseWrite()
+						return
+					}
+					if len(msg) > 1 && msg[0] == dataChannel {
+						if _, err := pc.Write(msg[1:]); err != nil {
+							return
+						}
+					}
+				}
+			}()
+			buf := make([]byte, 32*1024)
+			for {
+				n, err := pc.Read(buf)
+				if n > 0 && send(dataChannel, buf[:n]) != nil {
+					return
+				}
+				if err != nil {
+					return
+				}
+			}
+		},
+	})
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// Every write of the local side reaches the pod whole (#2521): the
+// streaming server takes one WebSocket frame for one message, so a
+// message split into frames lost its later frames, or put them on the
+// error channel, and the client waited for an answer to bytes the backend
+// never got (Cloud SQL's users.insert of an IAM service account, a
+// Memorystore cluster's slot migration: reads timed out).
+func TestDirectTunnelCarriesLargeWritesWhole(t *testing.T) {
+	backend := echoBackend(t)
+	srv := streamingServerPortForward(t, backend.Addr().String())
+	local, err := freePort(kubeBind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := &syncBuffer{}
+	proc, err := startDirect(&rest.Config{Host: srv.URL}, "ns", "node-0", kubeBind, local, 5432, stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.Kill()
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(kubeBind, strconv.Itoa(local)), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	want := make([]byte, 1<<20)
+	for i := range want {
+		want[i] = byte(i % 251)
+	}
+	go func() { _, _ = c.Write(want) }()
+	got := make([]byte, len(want))
+	if n, err := io.ReadFull(c, got); err != nil {
+		t.Fatalf("read %d of %d bytes back through the tunnel: %v (stderr %q)", n, len(want), err, stderr.String())
+	}
+	if string(got) != string(want) {
+		t.Fatal("the bytes read back differ from those written")
 	}
 }
