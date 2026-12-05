@@ -272,7 +272,11 @@ var areas = []area{
 		// Managed datasets (#2210).
 		"google.cloud.aiplatform.v1.DatasetService",
 		// Vector Search (#2360).
-		"google.cloud.aiplatform.v1.IndexService", "google.cloud.aiplatform.v1.IndexEndpointService", "google.cloud.aiplatform.v1.MatchService"},
+		"google.cloud.aiplatform.v1.IndexService", "google.cloud.aiplatform.v1.IndexEndpointService", "google.cloud.aiplatform.v1.MatchService",
+		// TensorBoard, Feature Store and RAG Engine (#2402).
+		"google.cloud.aiplatform.v1.TensorboardService", "google.cloud.aiplatform.v1.FeatureRegistryService",
+		"google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService", "google.cloud.aiplatform.v1.FeatureOnlineStoreService",
+		"google.cloud.aiplatform.v1.VertexRagDataService", "google.cloud.aiplatform.v1.VertexRagService"},
 		// The runtime templates' IAM policies (#2105): the IAMPolicy mixin,
 		// whose keys the kms area holds, so named by their discovery IDs.
 		Extra: []string{"aiplatform.projects.locations.notebookRuntimeTemplates.getIamPolicy",
@@ -295,7 +299,12 @@ var areas = []area{
 		// Model Monitoring v2 and its schedules of runs (#2214).
 		"google.cloud.aiplatform.v1beta1.ModelMonitoringService", "google.cloud.aiplatform.v1beta1.ScheduleService",
 		// Vector Search's queries, as the Python SDK sends them (#2360).
-		"google.cloud.aiplatform.v1beta1.MatchService"}},
+		"google.cloud.aiplatform.v1beta1.MatchService",
+		// TensorBoard, Feature Store and RAG Engine, v1's methods bridged
+		// as gcloud's beta track and the v1beta1 clients call them (#2402).
+		"google.cloud.aiplatform.v1beta1.TensorboardService", "google.cloud.aiplatform.v1beta1.FeatureRegistryService",
+		"google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService", "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService",
+		"google.cloud.aiplatform.v1beta1.VertexRagDataService", "google.cloud.aiplatform.v1beta1.VertexRagService"}},
 	// The Memorystore for Redis admin API (#1302), over the one Valkey
 	// server --services memorystore runs, and Memorystore for Redis
 	// Cluster and Memorystore for Valkey (#1519) on the same port.

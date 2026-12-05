@@ -270,6 +270,14 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	// (vector-search/create-manage-index, deploy-index-public).
 	"vertex-vector-search-indexes":   unverified,
 	"vertex-vector-search-endpoints": unverified,
+	// UNVERIFIED (re-read 2026-12-02): deleting a TensorBoard, feature
+	// group, online store or RAG corpus from the console is not described
+	// (experiments/tensorboard-setup, featurestore/latest/*,
+	// rag-engine/rag-quickstart).
+	"vertex-tensorboards":          unverified,
+	"vertex-feature-groups":        unverified,
+	"vertex-feature-online-stores": unverified,
+	"vertex-rag-corpora":           unverified,
 	// UNVERIFIED (re-read 2026-11-24): deleting an artifact, execution or
 	// context is done "Use either REST or the Vertex AI SDK for Python"
 	// (https://docs.cloud.google.com/vertex-ai/docs/ml-metadata/managing-metadata);

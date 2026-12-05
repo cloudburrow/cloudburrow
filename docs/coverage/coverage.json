@@ -6748,8 +6748,8 @@
     "Title": "Vertex AI PredictionService",
     "counts": {
       "Implemented": 5,
-      "Unimplemented": 7,
-      "Verified": 225
+      "Unimplemented": 12,
+      "Verified": 295
     },
     "rows": [
       {
@@ -7010,6 +7010,224 @@
         "method": "google.cloud.aiplatform.v1.EndpointService/UpdateEndpointLongRunning",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/CreateFeatureView",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/DeleteFeatureView",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/GetFeatureOnlineStore",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/GetFeatureView",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/GetFeatureViewSync",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/ListFeatureOnlineStores",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/ListFeatureViews",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/SyncFeatureView",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/UpdateFeatureOnlineStore",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/UpdateFeatureView",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreService/FeatureViewDirectWrite",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreService/FetchFeatureValues",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreService/GenerateFetchAccessToken",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreService/SearchNearestEntities",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/BatchCreateFeatures",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/CreateFeature",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/CreateFeatureGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/DeleteFeature",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/DeleteFeatureGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/GetFeature",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/GetFeatureGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/ListFeatureGroups",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/ListFeatures",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/UpdateFeature",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.FeatureRegistryService/UpdateFeatureGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/CreateCachedContent",
@@ -8335,6 +8553,370 @@
         ]
       },
       {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/BatchCreateTensorboardRuns",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/BatchCreateTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/BatchReadTensorboardTimeSeriesData",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/CreateTensorboard",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardExperiment",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/CreateTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboard",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboardExperiment",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboardRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/DeleteTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ExportTensorboardTimeSeriesData",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/GetTensorboard",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/GetTensorboardExperiment",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/GetTensorboardRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/GetTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ListTensorboardExperiments",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ListTensorboardRuns",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ListTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ListTensorboards",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ReadTensorboardBlobData",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ReadTensorboardSize",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ReadTensorboardTimeSeriesData",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/ReadTensorboardUsage",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/UpdateTensorboard",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/UpdateTensorboardExperiment",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/UpdateTensorboardRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/UpdateTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/WriteTensorboardExperimentData",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.TensorboardService/WriteTensorboardRunData",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/CreateRagCorpus",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/DeleteRagCorpus",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/DeleteRagFile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/GetRagCorpus",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/GetRagEngineConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/GetRagFile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/ImportRagFiles",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/ListRagCorpora",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/ListRagFiles",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/UpdateRagCorpus",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/UpdateRagEngineConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagDataService/UploadRagFile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagService/AskContexts",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagService/AsyncRetrieveContexts",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagService/AugmentPrompt",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagService/CorroborateContent",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.VertexRagService/RetrieveContexts",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
+        ]
+      },
+      {
         "method": "google.cloud.documentai.v1.DocumentProcessorService/BatchProcessDocuments",
         "status": "Verified",
         "tests": [
@@ -8964,10 +9546,198 @@
     "Key": "vertexaiv1beta1",
     "Title": "Vertex AI PredictionService v1beta1",
     "counts": {
-      "Implemented": 13,
-      "Verified": 29
+      "Implemented": 71,
+      "Unimplemented": 28,
+      "Verified": 40
     },
     "rows": [
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureView",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureView",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureOnlineStore",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureView",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureViewSync",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureOnlineStores",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViews",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/SyncFeatureView",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/UpdateFeatureOnlineStore",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/UpdateFeatureView",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/FeatureViewDirectWrite",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/FetchFeatureValues",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/GenerateFetchAccessToken",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/SearchNearestEntities",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/StreamingFetchFeatureValues",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/BatchCreateFeatures",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeature",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureGroup",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureMonitor",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureMonitorJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeature",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureGroup",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureMonitor",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeature",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureGroup",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureMonitor",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureMonitorJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatureGroups",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatureMonitorJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatureMonitors",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatures",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeature",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeatureGroup",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeatureMonitor",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/CreateCachedContent",
         "status": "Verified",
@@ -9261,6 +10031,327 @@
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/UpdateSchedule",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/BatchCreateTensorboardRuns",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/BatchCreateTensorboardTimeSeries",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/BatchReadTensorboardTimeSeriesData",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboard",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardExperiment",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboard",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardExperiment",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardRun",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardTimeSeries",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ExportTensorboardTimeSeriesData",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboard",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardExperiment",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardRun",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardTimeSeries",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardExperiments",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardRuns",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardTimeSeries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboards",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardBlobData",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardSize",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardTimeSeriesData",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardUsage",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboard",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardExperiment",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardRun",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardTimeSeries",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/WriteTensorboardExperimentData",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.TensorboardService/WriteTensorboardRunData",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/BatchCreateRagDataSchemas",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/BatchCreateRagMetadata",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/BatchDeleteRagDataSchemas",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/BatchDeleteRagMetadata",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/CreateRagCorpus",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/CreateRagDataSchema",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/CreateRagMetadata",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagCorpus",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagDataSchema",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagFile",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagMetadata",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagCorpus",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagDataSchema",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagEngineConfig",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagFile",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagMetadata",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ImportRagFiles",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagCorpora",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagDataSchemas",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagFiles",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagMetadata",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagCorpus",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagEngineConfig",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagMetadata",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UploadRagFile",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagService/AskContexts",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagService/AsyncRetrieveContexts",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagService/AugmentPrompt",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagService/CorroborateContent",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.VertexRagService/RetrieveContexts",
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402"
+        ]
       }
     ]
   },

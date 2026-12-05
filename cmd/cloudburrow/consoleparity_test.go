@@ -3375,6 +3375,66 @@ var parityRows = []parityRow{
 		Methods: []string{"IndexEndpointService/UpdateIndexEndpoint", "IndexEndpointService/MutateDeployedIndex"},
 		Excluded: "the Vector Search console pages Google documents (vector-search/create-manage-index, deploy-index-public, read 2026-12-01) " +
 			"describe neither editing an endpoint nor changing a deployed index's resources; gcloud, Terraform and the API do"},
+	// Agent Platform's TensorBoard, Feature Store and RAG Engine (#2402).
+	{Resource: "TensorBoard, Feature Store and RAG Engine: v1beta1", Service: "vertexaiv1beta1",
+		Methods: []string{"FeatureOnlineStoreAdminService/CreateFeatureOnlineStore", "FeatureOnlineStoreAdminService/CreateFeatureView", "FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore", "FeatureOnlineStoreAdminService/DeleteFeatureView", "FeatureOnlineStoreAdminService/GetFeatureOnlineStore", "FeatureOnlineStoreAdminService/GetFeatureView", "FeatureOnlineStoreAdminService/GetFeatureViewSync", "FeatureOnlineStoreAdminService/ListFeatureOnlineStores", "FeatureOnlineStoreAdminService/ListFeatureViewSyncs", "FeatureOnlineStoreAdminService/ListFeatureViews", "FeatureOnlineStoreAdminService/SyncFeatureView", "FeatureOnlineStoreAdminService/UpdateFeatureOnlineStore", "FeatureOnlineStoreAdminService/UpdateFeatureView", "FeatureOnlineStoreService/FetchFeatureValues", "FeatureOnlineStoreService/SearchNearestEntities", "FeatureRegistryService/BatchCreateFeatures", "FeatureRegistryService/CreateFeature", "FeatureRegistryService/CreateFeatureGroup", "FeatureRegistryService/DeleteFeature", "FeatureRegistryService/DeleteFeatureGroup", "FeatureRegistryService/GetFeature", "FeatureRegistryService/GetFeatureGroup", "FeatureRegistryService/ListFeatureGroups", "FeatureRegistryService/ListFeatures", "FeatureRegistryService/UpdateFeature", "FeatureRegistryService/UpdateFeatureGroup", "TensorboardService/BatchCreateTensorboardRuns", "TensorboardService/BatchCreateTensorboardTimeSeries", "TensorboardService/BatchReadTensorboardTimeSeriesData", "TensorboardService/CreateTensorboard", "TensorboardService/CreateTensorboardExperiment", "TensorboardService/CreateTensorboardRun", "TensorboardService/CreateTensorboardTimeSeries", "TensorboardService/DeleteTensorboard", "TensorboardService/DeleteTensorboardExperiment", "TensorboardService/DeleteTensorboardRun", "TensorboardService/DeleteTensorboardTimeSeries", "TensorboardService/ExportTensorboardTimeSeriesData", "TensorboardService/GetTensorboard", "TensorboardService/GetTensorboardExperiment", "TensorboardService/GetTensorboardRun", "TensorboardService/GetTensorboardTimeSeries", "TensorboardService/ListTensorboardExperiments", "TensorboardService/ListTensorboardRuns", "TensorboardService/ListTensorboardTimeSeries", "TensorboardService/ListTensorboards", "TensorboardService/ReadTensorboardSize", "TensorboardService/ReadTensorboardTimeSeriesData", "TensorboardService/ReadTensorboardUsage", "TensorboardService/UpdateTensorboard", "TensorboardService/UpdateTensorboardExperiment", "TensorboardService/UpdateTensorboardRun", "TensorboardService/UpdateTensorboardTimeSeries", "TensorboardService/WriteTensorboardExperimentData", "TensorboardService/WriteTensorboardRunData", "VertexRagDataService/CreateRagCorpus", "VertexRagDataService/DeleteRagCorpus", "VertexRagDataService/DeleteRagFile", "VertexRagDataService/GetRagCorpus", "VertexRagDataService/GetRagEngineConfig", "VertexRagDataService/GetRagFile", "VertexRagDataService/ImportRagFiles", "VertexRagDataService/ListRagCorpora", "VertexRagDataService/ListRagFiles", "VertexRagDataService/UpdateRagCorpus", "VertexRagDataService/UpdateRagEngineConfig", "VertexRagDataService/UploadRagFile", "VertexRagService/AugmentPrompt", "VertexRagService/RetrieveContexts"},
+		Excluded: "the v1beta1 forms of v1's methods (the rows below), converted to them and answered by the same handlers; gcloud's beta " +
+			"track's choice of version, and the pages send v1's (#2402)"},
+	{Resource: "TensorBoard instances", Service: "vertexai",
+		Methods: []string{"TensorboardService/CreateTensorboard", "TensorboardService/GetTensorboard", "TensorboardService/ListTensorboards",
+			"TensorboardService/DeleteTensorboard", "TensorboardService/ListTensorboardExperiments", "TensorboardService/ListTensorboardRuns",
+			"TensorboardService/ListTensorboardTimeSeries", "TensorboardService/ReadTensorboardTimeSeriesData", "TensorboardService/ExportTensorboardTimeSeriesData"},
+		Provider: "vertex-tensorboards", Offers: "Experiments' TensorBoard instances: a Region menu, Create (Display name, Description, the region's default), " +
+			"a TensorBoard's page (its details, Experiments: each experiment's runs and time series with the last step and value), Read data (a series' points) and Delete",
+		Tests: []string{"TestAgentPlatformAPIsThroughThePages"}},
+	{Resource: "TensorBoard data and edits", Service: "vertexai",
+		Methods: []string{"TensorboardService/UpdateTensorboard", "TensorboardService/ReadTensorboardUsage", "TensorboardService/ReadTensorboardSize",
+			"TensorboardService/CreateTensorboardExperiment", "TensorboardService/GetTensorboardExperiment", "TensorboardService/UpdateTensorboardExperiment",
+			"TensorboardService/DeleteTensorboardExperiment", "TensorboardService/WriteTensorboardExperimentData", "TensorboardService/CreateTensorboardRun",
+			"TensorboardService/BatchCreateTensorboardRuns", "TensorboardService/GetTensorboardRun", "TensorboardService/UpdateTensorboardRun",
+			"TensorboardService/DeleteTensorboardRun", "TensorboardService/WriteTensorboardRunData", "TensorboardService/CreateTensorboardTimeSeries",
+			"TensorboardService/BatchCreateTensorboardTimeSeries", "TensorboardService/GetTensorboardTimeSeries", "TensorboardService/UpdateTensorboardTimeSeries",
+			"TensorboardService/DeleteTensorboardTimeSeries", "TensorboardService/BatchReadTensorboardTimeSeriesData", "TensorboardService/ReadTensorboardBlobData"},
+		Excluded: "Google's TensorBoard pages (experiments/tensorboard-setup, tensorboard-training, read 2026-12-02) create a TensorBoard instance in the " +
+			"console; its experiments, runs and data are written by the Vertex AI SDK and the TensorBoard uploader, and viewed in the TensorBoard web app"},
+	{Resource: "Feature Store: feature groups", Service: "vertexai",
+		Methods: []string{"FeatureRegistryService/CreateFeatureGroup", "FeatureRegistryService/GetFeatureGroup", "FeatureRegistryService/ListFeatureGroups",
+			"FeatureRegistryService/DeleteFeatureGroup", "FeatureRegistryService/BatchCreateFeatures", "FeatureRegistryService/ListFeatures"},
+		Provider: "vertex-feature-groups", Offers: "Feature Store's Feature groups: a Region menu, Create feature group (Name, Description, BigQuery table or view, " +
+			"Entity ID columns), a group's page (its source, Features with each one's column), Add features (a name and column a line) and Delete",
+		Tests: []string{"TestAgentPlatformAPIsThroughThePages"}},
+	{Resource: "Feature Store: feature edits", Service: "vertexai",
+		Methods: []string{"FeatureRegistryService/UpdateFeatureGroup", "FeatureRegistryService/CreateFeature", "FeatureRegistryService/GetFeature",
+			"FeatureRegistryService/UpdateFeature", "FeatureRegistryService/DeleteFeature"},
+		Excluded: "the feature group pages Google documents (featurestore/latest/create-featuregroup, create-feature, read 2026-12-02) add features " +
+			"when the group is made or later in a batch, which Add features sends; editing a group or a feature, and deleting one feature, are described for the API and SDK"},
+	{Resource: "Feature Store: online stores", Service: "vertexai",
+		Methods: []string{"FeatureOnlineStoreAdminService/CreateFeatureOnlineStore", "FeatureOnlineStoreAdminService/GetFeatureOnlineStore",
+			"FeatureOnlineStoreAdminService/ListFeatureOnlineStores", "FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore",
+			"FeatureOnlineStoreAdminService/CreateFeatureView", "FeatureOnlineStoreAdminService/ListFeatureViews", "FeatureOnlineStoreAdminService/SyncFeatureView",
+			"FeatureOnlineStoreAdminService/ListFeatureViewSyncs", "FeatureOnlineStoreService/FetchFeatureValues"},
+		Provider: "vertex-feature-online-stores", Offers: "Feature Store's Online store tab: Create online store (Name, Bigtable with its node counts and CPU " +
+			"target, or Optimized), a store's page (its type, state and public endpoint, Feature views with each one's source, schedule and last sync), " +
+			"Create feature view (feature groups or a BigQuery table, cron, embedding column, sync immediately), Sync, Fetch feature values and Delete",
+		Tests: []string{"TestAgentPlatformAPIsThroughThePages"}},
+	{Resource: "Feature Store: view edits and search", Service: "vertexai",
+		Methods: []string{"FeatureOnlineStoreAdminService/UpdateFeatureOnlineStore", "FeatureOnlineStoreAdminService/GetFeatureView",
+			"FeatureOnlineStoreAdminService/UpdateFeatureView", "FeatureOnlineStoreAdminService/DeleteFeatureView",
+			"FeatureOnlineStoreAdminService/GetFeatureViewSync", "FeatureOnlineStoreService/SearchNearestEntities"},
+		Excluded: "the online store pages Google documents (featurestore/latest/create-onlinestore, create-featureview, serve-feature-values, " +
+			"read 2026-12-02) describe editing a store or view, deleting a view and vector search through the API and SDK only"},
+	{Resource: "RAG Engine corpora", Service: "vertexai",
+		Methods: []string{"VertexRagDataService/CreateRagCorpus", "VertexRagDataService/GetRagCorpus", "VertexRagDataService/ListRagCorpora",
+			"VertexRagDataService/DeleteRagCorpus", "VertexRagDataService/ImportRagFiles", "VertexRagDataService/ListRagFiles", "VertexRagService/RetrieveContexts"},
+		Provider: "vertex-rag-corpora", Offers: "RAG Engine: a Region menu, Create corpus (Corpus name, Description, Embedding model, Vector database: " +
+			"RagManaged or Vector Search with its index and endpoint), a corpus's page (its model, database and state, Files with each one's source and state), " +
+			"Import files (Cloud Storage files or folders, chunk size and overlap), Test retrieval (a query and top k) and Delete",
+		Tests: []string{"TestAgentPlatformAPIsThroughThePages"}},
+	{Resource: "RAG Engine: files, config and prompts", Service: "vertexai",
+		Methods: []string{"VertexRagDataService/UpdateRagCorpus", "VertexRagDataService/GetRagFile", "VertexRagDataService/DeleteRagFile",
+			"VertexRagDataService/UploadRagFile", "VertexRagDataService/GetRagEngineConfig", "VertexRagDataService/UpdateRagEngineConfig", "VertexRagService/AugmentPrompt"},
+		Excluded: "the RAG Engine pages Google documents (rag-engine/rag-quickstart, rag-engine-config, read 2026-12-02) use the API and SDK to edit a corpus, " +
+			"upload or delete one file, change the RAG Engine tier and augment a prompt"},
 	// Vertex ML Metadata (#2205).
 	{Resource: "Vertex ML Metadata: artifacts", Service: "vertexai",
 		Methods:  []string{"MetadataService/ListArtifacts", "MetadataService/GetArtifact", "MetadataService/QueryArtifactLineageSubgraph", "MetadataService/DeleteArtifact"},

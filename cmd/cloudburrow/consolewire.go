@@ -324,6 +324,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			datasetsProvider{api: api},
 			// Agent Platform Vector Search (consolevectorsearch.go, #2360).
 			vectorIndexesProvider{api: api}, vectorEndpointsProvider{api: api},
+			// TensorBoard, Feature Store and RAG Engine (consoleagentplatform.go, #2402).
+			tensorboardsProvider{api: api}, featureGroupsProvider{api: api}, featureOnlineStoresProvider{api: api}, ragCorporaProvider{api: api},
 			// Agent Platform's Monitoring page (consolemodelmonitoring.go, #2214).
 			modelMonitorsProvider{api: api}, monitoringSchedulesProvider{colabSchedulesProvider{api: api}}, mdmJobsProvider{api: api})
 		// Vertex AI Workbench's Instances (consoleworkbench.go, #2173).
