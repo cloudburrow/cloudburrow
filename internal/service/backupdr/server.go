@@ -176,6 +176,7 @@ type Server struct {
 	// compute is the Compute Engine API (#2075), nil until it is served.
 	// mu guards it.
 	compute func() Compute
+	hdPerf  HyperdiskPerf
 	// workloads are AlloyDB's and Filestore's (#1524), by resource type.
 	workloads map[string]func() Workload
 	// liens is Resource Manager's liens (#2501, liens.go), nil when none

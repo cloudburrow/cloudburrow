@@ -21,6 +21,7 @@ func TestRestoreHyperdiskBalancedHAPerf2424(t *testing.T) {
 	}
 	s := NewServer("", &fakeSQL{runs: map[string]Run{}}, "")
 	s.SetCompute(func() Compute { return api })
+	s.SetHyperdiskPerf(computeHAPerf{})
 	op, err := api.Call("POST", "p", "regions/us-central1/disks", nil, map[string]any{"name": "ha", "sizeGb": "200",
 		"type": "regions/us-central1/diskTypes/hyperdisk-balanced-high-availability", "provisionedIops": "8000",
 		"provisionedThroughput": "500", "replicaZones": []any{"zones/us-central1-a", "zones/us-central1-f"}})
@@ -102,4 +103,14 @@ func TestRestoreHyperdiskBalancedHAPerf2424(t *testing.T) {
 	if d, _ := api.Call("GET", "p", "regions/us-central1/disks/ssd", nil, nil); d["provisionedIops"] != nil {
 		t.Errorf("the pd-ssd restore has provisioned IOPS: %v", d)
 	}
+}
+
+// computeHAPerf is Compute Engine's Hyperdisk Balanced High Availability
+// rules, as cmd/cloudburrow wires them.
+type computeHAPerf struct{}
+
+func (computeHAPerf) HAType() string                           { return compute.HyperdiskBalancedHA }
+func (computeHAPerf) HAPerfDefaults(size int64) (int64, int64) { return compute.HAPerfDefaults(size) }
+func (computeHAPerf) HAPerfRanges(size, iops int64) (int64, int64, int64, int64) {
+	return compute.HAPerfRanges(size, iops)
 }

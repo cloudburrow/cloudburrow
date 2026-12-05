@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/locations"
-	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
 // Compute Engine instances and disks (#2075). A backup plan for either
@@ -61,6 +60,29 @@ type Compute interface {
 func (s *Server) SetCompute(api func() Compute) {
 	s.mu.Lock()
 	s.compute = api
+	s.mu.Unlock()
+}
+
+// HyperdiskPerf is Compute Engine's provisioned-performance rules for the
+// one disk type whose IOPS and throughput it serves, Hyperdisk Balanced
+// High Availability (#2424): a restore gives the new disk values within
+// them. Compute Engine implements it; the server is wired to it in
+// cmd/cloudburrow, since one service never imports another.
+type HyperdiskPerf interface {
+	// HAType is the disk type's name (diskTypes/{HAType}).
+	HAType() string
+	// HAPerfDefaults are a volume of size GiB's default IOPS and throughput.
+	HAPerfDefaults(size int64) (iops, tput int64)
+	// HAPerfRanges are the IOPS a volume of size GiB may have, and the
+	// throughput a volume with iops IOPS may have.
+	HAPerfRanges(size, iops int64) (iopsLo, iopsHi, tputLo, tputHi int64)
+}
+
+// SetHyperdiskPerf gives restores Compute Engine's provisioned-performance
+// rules. Without them no disk type takes provisioned IOPS or throughput.
+func (s *Server) SetHyperdiskPerf(p HyperdiskPerf) {
+	s.mu.Lock()
+	s.hdPerf = p
 	s.mu.Unlock()
 }
 
@@ -842,7 +864,7 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 	switch {
 	case hasRegional:
 		props, _ := mapOf("diskRestoreProperties")
-		insert, err = diskInsert(name, run, props, kind, "regions/"+zone, clears)
+		insert, err = s.diskInsert(name, run, props, kind, "regions/"+zone, clears)
 		if err == nil {
 			insert["replicaZones"] = replicaZones
 		}
@@ -850,7 +872,7 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 		target = "projects/" + project + "/regions/" + zone + "/disks/" + str(insert, "name")
 	case hasZonal:
 		props, _ := mapOf("diskRestoreProperties")
-		insert, err = diskInsert(name, run, props, kind, "zones/"+zone, clears)
+		insert, err = s.diskInsert(name, run, props, kind, "zones/"+zone, clears)
 		typ, path = ComputeDiskResourceType, "zones/"+zone+"/disks"
 		target = "projects/" + project + "/zones/" + zone + "/disks/" + str(insert, "name")
 	default:
@@ -896,7 +918,7 @@ func snapshotRel(run computeRun, d computeDisk) string {
 
 // diskInsert is the disks.insert (or regionDisks.insert) body of a disk
 // restore into scope, zones/Z or regions/R.
-func diskInsert(name string, run computeRun, props map[string]any, kind, scope string, clears restoreClearMask) (map[string]any, error) {
+func (s *Server) diskInsert(name string, run computeRun, props map[string]any, kind, scope string, clears restoreClearMask) (map[string]any, error) {
 	if err := knownKeys("diskRestoreProperties", props, "name", "sizeGb", "type", "description", "labels", "architecture",
 		"licenses", "guestOsFeature", "physicalBlockSizeBytes", "instanceBackupSource", "diskEncryptionKey", "provisionedIops",
 		"provisionedThroughput"); err != nil {
@@ -967,7 +989,7 @@ func diskInsert(name string, run computeRun, props map[string]any, kind, scope s
 	if ek := restoredDiskKey(props["diskEncryptionKey"], *src, clears.disk["diskEncryptionKey"]); ek != nil {
 		ins["diskEncryptionKey"] = ek
 	}
-	if err := restoredPerf(ins, props, *src, typ, size, scope); err != nil {
+	if err := s.restoredPerf(ins, props, *src, typ, size, scope); err != nil {
 		return nil, err
 	}
 	return ins, nil
@@ -982,14 +1004,17 @@ func diskInsert(name string, run computeRun, props map[string]any, kind, scope s
 // 2026-12-03): 3,000 to 100,000 IOPS, at most 500 per GiB (a 4 or 5 GiB
 // volume exactly that); throughput from MAX(140, IOPS/256) to MIN(2,400,
 // IOPS/4) MiB/s.
-func restoredPerf(ins, props map[string]any, src computeDisk, typ string, size int64, scope string) error {
+func (s *Server) restoredPerf(ins, props map[string]any, src computeDisk, typ string, size int64, scope string) error {
 	iops, tput := gb(props["provisionedIops"]), gb(props["provisionedThroughput"])
 	for f, v := range map[string]any{"provisionedIops": props["provisionedIops"], "provisionedThroughput": props["provisionedThroughput"]} {
 		if v != nil && v != "" && gb(v) <= 0 {
 			return invalid("diskRestoreProperties.%s %v is not a positive integer.", f, v)
 		}
 	}
-	if typ != compute.HyperdiskBalancedHA {
+	s.mu.Lock()
+	perf := s.hdPerf
+	s.mu.Unlock()
+	if perf == nil || typ != perf.HAType() {
 		switch {
 		case iops == 0 && tput == 0:
 			return nil
@@ -1004,14 +1029,14 @@ func restoredPerf(ins, props map[string]any, src computeDisk, typ string, size i
 	if !strings.HasPrefix(scope, "regions/") {
 		return invalid("Disk type %s is regional: restore it with regionDiskTargetEnvironment.", typ)
 	}
-	di, dt := compute.HAPerfDefaults(size)
+	di, dt := perf.HAPerfDefaults(size)
 	if src.Type == typ && src.ProvisionedIops > 0 {
 		di, dt = src.ProvisionedIops, src.ProvisionedThroughput
 	}
 	if iops == 0 {
 		iops = di
 	}
-	ilo, ihi, tlo, thi := compute.HAPerfRanges(size, iops)
+	ilo, ihi, tlo, thi := perf.HAPerfRanges(size, iops)
 	if tput == 0 {
 		// The default fits the IOPS asked for.
 		tput = min(max(dt, tlo), thi)
