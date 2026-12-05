@@ -402,6 +402,7 @@ As Google documents (compute/docs/disks/regional-persistent-disk, high-availabil
 | `replicaZones` | Exactly two distinct zones of the disk's region, or 400 |
 | Types and sizes | `pd-balanced` and `pd-ssd` from 10 GB, `pd-standard` from 200 GB, to 65,536 GB; other types (`pd-extreme`, Hyperdisk) are refused for a regional disk |
 | Attaching | `instances.insert` and `attachDisk` with `source` `regions/REGION/disks/NAME`, from a VM of either replica zone; a VM of another zone is refused |
+| Deleting a disk still being made (zonal or regional) | 400 `resourceNotReady` ("The resource '...' is not ready") at once, rather than an operation queued behind its insert (#2491: a restored disk whose source snapshot was deleted mid-copy held its delete for minutes; a copy whose source is already gone now fails at once). Code as Google's, wording UNVERIFIED (re-read 2026-12-03: <https://docs.cloud.google.com/compute/docs/reference/rest/v1/regionDisks/delete>) |
 | Synchronous replication | The region's zones are one cluster here, so a regional disk is **one** storage volume (a PersistentVolumeClaim) that the VMs of both replica zones mount: every write lands on the one copy, so the replicas are always in sync. A zone outage, and so failover (force-attach, `stopAsyncReplication`), is not simulated |
 | Snapshots | `createSnapshot` stores the snapshot in the disk's region; a regional or zonal disk can be made from it |
 

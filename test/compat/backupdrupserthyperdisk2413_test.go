@@ -4,8 +4,10 @@ package compat
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -232,7 +234,187 @@ func TestBackupDRRestoreHyperdiskPerf2424(t *testing.T) {
 		"--target-region", region, "--replica-zones", "us-central1-a,us-central1-f", "--target-project", p,
 		"--provisioned-iops", "12000", "--provisioned-throughput", "800", "--quiet"); err != nil {
 		t.Errorf("gcloud backup-dr backups restore disk --provisioned-iops --provisioned-throughput: %v\n%s", err, out)
+	} else if err := regionDiskReady(ctx, rdisks, p, region, rGcloud); err != nil {
+		// gcloud can return before the restore ends (#2491); the vault
+		// is deleted only once the disk is made.
+		t.Errorf("gcloud's restored disk: %v", err)
 	} else if i, tp := perf(rGcloud); i != 12000 || tp != 800 {
 		t.Errorf("gcloud's restored disk: %d IOPS, %d MiB/s, want 12000 and 800", i, tp)
+	}
+}
+
+// regionDiskReady waits for a regional disk to be READY, as a restore
+// gcloud has not waited for makes it.
+func regionDiskReady(ctx context.Context, rdisks *computeapi.RegionDisksClient, project, region, name string) error {
+	for {
+		d, err := rdisks.Get(ctx, &computepb.GetRegionDiskRequest{Project: project, Region: region, Disk: name})
+		if err != nil {
+			return err
+		}
+		if d.GetStatus() == "READY" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s is %s: %w", name, d.GetStatus(), ctx.Err())
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// TestBackupDRVMRestoreHyperdiskPerf2491 (#2491), the official
+// cloud.google.com/go/backupdr and compute/apiv1 REST clients and gcloud: a
+// C3 VM with a Hyperdisk Balanced High Availability regional disk of 50 GiB
+// with 8,000 IOPS and 500 MiB/s, backed up (compute.googleapis.com/Instance)
+// and restored. computeInstanceRestoreProperties.disks[] (AttachedDisk) has
+// no provisioned fields, so each restored HA disk keeps its backed-up IOPS
+// and throughput:
+//   - restored as it is: the default replica zones (the VM's zone and the
+//     region's next);
+//   - with disks[].diskSizeGb growing it to 100 GiB, initializeParams
+//     .diskName and .replicaZones: the values still hold, within the
+//     larger disk's range;
+//   - through gcloud backup-dr backups restore compute --create-disk
+//     device-name,name,replica-zones.
+//
+// covers: backupdr.projects.locations.backupVaults.dataSources.backups.restore, compute.instances.insert, compute.instances.get, compute.regionDisks.get
+func TestBackupDRVMRestoreHyperdiskPerf2491(t *testing.T) {
+	h := New(t)
+	bdrAddr, computeAddr := backupDRComputeFixture(t, h)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	t.Cleanup(cancel)
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bdr.Close() })
+	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	rdisks, err := computeapi.NewRegionDisksRESTClient(ctx, copts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rdisks.Close() })
+	insts, err := computeapi.NewInstancesRESTClient(ctx, copts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = insts.Close() })
+	p := h.Project()
+	const region, zone = "us-central1", "us-central1-a"
+	loc := "projects/" + p + "/locations/" + region
+	sfx := strconv.FormatInt(time.Now().UnixNano()%1e9, 36)
+	hd, vm, vmSame, vmBig, vmG := "bvh-hd-"+sfx, "bvh-vm-"+sfx, "bvh-same-"+sfx, "bvh-big-"+sfx, "bvh-g-"+sfx
+	bigDisk, gDisk := "bvh-bigd-"+sfx, "bvh-gd-"+sfx
+	vault, plan := "bvh-v-"+sfx, "bvh-p-"+sfx
+	t.Cleanup(func() {
+		c, done := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer done()
+		for _, n := range []string{vm, vmSame, vmBig, vmG} {
+			if op, err := insts.Delete(c, &computepb.DeleteInstanceRequest{Project: p, Zone: zone, Instance: n}); err == nil {
+				_ = op.Wait(c)
+			}
+		}
+		if op, err := bdr.DeleteBackupPlan(c, &backupdrpb.DeleteBackupPlanRequest{Name: loc + "/backupPlans/" + plan}); err == nil {
+			_ = op.Wait(c)
+		}
+		if op, err := bdr.DeleteBackupVault(c, &backupdrpb.DeleteBackupVaultRequest{Name: loc + "/backupVaults/" + vault, Force: true}); err == nil {
+			_ = op.Wait(c)
+		}
+		for _, d := range []string{hd, vmSame + "-1", bigDisk, gDisk} {
+			if op, err := rdisks.Delete(c, &computepb.DeleteRegionDiskRequest{Project: p, Region: region, Disk: d}); err == nil {
+				_ = op.Wait(c)
+			}
+		}
+	})
+	wait := func(op *computeapi.Operation, err error) {
+		t.Helper()
+		if err == nil {
+			err = op.Wait(ctx)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait(rdisks.Insert(ctx, &computepb.InsertRegionDiskRequest{Project: p, Region: region, DiskResource: &computepb.Disk{
+		Name: proto.String(hd), SizeGb: proto.Int64(50), Type: proto.String("projects/" + p + "/regions/" + region + "/diskTypes/hyperdisk-balanced-high-availability"),
+		ProvisionedIops: proto.Int64(8000), ProvisionedThroughput: proto.Int64(500),
+		ReplicaZones: []string{"projects/" + p + "/zones/us-central1-a", "projects/" + p + "/zones/us-central1-f"}}}))
+	wait(insts.Insert(ctx, &computepb.InsertInstanceRequest{Project: p, Zone: zone, InstanceResource: &computepb.Instance{
+		Name: proto.String(vm), MachineType: proto.String("zones/" + zone + "/machineTypes/c3-standard-4"),
+		Disks: []*computepb.AttachedDisk{{Boot: proto.Bool(true), AutoDelete: proto.Bool(true), InitializeParams: &computepb.AttachedDiskInitializeParams{
+			SourceImage: proto.String("projects/debian-cloud/global/images/family/debian-12")}},
+			{Source: proto.String("regions/" + region + "/disks/" + hd), DeviceName: proto.String("ha")}},
+		NetworkInterfaces: []*computepb.NetworkInterface{{Network: proto.String("global/networks/default")}}}}))
+	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vop.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ws, we := idleBackupWindow()
+	pop, err := bdr.CreateBackupPlan(ctx, &backupdrpb.CreateBackupPlanRequest{Parent: loc, BackupPlanId: plan, BackupPlan: &backupdrpb.BackupPlan{
+		BackupVault: loc + "/backupVaults/" + vault, ResourceType: "compute.googleapis.com/Instance",
+		BackupRules: []*backupdrpb.BackupRule{{RuleId: "daily", BackupRetentionDays: 7, BackupScheduleOneof: &backupdrpb.BackupRule_StandardSchedule{
+			StandardSchedule: &backupdrpb.StandardSchedule{RecurrenceType: backupdrpb.StandardSchedule_DAILY, TimeZone: "UTC",
+				BackupWindow: &backupdrpb.BackupWindow{StartHourOfDay: int32(ws), EndHourOfDay: int32(we)}}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pop.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, b := bdrAssociateAndBackUp(ctx, t, bdr, loc, "bvh-a-"+sfx, loc+"/backupPlans/"+plan, "compute.googleapis.com/Instance",
+		"projects/"+p+"/zones/"+zone+"/instances/"+vm)
+	env := &backupdrpb.RestoreBackupRequest_ComputeInstanceTargetEnvironment{ComputeInstanceTargetEnvironment: &backupdrpb.ComputeInstanceTargetEnvironment{
+		Project: p, Zone: zone}}
+	restore := func(props *backupdrpb.ComputeInstanceRestoreProperties) {
+		t.Helper()
+		op, err := bdr.RestoreBackup(ctx, &backupdrpb.RestoreBackupRequest{Name: b.GetName(), TargetEnvironment: env,
+			InstanceProperties: &backupdrpb.RestoreBackupRequest_ComputeInstanceRestoreProperties{ComputeInstanceRestoreProperties: props}})
+		if err == nil {
+			_, err = op.Wait(ctx)
+		}
+		if err != nil {
+			t.Fatalf("restore %s: %v", props.GetName(), err)
+		}
+	}
+	check := func(what, disk string, size int64, zones ...string) {
+		t.Helper()
+		if err := regionDiskReady(ctx, rdisks, p, region, disk); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		d, err := rdisks.Get(ctx, &computepb.GetRegionDiskRequest{Project: p, Region: region, Disk: disk})
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		var rz []string
+		for _, z := range d.GetReplicaZones() {
+			rz = append(rz, z[strings.LastIndex(z, "/")+1:])
+		}
+		if d.GetProvisionedIops() != 8000 || d.GetProvisionedThroughput() != 500 || d.GetSizeGb() != size ||
+			!strings.HasSuffix(d.GetType(), "/hyperdisk-balanced-high-availability") || strings.Join(rz, ",") != strings.Join(zones, ",") {
+			t.Errorf("%s: %s, %d GiB, %d IOPS, %d MiB/s, replica zones %v; want 8000 IOPS, 500 MiB/s, %d GiB, %v",
+				what, d.GetType(), d.GetSizeGb(), d.GetProvisionedIops(), d.GetProvisionedThroughput(), rz, size, zones)
+		}
+		users := d.GetUsers()
+		if len(users) != 1 {
+			t.Errorf("%s: users %v, want the restored VM", what, users)
+		}
+	}
+	restore(&backupdrpb.ComputeInstanceRestoreProperties{Name: proto.String(vmSame)})
+	check("restored as it is", vmSame+"-1", 50, "us-central1-a", "us-central1-b")
+	restore(&backupdrpb.ComputeInstanceRestoreProperties{Name: proto.String(vmBig), Disks: []*backupdrpb.AttachedDisk{{
+		DeviceName: proto.String("ha"), DiskSizeGb: proto.Int64(100), InitializeParams: &backupdrpb.AttachedDisk_InitializeParams{
+			DiskName: proto.String(bigDisk), ReplicaZones: []string{"projects/" + p + "/zones/us-central1-a", "projects/" + p + "/zones/us-central1-c"}}}}})
+	check("grown to 100 GiB, in other replica zones", bigDisk, 100, "us-central1-a", "us-central1-c")
+	g := newGcloudSession(t, h)
+	if out, err := g.run(nil, "backup-dr", "backups", "restore", "compute", b.GetName(), "--name", vmG,
+		"--target-zone", zone, "--target-project", p, "--quiet",
+		"--create-disk", "device-name=ha,name="+gDisk+",replica-zones=projects/"+p+"/zones/us-central1-a projects/"+p+"/zones/us-central1-f"); err != nil {
+		t.Errorf("gcloud backup-dr backups restore compute --create-disk: %v\n%s", err, out)
+	} else {
+		check("gcloud's restore", gDisk, 50, "us-central1-a", "us-central1-f")
 	}
 }

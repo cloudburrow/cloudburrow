@@ -1169,8 +1169,22 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string, 
 			if v := gb(o["diskSizeGb"]); v != 0 {
 				ip["diskSizeGb"] = strconv.FormatInt(v, 10)
 			}
-			if p, _ := o["initializeParams"].(map[string]any); str(p, "diskName") != "" {
+			p, _ := o["initializeParams"].(map[string]any)
+			if str(p, "diskName") != "" {
 				ip["diskName"] = str(p, "diskName")
+			}
+			if rz, _ := p["replicaZones"].([]any); len(rz) > 0 {
+				// gcloud's --create-disk replica-zones: "Required for each
+				// regional disk ... exactly two replica zones, and one zone
+				// must be the same as the instance zone".
+				if len(dk.ReplicaZones) == 0 {
+					return nil, invalid("computeInstanceRestoreProperties.disks[%s].initializeParams.replicaZones: the backed up disk %s is zonal.", dk.DeviceName, dk.DeviceName)
+				}
+				zs := make([]any, 0, len(rz))
+				for _, z := range rz {
+					zs = append(zs, "zones/"+lastSeg(fmt.Sprint(z)))
+				}
+				ip["replicaZones"] = zs
 			}
 		}
 		ad["initializeParams"] = ip

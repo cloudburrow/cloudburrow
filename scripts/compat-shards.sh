@@ -745,6 +745,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # compat_part_items over compat-durations.tsv):
 # TestBackupDRRestoreHyperdiskPerf2424 (215 s) took its largest part to
 # 486 s; at 25 none plans over 466 s. sql keeps 19 (at most 476 s).
+# #2491 (2026-12-03): TestBackupDRRestoreHyperdiskPerf2424 down to 43 s and
+# TestBackupDRVMRestoreHyperdiskPerf2491 (133 s) added: served at most 464 s
+# a part (part 1 379 s with its 85 s), sql 474 s (part 1 353 s with its 120 s).
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:21 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:14 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
