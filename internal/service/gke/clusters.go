@@ -400,7 +400,12 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 			}
 		}
 		if pr, ok := s.backend.(PodRanger); ok {
-			pr.SetPodRange(kind, kindPodRange(c, podRange))
+			// A dual-stack cluster's IPv6 ranges (dualstack.go, #2483).
+			kr, err := s.dualStackKindRanges(c, clusterName, kind, podRange, p.project, p.location)
+			if err != nil {
+				return status.Errorf(codes.Internal, "Reserving the cluster's pod IPv6 range failed: %v", err)
+			}
+			pr.SetPodRange(kind, kr)
 		}
 		// A Private Service Connect based cluster's endpoint takes an
 		// address of its subnet (controlplane.go).
@@ -553,6 +558,10 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 		// A Private Service Connect endpoint's address is freed.
 		if a := s.controlPlaneAddresses(); psc != "" && a != nil {
 			a.ReleaseControlPlaneAddress(name)
+		}
+		// A dual-stack cluster's pod IPv6 /96 too (#2483).
+		if r := s.podIPv6Ranges(); r != nil {
+			r.ReleasePodIPv6Range(name)
 		}
 		// Its automatic firewall rules go with it (firewalls.go).
 		if fw := s.clusterFirewalls(); fw != nil {

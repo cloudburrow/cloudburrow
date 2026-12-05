@@ -86,16 +86,49 @@ ip -4 route show dev vpc0 | while read -r cidr _; do
 done
 # The peers: a permanent neighbour and forwarding entry each.
 sed -n 's/^peer //p' "$RUN/conf" > "$RUN/peers"
+sed -n 's/^peer6 //p' "$RUN/conf" > "$RUN/peers6"
 while read -r ip pmac pod; do
   ip neigh replace "$ip" lladdr "$pmac" dev vpc0 nud permanent
   bridge fdb replace "$pmac" dev vpc0 dst "$pod" self permanent
 done < "$RUN/peers"
-ip neigh show dev vpc0 | while read -r ip _; do
+ip -4 neigh show dev vpc0 | while read -r ip _; do
   grep -q "^$ip " "$RUN/peers" || ip neigh del "$ip" dev vpc0
+done
+# A dual-stack cluster's node on the network's IPv6 too (#2483): its own
+# /96's address, the network's dual-stack /64s on-link, other clusters'
+# nodes' IPv6 pod ranges through their nodes, and each IPv6 peer.
+addr6=$(val addr6)
+if [ -n "$addr6" ]; then
+  ip -6 addr replace "$addr6/128" dev vpc0 nodad
+fi
+ip -6 -o addr show dev vpc0 scope global | sed -n 's/.* inet6 \([0-9a-f:]*\)\/.*/\1/p' | while read -r a; do
+  [ "$a" = "$addr6" ] || ip -6 addr del "$a/128" dev vpc0
+done
+sed -n 's/^route6 //p' "$RUN/conf" > "$RUN/routes6"
+sed -n 's/^routevia6 //p' "$RUN/conf" > "$RUN/routesvia6"
+sed -n 's/^peer6 //p' "$RUN/conf" > "$RUN/peers6"
+if [ -n "$addr6" ]; then
+  while read -r cidr; do
+    ip -6 route replace "$cidr" dev vpc0 src "$addr6" proto 199
+  done < "$RUN/routes6"
+  while read -r cidr hop; do
+    ip -6 route replace "$cidr" via "$hop" dev vpc0 onlink src "$addr6" proto 199
+  done < "$RUN/routesvia6"
+  while read -r ip pmac pod; do
+    ip -6 neigh replace "$ip" lladdr "$pmac" dev vpc0 nud permanent
+    bridge fdb replace "$pmac" dev vpc0 dst "$pod" self permanent
+  done < "$RUN/peers6"
+  ip6tables -t nat -C POSTROUTING -o vpc0 -j RETURN 2>/dev/null || ip6tables -t nat -I POSTROUTING 1 -o vpc0 -j RETURN 2>/dev/null
+fi
+ip -6 route show dev vpc0 proto 199 | while read -r cidr _; do
+  grep -qx "$cidr" "$RUN/routes6" || grep -q "^$cidr " "$RUN/routesvia6" || ip -6 route del "$cidr" dev vpc0 proto 199
+done
+ip -6 neigh show dev vpc0 nud permanent | while read -r ip _; do
+  grep -q "^$ip " "$RUN/peers6" || ip -6 neigh del "$ip" dev vpc0
 done
 bridge fdb show dev vpc0 | while read -r pmac kw dst _; do
   [ "$kw" = dst ] || continue
-  case "$pmac" in 42:01:*|42:02:*) grep -q " $pmac " "$RUN/peers" || bridge fdb del "$pmac" dev vpc0 dst "$dst" self ;; esac
+  case "$pmac" in 42:01:*|42:02:*) grep -q " $pmac " "$RUN/peers" "$RUN/peers6" || bridge fdb del "$pmac" dev vpc0 dst "$dst" self ;; esac
 done
 # The pods keep their addresses on the network, as a VPC-native
 # cluster's do, to the IP masquerade agent's default non-masquerade
@@ -201,17 +234,18 @@ echo "vpc0 $addr (VNI $vni), $(wc -l < "$RUN/peers") peers, $(grep -c ' comment 
 // address and port as its source; a UDP flow's datagrams are framed (a
 // 2-byte big-endian length and the datagram) both ways, as the guests'
 // udprelay frames them.
-const gkeNodeRelayDaemon = `use strict; use warnings; use Socket; use IO::Socket::INET; use IO::Select;
+const gkeNodeRelayDaemon = `use strict; use warnings; use Socket qw(:DEFAULT inet_pton inet_ntop unpack_sockaddr_in6 sockaddr_family AF_INET6); use IO::Socket::INET; use IO::Socket::IP; use IO::Select;
 $SIG{CHLD}='IGNORE';
 my ($host,$rport,$addr,$conf)=@ARGV;
 open(my $f,'<',$conf) or die "conf: $!";
 my $sel=IO::Select->new; my (%kind,%hdr,@ls);
-while(<$f>){my ($lp,$proto,$hex)=split ' '; next unless defined $hex;
- my $s=$proto eq 'udp' ? IO::Socket::INET->new(LocalAddr=>$addr,LocalPort=>$lp,Proto=>'udp',ReuseAddr=>1)
-  : IO::Socket::INET->new(LocalAddr=>$addr,LocalPort=>$lp,Proto=>'tcp',Listen=>128,ReuseAddr=>1);
+while(<$f>){my ($lp,$proto,$hex,$at)=split ' '; next unless defined $hex; $at=$addr unless defined $at;
+ my $s=$proto eq 'udp' ? IO::Socket::IP->new(LocalHost=>$at,LocalPort=>$lp,Proto=>'udp',ReuseAddr=>1)
+  : IO::Socket::IP->new(LocalHost=>$at,LocalPort=>$lp,Proto=>'tcp',Listen=>128,ReuseAddr=>1);
  next unless $s; $kind{fileno $s}=$proto; $hdr{fileno $s}=pack('H*',$hex); push @ls,$s; $sel->add($s);}
 close $f;
-sub head {my ($h,$ip,$port)=@_; substr($h,16,4)=inet_aton($ip); substr($h,24,2)=pack('n',$port); return $h;}
+sub head {my ($h,$ip,$port)=@_; if((ord(substr($h,13,1))&0xf0)==0x20){substr($h,16,16)=inet_pton(AF_INET6,$ip); substr($h,48,2)=pack('n',$port); return $h}
+ substr($h,16,4)=inet_aton($ip); substr($h,24,2)=pack('n',$port); return $h;}
 my (%flow,%peer,%buf,%seen);
 sub drop {my $k=shift; my $t=$flow{$k} or return; $sel->remove($t); delete $peer{fileno $t}; close $t;
  delete $flow{$k}; delete $buf{$k}; delete $seen{$k};}
@@ -235,9 +269,9 @@ while(1){
    exit 0;}
   my $d; my $from=recv($h,$d,65535,0); next unless defined $from;
   my $k=$fn.'|'.unpack('H*',$from); my $t=$flow{$k};
-  if(!$t){my ($pp,$pa)=sockaddr_in($from);
+  if(!$t){my ($pp,$pa)=sockaddr_family($from)==AF_INET6 ? unpack_sockaddr_in6($from) : sockaddr_in($from);
    $t=IO::Socket::INET->new(PeerAddr=>$host,PeerPort=>$rport,Proto=>'tcp') or next; binmode $t;
-   syswrite($t,head($hdr{$fn},inet_ntoa($pa),$pp));
+   syswrite($t,head($hdr{$fn},sockaddr_family($from)==AF_INET6 ? inet_ntop(AF_INET6,$pa) : inet_ntoa($pa),$pp));
    $flow{$k}=$t; $peer{fileno $t}=[$k,$h,$from]; $buf{$k}=''; $sel->add($t);}
   $seen{$k}=time; syswrite($t,pack('n',length $d).$d) or drop($k);}
  for my $k (keys %seen){drop($k) if time-$seen{$k}>600}}
@@ -313,7 +347,7 @@ func gkeNodesOf(nn gke.NodeNetwork, nodes []cluster.NodeNet) []compute.GKENode {
 		}
 		out = append(out, compute.GKENode{Name: n.Name, Project: nn.Project, Zone: n.Zone, Network: nn.Network, Subnetwork: nn.Subnetwork,
 			Cluster: nn.Cluster, Pool: n.Pool, MachineType: pool.MachineType, Tags: pool.Tags, ServiceAccount: pool.ServiceAccount,
-			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR, ClusterPodRange: nn.PodRange})
+			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR, ClusterPodRange: nn.PodRange, PodRange6: n.PodCIDR6})
 	}
 	return out
 }

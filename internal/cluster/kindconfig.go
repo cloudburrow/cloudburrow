@@ -149,6 +149,9 @@ type ConfigOptions struct {
 	Mappings []PortMapping
 	// PodSubnet is networking.podSubnet, kind's own when empty.
 	PodSubnet string
+	// ServiceSubnetIPv6 is a dual-stack cluster's Services' IPv6 range
+	// (#2483, GKE's /112 of 2600:2d00:0:4::/64), kind's own when empty.
+	ServiceSubnetIPv6 string
 	// GPUs mounts /dev/null at GPUDevicesMount in the node, which gives
 	// it every GPU of a host whose NVIDIA runtime reads
 	// NVIDIA_VISIBLE_DEVICES from volume mounts (#2209 round 8, gpu.go).
@@ -184,7 +187,11 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 		if v4, v6, ok := strings.Cut(podSubnet, ","); ok && strings.Contains(v6, ":") && !strings.Contains(v4, ":") {
 			// An IPv4 and an IPv6 pod range: a dual-stack cluster
 			// (#2426), its Services' ranges kind's own two.
-			networking += "  ipFamily: dual\n  serviceSubnet: \"" + DualStackServiceSubnet + "\"\n"
+			svc := DualStackServiceSubnet
+			if o.ServiceSubnetIPv6 != "" {
+				svc = strings.Split(svc, ",")[0] + "," + o.ServiceSubnetIPv6
+			}
+			networking += "  ipFamily: dual\n  serviceSubnet: \"" + svc + "\"\n"
 			if m := nodeMaskIPv6(v6); m != 0 {
 				// A /96 of the subnet's range (#2481): each node a /112
 				// of it, as GKE gives each node's pods a /112.

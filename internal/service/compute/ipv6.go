@@ -104,6 +104,9 @@ func (s *Server) usedV6Locked() map[string]bool {
 			}
 		}
 	}
+	// Kubernetes Engine's nodes and dual-stack clusters' pod ranges
+	// (gkenodesipv6.go, #2483).
+	s.gkeUsedV6Locked(used)
 	delete(used, "")
 	return used
 }
