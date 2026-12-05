@@ -295,6 +295,7 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	redis.EnableCreate(context.Background(), nil, nil, nil, nil)
 	redis.Register(srv)
 	redis.EnableClusters(context.Background(), nil, nil, nil)
+	redisadmin.NewInstanceV1Beta1Server(redis).Register(srv) // #2433
 	redisadmin.NewClusterServer(redis).Register(srv)
 	redis.EnableValkey(context.Background(), nil, nil, nil)
 	redisadmin.NewMemorystoreServer(redis).Register(srv)

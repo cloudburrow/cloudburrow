@@ -11333,6 +11333,88 @@
     ]
   },
   {
+    "Key": "redisv1beta1",
+    "Title": "Memorystore for Redis v1beta1",
+    "counts": {
+      "Implemented": 5,
+      "Verified": 6
+    },
+    "rows": [
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/CreateInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
+        ]
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/DeleteInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
+        ]
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/ExportInstance",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/FailoverInstance",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/GetInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
+        ]
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/GetInstanceAuthString",
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
+        ]
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/ImportInstance",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/ListInstances",
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
+        ]
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/RescheduleMaintenance",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/UpdateInstance",
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1_2433_test.go:148 TestGcloudBetaRedisInstances",
+          "test/compat/redisinstancesv1beta1_2433_test.go:35 TestRedisInstancesV1Beta1"
+        ]
+      },
+      {
+        "method": "google.cloud.redis.v1beta1.CloudRedis/UpgradeInstance",
+        "status": "Implemented",
+        "note": "no official-SDK test proves it yet"
+      }
+    ]
+  },
+  {
     "Key": "pubsub",
     "Title": "Pub/Sub",
     "counts": {

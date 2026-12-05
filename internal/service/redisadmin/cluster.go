@@ -617,6 +617,10 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 			out.ZoneDistributionConfig = z
 		}
 	}
+	if out.ZoneDistributionConfig != nil {
+		// Output only (#2433): the zones its nodes are in.
+		out.ZoneDistributionConfig.ActiveZones = r.activeZones()
+	}
 	if r.Persistence != "" {
 		p := &clusterpb.ClusterPersistenceConfig{}
 		if json.Unmarshal([]byte(r.Persistence), p) == nil {
@@ -902,6 +906,9 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 	keepJSON(&r.Persistence, in.GetPersistenceConfig())
 	if err := clusterZoneDist(in.GetZoneDistributionConfig()).check(m[2]); err != nil {
 		return nil, err
+	}
+	if z := in.GetZoneDistributionConfig(); z != nil {
+		z.ActiveZones = nil // output only
 	}
 	keepJSON(&r.ZoneDistribution, in.GetZoneDistributionConfig())
 	mp, err := clusterMaintenancePolicy(in.GetMaintenancePolicy(), time.Time{}, r.Created)

@@ -165,13 +165,17 @@ func TestV1Beta1Operation(t *testing.T) {
 	h := v1beta1JSON(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"metadata":{"@type":"type.googleapis.com/google.cloud.redis.cluster.v1.OperationMetadata"},"x":"type.googleapis.com/google.cloud.redis.v1.OperationMetadata"}`)
 	}))
-	for path, want := range map[string]string{
-		"/v1beta1/projects/p/locations/l/operations/o": `"type.googleapis.com/google.cloud.redis.cluster.v1beta1.OperationMetadata"`,
-		"/v1/projects/p/locations/l/operations/o":      `"type.googleapis.com/google.cloud.redis.cluster.v1.OperationMetadata"`,
+	// The instances API's type is v1beta1's too under /v1beta1/ (#2433):
+	// google.cloud.common's OperationMetadata, as v1beta1 defines none.
+	for path, want := range map[string][2]string{
+		"/v1beta1/projects/p/locations/l/operations/o": {`"type.googleapis.com/google.cloud.redis.cluster.v1beta1.OperationMetadata"`,
+			`"type.googleapis.com/google.cloud.common.OperationMetadata"`},
+		"/v1/projects/p/locations/l/operations/o": {`"type.googleapis.com/google.cloud.redis.cluster.v1.OperationMetadata"`,
+			`"type.googleapis.com/google.cloud.redis.v1.OperationMetadata"`},
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if b := rec.Body.String(); !strings.Contains(b, want) || !strings.Contains(b, "google.cloud.redis.v1.OperationMetadata") {
+		if b := rec.Body.String(); !strings.Contains(b, want[0]) || !strings.Contains(b, want[1]) {
 			t.Errorf("%s = %s", path, b)
 		}
 	}

@@ -25,20 +25,25 @@ func newerDeny(permission, resource string) error {
 var Redis = &Service{
 	Name:  "redis.googleapis.com",
 	Types: map[string]string{"instances": "redis.googleapis.com/Instance"},
-	Methods: sm(map[string][2]string{
-		"ListInstances":         {"redis.instances.list", "parent"},
-		"GetInstance":           {"redis.instances.get", "name"},
-		"GetInstanceAuthString": {"redis.instances.getAuthString", "name"},
-		"CreateInstance":        {"redis.instances.create", "parent"},
-		"UpdateInstance":        {"redis.instances.update", "instance.name"},
-		"UpgradeInstance":       {"redis.instances.upgrade", "name"},
-		"ImportInstance":        {"redis.instances.import", "name"},
-		"ExportInstance":        {"redis.instances.export", "name"},
-		"FailoverInstance":      {"redis.instances.failover", "name"},
-		"DeleteInstance":        {"redis.instances.delete", "name"},
-		"RescheduleMaintenance": {"redis.instances.rescheduleMaintenance", "name"},
-	}, "/google.cloud.redis.v1.CloudRedis/"),
+	// v1beta1 (#2433) has v1's methods, checked with v1's permissions.
+	Methods: merge(sm(redisRows, "/google.cloud.redis.v1.CloudRedis/"),
+		sm(redisRows, "/google.cloud.redis.v1beta1.CloudRedis/")),
 	Deny: newerDeny,
+}
+
+// redisRows are Redis's methods, the same in v1 and v1beta1.
+var redisRows = map[string][2]string{
+	"ListInstances":         {"redis.instances.list", "parent"},
+	"GetInstance":           {"redis.instances.get", "name"},
+	"GetInstanceAuthString": {"redis.instances.getAuthString", "name"},
+	"CreateInstance":        {"redis.instances.create", "parent"},
+	"UpdateInstance":        {"redis.instances.update", "instance.name"},
+	"UpgradeInstance":       {"redis.instances.upgrade", "name"},
+	"ImportInstance":        {"redis.instances.import", "name"},
+	"ExportInstance":        {"redis.instances.export", "name"},
+	"FailoverInstance":      {"redis.instances.failover", "name"},
+	"DeleteInstance":        {"redis.instances.delete", "name"},
+	"RescheduleMaintenance": {"redis.instances.rescheduleMaintenance", "name"},
 }
 
 // RedisCluster is Memorystore for Redis Cluster's table. Its REST

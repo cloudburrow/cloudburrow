@@ -230,6 +230,9 @@ func v1beta1Handler(m grpc.MethodDesc) grpc.MethodHandler {
 		}
 		resp, err := m.Handler(srv, ctx, dec, wrapped)
 		if op, ok := resp.(*longrunningpb.Operation); ok && err == nil {
+			// Recorded as v1beta1's (#2433), so the Operations service
+			// renders it with v1beta1's types over gRPC too.
+			srv.(*ClusterServer).api.markV1Beta1(op.GetName())
 			return V1Beta1Operation(op), nil
 		}
 		return resp, err
@@ -260,6 +263,12 @@ func V1Beta1Operation(op *longrunningpb.Operation) *longrunningpb.Operation {
 func v1beta1JSON(next http.Handler) http.Handler {
 	from := []byte(`"type.googleapis.com/` + clusterV1Package + `.`)
 	to := []byte(`"type.googleapis.com/` + ClusterV1Beta1Package + `.`)
+	// The instances API's (#2433): v1beta1 has no OperationMetadata of
+	// its own, but google.cloud.common's.
+	instMD := []byte(`"type.googleapis.com/` + redisV1Package + `.OperationMetadata"`)
+	commonMD := []byte(`"type.googleapis.com/` + commonMetadataType + `"`)
+	instFrom := []byte(`"type.googleapis.com/` + redisV1Package + `.`)
+	instTo := []byte(`"type.googleapis.com/` + RedisV1Beta1Package + `.`)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1beta1/") {
 			next.ServeHTTP(w, r)
@@ -272,6 +281,8 @@ func v1beta1JSON(next http.Handler) http.Handler {
 		}
 		w.Header().Del("Content-Length")
 		w.WriteHeader(rec.code)
-		_, _ = w.Write(bytes.ReplaceAll(rec.body.Bytes(), from, to))
+		body := bytes.ReplaceAll(rec.body.Bytes(), from, to)
+		body = bytes.ReplaceAll(body, instMD, commonMD)
+		_, _ = w.Write(bytes.ReplaceAll(body, instFrom, instTo))
 	})
 }
