@@ -63,6 +63,13 @@ type ServiceEvent struct {
 	// lastTimestamp and message are patched, and no Event is made.
 	Event string
 	Count int
+	// Create makes the Event e.Event with e.Count even when Count is above
+	// 1: client-go's recordEvent does when a repeat's patch finds its Event
+	// gone (#2496).
+	Create bool
+	// First and Last are the Event's firstTimestamp and lastTimestamp
+	// (zero: now), as client-go's EventCorrelator sets them (#2496).
+	First, Last time.Time
 }
 
 // CreateServiceEvent records e in the cluster kind, a new Event from a
@@ -74,7 +81,14 @@ func (g *GKE) CreateServiceEvent(ctx context.Context, kind string, e ServiceEven
 	}
 	now := time.Now().UTC()
 	ts := now.Format(time.RFC3339)
-	if e.Count > 1 && e.Event != "" {
+	if !e.Last.IsZero() {
+		ts = e.Last.UTC().Format(time.RFC3339)
+	}
+	first := ts
+	if !e.First.IsZero() {
+		first = e.First.UTC().Format(time.RFC3339)
+	}
+	if e.Count > 1 && e.Event != "" && !e.Create {
 		b, err := json.Marshal(map[string]any{"count": e.Count, "lastTimestamp": ts, "message": e.Message})
 		if err != nil {
 			return err
@@ -90,7 +104,7 @@ func (g *GKE) CreateServiceEvent(ctx context.Context, kind string, e ServiceEven
 		"metadata":       map[string]any{"name": name, "namespace": e.Namespace},
 		"involvedObject": map[string]any{"apiVersion": "v1", "kind": "Service", "namespace": e.Namespace, "name": e.Name, "uid": e.UID},
 		"type":           e.Type, "reason": e.Reason, "message": e.Message, "source": map[string]any{"component": e.Component},
-		"firstTimestamp": ts, "lastTimestamp": ts, "count": 1, "reportingComponent": e.Component})
+		"firstTimestamp": first, "lastTimestamp": ts, "count": max(e.Count, 1), "reportingComponent": e.Component})
 	if err != nil {
 		return err
 	}

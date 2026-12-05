@@ -454,6 +454,25 @@ type Reconciler struct {
 	API API
 }
 
+// UserError is a sync's error that the Service's spec causes, which
+// ingress-gce's L4 controllers do not retry: their syncWrapper's
+// skipUserError returns nil for an error resources.IsUserError tells
+// (pkg/l4/controllers/l4lbcommon.go, pkg/l4/resources/user_error.go,
+// kubernetes/ingress-gce master, read 2026-12-03), so the work queue
+// forgets the Service until its next update or resync (#2496).
+// CloudBurrow marks the spec checks it makes before any API call
+// (ports, protocols, mixed protocols, IPv6); an API error is retried.
+type UserError struct{ Err error }
+
+func (e UserError) Error() string { return e.Err.Error() }
+func (e UserError) Unwrap() error { return e.Err }
+
+// IsUserError tells a UserError in err's chain.
+func IsUserError(err error) bool {
+	var u UserError
+	return errors.As(err, &u)
+}
+
 // statusOf is an API error's HTTP status, 0 for another error.
 func statusOf(err error) int {
 	var s interface{ Status() (int, string) }
@@ -550,21 +569,21 @@ func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string
 	m := ModeOf(c, s)
 	out := Result{Mode: m}
 	if len(s.Ports) == 0 {
-		return out, errors.New("the Service has no ports")
+		return out, UserError{errors.New("the Service has no ports")}
 	}
 	proto := s.Protocol()
 	for _, p := range s.Ports {
 		if pr := portProto(p); pr != "TCP" && pr != "UDP" {
-			return out, fmt.Errorf("protocol %s is not served by GKE's L4 load balancers", pr)
+			return out, UserError{fmt.Errorf("protocol %s is not served by GKE's L4 load balancers", pr)}
 		}
 	}
 	if s.Mixed() {
 		if err := mixedErr(c, s, m); err != nil {
-			return out, err
+			return out, UserError{err}
 		}
 	}
 	if err := ipv6Err(c, s, m); err != nil {
-		return out, err
+		return out, UserError{err}
 	}
 	pl := buildPlan(c, nodes, s, m, proto)
 	v4 := s.IPv4() || pl.rule6 == nil

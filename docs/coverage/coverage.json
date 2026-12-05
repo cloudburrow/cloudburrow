@@ -34443,6 +34443,7 @@
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/gkeserviceevents2442_test.go:28 TestGKEServiceEventOrderAndL4LBConfig2442",
           "test/compat/gkeserviceevents2492_test.go:33 TestGKEServiceSyncEventsAndWarnings2492",
+          "test/compat/gkeserviceevents2496_test.go:36 TestGKEServiceEventAggregationAndSpamFilter2496",
           "test/compat/hybridgkerun2417_test.go:77 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
@@ -34508,6 +34509,7 @@
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/gkeserviceevents2442_test.go:28 TestGKEServiceEventOrderAndL4LBConfig2442",
           "test/compat/gkeserviceevents2492_test.go:33 TestGKEServiceSyncEventsAndWarnings2492",
+          "test/compat/gkeserviceevents2496_test.go:36 TestGKEServiceEventAggregationAndSpamFilter2496",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]

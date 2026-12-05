@@ -205,12 +205,12 @@ func TestGKEServiceSyncAfterFailure2492(t *testing.T) {
 	}
 }
 
-// failingPatches fails every repeat (an Event gone, past its time to
-// live).
+// failingPatches fails every repeat's patch (an Event gone, past its time
+// to live).
 type failingPatches struct{ fakeServiceWatcher }
 
 func (f *failingPatches) CreateServiceEvent(ctx context.Context, kind string, e cluster.ServiceEvent) error {
-	if e.Count > 1 {
+	if e.Count > 1 && !e.Create {
 		return errors.New(`events "web.1" not found`)
 	}
 	return f.fakeServiceWatcher.CreateServiceEvent(ctx, kind, e)
@@ -218,7 +218,8 @@ func (f *failingPatches) CreateServiceEvent(ctx context.Context, kind string, e 
 
 // A repeat of an Event recorded on the Service counts it: the same name,
 // count 2; a different message is another Event. A repeat whose Event is
-// gone is recorded anew, as client-go does when its patch fails.
+// gone is created again with its name and count, as client-go's
+// recordEvent does when its patch finds NotFound (#2496).
 func TestGKEServiceEventCount2492(t *testing.T) {
 	l := newGKEServiceLBs(nil, nil, "")
 	f := &fakeServiceWatcher{}
@@ -238,8 +239,8 @@ func TestGKEServiceEventCount2492(t *testing.T) {
 	time.Sleep(time.Millisecond)
 	l.occur(ctx, g, nn, k, conflictingConfiguration)
 	got = g.recorded()
-	if len(got) != 2 || got[1].Count != 1 || got[1].Event == got[0].Event {
-		t.Fatalf("events %+v, want the repeat recorded anew", got)
+	if len(got) != 2 || got[1].Count != 2 || !got[1].Create || got[1].Event != got[0].Event || !got[1].First.Equal(got[0].First) {
+		t.Fatalf("events %+v, want the repeat created again as count 2 of the same Event", got)
 	}
 }
 
