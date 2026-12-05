@@ -292,6 +292,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   GcloudHAVPNToAnOnPremSite2383 TerraformHAVPNToAnOnPremSite2383
   InterconnectToAnOnPremSiteThroughTheGoClient2383 GcloudInterconnectToAnOnPremSite2383 TerraformInterconnectToAnOnPremSite2383
   InterconnectAttachmentMTUsThroughTheGoClient2423
+  HAVPNOverInterconnectThroughTheGoClient2419 GcloudHAVPNOverInterconnect2419
   CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350
   FirewallPolicyRuleFieldsThroughTheGoClient2359 FirewallPolicyContextsTagsLogsAndLBOnVMs2359
@@ -700,6 +701,8 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and ...KafkaToIcebergYaml 400, about twice their 138, 129 and 270 s on a
 # loaded Mac) put the dataflow shard's fullest part at 481 s at 42 parts;
 # at 43 every part plans at most 480 s.
+# #2419 (2026-12-03): its two vpcvms tests (180 s) leave vpcvms at 14 parts,
+# at most 480 s each (460 at 15).
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
