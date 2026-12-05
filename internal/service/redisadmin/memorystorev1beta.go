@@ -17,7 +17,7 @@ import (
 
 // Memorystore for Valkey's v1beta API (#2467), memorystore.googleapis.com/
 // v1beta, which `gcloud beta memorystore` calls. Google publishes its Go
-// package (cloud.google.com/go/memorystore/apiv1beta/memorystorepb, v1.7.0
+// package (cloud.google.com/go/memorystore/apiv1beta/memorystorepb, v1.9.0
 // here), whose google.cloud.memorystore.v1beta.Memorystore has v1's 32
 // methods, and whose messages are v1's: the same names, field numbers and
 // enum values (the generated code differs only in the package's name), and

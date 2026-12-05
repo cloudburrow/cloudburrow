@@ -767,7 +767,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (82 s) and TestGcloudBetaMemorystore2473 (72 s) keep memorystore at 14
 # parts, each planning at most 474 s, the first with its 125 s preload
 # (compat_part_items, 2026-12-03).
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:21 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:14 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+# (compat_part_items, 2026-12-03). #2505: TestValkeyPscIPVersion2505
+# (152 s) took memorystore's 14 parts to 475-485 s; at 15, with
+# TestValkeySelfServiceApplyThroughThePage2458 (90 s) moved here from
+# storage, each plans at most 455 s (compat_part_items, 2026-12-03).
+COMPAT_SHARD_PARTS="storage:13 served:25 gke:21 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:15 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -1098,8 +1102,10 @@ COMPAT_BROWSER_EMULATORS_SHARD_TESTS='^Test(BigQuery|Firestore|Datastore|Bigtabl
 # Create an image from a Cloud Storage file (#2139) browses a bucket of
 # this instance's Cloud Storage from Compute Engine's Create an image: the
 # memorystore shard's instance serves both (main run 45422957668 skipped
-# both its tests in storage, which serves no Compute Engine).
-COMPAT_BROWSER_MEMORYSTORE_SHARD_TESTS='^Test(Memorystore|CreateImageFromCloudStorageFile)'
+# both its tests in storage, which serves no Compute Engine). Valkey's
+# pages (TestValkeySelfServiceApplyThroughThePage2458) are Memorystore's
+# too, and storage serves no Memorystore.
+COMPAT_BROWSER_MEMORYSTORE_SHARD_TESTS='^Test(Memorystore|Valkey|CreateImageFromCloudStorageFile)'
 # Private Service Connect's Connection Policies with Cloud SQL's create
 # page (TestConnectionPoliciesThroughTheBrowser, #2141) need Cloud SQL and
 # Compute Engine on one instance: the sql shard's (main run 45102950103

@@ -298,6 +298,7 @@
 # #2474/#2475 (2026-12-03): TestCloudSQLMySQLVectorDataChangesAndTriggers2474 (sql) twice its longer measured time on a Mac with the MySQL image built, 58 (28.2 s and 26.6 s, an instance restart included); until a CI run gives its own.
 # #2473 (2026-12-03): TestValkeyV1BetaMethods2473 (memorystore, c, 41 s) and TestGcloudBetaMemorystore2473 (memorystore, c, 36 s) carry twice their time on a Mac (one run each), until a CI run gives its own.
 # #2506 (2026-12-03): TestCloudSQLMySQLVectorRename2506 (sql) twice its longer measured time on a Mac with the MySQL image built, 90 (44.5 s and 30.1 s); until a CI run gives its own.
+# #2505 (2026-12-03): TestValkeyPscIPVersion2505 (memorystore, c, 76 s) carries twice its time on a Mac (one run), until a CI run gives its own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -1694,6 +1695,7 @@ memorystore	c	TestRedisInstanceTags2457	66
 memorystore	c	TestValkeyMaintenanceV1Beta2467	232
 memorystore	c	TestValkeyV1BetaMethods2473	82
 memorystore	c	TestGcloudBetaMemorystore2473	72
+memorystore	c	TestValkeyPscIPVersion2505	152
 memorystore	c	TestValkeyRescheduleMaintenance	53
 mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
 mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185
