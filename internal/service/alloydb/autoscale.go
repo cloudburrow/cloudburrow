@@ -498,17 +498,24 @@ func (s *Server) scaleLocked(name string, n int32) {
 		removed = append(removed, nodeServer(name, i))
 	}
 	added := specs[min(was, now):]
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	run := &scaleRun{cancel: cancel, done: make(chan struct{}), removed: removed}
+	if s.scales == nil {
+		s.scales = map[*scaleRun]string{}
+	}
+	s.scales[run] = name
 	go func() {
+		defer close(run.done)
+		defer cancel()
 		var err error
 		if s.opts.Engine != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-			defer cancel()
 			if err = s.startNodes(ctx, added); err == nil {
 				err = s.removeNodes(ctx, removed)
 			}
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		delete(s.scales, run)
 		if in, ok := s.instances[name]; ok {
 			in.Reconciling = false
 		}
@@ -517,6 +524,15 @@ func (s *Server) scaleLocked(name string, n int32) {
 		}
 		_ = s.save()
 	}()
+}
+
+// scaleRun is an autoscaler resize running in the background (#2405).
+type scaleRun struct {
+	cancel context.CancelFunc
+	// done closes when it returns.
+	done chan struct{}
+	// removed are the servers of the nodes it removes.
+	removed []string
 }
 
 // ---- the JSON API's autoScalingConfig ----

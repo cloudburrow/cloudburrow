@@ -252,6 +252,9 @@ type created struct {
 	// repairing is set while a read pool's nodes are repaired (#2345,
 	// readpoolrepair2345.go): it stays RUNNABLE too.
 	repairing bool
+	// stopScale cancels the read pool change running (reshapePool), for
+	// a reset (#2405).
+	stopScale context.CancelFunc
 }
 
 // instances are the created instances, guarded by Server.emu.

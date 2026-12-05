@@ -11,12 +11,16 @@ import (
 // ("" every project), as `cloudburrow reset` does (#2401): the Model
 // Registry's and Model Garden's endpoints and models, with their deployed
 // models' workloads; Workbench instances, with their JupyterLab runtimes
-// and data disks; Colab Enterprise's runtimes and runtime templates. The
-// rest of the service's state (jobs, datasets, Vector Search, Document AI,
-// Speech-to-Text) is not reset by it.
+// and data disks; Colab Enterprise's runtimes and runtime templates; and
+// (resetRest, #2405) its jobs, pipelines and schedules, datasets, ML
+// Metadata, Model Monitoring, Vector Search, Document AI and
+// Speech-to-Text state.
 func (s *Server) ResetProject(ctx context.Context, project string) error {
 	in := func(name string) bool { return project == "" || strings.HasPrefix(name, "projects/"+project+"/") }
 	var errs []error
+	if err := s.resetRest(ctx, project); err != nil {
+		errs = append(errs, err)
+	}
 	s.mu.RLock()
 	garden, reg, nb, wb := s.garden, s.reg, s.nb, s.wb
 	s.mu.RUnlock()
