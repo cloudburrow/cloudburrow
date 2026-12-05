@@ -354,6 +354,9 @@
 # (given 400, doubled for CI's runners: a cluster, a site and an HA VPN session), TestRunDirectVPCEgressReachesAnOnPremSite2417 39 s (given 80).
 # #2419, measured locally 2026-12-03 against one instance (images built): TestHAVPNOverInterconnectThroughTheGoClient2419 57 s
 # (given 120, doubled for CI's runners), TestGcloudHAVPNOverInterconnect2419 29 s (given 60).
+# #2450, measured locally 2026-12-03 against one instance (images built): TestHAVPNOverInterconnectThroughTheBrowser2450
+# 58 s (given 120, doubled for CI's runners: an on-premises site's attachments, tunnels and BGP sessions come up),
+# TestHAVPNOverInterconnectMeetWCAG2450 10 s (given 20).
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
@@ -2851,6 +2854,8 @@ vpcvms	b	TestCloudDNSMeetsWCAG2350	42
 vpcvms	b	TestCloudDNSRound3MeetsWCAG2350	15
 vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	12
+vpcvms	b	TestHAVPNOverInterconnectMeetWCAG2450	20
+vpcvms	b	TestHAVPNOverInterconnectThroughTheBrowser2450	120
 vpcvms	b	TestInterconnectSiteThroughTheBrowser2383	60
 vpcvms	b	TestNCCMeetsWCAG2400	30
 vpcvms	b	TestNCCThroughTheBrowser2400	30

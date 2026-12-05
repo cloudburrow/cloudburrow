@@ -89,7 +89,8 @@ func (onPremSitesProvider) CreateForm() (string, []console.Field) {
 		{Name: "tunnels", Label: "Tunnels", Type: "textarea",
 			Help: "One per line: name, Cloud VPN interface IP, shared secret, then for BGP the router's inside address with its prefix, " +
 				"Cloud Router's BGP IP and ASN; or for a static tunnel, the ranges it routes. " +
-				"As: t0 34.1.2.3 s3cret 169.254.10.2/30 169.254.10.1 64514"},
+				"As: t0 34.1.2.3 s3cret 169.254.10.2/30 169.254.10.1 64514. " +
+				"Add interface=IP for a tunnel to another of the router's public IP addresses than the first, and mtu=N for its MTU (1354 for HA VPN over Cloud Interconnect)."},
 		{Name: "crossConnects", Label: "Cross-connects", Type: "text",
 			Help: "Dedicated Interconnect connections the router is cross-connected to, comma-separated, as projects/PROJECT/global/interconnects/NAME."},
 		{Name: "attachments", Label: "VLAN attachments", Type: "textarea",
@@ -112,14 +113,39 @@ func onPremSpecFromForm(values map[string]string) (OnPremSiteSpec, error) {
 		sp.ASN = uint32(n)
 	}
 	for i, l := range strings.Split(values["tunnels"], "\n") {
-		f := strings.Fields(l)
-		if len(f) == 0 {
+		var f []string
+		var opts []string
+		for _, x := range strings.Fields(l) {
+			if strings.Contains(x, "=") {
+				opts = append(opts, x)
+			} else {
+				f = append(f, x)
+			}
+		}
+		if len(f) == 0 && len(opts) == 0 {
 			continue
 		}
 		if len(f) < 3 {
 			return sp, fmt.Errorf("Tunnels, line %d: a name, the Cloud VPN interface's IP and the shared secret", i+1)
 		}
 		t := OnPremTunnelSpec{Name: f[0], PeerIP: f[1], SharedSecret: f[2]}
+		// interface= and mtu= (#2450): HA VPN over Cloud Interconnect's
+		// tunnels are to the site's VPN device addresses, with its MTU.
+		for _, o := range opts {
+			k, v, _ := strings.Cut(o, "=")
+			switch k {
+			case "interface":
+				t.Interface = v
+			case "mtu":
+				n, err := strconv.Atoi(v)
+				if err != nil {
+					return sp, fmt.Errorf("Tunnels, line %d: MTU %q is not a number", i+1, v)
+				}
+				t.MTU = n
+			default:
+				return sp, fmt.Errorf("Tunnels, line %d: %q is not interface= or mtu=", i+1, o)
+			}
+		}
 		switch {
 		case len(f) == 6 && strings.Contains(f[3], "/") && !strings.Contains(f[4], "/"):
 			n, err := strconv.ParseUint(f[5], 10, 32)

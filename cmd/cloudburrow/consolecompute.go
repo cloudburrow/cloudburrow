@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"sort"
 	"strconv"
@@ -1721,6 +1722,8 @@ func (p computeAddressesProvider) ListActions(ctx context.Context, project strin
 	name := console.Field{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp}
 	desc := console.Field{Name: "description", Label: "Description", Type: "text"}
 	regional := map[string]string{"ipType": "Regional"}
+	subnetPurpose := map[string]string{"purpose": "Non-shared|Shared"}
+	ipsecPurpose := map[string]string{"purpose": "IPsec Interconnect"}
 	return []console.Action{
 		{ID: "reserve-external", Label: "Reserve external static IP address", Submit: "Reserve", Fields: []console.Field{name, desc,
 			{Name: "networkTier", Label: "Network Service Tier", Type: "radio", Default: "Premium", Options: []string{"Premium", "Standard"}},
@@ -1732,15 +1735,25 @@ func (p computeAddressesProvider) ListActions(ctx context.Context, project strin
 		// (vpc/docs/reserve-static-internal-ip-address, read 2026-11-22):
 		// Name, Description, IP version, Network, Region, Subnetwork, Static
 		// IP address (Assign automatically or Let me choose) and Purpose.
+		// Purpose IPsec Interconnect (#2450) reserves an HA VPN over Cloud
+		// Interconnect gateway's range instead: a /26 to /29 of the network.
+		// The option's label is UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
 		{ID: "reserve-internal", Label: "Reserve internal static IP address", Submit: "Reserve", Fields: []console.Field{name, desc,
-			{Name: "ipVersion", Label: "IP version", Type: "radio", Default: "IPv4", Options: []string{"IPv4", "IPv6"},
+			{Name: "ipVersion", Label: "IP version", Type: "radio", Default: "IPv4", Options: []string{"IPv4", "IPv6"}, VisibleWhen: subnetPurpose,
 				Help: "IPv6 reserves a /96 of a dual-stack subnet with internal IPv6 access; give it to a VM as its interface's IPv6 address."},
 			netField, computeRegionField("region"),
-			{Name: "subnetwork", Label: "Subnetwork", Type: "text", Required: true, Default: "default", Help: "The subnet, in the region, the address is in."},
-			{Name: "assign", Label: "Static IP address", Type: "select", Default: "Assign automatically", Options: []string{"Assign automatically", "Let me choose"}},
-			{Name: "address", Label: "Custom IP address", Type: "text", Required: true, VisibleWhen: map[string]string{"assign": "Let me choose"},
+			{Name: "subnetwork", Label: "Subnetwork", Type: "text", Required: true, Default: "default", VisibleWhen: subnetPurpose,
+				Help: "The subnet, in the region, the address is in."},
+			{Name: "assign", Label: "Static IP address", Type: "select", Default: "Assign automatically", Options: []string{"Assign automatically", "Let me choose"},
+				VisibleWhen: subnetPurpose},
+			{Name: "address", Label: "Custom IP address", Type: "text", Required: true, VisibleWhen: map[string]string{"assign": "Let me choose", "purpose": "Non-shared|Shared"},
 				Help: "An address in the subnet's primary range, not one of the four it keeps; a VM's ephemeral address is promoted to static."},
-			{Name: "purpose", Label: "Purpose", Type: "radio", Default: "Non-shared", Options: []string{"Non-shared", "Shared"}},
+			{Name: "purpose", Label: "Purpose", Type: "radio", Default: "Non-shared", Options: []string{"Non-shared", "Shared", "IPsec Interconnect"},
+				OptionLabels: map[string]string{"IPsec Interconnect": "IPsec Interconnect (HA VPN over Cloud Interconnect)"}},
+			{Name: "rangeAddress", Label: "First IP address of the range", Type: "text", Required: true, VisibleWhen: ipsecPurpose,
+				Help: "An RFC 1918 address, aligned to the prefix length, in no subnet or other range of the network; for example, 192.168.1.0."},
+			{Name: "prefixLength", Label: "Prefix length", Type: "select", Default: "29", Options: []string{"26", "27", "28", "29"}, VisibleWhen: ipsecPurpose,
+				Help: "From /26 to /29. An encrypted VLAN attachment's HA VPN gateway interface takes its address from the range."},
 		}},
 		{ID: "allocate-psa", Label: "Allocate IP range for private services access", Submit: "Allocate", Fields: []console.Field{name, desc, netField,
 			{Name: "prefixLength", Label: "Prefix length", Type: "text", Required: true, Default: "16", Pattern: `^[0-9]{1,2}$`,
@@ -1877,6 +1890,9 @@ func (p computeAddressesProvider) ActAt(ctx context.Context, project string, pat
 		return p.attachExternal(project, region, b["name"].(string), values["attachTo"])
 	case "reserve-internal":
 		b["addressType"] = "INTERNAL"
+		if values["purpose"] == "IPsec Interconnect" {
+			return p.reserveIPsecRange(project, region, b, values)
+		}
 		b["subnetwork"] = "regions/" + region + "/subnetworks/" + strings.TrimSpace(vpcOr(values["subnetwork"], "default"))
 		if a := strings.TrimSpace(values["address"]); a != "" && values["assign"] != "Assign automatically" {
 			b["address"] = a
@@ -1903,4 +1919,23 @@ func (p computeAddressesProvider) ActAt(ctx context.Context, project string, pat
 		return err
 	}
 	return fmt.Errorf("%s is not available here", action)
+}
+
+// reserveIPsecRange reserves an IPSEC_INTERCONNECT range (#2450): the
+// regional address of purpose IPSEC_INTERCONNECT, prefix length 26 to 29,
+// on the network, from which an HA VPN over Cloud Interconnect gateway's
+// interface on an encrypted VLAN attachment takes its address.
+func (p computeAddressesProvider) reserveIPsecRange(project, region string, b map[string]any, values map[string]string) error {
+	pl, err := strconv.Atoi(vpcOr(strings.TrimSpace(values["prefixLength"]), "29"))
+	if err != nil || pl < 26 || pl > 29 {
+		return fmt.Errorf("Prefix length: %q is not from 26 to 29", values["prefixLength"])
+	}
+	a := strings.TrimSpace(values["rangeAddress"])
+	if net.ParseIP(a).To4() == nil {
+		return fmt.Errorf("First IP address of the range: %q is not an IPv4 address", a)
+	}
+	b["purpose"], b["address"], b["prefixLength"] = "IPSEC_INTERCONNECT", a, float64(pl)
+	b["network"] = "global/networks/" + strings.TrimSpace(vpcOr(values["network"], "default"))
+	_, err = p.call("POST", project, "regions/"+region+"/addresses", nil, b)
+	return err
 }

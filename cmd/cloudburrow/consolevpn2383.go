@@ -28,7 +28,7 @@ const vpnNote = "A tunnel between two of this instance's networks comes up once 
 	"A tunnel to a peer VPN gateway comes up when the gateway's interface is an on-premises site's (Instance > On-premises sites); any other never does."
 
 const interconnectNote = "A Dedicated connection is provisioned while an on-premises site (Instance > On-premises sites) is cross-connected to it, and stays Unprovisioned otherwise. " +
-	"A VLAN attachment carries traffic to the on-premises site that names it with its VLAN ID. " +
+	"A VLAN attachment carries traffic to the on-premises site that names it with its VLAN ID; an encrypted (IPsec) one carries only its HA VPN gateway's tunnels. " +
 	"A Partner attachment's pairing key is completed by a Partner provider attachment (made through the API, in any project), and then activated here."
 
 // resRegion is a regional resource's region.
@@ -492,19 +492,48 @@ func (computeVPNGatewaysProvider) CreateTitle() string  { return "Create a VPN g
 func (computeVPNGatewaysProvider) CreateSubmit() string { return "Create" }
 
 func (computeVPNGatewaysProvider) CreateForm() (string, []console.Field) {
-	return "Create VPN gateway", vpnGatewayFields(nil)
+	return "Create VPN gateway", vpnGatewayFields(nil, nil)
 }
 
 func (p computeVPNGatewaysProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
-	return vpnGatewayFields(p.networkNames(ctx, project))
+	return vpnGatewayFields(p.networkNames(ctx, project), p.encryptedAttachments(project))
+}
+
+// encryptedAttachments are the project's VLAN attachments with IPsec
+// encryption, as REGION/NAME: those an HA VPN gateway over Cloud
+// Interconnect can be put on (#2450).
+func (c computeScreen) encryptedAttachments(project string) []string {
+	items, err := c.regionalItems(project, "interconnectAttachments")
+	if err != nil {
+		return nil
+	}
+	out := []string{}
+	for _, a := range items {
+		if vpcStr(a, "encryption") == "IPSEC" {
+			out = append(out, resRegion(a)+"/"+vpcStr(a, "name"))
+		}
+	}
+	return out
 }
 
 // vpnGatewayFields are Create a VPN's gateway step: the VPN options, the
-// gateway's name, network, region and (HA) VPN gateway IP version.
-func vpnGatewayFields(networks []string) []console.Field {
+// gateway's name, network, region and (HA) VPN gateway IP version, and
+// (#2450) HA VPN over Cloud Interconnect with the encrypted VLAN attachment
+// each of its two interfaces is on.
+// Their labels are UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
+func vpnGatewayFields(networks, attachments []string) []console.Field {
 	netField := console.Field{Name: "network", Label: "Network", Type: "select", Required: true, Options: networks}
 	if networks == nil {
 		netField.Type = "text"
+	}
+	overIC := map[string]string{"vpnType": "HA", "overInterconnect": "true"}
+	att := func(i string) console.Field {
+		f := console.Field{Name: "attachment" + i, Label: "VLAN attachment for interface " + i, Type: "select", Required: true, Options: attachments,
+			VisibleWhen: overIC, Help: "An encrypted (IPsec) VLAN attachment of the gateway's region and network, as REGION/NAME."}
+		if attachments == nil {
+			f.Type = "text"
+		}
+		return f
 	}
 	return []console.Field{
 		{Name: "vpnType", Label: "VPN options", Type: "radio", Default: "HA", Options: []string{"HA", "CLASSIC"},
@@ -517,7 +546,30 @@ func vpnGatewayFields(networks []string) []console.Field {
 			DisabledOptions: []string{"IPV4_IPV6", "IPV6_ONLY"}, VisibleWhen: map[string]string{"vpnType": "HA"},
 			OptionLabels: map[string]string{"IPV4_ONLY": "IPv4 (single-stack)", "IPV4_IPV6": "IPv4 and IPv6 (dual-stack)", "IPV6_ONLY": "IPv6 (single-stack)"},
 			Help:         "IPv6 VPN gateways are not served locally."},
+		{Name: "overInterconnect", Label: "Use this gateway for HA VPN over Cloud Interconnect", Type: "checkbox", Default: "false",
+			VisibleWhen: map[string]string{"vpnType": "HA"},
+			Help:        "Its interfaces are on encrypted VLAN attachments and take their addresses from the attachments' IPsec ranges, so its tunnels run over Cloud Interconnect."},
+		att("0"), att("1"),
 	}
+}
+
+// gatewayAttachments are the gateway interfaces' VLAN attachments body
+// (vpnInterfaces[].interconnectAttachment) for HA VPN over Cloud
+// Interconnect, both in the gateway's region.
+func gatewayAttachments(project, region string, values map[string]string) ([]any, error) {
+	var out []any
+	for i := 0; i < 2; i++ {
+		what := "VLAN attachment for interface " + strconv.Itoa(i)
+		r, n, err := splitRegional(values["attachment"+strconv.Itoa(i)], what)
+		if err != nil {
+			return nil, err
+		}
+		if r != region {
+			return nil, fmt.Errorf("%s: %s is in %s, the gateway in %s", what, n, r, region)
+		}
+		out = append(out, map[string]any{"id": float64(i), "interconnectAttachment": "projects/" + project + "/regions/" + r + "/interconnectAttachments/" + n})
+	}
+	return out, nil
 }
 
 func (p computeVPNGatewaysProvider) Create(ctx context.Context, project string, values map[string]string) (string, error) {
@@ -530,8 +582,17 @@ func (p computeVPNGatewaysProvider) Create(ctx context.Context, project string, 
 	coll := "vpnGateways"
 	if values["vpnType"] == "CLASSIC" {
 		coll = "targetVpnGateways"
-	} else if st := values["stackType"]; st != "" {
-		b["stackType"] = st
+	} else {
+		if st := values["stackType"]; st != "" {
+			b["stackType"] = st
+		}
+		if values["overInterconnect"] == "true" {
+			ifs, err := gatewayAttachments(project, region, values)
+			if err != nil {
+				return "", err
+			}
+			b["vpnInterfaces"] = ifs
+		}
 	}
 	if _, err := p.call("POST", project, "regions/"+region+"/"+coll, nil, b); err != nil {
 		return "", err
@@ -587,6 +648,16 @@ func (p computeVPNGatewaysProvider) Detail(ctx context.Context, project string, 
 				"CONNECTION_REDUNDANCY_NOT_MET": "redundancy not met"}[vpcStr(s, "state")])
 		}
 		props = append(props, console.Property{Label: "High availability", Value: vpcDash(strings.Join(parts, "; "))})
+		var atts []string
+		for _, i := range vmMaps(g, "vpnInterfaces") {
+			if a := vpcStr(i, "interconnectAttachment"); a != "" {
+				atts = append(atts, "interface "+vpcOr(vpcStr(i, "id"), "0")+": "+vpcLast(a))
+			}
+		}
+		if len(atts) > 0 {
+			props = append(props, console.Property{Label: "HA VPN over Cloud Interconnect", Value: "Yes"},
+				console.Property{Label: "VLAN attachments", Value: strings.Join(atts, ", ")})
+		}
 	} else {
 		var rules []string
 		for _, r := range vpcStrs(g, "forwardingRules") {
@@ -944,7 +1015,7 @@ func (computeAttachmentsProvider) CreateTitle() string  { return "Add VLAN attac
 func (computeAttachmentsProvider) CreateSubmit() string { return "Create" }
 
 func (computeAttachmentsProvider) CreateForm() (string, []console.Field) {
-	return "Add VLAN attachment", attachmentFields(nil, nil)
+	return "Add VLAN attachment", attachmentFields(nil, nil, nil)
 }
 
 func (p computeAttachmentsProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
@@ -954,14 +1025,33 @@ func (p computeAttachmentsProvider) CreateFormFor(ctx context.Context, project s
 			ics = append(ics, vpcStr(x, "name"))
 		}
 	}
-	return attachmentFields(p.regionalNames(project, "routers"), ics)
+	return attachmentFields(p.regionalNames(project, "routers"), ics, p.ipsecRanges(project))
+}
+
+// ipsecRanges are the project's IPSEC_INTERCONNECT addresses, as
+// REGION/NAME (#2450).
+func (c computeScreen) ipsecRanges(project string) []string {
+	items, err := c.regionalItems(project, "addresses")
+	if err != nil {
+		return nil
+	}
+	out := []string{}
+	for _, a := range items {
+		if vpcStr(a, "purpose") == "IPSEC_INTERCONNECT" {
+			out = append(out, resRegion(a)+"/"+vpcStr(a, "name"))
+		}
+	}
+	return out
 }
 
 // attachmentFields are Add VLAN attachments': Partner Interconnect or
 // Dedicated Interconnect, the attachment's name, its Cloud Router (whose
 // region is the attachment's), the edge availability domain (Partner) or
-// the connection, VLAN ID and MTU (Dedicated).
-func attachmentFields(routers, interconnects []string) []console.Field {
+// the connection, VLAN ID and MTU (Dedicated), and (#2450) the encryption:
+// IPsec, for HA VPN over Cloud Interconnect, on an encrypted Cloud Router,
+// with its IPsec internal IP address range.
+// Their labels are UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
+func attachmentFields(routers, interconnects, ranges []string) []console.Field {
 	sel := func(f console.Field, opts []string) console.Field {
 		f.Type, f.Options = "select", opts
 		if opts == nil {
@@ -982,7 +1072,15 @@ func attachmentFields(routers, interconnects []string) []console.Field {
 				"AVAILABILITY_DOMAIN_ANY": "Any"}},
 		sel(console.Field{Name: "interconnect", Label: "Interconnect connection", Required: true, VisibleWhen: ded}, interconnects),
 		{Name: "vlanTag8021q", Label: "VLAN ID", Type: "text", Pattern: `^[0-9]*$`, VisibleWhen: ded, Help: "2 to 4093; blank picks a free one."},
-		{Name: "mtu", Label: "Maximum transmission unit (MTU)", Type: "select", Default: "1440", Options: []string{"1440", "1460", "1500", "8896"}},
+		{Name: "mtu", Label: "Maximum transmission unit (MTU)", Type: "select", Default: "1440", Options: []string{"1440", "1460", "1500", "8896"},
+			Help: "An encrypted (IPsec) attachment's is 1440."},
+		{Name: "encryption", Label: "Encryption", Type: "radio", Default: "NONE", Options: []string{"NONE", "IPSEC"},
+			OptionLabels: map[string]string{"NONE": "None", "IPSEC": "IPsec (HA VPN over Cloud Interconnect)"},
+			Help:         "IPsec needs an encrypted Cloud Router, and is fixed once the attachment is made."},
+		sel(console.Field{Name: "ipsecInternalAddresses", Label: "IPsec internal IP address range", VisibleWhen: map[string]string{"encryption": "IPSEC"},
+			OptionLabels: map[string]string{"": "None"},
+			Help: "Optional: a reserved IPsec Interconnect range (IP addresses > Reserve internal static IP address), as REGION/NAME, that the HA VPN gateway interface on this attachment takes its address from. " +
+				"Without one, the gateway's interfaces take external addresses."}, append([]string{""}, ranges...)),
 	}
 }
 
@@ -996,6 +1094,19 @@ func (p computeAttachmentsProvider) Create(ctx context.Context, project string, 
 	b := map[string]any{"name": name, "router": "regions/" + region + "/routers/" + router, "type": vpcOr(values["type"], "PARTNER"), "mtu": float64(mtu)}
 	if d := strings.TrimSpace(values["description"]); d != "" {
 		b["description"] = d
+	}
+	if values["encryption"] == "IPSEC" {
+		b["encryption"] = "IPSEC"
+		if v := strings.TrimSpace(values["ipsecInternalAddresses"]); v != "" {
+			ar, an, err := splitRegional(v, "IPsec internal IP address range")
+			if err != nil {
+				return "", err
+			}
+			if ar != region {
+				return "", fmt.Errorf("IPsec internal IP address range: %s is in %s, the attachment in %s", an, ar, region)
+			}
+			b["ipsecInternalAddresses"] = []any{"projects/" + project + "/regions/" + ar + "/addresses/" + an}
+		}
 	}
 	if b["type"] == "PARTNER" {
 		b["edgeAvailabilityDomain"] = vpcOr(values["edgeAvailabilityDomain"], "AVAILABILITY_DOMAIN_1")
@@ -1042,6 +1153,8 @@ func (p computeAttachmentsProvider) Detail(ctx context.Context, project string, 
 		console.Property{Label: "BGP peer IP", Value: vpcDash(vpcStr(a, "customerRouterIpAddress"))},
 		console.Property{Label: "Peer ASN", Value: vpcDash(vpcStr(a, "partnerAsn"))},
 		console.Property{Label: "MTU", Value: vpcDash(vpcStr(a, "mtu"))},
+		console.Property{Label: "Encryption", Value: map[bool]string{true: "IPsec", false: "None"}[vpcStr(a, "encryption") == "IPSEC"]},
+		console.Property{Label: "IPsec internal IP address ranges", Value: vpcDash(strings.Join(lastAll(vpcStrs(a, "ipsecInternalAddresses")), ", "))},
 		console.Property{Label: "Operational status", Value: stateText(strings.TrimPrefix(vpcStr(a, "operationalStatus"), "OS_"))},
 		console.Property{Label: "Enabled", Value: vpcOnOff(a["adminEnabled"] == true)})
 	return console.Detail{Title: path[1], Heading: "VLAN attachment details",
@@ -1061,7 +1174,66 @@ func (p computeAttachmentsProvider) DetailActions(ctx context.Context, project s
 	if vpcStr(a, "type") == "PARTNER" && a["adminEnabled"] != true {
 		return []console.Action{{ID: "activate", Label: "Activate", Confirm: "Activate VLAN attachment " + path[1] + "? Traffic can then pass once the BGP session is up."}, d}
 	}
+	if vpcStr(a, "type") == "DEDICATED" && vpcStr(a, "router") != "" {
+		return []console.Action{attachmentBGPAction(a), d}
+	}
 	return []console.Action{d}
+}
+
+// attachmentBGPAction is a Dedicated attachment's Configure BGP session
+// (#2450): an interface on its Cloud Router linking the attachment, and a
+// BGP peer on it to the attachment's customer router address.
+func attachmentBGPAction(a map[string]any) console.Action {
+	peerIP, _, _ := strings.Cut(vpcStr(a, "customerRouterIpAddress"), "/")
+	return console.Action{ID: "configureBgp", Label: "Configure BGP session", Title: "Configure BGP session", Submit: "Save and continue",
+		Fields: []console.Field{
+			{Name: "peerName", Label: "Name", Type: "text", Required: true, Pattern: computeNamePattern, Default: "bgp-" + vpcStr(a, "name")},
+			{Name: "peerAsn", Label: "Peer ASN", Type: "text", Required: true, Pattern: `^[0-9]+$`},
+			{Name: "peerIpAddress", Label: "BGP peer IPv4 address", Type: "text", Default: peerIP,
+				Help: "The on-premises router's address on the attachment (its customer router address)."},
+			{Name: "priority", Label: "Advertised route priority (MED)", Type: "text", Default: "100", Pattern: `^[0-9]+$`},
+		}}
+}
+
+func (p computeAttachmentsProvider) configureBGP(project string, path []string, values map[string]string) error {
+	a, err := p.attachment(project, path)
+	if err != nil {
+		return err
+	}
+	router := vpcLast(vpcStr(a, "router"))
+	if router == "" {
+		return errors.New("the VLAN attachment has no Cloud Router")
+	}
+	r, err := p.call("GET", project, "regions/"+path[0]+"/routers/"+router, nil, nil)
+	if err != nil {
+		return err
+	}
+	asn, err := strconv.ParseUint(strings.TrimSpace(values["peerAsn"]), 10, 32)
+	if err != nil {
+		return errors.New("Peer ASN: enter a number")
+	}
+	ifName := "if-" + path[1]
+	in := map[string]any{"name": ifName, "linkedInterconnectAttachment": "projects/" + project + "/regions/" + path[0] + "/interconnectAttachments/" + path[1]}
+	peer := map[string]any{"name": strings.TrimSpace(values["peerName"]), "interfaceName": ifName, "peerAsn": float64(asn)}
+	if ip := strings.TrimSpace(values["peerIpAddress"]); ip != "" {
+		if net.ParseIP(ip) == nil {
+			return fmt.Errorf("BGP peer IPv4 address: %q is not an address", ip)
+		}
+		peer["peerIpAddress"] = ip
+	}
+	if pr, err := strconv.Atoi(vpcOr(strings.TrimSpace(values["priority"]), "100")); err == nil {
+		peer["advertisedRoutePriority"] = float64(pr)
+	}
+	ifs, peers := []any{}, []any{}
+	for _, i := range vmMaps(r, "interfaces") {
+		ifs = append(ifs, i)
+	}
+	for _, x := range vmMaps(r, "bgpPeers") {
+		peers = append(peers, x)
+	}
+	_, err = p.call("PATCH", project, "regions/"+path[0]+"/routers/"+router, nil,
+		map[string]any{"interfaces": append(ifs, in), "bgpPeers": append(peers, peer)})
+	return err
 }
 
 func (p computeAttachmentsProvider) ActAt(ctx context.Context, project string, path []string, action string, values map[string]string) error {
@@ -1075,6 +1247,8 @@ func (p computeAttachmentsProvider) ActAt(ctx context.Context, project string, p
 	case "activate":
 		_, err := p.call("PATCH", project, "regions/"+path[0]+"/interconnectAttachments/"+path[1], nil, map[string]any{"adminEnabled": true})
 		return err
+	case "configureBgp":
+		return p.configureBGP(project, path, values)
 	}
 	return fmt.Errorf("%s is not available here", action)
 }
