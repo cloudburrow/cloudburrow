@@ -76,6 +76,12 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 	}
 	defer compute.Close()
 
+	// AlloyDB's encrypted volumes hold the Docker VM's loop devices, which
+	// outlive the node unless released first: the node may be deleted
+	// next, with kind (#2519). A next up opens them again.
+	if err := releaseAlloyDBVolumes(ctx, cfg); err != nil {
+		fmt.Fprintf(stderr, "warning: releasing AlloyDB's encrypted volumes: %v\n", err)
+	}
 	used := instanceNodeImages(ctx, cfg.Name)
 	if err := c.Stop(ctx); err != nil {
 		return describeClusterError(err)
@@ -123,6 +129,11 @@ func runDelete(args []string, stdout, stderr io.Writer) error {
 	// which outlive the node unless detached first (#2497).
 	if err := releaseKafkaDisks(ctx, cfg.ClusterName()+"-control-plane"); err != nil {
 		fmt.Fprintf(stderr, "warning: detaching Managed Kafka's broker disks: %v\n", err)
+	}
+	// And AlloyDB's encrypted volumes, each a dm-crypt mapping on one of
+	// them (#2519).
+	if err := releaseAlloyDBVolumes(ctx, cfg); err != nil {
+		fmt.Fprintf(stderr, "warning: releasing AlloyDB's encrypted volumes: %v\n", err)
 	}
 	used := instanceNodeImages(ctx, cfg.Name)
 	if err := c.Delete(ctx); err != nil {

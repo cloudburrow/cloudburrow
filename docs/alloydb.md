@@ -1575,6 +1575,14 @@ kms`), as Google's CMEK pages describe (docs re-read 2026-11-30:
   Google's default storage quota of 16 TiB a cluster (docs re-read 2026-11-30:
   <https://docs.cloud.google.com/alloydb/quotas>). `--alloydb-volume-initial-mib` starts it
   smaller, for tests.
+- **Loop devices are released.** An open volume holds a dm-crypt mapping on one of the Docker
+  VM's loop devices, which are the VM kernel's and outlive the node. Deleting an instance or a
+  cluster removes its volumes' mappings, and with them their loop devices, even while one is still
+  busy (unmounted lazily, the mapping removed once nothing has it open). `cloudburrow stop` and
+  `cloudburrow delete` release every open volume of the instance before the node goes (a next
+  `up` opens them again), and `up` releases the ones an interrupted run left behind, and deletes
+  the images no server keeps. Only mappings named for the instance whose loop device is on that
+  volume's own image are touched (#2519).
 - **Backups.** An on-demand backup with `encryption_config` is sealed with a data key of its own,
   wrapped by that key's primary version at the time of the backup; one without it has Google's
   default encryption, as Google's backup docs say. An automated backup takes

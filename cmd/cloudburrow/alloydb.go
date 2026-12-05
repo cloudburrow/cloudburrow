@@ -296,6 +296,15 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		if err := s.engine.Prune(bg, api.Servers()); err != nil {
 			s.logf("AlloyDB: pruning servers: %v", err)
 		}
+		// The encrypted volumes no server keeps: a deletion interrupted,
+		// or a cluster deleted with its servers' volumes open (#2519).
+		// Before Resume: a stale mapping of a kept server's name would be
+		// mounted in place of its volume.
+		if gone, err := s.engine.sweepVolumes(bg, api.Servers); err != nil {
+			s.logf("AlloyDB: releasing the encrypted volumes no server keeps: %v", err)
+		} else if len(gone) > 0 {
+			s.logf("AlloyDB: released the encrypted volumes no server keeps: %s", strings.Join(gone, ", "))
+		}
 		api.Resume(bg)
 	}()
 	go func() {
@@ -502,13 +511,18 @@ type alloyDBEngine struct {
 	// growers stop the watches that grow the open encrypted volumes, by
 	// server (#2313).
 	growers map[string]func()
+	// volMu orders the opening of encrypted volumes and sweepVolumes, and
+	// opened are the servers whose volumes this run opened (#2519): a
+	// volume opened meanwhile is never swept.
+	volMu  sync.Mutex
+	opened map[string]bool
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
 	e := &alloyDBEngine{cfg: cfg, logw: logw,
 		inst: &components.Installer{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace, Instance: cfg.Name},
 		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{},
-		growers: map[string]func(){}}
+		growers: map[string]func(){}, opened: map[string]bool{}}
 	// sqlDumper names a created instance's server sqlinst-<name>; an
 	// AlloyDB server's Deployment is its name alone.
 	e.dump = &sqlDumper{cfg: cfg, exec: func(d string) func(context.Context, io.Reader, io.Writer, ...string) error {

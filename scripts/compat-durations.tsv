@@ -206,6 +206,8 @@
 # (sql) are estimates, 88, 80, 35, 10 and 10: #2313's branch's weights,
 # with the shard's key checks every 10 s and its encrypted volumes started
 # at 512 MiB (compat-shards.sh), until a run measures them.
+# TestAlloyDBCMEKReleasesLoops2519 (alloydb, #2519) is an estimate, 150: a
+# CMEK cluster and two primaries started and deleted, about 75 s on a Mac.
 # TestComputeMIGAbandonInstances2319, TestGcloudComputeMIGAbandonInstances2319 and TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319 (served, #2319) are estimates, 130, 100 and 60: 39-63 s, 49 s and 25 s on a Mac, about twice that on CI's runners.
 # TestComputeMIGStandbyLifecycle2314 (served, #2314) is an estimate, 190: 94 s on a Mac, about twice that on CI's runners.
 # TestComputeMIGStateful2319, TestGcloudComputeMIGStateful2319 and TestComputeEngineStatefulMIGThroughTheBrowser2319 (served, #2319) are estimates, 140, 90 and 40: 69 s, 44 s and 16 s on a Mac, about twice that on CI's runners.
@@ -483,6 +485,7 @@ acceptance	c	TestSingleRevisionTakesAllTraffic	11
 acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	11
 alloydb	c	TestAlloyDBAssetInventory2366	220
 alloydb	c	TestAlloyDBCMEK	116
+alloydb	c	TestAlloyDBCMEKReleasesLoops2519	150
 alloydb	c	TestAlloyDBCMEKVolumeGrows	178
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	49
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	210
