@@ -272,9 +272,11 @@ type ClusterServer struct {
 // EnableClusters enables.
 func NewClusterServer(api *Server) *ClusterServer { return &ClusterServer{api: api} }
 
-// Register adds the service to a gRPC server or to the JSON transcoder.
+// Register adds the service, v1 and v1beta1 (clusterv1beta1.go, #2414),
+// to a gRPC server or to the JSON transcoder.
 func (s *ClusterServer) Register(g grpc.ServiceRegistrar) {
 	clusterpb.RegisterCloudRedisClusterServer(g, s)
+	s.RegisterV1Beta1(g)
 }
 
 // EnableClusters makes CreateCluster and the rest work over rt, keeping the
@@ -1565,7 +1567,12 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 			// Set by ClusterLabels, beside the transcoder.
 		case "rotate_server_certificate", "rotateServerCertificate":
 			set["rotate_server_certificate"] = in.GetRotateServerCertificate()
-		case "authorization_mode", "authorizationMode", "transit_encryption_mode", "transitEncryptionMode":
+		case "authorization_mode", "authorizationMode", "transit_encryption_mode", "transitEncryptionMode",
+			// auth_mode is the path `gcloud beta redis clusters update
+			// --auth-mode` sends (its UpdateAuthMode hook), the command
+			// Google's manage-basic-auth page gives (read 2026-12-01), so
+			// Google takes it for authorization_mode (#2414).
+			"auth_mode", "authMode":
 			if p == "transit_encryption_mode" || p == "transitEncryptionMode" {
 				return nil, apierror.InvalidArgument("transit_encryption_mode cannot be changed once a cluster is created")
 			}

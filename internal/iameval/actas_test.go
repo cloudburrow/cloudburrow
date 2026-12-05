@@ -31,6 +31,9 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
 	"github.com/cloudburrow/cloudburrow/internal/iamroles"
+	// The Redis Cluster v1beta1 descriptor, which no Go package publishes
+	// (#2414).
+	_ "github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 )
 
 // TestRoundFiveTables (#1879): every row of the Logging, Monitoring,
