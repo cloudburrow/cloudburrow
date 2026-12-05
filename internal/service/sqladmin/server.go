@@ -846,6 +846,11 @@ func (s *Server) instance(ctx context.Context, base, project string, e Engine) (
 	}
 	if installed != "" {
 		in["databaseInstalledVersion"] = installed
+		// The release of the image the server runs (#2416); a created
+		// instance's own is set by createdJSON.
+		if mv := upMaintenanceVersion(e.DatabaseVersion(), installed); mv != "" {
+			in["maintenanceVersion"] = mv
+		}
 	}
 	s.emu.RLock()
 	rs := s.replicaNamesLocked(project, e.Instance())

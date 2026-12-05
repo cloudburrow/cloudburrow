@@ -52,6 +52,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/components"
 )
 
 // Maintenance is a scheduled maintenance event.
@@ -66,6 +68,11 @@ type Maintenance struct {
 // with {"startTime", "scheduleDeadlineTime"} (both optional, RFC 3339)
 // schedules an event on a created instance and answers its
 // scheduledMaintenance; :cancelMaintenance removes it.
+// :setMaintenanceVersion with {"maintenanceVersion"} puts the instance on
+// one of its version's releases, older ones included, restarting its
+// servers on that release's image (#2416): what an instance created
+// before a newer release was pinned would run, so its
+// availableMaintenanceVersions and self-service maintenance can be used.
 const MaintenanceControlPrefix = "/cloudburrow/v1/projects/"
 
 // rescheduleNotice is how long before its start an event can last be
@@ -464,8 +471,8 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	}
 	project := parts[0]
 	name, verb, _ := strings.Cut(parts[2], ":")
-	if verb != "scheduleMaintenance" && verb != "cancelMaintenance" {
-		return nil, Errorf(http.StatusNotFound, "%s is not a CloudBurrow maintenance control verb: scheduleMaintenance or cancelMaintenance", verb)
+	if verb != "scheduleMaintenance" && verb != "cancelMaintenance" && verb != "setMaintenanceVersion" {
+		return nil, Errorf(http.StatusNotFound, "%s is not a CloudBurrow maintenance control verb: scheduleMaintenance, cancelMaintenance or setMaintenanceVersion", verb)
 	}
 	c, err := s.createdFor(project, name, "maintenance events")
 	if err != nil {
@@ -474,11 +481,15 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 	var body struct {
 		StartTime            string `json:"startTime"`
 		ScheduleDeadlineTime string `json:"scheduleDeadlineTime"`
+		MaintenanceVersion   string `json:"maintenanceVersion"`
 	}
 	if r.Body != nil {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err.Error() != "EOF" {
 			return nil, Errorf(http.StatusBadRequest, "Invalid request: %v.", err)
 		}
+	}
+	if verb == "setMaintenanceVersion" {
+		return s.setMaintenanceVersion(c, name, body.MaintenanceVersion)
 	}
 	now := time.Now().UTC()
 	s.emu.Lock()
@@ -519,4 +530,35 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 		s.goBackground(func() { s.maintenanceTick(now) })
 	}
 	return map[string]any{"scheduledMaintenance": m.scheduledJSON(now)}, nil
+}
+
+// setMaintenanceVersion is the control endpoint's :setMaintenanceVersion
+// (#2416): c, named name, restarted on release mv of its version.
+func (s *Server) setMaintenanceVersion(c *created, name, mv string) (any, error) {
+	s.emu.Lock()
+	if releaseIndex(c.spec.DatabaseVersion, mv) < 0 {
+		s.emu.Unlock()
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: %q is not a maintenance version of %s: %v.", mv, c.spec.DatabaseVersion,
+			components.CloudSQLMaintenanceReleases[c.spec.DatabaseVersion])
+	}
+	if c.state != "RUNNABLE" || c.scaling || c.repairing {
+		s.emu.Unlock()
+		return nil, Errorf(http.StatusConflict, "Operation failed because another operation was already in progress (the instance is %s).", c.state)
+	}
+	spec := c.spec
+	spec.MaintenanceVersion = mv
+	c.spec = spec
+	c.state = "MAINTENANCE"
+	err := s.saveLocked()
+	s.emu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	s.bringUp(name, "")
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	if c.state != "RUNNABLE" {
+		return nil, Errorf(http.StatusInternalServerError, "instance %s did not start on %s: %s", name, mv, c.failure)
+	}
+	return map[string]any{"maintenanceVersion": mv}, nil
 }

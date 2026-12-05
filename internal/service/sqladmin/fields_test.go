@@ -180,7 +180,7 @@ var instanceSamples = map[string][2]string{
 
 	"databaseCenterIntegrationEnabled":           {`true`, "refuse"},
 	"databaseCenterIntegration":                  {`"ENABLED"`, "refuse"},
-	"maintenanceVersion":                         {`"POSTGRES_17_11.R20260101.00_00"`, "refuse"},
+	"maintenanceVersion":                         {"", "elsewhere"}, // maintenanceversions_test.go (#2416)
 	"nodeCount":                                  {`2`, "refuse"},
 	"replicationCluster":                         {"", "elsewhere"},
 	"switchTransactionLogsToCloudStorageEnabled": {`true`, "refuse"},

@@ -457,7 +457,8 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `settings.readPoolAutoScaleConfig`, `nodeCount`, `nodes` | Read pools (#1524): see [Read pools](#read-pools). |
 | `settings.activeDirectoryConfig`, `advancedMachineFeatures`, `collation`, `entraidConfig`, `sqlServerAuditConfig`, `timeZone` | 400: SQL Server settings. |
 | `replicationCluster.failoverDrReplicaName` | Applied on a MySQL or PostgreSQL primary: see DR replicas and switchover. `drReplica` is answered on the DR replica; `psaWriteEndpoint`, a private services access DNS name, is never answered, as no instance has a private IP. |
-| `databaseCenterIntegrationEnabled`, `maintenanceVersion`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
+| `databaseCenterIntegrationEnabled`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
+| `maintenanceVersion`, `availableMaintenanceVersions` | Self-service maintenance (#2416): see [Database versions](#database-versions-and-major-version-upgrades-1381). |
 | `geminiConfig` | Ignored, as Cloud SQL ignores it (#1524): every field of `GeminiInstanceConfig` is output only in the reference (read 2026-12-01). `TestCloudSQLFieldsNeverSilentlyDropped` patches it. |
 | `tags` | Served (#1524), as `gcloud sql instances create --tags=tagKeys/1234=tagValues/5678` sends it ([manage-tags](https://docs.cloud.google.com/sql/docs/mysql/manage-tags), read 2026-11-30): `instances.insert` binds each value through Resource Manager on the instance's full resource name, `//sqladmin.googleapis.com/projects/PROJECT/instances/INSTANCE`, where `ListTagBindings` and `ListEffectiveTags` (and `gcloud resource-manager tags bindings list --parent=... --location=REGION`) read them, and tags are attached and detached there afterwards. A key is a namespaced name or `tagKeys/N`, a value a short name, a namespaced name or `tagValues/N`; one that does not exist, or a value of another key, refuses the insert with 400 and nothing is made. The field is input only, so `instances.get` returns none, and immutable, so a `patch` or `update` with tags is 400 (wording UNVERIFIED, re-read 2026-11-30: manage-tags gives none). Deleting the instance removes its bindings. Source representation instances take tags too. Without Resource Manager they are 501, never dropped. The console's Create instance has a Tags field in Labels. Tests: `TestCloudSQLInstanceTags1524`, `TestGcloudSQLInstanceTags1524`. |
 | `databaseCenterIntegration` `ENABLED` | 501, as `databaseCenterIntegrationEnabled` `true` is: Database Center is not served. `DISABLED` and `DATABASE_CENTER_INTEGRATION_UNSPECIFIED` are taken (#1700). |
@@ -958,9 +959,25 @@ replication users are made with `GRANT ... IDENTIFIED BY`.
 carry each account as `CREATE USER ... IDENTIFIED BY PASSWORD` with its password hash, which 5.6
 and 5.7 both read, and its `SHOW GRANTS` without that clause.
 
-`databaseInstalledVersion` is read from the server. `maintenanceVersion` and
-`availableMaintenanceVersions` are not answered: they name Cloud SQL's own releases
-(`POSTGRES_17_11.R20250727.00_00`), which no server here is.
+`databaseInstalledVersion` is read from the server. `maintenanceVersion` (#2416) is the release
+of the image the instance's servers run, in Cloud SQL's format: the server's minor version, `R`
+and the image's build date, and `00_00` (`POSTGRES_16_15.R20260921.00_00`; Google's own build
+numbers are not CloudBurrow's, so the `00_00` is UNVERIFIED, re-read 2026-12-03:
+https://docs.cloud.google.com/sql/docs/postgres/self-service-maintenance). Each version's releases are
+`internal/components/cloudsqlmaintenance.go`, one digest-pinned image each; `POSTGRES_16` has
+two, 16.14 and 16.15. `availableMaintenanceVersions` are the newer releases. A new instance runs
+the newest; `maintenanceVersion` on `instances.insert` is 400, as Terraform says it "can not be
+set during creation". `instances.patch` with a newer `maintenanceVersion` (`gcloud sql instances
+patch --maintenance-version`) is self-service maintenance: a `SELF_SERVICE_MAINTENANCE`
+operation that restarts the instance's read replicas, then the instance, on the release's image,
+keeping their data. Refused with 400, as Google's self-service-maintenance pages document (read
+2026-12-03; the wording and status are UNVERIFIED, re-read 2026-12-03:
+https://docs.cloud.google.com/sql/docs/mysql/self-service-maintenance): an earlier version, another major version,
+on MySQL another minor version, a stopped instance, and a version the instance does not have.
+SQL Server instances answer no maintenance version, and a patch of one is 501. A clone keeps
+its source's maintenance version. CloudBurrow's control endpoint
+`POST /cloudburrow/v1/projects/{project}/instances/{instance}:setMaintenanceVersion` (not a
+Cloud SQL API) puts an instance on any of its version's releases, older ones included.
 
 What is 501, each checked with `docker buildx imagetools inspect` on 2026-10-16 rather than assumed:
 
