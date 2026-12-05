@@ -389,7 +389,8 @@ As Google documents (vpc/docs/reserve-static-external-ip-address, compute/docs/i
 | Promote an ephemeral IP to static | `addresses.insert` in the VM's region with `address` set to its `natIP`: the address keeps the IP, is `IN_USE` with `users` the instance, of the access config's `networkTier`; another region, or a different tier, is refused |
 | Assign a static external IP | `accessConfigs[].natIP` of a `RESERVED` regional `EXTERNAL` address of the VM's region, at insert or with `instances.addAccessConfig` (after `deleteAccessConfig`); one `IN_USE` or of another region is refused; the tier is the address's |
 | Release | `addresses.delete` is refused while `IN_USE`; deleting the VM, or `deleteAccessConfig`, returns the address to `RESERVED` |
-| A given external address (BYOIP) | 501: no address here is the project's own |
+| A given external address no resource of the project holds | 400 `Specified IP address is not allocated to the project or does not belong to the specified scope.`: no project here has a bring your own IP prefix (#2518; the text is ingress-gce's test hook's, UNVERIFIED re-read 2026-12-05 vpc/docs/reserve-static-external-ip-address) |
+| Promote a forwarding rule's ephemeral address | `addresses.insert` with `address` set to the rule's: IPv4 internal and external, and an external IPv6 rule's /96 (`ipv6EndpointType` NETLB); another tier answers `The network tier of external IP is <tier>, that of Address must be the same.` |
 
 The console's IP addresses page lists each VM's ephemeral external address with Promote to static IP address, the static ones with In use by, and Reserve external static IP address's Attached to assigns the new address to a VM of its region.
 

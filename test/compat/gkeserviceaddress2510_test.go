@@ -142,7 +142,7 @@ func TestGKEServiceLoadBalancerIPAndQuota2510(t *testing.T) {
 	if out, err := kubectlRun(kc, svc("outside", outIP, 81), time.Minute, "create", "-f", "-"); err != nil {
 		t.Fatalf("kubectl create: %v\n%s", err, out)
 	}
-	failed := `Warning SyncLoadBalancerFailed loadbalancer-controller: Error syncing load balancer: addrMgr.HoldAddress() returned error ` +
+	failed := `Warning SyncLoadBalancerFailed loadbalancer-controller: Error syncing load balancer: EnsureInternalLoadBalancer error: addrMgr.HoldAddress() returned error ` +
 		`IP configuration error: "` + outIP + `" address not found. Check if the IP is valid and is reserved in your VPC.`
 	lb5Eventually(t, "outside's warning", func() string { return events("outside") }, func(s string) bool { return strings.Contains(s, failed) })
 

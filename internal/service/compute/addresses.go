@@ -24,8 +24,9 @@ import (
 //   - an EXTERNAL address is chosen from documentation ranges
 //     (203.0.113.0/24 regional, 198.51.100.0/24 global), since no address
 //     here is reachable from the internet; a given external address is a
-//     VM's ephemeral one promoted (natip.go), any other (BYOIP) is not
-//     served.
+//     VM's or a forwarding rule's ephemeral one promoted (natip.go), any
+//     other is not the project's: no project here has a bring your own
+//     IP prefix (#2518).
 
 var (
 	regionalPool = cidrs("203.0.113.0/24")[0]
@@ -129,7 +130,7 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 				if fr := s.ephemeralRuleOfIPLocked(project, region, addr, false); fr != "" {
 					at := vpcOrStr(str(s.res[fr], "networkTier"), "PREMIUM")
 					if str(b, "networkTier") != "" && str(b, "networkTier") != at {
-						return nil, invalid("Invalid value for field 'resource.networkTier': '%s'. The network tier must be the ephemeral address's, %s.", str(b, "networkTier"), at)
+						return nil, tierMismatch(at)
 					}
 					o["address"], o["networkTier"], o["status"], o["users"], o["_promote"] = addr, at, "IN_USE", []any{fr}, fr
 					break
@@ -141,7 +142,17 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 				return nil, err
 			}
 			if !ok {
-				return nil, unimplemented("a given external address (bring your own IP) is not served: leave address unset to have one chosen, or give a VM's ephemeral external address to promote it")
+				// No resource of the project holds it, as when a
+				// forwarding rule that had it ephemerally is gone
+				// (ingress-gce's network tier change, #2518): the text
+				// is ingress-gce's InsertAddressNotAllocatedToProjectErrorHook
+				// (kubernetes/ingress-gce master 3b16d969d,
+				// pkg/test/gcehooks.go). UNVERIFIED (re-read 2026-12-05,
+				// vpc/docs/reserve-static-external-ip-address: "You can't
+				// include a specific IP address during the reservation
+				// process unless you Bring your own IP addresses"): the
+				// answer, without a captured response.
+				return nil, invalid("Specified IP address is not allocated to the project or does not belong to the specified scope.")
 			}
 			break
 		}
@@ -174,6 +185,15 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 		fr["_address"] = rel
 	}
 	return s.done(project, scope, "insert", rel, s.res[rel]["id"])
+}
+
+// tierMismatch is Compute Engine's answer to promoting an ephemeral
+// external address, of tier at, to a static address of the other tier:
+// the text ingress-gce's address manager matches
+// (l4utils.IsNetworkTierMismatchGCEError, pkg/l4/utils/errors.go,
+// kubernetes/ingress-gce master 3b16d969d; #2518).
+func tierMismatch(at string) error {
+	return invalid("The network tier of external IP is %s, that of Address must be the same.", at)
 }
 
 // addressOfIPLocked is the name of the address of scope holding ip, ""

@@ -797,6 +797,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 480 s but the one-item parts no count splits: gkeupgrade 600 s,
 # emulators 540 s (TestFirestoreCompactsItsVersionsBeforeTheHeapFills) and
 # localaispeech 513 s.
+# #2518 (2026-12-05): TestGKEServiceIPv6AddressAndTierChange2518 (110 s)
+# keeps gke at 22 parts (470 s at 22; with #2499's 320 s test as well,
+# 479 s at 22 and 469 at 23, by compat_part_items).
 COMPAT_SHARD_PARTS="storage:13 served:26 gke:25 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"

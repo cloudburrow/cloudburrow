@@ -759,6 +759,10 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 func (r *Reconciler) ensureSplit(c Cluster, s Service, pl plan, keep func(string)) (string, error) {
 	rules := pl.rule("")
 	ip := s.IP
+	if isIPv6(ip) {
+		// HoldExternalIPv4's IPv4ToUse (#2518).
+		return "", ipv6LoadBalancerIPError(ip)
+	}
 	if ip == "" {
 		// Both rules on one address: the one they have, when they agree.
 		var have []string
@@ -1034,7 +1038,8 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 		// IPv6 range (internal for the ILB, external for the NetLB), as
 		// ingress-gce's forwarding_rules_ipv6.go makes it
 		// (kubernetes/ingress-gce pkg/l4/forwardingrules, read
-		// 2026-12-03); an IPv6 loadBalancerIP is its address.
+		// 2026-12-03); its address is IPv6ToUse's (holdIPv6), never
+		// spec.loadBalancerIP (#2518).
 		pl.rule6 = func(ip string) []res {
 			frName := n.IPv6ForwardingRule(s.Namespace, s.Name, proto)
 			fr := map[string]any{"name": frName, "description": desc, "IPProtocol": proto, "loadBalancingScheme": scheme,
@@ -1054,9 +1059,6 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 				fr["allPorts"] = true
 			default:
 				fr["portRange"] = portRange
-			}
-			if strings.Contains(s.IP, ":") {
-				fr["IPAddress"] = s.IP
 			}
 			return []res{{rel: region + "/forwardingRules/" + frName, kind: "forwardingRule", body: fr}}
 		}
