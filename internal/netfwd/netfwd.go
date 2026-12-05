@@ -104,6 +104,8 @@ type Forwarder struct {
 	// kube runs kubectl against the Target's namespace, with the
 	// kubeconfig New was given and kubectl's default context.
 	kube *k8s.Runner
+	// kubeconfig is New's, for the in-process tunnel to a pod (direct.go).
+	kubeconfig string
 
 	mu sync.Mutex
 	// proc is the running kubectl port-forward.
@@ -176,7 +178,7 @@ func New(target Target, kubeconfig, bindAddr string) *Forwarder {
 	if bindAddr == "" {
 		bindAddr = "127.0.0.1"
 	}
-	f := &Forwarder{target: target, bindAddr: bindAddr, kube: k8s.New(kubeconfig, "", target.Namespace)}
+	f := &Forwarder{target: target, bindAddr: bindAddr, kube: k8s.New(kubeconfig, "", target.Namespace), kubeconfig: kubeconfig}
 	f.hostPort = target.HostPort
 	f.claim()
 	if f.hostPort == 0 {
@@ -425,7 +427,7 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 	}
 	spec := fmt.Sprintf("%d:%d", listenPort, remote)
 	errOut := &syncBuffer{}
-	proc, err := f.kube.PortForward(listenAddr, resource, spec, io.Discard, errOut)
+	proc, err := f.portForward(listenAddr, resource, listenPort, remote, spec, errOut)
 	if err != nil {
 		return fmt.Errorf("%w: start kubectl port-forward: %w", ErrForwardFailed, err)
 	}
@@ -470,6 +472,21 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 	}
 	f.stopProcess(context.Background())
 	return fmt.Errorf("%w: %s never accepted a connection: %s", ErrForwardFailed, addr, errOut.tail())
+}
+
+// portForward starts the tunnel's process: in process for a pod
+// (direct.go, #2521), where a connection the backend resets ends alone,
+// and kubectl port-forward for the Service fallback, or without a
+// kubeconfig.
+func (f *Forwarder) portForward(listenAddr, resource string, listenPort, remote int, spec string, errOut io.Writer) (k8s.Process, error) {
+	if pod, ok := strings.CutPrefix(resource, "pod/"); ok && directForward && f.kubeconfig != "" {
+		cfg, err := directRESTConfig(f.kubeconfig, "")
+		if err == nil {
+			return startDirect(cfg, f.target.Namespace, pod, listenAddr, listenPort, remote, errOut)
+		}
+		f.logf("tunnel %s: %v; using kubectl port-forward", f.Name(), err)
+	}
+	return f.kube.PortForward(listenAddr, resource, spec, io.Discard, errOut)
 }
 
 // repickRefusedKubePort gives a guarded tunnel a new kubectl port when
