@@ -913,6 +913,10 @@ func alloyDBInstanceEdit(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 				Default: in.GetConnectionPoolConfig().GetFlags()["stats_users"],
 				Help:    "Database users who may read the poolers' statistics console: the alloydb_mcp_stats_{pooler_id} databases on port 6432 (SHOW STATS, SHOW POOLS, SHOW CLIENTS), separated by commas. None by default."})
 	}
+	if in.GetInstanceType() == alloydbpb.Instance_PRIMARY {
+		// A primary's Connectivity (#2462), as Google's Edit has it.
+		fields = append(fields, alloyDBPublicIPFields(in, alloyDBConnectivitySection)...)
+	}
 	a := console.Action{ID: "edit", Label: "Edit", Title: "Edit " + alloyDBInstanceType(in.GetInstanceType()) + " instance " + lastSegment(in.GetName()),
 		Submit: "Update instance", Fields: fields}
 	if in.GetState() != alloydbpb.Instance_READY && in.GetState() != alloydbpb.Instance_STOPPED {
@@ -971,6 +975,14 @@ func (p alloyDBProvider) editInstanceRow(ctx context.Context, s *alloydb.Server,
 		}
 		withPoolStatsUsers(next.ConnectionPoolConfig.Flags, values["poolStatsUsers"])
 		paths = append(paths, "connection_pool_config")
+	}
+	if in.GetInstanceType() == alloydbpb.Instance_PRIMARY {
+		if next.NetworkConfig, err = alloyDBPublicIPConfig(values, in.GetNetworkConfig()); err != nil {
+			return err
+		}
+		if !proto.Equal(next.NetworkConfig, in.GetNetworkConfig()) && (in.GetNetworkConfig() != nil || next.NetworkConfig.GetEnablePublicIp()) {
+			paths = append(paths, "network_config")
+		}
 	}
 	pool := in.GetInstanceType() == alloydbpb.Instance_READ_POOL
 	if pool {

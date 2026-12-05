@@ -41,6 +41,9 @@
 # M-series Mac: TestAlloyDBPoolerStatsConsole2386 (alloydbmetrics) 380
 # (191 s and 141 s) and TestAlloyDBPoolerStatsUsersThroughThePage2386 (sql)
 # 60 (23 s).
+# TestAlloyDBPublicIPThroughThePage2462 (sql) is an estimate, 120 (2026-12-05,
+# not yet run: a cluster made on the page, then one Edit instance, as
+# TestAlloyDBPoolMetricsThroughThePage2261's 56 s on an M-series Mac).
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -2202,6 +2205,7 @@ sql	b	TestAlloyDBParityThroughThePage2251	101
 sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	94
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	120
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	60
+sql	b	TestAlloyDBPublicIPThroughThePage2462	120
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBSetUpConnectionThroughThePage2461	60
 sql	b	TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466	15
