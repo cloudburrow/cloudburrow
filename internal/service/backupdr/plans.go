@@ -840,6 +840,7 @@ func (s *Server) backup(assocName, ruleID string, onDemand bool, retentionDays i
 	s.mu.Lock()
 	job := s.startJobLocked(BackupRestoreJobsLog, d.Project, locationOfName(d.Name), jobPayload)
 	s.st.Backups[b.Name] = b
+	s.lienForLocked(b.Name)
 	if ruleID != "" {
 		a.LastBackup[ruleID] = lastBackup{State: "PENDING", Time: a.LastBackup[ruleID].Time}
 	}

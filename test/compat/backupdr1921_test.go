@@ -233,7 +233,10 @@ func TestBackupDRPlanRuleChecks(t *testing.T) {
 // TestBackupDRJobLogsStoredBytesAndOnDemandRetention (#1921, #1923, #1924):
 // a Cloud SQL instance is protected by a plan with a maximum custom
 // on-demand retention of 5 days, in a vault whose minimum enforced
-// retention is 1 day:
+// retention is 1 day, all in a project of their own (#2500): the cleanup
+// checks the vault holding the backup is not deleted, even with force,
+// and that the project's delete is refused by Backup and DR's lien
+// (#2501), as on Google; here they go with the instance:
 //   - triggerBackup with customRetentionDays 6 is refused, with ruleId and
 //     customRetentionDays together too ("mutually exclusive"); with 4 it
 //     takes an ON_DEMAND backup that expires in 4 days and whose enforced
@@ -254,14 +257,14 @@ func TestBackupDRJobLogsStoredBytesAndOnDemandRetention(t *testing.T) {
 	if os.Getenv(EnvBackupDR) == "" {
 		t.Skip("needs --services backupdr")
 	}
-	instance := ""
+	version := ""
 	switch {
 	case os.Getenv(EnvCloudSQL) != "":
 		h.Endpoint(EnvCloudSQL)
-		instance = "postgres"
+		version = "POSTGRES_17"
 	case os.Getenv(EnvMySQL) != "":
 		h.Endpoint(EnvMySQL)
-		instance = "mysql"
+		version = "MYSQL_8_4"
 	default:
 		t.Skip("needs --services cloudsql or cloudsql-mysql")
 	}
@@ -269,17 +272,18 @@ func TestBackupDRJobLogsStoredBytesAndOnDemandRetention(t *testing.T) {
 	bdr := backupDRService(t, h)
 	wait := backupDRWaiter(t, bdr)
 	svc := sqlAdminService(t, h)
-	project := h.Project()
+	project := backupDRTestProject(t, h, "bdr-jobs-", true)
 	suffix := fmt.Sprint(time.Now().UnixNano() % 1e6)
+	instance := "jsrc-" + suffix
+	createSQLInstance(t, svc, project, &sqladmin.DatabaseInstance{Name: instance, DatabaseVersion: version,
+		Region: "us-central1", RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840"}})
 	loc := "projects/" + project + "/locations/us-central1"
 	vaultName := loc + "/backupVaults/jvault-" + suffix
 	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "86400s"}).
 		BackupVaultId("jvault-" + suffix).Do())
-	defer func() {
-		if op, err := bdr.Projects.Locations.BackupVaults.Delete(vaultName).Force(true).IgnoreBackupPlanReferences(true).Do(); err == nil {
-			wait(op, nil)
-		}
-	}()
+	// The backup is inside its one-day enforced retention when the test
+	// ends: the vault is kept.
+	defer wantVaultKept(t, bdr, vaultName)
 	planName := loc + "/backupPlans/jplan-" + suffix
 	wait(bdr.Projects.Locations.BackupPlans.Create(loc, &backupdr.BackupPlan{BackupVault: vaultName, MaxCustomOnDemandRetentionDays: 5,
 		ResourceType: "sqladmin.googleapis.com/Instance", BackupRules: dailyRule()}).BackupPlanId("jplan-" + suffix).Do())
@@ -332,8 +336,7 @@ func TestBackupDRJobLogsStoredBytesAndOnDemandRetention(t *testing.T) {
 		t.Errorf("vault totalStoredBytes: %v %d; want %d", err, v.TotalStoredBytes, b.ResourceSizeBytes)
 	}
 
-	// Restored into a new instance (#1922), so the shard's own instance
-	// keeps its rows.
+	// Restored into a new instance (#1922).
 	target := "jrestore-" + suffix
 	rop, err := svc.Instances.RestoreBackup(project, target, &sqladmin.InstancesRestoreBackupRequest{BackupdrBackup: b.Name}).Do()
 	if err != nil {

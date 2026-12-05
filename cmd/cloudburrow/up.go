@@ -1625,6 +1625,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A folder's and the organization's resourceBackupConfigs.fetch
 		// answer the projects under them (#1536), in process.
 		backupDRSrv.UseHierarchy(backupDRHierarchy{reg: projects})
+		// A backup inside its enforced retention places a lien on its
+		// project, as Google's does (#2501).
+		backupDRSrv.UseLiens(backupDRLiens{reg: projects})
 		backupDRRef = backupDRSrv
 		// Compute Engine VMs and disks (#2075), backed up through the
 		// Compute Engine API in process once it is started.

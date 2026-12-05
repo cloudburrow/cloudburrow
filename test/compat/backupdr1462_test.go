@@ -27,7 +27,11 @@ import (
 //     source there;
 //   - the vault holding that backup, inside its one-day enforced
 //     retention, is not deleted, even with force and
-//     ignoreBackupPlanReferences: FAILED_PRECONDITION (#2498);
+//     ignoreBackupPlanReferences: FAILED_PRECONDITION (#2498). The test
+//     runs in a project of its own (#2500): its cleanup checks the vault is
+//     still refused, and that the project's delete is refused by Backup
+//     and DR's lien (#2501), as on Google, where both stay; here they go
+//     with the instance;
 //   - views: fetchUsable, testIamPermissions, the fetchForResourceType
 //     methods and data source references, each listing the Cloud SQL
 //     resources and nothing for another type;
@@ -52,19 +56,29 @@ func TestBackupDRUpdatesAndViews(t *testing.T) {
 	bdr := backupDRService(t, h)
 	wait := backupDRWaiter(t, bdr)
 	svc := sqlAdminService(t, h)
-	project := h.Project()
+	project := backupDRTestProject(t, h, "bdr-upd-", true)
 	loc := "projects/" + project + "/locations/us-central1"
 	suffix := fmt.Sprint(time.Now().UnixNano() % 1e6)
 	const sqlType = "sqladmin.googleapis.com/Instance"
 
-	vault := func(id string) string {
+	// vault makes a vault with a one-day minimum enforced retention. One
+	// that will hold a backup is kept: its cleanup checks the delete is
+	// refused. Another is deleted.
+	vault := func(id string, keeps bool) string {
 		wait(bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{
 			BackupMinimumEnforcedRetentionDuration: "86400s"}).BackupVaultId(id).Do())
 		name := loc + "/backupVaults/" + id
 		t.Cleanup(func() {
-			if op, err := bdr.Projects.Locations.BackupVaults.Delete(name).Force(true).Do(); err == nil {
-				waitBackupDROp(t, bdr, op, nil)
+			if keeps {
+				wantVaultKept(t, bdr, name)
+				return
 			}
+			op, err := bdr.Projects.Locations.BackupVaults.Delete(name).Force(true).Do()
+			if err != nil {
+				t.Errorf("force-deleting vault %s, which holds no backup: %v", name, err)
+				return
+			}
+			waitBackupDROp(t, bdr, op, nil)
 		})
 		return name
 	}
@@ -79,7 +93,7 @@ func TestBackupDRUpdatesAndViews(t *testing.T) {
 		})
 		return name
 	}
-	vaultA, vaultB := vault("upd-a-"+suffix), vault("upd-b-"+suffix)
+	vaultA, vaultB := vault("upd-a-"+suffix, true), vault("upd-b-"+suffix, false)
 	planA, planB := plan("upd-a-"+suffix, vaultA), plan("upd-b-"+suffix, vaultB)
 
 	instance := "bdr-upd-" + suffix
