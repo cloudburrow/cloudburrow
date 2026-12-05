@@ -84,7 +84,8 @@ type rulePort struct {
 // lbRulePortsLocked are the ports and protocols a load-balancing rule's
 // listeners and the VMs' relays take: a Kubernetes Engine Service's own,
 // or the rule's in its protocol. An L3_DEFAULT rule that is no Service's
-// takes none (docs/gaps.md: its every port is not listened on).
+// takes the ports its network's ingress allow rules name
+// (lbl3default.go, #2427).
 func (s *Server) lbRulePortsLocked(rel string, o obj) []rulePort {
 	kind := s.ruleKindLocked(o)
 	var out []rulePort
@@ -105,7 +106,7 @@ func (s *Server) lbRulePortsLocked(rel string, o obj) []rulePort {
 		}
 	}
 	if kind == "l3" {
-		return nil
+		return s.l3DefaultPortsLocked(rel, o)
 	}
 	for _, p := range rulePorts(o) {
 		out = append(out, rulePort{port: p, udp: kind == "udp"})

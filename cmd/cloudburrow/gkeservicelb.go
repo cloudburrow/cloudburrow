@@ -353,11 +353,15 @@ type gkeServiceLBs struct {
 	// events are the last outcome each Service's Events told (by
 	// cluster/namespace/name), so each is recorded once.
 	events map[string]string
+	// seen are the Services as this loop last read them (by
+	// cluster/namespace/name), whose changes are the spec-change Events
+	// (#2427, gkeservicelbevents.go).
+	seen map[string]k8sService
 }
 
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
 	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
-		events: map[string]string{}}
+		events: map[string]string{}, seen: map[string]k8sService{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l.made)
@@ -394,10 +398,8 @@ type k8sService struct {
 		HealthCheckNodePort      int
 		IPFamilies               []string
 		SessionAffinity          string
-		Ports                    []struct {
-			Protocol       string
-			Port, NodePort int
-		}
+		ExternalIPs              []string
+		Ports                    []k8sServicePort
 	}
 	Status struct {
 		LoadBalancer struct {
@@ -591,8 +593,19 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	var svcs []gkelb.Service
 	byKey := map[string]k8sService{}
 	rules := map[string]ruleRoute{}
+	live := map[string]bool{}
 	for _, k := range list.Items {
 		byKey[k.key()] = k
+		// A change ingress-gce's L4 controllers see records its Event
+		// (#2427), before the sync it starts.
+		key := nn.Cluster + "/" + k.key()
+		live[key] = true
+		if prev, ok := l.seen[key]; ok {
+			if e, ok := changeEvent(c, prev, k); ok {
+				l.event(ctx, nn, k, "changed: "+e.reason+" "+e.message, e)
+			}
+		}
+		l.seen[key] = k
 		if !k.wanted() {
 			continue
 		}
@@ -632,6 +645,11 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 			l.event(ctx, nn, k, "ensuring", gkeEvent{"Normal", "EnsuringLoadBalancer", "Ensuring load balancer", gkeServiceController})
 		default:
 			l.event(ctx, nn, k, "added", gkeEvent{"Normal", "ADD", k.key(), gkeLBController})
+		}
+	}
+	for k := range l.seen {
+		if strings.HasPrefix(k, nn.Cluster+"/") && !live[k] {
+			delete(l.seen, k)
 		}
 	}
 	l.routes.mu.Lock()
