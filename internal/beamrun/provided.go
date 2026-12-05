@@ -589,6 +589,9 @@ func (p *Provided) maven(ctx context.Context, module, script string) (string, er
 	if err := fetchSources(ctx, src); err != nil {
 		return "", err
 	}
+	if err := dropPublishWagon(src); err != nil {
+		return "", err
+	}
 	m2 := filepath.Join(filepath.Dir(dir), "m2")
 	if err := os.MkdirAll(m2, 0o777); err != nil {
 		return "", err
@@ -687,6 +690,34 @@ func fetchSources(ctx context.Context, dir string) error {
 	}
 	defer f.Close()
 	return untar(f, dir)
+}
+
+// dropPublishWagon removes the release's .mvn/extensions.xml when the one
+// extension it loads is Google's Artifact Registry wagon, which only
+// publishing to Artifact Registry uses: no repository of the release's
+// poms is an artifactregistry:// one, so a build that does not publish
+// never needs it. Maven still resolves a core extension before anything
+// else, and Maven Central answered the wagon's descriptor as missing in
+// whole builds (nightly runs 47065743335, 47539155241 and 47583681463:
+// three attempts in a row, "Failed to read artifact descriptor for
+// com.google.cloud.artifactregistry:artifactregistry-maven-wagon:jar:2.2.5"),
+// which failed the module's build before it fetched anything it uses. A
+// file that loads anything else is left alone.
+func dropPublishWagon(src string) error {
+	p := filepath.Join(src, ".mvn", "extensions.xml")
+	b, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	x := string(b)
+	if strings.Count(x, "<extension>") != 1 || !strings.Contains(x, "<groupId>com.google.cloud.artifactregistry</groupId>") ||
+		!strings.Contains(x, "<artifactId>artifactregistry-maven-wagon</artifactId>") {
+		return nil
+	}
+	return os.Remove(p)
 }
 
 // untar writes a gzipped tar's files into dir, without its one top
