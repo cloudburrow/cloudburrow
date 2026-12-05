@@ -146,6 +146,16 @@ func TestCloudSQLBackupLifecycle(t *testing.T) {
 	if code, _ := call(t, s, "DELETE", loc+"/backupVaults/v", ""); code != 400 {
 		t.Errorf("deleting a vault holding a data source: %d", code)
 	}
+	// The backup is inside the vault's one-day minimum enforced retention:
+	// not even force deletes the vault (#2498).
+	if code, out := call(t, s, "DELETE", loc+"/backupVaults/v?force=true&ignoreBackupPlanReferences=true", ""); code != 400 ||
+		out["error"].(map[string]any)["status"] != "FAILED_PRECONDITION" || !strings.Contains(out["error"].(map[string]any)["message"].(string), "enforced retention") {
+		t.Errorf("force-deleting the vault inside its backup's enforced retention: %d %v", code, out)
+	}
+	if _, ok := sql.Run("run1"); !ok {
+		t.Errorf("a refused vault delete deleted the backup's run")
+	}
+	s.setNow(func() time.Time { return time.Now().Add(25 * time.Hour) })
 	if code, _ := call(t, s, "DELETE", loc+"/backupVaults/v?force=true", ""); code != 200 {
 		t.Errorf("force-deleting the vault: %d", code)
 	}

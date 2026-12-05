@@ -3066,3 +3066,13 @@ served	c	TestBackupDRVMRestoreHyperdiskPerf2491	244
 # so they wait for the restore; TestBackupDRRestoreHyperdiskPerf2424 also restores during a forced vault delete
 served	c	TestServiceNetworkingProducers2489	2
 served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
+# #2498 (2026-12-03, a local instance with backupdr, compute, cloudsql, kms, filestore, alloydb): a vault's delete is refused
+# while a backup in it is inside its enforced retention; the tests that took backups in a one-day vault only to force-delete
+# it now use a 0-day one. Rerun locally, each at or under its row: TestBackupDRUpdatesAndViews 11 s, TestGcloudBackupDR 11,
+# TestBackupDRRestoreToANewInstance 93, TestBackupDRComputeVMAndDiskRoundTrip 131, TestGcloudBackupDRRestoreDisk 13,
+# TestGcloudBackupDRRestoreCompute 43, TestBackupDRRegionalDiskRoundTrip 107, TestBackupDRComputeCMEKVaultRoundTrip 155,
+# TestBackupDRFilestoreCMEKVault 26, TestBackupDRAlloyDBRoundTrip 42, TestBackupDRVaultEncryptionConfig 3,
+# TestBackupDRRestoreHyperdiskPerf2424 47, TestBackupDRVMRestoreHyperdiskPerf2491 214 (TestBackupDRAlloyDBCMEKVault's 207 s
+# was the run's first test, paying the AlloyDB start); their rows stay:
+sql	c	TestBackupDRUpdatesAndViews	12
+sql	c	TestGcloudBackupDR	60

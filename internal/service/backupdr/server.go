@@ -978,6 +978,22 @@ func (s *Server) deleteVault(r *http.Request, name string) (any, error) {
 			return nil, precondition("Backup vault %s is used by backup plan %s; delete the plan first.", name, p.Name)
 		}
 	}
+	// "You cannot delete a backup vault until all contained backups meet
+	// their enforced retention and are expired or manually deleted"
+	// (https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create,
+	// #2498): force deletes data sources, never a backup still inside its
+	// enforced retention. UNVERIFIED wording (re-read 2026-12-03, the page
+	// and the backupVaults.delete reference quote no error).
+	for _, bn := range sortedKeys(s.st.Backups) {
+		b := s.st.Backups[bn]
+		if !strings.HasPrefix(bn, name+"/") {
+			continue
+		}
+		if end, err := time.Parse(time.RFC3339Nano, b.enforcedEnd()); err == nil && s.now().Before(end) {
+			s.mu.Unlock()
+			return nil, precondition("Backup vault %s cannot be deleted: backup %s is inside its enforced retention until %s.", name, bn, b.enforcedEnd())
+		}
+	}
 	var runs []string
 	for n, d := range s.st.DataSources {
 		if !strings.HasPrefix(n, name+"/") {
