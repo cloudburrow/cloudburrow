@@ -4,6 +4,17 @@
 # parallel ranges (docs/ci.md, "Artifacts in parallel ranges").
 #
 #   fetch-artifact.sh <dir> <name or glob>...
+#   fetch-artifact.sh --from-main <dir> <name>...
+#   fetch-artifact.sh --from-main --lookup <name>
+#
+# With --from-main each plain name is instead the newest unexpired artifact
+# of that name that an earlier run on main of this repository (not a fork's,
+# not this run) uploaded, and the script exits 3 when there is none. With
+# --lookup it downloads nothing and prints found=true or found=false, for
+# $GITHUB_OUTPUT. nightly-sql-ephemeral.yml carries its large builds (the
+# Dataflow templates, the Ranger Admin image, the Spark jars) from night to
+# night this way, as artifacts, not in the Actions cache, whose 10 GB has
+# no room for them (docs/ci.md, "The Actions cache budget").
 #
 # A name with a * or ? is a glob over the run's artifacts (vm-image-*), each
 # match extracted into <dir> (download-artifact's merge-multiple); a plain
@@ -26,7 +37,20 @@
 # compat job's setup check names when setup ran long.
 set -euo pipefail
 
-[ $# -ge 2 ] || { echo "usage: fetch-artifact.sh <dir> <name or glob>..." >&2; exit 2; }
+usage="usage: fetch-artifact.sh [--from-main] <dir> <name or glob>... | --from-main --lookup <name>"
+from_main=0
+lookup=0
+if [ "${1:-}" = --from-main ]; then
+  from_main=1
+  shift
+  if [ "${1:-}" = --lookup ]; then
+    lookup=1
+    shift
+    [ $# -eq 1 ] || { echo "$usage" >&2; exit 2; }
+    set -- "" "$1"
+  fi
+fi
+[ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
 dest=$1
 shift
 : "${GH_TOKEN:?fetch-artifact.sh needs GH_TOKEN}" "${GITHUB_REPOSITORY:?}" "${GITHUB_RUN_ID:?}"
@@ -43,6 +67,21 @@ list() {
     [ "$(jq '.artifacts | length' <<<"$out")" -eq 100 ] || break
     page=$((page + 1))
   done
+}
+
+# previous <name>: the newest unexpired artifact of exactly that name from
+# an earlier run on main of this repository, "<id>\t<name>\t<size>\t<digest>",
+# or nothing. A fork's pull request run can be on a branch named main too:
+# its head repository is another.
+previous() {
+  local out
+  out=$(curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
+    -H "Accept: application/vnd.github+json" "$api/actions/artifacts?name=$1&per_page=100")
+  jq -r --arg name "$1" --argjson run "$GITHUB_RUN_ID" '[.artifacts[]
+    | select((.expired | not) and .name == $name and .workflow_run.head_branch == "main"
+        and .workflow_run.head_repository_id == .workflow_run.repository_id and .workflow_run.id != $run)]
+    | sort_by(.created_at) | last // empty
+    | [.id, .name, .size_in_bytes, (.digest // "")] | @tsv' <<<"$out"
 }
 
 # range <url> <first> <last> <file>: one range, to its own file, tried
@@ -101,6 +140,21 @@ fetch() {
   echo "fetch-artifact.sh: $name: $((size / 1000000)) MB in $secs s ($((size / 1000000 / secs)) MB/s, $n ranges)"
   [ -z "${FETCH_ARTIFACT_LOG:-}" ] || printf '%s\t%s\n' "$name" "$secs" >>"$FETCH_ARTIFACT_LOG"
 }
+
+if [ "$from_main" = 1 ]; then
+  for want in "$@"; do
+    case $want in *[!A-Za-z0-9._-]*) echo "fetch-artifact.sh: --from-main takes plain names, not $want" >&2; exit 2 ;; esac
+    found=$(previous "$want")
+    if [ "$lookup" = 1 ]; then
+      if [ -n "$found" ]; then echo found=true; else echo found=false; fi
+      exit 0
+    fi
+    [ -n "$found" ] || { echo "fetch-artifact.sh: no earlier run on main kept an artifact $want" >&2; exit 3; }
+    IFS=$'\t' read -r id name size digest <<<"$found"
+    fetch "$id" "$name" "$size" "$digest"
+  done
+  exit 0
+fi
 
 all=$(list)
 for want in "$@"; do

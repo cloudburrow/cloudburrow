@@ -192,7 +192,10 @@ jobs:
             echo "gocache=$(go env GOCACHE)"
             echo "gomodcache=$(go env GOMODCACHE)"
           } >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restored on every ref, saved from main only (docs/ci.md, "The
+      # Actions cache budget"): a landing branch's push saved 0.8 GB of its own.
+      - id: patch-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.go.outputs.gocache }}
@@ -201,7 +204,16 @@ jobs:
           restore-keys: |
             bigquery-emulator-tests-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       - name: Run the patched modules' tests
+        id: patch-tests
         run: make bigquery-patch-tests
+      - name: Save the patch tests' Go caches (main only)
+        if: github.ref == 'refs/heads/main' && steps.patch-tests.outcome == 'success' && steps.patch-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.gocache }}
+            ${{ steps.go.outputs.gomodcache }}
+          key: ${{ steps.patch-cache.outputs.cache-primary-key }}
 
   # Rebuilds third_party/tesseract-wasm/tesseract.wasm from its pinned
   # Tesseract, Leptonica and wasi-sdk releases and fails unless the result
@@ -1056,8 +1068,11 @@ jobs:
   # 47127606197's Memorystore parts waited on VALKEY_9_1's pull): a part's
   # watch downloads a group's artifact the first time one of its nodes asks
   # for an image of it, and imports the image into that node, so a part
-  # that creates no other version downloads nothing. Not the Actions cache:
-  # its budget has no room for them (docs/ci.md).
+  # that creates no other version downloads nothing. Each group's Docker
+  # Hub images are kept in the Actions cache by their pins, saved from main
+  # only (main run 47412096122: the postgres group's anonymous pulls got
+  # toomanyrequests); the other registries' are pulled each run (docs/ci.md,
+  # "The Actions cache budget"; TestNodeImagesAreCachedByTheirPins).
   # The workloads group is test/sampleimage's: pinned images a few tests
   # run in the instance's own cluster (Kubernetes' e2e NFS server, and the
   # pipeline task image a model's container runs from).
@@ -1091,6 +1106,7 @@ jobs:
       - uses: ./.github/actions/node-images
         with:
           group: ${{ matrix.group }}
+          save: ${{ github.ref == 'refs/heads/main' }}
 
   # Every image a shard's instance runs, prefetched once a run for all
   # the shard's parts (`cloudburrow prefetch`, in a throwaway kind cluster,
