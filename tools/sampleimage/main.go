@@ -32,6 +32,18 @@
 //
 //	go run ./tools/sampleimage -store-only -on-demand postgres -cache "$RUNNER_TEMP/node-images"
 //
+// With -list it prints the images it would work on, one a line, and does
+// nothing else; with -registry it works only on the images of those
+// registries (docker.io for Docker Hub's, whose anonymous pulls are rate
+// limited: main run 47412096122's postgres group got toomanyrequests).
+// The node-images action keys its Actions cache by the -list of a group's
+// Docker Hub images, so the cache holds those alone, and with -prune a
+// -store-only run removes the archives of images it was not given (a
+// cache restored from an older key's pins), so the directory holds exactly
+// the images listed.
+//
+//	go run ./tools/sampleimage -on-demand postgres -registry docker.io -list
+//
 // With -pull-in-throwaway a miss is pulled in a throwaway kind cluster of
 // its own (cloudburrow-sampleimage-*, the instance's node image), deleted
 // afterwards, instead of the instance's node: in CI the instance's nodes
@@ -80,6 +92,9 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the whole preload may take")
 	onDemand := fs.String("on-demand", "", "comma-separated groups of components.OnDemandNodeImages to work on instead of the sample images")
 	storeOnly := fs.Bool("store-only", false, "fill the cache, pulling each miss in a throwaway kind cluster, and import nothing")
+	list := fs.Bool("list", false, "print the images, one a line, and do nothing else")
+	registries := fs.String("registry", "", "comma-separated registries (docker.io for Docker Hub) whose images alone to work on")
+	prune := fs.Bool("prune", false, "with -store-only, remove the cached image archives of images not worked on")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -90,11 +105,28 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 			return err
 		}
 	}
+	if *registries != "" {
+		refs = FromRegistries(refs, strings.Split(*registries, ","))
+	}
+	if *list {
+		for _, r := range refs {
+			fmt.Fprintln(out, r)
+		}
+		return nil
+	}
+	if *prune && !*storeOnly {
+		return errors.New("-prune works with -store-only only")
+	}
 	if *dir == "" || (*cluster == "" && !*storeOnly) {
 		return errors.New("-cache and -cluster (or CLOUDBURROW_TEST_CLUSTER) are required")
 	}
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
+	if *prune {
+		if err := Prune(prefetch.Cache{Dir: *dir}, refs, out); err != nil {
+			return err
+		}
+	}
 	if *storeOnly {
 		return store(ctx, prefetch.Cache{Dir: *dir}, r, refs, throwawayNodeOf(r, func(context.Context) (string, error) { return config.DefaultNodeImage, nil }), out)
 	}
@@ -103,6 +135,66 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 		p.PullNode = throwawayNode(r)
 	}
 	return preload(ctx, p, refs)
+}
+
+// Registry is the registry a reference names, as Docker reads it: the
+// first path element when it has a dot or a colon or is localhost, else
+// Docker Hub's (docker.io, which index.docker.io and
+// registry-1.docker.io also are).
+func Registry(ref string) string {
+	first, _, ok := strings.Cut(ref, "/")
+	if !ok || (!strings.ContainsAny(first, ".:") && first != "localhost") {
+		return "docker.io"
+	}
+	switch first {
+	case "index.docker.io", "registry-1.docker.io":
+		return "docker.io"
+	}
+	return first
+}
+
+// FromRegistries are the refs whose Registry is one of registries, in
+// order.
+func FromRegistries(refs, registries []string) []string {
+	want := map[string]bool{}
+	for _, r := range registries {
+		want[strings.TrimSpace(r)] = true
+	}
+	var out []string
+	for _, ref := range refs {
+		if want[Registry(ref)] {
+			out = append(out, ref)
+		}
+	}
+	return out
+}
+
+// Prune removes every image archive in the cache's images directory that
+// is not one of refs', so a cache restored from an older set of pins holds
+// only the current ones. Nothing else in the directory is touched.
+func Prune(cache prefetch.Cache, refs []string, out io.Writer) error {
+	keep := map[string]bool{}
+	for _, ref := range refs {
+		keep[cache.Path(Artifact(ref))] = true
+	}
+	dir := filepath.Join(cache.Dir, "images")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tar") && !keep[p] {
+			if err := os.Remove(p); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "pruned: %s, no image worked on is kept there\n", p)
+		}
+	}
+	return nil
 }
 
 // store caches each of refs the cache lacks, pulled in the node pull

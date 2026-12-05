@@ -6,8 +6,8 @@
 # minutes"): each stage goes on from the files the earlier ones left.
 #
 #   dataflow-stage.sh key MODULE
-#       prints slug=, the module with / as -, and key=, its build's
-#       actions/cache key: the pins and the Maven commands of
+#       prints slug=, the module with / as -, and key=, the name of its build's
+#       artifact, carried night to night: the pins and the Maven commands of
 #       internal/beamrun/provided.go (its const blocks and mvn lines), plus
 #       yaml.go's packages for python
 #   dataflow-stage.sh unpack ROOT DIR
