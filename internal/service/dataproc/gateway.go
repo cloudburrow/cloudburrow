@@ -115,7 +115,7 @@ func (s *Server) serveGateway(w http.ResponseWriter, r *http.Request) {
 	parent := "projects/" + project + "/locations/" + region
 	switch {
 	case rest == "api" || rest == "api/":
-		gatewayJSON(w, http.StatusOK, map[string]string{"version": "2.14.2"})
+		gatewayJSON(w, http.StatusOK, map[string]string{"version": "2.21.1"})
 	case rest == "api/kernelspecs" && r.Method == http.MethodGet:
 		gatewayJSON(w, http.StatusOK, s.kernelspecs(parent))
 	case rest == "api/kernels" && r.Method == http.MethodGet:
