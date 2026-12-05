@@ -3095,3 +3095,7 @@ run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	30
 sql	c	TestBackupDRProjectLien	80
 served	c	TestBackupDRProjectLien	80
 sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	20
+sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
+memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
+run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
+gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	75

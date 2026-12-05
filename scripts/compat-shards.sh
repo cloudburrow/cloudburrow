@@ -698,6 +698,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (400 s) takes gke from 18 parts to 19 (481 s at 18, 470 at 19);
 # TestRunDirectVPCEgressReachesAnOnPremSite2417 (80 s) leaves crossservice's
 # 22 parts at most 480 s (the one-item part).
+# Landing 182 (#2507, 2026-12-03): TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507
+# (180 s, its private AlloyDB cluster) takes sql from 19 parts to 20 (481 s
+# at 19).
+COMPAT_SHARD_PARTS="sql:20"
 # #2408 (2026-12-03): the yaml module's Iceberg templates' three tests
 # (TestDataflowProvidedMySQLIcebergYaml 280, ...PostgreSQLIcebergYaml 260
 # and ...KafkaToIcebergYaml 400, about twice their 138, 129 and 270 s on a

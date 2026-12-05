@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"sync"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
+	"github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
@@ -49,15 +52,21 @@ func serviceNetworkingZones(all []compute.SNDNS) []dns.ServiceNetworkingZone {
 // producerPods are the producer workloads' pods of the instance's cluster
 // whose instance has a private IP on a consumer network with the
 // connection: pod IP to the connection's producer network, which they ask
-// Cloud DNS from (#2487). Cloud SQL's instances' pods (app=sqlinst-SERVER)
-// are such workloads; AlloyDB's, Memorystore's and Filestore's are not yet
-// (#2487's follow-up).
+// Cloud DNS from (#2487, #2507). They are Cloud SQL's instances' pods
+// (app=sqlinst-SERVER), AlloyDB's instances' (app=alloydb-HASH, a read
+// pool's nodes too) and Memorystore for Redis's PRIVATE_SERVICE_ACCESS
+// instances' (app=redis-ID-HASH, a Standard tier's nodes too). Filestore's
+// servers are Docker containers, not pods, and are not among them yet
+// (#2514); Memorystore for Valkey and Redis Cluster connect by
+// Private Service Connect, not private services access, so have no
+// connection and no peered DNS domains.
 type producerPods struct {
 	// list is the cluster's pods (kubectl get pods -A -o json); nil
 	// before the cluster is up.
 	list func(ctx context.Context) (string, error)
-	// sql is Cloud SQL's Admin API, nil without it.
-	sql func() *sqladmin.Server
+	// servers are the producer workloads' servers (their pods' app
+	// label) by consumer network (projects/P/global/networks/N).
+	servers func() map[string]string
 	// producer is compute.Server.ServiceNetworkingProducerNetwork.
 	producer func(network string) (string, bool)
 
@@ -89,17 +98,13 @@ func (p *producerPods) network(ip net.IP) (string, bool) {
 }
 
 func (p *producerPods) syncLocked(ctx context.Context) map[string]string {
-	if p.list == nil || p.sql == nil || p.producer == nil {
-		return nil
-	}
-	srv := p.sql()
-	if srv == nil {
+	if p.list == nil || p.servers == nil || p.producer == nil {
 		return nil
 	}
 	byApp := map[string]string{}
-	for _, ep := range srv.PrivateEndpoints() {
-		if n, ok := p.producer(ep.Network); ok {
-			byApp[components.SQLInstancePrefix+ep.Server] = n
+	for app, network := range p.servers() {
+		if n, ok := p.producer(network); ok {
+			byApp[app] = n
 		}
 	}
 	if len(byApp) == 0 {
@@ -136,6 +141,32 @@ func producerPodNetworks(kubectlJSON string, byApp map[string]string) map[string
 			continue
 		}
 		out[it.Status.PodIP] = n
+	}
+	return out
+}
+
+// producerServers are Cloud SQL's, AlloyDB's and Memorystore for Redis's
+// servers with a private IP on a consumer network, by server name (their
+// pods' app label), to that network (#2487, #2507). Each source is nil
+// without its service.
+func producerServers(sql func() *sqladmin.Server, alloy func() *alloydb.Server, redis func() *redisadmin.Server) map[string]string {
+	out := map[string]string{}
+	if sql != nil {
+		if srv := sql(); srv != nil {
+			for _, ep := range srv.PrivateEndpoints() {
+				out[components.SQLInstancePrefix+ep.Server] = ep.Network
+			}
+		}
+	}
+	if alloy != nil {
+		if srv := alloy(); srv != nil {
+			maps.Copy(out, srv.PrivateServiceAccessServers())
+		}
+	}
+	if redis != nil {
+		if srv := redis(); srv != nil {
+			maps.Copy(out, srv.PrivateServiceAccessServers())
+		}
 	}
 	return out
 }

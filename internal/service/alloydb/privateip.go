@@ -278,3 +278,27 @@ func (s *Server) PrivateEndpoints() []PrivateEndpoint {
 	}
 	return out
 }
+
+// PrivateServiceAccessServers are the servers (every node's) of each
+// instance with a private IP on its cluster's network, by server name, to
+// that network (projects/P/global/networks/N): Service Networking's
+// producer workloads on that network's connection (#2507). A Private
+// Service Connect cluster has no network and is none.
+func (s *Server) PrivateServiceAccessServers() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for k, in := range s.instances {
+		if !s.isPrivateIP(in.GetIpAddress()) {
+			continue
+		}
+		network := clusterNetwork(s.clusters[k[:max(strings.Index(k, "/instances/"), 0)]])
+		if network == "" {
+			continue
+		}
+		for _, srv := range serversOf(in) {
+			out[srv] = network
+		}
+	}
+	return out
+}

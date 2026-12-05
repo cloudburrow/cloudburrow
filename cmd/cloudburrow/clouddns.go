@@ -80,6 +80,9 @@ type cloudDNS struct {
 	// producers are Service Networking's producer workloads' pods
 	// (clouddnsservicenetworking.go, #2487); nil before they are set.
 	producers atomic.Pointer[producerPods]
+	// snZones are Service Networking's zones (serviceNetworkingZones),
+	// refreshed with the automated records; nil before the first refresh.
+	snZones atomic.Pointer[[]dns.ServiceNetworkingZone]
 }
 
 // startCloudDNS makes the API and starts the DNS server and the loop that
@@ -124,7 +127,16 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		Organization: org,
 		// Service Networking's peered DNS domains and producer DNS zones
 		// (#2487, #2502).
-		ServiceNetworking: func() []dns.ServiceNetworkingZone { return serviceNetworkingZones(api.ServiceNetworkingDNS()) },
+		// They are read from the copy autoLoop refreshes, never from
+		// Compute Engine here: Compute Engine asks Cloud DNS while it holds
+		// its lock (a forwarding rule's Service Directory registration,
+		// #2357), so reading its networks here deadlocked (#2507).
+		ServiceNetworking: func() []dns.ServiceNetworkingZone {
+			if z := c.snZones.Load(); z != nil {
+				return *z
+			}
+			return nil
+		},
 	})
 	if err != nil {
 		return nil, err

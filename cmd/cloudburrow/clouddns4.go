@@ -40,11 +40,21 @@ func (c *cloudDNS) refreshAutomated() {
 	if f := c.extra.Load(); f != nil {
 		recs = append(recs, (*f)()...)
 	}
-	if old := c.auto.Load(); old != nil && reflect.DeepEqual(*old, recs) {
-		return
+	// Service Networking's zones (#2487, #2502), read outside Cloud DNS's
+	// snapshot (#2507).
+	snz := serviceNetworkingZones(c.compute.ServiceNetworkingDNS())
+	changed := false
+	if old := c.snZones.Load(); old == nil || !reflect.DeepEqual(*old, snz) {
+		c.snZones.Store(&snz)
+		changed = true
 	}
-	c.auto.Store(&recs)
-	c.wake()
+	if old := c.auto.Load(); old == nil || !reflect.DeepEqual(*old, recs) {
+		c.auto.Store(&recs)
+		changed = true
+	}
+	if changed {
+		c.wake()
+	}
 }
 
 // autoLoop refreshes the automated records every 2 seconds: Cloud SQL

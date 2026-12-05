@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"net"
 	"testing"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -32,5 +34,34 @@ func TestProducerPodNetworks2487(t *testing.T) {
 	got := producerPodNetworks(js, map[string]string{"sqlinst-a": "prod-a", "sqlinst-b": "prod-b"})
 	if len(got) != 1 || got["10.244.0.5"] != "prod-a" {
 		t.Errorf("got %v; want only the running pod of sqlinst-a", got)
+	}
+}
+
+// TestProducerPodsServers2507: AlloyDB's and Memorystore for Redis's
+// servers map to the producer network of their consumer network, as Cloud
+// SQL's do; a server on a network without the connection does not.
+func TestProducerPodsServers2507(t *testing.T) {
+	js := `{"items":[{"metadata":{"labels":{"app":"alloydb-0123456789ab"}},"status":{"phase":"Running","podIP":"10.244.0.8"}},
+{"metadata":{"labels":{"app":"redis-r-01234567"}},"status":{"phase":"Running","podIP":"10.244.0.9"}},
+{"metadata":{"labels":{"app":"redis-u-01234567"}},"status":{"phase":"Running","podIP":"10.244.0.10"}}]}`
+	p := &producerPods{
+		list: func(context.Context) (string, error) { return js, nil },
+		servers: func() map[string]string {
+			return map[string]string{"alloydb-0123456789ab": "projects/p/global/networks/a", "redis-r-01234567": "projects/p/global/networks/a",
+				"redis-u-01234567": "projects/p/global/networks/unconnected"}
+		},
+		producer: func(network string) (string, bool) {
+			return "projects/9/global/networks/servicenetworking", network == "projects/p/global/networks/a"
+		},
+	}
+	got := p.syncLocked(context.Background())
+	if len(got) != 2 || got["10.244.0.8"] == "" || got["10.244.0.9"] == "" {
+		t.Errorf("got %v; want the AlloyDB and the connected Redis pods only", got)
+	}
+	if n, ok := p.network(net.ParseIP("10.244.0.9")); !ok || n != "projects/9/global/networks/servicenetworking" {
+		t.Errorf("network(10.244.0.9) = %q, %v", n, ok)
+	}
+	if len(producerServers(nil, nil, nil)) != 0 {
+		t.Error("producerServers without any service: want none")
 	}
 }

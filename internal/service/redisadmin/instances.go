@@ -948,3 +948,25 @@ func (s *Server) DeleteInstance(ctx context.Context, req *redispb.DeleteInstance
 		c.finish(op, &emptypb.Empty{})
 	})
 }
+
+// PrivateServiceAccessServers are the servers of every instance kept with
+// connect mode PRIVATE_SERVICE_ACCESS, by server name, to the instance's
+// authorized network (projects/P/global/networks/N): Service Networking's
+// producer workloads on that network's connection (#2507).
+func (s *Server) PrivateServiceAccessServers() map[string]string {
+	if s.created == nil {
+		return nil
+	}
+	s.created.mu.Lock()
+	defer s.created.mu.Unlock()
+	out := map[string]string{}
+	for _, r := range s.created.byID {
+		if r.ConnectMode != redispb.Instance_PRIVATE_SERVICE_ACCESS.String() {
+			continue
+		}
+		for _, srv := range r.servers() {
+			out[srv] = r.AuthorizedNetwork
+		}
+	}
+	return out
+}
