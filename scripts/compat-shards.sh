@@ -783,6 +783,9 @@ COMPAT_SHARD_PARTS="sql:20 served:25"
 # #2516 (2026-12-03): TestGKEServiceStaticIPAndTier2516 (180 s) takes gke
 # from 21 parts to 22 (480 s at 21, 470 at 22; each part checked with
 # compat_part_items).
+# #2499 (2026-12-05): its node auto-repair test (320 s) takes gke from
+# 21 parts to 22 (489 s at 21, 479 at 22, part 1 239 s plus its 140 s
+# preload).
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:22 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:15 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"

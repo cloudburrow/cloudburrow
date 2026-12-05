@@ -162,6 +162,9 @@ type Server struct {
 	// clockOffset is how far the Kubernetes Engine clock is ahead of
 	// Options.Now, in nanoseconds (clock.go, #2076).
 	clockOffset atomic.Int64
+	// repairOverride is the auto-repair delay set by RepairDelayPath, in
+	// nanoseconds; 0 is Options.RepairAfter (repairdelay.go, #2499).
+	repairOverride atomic.Int64
 }
 
 // entry is one cluster and what the API never returns of it.
@@ -269,6 +272,10 @@ func NewRESTHandler(s *Server) http.Handler {
 		}
 		if r.URL.Path == ClockAdvancePath {
 			s.serveClock(w, r)
+			return
+		}
+		if r.URL.Path == RepairDelayPath {
+			s.serveRepairDelay(w, r)
 			return
 		}
 		t.ServeHTTP(w, r)
