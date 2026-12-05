@@ -138,6 +138,47 @@ var Catalog = []Quota{
 		QuotaDisplayName: "Lookup requests per minute per region", MetricUnit: "1/min/{project}/{region}", Default: -1,
 		Dimensions: []string{"region"}, RefreshInterval: "minute", Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
 	},
+	// Network Connectivity Center (#2400 round 2): the quotas its page
+	// names by metric (re-read 2026-12-03). It gives no value for them, so
+	// the default is -1 (unlimited) and only a granted preference is
+	// enforced (internal/service/networkconnectivity/limits.go); active VPC
+	// spokes per hub is at most its documented limit, 250.
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "HUBS-per-project",
+		Metric: "networkconnectivity.googleapis.com/global-per-project-hubs", MetricDisplayName: "Hubs",
+		QuotaDisplayName: "Hubs per project", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "VPC-SPOKES-per-project",
+		Metric: "networkconnectivity.googleapis.com/global-per-project-vpc-spokes", MetricDisplayName: "VPC spokes",
+		QuotaDisplayName: "VPC spokes per project", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "VPN-TUNNEL-SPOKES-per-project-region",
+		Metric: "networkconnectivity.googleapis.com/regional-per-project-vpn-tunnel-spokes", MetricDisplayName: "VPN tunnel spokes",
+		QuotaDisplayName: "VPN tunnel spokes per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "INTERCONNECT-ATTACHMENT-SPOKES-per-project-region",
+		Metric: "networkconnectivity.googleapis.com/regional-per-project-interconnect-attachment-spokes", MetricDisplayName: "Interconnect VLAN attachment spokes",
+		QuotaDisplayName: "Interconnect VLAN attachment spokes per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ROUTER-APPLIANCE-INSTANCE-SPOKES-per-project-region",
+		Metric: "networkconnectivity.googleapis.com/regional-per-project-router-appliance-instance-spokes", MetricDisplayName: "Router appliance spokes",
+		QuotaDisplayName: "Router appliance spokes per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ACTIVE-VPC-SPOKES-per-hub",
+		Metric: "networkconnectivity.googleapis.com/active_vpc_spokes_per_hub", MetricDisplayName: "Active VPC spokes per hub",
+		QuotaDisplayName: "Active VPC spokes per hub", MetricUnit: "1/{project}", Default: 250,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
 	// Organization-level quotas (#2102): IAM's quotas page lists these per
 	// organization, read 2026-11-21.
 	{
