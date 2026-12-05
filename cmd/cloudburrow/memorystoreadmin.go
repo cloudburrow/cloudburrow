@@ -831,7 +831,8 @@ var memorystoreImages = map[string]string{
 
 // memorystorePreviousImages are the images of each line's previous
 // maintenance release (#2446), by redis_version, or engine_version for a
-// Redis cluster's nodes (VALKEY_8_0); the line's newest release runs
+// Redis cluster's nodes (VALKEY_8_0) and a Valkey instance's (#2458); the
+// line's newest release runs
 // memorystoreImages'.
 var memorystorePreviousImages = map[string]string{
 	"REDIS_3_2":                     components.MemorystoreRedis32PreviousImage,
@@ -841,6 +842,11 @@ var memorystorePreviousImages = map[string]string{
 	"REDIS_7_0":                     components.MemorystoreRedis70PreviousImage,
 	redisadmin.DefaultRedisVersion:  components.MemorystoreValkey81PreviousImage,
 	redisadmin.RedisClusterEngine(): components.MemorystoreValkey81PreviousImage,
+	// Memorystore for Valkey's engine lines (#2458); VALKEY_8_0 is
+	// RedisClusterEngine's above.
+	"VALKEY_7_2": components.MemorystoreValkey72PreviousImage,
+	"VALKEY_9_0": components.MemorystoreValkey90PreviousImage,
+	"VALKEY_9_1": components.MemorystoreValkey91PreviousImage,
 }
 
 // memorystoreImage is the image of spec's version and maintenance release:

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	memorystorepb "cloud.google.com/go/memorystore/apiv1/memorystorepb"
 	redispb "cloud.google.com/go/redis/apiv1/redispb"
 	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -49,6 +50,14 @@ import (
 // and apply are in its Overview tab's Maintenance section, as Google's
 // instance steps place them (#2452); the cluster's are on its Maintenance
 // tab.
+//
+// A Memorystore for Valkey instance's (#2458) are in its Overview tab's
+// Maintenance section too, standing for the Maintenance card of Google's
+// "Instance at a glance" page, whose Self-service maintenance reads
+// "Update available" or "No updates are available", with View and apply
+// opening Choose maintenance version, then Apply
+// (docs.cloud.google.com/memorystore/docs/valkey/self-service-maintenance,
+// read 2026-12-03). Apply is an update of maintenance_version.
 //
 // UNVERIFIED (re-read 2026-12-03, neither page above gives them): the
 // instance page's Self-service maintenance label and its "No updates are
@@ -149,4 +158,20 @@ func clusterSelfServiceAct(ctx context.Context, api *redisadmin.ClusterServer, s
 		return true, err
 	}
 	return true, waitRedisOp(ctx, srv, op.GetName())
+}
+
+// valkeySelfServiceAct applies View and apply on a Memorystore for Valkey
+// instance (#2458): an update of its maintenance_version, v1's proto field,
+// waited for until its nodes run the version.
+func valkeySelfServiceAct(ctx context.Context, api *redisadmin.MemorystoreServer, srv *redisadmin.Server, name string, v map[string]string) error {
+	mv := strings.TrimSpace(v["maintenanceVersion"])
+	if mv == "" {
+		return fmt.Errorf("choose a maintenance version")
+	}
+	op, err := api.UpdateInstance(ctx, &memorystorepb.UpdateInstanceRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"maintenance_version"}},
+		Instance: &memorystorepb.Instance{Name: name, MaintenanceVersion: &mv}})
+	if err != nil {
+		return err
+	}
+	return waitRedisOp(ctx, srv, op.GetName())
 }

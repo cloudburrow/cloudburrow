@@ -37,15 +37,19 @@ func TestSecondReleasePerLine2446(t *testing.T) {
 			t.Errorf("%s: a create on the previous release was accepted", line)
 		}
 	}
-	// A Redis cluster's nodes run its release; a Valkey instance's, their
-	// engine version's image.
+	// A Redis cluster's nodes run its release, and since #2458 a Valkey
+	// instance's run theirs too, of their engine version's line: the
+	// newest when they kept none.
 	r := &clusterRecord{Release: PreviousRelease}
 	if got := r.nodeRelease(); got != PreviousRelease {
 		t.Errorf("Redis cluster node release = %q", got)
 	}
-	v := &clusterRecord{Release: PreviousRelease, Valkey: &valkeyFields{}}
-	if got := v.nodeRelease(); got != "" {
-		t.Errorf("Valkey node release = %q", got)
+	v := &clusterRecord{Release: PreviousRelease, Valkey: &valkeyFields{EngineVersion: "VALKEY_7_2"}}
+	if got, line := v.nodeRelease(), v.releaseLine(); got != PreviousRelease || line != "VALKEY_7_2" {
+		t.Errorf("Valkey node release = %q of line %q", got, line)
+	}
+	if got := (&clusterRecord{Valkey: &valkeyFields{EngineVersion: "VALKEY_9_1"}}).nodeRelease(); got != CurrentRelease {
+		t.Errorf("a Valkey instance that kept no release runs %q", got)
 	}
 }
 

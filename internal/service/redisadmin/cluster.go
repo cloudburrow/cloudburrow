@@ -765,13 +765,18 @@ func (r *clusterRecord) spec(server string) Spec {
 }
 
 // nodeRelease is the maintenance release a Redis cluster's nodes run
-// (#2446), "" for the newest; a Valkey instance's nodes run their engine
-// version's image.
+// (#2446), or a Valkey instance's of its engine version's line (#2458).
 func (r *clusterRecord) nodeRelease() string {
+	return releaseOf(r.releaseLine(), r.Release)
+}
+
+// releaseLine is the maintenance release line of r's nodes: a Valkey
+// instance's engine_version (#2458), "cluster" for a Redis cluster's.
+func (r *clusterRecord) releaseLine() string {
 	if r.Valkey != nil {
-		return ""
+		return r.engineVersion()
 	}
-	return releaseOf(clusterLine, r.Release)
+	return clusterLine
 }
 
 // engineVersion is the Valkey version r's nodes run (#1557): a Valkey

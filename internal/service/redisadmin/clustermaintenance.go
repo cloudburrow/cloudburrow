@@ -385,7 +385,7 @@ func (c *clusters) moveRelease(r *clusterRecord, op string) (*longrunningpb.Oper
 		var out proto.Message
 		if r, ok := c.byName[name]; ok {
 			r.state, r.message = clusterpb.Cluster_ACTIVE, ""
-			out = c.render(r)
+			out = c.output(r)
 		}
 		c.mu.Unlock()
 		c.finish(op, out, err)
