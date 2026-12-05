@@ -90,9 +90,11 @@ func alloyDBPublicIPConfig(values map[string]string, prev *alloydbpb.Instance_In
 
 // alloyDBPublicIPProperties are the cluster Connectivity's public IP
 // rows for the primary in and its connection info's public address.
-// UNVERIFIED (2026-12-05): Google's Connectivity page shows "Public IP
-// Connectivity" but connect-public-ip does not name the row that holds
-// the address; "Public IP address" follows the gcloud field name.
+// UNVERIFIED (docs re-read 2026-12-05:
+// https://docs.cloud.google.com/alloydb/docs/connect-public-ip): Google's
+// Connectivity page shows "Public IP Connectivity" but connect-public-ip
+// does not name the row that holds the address; "Public IP address"
+// follows the gcloud field name.
 func alloyDBPublicIPProperties(in *alloydbpb.Instance, publicIP string) []console.Property {
 	if !in.GetNetworkConfig().GetEnablePublicIp() {
 		return []console.Property{{Label: "Public IP Connectivity", Value: "Disabled"}}
