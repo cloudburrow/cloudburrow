@@ -43,3 +43,28 @@ test_bin() {
     (cd "$dir" && "$bin" ${args[@]+"${args[@]}"})
   fi
 }
+
+# start_tools_build: when the part has compat tests ($PART_DIR/c), builds
+# the compat tools image (test/compat's toolsImage: its tag is the
+# Dockerfile's hash) in the background while the instance's images are
+# fetched and it starts, as ci.yml's suite step does; compat.test then
+# finds it built. Built by compat.test after `up` it took about a minute
+# of the part's tests (nightly run 47539155241, spark 8: 1m03.8s).
+# wait_tools_build waits for it, and fails with the build's log if it
+# failed.
+start_tools_build() {
+  TOOLS_BUILD=""
+  [ -s "$PART_DIR/c" ] || return 0
+  TOOLS_IMAGE=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)
+  docker build -q --platform linux/amd64 -t "$TOOLS_IMAGE" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
+  TOOLS_BUILD=$!
+}
+wait_tools_build() {
+  [ -n "${TOOLS_BUILD:-}" ] || return 0
+  if ! wait "$TOOLS_BUILD"; then
+    tail -30 tools-build.log
+    echo "the tools image ($TOOLS_IMAGE) did not build"
+    return 1
+  fi
+  TOOLS_BUILD=""
+}
