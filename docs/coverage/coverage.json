@@ -18376,6 +18376,7 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
+          "test/compat/gkeservicelb6_2365_test.go:33 TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365",
           "test/compat/terraform_vpc1578_test.go:394 TestTerraformComputeRouterAndNAT"
         ]
       },
@@ -19155,6 +19156,7 @@
           "test/compat/gkeservicelb2365_test.go:49 TestGKELoadBalancerServices2365",
           "test/compat/gkeservicelb5_2365_test.go:284 TestGKELoadBalancerClientsUDPAndMixed2365",
           "test/compat/gkeservicelb5_2365_test.go:561 TestGcloudContainerMixedProtocolService2365",
+          "test/compat/gkeservicelb6_2365_test.go:33 TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365",
           "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140"
         ]

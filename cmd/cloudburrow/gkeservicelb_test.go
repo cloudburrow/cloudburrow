@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -91,5 +92,50 @@ func TestGKEServiceLBPatches(t *testing.T) {
 		if !k.wanted() || s.Internal != internal || s.RBS == internal {
 			t.Errorf("%s: %+v", class, s)
 		}
+	}
+}
+
+// The resource annotations are set and the stale ones removed, and each
+// controller's Events have its reasons, messages and source.
+func TestGKEServiceLBAnnotationsAndEvents(t *testing.T) {
+	var k k8sService
+	k.Metadata.Namespace, k.Metadata.Name = "default", "mix"
+	k.Metadata.Annotations = map[string]string{"service.kubernetes.io/l3-forwarding-rule": "k8s2-l3-x", "other": "kept",
+		"service.kubernetes.io/backend-service": "k8s2-x"}
+	p, ok := annotationsPatch(k, map[string]string{"service.kubernetes.io/backend-service": "k8s2-x", "service.kubernetes.io/tcp-forwarding-rule": "k8s2-tcp-x"})
+	if !ok || p != `{"metadata":{"annotations":{"service.kubernetes.io/l3-forwarding-rule":null,"service.kubernetes.io/tcp-forwarding-rule":"k8s2-tcp-x"}}}` {
+		t.Fatalf("patch %v %s", ok, p)
+	}
+	k.Metadata.Annotations = map[string]string{"other": "kept"}
+	if _, ok := annotationsPatch(k, nil); ok {
+		t.Error("a patch with nothing to change")
+	}
+	k.Spec.IPFamilies = []string{"IPv4"}
+	for _, c := range []struct {
+		got  gkeEvent
+		want string
+	}{
+		{ensuredEvent(gkelb.ModeNetLBRBS, k), "Normal SyncLoadBalancerSuccessful loadbalancer-controller: Successfully ensured IPv4 External LoadBalancer resources"},
+		{ensuredEvent(gkelb.ModeILBSubsetting, k), "Normal SyncLoadBalancerSuccessful loadbalancer-controller: Successfully ensured IPv4 load balancer resources"},
+		{ensuredEvent(gkelb.ModeNetLBTargetPool, k), "Normal EnsuredLoadBalancer service-controller: Ensured load balancer"},
+		{failedEvent(gkelb.ModeNetLBRBS, errors.New("e")), "Warning SyncExternalLoadBalancerFailed loadbalancer-controller: Error ensuring Resource for L4 External LoadBalancer, err: e"},
+		{failedEvent(gkelb.ModeILBSubsetting, errors.New("e")), "Warning SyncLoadBalancerFailed loadbalancer-controller: Error syncing load balancer: e"},
+		{failedEvent(gkelb.ModeILBLegacy, errors.New("e")), "Warning SyncLoadBalancerFailed service-controller: Error syncing load balancer: failed to ensure load balancer: e"},
+	} {
+		if g := c.got.typ + " " + c.got.reason + " " + c.got.component + ": " + c.got.message; g != c.want {
+			t.Errorf("got %q\nwant %q", g, c.want)
+		}
+	}
+	a, b := deletionEvents("gke.networking.io/l4-netlb-v2", "default/mix")
+	if a.message != "Deleting L4 External LoadBalancer for default/mix" || b.message != "Deleted L4 External LoadBalancer" {
+		t.Errorf("deletion %v %v", a, b)
+	}
+	a, b = deletionEvents("service.kubernetes.io/load-balancer-cleanup", "default/mix")
+	if a.component != "service-controller" || a.message != "Deleting load balancer" || b.reason != "DeletedLoadBalancer" {
+		t.Errorf("legacy deletion %v %v", a, b)
+	}
+	k.Metadata.Finalizers = []string{"x", "gke.networking.io/l4-ilb-v2"}
+	if ourFinalizer(k) != "gke.networking.io/l4-ilb-v2" {
+		t.Error("ourFinalizer")
 	}
 }

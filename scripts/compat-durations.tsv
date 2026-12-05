@@ -268,6 +268,7 @@
 # #2365 round 3 (2026-12-02, a Mac, the VM image loaded): TestGKEPrivateControlPlaneOnTheVPC2365 133 s, TestGKEAutopilotPrivateServiceConnectOnTheVPC2365 43 s, TestGKEDualStackIPv6AllRule2365 34 s, TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365 70 s, TestTerraformContainerAuthorizedNetworks2365 78 s, TestGKEAuthorizedNetworksThroughTheBrowser2365 43 s; each carries about 2.5 times that. Re-time them from the first run.
 # #2365 round 4 (2026-12-02, a Mac, the VM image loaded): TestGKELoadBalancerServices2365 88 s, TestGcloudContainerLoadBalancerService2365 45 s, TestTerraformContainerLoadBalancerService2365 80 s, TestGKELoadBalancerServiceThroughTheBrowser2365 49 s; each carries about 2.5 times that. Re-time them from the first run.
 # #2365 round 5 (2026-12-02, a Mac, the VM image loaded): TestGKELoadBalancerClientsUDPAndMixed2365 111 s, TestGKEInternalServiceFromAnotherCluster2365 46 s, TestGcloudContainerMixedProtocolService2365 52 s, TestTerraformContainerMixedProtocolService2365 88 s, TestGKELoadBalancerServiceThroughTheBrowser2365 (with its mixed Service) 58 s; each carries about 2.5 times that. Re-time them from the first run.
+# #2365 round 6 (2026-12-03, a Mac): TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365 46 s; it carries about 2.5 times that. Re-time it from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
@@ -1303,6 +1304,7 @@ gke	c	TestTerraformContainerLoadBalancerService2365	200
 gke	c	TestGKELoadBalancerClientsUDPAndMixed2365	280
 gke	c	TestGKEInternalServiceFromAnotherCluster2365	115
 gke	c	TestGcloudContainerMixedProtocolService2365	130
+gke	c	TestGKESplitMixedProtocolServiceAnnotationsAndEvents2365	120
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
