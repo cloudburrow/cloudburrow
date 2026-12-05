@@ -15,8 +15,6 @@ import (
 	memorystorebeta "cloud.google.com/go/memorystore/apiv1beta"
 	memorystorebetapb "cloud.google.com/go/memorystore/apiv1beta/memorystorepb"
 	"google.golang.org/api/option"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -30,9 +28,9 @@ import (
 //     v1beta and v1 JSON (REST) clients;
 //   - gcloud 594 beta memorystore instances create --endpoints with
 //     ipVersion=ipv4: described as IPV4;
-//   - IPV6 (v1 REST, v1beta gRPC, gcloud beta): 501. Google documents no
-//     IPv6 PSC endpoint for Memorystore for Valkey (re-read 2026-12-03), so
-//     an IPv6 auto-created endpoint is not served; UNVERIFIED wording.
+//
+// IPV6 is TestValkeyPscIPv6_2513's (#2513), which needs Compute Engine's
+// networks too.
 //
 // covers: google.cloud.memorystore.v1.Memorystore/CreateInstance, google.cloud.memorystore.v1beta.Memorystore/CreateInstance, google.cloud.memorystore.v1beta.Memorystore/GetInstance
 func TestValkeyPscIPVersion2505(t *testing.T) {
@@ -138,23 +136,6 @@ func TestValkeyPscIPVersion2505(t *testing.T) {
 		t.Errorf("v1 REST GetInstance = %v, %v; want IPV4", got, err)
 	}
 
-	// IPV6: 501 over v1 REST and v1beta gRPC.
-	v6 := fmt.Sprintf("vip6-%d", sfx)
-	if _, err := v1REST.CreateInstance(ctx, &memorystorepb.CreateInstanceRequest{Parent: parent, InstanceId: v6,
-		Instance: &memorystorepb.Instance{Mode: memorystorepb.Instance_CLUSTER_DISABLED, ReplicaCount: proto.Int32(0),
-			NodeType: memorystorepb.Instance_SHARED_CORE_NANO,
-			PscAutoConnections: []*memorystorepb.PscAutoConnection{{ProjectId: project, Network: network,
-				IpVersion: memorystorepb.IpVersion_IPV6}}}}); status.Code(err) != codes.Unimplemented {
-		t.Errorf("v1 REST create with IPV6: %v; want Unimplemented (501)", err)
-	}
-	if _, err := beta.CreateInstance(ctx, &memorystorebetapb.CreateInstanceRequest{Parent: parent, InstanceId: v6,
-		Instance: &memorystorebetapb.Instance{Mode: memorystorebetapb.Instance_CLUSTER_DISABLED, ReplicaCount: proto.Int32(0),
-			NodeType: memorystorebetapb.Instance_SHARED_CORE_NANO,
-			PscAutoConnections: []*memorystorebetapb.PscAutoConnection{{ProjectId: project, Network: network,
-				IpVersion: memorystorebetapb.IpVersion_IPV6}}}}); status.Code(err) != codes.Unimplemented {
-		t.Errorf("v1beta create with IPV6: %v; want Unimplemented", err)
-	}
-
 	// gcloud beta: --endpoints with ipVersion.
 	gid := fmt.Sprintf("vipg-%d", sfx)
 	gname := parent + "/instances/" + gid
@@ -172,12 +153,5 @@ func TestValkeyPscIPVersion2505(t *testing.T) {
 	if got := strings.TrimSpace(g.must("beta", "memorystore", "instances", "describe", gid, p, loc,
 		"--format=value(endpoints[0].connections[0].pscAutoConnection.ipVersion)")); got != "IPV4" {
 		t.Errorf("gcloud beta describe's ipVersion = %q; want IPV4", got)
-	}
-	out, err := g.run(nil, append([]string{"beta", "memorystore", "instances", "create", gid + "6", eps("ipv6")}, small...)...)
-	if err == nil || !strings.Contains(out, "ip_version IPV6") {
-		t.Errorf("gcloud beta create with ipVersion=ipv6: %v\n%s\nwant the 501", err, out)
-	}
-	if _, err := vc.GetInstance(ctx, &memorystorepb.GetInstanceRequest{Name: parent + "/instances/" + gid + "6"}); status.Code(err) != codes.NotFound {
-		t.Errorf("the IPV6 instance: %v; want NotFound", err)
 	}
 }

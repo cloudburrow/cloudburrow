@@ -674,6 +674,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (152 s) took memorystore's 14 parts to 475-485 s; at 15, with
 # TestValkeySelfServiceApplyThroughThePage2458 (90 s) moved here from
 # storage, each plans at most 455 s (compat_part_items, 2026-12-03).
+# #2513: TestValkeyPscIPv6_2513 (128 s) and TestValkeyPscIPVersion2505,
+# now 66 s, keep memorystore at 15 parts, each planning at most 458 s
+# (compat_part_items, 2026-12-05).
 COMPAT_SHARD_PARTS="storage:13 served:24 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:15 sql:19 sqlreplicas:16 alloydb:20 alloydbmetrics:7 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"

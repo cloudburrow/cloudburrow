@@ -61,7 +61,9 @@ func TestMemorystoreCreateFormsFollowGoogle(t *testing.T) {
 		t.Errorf("Create cluster fields = %s, want %s", got, want)
 	}
 	_, valkey := (valkeyProvider{}).CreateForm()
-	if got, want := names(valkey), "id,region,zoneDistribution,zone,mode,nodeType,shardCount,replicaCount,network,security,transitEncryption,caMode,caPool,"+
+	// ipVersion: the PSC connections' IP version, beside the network
+	// (#2513).
+	if got, want := names(valkey), "id,region,zoneDistribution,zone,mode,nodeType,shardCount,replicaCount,network,ipVersion,security,transitEncryption,caMode,caPool,"+
 		"encryption,kmsKey,aclPolicy,persistence,autoBackup,backupRetention,backupHour,maintenance,maintenanceDay,maintenanceHour,engineVersion,"+
 		"engineConfigs,restoreBackup,primaryInstance"; got != want {
 		t.Errorf("Create instance (Valkey) fields = %s, want %s", got, want)
