@@ -19160,6 +19160,7 @@
         "method": "compute.externalVpnGateways.insert",
         "status": "Verified",
         "tests": [
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/vpn2383_test.go:562 TestGcloudVPNAndInterconnect2383",
           "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
@@ -20621,6 +20622,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
       },
@@ -20630,6 +20632,7 @@
         "tests": [
           "test/compat/havpninterconnect2419_test.go:277 TestGcloudHAVPNOverInterconnect2419",
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/interconnectmtu2423_test.go:32 TestInterconnectAttachmentMTUsThroughTheGoClient2423",
@@ -20648,6 +20651,7 @@
         "method": "compute.interconnectAttachments.patch",
         "status": "Verified",
         "tests": [
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/ncc2425_test.go:37 TestNCCPolicyBasedRouteFromAVLANAttachment2425",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
@@ -22572,6 +22576,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/hybridgkerun2417_test.go:204 TestRunDirectVPCEgressReachesAnOnPremSite2417",
           "test/compat/hybridgkerun2417_test.go:77 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
@@ -22592,6 +22597,7 @@
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
           "test/compat/havpninterconnect2419_test.go:277 TestGcloudHAVPNOverInterconnect2419",
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
@@ -23619,6 +23625,7 @@
         "tests": [
           "test/compat/havpninterconnect2419_test.go:277 TestGcloudHAVPNOverInterconnect2419",
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
         ]
       },
@@ -23636,6 +23643,7 @@
         "tests": [
           "test/compat/havpninterconnect2419_test.go:277 TestGcloudHAVPNOverInterconnect2419",
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
         ]
       },
@@ -23688,6 +23696,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
+          "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
           "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",

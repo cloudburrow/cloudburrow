@@ -128,6 +128,20 @@ apply() {
     fi
     ip route replace "$cidr" via "$hop" dev vpc0 onlink src "${src:-$addr}"
   done < "$RUN/routesvia"
+  # Tunnels sharing a gateway address over an encrypted VLAN attachment
+  # (several on one HA VPN interface, #2451): SRC DST HOP, the tunnel's
+  # peer, its gateway address and its endpoint; a routing rule per line,
+  # at 18000-18999, to a table of its own. Every one is replaced each time.
+  ip rule show | sed -n 's/^\(18[0-9][0-9][0-9]\):.*/\1/p' | sort -u | while read -r pref; do
+    while ip rule del pref "$pref" 2>/dev/null; do :; done
+  done
+  sed -n 's/^routefrom //p' "$RUN/conf" > "$RUN/routesfrom"
+  k=18000
+  while read -r src dst hop; do
+    ip route replace "$dst/32" via "$hop" dev vpc0 onlink table "$k"
+    ip rule add pref "$k" from "$src/32" to "$dst/32" lookup "$k"
+    k=$((k + 1))
+  done < "$RUN/routesfrom"
   # Policy-based routes (#2400, #2425, compute/ncc.go): PREF PROTO SRC
   # DST HOPS IIF HASH, each a routing rule at preference PREF (of traffic
   # arriving on IIF, or any) to a table of its own holding a default

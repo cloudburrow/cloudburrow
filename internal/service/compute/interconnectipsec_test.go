@@ -163,6 +163,32 @@ func TestHAVPNOverInterconnect(t *testing.T) {
 		!strings.Contains(aconf, `iifname "vpc0" oifname "vpn0" ip saddr { 192.168.1.0, 192.168.1.1, 192.168.1.8, 192.168.1.9 } accept`) {
 		t.Fatalf("the encrypted attachment's endpoint:\n%s", aconf)
 	}
+	// A second tunnel on interface 0, to another peer interface (#2451):
+	// both share the gateway's address, and the attachment's endpoint
+	// sends each peer's packets to its own tunnel's endpoint.
+	f.must("POST", "global/externalVpnGateways", obj{"name": "peer2", "redundancyType": "SINGLE_IP_INTERNALLY_REDUNDANT",
+		"interfaces": []any{obj{"id": 0.0, "ipAddress": "192.168.250.2"}}})
+	tun2 := deepCopy(tun).(obj)
+	tun2["name"], tun2["peerExternalGateway"] = "t1", "global/externalVpnGateways/peer2"
+	f.must("POST", reg+"/vpnTunnels", tun2)
+	f.s.mu.Lock()
+	site.PublicIPs = []string{"192.168.250.1", "192.168.250.2"}
+	f.s.mu.Unlock()
+	t1Rel := "projects/" + f.p + "/" + reg + "/vpnTunnels/t1"
+	if c1 := ipsecConfOf(t, f.endpoint(t1Rel, "10.244.1.42")); c1.Remote != "192.168.250.2" || c1.LocalID != "192.168.1.0" {
+		t.Fatalf("the second tunnel's endpoint: %+v", c1)
+	}
+	hops = func() map[string]string {
+		f.s.mu.Lock()
+		defer f.s.mu.Unlock()
+		return f.s.vpnHopsLocked()
+	}()
+	aconf = f.endpoint(a0Rel, "10.244.1.41")
+	if hops[t1Rel] == "" || hops[t1Rel] == hops[tRel] || !strings.Contains(aconf, "routevia 192.168.1.0 "+hops[tRel]+"\n") ||
+		!strings.Contains(aconf, "routefrom 192.168.250.1 192.168.1.0 "+hops[tRel]+"\n") ||
+		!strings.Contains(aconf, "routefrom 192.168.250.2 192.168.1.0 "+hops[t1Rel]+"\n") || strings.Count(aconf, "routevia 192.168.1.0 ") != 1 {
+		t.Fatalf("two tunnels on one interface, the attachment's endpoint:\n%s", aconf)
+	}
 	// What the site advertises over the attachment reaches no VM.
 	f.s.SetIKEState(a0Rel, IKEState{Status: "ESTABLISHED"})
 	f.must("PATCH", reg+"/routers/enc", obj{
@@ -176,6 +202,18 @@ func TestHAVPNOverInterconnect(t *testing.T) {
 	}
 	if ac := f.endpoint(a0Rel, "10.244.1.41"); !strings.Contains(ac, "tunroute 192.168.250.0/29\n") {
 		t.Fatalf("the attachment's endpoint lacks the site's VPN device route:\n%s", ac)
+	}
+	// Cloud DNS forwards to a target of the site over a tunnel, never over
+	// an encrypted attachment, which carries the gateways' IPsec only
+	// (#2451; the router "only exchanges routes for the VPN gateways over
+	// the VLAN attachments, which ensures that only encrypted traffic
+	// egresses the attachments", concepts/ha-vpn-interconnect).
+	f.s.mu.Lock()
+	linkUp := f.s.attachmentLinkUpLocked(a0Rel)
+	_, viaAttachment := f.s.vpnSiteTargetLocked("projects/"+f.p+"/"+nw, "192.168.250.3")
+	f.s.mu.Unlock()
+	if !linkUp || viaAttachment {
+		t.Fatalf("a DNS forwarding target over the encrypted attachment: link up %v, chosen %v", linkUp, viaAttachment)
 	}
 }
 

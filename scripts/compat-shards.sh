@@ -293,6 +293,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   InterconnectToAnOnPremSiteThroughTheGoClient2383 GcloudInterconnectToAnOnPremSite2383 TerraformInterconnectToAnOnPremSite2383
   InterconnectAttachmentMTUsThroughTheGoClient2423
   HAVPNOverInterconnectThroughTheGoClient2419 GcloudHAVPNOverInterconnect2419
+  HAVPNOverPartnerInterconnectThroughTheGoClient2451 TerraformHAVPNOverInterconnect2451
   CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350
   FirewallPolicyRuleFieldsThroughTheGoClient2359 FirewallPolicyContextsTagsLogsAndLBOnVMs2359
@@ -712,6 +713,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # sql from 19 parts to 20 (#2453, 2026-12-03): TestCloudSQLMySQLVector2453
 # (150 s; 82 s on a Mac with its image's build) took sql's fullest part from
 # 472 s of tests to 483; 20 plan at most 456 s.
+# #2451 (2026-12-03), by compat_part_items over compat-durations.tsv: its
+# two vpcvms tests (150 s) leave vpcvms at 15 parts (468 s at most, 460 at
+# 16).
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:19 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:13 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"

@@ -211,7 +211,10 @@ func routerFields(networks []string, cur map[string]any) []console.Field {
 // encrypted Cloud Router (encryptedInterconnectRouter, #2450): one only
 // for the encrypted VLAN attachments of HA VPN over Cloud Interconnect,
 // fixed once the router is made.
-// The label is UNVERIFIED (re-read 2026-12-03: network-connectivity/docs/interconnect/how-to/deploy-ha-vpn-interconnect could not be fetched).
+// The label is UNVERIFIED (re-read 2026-12-03: how-to/partner/creating-vlan-attachments, ha-vpn-interconnect-internal-ips and ha-vpn-interconnect-deploy-process, read 2026-12-03; deploy-ha-vpn-interconnect still redirects in a loop). Google's documented
+// console picks or creates the router in Create VLAN attachments' field
+// "Encrypted interconnect router" ("Create new router", ASN 16550 for
+// Partner), not on Create a router.
 func encryptedRouterField() console.Field {
 	return console.Field{Name: "encryptedInterconnectRouter", Label: "Only use this Cloud Router for Cloud Interconnect with encryption", Type: "checkbox",
 		Default: "false", Help: "For HA VPN over Cloud Interconnect: the router of the encrypted VLAN attachments, which advertises only the HA VPN gateways' IPsec ranges. It cannot be changed later, and carries no VPN tunnels."}

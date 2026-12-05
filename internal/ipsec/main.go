@@ -53,7 +53,8 @@ func Main() {
 	}
 	logger.Printf("listening on UDP %d (IKE) and %d (NAT-T)", ikePort, nattPort)
 
-	d := NewDaemon(ike, natt, OpenTUN)
+	// Each reply leaves from the address its peer reached (#2451).
+	d := NewDaemon(withPktinfo(ike), withPktinfo(natt), OpenTUN)
 	d.log = logger
 	d.Apply(cfg)
 
