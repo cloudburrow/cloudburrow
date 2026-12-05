@@ -166,8 +166,9 @@ var instanceFields = map[string]fieldRule{
 	"nodeCount": kept,
 	// A MySQL primary's DR replica (#1614): switchover.go.
 	"replicationCluster": kept,
-	"switchTransactionLogsToCloudStorageEnabled": refused501("point-in-time recovery logs are kept with the instance's backups, " +
-		"not on its data disk, so there is nothing to switch"),
+	// Switching the point-in-time recovery log to the backup store
+	// (#2422): logstorage.go.
+	"switchTransactionLogsToCloudStorageEnabled": kept,
 	// Resource Manager's tag bindings, made by instances.insert (tags.go, #1524).
 	"tags": kept,
 }

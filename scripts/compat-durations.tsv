@@ -2380,6 +2380,7 @@ sql	c	TestCloudSQLMySQLVector2453	150
 sql	c	TestCloudSQLMySQLVectorIndex2460	90
 sql	c	TestCloudSQLMySQLVectorCounters2463	90
 sql	c	TestCloudSQLInstanceWrites	58
+sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	201
 sql	c	TestCloudSQLMySQL57	278
 sql	c	TestCloudSQLMySQLDataPlane	3
@@ -2422,6 +2423,7 @@ sql	c	TestGcloudSQLDatabaseVersions	107
 sql	c	TestGcloudSQLImportAndExport	53
 sql	c	TestSQLAdminFlagsOldPostgreSQL1524	6
 sql	c	TestGcloudSQLInstances	25
+sql	c	TestGcloudSQLLogsToStorage	160
 sql	c	TestGcloudSQLOldPostgresVersion	43
 sql	c	TestGcloudSQLParallelExportAndBinlogClone	81
 sql	c	TestGcloudSQLPointInTimeClone	88
