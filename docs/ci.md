@@ -691,6 +691,14 @@ at 3 to 16 MB/s, and a 2 GB `instance-images-storage` took 146 to 619 s. In the 
 5.8 times one stream's bytes in the same 15 s. The Actions cache itself is no home for the instance
 images: the shards' copies are 1.5 to 2.8 GB each, past its 10 GB.
 
+A plain name is asked of the API by name. A glob (`vm-image-*`, `alloydb-images-*`) reads the
+run's whole artifact list, which the API pages by offset, newest first, while the run's other jobs
+add and delete artifacts: a row deleted ahead of a page boundary moves the next page's first row
+onto the page already read. Main's run 47571039571 lost `alloydb-images-16` that way, and the glob
+fetched four of five and exited 0. The script now keeps only a pass over the pages whose
+`total_count` held still and that saw that many distinct artifacts (it pages again, up to 8 times,
+otherwise), and fails unless every match was fetched (`test/repo/fetchartifact_test.go`).
+
 Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
 left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for
 its tests (`compat_part_seconds`). When setup has left less, the part fails there, naming setup's
