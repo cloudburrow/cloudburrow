@@ -2364,6 +2364,7 @@ sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLGoogleMLIntegration2420	30
 sql	c	TestCloudSQLMySQLMLIntegration2428	120
 sql	c	TestCloudSQLMySQLVector2453	150
+sql	c	TestCloudSQLMySQLVectorIndex2460	90
 sql	c	TestCloudSQLInstanceWrites	58
 sql	c	TestCloudSQLMySQL56	201
 sql	c	TestCloudSQLMySQL57	278

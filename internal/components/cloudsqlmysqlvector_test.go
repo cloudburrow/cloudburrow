@@ -37,13 +37,36 @@ func TestCloudSQLMySQLVectorBuild2453(t *testing.T) {
 			t.Errorf("%s is not built, made and dropped", f)
 		}
 	}
-	// --init-file ends a statement at every semicolon.
+	// --init-file ends a statement at every semicolon, except inside a
+	// DELIMITER block (#2460: the vector index procedure), which mysqld's
+	// bootstrap reader and the mysql client both take, and which must end
+	// at its END$$ and DELIMITER ;.
 	for _, name := range []string{"vector-on.sql", "vector-off.sql"} {
+		block := false
 		for _, l := range strings.Split(strings.TrimSpace(have[name]), "\n") {
+			switch {
+			case l == "DELIMITER $$":
+				block = true
+				continue
+			case block && l == "DELIMITER ;":
+				block = false
+				continue
+			case block:
+				if strings.HasPrefix(l, "END") && l != "END$$" && strings.HasSuffix(l, "$$") {
+					t.Errorf("%s: a block ends with %q, not END$$", name, l)
+				}
+				continue
+			}
 			if strings.Count(l, ";") != 1 || !strings.HasSuffix(l, ";") {
 				t.Errorf("%s line is not one statement: %s", name, l)
 			}
 		}
+		if block {
+			t.Errorf("%s: a DELIMITER $$ block is not closed with DELIMITER ;", name)
+		}
+	}
+	if !strings.Contains(have["vector-on.sql"], "\nEND$$\nDELIMITER ;") {
+		t.Error("vector-on.sql: the procedure does not end with END$$ and DELIMITER ;")
 	}
 	if !strings.Contains(have["Dockerfile"], "-o /tmp/cloudsql_vector.so /tmp/cloudsql_vector.c -lm") ||
 		!strings.Contains(have["entrypoint.sh"], "CLOUDSQL_VECTOR") || !strings.Contains(have["entrypoint.sh"], "vector-off.sql") {

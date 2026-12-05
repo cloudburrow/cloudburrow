@@ -20,9 +20,8 @@ import (
 // on, to VARBINARY(4n) with a CHECK that each vector has exactly n
 // dimensions, before mysqld parses the statement. Nothing else in the
 // statement changes. Vector indexes (CREATE VECTOR INDEX, ADD VECTOR
-// INDEX) are not built: the connector answers them with MySQL's
-// ER_NOT_SUPPORTED_YET, and approx_distance searches exactly, as Cloud
-// SQL itself does without an index.
+// INDEX, #2460) become a call of the server's
+// mysql.cloudsql_vector_create_index (vectorindex.go).
 
 // VectorMaxDims is Cloud SQL 8.0/8.4's limit: "restricted to 16,000
 // dimensions with no default."
@@ -104,7 +103,8 @@ func codeMask(q string) []bool {
 // VARBINARY columns Cloud SQL stores them in. changed is false when q has
 // none; err is set for a statement CloudBurrow refuses: a column of more
 // than 16,000 dimensions, two vector columns in one statement ("one
-// vector column per table"), or a vector index, which is not built.
+// vector column per table"), a generated or partitioned vector column,
+// or a vector index of an unsupported type (#2460).
 func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
 	if !strings.Contains(strings.ToUpper(q), "VECTOR") {
 		return q, false, nil
@@ -112,15 +112,21 @@ func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
 	code := codeMask(q)
 	for _, loc := range vectorIndex.FindAllStringIndex(q, -1) {
 		if code[loc[0]] {
-			return q, false, &VectorError{Code: 1235, SQLState: "42000",
-				Message: "This version of MySQL doesn't yet support 'vector indexes in CloudBurrow: approx_distance searches exactly, as Cloud SQL does without an index'"}
+			return rewriteVectorIndex(q)
 		}
+	}
+	if out, changed := rewriteVectorViews(q, code); changed {
+		return out, true, nil
 	}
 	var b strings.Builder
 	last, n := 0, 0
+	table := vectorTableName(q)
 	for _, m := range vectorColumn.FindAllStringSubmatchIndex(q, -1) {
 		if !code[m[4]] || !code[m[4]+len("VECTOR")-1] {
 			continue
+		}
+		if verr := vectorColumnRefusal(q, code, m[1]); verr != nil {
+			return q, false, verr
 		}
 		name := q[m[2]:m[3]]
 		dims, convErr := strconv.Atoi(q[m[6]:m[7]])
@@ -137,7 +143,7 @@ func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
 				Message: "This version of MySQL doesn't yet support 'more than one vector column in a table'"}
 		}
 		b.WriteString(q[last:m[0]])
-		fmt.Fprintf(&b, "%s%sVARBINARY(%d) CHECK (octet_length(%s) = %d)", name, q[m[4]:m[5]], 4*dims, name, 4*dims)
+		fmt.Fprintf(&b, "%s%sVARBINARY(%d) %sCHECK (octet_length(%s) = %d)", name, q[m[4]:m[5]], 4*dims, vectorConstraint(table), name, 4*dims)
 		last = m[1]
 	}
 	if n == 0 {

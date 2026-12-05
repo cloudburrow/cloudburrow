@@ -5,3 +5,6 @@ DROP FUNCTION IF EXISTS cosine_distance;
 DROP FUNCTION IF EXISTS dot_product;
 DROP FUNCTION IF EXISTS l2_squared_distance;
 DROP FUNCTION IF EXISTS approx_distance;
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_create_index;
+DROP VIEW IF EXISTS mysql.cloudsql_innodb_vector_indexes;
+DROP VIEW IF EXISTS mysql.cloudsql_innodb_all_vector_indexes;

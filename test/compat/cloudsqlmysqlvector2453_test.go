@@ -31,7 +31,7 @@ import (
 // as float32 values, and every distance function and approx_distance's
 // nearest-neighbour search give the distances computed here. A vector of
 // the wrong dimension, more than 16,000 dimensions and a vector index are
-// refused. With the flag patched off, the functions are gone and the
+// refused (a vector index, below 1,000 embeddings). With the flag patched off, the functions are gone and the
 // stored vectors stay.
 // covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.delete
 func TestCloudSQLMySQLVector2453(t *testing.T) {
@@ -241,8 +241,9 @@ func TestCloudSQLMySQLVector2453(t *testing.T) {
 	if _, err := db.ExecContext(ctx, "CREATE TABLE vec.max (id INT PRIMARY KEY, e VECTOR(16000) USING VARBINARY)"); err != nil {
 		t.Errorf("VECTOR(16000): %v", err)
 	}
+	// #2460: an index needs at least 1,000 embeddings.
 	if _, err := db.ExecContext(ctx, "CREATE VECTOR INDEX books_idx ON vec.books(embedding) USING SCANN DISTANCE_MEASURE = L2_SQUARED"); err == nil ||
-		!strings.Contains(err.Error(), "Error 1235") {
+		!strings.Contains(err.Error(), "at least 1000 rows") {
 		t.Errorf("CREATE VECTOR INDEX: %v", err)
 	}
 

@@ -12,11 +12,11 @@ import (
 func TestRewriteVectorSQL2453(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"CREATE TABLE books (id INT PRIMARY KEY, title TEXT, embedding VECTOR(3) USING VARBINARY)",
-			"CREATE TABLE books (id INT PRIMARY KEY, title TEXT, embedding VARBINARY(12) CHECK (octet_length(embedding) = 12))"},
+			"CREATE TABLE books (id INT PRIMARY KEY, title TEXT, embedding VARBINARY(12) CONSTRAINT `books_cloudsql_vector` CHECK (octet_length(embedding) = 12))"},
 		{"alter table t add column `my col` vector( 768 )  using varbinary not null",
-			"alter table t add column `my col` VARBINARY(3072) CHECK (octet_length(`my col`) = 3072) not null"},
+			"alter table t add column `my col` VARBINARY(3072) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(`my col`) = 3072) not null"},
 		{"CREATE TABLE t (id INT PRIMARY KEY, e VECTOR(16000) USING VARBINARY)",
-			"CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(64000) CHECK (octet_length(e) = 64000))"},
+			"CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(64000) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 64000))"},
 	} {
 		got, changed, err := RewriteVectorSQL(c.in)
 		if err != nil || !changed || got != c.want {
@@ -44,8 +44,9 @@ func TestRewriteVectorSQL2453(t *testing.T) {
 		{"CREATE TABLE t (id INT PRIMARY KEY, e VECTOR(16001) USING VARBINARY)", 1074, "Column length too big for column 'e' (max = 16000)"},
 		{"CREATE TABLE t (id INT PRIMARY KEY, e VECTOR(0) USING VARBINARY)", 1064, "Invalid vector dimension 0"},
 		{"CREATE TABLE t (id INT PRIMARY KEY, a VECTOR(3) USING VARBINARY, b VECTOR(3) USING VARBINARY)", 1235, "more than one vector column"},
-		{"CREATE VECTOR INDEX i ON books(embedding) USING SCANN DISTANCE_MEASURE = COSINE", 1235, "vector indexes"},
-		{"ALTER TABLE t1 ADD VECTOR INDEX index1(j) USING SCANN QUANTIZER = SQ8 DISTANCE_MEASURE = l2_squared NUM_LEAVES = 10", 1235, "vector indexes"},
+		// #2460: vector indexes are built (TestRewriteVectorIndex2460);
+		// another index type is refused.
+		{"CREATE VECTOR INDEX i ON books(embedding) USING IVF DISTANCE_MEASURE = COSINE", 1235, "SCANN is the only supported value"},
 	} {
 		_, _, err := RewriteVectorSQL(c.in)
 		if err == nil || err.Code != c.code || !strings.Contains(err.Message, c.msg) {
@@ -61,7 +62,7 @@ func TestCopyVectorCommands2453(t *testing.T) {
 	in.Write(myPacket(1, []byte("handshake VECTOR(3) USING VARBINARY")))
 	in.Write(myPacket(0, append([]byte{myComQuery}, "CREATE TABLE t (id INT PRIMARY KEY, e VECTOR(2) USING VARBINARY)"...)))
 	in.Write(myPacket(0, append([]byte{myComStmtPrepare}, "ALTER TABLE t ADD f VECTOR(1) USING VARBINARY"...)))
-	in.Write(myPacket(0, append([]byte{myComQuery}, "CREATE VECTOR INDEX i ON t(e) USING SCANN DISTANCE_MEASURE=COSINE"...)))
+	in.Write(myPacket(0, append([]byte{myComQuery}, "CREATE VECTOR INDEX i ON t(e) USING HNSW DISTANCE_MEASURE=COSINE"...)))
 	in.Write(myPacket(0, append([]byte{myComQuery}, "SELECT 1"...)))
 	var up, client bytes.Buffer
 	if err := copyVectorCommands(&up, &in, &client, 0); err != io.EOF {
@@ -69,13 +70,13 @@ func TestCopyVectorCommands2453(t *testing.T) {
 	}
 	var want bytes.Buffer
 	want.Write(myPacket(1, []byte("handshake VECTOR(3) USING VARBINARY")))
-	want.Write(myPacket(0, append([]byte{myComQuery}, "CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(8) CHECK (octet_length(e) = 8))"...)))
-	want.Write(myPacket(0, append([]byte{myComStmtPrepare}, "ALTER TABLE t ADD f VARBINARY(4) CHECK (octet_length(f) = 4)"...)))
+	want.Write(myPacket(0, append([]byte{myComQuery}, "CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(8) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 8))"...)))
+	want.Write(myPacket(0, append([]byte{myComStmtPrepare}, "ALTER TABLE t ADD f VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(f) = 4)"...)))
 	want.Write(myPacket(0, append([]byte{myComQuery}, "SELECT 1"...)))
 	if !bytes.Equal(up.Bytes(), want.Bytes()) {
 		t.Errorf("sent to the server:\n%q\nwant\n%q", up.Bytes(), want.Bytes())
 	}
-	// The index is refused with an error packet, sequence 1.
+	// An index type other than SCANN is refused with an error packet, sequence 1.
 	got := client.Bytes()
 	if len(got) < 13 || got[3] != 1 || got[4] != 0xff || got[5] != 0xd3 || got[6] != 0x04 || string(got[8:13]) != "42000" {
 		t.Errorf("answer to the client: %q", got)
@@ -86,7 +87,7 @@ func TestCopyVectorCommands2453(t *testing.T) {
 	up.Reset()
 	in.Write(myPacket(0, append([]byte{myComQuery, 0, 1}, "CREATE TABLE t (e VECTOR(1) USING VARBINARY)"...)))
 	_ = copyVectorCommands(&up, &in, &client, myQueryAttributes)
-	if want := myPacket(0, append([]byte{myComQuery, 0, 1}, "CREATE TABLE t (e VARBINARY(4) CHECK (octet_length(e) = 4))"...)); !bytes.Equal(up.Bytes(), want) {
+	if want := myPacket(0, append([]byte{myComQuery, 0, 1}, "CREATE TABLE t (e VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 4))"...)); !bytes.Equal(up.Bytes(), want) {
 		t.Errorf("with query attributes: %q", up.Bytes())
 	}
 
@@ -135,8 +136,8 @@ func TestVectorFlag2453(t *testing.T) {
 	if err := body(VectorFlag, "yes").unsupported(); err == nil || statusOf(err) != http.StatusBadRequest {
 		t.Errorf("cloudsql_vector=yes: %v", err)
 	}
-	// Its memory flag is still not served.
-	if err := body("cloudsql_vector_max_mem_size", "1073741824").unsupported(); err == nil || statusOf(err) != http.StatusNotImplemented {
+	// Its memory flag is served since #2460 (TestVectorFlags2460).
+	if err := body("cloudsql_vector_max_mem_size", "1073741824").unsupported(); err != nil {
 		t.Errorf("cloudsql_vector_max_mem_size: %v", err)
 	}
 }

@@ -445,6 +445,12 @@ var documentedFlags = []flagDef{
 	{Name: "check_proxy_users", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "cloudsql_iam_authentication", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "cloudsql_vector", Type: "BOOLEAN", AppliesTo: mysqlAll, RequiresRestart: true},
+	// #2460: "1073741824...innodb_buffer_pool_size/2" (the upper bound is
+	// the instance's, so it is not listed); create-manage-vector-indexes:
+	// "a static flag that requires a restart".
+	{Name: "cloudsql_vector_max_mem_size", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(1073741824), RequiresRestart: true},
+	{Name: "cloudsql_vector_iterative_filtering", Type: "BOOLEAN", AppliesTo: mysqlAll},
+	{Name: "cloudsql_vector_iterative_filtering_max_neighbors", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(10), MaxValue: i64(1000)},
 	{Name: "completion_type", Type: "STRING", AppliesTo: mysqlAll, AllowedStringValues: []string{"NO_CHAIN", "CHAIN", "RELEASE"}},
 	{Name: "concurrent_insert", Type: "STRING", AppliesTo: mysqlAll, AllowedStringValues: []string{"NEVER", "AUTO", "ALWAYS"}},
 	{Name: "connect_timeout", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(2), MaxValue: i64(31536000)},
