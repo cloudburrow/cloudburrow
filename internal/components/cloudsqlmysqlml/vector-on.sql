@@ -113,4 +113,68 @@ BEGIN
 	END IF;
 	RETURN CONCAT('f', v_why);
 END$$
+DROP FUNCTION IF EXISTS mysql.cloudsql_vector_resolve$$
+CREATE DEFINER=`root`@`localhost` FUNCTION mysql.cloudsql_vector_resolve(cur_db VARCHAR(64), in_target JSON) RETURNS VARCHAR(300) NOT DETERMINISTIC READS SQL DATA SQL SECURITY DEFINER
+BEGIN
+	DECLARE v_col VARCHAR(64) DEFAULT JSON_UNQUOTE(JSON_EXTRACT(in_target, '$.c'));
+	DECLARE v_scopes INT DEFAULT COALESCE(JSON_LENGTH(in_target, '$.s'), 0);
+	DECLARE v_s INT DEFAULT 0;
+	DECLARE v_k INT;
+	DECLARE v_n INT;
+	DECLARE v_hits INT;
+	DECLARE v_db VARCHAR(64);
+	DECLARE v_table VARCHAR(64);
+	DECLARE v_found VARCHAR(300);
+	IF v_col IS NULL THEN
+		SET v_table = JSON_UNQUOTE(JSON_EXTRACT(in_target, '$.t'));
+		IF v_table IS NULL THEN
+			RETURN 'none';
+		END IF;
+		RETURN JSON_ARRAY(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(in_target, '$.d')), cur_db), v_table);
+	END IF;
+	WHILE v_s < v_scopes DO
+		SET v_n = COALESCE(JSON_LENGTH(in_target, CONCAT('$.s[', v_s, '].b')), 0);
+		SET v_k = 0;
+		SET v_hits = 0;
+		SET v_found = NULL;
+		WHILE v_k < v_n DO
+			SET v_db = COALESCE(JSON_UNQUOTE(JSON_EXTRACT(in_target, CONCAT('$.s[', v_s, '].b[', v_k, '].d'))), cur_db);
+			SET v_table = JSON_UNQUOTE(JSON_EXTRACT(in_target, CONCAT('$.s[', v_s, '].b[', v_k, '].t')));
+			IF EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = v_table AND COLUMN_NAME = v_col) THEN
+				SET v_hits = v_hits + 1;
+				SET v_found = JSON_ARRAY(v_db, v_table);
+			END IF;
+			SET v_k = v_k + 1;
+		END WHILE;
+		IF v_hits = 1 THEN
+			RETURN v_found;
+		END IF;
+		IF v_hits > 1 OR JSON_EXTRACT(in_target, CONCAT('$.s[', v_s, '].x')) IS NOT NULL THEN
+			RETURN 'none';
+		END IF;
+		SET v_s = v_s + 1;
+	END WHILE;
+	RETURN 'none';
+END$$
+DROP FUNCTION IF EXISTS mysql.cloudsql_vector_search_in$$
+CREATE DEFINER=`root`@`localhost` FUNCTION mysql.cloudsql_vector_search_in(cur_db VARCHAR(64), in_calls JSON, in_call INT, in_opts VARCHAR(1024), in_limit BIGINT) RETURNS VARCHAR(256) NOT DETERMINISTIC READS SQL DATA SQL SECURITY DEFINER
+BEGIN
+	DECLARE v_n INT DEFAULT JSON_LENGTH(in_calls);
+	DECLARE v_i INT DEFAULT 0;
+	DECLARE v_count INT DEFAULT 0;
+	DECLARE v_mine VARCHAR(300) DEFAULT mysql.cloudsql_vector_resolve(cur_db, JSON_EXTRACT(in_calls, CONCAT('$[', in_call, ']')));
+	WHILE v_i < v_n DO
+		IF mysql.cloudsql_vector_resolve(cur_db, JSON_EXTRACT(in_calls, CONCAT('$[', v_i, ']'))) = v_mine THEN
+			IF v_i < in_call THEN
+				RETURN 's';
+			END IF;
+			SET v_count = v_count + 1;
+		END IF;
+		SET v_i = v_i + 1;
+	END WHILE;
+	IF v_mine = 'none' THEN
+		RETURN mysql.cloudsql_vector_search(cur_db, NULL, NULL, in_opts, in_limit, v_count);
+	END IF;
+	RETURN mysql.cloudsql_vector_search(cur_db, JSON_UNQUOTE(JSON_EXTRACT(v_mine, '$[0]')), JSON_UNQUOTE(JSON_EXTRACT(v_mine, '$[1]')), in_opts, in_limit, v_count);
+END$$
 DELIMITER ;
