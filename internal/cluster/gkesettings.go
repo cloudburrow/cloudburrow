@@ -160,6 +160,14 @@ func (g *GKE) Get(ctx context.Context, kind, path string) ([]byte, error) {
 // image: it is drained (PodDisruptionBudgets respected), removed and
 // joined again, as GKE's auto-repair recreates a node. A node that does
 // not answer cannot finish a drain, so the drain is given two minutes.
+// GKE documents that the node keeps its name ("This process preserves
+// the original name of the node", kubernetes-engine/docs/how-to/
+// node-auto-repair); that it keeps its pod ranges and IPv6 /96 is
+// UNVERIFIED, re-read 2026-12-03 in kubernetes-engine/docs/how-to/
+// node-auto-repair and compute/docs/instance-groups/
+// configuring-stateful-ip-addresses-in-migs: Google documents neither for
+// GKE, and a MIG keeps a recreated VM's IP addresses only when they are
+// stateful (IPv6 cannot be).
 func (g *GKE) RepairNode(ctx context.Context, kind, image, pool, name string) error {
 	if !strings.HasPrefix(name, kind+"-") {
 		return fmt.Errorf("%w: node %q is not cluster %q's", ErrNotOwned, name, kind)
@@ -167,7 +175,10 @@ func (g *GKE) RepairNode(ctx context.Context, kind, image, pool, name string) er
 	dctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	_ = g.ForceDrainNode(dctx, kind, name)
 	cancel()
-	if err := g.RemoveNode(ctx, kind, name); err != nil {
+	// The node made again keeps its pod ranges (#2495): its /96 stays
+	// reserved under its name and its IPv4 /24 is asked for again.
+	g.preferPodRange(ctx, kind, name)
+	if err := g.removeNode(ctx, kind, name); err != nil {
 		return err
 	}
 	return g.join(ctx, kind, image, pool, name)

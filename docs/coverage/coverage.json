@@ -20574,6 +20574,7 @@
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
+          "test/compat/gkeipv6lifecycle_2495_test.go:42 TestGKEDualStackNodeLifecycle2495",
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
@@ -34671,6 +34672,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gkeipv6lifecycle_2495_test.go:42 TestGKEDualStackNodeLifecycle2495",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]

@@ -277,6 +277,7 @@
 # #2481 (2026-12-03, a Mac, the VM image loaded): TestGcloudContainerDualStackIPv6FromAVM2481 146 s (gcloud's dual-stack cluster, a dual-stack VM), TestTerraformContainerDualStackService2481 91 s; each carries about 2.5 times that (365, 230). Re-time them from the first run.
 # #2483 (2026-12-03, a Mac): TestGKEDualStackCrossClusterIPv6_2483 81 s (two dual-stack clusters, a pod's IPv6 through the other's rule); about 2.5 times that (205). Re-time it from the first run.
 # #2485, #2486 (2026-12-03, a Mac): TestGKEDualStackCrossClusterIPv6_2483 109 s with each pod of its node's /96, node-to-node, VM-to-node and VM-to-pod IPv6 (a dual-stack VM); about 2.5 times that (275). Re-time it from the first run.
+# #2495 (2026-12-03, a Mac): TestGKEDualStackNodeLifecycle2495 117 s (a dual-stack Standard cluster resized 1, 2, 1, 2; an Autopilot dual-stack cluster); about 2.5 times that (295). Re-time it from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
@@ -1355,6 +1356,7 @@ gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230
 gke	c	TestGKEDualStackCrossClusterIPv6_2483	275
+gke	c	TestGKEDualStackNodeLifecycle2495	295
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180

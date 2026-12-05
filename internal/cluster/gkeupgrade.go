@@ -214,8 +214,19 @@ func (g *GKE) ForceDrainNode(ctx context.Context, kind, name string) error {
 	return err
 }
 
-// RemoveNode deletes a node from the cluster and removes its container.
+// RemoveNode deletes a node from the cluster and removes its container;
+// a dual-stack node's /96 is freed (#2495), as a resize down frees it.
 func (g *GKE) RemoveNode(ctx context.Context, kind, name string) error {
+	if err := g.removeNode(ctx, kind, name); err != nil {
+		return err
+	}
+	g.releaseNodeIPv6(kind, name)
+	return nil
+}
+
+// removeNode is RemoveNode keeping the node's IPv6 /96, for a node made
+// again under its name (RepairNode).
+func (g *GKE) removeNode(ctx context.Context, kind, name string) error {
 	if !strings.HasPrefix(name, kind+"-") {
 		return fmt.Errorf("%w: node %q is not cluster %q's", ErrNotOwned, name, kind)
 	}
