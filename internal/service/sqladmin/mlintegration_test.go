@@ -21,7 +21,17 @@ func TestMLIntegrationRefusal2420(t *testing.T) {
 		{Spec{DatabaseVersion: "POSTGRES_9_6", Tier: "db-custom-2-7680", Settings: on}, http.StatusBadRequest, "supported only on Postgres version 12 or above."},
 		{Spec{DatabaseVersion: "POSTGRES_17", Tier: "db-f1-micro", Settings: on}, http.StatusBadRequest, "not supported on shared core instance."},
 		{Spec{DatabaseVersion: "POSTGRES_17", Tier: "db-g1-small", Settings: on}, http.StatusBadRequest, "not supported on shared core instance."},
-		{Spec{DatabaseVersion: "MYSQL_8_0", Tier: "db-custom-2-7680", Settings: on}, http.StatusNotImplemented, "enableGoogleMlIntegration"},
+		{Spec{DatabaseVersion: "SQLSERVER_2022_STANDARD", Tier: "db-custom-2-7680", Settings: on}, http.StatusNotImplemented, "enableGoogleMlIntegration"},
+		// MySQL (#2428): 8.0.36 and later, not on a shared core.
+		{Spec{DatabaseVersion: "MYSQL_8_0", Tier: "db-custom-2-7680", Settings: on}, 0, ""},
+		{Spec{DatabaseVersion: "MYSQL_8_0_36", Tier: "db-custom-2-7680", Settings: on}, 0, ""},
+		{Spec{DatabaseVersion: "MYSQL_8_0_41", Tier: "db-custom-2-7680", Settings: on}, 0, ""},
+		{Spec{DatabaseVersion: "MYSQL_8_4", Tier: "db-custom-2-7680", Settings: on}, 0, ""},
+		{Spec{DatabaseVersion: "MYSQL_8_0_35", Tier: "db-custom-2-7680", Settings: on}, http.StatusBadRequest, "Google ML integration API is supported only on MySQL version 8.0.36 or above."},
+		{Spec{DatabaseVersion: "MYSQL_8_0_18", Tier: "db-custom-2-7680", Settings: on}, http.StatusBadRequest, "supported only on MySQL version 8.0.36 or above."},
+		{Spec{DatabaseVersion: "MYSQL_5_7", Tier: "db-custom-2-7680", Settings: on}, http.StatusBadRequest, "supported only on MySQL version 8.0.36 or above."},
+		{Spec{DatabaseVersion: "MYSQL_8_0", Tier: "db-g1-small", Settings: on}, http.StatusBadRequest, "Google ML Integration API is not supported on shared core instance. Please upsize your machine type."},
+		{Spec{DatabaseVersion: "MYSQL_5_7", Tier: "db-f1-micro"}, 0, ""},
 		{Spec{DatabaseVersion: "POSTGRES_11", Tier: "db-f1-micro"}, 0, ""},
 	} {
 		err := mlIntegrationRefusal(c.spec)

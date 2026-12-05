@@ -39,16 +39,19 @@ func (s Spec) GoogleMLIntegration() bool {
 // does: before PostgreSQL 12 ("Google ML integration API is supported only
 // on Postgres version 12 or above.") and on a shared-core tier ("Google ML
 // Integration API is not supported on shared core instance."), both
-// quoted from the page's troubleshooting table. MySQL's integration
-// (its own page) and SQL Server are not built: 501.
+// quoted from the page's troubleshooting table; MySQL's (#2428) as
+// mysqlMLIntegrationRefusal gives it. SQL Server's is not built: 501.
 func mlIntegrationRefusal(spec Spec) error {
 	if !spec.GoogleMLIntegration() {
 		return nil
 	}
 	v := spec.DatabaseVersion
+	if spec.MySQL() {
+		return mysqlMLIntegrationRefusal(spec)
+	}
 	if !strings.HasPrefix(v, "POSTGRES_") {
 		return unimplemented("settings.enableGoogleMlIntegration on "+v,
-			"only Cloud SQL for PostgreSQL's Vertex AI integration is built (#2420)")
+			"only Cloud SQL for PostgreSQL's and MySQL's Vertex AI integrations are built (#2420, #2428)")
 	}
 	if major, _ := strconv.Atoi(strings.SplitN(strings.TrimPrefix(v, "POSTGRES_"), "_", 2)[0]); major < 12 {
 		return Errorf(http.StatusBadRequest, "Google ML integration API is supported only on Postgres version 12 or above.")
@@ -79,3 +82,26 @@ func (s Spec) MLIntegrationOn() bool {
 // Vertex AI's URLs: the instance's ("both the instance and endpoint must
 // be in the same region").
 func (s Spec) MLRegion() string { return s.region() }
+
+// mysqlMLIntegrationRefusal refuses enableGoogleMlIntegration where Cloud
+// SQL for MySQL does, in the words of
+// docs.cloud.google.com/sql/docs/mysql/integrate-cloud-sql-with-vertex-ai's
+// troubleshooting table (read 2026-12-03): before MySQL 8.0.36, and on a
+// shared-core tier. MYSQL_8_0 is 8.0.46 here (components.CloudSQLMySQL80Image),
+// and every maintenance version this emulator runs is past the
+// R20240130 the page asks for.
+func mysqlMLIntegrationRefusal(spec Spec) error {
+	v := spec.DatabaseVersion
+	supported := v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_")
+	if minor, ok := strings.CutPrefix(v, "MYSQL_8_0_"); ok {
+		n, err := strconv.Atoi(minor)
+		supported = err == nil && n >= 36
+	}
+	if !supported {
+		return Errorf(http.StatusBadRequest, "Google ML integration API is supported only on MySQL version 8.0.36 or above.")
+	}
+	if spec.Tier == "db-f1-micro" || spec.Tier == "db-g1-small" {
+		return Errorf(http.StatusBadRequest, "Google ML Integration API is not supported on shared core instance. Please upsize your machine type.")
+	}
+	return nil
+}

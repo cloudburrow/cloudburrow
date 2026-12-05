@@ -223,7 +223,7 @@ var documentedFlags = []flagDef{
 	{Name: "cloudsql.allow_passwordless_local_connections", Type: "BOOLEAN", AppliesTo: pgAll},
 	{Name: "cloudsql.enable_anon", Type: "BOOLEAN", AppliesTo: pgAll},
 	{Name: "cloudsql.enable_auto_explain", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
-	{Name: "cloudsql.enable_google_ml_integration", Type: "BOOLEAN", AppliesTo: pgFrom(12)}, // #2420: integrate-cloud-sql-with-vertex-ai (not in the flags page's table, 2026-12-03)
+	{Name: "cloudsql.enable_google_ml_integration", Type: "BOOLEAN", AppliesTo: append(pgFrom(12), mysqlAll...)}, // #2420, #2428: integrate-cloud-sql-with-vertex-ai, PostgreSQL's and MySQL's (not in the flags pages' tables, 2026-12-03)
 	{Name: "cloudsql.enable_index_advisor", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
 	{Name: "cloudsql.enable_maintenance_mode", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
 	{Name: "cloudsql.enable_pgaudit", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
