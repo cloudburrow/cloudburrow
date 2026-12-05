@@ -532,9 +532,9 @@ static void vec_warn(const char *why, unsigned long n) {
  * decision once per statement execution, at its first row ('q' and the
  * index's db.table for an ANN search, 'f' and the reason for a KNN
  * fallback), and returns 0; the connector calls it in the statement. With
- * warn set (the connector sets it for a SELECT, never for a data change,
- * whose strict sql_mode would raise any warning to an error), a fallback
- * also pushes its warning (#2469). */
+ * warn set (the connector sets it in every statement, a data change's
+ * too, #2474: code 1105 is not one a strict sql_mode raises to an error),
+ * a fallback also pushes its warning (#2469). */
 bool cloudsql_vector_note_init(UDF_INIT *initid, UDF_ARGS *args, char *message) {
 	if (args->arg_count != 1 && args->arg_count != 2) {
 		snprintf(message, VEC_ERRMSG, "cloudsql_vector_note takes 1 or 2 arguments");

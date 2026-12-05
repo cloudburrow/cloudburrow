@@ -602,7 +602,8 @@ func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 	toClient := func() { _, _ = io.Copy(tc, up) }
 	if mc, ok := client.(myClientConn); ok && s.vectorOn(target) {
 		// Vector search (#2453): VECTOR columns rewritten for mysqld;
-		// a vector index's MUTATIONS triggers made once it is (#2470).
+		// the MUTATIONS triggers made to follow the vector indexes once
+		// an index is made (#2470), or one may be dropped (#2475).
 		armed := new(atomic.Bool)
 		toServer = func() { _ = copyVectorCommandsArmed(up, mc, tc, mc.caps, armed) }
 		var onIndex func()

@@ -666,7 +666,24 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 		return err
 	}
 	p.watchSignIns(ctx, spec)
+	p.vectorTriggers(ctx, spec)
 	return nil
+}
+
+// vectorTriggers gives a MySQL server with cloudsql_vector on, each time
+// it starts, the MUTATIONS triggers its vector indexes lack and drops
+// those no index has (#2475): an index made before the triggers existed,
+// or by a session that bypassed the connector, has them from then on. A
+// replica's or read pool node's come from its primary, by replication.
+func (p *sqlProvisioner) vectorTriggers(ctx context.Context, spec sqladmin.Spec) {
+	if !spec.MySQL() || !spec.VectorOn() || spec.MasterInstanceName != "" || spec.External != nil || spec.PoolServer != "" {
+		return
+	}
+	if m, ok := p.Engine(spec).(*sqladmin.MySQL); ok {
+		if err := m.EnsureVectorTriggers(ctx); err != nil {
+			p.logf("the vector index MUTATIONS triggers of Cloud SQL instance %s: %v", spec.Name, err)
+		}
+	}
 }
 
 // watchSignIns counts the failed sign-ins of spec's server, when one of
@@ -699,6 +716,7 @@ func (p *sqlProvisioner) Restart(ctx context.Context, spec sqladmin.Spec) error 
 		// semi-synchronous replication is set again, as at its start.
 		return p.mysqlStandby(ctx, spec)
 	}
+	p.vectorTriggers(ctx, spec)
 	return nil
 }
 

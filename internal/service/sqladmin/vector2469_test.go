@@ -8,29 +8,26 @@ import (
 	"testing"
 )
 
-// TestApproxDistanceWarning2469 (#2469): the connector asks the server to
-// push the KNN fallback's warning in a query, and never in a data change,
-// whose strict sql_mode would make the warning an error.
+// TestApproxDistanceWarning2469 (#2469, #2474): the connector asks the
+// server to push the KNN fallback's warning in every statement that
+// searches, a data change's too: "All of these cases push a warning to
+// the client".
 func TestApproxDistanceWarning2469(t *testing.T) {
-	for q, warn := range map[string]bool{
-		"SELECT approx_distance(e, q, 'distance_measure=cosine') d FROM t ORDER BY d LIMIT 5":                    true,
-		"  /* c */ (SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1)":                     true,
-		"WITH x AS (SELECT 1) SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1":            true,
-		"INSERT INTO r SELECT id, approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1":               false,
-		"UPDATE t SET d = approx_distance(e, q, 'distance_measure=cosine') LIMIT 1":                              false,
-		"CREATE TABLE r AS SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1":               false,
-		"selected_view_is_not_a_keyword; SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1": false,
+	for _, q := range []string{
+		"SELECT approx_distance(e, q, 'distance_measure=cosine') d FROM t ORDER BY d LIMIT 5",
+		"  /* c */ (SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1)",
+		"WITH x AS (SELECT 1) SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1",
+		"INSERT INTO r SELECT id, approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1",
+		"UPDATE t SET d = approx_distance(e, q, 'distance_measure=cosine') LIMIT 1",
+		"CREATE TABLE r AS SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1",
+		"selected_view_is_not_a_keyword; SELECT approx_distance(e, q, 'distance_measure=cosine') FROM t LIMIT 1",
 	} {
 		got, changed, err := RewriteVectorSQL(q)
 		if err != nil || !changed {
 			t.Fatalf("RewriteVectorSQL(%q) = %q, %v, %v", q, got, changed, err)
 		}
-		want := ", 1), 0) <> 0"
-		if warn {
-			want = ", 1), 1) <> 0"
-		}
-		if !strings.Contains(got, want) {
-			t.Errorf("RewriteVectorSQL(%q) = %q; want warn %v", q, got, warn)
+		if !strings.Contains(got, ", 1), 1) <> 0") {
+			t.Errorf("RewriteVectorSQL(%q) = %q; want the warning asked for", q, got)
 		}
 	}
 }
