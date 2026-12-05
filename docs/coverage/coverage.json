@@ -19329,7 +19329,7 @@
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
-          "test/compat/gkelbfollowups2427_test.go:48 TestGKELoadBalancerFollowUps2427",
+          "test/compat/gkelbfollowups2427_test.go:49 TestGKELoadBalancerFollowUps2427",
           "test/compat/gkeservicelb5_2365_test.go:448 TestGKEInternalServiceFromAnotherCluster2365",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
@@ -19414,7 +19414,7 @@
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
-          "test/compat/gkelbfollowups2427_test.go:48 TestGKELoadBalancerFollowUps2427",
+          "test/compat/gkelbfollowups2427_test.go:49 TestGKELoadBalancerFollowUps2427",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
@@ -21376,7 +21376,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
-          "test/compat/gkelbfollowups2427_test.go:48 TestGKELoadBalancerFollowUps2427",
+          "test/compat/gkelbfollowups2427_test.go:49 TestGKELoadBalancerFollowUps2427",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
@@ -34080,7 +34080,7 @@
         "method": "google.container.v1.ClusterManager/CancelOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkerollback_test.go:128 TestGKERollbackNodePoolUpgrade"
         ]
       },
@@ -34120,8 +34120,8 @@
         "method": "google.container.v1.ClusterManager/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
           "test/compat/gkecontrolplane2365_test.go:588 TestGKEAutopilotPrivateServiceConnectOnTheVPC2365",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:200 TestGKEDualStackIPv6AllRule2365",
@@ -34136,7 +34136,7 @@
         "method": "google.container.v1.ClusterManager/CreateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
@@ -34147,8 +34147,8 @@
         "method": "google.container.v1.ClusterManager/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
@@ -34161,7 +34161,7 @@
         "method": "google.container.v1.ClusterManager/DeleteNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -34185,8 +34185,8 @@
         "method": "google.container.v1.ClusterManager/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
@@ -34205,7 +34205,7 @@
         "method": "google.container.v1.ClusterManager/GetNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -34213,8 +34213,8 @@
         "method": "google.container.v1.ClusterManager/GetOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -34222,7 +34222,7 @@
         "method": "google.container.v1.ClusterManager/GetServerConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -34230,22 +34230,22 @@
         "method": "google.container.v1.ClusterManager/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters"
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:324 TestGcloudContainerClusters"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListNodePools",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListOperations",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
@@ -34274,7 +34274,7 @@
         "method": "google.container.v1.ClusterManager/SetLabels",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -34353,7 +34353,7 @@
         "method": "google.container.v1.ClusterManager/SetNodePoolSize",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
@@ -34371,7 +34371,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
@@ -34389,7 +34389,7 @@
         "method": "google.container.v1.ClusterManager/UpdateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkebluegreen_test.go:87 TestGKEBlueGreenCompleteNodePoolUpgrade",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints"

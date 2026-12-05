@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/gkelb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
+	corev1 "k8s.io/api/core/v1"
 )
 
 // Kubernetes Engine's LoadBalancer Services (#2365, round 4). GKE's load
@@ -353,15 +354,23 @@ type gkeServiceLBs struct {
 	// events are the last outcome each Service's Events told (by
 	// cluster/namespace/name), so each is recorded once.
 	events map[string]string
-	// seen are the Services as this loop last read them (by
+	// mu guards events, seen and clusters, which each cluster's Service
+	// watch (gkeservicewatch.go) shares with the loop.
+	mu sync.Mutex
+	// seen are the Services as their cluster's watch last saw them (by
 	// cluster/namespace/name), whose changes are the spec-change Events
-	// (#2427, gkeservicelbevents.go).
+	// (#2427, #2438, gkeservicelbevents.go).
 	seen map[string]k8sService
+	// clusters are each cluster's load balancer settings, by cluster.
+	clusters map[string]gkelb.Cluster
+	// watches are each cluster's running Service watch, by cluster; the
+	// loop's alone.
+	watches map[string]*svcWatch
 }
 
 func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gkeServiceLBs {
 	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
-		events: map[string]string{}, seen: map[string]k8sService{}}
+		events: map[string]string{}, seen: map[string]k8sService{}, clusters: map[string]gkelb.Cluster{}, watches: map[string]*svcWatch{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l.made)
@@ -385,6 +394,7 @@ func (l *gkeServiceLBs) save() {
 type k8sService struct {
 	Metadata struct {
 		Name, Namespace, UID string
+		ResourceVersion      string
 		Annotations          map[string]string
 		Finalizers           []string
 		DeletionTimestamp    string
@@ -399,7 +409,12 @@ type k8sService struct {
 		IPFamilies               []string
 		SessionAffinity          string
 		ExternalIPs              []string
-		Ports                    []k8sServicePort
+		// Ports, SessionAffinityConfig and TrafficDistribution are
+		// k8s.io/api's own types, which the spec-change Events print
+		// with %v and cmp.Diff as ingress-gce does (#2438).
+		Ports                 []corev1.ServicePort
+		SessionAffinityConfig *corev1.SessionAffinityConfig
+		TrafficDistribution   *string
 	}
 	Status struct {
 		LoadBalancer struct {
@@ -460,7 +475,7 @@ func lbServiceOf(k k8sService) gkelb.Service {
 		}
 	}
 	for _, p := range k.Spec.Ports {
-		s.Ports = append(s.Ports, gkelb.Port{Protocol: p.Protocol, Port: p.Port, NodePort: p.NodePort})
+		s.Ports = append(s.Ports, gkelb.Port{Protocol: string(p.Protocol), Port: int(p.Port), NodePort: int(p.NodePort)})
 	}
 	return s
 }
@@ -534,6 +549,12 @@ func (l *gkeServiceLBs) sync(ctx context.Context, nns []gke.NodeNetwork, states 
 		l.syncCluster(ctx, r, nn, states)
 		changed = changed || before != strings.Join(l.made[nn.Cluster], ",")
 	}
+	// A deleted cluster's Service watch ends.
+	for c := range l.watches {
+		if !seen[c] {
+			l.unwatch(c)
+		}
+	}
 	// A deleted cluster's load balancers go with it.
 	for c, made := range l.made {
 		if seen[c] {
@@ -557,10 +578,13 @@ func (l *gkeServiceLBs) sync(ctx context.Context, nns []gke.NodeNetwork, states 
 
 func (l *gkeServiceLBs) logf(key, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
+	l.mu.Lock()
 	if l.errs[key] == msg {
+		l.mu.Unlock()
 		return
 	}
 	l.errs[key] = msg
+	l.mu.Unlock()
 	fmt.Println("cloudburrow: Kubernetes Engine load balancer", key+":", msg)
 }
 
@@ -593,19 +617,15 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	var svcs []gkelb.Service
 	byKey := map[string]k8sService{}
 	rules := map[string]ruleRoute{}
-	live := map[string]bool{}
+	// Each change ingress-gce's L4 controllers see records its Event
+	// (#2427) as the cluster's Service watch delivers it (#2438), so two
+	// updates between two of this loop's reads record two.
+	l.watch(ctx, kind, nn)
+	l.mu.Lock()
+	l.clusters[nn.Cluster] = c
+	l.mu.Unlock()
 	for _, k := range list.Items {
 		byKey[k.key()] = k
-		// A change ingress-gce's L4 controllers see records its Event
-		// (#2427), before the sync it starts.
-		key := nn.Cluster + "/" + k.key()
-		live[key] = true
-		if prev, ok := l.seen[key]; ok {
-			if e, ok := changeEvent(c, prev, k); ok {
-				l.event(ctx, nn, k, "changed: "+e.reason+" "+e.message, e)
-			}
-		}
-		l.seen[key] = k
 		if !k.wanted() {
 			continue
 		}
@@ -640,16 +660,11 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		// controllers' ADD, as their informer sees the Service
 		// (l4controller.go, l4netlbcontroller.go).
 		switch m := gkelb.ModeOf(c, s); {
-		case l.events[nn.Cluster+"/"+k.key()] != "":
+		case l.lastEvent(nn.Cluster+"/"+k.key()) != "":
 		case m == gkelb.ModeNetLBTargetPool || m == gkelb.ModeILBLegacy:
 			l.event(ctx, nn, k, "ensuring", gkeEvent{"Normal", "EnsuringLoadBalancer", "Ensuring load balancer", gkeServiceController})
 		default:
 			l.event(ctx, nn, k, "added", gkeEvent{"Normal", "ADD", k.key(), gkeLBController})
-		}
-	}
-	for k := range l.seen {
-		if strings.HasPrefix(k, nn.Cluster+"/") && !live[k] {
-			delete(l.seen, k)
 		}
 	}
 	l.routes.mu.Lock()
@@ -668,7 +683,9 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 			l.event(ctx, nn, k, "failed: "+res.Err.Error(), failedEvent(res.Mode, res.Err))
 			continue
 		}
+		l.mu.Lock()
 		delete(l.errs, nn.Cluster+"/"+key)
+		l.mu.Unlock()
 		if p, ok := annotationsPatch(k, res.Annotations); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, false, p); err != nil {
 				l.logf(nn.Cluster+"/"+key, "cannot set the annotations: %v", err)
@@ -697,7 +714,9 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 			deleting, deleted := deletionEvents(fin, k.key())
 			l.event(ctx, nn, k, "deleting", deleting)
 			l.event(ctx, nn, k, "deleted", deleted)
+			l.mu.Lock()
 			delete(l.events, nn.Cluster+"/"+k.key())
+			l.mu.Unlock()
 		}
 		if p, ok := finalizersPatch(k, ""); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, false, p); err != nil {
@@ -725,12 +744,27 @@ type gkeEvent struct{ typ, reason, message, component string }
 // event records e on k once for each outcome: an outcome that is the
 // Service's last is not recorded again.
 func (l *gkeServiceLBs) event(ctx context.Context, nn gke.NodeNetwork, k k8sService, outcome string, e gkeEvent) {
+	l.recordEvent(ctx, l.svc.gke.kind, nn, k, outcome, e)
+}
+
+// lastEvent is the outcome the Service's last Event told.
+func (l *gkeServiceLBs) lastEvent(key string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.events[key]
+}
+
+// recordEvent is event, through kc.
+func (l *gkeServiceLBs) recordEvent(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, outcome string, e gkeEvent) {
 	key := nn.Cluster + "/" + k.key()
+	l.mu.Lock()
 	if l.events[key] == outcome {
+		l.mu.Unlock()
 		return
 	}
 	l.events[key] = outcome
-	if err := l.svc.gke.kind.CreateServiceEvent(ctx, nn.Kind, cluster.ServiceEvent{Namespace: k.Metadata.Namespace, Name: k.Metadata.Name,
+	l.mu.Unlock()
+	if err := kc.CreateServiceEvent(ctx, nn.Kind, cluster.ServiceEvent{Namespace: k.Metadata.Namespace, Name: k.Metadata.Name,
 		UID: k.Metadata.UID, Type: e.typ, Reason: e.reason, Message: e.message, Component: e.component}); err != nil {
 		l.logf(key, "cannot record the event %s: %v", e.reason, err)
 	}

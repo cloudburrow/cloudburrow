@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 // EnvGKE is the host address of the Kubernetes Engine API
@@ -379,5 +381,39 @@ func TestGcloudContainerClusters(t *testing.T) {
 	gc("container", "clusters", "delete", cluster, "--zone", zone)
 	if got := gc("container", "clusters", "list", "--zone", zone, "--format=value(name)"); strings.Contains(got, cluster) {
 		t.Errorf("clusters list after delete:\n%s", got)
+	}
+}
+
+// gkeDeleteCluster deletes a test's cluster and waits until it is gone,
+// failing the test when it cannot be deleted (#2438). GKE runs one
+// cluster-level operation at a time, its own automatic ones (such as a
+// control plane auto-upgrade) included, and refuses a delete meanwhile
+// with "Cluster is running incompatible operation OPERATION_NAME"
+// (kubernetes-engine/docs/troubleshooting/concurrent-operations, read
+// 2026-12-03, whose remedy is to wait for that operation). So the delete
+// waits for the operation it names, logs which it was, and is sent again.
+func gkeDeleteCluster(t *testing.T, c *container.ClusterManagerClient, project, location, cluster string) {
+	t.Helper()
+	name := "projects/" + project + "/locations/" + location + "/clusters/" + cluster
+	busy := regexp.MustCompile(`Cluster is running incompatible operation (operation-[0-9a-z-]+)\.`)
+	for tries := 0; ; tries++ {
+		op, err := c.DeleteCluster(context.Background(), &containerpb.DeleteClusterRequest{Name: name})
+		if err == nil {
+			gkeWait(t, c, project, location, op)
+			return
+		}
+		m := busy.FindStringSubmatch(err.Error())
+		if status.Code(err) != codes.FailedPrecondition || m == nil || tries == 5 {
+			t.Errorf("DeleteCluster %s: %v", name, err)
+			return
+		}
+		got, gerr := c.GetOperation(context.Background(), &containerpb.GetOperationRequest{
+			Name: "projects/" + project + "/locations/" + location + "/operations/" + m[1]})
+		if gerr != nil {
+			t.Errorf("DeleteCluster %s: %v; GetOperation %s: %v", name, err, m[1], gerr)
+			return
+		}
+		t.Logf("DeleteCluster %s waits for %s (%s %s, started %s)", cluster, m[1], got.GetOperationType(), got.GetStatus(), got.GetStartTime())
+		gkeWaitEnd(t, c, project, location, m[1])
 	}
 }

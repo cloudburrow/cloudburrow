@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -70,24 +71,7 @@ func TestGKELoadBalancerFollowUps2427(t *testing.T) {
 		t.Skipf("no 1.35 version served: %v", sc.GetValidMasterVersions())
 	}
 	cname := fmt.Sprintf("glb7-%d", time.Now().UnixNano()%1e6)
-	t.Cleanup(func() {
-		// The cluster may be running another operation, which a delete
-		// waits for, as on Google ("Cluster is running incompatible
-		// operation").
-		var op *containerpb.Operation
-		var err error
-		for end := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
-			op, err = cg.DeleteCluster(context.Background(), &containerpb.DeleteClusterRequest{Name: czone + "/clusters/" + cname})
-			if err == nil || !strings.Contains(err.Error(), "incompatible operation") || time.Now().After(end) {
-				break
-			}
-		}
-		if err != nil {
-			t.Errorf("DeleteCluster: %v", err)
-			return
-		}
-		gkeWait(t, cg, h.Project(), zone, op)
-	})
+	t.Cleanup(func() { gkeDeleteCluster(t, cg, h.Project(), zone, cname) })
 	op, err := cg.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: czone, Cluster: &containerpb.Cluster{Name: cname, InitialNodeCount: 1,
 		InitialClusterVersion: version,
 		MasterAuth:            &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}}}})
@@ -169,6 +153,29 @@ func TestGKELoadBalancerFollowUps2427(t *testing.T) {
 	wantPorts := fmt.Sprintf("Normal Ports loadbalancer-controller: [{t TCP <nil> 80 {0 8080 } %s} {u UDP <nil> 80 {0 8081 } %s}] -> [{t TCP <nil> 80 {0 8082 } %s} {u UDP <nil> 80 {0 8081 } %s}]",
 		np[0], np[1], np[0], np[1])
 	lb5Eventually(t, "the Ports Event", events, func(s string) bool { return strings.Contains(s, wantPorts) })
+
+	// Two updates within one of the loop's reads each record their Event,
+	// as ingress-gce's informer hands each to needsUpdate (#2438): the
+	// session affinity (the API server sets its default
+	// sessionAffinityConfig), then its timeout, whose Event is the
+	// external controller's "old -> new " and cmp.Diff.
+	for _, p := range []string{`{"spec":{"sessionAffinity":"ClientIP"}}`, `{"spec":{"sessionAffinityConfig":{"clientIP":{"timeoutSeconds":600}}}}`} {
+		if out, err := kubectlRun(kc, "", time.Minute, "patch", "service", "mix", "-p", p); err != nil {
+			t.Fatalf("kubectl patch: %v\n%s", err, out)
+		}
+	}
+	affinityConfig := regexp.MustCompile(`Normal SessionAffinityConfig loadbalancer-controller: old -> new [\s\x{a0}]*&v1\.SessionAffinityConfig\{\n-[\s\x{a0}]*ClientIP: &v1\.ClientIPConfig\{TimeoutSeconds: &10800\},\n\+[\s\x{a0}]*ClientIP: &v1\.ClientIPConfig\{TimeoutSeconds: &600\},\n[\s\x{a0}]*\}`)
+	lb5Eventually(t, "the SessionAffinity and SessionAffinityConfig Events of two quick updates", events, func(s string) bool {
+		return strings.Contains(s, "Normal SessionAffinity loadbalancer-controller: None -> ClientIP") && affinityConfig.MatchString(s)
+	})
+	// A set appProtocol is a *string field, which %v prints as an address.
+	if out, err := kubectlRun(kc, "", time.Minute, "patch", "service", "mix", "--type", "json", "-p",
+		`[{"op":"replace","path":"/spec/ports/0/targetPort","value":8080},{"op":"add","path":"/spec/ports/0/appProtocol","value":"http"}]`); err != nil {
+		t.Fatalf("kubectl patch: %v\n%s", err, out)
+	}
+	appPorts := regexp.MustCompile(regexp.QuoteMeta(fmt.Sprintf("Normal Ports loadbalancer-controller: [{t TCP <nil> 80 {0 8082 } %s} {u UDP <nil> 80 {0 8081 } %s}] -> [{t TCP ", np[0], np[1])) +
+		`0x[0-9a-f]+` + regexp.QuoteMeta(fmt.Sprintf(" 80 {0 8080 } %s} {u UDP <nil> 80 {0 8081 } %s}]", np[0], np[1])))
+	lb5Eventually(t, "the Ports Event with an appProtocol", events, func(s string) bool { return appPorts.MatchString(s) })
 
 	// An L3_DEFAULT rule no Service made.
 	hc, err := computeapi.NewRegionHealthChecksRESTClient(ctx, computeOpts(t, h)...)
