@@ -17433,6 +17433,7 @@
           "test/compat/cloudsqlphysicalbackups2418_test.go:146 TestGcloudSQLPhysicalBackups2418",
           "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
+          "test/compat/cloudsqlpitrstore2478_test.go:75 TestCloudSQLPITRFromStore",
           "test/compat/orgpolicycustom1895_sql_test.go:27 TestOrgPolicyCustomConstraintsCloudSQL"
         ]
       },
@@ -17753,6 +17754,7 @@
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
+          "test/compat/cloudsqlpitrstore2478_test.go:75 TestCloudSQLPITRFromStore",
           "test/compat/cloudsqlproxy_test.go:390 TestCloudSQLAuthProxyBinary"
         ]
       },
@@ -17980,6 +17982,7 @@
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
           "test/compat/cloudsqlpitrrestore_test.go:33 TestCloudSQLPointInTimeRestoreFromBackupDR",
           "test/compat/cloudsqlpitrrestore_test.go:74 TestGcloudSQLPointInTimeRestoreRefused",
+          "test/compat/cloudsqlpitrstore2478_test.go:75 TestCloudSQLPITRFromStore",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
           "test/compat/cloudsqlreadpools1524_test.go:115 TestCloudSQLReadPools",
           "test/compat/cloudsqlreadpools1524_test.go:315 TestCloudSQLReadPoolAutoscaling",
@@ -18107,6 +18110,7 @@
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
+          "test/compat/cloudsqlpitrstore2478_test.go:75 TestCloudSQLPITRFromStore",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
           "test/compat/cloudsqlpoolmetrics2163_test.go:54 TestCloudSQLConnectionPoolingMetrics",
           "test/compat/cloudsqlreadpools1524_test.go:115 TestCloudSQLReadPools",
@@ -18215,6 +18219,7 @@
           "test/compat/cloudsqlmysqlvector2453_test.go:37 TestCloudSQLMySQLVector2453",
           "test/compat/cloudsqlparallel_test.go:267 TestCloudSQLUpgradeWithReplicas",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
+          "test/compat/cloudsqlpitrstore2478_test.go:75 TestCloudSQLPITRFromStore",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
           "test/compat/cloudsqlreadpools1524_test.go:115 TestCloudSQLReadPools",
           "test/compat/cloudsqlreadpools1524_test.go:315 TestCloudSQLReadPoolAutoscaling",
@@ -18449,6 +18454,7 @@
           "test/compat/cloudsqlphysicalbackups2418_test.go:25 TestCloudSQLPhysicalBackups2418",
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
+          "test/compat/cloudsqlpitrstore2478_test.go:75 TestCloudSQLPITRFromStore",
           "test/compat/cloudsqlreadpools1524_test.go:405 TestGcloudSQLReadPools",
           "test/compat/cloudsqlreadpools2345b_test.go:280 TestTerraformSQLReadPool2345",
           "test/compat/cloudsqlregionalreplica1524_test.go:133 TestCloudSQLSwitchoverRegionalPrimary1524",

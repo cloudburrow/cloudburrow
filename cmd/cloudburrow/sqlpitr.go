@@ -84,6 +84,12 @@ R=` + pgPITRDir + `
 asuser=$(command -v su-exec || command -v gosu)
 `
 
+// mysqlBaseHeaderRewrite is the sed expression that writes a base's
+// binary log position comment in CHANGE REPLICATION SOURCE TO's names,
+// which the scripts that read it look for (in CHANGE MASTER TO's on 5.7
+// and 5.6, where MySQLDialect makes it a no-op).
+const mysqlBaseHeaderRewrite = `s/^-- CHANGE MASTER TO MASTER_LOG_FILE=\('[^']*'\), MASTER_LOG_POS=/-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE=\1, SOURCE_LOG_POS=/`
+
 func (d *sqlDumper) PITRBase(ctx context.Context, t sqladmin.DumpTarget) error {
 	defer pitrLock(d.deployment(t))()
 	if t.MySQL {
@@ -91,6 +97,9 @@ func (d *sqlDumper) PITRBase(ctx context.Context, t sqladmin.DumpTarget) error {
 dbs=$(mysql $MYSQL_LOCAL -N -B -e "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','sys','information_schema','performance_schema')")
 if [ -n "$dbs" ]; then
   mysqldump $MYSQL_LOCAL --single-transaction --source-data=2 --set-gtid-purged=OFF --routines --triggers --events --no-tablespaces --databases $dbs > "$R/base/.tmp"
+  # MySQL 8.0's mysqldump still writes the position in CHANGE MASTER TO's
+  # names, which 8.4's writes in CHANGE REPLICATION SOURCE TO's (#2478).
+  sed -i "`+mysqlBaseHeaderRewrite+`" "$R/base/.tmp"
 else
   { mysql $MYSQL_LOCAL -N -B -e 'SHOW BINARY LOG STATUS' 2>/dev/null || mysql $MYSQL_LOCAL -N -B -e 'SHOW MASTER STATUS'; } | awk '{printf "-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='"'"'%s'"'"', SOURCE_LOG_POS=%s;\n", $1, $2}' > "$R/base/.tmp"
 fi
@@ -448,12 +457,7 @@ func (d *sqlDumper) CopyToCoordinates(ctx context.Context, src, dst sqladmin.Dum
 		if file == baseFile && pos <= basePos {
 			return baseFile, basePos, nil
 		}
-		path := filepath.Join(dir, "binlog")
-		if err := d.toFile(ctx, src, path, `exec cat "$1/$2"`, logDir, file); err != nil {
-			return "", 0, fmt.Errorf("read the binary log %s: %w", file, err)
-		}
-		raw, err := os.ReadFile(path)
-		_ = os.Remove(path)
+		raw, err := d.readBinlog(ctx, src, logDir, file, dir)
 		if err != nil {
 			return "", 0, err
 		}
@@ -521,12 +525,18 @@ func (d *sqlDumper) mysqlCopyTo(ctx context.Context, src, dst sqladmin.DumpTarge
 		return fmt.Errorf("the base's binary log position %q: %w", lines[0], err)
 	}
 	logDir, logs := lines[1], lines[2:]
+	var store []string
 	if src.LogStore != "" {
 		// Every log up to now is closed: into the store, where the stop is
-		// found (#2422).
+		// found (#2422) and the replay read from (#2478). The server may
+		// have purged its own copies of the oldest.
 		if err := d.shipLogs(ctx, src, src.LogStore); err != nil {
 			return err
 		}
+		if store, err = storeBinlogs(src.LogStore); err != nil {
+			return err
+		}
+		logs = mergeLogs(store, logs)
 	}
 	stopFile, stopPos, err := stop(logDir, logs, baseFile, basePos)
 	if err != nil {
@@ -550,6 +560,11 @@ func (d *sqlDumper) mysqlCopyTo(ctx context.Context, src, dst sqladmin.DumpTarge
 		return nil // nothing committed between the base and the target
 	}
 	serverID := 2 + crc32.ChecksumIEEE([]byte(dst.Instance))%1000000
+	if src.LogStore != "" && dst.Version != "MYSQL_5_6" {
+		if span, ok := relaySpan(logs, store, baseFile, stopFile); ok {
+			return d.relayReplay(ctx, src, dst, span, basePos, stopPos, serverID)
+		}
+	}
 	if err := d.sh(ctx, dst, nil, io.Discard, mysqlRecoveryReplay, d.deployment(src), strconv.Itoa(components.CloudSQLMySQLPort),
 		password, baseFile, strconv.FormatInt(basePos, 10), stopFile, strconv.FormatInt(stopPos, 10), fmt.Sprint(serverID)); err != nil {
 		return fmt.Errorf("replay the binary log into %s: %w", dst.Instance, err)
