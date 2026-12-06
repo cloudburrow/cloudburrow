@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/bigquery"
 	"cloud.google.com/go/storage"
@@ -168,7 +169,10 @@ func TestBigQueryMLExportModelTransform(t *testing.T) {
 	}
 	c, _ := bigqueryClient(t, h)
 	sc := storageClient(t, h)
-	ctx := h.Context()
+	// Each TRANSFORM export is served by a TensorFlow container run under
+	// ctx: 46-60 s on CI (main run 47631780522, emulators 4, killed at
+	// Context's minute), so the whole test gets three.
+	ctx := h.ContextWithin(3 * time.Minute)
 	bh := bucket(t, h, sc)
 	b := h.Project() + "-bucket"
 	name := mlDataset(t, h, c, map[string]string{
