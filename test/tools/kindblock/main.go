@@ -956,9 +956,9 @@ func (n *node_) ranges(ctx context.Context) error {
 // Google's resolver goes on to public DNS; the compat tests ask such names
 // under .example and expect public DNS's answer, none (#2487, #2507,
 // #2514: main run 47593152474 got the sink's 198.18.0.1). .invalid is not
-// among them: the console terminal's control (consoleterminal_test.go)
-// counts a lookup of egress-check.invalid and its connection to the
-// sink's answer.
+// among them: the harness's controls ask a name under it to count the
+// lookup and then the connection to the sink's answer (the console
+// terminal's egress-check.invalid, consoleterminal_test.go).
 const undelegatedTLDs = "example"
 
 // startSink copies the sink to the node and runs it in the node's network
