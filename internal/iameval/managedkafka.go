@@ -16,10 +16,13 @@ import "fmt"
 // registry's own collections (contexts, schemas, subjects, versions,
 // config, mode). Which permission each of the schema registry's methods
 // needs is the page's list of permissions matched to the methods by
-// name: UNVERIFIED, the page gives no table of methods
-// (re-read 2026-12-02). Policies are the project's: none of the API's resources
-// has its own. The denial's wording is Secret Manager's (UNVERIFIED:
-// Google's page gives none).
+// name: UNVERIFIED, neither that page nor IAM's managedkafka roles and
+// permissions reference maps methods to permissions (re-read 2026-12-03:
+// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/access-control,
+// https://docs.cloud.google.com/iam/docs/roles-permissions/managedkafka).
+// Policies are the project's: none of the API's resources has its own.
+// The denial's wording is Secret Manager's (UNVERIFIED: neither page
+// gives Google's wording, re-read 2026-12-03).
 var ManagedKafka = &Service{
 	Name: "managedkafka.googleapis.com",
 	Types: map[string]string{"clusters": "managedkafka.googleapis.com/Cluster", "topics": "managedkafka.googleapis.com/Topic",

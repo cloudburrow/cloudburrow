@@ -248,7 +248,7 @@ func TestAlloyDBStudioThroughThePage(t *testing.T) {
 	p.navigate("/alloydb/clusters?project=" + project)
 	p.clickText("#view button", "Create cluster")
 	p.waitFor(`["f-clusterId", "f-password", "f-instanceId"].every((id) => document.getElementById(id) !== null)`)
-	p.submitForm(map[string]string{"clusterId": "studio-cl", "password": "Studio-pw-2208", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "studio-cl", "password": "Studio-pw-2208", "instanceId": "primary"})
 	cluster := "projects/" + project + "/locations/us-central1/clusters/studio-cl"
 	p.waitFor(listedRow("/alloydb/clusters", "studio-cl"))
 	deadline := time.Now().Add(6 * time.Minute)

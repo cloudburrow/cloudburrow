@@ -231,6 +231,19 @@ var ProvidedFlexNames = map[string]string{
 	// in Cloud Storage.
 	"PubSub_To_Iceberg_Yaml":   PipelineYAMLModule,
 	"Iceberg_To_Bigtable_Yaml": PipelineYAMLModule,
+	// #2408: the Iceberg templates whose other end is a broker on a
+	// Compute Engine VM of the job's network or a Cloud SQL instance's
+	// private IP, as #2266 round 5's: Kafka, MySQL and PostgreSQL to
+	// Iceberg, and Iceberg to MySQL and PostgreSQL (Beam's JDBC writes,
+	// the schemaio expansion service).
+	"Kafka_To_Iceberg_Yaml":      PipelineYAMLModule,
+	"MySQL_To_Iceberg_Yaml":      PipelineYAMLModule,
+	"PostgreSQL_To_Iceberg_Yaml": PipelineYAMLModule,
+	"Iceberg_To_MySql_Yaml":      PipelineYAMLModule,
+	"Iceberg_To_PostgreSQL_Yaml": PipelineYAMLModule,
+	// #2448: Iceberg to AlloyDB, whose jdbcUrl is an AlloyDB instance's
+	// private IP on the job's network (Beam's WriteToPostgres).
+	"Iceberg_To_AlloyDB_Yaml": PipelineYAMLModule,
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }

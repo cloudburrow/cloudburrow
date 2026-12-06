@@ -45,6 +45,13 @@ func init() {
 	}
 	// v1beta1's MatchService, which the Python SDK queries (#2360).
 	Services["google.cloud.aiplatform.v1beta1.MatchService"] = VertexAI
+	// TensorBoard, Feature Store and RAG Engine (#2402), v1 and the
+	// v1beta1 forms bridged to it (agentPlatform2402Services).
+	for _, v := range []string{"v1", "v1beta1"} {
+		for _, s := range agentPlatform2402Services {
+			Services["google.cloud.aiplatform."+v+"."+s] = VertexAI
+		}
+	}
 	Services["google.cloud.documentai.v1.DocumentProcessorService"] = DocumentAI
 	Services["google.cloud.documentai.v1beta3.DocumentService"] = DocumentAI
 	Services["google.cloud.speech.v2.Speech"] = Speech
@@ -248,6 +255,81 @@ func colabMethods() map[string]Method {
 			"DeleteIndexEndpoint": {"aiplatform.indexEndpoints.delete", "name"}, "DeployIndex": {"aiplatform.indexEndpoints.deploy", "index_endpoint"},
 			"UndeployIndex": {"aiplatform.indexEndpoints.undeploy", "index_endpoint"}, "MutateDeployedIndex": {"aiplatform.indexEndpoints.deploy", "index_endpoint"},
 		},
+		// TensorBoard, Feature Store and RAG Engine (#2402). The permission
+		// names are those roles/aiplatform.admin lists
+		// (docs.cloud.google.com/iam/docs/roles-permissions/aiplatform,
+		// read 2026-12-02); retrieveContexts' REST page names
+		// aiplatform.ragCorpora.get on the parent and fetchFeatureValues'
+		// aiplatform.featureViews.fetchFeatureValues. UNVERIFIED
+		// (re-read 2026-12-02): the other methods' pages name none, so each
+		// is guarded by the permission its name matches; readUsage,
+		// readSize and the reads and export of data by .get and .read,
+		// augmentPrompt as retrieveContexts, generateFetchAccessToken as
+		// fetchFeatureValues and the batch creates of features by
+		// aiplatform.features.create.
+		p + "TensorboardService/": {
+			"CreateTensorboard": {"aiplatform.tensorboards.create", "parent"}, "GetTensorboard": {"aiplatform.tensorboards.get", "name"},
+			"ListTensorboards": {"aiplatform.tensorboards.list", "parent"}, "UpdateTensorboard": {"aiplatform.tensorboards.update", "tensorboard.name"},
+			"DeleteTensorboard": {"aiplatform.tensorboards.delete", "name"}, "ReadTensorboardUsage": {"aiplatform.tensorboards.get", "tensorboard"},
+			"ReadTensorboardSize":            {"aiplatform.tensorboards.get", "tensorboard"},
+			"CreateTensorboardExperiment":    {"aiplatform.tensorboardExperiments.create", "parent"},
+			"GetTensorboardExperiment":       {"aiplatform.tensorboardExperiments.get", "name"},
+			"ListTensorboardExperiments":     {"aiplatform.tensorboardExperiments.list", "parent"},
+			"UpdateTensorboardExperiment":    {"aiplatform.tensorboardExperiments.update", "tensorboard_experiment.name"},
+			"DeleteTensorboardExperiment":    {"aiplatform.tensorboardExperiments.delete", "name"},
+			"WriteTensorboardExperimentData": {"aiplatform.tensorboardExperiments.write", "tensorboard_experiment"},
+			"CreateTensorboardRun":           {"aiplatform.tensorboardRuns.create", "parent"},
+			"BatchCreateTensorboardRuns":     {"aiplatform.tensorboardRuns.batchCreate", "parent"},
+			"GetTensorboardRun":              {"aiplatform.tensorboardRuns.get", "name"}, "ListTensorboardRuns": {"aiplatform.tensorboardRuns.list", "parent"},
+			"UpdateTensorboardRun": {"aiplatform.tensorboardRuns.update", "tensorboard_run.name"},
+			"DeleteTensorboardRun": {"aiplatform.tensorboardRuns.delete", "name"}, "WriteTensorboardRunData": {"aiplatform.tensorboardRuns.write", "tensorboard_run"},
+			"CreateTensorboardTimeSeries":        {"aiplatform.tensorboardTimeSeries.create", "parent"},
+			"BatchCreateTensorboardTimeSeries":   {"aiplatform.tensorboardTimeSeries.batchCreate", "parent"},
+			"GetTensorboardTimeSeries":           {"aiplatform.tensorboardTimeSeries.get", "name"},
+			"ListTensorboardTimeSeries":          {"aiplatform.tensorboardTimeSeries.list", "parent"},
+			"UpdateTensorboardTimeSeries":        {"aiplatform.tensorboardTimeSeries.update", "tensorboard_time_series.name"},
+			"DeleteTensorboardTimeSeries":        {"aiplatform.tensorboardTimeSeries.delete", "name"},
+			"ReadTensorboardTimeSeriesData":      {"aiplatform.tensorboardTimeSeries.read", "tensorboard_time_series"},
+			"BatchReadTensorboardTimeSeriesData": {"aiplatform.tensorboardTimeSeries.batchRead", "tensorboard"},
+			"ExportTensorboardTimeSeriesData":    {"aiplatform.tensorboardTimeSeries.read", "tensorboard_time_series"},
+			"ReadTensorboardBlobData":            {"aiplatform.tensorboardTimeSeries.read", "time_series"},
+		},
+		p + "FeatureRegistryService/": {
+			"CreateFeatureGroup": {"aiplatform.featureGroups.create", "parent"}, "GetFeatureGroup": {"aiplatform.featureGroups.get", "name"},
+			"ListFeatureGroups": {"aiplatform.featureGroups.list", "parent"}, "UpdateFeatureGroup": {"aiplatform.featureGroups.update", "feature_group.name"},
+			"DeleteFeatureGroup": {"aiplatform.featureGroups.delete", "name"}, "CreateFeature": {"aiplatform.features.create", "parent"},
+			"BatchCreateFeatures": {"aiplatform.features.create", "parent"}, "GetFeature": {"aiplatform.features.get", "name"},
+			"ListFeatures": {"aiplatform.features.list", "parent"}, "UpdateFeature": {"aiplatform.features.update", "feature.name"},
+			"DeleteFeature": {"aiplatform.features.delete", "name"},
+		},
+		p + "FeatureOnlineStoreAdminService/": {
+			"CreateFeatureOnlineStore": {"aiplatform.featureOnlineStores.create", "parent"},
+			"GetFeatureOnlineStore":    {"aiplatform.featureOnlineStores.get", "name"},
+			"ListFeatureOnlineStores":  {"aiplatform.featureOnlineStores.list", "parent"},
+			"UpdateFeatureOnlineStore": {"aiplatform.featureOnlineStores.update", "feature_online_store.name"},
+			"DeleteFeatureOnlineStore": {"aiplatform.featureOnlineStores.delete", "name"},
+			"CreateFeatureView":        {"aiplatform.featureViews.create", "parent"}, "GetFeatureView": {"aiplatform.featureViews.get", "name"},
+			"ListFeatureViews": {"aiplatform.featureViews.list", "parent"}, "UpdateFeatureView": {"aiplatform.featureViews.update", "feature_view.name"},
+			"DeleteFeatureView": {"aiplatform.featureViews.delete", "name"}, "SyncFeatureView": {"aiplatform.featureViews.sync", "feature_view"},
+			"GetFeatureViewSync": {"aiplatform.featureViewSyncs.get", "name"}, "ListFeatureViewSyncs": {"aiplatform.featureViewSyncs.list", "parent"},
+		},
+		p + "FeatureOnlineStoreService/": {
+			"FetchFeatureValues":       {"aiplatform.featureViews.fetchFeatureValues", "feature_view"},
+			"SearchNearestEntities":    {"aiplatform.featureViews.searchNearestEntities", "feature_view"},
+			"GenerateFetchAccessToken": {"aiplatform.featureViews.fetchFeatureValues", "feature_view"},
+		},
+		p + "VertexRagDataService/": {
+			"CreateRagCorpus": {"aiplatform.ragCorpora.create", "parent"}, "GetRagCorpus": {"aiplatform.ragCorpora.get", "name"},
+			"ListRagCorpora": {"aiplatform.ragCorpora.list", "parent"}, "UpdateRagCorpus": {"aiplatform.ragCorpora.update", "rag_corpus.name"},
+			"DeleteRagCorpus": {"aiplatform.ragCorpora.delete", "name"}, "ImportRagFiles": {"aiplatform.ragFiles.import", "parent"},
+			"UploadRagFile": {"aiplatform.ragFiles.upload", "parent"}, "GetRagFile": {"aiplatform.ragFiles.get", "name"},
+			"ListRagFiles": {"aiplatform.ragFiles.list", "parent"}, "DeleteRagFile": {"aiplatform.ragFiles.delete", "name"},
+			"GetRagEngineConfig": {"aiplatform.ragEngineConfigs.get", "name"}, "UpdateRagEngineConfig": {"aiplatform.ragEngineConfigs.update", "rag_engine_config.name"},
+		},
+		p + "VertexRagService/": {
+			"RetrieveContexts": {"aiplatform.ragCorpora.get", "parent"}, "AugmentPrompt": {"aiplatform.ragCorpora.get", "parent"},
+			"CorroborateContent": {"aiplatform.ragCorpora.get", "parent"},
+		},
 		p + "MatchService/": {
 			"FindNeighbors": {"aiplatform.indexEndpoints.queryVectors", "index_endpoint"}, "ReadIndexDatapoints": {"aiplatform.indexEndpoints.queryVectors", "index_endpoint"},
 		},
@@ -335,8 +417,21 @@ func colabMethods() map[string]Method {
 	bp := m[p+"JobService/CreateBatchPredictionJob"]
 	bp.ActAs = []string{"batch_prediction_job.service_account"}
 	m[p+"JobService/CreateBatchPredictionJob"] = bp
+	// v1beta1's TensorBoard, Feature Store and RAG Engine methods are v1's,
+	// bridged (#2402), and need what v1's need.
+	for full, r := range m {
+		for _, s := range agentPlatform2402Services {
+			if rest, ok := strings.CutPrefix(full, p+s+"/"); ok {
+				m["/google.cloud.aiplatform.v1beta1."+s+"/"+rest] = r
+			}
+		}
+	}
 	return m
 }
+
+// agentPlatform2402Services are the services #2402 serves.
+var agentPlatform2402Services = []string{"TensorboardService", "FeatureRegistryService", "FeatureOnlineStoreAdminService",
+	"FeatureOnlineStoreService", "VertexRagDataService", "VertexRagService"}
 
 // docAIByType is a Document AI permission on a processor, or on a
 // processor version: "one of documentai.processors.P /
@@ -463,6 +558,8 @@ var AIJSON = func() []JSONMethod {
 		// Colab Enterprise's REST-only notebookRuntimeTemplates:setDefault
 		// (#2105), on the template's location.
 		{Method: "POST", Pattern: regexp.MustCompile(`^/v1/(` + loc + `)/notebookRuntimeTemplates:setDefault$`), Permission: "aiplatform.notebookRuntimeTemplates.setDefault"},
+		// RAG Engine's multipart file upload (#2402), on its corpus.
+		{Method: "POST", Pattern: regexp.MustCompile(`^/upload/(?:v1|v1beta1)/(` + loc + `/ragCorpora/[^/]+)/ragFiles:upload$`), Permission: "aiplatform.ragFiles.upload"},
 	}
 }()
 

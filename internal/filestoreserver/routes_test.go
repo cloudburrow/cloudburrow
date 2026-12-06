@@ -57,3 +57,72 @@ func TestARecreatedServerGetsTheRoutesBack(t *testing.T) {
 		t.Errorf("the removed container is still remembered: %v", routes)
 	}
 }
+
+// dnsRunner is one instance node running the CoreDNS pod 10.244.0.3 and
+// one Kubernetes Engine node with a pod of the same address; it records
+// what each server container's routes and resolver took.
+type dnsRunner struct {
+	srcIn          []string
+	routes, resolv string
+}
+
+func (r *dnsRunner) Run(_ context.Context, stdin io.Reader, stdout io.Writer, name string, args ...string) error {
+	line := name + " " + strings.Join(args, " ")
+	in := ""
+	if stdin != nil {
+		b, _ := io.ReadAll(stdin)
+		in = string(b)
+	}
+	out := ""
+	switch {
+	case strings.Contains(line, "label=io.x-k8s.kind.cluster"):
+		out = "cb-control-plane cb\ncb-gke-0123abcd-control-plane cb-gke-0123abcd\n"
+	case strings.HasPrefix(line, "docker container inspect") && strings.Contains(line, "cb-control-plane"):
+		out = "172.18.0.2\n"
+	case strings.HasPrefix(line, "docker container inspect"):
+		out = "172.18.0.9\n"
+	case strings.HasPrefix(line, "docker exec -i cb-control-plane "):
+		r.srcIn = append(r.srcIn, in)
+		out = "dns 10.244.0.3\n"
+	case strings.HasPrefix(line, "docker exec -i cb-gke-"):
+		out = "route 10.244.0.3\n"
+	case strings.HasPrefix(line, "docker ps --no-trunc"):
+		out = "aaaa\n"
+	case strings.HasPrefix(line, "docker exec -i aaaa") && strings.Contains(line, "proto 199"):
+		r.routes = in
+	case strings.HasPrefix(line, "docker exec -i aaaa") && strings.Contains(line, "resolv.conf"):
+		r.resolv = in
+	}
+	if stdout != nil {
+		_, _ = io.WriteString(stdout, out)
+	}
+	return nil
+}
+
+// TestServersAskTheInstancesCoreDNS2514: the servers' resolver is the
+// instance's CoreDNS pods (Resolvers), each routed through the instance's
+// own node that runs it, not a Kubernetes Engine node's pod of the same
+// address, so CoreDNS sees the server's own address; a CoreDNS pod no
+// instance node runs is left out.
+func TestServersAskTheInstancesCoreDNS2514(t *testing.T) {
+	r := &dnsRunner{}
+	d := &Docker{Cluster: "cb", Runner: r, addrs: map[string]string{"10.0.0.2": "172.18.0.200"},
+		Resolvers: func(context.Context) ([]string, error) { return []string{"10.244.0.4", "10.244.0.3", "not-an-ip"}, nil }}
+	d.syncSources(context.Background(), map[string]string{}, map[string]routesState{})
+	if len(r.srcIn) != 1 || !strings.Contains(r.srcIn[0], "dns 10.244.0.3\n") || !strings.Contains(r.srcIn[0], "dns 10.244.0.4\n") {
+		t.Errorf("the instance node's input %q; want both CoreDNS pods", r.srcIn)
+	}
+	if !strings.Contains(r.routes, "10.244.0.3 172.18.0.2\n") {
+		t.Errorf("the server's routes %q; want 10.244.0.3 through the instance's node 172.18.0.2", r.routes)
+	}
+	want := "# CloudBurrow: the instance's CoreDNS, then Docker's (#2514)\nnameserver 10.244.0.3\nnameserver 127.0.0.11\noptions ndots:0\n"
+	if r.resolv != want {
+		t.Errorf("the server's resolv.conf %q; want %q", r.resolv, want)
+	}
+	if ResolvConf(nil) != "" {
+		t.Error("ResolvConf without CoreDNS: want Docker's left alone")
+	}
+	if got := ResolvConf([]string{"10.244.0.3", "10.244.0.4", "10.244.0.5"}); strings.Count(got, "nameserver ") != 3 {
+		t.Errorf("ResolvConf of three pods %q; want two and Docker's (glibc's MAXNS)", got)
+	}
+}

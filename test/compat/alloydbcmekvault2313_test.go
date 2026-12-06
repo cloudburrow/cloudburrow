@@ -56,6 +56,7 @@ func TestBackupDRAlloyDBCMEKVault(t *testing.T) {
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
+	alloyDBPeered(t, h, project)
 	sfx := fmt.Sprintf("%d", time.Now().UnixNano()%1e6)
 	clusterKey := aiCMEKKey(t, h, k, "us-central1", "bdv-c-"+sfx, alloyDBAgent(project))
 	vaultKey := aiCMEKKey(t, h, k, "us-central1", "bdv-v-"+sfx, aiServiceAgent(project, "gcp-sa-backupdr.iam.gserviceaccount.com"))
@@ -90,8 +91,8 @@ func TestBackupDRAlloyDBCMEKVault(t *testing.T) {
 	if _, err := waitLRO(ctx, op); err != nil {
 		t.Fatal(err)
 	}
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestBackupDRAlloyDBCMEKVault(t *testing.T) {
 	_ = pg.Close(ctx)
 
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour),
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0),
 			EncryptionConfig: &backupdrpb.BackupVault_EncryptionConfig{KmsKeyName: &vaultKey}}})
 	if err != nil {
 		t.Fatal(err)
@@ -255,6 +256,7 @@ func TestAlloyDBCMEKVolumeGrows(t *testing.T) {
 			_ = op.Wait(alloyDBWait(t))
 		}
 	})
+	alloyDBPeered(t, h, project)
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		NetworkConfig:          &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + project + "/global/networks/default"},
 		InitialUser:            &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"},
@@ -266,8 +268,8 @@ func TestAlloyDBCMEKVolumeGrows(t *testing.T) {
 	if _, err := waitLRO(ctx, op); err != nil {
 		t.Fatal(err)
 	}
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}

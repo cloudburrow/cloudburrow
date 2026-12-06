@@ -167,6 +167,10 @@ type jobRec struct {
 	// flex is a Flex Template's job, QUEUED until its launcher's program
 	// submits the pipeline under its name.
 	flex bool
+	// launchCancel stops a Flex Template's launcher, launchDone is closed
+	// when it has ended; nil for another job (#2401).
+	launchCancel context.CancelFunc
+	launchDone   chan struct{}
 	// flexTemp is a Flex Template launch's temporary location, which its
 	// job's options carry as tempLocation (the SDK's temp_location is
 	// that location with the job's name and time appended).
@@ -239,6 +243,12 @@ func (s *Server) Reset(project string) error {
 		if r.cancel != nil {
 			r.cancel()
 			wait = append(wait, r.done)
+		}
+		// A Flex Template's launcher too, or its program submits the
+		// pipeline as a job of the reset project (#2401).
+		if r.launchCancel != nil {
+			r.launchCancel()
+			wait = append(wait, r.launchDone)
 		}
 		delete(s.jobs, k)
 	}

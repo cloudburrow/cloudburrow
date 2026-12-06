@@ -1,0 +1,4 @@
+# uv pip compile --override: Google's dataproc-, gcs- and
+# scheduler-jupyter-plugin declare aiohttp~=3.9.5; the image runs them on
+# the newest aiohttp, patched for it (plugins-aiohttp.patch, #2490).
+aiohttp==3.14.5

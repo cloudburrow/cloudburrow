@@ -26,7 +26,9 @@ import (
 // There are no zones here, so the distribution is reflected where a
 // client can see it: each node's server has Valkey's availability-zone
 // set to its zone, which HELLO returns to clients (availability_zone),
-// and a Valkey instance's active_zones lists its nodes' zones. MULTI_ZONE
+// and a Valkey instance's and a Redis cluster's active_zones list its
+// nodes' zones (a cluster's zones and active_zones are in googleapis'
+// cluster v1 proto and cloud.google.com/go/redis v1.29.0, #2433). MULTI_ZONE
 // spreads each shard's nodes over the zones, its primary in the first
 // (the shard's number, in turn), so no two nodes of a shard of at most
 // three share one; zones are region-a, -b and -c unless `zones` names
@@ -43,7 +45,7 @@ type zoneDist struct {
 }
 
 func clusterZoneDist(z *clusterpb.ZoneDistributionConfig) zoneDist {
-	return zoneDist{Mode: z.GetMode().String(), Zone: z.GetZone()}
+	return zoneDist{Mode: z.GetMode().String(), Zone: z.GetZone(), Zones: z.GetZones()}
 }
 
 func valkeyZoneDist(z *memorystorepb.ZoneDistributionConfig) zoneDist {

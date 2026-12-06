@@ -69,6 +69,10 @@ const DefaultValkeyVersion = "VALKEY_9_1"
 // before engine versions were (#1557) keeps: Valkey 8.1.
 const redisClusterEngineVersion = "VALKEY_8_0"
 
+// RedisClusterEngine is the engine_version a Redis cluster's nodes' Spec
+// names: VALKEY_8_0 (#2446).
+func RedisClusterEngine() string { return redisClusterEngineVersion }
+
 // valkeyNodeSizes are the GB a node of each node_type holds (its total
 // node capacity), as Memorystore for Valkey's node specification
 // (https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification,
@@ -123,6 +127,93 @@ type valkeyFields struct {
 type valkeyNetwork struct {
 	Project string `json:"project"`
 	Network string `json:"network"`
+	// IPVersion is the connection's ip_version, IPV4 or IPV6 (#2505,
+	// #2513); "" in a record kept before it is IPV4.
+	IPVersion string `json:"ipVersion,omitempty"`
+}
+
+// pscIPVersion checks a PSC auto connection's ip_version (#2505), which
+// memorystore.googleapis.com v1 and v1beta document as "Optional.
+// Immutable. The IP version used for the PSC auto-created endpoint. If not
+// specified, defaults to IPV4." and returns the version it is created
+// with. IPV6 is checked against the host and the network by
+// checkPSCIPv6 (#2513).
+func pscIPVersion(v memorystorepb.IpVersion) (memorystorepb.IpVersion, error) {
+	switch v {
+	case memorystorepb.IpVersion_IP_VERSION_UNSPECIFIED, memorystorepb.IpVersion_IPV4:
+		return memorystorepb.IpVersion_IPV4, nil
+	case memorystorepb.IpVersion_IPV6:
+		return memorystorepb.IpVersion_IPV6, nil
+	}
+	return 0, apierror.InvalidArgument("psc_auto_connections.ip_version %d is not an IpVersion", v)
+}
+
+// IPv6 PSC auto-created endpoints (#2513). Google's Memorystore for
+// Valkey pages document none (its networking page, REST reference and
+// release notes, re-read 2026-12-05:
+// https://docs.cloud.google.com/memorystore/docs/valkey/networking); the
+// field is in the protos and gcloud beta only. What service connectivity
+// automation does with an IPv6 endpoint is documented by Network
+// Connectivity (https://docs.cloud.google.com/vpc/docs/about-service-connection-policies,
+// read 2026-12-05): "Dual-stack subnets support both IPv4 and IPv6
+// endpoints. IPv6-only subnets support IPv6 endpoints." and "If the
+// service connection policy doesn't have a compatible subnet, the request
+// fails, and no endpoint is created." An IPv6 endpoint to the instance's
+// IPv4 service attachment is supported: "Private Service Connect
+// automatically translates between the two IP versions."
+//
+// Here, as an IPv4 connection answers the host address the instance's
+// clients reach (127.0.0.1), an IPv6 connection answers the host's IPv6
+// loopback, ::1, on the same port: the nodes' tunnels and the primary and
+// reader endpoints listen there too (netfwd Loopback6, endpoint.go). When
+// this instance serves Compute Engine, the consumer network needs a
+// subnetwork in the instance's region with an internal IPv6 range
+// (dual-stack or IPv6-only, ipv6AccessType INTERNAL). UNVERIFIED (named
+// in docs/gaps.md): which subnets Google consults (the policy's, as the
+// page says, where these are the network's own), the error's code and
+// wording, and Google's address, an internal IPv6 address of the subnet
+// in a Compute Engine forwarding rule, which a dual-stack VM reaches.
+
+// pscIPv6Host is the address an IPv6 connection answers.
+const pscIPv6Host = "::1"
+
+// Loopback6Runtime is a ClusterRuntime whose host tunnels also listen on
+// the host's IPv6 loopback (::1) at their ports (#2513).
+type Loopback6Runtime interface {
+	ServesLoopback6() bool
+}
+
+// IPv6Subnets is a Networks that names the subnetworks of a network in a
+// region with an internal IPv6 range (#2513).
+type IPv6Subnets interface {
+	InternalIPv6Subnetworks(network, region string) []string
+}
+
+// checkPSCIPv6 checks the IPV6 networks of nets (#2513): the host must
+// serve ::1, and, when Compute Engine is served, each network must have a
+// subnetwork in region an IPv6 endpoint takes its address from.
+func (s *MemorystoreServer) checkPSCIPv6(c *clusters, nets []valkeyNetwork, region string) error {
+	for _, n := range nets {
+		if n.ipVersion() != memorystorepb.IpVersion_IPV6 {
+			continue
+		}
+		if lr, ok := c.rt.(Loopback6Runtime); !ok || !lr.ServesLoopback6() {
+			return apierror.Unimplemented("psc_auto_connections.ip_version IPV6 is not supported by this instance: its host tunnels do not listen on [::1] (bind address other than 127.0.0.1)")
+		}
+		if v6, ok := s.api.vpc().(IPv6Subnets); ok && len(v6.InternalIPv6Subnetworks(n.Network, region)) == 0 {
+			return apierror.InvalidArgument("psc_auto_connections: network %s has no subnetwork in %s with an internal IPv6 range (a dual-stack or IPv6-only subnetwork, ipv6AccessType INTERNAL) for an IPV6 Private Service Connect endpoint", n.Network, region)
+		}
+	}
+	return nil
+}
+
+// ipVersion is the ip_version a network's connections answer: IPV4 for a
+// record kept before ip_version was.
+func (n valkeyNetwork) ipVersion() memorystorepb.IpVersion {
+	if v, ok := memorystorepb.IpVersion_value[n.IPVersion]; ok && v != 0 {
+		return memorystorepb.IpVersion(v)
+	}
+	return memorystorepb.IpVersion_IPV4
 }
 
 func (v *valkeyFields) nodeType() memorystorepb.Instance_NodeType {
@@ -341,6 +432,14 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 	if m := r.Scheduled; m != nil {
 		out.MaintenanceSchedule = &memorystorepb.MaintenanceSchedule{StartTime: timestamppb.New(m.Start), EndTime: timestamppb.New(m.Start.Add(maintenanceWindow))}
 	}
+	// Self-service maintenance (#2458): the release the nodes run, the
+	// newer ones of the engine line, and the version last asked for.
+	effective := r.nodeRelease()
+	out.EffectiveMaintenanceVersion = proto.String(effective)
+	out.AvailableMaintenanceVersions = availableReleases(r.releaseLine(), effective)
+	if r.MaintenanceVersion != "" {
+		out.MaintenanceVersion = proto.String(r.MaintenanceVersion)
+	}
 	if r.state == clusterpb.Cluster_UPDATING {
 		ui := &memorystorepb.Instance_StateInfo_UpdateInfo{}
 		if r.pendingShards > 0 {
@@ -402,6 +501,9 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 				continue
 			}
 			host, port := splitAddr(cn.addr, "", 0)
+			if net.ipVersion() == memorystorepb.IpVersion_IPV6 {
+				host = pscIPv6Host
+			}
 			id := fmt.Sprintf("%s-psc-%d-%d", r.UID[:8], i, j)
 			pac := &memorystorepb.PscAutoConnection{
 				Ports:               &memorystorepb.PscAutoConnection_Port{Port: port},
@@ -413,6 +515,7 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 				ServiceAttachment:   fmt.Sprintf("projects/%s/regions/%s/serviceAttachments/%s-%d", m[1], m[2], m[3], j),
 				PscConnectionStatus: memorystorepb.PscConnectionStatus_ACTIVE,
 				ConnectionType:      cn.kind,
+				IpVersion:           net.ipVersion(),
 			}
 			// Each in the form it was asked in: the Terraform provider reads
 			// psc_auto_connections back as desired_psc_auto_connections and
@@ -601,12 +704,23 @@ func networks(in *memorystorepb.Instance) ([]valkeyNetwork, bool, error) {
 		if p.GetNetwork() == "" || p.GetProjectId() == "" {
 			return apierror.InvalidArgument("a PSC auto connection needs project_id and network")
 		}
+		v, err := pscIPVersion(p.GetIpVersion())
+		if err != nil {
+			return err
+		}
 		for _, n := range out {
 			if n.Network == p.GetNetwork() {
+				if n.ipVersion() != v {
+					// One pair of endpoints per network (the networking
+					// page); its connections share one version. UNVERIFIED
+					// (re-read 2026-12-05:
+					// https://docs.cloud.google.com/memorystore/docs/valkey/networking).
+					return apierror.InvalidArgument("the PSC auto connections of network %s ask for different ip_version values", n.Network)
+				}
 				return nil
 			}
 		}
-		out = append(out, valkeyNetwork{Project: p.GetProjectId(), Network: p.GetNetwork()})
+		out = append(out, valkeyNetwork{Project: p.GetProjectId(), Network: p.GetNetwork(), IPVersion: v.String()})
 		return nil
 	}
 	for _, e := range in.GetEndpoints() {
@@ -691,6 +805,11 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	if version == "" {
 		version = DefaultValkeyVersion
 	}
+	// A new instance runs its line's newest release (#2458), as Google's
+	// create takes no other.
+	if _, err := createRelease(version, in.GetMaintenanceVersion()); err != nil {
+		return nil, err
+	}
 	auth := in.GetAuthorizationMode()
 	switch auth {
 	case memorystorepb.Instance_AUTHORIZATION_MODE_UNSPECIFIED:
@@ -749,6 +868,9 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 		if err := s.api.checkPSCNetworks("psc_auto_connections.network", n.Network); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.checkPSCIPv6(c, nets, m[2]); err != nil {
+		return nil, err
 	}
 	if err := valkeyZoneDist(in.GetZoneDistributionConfig()).check(m[2]); err != nil {
 		return nil, err
@@ -894,6 +1016,14 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		case "authorization_mode", "authorizationMode":
 			// Token auth is turned on by an update (#1524); see below.
 			set["authorization_mode"] = true
+		case "maintenance_version", "maintenanceVersion":
+			// Self-service maintenance (#2458), an update of its own.
+			set["maintenance_version"] = true
+		case "simulate_maintenance_event", "simulateMaintenanceEvent":
+			// A maintenance event now (#2458); false asks for nothing.
+			if in.GetSimulateMaintenanceEvent() {
+				set["simulate_maintenance_event"] = true
+			}
 		case "transit_encryption_mode", "transitEncryptionMode", "mode",
 			"psc_auto_connections", "pscAutoConnections":
 			return nil, apierror.InvalidArgument("update_mask path %q is an immutable field of Instance", p)
@@ -932,6 +1062,17 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			return nil, apierror.InvalidArgument("cross_instance_replication_config is updated alone, not with other fields")
 		}
 		return s.updateCIR(c, r, in.GetCrossInstanceReplicationConfig())
+	}
+	if set["maintenance_version"] {
+		return s.updateRelease(c, r, in.GetMaintenanceVersion(), set)
+	}
+	if set["simulate_maintenance_event"] {
+		// A maintenance event, as simulate_maintenance_event asks: one
+		// scheduled now, which the maintenance loop applies once this
+		// update is done and the lock is free, replacing every node as a
+		// scheduled event does (#2458).
+		delete(set, "simulate_maintenance_event")
+		defer func(name string) { go c.maintainNow(name) }(r.Name)
 	}
 	next := *r
 	vf := *r.Valkey
@@ -1033,6 +1174,19 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 	if set["endpoints"] {
 		nets, _, err := networks(&memorystorepb.Instance{Endpoints: in.GetEndpoints()})
 		if err != nil {
+			return nil, err
+		}
+		for _, n := range nets {
+			for _, o := range vf.Networks {
+				if o.Network == n.Network && o.ipVersion() != n.ipVersion() {
+					// "Immutable" (the field's documentation); the error
+					// is UNVERIFIED (#2513, re-read 2026-12-05:
+					// https://docs.cloud.google.com/memorystore/docs/valkey/networking).
+					return nil, apierror.InvalidArgument("endpoints: the PSC auto connections of network %s are %s; ip_version is immutable", n.Network, o.ipVersion())
+				}
+			}
+		}
+		if err := s.checkPSCIPv6(c, nets, nodesOwnerRE.FindStringSubmatch(r.Name)[2]); err != nil {
 			return nil, err
 		}
 		if next.UserEndpoints, err = c.checkUserEndpoints(r, valkeyPSCIn(in.GetEndpoints()), len(nets), "endpoints"); err != nil {

@@ -100,6 +100,9 @@ func (s *Server) CreateSpoke(_ context.Context, req *ncpb.CreateSpokeRequest) (*
 	if err := s.checkSpokeLocked(sp, project, location); err != nil {
 		return nil, err
 	}
+	if err := s.checkNewSpokeQuotasLocked(sp, project, location, s.autoAcceptedLocked(sp)); err != nil {
+		return nil, err
+	}
 	now := timestamppb.New(s.now())
 	sp.CreateTime, sp.UpdateTime = now, now
 	sp.UniqueId = newUUID()
@@ -335,7 +338,10 @@ func (s *Server) checkHybridLocked(sp *ncpb.Spoke, region string) error {
 	if len(refs) == 0 {
 		return apierror.InvalidArgument("%s is required", field)
 	}
-	if err := checkRangeList("include_import_ranges", include, keywords...); err != nil {
+	if err := checkLinkLimit(sp.GetSpokeType(), field, len(refs)); err != nil {
+		return err
+	}
+	if err := checkRangeListMax("include_import_ranges", include, maxHybridFilterRanges, keywords...); err != nil {
 		return err
 	}
 	seen := map[string]bool{}
@@ -493,7 +499,7 @@ func (s *Server) UpdateSpoke(_ context.Context, req *ncpb.UpdateSpokeRequest) (*
 			default:
 				return nil, apierror.InvalidArgument("%s is not a field of this spoke", p)
 			}
-			if err := checkRangeList("include_import_ranges", inc, kw...); err != nil {
+			if err := checkRangeListMax("include_import_ranges", inc, maxHybridFilterRanges, kw...); err != nil {
 				return nil, err
 			}
 		case "hub", "group", "linked_vpc_network", "linkedVpcNetwork", "linked_vpc_network.uri", "linkedVpcNetwork.uri",
@@ -603,6 +609,12 @@ func (s *Server) AcceptHubSpoke(_ context.Context, req *ncpb.AcceptHubSpokeReque
 	}
 	if isVPCSpoke(sp) {
 		if err := s.checkNetworkFreeLocked2(sp); err != nil {
+			return nil, err
+		}
+		if err := s.checkActiveVPCSpokesLocked(sp.GetHub()); err != nil {
+			return nil, err
+		}
+		if err := s.checkSubnetRoutesLocked(sp); err != nil {
 			return nil, err
 		}
 	}

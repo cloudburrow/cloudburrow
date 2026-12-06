@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -127,11 +128,34 @@ func WriteConfigPods(dir string, mappings []PortMapping, podSubnet string) (stri
 	return WriteConfigOptions(dir, ConfigOptions{Mappings: mappings, PodSubnet: podSubnet})
 }
 
+// DualStackServiceSubnet is a dual-stack kind cluster's Service ranges:
+// kind's own defaults, IPv4 first.
+const DualStackServiceSubnet = "10.96.0.0/16,fd00:10:96::/112"
+
+// nodeMaskIPv6 is the IPv6 pod range's per-node prefix length when
+// kind's own (/64) does not fit in it (a range longer than /64): 16 bits
+// longer, the most the controller manager allows (a /112 of a /96,
+// #2481); 0 when kind's fits.
+func nodeMaskIPv6(cidr string) int {
+	p, err := netip.ParsePrefix(cidr)
+	if err != nil || !p.Addr().Is6() || p.Bits() <= 64 {
+		return 0
+	}
+	return min(p.Bits()+16, 128)
+}
+
 // ConfigOptions are a kind configuration's settings.
 type ConfigOptions struct {
 	Mappings []PortMapping
 	// PodSubnet is networking.podSubnet, kind's own when empty.
 	PodSubnet string
+	// ServiceSubnetIPv6 is a dual-stack cluster's Services' IPv6 range
+	// (#2483, GKE's /112 of 2600:2d00:0:4::/64), kind's own when empty.
+	ServiceSubnetIPv6 string
+	// NodePodRanges is a dual-stack cluster whose nodes CloudBurrow gives
+	// their pod ranges (gkenodeipv6.go, #2485): the controller manager's
+	// node IPAM off, and the IPv6 pod range the subnet's /64.
+	NodePodRanges bool
 	// GPUs mounts /dev/null at GPUDevicesMount in the node, which gives
 	// it every GPU of a host whose NVIDIA runtime reads
 	// NVIDIA_VISIBLE_DEVICES from volume mounts (#2209 round 8, gpu.go).
@@ -162,8 +186,28 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 		cfg = WithGPUMount(cfg)
 	}
 	var networking string
+	if v4, v6, ok := strings.Cut(podSubnet, ","); ok && o.NodePodRanges && strings.Contains(v6, ":") {
+		podSubnet = v4 + "," + subnet64(v6)
+	}
 	if podSubnet != "" {
 		networking += "  podSubnet: \"" + podSubnet + "\"\n"
+		if v4, v6, ok := strings.Cut(podSubnet, ","); ok && strings.Contains(v6, ":") && !strings.Contains(v4, ":") {
+			// An IPv4 and an IPv6 pod range: a dual-stack cluster
+			// (#2426), its Services' ranges kind's own two.
+			svc := DualStackServiceSubnet
+			if o.ServiceSubnetIPv6 != "" {
+				svc = strings.Split(svc, ",")[0] + "," + o.ServiceSubnetIPv6
+			}
+			networking += "  ipFamily: dual\n  serviceSubnet: \"" + svc + "\"\n"
+			if o.NodePodRanges {
+				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n", "    controllerManager:\n      extraArgs:\n"+nodePodRangesArg, 1)
+			} else if m := nodeMaskIPv6(v6); m != 0 {
+				// A /96 of the subnet's range (#2481): each node a /112
+				// of it, as GKE gives each node's pods a /112.
+				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n",
+					fmt.Sprintf("    controllerManager:\n      extraArgs:\n        - name: node-cidr-mask-size-ipv6\n          value: \"%d\"\n", m), 1)
+			}
+		}
 	}
 	if apiPort != 0 {
 		networking += fmt.Sprintf("  apiServerAddress: \"127.0.0.1\"\n  apiServerPort: %d\n", apiPort)

@@ -196,6 +196,17 @@ func (s *Server) MLHandler(prefix string) http.Handler {
 	return mux
 }
 
+// NewModelGateway is a model gateway of its own, for servers other than
+// AlloyDB's (#2420: Cloud SQL for PostgreSQL's google_ml_integration): it
+// answers the calls of the servers known reports, from b, at prefix, as
+// MLHandler does. Its registered models and counts are kept in memory.
+func NewModelGateway(prefix string, b MLBackends, known func(server string) bool) http.Handler {
+	s := &Server{mlKnown: known}
+	s.clear()
+	s.SetMLBackends(b)
+	return s.MLHandler(prefix)
+}
+
 // setMLModels records a database's registered models, kept with the
 // instance's state so the gauge survives a restart.
 func (s *Server) setMLModels(server, database string, models []MLModel) {
@@ -488,6 +499,9 @@ func (s *Server) pruneMLModelsLocked() {
 func (s *Server) knownServerLocked(server string) bool {
 	if server == "" {
 		return false
+	}
+	if s.mlKnown != nil {
+		return s.mlKnown(server)
 	}
 	for _, in := range s.instances {
 		for _, srv := range serversOf(in) {

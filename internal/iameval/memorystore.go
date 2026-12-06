@@ -25,20 +25,25 @@ func newerDeny(permission, resource string) error {
 var Redis = &Service{
 	Name:  "redis.googleapis.com",
 	Types: map[string]string{"instances": "redis.googleapis.com/Instance"},
-	Methods: sm(map[string][2]string{
-		"ListInstances":         {"redis.instances.list", "parent"},
-		"GetInstance":           {"redis.instances.get", "name"},
-		"GetInstanceAuthString": {"redis.instances.getAuthString", "name"},
-		"CreateInstance":        {"redis.instances.create", "parent"},
-		"UpdateInstance":        {"redis.instances.update", "instance.name"},
-		"UpgradeInstance":       {"redis.instances.upgrade", "name"},
-		"ImportInstance":        {"redis.instances.import", "name"},
-		"ExportInstance":        {"redis.instances.export", "name"},
-		"FailoverInstance":      {"redis.instances.failover", "name"},
-		"DeleteInstance":        {"redis.instances.delete", "name"},
-		"RescheduleMaintenance": {"redis.instances.rescheduleMaintenance", "name"},
-	}, "/google.cloud.redis.v1.CloudRedis/"),
+	// v1beta1 (#2433) has v1's methods, checked with v1's permissions.
+	Methods: merge(sm(redisRows, "/google.cloud.redis.v1.CloudRedis/"),
+		sm(redisRows, "/google.cloud.redis.v1beta1.CloudRedis/")),
 	Deny: newerDeny,
+}
+
+// redisRows are Redis's methods, the same in v1 and v1beta1.
+var redisRows = map[string][2]string{
+	"ListInstances":         {"redis.instances.list", "parent"},
+	"GetInstance":           {"redis.instances.get", "name"},
+	"GetInstanceAuthString": {"redis.instances.getAuthString", "name"},
+	"CreateInstance":        {"redis.instances.create", "parent"},
+	"UpdateInstance":        {"redis.instances.update", "instance.name"},
+	"UpgradeInstance":       {"redis.instances.upgrade", "name"},
+	"ImportInstance":        {"redis.instances.import", "name"},
+	"ExportInstance":        {"redis.instances.export", "name"},
+	"FailoverInstance":      {"redis.instances.failover", "name"},
+	"DeleteInstance":        {"redis.instances.delete", "name"},
+	"RescheduleMaintenance": {"redis.instances.rescheduleMaintenance", "name"},
 }
 
 // RedisCluster is Memorystore for Redis Cluster's table. Its REST
@@ -55,28 +60,44 @@ var RedisCluster = &Service{
 	Name: "redis.googleapis.com",
 	Types: map[string]string{"clusters": "redis.googleapis.com/Cluster", "backupCollections": "redis.googleapis.com/BackupCollection",
 		"backups": "redis.googleapis.com/Backup", "aclPolicies": "redis.googleapis.com/AclPolicy"},
-	Methods: sm(map[string][2]string{
-		"ListClusters":                   {"redis.clusters.list", "parent"},
-		"GetCluster":                     {"redis.clusters.get", "name"},
-		"CreateCluster":                  {"redis.clusters.create", "parent"},
-		"UpdateCluster":                  {"redis.clusters.update", "cluster.name"},
-		"DeleteCluster":                  {"redis.clusters.delete", "name"},
-		"GetClusterCertificateAuthority": {"redis.clusters.get", "name"},
-		"RescheduleClusterMaintenance":   {"redis.clusters.rescheduleMaintenance", "name"},
-		"BackupCluster":                  {"redis.clusters.backup", "name"},
-		"ListBackupCollections":          {"redis.backupCollections.list", "parent"},
-		"GetBackupCollection":            {"redis.backupCollections.get", "name"},
-		"ListBackups":                    {"redis.backups.list", "parent"},
-		"GetBackup":                      {"redis.backups.get", "name"},
-		"DeleteBackup":                   {"redis.backups.delete", "name"},
-		"ExportBackup":                   {"redis.backups.export", "name"},
-		"ListAclPolicies":                {"redis.aclPolicies.list", "parent"},
-		"GetAclPolicy":                   {"redis.aclPolicies.get", "name"},
-		"CreateAclPolicy":                {"redis.aclPolicies.create", "parent"},
-		"UpdateAclPolicy":                {"redis.aclPolicies.update", "acl_policy.name"},
-		"DeleteAclPolicy":                {"redis.aclPolicies.delete", "name"},
-	}, "/google.cloud.redis.cluster.v1.CloudRedisCluster/"),
+	// v1beta1 (#2414) is v1 renamed, its methods checked as v1's.
+	Methods: merge(sm(redisClusterRows, "/google.cloud.redis.cluster.v1.CloudRedisCluster/"),
+		sm(redisClusterRows, "/google.cloud.redis.cluster.v1beta1.CloudRedisCluster/")),
 	Deny: newerDeny,
+}
+
+// redisClusterRows are RedisCluster's methods, the same in v1 and v1beta1.
+var redisClusterRows = map[string][2]string{
+	"ListClusters":                   {"redis.clusters.list", "parent"},
+	"GetCluster":                     {"redis.clusters.get", "name"},
+	"CreateCluster":                  {"redis.clusters.create", "parent"},
+	"UpdateCluster":                  {"redis.clusters.update", "cluster.name"},
+	"DeleteCluster":                  {"redis.clusters.delete", "name"},
+	"GetClusterCertificateAuthority": {"redis.clusters.get", "name"},
+	"RescheduleClusterMaintenance":   {"redis.clusters.rescheduleMaintenance", "name"},
+	"BackupCluster":                  {"redis.clusters.backup", "name"},
+	"ListBackupCollections":          {"redis.backupCollections.list", "parent"},
+	"GetBackupCollection":            {"redis.backupCollections.get", "name"},
+	"ListBackups":                    {"redis.backups.list", "parent"},
+	"GetBackup":                      {"redis.backups.get", "name"},
+	"DeleteBackup":                   {"redis.backups.delete", "name"},
+	"ExportBackup":                   {"redis.backups.export", "name"},
+	"ListAclPolicies":                {"redis.aclPolicies.list", "parent"},
+	"GetAclPolicy":                   {"redis.aclPolicies.get", "name"},
+	"CreateAclPolicy":                {"redis.aclPolicies.create", "parent"},
+	"UpdateAclPolicy":                {"redis.aclPolicies.update", "acl_policy.name"},
+	"DeleteAclPolicy":                {"redis.aclPolicies.delete", "name"},
+}
+
+// merge is every method of each table.
+func merge(tables ...map[string]Method) map[string]Method {
+	out := map[string]Method{}
+	for _, t := range tables {
+		for k, v := range t {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // Valkey is Memorystore for Valkey's table: the permission each method's
@@ -94,37 +115,42 @@ var Valkey = &Service{
 	Types: map[string]string{"instances": "memorystore.googleapis.com/Instance",
 		"backupCollections": "memorystore.googleapis.com/BackupCollection", "backups": "memorystore.googleapis.com/Backup",
 		"aclPolicies": "memorystore.googleapis.com/AclPolicy"},
-	Methods: sm(map[string][2]string{
-		"ListInstances":           {"memorystore.instances.list", "parent"},
-		"GetInstance":             {"memorystore.instances.get", "name"},
-		"CreateInstance":          {"memorystore.instances.create", "parent"},
-		"UpdateInstance":          {"memorystore.instances.update", "instance.name"},
-		"DeleteInstance":          {"memorystore.instances.delete", "name"},
-		"GetCertificateAuthority": {"memorystore.instances.get", "name"},
-		"BackupInstance":          {"memorystore.instances.backup", "name"},
-		"StartMigration":          {"memorystore.instances.startMigration", "name"},
-		"FinishMigration":         {"memorystore.instances.finishMigration", "name"},
-		"ListBackupCollections":   {"memorystore.backupCollections.list", "parent"},
-		"GetBackupCollection":     {"memorystore.backupCollections.get", "name"},
-		"ListBackups":             {"memorystore.backups.get", "parent"},
-		"GetBackup":               {"memorystore.backups.get", "name"},
-		"DeleteBackup":            {"memorystore.backups.delete", "name"},
-		"ExportBackup":            {"memorystore.backups.export", "name"},
-		"AddTokenAuthUser":        {"memorystore.tokenAuthUsers.create", "instance"},
-		"GetTokenAuthUser":        {"memorystore.tokenAuthUsers.get", "name"},
-		"ListTokenAuthUsers":      {"memorystore.tokenAuthUsers.list", "parent"},
-		"DeleteTokenAuthUser":     {"memorystore.tokenAuthUsers.delete", "name"},
-		"AddAuthToken":            {"memorystore.authTokens.create", "token_auth_user"},
-		"GetAuthToken":            {"memorystore.authTokens.get", "name"},
-		"ListAuthTokens":          {"memorystore.authTokens.list", "parent"},
-		"DeleteAuthToken":         {"memorystore.authTokens.delete", "name"},
-		"CreateAclPolicy":         {"memorystore.aclPolicies.create", "parent"},
-		"GetAclPolicy":            {"memorystore.aclPolicies.get", "name"},
-		"ListAclPolicies":         {"memorystore.aclPolicies.list", "parent"},
-		"UpdateAclPolicy":         {"memorystore.aclPolicies.update", "acl_policy.name"},
-		"DeleteAclPolicy":         {"memorystore.aclPolicies.delete", "name"},
-		"GetAclPolicyRevision":    {"memorystore.aclPolicyRevisions.get", "name"},
-		"ListAclPolicyRevisions":  {"memorystore.aclPolicyRevisions.list", "parent"},
-	}, "/google.cloud.memorystore.v1.Memorystore/"),
+	// v1beta (#2467) is v1 renamed, its methods checked as v1's.
+	Methods: merge(sm(valkeyRows, "/google.cloud.memorystore.v1.Memorystore/"),
+		sm(valkeyRows, "/google.cloud.memorystore.v1beta.Memorystore/")),
 	Deny: newerDeny,
+}
+
+// valkeyRows are Valkey's methods, the same in v1 and v1beta.
+var valkeyRows = map[string][2]string{
+	"ListInstances":           {"memorystore.instances.list", "parent"},
+	"GetInstance":             {"memorystore.instances.get", "name"},
+	"CreateInstance":          {"memorystore.instances.create", "parent"},
+	"UpdateInstance":          {"memorystore.instances.update", "instance.name"},
+	"DeleteInstance":          {"memorystore.instances.delete", "name"},
+	"GetCertificateAuthority": {"memorystore.instances.get", "name"},
+	"BackupInstance":          {"memorystore.instances.backup", "name"},
+	"StartMigration":          {"memorystore.instances.startMigration", "name"},
+	"FinishMigration":         {"memorystore.instances.finishMigration", "name"},
+	"ListBackupCollections":   {"memorystore.backupCollections.list", "parent"},
+	"GetBackupCollection":     {"memorystore.backupCollections.get", "name"},
+	"ListBackups":             {"memorystore.backups.get", "parent"},
+	"GetBackup":               {"memorystore.backups.get", "name"},
+	"DeleteBackup":            {"memorystore.backups.delete", "name"},
+	"ExportBackup":            {"memorystore.backups.export", "name"},
+	"AddTokenAuthUser":        {"memorystore.tokenAuthUsers.create", "instance"},
+	"GetTokenAuthUser":        {"memorystore.tokenAuthUsers.get", "name"},
+	"ListTokenAuthUsers":      {"memorystore.tokenAuthUsers.list", "parent"},
+	"DeleteTokenAuthUser":     {"memorystore.tokenAuthUsers.delete", "name"},
+	"AddAuthToken":            {"memorystore.authTokens.create", "token_auth_user"},
+	"GetAuthToken":            {"memorystore.authTokens.get", "name"},
+	"ListAuthTokens":          {"memorystore.authTokens.list", "parent"},
+	"DeleteAuthToken":         {"memorystore.authTokens.delete", "name"},
+	"CreateAclPolicy":         {"memorystore.aclPolicies.create", "parent"},
+	"GetAclPolicy":            {"memorystore.aclPolicies.get", "name"},
+	"ListAclPolicies":         {"memorystore.aclPolicies.list", "parent"},
+	"UpdateAclPolicy":         {"memorystore.aclPolicies.update", "acl_policy.name"},
+	"DeleteAclPolicy":         {"memorystore.aclPolicies.delete", "name"},
+	"GetAclPolicyRevision":    {"memorystore.aclPolicyRevisions.get", "name"},
+	"ListAclPolicyRevisions":  {"memorystore.aclPolicyRevisions.list", "parent"},
 }

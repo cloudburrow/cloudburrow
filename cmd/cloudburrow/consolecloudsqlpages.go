@@ -457,7 +457,7 @@ var sqlPlace = map[string]string{
 	"set-user-password-policy": "users", "unlock-user": "users", "discard-dual-password": "users",
 	"create-database": "databases", "drop-database": "databases",
 	"edit-backups": "backups", "create-backup": "backups", "restore-backup": "backups", "delete-backup": "backups",
-	"pitr-restore": "backups", "binlog-clone": "backups",
+	"pitr-restore": "backups", "binlog-clone": "backups", "switch-log-storage": "backups",
 	// The project's Backups API names the same backups (#1860): its
 	// actions are on Backups too.
 	"create-project-backup": "backups", "edit-project-backup": "backups",
@@ -497,6 +497,7 @@ var sqlOverviewGroups = map[string]string{
 	"Instance type": "Replication", "Primary instance": "Replication", "Read replicas": "Replication",
 	"DR replica": "Replication", "Disaster recovery role": "Replication",
 	"Blue-green deployment": "Replication", "Blue-green deployment state": "Replication",
+	"Maintenance version": "Maintenance", "Available maintenance versions": "Maintenance",
 	"Maintenance window (UTC)": "Maintenance", "Scheduled maintenance": "Maintenance", "Reschedule deadline": "Maintenance",
 }
 

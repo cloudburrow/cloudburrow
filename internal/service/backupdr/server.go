@@ -176,8 +176,14 @@ type Server struct {
 	// compute is the Compute Engine API (#2075), nil until it is served.
 	// mu guards it.
 	compute func() Compute
+	hdPerf  HyperdiskPerf
 	// workloads are AlloyDB's and Filestore's (#1524), by resource type.
 	workloads map[string]func() Workload
+	// liens is Resource Manager's liens (#2501, liens.go), nil when none
+	// is given; lienPlace are the projects a backup inside its enforced
+	// retention was just taken in. mu guards both.
+	liens     Liens
+	lienPlace map[string]bool
 }
 
 // state is every record, as it is kept.
@@ -199,6 +205,8 @@ type state struct {
 	// policies, by the management server's name.
 	ManagementServers map[string]*managementServer `json:"managementServers,omitempty"`
 	Policies          map[string]map[string]any    `json:"policies,omitempty"`
+	// Liens are the projects this service placed its lien on (#2501).
+	Liens map[string]bool `json:"liens,omitempty"`
 }
 
 type vault struct {
@@ -265,6 +273,9 @@ type dataSource struct {
 	Kind  string         `json:",omitempty"`
 	Zone  string         `json:",omitempty"`
 	Props map[string]any `json:",omitempty"`
+	// Upserted is a data source dataSources.patch with allowMissing made
+	// (#2413): it protects no resource.
+	Upserted bool `json:",omitempty"`
 }
 
 type backup struct {
@@ -357,6 +368,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	method, out, err := s.route(r)
+	// A backup taken, deleted or patched, or a vault deleted, places or
+	// lifts its project's lien (#2501).
+	s.syncLiens()
 	if err != nil {
 		s.fail(w, method, err)
 		return
@@ -973,6 +987,22 @@ func (s *Server) deleteVault(r *http.Request, name string) (any, error) {
 		if p.Vault == name && param(r, "ignoreBackupPlanReferences") != "true" {
 			s.mu.Unlock()
 			return nil, precondition("Backup vault %s is used by backup plan %s; delete the plan first.", name, p.Name)
+		}
+	}
+	// "You cannot delete a backup vault until all contained backups meet
+	// their enforced retention and are expired or manually deleted"
+	// (https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create,
+	// #2498): force deletes data sources, never a backup still inside its
+	// enforced retention. UNVERIFIED wording (re-read 2026-12-03, the page
+	// and the backupVaults.delete reference quote no error).
+	for _, bn := range sortedKeys(s.st.Backups) {
+		b := s.st.Backups[bn]
+		if !strings.HasPrefix(bn, name+"/") {
+			continue
+		}
+		if end, err := time.Parse(time.RFC3339Nano, b.enforcedEnd()); err == nil && s.now().Before(end) {
+			s.mu.Unlock()
+			return nil, precondition("Backup vault %s cannot be deleted: backup %s is inside its enforced retention until %s.", name, bn, b.enforcedEnd())
 		}
 	}
 	var runs []string

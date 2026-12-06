@@ -83,9 +83,9 @@ func TestAlloyDBReplicationMetrics2261(t *testing.T) {
 
 	pname, pinst := alloyDBCluster(ctx, t, h, c, "us-central1", "rm", nil)
 	pid := pname[strings.LastIndex(pname, "/")+1:]
-	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: pname, InstanceId: "pool", Instance: &alloydbpb.Instance{
+	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: pname, InstanceId: "pool", Instance: alloyDBPublic(&alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 1},
-		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestAlloyDBReplicationMetrics2261(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { alloyDBDelete(t, clients["grpc"], sname) })
-	siop, err := c.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: sname, InstanceId: "secondary", Instance: &alloydbpb.Instance{}})
+	siop, err := c.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: sname, InstanceId: "secondary", Instance: alloyDBPublic(&alloydbpb.Instance{})})
 	if err != nil {
 		t.Fatal(err)
 	}

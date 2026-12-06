@@ -1,0 +1,111 @@
+package sparkproc
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+)
+
+// NodePython is the Python a cluster image version ships (#2490), which
+// its nodes run in place of the Spark image's own (node/Dockerfile).
+type NodePython struct {
+	// Version is the Python's MAJOR.MINOR, as the image version's page
+	// lists it.
+	Version string
+	// Fetch returns the host path of the Python build for the Docker
+	// engine's architecture ("amd64" or "arm64"), fetching and checking
+	// it on the first use.
+	Fetch func(ctx context.Context, arch string) (string, error)
+}
+
+//go:embed node/Dockerfile
+var nodeDockerfile []byte
+
+var nodeMu sync.Mutex
+
+// nodeTag is the node image's tag: a hash of the Spark image, the Python
+// build's path (its pinned file name) and the Dockerfile, so a changed pin
+// or Dockerfile is a new image.
+func nodeTag(sparkImage, python string) string {
+	h := sha256.New()
+	h.Write([]byte(sparkImage))
+	h.Write([]byte{0})
+	h.Write([]byte(python))
+	h.Write([]byte{0})
+	h.Write(nodeDockerfile)
+	return "cloudburrow/dataproc-node:" + hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// nodeImage builds rt's node image once, sparkImage with the image
+// version's Python, labelled for the instance, and returns its tag.
+func (d *Docker) nodeImage(ctx context.Context, sparkImage string, py *NodePython) (string, error) {
+	nodeMu.Lock()
+	defer nodeMu.Unlock()
+	arch, err := exec.CommandContext(ctx, "docker", "version", "-f", "{{.Server.Arch}}").Output()
+	if err != nil {
+		return "", fmt.Errorf("docker version: %v", err)
+	}
+	path, err := py.Fetch(ctx, strings.TrimSpace(string(arch)))
+	if err != nil {
+		return "", fmt.Errorf("Python %s for the cluster's nodes: %v", py.Version, err)
+	}
+	tag := nodeTag(sparkImage, path)
+	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
+		return tag, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	pr, pw := io.Pipe()
+	go func() {
+		tw := tar.NewWriter(pw)
+		err := tw.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(nodeDockerfile))})
+		if err == nil {
+			_, err = tw.Write(nodeDockerfile)
+		}
+		if err == nil {
+			err = tw.WriteHeader(&tar.Header{Name: "python.tar.gz", Mode: 0o644, Size: st.Size()})
+		}
+		if err == nil {
+			_, err = io.Copy(tw, f)
+		}
+		if err == nil {
+			err = tw.Close()
+		}
+		pw.CloseWithError(err)
+	}()
+	args := []string{"build", "--build-arg", "BASE=" + sparkImage, "-t", tag}
+	if d.Instance != "" {
+		args = append(args, "--label", InstanceLabel+"="+d.Instance)
+	}
+	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
+	cmd.Stdin = pr
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err = cmd.Run()
+	pr.Close()
+	if err != nil {
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if len(lines) > 15 {
+			lines = lines[len(lines)-15:]
+		}
+		return "", fmt.Errorf("docker build: %v: %s", err, strings.Join(lines, "\n"))
+	}
+	d.logf("spark: built the node image %s (Python %s) on %s", tag, py.Version, sparkImage)
+	return tag, nil
+}

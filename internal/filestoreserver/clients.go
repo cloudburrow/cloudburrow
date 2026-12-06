@@ -115,8 +115,10 @@ func Rules(routes map[string]string) string {
 // srcChain is the nodes' source translation chain.
 const srcChain = "CLOUDBURROW-FILESTORE-SRC"
 
-// srcScript loads the node's source rules: stdin is "server IP" and "vm
-// POD_IP INTERNAL_IP" lines; $1 is 1 on a Kubernetes Engine node. It
+// srcScript loads the node's source rules: stdin is "server IP", "vm
+// POD_IP INTERNAL_IP" and "dns POD_IP" lines; $1 is 1 on a Kubernetes
+// Engine node. It prints "dns POD_IP" for each of the instance's CoreDNS
+// pods (#2514) this node runs, when it is one of the instance's own. It
 // prints "route ADDRESS" for each address the servers must route back to
 // this node: its VMs' internal IPs, and its pods' IPs on a Kubernetes
 // Engine node. VMs run on the instance's own nodes only: a Kubernetes
@@ -125,11 +127,12 @@ const srcChain = "CLOUDBURROW-FILESTORE-SRC"
 // pod's packets (whatever is not the node's own) are accepted out of the nat table's
 // POSTROUTING, so kind's masquerade, later in it, leaves their address.
 const srcScript = `set -e
-servers=""; vms=""
+servers=""; vms=""; dnss=""
 while read -r kind a b; do
   case "$kind" in
     server) servers="$servers $a" ;;
     vm) vms="$vms $a,$b" ;;
+    dns) dnss="$dnss $a" ;;
   esac
 done
 local=$(ip -4 route show | awk '$2 == "dev" && $3 ~ /^veth/ {print $1}')
@@ -148,6 +151,10 @@ if [ "$1" = 1 ]; then
   for s in $servers; do rules="$rules
 -A ` + srcChain + ` -m addrtype ! --src-type LOCAL -d $s/32 -j ACCEPT"; done
   for p in $local; do echo "route $p"; done
+else
+  for p in $dnss; do
+    if printf '%s\n' $local | grep -qx "$p"; then echo "dns $p"; fi
+  done
 fi
 printf '%s\nCOMMIT\n' "$rules" | iptables-restore --noflush
 iptables -t nat -C POSTROUTING -j ` + srcChain + ` 2>/dev/null || iptables -t nat -I POSTROUTING 1 -j ` + srcChain
@@ -163,6 +170,37 @@ printf '%s\n' "$want" | while read -r a n; do
   [ -z "$a" ] || ip route replace "$a" via "$n" proto 199
 done
 true`
+
+// resolvScript writes the server's resolver configuration (stdin).
+const resolvScript = `cat > /etc/resolv.conf`
+
+// ResolvConf is a server's /etc/resolv.conf with the instance's CoreDNS
+// pods at ips first (#2514), or "" with none, which leaves Docker's. An
+// instance's NFS server is a service producer's workload: on Google, once
+// a peered DNS domain names a suffix, "the service producer forwards those
+// queries to your VPC network to be resolved"
+// (vpc/docs/configure-private-services-access, read 2026-12-03), and the
+// supported services, Filestore among them, "support DNS peering, with the
+// exception of Cloud SQL" (the same page). Here the server's lookups go to
+// CoreDNS, routed through the node that runs it, so CoreDNS's
+// "rewrite edns0 subnet set 32" names the server's own address to Cloud
+// DNS, which answers it as its connection's producer network. Docker's
+// resolver stays last, for when CoreDNS does not answer at all.
+func ResolvConf(ips []string) string {
+	if len(ips) == 0 {
+		return ""
+	}
+	// glibc reads three nameservers at most (MAXNS): two of CoreDNS's
+	// pods and Docker's.
+	ips = ips[:min(2, len(ips))]
+	var b strings.Builder
+	b.WriteString("# CloudBurrow: the instance's CoreDNS, then Docker's (#2514)\n")
+	for _, ip := range ips {
+		b.WriteString("nameserver " + ip + "\n")
+	}
+	b.WriteString("nameserver 127.0.0.11\noptions ndots:0\n")
+	return b.String()
+}
 
 // Client is a VM's pod IP and its internal IP on its VPC network.
 type Client struct{ PodIP, InternalIP string }
@@ -334,7 +372,25 @@ func (d *Docker) syncSources(ctx context.Context, applied map[string]string, rou
 			fmt.Fprintf(&in, "vm %s %s\n", c.PodIP, c.InternalIP)
 		}
 	}
+	var resolvers []string
+	if d.Resolvers != nil {
+		if r, err := d.Resolvers(ctx); err == nil {
+			for _, ip := range r {
+				if net.ParseIP(ip).To4() != nil {
+					resolvers = append(resolvers, ip)
+				}
+			}
+		}
+		sort.Strings(resolvers)
+		for _, ip := range resolvers {
+			fmt.Fprintf(&in, "dns %s\n", ip)
+		}
+	}
 	routes := map[string]string{}
+	// dnsRoutes are the CoreDNS pods' routes, through the instance's own
+	// node that runs each: they win over a Kubernetes Engine node's pod of
+	// the same address (kind's 10.244.0.0/16 in each cluster).
+	dnsRoutes := map[string]string{}
 	for _, n := range nodes {
 		gke := "0"
 		if !strings.HasPrefix(n, d.Cluster+"-control-plane") && !strings.HasPrefix(n, d.Cluster+"-worker") {
@@ -354,13 +410,24 @@ func (d *Docker) syncSources(ctx context.Context, applied map[string]string, rou
 			if a, ok := strings.CutPrefix(line, "route "); ok && net.ParseIP(a) != nil {
 				routes[a] = nodeIP
 			}
+			if a, ok := strings.CutPrefix(line, "dns "); ok && net.ParseIP(a) != nil {
+				dnsRoutes[a] = nodeIP
+			}
+		}
+	}
+	var reachable []string
+	for _, a := range resolvers {
+		if n, ok := dnsRoutes[a]; ok {
+			routes[a] = n
+			reachable = append(reachable, a)
 		}
 	}
 	var rb strings.Builder
 	for _, a := range sortedSet(keysOf(routes)) {
 		fmt.Fprintf(&rb, "%s %s\n", a, routes[a])
 	}
-	want := rb.String()
+	resolv := ResolvConf(reachable)
+	want := rb.String() + "\x00" + resolv
 	out, err := d.docker(ctx, "ps", "--no-trunc", "--filter", "label="+d.label(), "--format", "{{.ID}}")
 	if err != nil {
 		return
@@ -371,9 +438,15 @@ func (d *Docker) syncSources(ctx context.Context, applied map[string]string, rou
 		if st, ok := routesApplied[id]; ok && st.want == want && time.Since(st.at) < time.Minute {
 			continue
 		}
-		if err := d.runner().Run(ctx, strings.NewReader(want), io.Discard, "docker", "exec", "-i", id, "sh", "-c", routeScript); err != nil {
+		if err := d.runner().Run(ctx, strings.NewReader(rb.String()), io.Discard, "docker", "exec", "-i", id, "sh", "-c", routeScript); err != nil {
 			d.logf("filestore: server %s: routes: %v", id, err)
 			continue
+		}
+		if resolv != "" {
+			if err := d.runner().Run(ctx, strings.NewReader(resolv), io.Discard, "docker", "exec", "-i", id, "sh", "-c", resolvScript); err != nil {
+				d.logf("filestore: server %s: resolver: %v", id, err)
+				continue
+			}
 		}
 		routesApplied[id] = routesState{want: want, at: time.Now()}
 	}

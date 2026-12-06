@@ -93,7 +93,10 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 	var vips []relayVIP
 	add := func(a netip.AddrPort, udp bool) {
 		k := key{a, udp}
-		if !a.Addr().Is4() || a.Addr().IsLoopback() || a.Addr().IsUnspecified() || seen[k] {
+		// An IPv6 address only for a dual-stack VM, an IPv4 one for one
+		// with an IPv4 address (#2481).
+		fam := (a.Addr().Is4() && self.ip != "") || (a.Addr().Is6() && self.ip6 != "")
+		if !fam || a.Addr().IsLoopback() || a.Addr().IsUnspecified() || seen[k] {
 			return
 		}
 		seen[k] = true
@@ -119,7 +122,8 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 		if kind == "" {
 			continue
 		}
-		ip, err := netip.ParseAddr(str(o, "IPAddress"))
+		// An IPv6 rule's IPAddress is a /96 (ruleIPv6Locked).
+		ip, err := netip.ParseAddr(strings.TrimSuffix(str(o, "IPAddress"), "/96"))
 		if err != nil {
 			continue
 		}
@@ -251,6 +255,15 @@ func (s *Server) relayConfigLocked(self vmNet, token string, reach map[string]bo
 	}
 	src, err := netip.ParseAddr(self.ip)
 	if err != nil || !src.Is4() {
+		src = netip.Addr{}
+	}
+	// A dual-stack VM's IPv6 rules are relayed from its IPv6 address
+	// (#2481).
+	src6, err := netip.ParseAddr(self.ip6)
+	if err != nil || !src6.Is6() {
+		src6 = netip.Addr{}
+	}
+	if !src.IsValid() && !src6.IsValid() {
 		return "", ""
 	}
 	vips := s.relayVIPsLocked(self, reach)
@@ -266,7 +279,11 @@ func (s *Server) relayConfigLocked(self vmNet, token string, reach map[string]bo
 		fmt.Fprintf(&b, "relayhost %s\n", host)
 	}
 	for _, v := range vips {
-		hdr := vmrelay.Encode(vmrelay.Header{Src: netip.AddrPortFrom(src, 0), Dst: v.dst, Token: token, UDP: v.udp})
+		from := src
+		if v.dst.Addr().Is6() {
+			from = src6
+		}
+		hdr := vmrelay.Encode(vmrelay.Header{Src: netip.AddrPortFrom(from, 0), Dst: v.dst, Token: token, UDP: v.udp})
 		word := "relay"
 		if v.udp {
 			word = "relayudp"
@@ -279,7 +296,13 @@ func (s *Server) relayConfigLocked(self vmNet, token string, reach map[string]bo
 		if v.udp {
 			proto = "udp"
 		}
-		fmt.Fprintf(&n, "    ip daddr %s %s dport %d redirect to :%d\n", v.dst.Addr(), proto, v.dst.Port(), v.local)
+		// An IPv6 one is redirected to ::1, where its local relay listens
+		// too (the guest's vpc agent, #2481).
+		fam := "ip"
+		if v.dst.Addr().Is6() {
+			fam = "ip6"
+		}
+		fmt.Fprintf(&n, "    %s daddr %s %s dport %d redirect to :%d\n", fam, v.dst.Addr(), proto, v.dst.Port(), v.local)
 	}
 	n.WriteString("  }\n")
 	return b.String(), n.String()
@@ -324,7 +347,8 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 		}
 		var ok bool
 		self, ok = vmNetOf(str(inst, "selfLink"), inst)
-		if !ok || self.ip != h.Src.Addr().String() {
+		// Its IPv6 address for an IPv6 destination (#2481).
+		if !ok || (self.ip != h.Src.Addr().String() && (self.ip6 == "" || self.ip6 != h.Src.Addr().String())) {
 			s.mu.Unlock()
 			return netip.AddrPort{}, nil, fmt.Errorf("the source %s is not the instance's internal IP", h.Src.Addr())
 		}
@@ -336,7 +360,7 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	var rule string
 	src := h.Src
 	for k, o := range s.res {
-		if !strings.Contains(k, "/forwardingRules/") || str(o, "IPAddress") != h.Dst.Addr().String() {
+		if !strings.Contains(k, "/forwardingRules/") || strings.TrimSuffix(str(o, "IPAddress"), "/96") != h.Dst.Addr().String() {
 			continue
 		}
 		target, rk := o, k
@@ -420,7 +444,15 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	// access configs), so only a VM needs an external IP or Cloud NAT.
 	if nics := sliceOf(inst["networkInterfaces"]); len(nics) > 0 && !isGKENodeObj(inst) && !h.Dst.Addr().IsPrivate() && !inRanges(h.Dst.Addr(), PrivateRanges) {
 		nic, _ := nics[0].(map[string]any)
-		if len(sliceOf(nic["accessConfigs"])) == 0 && !s.natInternetLocked(inst) {
+		if h.Dst.Addr().Is6() {
+			// An external IPv6 address is reached from the VM's own
+			// external IPv6 address (ipv6AccessConfigs, #2481): Cloud
+			// NAT and IPv4 access configs carry IPv4 only.
+			if len(sliceOf(nic["ipv6AccessConfigs"])) == 0 {
+				s.mu.Unlock()
+				return netip.AddrPort{}, nil, fmt.Errorf("the instance has no external IPv6 address, so %s is not reachable", h.Dst)
+			}
+		} else if len(sliceOf(nic["accessConfigs"])) == 0 && !s.natInternetLocked(inst) {
 			s.mu.Unlock()
 			return netip.AddrPort{}, nil, fmt.Errorf("the instance has no external IP and no Cloud NAT, so %s is not reachable", h.Dst)
 		}

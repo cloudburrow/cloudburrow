@@ -347,7 +347,7 @@ func sqlEditionOf(in *sqladminapi.DatabaseInstance) string {
 // page therefore does not offer.
 var poolRefusedActions = map[string]bool{"restart": true, "stop": true, "start": true, "clone": true, "export": true,
 	"import": true, "upgrade": true, "precheck-upgrade": true, "failover": true, "reencrypt": true, "binlog-clone": true,
-	"pitr-restore": true}
+	"pitr-restore": true, "switch-log-storage": true}
 
 // withoutPoolRefused is acts less poolRefusedActions.
 func withoutPoolRefused(acts []console.Action) []console.Action {

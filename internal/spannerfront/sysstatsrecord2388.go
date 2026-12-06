@@ -550,6 +550,28 @@ type queryRecord struct {
 	engine  time.Duration
 	hasCPU  bool
 	sampled bool
+	// sink collects the call's trailers: its DML bytes written (round 3).
+	sink *lockSink
+}
+
+// sinkOf notes the sink the call's trailers go to.
+func (r *queryRecord) sinkOf(k *lockSink) {
+	if r != nil {
+		r.sink = k
+	}
+}
+
+// dmlWritten is the bytes the statement wrote, when the emulator said.
+func (r *queryRecord) dmlWritten() {
+	b, ok := r.sink.written()
+	if !ok || len(b) == 0 {
+		return
+	}
+	var sum int64
+	for _, n := range b {
+		sum += n
+	}
+	r.exec.bytesWritten, r.exec.bytesKnown = sum, true
 }
 
 // startQuery begins measuring req, or is nil for a request that runs
@@ -649,6 +671,9 @@ func (r *queryRecord) done(ctx context.Context, err error, rows, bytes int64) {
 		r.exec.cpu = min(r.engine, r.exec.latency)
 	}
 	r.exec.rows, r.exec.bytes = rows, bytes
+	if r.exec.stmts <= 1 && isDML(r.req.GetSql()) {
+		r.dmlWritten()
+	}
 	if err != nil {
 		r.exec.failed = true
 		r.exec.cancelled, r.exec.timedOut = failure(ctx, err)
@@ -661,7 +686,14 @@ func (r *queryRecord) done(ctx context.Context, err error, rows, bytes int64) {
 			return
 		}
 		read, write, del, ops := r.s.statementEffects(ctx, r.req, r.exec.written)
-		r.s.txns.note(r.txn, r.req.GetRequestOptions().GetTransactionTag(), read, write, del, ops, 0)
+		var written int64
+		if r.exec.bytesKnown {
+			written = r.exec.bytesWritten
+			for _, o := range ops {
+				o.Bytes = written
+			}
+		}
+		r.s.txns.note(r.txn, r.req.GetRequestOptions().GetTransactionTag(), read, write, del, ops, written)
 	}
 }
 

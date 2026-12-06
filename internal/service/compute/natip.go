@@ -155,7 +155,7 @@ func (s *Server) promoteExternalLocked(project, region, ip, tier string, o obj) 
 				}
 				at := vpcOrStr(str(ac, "networkTier"), "PREMIUM")
 				if tier != "" && tier != at {
-					return true, invalid("Invalid value for field 'resource.networkTier': '%s'. The network tier must be the ephemeral address's, %s.", tier, at)
+					return true, tierMismatch(at)
 				}
 				o["address"], o["networkTier"], o["status"], o["users"] = ip, at, "IN_USE", []any{k}
 				return true, nil

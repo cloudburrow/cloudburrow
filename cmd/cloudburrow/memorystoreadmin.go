@@ -152,6 +152,15 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	if s.networks != nil {
 		s.api.SetNetworks(s.networks)
 	}
+	if s.registry != nil {
+		// Instance tags are Resource Manager's tag bindings (#2457).
+		s.api.SetTags(func() redisadmin.TagBinder {
+			if reg := s.registry(); reg != nil {
+				return reg
+			}
+			return nil
+		})
+	}
 	// CreateInstance (#1302): a server per instance, of its redis_version's
 	// image (memorystoreImages, #1386), kept across a
 	// restart in persistent mode, as the instance `up` runs keeps its data.
@@ -230,8 +239,10 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	ops := redisadmin.NewOperationsServer(s.api)
 	locs := redisadmin.NewLocationsServer(s.api)
 	clusters := redisadmin.NewClusterServer(s.api)
+	instancesV1Beta1 := redisadmin.NewInstanceV1Beta1Server(s.api) // #2433
 	register := func(g grpc.ServiceRegistrar) {
 		s.api.Register(g)
+		instancesV1Beta1.Register(g)
 		clusters.Register(g)
 		ops.Register(g)
 		locs.Register(g)
@@ -241,11 +252,14 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	valkey := redisadmin.NewMemorystoreServer(s.api)
 	registerValkey := func(g grpc.ServiceRegistrar) {
 		valkey.Register(g)
+		valkey.RegisterV1Beta(g) // #2467
 		ops.Register(g)
 		locs.Register(g)
 	}
-	redisJSON := s.api.ClusterLabels(redisadmin.NewRESTHandler(register))
-	valkeyJSON := redisadmin.NewMemorystoreRESTHandler(registerValkey)
+	// Discovery-only fields (#2435) outside the labels (#1519).
+	redisJSON := s.api.DiscoveryFields(s.api.ClusterLabels(redisadmin.NewRESTHandler(register)))
+	// Its discovery-only fields (#2473), v1 and v1beta.
+	valkeyJSON := s.api.MemorystoreDiscoveryFields(redisadmin.NewMemorystoreRESTHandler(registerValkey))
 	if s.wrapRedisJSON != nil {
 		redisJSON = s.wrapRedisJSON(redisJSON)
 	}
@@ -268,7 +282,7 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 		jsonAPI = rest.Observe(jsonAPI, s.requests)
 	}
 	s.server.ServeHTTP(jsonAPI)
-	if err := s.server.Register(func(g *grpc.Server) { register(g); valkey.Register(g) }); err != nil {
+	if err := s.server.Register(func(g *grpc.Server) { register(g); valkey.Register(g); valkey.RegisterV1Beta(g) }); err != nil {
 		return err
 	}
 	return s.server.Start(ctx)
@@ -406,9 +420,12 @@ func (p *memorystoreProvisioner) Provision(ctx context.Context, spec redisadmin.
 			return "", fmt.Errorf("issue %s a server certificate: %w", spec.Server, err)
 		}
 	}
+	if err := memorystoreReleases.ensure(ctx, memorystoreImage(spec)); err != nil {
+		return "", fmt.Errorf("import %s's image: %w", spec.Server, err)
+	}
 	settings := components.MemorystoreSettings{Name: spec.Server, Persistent: p.cfg.Mode == config.ModePersistent,
 		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: spec.Configs, RDBSeconds: spec.RDBSeconds,
-		NoPersistence: spec.NoPersistence, ReplicaOf: spec.ReplicaOf, Image: memorystoreImages[spec.Version]}
+		NoPersistence: spec.NoPersistence, ReplicaOf: spec.ReplicaOf, Image: memorystoreImage(spec)}
 	var err error
 	if settings.CMEK, err = p.cmek(ctx, spec); err != nil {
 		return "", err
@@ -517,8 +534,11 @@ func (p *memorystoreProvisioner) StartClusterNode(ctx context.Context, spec redi
 	for k, v := range spec.Configs {
 		cfg[k] = v
 	}
+	if err := memorystoreReleases.ensure(ctx, memorystoreImage(spec)); err != nil {
+		return "", "", 0, fmt.Errorf("import %s's image: %w", spec.Server, err)
+	}
 	settings := components.MemorystoreSettings{Name: spec.Server, Persistent: p.cfg.Mode == config.ModePersistent,
-		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: cfg, Image: memorystoreImages[spec.Version], Dir: spec.Dir,
+		MaxMemory: spec.MaxMemory, Password: spec.Password, Settings: cfg, Image: memorystoreImage(spec), Dir: spec.Dir,
 		PodAndLoopback6: p.byFamily()}
 	if settings.CMEK, err = p.cmek(ctx, spec); err != nil {
 		return "", "", 0, err
@@ -820,6 +840,37 @@ var memorystoreImages = map[string]string{
 	"VALKEY_9_1": components.MemorystoreValkey91Image,
 }
 
+// memorystorePreviousImages are the images of each line's previous
+// maintenance release (#2446), by redis_version, or engine_version for a
+// Redis cluster's nodes (VALKEY_8_0) and a Valkey instance's (#2458); the
+// line's newest release runs
+// memorystoreImages'.
+var memorystorePreviousImages = map[string]string{
+	"REDIS_3_2":                     components.MemorystoreRedis32PreviousImage,
+	"REDIS_4_0":                     components.MemorystoreRedis40PreviousImage,
+	"REDIS_5_0":                     components.MemorystoreRedis50PreviousImage,
+	"REDIS_6_X":                     components.MemorystoreRedis62PreviousImage,
+	"REDIS_7_0":                     components.MemorystoreRedis70PreviousImage,
+	redisadmin.DefaultRedisVersion:  components.MemorystoreValkey81PreviousImage,
+	redisadmin.RedisClusterEngine(): components.MemorystoreValkey81PreviousImage,
+	// Memorystore for Valkey's engine lines (#2458); VALKEY_8_0 is
+	// RedisClusterEngine's above.
+	"VALKEY_7_2": components.MemorystoreValkey72PreviousImage,
+	"VALKEY_9_0": components.MemorystoreValkey90PreviousImage,
+	"VALKEY_9_1": components.MemorystoreValkey91PreviousImage,
+}
+
+// memorystoreImage is the image of spec's version and maintenance release:
+// "" is the default (components.MemorystoreImage).
+func memorystoreImage(spec redisadmin.Spec) string {
+	if spec.Release == redisadmin.PreviousRelease {
+		if img := memorystorePreviousImages[spec.Version]; img != "" {
+			return img
+		}
+	}
+	return memorystoreImages[spec.Version]
+}
+
 // Suspend stops a suspended instance's server and keeps its volume
 // (#1463): it runs again, with its data, once the instance resumes.
 func (p *memorystoreProvisioner) Suspend(ctx context.Context, server string) error {
@@ -1095,3 +1146,7 @@ func (p *memorystoreProvisioner) poolTLS(ctx context.Context, spec redisadmin.Sp
 	}
 	return &redisadmin.TLSFiles{Cert: chain, Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), CA: spec.TransitCA}, nil
 }
+
+// ServesLoopback6 is redisadmin.Loopback6Runtime (#2513): the nodes'
+// tunnels also listen on [::1] when they bind 127.0.0.1.
+func (p *memorystoreProvisioner) ServesLoopback6() bool { return p.byFamily() }

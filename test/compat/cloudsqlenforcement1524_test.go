@@ -63,6 +63,7 @@ func TestCloudSQLConnectorEnforcementAndReplica1524(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: p, Address: rng})
 	})
+	psaConnect(t, sqlComputeEndpoint(h), p, "default", rng)
 	// Private services access, which read replicas of an instance that
 	// requires the connectors need, and a public IP, which the connector
 	// on this machine (outside the network) dials: connect.get answers no

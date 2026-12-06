@@ -7,12 +7,17 @@
 # (--no-deps), nothing built (--only-binary). Two kernels, as the Jupyter component
 # page lists them: "Python 3" and "PySpark", whose `spark` and `sc` are a
 # session on the cluster's master.
-# BASE is the cluster's Spark image, passed by the CLI; its default is
-# image 2.2's, so the Dockerfile builds from a pinned base on its own.
+# BASE is the cluster's node image, passed by the CLI; its default is
+# image 2.2's Spark image, so the Dockerfile builds from a pinned base on
+# its own.
 ARG BASE=apache/spark:3.5.9-scala2.12-java17-python3-r-ubuntu@sha256:2442368ef4a5ca60e81604cf48d22d847344d009237cd21a1943b060278898bb
 FROM ${BASE}
 USER root
-COPY requirements.txt /opt/cloudburrow/requirements.txt
+# requirements.txt locks it for Python 3.10 and later: BASE is the
+# cluster's node image (node/Dockerfile), whose python3 is its image
+# version's, as Google's image version pages list it (#2490): 2.1 Python
+# 3.10, 2.2 and 2.3 Python 3.11, 3.0 Python 3.12.
+COPY requirements.txt /opt/cloudburrow/
 RUN pip3 install --no-cache-dir --require-hashes --no-deps --only-binary :all: -r /opt/cloudburrow/requirements.txt
 COPY pyspark-startup.py jupyter.sh /opt/cloudburrow/
 RUN set -e; py4j="$(ls /opt/spark/python/lib/py4j-*-src.zip | head -1)"; \

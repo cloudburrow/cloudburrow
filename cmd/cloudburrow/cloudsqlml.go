@@ -1,0 +1,289 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/components"
+	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/images"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
+	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
+)
+
+// Cloud SQL for PostgreSQL's Vertex AI integration (#2420): an instance
+// with settings.enableGoogleMlIntegration runs its version's
+// google_ml_integration image (components.CloudSQLMLBuild), and its model
+// calls go to a model gateway of AlloyDB's kind (alloydb.NewModelGateway)
+// this process serves to the cluster as cloudburrow-host's cloudsql-ml.
+// The gateway answers from the local Agent Platform endpoint and never
+// calls Google.
+
+// cloudSQLMLService is the published name of Cloud SQL's model gateway.
+const cloudSQLMLService = "cloudsql-ml"
+
+// cloudSQLML is Cloud SQL's model gateway and its servers' images.
+type cloudSQLML struct {
+	cfg  config.Config
+	logw io.Writer
+
+	// buildMu serialises image builds; mu guards the rest, never held
+	// across a build.
+	buildMu sync.Mutex
+	mu      sync.Mutex
+	// servers are the servers that run the extension, true while
+	// cloudsql.enable_google_ml_integration is on: the gateway answers
+	// those alone.
+	servers map[string]bool
+	// localAI is the local Agent Platform endpoint's address; secrets the
+	// instance's Secret Manager (secret_manager authentication). Set by up
+	// after the gateway starts; nil serves neither.
+	localAI func() string
+	secrets *secretsService
+	images  map[string]string
+	failed  map[string]bool
+	// build makes a version's image (cloudSQLMLImage); tests replace it.
+	build func(ctx context.Context, version string) (string, error)
+
+	srv  *http.Server
+	addr string
+	url  string
+}
+
+// sqlML is the instance's Cloud SQL model gateway, nil before
+// newSQLAdminServer starts it or when it could not.
+var sqlML *cloudSQLML
+
+func cloudSQLMLToken(cfg config.Config) string {
+	h := sha256.Sum256([]byte("cloudsql-ml\x00" + postgresAdminPassword(cfg)))
+	return hex.EncodeToString(h[:12])
+}
+
+// startCloudSQLML serves the gateway on the bind address, at the port it
+// had before when it is free, so a server's arguments do not change from
+// one `up` to the next.
+func startCloudSQLML(cfg config.Config, logw io.Writer) (*cloudSQLML, error) {
+	g := &cloudSQLML{cfg: cfg, logw: logw, servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{}}
+	portFile := filepath.Join(cfg.InstanceDir(), "cloudsql-ml-port")
+	var lis net.Listener
+	if b, err := os.ReadFile(portFile); err == nil {
+		if p, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && p > 0 {
+			lis, _ = portrange.Listen("tcp", net.JoinHostPort(cfg.BindAddress, strconv.Itoa(p)))
+		}
+	}
+	if lis == nil {
+		var err error
+		if lis, err = portrange.Listen("tcp", net.JoinHostPort(cfg.BindAddress, "0")); err != nil {
+			return nil, err
+		}
+	}
+	port := lis.Addr().(*net.TCPAddr).Port
+	_ = os.MkdirAll(cfg.InstanceDir(), 0o755)
+	_ = os.WriteFile(portFile, []byte(strconv.Itoa(port)+"\n"), 0o644)
+	token := cloudSQLMLToken(cfg)
+	b := alloydb.MLBackends{
+		LocalAI: func() string {
+			g.mu.Lock()
+			f := g.localAI
+			g.mu.Unlock()
+			if f == nil {
+				return ""
+			}
+			return f()
+		},
+		Secret: func(ctx context.Context, name string) ([]byte, error) {
+			g.mu.Lock()
+			svc := g.secrets
+			g.mu.Unlock()
+			if svc == nil {
+				return nil, errors.New("Secret Manager is not served by this instance")
+			}
+			return buildSecretAccessor{svc: svc}.AccessSecretVersion(ctx, name)
+		},
+	}
+	gw := alloydb.NewModelGateway("/"+token, b, g.known)
+	// MySQL's functions' route (#2428), over the gateway's own calls.
+	h := http.NewServeMux()
+	h.Handle("POST /"+token+"/mysql", mysqlMLHandler("/"+token, gw, g.known))
+	h.Handle("/", gw)
+	g.srv = &http.Server{Handler: hostguard.Wrap(h), ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = g.srv.Serve(lis) }()
+	g.addr = lis.Addr().String()
+	g.url = fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/%s", ClusterHostService, cfg.Cluster.Namespace,
+		servicePort(cloudSQLMLService, port), token)
+	return g, nil
+}
+
+// SetBackends gives the gateway the local Agent Platform endpoint and
+// Secret Manager.
+func (g *cloudSQLML) SetBackends(localAI func() string, secrets *secretsService) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	g.localAI, g.secrets = localAI, secrets
+	g.mu.Unlock()
+}
+
+// Addr is the gateway's bound address, "" when it is not serving.
+func (g *cloudSQLML) Addr() string {
+	if g == nil {
+		return ""
+	}
+	return g.addr
+}
+
+// Close stops the gateway.
+func (g *cloudSQLML) Close() {
+	if g != nil && g.srv != nil {
+		_ = g.srv.Close()
+	}
+}
+
+func (g *cloudSQLML) known(server string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.servers[server]
+}
+
+// ensure builds and loads spec's image when spec has the integration,
+// once per version. A build that fails leaves the server on its image
+// without the extension, and says why: the instance works, and CREATE
+// EXTENSION google_ml_integration answers that it is not available.
+func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
+	if g == nil || !g.wants(spec) {
+		return
+	}
+	g.buildMu.Lock()
+	defer g.buildMu.Unlock()
+	v := spec.DatabaseVersion
+	g.mu.Lock()
+	done := g.images[v] != "" || g.failed[v]
+	g.mu.Unlock()
+	if done {
+		return
+	}
+	build := g.build
+	if build == nil {
+		build = func(ctx context.Context, version string) (string, error) { return cloudSQLMLImage(ctx, g.cfg, version) }
+	}
+	img, err := build(ctx, v)
+	if err != nil {
+		if g.logw != nil {
+			fmt.Fprintf(g.logw, "cloudsql: google_ml_integration is not available on %s servers: its image: %v\n", v, err)
+		}
+		g.mu.Lock()
+		g.failed[v] = true
+		g.mu.Unlock()
+		return
+	}
+	g.mu.Lock()
+	g.images[v] = img
+	g.mu.Unlock()
+}
+
+// with runs b, spec's server, from its google_ml_integration image with
+// the gateway's settings, when spec has the integration and the image is
+// built; the gateway then answers the server.
+func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.Backend {
+	if g == nil || !g.wants(spec) {
+		return b
+	}
+	if !spec.GoogleMLIntegration() {
+		// Vector search alone (#2453): the image, with its vector
+		// functions, and no model gateway.
+		g.mu.Lock()
+		img := g.images[spec.DatabaseVersion]
+		g.mu.Unlock()
+		if img == "" {
+			return b
+		}
+		return withVectorIterative(components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize()), spec)
+	}
+	g.mu.Lock()
+	img := g.images[spec.DatabaseVersion]
+	// The gateway answers a server only while its flag is on, so a
+	// session that sets the placeholder itself is still refused.
+	g.servers[spec.ServerName()] = img != "" && spec.MLIntegrationOn()
+	g.mu.Unlock()
+	if img == "" {
+		return b
+	}
+	if spec.MySQL() {
+		// MySQL's functions (#2428), and its vector functions (#2453).
+		b = components.WithCloudSQLMySQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
+		return withVectorIterative(components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize()), spec)
+	}
+	return components.WithCloudSQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
+}
+
+// cloudSQLMLImage builds version's image for the cluster's nodes'
+// architecture, labelled for the instance (whose stop or delete removes
+// it, #2152), unless it is built, and loads it.
+func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (string, error) {
+	tag, args, ok := components.CloudSQLMLBuild(version)
+	buildContext := components.CloudSQLMLContext
+	if !ok {
+		// MySQL's (#2428).
+		tag, args, ok = components.CloudSQLMySQLMLBuild(version)
+		buildContext = components.CloudSQLMySQLMLContext
+	}
+	if !ok {
+		return "", fmt.Errorf("no Vertex AI integration image for %s", version)
+	}
+	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
+	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err != nil {
+		arch, err := loader.NodeArchitecture(ctx, cfg.KubeconfigPath())
+		if err != nil {
+			return "", fmt.Errorf("the cluster's node architecture: %w", err)
+		}
+		tarball, err := buildContext()
+		if err != nil {
+			return "", err
+		}
+		build := append(append([]string{"build", "--platform", "linux/" + arch}, dockergc.LabelArgs(cfg.Name)...), "-t", tag)
+		for _, a := range args {
+			build = append(build, "--build-arg", a)
+		}
+		cmd := exec.CommandContext(ctx, "docker", append(build, "-")...)
+		cmd.Stdin = bytes.NewReader(tarball)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("docker build: %v\n%s", err, tailLines(string(out), 25))
+		}
+	}
+	if err := loader.Load(ctx, tag, cfg.KubeconfigPath()); err != nil {
+		return "", err
+	}
+	return tag, nil
+}
+
+// wants reports whether spec's server runs the integration's image: with
+// settings.enableGoogleMlIntegration, or, on MySQL, with cloudsql_vector
+// on (#2453), whose functions the same image has.
+func (g *cloudSQLML) wants(spec sqladmin.Spec) bool {
+	return spec.GoogleMLIntegration() || spec.VectorOn()
+}
+
+// withVectorIterative passes spec's iterative-filtering flags (#2464) to
+// b's vector plugin.
+func withVectorIterative(b components.Backend, spec sqladmin.Spec) components.Backend {
+	on, n := spec.VectorIterative()
+	return components.WithCloudSQLMySQLVectorIterative(b, on, n)
+}

@@ -372,7 +372,12 @@ func (c *instances) maintain(name string) {
 // instance and answers the instance; :cancelMaintenance removes it. The
 // same on .../clusters/{cluster} is a Redis cluster's (#1524), and on an
 // instance with {"api":"memorystore"} a Memorystore for Valkey instance's
-// (also an instance name no Redis instance has).
+// (also an instance name no Redis instance has). :setMaintenanceVersion
+// with {"maintenanceVersion"} puts a Redis instance or cluster on that
+// release of its line (SetMaintenanceRelease, #2446), answering
+// {"name", "operation"} (an instance's operation), and a Memorystore for
+// Valkey instance (with {"api":"memorystore"}, or a name no Redis
+// instance has) on a release of its engine_version (#2458).
 const MaintenanceControlPath = "/cloudburrow/v1/"
 
 // ServeMaintenanceControl serves MaintenanceControlPath.
@@ -392,6 +397,10 @@ func (s *Server) ServeMaintenanceControl(w http.ResponseWriter, r *http.Request)
 	}
 	name, verb, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, MaintenanceControlPath), ":")
 	isCluster := clusterRE.MatchString(name)
+	if verb == "setMaintenanceVersion" && r.Method == http.MethodPost && (instanceRE.MatchString(name) || isCluster) {
+		s.serveSetRelease(w, r, name, fail)
+		return
+	}
 	if r.Method != http.MethodPost || !(instanceRE.MatchString(name) || isCluster) || (verb != "scheduleMaintenance" && verb != "cancelMaintenance") {
 		fail(http.StatusNotFound, fmt.Sprintf("%s %s is not a CloudBurrow maintenance control path: POST %sprojects/P/locations/R/instances/I:scheduleMaintenance or :cancelMaintenance, or .../clusters/C:...",
 			r.Method, r.URL.Path, MaintenanceControlPath))
@@ -470,4 +479,39 @@ func (s *Server) ServeMaintenanceControl(w http.ResponseWriter, r *http.Request)
 			"scheduleDeadlineTime": m.GetScheduleDeadlineTime().AsTime().Format(time.RFC3339Nano)}
 	}
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// serveSetRelease serves :setMaintenanceVersion (#2446).
+func (s *Server) serveSetRelease(w http.ResponseWriter, r *http.Request, name string, fail func(int, string)) {
+	var body struct {
+		MaintenanceVersion string `json:"maintenanceVersion"`
+		// API is "memorystore" for a Memorystore for Valkey instance
+		// (#2458); otherwise, as for scheduling, an instance name is a
+		// Redis instance's when one has it, a Valkey instance's when not.
+		API string `json:"api"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		fail(http.StatusBadRequest, "the body is not JSON with a maintenanceVersion: "+err.Error())
+		return
+	}
+	if !clusterRE.MatchString(name) && body.API != "memorystore" && s.valkey != nil {
+		if _, err := s.find(name); err != nil {
+			body.API = "memorystore"
+		}
+	}
+	set := s.SetMaintenanceRelease
+	if body.API == "memorystore" {
+		set = s.SetValkeyMaintenanceRelease
+	}
+	op, err := set(name, body.MaintenanceVersion)
+	if err != nil {
+		code := http.StatusBadRequest
+		if e, ok := err.(*apierror.Error); ok {
+			code = e.HTTPStatus()
+		}
+		fail(code, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"name": name, "operation": op})
 }

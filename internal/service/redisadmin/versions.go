@@ -103,7 +103,7 @@ func (s *Server) UpgradeInstance(ctx context.Context, req *redispb.UpgradeInstan
 	return s.launch(op, func() {
 		ctx, cancel := c.cancellable(op)
 		defer cancel()
-		err := c.upgrade(ctx, sh, &from, v)
+		err := c.upgrade(ctx, sh, &from, v, "")
 		if err != nil {
 			// The server is as it was, or on the new image without the data:
 			// say which, rather than READY on a guess.
@@ -113,13 +113,16 @@ func (s *Server) UpgradeInstance(ctx context.Context, req *redispb.UpgradeInstan
 	})
 }
 
-func (c *instances) upgrade(ctx context.Context, sh Shell, from *record, v string) error {
+// upgrade runs from's servers again on redis_version v's image of
+// maintenance release, "" being the line's newest (#2446), its data kept:
+// an upgrade, or a self-service maintenance within the line.
+func (c *instances) upgrade(ctx context.Context, sh Shell, from *record, v, release string) error {
 	data, err := c.snapshot(ctx, sh, from.dataServer(), from.addr, from.access())
 	if err != nil {
 		return err
 	}
 	next := *from
-	next.Version = v
+	next.Version, next.MaintenanceVersion = v, release
 	if from.ha() {
 		// Every node on the new image, the primary where it was, then the
 		// data loaded into the primary, which its replicas sync.
@@ -130,6 +133,7 @@ func (c *instances) upgrade(ctx context.Context, sh Shell, from *record, v strin
 		addr := from.addr
 		if r, ok := c.byID[from.Name]; ok {
 			r.Version = v
+			r.MaintenanceVersion = release // "" is the line's newest (#2435)
 			addr = r.addr
 			_ = c.save(r)
 		}
@@ -143,6 +147,7 @@ func (c *instances) upgrade(ctx context.Context, sh Shell, from *record, v strin
 	c.mu.Lock()
 	if r, ok := c.byID[from.Name]; ok {
 		r.addr, r.Version = addr, v
+		r.MaintenanceVersion = release // "" is the line's newest (#2435)
 		_ = c.save(r)
 	}
 	c.mu.Unlock()

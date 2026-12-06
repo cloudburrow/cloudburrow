@@ -226,6 +226,15 @@ func (d *Docker) StartCluster(ctx context.Context, spec ClusterSpec) (_ *Cluster
 	if err != nil {
 		return nil, &Unavailable{Msg: "the BigQuery connector for Spark is not available: " + err.Error()}
 	}
+	if rt.Python != nil && !spec.HistoryOnly {
+		// The image version's Python (#2490), on its nodes and so in
+		// every image built on theirs (the Jupyter component's).
+		image, err := d.nodeImage(ctx, rt.Image, rt.Python)
+		if err != nil {
+			return nil, &Unavailable{Msg: "the cluster's node image: " + err.Error()}
+		}
+		rt.Image = image
+	}
 	rest, storage := d.BigQuery(), d.Storage()
 	if rest == "" || storage == "" {
 		return nil, &Unavailable{Msg: "the instance's BigQuery REST and Storage API ports are not live"}

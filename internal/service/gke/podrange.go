@@ -122,6 +122,10 @@ type NodeNetwork struct {
 	// MasterVersion is the control plane's version, which chooses the
 	// form of a mixed-protocol Service's load balancer (#2365, round 5).
 	MasterVersion string
+	// MasqAgentAuto is a cluster GKE deploys the ip-masq-agent DaemonSet
+	// in by itself (ipmasq.go, #2444), whose ConfigMap its nodes honour
+	// without a DaemonSet of the user's.
+	MasqAgentAuto bool
 }
 
 // subsettingByDefault is whether a control plane of version v has GKE
@@ -157,10 +161,19 @@ type PoolNetwork struct {
 func (s *Server) NodeNetworks() []NodeNetwork {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.nodeNetworksLocked("")
+}
+
+// nodeNetworksLocked are NodeNetworks, or with only the cluster only's
+// whatever its status (#2493: before its create operation is DONE).
+func (s *Server) nodeNetworksLocked(only string) []NodeNetwork {
 	var out []NodeNetwork
 	for name, e := range s.clusters {
 		c := e.cluster
-		if c.GetStatus() != containerpb.Cluster_RUNNING && c.GetStatus() != containerpb.Cluster_RECONCILING {
+		if only != "" && name != only {
+			continue
+		}
+		if only == "" && c.GetStatus() != containerpb.Cluster_RUNNING && c.GetStatus() != containerpb.Cluster_RECONCILING {
 			continue
 		}
 		if c.GetClusterIpv4Cidr() == "" || c.GetClusterIpv4Cidr() == legacyPodRange {
@@ -172,7 +185,7 @@ func (s *Server) NodeNetworks() []NodeNetwork {
 			FirewallPrefix: firewallPrefix(c), MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(),
 			IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock(), Region: regionOf(c.GetLocation()), ClusterID: c.GetId(),
 			L4Subsetting:  c.GetNetworkConfig().GetEnableL4IlbSubsetting() || subsettingByDefault(c.GetCurrentMasterVersion()),
-			MasterVersion: c.GetCurrentMasterVersion()}
+			MasterVersion: c.GetCurrentMasterVersion(), MasqAgentAuto: MasqAgentAuto(c)}
 		nodeRange := ""
 		if s.opts.Networks != nil {
 			if l, ok := s.opts.Networks().(SubnetLister); ok {

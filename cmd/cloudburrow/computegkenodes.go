@@ -86,20 +86,72 @@ ip -4 route show dev vpc0 | while read -r cidr _; do
 done
 # The peers: a permanent neighbour and forwarding entry each.
 sed -n 's/^peer //p' "$RUN/conf" > "$RUN/peers"
+sed -n 's/^peer6 //p' "$RUN/conf" > "$RUN/peers6"
 while read -r ip pmac pod; do
   ip neigh replace "$ip" lladdr "$pmac" dev vpc0 nud permanent
   bridge fdb replace "$pmac" dev vpc0 dst "$pod" self permanent
 done < "$RUN/peers"
-ip neigh show dev vpc0 | while read -r ip _; do
+ip -4 neigh show dev vpc0 | while read -r ip _; do
   grep -q "^$ip " "$RUN/peers" || ip neigh del "$ip" dev vpc0
+done
+# A dual-stack cluster's node on the network's IPv6 too (#2483): its own
+# /96's address, the network's dual-stack /64s on-link, other clusters'
+# nodes' IPv6 pod ranges through their nodes, and each IPv6 peer.
+addr6=$(val addr6)
+if [ -n "$addr6" ]; then
+  ip -6 addr replace "$addr6/128" dev vpc0 nodad
+fi
+ip -6 -o addr show dev vpc0 scope global | sed -n 's/.* inet6 \([0-9a-f:]*\)\/.*/\1/p' | while read -r a; do
+  [ "$a" = "$addr6" ] || ip -6 addr del "$a/128" dev vpc0
+done
+sed -n 's/^route6 //p' "$RUN/conf" > "$RUN/routes6"
+sed -n 's/^routevia6 //p' "$RUN/conf" > "$RUN/routesvia6"
+sed -n 's/^peer6 //p' "$RUN/conf" > "$RUN/peers6"
+if [ -n "$addr6" ]; then
+  while read -r cidr; do
+    ip -6 route replace "$cidr" dev vpc0 src "$addr6" proto 199
+  done < "$RUN/routes6"
+  while read -r cidr hop; do
+    ip -6 route replace "$cidr" via "$hop" dev vpc0 onlink src "$addr6" proto 199
+  done < "$RUN/routesvia6"
+  while read -r ip pmac pod; do
+    ip -6 neigh replace "$ip" lladdr "$pmac" dev vpc0 nud permanent
+    bridge fdb replace "$pmac" dev vpc0 dst "$pod" self permanent
+  done < "$RUN/peers6"
+  ip6tables -t nat -C POSTROUTING -o vpc0 -j RETURN 2>/dev/null || ip6tables -t nat -I POSTROUTING 1 -o vpc0 -j RETURN 2>/dev/null
+fi
+ip -6 route show dev vpc0 proto 199 | while read -r cidr _; do
+  grep -qx "$cidr" "$RUN/routes6" || grep -q "^$cidr " "$RUN/routesvia6" || ip -6 route del "$cidr" dev vpc0 proto 199
+done
+ip -6 neigh show dev vpc0 nud permanent | while read -r ip _; do
+  grep -q "^$ip " "$RUN/peers6" || ip -6 neigh del "$ip" dev vpc0
 done
 bridge fdb show dev vpc0 | while read -r pmac kw dst _; do
   [ "$kw" = dst ] || continue
-  case "$pmac" in 42:01:*|42:02:*) grep -q " $pmac " "$RUN/peers" || bridge fdb del "$pmac" dev vpc0 dst "$dst" self ;; esac
+  case "$pmac" in 42:01:*|42:02:*) grep -q " $pmac " "$RUN/peers" "$RUN/peers6" || bridge fdb del "$pmac" dev vpc0 dst "$dst" self ;; esac
 done
 # The pods keep their addresses on the network, as a VPC-native
-# cluster's do: kind's masquerade leaves what leaves through vpc0.
-iptables -t nat -C POSTROUTING -o vpc0 -j RETURN 2>/dev/null || iptables -t nat -I POSTROUTING 1 -o vpc0 -j RETURN
+# cluster's do, to the IP masquerade agent's default non-masquerade
+# destinations (#2417); to any other destination through vpc0 (a site's
+# public range learned over a tunnel) they leave from the node's address.
+# kind's masquerade leaves what leaves through vpc0 (ACCEPT ends the nat
+# chain's walk).
+# Rebuilt only when it changes: while it is rebuilt, kind's masquerade
+# would take a new connection.
+podrange=$(val podrange)
+mkey="$podrange $(sed -n 's/^nonmasq //p' "$RUN/conf" | tr '\n' ' ')"
+if [ "$mkey" != "$(cat "$RUN/masq.key" 2>/dev/null)" ] || ! iptables -t nat -C CLOUDBURROW-MASQ -j ACCEPT 2>/dev/null; then
+  iptables -t nat -N CLOUDBURROW-MASQ 2>/dev/null
+  iptables -t nat -F CLOUDBURROW-MASQ
+  if [ -n "$podrange" ]; then
+    sed -n 's/^nonmasq //p' "$RUN/conf" | while read -r c; do iptables -t nat -A CLOUDBURROW-MASQ -d "$c" -j ACCEPT; done
+    iptables -t nat -A CLOUDBURROW-MASQ -s "$podrange" -j MASQUERADE
+  fi
+  iptables -t nat -A CLOUDBURROW-MASQ -j ACCEPT
+  echo "$mkey" > "$RUN/masq.key"
+fi
+while iptables -t nat -D POSTROUTING -o vpc0 -j RETURN 2>/dev/null; do :; done
+iptables -t nat -C POSTROUTING -o vpc0 -j CLOUDBURROW-MASQ 2>/dev/null || iptables -t nat -I POSTROUTING 1 -o vpc0 -j CLOUDBURROW-MASQ
 # A load balancer's connections arrive from their clients' addresses
 # (#2365, round 5): the relay's socket, marked, sends from the client's
 # address; the mark goes to the connection (ct mark), and its replies get
@@ -125,6 +177,29 @@ ip rule show | grep -q 'fwmark 0x2365/0x2365 lookup 2365' || {
   ip rule add fwmark 0x2365/0x2365 lookup 2365 priority 2365
 }
 ip route replace local 0.0.0.0/0 dev lo table 2365
+# The same for an IPv6 rule's clients (#2481), on a dual-stack cluster's
+# node.
+if [ -f /proc/net/if_inet6 ]; then
+  nft -f - <<'NFT' || echo "cannot apply the load balancers' IPv6 source table" >&2
+table ip6 cloudburrow-lb6
+delete table ip6 cloudburrow-lb6
+table ip6 cloudburrow-lb6 {
+  chain out {
+    type route hook output priority mangle; policy accept;
+    meta mark & 0x23650000 == 0x23650000 ct mark set ct mark | 0x23650000
+  }
+  chain pre {
+    type filter hook prerouting priority mangle; policy accept;
+    ct mark & 0x23650000 == 0x23650000 meta mark set meta mark | 0x2365
+  }
+}
+NFT
+  ip -6 rule show | grep -q 'fwmark 0x2365/0x2365 lookup 2365' || {
+    while ip -6 rule del lookup 2365 2>/dev/null; do :; done
+    ip -6 rule add fwmark 0x2365/0x2365 lookup 2365 priority 2365
+  }
+  ip -6 route replace local ::/0 dev lo table 2365 2>/dev/null
+fi
 # The node's relay to the load balancers its network reaches (#2365,
 # round 5, compute's gkenoderelay.go): restarted when its lines change or
 # it is gone.
@@ -159,17 +234,18 @@ echo "vpc0 $addr (VNI $vni), $(wc -l < "$RUN/peers") peers, $(grep -c ' comment 
 // address and port as its source; a UDP flow's datagrams are framed (a
 // 2-byte big-endian length and the datagram) both ways, as the guests'
 // udprelay frames them.
-const gkeNodeRelayDaemon = `use strict; use warnings; use Socket; use IO::Socket::INET; use IO::Select;
+const gkeNodeRelayDaemon = `use strict; use warnings; use Socket qw(:DEFAULT inet_pton inet_ntop unpack_sockaddr_in6 sockaddr_family AF_INET6); use IO::Socket::INET; use IO::Socket::IP; use IO::Select;
 $SIG{CHLD}='IGNORE';
 my ($host,$rport,$addr,$conf)=@ARGV;
 open(my $f,'<',$conf) or die "conf: $!";
 my $sel=IO::Select->new; my (%kind,%hdr,@ls);
-while(<$f>){my ($lp,$proto,$hex)=split ' '; next unless defined $hex;
- my $s=$proto eq 'udp' ? IO::Socket::INET->new(LocalAddr=>$addr,LocalPort=>$lp,Proto=>'udp',ReuseAddr=>1)
-  : IO::Socket::INET->new(LocalAddr=>$addr,LocalPort=>$lp,Proto=>'tcp',Listen=>128,ReuseAddr=>1);
+while(<$f>){my ($lp,$proto,$hex,$at)=split ' '; next unless defined $hex; $at=$addr unless defined $at;
+ my $s=$proto eq 'udp' ? IO::Socket::IP->new(LocalHost=>$at,LocalPort=>$lp,Proto=>'udp',ReuseAddr=>1)
+  : IO::Socket::IP->new(LocalHost=>$at,LocalPort=>$lp,Proto=>'tcp',Listen=>128,ReuseAddr=>1);
  next unless $s; $kind{fileno $s}=$proto; $hdr{fileno $s}=pack('H*',$hex); push @ls,$s; $sel->add($s);}
 close $f;
-sub head {my ($h,$ip,$port)=@_; substr($h,16,4)=inet_aton($ip); substr($h,24,2)=pack('n',$port); return $h;}
+sub head {my ($h,$ip,$port)=@_; if((ord(substr($h,13,1))&0xf0)==0x20){substr($h,16,16)=inet_pton(AF_INET6,$ip); substr($h,48,2)=pack('n',$port); return $h}
+ substr($h,16,4)=inet_aton($ip); substr($h,24,2)=pack('n',$port); return $h;}
 my (%flow,%peer,%buf,%seen);
 sub drop {my $k=shift; my $t=$flow{$k} or return; $sel->remove($t); delete $peer{fileno $t}; close $t;
  delete $flow{$k}; delete $buf{$k}; delete $seen{$k};}
@@ -193,9 +269,9 @@ while(1){
    exit 0;}
   my $d; my $from=recv($h,$d,65535,0); next unless defined $from;
   my $k=$fn.'|'.unpack('H*',$from); my $t=$flow{$k};
-  if(!$t){my ($pp,$pa)=sockaddr_in($from);
+  if(!$t){my ($pp,$pa)=sockaddr_family($from)==AF_INET6 ? unpack_sockaddr_in6($from) : sockaddr_in($from);
    $t=IO::Socket::INET->new(PeerAddr=>$host,PeerPort=>$rport,Proto=>'tcp') or next; binmode $t;
-   syswrite($t,head($hdr{$fn},inet_ntoa($pa),$pp));
+   syswrite($t,head($hdr{$fn},sockaddr_family($from)==AF_INET6 ? inet_ntop(AF_INET6,$pa) : inet_ntoa($pa),$pp));
    $flow{$k}=$t; $peer{fileno $t}=[$k,$h,$from]; $buf{$k}=''; $sel->add($t);}
   $seen{$k}=time; syswrite($t,pack('n',length $d).$d) or drop($k);}
  for my $k (keys %seen){drop($k) if time-$seen{$k}>600}}
@@ -223,11 +299,49 @@ type gkeVPCNodes struct {
 	// lbs are the clusters' LoadBalancer Services' load balancers
 	// (gkeservicelb.go).
 	lbs *gkeServiceLBs
+	// listed are each cluster's nodes and control plane as its last
+	// listing that succeeded gave them (listedOrKept).
+	listed map[string]gkeListed
+	// masq are each cluster's ip-masq-agent configuration as last read
+	// (gkeipmasq.go, #2444).
+	masq map[string]*gkeMasq
+}
+
+// gkeListed is one cluster's nodes and control plane from one listing.
+type gkeListed struct {
+	nodes  []compute.GKENode
+	master *compute.GKEMaster
+}
+
+// listedOrKept is a running cluster's nodes and control plane for this
+// pass: those listed now when its listing succeeded (ok), else those of
+// its last listing (#2495). On GCP a node's internal addresses do not
+// change while its instance lives, so a node missing from one listing
+// (the cluster's kubectl failing for a moment) keeps its IPv4 and IPv6
+// addresses and its pod ranges, rather than dropping out and coming back
+// as a new node with new addresses. The clusters not in running are
+// forgotten.
+func (e *gkeVPCNodes) listedOrKept(cluster string, now gkeListed, ok bool, running map[string]bool) gkeListed {
+	if e.listed == nil {
+		e.listed = map[string]gkeListed{}
+	}
+	for c := range e.listed {
+		if !running[c] {
+			delete(e.listed, c)
+		}
+	}
+	if !ok {
+		return e.listed[cluster]
+	}
+	e.listed[cluster] = now
+	return now
 }
 
 func (s *computeService) startGKENodes(ctx context.Context) {
 	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}, logged: map[string]map[string]bool{}, rulesMade: map[string]bool{},
 		lbs: newGKEServiceLBs(s, s.gkeLB, s.gkeLBFile)}
+	e.lbs.ctx = ctx
+	s.gkeLBs.Store(e.lbs)
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()
@@ -271,7 +385,7 @@ func gkeNodesOf(nn gke.NodeNetwork, nodes []cluster.NodeNet) []compute.GKENode {
 		}
 		out = append(out, compute.GKENode{Name: n.Name, Project: nn.Project, Zone: n.Zone, Network: nn.Network, Subnetwork: nn.Subnetwork,
 			Cluster: nn.Cluster, Pool: n.Pool, MachineType: pool.MachineType, Tags: pool.Tags, ServiceAccount: pool.ServiceAccount,
-			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR, ClusterPodRange: nn.PodRange})
+			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR, ClusterPodRange: nn.PodRange, PodRange6: n.PodCIDR6})
 	}
 	return out
 }
@@ -286,6 +400,10 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 	var masters []compute.GKEMaster
 	gw := e.gateway(ctx)
 	nns := g.API().NodeNetworks()
+	running := map[string]bool{}
+	for _, nn := range nns {
+		running[nn.Cluster] = true
+	}
 	for _, nn := range nns {
 		if !e.rulesMade[nn.Cluster] {
 			// GKE's automatic rules (#2365, made with each cluster since)
@@ -298,18 +416,39 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 				e.rulesMade[nn.Cluster] = true
 			}
 		}
+		var now gkeListed
 		ns, err := g.kind.NodeNets(ctx, nn.Kind)
-		if err != nil {
-			continue // a cluster being made or deleted
+		if err == nil {
+			now.nodes = gkeNodesOf(nn, ns)
+			exempt := e.exempt(ctx, ns)
+			for i := range now.nodes {
+				now.nodes[i].Exempt = exempt
+			}
+			if m, ok := e.masterOf(ctx, nn, ns, gw); ok {
+				now.master = &m
+			}
 		}
-		cn := gkeNodesOf(nn, ns)
-		exempt := e.exempt(ctx, ns)
-		for i := range cn {
-			cn[i].Exempt = exempt
+		// A cluster being made or deleted has no listing yet or any more;
+		// a running cluster's failed listing keeps its last (#2495).
+		l := e.listedOrKept(nn.Cluster, now, err == nil, running)
+		// The cluster's ip-masq-agent ConfigMap (#2444, gkeipmasq.go).
+		if e.masq == nil {
+			e.masq = map[string]*gkeMasq{}
 		}
-		nodes = append(nodes, cn...)
-		if m, ok := e.masterOf(ctx, nn, ns, gw); ok {
-			masters = append(masters, m)
+		e.masq[nn.Cluster] = masqOf(ctx, g.kind, nn, e.masq[nn.Cluster], time.Now())
+		dests, custom := e.masq[nn.Cluster].destinations()
+		for i := range l.nodes {
+			n := l.nodes[i]
+			n.NonMasquerade, n.MasqCustom = dests, custom
+			nodes = append(nodes, n)
+		}
+		if l.master != nil {
+			masters = append(masters, *l.master)
+		}
+	}
+	for c := range e.masq {
+		if !running[c] {
+			delete(e.masq, c)
 		}
 	}
 	api.SetGKEMasters(masters)

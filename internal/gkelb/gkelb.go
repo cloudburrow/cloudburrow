@@ -92,6 +92,9 @@ type Cluster struct {
 	// Version is the control plane's version (1.MINOR.PATCH-gke.N),
 	// which chooses a mixed-protocol Service's load balancer.
 	Version string
+	// DualStack is a dual-stack cluster's (ipAllocationPolicy.stackType
+	// IPV4_IPV6, #2426): its Services may ask for IPv6.
+	DualStack bool
 }
 
 // Node is one node: its instance's name and zone.
@@ -127,6 +130,83 @@ type Service struct {
 	// cluster's region its address is taken from, the cluster's own when
 	// "".
 	Subnet string
+	// Families are spec.ipFamilies (IPv4, IPv6), in order; IPv4 alone
+	// when empty (#2426).
+	Families []string
+	// StaticIPNames is the networking.gke.io/load-balancer-ip-addresses
+	// annotation (#2516): the names of the region's static addresses the
+	// backend service based load balancers use, "" when absent.
+	StaticIPNames string
+	// NetworkTier is the cloud.google.com/network-tier annotation of an
+	// external Service (#2516), NetworkTierSet whether it is present.
+	NetworkTier    string
+	NetworkTierSet bool
+}
+
+// IPv4 is whether the Service has the IPv4 family.
+func (s Service) IPv4() bool {
+	if len(s.Families) == 0 {
+		return true
+	}
+	for _, f := range s.Families {
+		if strings.EqualFold(f, "IPv4") {
+			return true
+		}
+	}
+	return false
+}
+
+// IPv6 is whether the Service has the IPv6 family.
+func (s Service) IPv6() bool {
+	for _, f := range s.Families {
+		if strings.EqualFold(f, "IPv6") {
+			return true
+		}
+	}
+	return false
+}
+
+// IPv6 health check probe ranges (load-balancing/docs/health-check-concepts,
+// read 2026-12-03): a backend service based regional external
+// passthrough Network Load Balancer's, and an internal passthrough one's.
+const (
+	ExternalIPv6HealthCheckRange = "2600:1901:8001::/48"
+	InternalIPv6HealthCheckRange = "2600:2d00:1:b029::/64"
+)
+
+// ipv6Err is why s, which asks for IPv6, gets no IPv6 load balancer on
+// c, nil when it gets one: GKE serves IPv6 LoadBalancer Services on a
+// dual-stack cluster with GKE subsetting's internal load balancer and the
+// backend service based external one, whose controllers make the -ipv6
+// resources (kubernetes-engine/docs/concepts/firewall-rules, read
+// 2026-12-03: the -ipv6 rules exist "when one of the following is
+// enabled: GKE subsetting ... Backend service-based regional external
+// passthrough Network Load Balancer"); the others refuse it (#2481,
+// kubernetes-engine/docs/concepts/service-load-balancer, read
+// 2026-12-03: "External IPv6 LoadBalancer Services require a backend
+// service-based regional external passthrough Network Load Balancer" and
+// "IPv6 LoadBalancer Services always use GCE_VM_IP NEG backends", which
+// only GKE subsetting's internal load balancer has; the Event's wording
+// is CloudBurrow's); a mixed-protocol one needs the L3_DEFAULT rules of
+// MixedProtocolVersion, as the two-rule IPv4 form is IPv4 only
+// (ingress-gce's HoldExternalIPv4).
+func ipv6Err(c Cluster, s Service, m Mode) error {
+	if !s.IPv6() {
+		return nil
+	}
+	if !c.DualStack {
+		return errors.New("the Service asks for IPv6, and the cluster is not dual-stack (ipAllocationPolicy.stackType IPV4_IPV6)")
+	}
+	switch m {
+	case ModeILBLegacy:
+		return errors.New("an IPv6 internal Service needs GKE subsetting (networkConfig.enableL4ilbSubsetting)")
+	case ModeNetLBTargetPool:
+		return errors.New("an IPv6 external Service needs a backend service based load balancer: set cloud.google.com/l4-rbs: \"enabled\" or loadBalancerClass networking.gke.io/l4-regional-external")
+	}
+	if s.Mixed() && !VersionAtLeast(c.Version, MixedProtocolVersion) {
+		return fmt.Errorf("mixed-protocol IPv6 Services need GKE %s or later", MixedProtocolVersion)
+	}
+	return nil
 }
 
 // Key is the Service's namespace/name.
@@ -227,14 +307,47 @@ func versionParts(v string) ([4]int, bool) {
 }
 
 // ForwardingRuleOf is the relative name of the forwarding rule s gets on
-// c.
+// c, the first of a split mixed-protocol Service's two (TCP).
 func ForwardingRuleOf(c Cluster, s Service) string {
+	return ForwardingRulesOf(c, s)[0]
+}
+
+// ForwardingRulesOf are the relative names of the forwarding rules s gets
+// on c: one, or a split mixed-protocol Service's TCP and UDP rules
+// (SplitMixed).
+func ForwardingRulesOf(c Cluster, s Service) []string {
 	region := "projects/" + c.Project + "/regions/" + c.Region + "/forwardingRules/"
 	switch ModeOf(c, s) {
 	case ModeILBSubsetting, ModeNetLBRBS:
-		return region + NewL4Namer(c.KubeSystemUID).ForwardingRule(s.Namespace, s.Name, s.Protocol())
+		n := NewL4Namer(c.KubeSystemUID)
+		var out []string
+		if s.IPv4() {
+			if SplitMixed(c, s) {
+				out = append(out, region+n.ForwardingRule(s.Namespace, s.Name, "TCP"), region+n.ForwardingRule(s.Namespace, s.Name, "UDP"))
+			} else {
+				out = append(out, region+n.ForwardingRule(s.Namespace, s.Name, s.Protocol()))
+			}
+		}
+		if s.IPv6() {
+			out = append(out, region+n.IPv6ForwardingRule(s.Namespace, s.Name, s.Protocol()))
+		}
+		return out
 	}
-	return region + LegacyName(s.UID)
+	return []string{region + LegacyName(s.UID)}
+}
+
+// SplitMixed is whether s, a mixed-protocol external Service with a
+// backend service based load balancer, gets two forwarding rules on one
+// address, a TCP one and a UDP one, as on 1.34.1-gke.2190000 up to
+// 1.36.2-gke.1498000: ingress-gce's MixedManagerNetLB makes them, named
+// k8s2-tcp- and k8s2-udp-, without its L3_DEFAULT flag
+// (pkg/l4/forwardingrules/netlb_mixed_manager.go, read 2026-12-03), and
+// "Mixed-protocol load balancing is generally available from GKE version
+// 1.36.2-gke.1498000" (kubernetes-engine/docs/how-to/mixed-protocol-lb)
+// with one L3_DEFAULT rule.
+func SplitMixed(c Cluster, s Service) bool {
+	return s.Mixed() && s.IPv4() && ModeOf(c, s) == ModeNetLBRBS && !VersionAtLeast(c.Version, MixedProtocolVersion) &&
+		VersionAtLeast(c.Version, MixedProtocolExternalVersion)
 }
 
 // mixedErr is why s, a mixed-protocol Service, gets no load balancer on
@@ -252,11 +365,8 @@ func mixedErr(c Cluster, s Service, m Mode) error {
 	if VersionAtLeast(c.Version, MixedProtocolVersion) {
 		return nil
 	}
-	if m == ModeNetLBRBS && VersionAtLeast(c.Version, MixedProtocolExternalVersion) {
-		// Two forwarding rules (TCP and UDP) on one address: not built
-		// (docs/gaps.md).
-		return fmt.Errorf("a mixed-protocol external Service on %s (two forwarding rules, before %s) is not served by CloudBurrow; upgrade the cluster to %s or later",
-			c.Version, MixedProtocolVersion, MixedProtocolVersion)
+	if SplitMixed(c, s) {
+		return nil // two forwarding rules (TCP and UDP) on one address
 	}
 	return fmt.Errorf("mixed-protocol Services need GKE %s or later (external IPv4 ones %s)", MixedProtocolVersion, MixedProtocolExternalVersion)
 }
@@ -279,12 +389,45 @@ var Finalizers = []string{"gke.networking.io/l4-ilb-v2", "gke.networking.io/l4-n
 // Result is what Sync did for a Service.
 type Result struct {
 	// IP is the load balancer's address, Rule its forwarding rule's
-	// relative name.
+	// relative name (a split mixed-protocol Service's TCP one): the
+	// first family's.
 	IP, Rule string
+	// IPs are its addresses, one for each of the Service's families in
+	// their order (an IPv6 one without its /96).
+	IPs []string
+	// Rules are its forwarding rules' relative names.
+	Rules []string
 	// Mode is its load balancer.
 	Mode Mode
+	// Annotations are the service.kubernetes.io/ resource annotations
+	// ingress-gce's L4 controllers set (ModeILBSubsetting and
+	// ModeNetLBRBS; cloud-provider's legacy ones set none), its names of
+	// what it made (pkg/l4/annotations/service.go and the L4 resources'
+	// result.Annotations, read 2026-12-03): the backend service, health
+	// check and its firewall rule, the allow rule, the NetLB's deny rule,
+	// and tcp-, udp- or l3-forwarding-rule by each rule's protocol.
+	Annotations map[string]string
 	// Err is why it has none, nil when it has.
 	Err error
+	// Events are the Events its sync records besides its outcome's, as
+	// IPv4ToUse's MixedStaticIP (#2516), whatever the outcome.
+	Events []Event
+}
+
+// Event is an Event a sync records: its type and reason, and message.
+type Event struct{ Type, Reason, Message string }
+
+// ResourceAnnotations are every service.kubernetes.io/ resource
+// annotation ingress-gce's L4 controllers set and remove
+// (L4DualStackResourceAnnotationKeys).
+var ResourceAnnotations = []string{
+	"service.kubernetes.io/backend-service", "service.kubernetes.io/tcp-forwarding-rule",
+	"service.kubernetes.io/udp-forwarding-rule", "service.kubernetes.io/l3-forwarding-rule",
+	"service.kubernetes.io/healthcheck", "service.kubernetes.io/firewall-rule", "service.kubernetes.io/firewall-rule-deny",
+	"service.kubernetes.io/firewall-rule-for-hc",
+	"service.kubernetes.io/firewall-rule-ipv6", "service.kubernetes.io/firewall-rule-deny-ipv6",
+	"service.kubernetes.io/firewall-rule-for-hc-ipv6", "service.kubernetes.io/tcp-forwarding-rule-ipv6",
+	"service.kubernetes.io/udp-forwarding-rule-ipv6", "service.kubernetes.io/l3-forwarding-rule-ipv6",
 }
 
 // res is one wanted resource: its relative name, kind, body and, for a
@@ -324,6 +467,21 @@ func kindOf(rel string) string {
 type Reconciler struct {
 	API API
 }
+
+// UserError is a sync's error that the Service's spec causes
+// (l4utils.UserError), which ingress-gce's L4 controllers do not retry:
+// their syncWrapper's skipUserError returns nil for an error
+// resources.IsUserError tells (pkg/l4/controllers/l4lbcommon.go,
+// pkg/l4/resources/user_error.go, kubernetes/ingress-gce master, read
+// 2026-12-03), so the work queue forgets the Service until its next
+// update or resync (#2496). CloudBurrow marks the spec checks it makes
+// before any API call (ports, protocols, mixed protocols, IPv6); the
+// Compute Engine errors ingress-gce counts as the user's are told by
+// IsUserError (usererror.go, #2503).
+type UserError struct{ Err error }
+
+func (e UserError) Error() string { return e.Err.Error() }
+func (e UserError) Unwrap() error { return e.Err }
 
 // statusOf is an API error's HTTP status, 0 for another error.
 func statusOf(err error) int {
@@ -398,34 +556,56 @@ func (r *Reconciler) Sync(c Cluster, nodes []Node, svcs []Service, made []string
 }
 
 // plan is what one Service needs, in kindOrder but for its firewall rules,
-// which name its address and so come after its forwarding rule.
+// which name its address and so come after its forwarding rules.
 type plan struct {
-	mode     Mode
-	groups   []res // negs or igs
-	hc       res
-	backend  res // a backend service or a target pool
-	rule     res
+	mode    Mode
+	groups  []res // negs or igs
+	hc      res
+	backend res // a backend service or a target pool
+	// rules are its forwarding rule, or a split mixed-protocol Service's
+	// two (rule makes one for an address).
+	rules    []res
+	rule     func(ip string) []res
 	firewall func(ip string) []res
+	// rule6 and firewall6 are an IPv6 Service's IPv6 forwarding rule
+	// and firewall rules (#2426), nil for a load balancer without.
+	rule6, firewall6 func(ip string) []res
+	// annotations are its resource annotations but the forwarding rules';
+	// annotations4 the IPv4 firewall rules', annotations6 the IPv6 ones'.
+	annotations, annotations4, annotations6 map[string]string
 }
 
 func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string)) (Result, error) {
+	res, err := r.ensureMode(c, nodes, s, keep)
+	if err != nil && (res.Mode == ModeILBSubsetting || res.Mode == ModeNetLBRBS) {
+		// ingress-gce's L4 controllers' errors (#2503).
+		err = l4RuleError(err)
+	}
+	return res, err
+}
+
+func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(string)) (Result, error) {
 	m := ModeOf(c, s)
 	out := Result{Mode: m}
 	if len(s.Ports) == 0 {
-		return out, errors.New("the Service has no ports")
+		return out, UserError{errors.New("the Service has no ports")}
 	}
 	proto := s.Protocol()
 	for _, p := range s.Ports {
 		if pr := portProto(p); pr != "TCP" && pr != "UDP" {
-			return out, fmt.Errorf("protocol %s is not served by GKE's L4 load balancers", pr)
+			return out, UserError{fmt.Errorf("protocol %s is not served by GKE's L4 load balancers", pr)}
 		}
 	}
 	if s.Mixed() {
 		if err := mixedErr(c, s, m); err != nil {
-			return out, err
+			return out, UserError{err}
 		}
 	}
+	if err := ipv6Err(c, s, m); err != nil {
+		return out, UserError{err}
+	}
 	pl := buildPlan(c, nodes, s, m, proto)
+	v4 := s.IPv4() || pl.rule6 == nil
 	for _, g := range pl.groups {
 		keep(g.rel)
 		if err := r.ensureGroup(g); err != nil {
@@ -444,20 +624,195 @@ func (r *Reconciler) ensure(c Cluster, nodes []Node, s Service, keep func(string
 	} else if err := r.ensureSimple(pl.backend); err != nil {
 		return out, err
 	}
-	keep(pl.rule.rel)
-	fr, err := r.ensureRule(pl.rule)
-	if err != nil {
-		return out, err
+	if pl.annotations != nil {
+		out.Annotations = map[string]string{}
+		for k, v := range pl.annotations {
+			out.Annotations[k] = v
+		}
 	}
-	out.Rule = pl.rule.rel
-	out.IP = strings.TrimSuffix(fmt.Sprint(fr["IPAddress"]), "/96")
-	for _, f := range pl.firewall(out.IP) {
+	addRules := func(rules []res, suffix string) {
+		for _, x := range rules {
+			out.Rules = append(out.Rules, x.rel)
+			if out.Annotations != nil {
+				key := map[string]string{"TCP": "tcp", "UDP": "udp", "L3_DEFAULT": "l3"}[fmt.Sprint(x.body["IPProtocol"])]
+				out.Annotations["service.kubernetes.io/"+key+"-forwarding-rule"+suffix] = last(x.rel)
+			}
+		}
+	}
+	var ip4, ip6 string
+	if v4 {
+		if SplitMixed(c, s) {
+			ip, err := r.ensureSplit(c, s, pl, keep)
+			if err != nil {
+				return out, err
+			}
+			ip4 = ip
+		} else {
+			x := pl.rule("")[0]
+			keep(x.rel)
+			body := map[string]any{}
+			for k, v := range x.body {
+				body[k] = v
+			}
+			x.body = body
+			var made bool
+			if m != ModeNetLBTargetPool {
+				// The address is held before the rule is made, and the
+				// controller's reservation released after, in all cases
+				// (address.Manager, #2510).
+				ip, release, err := r.holdIPv4(c, s, m, x, &out)
+				if err != nil {
+					return out, err
+				}
+				defer release()
+				body["IPAddress"] = ip
+				if m == ModeNetLBRBS {
+					body["networkTier"], _ = netLBTier(s)
+				}
+			} else {
+				// cloud-provider's static IP (#2516).
+				ip, release, err := r.targetPoolIP(c, s, x)
+				if err != nil {
+					return out, err
+				}
+				defer func() { release(made) }()
+				body["IPAddress"] = ip
+				body["networkTier"], _ = targetPoolTier(s)
+			}
+			fr, wasMade, err := r.ensureRuleMade(x)
+			made = wasMade
+			if err != nil {
+				return out, err
+			}
+			ip4 = strings.TrimSuffix(fmt.Sprint(fr["IPAddress"]), "/96")
+		}
+		addRules(pl.rule(ip4), "")
+		for k, v := range pl.annotations4 {
+			out.Annotations[k] = v
+		}
+	}
+	if s.IPv6() && pl.rule6 != nil {
+		// The IPv6 rule takes an ephemeral /96 of the subnet's IPv6
+		// range, which its firewall rules name.
+		x := pl.rule6("")[0]
+		keep(x.rel)
+		// Its address: IPv6ToUse's, held by the NetLB (#2516).
+		ip, release, err := r.holdIPv6(c, s, m, x)
+		if err != nil {
+			return out, err
+		}
+		defer release()
+		if ip != "" {
+			body := map[string]any{}
+			for k, v := range x.body {
+				body[k] = v
+			}
+			body["IPAddress"] = ip
+			x.body = body
+		}
+		fr, err := r.ensureRule(x)
+		if err != nil {
+			return out, err
+		}
+		ip6 = strings.TrimSuffix(fmt.Sprint(fr["IPAddress"]), "/96")
+		addRules(pl.rule6(ip6), "-ipv6")
+		for k, v := range pl.annotations6 {
+			out.Annotations[k] = v
+		}
+	}
+	// The addresses in the Service's family order.
+	for _, f := range s.Families {
+		switch {
+		case strings.EqualFold(f, "IPv4") && ip4 != "":
+			out.IPs = append(out.IPs, ip4)
+		case strings.EqualFold(f, "IPv6") && ip6 != "":
+			out.IPs = append(out.IPs, ip6)
+		}
+	}
+	if len(out.IPs) == 0 {
+		out.IPs = []string{ip4}
+	}
+	out.IP = out.IPs[0]
+	out.Rule = out.Rules[0]
+	var fws []res
+	if v4 {
+		fws = pl.firewall(ip4)
+	}
+	if ip6 != "" {
+		fws = append(fws, pl.firewall6(ip6)...)
+	}
+	for _, f := range fws {
 		keep(f.rel)
 		if err := r.ensureSimple(f); err != nil {
 			return out, err
 		}
 	}
 	return out, nil
+}
+
+// ensureSplit makes a split mixed-protocol Service's TCP and UDP
+// forwarding rules on one address and returns it, as ingress-gce's
+// HoldExternalIPv4 does (pkg/l4/address/hold.go and manager.go, read
+// 2026-12-03): the rules' address when they have one, else spec's
+// loadBalancerIP, else an address it reserves under the legacy name
+// (aUID) and releases once both rules hold it, which leaves it to them.
+func (r *Reconciler) ensureSplit(c Cluster, s Service, pl plan, keep func(string)) (string, error) {
+	rules := pl.rule("")
+	ip := s.IP
+	if isIPv6(ip) {
+		// HoldExternalIPv4's IPv4ToUse (#2518).
+		return "", ipv6LoadBalancerIPError(ip)
+	}
+	if ip == "" {
+		// Both rules on one address: the one they have, when they agree.
+		var have []string
+		for _, x := range rules {
+			if o, err := r.call(http.MethodGet, x.rel, nil); err == nil {
+				have = append(have, fmt.Sprint(o["IPAddress"]))
+			}
+		}
+		if len(have) == len(rules) && have[0] == have[1] {
+			ip = have[0]
+		}
+	}
+	var reserved string
+	if ip == "" {
+		// The rules are made again on a reserved address.
+		for _, x := range rules {
+			if _, err := r.call(http.MethodDelete, x.rel, nil); err != nil && statusOf(err) != http.StatusNotFound {
+				return "", fmt.Errorf("delete %s to make it again: %w", x.rel, err)
+			}
+		}
+		reserved = "projects/" + c.Project + "/regions/" + c.Region + "/addresses/" + LegacyName(s.UID)
+		// Kept until released, so a failed sync's reservation is deleted
+		// with the Service's other leftovers.
+		keep(reserved)
+		a, err := r.call(http.MethodGet, reserved, nil)
+		if statusOf(err) == http.StatusNotFound {
+			if _, err := r.call(http.MethodPost, coll(reserved), map[string]any{"name": LegacyName(s.UID),
+				"description": fmt.Sprintf(`{"kubernetes.io/service-name":"%s"}`, s.Key()), "addressType": "EXTERNAL",
+				"networkTier": "PREMIUM"}); err != nil {
+				return "", fmt.Errorf("reserve %s: %w", reserved, err)
+			}
+			a, err = r.call(http.MethodGet, reserved, nil)
+		}
+		if err != nil {
+			return "", fmt.Errorf("get %s: %w", reserved, err)
+		}
+		ip = fmt.Sprint(a["address"])
+	}
+	for _, x := range pl.rule(ip) {
+		keep(x.rel)
+		if _, err := r.ensureRule(x); err != nil {
+			return "", err
+		}
+	}
+	if reserved != "" {
+		if _, err := r.call(http.MethodDelete, reserved, nil); err != nil && statusOf(err) != http.StatusNotFound {
+			return "", fmt.Errorf("release %s: %w", reserved, err)
+		}
+	}
+	return ip, nil
 }
 
 // description is the JSON description GKE's controllers write.
@@ -478,9 +833,22 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 	}
 	sort.Ints(nums)
 	portRange := itoa(nums[0]) + "-" + itoa(nums[len(nums)-1])
-	sources := s.SourceRanges
+	// loadBalancerSourceRanges by family: each family's rule takes its
+	// own, everything ("0.0.0.0/0", "::/0") without
+	// (kubernetes-engine/docs/concepts/firewall-rules, read 2026-12-03).
+	var sources, sources6 []string
+	for _, r := range s.SourceRanges {
+		if strings.Contains(r, ":") {
+			sources6 = append(sources6, r)
+		} else {
+			sources = append(sources, r)
+		}
+	}
 	if len(sources) == 0 {
 		sources = []string{"0.0.0.0/0"}
+	}
+	if len(sources6) == 0 {
+		sources6 = []string{"::/0"}
 	}
 	zones := map[string][]string{}
 	for _, n := range nodes {
@@ -591,32 +959,145 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 			bs["network"] = c.Network
 		}
 		pl.backend = res{rel: region + "/backendServices/" + name, kind: "backendService", body: bs}
-		frName := n.ForwardingRule(s.Namespace, s.Name, proto)
-		fr := map[string]any{"name": frName, "description": desc, "IPProtocol": proto, "loadBalancingScheme": scheme,
-			"backendService": pl.backend.rel, "networkTier": "PREMIUM"}
-		if m == ModeILBSubsetting {
-			fr["network"], fr["subnetwork"] = c.Network, frSub
-			if s.GlobalAccess {
-				fr["allowGlobalAccess"] = true
+		// One rule, or a split mixed-protocol Service's TCP and UDP ones
+		// of their own ports, on the address ensureSplit holds, their
+		// description naming it (MixedManagerNetLB's buildWanted).
+		split := SplitMixed(c, s)
+		protos := []string{proto}
+		if split {
+			protos = []string{"TCP", "UDP"}
+		}
+		pl.rule = func(ip string) []res {
+			var out []res
+			for _, pr := range protos {
+				rp, rr := ports, portRange
+				if split {
+					rp = nil
+					var nn []int
+					for _, x := range s.Ports {
+						if portProto(x) == pr {
+							rp = append(rp, itoa(x.Port))
+							nn = append(nn, x.Port)
+						}
+					}
+					sort.Ints(nn)
+					rr = itoa(nn[0]) + "-" + itoa(nn[len(nn)-1])
+				}
+				frName := n.ForwardingRule(s.Namespace, s.Name, pr)
+				fdesc := desc
+				if split {
+					fdesc = description(map[string]string{"networking.gke.io/service-name": s.Key(), "networking.gke.io/service-ip": ip,
+						"networking.gke.io/api-version": "ga"})
+				}
+				fr := map[string]any{"name": frName, "description": fdesc, "IPProtocol": pr, "loadBalancingScheme": scheme,
+					"backendService": pl.backend.rel, "networkTier": "PREMIUM"}
+				if m == ModeILBSubsetting {
+					fr["network"], fr["subnetwork"] = c.Network, frSub
+					if s.GlobalAccess {
+						fr["allowGlobalAccess"] = true
+					}
+				}
+				switch {
+				case pr == "L3_DEFAULT":
+					// An L3 forwarding rule takes every port ("forward
+					// all traffic that arrive on the load balancer's
+					// virtual IP",
+					// kubernetes-engine/docs/how-to/mixed-protocol-lb).
+					fr["allPorts"] = true
+				case len(rp) <= 5:
+					fr["ports"] = anys(rp)
+				case m == ModeILBSubsetting:
+					fr["allPorts"] = true
+				default:
+					fr["portRange"] = rr
+				}
+				switch {
+				case s.IP != "":
+					fr["IPAddress"] = s.IP
+				case split && ip != "":
+					fr["IPAddress"] = ip
+				}
+				out = append(out, res{rel: region + "/forwardingRules/" + frName, kind: "forwardingRule", body: fr})
+			}
+			return out
+		}
+		pl.annotations = map[string]string{"service.kubernetes.io/backend-service": name, "service.kubernetes.io/healthcheck": hcName}
+		pl.annotations4 = map[string]string{"service.kubernetes.io/firewall-rule": name,
+			"service.kubernetes.io/firewall-rule-for-hc": n.HealthCheckFirewall(s.Namespace, s.Name, shared)}
+		pl.annotations6 = map[string]string{"service.kubernetes.io/firewall-rule-ipv6": n.IPv6Firewall(s.Namespace, s.Name),
+			"service.kubernetes.io/firewall-rule-for-hc-ipv6": n.IPv6HealthCheckFirewall(s.Namespace, s.Name, shared)}
+		if m == ModeNetLBRBS {
+			// The NetLB sets its deny rules' annotations; the ILB does
+			// not (pkg/l4/resources/l4netlb.go and l4.go, read
+			// 2026-12-03).
+			pl.annotations4["service.kubernetes.io/firewall-rule-deny"] = n.FirewallDeny(s.Namespace, s.Name)
+			pl.annotations6["service.kubernetes.io/firewall-rule-deny-ipv6"] = n.IPv6FirewallDeny(s.Namespace, s.Name)
+		}
+		// The IPv6 forwarding rule (#2426): the Service's protocol and
+		// ports, ipVersion IPV6, on an ephemeral /96 of the subnet's
+		// IPv6 range (internal for the ILB, external for the NetLB), as
+		// ingress-gce's forwarding_rules_ipv6.go makes it
+		// (kubernetes/ingress-gce pkg/l4/forwardingrules, read
+		// 2026-12-03); its address is IPv6ToUse's (holdIPv6), never
+		// spec.loadBalancerIP (#2518).
+		pl.rule6 = func(ip string) []res {
+			frName := n.IPv6ForwardingRule(s.Namespace, s.Name, proto)
+			fr := map[string]any{"name": frName, "description": desc, "IPProtocol": proto, "loadBalancingScheme": scheme,
+				"backendService": pl.backend.rel, "networkTier": "PREMIUM", "ipVersion": "IPV6", "subnetwork": frSub}
+			if m == ModeILBSubsetting {
+				fr["network"] = c.Network
+				if s.GlobalAccess {
+					fr["allowGlobalAccess"] = true
+				}
+			}
+			switch {
+			case proto == "L3_DEFAULT":
+				fr["allPorts"] = true
+			case len(ports) <= 5:
+				fr["ports"] = anys(ports)
+			case m == ModeILBSubsetting:
+				fr["allPorts"] = true
+			default:
+				fr["portRange"] = portRange
+			}
+			return []res{{rel: region + "/forwardingRules/" + frName, kind: "forwardingRule", body: fr}}
+		}
+		pl.firewall6 = func(ip string) []res {
+			fdesc := description(map[string]string{"networking.gke.io/service-name": s.Key(), "networking.gke.io/service-ip": ip,
+				"networking.gke.io/api-version": "ga"})
+			// The rules' target is the address's /96
+			// (kubernetes-engine/docs/concepts/firewall-rules: "LoadBalancer
+			// virtual IP address/96 range").
+			dst := []any{ip + "/96"}
+			hcRanges := []any{ExternalIPv6HealthCheckRange}
+			switch {
+			case shared:
+				// One rule for both load balancers' shared health checks
+				// (UNVERIFIED, re-read 2026-12-03 for #2481 in
+				// kubernetes-engine/docs/concepts/firewall-rules and
+				// .../service-load-balancer: Google lists no IPv6 health
+				// check rule, its health check rows name IPv4 ranges only;
+				// this takes both IPv6 probe ranges).
+				hcRanges = []any{ExternalIPv6HealthCheckRange, InternalIPv6HealthCheckRange}
+			case m == ModeILBSubsetting:
+				hcRanges = []any{InternalIPv6HealthCheckRange}
+			}
+			hb := map[string]any{"description": hcDesc, "priority": float64(999), "sourceRanges": hcRanges,
+				"allowed": allowed("tcp", []string{itoa(hcPort)})}
+			if !shared {
+				hb["destinationRanges"] = dst
+			} else {
+				hb["description"] = description(map[string]string{"networking.gke.io/api-version": "ga",
+					"networking.gke.io/resource-description": "This resource is shared by all L4 Services using ExternalTrafficPolicy: Cluster."})
+			}
+			return []res{
+				fw(n.IPv6Firewall(s.Namespace, s.Name), map[string]any{"description": fdesc, "priority": float64(999), "sourceRanges": anys(sources6),
+					"destinationRanges": dst, "allowed": svcAllowed()}),
+				fw(n.IPv6FirewallDeny(s.Namespace, s.Name), map[string]any{"description": fdesc, "priority": float64(1000),
+					"sourceRanges": []any{"::/0"}, "destinationRanges": dst, "denied": []any{map[string]any{"IPProtocol": "all"}}}),
+				fw(n.IPv6HealthCheckFirewall(s.Namespace, s.Name, shared), hb),
 			}
 		}
-		switch {
-		case proto == "L3_DEFAULT":
-			// An L3 forwarding rule takes every port ("forward all
-			// traffic that arrive on the load balancer's virtual IP",
-			// kubernetes-engine/docs/how-to/mixed-protocol-lb).
-			fr["allPorts"] = true
-		case len(ports) <= 5:
-			fr["ports"] = anys(ports)
-		case m == ModeILBSubsetting:
-			fr["allPorts"] = true
-		default:
-			fr["portRange"] = portRange
-		}
-		if s.IP != "" {
-			fr["IPAddress"] = s.IP
-		}
-		pl.rule = res{rel: region + "/forwardingRules/" + frName, kind: "forwardingRule", body: fr}
 		pl.firewall = func(ip string) []res {
 			fdesc := description(map[string]string{"networking.gke.io/service-name": s.Key(), "networking.gke.io/service-ip": ip,
 				"networking.gke.io/api-version": "ga"})
@@ -675,7 +1156,9 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 		if s.IP != "" {
 			fr["IPAddress"] = s.IP
 		}
-		pl.rule = res{rel: region + "/forwardingRules/" + lb, kind: "forwardingRule", body: fr}
+		pl.rule = func(string) []res {
+			return []res{{rel: region + "/forwardingRules/" + lb, kind: "forwardingRule", body: fr}}
+		}
 		pl.firewall = func(ip string) []res {
 			fdesc := fmt.Sprintf(`{"kubernetes.io/service-name":"%s", "kubernetes.io/service-ip":"%s"}`, s.Key(), ip)
 			return []res{
@@ -707,7 +1190,9 @@ func buildPlan(c Cluster, nodes []Node, s Service, m Mode, proto string) plan {
 		if s.IP != "" {
 			fr["IPAddress"] = s.IP
 		}
-		pl.rule = res{rel: region + "/forwardingRules/" + lb, kind: "forwardingRule", body: fr}
+		pl.rule = func(string) []res {
+			return []res{{rel: region + "/forwardingRules/" + lb, kind: "forwardingRule", body: fr}}
+		}
 		pl.firewall = func(ip string) []res {
 			fdesc := fmt.Sprintf(`{"kubernetes.io/service-name":"%s", "kubernetes.io/service-ip":"%s"}`, s.Key(), ip)
 			hb := map[string]any{"description": fdesc, "priority": float64(999), "sourceRanges": anys(HealthCheckRanges),
@@ -987,11 +1472,17 @@ func (r *Reconciler) ensurePool(x res) error {
 // ensureRule makes a forwarding rule, or makes it again where its
 // address, ports, protocol or backend differ, and returns it.
 func (r *Reconciler) ensureRule(x res) (map[string]any, error) {
+	fr, _, err := r.ensureRuleMade(x)
+	return fr, err
+}
+
+// ensureRuleMade is ensureRule, and whether it made the rule.
+func (r *Reconciler) ensureRuleMade(x res) (map[string]any, bool, error) {
 	have, err := r.call(http.MethodGet, x.rel, nil)
 	switch {
 	case statusOf(err) == http.StatusNotFound:
 	case err != nil:
-		return nil, fmt.Errorf("get %s: %w", x.rel, err)
+		return nil, false, fmt.Errorf("get %s: %w", x.rel, err)
 	default:
 		cmp := map[string]any{}
 		for _, k := range []string{"IPProtocol", "portRange", "ports", "allPorts", "target", "backendService", "allowGlobalAccess", "IPAddress"} {
@@ -999,15 +1490,22 @@ func (r *Reconciler) ensureRule(x res) (map[string]any, error) {
 				cmp[k] = v
 			}
 		}
+		if ip, ok := cmp["IPAddress"].(string); ok {
+			// An IPv6 rule's address is its /96.
+			if h := str(have, "IPAddress"); strings.HasSuffix(h, "/96") && !strings.Contains(ip, "/") {
+				cmp["IPAddress"] = ip + "/96"
+			}
+		}
 		if !differs(cmp, have) {
-			return have, nil
+			return have, false, nil
 		}
 		if _, err := r.call(http.MethodDelete, x.rel, nil); err != nil && statusOf(err) != http.StatusNotFound {
-			return nil, fmt.Errorf("delete %s to make it again: %w", x.rel, err)
+			return nil, false, fmt.Errorf("delete %s to make it again: %w", x.rel, err)
 		}
 	}
 	if _, err := r.call(http.MethodPost, coll(x.rel), x.body); err != nil {
-		return nil, fmt.Errorf("create %s: %w", x.rel, err)
+		return nil, false, &ruleInsertError{rel: x.rel, body: x.body, err: err}
 	}
-	return r.call(http.MethodGet, x.rel, nil)
+	fr, err := r.call(http.MethodGet, x.rel, nil)
+	return fr, true, err
 }

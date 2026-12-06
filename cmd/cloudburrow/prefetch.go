@@ -50,6 +50,13 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 	if serviceEnabled(cfg, config.ServiceRun) && sqlAdminEnabled(cfg) {
 		plan.Images[runadapter.CloudSQLProxyImage] = append(plan.Images[runadapter.CloudSQLProxyImage], "cloud-sql-proxy")
 	}
+	// Each Memorystore line's previous maintenance release (#2446), which
+	// a self-service maintenance moves from: optional, as up starts
+	// nothing of it, and imported in the background, so the node pulls
+	// nothing.
+	if serviceEnabled(cfg, config.ServiceMemorystore) {
+		plan.Releases = append(plan.Releases, components.MemorystorePreviousImages...)
+	}
 	// gcsfuse, which mounts a Cloud Storage volume's bucket (#1474).
 	if serviceEnabled(cfg, config.ServiceRun) && serviceEnabled(cfg, config.ServiceStorage) {
 		plan.Images[runadapter.GCSFuseImage] = append(plan.Images[runadapter.GCSFuseImage], "gcsfuse")

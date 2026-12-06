@@ -37,7 +37,7 @@ func TestConsoleVPNAndInterconnect2383(t *testing.T) {
 		}
 	}
 	gws := computeVPNGatewaysProvider{screen}
-	if got := vpcFieldNames(gws.CreateFormFor(ctx, project)); got != "vpnType,name,description,network,region,stackType" {
+	if got := vpcFieldNames(gws.CreateFormFor(ctx, project)); got != "vpnType,name,description,network,region,stackType,overInterconnect,attachment0,attachment1" {
 		t.Fatalf("Create a VPN gateway fields = %s", got)
 	}
 	for _, n := range []string{"a", "b"} {

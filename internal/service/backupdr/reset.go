@@ -44,6 +44,8 @@ func (s *Server) ResetProject(_ context.Context, project string) error {
 	}
 	err := s.saveLocked()
 	s.mu.Unlock()
+	// The backups gone, their project's lien goes too (#2501).
+	s.syncLiens()
 	var errs []error
 	if err != nil {
 		errs = append(errs, fmt.Errorf("save the Backup and DR records: %w", err))

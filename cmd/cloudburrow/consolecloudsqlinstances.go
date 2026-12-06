@@ -366,7 +366,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		st = &sqladminapi.Settings{}
 	}
 	protect, backups, start := "Off", "Off", ""
-	logDays, retained, backupLoc := "", "", ""
+	logDays, retained, backupLoc, logStorage := "", "", "", ""
 	if st.DeletionProtectionEnabled {
 		protect = "On"
 	}
@@ -375,6 +375,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 			backups = "On"
 		}
 		start, backupLoc = bc.StartTime, bc.Location
+		logStorage = bc.TransactionalLogStorageState
 		if bc.TransactionLogRetentionDays > 0 {
 			logDays = strconv.FormatInt(bc.TransactionLogRetentionDays, 10)
 		}
@@ -401,6 +402,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		{Label: "Backup start time (UTC)", Value: start}, {Label: "Retained automated backups", Value: retained},
 		{Label: "Backup location", Value: sqlBackupLocationLabel(backupLoc)},
 		{Label: "Point-in-time recovery", Value: pitr}, {Label: "Transaction log retention (days)", Value: logDays},
+		{Label: "Transaction log storage", Value: logStorage},
 		{Label: "Earliest recovery time", Value: earliest}, {Label: "Latest recovery time", Value: latest},
 		{Label: "Instance type", Value: in.InstanceType}, {Label: "Primary instance", Value: in.MasterInstanceName},
 		{Label: "Read replicas", Value: strings.Join(in.ReplicaNames, ", ")},
@@ -514,6 +516,15 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 				Help: "A new instance with this instance's settings and its databases as they were at the time below."},
 			{Name: "pointInTime", Label: "Point in time (UTC, RFC 3339)", Type: "text", Required: true, Default: latest,
 				Help: "Between the earliest recovery time, " + earliest + ", and now, to the microsecond."}}})
+	}
+	if logStorage == "DISK" && in.MasterInstanceName == "" {
+		// gcloud sql instances patch --switch-transaction-logs-to-cloud-storage
+		// (#2422, #2478): the point-in-time recovery log moves into the
+		// backup store, which a recovery then replays.
+		d.Actions = append(d.Actions, console.Action{ID: "switch-log-storage", Label: "Switch transaction logs to Cloud Storage",
+			ConfirmTitle: "Switch transaction log storage to Cloud Storage?",
+			Confirm: "Transaction logs used for point-in-time recovery start accruing in Cloud Storage at once, with no downtime; " +
+				"the switch completes after the transaction log retention period. It can't be undone."})
 	}
 	if !upSQLInstance(name) {
 		d.Edit = &console.EditForm{Label: "Edit", Fields: []console.Field{
@@ -1348,6 +1359,8 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 		_, err = svc.Instances.Clone(project, name, &sqladminapi.InstancesCloneRequest{
 			CloneContext: &sqladminapi.CloneContext{DestinationInstanceName: strings.TrimSpace(v["destination"]),
 				PointInTime: strings.TrimSpace(v["pointInTime"])}}).Context(ctx).Do()
+	case "switch-log-storage":
+		_, err = svc.Instances.Patch(project, name, &sqladminapi.DatabaseInstance{SwitchTransactionLogsToCloudStorageEnabled: true}).Context(ctx).Do()
 	case "binlog-clone":
 		var pos int64
 		if pos, err = strconv.ParseInt(strings.TrimSpace(v["binLogPosition"]), 10, 64); err != nil {

@@ -527,11 +527,28 @@ func (r *instRecord) setIP() {
 }
 
 // ResetProject deletes a project's instances (their servers and data),
-// snapshots and backups; "" is every project.
-func (s *Server) ResetProject(project string) error {
+// snapshots and backups; "" is every project. An operation still running
+// in the project is waited for first, so a server it starts goes too
+// (#2401).
+func (s *Server) ResetProject(ctx context.Context, project string) error {
+	match := func(name string) bool { return project == "" || strings.HasPrefix(name, "projects/"+project+"/") }
+	s.mu.Lock()
+	var running []chan struct{}
+	for name, op := range s.ops {
+		if match(name) && !op.Op.GetDone() && op.done != nil {
+			running = append(running, op.done)
+		}
+	}
+	s.mu.Unlock()
+	for _, done := range running {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	s.mu.Lock()
 	var keys, backupKeys []string
-	match := func(name string) bool { return project == "" || strings.HasPrefix(name, "projects/"+project+"/") }
 	for name, r := range s.instances {
 		if match(name) {
 			keys = append(keys, r.Key)

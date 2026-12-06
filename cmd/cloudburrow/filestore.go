@@ -40,6 +40,9 @@ type filestoreService struct {
 	networks func() filestore.Networks
 	// clients are the VMs' pod and internal IPs (#2194); nil is none.
 	clients func() []filestoreserver.Client
+	// resolvers are the cluster's CoreDNS pods' IPs, which the NFS
+	// servers ask (#2514); nil keeps Docker's resolver.
+	resolvers func(ctx context.Context) ([]string, error)
 	// keys are the customer-managed keys (Cloud KMS); registry binds
 	// tags (Resource Manager).
 	keys     *cmek.Keys
@@ -114,6 +117,7 @@ func (s *filestoreService) Start(ctx context.Context) error {
 	s.backend = &filestoreserver.Docker{Instance: s.cfg.Name, Cluster: s.cfg.ClusterName(), Dir: filepath.Join(s.cfg.InstanceDir(), "filestore", "backups")}
 	s.backend.Logf = s.logf
 	s.backend.Clients = s.clients
+	s.backend.Resolvers = s.resolvers
 	opts := filestore.Options{Backend: s.backend, Networks: s.networks, Keys: s.keys}
 	if s.registry != nil {
 		opts.Tags = func() filestore.TagBinder {
@@ -224,12 +228,12 @@ func (r *filestoreResetter) Name() string { return "filestore" }
 
 func (r *filestoreResetter) Reset(ctx context.Context) error { return r.ResetProject(ctx, "") }
 
-func (r *filestoreResetter) ResetProject(_ context.Context, project string) error {
+func (r *filestoreResetter) ResetProject(ctx context.Context, project string) error {
 	api := r.svc.API()
 	if api == nil {
 		return errors.New("Filestore has not started")
 	}
-	return api.ResetProject(project)
+	return api.ResetProject(ctx, project)
 }
 
 // deleteFilestoreServers removes the instance's NFS servers and their

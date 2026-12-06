@@ -93,6 +93,11 @@ func computeNetwork(t *testing.T, addr, project, network, subnetRange, allocated
 		}
 		_, _ = nets.Delete(ctx, &computepb.DeleteNetworkRequest{Project: project, Network: network})
 	})
+	// The range is peered only once Service Networking connects it
+	// (#2476); its cleanup runs before the deletes above.
+	if allocated != "" {
+		psaConnect(t, addr, project, network, allocated)
+	}
 }
 
 // memorystoreComputeAddr is the Compute Engine API beside Memorystore, or

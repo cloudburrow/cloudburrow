@@ -489,3 +489,19 @@ func commas(n int64) string {
 	}
 	return s
 }
+
+// HyperdiskBalancedHA is the disk type whose provisioned IOPS and
+// throughput Compute Engine here serves; HAPerfDefaults and HAPerfRanges
+// give Backup and DR's restores its documented defaults and limits (#2424).
+const HyperdiskBalancedHA = hdbHA
+
+// HAPerfDefaults are a volume of size GiB's default IOPS and throughput.
+func HAPerfDefaults(size int64) (iops, tput int64) { return haDefaults(size) }
+
+// HAPerfRanges are the IOPS a volume of size GiB may have, and the
+// throughput a volume with iops IOPS may have.
+func HAPerfRanges(size, iops int64) (iopsLo, iopsHi, tputLo, tputHi int64) {
+	iopsLo, iopsHi = haIopsRange(size)
+	tputLo, tputHi = haTputRange(iops)
+	return
+}

@@ -31,6 +31,22 @@ type PacketConn interface {
 	Close() error
 }
 
+// localConn is a PacketConn that reports each datagram's destination
+// address and sends from a given source address (IP_PKTINFO on Linux,
+// pktinfo_linux.go).
+type localConn interface {
+	ReadFromLocal(p []byte) (n int, addr net.Addr, local net.IP, err error)
+	WriteToFrom(p []byte, addr net.Addr, src net.IP) (int, error)
+}
+
+// writeTo sends p to addr on c, from src when c can choose it.
+func writeTo(c PacketConn, p []byte, addr *net.UDPAddr, src net.IP) (int, error) {
+	if lc, ok := c.(localConn); ok && src != nil {
+		return lc.WriteToFrom(p, addr, src)
+	}
+	return c.WriteTo(p, addr)
+}
+
 // timing holds every interval the daemon uses, so that tests can shrink
 // them.
 type timing struct {
@@ -142,6 +158,12 @@ type ikeSA struct {
 
 	sock sockKind
 	peer *net.UDPAddr
+	// local is the address the peer reached this end at, which this end
+	// sends from (nil: the kernel's choice). A responder holding several
+	// addresses (a site's VPN device, HA VPN over Cloud Interconnect,
+	// #2451) answers each tunnel from the address its peer sent to, as an
+	// IKE daemon on a multi-homed host does.
+	local net.IP
 
 	nextID     uint32 // our next request's message ID
 	req        *request
@@ -209,6 +231,10 @@ type Daemon struct {
 	sas      map[uint64]*ikeSA
 	halfOpen map[halfOpenKey]*ikeSA
 	espIn    map[uint32]*inbound
+
+	// rx is the destination address of the datagram being handled, nil
+	// when the socket does not report it (localConn).
+	rx net.IP
 
 	drops       int
 	dropReason  string
@@ -335,7 +361,7 @@ func (d *Daemon) teardown(t *tunnel) {
 		}
 		if sa.state == stEstablished && !d.closed {
 			msg := d.encrypt(sa, exchInformational, sa.nextID, false, []payload{{typ: plDelete, body: encodeDelete(protoIKE, nil)}})
-			d.send(sa.sock, sa.peer, msg)
+			d.send(sa.sock, sa.local, sa.peer, msg)
 		}
 		d.removeSA(sa)
 	}
@@ -418,8 +444,17 @@ loop:
 
 func (d *Daemon) readSocket(c PacketConn, kind sockKind, errc chan<- error) {
 	buf := make([]byte, 65536)
+	lc, _ := c.(localConn)
 	for {
-		n, addr, err := c.ReadFrom(buf)
+		var n int
+		var addr net.Addr
+		var local net.IP
+		var err error
+		if lc != nil {
+			n, addr, local, err = lc.ReadFromLocal(buf)
+		} else {
+			n, addr, err = c.ReadFrom(buf)
+		}
 		if err != nil {
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
@@ -440,7 +475,9 @@ func (d *Daemon) readSocket(c PacketConn, kind sockKind, errc chan<- error) {
 		pkt := append([]byte(nil), buf[:n]...)
 		d.mu.Lock()
 		if !d.closed {
+			d.rx = local
 			d.datagram(kind, pkt, ua)
+			d.rx = nil
 		}
 		d.mu.Unlock()
 	}
@@ -489,7 +526,8 @@ func (d *Daemon) datagram(kind sockKind, pkt []byte, addr *net.UDPAddr) {
 
 // send writes an IKE message, prefixed with the non-ESP marker on the
 // NAT-T port.
-func (d *Daemon) send(kind sockKind, addr *net.UDPAddr, msg []byte) {
+// send writes an IKE message from src (nil: the kernel's choice).
+func (d *Daemon) send(kind sockKind, src net.IP, addr *net.UDPAddr, msg []byte) {
 	if addr == nil || d.closed {
 		return
 	}
@@ -498,17 +536,17 @@ func (d *Daemon) send(kind sockKind, addr *net.UDPAddr, msg []byte) {
 		c = d.natt
 		msg = append([]byte{0, 0, 0, 0}, msg...)
 	}
-	if _, err := c.WriteTo(msg, addr); err != nil {
+	if _, err := writeTo(c, msg, addr, src); err != nil {
 		d.logf("send to %s: %v", addr, err)
 	}
 }
 
 // sendRaw writes an ESP packet or a NAT keepalive to the NAT-T port.
-func (d *Daemon) sendRaw(addr *net.UDPAddr, pkt []byte) {
+func (d *Daemon) sendRaw(src net.IP, addr *net.UDPAddr, pkt []byte) {
 	if addr == nil || d.closed {
 		return
 	}
-	if _, err := d.natt.WriteTo(pkt, addr); err != nil {
+	if _, err := writeTo(d.natt, pkt, addr, src); err != nil {
 		d.dropped("send: " + err.Error())
 	}
 }
@@ -538,7 +576,7 @@ func (d *Daemon) outbound(t *tunnel, pkt []byte) {
 		sa.child.created = time.Time{}
 		return
 	}
-	d.sendRaw(t.peer, esp)
+	d.sendRaw(sa.local, t.peer, esp)
 	t.st.OutPackets++
 	t.st.OutBytes += uint64(len(pkt))
 }
@@ -581,6 +619,9 @@ func (d *Daemon) updatePeer(sa *ikeSA, kind sockKind, addr *net.UDPAddr) {
 	}
 	if !sameAddr(sa.peer, addr) {
 		sa.peer, sa.sock = addr, sockNATT
+	}
+	if d.rx != nil {
+		sa.local = d.rx
 	}
 	if t := sa.t; t != nil && t.sa == sa && !sameAddr(t.peer, addr) {
 		if t.peer != nil {
@@ -707,7 +748,11 @@ func (d *Daemon) tickTunnel(t *tunnel, now time.Time) {
 	}
 	if t.peer != nil && now.Sub(t.lastKeepalive) >= d.tm.keepalive {
 		t.lastKeepalive = now
-		d.sendRaw(t.peer, []byte{0xff})
+		var src net.IP
+		if t.sa != nil {
+			src = t.sa.local
+		}
+		d.sendRaw(src, t.peer, []byte{0xff})
 	}
 }
 
@@ -723,7 +768,7 @@ func (d *Daemon) tickSA(sa *ikeSA, now time.Time) {
 		}
 		r.tries++
 		r.next = now.Add(d.tm.retransmitBase << r.tries)
-		d.send(sa.sock, sa.peer, r.msg)
+		d.send(sa.sock, sa.local, sa.peer, r.msg)
 		return
 	}
 	if sa.state == stEstablished && sa.req == nil && sa.t != nil && sa.t.sa == sa && now.Sub(sa.lastRecv) >= d.tm.dpd {
@@ -763,5 +808,5 @@ func (d *Daemon) giveUp(sa *ikeSA, now time.Time) {
 
 func (d *Daemon) sendRequest(sa *ikeSA, msg []byte, kind reqKind, now time.Time) {
 	sa.req = &request{id: sa.nextID, msg: msg, kind: kind, next: now.Add(d.tm.retransmitBase)}
-	d.send(sa.sock, sa.peer, msg)
+	d.send(sa.sock, sa.local, sa.peer, msg)
 }

@@ -24,8 +24,9 @@ import (
 //   - an EXTERNAL address is chosen from documentation ranges
 //     (203.0.113.0/24 regional, 198.51.100.0/24 global), since no address
 //     here is reachable from the internet; a given external address is a
-//     VM's ephemeral one promoted (natip.go), any other (BYOIP) is not
-//     served.
+//     VM's or a forwarding rule's ephemeral one promoted (natip.go), any
+//     other is not the project's: no project here has a bring your own
+//     IP prefix (#2518).
 
 var (
 	regionalPool = cidrs("203.0.113.0/24")[0]
@@ -55,7 +56,12 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 	}
 	v6 := false
 	switch v := str(b, "ipVersion"); v {
-	case "", "IPV4":
+	case "":
+		// A given IPv6 address is an IPv6 address's (#2516: ingress-gce's
+		// address.Manager reserves a load balancer's /96 by its address
+		// and prefixLength 96 alone, pkg/l4/address/manager.go).
+		v6 = region != "" && strings.Contains(str(b, "address"), ":")
+	case "IPV4":
 	case "IPV6":
 		v6 = true
 	default:
@@ -106,13 +112,47 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 			return nil, invalid("Invalid value for field 'resource.purpose': '%s'. Purpose is set only for internal addresses.", purpose)
 		}
 		if addr != "" {
+			// An address already reserved is the 400 address.Manager
+			// takes for "reserved by an external address"
+			// (kubernetes/ingress-gce pkg/l4/address/manager.go
+			// ensureAddressReservation, read 2026-12-03; #2510). UNVERIFIED
+			// (re-read 2026-12-03,
+			// https://docs.cloud.google.com/vpc/docs/reserve-static-external-ip-address):
+			// the text, without a captured response.
+			if other := s.addressOfIPLocked(project, scope, addr); other != "" {
+				return nil, invalid("Invalid value for field 'resource.address': '%s'. Specified IP address is already reserved by address '%s'.", addr, other)
+			}
+			// Promoting a regional forwarding rule's ephemeral external
+			// address (#2510), as vpc/docs/reserve-static-external-ip-address
+			// "Promote an ephemeral external IP address" does for a
+			// forwarding rule's.
+			if region != "" {
+				if fr := s.ephemeralRuleOfIPLocked(project, region, addr, false); fr != "" {
+					at := vpcOrStr(str(s.res[fr], "networkTier"), "PREMIUM")
+					if str(b, "networkTier") != "" && str(b, "networkTier") != at {
+						return nil, tierMismatch(at)
+					}
+					o["address"], o["networkTier"], o["status"], o["users"], o["_promote"] = addr, at, "IN_USE", []any{fr}, fr
+					break
+				}
+			}
 			// Promoting an instance's ephemeral external address (natip.go).
 			ok, err := s.promoteExternalLocked(project, region, addr, str(b, "networkTier"), o)
 			if err != nil {
 				return nil, err
 			}
 			if !ok {
-				return nil, unimplemented("a given external address (bring your own IP) is not served: leave address unset to have one chosen, or give a VM's ephemeral external address to promote it")
+				// No resource of the project holds it, as when a
+				// forwarding rule that had it ephemerally is gone
+				// (ingress-gce's network tier change, #2518): the text
+				// is ingress-gce's InsertAddressNotAllocatedToProjectErrorHook
+				// (kubernetes/ingress-gce master 3b16d969d,
+				// pkg/test/gcehooks.go). UNVERIFIED (re-read 2026-12-05,
+				// vpc/docs/reserve-static-external-ip-address: "You can't
+				// include a specific IP address during the reservation
+				// process unless you Bring your own IP addresses"): the
+				// answer, without a captured response.
+				return nil, invalid("Specified IP address is not allocated to the project or does not belong to the specified scope.")
 			}
 			break
 		}
@@ -136,9 +176,49 @@ func (s *Server) insertAddress(project, region string, b obj) (obj, error) {
 			return nil, err
 		}
 	}
+	promote := str(o, "_promote")
+	delete(o, "_promote")
 	o["id"], o["creationTimestamp"] = newID(), s.stamp()
 	s.res[rel] = norm(o)
+	if fr, ok := s.res[promote]; ok {
+		// The promoted rule holds its address now (#2510).
+		fr["_address"] = rel
+	}
 	return s.done(project, scope, "insert", rel, s.res[rel]["id"])
+}
+
+// tierMismatch is Compute Engine's answer to promoting an ephemeral
+// external address, of tier at, to a static address of the other tier:
+// the text ingress-gce's address manager matches
+// (l4utils.IsNetworkTierMismatchGCEError, pkg/l4/utils/errors.go,
+// kubernetes/ingress-gce master 3b16d969d; #2518).
+func tierMismatch(at string) error {
+	return invalid("The network tier of external IP is %s, that of Address must be the same.", at)
+}
+
+// addressOfIPLocked is the name of the address of scope holding ip, ""
+// for none.
+func (s *Server) addressOfIPLocked(project, scope, ip string) string {
+	prefix := "projects/" + project + "/" + scope + "/addresses/"
+	for k, a := range s.res {
+		if strings.HasPrefix(k, prefix) && str(a, "address") == ip {
+			return lastSeg(k)
+		}
+	}
+	return ""
+}
+
+// ephemeralRuleOfIPLocked is the regional forwarding rule of region whose
+// ephemeral (unreserved) address is ip, internal or external, "" for none.
+func (s *Server) ephemeralRuleOfIPLocked(project, region, ip string, internal bool) string {
+	prefix := "projects/" + project + "/regions/" + region + "/forwardingRules/"
+	for k, fr := range s.res {
+		if strings.HasPrefix(k, prefix) && str(fr, "_address") == "" && str(fr, "IPAddress") == ip &&
+			strings.HasPrefix(str(fr, "loadBalancingScheme"), "INTERNAL") == internal {
+			return k
+		}
+	}
+	return ""
 }
 
 func (s *Server) regionalInternal(project, region string, b, o obj, purpose, addr string) error {
@@ -146,6 +226,10 @@ func (s *Server) regionalInternal(project, region string, b, o obj, purpose, add
 	case "":
 		purpose = "GCE_ENDPOINT"
 	case "GCE_ENDPOINT", "SHARED_LOADBALANCER_VIP", "DNS_RESOLVER":
+	case "IPSEC_INTERCONNECT":
+		// A range reserved for an encrypted VLAN attachment's HA VPN
+		// gateways (#2419, interconnectipsec.go).
+		return s.ipsecInterconnectRangeLocked(project, region, b, o, addr)
 	case "VPC_PEERING", "PRIVATE_SERVICE_CONNECT":
 		return invalid("Invalid value for field 'resource.purpose': '%s'. This purpose is for global addresses.", purpose)
 	default:
@@ -208,6 +292,13 @@ func (s *Server) regionalInternal(project, region string, b, o obj, purpose, add
 				// "Promote an ephemeral internal IP address", read
 				// 2026-11-22): the address is reserved IN_USE by it (#2140).
 				o["status"], o["users"] = "IN_USE", []any{u}
+			case str(o, "kind") == "compute#address" && strings.Contains(u, "/forwardingRules/") && str(s.res[u], "_address") == "" &&
+				strings.HasPrefix(str(s.res[u], "loadBalancingScheme"), "INTERNAL"):
+				// Promoting an internal forwarding rule's ephemeral address
+				// (vpc/docs/reserve-static-internal-ip-address, "Promote an
+				// ephemeral internal IP address", re-read 2026-12-03), as
+				// ingress-gce's address.Manager does on each sync (#2510).
+				o["status"], o["users"], o["_promote"] = "IN_USE", []any{u}, u
 			case str(o, "kind") != "compute#address" && strings.Contains(u, "/addresses/") && str(s.res[u], "status") == "RESERVED" &&
 				str(s.res[u], "purpose") == "GCE_ENDPOINT":
 				// An instance given a reserved static internal address as
@@ -228,7 +319,9 @@ func (s *Server) regionalInternal(project, region string, b, o obj, purpose, add
 			return nil
 		}
 	}
-	return errf(http.StatusBadRequest, "ipSpaceExhausted", "IP space of '%s' is exhausted.", sub)
+	// Google's text, as ingress-gce's IsIPSpaceExhaustedError matches it
+	// (pkg/l4/utils/errors_test.go, read 2026-12-03; #2503).
+	return errf(http.StatusBadRequest, "ipSpaceExhausted", "IP_SPACE_EXHAUSTED_WITH_DETAILS - IP space of '%s' is exhausted. Insufficient free IP addresses in the IP range '%s'.", sub, n)
 }
 
 func (s *Server) usedInSubnetLocked(sub string) map[string]string {

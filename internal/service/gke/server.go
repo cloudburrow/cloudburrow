@@ -133,6 +133,12 @@ type Options struct {
 	// MachineType looks a predefined machine type up in Compute Engine's
 	// catalog (machine.go); nil knows custom and shaped types only.
 	MachineType func(name string) (MachineShape, bool)
+	// ClusterUp is called when a new cluster's API is up, before its
+	// create operation reports DONE, with the cluster as NodeNetworks
+	// gives it (a cluster whose pods have a range of their own): its
+	// Service watch starts there (#2493), as ingress-gce's informer runs
+	// from the control plane's start. nil calls nothing.
+	ClusterUp func(ctx context.Context, nn NodeNetwork)
 }
 
 // Server is the Kubernetes Engine API.
@@ -156,6 +162,9 @@ type Server struct {
 	// clockOffset is how far the Kubernetes Engine clock is ahead of
 	// Options.Now, in nanoseconds (clock.go, #2076).
 	clockOffset atomic.Int64
+	// repairOverride is the auto-repair delay set by RepairDelayPath, in
+	// nanoseconds; 0 is Options.RepairAfter (repairdelay.go, #2499).
+	repairOverride atomic.Int64
 }
 
 // entry is one cluster and what the API never returns of it.
@@ -265,6 +274,10 @@ func NewRESTHandler(s *Server) http.Handler {
 			s.serveClock(w, r)
 			return
 		}
+		if r.URL.Path == RepairDelayPath {
+			s.serveRepairDelay(w, r)
+			return
+		}
 		t.ServeHTTP(w, r)
 	})
 }
@@ -308,15 +321,29 @@ func (s *Server) DeleteAll(ctx context.Context, project string) error {
 			delete(s.clusters, k)
 		}
 	}
+	var running []chan struct{}
 	for k, o := range s.ops {
 		if project == "" || o.project == project {
 			if o.cancel != nil {
 				o.cancel()
 			}
+			if o.done != nil {
+				running = append(running, o.done)
+			}
 			delete(s.ops, k)
 		}
 	}
 	s.mu.Unlock()
+	// A cancelled create may still be making its containers: the backing
+	// cluster is deleted once it has stopped, or it would be found absent
+	// and left (#2401).
+	for _, done := range running {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	var errs []error
 	for _, e := range gone {
 		if err := s.backend.Delete(ctx, e.kind); err != nil {

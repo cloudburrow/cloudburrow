@@ -83,6 +83,17 @@ func TestGcloudSpannerQueryStatistics2388(t *testing.T) {
 			if v, ok := nr.Rows[0][0].(float64); !ok || v <= 0 {
 				t.Errorf("the percentile of an aggregate through gcloud = %v, want a positive latency", nr.Rows[0][0])
 			}
+			// round 3: the percentile of an aggregate around an expression,
+			// after a WITH
+			nested = gc("spanner", "databases", "execute-sql", dbs[pg], "--instance="+inst, "--format=json",
+				"--sql=WITH w AS (SELECT 1 AS one) SELECT ABS(SPANNER_SYS.DISTRIBUTION_PERCENTILE(SPANNER_SYS.DISTRIBUTION_AGG(latency_distribution_json_string), 50) * 1000) AS p FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE")
+			nr.Rows = nil
+			if err := json.Unmarshal([]byte(nested), &nr); err != nil || len(nr.Rows) != 1 || len(nr.Rows[0]) != 1 {
+				t.Fatalf("the nested percentile through gcloud: %v\n%s", err, nested)
+			}
+			if v, ok := nr.Rows[0][0].(float64); !ok || v <= 0 {
+				t.Errorf("the nested percentile through gcloud = %v, want a positive latency", nr.Rows[0][0])
+			}
 			cols := gc("spanner", "databases", "execute-sql", dbs[pg], "--instance="+inst,
 				"--sql=SELECT * FROM SPANNER_SYS.LOCK_STATS_TOP_MINUTE")
 			if !strings.Contains(strings.ToUpper(cols), "ROW_RANGE_START_KEY") && strings.TrimSpace(cols) != "" {

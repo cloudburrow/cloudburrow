@@ -42,6 +42,36 @@ func (e ErrUnreachable) Unwrap() error { return e.Err }
 // Read reads the pools and stats by database of the pooler at addr
 // (host:port), whose console trusts PoolerStatsUser there.
 func Read(ctx context.Context, addr string) ([]Database, error) {
+	c, err := console(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close(context.Background())
+	pools, err := showRows(ctx, c, "SHOW POOLS")
+	if err != nil {
+		return nil, err
+	}
+	stats, err := showRows(ctx, c, "SHOW STATS")
+	if err != nil {
+		return nil, err
+	}
+	return ByDatabase(pools, stats), nil
+}
+
+// Clients is the SHOW CLIENTS rows, by column, of the pooler at addr
+// (host:port), whose console trusts PoolerStatsUser there.
+func Clients(ctx context.Context, addr string) ([]map[string]string, error) {
+	c, err := console(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close(context.Background())
+	return showRows(ctx, c, "SHOW CLIENTS")
+}
+
+// console signs in to the console of the pooler at addr as
+// PoolerStatsUser.
+func console(ctx context.Context, addr string) (*pgx.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
@@ -56,20 +86,13 @@ func Read(ctx context.Context, addr string) ([]Database, error) {
 	if err != nil {
 		return nil, ErrUnreachable{err}
 	}
-	defer c.Close(context.Background())
-	pools, err := showRows(ctx, c, "SHOW POOLS")
-	if err != nil {
-		return nil, err
-	}
-	stats, err := showRows(ctx, c, "SHOW STATS")
-	if err != nil {
-		return nil, err
-	}
-	return ByDatabase(pools, stats), nil
+	return c, nil
 }
 
 // ByDatabase sums SHOW POOLS' rows by database, with SHOW STATS'
-// avg_wait_time; the pooler's own database is left out.
+// avg_wait_time; the pooler's own database is left out, and a server
+// database named pgbouncer, which an AlloyDB pooler knows by
+// components.AlloyDBPgBouncerAlias (#2386), is named pgbouncer.
 func ByDatabase(pools, stats []map[string]string) []Database {
 	num := func(r map[string]string, k string) int64 {
 		n, _ := strconv.ParseInt(r[k], 10, 64)
@@ -91,7 +114,7 @@ func ByDatabase(pools, stats []map[string]string) []Database {
 		if db == "" || db == "pgbouncer" {
 			continue
 		}
-		d := get(db)
+		d := get(ServerDatabase(db))
 		d.Pools++
 		d.ClientActive += num(r, "cl_active")
 		d.ClientWaiting += num(r, "cl_waiting")
@@ -99,7 +122,7 @@ func ByDatabase(pools, stats []map[string]string) []Database {
 		d.ServerIdle += num(r, "sv_idle") + num(r, "sv_used")
 	}
 	for _, r := range stats {
-		if d := byDB[r["database"]]; d != nil {
+		if d := byDB[ServerDatabase(r["database"])]; d != nil && r["database"] != "pgbouncer" {
 			d.AvgWaitUs = num(r, "avg_wait_time")
 		}
 	}
@@ -108,6 +131,15 @@ func ByDatabase(pools, stats []map[string]string) []Database {
 		out = append(out, *byDB[db])
 	}
 	return out
+}
+
+// ServerDatabase is the server's database a pooler's pool of db is of:
+// pgbouncer for components.AlloyDBPgBouncerAlias, else db.
+func ServerDatabase(db string) string {
+	if db == components.AlloyDBPgBouncerAlias {
+		return "pgbouncer"
+	}
+	return db
 }
 
 // showRows runs one of the console's SHOW commands, each row by column.

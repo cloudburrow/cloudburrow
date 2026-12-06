@@ -25,10 +25,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
     google-cloud-alloydb-connector[pg8000]==1.15.0
 COPY pom.xml /java/pom.xml
-# Maven 3.8 waits 30 minutes on a stalled download by default: a minute
-# here, and the whole resolution retried (what it fetched is kept).
+# Maven 3.8 (bookworm's) downloads through Wagon, whose read timeout is the
+# maven.wagon.rto system property, 30 minutes by default: Maven 3.8's
+# resolver hands Wagon only one timeout, the larger of
+# aether.connector.connectTimeout and requestTimeout, as its connect
+# timeout, so neither bounds a download stalled on an open connection.
+# Main run 47578321699 sat silent here for six minutes (-q hid which
+# download). So a connection is given 20 s, a read stalled 30 s fails, an
+# attempt is cut at 2 minutes, and the whole resolution is retried (what it
+# fetched is kept); the transfers are logged, so a failure names the
+# artifact. The dependency plugin is pinned: the super-POM's 2.8 costs some
+# 80 more downloads, one at a time.
 RUN cd /java && for i in 1 2 3; do \
-      mvn -q -B -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000 dependency:copy-dependencies -DoutputDirectory=/java/lib && break; \
+      timeout 120 mvn -B -Dmaven.wagon.rto=30000 -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=20000 \
+        org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory=/java/lib && break; \
       [ "$i" = 3 ] && exit 1; sleep 5; \
     done && rm -rf /root/.m2
 # The Auth Proxy, checked against the SHA-256 its release page lists

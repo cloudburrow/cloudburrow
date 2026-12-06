@@ -164,7 +164,8 @@ func (s *Server) prepareCluster(project string, c *alloydbpb.Cluster) error {
 	if k := c.GetEncryptionConfig().GetKmsKeyName(); k != "" && !kmsKeyRE.MatchString(k) {
 		return apierror.InvalidArgument("encryption_config.kms_key_name %q must be projects/{project}/locations/{location}/keyRings/{key_ring}/cryptoKeys/{key}", k)
 	}
-	return nil
+	// Private services access on the network (#2455).
+	return s.checkPeered(c)
 }
 
 // stampCluster gives a new cluster its output fields; the caller holds mu.

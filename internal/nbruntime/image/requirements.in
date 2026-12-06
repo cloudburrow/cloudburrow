@@ -3,7 +3,7 @@ bigquery-magics==0.15.2
 db-dtypes==1.9.0
 ipython==9.9.0
 pandas==2.3.3
-pyarrow==22.0.0
+pyarrow==26.0.1
 matplotlib==3.10.7
 google-cloud-dataproc==5.32.0
 google-cloud-storage
@@ -18,6 +18,12 @@ jupyterlab==4.6.4
 jupyter-server
 ipykernel
 terminado
+# Google's dataproc-, gcs- and scheduler-jupyter-plugin (their latest
+# releases) declare aiohttp~=3.9.5; the lock has the newest aiohttp
+# (uv-overrides.txt, `uv pip compile --override uv-overrides.txt`), and the image
+# patches the three for it at build (plugins-aiohttp.patch, #2490):
+# scheduler-jupyter-plugin 0.1.9 made an aiohttp.ClientSession at import,
+# which aiohttp 3.10 and later refuse ("no running event loop").
 dataproc-jupyter-plugin==0.1.99
 bigquery-jupyter-plugin==0.1.4
 gcs-jupyter-plugin==0.1.3

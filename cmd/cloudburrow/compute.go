@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
@@ -26,6 +27,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
@@ -74,6 +76,9 @@ type computeService struct {
 	// (gkeservicelb.go, #2365).
 	gkeLB     *gkeLBRoutes
 	gkeLBFile string
+	// gkeLBs is the loop's state, once it runs: a new cluster's Service
+	// watch starts there before its create operation is DONE (#2493).
+	gkeLBs atomic.Pointer[gkeServiceLBs]
 	// vpcAccess is Serverless VPC Access (vpcaccess.googleapis.com,
 	// #2140), served on this port beside /compute/v1/, as its connectors
 	// live in the networks served here.
@@ -162,9 +167,16 @@ type computeService struct {
 	// reach (#2141); nil without Cloud SQL.
 	sql    func() *sqladmin.Server
 	svcIPs *serviceIPs
+	// alloydb is AlloyDB's API, whose instances' private IPs the VPC
+	// networks reach (#2448); nil without AlloyDB.
+	alloydb func() *alloydb.Server
 	// memorystore is the Memorystore API, whose instances' service
 	// attachments forwarding rules target (#1578); nil without it.
 	memorystore func() *redisadmin.Server
+	// filestore is Filestore's API, whose PRIVATE_SERVICE_ACCESS
+	// instances' NFS servers resolve peered DNS domains (#2514); nil
+	// without Filestore.
+	filestore func() *filestore.Server
 	// sqlConnector is the address pods dial Cloud SQL's connector
 	// listener at, port 3307 (the cloudburrow-host Service's cluster IP),
 	// or "": where a Private Service Connect endpoint's port 3307 goes
@@ -355,6 +367,10 @@ func (s *computeService) Start(ctx context.Context) error {
 			return api.FirewallPolicyQuotaUsage(container, id, dims), nil
 		})
 	}
+	// The internal forwarding rules quota's usage (#2517).
+	quotalimit.RegisterUsage("compute.googleapis.com", compute.InternalRulesQuotaID, func(project string, dims map[string]string) (int64, error) {
+		return api.InternalRulesQuotaUsage(project, dims), nil
+	})
 	// diskEncryptionKey.kmsKeyName (#2206) wraps a disk's data key with
 	// this instance's Cloud KMS, in process.
 	if s.kms != nil {
@@ -460,6 +476,18 @@ func (s *computeService) Start(ctx context.Context) error {
 		return s.kafkaRecords()
 	}
 	cd.extra.Store(&extra)
+	// Read when asked: AlloyDB's, Memorystore's and Filestore's are set
+	// after Compute Engine starts.
+	cd.producers.Store(&producerPods{producer: api.ServiceNetworkingProducerNetwork,
+		servers: func() map[string]string { return producerServers(s.alloydb, s.memorystore) },
+		addrs:   func() map[string]string { return producerAddrs(s.filestore) },
+		list: func(ctx context.Context) (string, error) {
+			vms := s.vms
+			if vms == nil || vms.installer == nil {
+				return "", errNoCluster
+			}
+			return vms.installer.Kubectl(ctx, "get", "pods", "-A", "-o", "json")
+		}})
 	cd.setRunRefresh(s.runRefresh)
 	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
 	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {
@@ -506,7 +534,18 @@ func (s *computeService) Start(ctx context.Context) error {
 	iaprest := iap.NewRESTHandler(ia)
 	nsrest := networksecurity.NewRESTHandler(ns)
 	nsvrest := networkservices.NewRESTHandler(nsv)
+	// The Service Networking API (#2476): its connections are the
+	// networks' servicenetworking-googleapis-com peerings.
+	snrest := api.ServiceNetworkingHandler()
+	api.SetServiceNetworkingUsers(s.serviceNetworkingUsers)
+	if s.registry != nil {
+		api.SetServiceNetworkingRoles(s.serviceNetworkingRoles)
+	}
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if compute.ServiceNetworkingHandles(r.URL.Path) {
+			snrest.ServeHTTP(w, r)
+			return
+		}
 		if iap.Handles(r.URL.Path) {
 			iaprest.ServeHTTP(w, r)
 			return
@@ -681,16 +720,21 @@ func (s *computeService) networkUsers(rel string) []string {
 // The networks each service checks against: nil interfaces (not a nil
 // *compute.Server in one) without Compute, so each checks nothing.
 
+// Memorystore for Redis's PRIVATE_SERVICE_ACCESS and Filestore's
+// PRIVATE_SERVICE_ACCESS connect mode take their ranges from the
+// network's Service Networking connection, as Cloud SQL and AlloyDB do
+// (#2482): a range allocated with no connection is no range.
+
 func (s *computeService) memorystoreNetworks() redisadmin.Networks {
 	if api := s.API(); api != nil {
-		return api
+		return connectedNetworks{api}
 	}
 	return nil
 }
 
 func (s *computeService) filestoreNetworks() filestore.Networks {
 	if api := s.API(); api != nil {
-		return api
+		return connectedNetworks{api}
 	}
 	return nil
 }
@@ -709,6 +753,22 @@ func (s *computeService) filestoreClients() []filestoreserver.Client {
 	return out
 }
 
+// coreDNSPods are the running CoreDNS pods' IPs of the instance's
+// cluster, which Filestore's NFS servers ask (#2514); errNoCluster before
+// it is up.
+func (s *computeService) coreDNSPods(ctx context.Context) ([]string, error) {
+	vms := s.vms
+	if vms == nil || vms.installer == nil {
+		return nil, errNoCluster
+	}
+	out, err := vms.installer.Kubectl(ctx, "get", "pods", "-n", "kube-system", "-l", "k8s-app=kube-dns",
+		"--field-selector=status.phase=Running", "-o", "jsonpath={.items[*].status.podIP}")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
+}
+
 func (s *computeService) gkeNetworks() gke.Networks {
 	if api := s.API(); api != nil {
 		return gkeComputeNetworks{api}
@@ -722,6 +782,9 @@ type gkeComputeNetworks struct{ *compute.Server }
 
 // It keeps Private Service Connect endpoints' addresses (#2365).
 var _ gke.ControlPlaneAddresses = gkeComputeNetworks{}
+
+// It reserves dual-stack clusters' pod IPv6 /96s (#2483).
+var _ gke.PodIPv6Ranges = gkeComputeNetworks{}
 
 func (n gkeComputeNetworks) UsableSubnetworks(project string) []gke.UsableSubnet {
 	var out []gke.UsableSubnet
@@ -745,11 +808,73 @@ func (n gkeComputeNetworks) DeleteClusterFirewalls(network, prefix string) error
 	return n.DeleteGKEClusterFirewalls(network, prefix)
 }
 
-func (s *computeService) sqlNetworks() sqladmin.Networks {
+// AddPodRange adds a cluster's GKE-managed pod range to its subnet
+// (#2444, compute/gkepodranges.go).
+func (n gkeComputeNetworks) AddPodRange(subnet, name, cidr string) error {
+	return n.AddGKEPodRange(subnet, name, cidr)
+}
+
+// RemovePodRange removes a deleted cluster's pod range from its subnet.
+func (n gkeComputeNetworks) RemovePodRange(subnet, name string) error {
+	return n.RemoveGKEPodRange(subnet, name)
+}
+
+var _ gke.SubnetRanges = gkeComputeNetworks{}
+
+// alloyDBNetworks is sqlNetworks for AlloyDB (#2448).
+func (s *computeService) alloyDBNetworks() alloydb.Networks {
 	if api := s.API(); api != nil {
-		return api
+		return connectedNetworks{api}
 	}
 	return nil
+}
+
+func (s *computeService) sqlNetworks() sqladmin.Networks {
+	if api := s.API(); api != nil {
+		return connectedNetworks{api}
+	}
+	return nil
+}
+
+// connectedNetworks are Compute Engine's networks as a producer (Cloud
+// SQL, AlloyDB) sees them through private services access (#2476): a
+// network's ranges are those its Service Networking connection reserves,
+// so a range allocated with no connection is no range, and the producer
+// refuses the network with NETWORK_NOT_PEERED, as Google's do.
+type connectedNetworks struct{ *compute.Server }
+
+func (n connectedNetworks) AllocatedRanges(network string) map[string]*net.IPNet {
+	return n.ConnectedRanges(network)
+}
+
+func (n connectedNetworks) AllocatedRange(network, name string) (*net.IPNet, bool) {
+	return n.ConnectedRange(network, name)
+}
+
+// serviceNetworkingUsers are the private IPs Cloud SQL's and AlloyDB's
+// instances hold on network, which Service Networking's deleteConnection
+// refuses to pull from under them (#2476).
+func (s *computeService) serviceNetworkingUsers(network string) []string {
+	var out []string
+	if s.sql != nil {
+		if srv := s.sql(); srv != nil {
+			for _, ep := range srv.PrivateEndpoints() {
+				if ep.Network == network {
+					out = append(out, ep.IP)
+				}
+			}
+		}
+	}
+	if s.alloydb != nil {
+		if srv := s.alloydb(); srv != nil {
+			for _, ep := range srv.PrivateEndpoints() {
+				if ep.Network == network {
+					out = append(out, ep.IP)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // computeResetter forgets the networks, as a reset forgets every
@@ -760,7 +885,7 @@ func (r *computeResetter) Name() string { return "compute" }
 
 func (r *computeResetter) Reset(ctx context.Context) error { return r.ResetProject(ctx, "") }
 
-func (r *computeResetter) ResetProject(_ context.Context, project string) error {
+func (r *computeResetter) ResetProject(ctx context.Context, project string) error {
 	api := r.svc.API()
 	if api == nil {
 		return errors.New("the Compute Engine API has not started")
@@ -784,7 +909,7 @@ func (r *computeResetter) ResetProject(_ context.Context, project string) error 
 			return err
 		}
 	}
-	if err := api.ResetProject(project); err != nil {
+	if err := api.ResetProject(ctx, project); err != nil {
 		return err
 	}
 	if va := r.svc.VPCAccess(); va != nil {

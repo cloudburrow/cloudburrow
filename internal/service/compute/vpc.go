@@ -240,6 +240,15 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		// Dynamic routes Cloud Router learned (bgpspeakers.go).
 		b.WriteString(s.routeViaLocked(self))
+		if isGateway && !isNAT {
+			// A Cloud Run gateway (connector or Direct VPC egress) follows
+			// them as a VM does (#2417), so what Cloud Run sends to a
+			// learned prefix (GatewayRanges) reaches an on-premises site
+			// through a tunnel or attachment, as its traffic does on Google.
+			g := self
+			g.gateway = false
+			b.WriteString(s.routeViaLocked(g))
+		}
 		// Kubernetes Engine nodes' pod ranges (gkenodes.go).
 		b.WriteString(s.gkePodRoutesLocked(self, reach))
 		// Policy-based routes (#2400, ncc.go).
@@ -259,6 +268,8 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		for _, c := range subnets6 {
 			fmt.Fprintf(&b, "route6 %s\n", c)
 		}
+		// Dual-stack Kubernetes Engine nodes' IPv6 pod ranges (#2486).
+		b.WriteString(s.gkePodRoutes6Locked(self, reach))
 	}
 	var peerPods []string
 	now := s.opts.Now()
@@ -293,6 +304,17 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	}
 	relayText, relayChain := s.relayConfigLocked(self, str(inst, "_guestToken"), reach)
 	b.WriteString(relayText)
+	// What the VM relay (#2160) carries itself, with the VM's identity:
+	// those stay out of the DNAT chain and relay6 (#2481), which keep the
+	// rest.
+	relayed := map[string]bool{}
+	if relayChain != "" {
+		for _, v := range s.relayVIPsLocked(self, reach) {
+			if !v.udp {
+				relayed[v.dst.String()] = true
+			}
+		}
+	}
 	hook := "output"
 	var table string
 	if isNAT {
@@ -336,7 +358,7 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		// IPv6 internal load balancers (vpcservices.go): through relay6.
 		for _, v := range s.vpcServicesLocked(self, reach) {
-			if v.v6 && self.ip6 != "" {
+			if v.v6 && self.ip6 != "" && !relayed[net.JoinHostPort(v.ip, strconv.Itoa(v.port))] {
 				fmt.Fprintf(&b, "relay6 %s %d %s\n", v.ip, v.port, v.to)
 				if !hasStr(self.relay6, v.ip) {
 					self.relay6 = append(self.relay6, v.ip)
@@ -368,15 +390,6 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	b.WriteString("nft\n")
 	svcs := s.vpcServicesLocked(self, reach)
 	if relayChain != "" {
-		// The VM relay (#2160) carries the load balancers and endpoints it
-		// relays itself, with the VM's identity: those stay out of the
-		// DNAT chain, which keeps the rest.
-		relayed := map[string]bool{}
-		for _, v := range s.relayVIPsLocked(self, reach) {
-			if !v.udp {
-				relayed[v.dst.String()] = true
-			}
-		}
 		kept := svcs[:0]
 		for _, sv := range svcs {
 			if !relayed[net.JoinHostPort(sv.ip, strconv.Itoa(sv.port))] {
@@ -470,7 +483,7 @@ func (s *Server) peeredNetworksLocked(network string) []string {
 	}
 	var out []string
 	for _, e := range s.peeringsLocked(o) {
-		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGKEPeering(m) {
+		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGooglePeering(m) {
 			out = append(out, Rel(str(m, "network"), ""))
 		}
 	}

@@ -37,13 +37,17 @@ import (
 // zeppelinSparkPython runs the Python of the Spark image mounted at
 // /cb-sparkimg in Zeppelin's container: with that image's own dynamic
 // loader and libraries (its glibc is newer than the Zeppelin image's) and
-// its standard library (PYTHONHOME).
+// its standard library (PYTHONHOME). On a node image (#2490) that Python
+// is the image version's, in /opt/cloudburrow/python, so the driver's
+// Python is the executors'.
 const zeppelinSparkPython = `#!/bin/bash
 r=/cb-sparkimg
 lib=$(ls -d "$r"/usr/lib/*-linux-gnu | head -1)
 ld=$(ls "$lib"/ld-linux-*.so.* | head -1)
-export PYTHONHOME="$r/usr"
-exec "$ld" --library-path "$lib" "$r/usr/bin/python3" "$@"
+home="$r/usr"
+if [ -x "$r/opt/cloudburrow/python/bin/python3" ]; then home="$r/opt/cloudburrow/python"; fi
+export PYTHONHOME="$home"
+exec "$ld" --library-path "$lib" "$home/bin/python3" "$@"
 `
 
 // startZeppelin starts Zeppelin and configures its Spark interpreter.

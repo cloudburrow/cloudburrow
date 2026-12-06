@@ -16,7 +16,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -35,37 +34,14 @@ const (
 // sqlNetworks are project's VPC networks (projects/P/global/networks/N)
 // and, by network, the ranges allocated on it for private services access.
 func (p cloudSQLInstancesProvider) sqlNetworks(project string) ([]string, map[string][]string) {
-	if p.compute == nil || project == "" {
+	if p.compute == nil {
 		return nil, nil
 	}
-	api := p.compute()
-	if api == nil {
-		return nil, nil
-	}
-	list, err := api.Call("GET", project, "global/networks", nil, nil)
-	if err != nil {
-		return nil, nil
-	}
-	items, _ := list["items"].([]any)
-	var nets []string
+	nets, byNet := psaNetworks(p.compute(), project)
 	ranges := map[string][]string{}
-	for _, it := range items {
-		o, _ := it.(map[string]any)
-		name, _ := o["name"].(string)
-		if name == "" {
-			continue
-		}
-		rel := "projects/" + project + "/global/networks/" + name
-		nets = append(nets, rel)
-		names := []string{""}
-		var rs []string
-		for n := range api.AllocatedRanges(rel) {
-			rs = append(rs, n)
-		}
-		sort.Strings(rs)
-		ranges[rel] = append(names, rs...)
+	for n, rs := range byNet {
+		ranges[n] = append([]string{""}, rs...)
 	}
-	sort.Strings(nets)
 	return nets, ranges
 }
 

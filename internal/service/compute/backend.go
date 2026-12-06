@@ -1,6 +1,24 @@
 package compute
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrSourceGone is a CreateDisk whose source snapshot's storage was
+// deleted before the copy could read it (#2494: a vault force-deleted
+// during a restore). The disk's insert fails with the snapshot's notFound
+// at once.
+var ErrSourceGone = errors.New("the source is gone")
+
+// sourceGone turns ErrSourceGone into the notFound of the disk's
+// sourceSnapshot, as an insert from a missing snapshot answers.
+func sourceGone(err error, d obj) error {
+	if errors.Is(err, ErrSourceGone) && str(d, "sourceSnapshot") != "" {
+		return notFound(str(d, "sourceSnapshot"))
+	}
+	return err
+}
 
 // VMBackend runs VM instances and keeps their disks (#1963). The API above
 // it (instances, disks, snapshots, machine types, zonal operations) is the

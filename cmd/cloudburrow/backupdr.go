@@ -83,6 +83,20 @@ func backupDREnabled(cfg config.Config) bool {
 	return serviceEnabled(cfg, config.ServiceBackupDR) && (sqlAdminEnabled(cfg) || backupDRWorkloadsEnabled(cfg)) && cfg.Endpoints.BackupDR >= 0
 }
 
+// backupDRLiens is backupdr.Liens over Resource Manager's registry
+// (#2501): the lien Backup and DR places on a project holding backups
+// inside their enforced retention, which refuses the project's delete.
+type backupDRLiens struct{ reg *resourcemanager.Registry }
+
+func (l backupDRLiens) PlaceLien(project, origin, reason string) error {
+	_, err := l.reg.PlaceLien(project, origin, reason)
+	return err
+}
+
+func (l backupDRLiens) RemoveLiens(project, origin string) error {
+	return l.reg.RemoveLiens(project, origin)
+}
+
 // backupDRHierarchy is backupdr.Hierarchy over Resource Manager's registry
 // (#1536): the active projects whose ancestry (Registry.Ancestry, as Cloud
 // Logging and Autokey read it) passes through the folder or reaches the

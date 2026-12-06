@@ -104,13 +104,17 @@
 # embedding runtime (#1985), which skip on every other shard's instance:
 # Vertex AI's generation and embeddings, BigQuery's AI and ML functions over
 # them, ML.ANNOTATE_IMAGE's MediaPipe models, Document AI's Tesseract and
-# Speech-to-Text's whisper.cpp, which the same endpoint serves, and BigQuery
+# Speech-to-Text's whisper.cpp, which the same endpoint serves, Agent
+# Platform's TensorBoard, Feature Store and RAG Engine (#2402: RAG corpora
+# embed with the local model, feature views sync from BigQuery), and BigQuery
 # ML's imported ONNX models, which only an onnx build runs. COMPAT_RUN is
 # that list alone, so the BigQuery and Cloud Storage suites, whose endpoints
 # these tests read too, stay in their shards. The model's path is
 # CLOUDBURROW_LOCALAI_MODEL, which ci.yml fetches by its pin
 # (scripts/localai-models.sh) and verify-local.sh requires.
 COMPAT_LOCALAI_TEST_NAMES="
+  AgentPlatformTensorboard2402 AgentPlatformFeatureStore2402 AgentPlatformRAGEngine2402
+  GcloudAgentPlatformTensorboards2402 TerraformAgentPlatform2402 PythonAgentPlatform2402
   BigQueryAIAgg BigQueryAICountTokens BigQueryAIEmbed BigQueryAIGenerate
   BigQueryAIGenerateStructured BigQueryAIManagedFunctions
   BigQueryAutonomousEmbeddingsAndAISearch
@@ -216,7 +220,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
 # TestTerraformContainerAsset2395 (#2395): Cloud Asset Inventory's view of
 # a cluster's Kubernetes objects, through Terraform.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350|CloudDNSClusterScope2350))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350|CloudDNSClusterScope2350|DualStackService2481))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -290,11 +294,16 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   HAVPNToAnOnPremSiteThroughTheGoClient2383 CloudDNSOverVPNToAnOnPremSite2383
   GcloudHAVPNToAnOnPremSite2383 TerraformHAVPNToAnOnPremSite2383
   InterconnectToAnOnPremSiteThroughTheGoClient2383 GcloudInterconnectToAnOnPremSite2383 TerraformInterconnectToAnOnPremSite2383
+  InterconnectAttachmentMTUsThroughTheGoClient2423
+  HAVPNOverInterconnectThroughTheGoClient2419 GcloudHAVPNOverInterconnect2419
+  HAVPNOverPartnerInterconnectThroughTheGoClient2451 TerraformHAVPNOverInterconnect2451
   CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357
   CloudDNSRound4FromVMs2350 CloudDNSRound5FromVMs2350 GcloudDNSRound5 TerraformDNSCrossProject2350
   FirewallPolicyRuleFieldsThroughTheGoClient2359 FirewallPolicyContextsTagsLogsAndLBOnVMs2359
   HAVPNCarriesVMTrafficThroughTheGoClient2383 ClassicVPNThroughTheGoClient2383
-  NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400"
+  NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400
+  NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425
+  ServiceNetworkingProducerDNSZoneFromVM2502"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -677,6 +686,136 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # runs 47239808392, 47303490173 and 47374693358 (they were estimates, up
 # to 700 s): its 6 parts plan at most 451 s, each walk-through and the
 # stand-in step still a part of its own.
+# vpcvms from 13 parts to 14 (2026-12-03, #2400 round 2): Network
+# Connectivity Center's policy-based route VM test (310 s) takes its parts
+# to 502 s of tests at 13 by compat_part_items; at 14 none plans over
+# 467 s. served keeps 24 (TestNCCLimitsAndQuotas2400 is 5 s).
+# #2412 and #2423 (Landing 182, 2026-12-03), by compat_part_items over
+# compat-durations.tsv: their three tests (320 s) take vpcvms from 13
+# parts to 14 (503 s at 13, 468 at 14).
+# vpcvms from 14 parts to 15 (2026-12-03, #2425): the VLAN attachment
+# and per-route hash policy-based route VM tests (340 s and 140 s) take
+# its parts to 501 s at 14; at 15 none plans over 467 s. served keeps 24
+# (478 s; the route quota and internal range tests are 5 s each).
+# #2417 (Landing 182, 2026-12-03): TestGKEPodsAndAnOnPremSiteOverHAVPN2417
+# (400 s) takes gke from 18 parts to 19 (481 s at 18, 470 at 19);
+# TestRunDirectVPCEgressReachesAnOnPremSite2417 (80 s) leaves crossservice's
+# 22 parts at most 480 s (the one-item part).
+# Landing 182 (#2507, 2026-12-03): TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507
+# (180 s, its private AlloyDB cluster) takes sql from 19 parts to 20 (481 s
+# at 19).
+# #2514 (2026-12-03): TestServiceNetworkingPeeredDNSDomainFromFilestore2514
+# (30 s) takes served from 24 parts to 25 (481 s at 24, 462 at 25);
+# TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487 now holds its
+# negative lookup 60 s (90 s a row), and sql at 20 plans at most 462 s, run
+# at 20 at most 439 s.
+# #2408 (2026-12-03): the yaml module's Iceberg templates' three tests
+# (TestDataflowProvidedMySQLIcebergYaml 280, ...PostgreSQLIcebergYaml 260
+# and ...KafkaToIcebergYaml 400, about twice their 138, 129 and 270 s on a
+# loaded Mac) put the dataflow shard's fullest part at 481 s at 42 parts;
+# at 43 every part plans at most 480 s.
+# #2419 (2026-12-03): its two vpcvms tests (180 s) leave vpcvms at 14 parts,
+# at most 480 s each (460 at 15).
+# #2458, #2452 (Landing 182): TestRedisSecondMaintenanceRelease2458 (229 s)
+# and TestMemorystoreSelfServiceApplyThroughThePage2452 (128 s) took
+# memorystore's 12 parts to 483-493 s; at 13 they plan at most 455 s.
+# #2450 (2026-12-03), by compat_part_items over compat-durations.tsv: its
+# two browser tests (140 s) take vpcvms from 14 parts to 15 (490 s at 14,
+# 460 at 15, every part at most 480).
+# sql from 19 parts to 20 (#2453, 2026-12-03): TestCloudSQLMySQLVector2453
+# (150 s; 82 s on a Mac with its image's build) took sql's fullest part from
+# 472 s of tests to 483; 20 plan at most 456 s.
+# #2451 (2026-12-03), by compat_part_items over compat-durations.tsv: its
+# two vpcvms tests (150 s) leave vpcvms at 15 parts (468 s at most, 460 at
+# 16).
+# #2458 (Valkey maintenance versions): TestValkeyMaintenanceVersions2458
+# (256 s) and TestValkeySelfServiceApplyThroughThePage2458 (90 s) keep
+# memorystore at 13 parts, each planning at most 472 s (compat_part_items,
+# 2026-12-03).
+# #2465 (2026-12-03), by compat_part_items over compat-durations.tsv: its
+# two browser tests (120 s) leave vpcvms at 15 parts (476 s at most, 460 at
+# 16).
+# #2457, #2467: TestRedisInstanceTags2457 (66 s) and
+# TestValkeyMaintenanceV1Beta2467 (232 s) took memorystore's 13 parts to
+# 490-498 s (the first with its 125 s preload); at 14 each plans at most
+# 464 s (compat_part_items, 2026-12-03).
+# sql from 19 parts to 20 (#2422, 2026-12-03): TestCloudSQLLogsToStorage
+# (100) and TestGcloudSQLLogsToStorage (160), measured at up to 85 s and
+# 155 s on a Mac, take its largest part to 485 s at 19; at 20 none plans
+# over 459 s.
+# #2440/#2441 (2026-12-03): their three sql compat tests (84, 120 and
+# 54 s by their rows) took sql's 19 parts past 486 s of tests; 20 plan at
+# most 466 s each (compat_part_items over compat-durations.tsv).
+# #2479/#2480 (2026-12-03): with those rows measured (124 and 58 s) and
+# TestCloudSQLCommunicationPageOptIn2480 (b, 20 s), sql's 20 parts plan
+# at most 468 s each.
+# #2481 (2026-12-03): its gcloud (365 s) and Terraform (230 s) dual-stack
+# tests take gke from 18 parts to 20 (499 s at 18, 483 at 19, 474 at 20).
+# #2483 (2026-12-03): its cross-cluster IPv6 test (205 s) takes gke from
+# 20 parts to 21 (481 s at 20, 469 at 21).
+# served from 24 parts to 25 (#2413 and #2424, 2026-12-03, by
+# compat_part_items over compat-durations.tsv):
+# TestBackupDRRestoreHyperdiskPerf2424 (215 s) took its largest part to
+# 486 s; at 25 none plans over 466 s. sql keeps 19 (at most 476 s).
+# #2491 (2026-12-03): TestBackupDRRestoreHyperdiskPerf2424 down to 43 s and
+# TestBackupDRVMRestoreHyperdiskPerf2491 (133 s) added: served at most 464 s
+# a part (part 1 379 s with its 85 s), sql 474 s (part 1 353 s with its 120 s).
+# #2485/#2486 (2026-12-03): that test grows to 275 s (node-to-node and
+# VM IPv6 traffic); gke stays at 21 parts, at most 470 s (part 1 232 s
+# plus its 140 s preload).
+# #2492 (2026-12-03): TestGKEServiceSyncEventsAndWarnings2492 (250 s)
+# takes gke from 20 parts to 21 (481 s at 20, 470 at 21).
+# #2495 (2026-12-03): its node lifecycle test (295 s) keeps gke at 21
+# parts, at most 479 s (part 1 239 s plus its 140 s preload).
+# sql from 19 parts to 20 (#2494, 2026-12-03, by compat_part_items over
+# compat-durations.tsv): gcloud's restores now wait (--no-async), so
+# TestBackupDRRestoreHyperdiskPerf2424 takes 82 s and
+# TestBackupDRVMRestoreHyperdiskPerf2491 244 s; at 19 sql planned 482 s, at
+# 20 at most 459 s. served keeps 25, at most 471 s.
+# #2496 (2026-12-03): TestGKEServiceEventAggregationAndSpamFilter2496
+# (120 s) keeps gke at 21 parts (at most 474 s a part; 483 at 20).
+# 464 s (compat_part_items, 2026-12-03). #2473: TestValkeyV1BetaMethods2473
+# (82 s) and TestGcloudBetaMemorystore2473 (72 s) keep memorystore at 14
+# parts, each planning at most 474 s, the first with its 125 s preload
+# (compat_part_items, 2026-12-03).
+# (compat_part_items, 2026-12-03). #2505: TestValkeyPscIPVersion2505
+# (152 s) took memorystore's 14 parts to 475-485 s; at 15, with
+# TestValkeySelfServiceApplyThroughThePage2458 (90 s) moved here from
+# storage, each plans at most 455 s (compat_part_items, 2026-12-03).
+# #2516 (2026-12-03): TestGKEServiceStaticIPAndTier2516 (180 s) takes gke
+# from 21 parts to 22 (480 s at 21, 470 at 22; each part checked with
+# compat_part_items).
+# #2499 (2026-12-05): its node auto-repair test (320 s) takes gke from
+# 21 parts to 22 (489 s at 21, 479 at 22, part 1 239 s plus its 140 s
+# preload).
+# sql from 20 parts to 21 (#2520, 2026-12-05): TestCloudSQLMySQLVectorOuterRefs2520
+# (67 s) on the mysql-vector stack took sql's fullest part to 482 s of tests; 21 plan at most 459 s.
+# Landing 182 (2026-12-05), by compat_part_items over the merged
+# compat-durations.tsv and the landing's own test lists: served from 25
+# parts to 26 (494 s at 25, 475 at 26), gke 22 to 25 (519, 497 at 23, 489
+# at 24, 475 at 25), vpcvms 15 to 17 (534, 501 at 16, 472 at 17),
+# crossservice 22 to 23 (484; 480 at 23, its first part's one item), sql 22
+# to 25 (526, 502 at 23, 480 at 24, 461 at 25: a margin for its AlloyDB
+# setup), managedkafka 9 to 10 (485, 449). Every other part plans at most
+# 480 s but the one-item parts no count splits: gkeupgrade 600 s,
+# emulators 540 s (TestFirestoreCompactsItsVersionsBeforeTheHeapFills) and
+# localaispeech 513 s.
+# #2518 (2026-12-05): TestGKEServiceIPv6AddressAndTierChange2518 (110 s)
+# keeps gke at 22 parts (470 s at 22; with #2499's 320 s test as well,
+# 479 s at 22 and 469 at 23, by compat_part_items).
+# #2444 (2026-12-05): TestGKEIPMasqAgentAndPodSecondaryRange2444 (300 s).
+# On land/182 with #2518 gke already planned 522 s at 22 parts (476 at 25);
+# with #2444 537 at 22, 489 at 25, 475 at 26: gke to 26 parts
+# (compat_part_items and compat_part_seconds, each part checked).
+# #2513: TestValkeyPscIPv6_2513 (128 s) and TestValkeyPscIPVersion2505,
+# now 66 s, keep memorystore at 15 parts, each planning at most 458 s
+# (compat_part_items, 2026-12-05).
+# Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
+# over the merged compat-durations.tsv and the landing's own test lists:
+# gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,
+# 465 at 27). Every other part plans at most 480 s but the one-item parts
+# no count splits: gkeupgrade 600 s, emulators 540 s, localaispeech 513,
+# 496 and 487 s, and nightly spark 601 and 551 s.
 # The oversized single tests (fix/ci-oversized-parts, 2026-12-05): each
 # test that alone planned over 480 s is split or trimmed
 # (scripts/compat-durations.tsv's note), and gkeupgrade goes from 6 parts
@@ -684,9 +823,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # was two tests; at 7 at most 490, TestGKERollbackSafeUpgradeRollback
 # alone) and localaispeech from 11 to 12 (509 s at 11, 480 at 12).
 # emulators stays at 13 (at most 453 s) and spark at 30 (449).
-COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:7 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -992,8 +1131,11 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160
   FirewallPoliciesThroughTheBrowser2359
   VPNAndInterconnectThroughTheBrowser2383 VPNAndInterconnectMeetWCAG2383 OnPremSitesThroughTheBrowser2383
+  BGPSessionRoutesThroughTheBrowser2412 BGPSessionRoutesMeetWCAG2412
   InterconnectSiteThroughTheBrowser2383
-  NCCThroughTheBrowser2400 NCCMeetsWCAG2400"
+  NCCThroughTheBrowser2400 NCCMeetsWCAG2400
+  HAVPNOverInterconnectThroughTheBrowser2450 HAVPNOverInterconnectMeetWCAG2450
+  HAVPNOverInterconnectWizardThroughTheBrowser2465 HAVPNOverInterconnectWizardMeetsWCAG2465"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need
@@ -1012,8 +1154,10 @@ COMPAT_BROWSER_EMULATORS_SHARD_TESTS='^Test(BigQuery|Firestore|Datastore|Bigtabl
 # Create an image from a Cloud Storage file (#2139) browses a bucket of
 # this instance's Cloud Storage from Compute Engine's Create an image: the
 # memorystore shard's instance serves both (main run 45422957668 skipped
-# both its tests in storage, which serves no Compute Engine).
-COMPAT_BROWSER_MEMORYSTORE_SHARD_TESTS='^Test(Memorystore|CreateImageFromCloudStorageFile)'
+# both its tests in storage, which serves no Compute Engine). Valkey's
+# pages (TestValkeySelfServiceApplyThroughThePage2458) are Memorystore's
+# too, and storage serves no Memorystore.
+COMPAT_BROWSER_MEMORYSTORE_SHARD_TESTS='^Test(Memorystore|Valkey|CreateImageFromCloudStorageFile)'
 # Private Service Connect's Connection Policies with Cloud SQL's create
 # page (TestConnectionPoliciesThroughTheBrowser, #2141) need Cloud SQL and
 # Compute Engine on one instance: the sql shard's (main run 45102950103
@@ -1033,7 +1177,7 @@ COMPAT_BROWSER_SQL_SHARD_TESTS='^Test(CloudSQL|BackupDR|PrivateCAKMS|ConnectionP
 # Speech-to-Text's workspace and playback (#2084), whose transcription needs
 # the local models (CLOUDBURROW_TEST_LOCALAI): its TestSpeech name matches
 # the run shard's pattern, which skips the localai shard's tests.
-COMPAT_BROWSER_LOCALAI_SHARD_TESTS='^Test(StudioManagesLocalModelsAndTestsEmbeddings|EmbeddingsPageEmbedsAnImage|EmbeddingsPageEmbedsAudioAndCloudStorage|EmbeddingsPageReadsAScannedPDFWithOCR|SpeechWorkspaceAndPlaybackThroughThePage)$'
+COMPAT_BROWSER_LOCALAI_SHARD_TESTS='^Test(AgentPlatformAPIsThroughThePages|StudioManagesLocalModelsAndTestsEmbeddings|EmbeddingsPageEmbedsAnImage|EmbeddingsPageEmbedsAudioAndCloudStorage|EmbeddingsPageReadsAScannedPDFWithOCR|SpeechWorkspaceAndPlaybackThroughThePage)$'
 # The nightly spark shard's browser tests (#2234), in
 # nightly-sql-ephemeral.yml's spark job, not ci.yml's compat job: the spark
 # shard is no COMPAT_SHARDS entry, so it is named in
@@ -1503,6 +1647,11 @@ compat_shard() {
       if [ "$1" = dataflow ]; then
         SERVICES+=,cloudsql,cloudsql-mysql,compute
         TEST_VARS+=,CLOUDSQL,CLOUDSQL_PASSWORD,MYSQL,MYSQL_PASSWORD,SQLADMIN,COMPUTE
+        # And AlloyDB (#2448): Google's Iceberg_To_AlloyDB_Yaml writes to
+        # an instance's private IP on the job's network
+        # (TestDataflowProvidedIcebergToAlloyDBYaml).
+        SERVICES+=,alloydb
+        TEST_VARS+=,ALLOYDB,ALLOYDB_CONNECTOR
       fi
       [ "$1" = dataflow ] || TEST_VARS+=,GKE
       # And Memorystore for Redis on the dataflow shard (#2266): Google's
@@ -1538,6 +1687,15 @@ compat_shard() {
       if [ "$1" = dataflow ]; then
         SERVICES+=,secretmanager
         TEST_VARS+=,SECRETS
+      fi
+      # And Managed Service for Apache Kafka on the dataflow shard (#2266
+      # round 6): Google's Kafka templates read a cluster connected to the
+      # job's network's subnet, at its bootstrap address, with application
+      # default credentials (TestDataflowProvidedManagedKafkaToBigQuery);
+      # its brokers' CA for the test's own producer.
+      if [ "$1" = dataflow ]; then
+        SERVICES+=,managedkafka
+        TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA
       fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,

@@ -36,6 +36,9 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(fakeEnv); dir != "" {
 		os.Exit(fakeKubectl(dir, os.Args[1:]))
 	}
+	// The tests fake kubectl on PATH; direct_test.go tests the in-process
+	// tunnel on its own.
+	directForward = false
 	os.Exit(m.Run())
 }
 

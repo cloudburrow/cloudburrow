@@ -119,7 +119,6 @@ func refusedValues(why string, ok ...string) fieldRule {
 
 const (
 	databaseCenterWhy = "Database Center is not served: no instance metadata is sent anywhere"
-	maintenanceWhy    = "no Google-managed maintenance is ever done here: an instance's server is the image's version, and it has no maintenance versions"
 )
 
 // instanceFields are DatabaseInstance's properties, as instances.insert,
@@ -160,14 +159,16 @@ var instanceFields = map[string]fieldRule{
 	// oomSessionCancelEnabled, activeQueryEnabled, indexAdvisorEnabled,
 	// flagRecommenderEnabled; read 2026-12-01), so Cloud SQL ignores it in
 	// a request, as here.
-	"geminiConfig":       output,
-	"maintenanceVersion": refused501(maintenanceWhy),
+	"geminiConfig": output,
+	// Self-service maintenance (#2416): maintenanceversions.go.
+	"maintenanceVersion": kept,
 	// A read pool's nodes (#1524): readpool.go.
 	"nodeCount": kept,
 	// A MySQL primary's DR replica (#1614): switchover.go.
 	"replicationCluster": kept,
-	"switchTransactionLogsToCloudStorageEnabled": refused501("point-in-time recovery logs are kept with the instance's backups, " +
-		"not on its data disk, so there is nothing to switch"),
+	// Switching the point-in-time recovery log to the backup store
+	// (#2422): logstorage.go.
+	"switchTransactionLogsToCloudStorageEnabled": kept,
 	// Resource Manager's tag bindings, made by instances.insert (tags.go, #1524).
 	"tags": kept,
 }
@@ -205,8 +206,10 @@ var settingsFields = map[string]fieldRule{
 	// Managed connection pooling (#2141): pooling.go.
 	"connectionPoolConfig": kept,
 	// connectorEnforcement (#1524): connectorenforcement.go.
-	"connectorEnforcement":      connectorEnforcementRule,
-	"enableGoogleMlIntegration": refused501("the server has no Vertex AI integration (google_ml_integration)"),
+	"connectorEnforcement": connectorEnforcementRule,
+	// Vertex AI integration (#2420, mlintegration.go): PostgreSQL 12 and
+	// later run google_ml_integration over the local models.
+	"enableGoogleMlIntegration": kept,
 	// passwordValidationPolicy is checked by users.insert and update (#1876).
 	"passwordValidationPolicy": kept,
 	// A read pool's autoscaling (#1524): readpool.go.
@@ -236,9 +239,9 @@ var databaseFields = map[string]fieldRule{
 // them.
 var backupRunFields = map[string]fieldRule{
 	"description": kept, "type": kept,
-	"backupKind": refusedValues("a backup here is a logical dump of the server's databases, not a disk snapshot "+
-		"or a physical backup", "SNAPSHOT"),
-	"location": kept,
+	// SNAPSHOT or PHYSICAL (#2418): physicalbackup.go.
+	"backupKind": backupKindField,
+	"location":   kept,
 	"diskEncryptionConfiguration": {how: fieldRefused, refuse: func(f string, v any) error {
 		if notSet(v) {
 			return nil

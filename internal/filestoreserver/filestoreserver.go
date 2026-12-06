@@ -103,6 +103,11 @@ type Docker struct {
 	// Clients are the VMs whose NFS traffic arrives from their internal
 	// IPs (clients.go); nil is none.
 	Clients func() []Client
+	// Resolvers are the pod IPs of the instance's cluster's CoreDNS
+	// (clients.go, #2514): the servers ask them, routed through the node
+	// that runs each, so Cloud DNS sees each server's own address; nil or
+	// none keeps Docker's resolver.
+	Resolvers func(ctx context.Context) ([]string, error)
 
 	mu    sync.Mutex
 	built string

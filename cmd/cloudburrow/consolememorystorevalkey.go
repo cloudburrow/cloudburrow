@@ -154,6 +154,10 @@ func (valkeyProvider) CreateForm() (string, []console.Field) {
 		console.Field{Name: "replicaCount", Label: "Replicas", Type: "number", Default: "1", Pattern: `^[0-5]$`, Help: "0 to 5 replicas per shard."},
 		console.Field{Name: "network", Label: "Network", Type: "text", Section: msSectionConnection,
 			Help: "Optional. projects/{project}/global/networks/{network}: the network your applications connect from; an endpoint is created on it."},
+		// PscAutoConnection.ip_version (#2505, #2513).
+		console.Field{Name: "ipVersion", Label: "IP version", Type: "radio", Default: "IPV4", Options: []string{"IPV4", "IPV6"},
+			OptionLabels: map[string]string{"IPV4": "IPv4", "IPV6": "IPv6"}, Section: msSectionConnection,
+			Help: "The IP version of the Private Service Connect endpoints created on the network. IPv6 needs a dual-stack or IPv6-only subnetwork with internal IPv6 in the instance's region. It cannot be changed later."},
 	)
 	fields = append(fields, memorystoreSecurityFields("instance")...)
 	fields = append(fields, memorystoreEncryptionFields("instance")...)
@@ -259,7 +263,7 @@ func (p valkeyProvider) Create(ctx context.Context, project string, values map[s
 	if n := strings.TrimSpace(values["network"]); n != "" {
 		in.Endpoints = []*memorystorepb.Instance_InstanceEndpoint{{Connections: []*memorystorepb.Instance_ConnectionDetail{{
 			Connection: &memorystorepb.Instance_ConnectionDetail_PscAutoConnection{PscAutoConnection: &memorystorepb.PscAutoConnection{
-				ProjectId: project, Network: n}}}}}}
+				ProjectId: project, Network: n, IpVersion: memorystorepb.IpVersion(memorystorepb.IpVersion_value[values["ipVersion"]])}}}}}}
 	}
 	in.EngineVersion = values["engineVersion"]
 	if m := values["persistence"]; m != "" && m != "DISABLED" {
@@ -321,12 +325,13 @@ func (p valkeyProvider) Detail(ctx context.Context, project string, path []strin
 	if err != nil {
 		return console.Detail{Unavailable: "cannot read the instance: " + consoleErr(err)}, nil
 	}
-	var nets []string
+	var nets, versions []string
 	seen := map[string]bool{}
 	for _, a := range valkeyConnections(i) {
 		if !seen[a.GetNetwork()] {
 			seen[a.GetNetwork()] = true
 			nets = append(nets, a.GetNetwork())
+			versions = append(versions, map[memorystorepb.IpVersion]string{memorystorepb.IpVersion_IPV4: "IPv4", memorystorepb.IpVersion_IPV6: "IPv6"}[a.GetIpVersion()])
 		}
 	}
 	// Google's instance page (#1862): Overview, Configuration,
@@ -374,8 +379,17 @@ func (p valkeyProvider) Detail(ctx context.Context, project string, path []strin
 		conns = append(conns, console.Property{Label: "Discovery endpoint", Value: valkeyEndpoint(i, memorystorepb.ConnectionType_CONNECTION_TYPE_DISCOVERY)})
 	}
 	conns = append(conns, console.Property{Label: "PSC networks", Value: orDash(strings.Join(nets, ", "))})
+	conns = append(conns, console.Property{Label: "IP version", Value: orDash(strings.Join(versions, ", "))})
+	// The Maintenance card of Google's "Instance at a glance" page, with
+	// the maintenance version and Self-service maintenance's "Update
+	// available" and View and apply (#2458,
+	// docs.cloud.google.com/memorystore/docs/valkey/self-service-maintenance).
+	ov := memorystorePropsTab("overview", "Overview", overview)
+	if m := memorystoreSelfServiceProps(i.GetEffectiveMaintenanceVersion(), i.GetAvailableMaintenanceVersions()); len(m) > 0 {
+		ov.Groups = append(ov.Groups, console.PropertyGroup{Heading: "Maintenance", Properties: m})
+	}
 	d := console.Detail{Sections: []console.Section{
-		memorystorePropsTab("overview", "Overview", overview),
+		ov,
 		memorystorePropsTab("configuration", "Configuration", config),
 		memorystorePropsTab("connections", "Connections", conns),
 	}}

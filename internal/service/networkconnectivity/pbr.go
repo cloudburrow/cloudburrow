@@ -31,9 +31,12 @@ import (
 // is UNVERIFIED, re-read 2026-12-02).
 //
 // On the data plane (compute/ncc.go) a VM's matching traffic is routed,
-// by a routing policy rule in its guest, to one of the load balancer's
-// running backends, which must forward IP; VPN tunnels and VLAN
-// attachments as targets are records (docs/gaps.md).
+// by a routing policy rule in its guest, to the load balancer's healthy
+// backends (all of them when none is), one chosen per flow by a hash of
+// the fields of the backend service's session affinity, as an internal
+// passthrough Network Load Balancer distributes connections; a backend
+// must forward IP. What arrives over a VPN tunnel or VLAN attachment is
+// routed the same way by the tunnel's or attachment's endpoint.
 
 const pbrColl = "policyBasedRoutes"
 
@@ -45,6 +48,8 @@ type PolicyRoute struct {
 	Protocol, Src, Dst string
 	Tags               []string
 	AllVMs             bool
+	Hybrid             bool
+	AttachmentRegion   string
 	NextHopILB         string
 	DefaultRouting     bool
 }
@@ -185,9 +190,11 @@ func (s *Server) syncPBRLocked() {
 			pr.Tags = r.GetVirtualMachine().GetTags()
 			pr.AllVMs = len(pr.Tags) == 0
 		case r.GetInterconnectAttachment() != nil:
-			// VLAN attachments only: no VM installs it.
+			// VLAN attachments only: their endpoints install it.
+			pr.AttachmentRegion = r.GetInterconnectAttachment().GetRegion()
 		default:
-			pr.AllVMs = true
+			// Every VM, VPN tunnel and VLAN attachment of the network.
+			pr.AllVMs, pr.Hybrid = true, true
 		}
 		out = append(out, pr)
 	}

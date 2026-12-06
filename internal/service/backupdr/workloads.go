@@ -334,6 +334,7 @@ func (s *Server) workloadBackup(assocName, planName, ruleID string, onDemand boo
 	}
 	s.st.WorkloadRuns[runID] = &workloadRun{Kind: d.Kind, Resource: d.Instance, Status: "RUNNING"}
 	s.st.Backups[b.Name] = b
+	s.lienForLocked(b.Name)
 	if ruleID != "" {
 		if a := s.st.Associations[assocName]; a != nil {
 			a.LastBackup[ruleID] = lastBackup{State: "PENDING", Time: a.LastBackup[ruleID].Time}

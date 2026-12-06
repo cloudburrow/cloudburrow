@@ -223,6 +223,7 @@ var documentedFlags = []flagDef{
 	{Name: "cloudsql.allow_passwordless_local_connections", Type: "BOOLEAN", AppliesTo: pgAll},
 	{Name: "cloudsql.enable_anon", Type: "BOOLEAN", AppliesTo: pgAll},
 	{Name: "cloudsql.enable_auto_explain", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
+	{Name: "cloudsql.enable_google_ml_integration", Type: "BOOLEAN", AppliesTo: append(pgFrom(12), mysqlAll...)}, // #2420, #2428: integrate-cloud-sql-with-vertex-ai, PostgreSQL's and MySQL's (not in the flags pages' tables, 2026-12-03)
 	{Name: "cloudsql.enable_index_advisor", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
 	{Name: "cloudsql.enable_maintenance_mode", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
 	{Name: "cloudsql.enable_pgaudit", Type: "BOOLEAN", AppliesTo: pgAll, RequiresRestart: true},
@@ -283,6 +284,7 @@ var documentedFlags = []flagDef{
 	{Name: "geqo_generations", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(0), MaxValue: i64(maxInt32)},
 	{Name: "geqo_pool_size", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(0), MaxValue: i64(maxInt32)},
 	{Name: "geqo_threshold", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(2), MaxValue: i64(maxInt32)},
+	{Name: "google_ml_integration.enable_model_support", Type: "BOOLEAN", AppliesTo: pgFrom(12)}, // #2420: model-endpoint-register-model (not in the flags page's table, 2026-12-03)
 	{Name: "gin_fuzzy_search_limit", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(0), MaxValue: i64(maxInt32)},
 	{Name: "gin_pending_list_limit", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(64), MaxValue: i64(maxInt32)},
 	{Name: "hash_mem_multiplier", Type: "FLOAT", AppliesTo: pgAll, MinValue: i64(1), MaxValue: i64(1000)},
@@ -443,6 +445,12 @@ var documentedFlags = []flagDef{
 	{Name: "check_proxy_users", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "cloudsql_iam_authentication", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "cloudsql_vector", Type: "BOOLEAN", AppliesTo: mysqlAll, RequiresRestart: true},
+	// #2460: "1073741824...innodb_buffer_pool_size/2" (the upper bound is
+	// the instance's, so it is not listed); create-manage-vector-indexes:
+	// "a static flag that requires a restart".
+	{Name: "cloudsql_vector_max_mem_size", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(1073741824), RequiresRestart: true},
+	{Name: "cloudsql_vector_iterative_filtering", Type: "BOOLEAN", AppliesTo: mysqlAll},
+	{Name: "cloudsql_vector_iterative_filtering_max_neighbors", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(10), MaxValue: i64(1000)},
 	{Name: "completion_type", Type: "STRING", AppliesTo: mysqlAll, AllowedStringValues: []string{"NO_CHAIN", "CHAIN", "RELEASE"}},
 	{Name: "concurrent_insert", Type: "STRING", AppliesTo: mysqlAll, AllowedStringValues: []string{"NEVER", "AUTO", "ALWAYS"}},
 	{Name: "connect_timeout", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(2), MaxValue: i64(31536000)},

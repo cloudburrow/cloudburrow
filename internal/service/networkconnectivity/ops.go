@@ -243,7 +243,9 @@ func Mixins() []*annotations.HttpRule {
 func NewRESTHandler(s *Server) http.Handler {
 	t := &rest.Transcoder{Packages: []string{"google.cloud.networkconnectivity.v1"}, Mixins: Mixins(), SnakeCaseMasks: true}
 	s.Register(t)
-	return t
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.ServeHTTP(&quota413{ResponseWriter: w}, r)
+	})
 }
 
 // colls are the collections networkconnectivity.googleapis.com's JSON

@@ -337,6 +337,16 @@ func (s *Server) restartServers(ctx context.Context, spec Spec) error {
 	return nil
 }
 
+// startServers starts spec's servers, every node of a read pool, on
+// spec's image: a maintenance event's update to a newer release (#2432),
+// as self-service maintenance's bringUp does.
+func (s *Server) startServers(ctx context.Context, spec Spec) error {
+	if spec.ReadPool() {
+		return s.startPoolNodes(ctx, spec, 1, spec.NodeCount)
+	}
+	return s.writes.prov.Start(ctx, spec)
+}
+
 // keptServers are the servers of spec's instance Prune keeps.
 func keptServers(spec Spec) []string {
 	if spec.ReadPool() {
@@ -721,6 +731,13 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 	timeout := startTimeout * time.Duration(max(1, next.NodeCount, cur.NodeCount))
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	// A reset cancels the change (ResetProject); see orphan below.
+	s.emu.Lock()
+	mine := s.writes.byName[name]
+	if mine != nil {
+		mine.stopScale = cancel
+	}
+	s.emu.Unlock()
 	err := s.reshapePoolServers(ctx, name, cur, next, restart)
 	if err == nil && IsSQLServer(next.DatabaseVersion) && (next.NodeCount > cur.NodeCount || next.ReadPool() != cur.ReadPool()) {
 		// The new servers, a SQL Server pool's added nodes or the
@@ -730,6 +747,15 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 	}
 	s.emu.Lock()
 	c := s.writes.byName[name]
+	// Deleted or reset while it ran: the servers it started after theirs
+	// were removed go too, of either shape (#2405).
+	orphan := mine != nil && mine.state == "PENDING_DELETE" && (c == nil || c == mine)
+	if mine != nil {
+		mine.stopScale = nil
+	}
+	if orphan {
+		c = nil
+	}
 	if c != nil {
 		c.scaling, c.autoScaling = false, false
 		if c.state == "MAINTENANCE" {
@@ -741,6 +767,13 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 		c.engine = s.engineFor(c.spec)
 	}
 	s.emu.Unlock()
+	if orphan {
+		rctx, rcancel := context.WithTimeout(s.lifetime(), startTimeout)
+		_ = s.removeServers(rctx, cur)
+		_ = s.removeServers(rctx, next)
+		rcancel()
+		err = errors.Join(err, errors.New("the instance was deleted while its read pool changed"))
+	}
 	if err == nil {
 		// The automatic Private Service Connect endpoints of the nodes
 		// follow (#2345): those of added nodes are made, removed nodes'

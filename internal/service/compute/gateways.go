@@ -279,7 +279,9 @@ func gatewayNFT(self vmNet, peerPods []string, internet bool) string {
 
 // GatewayRanges are the IPv4 ranges the gateway key carries Cloud Run's
 // traffic to: its network's and its ACTIVE peers' subnet ranges
-// (secondary ranges among them) and connectors' ranges.
+// (secondary ranges among them) and connectors' ranges, and the
+// prefixes of the network's dynamic routes and its static routes through
+// Cloud VPN tunnels that the gateway follows (#2417, hybridGatewayRanges).
 func (s *Server) GatewayRanges(key string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -287,7 +289,56 @@ func (s *Server) GatewayRanges(key string) []string {
 	if !ok {
 		return nil
 	}
-	return s.networkRangesLocked(g.Network)
+	out := s.networkRangesLocked(g.Network)
+	self := vmNet{rel: gwRel(g.Key), zone: g.Region + "-a", network: g.Network, ip: g.IP, tags: g.Tags, running: true}
+	if g.Worker {
+		return out
+	}
+	have := map[string]bool{}
+	for _, c := range out {
+		have[c] = true
+	}
+	for _, c := range hybridGatewayRanges(s.routeViaLocked(self)) {
+		if !have[c] {
+			have[c] = true
+			out = append(out, c)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// privateRangesOnly are the destinations egress PRIVATE_RANGES_ONLY sends
+// through a connector or Direct VPC egress: "RFC 1918", "RFC 6598" and
+// "199.36.153.4/30 and 199.36.153.8/30" (run/docs/configuring/
+// vpc-connectors, read 2026-12-03).
+var privateRangesOnly = cidrs("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "199.36.153.4/30", "199.36.153.8/30")
+
+// hybridGatewayRanges are the prefixes of routevia lines (a gateway's
+// routes: what Cloud Router learned, over tunnels, attachments or from
+// router appliances, and static routes through tunnels) that fall within
+// privateRangesOnly. Under ALL_TRAFFIC the rest is carried too, by the
+// gateway's default route (cmd/cloudburrow/computerunegress.go).
+func hybridGatewayRanges(lines string) []string {
+	var out []string
+	for _, l := range strings.Split(lines, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 3 || f[0] != "routevia" {
+			continue
+		}
+		_, n, err := net.ParseCIDR(f[1])
+		if err != nil || n.IP.To4() == nil {
+			continue
+		}
+		ones, _ := n.Mask.Size()
+		for _, pr := range privateRangesOnly {
+			if po, _ := pr.Mask.Size(); po <= ones && pr.Contains(n.IP) {
+				out = append(out, n.String())
+				break
+			}
+		}
+	}
+	return out
 }
 
 // NetworkRanges are the IPv4 ranges a client on network reaches over it,

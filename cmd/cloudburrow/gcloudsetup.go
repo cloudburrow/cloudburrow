@@ -297,7 +297,7 @@ var gcloudVerified = []gcloudEndpoint{
 }
 
 // localAIEndpoint keys the local AI endpoint's row (#1940): served when
-// Cloud Run is, which runs its deployed models.
+// the endpoint is (localAIServed).
 const localAIEndpoint config.Service = "aiplatform"
 
 // spannerRESTEndpoint keys the Spanner admin REST row (#1461): Spanner's
@@ -408,7 +408,10 @@ func gcloudOverrideOn(cfg config.Config, v gcloudEndpoint) bool {
 		on = managedKafkaEnabled(cfg)
 	}
 	if v.service == localAIEndpoint {
-		on = serviceEnabled(cfg, config.ServiceRun)
+		// Served whenever the endpoint is, as Terraform's row is: with
+		// Cloud Run for deployed models, and with a local model or
+		// embeddings for TensorBoard, Feature Store and RAG Engine (#2402).
+		on = localAIServed(cfg)
 	}
 	// Service Directory's own port, served with Compute Engine.
 	if v.service == serviceDirectoryEndpoint {

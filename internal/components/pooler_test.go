@@ -66,8 +66,8 @@ func TestAlloyDBConnectorPoolerTrustsOnlyLoopback(t *testing.T) {
 		t.Fatalf("%d poolers, want 2", len(cs))
 	}
 	direct, proxied := cs[0], cs[1]
-	if direct.Port != AlloyDBPoolerPort || direct.Command[2] != poolerScript {
-		t.Errorf("the direct pooler is not Cloud SQL's on %d", AlloyDBPoolerPort)
+	if direct.Port != AlloyDBPoolerPort || direct.Command[2] != alloyDBPoolerScript(poolerScript) {
+		t.Errorf("the direct pooler is not Cloud SQL's on %d, with AlloyDB's differences", AlloyDBPoolerPort)
 	}
 	if proxied.Port != AlloyDBConnectorPoolerPort {
 		t.Errorf("the connectors' pooler is on %d, want %d", proxied.Port, AlloyDBConnectorPoolerPort)
@@ -105,5 +105,28 @@ func TestPoolerStatsUsersKeepTheMetricsUser(t *testing.T) {
 	}
 	if got := CloudSQLPooler(6432, map[string]string{"stats_users": ""}).Env["CLOUDSQL_POOLER_SETTINGS"]; strings.Contains(got, "stats_users") {
 		t.Errorf("an empty stats_users is written: %q", got)
+	}
+}
+
+// TestAlloyDBPoolersDifferences (#2386): both AlloyDB poolers know the
+// server's database pgbouncer by AlloyDBPgBouncerAlias, and find no
+// password for a role with the REPLICATION attribute unless it is a
+// superuser; the replacements must really happen, and Cloud SQL's pooler
+// keeps neither.
+func TestAlloyDBPoolersDifferences(t *testing.T) {
+	alias := AlloyDBPgBouncerAlias + " = host=127.0.0.1 port=5432 dbname=pgbouncer\n"
+	query := `WHERE usename = \$1 AND (usesuper OR NOT userepl)`
+	for _, s := range AlloyDBPoolers(nil) {
+		script := s.Command[2]
+		if !strings.Contains(script, "* = host=127.0.0.1 port=5432\n"+alias) {
+			t.Errorf("%s's [databases] has no %s entry:\n%s", s.Name, AlloyDBPgBouncerAlias, script)
+		}
+		if !strings.Contains(script, query) {
+			t.Errorf("%s's auth_query does not leave out REPLICATION roles:\n%s", s.Name, script)
+		}
+	}
+	cloudSQL := CloudSQLPooler(6432, nil).Command[2]
+	if strings.Contains(cloudSQL, AlloyDBPgBouncerAlias) || strings.Contains(cloudSQL, "userepl") {
+		t.Errorf("Cloud SQL's pooler has AlloyDB's differences:\n%s", cloudSQL)
 	}
 }

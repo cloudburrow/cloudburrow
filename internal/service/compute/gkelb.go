@@ -84,7 +84,8 @@ type rulePort struct {
 // lbRulePortsLocked are the ports and protocols a load-balancing rule's
 // listeners and the VMs' relays take: a Kubernetes Engine Service's own,
 // or the rule's in its protocol. An L3_DEFAULT rule that is no Service's
-// takes none (docs/gaps.md: its every port is not listened on).
+// takes the ports its network's ingress allow rules name
+// (lbl3default.go, #2427).
 func (s *Server) lbRulePortsLocked(rel string, o obj) []rulePort {
 	kind := s.ruleKindLocked(o)
 	var out []rulePort
@@ -105,7 +106,7 @@ func (s *Server) lbRulePortsLocked(rel string, o obj) []rulePort {
 		}
 	}
 	if kind == "l3" {
-		return nil
+		return s.l3DefaultPortsLocked(rel, o)
 	}
 	for _, p := range rulePorts(o) {
 		out = append(out, rulePort{port: p, udp: kind == "udp"})
@@ -177,6 +178,13 @@ func (s *Server) gkeNodeIngressLocked(rel string, f l4Flow) (bool, *FirewallLogE
 	n, ok := s.gkeNodes[rel]
 	if !ok || !f.src.IsValid() || !f.dst.IsValid() {
 		return false, nil
+	}
+	if f.dst.Addr().Is6() && f.src.Addr().Is4() && f.src.Addr().IsLoopback() {
+		// This machine's own client of an IPv6 rule (#2426), whose
+		// listener takes it over IPv4 loopback, is its IPv6 loopback to
+		// the IPv6 firewall rules: no IPv4 source reaches an IPv6
+		// address on Google.
+		f.src = netip.AddrPortFrom(netip.IPv6Loopback(), f.src.Port())
 	}
 	inst := s.gkeNodeObjLocked(n)
 	self, ok := vmNetOf(rel, inst)
