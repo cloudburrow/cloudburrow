@@ -426,3 +426,31 @@ func assertNoPartials(t *testing.T, dir string) {
 		}
 	}
 }
+
+// Every request carries UserAgent, not Go's default (which Maven
+// Central's CDN refuses with 429), unless Header sets its own.
+func TestFileUserAgent(t *testing.T) {
+	t.Parallel()
+	var got []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, strings.Join(r.Header.Values("User-Agent"), ","))
+		mu.Unlock()
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(srv.Close)
+	if _, err := File(context.Background(), srv.URL, filepath.Join(t.TempDir(), "f"), FileOptions{Options: fast, SHA256: sum([]byte("ok"))}); err != nil {
+		t.Fatal(err)
+	}
+	o := FileOptions{Options: fast, Header: http.Header{"User-Agent": {"mine"}}}
+	if _, err := File(context.Background(), srv.URL, filepath.Join(t.TempDir(), "f"), o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Get(context.Background(), srv.URL, fast); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{UserAgent, "mine", UserAgent}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("User-Agents %q, want %q", got, want)
+	}
+}
