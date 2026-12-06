@@ -21,7 +21,14 @@ import (
 // dbStudioSignIn fills the Studio's sign-in dialog and submits it.
 func (p *tab) dbStudioSignIn(database, user, password string) {
 	p.t.Helper()
-	p.waitFor(`document.getElementById("dbs-signin-title") !== null && document.querySelector("#dbs-database option[value='` + database + `']") !== null`)
+	// The dialog with its database, or the options call's error, which
+	// fails the test with the server's words rather than a timeout.
+	p.waitFor(`(document.getElementById("dbs-signin-title") !== null && document.querySelector("#dbs-database option[value='` + database + `']") !== null) || document.getElementById("dbs-options-error") !== null`)
+	var refused string
+	p.eval(`document.getElementById("dbs-signin-title") !== null ? "" : (document.getElementById("dbs-options-error")?.textContent ?? "")`, &refused)
+	if refused != "" {
+		p.t.Fatalf("the Studio's sign-in dialog did not open, its options call failed: %s", refused)
+	}
 	p.eval(fmt.Sprintf(`(() => {
 		const set = (id, v) => { const n = document.getElementById(id); n.value = v; n.dispatchEvent(new Event("change", { bubbles: true })); };
 		set("dbs-database", %q); set("dbs-user", %q); set("dbs-password", %q);
