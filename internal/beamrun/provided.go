@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
+	"github.com/cloudburrow/cloudburrow/internal/mavenflags"
 )
 
 // Google-provided templates (#2215): Google's classic templates
@@ -501,7 +502,29 @@ const (
 	// took 10 to 15 minutes in the nightly, more than its job may take.
 	mavenParallel = " -Daether.dependencyCollector.impl=bf -Daether.dependencyCollector.bf.threads=16" +
 		" -Daether.connector.basic.threads=16 -Daether.metadataResolver.threads=16"
+
+	// mavenAttempts and mavenAttemptTimeout bound each Maven run of a
+	// build (#2555): Maven 3.9's native transport waited 30 minutes on a
+	// download stalled on an open connection (aether.connector.requestTimeout's
+	// default). With mavenflags.Flags a read stalled 30 s fails the run; a
+	// run is also cut after mavenAttemptTimeout (a download that trickles);
+	// either way it is run again, up to mavenAttempts times, and what it
+	// fetched stays in /m2. A module's cold build, mostly downloads, took
+	// 10 to 15 minutes before its fetches ran in parallel (#2256).
+	mavenAttempts       = 3
+	mavenAttemptTimeout = 15 * time.Minute
 )
+
+// mavenPrelude defines the shell function mvnr, which runs mvn -B over
+// the builds' Maven repository with mavenflags.Flags (bounded reads, and
+// the transfers logged instead of -q's silence, so a failure names the
+// download it waited on) for at most mavenAttemptTimeout, and again while
+// it fails, mavenAttempts times in all.
+var mavenPrelude = fmt.Sprintf("mvnr() { i=1; while :; do"+
+	" timeout %d mvn -B -Dmaven.repo.local=/m2%s \"$@\" && return 0;"+
+	" [ \"$i\" -ge %d ] && return 1;"+
+	" echo \"cloudburrow: Maven attempt $i of %d failed, retrying\" >&2; i=$((i+1)); sleep 5; done; }",
+	int(mavenAttemptTimeout/time.Second), mavenflags.Flags, mavenAttempts, mavenAttempts)
 
 // build builds DataflowTemplates' module (v1, or a v2 module) into Dir,
 // unless a build is there: the release's sources (checked against
@@ -514,13 +537,7 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 	if _, err := os.Stat(filepath.Join(dir, "ok")); err == nil {
 		return dir, nil
 	}
-	script := "set -e; cd /src" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip + " install" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + mavenSkip + " dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/out/deps" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + mavenSkip + " com.google.cloud.teleport:templates-maven-plugin:1.0-SNAPSHOT:spec" +
-		"; mkdir -p /out/classes /out/metadata; cp -r " + module + "/target/classes/. /out/classes/" +
-		"; find " + module + "/target -maxdepth 2 -name '*-generated-metadata.json' -exec cp {} /out/metadata/ \\;" +
-		"; chmod -R a+rwX /out /m2"
+	script := buildScript(module)
 	p.D.logf("dataflow: building Google-provided templates (DataflowTemplates %s %s) with Maven", TemplatesRelease, module)
 	out, err := p.maven(ctx, module, script)
 	if err != nil {
@@ -534,6 +551,17 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 		return "", err
 	}
 	return dir, nil
+}
+
+// buildScript is build's script for module, in the Maven image.
+func buildScript(module string) string {
+	return "set -e; " + mavenPrelude + "; cd /src" +
+		"; mvnr -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip + " install" +
+		"; mvnr -pl " + module + mavenSkip + " dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/out/deps" +
+		"; mvnr -pl " + module + mavenSkip + " com.google.cloud.teleport:templates-maven-plugin:1.0-SNAPSHOT:spec" +
+		"; mkdir -p /out/classes /out/metadata; cp -r " + module + "/target/classes/. /out/classes/" +
+		"; find " + module + "/target -maxdepth 2 -name '*-generated-metadata.json' -exec cp {} /out/metadata/ \\;" +
+		"; chmod -R a+rwX /out /m2"
 }
 
 // PrefetchModule fills the builds' Maven repository (beside Dir, m2) with
@@ -552,18 +580,24 @@ func (p *Provided) PrefetchModule(ctx context.Context, module string) error {
 	if _, err := os.Stat(filepath.Join(p.Dir(module), "ok")); err == nil {
 		return nil
 	}
-	// go-offline leaves out the reactor's own modules (excludeReactor),
-	// which the build makes.
-	script := "set -e; cd /src" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip +
-		" -DexcludeReactor=true org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline" +
-		"; chmod -R a+rwX /m2"
+	script := prefetchScript(module)
 	p.D.logf("dataflow: fetching the libraries of DataflowTemplates %s %s with Maven", TemplatesRelease, module)
 	out, err := p.maven(ctx, module, script)
 	if err != nil {
 		return fmt.Errorf("prefetch DataflowTemplates %s %s: %w", TemplatesRelease, module, err)
 	}
 	return os.RemoveAll(out)
+}
+
+// prefetchScript is PrefetchModule's script for module, in the Maven
+// image.
+func prefetchScript(module string) string {
+	// go-offline leaves out the reactor's own modules (excludeReactor),
+	// which the build makes.
+	return "set -e; " + mavenPrelude + "; cd /src" +
+		"; mvnr -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip +
+		" -DexcludeReactor=true org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline" +
+		"; chmod -R a+rwX /m2"
 }
 
 // maven runs script in the Maven image over the release's sources
@@ -612,9 +646,28 @@ func (p *Provided) maven(ctx context.Context, module, script string) (string, er
 	defer p.mavenMu.Unlock()
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		_ = os.RemoveAll(out)
-		return "", fmt.Errorf("%v: %s", err, lastLines(string(b), 5))
+		return "", fmt.Errorf("%v: %s", err, mavenFailure(string(b)))
 	}
 	return out, nil
+}
+
+// mavenFailure is what a failed Maven run's output says went wrong: the
+// downloads it started and never finished, if any (what a stalled run
+// waited on, #2555), Maven's first errors (which name an artifact it
+// could not fetch, before its help text), and the last lines.
+func mavenFailure(out string) string {
+	var why []string
+	if d := mavenflags.Describe(out); d != "" {
+		why = append(why, d)
+	}
+	n := 0
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "[ERROR]") && len(l) > len("[ERROR] ") && !strings.Contains(l, "[Help ") && n < 3 {
+			why = append(why, l)
+			n++
+		}
+	}
+	return strings.Join(append(why, lastLines(out, 5)), " | ")
 }
 
 // fetchSources writes the release's sources into dir, from the
