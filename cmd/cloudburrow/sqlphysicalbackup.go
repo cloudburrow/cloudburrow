@@ -168,7 +168,13 @@ func skipped(top string, skip []string) bool {
 
 // pgPhysicalStart unpacks the copy (stdin) into pgPhysicalDir and starts
 // it as a scratch server, with the target's settings that a copy must not
-// start below (as pgRecoverTo does).
+// start below (as pgRecoverTo does). The copy holds a backup_label, so the
+// server replays the copy's WAL first, refusing connections meanwhile
+// ("the database system is not accepting connections ... Hot standby mode
+// is disabled", main run 47605371460): pg_ctl -w can come back before the
+// replay ends, so the script then waits, up to its deadline, until
+// pg_isready says the server accepts connections, and fails at once,
+// with the server's log, if the server stopped instead.
 const pgPhysicalStart = pgPITRPrelude + `W=` + pgPhysicalDir + `
 [ -d "$W" ] && "$asuser" postgres pg_ctl -D "$W" -m fast -w stop >/dev/null 2>&1 || true
 rm -rf "$W"; mkdir -p "$W"; tar -x -C "$W" -f -
@@ -178,7 +184,13 @@ x=""
 for s in wal_level max_connections max_worker_processes max_wal_senders max_prepared_transactions max_locks_per_transaction; do
   v=$(psql -U "$1" -d template1 -AtX -c "SHOW $s") && x="$x -c $s=$v"
 done
-"$asuser" postgres pg_ctl -D "$W" -l "$W/physical.log" -w -t 280 -o "-c port=` + pgPhysicalPort + ` -c listen_addresses='' -c unix_socket_directories=$W -c archive_mode=off -c ssl=off -c hot_standby=off$x" start >/dev/null || { tail -20 "$W/physical.log" >&2; exit 1; }`
+"$asuser" postgres pg_ctl -D "$W" -l "$W/physical.log" -w -t 280 -o "-c port=` + pgPhysicalPort + ` -c listen_addresses='' -c unix_socket_directories=$W -c archive_mode=off -c ssl=off -c hot_standby=off$x" start >/dev/null || { tail -20 "$W/physical.log" >&2; exit 1; }
+i=0
+until "$asuser" postgres pg_isready -q -h "$W" -p ` + pgPhysicalPort + ` -d template1; do
+  "$asuser" postgres pg_ctl -D "$W" status >/dev/null 2>&1 || { echo "the physical copy's server stopped:" >&2; tail -20 "$W/physical.log" >&2; exit 1; }
+  i=$((i+1)); [ $i -lt 280 ] || { echo "the physical copy's server did not accept connections in 280 s:" >&2; tail -20 "$W/physical.log" >&2; exit 1; }
+  sleep 1
+done`
 
 const pgPhysicalStop = pgPITRPrelude + `W=` + pgPhysicalDir + `; [ -d "$W" ] && "$asuser" postgres pg_ctl -D "$W" -m fast -w stop >/dev/null 2>&1; rm -rf "$W"`
 
@@ -186,7 +198,10 @@ const pgPhysicalStop = pgPITRPrelude + `W=` + pgPhysicalDir + `; [ -d "$W" ] && 
 // mysqld on its own socket, with an --init-file that gives CloudBurrow's
 // administrative account ($1, password $2) on localhost; the target's
 // lower_case_table_names, which a data directory is created with, is the
-// copy's too (same database version, same flags).
+// copy's too (same database version, same flags). It is ready when that
+// account runs a query: mysqladmin ping exits 0 even on "Access denied",
+// so it does not say the server took the --init-file and accepts the
+// account; a server that stopped fails at once, with its log.
 const mysqlPhysicalStart = mysqlRootEnv + `set -e
 W=` + mysqlPhysicalDir + `
 if [ -f "$W/mysqld.pid" ]; then kill "$(cat "$W/mysqld.pid")" 2>/dev/null || true; sleep 2; fi
@@ -203,7 +218,10 @@ nohup mysqld --no-defaults --user=mysql --datadir="$W/data" --socket="$W/mysqld.
   --port=0 --skip-networking --mysqlx=OFF --skip-log-bin --server-id=1 --innodb-buffer-pool-size=67108864 \
   --lower-case-table-names="$lc" --init-file="$W/init.sql" --log-error="$W/error.log" >/dev/null 2>&1 &
 i=0
-until MYSQL_PWD="$2" mysqladmin -u"$1" -S "$W/mysqld.sock" --connect-timeout=2 ping >/dev/null 2>&1; do
+until MYSQL_PWD="$2" mysql -u"$1" -S "$W/mysqld.sock" --protocol=SOCKET --connect-timeout=2 -N -B -e 'SELECT 1' >/dev/null 2>&1; do
+  if [ $i -ge 30 ] && ! { [ -f "$W/mysqld.pid" ] && kill -0 "$(cat "$W/mysqld.pid")" 2>/dev/null; }; then
+    echo "the physical copy's server stopped:" >&2; tail -20 "$W/error.log" >&2; exit 1
+  fi
   i=$((i+1)); [ $i -lt 240 ] || { tail -20 "$W/error.log" >&2; exit 1; }; sleep 1
 done`
 

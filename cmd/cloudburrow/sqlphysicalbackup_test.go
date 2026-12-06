@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
@@ -69,6 +71,35 @@ func TestPhysicalUnsupported2418(t *testing.T) {
 		why := d.PhysicalUnsupported(sqladmin.DumpTarget{MySQL: v[:5] == "MYSQL", Version: v})
 		if (why == "") != ok {
 			t.Errorf("%s: %q", v, why)
+		}
+	}
+}
+
+// TestPhysicalStartWaitsUntilTheCopyAcceptsConnections: the scratch
+// servers' start scripts parse, and each waits for its server to accept
+// a connection (pg_isready, a query as the administrative account) rather
+// than for pg_ctl -w or mysqladmin ping alone, and fails at once when the
+// server stopped (main run 47605371460: "the database system is not
+// accepting connections" while the copy replayed its WAL).
+func TestPhysicalStartWaitsUntilTheCopyAcceptsConnections(t *testing.T) {
+	for name, c := range map[string]struct {
+		script string
+		want   []string
+	}{
+		"postgres": {pgPhysicalStart, []string{"pg_isready -q -h \"$W\" -p " + pgPhysicalPort, "pg_ctl -D \"$W\" status", "stopped"}},
+		"mysql":    {mysqlPhysicalStart, []string{"-e 'SELECT 1'", "kill -0", "stopped"}},
+	} {
+		if out, err := exec.Command("sh", "-n", "-c", c.script).CombinedOutput(); err != nil {
+			t.Errorf("%s: sh -n: %v %s", name, err, out)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(c.script, w) {
+				t.Errorf("%s: the start script lacks %q", name, w)
+			}
+		}
+		// The scratch server's part (the prelude waits for the target's own).
+		if _, own, _ := strings.Cut(c.script, "W="); strings.Contains(own, "ping >/dev/null") {
+			t.Errorf("%s: the start script still waits on mysqladmin ping for its server", name)
 		}
 	}
 }
