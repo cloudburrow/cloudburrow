@@ -232,6 +232,7 @@ func (d *Docker) route(address, ip string) {
 		d.addrs = map[string]string{}
 	}
 	d.addrs[address] = ip
+	d.gen++
 	d.rmu.Unlock()
 	d.startLoop()
 	d.kick()
@@ -240,8 +241,70 @@ func (d *Docker) route(address, ip string) {
 func (d *Docker) unroute(address string) {
 	d.rmu.Lock()
 	delete(d.addrs, address)
+	d.gen++
 	d.rmu.Unlock()
 	d.kick()
+}
+
+// syncWait bounds waitSynced.
+var syncWait = 2 * time.Minute
+
+// waitSynced waits until the loop has made a whole pass over the clients
+// since the last change to the addresses: every node sends them on to
+// their servers, the VMs' pods' traffic leaves from the VMs' internal IPs
+// and a Kubernetes Engine pod's from its own, and each server routes its
+// replies back. Ensure returns, and the instance is READY, only then: on
+// Google an instance's clients reach it from their VPC addresses as soon
+// as it is READY, and a connection made before the pass is translated by
+// the rules it met for as long as it lasts, from the node's address,
+// which the export's ip_ranges refuse, or to nowhere (main CI run
+// 47703074587, TestFilestoreExportIPRangesMatchVMAndPodAddresses: neither
+// the VM's nor the pod's NFS connection arrived from its address). A
+// pass that takes longer than syncWait is logged, not an error: the loop
+// carries on and the clients get the rules when it ends.
+func (d *Docker) waitSynced(ctx context.Context) {
+	d.rmu.Lock()
+	want := d.gen
+	running := d.stopLoop != nil
+	d.rmu.Unlock()
+	if !running {
+		return
+	}
+	t := time.NewTimer(syncWait)
+	defer t.Stop()
+	for {
+		d.rmu.Lock()
+		if d.passed >= want || d.stopLoop == nil {
+			d.rmu.Unlock()
+			return
+		}
+		if d.passedCh == nil {
+			d.passedCh = make(chan struct{})
+		}
+		ch := d.passedCh
+		d.rmu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			d.logf("filestore: the clients' rules for the new address are not loaded after %s; the loop carries on", syncWait)
+			return
+		}
+	}
+}
+
+// passDone records that a pass started from gen g has ended.
+func (d *Docker) passDone(g uint64) {
+	d.rmu.Lock()
+	defer d.rmu.Unlock()
+	if g > d.passed {
+		d.passed = g
+	}
+	if d.passedCh != nil {
+		close(d.passedCh)
+		d.passedCh = nil
+	}
 }
 
 // kick asks the loop to sync the nodes now.
@@ -285,6 +348,8 @@ func (d *Docker) endLoop() {
 
 func (d *Docker) loop(ctx context.Context, wake <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
+	// Wake waitSynced's waiters, which see the loop has ended.
+	defer d.passDone(0)
 	applied := map[string]string{}
 	appliedAt := map[string]time.Time{}
 	srcApplied := map[string]string{}
@@ -292,9 +357,13 @@ func (d *Docker) loop(ctx context.Context, wake <-chan struct{}, done chan<- str
 	t := time.NewTicker(loopEvery)
 	defer t.Stop()
 	for {
+		d.rmu.Lock()
+		g := d.gen
+		d.rmu.Unlock()
 		d.syncNodes(ctx, applied, appliedAt)
 		d.syncSources(ctx, srcApplied, routesApplied)
 		d.sweepTombstones(ctx)
+		d.passDone(g)
 		select {
 		case <-ctx.Done():
 			return

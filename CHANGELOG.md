@@ -471,6 +471,11 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Filestore: an instance is READY only once its clients can reach it from their VPC addresses.
+  The rules that carry a VM's or a Kubernetes Engine pod's NFS traffic to the instance's server,
+  and the server's routes back, were loaded a few seconds after READY, and a connection made in
+  between kept the wrong translation for as long as it lasted: it arrived from the node's address,
+  which the export's `ip_ranges` refuse, or never arrived.
 - Dataflow: a streaming pipeline's write to Spanner (Beam's SpannerIO) now writes on the local
   runner; it wrote nothing, its mutations waiting forever for the database's schema (#2396). The
   Google-provided template Kafka to Spanner (`Kafka_To_Spanner_Yaml`) is now offered: it writes a

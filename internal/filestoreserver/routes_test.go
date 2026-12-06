@@ -3,8 +3,11 @@ package filestoreserver
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // routesRunner is one kind node with a VM, and the server containers
@@ -124,5 +127,62 @@ func TestServersAskTheInstancesCoreDNS2514(t *testing.T) {
 	}
 	if got := ResolvConf([]string{"10.244.0.3", "10.244.0.4", "10.244.0.5"}); strings.Count(got, "nameserver ") != 3 {
 		t.Errorf("ResolvConf of three pods %q; want two and Docker's (glibc's MAXNS)", got)
+	}
+}
+
+// slowRoutesRunner is routesRunner whose docker commands each take a
+// while, as docker exec into a kind node does.
+type slowRoutesRunner struct {
+	mu sync.Mutex
+	routesRunner
+}
+
+func (r *slowRoutesRunner) Run(ctx context.Context, stdin io.Reader, stdout io.Writer, name string, args ...string) error {
+	time.Sleep(20 * time.Millisecond)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.routesRunner.Run(ctx, stdin, stdout, name, args...)
+}
+
+func (r *slowRoutesRunner) routedTo() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.routed...)
+}
+
+// An instance is READY when Ensure returns, and on Google its clients
+// reach it from their VPC addresses from then on: the nodes' source rules
+// and the server's routes back to them are loaded first, not by the loop
+// some time after (main CI run 47703074587).
+func TestOwnedAddressIsRoutedBeforeEnsureReturns(t *testing.T) {
+	r := &slowRoutesRunner{routesRunner: routesRunner{servers: "aaaa\n"}}
+	d := &Docker{Cluster: "cb", Runner: r}
+	t.Cleanup(d.endLoop)
+	d.own("k", "10.0.0.2", "172.18.0.200")
+	d.waitSynced(context.Background())
+	if got := r.routedTo(); strings.Join(got, " ") != "aaaa" {
+		t.Fatalf("when the address is owned, the server's routes went to %v; want aaaa", got)
+	}
+	// A second address waits for a pass that started after it.
+	r.mu.Lock()
+	r.servers = "aaaa\nbbbb\n"
+	r.mu.Unlock()
+	d.own("k2", "10.0.0.3", "172.18.0.201")
+	d.waitSynced(context.Background())
+	if got := r.routedTo(); !slices.Contains(got, "bbbb") {
+		t.Fatalf("the second server's routes went to %v; want bbbb among them", got)
+	}
+}
+
+// Without a cluster there is no loop, and nothing to wait for.
+func TestWaitSyncedWithoutAClusterReturns(t *testing.T) {
+	d := &Docker{}
+	d.own("k", "10.0.0.2", "172.18.0.200")
+	done := make(chan struct{})
+	go func() { d.waitSynced(context.Background()); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("waitSynced waited with no loop")
 	}
 }
