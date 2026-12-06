@@ -211,7 +211,8 @@ func (s *Server) createBatchJob(parent string, in *aiplatformpb.BatchPredictionJ
 	e := &batchJobEntry{Job: j, cancel: cancel, done: make(chan struct{})}
 	st.batchJobs[name] = e
 	st.save()
-	go s.runBatchJob(ctx, e, st.pipelineRunner, r, model)
+	runner := st.pipelineRunner
+	st.goBG(func() { s.runBatchJob(ctx, e, runner, r, model) })
 	return proto.Clone(j).(*aiplatformpb.BatchPredictionJob), nil
 }
 

@@ -665,7 +665,8 @@ func (s *Server) createMonitoringJob(req *betapb.CreateModelMonitoringJobRequest
 	st.saveMonitoring()
 	out := proto.Clone(j).(*betapb.ModelMonitoringJob)
 	st.mu.Unlock()
-	go s.runMonitoringJob(ctx, j.Name)
+	name := j.Name
+	st.goBG(func() { s.runMonitoringJob(ctx, name) })
 	return out, nil
 }
 

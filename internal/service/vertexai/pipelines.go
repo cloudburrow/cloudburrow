@@ -795,7 +795,7 @@ func (s *Server) createPipelineJob(parent, id string, in *aiplatformpb.PipelineJ
 	e := &pipelineEntry{Job: j, cancel: cancel, runAs: strings.TrimPrefix(runAs, "serviceAccount:")}
 	st.pipelines[name] = e
 	st.save()
-	go s.runPipeline(ctx, e, k, project)
+	st.goBG(func() { s.runPipeline(ctx, e, k, project) })
 	return proto.Clone(j).(*aiplatformpb.PipelineJob), nil
 }
 

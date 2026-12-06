@@ -236,7 +236,7 @@ func (s *Server) createNASJob(parent string, in *aiplatformpb.NasJob) (*aiplatfo
 	if prior != nil {
 		history = priorRewards(prior, a.GetMetric().GetGoal() == aiplatformpb.NasJobSpec_MultiTrialAlgorithmSpec_MetricSpec_MINIMIZE, space)
 	}
-	go s.runNASJob(ctx, e, parent, ctrl, history)
+	st.goBG(func() { s.runNASJob(ctx, e, parent, ctrl, history) })
 	return proto.Clone(j).(*aiplatformpb.NasJob), nil
 }
 

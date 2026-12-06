@@ -1063,7 +1063,7 @@ func (s *Server) createHPJob(parent string, in *aiplatformpb.HyperparameterTunin
 	e := &hpJobEntry{Job: j, cancel: cancel, done: make(chan struct{})}
 	st.hpJobs[name] = e
 	st.save()
-	go s.runHPJob(ctx, e, parent, onEnd)
+	st.goBG(func() { s.runHPJob(ctx, e, parent, onEnd) })
 	return proto.Clone(j).(*aiplatformpb.HyperparameterTuningJob), nil
 }
 

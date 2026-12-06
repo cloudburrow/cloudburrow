@@ -486,13 +486,14 @@ func (s *Server) startScheduler() {
 		s.mu.Unlock()
 		return
 	}
-	stop := make(chan struct{})
-	s.schedStop = stop
+	stop, done := make(chan struct{}), make(chan struct{})
+	s.schedStop, s.schedDone = stop, done
 	s.mu.Unlock()
 	// The tick is read here, not in the goroutine, so a test that sets
 	// scheduleTick later never races a scheduler that starts late.
 	tick := scheduleTick
 	go func() {
+		defer close(done)
 		t := time.NewTicker(tick)
 		defer t.Stop()
 		last := time.Now()
@@ -511,14 +512,20 @@ func (s *Server) startScheduler() {
 	}()
 }
 
-// stopScheduler ends startScheduler's loop.
+// stopScheduler ends startScheduler's loop and waits for it to return, so
+// no schedule run starts, and no schedule is saved, after it. A run the
+// loop started goes on: waitNotebooks joins it. The loop takes s.mu, so
+// the wait is outside it.
 func (s *Server) stopScheduler() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.schedStop != nil {
-		close(s.schedStop)
-		s.schedStop = nil
+	stop, done := s.schedStop, s.schedDone
+	s.schedStop, s.schedDone = nil, nil
+	s.mu.Unlock()
+	if stop == nil {
+		return
 	}
+	close(stop)
+	<-done
 }
 
 // runDueSchedules starts the runs that are due.

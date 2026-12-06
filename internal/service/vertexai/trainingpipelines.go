@@ -185,7 +185,7 @@ func (s *Server) createTrainingPipeline(parent string, in *aiplatformpb.Training
 	st.save()
 	out := proto.Clone(tp).(*aiplatformpb.TrainingPipeline)
 	st.mu.Unlock()
-	go s.runTrainingPipeline(ctx, e, parent, project, location, spec)
+	st.goBG(func() { s.runTrainingPipeline(ctx, e, parent, project, location, spec) })
 	return out, nil
 }
 

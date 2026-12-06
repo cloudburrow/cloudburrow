@@ -93,8 +93,9 @@ type Server struct {
 	wb           *workbenchStore
 	nbRESTOnce   sync.Once
 	nbTranscoder *rest.Transcoder
-	// schedStop ends the Colab Enterprise schedules' loop (schedules.go).
-	schedStop chan struct{}
+	// schedStop ends the Colab Enterprise schedules' loop (schedules.go),
+	// which closes schedDone when it has returned.
+	schedStop, schedDone chan struct{}
 	// identity are the execution identity hooks (runas.go, #2173).
 	identity Identity
 	// vs is Vector Search's indexes and index endpoints (vectorsearch.go,
