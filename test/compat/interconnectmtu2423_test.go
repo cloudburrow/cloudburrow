@@ -134,28 +134,66 @@ func TestInterconnectAttachmentMTUsThroughTheGoClient2423(t *testing.T) {
 		return n == 3
 	})
 
-	// received is the size of each datagram the site's host takes on
-	// port, one per line (a child of the receiver for each datagram),
-	// while send runs on the VM.
-	received := func(vm string, port int, send string) string {
+	// listen starts a receiver on the site's host on port, which appends
+	// the size of each datagram it takes there to /tmp/rx<port> (a child
+	// of the receiver for each datagram), and returns once its socket is
+	// bound: a datagram sent before that would be refused, not received.
+	listen := func(port int, within time.Duration) {
 		t.Helper()
-		if out, err := l.host(st, "sink", fmt.Sprintf("rm -f /tmp/rx%d; nohup setsid timeout 60 socat -u -b 65536 UDP-RECVFROM:%d,fork SYSTEM:'wc -c >> /tmp/rx%d' </dev/null >/dev/null 2>&1 & sleep 1; echo started", port, port, port)); !strings.Contains(out, "started") {
-			t.Fatalf("start the receiver: %v %s", err, out)
+		out, err := l.host(st, "sink", fmt.Sprintf("rm -f /tmp/rx%d; nohup setsid timeout %d socat -u -b 65536 UDP-RECVFROM:%d,fork SYSTEM:'wc -c >> /tmp/rx%d' </dev/null >/dev/null 2>&1 & "+
+			"for i in {1..100}; do if ss -lun | grep -q ':%d '; then echo bound; exit 0; fi; sleep 0.1; done; ss -lun; echo unready",
+			port, int(within.Seconds()), port, port, port))
+		if !strings.Contains(out, "bound") {
+			t.Fatalf("start the receiver on port %d: %v %s", port, err, out)
 		}
-		v.run(vm, send)
-		return l.hostEventually(st, "the datagrams received", "sink", fmt.Sprintf("sleep 2; cat /tmp/rx%d; echo end", port), "end")
 	}
-	for _, mtu := range mtus {
+	// arrived is what the receiver on port took, once it holds want or
+	// after 15 seconds.
+	arrived := func(port int, want string) string {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			out, _ := l.host(st, "sink", fmt.Sprintf("cat /tmp/rx%d 2>&1; echo end", port))
+			if strings.Contains(out, want) || time.Now().After(deadline) {
+				return out
+			}
+			time.Sleep(time.Second)
+		}
+	}
+	// path is the VM's and the site's view of the way between them, for a
+	// failure.
+	path := func(vm string) string {
+		return "\nthe VM: " + v.run(vm, "ip route get 192.168.93.10; ip route show") + "\nthe site: " + l.siteJSON()
+	}
+	for i, mtu := range mtus {
 		vm := "mtu" + strconv.Itoa(mtu) + "-" + l.sfx
 		// The VM's interface takes its network's MTU, 8896.
 		v.eventually("the VM's MTU", vm, "ip -o link show dev vpc0", "mtu 8896")
-		// The VM reaches the site's host over its attachment.
-		v.eventually("the route to the site", vm, "ip route get 192.168.93.10; head -c 100 /dev/zero | socat -u - UDP:192.168.93.10:7", "192.168.93.10")
+		// The VM reaches the site's host over its attachment: a small
+		// datagram arrives. The sessions being up is not enough: the route
+		// the VM's Cloud Router learned reaches the VM's network a few
+		// seconds later (main runs 47605371460 and 47667083504 sent the
+		// datagram below before it had, and it was lost).
+		reach := 9100 + i
+		listen(reach, 4*time.Minute)
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			v.run(vm, fmt.Sprintf("head -c 100 /dev/zero | socat -u - UDP:192.168.93.10:%d", reach))
+			if strings.Contains(arrived(reach, "100"), "100") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no datagram from %s reached the site's host over the %d attachment in 3 minutes%s", vm, mtu, path(vm))
+			}
+		}
+		// Each datagram below is sent once, and must arrive whole.
+		port := 9200 + i
+		listen(port, time.Minute)
 		if mtu == 8896 {
 			// A jumbo datagram, 8896 bytes with its headers, with DF: whole.
-			got := received(vm, 9000, "head -c 8868 /dev/zero | socat -u -b 65536 - UDP:192.168.93.10:9000; sleep 1")
-			if !strings.Contains(got, "8868") {
-				t.Fatalf("the 8896-byte datagram over the 8896 attachment: the host received %q; the site: %s", got, l.siteJSON())
+			v.run(vm, fmt.Sprintf("head -c 8868 /dev/zero | socat -u -b 65536 - UDP:192.168.93.10:%d; sleep 1", port))
+			if got := arrived(port, "8868"); !strings.Contains(got, "8868") {
+				t.Fatalf("the 8896-byte datagram over the 8896 attachment: the host received %q%s", got, path(vm))
 			}
 			if out := v.run(vm, "ip route get 192.168.93.10"); strings.Contains(out, " mtu ") {
 				t.Fatalf("a path MTU learned over the 8896 attachment: %s", out)
@@ -164,9 +202,9 @@ func TestInterconnectAttachmentMTUsThroughTheGoClient2423(t *testing.T) {
 		}
 		// A datagram of the attachment's MTU crosses whole.
 		payload := mtu - 28
-		got := received(vm, 9000+mtu%100, fmt.Sprintf("head -c %d /dev/zero | socat -u -b 65536 - UDP:192.168.93.10:%d; sleep 1", payload, 9000+mtu%100))
-		if !strings.Contains(got, strconv.Itoa(payload)) {
-			t.Fatalf("a %d-byte datagram over the %d attachment: the host received %q", mtu, mtu, got)
+		v.run(vm, fmt.Sprintf("head -c %d /dev/zero | socat -u -b 65536 - UDP:192.168.93.10:%d; sleep 1", payload, port))
+		if got := arrived(port, strconv.Itoa(payload)); !strings.Contains(got, strconv.Itoa(payload)) {
+			t.Fatalf("a %d-byte datagram over the %d attachment: the host received %q%s", mtu, mtu, got, path(vm))
 		}
 		// One 20 bytes larger is refused with the link's MTU, which the VM
 		// then routes by.
