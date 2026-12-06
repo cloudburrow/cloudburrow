@@ -19509,8 +19509,8 @@
         "tests": [
           "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/vpn2383_test.go:562 TestGcloudVPNAndInterconnect2383",
-          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
+          "test/compat/vpnonprem2383_test.go:366 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:651 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -22952,8 +22952,8 @@
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:394 TestTerraformComputeRouterAndNAT",
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
+          "test/compat/vpnonprem2383_test.go:366 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:651 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -23010,9 +23010,9 @@
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:394 TestTerraformComputeRouterAndNAT",
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383",
-          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
+          "test/compat/vpnonprem2383_test.go:366 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:505 TestCloudDNSOverVPNToAnOnPremSite2383",
+          "test/compat/vpnonprem2383_test.go:651 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -24005,7 +24005,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
+          "test/compat/vpnonprem2383_test.go:366 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
         ]
       },
       {
@@ -24051,7 +24051,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
+          "test/compat/vpnonprem2383_test.go:366 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
         ]
       },
       {
@@ -24059,7 +24059,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
+          "test/compat/vpnonprem2383_test.go:366 TestHAVPNToAnOnPremSiteThroughTheGoClient2383"
         ]
       },
       {
@@ -24070,8 +24070,8 @@
           "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
           "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:310 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
-          "test/compat/vpnonprem2383_test.go:595 TestGcloudHAVPNToAnOnPremSite2383"
+          "test/compat/vpnonprem2383_test.go:366 TestHAVPNToAnOnPremSiteThroughTheGoClient2383",
+          "test/compat/vpnonprem2383_test.go:651 TestGcloudHAVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -27068,7 +27068,7 @@
           "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
           "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
-          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
+          "test/compat/vpnonprem2383_test.go:505 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -27201,7 +27201,7 @@
           "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
           "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
           "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
-          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
+          "test/compat/vpnonprem2383_test.go:505 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
       },
       {
@@ -27256,7 +27256,7 @@
           "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
           "test/compat/dns2350h_test.go:143 TestGKECloudDNSClusterScope2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
-          "test/compat/vpnonprem2383_test.go:449 TestCloudDNSOverVPNToAnOnPremSite2383"
+          "test/compat/vpnonprem2383_test.go:505 TestCloudDNSOverVPNToAnOnPremSite2383"
         ]
       },
       {

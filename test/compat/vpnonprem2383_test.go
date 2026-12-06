@@ -155,7 +155,7 @@ func (l *onPremLab) waitTunnel(name, want string, within time.Duration) *compute
 			return tu
 		}
 		if time.Now().After(deadline) {
-			l.t.Fatalf("tunnel %s is %s (%s), want %s; the site: %s", name, tu.GetStatus(), tu.GetDetailedStatus(), want, l.siteJSON())
+			l.t.Fatalf("tunnel %s is %s (%s), want %s; the site: %s%s", name, tu.GetStatus(), tu.GetDetailedStatus(), want, l.siteJSON(), l.diagnose())
 		}
 		time.Sleep(3 * time.Second)
 	}
@@ -210,10 +210,66 @@ func (l *onPremLab) waitSite(what string, within time.Duration, ok func(siteStat
 			return st
 		}
 		if time.Now().After(deadline) {
-			l.t.Fatalf("%s: the site reads %s", what, raw)
+			l.t.Fatalf("%s: the site reads %s%s", what, raw, l.diagnose())
 		}
 		time.Sleep(3 * time.Second)
 	}
+}
+
+// diagnose is what a failed wait reports beside the site's status: the
+// Cloud Router's status, and each side's view of the link (main run
+// 47605371460, vpcvms 13/17: the site's BGP session stayed ACTIVE over an
+// ESTABLISHED tunnel, and the failure showed the site's side alone). For
+// each Cloud VPN tunnel endpoint pod (cmd/cloudburrow/computebgp.go) and
+// the site's router: vpn0, the BGP sockets, gobgpd's sessions and the
+// containers' last log lines. Best effort: what cannot be read is said.
+func (l *onPremLab) diagnose() string {
+	var b strings.Builder
+	run := func(name string, args ...string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+		fmt.Fprintf(&b, "\n$ %s %s\n%s", name, strings.Join(args, " "), strings.TrimSpace(string(out)))
+		if err != nil {
+			fmt.Fprintf(&b, "\n(%v)", err)
+		}
+	}
+	b.WriteString("\n--- diagnostics")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	rs, err := l.routers.GetRouterStatus(ctx, &computepb.GetRouterStatusRouterRequest{Project: l.p, Region: l.region, Router: l.network})
+	cancel()
+	if err != nil {
+		fmt.Fprintf(&b, "\nthe router's status: %v", err)
+	} else {
+		raw, _ := json.Marshal(rs.GetResult())
+		fmt.Fprintf(&b, "\nthe router's status: %s", raw)
+	}
+	if kc := strings.TrimSpace(os.Getenv(envKubeconfig)); kc != "" {
+		k := func(args ...string) { run("kubectl", append([]string{"--kubeconfig", kc}, args...)...) }
+		k("get", "pods", "-A", "-l", "cloudburrow.dev/bgp-speaker", "-o", "wide")
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		out, _ := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kc, "get", "pods", "-A", "-l", "cloudburrow.dev/bgp-speaker",
+			"-o", "jsonpath={range .items[*]}{.metadata.namespace}/{.metadata.name}{\"\\n\"}{end}").Output()
+		cancel()
+		for _, p := range strings.Fields(string(out)) {
+			ns, pod, _ := strings.Cut(p, "/")
+			k("-n", ns, "exec", pod, "-c", "vpc", "--", "sh", "-c", "ip -4 addr show dev vpn0; ip -4 route show dev vpn0; ss -tan | grep -w 179; tail -n 5 /run/cbvpn/state.json")
+			k("-n", ns, "exec", pod, "-c", "bgp", "--", "/usr/bin/gobgp", "neighbor")
+			for _, c := range []string{"vpc", "ike", "bgp"} {
+				k("-n", ns, "logs", pod, "-c", c, "--tail", "25")
+			}
+		}
+	} else {
+		b.WriteString("\n(no " + envKubeconfig + ": the tunnel endpoints are not shown)")
+	}
+	var st struct {
+		Container string `json:"container"`
+	}
+	if json.Unmarshal([]byte(l.siteJSON()), &st) == nil && st.Container != "" {
+		run("docker", "exec", st.Container, "sh", "-c", "ip -4 addr show; ip -4 route show; ss -tan | grep -w 179; gobgp neighbor")
+		run("docker", "logs", "--tail", "40", st.Container)
+	}
+	return b.String()
 }
 
 // startSite puts the site and waits for its router and hosts; the site
