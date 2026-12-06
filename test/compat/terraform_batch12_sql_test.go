@@ -217,6 +217,14 @@ func TestTerraformBackupDRDataSources(t *testing.T) {
 	// Outside the daily rule's window, so the backups the data sources and
 	// the client read are the test's own (#1871).
 	start, end := idleBackupWindow()
+	// The vault's minimum enforced retention is 0 (Google's minimum: "The
+	// minimum is 0 days and the maximum is 99 years"): the test takes an
+	// on-demand backup, and "You cannot delete a backup vault until all
+	// contained backups meet their enforced retention and are expired or
+	// manually deleted"
+	// (https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create),
+	// so with a longer one destroy could not remove the vault on Google
+	// either, force_delete or not (#2498).
 	resources := func(desc string) string {
 		return fmt.Sprintf(`
 resource "google_backup_dr_backup_vault" "v" {
@@ -224,7 +232,7 @@ resource "google_backup_dr_backup_vault" "v" {
   location                                   = "us-central1"
   backup_vault_id                            = %[2]q
   description                                = %[5]q
-  backup_minimum_enforced_retention_duration = "100000s"
+  backup_minimum_enforced_retention_duration = "0s"
   ignore_inactive_datasources                = true
   force_delete                               = true
 }
