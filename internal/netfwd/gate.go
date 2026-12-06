@@ -23,6 +23,10 @@ type tcpGate struct {
 	ln       net.Listener
 	upstream func() string
 	refuse   func() bool
+	// wait is how long a connection waits for the tunnel behind the gate
+	// while it is re-established (upstreamWait), or 0 to close it at once
+	// (Target.ResetWhileDown).
+	wait time.Duration
 
 	mu     sync.Mutex
 	closed bool
@@ -36,7 +40,9 @@ type tcpGate struct {
 // It copies each connection it accepts to upstream(), unless refuse
 // returns true, when it closes it at once. Taking over the reservation
 // leaves no moment in which another process can bind the published port.
-func startGate(addr string, held net.Listener, upstream func() string, refuse func() bool) (*tcpGate, error) {
+// A connection that finds no tunnel behind the gate waits up to wait for
+// it, or, with 0, is closed at once.
+func startGate(addr string, held net.Listener, upstream func() string, refuse func() bool, wait time.Duration) (*tcpGate, error) {
 	ln := held
 	if ln == nil {
 		var err error
@@ -44,7 +50,7 @@ func startGate(addr string, held net.Listener, upstream func() string, refuse fu
 			return nil, err
 		}
 	}
-	g := &tcpGate{ln: ln, upstream: upstream, refuse: refuse, conns: map[net.Conn]struct{}{}}
+	g := &tcpGate{ln: ln, upstream: upstream, refuse: refuse, wait: wait, conns: map[net.Conn]struct{}{}}
 	g.wg.Add(1)
 	go g.serve()
 	return g, nil
@@ -94,7 +100,7 @@ func (g *tcpGate) untrack(c net.Conn) {
 // pipe copies c to the upstream and back, each direction closing its
 // write side when its reader ends.
 func (g *tcpGate) pipe(c net.Conn) {
-	u, err := dialUpstream(g.upstream, g.isClosed)
+	u, err := dialUpstream(g.upstream, g.isClosed, g.wait)
 	if err != nil {
 		return
 	}
@@ -126,9 +132,12 @@ var upstreamWait = 10 * time.Second
 
 // dialUpstream dials the tunnel's current address (upstream is read
 // again on each try: a relaunch may move kubectl's port), trying again
-// while nothing listens there, for up to upstreamWait.
-func dialUpstream(upstream func() string, closed func() bool) (net.Conn, error) {
-	deadline := time.Now().Add(upstreamWait)
+// while nothing listens there, for up to wait; with wait 0 it dials once.
+func dialUpstream(upstream func() string, closed func() bool, wait time.Duration) (net.Conn, error) {
+	if wait <= 0 {
+		return net.DialTimeout("tcp", upstream(), 10*time.Second)
+	}
+	deadline := time.Now().Add(wait)
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {

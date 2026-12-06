@@ -62,6 +62,17 @@ type Target struct {
 	// on [::1] at the same port: a Memorystore cluster node announces ::1
 	// to the clients its tunnel brings in (#1614).
 	Loopback6 bool
+	// ResetWhileDown closes a connection the gate accepts while the
+	// tunnel behind it is being re-established, as the tunnel did before
+	// the gate held such connections (upstreamWait, #2521). It is for a
+	// backend whose health check must see it down: a Memorystore node,
+	// whose pod started again serves empty, as a primary, and whose
+	// failover fences the primary endpoint on the first check that fails
+	// (redisadmin's valkeyfailover.go). A check held across the restart
+	// instead reached the new, empty server together with the clients
+	// held with it, and a write was lost (main CI 47593152474,
+	// TestMemorystoreValkeyReaderAndFailover). Not for a Guarded tunnel.
+	ResetWhileDown bool
 	// Every tunnel is a proxy of CloudBurrow's in front of kubectl (#2376):
 	// the guard (Guarded), the gate that may refuse (Gated), or, for every
 	// other tunnel, a gate that never does. kubectl listens on its own
@@ -351,7 +362,11 @@ func (f *Forwarder) Start(ctx context.Context) error {
 		if f.target.Gated {
 			refuse = f.Refuse
 		}
-		g, err := startGate(public, held, f.kubeAddr, refuse)
+		wait := upstreamWait
+		if f.target.ResetWhileDown {
+			wait = 0
+		}
+		g, err := startGate(public, held, f.kubeAddr, refuse, wait)
 		if err != nil {
 			f.stopProcess(context.Background())
 			return fmt.Errorf("%w: listen on %s: %w", ErrForwardFailed, public, err)
@@ -361,7 +376,7 @@ func (f *Forwarder) Start(ctx context.Context) error {
 			public6 := net.JoinHostPort("::1", strconv.Itoa(f.hostPort))
 			// As kubectl's own "127.0.0.1,::1" did, a host without [::1]
 			// keeps the IPv4 listener.
-			if g6, err = startGate(public6, nil, f.kubeAddr, refuse); err != nil {
+			if g6, err = startGate(public6, nil, f.kubeAddr, refuse, wait); err != nil {
 				f.logf("tunnel %s: no listener on %s: %v", f.Name(), public6, err)
 			}
 		}
