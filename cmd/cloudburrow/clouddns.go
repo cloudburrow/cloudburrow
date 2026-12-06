@@ -534,7 +534,20 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 			continue
 		}
 		kind := cl.Kind
-		names, root := c.api.ForwardPlan(map[string]bool{cl.Network: true}, cl.Name)
+		// Every name of a Kubernetes Engine cluster's pods goes to Cloud
+		// DNS first (Root), whether or not a server policy asks for it:
+		// on Google, a pod's queries reach Cloud DNS in both DNS modes
+		// (Cloud DNS for GKE answers them; kube-dns forwards what it
+		// does not serve to the metadata server, which is Cloud DNS),
+		// and Cloud DNS goes on to public DNS. The node's resolver is
+		// asked only on Cloud DNS's REFUSED (cluster.forwardViewTo). A
+		// name of a zone bound to the cluster then never reaches the
+		// node's resolver, even when the cluster's CoreDNS, reloading
+		// the Corefile a rebinding wrote, routes it to its main block
+		// rather than the zone's (TestGKEPodsResolveCloudDNSPrivateZones2350,
+		// main run 47593152474: "the cluster's own zone after the
+		// rebinding: 198.18.0.1").
+		names, _ := c.api.ForwardPlan(map[string]bool{cl.Network: true}, cl.Name)
 		names = mergeZones(names, internal)
 		// The root is no CoreDNS server block of its own: Cloud DNS for
 		// GKE's upstream zone (round 7) is its node data plane's.
@@ -547,7 +560,7 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 					return c.gkeClusters.SetNodeDNSTarget(ctx, kind, f.Target)
 				}})
 		}
-		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: names, Target: target, View: dns.GKEView + kind, Root: root},
+		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: names, Target: target, View: dns.GKEView + kind, Root: true},
 			set: func(ctx context.Context, f cluster.DNSForward) error {
 				return c.gkeClusters.SetDNSForwards(ctx, kind, f)
 			}})
