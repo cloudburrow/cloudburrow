@@ -1130,10 +1130,30 @@ fi`
 	if out, err := n.exec(ctx, script); err != nil {
 		return fmt.Errorf("install the rules: %v %s", err, out)
 	}
-	if out, err := n.exec(ctx, firstCheck); err != nil || out != "" {
-		return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
+	// The product hooks its own chains first too, as it starts (Filestore's
+	// CLOUDBURROW-FILESTORE from nat PREROUTING and OUTPUT in every node of
+	// the instance's Kubernetes Engine clusters): one inserted between the
+	// install and the check is moved behind the block again, as keep does
+	// every few seconds, rather than leaving the node without its block's
+	// image imports (main run 47593152474: a node whose check lost that
+	// race pulled busybox from Docker Hub, which the block refused).
+	var out string
+	var err error
+	for try := 0; try < 10; try++ {
+		if try > 0 {
+			time.Sleep(500 * time.Millisecond)
+			if o, err := n.exec(ctx, hooks); err != nil {
+				return fmt.Errorf("hook the rules first: %v %s", err, o)
+			}
+		}
+		if out, err = n.exec(ctx, firstCheck); err == nil && out == "" {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
-	return nil
+	return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
 }
 
 // ruleLines are the IPv4 chains' commands, in order: CBKB (nat), CBKBF
