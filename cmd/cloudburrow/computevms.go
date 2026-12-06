@@ -277,10 +277,22 @@ func (b *computeVMs) CreateDisk(ctx context.Context, d compute.DiskSpec) error {
 }
 
 func (b *computeVMs) DeleteDisk(ctx context.Context, d compute.DiskSpec) error {
+	// An encrypted disk's mappings (its own, and rekey's, should one have
+	// been interrupted) go before its claim, even when this run did not
+	// open it or one stays busy: its loop device would otherwise outlive
+	// it, on an image deleted with the claim (#2536).
 	if d.DataKey != nil {
-		if node := b.cryptNode(d.Key); node != "" {
-			_ = closeCrypt(ctx, node, b.cryptName(d.Key), b.cryptMount(d.Key))
+		node := b.cryptNode(d.Key)
+		if node == "" {
+			node = b.cfg.ClusterName() + "-control-plane"
 		}
+		n := b.cryptName(d.Key)
+		if err := b.closeCrypt(ctx, node, n, n+"-src", n+"-new"); err != nil {
+			return err
+		}
+		b.mu.Lock()
+		delete(b.cryptNodes, d.Key)
+		b.mu.Unlock()
 	}
 	_, err := b.kubectl(ctx, "delete", "pvc", d.Key, "--ignore-not-found", "--wait=true", "--timeout=2m")
 	return err

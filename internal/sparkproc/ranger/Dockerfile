@@ -47,6 +47,13 @@
 # a time, and fetches artifacts 12 at a time (#2338): fetched one POM at a
 # time, Maven took 694 s of an 846 s build from nothing cached (darwin/arm64,
 # 2026-11-30), 260 s so. The files fetched are the same, m2.sha256's.
+# Maven 3.9's native transport waits 30 minutes on a download stalled on
+# an open connection (aether.connector.requestTimeout, #2555): a read
+# stalled 30 s fails it, and sparkproc.RangerImage's next attempt fetches
+# what is missing, keeping what was fetched (connections 20 s;
+# maven.wagon.rto for Wagon). Instead of -q, Maven logs warnings, errors
+# and its transfers, so a failed or stopped attempt names the downloads
+# it had not finished (internal/mavenflags: the flags here are its Flags).
 
 # The Ubuntu archive at one fixed time through snapshot.ubuntu.com (#2258;
 # archive.ubuntu.com carries arm64 as well as amd64), so a rebuild installs
@@ -99,7 +106,9 @@ COPY m2.sha256 /src/m2.sha256
 COPY hive4.patch /src/hive4.patch
 RUN git apply -p1 /src/hive4.patch
 RUN --mount=type=cache,id=cloudburrow-ranger-2.8.0-m2,target=/root/.m2 \
-    MAVEN_OPTS="-Xms1g -Xmx3g" mvn -B -C -q -Daether.dependencyCollector.impl=bf -Daether.dependencyCollector.bf.threads=12 -Daether.connector.basic.threads=12 \
+    MAVEN_OPTS="-Xms1g -Xmx3g" mvn -B -C -Daether.dependencyCollector.impl=bf -Daether.dependencyCollector.bf.threads=12 -Daether.connector.basic.threads=12 \
+      -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=30000 -Dmaven.wagon.rto=30000 \
+      -Dorg.slf4j.simpleLogger.defaultLogLevel=warn -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=info \
       -f cloudburrow-build.xml -pl cloudburrow-distro -am \
       -DskipTests -DskipDocs -Dmaven.javadoc.skip=true -Drat.skip=true -Dcheckstyle.skip=true \
       -Dspotbugs.skip=true -Dpmd.skip=true -Djacoco.skip=true -Dsort.skip=true -Denunciate.skip=true package && \

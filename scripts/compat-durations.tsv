@@ -63,6 +63,10 @@
 # TestAlloyDBPublicIPThroughThePage2462 (sql) is an estimate, 120 (2026-12-05,
 # not yet run: a cluster made on the page, then one Edit instance, as
 # TestAlloyDBPoolMetricsThroughThePage2261's 56 s on an M-series Mac).
+# It first ran 2026-12-05 (#2548): 16 s on an M-series Mac with the images
+# built; kept at 120. #2548's TestAlloyDBUseMyIPThroughThePage2548 (sql)
+# 60 (16 s there) and TestAlloyDBPublicIPAuthorizedNetworks2548 (alloydb)
+# 40 (9 s there, its cluster and primary with the images built).
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -209,6 +213,9 @@
 # (sql) are estimates, 88, 80, 35, 10 and 10: #2313's branch's weights,
 # with the shard's key checks every 10 s and its encrypted volumes started
 # at 512 MiB (compat-shards.sh), until a run measures them.
+# TestComputeCryptReleasesLoops2536 (computevms, #2536) is an estimate, 240:
+# a VM, a CMEK and a CSEK disk, a stop and start, a snapshot, an image and
+# a disk from the snapshot, until a run measures it.
 # TestAlloyDBCMEKReleasesLoops2519 (alloydb, #2519) is an estimate, 150: a
 # CMEK cluster and two primaries started and deleted, about 75 s on a Mac.
 # TestComputeMIGAbandonInstances2319, TestGcloudComputeMIGAbandonInstances2319 and TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319 (served, #2319) are estimates, 130, 100 and 60: 39-63 s, 49 s and 25 s on a Mac, about twice that on CI's runners.
@@ -289,6 +296,9 @@
 # #2495 (2026-12-03, a Mac): TestGKEDualStackNodeLifecycle2495 117 s (a dual-stack Standard cluster resized 1, 2, 1, 2; an Autopilot dual-stack cluster); about 2.5 times that (295). Re-time it from the first run.
 # #2499 (2026-12-05, a Mac): TestGKEDualStackNodeAutoRepairKeepsItsRanges2499 127 s (a dual-stack cluster, its node's kubelet stopped, repaired after a 20 s delay); about 2.5 times that (320). Re-time it from the first run.
 # #2444 (2026-12-05, a Mac): TestGKEIPMasqAgentAndPodSecondaryRange2444 149 s (a cluster and a VM side by side, about 30 s the cluster's create, up to 60 s the agent's default resyncInterval before the ConfigMap is first read, then the 5 s one); 300 carried, the resync wait not scaling. Re-time it from the first run.
+# #2557 (2026-12-05, a Mac): TestExternalIPv6SubnetHalves2557 89 s (addresses, rules and refusals on an external and an internal dual-stack subnet, one dual-stack VM); about 2.5 times that (225). Re-time it from the first run.
+# #2542 (2026-12-05, a Mac): TestGKEILBIPv6HoldAndEndpointType2542 38 s (two endpoint type refusals, a 1.36 dual-stack cluster, a dual-stack internal Service, its resync and a promotion); about 2.5 times that (95). Re-time it from the first run.
+# #2546 (2026-12-05, a Mac): TestGKEServicesAndPodRanges2546 40 s (two clusters made side by side, about 36 s); about 2.5 times that (100). TestGKEServedPodAndServiceRanges2546 45 s (served); about 2.5 times that (110). Re-time them from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
@@ -557,6 +567,7 @@ alloydb	c	TestAlloyDBInstancesConnectorAndBackups	74
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	43
 alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	45
 alloydb	c	TestAlloyDBPasswordAuthentication	43
+alloydb	c	TestAlloyDBPublicIPAuthorizedNetworks2548	40
 alloydb	c	TestAlloyDBReadPoolNodes2277	80
 alloydb	c	TestAlloyDBResetDuringAnAutoscale	400
 alloydb	c	TestAlloyDBSecondaryClusters	43
@@ -609,6 +620,7 @@ bqforecast	c	TestBigQueryAIForecast2293	180
 bqforecast	c	TestBigQueryGatedModels2295	90
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140
 computevms	c	TestComputeConcurrentVMBootsAnswerSSH2250	163
+computevms	c	TestComputeCryptReleasesLoops2536	240
 computevms	c	TestComputeDiskAsyncReplicationThroughTheGoClient	142
 computevms	c	TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient	150
 computevms	c	TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient	135
@@ -1427,6 +1439,8 @@ gke	c	TestGKEDualStackCrossClusterIPv6_2483	275
 gke	c	TestGKEDualStackNodeLifecycle2495	295
 gke	c	TestGKEDualStackNodeAutoRepairKeepsItsRanges2499	320
 gke	c	TestGKEIPMasqAgentAndPodSecondaryRange2444	300
+gke	c	TestGKEILBIPv6HoldAndEndpointType2542	95
+gke	c	TestGKEServicesAndPodRanges2546	100
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
@@ -2085,6 +2099,7 @@ served	b	TestFilestoreThroughThePage	40
 served	b	TestGKEAuthorizedNetworksThroughTheBrowser2365	110
 served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
+served	b	TestGKEServedPodAndServiceRanges2546	110
 served	b	TestGKEServedBlueGreenThroughTheBrowser	110
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	122
@@ -2392,6 +2407,7 @@ sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	133
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	240
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	90
 sql	b	TestAlloyDBPublicIPThroughThePage2462	120
+sql	b	TestAlloyDBUseMyIPThroughThePage2548	60
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBSetUpConnectionThroughThePage2461	60
 sql	b	TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466	15
@@ -2477,6 +2493,7 @@ sql	c	TestCloudSQLIAMGroupAuthentication	54
 sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLGoogleMLIntegration2420	30
 sql	c	TestCloudSQLMySQLMLIntegration2428	120
+sql	c	TestCloudSQLGoogleMLIntegrationPostgres12_2429	150
 sql	c	TestCloudSQLMySQLVector2453	150
 sql	c	TestCloudSQLMySQLVectorIndex2460	178
 sql	c	TestCloudSQLMySQLVectorCounters2463	123
@@ -3155,6 +3172,7 @@ served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 # TestBackupDRRestoreHyperdiskPerf2424 47, TestBackupDRVMRestoreHyperdiskPerf2491 214 (TestBackupDRAlloyDBCMEKVault's 207 s
 # was the run's first test, paying the AlloyDB start); their rows stay:
 vpcvms	c	TestServiceNetworkingProducerDNSZoneFromVM2502	90
+vpcvms	c	TestExternalIPv6SubnetHalves2557	225
 sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 # #2500, #2501 (2026-12-03, a local instance with backupdr, compute, filestore, gke, cloudsql, cloudsql-mysql, kms, logging):
@@ -3170,3 +3188,7 @@ memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	75
 served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
+sql	c	TestCloudSQLLogsEnterprisePlus2550	110
+sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
+sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	60
+sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	30

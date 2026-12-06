@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/mavenflags"
 )
 
 // fakeRangerDocker makes RangerImage run script (sh -c) in docker build's
@@ -198,4 +200,65 @@ func regexpFind(t *testing.T, s, re string) string {
 		t.Fatalf("no %s in:\n%s", re, s)
 	}
 	return m[1]
+}
+
+// TestRangerDockerfileBoundsMavenReads (#2555): the image's Maven build
+// (Maven 3.9, its native transport) runs with mavenflags.Flags: a read
+// stalled 30 s fails the attempt, which RangerImage runs again, instead of
+// waiting the 30 minutes of aether.connector.requestTimeout's default; and
+// not -q, which would hide the transfers that name a stalled download.
+func TestRangerDockerfileBoundsMavenReads(t *testing.T) {
+	b, err := rangerFS.ReadFile("ranger/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The mvn command, its continuation lines joined.
+	s := strings.ReplaceAll(string(b), "\\\n", " ")
+	var mvn string
+	for _, l := range strings.Split(s, "\n") {
+		if strings.Contains(l, " mvn -B ") {
+			mvn = strings.Join(strings.Fields(l), " ")
+		}
+	}
+	if mvn == "" {
+		t.Fatal("the Dockerfile runs no mvn -B")
+	}
+	if !strings.HasPrefix(s[strings.Index(s, "FROM maven:"):], "FROM maven:3.9.") {
+		t.Errorf("the build image is no longer Maven 3.9: check which properties bound its reads")
+	}
+	for _, f := range strings.Fields(mavenflags.Flags) {
+		if !strings.Contains(mvn+" ", " "+f+" ") {
+			t.Errorf("mvn lacks %s: %s", f, mvn)
+		}
+	}
+	if strings.Contains(mvn+" ", " -q ") {
+		t.Errorf("mvn runs with -q, which hides the transfers: %s", mvn)
+	}
+}
+
+// TestRangerImageNamesTheStalledDownload (#2555): an attempt stopped while
+// Maven waits on a download names that download (and not one that
+// finished), though the output's middle, where it started, is not kept.
+func TestRangerImageNamesTheStalledDownload(t *testing.T) {
+	const repo = "https://repo.maven.apache.org/maven2/"
+	script := `echo "#18 1.0 [INFO] Downloading from central: ` + repo + `a/a/1/a-1.jar"` +
+		`; echo "#18 1.1 [INFO] Downloading from central: ` + repo + `b/b/1/b-1.pom"` +
+		`; echo "#18 1.2 [INFO] Downloaded from central: ` + repo + `a/a/1/a-1.jar (1 MB at 2 MB/s)"` +
+		`; i=0; while [ $i -lt 40000 ]; do echo "#18 2.0 [WARNING] filler line $i"; i=$((i+1)); done` +
+		`; exec sleep 30`
+	fakeRangerDocker(t, script)
+	RangerAttemptTimeout = 2 * time.Second
+	_, err := RangerImage(context.Background(), "")
+	if err == nil {
+		t.Fatal("RangerImage succeeded")
+	}
+	if want := "Maven downloads not finished: " + repo + "b/b/1/b-1.pom; "; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q lacks %q", err, want)
+	}
+	if strings.Contains(err.Error(), "a-1.jar") {
+		t.Errorf("error %q names a finished download", err)
+	}
+	if !strings.Contains(err.Error(), "did not finish in 2s") {
+		t.Errorf("error %q: want the attempt's timeout", err)
+	}
 }

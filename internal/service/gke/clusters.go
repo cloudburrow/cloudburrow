@@ -324,9 +324,6 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := defaultTelemetry(c); err != nil {
 		return nil, err
 	}
-	// The pods' range on the cluster's network (podrange.go, #2365).
-	c.ClusterIpv4Cidr = s.pickPodRangeLocked(p.project, c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock())
-	c.ServicesIpv4Cidr = "10.96.0.0/16"
 	if c.ReleaseChannel == nil || c.ReleaseChannel.Channel == containerpb.ReleaseChannel_UNSPECIFIED {
 		c.ReleaseChannel = &containerpb.ReleaseChannel{Channel: containerpb.ReleaseChannel_REGULAR}
 	}
@@ -360,6 +357,11 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	}
 	c.NetworkConfig.Network, c.NetworkConfig.Subnetwork = relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
 	c.NetworkConfig.DnsConfig = dnsCfg
+	// The pods' range on the cluster's network (podrange.go, #2365) and
+	// the Services', as asked for (ranges2546.go, #2546).
+	if err := s.chooseRangesLocked(c, p.project, name); err != nil {
+		return nil, err
+	}
 	// The control plane's access: authorized networks, global access,
 	// GKE's peering or the Private Service Connect endpoint's subnet
 	// (controlplane.go, #2365).
@@ -397,6 +399,8 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if managePodRange(c) {
 		podRangeName = managedPodRange(c)
 	}
+	// A given Services range is one too (ranges2546.go, #2546).
+	svcRangeName, svcRange := managedServicesRangeOf(c), c.GetServicesIpv4Cidr()
 	return s.startOpLocked(p, containerpb.Operation_CREATE_CLUSTER, c.SelfLink, e, func(ctx context.Context) error {
 		// GKE's automatic firewall rules in the cluster's network
 		// (firewalls.go), before its nodes are made.
@@ -409,6 +413,14 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 			if err := sr.AddPodRange(podSubnet, podRangeName, podRange); err != nil {
 				return status.Errorf(codes.Internal, "Adding the pods' secondary range to the subnetwork failed: %v", err)
 			}
+		}
+		if sr := s.subnetRanges(); sr != nil && svcRangeName != "" {
+			if err := sr.AddPodRange(podSubnet, svcRangeName, svcRange); err != nil {
+				return status.Errorf(codes.Internal, "Adding the Services' secondary range to the subnetwork failed: %v", err)
+			}
+		}
+		if sr, ok := s.backend.(ServiceRangeSetter); ok {
+			sr.SetServiceRange(kind, svcRange)
 		}
 		if pr, ok := s.backend.(PodRanger); ok {
 			// A dual-stack cluster's IPv6 ranges (dualstack.go, #2483).
@@ -576,6 +588,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 	fwNetwork, fwPrefix := relName(e.cluster.GetNetworkConfig().GetNetwork()), firewallPrefix(e.cluster)
 	psc := pscSubnet(e.cluster)
 	podSubnet, podRangeName := relName(e.cluster.GetNetworkConfig().GetSubnetwork()), managedPodRange(e.cluster)
+	svcRangeName := managedServicesRangeOf(e.cluster)
 	return s.startOpLocked(p, containerpb.Operation_DELETE_CLUSTER, e.cluster.SelfLink, e, func(ctx context.Context) error {
 		if err := s.backend.Delete(context.WithoutCancel(ctx), kind); err != nil {
 			return status.Errorf(codes.Internal, "Deleting the local cluster failed: %v", err)
@@ -598,6 +611,12 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 		if sr := s.subnetRanges(); sr != nil && podRangeName != "" {
 			if err := sr.RemovePodRange(podSubnet, podRangeName); err != nil {
 				return status.Errorf(codes.Internal, "Removing the pods' secondary range from the subnetwork failed: %v", err)
+			}
+		}
+		// And its GKE-managed Services range (ranges2546.go).
+		if sr := s.subnetRanges(); sr != nil && svcRangeName != "" {
+			if err := sr.RemovePodRange(podSubnet, svcRangeName); err != nil {
+				return status.Errorf(codes.Internal, "Removing the Services' secondary range from the subnetwork failed: %v", err)
 			}
 		}
 		return nil

@@ -147,7 +147,7 @@ func TestIPv6Hold2516(t *testing.T) {
 		t.Fatalf("second sync: %+v, want %s", g2, ip6)
 	}
 	// The annotation's IPv6 address.
-	if _, err := s.Call(http.MethodPost, "proj", "regions/us-central1/addresses", nil, map[string]any{"name": "web6-v6", "ipVersion": "IPV6",
+	if _, err := s.Call(http.MethodPost, "proj", "regions/us-central1/addresses", nil, map[string]any{"name": "web6-v6", "ipVersion": "IPV6", "ipv6EndpointType": "NETLB",
 		"subnetwork": sub}); err != nil {
 		t.Fatal(err)
 	}

@@ -113,13 +113,15 @@ func TestMIGAbandonInstances2319(t *testing.T) {
 		t.Fatalf("instance group size %v, want 2", ig["size"])
 	}
 
-	// Refused: not one of the group's, again, none, more than 1000.
+	// Refused: not one of the group's, again, a malformed URL, none, more
+	// than 1000.
 	many := make([]string, 1001)
 	for i := range many {
 		many[i] = fmt.Sprintf("zones/%s/instances/%s", standbyZone, names[1])
 	}
 	for what, insts := range map[string][]string{"a VM not in the group": {"zones/" + standbyZone + "/instances/nope"},
-		"the abandoned VM again": {"zones/" + standbyZone + "/instances/" + gone}, "no instances": nil, "1001 instances": many} {
+		"the abandoned VM again": {"zones/" + standbyZone + "/instances/" + gone}, "no instances": nil, "1001 instances": many,
+		"a malformed URL": {"zones/" + standbyZone + "/instance/" + names[1] + "/x"}, "a URL that is not a VM": {"zones/" + standbyZone}} {
 		if err := abandon(insts...); abandonCode(err) != 400 {
 			t.Errorf("abandonInstances of %s: %v, want 400", what, err)
 		}

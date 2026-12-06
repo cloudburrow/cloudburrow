@@ -10,56 +10,217 @@ import (
 	"strings"
 )
 
-// Cloud SQL for PostgreSQL's google_ml_integration (#2420). Google's
-// extensions page gives Cloud SQL's version as 1.4.3, on PostgreSQL 12
-// and later, and the Vertex AI integration page gates its model calls on
-// settings.enableGoogleMlIntegration and the cloudsql.enable_google_ml_integration
-// flag. A server with the setting runs an image built here, from its
-// version's image, with AlloyDB's google_ml_integration (alloydbml/, #2285)
-// installed as 1.4.3: its SQL with Cloud SQL's names
-// (cloudsql_service_agent_iam, cloudsqlsuperuser), model endpoint
-// management off until google_ml_integration.enable_model_support is on,
-// and every call refused while the flag is off (cloudsqlml/cloudsql.sql).
-// The calls go to the same model gateway as AlloyDB's, which answers from
-// the instance's local Agent Platform models and never calls Google.
+// Cloud SQL for PostgreSQL's google_ml_integration (#2420, #2429).
+// Google's extensions page gives Cloud SQL's version as 1.4.3 on
+// PostgreSQL 12 and later; model-endpoint-register-model installs 1.4.2
+// (CREATE EXTENSION google_ml_integration VERSION '1.4.2', ALTER EXTENSION
+// ... UPDATE TO '1.4.2'), and the release notes upgrade 1.4.2 to 1.4.3
+// (2025-09-09) (all read 2026-12-05). The image built here, from its
+// version's image, has both, from CloudSQLMLScript: the core of AlloyDB's
+// google_ml_integration (alloydbml/, #2285) cut down to Cloud SQL's
+// documented surface (embedding, ml_predict_row, model endpoint management:
+// google_ml.create_model, alter_model, drop_model, list_model, the
+// secrets, google_ml.embedding and predict_row, model_info_view), under
+// Cloud SQL's names, with model endpoint management off until
+// google_ml_integration.enable_model_support is on and every call refused
+// while cloudsql.enable_google_ml_integration is off (cloudsqlml/). The
+// calls go to the same model gateway as AlloyDB's, which answers from the
+// instance's local Agent Platform models and never calls Google.
 // AlloyDB's other extensions (alloydbgoogle/) are not built in: Cloud SQL
 // has none of them.
 
 //go:embed cloudsqlml/cloudsql.sql
 var cloudSQLMLTail []byte
 
+//go:embed cloudsqlml/models.sql
+var cloudSQLMLModels string
+
 // CloudSQLMLVersion is the google_ml_integration version Cloud SQL's image
-// makes (docs.cloud.google.com/sql/docs/postgres/extensions, re-read
-// 2026-12-03 per #1524 round 5).
+// makes by default (docs.cloud.google.com/sql/docs/postgres/extensions,
+// re-read 2026-12-05).
 const CloudSQLMLVersion = "1.4.3"
 
-// CloudSQLMLDockerfile builds google_ml_integration CloudSQLMLVersion into
-// a PostgreSQL image, BASE, from the build context's google_ml/ (AlloyDB's
-// sources) and cloudsql/ (Cloud SQL's tail). PostgreSQL 12 has no trusted
-// extensions, so there only a superuser (CloudBurrow's management role,
-// or a cloudsqlsuperuser member that is one) creates it. The build tools
-// are removed after.
+// CloudSQLMLVersions are the versions the image offers, oldest first.
+// What 1.4.3 changed over 1.4.2 is not documented (UNVERIFIED, release
+// notes re-read 2026-12-05): both have the same SQL here, and the update
+// script between them changes nothing.
+var CloudSQLMLVersions = []string{"1.4.2", CloudSQLMLVersion}
+
+// cloudSQLMLCut replaces the text of AlloyDB's script from start (which
+// must occur once) up to end (exclusive; "" is start's own line) with
+// repl.
+type cloudSQLMLCut struct{ start, end, repl string }
+
+var cloudSQLMLCuts = []cloudSQLMLCut{
+	{"-- CloudBurrow's google_ml_integration " + AlloyDBMLVersion, "\\echo Use",
+		"-- CloudBurrow's google_ml_integration 1.4.x for Cloud SQL for PostgreSQL\n" +
+			"-- (#2420, #2429): the core of its AlloyDB script (#2285) cut down to the\n" +
+			"-- surface docs.cloud.google.com/sql/docs/postgres/model-endpoint-management-reference,\n" +
+			"-- invoke-online-predictions and work-with-vectors document (read\n" +
+			"-- 2026-12-05). Every model call goes through google_ml.cloudburrow_post to\n" +
+			"-- CloudBurrow's model gateway (cloudburrow.ml_gateway), which answers\n" +
+			"-- Vertex AI URLs from the instance's local Agent Platform models, calls\n" +
+			"-- only endpoints on this machine or its private networks, and never calls\n" +
+			"-- Google. CloudBurrow's own code (Apache-2.0).\n\n"},
+	// No ai schema: its functions are AlloyDB's.
+	{"CREATE SCHEMA ai;\n", "", ""},
+	// The one pre-registered model model-endpoint-management-reference
+	// names: "the textembedding-gecko@001 model is pre-registered".
+	{"-- The models registered for every cluster", "-- The Vertex AI URL of a resource path",
+		"-- The model registered for every instance (model-endpoint-management-reference,\n" +
+			"-- read 2026-12-05): usable without create_model.\n" +
+			"CREATE FUNCTION google_ml._preregistered() RETURNS TABLE (model_id varchar(100), model_provider text, model_type text, model_qualified_name text)\n" +
+			"  LANGUAGE sql IMMUTABLE AS $$\n" +
+			"  VALUES ('textembedding-gecko@001'::varchar(100), 'google', 'text_embedding', 'textembedding-gecko@001')\n" +
+			"  $$;\n\n"},
+	// AlloyDB's model_qualified_name_of: not Cloud SQL's.
+	{"-- A model's qualified name (register-model-endpoint's Cohere example).", "-- Tells the gateway", ""},
+	// model_type: "text_embedding" or "generic" (the reference).
+	{"  IF m.model_type NOT IN ('text_embedding', 'multimodal_embedding', 'reranking', 'generic', 'llm', 'ts_forecasting') THEN\n",
+		"  IF m.model_type = 'generic' AND",
+		"  IF m.model_type NOT IN ('text_embedding', 'generic') THEN\n" +
+			"    RAISE EXCEPTION 'model_type must be text_embedding or generic, not \"%\"', m.model_type\n" +
+			"      USING ERRCODE = 'invalid_parameter_value';\n  END IF;\n"},
+	// create_model and alter_model with Cloud SQL's ten parameters.
+	{"CREATE PROCEDURE google_ml.create_model(", "CREATE PROCEDURE google_ml.drop_model(", ""},
+	// google_ml.embedding(model_id, contents): the tail's.
+	{"CREATE FUNCTION google_ml.embedding(model_id varchar(100), content text)", "-- public.embedding:", ""},
+}
+
+// cloudSQLMLRenames are AlloyDB's names and the Cloud SQL ones that take
+// their place; functions Cloud SQL does not document become internal.
+var cloudSQLMLRenames = []string{
+	"alloydb_service_agent_iam", "cloudsql_service_agent_iam",
+	"google_ml.generate_model_request_url(", "google_ml._request_url(",
+	"google_ml.vertexai_text_embedding_", "google_ml._vertexai_text_embedding_",
+	"_require('enable_model_support', true,", "_require('enable_model_support', false,",
+	"CREATE FUNCTION google_ml._call(", "CREATE FUNCTION google_ml._cloudsql_call(",
+}
+
+// CloudSQLMLScript is google_ml_integration's install script of Cloud SQL's
+// 1.4.x: AlloyDB's script up to its multimodal embeddings (what follows
+// is AlloyDB AI's alone: ai.*, auto embeddings, optimized functions), cut
+// and renamed, then Cloud SQL's procedures and tail.
+func CloudSQLMLScript() (string, error) {
+	b, err := alloyDBMLFiles.ReadFile("alloydbml/google_ml_integration--" + AlloyDBMLVersion + ".sql")
+	if err != nil {
+		return "", err
+	}
+	s := string(b)
+	i := strings.Index(s, "-- Multimodal embeddings")
+	if i < 0 {
+		return "", fmt.Errorf("AlloyDB's script has no multimodal embeddings section")
+	}
+	s = s[:i]
+	for _, c := range cloudSQLMLCuts {
+		if strings.Count(s, c.start) != 1 {
+			return "", fmt.Errorf("AlloyDB's script has %d of %q", strings.Count(s, c.start), c.start)
+		}
+		a := strings.Index(s, c.start)
+		e := a + len(c.start)
+		if c.end != "" {
+			n := strings.Index(s[a:], c.end)
+			if n < 0 {
+				return "", fmt.Errorf("AlloyDB's script has no %q after %q", c.end, c.start)
+			}
+			e = a + n
+		}
+		s = s[:a] + c.repl + s[e:]
+	}
+	for i := 0; i < len(cloudSQLMLRenames); i += 2 {
+		if !strings.Contains(s, cloudSQLMLRenames[i]) {
+			return "", fmt.Errorf("AlloyDB's script has no %q", cloudSQLMLRenames[i])
+		}
+		s = strings.ReplaceAll(s, cloudSQLMLRenames[i], cloudSQLMLRenames[i+1])
+	}
+	// create_model and alter_model go where AlloyDB's were, before drop_model.
+	d := strings.Index(s, "CREATE PROCEDURE google_ml.drop_model(")
+	s = s[:d] + cloudSQLMLModels + s[d:]
+	return s + "\n" + string(cloudSQLMLTail), nil
+}
+
+// cloudSQLMLControl is the extension's control file: AlloyDB's, defaulting
+// to CloudSQLMLVersion.
+func cloudSQLMLControl() ([]byte, error) {
+	b, err := alloyDBMLFiles.ReadFile("alloydbml/google_ml_integration.control")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, "#") {
+			continue
+		}
+		if strings.HasPrefix(l, "default_version") {
+			l = "default_version = '" + CloudSQLMLVersion + "'"
+		}
+		out = append(out, l)
+	}
+	return []byte("# Cloud SQL's google_ml_integration (#2420, #2429), CloudBurrow's.\n" + strings.Join(out, "\n")), nil
+}
+
+// CloudSQLMLDockerfile builds google_ml_integration's CloudSQLMLVersions
+// into a PostgreSQL image, BASE, from the build context's google_ml/
+// (AlloyDB's C sources and Makefile, with CloudSQLMLScript's scripts).
+// PostgreSQL 12 has no trusted extensions, so there only a superuser
+// (CloudBurrow's management role, or a cloudsqlsuperuser member that is
+// one) creates it. The build tools are removed after.
 const CloudSQLMLDockerfile = `ARG BASE=postgres
 FROM ${BASE}
 COPY google_ml/ /tmp/google_ml/
-COPY cloudsql/ /tmp/cloudsql/
 RUN set -eux; \
     apk add --no-cache libcurl; \
     apk add --no-cache --virtual .google-ml-build build-base curl-dev; \
     cd /tmp/google_ml; \
-    sed -e 's/alloydb_service_agent_iam/cloudsql_service_agent_iam/g' \
-        -e 's/alloydbsuperuser/cloudsqlsuperuser/g' \
-        -e "s/_require('enable_model_support', true,/_require('enable_model_support', false,/g" \
-        -e 's/^CREATE FUNCTION google_ml\._call(/CREATE FUNCTION google_ml._cloudsql_call(/' \
-        google_ml_integration--` + AlloyDBMLVersion + `.sql > google_ml_integration--` + CloudSQLMLVersion + `.sql; \
-    cat /tmp/cloudsql/cloudsql.sql >> google_ml_integration--` + CloudSQLMLVersion + `.sql; \
-    rm google_ml_integration--` + AlloyDBMLVersion + `.sql; \
-    sed -i "s/^default_version = .*/default_version = '` + CloudSQLMLVersion + `'/" google_ml_integration.control; \
-    if [ "$PG_MAJOR" = 12 ]; then sed -i '/^trusted/d' google_ml_integration.control; sed -i 's/@extowner@/CURRENT_USER/g' google_ml_integration--` + CloudSQLMLVersion + `.sql; fi; \
+    if [ "$PG_MAJOR" = 12 ]; then sed -i '/^trusted/d' google_ml_integration.control; sed -i 's/@extowner@/CURRENT_USER/g' google_ml_integration--*.sql; fi; \
     make -C /tmp/google_ml USE_PGXS=1 with_llvm=no install; \
-    cd /; rm -rf /tmp/google_ml /tmp/cloudsql; \
+    cd /; rm -rf /tmp/google_ml; \
     apk del --no-network .google-ml-build
 `
+
+type cloudSQLMLFile struct {
+	name string
+	data []byte
+}
+
+// cloudSQLMLFiles are google_ml/'s files: AlloyDB's C sources and Makefile,
+// Cloud SQL's control file, an install script of each CloudSQLMLVersions
+// and the update scripts between them.
+func cloudSQLMLFiles() ([]cloudSQLMLFile, error) {
+	names, err := alloyDBMLSources()
+	if err != nil {
+		return nil, err
+	}
+	var out []cloudSQLMLFile
+	for _, n := range names {
+		if strings.HasSuffix(n, ".sql") {
+			continue
+		}
+		b, err := alloyDBMLFiles.ReadFile("alloydbml/" + n)
+		if err != nil {
+			return nil, err
+		}
+		if n == "google_ml_integration.control" {
+			if b, err = cloudSQLMLControl(); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, cloudSQLMLFile{n, b})
+	}
+	script, err := CloudSQLMLScript()
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range CloudSQLMLVersions {
+		out = append(out, cloudSQLMLFile{"google_ml_integration--" + v + ".sql", []byte(script)})
+		if i > 0 {
+			out = append(out, cloudSQLMLFile{"google_ml_integration--" + CloudSQLMLVersions[i-1] + "--" + v + ".sql",
+				[]byte("-- google_ml_integration " + CloudSQLMLVersions[i-1] + " to " + v + " (#2429): the same SQL here (UNVERIFIED, re-read 2026-12-05: docs.cloud.google.com/sql/docs/postgres/release-notes does not say what changed).\n" +
+					"\\echo Use \"ALTER EXTENSION google_ml_integration UPDATE TO '" + v + "'\" to load this file. \\quit\n")})
+		}
+	}
+	return out, nil
+}
 
 // CloudSQLMLContext is the docker build context of CloudSQLMLDockerfile.
 func CloudSQLMLContext() ([]byte, error) {
@@ -75,21 +236,14 @@ func CloudSQLMLContext() ([]byte, error) {
 	if err := add("Dockerfile", []byte(CloudSQLMLDockerfile)); err != nil {
 		return nil, err
 	}
-	names, err := alloyDBMLSources()
+	files, err := cloudSQLMLFiles()
 	if err != nil {
 		return nil, err
 	}
-	for _, n := range names {
-		b, err := alloyDBMLFiles.ReadFile("alloydbml/" + n)
-		if err != nil {
+	for _, f := range files {
+		if err := add("google_ml/"+f.name, f.data); err != nil {
 			return nil, err
 		}
-		if err := add("google_ml/"+n, b); err != nil {
-			return nil, err
-		}
-	}
-	if err := add("cloudsql/cloudsql.sql", cloudSQLMLTail); err != nil {
-		return nil, err
 	}
 	if err := tw.Close(); err != nil {
 		return nil, err
@@ -108,16 +262,13 @@ func CloudSQLMLBuild(version string) (tag string, args []string, ok bool) {
 	}
 	h := sha256.New()
 	h.Write([]byte(CloudSQLMLDockerfile))
-	names, _ := alloyDBMLSources()
-	for _, n := range names {
-		b, _ := alloyDBMLFiles.ReadFile("alloydbml/" + n)
+	files, _ := cloudSQLMLFiles()
+	for _, f := range files {
 		h.Write([]byte{0})
-		h.Write([]byte(n))
+		h.Write([]byte(f.name))
 		h.Write([]byte{0})
-		h.Write(b)
+		h.Write(f.data)
 	}
-	h.Write([]byte{0})
-	h.Write(cloudSQLMLTail)
 	h.Write([]byte{0})
 	h.Write([]byte(base))
 	tag = "dev.local/cloudburrow-cloudsql-postgres:" + major + "-ml" + CloudSQLMLVersion + "-" + hex.EncodeToString(h.Sum(nil))[:12]
@@ -156,5 +307,18 @@ func WithCloudSQLML(b Backend, image, gateway, server, project, region string) B
 	b.Args = append(args, "-c", "shared_preload_libraries="+strings.Join(libs, ","), "-c", "cloudburrow.ml_gateway="+gateway,
 		"-c", "cloudburrow.ml_server="+server, "-c", "cloudburrow.ml_project="+project, "-c", "cloudburrow.ml_location="+region,
 		"-c", fmt.Sprintf("cloudburrow.ml_vcpus=%d", 0))
+	return b
+}
+
+// WithCloudSQLMLOff runs b from image, a build of CloudSQLMLBuild's, for a
+// server without settings.enableGoogleMlIntegration (#2429): Google's
+// extensions page lists google_ml_integration on PostgreSQL 12 and later
+// with no condition, and integrate-cloud-sql-with-vertex-ai's
+// troubleshooting table answers a call without the setting "Failed to
+// connect to remote host: Connection refused." (read 2026-12-05). So the
+// extension stays installable and installed, nothing is preloaded, and
+// no model gateway is set.
+func WithCloudSQLMLOff(b Backend, image string) Backend {
+	b.Image, b.PullPolicy = image, "Never"
 	return b
 }

@@ -328,7 +328,7 @@ func (s *computeService) Start(ctx context.Context) error {
 	s.netSvc = nsv
 	s.vms.opsAgentHosts = s.telemetryHosts
 	s.gkeLB, s.gkeLBFile = newGKELBRoutes(), dir("gke-service-lbs.json")
-	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, VMs: s.vms,
+	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, SecondaryRangeUsers: s.secondaryRangeUsers, VMs: s.vms,
 		PrivateServices: s.privateServices, ServiceAttachment: s.serviceAttachment,
 		ReservedAddresses: func(subnet string) map[string]string {
 			if s.kafkaReserved == nil {
@@ -359,6 +359,15 @@ func (s *computeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.api = api
+	// The encrypted disks' mappings no instance that runs has open: a node
+	// stopped or deleted with them open, or a run killed, leaves them on
+	// the Docker VM's loop devices (#2536). Before Compute Engine serves:
+	// a stale mapping of a disk's name would be mounted in its place.
+	if gone, err := s.vms.sweepCrypt(ctx, api.OpenDiskKeys()); err != nil {
+		s.vms.logf("releasing the encrypted disks no running instance has open: %v", err)
+	} else if len(gone) > 0 {
+		s.vms.logf("released the encrypted disks no running instance has open: %s", strings.Join(gone, ", "))
+	}
 	// The firewall policy quotas' usage, for Cloud Quotas' check that a
 	// decrease stays above it (#2359).
 	for _, id := range []string{compute.FPQuotaOrgRuleAttributes, compute.FPQuotaUnassociatedOrgPolicies, compute.FPQuotaGlobalRuleAttributes,
@@ -715,6 +724,16 @@ func (s *computeService) networkUsers(rel string) []string {
 		out = append(out, s.vpcAccess.NetworkUsers(rel)...)
 	}
 	return out
+}
+
+// secondaryRangeUsers are the Kubernetes Engine clusters that use a
+// subnet's secondary range, which keep it from being removed or changed
+// (#2546).
+func (s *computeService) secondaryRangeUsers(subnet, name string) []string {
+	if api := s.gke.API(); api != nil {
+		return api.SecondaryRangeUsers(subnet, name)
+	}
+	return nil
 }
 
 // The networks each service checks against: nil interfaces (not a nil

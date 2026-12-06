@@ -390,6 +390,9 @@ func (s *Server) patchSubnetwork(project, region, name string, b obj) (obj, erro
 			if err != nil {
 				return nil, err
 			}
+			if err := s.checkSecondaryUsersLocked(rel, o, sec); err != nil {
+				return nil, err
+			}
 			if len(sec) == 0 {
 				delete(next, k)
 			} else {
@@ -469,4 +472,33 @@ func (s *Server) setPrivateAccess(project, region, name string, b obj) (obj, err
 	o["privateIpGoogleAccess"] = b["privateIpGoogleAccess"] == true
 	o["fingerprint"] = newFingerprint()
 	return s.done(project, "regions/"+region, "setPrivateIpGoogleAccess", rel, o["id"])
+}
+
+// checkSecondaryUsersLocked refuses a patch of subnet rel (o) whose
+// secondary ranges sec drop, or change the range of, one a Kubernetes
+// Engine cluster uses (#2546): a range can be removed "as long as no
+// resources are using IP addresses in it" (vpc/docs/create-modify-vpc-
+// networks, read 2026-12-05). The wording is UNVERIFIED (re-read 2026-12-05:
+// Google documents no text), as Compute Engine's other in-use refusals.
+func (s *Server) checkSecondaryUsersLocked(rel string, o obj, sec []any) error {
+	if s.opts.SecondaryRangeUsers == nil {
+		return nil
+	}
+	next := map[string]string{}
+	for _, r := range sec {
+		if m, ok := r.(map[string]any); ok {
+			next[str(m, "rangeName")] = str(m, "ipCidrRange")
+		}
+	}
+	for _, m := range secondaries(o) {
+		name, cidr := str(m, "rangeName"), str(m, "ipCidrRange")
+		if got, ok := next[name]; ok && got == cidr {
+			continue
+		}
+		if users := s.opts.SecondaryRangeUsers(rel, name); len(users) > 0 {
+			return errf(http.StatusBadRequest, "resourceInUseByAnotherResource",
+				"The secondary range '%s' of subnetwork '%s' is already being used by '%s'", name, rel, users[0])
+		}
+	}
+	return nil
 }

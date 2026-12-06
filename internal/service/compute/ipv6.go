@@ -241,11 +241,14 @@ func (s *Server) nicV6Locked(e map[string]any, nic obj, sub obj, field string) e
 	} else if str(sub, "ipv6AccessType") == "EXTERNAL" {
 		want = ""
 	}
-	addr, static, err := s.wantV6Locked(sub, base, want, wantField)
+	addr, static, err := s.wantV6Locked(sub, base, want, wantField, false)
 	if err != nil {
 		return err
 	}
 	if static != "" {
+		if a := s.res[static]; str(a, "addressType") == "EXTERNAL" && str(a, "ipv6EndpointType") == "NETLB" {
+			return endpointTypeError(wantField, addr, "NETLB", "VM", "an instance's interface")
+		}
 		nic["_staticV6"] = static
 	}
 	nic["stackType"], nic["ipv6AccessType"] = st, str(sub, "ipv6AccessType")
@@ -361,10 +364,85 @@ func (s *Server) dualStackPeeringLocked(network, peer string) bool {
 	return false
 }
 
-// freeV6Locked is the first free /96 of a subnet's /64.
-func (s *Server) freeV6Locked(sub obj, base *net.IPNet) (string, error) {
+// A subnet's /64 is split by purpose (#2557). On an EXTERNAL
+// (Google-provided) range, vpc/docs/subnets (re-read 2026-12-05):
+// "External /96 IPv6 address ranges of VM network interfaces can use the
+// first half (/65) of the subnet's /64 range", "External /96 IPv6 address
+// ranges of forwarding rules for external protocol forwarding or backend
+// service-based regional external passthrough Network Load Balancers can
+// use the second half (/65)", and "You must create the preceding resources
+// using IP addresses from the corresponding /65 range allocated for the
+// resource; otherwise, Google Cloud returns an error" (its example: VMs
+// 2001:db8:981:4::/65, Cloud Load Balancing 2001:db8:981:4:8000::/65);
+// vpc/docs/reserve-static-external-ip-address (re-read 2026-12-05): "For
+// Google-provided external IPv6 subnet ranges, IP addresses for VMs must
+// be from the first half (/65) of the subnet's /64 external IPv6 address
+// range and IP addresses for load balancing must be from the second half
+// (/65)". So a VM's interface (a GKE node's too), a VM-type address and
+// the /96s of a GKE node's pods take the first half; a NETLB-type address
+// and an external IPv6 forwarding rule's /96 the second.
+//
+// An INTERNAL (ULA) range has no halves: "Internal subnet /64 IPv6 ranges
+// can be used by the following, regardless of the type of addresses:"
+// VMs' interfaces and internal forwarding rules (vpc/docs/subnets, re-read
+// 2026-12-05). Its first and last /96 are not given: "The first and last
+// /96 range of a subnet's internal /64 range cannot be specified manually
+// because Google Cloud reserves the first and last /96 range of a subnet's
+// internal /64 range for system use" (same page).
+//
+// What already holds a /96 (an address reserved, a VM made or a rule made
+// before #2557, in either half) keeps it: only new choices follow the
+// halves. UNVERIFIED 2026-12-05: Google's error text for a /96 given in the
+// wrong half, and whether an external range's first /96 is handed out
+// (never chosen here, as before #2557; a given one is taken).
+
+// v6Index is ip's /96 index within its /64 (bits 32 to 63).
+func v6Index(ip net.IP) uint64 {
+	return uint64(binary.BigEndian.Uint32(ip.To16()[8:12]))
+}
+
+// v6Span is the /96 indexes [lo, hi) of sub's /64 that a new /96 of the
+// purpose (lb: load balancing, else a VM) is chosen from.
+func v6Span(sub obj, lb bool) (lo, hi uint64) {
+	if str(sub, "ipv6AccessType") != "EXTERNAL" {
+		return 1, 1<<32 - 1 // the first and last /96 reserved
+	}
+	if lb {
+		return 1 << 31, 1 << 32
+	}
+	return 1, 1 << 31
+}
+
+// v6HalfError refuses want, a /96 of sub's range base given for the
+// purpose lb, outside the purpose's part of the range; nil when it is in
+// it.
+func v6HalfError(sub obj, base *net.IPNet, ip net.IP, lb bool, field, want string) error {
+	i := v6Index(ip)
+	if str(sub, "ipv6AccessType") != "EXTERNAL" {
+		if i == 0 || i == 1<<32-1 {
+			return invalid("Invalid value for field '%s': '%s'. The first and last /96 ranges of subnetwork '%s''s internal IPv6 range (%s) are reserved for system use.", field, want, str(sub, "name"), base)
+		}
+		return nil
+	}
+	half := v6Block(base, 0, 65)
+	if lb {
+		half = v6Block(base, 1, 65)
+	}
+	if half.Contains(ip) {
+		return nil
+	}
+	if lb {
+		return invalid("Invalid value for field '%s': '%s'. A load balancer's external IPv6 address must be from the second half (%s) of subnetwork '%s''s external IPv6 range (%s).", field, want, half, str(sub, "name"), base)
+	}
+	return invalid("Invalid value for field '%s': '%s'. A VM's external IPv6 address must be from the first half (%s) of subnetwork '%s''s external IPv6 range (%s).", field, want, half, str(sub, "name"), base)
+}
+
+// freeV6Locked is the first free /96 of a subnet's /64 for the purpose
+// (lb: load balancing, else a VM): of its half on an external range.
+func (s *Server) freeV6Locked(sub obj, base *net.IPNet, lb bool) (string, error) {
 	used := s.usedV6Locked()
-	for i := uint64(1); i < 1<<32; i++ {
+	lo, hi := v6Span(sub, lb)
+	for i := lo; i < hi; i++ {
 		if a := v6Add(base.IP, i, 32).String(); !used[a] {
 			return a, nil
 		}
@@ -372,12 +450,13 @@ func (s *Server) freeV6Locked(sub obj, base *net.IPNet) (string, error) {
 	return "", errf(http.StatusBadRequest, "ipSpaceExhausted", "IPv6 space of '%s' is exhausted.", str(sub, "name"))
 }
 
-// wantV6Locked is the IPv6 address an interface gets on sub: want when
-// given (a RESERVED static address of the subnet, whose name it returns, or
-// a free /96 of its range), else the first free /96.
-func (s *Server) wantV6Locked(sub obj, base *net.IPNet, want, field string) (string, string, error) {
+// wantV6Locked is the IPv6 address a resource of the purpose (lb: load
+// balancing, else a VM) gets on sub: want when given (a RESERVED static
+// address of the subnet, whose name it returns, or a free /96 of the
+// purpose's part of its range), else the first free /96 of that part.
+func (s *Server) wantV6Locked(sub obj, base *net.IPNet, want, field string, lb bool) (string, string, error) {
 	if want == "" {
-		a, err := s.freeV6Locked(sub, base)
+		a, err := s.freeV6Locked(sub, base, lb)
 		return a, "", err
 	}
 	ip := net.ParseIP(want)
@@ -399,6 +478,9 @@ func (s *Server) wantV6Locked(sub obj, base *net.IPNet, want, field string) (str
 	}
 	if !base.Contains(ip) {
 		return "", "", invalid("Invalid value for field '%s': '%s'. The address is not within the IPv6 range of subnetwork '%s' (%s).", field, want, str(sub, "name"), base)
+	}
+	if err := v6HalfError(sub, base, ip, lb, field, want); err != nil {
+		return "", "", err
 	}
 	if s.usedV6Locked()[want] {
 		return "", "", invalid("Invalid value for field '%s': '%s'. The IP address '%s' is already being used by another resource.", field, want, want)
@@ -449,7 +531,11 @@ func (s *Server) regionalIPv6Locked(project, region, typ string, b, o obj) error
 	// 2026-12-05: "The endpoint type of this address, which should be VM
 	// or NETLB. This is used for deciding which type of endpoint this
 	// address can be used after the external IPv6 address reservation"),
-	// VM when unset (#2518).
+	// VM when unset (#2518). It is an external address's alone
+	// (vpc/docs/reserve-static-external-ip-address, re-read 2026-12-05:
+	// "for regional external IPv6 addresses, specify the endpoint type,
+	// either VM or NETLB"; vpc/docs/reserve-static-internal-ip-address
+	// names none), so an internal address records none (#2542).
 	et := str(b, "ipv6EndpointType")
 	switch et {
 	case "":
@@ -462,25 +548,39 @@ func (s *Server) regionalIPv6Locked(project, region, typ string, b, o obj) error
 	if err != nil {
 		return invalid("Invalid value for field 'resource.subnetwork': the subnetwork has no IPv6 range.")
 	}
-	if typ == "EXTERNAL" && str(b, "address") != "" {
-		// Promoting an external forwarding rule's ephemeral /96, as
-		// ingress-gce's address.Manager does on each sync of a backend
-		// service based external load balancer's IPv6 rule ("promoting
-		// an existing load balancer IPv6 address to static",
-		// pkg/l4/address/manager.go, master 3b16d969d; #2518): IN_USE by
-		// the rule, a NETLB address. UNVERIFIED (re-read 2026-12-05
+	if str(b, "address") != "" {
+		// Promoting a forwarding rule's ephemeral /96, as ingress-gce's
+		// address.Manager does on each sync of a load balancer's IPv6
+		// rule ("promoting an existing load balancer IPv6 address to
+		// static", pkg/l4/address/manager.go, master 3b16d969d): an
+		// external rule's since #2518, an internal one's since #2542
+		// (vpc/docs/reserve-static-internal-ip-address, re-read
+		// 2026-12-05, promotes an ephemeral internal IPv6 address with
+		// prefixLength 96). The address is IN_USE by the rule; an
+		// external one is a NETLB address. UNVERIFIED (re-read 2026-12-05
 		// compute/docs/reference/rest/v1/addresses): the promoted
-		// address's ipv6EndpointType, which no page states.
+		// external address's ipv6EndpointType, which no page states.
 		if ip := net.ParseIP(str(b, "address")); ip != nil {
-			if fr := s.ephemeralV6RuleLocked(project, region, ip.String()+"/96"); fr != "" {
+			if fr := s.ephemeralV6RuleLocked(project, region, ip.String()+"/96", typ == "INTERNAL"); fr != "" {
+				if typ == "INTERNAL" && str(s.res[fr], "subnetwork") != sub {
+					return invalid("Invalid value for field 'resource.subnetwork': '%s'. The address '%s' is of subnetwork '%s'.", sub, ip, lastSeg(str(s.res[fr], "subnetwork")))
+				}
+				if typ == "EXTERNAL" && et != "NETLB" && str(b, "ipv6EndpointType") != "" {
+					return endpointTypeError("resource.ipv6EndpointType", et, et, "NETLB", "the address is forwarding rule '"+lastSeg(fr)+"''s")
+				}
 				o["address"], o["ipVersion"], o["prefixLength"] = ip.String(), "IPV6", 96.0
-				o["subnetwork"], o["_network"], o["ipv6EndpointType"] = sub, str(so, "network"), "NETLB"
-				o["networkTier"], o["status"], o["users"], o["_promote"] = "PREMIUM", "IN_USE", []any{fr}, fr
+				o["subnetwork"], o["_network"] = sub, str(so, "network")
+				if typ == "INTERNAL" {
+					o["purpose"] = "GCE_ENDPOINT"
+				} else {
+					o["ipv6EndpointType"], o["networkTier"] = "NETLB", "PREMIUM"
+				}
+				o["status"], o["users"], o["_promote"] = "IN_USE", []any{fr}, fr
 				return nil
 			}
 		}
 	}
-	addr, static, err := s.wantV6Locked(so, base, str(b, "address"), "resource.address")
+	addr, static, err := s.wantV6Locked(so, base, str(b, "address"), "resource.address", typ == "EXTERNAL" && et == "NETLB")
 	if err != nil {
 		return err
 	}
@@ -488,26 +588,41 @@ func (s *Server) regionalIPv6Locked(project, region, typ string, b, o obj) error
 		return invalid("Invalid value for field 'resource.address': '%s'. The IP address is already reserved.", addr)
 	}
 	o["address"], o["ipVersion"], o["prefixLength"] = addr, "IPV6", 96.0
-	o["subnetwork"], o["_network"], o["ipv6EndpointType"] = sub, str(so, "network"), et // addressNetwork
+	o["subnetwork"], o["_network"] = sub, str(so, "network") // addressNetwork
 	if typ == "INTERNAL" {
 		o["purpose"] = "GCE_ENDPOINT"
 	} else {
-		o["networkTier"] = "PREMIUM"
+		o["networkTier"], o["ipv6EndpointType"] = "PREMIUM", et
 	}
 	return nil
 }
 
-// ephemeralV6RuleLocked is the region's external IPv6 forwarding rule
-// whose ephemeral (unreserved) address is cidr (address/96), "" for none.
-func (s *Server) ephemeralV6RuleLocked(project, region, cidr string) string {
+// ephemeralV6RuleLocked is the region's IPv6 forwarding rule, internal
+// or external, whose ephemeral (unreserved) address is cidr (address/96),
+// "" for none.
+func (s *Server) ephemeralV6RuleLocked(project, region, cidr string, internal bool) string {
 	prefix := "projects/" + project + "/regions/" + region + "/forwardingRules/"
 	for k, fr := range s.res {
 		if strings.HasPrefix(k, prefix) && str(fr, "ipVersion") == "IPV6" && str(fr, "_address") == "" &&
-			str(fr, "IPAddress") == cidr && strings.HasPrefix(str(fr, "loadBalancingScheme"), "EXTERNAL") {
+			str(fr, "IPAddress") == cidr && strings.HasPrefix(str(fr, "loadBalancingScheme"), "INTERNAL") == internal {
 			return k
 		}
 	}
 	return ""
+}
+
+// endpointTypeError refuses an external IPv6 address of endpoint type
+// has where want is needed (#2542): a NETLB address on a VM's interface,
+// or a VM address on a forwarding rule. The reference says only that the
+// type decides "which type of endpoint this address can be used"
+// (compute/docs/reference/rest/v1/addresses), and
+// vpc/docs/reserve-static-external-ip-address and
+// kubernetes-engine/docs/concepts/service-load-balancer-parameters
+// (re-read 2026-12-05) reserve a load balancer's address with
+// --endpoint-type=NETLB. UNVERIFIED 2026-12-05: Compute Engine's text,
+// without a captured response.
+func endpointTypeError(field, value, has, want, why string) error {
+	return invalid("Invalid value for field '%s': '%s'. The external IPv6 address's endpoint type is %s; %s, which needs endpoint type %s.", field, value, has, why, want)
 }
 
 // globalIPv6Locked fills o, a new global external IPv6 address

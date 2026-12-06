@@ -1752,6 +1752,39 @@ func (p computeAddressesProvider) listOf(project, accessType string) (console.Li
 			}
 		}
 	}
+	// Each regional forwarding rule's ephemeral address, IPv4 or an IPv6
+	// /96, which Google's tabs list (In use by the rule) with Promote to
+	// static IP address (vpc/docs/reserve-static-internal-ip-address and
+	// reserve-static-external-ip-address, re-read 2026-12-05; #2542).
+	if m, err := p.call("GET", project, "aggregated/forwardingRules", nil, nil); err == nil {
+		for _, o := range aggregatedItems(m, "forwardingRules") {
+			region := vpcLast(vpcStr(o, "region"))
+			access := "EXTERNAL"
+			if strings.HasPrefix(vpcStr(o, "loadBalancingScheme"), "INTERNAL") {
+				access = "INTERNAL"
+			}
+			ip := strings.TrimSuffix(vpcStr(o, "IPAddress"), "/96")
+			if region == "" || access != accessType || ip == "" || static[ip] || ip == "0.0.0.0" {
+				continue
+			}
+			v6 := vpcStr(o, "ipVersion") == "IPV6"
+			shown, tier := ip, "—"
+			if v6 {
+				shown += "/96"
+			}
+			if access == "EXTERNAL" {
+				tier = vpcTitle(vpcOr(vpcStr(o, "networkTier"), "PREMIUM"))
+			}
+			promote := console.Action{ID: "promote", Label: "Promote to static IP address", Submit: "Reserve", Fields: []console.Field{
+				{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp},
+				{Name: "description", Label: "Description", Type: "text"}}}
+			listing.Items = append(listing.Items, console.Resource{Name: "—", Status: "In use", Target: []string{"rule", region, vpcStr(o, "name"), ip},
+				Actions: []console.Action{promote},
+				Fields: map[string]string{"IP address": shown, "Access type": vpcTitle(accessType), "Region": region, "Type": "Ephemeral",
+					"Version": map[bool]string{true: "IPv6", false: "IPv4"}[v6], "Purpose": "—", "Network": vpcDash(vpcLast(vpcStr(o, "network"))),
+					"Subnetwork": vpcDash(vpcLast(vpcStr(o, "subnetwork"))), "Network tier": tier, "In use by": "Forwarding rule " + vpcStr(o, "name")}})
+		}
+	}
 	listing.Total = len(listing.Items)
 	listing.AlwaysStatus = true
 	return listing, nil
@@ -1869,7 +1902,7 @@ func addressScope(region string) string {
 }
 
 func (p computeAddressesProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
-	if len(path) == 4 && path[0] == "instance" && p.api() != nil {
+	if len(path) == 4 && (path[0] == "instance" || path[0] == "rule") && p.api() != nil {
 		for _, access := range []string{"EXTERNAL", "INTERNAL"} {
 			l, err := p.listOf(project, access)
 			if err != nil {
@@ -1917,6 +1950,33 @@ func (p computeAddressesProvider) ActAt(ctx context.Context, project string, pat
 		}
 		_, err = p.call("POST", project, addressScope(path[0])+"/addresses/"+path[1]+"/setLabels", nil,
 			map[string]any{"labels": l, "labelFingerprint": fp})
+		return err
+	}
+	if len(path) == 4 && path[0] == "rule" && action == "promote" {
+		// A forwarding rule's ephemeral address (#2542): an IPv6 one with
+		// prefixLength 96, an internal one on the rule's subnet, an
+		// external IPv4 one in the rule's tier.
+		o, err := p.call("GET", project, "regions/"+path[1]+"/forwardingRules/"+path[2], nil, nil)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSuffix(vpcStr(o, "IPAddress"), "/96") != path[3] {
+			return fmt.Errorf("%s no longer has the address %s", path[2], path[3])
+		}
+		b := map[string]any{"name": strings.TrimSpace(values["name"]), "addressType": "EXTERNAL", "address": path[3]}
+		internal := strings.HasPrefix(vpcStr(o, "loadBalancingScheme"), "INTERNAL")
+		if internal {
+			b["addressType"], b["subnetwork"] = "INTERNAL", vpcStr(o, "subnetwork")
+		}
+		if vpcStr(o, "ipVersion") == "IPV6" {
+			b["prefixLength"] = 96
+		} else if !internal {
+			b["networkTier"] = vpcOr(vpcStr(o, "networkTier"), "PREMIUM")
+		}
+		if d := strings.TrimSpace(values["description"]); d != "" {
+			b["description"] = d
+		}
+		_, err = p.call("POST", project, "regions/"+path[1]+"/addresses", nil, b)
 		return err
 	}
 	if len(path) == 4 && path[0] == "instance" && action == "promote" {
