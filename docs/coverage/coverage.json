@@ -19229,7 +19229,7 @@
         "method": "compute.backendServices.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226"
         ]
       },
@@ -19244,7 +19244,7 @@
         "method": "compute.backendServices.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226",
           "test/compat/custommetrics2160_test.go:35 TestCustomMetricsBalancingThroughTheGoClient"
@@ -19261,7 +19261,7 @@
         "method": "compute.backendServices.getHealth",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226"
         ]
       },
@@ -19274,7 +19274,7 @@
         "method": "compute.backendServices.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226",
           "test/compat/proxylesssec2160_test.go:91 TestProxylessGRPCClientTLSOverXDSOverTLS"
@@ -19909,7 +19909,7 @@
         "method": "compute.globalForwardingRules.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
@@ -19921,7 +19921,7 @@
         "method": "compute.globalForwardingRules.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/terraform_vpc1578_test.go:670 TestTerraformComputeGlobalLoadBalancer",
@@ -19932,7 +19932,7 @@
         "method": "compute.globalForwardingRules.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/dns2350e_test.go:151 TestCloudDNSRound4FromVMs2350",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
@@ -20059,21 +20059,21 @@
         "method": "compute.healthChecks.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
         ]
       },
       {
         "method": "compute.healthChecks.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
         ]
       },
       {
         "method": "compute.healthChecks.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
         ]
       },
       {
@@ -22317,7 +22317,7 @@
         "method": "compute.regionNetworkEndpointGroups.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:1096 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
@@ -22332,7 +22332,7 @@
         "method": "compute.regionNetworkEndpointGroups.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:1096 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
@@ -22340,7 +22340,7 @@
         "method": "compute.regionNetworkEndpointGroups.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:1096 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
@@ -23541,7 +23541,7 @@
         "method": "compute.targetHttpProxies.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:670 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
@@ -23549,7 +23549,7 @@
         "method": "compute.targetHttpProxies.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:670 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
@@ -23557,7 +23557,7 @@
         "method": "compute.targetHttpProxies.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:670 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
@@ -23920,7 +23920,7 @@
         "method": "compute.urlMaps.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:670 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
@@ -23928,7 +23928,7 @@
         "method": "compute.urlMaps.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:670 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
@@ -23936,7 +23936,7 @@
         "method": "compute.urlMaps.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:670 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
@@ -23973,7 +23973,7 @@
         "method": "compute.urlMaps.validate",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
         ]
       },
       {

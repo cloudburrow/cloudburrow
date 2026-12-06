@@ -18,15 +18,33 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// lbWebScript serves "VM-<hostname>" on port 80 with netcat-openbsd, one
-// connection at a time, which the debian-12 guest image has.
+// lbWebScript serves "VM-<hostname>" on port 80, over IPv4 and IPv6, with
+// socat, which the debian-12 guest image has. It forks a handler per
+// connection and keeps listening, so a client's connection is never
+// refused between two others' or reset behind a health check's probe, as
+// a one-connection-at-a-time nc loop's were (#2400's 23 of 24 answers).
+// The handler reads the request head before it answers, so closing never
+// resets unread request bytes. systemctl stop lbweb stops the listener
+// and every handler.
 const lbWebScript = `#!/bin/bash
-cat > /usr/local/bin/lbweb <<'EOF'
+cat > /usr/local/bin/lbweb-conn <<'EOF'
 #!/bin/bash
 body="VM-$(hostname)"
-while true; do printf 'HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' ${#body} "$body" | nc -lN 80 >/dev/null 2>&1; done
+while IFS= read -r -t 5 line; do
+  line=${line%$'\r'}
+  [ -z "$line" ] && break
+done
+printf 'HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' ${#body} "$body"
 EOF
-chmod +x /usr/local/bin/lbweb
+cat > /usr/local/bin/lbweb <<'EOF'
+#!/bin/bash
+while true; do
+  socat TCP6-LISTEN:80,ipv6only=0,reuseaddr,fork,backlog=128 EXEC:/usr/local/bin/lbweb-conn 2>/dev/null ||
+    socat TCP4-LISTEN:80,reuseaddr,fork,backlog=128 EXEC:/usr/local/bin/lbweb-conn 2>/dev/null
+  sleep 1
+done
+EOF
+chmod +x /usr/local/bin/lbweb /usr/local/bin/lbweb-conn
 systemd-run --unit=lbweb /usr/local/bin/lbweb
 `
 

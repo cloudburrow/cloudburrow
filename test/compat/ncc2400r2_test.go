@@ -203,7 +203,7 @@ func TestNCCPolicyBasedRouteThroughBackends2400(t *testing.T) {
 				return
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("%s: the client reached %v; its rules:\n%s", what, got, vms.run(cli, "ip rule; ip route show table all | grep -v local"))
+				t.Fatalf("%s: the client reached %v; its rules:\n%s", what, got, vms.run(cli, "/usr/sbin/ip rule; /usr/sbin/ip route show table all | grep -v local"))
 			}
 			time.Sleep(3 * time.Second)
 		}
