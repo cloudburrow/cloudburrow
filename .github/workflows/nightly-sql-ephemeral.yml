@@ -31,9 +31,9 @@ name: Cloud SQL ephemeral nightly
 # use (Google's connectors, the table formats'), which the spark-jars job
 # fetches once and carries from night to night as an artifact named by
 # their pins (fetch-artifact.sh --from-main). Its
-# browser step (#2234) brings the instance up again and runs the console
-# tests only this shard's instance serves (compat_browser_select spark in
-# scripts/compat-shards.sh): Dataproc's pages and BigQuery Studio's notebook
+# browser step (#2234), on the instance the suite step left running (or
+# brought up), runs the console tests only this shard's instance serves
+# (compat_browser_select spark in scripts/compat-shards.sh): Dataproc's pages and BigQuery Studio's notebook
 # runtime and Spark notebooks, in headless Chrome as ci.yml's browser step.
 #
 # The dataflow job runs the Dataflow tests (#2215) on the same instance as
@@ -708,7 +708,10 @@ jobs:
 
   # The Cloud SQL versions' images the instance's kind nodes pull only when
   # a test creates an instance of one (components.OnDemandNodeImages'
-  # postgres and mysql groups), as ci.yml's node-images job: pulled once,
+  # postgres and mysql groups), and the Apache Spark image a Dataproc on
+  # GKE virtual cluster's driver runs on a Kubernetes Engine node (its
+  # dataprocgke group: TestDataprocOnGKEThroughThePage, spark job), as
+  # ci.yml's node-images job: pulled once,
   # outside any egress block, and uploaded as node-images-<group>, which a
   # part's kindblock watch downloads the first time a node asks for one of
   # its images (#2390).
@@ -719,7 +722,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [postgres, mysql]
+        group: [postgres, mysql, dataprocgke]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -1088,10 +1091,11 @@ jobs:
     timeout-minutes: 15
     # And the shard's instance images (instance-images), whatever its
     # result: a part without them prefetches them itself.
-    needs: [matrix, build, test-binaries, ranger-image, spark-jars, instance-images]
+    needs: [matrix, build, test-binaries, ranger-image, spark-jars, node-images, instance-images]
     if: >-
       !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
       needs.test-binaries.result == 'success' && needs.ranger-image.result == 'success' && needs.spark-jars.result == 'success' &&
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
       (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure')
     # actions: read, for fetch-artifact.sh's download of the run's
     # instance-images-spark.
@@ -1202,8 +1206,8 @@ jobs:
       # Every runtime version's pinned image, by the digest the CLI runs.
       - name: Pull the pinned Spark images
         run: |
-          images=$(grep -oE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go | sort -u)
-          [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go"; exit 1; }
+          images=$(grep -ohE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go internal/components/nodeimages.go | sort -u)
+          [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go or internal/components/nodeimages.go"; exit 1; }
           # At once: one at a time took 75 to 105 s of a part.
           echo "$images" | xargs -P 6 -n 1 docker pull --quiet
 
@@ -1242,11 +1246,19 @@ jobs:
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
 
       - name: Block the instance's kind nodes' egress
+        env:
+          # The node-images job's dataprocgke artifact, downloaded by the
+          # watch when a Kubernetes Engine node asks for the Spark image
+          # (TestDataprocOnGKEThroughThePage's driver pod).
+          KINDBLOCK_FETCH_NODE_IMAGES: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
 
       - name: Start an instance and run the part's Spark tests
+        env:
+          BROWSER_NEXT: ${{ steps.part.outputs.browser }}
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
@@ -1258,7 +1270,12 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES")
-          # The browser step brings the same instance up again.
+          # The browser step runs on the same instance: left running after
+          # the compat tests when the part has browser tests, it is not
+          # stopped and brought up again (that took about 75 s of spark
+          # 11's 13 minutes in run 47583681463, which no plan counts), and
+          # the browser step's `up --detach` finds it running; else it
+          # brings it up.
           printf '%s\n' "${CB[@]}" > "$RUNNER_TEMP/cb-args"
           instance_env() {  # <flags...>: the compat variables of the instance they name
             ./bin/cloudburrow env "$@" --format json > env.json
@@ -1312,7 +1329,11 @@ jobs:
                 -run '^TestDataprocHDFSAcrossRestart$' | tee -a hdfs-restart.log || true
               passed hdfs-restart.log TestDataprocHDFSRestartSetup TestDataprocHDFSAcrossRestart || exit 1
             fi
-            ./bin/cloudburrow stop "${CB[@]}"
+            # Kept for the browser step, unless the DOCKER refusal below
+            # starts the instance again without the flag first.
+            if [ "$BROWSER_NEXT" != true ] || grep -qx dockeroff "$PART_DIR/x"; then
+              ./bin/cloudburrow stop "${CB[@]}"
+            fi
           fi
           if grep -qx dockeroff "$PART_DIR/x"; then
             # The DOCKER component's refusal (#2162) on the same instance

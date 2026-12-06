@@ -362,7 +362,7 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 			t.Errorf("%s's ranger-image job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
-	if !strings.Contains(jobs["spark"], "needs: [matrix, build, test-binaries, ranger-image, spark-jars, instance-images]") ||
+	if !strings.Contains(jobs["spark"], "needs: [matrix, build, test-binaries, ranger-image, spark-jars, node-images, instance-images]") ||
 		!strings.Contains(jobs["spark"], "pattern: dataproc-ranger-*\n          path: ${{ runner.temp }}/ranger-image\n") ||
 		!strings.Contains(jobs["spark"], `docker load -i "$RUNNER_TEMP/ranger-image/ranger-image.tar"`) {
 		t.Errorf("%s's spark parts are not given the ranger-image job's image", nightlySQLWorkflow)

@@ -21,9 +21,12 @@ import (
 // #2456's localai, bqforecast and mgtimesfm1 parts); and the kubeadm
 // images a Kubernetes Engine node of one served version needs and its node
 // image lacks, kubeadm's upgrade health check among them (gke,
-// GKENodeImages). vLLM's images and the
+// GKENodeImages); and the Apache Spark image a Dataproc on GKE virtual
+// cluster's driver pod runs on a Kubernetes Engine node (dataprocgke,
+// DataprocGKESparkImage). vLLM's images and the
 // CUDA and arm64 builds are not here: no CI part deploys them
-// (TestModelGardenDeploysHuggingFaceModels is opt-in). `cloudburrow prefetch`
+// (TestModelGardenDeploysHuggingFaceModels is opt-in), nor is the R
+// variant a SparkR job's driver runs on GKE: no CI part runs one. `cloudburrow prefetch`
 // stores what an instance runs as it starts (its backends), not these. A
 // harness that blocks its nodes' egress (test/tools/kindblock, #2390)
 // caches them beforehand (tools/sampleimage -store-only -on-demand) and
@@ -65,6 +68,18 @@ const (
 	GKEPause135Image     = "registry.k8s.io/pause:3.10.1@sha256:278fb9dbcca9518083ad1e11276933a2e96f23de604a3a08cc3c80002767d24c"
 )
 
+// DataprocGKESparkImage is runtime 2.2's Apache Spark 3.5 image
+// (apache/spark 3.5.9-scala2.12-java17-python3-ubuntu, by its index
+// digest): the Spark runner's batches and Dataproc clusters run it on the
+// host's Docker (cmd/cloudburrow's spark35Runtime), and a Dataproc on GKE
+// virtual cluster's driver and executor pods on the Kubernetes Engine
+// cluster's nodes (cmd/cloudburrow/dataprocgke.go, #2162), which pull it
+// on the cluster's first job. Behind the harness's egress block a node
+// pulls nothing (nightly run 47583681463, spark 13:
+// TestDataprocOnGKEThroughThePage's job never ran, the node's pulls of
+// registry-1.docker.io BLOCKED), so it is the dataprocgke group.
+const DataprocGKESparkImage = "apache/spark@sha256:f3d6eaa8bab8ec2e38f3c3918a5b2f8b253c95bcb19f9e87ad0e0cdacf9df2d5"
+
 // GKENodeImages are those images by the Kubernetes version (vX.Y.Z) of
 // the kind node image they go with.
 var GKENodeImages = map[string][]string{
@@ -96,6 +111,7 @@ func OnDemandNodeImages() map[string][]string {
 		"managedkafka": {ManagedKafkaImage},
 		"modelgarden":  sorted(map[string]bool{modelgarden.TEIImage: true, modelgarden.LlamaCppImage: true, modelgarden.PythonImage: true}),
 		"gke":          gkeNodeImages(),
+		"dataprocgke":  {DataprocGKESparkImage},
 	}
 }
 

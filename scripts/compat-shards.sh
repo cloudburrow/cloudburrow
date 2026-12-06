@@ -504,6 +504,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # TestDataprocStoppedNodeKeepsAddress 120 (98 s). With land/180's spark
 # rows and fix/2254-ephemeral-nightly-next's TestDataprocHDFS split, the 30
 # parts' spark rows add to 12,277 s and none plans over 444 s (463 at 29).
+# spark from 30 parts to 31 (2026-12-05): branch nightly run 47583681463's
+# spark rows (compat-durations.tsv, 18 raised to their passing times there,
+# TestDataprocClusters and TestDataprocHDFS lowered to theirs) plan up to
+# 485 s at 30 parts (spark 27/30) and 464 s at 31.
 # served from 15 parts to 18 (2026-12-02, #2319): main's 15 parts already
 # planned up to 549 s of tests by compat-durations.tsv, and #2319's MIG
 # target pool tests (Go client, gcloud, Terraform and browser, 185 s by
@@ -676,7 +680,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # stand-in step still a part of its own.
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:18 gkeupgrade:6 computevms:8 vpcvms:13 run:20 crossservice:22 scale:8 emulators:13 memorystore:12 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:42"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:31 dataflow:42"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
