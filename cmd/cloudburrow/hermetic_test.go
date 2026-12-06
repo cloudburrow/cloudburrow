@@ -49,6 +49,9 @@ func hermeticMain(m *testing.M) int {
 	onPremDocker = func(_ context.Context, args ...string) (string, error) {
 		return "", fmt.Errorf("docker %s: %w", strings.Join(args, " "), errNoHost)
 	}
+	// No kind node runs: Compute Engine's start (its sweep of encrypted
+	// disks, #2536) and the loop device releases look at none.
+	nodeRunning = func(context.Context, string) bool { return false }
 	// The stand-in shard's TestProvisionedCompute* (scripts/
 	// remote-compute-shard.sh) run docker against the stand-in host.
 	return nodocker.Main(m, "CLOUDBURROW_TEST_REMOTE_STANDIN")

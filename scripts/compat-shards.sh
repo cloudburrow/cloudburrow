@@ -279,7 +279,7 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeDiskAsyncReplicationThroughTheGoClient ComputePlacementPoliciesThroughTheGoClient
   ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
-  ComputeConcurrentVMBootsAnswerSSH2250"
+  ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -843,7 +843,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # at 16, 485 at 17, 460 at 18: vpcvms to 18 parts (compat_part_items and
 # compat_part_seconds, each part checked). served plans 494 s at 25 on this
 # base, untouched here.
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:8 vpcvms:18 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2536 (2026-12-05): TestComputeCryptReleasesLoops2536 (240 s, an
+# estimate) takes computevms to 483 s at 8 parts: 9 parts, at most 440 s
+# (compat_part_items' greedy split over compat-durations.tsv).
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:9 vpcvms:18 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

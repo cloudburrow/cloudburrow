@@ -1,6 +1,10 @@
 package compute
 
-import "context"
+import (
+	"context"
+	"sort"
+	"strings"
+)
 
 // Encrypted are the instance's disks that have a data key: the boot disk
 // and the attached disks.
@@ -101,4 +105,36 @@ func startKeys(c call, verb string) (map[string]map[string]any, error) {
 		out[Rel(src, c.project)] = ek
 	}
 	return out, nil
+}
+
+// OpenDiskKeys are the storage keys (DiskSpec.Key) of the disks attached to
+// the instances that are not stopped: an encrypted one's storage is open
+// while they run (#2536), and up's sweep of the encrypted disks' mappings
+// keeps theirs.
+func (s *Server) OpenDiskKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	for k, o := range s.res {
+		if !strings.Contains(k, "/instances/") || str(o, "kind") != "compute#instance" {
+			continue
+		}
+		switch str(o, "status") {
+		case stTerminated, "":
+			continue
+		}
+		l, _ := o["disks"].([]any)
+		for _, e := range l {
+			ad, _ := e.(map[string]any)
+			if d, ok := s.res[Rel(str(ad, "source"), "")]; ok {
+				if key := vmKey("disk", d); !seen[key] {
+					seen[key] = true
+					out = append(out, key)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
