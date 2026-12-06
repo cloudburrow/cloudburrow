@@ -32753,8 +32753,12 @@ function renderDBStudio(panel, route, segments, project, product) {
       options = await call("options");
     } catch (err) {
       if (!showing()) return;
+      // The instance could not be reached (not running yet, or its
+      // connection dropped): the error, and a Retry that asks again, as
+      // Google's Studio offers, rather than a page that stays put.
       setChildren(panel, el("div", { class: "dbs-signed-out", id: "dbs-signed-out" },
-        el("h2", { text: title }), el("p", { class: "form-error", role: "alert", id: "dbs-options-error", text: err.message })));
+        el("h2", { text: title }), el("p", { class: "form-error", role: "alert", id: "dbs-options-error", text: err.message }),
+        el("button", { type: "button", class: "primary", id: "dbs-options-retry", text: "Retry", onclick: () => signIn() })));
       return;
     }
     if (!showing()) return;
