@@ -698,7 +698,7 @@ func (m *onPremSites) syncSite(ctx context.Context, sp OnPremSiteSpec) OnPremSit
 // the most a Docker Engine bridge is sure to carry whatever its network's
 // MTU (on CI's, frames over 1500 bytes were dropped silently, and a
 // 1460-byte packet over a 1460 attachment never arrived: main run
-// 47605371460). The tunnel endpoints' guests route to the router with the
+// 47605371460). The tunnel endpoints' guests pin the router (ipsecpeer) with the
 // same MTU (internal/service/compute/guest's vpc, UNDERLAY_MTU).
 const siteUnderlayMTU = 1500
 
