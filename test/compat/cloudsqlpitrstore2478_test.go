@@ -70,7 +70,7 @@ func mysqlBinaryLogs(t *testing.T, h *Harness, c sqlBackupCase, conn string) []s
 // logs purged (PURGE BINARY LOGS, as binlog_expire_logs_seconds would), so
 // the first base's file is on no disk; a clone to a time between two
 // writes replays the backup store's copies and holds exactly the rows
-// committed by then. On MySQL 8.0 and 8.4.
+// committed by then. On MySQL 8.0 and 8.4, Enterprise edition.
 // covers: sql.instances.insert, sql.instances.patch, sql.instances.clone, sql.backupRuns.insert, sql.instances.get, sql.operations.get
 func TestCloudSQLPITRFromStore(t *testing.T) {
 	h := New(t)
@@ -94,8 +94,13 @@ func TestCloudSQLPITRFromStore(t *testing.T) {
 }
 
 func pitrFromStore(t *testing.T, h *Harness, svc *sqladmin.Service, project string, c sqlBackupCase) {
+	// An Enterprise edition instance, as db-custom tiers are: MySQL 8.4's
+	// default edition is Enterprise Plus, and "All Cloud SQL Enterprise
+	// Plus edition instances store their binary logs used for PITR in
+	// Cloud Storage" from creation (#2550), so there the switch is refused
+	// as already done.
 	op, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: c.instance, DatabaseVersion: c.version,
-		RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840",
+		RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", Edition: "ENTERPRISE",
 			BackupConfiguration: &sqladmin.BackupConfiguration{Enabled: true, StartTime: "03:00", BinaryLogEnabled: true, TransactionLogRetentionDays: 2}}}).Do()
 	if err != nil {
 		t.Fatal(err)
