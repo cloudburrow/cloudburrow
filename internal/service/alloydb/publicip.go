@@ -26,7 +26,7 @@ package alloydb
 // here: Compute Engine not served) has no public connection to tell
 // apart, and is not checked.
 //
-// UNVERIFIED (2026-12-05, connect-public-ip and configure-connectivity
+// UNVERIFIED (re-read 2026-12-05, connect-public-ip and configure-connectivity
 // say nothing more):
 //   - Google's error messages; ours name the field and the rule;
 //   - a public IP instance with no authorized external networks takes

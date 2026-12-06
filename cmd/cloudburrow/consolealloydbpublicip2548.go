@@ -10,7 +10,7 @@ package main
 // "View connectivity configuration". The Use my IP button beside
 // Authorized external networks is the field's Browse "my-ip".
 //
-// UNVERIFIED (2026-12-05): connect-public-ip names the "Outbound Public
+// UNVERIFIED (re-read 2026-12-05): connect-public-ip names the "Outbound Public
 // IP" option and the Connectivity page but not the row holding the two
 // addresses; "Outbound public IP addresses" follows the API field.
 
