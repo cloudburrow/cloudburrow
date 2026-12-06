@@ -459,7 +459,9 @@ func (p *memorystoreProvisioner) Provision(ctx context.Context, spec redisadmin.
 	if old != nil {
 		_ = old.Stop(ctx)
 	}
-	f := netfwd.New(netfwd.Target{Name: spec.Server, Namespace: p.cfg.Cluster.Namespace, ServicePort: port},
+	// ResetWhileDown: the health check of a Standard tier primary must
+	// see its server down while its pod starts again (autofailover.go).
+	f := netfwd.New(netfwd.Target{Name: spec.Server, Namespace: p.cfg.Cluster.Namespace, ServicePort: port, ResetWhileDown: true},
 		p.cfg.KubeconfigPath(), p.cfg.BindAddress)
 	if err := f.Start(p.bg); err != nil {
 		return "", fmt.Errorf("tunnel to %s: %w", spec.Server, err)
@@ -576,8 +578,12 @@ func (p *memorystoreProvisioner) StartClusterNode(ctx context.Context, spec redi
 	if err != nil || strings.TrimSpace(ip) == "" {
 		return "", "", 0, fmt.Errorf("pod IP of %s: %v", spec.Server, err)
 	}
+	// ResetWhileDown: the health checks of a node (valkeyfailover.go,
+	// clusterfailover.go) must see its server down while its pod starts
+	// again, empty: a check held across the restart reached the new
+	// server together with the clients held with it (#1614).
 	f := netfwd.New(netfwd.Target{Name: spec.Server, Namespace: p.cfg.Cluster.Namespace, ServicePort: port, HostPort: port,
-		Loopback6: settings.PodAndLoopback6}, p.cfg.KubeconfigPath(), p.cfg.BindAddress)
+		Loopback6: settings.PodAndLoopback6, ResetWhileDown: true}, p.cfg.KubeconfigPath(), p.cfg.BindAddress)
 	f.Adopt(reserve)
 	if err := f.Start(p.bg); err != nil {
 		return "", "", 0, fmt.Errorf("tunnel to %s: %w", spec.Server, err)

@@ -216,7 +216,9 @@ func TestBackupDRAlloyDBCMEKVault(t *testing.T) {
 		t.Fatal(err)
 	}
 	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: loc + "/clusters/" + id + "-r", InstanceId: "primary",
-		Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+		// Public IP, as the first primary has: the host is outside the
+		// restored cluster's VPC network (#2455).
+		Instance: alloyDBPublic(&alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}

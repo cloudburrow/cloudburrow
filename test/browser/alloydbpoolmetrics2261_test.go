@@ -20,9 +20,10 @@ import (
 )
 
 // TestAlloyDBPoolMetricsThroughThePage2261 (#2261), in the sql shard. A
-// cluster made on the Create cluster page, its primary given Managed
-// Connection Pooling with Edit instance, and a client through the AlloyDB
-// Go connector, which the connectors' pooler pools: Metrics explorer lists
+// cluster made on the Create cluster page with public IP, its primary
+// given Managed Connection Pooling with Edit instance, and a client
+// through the AlloyDB Go connector at the public IP, which the
+// connectors' pooler pools: Metrics explorer lists
 // the four database/conn_pool metrics under the AlloyDB Database resource
 // (Google: "You can view these metrics using the Metrics Explorer") and
 // tables client_connections' ACTIVE and WAITING series of the pooler for
@@ -59,7 +60,12 @@ func TestAlloyDBPoolMetricsThroughThePage2261(t *testing.T) {
 	p := openWithin(t, 15*time.Minute)
 	p.navigate("/alloydb/clusters/create?project=" + project)
 	p.waitFor(`document.getElementById("f-clusterId") !== null`)
-	alloyDBSubmitCluster(p, map[string]string{"clusterId": "mcp-cl", "password": "burrow-pw", "version": "POSTGRES_16", "instanceId": "primary"})
+	// Enable Public IP: the test's client is outside the cluster's VPC
+	// network, whose private services access range the primary's
+	// ip_address is taken from (#2448), so the connector reaches it at
+	// its public IP, as Google's does (connect-public-ip).
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "mcp-cl", "password": "burrow-pw", "version": "POSTGRES_16", "instanceId": "primary",
+		"publicIp": "true"})
 	p.waitFor(listedRow("/alloydb/clusters", "mcp-cl"))
 	t.Cleanup(func() {
 		b, _ := json.Marshal(map[string]any{"Path": []string{cluster}, "Action": "delete", "Values": map[string]string{}})
@@ -67,7 +73,7 @@ func TestAlloyDBPoolMetricsThroughThePage2261(t *testing.T) {
 	})
 	ready("primary")
 	b, _ := json.Marshal(map[string]any{"Path": []string{cluster}, "Action": "edit-instance",
-		"Values": map[string]string{"instance": "primary", "cpu": "2", "pooling": "true"}})
+		"Values": map[string]string{"instance": "primary", "cpu": "2", "pooling": "true", "publicIp": "true"}})
 	if code, body := consoleDo(t, http.MethodPost, "/api/actions/alloydb?project="+url.QueryEscape(project), string(b)); code != http.StatusOK {
 		t.Fatalf("edit-instance with pooling = %d: %s", code, body)
 	}
@@ -80,16 +86,17 @@ func TestAlloyDBPoolMetricsThroughThePage2261(t *testing.T) {
 			ConnectionPoolConfig struct {
 				Enabled bool `json:"enabled"`
 			} `json:"connectionPoolConfig"`
+			PublicIPAddress string `json:"publicIpAddress"`
 		}
 		if r, err := http.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
 			_ = json.NewDecoder(r.Body).Decode(&in)
 			r.Body.Close()
 		}
-		if in.State == "READY" && in.ConnectionPoolConfig.Enabled {
+		if in.State == "READY" && in.ConnectionPoolConfig.Enabled && in.PublicIPAddress != "" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the primary is %s, pooling %v, 5 minutes after Edit instance", in.State, in.ConnectionPoolConfig.Enabled)
+			t.Fatalf("the primary is %s, pooling %v, public IP %q, 5 minutes after Edit instance", in.State, in.ConnectionPoolConfig.Enabled, in.PublicIPAddress)
 		}
 		time.Sleep(3 * time.Second)
 	}
@@ -148,6 +155,9 @@ func alloyDBPoolClient(t *testing.T, instance string) *pgx.Conn {
 		// client from starting, so nothing leaves the machine (the compat
 		// suite's alloyDBDialer).
 		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		// The host is outside the cluster's VPC network: the instance's
+		// public IP (the compat suite's alloyDBDialer, #2455).
+		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := os.Getenv("CLOUDBURROW_TEST_ALLOYDB_CONNECTOR"); listener != "" {
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {

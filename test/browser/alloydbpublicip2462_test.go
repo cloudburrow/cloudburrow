@@ -103,7 +103,9 @@ func TestAlloyDBPublicIPThroughThePage2462(t *testing.T) {
 	if !filled.On || filled.Nets != "203.0.113.0/24" {
 		t.Errorf("Edit's Connectivity is filled with %+v, want Enable Public IP checked and 203.0.113.0/24", filled)
 	}
-	// A private network is refused, on the form.
+	// A private network is refused, on the form: the action's 400 is
+	// that refusal (first run 2026-12-05, #2548).
+	p.expected = append(p.expected, "status of 400 (Bad Request) http://"+endpoint(t, envConsole)+"/api/actions/alloydb?project="+project)
 	p.setField(".modal.is-open #f-authorizedNetworks", "10.0.0.0/8")
 	p.clickText(".modal.is-open button[type=submit]", "Update instance")
 	p.waitForWithin(`[...document.querySelectorAll(".modal.is-open .form-error")].some((e) => !e.hidden && e.textContent.includes("private network"))`, 2*time.Minute)
