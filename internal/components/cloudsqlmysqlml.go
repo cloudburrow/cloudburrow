@@ -164,3 +164,25 @@ func WithCloudSQLMySQLVector(b Backend, image string, on bool, maxMem int64) Bac
 	b.Env = env
 	return b
 }
+
+// WithCloudSQLMySQLVectorIterative gives b, a WithCloudSQLMySQLVector
+// backend, the instance's cloudsql_vector_iterative_filtering and
+// cloudsql_vector_iterative_filtering_max_neighbors flags (#2464): the
+// global values of the vector plugin's session variables of those names.
+// maxNeighbors 0 keeps the default, 500.
+func WithCloudSQLMySQLVectorIterative(b Backend, on bool, maxNeighbors int64) Backend {
+	env := make(map[string]string, len(b.Env)+2)
+	for k, v := range b.Env {
+		env[k] = v
+	}
+	delete(env, "CLOUDSQL_VECTOR_ITERATIVE_FILTERING")
+	delete(env, "CLOUDSQL_VECTOR_ITERATIVE_FILTERING_MAX_NEIGHBORS")
+	if on {
+		env["CLOUDSQL_VECTOR_ITERATIVE_FILTERING"] = "on"
+	}
+	if maxNeighbors > 0 {
+		env["CLOUDSQL_VECTOR_ITERATIVE_FILTERING_MAX_NEIGHBORS"] = strconv.FormatInt(maxNeighbors, 10)
+	}
+	b.Env = env
+	return b
+}

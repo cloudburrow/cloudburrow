@@ -632,6 +632,10 @@ func (s *Server) ListUsableSubnetworks(_ context.Context, req *containerpb.ListU
 			}
 			if n := ip.GetClusterSecondaryRangeName(); n != "" {
 				use[sub+"#"+n] = containerpb.UsableSubnetworkSecondaryRange_IN_USE_SHAREABLE_POD
+				if n == managedPodRange(c) {
+					// GKE's own pod range (podsecondary.go, #2444).
+					use[sub+"#"+n] = containerpb.UsableSubnetworkSecondaryRange_IN_USE_MANAGED_POD
+				}
 			}
 		}
 	}

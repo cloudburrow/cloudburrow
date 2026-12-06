@@ -3,6 +3,7 @@ package compute
 import (
 	"encoding/json"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -225,4 +226,36 @@ func (s *Server) ForwardingRule(ref string) (network, ip, target, pscConnectionI
 		return "", "", "", "", false
 	}
 	return Rel(str(o, "network"), p[1]), str(o, "IPAddress"), Rel(str(o, "target"), p[1]), str(o, "pscConnectionId"), true
+}
+
+// InternalIPv6Subnetworks are the regular subnetworks of network (a
+// relative name) in region with an internal IPv6 range, by name: the
+// dual-stack and IPv6-only subnetworks of ipv6AccessType INTERNAL, where
+// an IPv6 Private Service Connect endpoint takes its address
+// (about-service-connection-policies: "Dual-stack subnets support both
+// IPv4 and IPv6 endpoints. IPv6-only subnets support IPv6 endpoints.";
+// Memorystore for Valkey, #2513).
+func (s *Server) InternalIPv6Subnetworks(network, region string) []string {
+	p := strings.Split(network, "/")
+	if len(p) != 5 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.ensureProjectLocked(p[1])
+	prefix := "projects/" + p[1] + "/regions/" + region + "/subnetworks/"
+	var out []string
+	for rel, o := range s.res {
+		if !strings.HasPrefix(rel, prefix) || Rel(str(o, "network"), p[1]) != network {
+			continue
+		}
+		if pu := str(o, "purpose"); pu != "" && pu != "PRIVATE" {
+			continue
+		}
+		if st := str(o, "stackType"); (st == "IPV4_IPV6" || st == "IPV6_ONLY") && str(o, "ipv6AccessType") == "INTERNAL" {
+			out = append(out, rel)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

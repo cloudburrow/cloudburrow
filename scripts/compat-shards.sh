@@ -797,7 +797,23 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 480 s but the one-item parts no count splits: gkeupgrade 600 s,
 # emulators 540 s (TestFirestoreCompactsItsVersionsBeforeTheHeapFills) and
 # localaispeech 513 s.
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:25 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
+# #2518 (2026-12-05): TestGKEServiceIPv6AddressAndTierChange2518 (110 s)
+# keeps gke at 22 parts (470 s at 22; with #2499's 320 s test as well,
+# 479 s at 22 and 469 at 23, by compat_part_items).
+# #2444 (2026-12-05): TestGKEIPMasqAgentAndPodSecondaryRange2444 (300 s).
+# On land/182 with #2518 gke already planned 522 s at 22 parts (476 at 25);
+# with #2444 537 at 22, 489 at 25, 475 at 26: gke to 26 parts
+# (compat_part_items and compat_part_seconds, each part checked).
+# #2513: TestValkeyPscIPv6_2513 (128 s) and TestValkeyPscIPVersion2505,
+# now 66 s, keep memorystore at 15 parts, each planning at most 458 s
+# (compat_part_items, 2026-12-05).
+# Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
+# over the merged compat-durations.tsv and the landing's own test lists:
+# gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,
+# 465 at 27). Every other part plans at most 480 s but the one-item parts
+# no count splits: gkeupgrade 600 s, emulators 540 s, localaispeech 513,
+# 496 and 487 s, and nightly spark 601 and 551 s.
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

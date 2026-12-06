@@ -188,7 +188,7 @@ func TestApproxDistanceBlocks2509(t *testing.T) {
 	// The rest of the statement is kept byte for byte.
 	q := "SELECT /*+ NO_ICP(t) */ id FROM t ORDER BY approx_distance(e, v, 'distance_measure=cosine') DESC, id LIMIT 3 -- end"
 	out, _, _ := RewriteVectorSQL(q)
-	want := "SELECT /*+ NO_ICP(t) */ id FROM t ORDER BY IF(cloudsql_vector_note(mysql.cloudsql_vector_search(DATABASE(), NULL, 't', 'distance_measure=cosine', 3, 1), 1) <> 0, NULL, approx_distance(e, v, 'distance_measure=cosine')) DESC, id LIMIT 3 -- end"
+	want := "SELECT /*+ NO_ICP(t) */ id FROM t ORDER BY IF(cloudsql_vector_first() <> 0 AND cloudsql_vector_note(mysql.cloudsql_vector_search(DATABASE(), NULL, 't', 'distance_measure=cosine', 3, 1), 1) <> 0, NULL, approx_distance(e, v, 'distance_measure=cosine')) DESC, id LIMIT 3 -- end"
 	if out != want {
 		t.Errorf("RewriteVectorSQL(%q) =\n%q; want\n%q", q, out, want)
 	}

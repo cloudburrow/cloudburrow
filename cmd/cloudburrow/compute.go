@@ -808,6 +808,19 @@ func (n gkeComputeNetworks) DeleteClusterFirewalls(network, prefix string) error
 	return n.DeleteGKEClusterFirewalls(network, prefix)
 }
 
+// AddPodRange adds a cluster's GKE-managed pod range to its subnet
+// (#2444, compute/gkepodranges.go).
+func (n gkeComputeNetworks) AddPodRange(subnet, name, cidr string) error {
+	return n.AddGKEPodRange(subnet, name, cidr)
+}
+
+// RemovePodRange removes a deleted cluster's pod range from its subnet.
+func (n gkeComputeNetworks) RemovePodRange(subnet, name string) error {
+	return n.RemoveGKEPodRange(subnet, name)
+}
+
+var _ gke.SubnetRanges = gkeComputeNetworks{}
+
 // alloyDBNetworks is sqlNetworks for AlloyDB (#2448).
 func (s *computeService) alloyDBNetworks() alloydb.Networks {
 	if api := s.API(); api != nil {

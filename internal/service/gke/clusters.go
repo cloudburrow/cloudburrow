@@ -391,12 +391,23 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	}
 	psc := pscSubnet(c)
 	clusterName := name
+	// The pods' range as a secondary range of the subnet GKE makes
+	// (podsecondary.go, #2444).
+	podSubnet, podRangeName := c.GetNetworkConfig().GetSubnetwork(), ""
+	if managePodRange(c) {
+		podRangeName = managedPodRange(c)
+	}
 	return s.startOpLocked(p, containerpb.Operation_CREATE_CLUSTER, c.SelfLink, e, func(ctx context.Context) error {
 		// GKE's automatic firewall rules in the cluster's network
 		// (firewalls.go), before its nodes are made.
 		if fw := s.clusterFirewalls(); fw != nil {
 			if err := fw.SetClusterFirewalls(fwSpec); err != nil {
 				return status.Errorf(codes.Internal, "Creating the cluster's firewall rules failed: %v", err)
+			}
+		}
+		if sr := s.subnetRanges(); sr != nil && podRangeName != "" {
+			if err := sr.AddPodRange(podSubnet, podRangeName, podRange); err != nil {
+				return status.Errorf(codes.Internal, "Adding the pods' secondary range to the subnetwork failed: %v", err)
 			}
 		}
 		if pr, ok := s.backend.(PodRanger); ok {
@@ -564,6 +575,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 	kind := e.kind
 	fwNetwork, fwPrefix := relName(e.cluster.GetNetworkConfig().GetNetwork()), firewallPrefix(e.cluster)
 	psc := pscSubnet(e.cluster)
+	podSubnet, podRangeName := relName(e.cluster.GetNetworkConfig().GetSubnetwork()), managedPodRange(e.cluster)
 	return s.startOpLocked(p, containerpb.Operation_DELETE_CLUSTER, e.cluster.SelfLink, e, func(ctx context.Context) error {
 		if err := s.backend.Delete(context.WithoutCancel(ctx), kind); err != nil {
 			return status.Errorf(codes.Internal, "Deleting the local cluster failed: %v", err)
@@ -580,6 +592,12 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 		if fw := s.clusterFirewalls(); fw != nil {
 			if err := fw.DeleteClusterFirewalls(fwNetwork, fwPrefix); err != nil {
 				return status.Errorf(codes.Internal, "Deleting the cluster's firewall rules failed: %v", err)
+			}
+		}
+		// Its GKE-managed pod range goes with it (podsecondary.go).
+		if sr := s.subnetRanges(); sr != nil && podRangeName != "" {
+			if err := sr.RemovePodRange(podSubnet, podRangeName); err != nil {
+				return status.Errorf(codes.Internal, "Removing the pods' secondary range from the subnetwork failed: %v", err)
 			}
 		}
 		return nil

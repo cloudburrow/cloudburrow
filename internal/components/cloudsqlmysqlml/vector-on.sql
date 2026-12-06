@@ -7,6 +7,7 @@ CREATE FUNCTION IF NOT EXISTS l2_squared_distance RETURNS REAL SONAME 'cloudsql_
 CREATE FUNCTION IF NOT EXISTS approx_distance RETURNS REAL SONAME 'cloudsql_vector.so';
 CREATE FUNCTION IF NOT EXISTS cloudsql_vector_counter RETURNS INTEGER SONAME 'cloudsql_vector.so';
 CREATE FUNCTION IF NOT EXISTS cloudsql_vector_note RETURNS INTEGER SONAME 'cloudsql_vector.so';
+CREATE FUNCTION IF NOT EXISTS cloudsql_vector_first RETURNS INTEGER SONAME 'cloudsql_vector.so';
 CREATE TABLE IF NOT EXISTS mysql.cloudsql_vector_indexes (db VARCHAR(64) NOT NULL, tbl VARCHAR(64) NOT NULL, index_name VARCHAR(64) NOT NULL, column_name VARCHAR(64) NOT NULL, dimension INT NOT NULL, dist_measure VARCHAR(16) NOT NULL, num_leaves BIGINT NOT NULL, PRIMARY KEY (db, tbl)) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS mysql.cloudsql_vector_index_configs (db VARCHAR(64) NOT NULL, tbl VARCHAR(64) NOT NULL, config JSON NOT NULL, PRIMARY KEY (db, tbl)) ENGINE=InnoDB;
 CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes AS SELECT v.index_name AS INDEX_NAME, CONCAT(v.db, '.', v.tbl) AS TABLE_NAME, 'TREE_SQ' AS INDEX_TYPE, v.dimension AS DIMENSION, v.dist_measure AS DIST_MEASURE, 'Ready' AS STATUS, 'INDEX_READY_TO_USE' AS STATE, v.num_leaves AS NUM_LEAVES, v.num_leaves AS NUM_LEAVES_TO_SEARCH, cloudsql_vector_counter('q', CONCAT(v.db, '.', v.tbl), 0) AS QUERIES, cloudsql_vector_counter('m', CONCAT(v.db, '.', v.tbl), 0) AS MUTATIONS, v.num_leaves * v.dimension * 8 AS TREE_MEMORY FROM mysql.cloudsql_vector_indexes v WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
@@ -176,5 +177,97 @@ BEGIN
 		RETURN mysql.cloudsql_vector_search(cur_db, NULL, NULL, in_opts, in_limit, v_count);
 	END IF;
 	RETURN mysql.cloudsql_vector_search(cur_db, JSON_UNQUOTE(JSON_EXTRACT(v_mine, '$[0]')), JSON_UNQUOTE(JSON_EXTRACT(v_mine, '$[1]')), in_opts, in_limit, v_count);
+END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_ddl_check$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_ddl_check(IN cur_db VARCHAR(64), IN in_db VARCHAR(64), IN in_table VARCHAR(64), IN in_head LONGTEXT, IN in_tail LONGTEXT, IN in_instant VARCHAR(32)) SQL SECURITY DEFINER
+cloudsql_vector_ddl_check_body: BEGIN
+	DECLARE v_db VARCHAR(64) DEFAULT COALESCE(in_db, cur_db);
+	DECLARE v_shadow VARCHAR(64) DEFAULT CONCAT('cloudsql_vector_ddl_', CONNECTION_ID());
+	DECLARE v_qs VARCHAR(200);
+	DECLARE v_id0 BIGINT UNSIGNED;
+	DECLARE v_id1 BIGINT UNSIGNED;
+	DECLARE v_pk0 TEXT;
+	DECLARE v_pk1 TEXT;
+	DECLARE v_c0 BIGINT;
+	DECLARE v_c1 BIGINT;
+	DECLARE v_space VARCHAR(16);
+	DECLARE v_failed INT DEFAULT 0;
+	DECLARE v_inst INT DEFAULT 0;
+	DECLARE v_reason VARCHAR(160) DEFAULT NULL;
+	IF v_db IS NULL OR NOT EXISTS (SELECT 1 FROM mysql.cloudsql_vector_indexes v JOIN information_schema.STATISTICS s ON s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name WHERE v.db = v_db AND v.tbl = in_table) THEN
+		LEAVE cloudsql_vector_ddl_check_body;
+	END IF;
+	SET v_qs = CONCAT('`', REPLACE(v_db, '`', '``'), '`.`', v_shadow, '`');
+	BEGIN
+		DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v_failed = 1;
+		SET @cloudsql_vector_q = CONCAT('DROP TABLE IF EXISTS ', v_qs);
+		PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+		EXECUTE cloudsql_vector_stmt;
+		SET @cloudsql_vector_q = CONCAT('CREATE TABLE ', v_qs, ' LIKE `', REPLACE(v_db, '`', '``'), '`.`', REPLACE(in_table, '`', '``'), '`');
+		PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+		EXECUTE cloudsql_vector_stmt;
+	END;
+	IF v_failed = 0 THEN
+		SET v_id0 = (SELECT TABLE_ID FROM information_schema.INNODB_TABLES WHERE NAME = CONCAT(v_db, '/', v_shadow));
+		SET v_pk0 = (SELECT GROUP_CONCAT(COLUMN_NAME, ':', COALESCE(SUB_PART, '') ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = v_shadow AND INDEX_NAME = 'PRIMARY');
+		SET v_c0 = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS tc LEFT JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA = v_db AND tc.TABLE_NAME = v_shadow AND tc.CONSTRAINT_TYPE IN ('CHECK', 'FOREIGN KEY') AND EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v_db AND s.TABLE_NAME = v_shadow AND s.INDEX_NAME = 'PRIMARY' AND ((tc.CONSTRAINT_TYPE = 'CHECK' AND LOCATE(CONCAT('`', s.COLUMN_NAME, '`'), cc.CHECK_CLAUSE) > 0) OR EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE k WHERE k.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND k.TABLE_NAME = v_shadow AND k.COLUMN_NAME = s.COLUMN_NAME))));
+		IF in_instant <> '' THEN
+			BEGIN
+				DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v_inst = -1;
+				SET @cloudsql_vector_q = CONCAT(in_head, v_qs, in_tail, in_instant);
+				PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+				EXECUTE cloudsql_vector_stmt;
+			END;
+			SET v_inst = IF(v_inst = 0, 1, 0);
+		END IF;
+		IF v_inst = 0 THEN
+			BEGIN
+				DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v_failed = 1;
+				SET @cloudsql_vector_q = CONCAT(in_head, v_qs, in_tail);
+				PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+				EXECUTE cloudsql_vector_stmt;
+			END;
+		END IF;
+		IF v_failed = 0 THEN
+			SET v_id1 = (SELECT TABLE_ID FROM information_schema.INNODB_TABLES WHERE NAME = CONCAT(v_db, '/', v_shadow));
+			SET v_space = (SELECT SPACE_TYPE FROM information_schema.INNODB_TABLES WHERE NAME = CONCAT(v_db, '/', v_shadow));
+			SET v_pk1 = (SELECT GROUP_CONCAT(COLUMN_NAME, ':', COALESCE(SUB_PART, '') ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = v_shadow AND INDEX_NAME = 'PRIMARY');
+			SET v_c1 = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS tc LEFT JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA = v_db AND tc.TABLE_NAME = v_shadow AND tc.CONSTRAINT_TYPE IN ('CHECK', 'FOREIGN KEY') AND EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v_db AND s.TABLE_NAME = v_shadow AND s.INDEX_NAME = 'PRIMARY' AND ((tc.CONSTRAINT_TYPE = 'CHECK' AND LOCATE(CONCAT('`', s.COLUMN_NAME, '`'), cc.CHECK_CLAUSE) > 0) OR EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE k WHERE k.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND k.TABLE_NAME = v_shadow AND k.COLUMN_NAME = s.COLUMN_NAME))));
+			IF NOT (v_pk0 <=> v_pk1) THEN
+				SET v_reason = 'You can''t drop or change the primary key of a table with a vector index. Drop the vector index first.';
+			ELSEIF v_space = 'General' THEN
+				SET v_reason = 'You can''t move a table with a vector index to a general tablespace. Drop the vector index first.';
+			ELSEIF v_c1 > v_c0 THEN
+				SET v_reason = 'You can''t add a constraint to the primary key of a table with a vector index. Drop the vector index first.';
+			ELSEIF v_inst = 0 AND NOT (v_id0 <=> v_id1) THEN
+				SET v_reason = 'Alter table operations that require the copy algorithm or a table rebuild aren''t supported on a table with a vector index.';
+			END IF;
+		END IF;
+	END IF;
+	BEGIN
+		DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+		SET @cloudsql_vector_q = CONCAT('DROP TABLE IF EXISTS ', v_qs);
+		PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+		EXECUTE cloudsql_vector_stmt;
+		DEALLOCATE PREPARE cloudsql_vector_stmt;
+	END;
+	SET @cloudsql_vector_q = NULL;
+	IF v_reason IS NOT NULL THEN
+		SIGNAL SQLSTATE '0A000' SET MYSQL_ERRNO = 1846, MESSAGE_TEXT = v_reason;
+	END IF;
+END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_alter$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_alter(IN cur_db VARCHAR(64), IN in_db VARCHAR(64), IN in_table VARCHAR(64), IN in_head LONGTEXT, IN in_tail LONGTEXT, IN in_instant VARCHAR(32)) SQL SECURITY INVOKER
+BEGIN
+	DECLARE v_db VARCHAR(64) DEFAULT COALESCE(in_db, cur_db);
+	IF v_db IS NULL THEN
+		SIGNAL SQLSTATE '3D000' SET MYSQL_ERRNO = 1046, MESSAGE_TEXT = 'No database selected';
+	END IF;
+	CALL mysql.cloudsql_vector_ddl_check(cur_db, in_db, in_table, in_head, in_tail, in_instant);
+	SET @cloudsql_vector_q = CONCAT(in_head, '`', REPLACE(v_db, '`', '``'), '`.`', REPLACE(in_table, '`', '``'), '`', in_tail);
+	PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+	SET @cloudsql_vector_q = NULL;
+	EXECUTE cloudsql_vector_stmt;
+	DEALLOCATE PREPARE cloudsql_vector_stmt;
 END$$
 DELIMITER ;

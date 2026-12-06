@@ -64,6 +64,11 @@ type GKENode struct {
 	// packets are sent; PodRange the node's pod range (an address range
 	// of the cluster's cluster_ipv4_cidr), ClusterPodRange the cluster's.
 	Underlay, PodRange, ClusterPodRange string
+	// NonMasquerade are the IPv4 destinations the node's pods keep their
+	// addresses to, from the cluster's ip-masq-agent ConfigMap (#2444,
+	// gke/ipmasq.go), when MasqCustom; GKENonMasqueradeCIDRs otherwise.
+	NonMasquerade []string
+	MasqCustom    bool
 	// PodRange6 is a dual-stack cluster's node's IPv6 pod range (a /112
 	// of the cluster's /96, gkenodesipv6.go, #2483), "" otherwise.
 	PodRange6 string
@@ -324,7 +329,12 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	// from the node's address.
 	if n.ClusterPodRange != "" {
 		fmt.Fprintf(&b, "podrange %s\n", n.ClusterPodRange)
-		for _, c := range GKENonMasqueradeCIDRs {
+		dests := GKENonMasqueradeCIDRs
+		if n.MasqCustom {
+			// The cluster's ip-masq-agent ConfigMap (#2444).
+			dests = n.NonMasquerade
+		}
+		for _, c := range dests {
 			fmt.Fprintf(&b, "nonmasq %s\n", c)
 		}
 	}

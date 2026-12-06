@@ -190,6 +190,8 @@ func (p alloyDBProvider) CreateForm() (string, []console.Field) {
 		{Name: "availability", Label: "Zonal availability", Type: "radio", Section: primary, Options: []string{"REGIONAL", "ZONAL"}, Default: "REGIONAL",
 			OptionLabels: map[string]string{"REGIONAL": "Multiple zones (Highly available)", "ZONAL": "Single zone"}},
 		{Name: "cpu", Label: "Machine", Type: "select", Section: primary, Options: alloyDBCPUs, OptionLabels: alloyDBCPULabels(), Default: "2"},
+		// The primary's Connectivity (#2462).
+		alloyDBPublicIPFields(nil, alloyDBConnectivitySection)[0], alloyDBPublicIPFields(nil, alloyDBConnectivitySection)[1],
 	}
 }
 
@@ -222,6 +224,10 @@ func (p alloyDBProvider) Create(ctx context.Context, project string, values map[
 	if err != nil {
 		return "", err
 	}
+	publicIP, err := alloyDBPublicIPConfig(values, nil)
+	if err != nil {
+		return "", err
+	}
 	op, err := s.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: parent, ClusterId: id, Cluster: &alloydbpb.Cluster{
 		DatabaseVersion: version, EncryptionConfig: enc,
 		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network, AllocatedIpRange: strings.TrimSpace(values["allocatedIpRange"])},
@@ -240,7 +246,7 @@ func (p alloyDBProvider) Create(ctx context.Context, project string, values map[
 	name := parent + "/clusters/" + id
 	if _, err := s.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: strings.TrimSpace(values["instanceId"]),
 		Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, AvailabilityType: avail,
-			MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: int32(cpu)}}}); err != nil {
+			MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: int32(cpu)}, NetworkConfig: publicIP}}); err != nil {
 		return "", err
 	}
 	return name, nil
@@ -401,6 +407,7 @@ func (p alloyDBProvider) Detail(ctx context.Context, project string, path []stri
 		if err == nil {
 			props = append(props, console.Property{Label: "Private IP", Value: info.GetIpAddress()},
 				console.Property{Label: "Connector port", Value: strconv.Itoa(alloydb.ConnectorPort)})
+			props = append(props, alloyDBPublicIPProperties(primary, info.GetPublicIpAddress())...)
 		}
 		// Where this machine serves the primary's 5432 and 6432 (#2386):
 		// at its address, or, with none of its own, at ports of its own.
@@ -579,9 +586,10 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 		{Name: "instanceId", Label: "Read pool instance ID", Type: "text", Required: true, Pattern: idPattern},
 		{Name: "nodes", Label: "Node count", Type: "number", Default: "1", Help: "1 to 20 nodes."},
 		{Name: "cpu", Label: "Machine", Type: "select", Options: alloyDBCPUs, OptionLabels: alloyDBCPULabels(), Default: "2"}}}
-	primary := console.Action{ID: "add-primary", Label: "Create primary instance", Fields: []console.Field{
+	primary := console.Action{ID: "add-primary", Label: "Create primary instance", Fields: append([]console.Field{
 		{Name: "instanceId", Label: "Instance ID", Type: "text", Required: true, Pattern: idPattern},
-		{Name: "cpu", Label: "Machine", Type: "select", Options: alloyDBCPUs, OptionLabels: alloyDBCPULabels(), Default: "2"}}}
+		{Name: "cpu", Label: "Machine", Type: "select", Options: alloyDBCPUs, OptionLabels: alloyDBCPULabels(), Default: "2"}},
+		alloyDBPublicIPFields(nil, "")...)}
 	if hasPrimary {
 		primary.Unavailable = "The cluster has a primary instance."
 	} else {
@@ -751,8 +759,13 @@ func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []strin
 	var op *longrunningpb.Operation
 	switch action {
 	case "add-primary":
+		publicIP, err := alloyDBPublicIPConfig(values, nil)
+		if err != nil {
+			return err
+		}
 		op, err = s.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: c.GetName(), InstanceId: strings.TrimSpace(values["instanceId"]),
-			Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: int32(cpu)}}})
+			Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: int32(cpu)},
+				NetworkConfig: publicIP}})
 		return err
 	case "add-read-pool":
 		_, err = s.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: c.GetName(), InstanceId: strings.TrimSpace(values["instanceId"]),

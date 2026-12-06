@@ -102,7 +102,11 @@ func TestExternalAddresses(t *testing.T) {
 		t.Fatalf("promoted = %v", a)
 	}
 	callErr(t, s, 400, "DELETE", "regions/us-central1/addresses/e1-ip", nil)
-	callErr(t, s, 501, "POST", "regions/us-central1/addresses", obj{"name": "byoip", "address": "8.8.8.8"})
+	// An address no resource of the project holds (#2518).
+	if _, err := s.Call("POST", "p2139", "regions/us-central1/addresses", nil, obj{"name": "byoip", "address": "8.8.8.8"}); ErrorStatus(err) != 400 ||
+		!strings.Contains(err.Error(), "Specified IP address is not allocated to the project or does not belong to the specified scope.") {
+		t.Errorf("a given address no resource holds: %v, want 400 not allocated", err)
+	}
 	// A reserved address given at insert.
 	call("POST", "regions/us-central1/addresses", nil, obj{"name": "fixed"})
 	fixed := str(call("GET", "regions/us-central1/addresses/fixed", nil, nil), "address")

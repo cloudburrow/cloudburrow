@@ -17,6 +17,10 @@ import (
 // reconnects to the same address and reaches the new primary.
 type endpoint struct {
 	ln net.Listener
+	// ln6 is the same port on [::1], for an endpoint on 127.0.0.1: an
+	// IPv6 PSC auto connection's address (#2513). Nil when the host has
+	// no [::1] or the port is taken there.
+	ln6 net.Listener
 
 	mu    sync.Mutex
 	ups   []string
@@ -32,7 +36,14 @@ func listen(host string) (*endpoint, error) {
 		return nil, err
 	}
 	e := &endpoint{ln: ln, conns: map[net.Conn]struct{}{}}
-	go e.serve()
+	go e.serve(ln)
+	if host == "127.0.0.1" {
+		_, port, _ := net.SplitHostPort(ln.Addr().String())
+		if ln6, err := portrange.Listen("tcp", net.JoinHostPort("::1", port)); err == nil {
+			e.ln6 = ln6
+			go e.serve(ln6)
+		}
+	}
 	return e, nil
 }
 
@@ -82,9 +93,9 @@ func (e *endpoint) track(c net.Conn, on bool) bool {
 	return true
 }
 
-func (e *endpoint) serve() {
+func (e *endpoint) serve(ln net.Listener) {
 	for {
-		c, err := e.ln.Accept()
+		c, err := ln.Accept()
 		if err != nil {
 			return
 		}
@@ -123,6 +134,9 @@ func (e *endpoint) close() {
 		return
 	}
 	_ = e.ln.Close()
+	if e.ln6 != nil {
+		_ = e.ln6.Close()
+	}
 	e.mu.Lock()
 	e.done = true
 	var all []net.Conn

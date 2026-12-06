@@ -60,6 +60,9 @@
 # TestAlloyDBPoolMetrics2261 goes from 360 to 440: with its 6432 part now
 # run on macOS too it took 283 s there, most of it waiting on the
 # metrics' 60-second periods, which CI's slower runners do not lengthen.
+# TestAlloyDBPublicIPThroughThePage2462 (sql) is an estimate, 120 (2026-12-05,
+# not yet run: a cluster made on the page, then one Edit instance, as
+# TestAlloyDBPoolMetricsThroughThePage2261's 56 s on an M-series Mac).
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -277,6 +280,7 @@
 # #2492/#2493 (2026-12-03, a Mac): TestGKEServiceSyncEventsAndWarnings2492 102 s, 82 of them the cluster's create on a loaded machine (250); TestGKEServiceEventOrderAndL4LBConfig2442 53 s without its wait for a first Service's ADD (110 kept). Re-time them from the first run.
 # #2496 (2026-12-03, a Mac): TestGKEServiceEventAggregationAndSpamFilter2496 56 s, about 40 of them the cluster's create (120, for a loaded runner). Re-time it from the first run.
 # #2510/#2511 (2026-12-03, a Mac): TestGKEServiceLoadBalancerIPAndQuota2510 43 s, about 30 of them the cluster's create; it carries about 2.5 times that (110). Re-time it from the first run.
+# #2518 (2026-12-05, a Mac): TestGKEServiceIPv6AddressAndTierChange2518 44 s (a 1.36 dual-stack cluster, five Services, a tier change and its resync); it carries about 2.5 times that (110). Re-time it from the first run.
 # #2516/#2517 (2026-12-03, a Mac): TestGKEServiceStaticIPAndTier2516 71 s, about 35 of them the cluster's create and about 20 the service controller's backoff; it carries about 2.5 times that (180). Re-time it from the first run.
 # #2426 (2026-12-03, a Mac): TestGKEDualStackLoadBalancerServices2426 38 s (a 1.36 dual-stack cluster, two Services); it carries about 2.5 times that (100). Re-time it from the first run.
 # #2481 (2026-12-03, a Mac, the VM image loaded): TestGcloudContainerDualStackIPv6FromAVM2481 146 s (gcloud's dual-stack cluster, a dual-stack VM), TestTerraformContainerDualStackService2481 91 s; each carries about 2.5 times that (365, 230). Re-time them from the first run.
@@ -284,6 +288,7 @@
 # #2485, #2486 (2026-12-03, a Mac): TestGKEDualStackCrossClusterIPv6_2483 109 s with each pod of its node's /96, node-to-node, VM-to-node and VM-to-pod IPv6 (a dual-stack VM); about 2.5 times that (275). Re-time it from the first run.
 # #2495 (2026-12-03, a Mac): TestGKEDualStackNodeLifecycle2495 117 s (a dual-stack Standard cluster resized 1, 2, 1, 2; an Autopilot dual-stack cluster); about 2.5 times that (295). Re-time it from the first run.
 # #2499 (2026-12-05, a Mac): TestGKEDualStackNodeAutoRepairKeepsItsRanges2499 127 s (a dual-stack cluster, its node's kubelet stopped, repaired after a 20 s delay); about 2.5 times that (320). Re-time it from the first run.
+# #2444 (2026-12-05, a Mac): TestGKEIPMasqAgentAndPodSecondaryRange2444 149 s (a cluster and a VM side by side, about 30 s the cluster's create, up to 60 s the agent's default resyncInterval before the ConfigMap is first read, then the 5 s one); 300 carried, the resync wait not scaling. Re-time it from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
@@ -307,6 +312,9 @@
 # #2509 (2026-12-03): TestCloudSQLMySQLVectorQueryForms2509 (sql) twice its measured time on a Mac with the MySQL image built, 46 (23.3 s); until a CI run gives its own.
 # #2515 (2026-12-03): TestCloudSQLMySQLVectorJoins2515 (sql) twice its longer measured time on a Mac with the MySQL image built, 56 (27.9 s and 19.5 s); until a CI run gives its own.
 # #2520 (2026-12-05): TestCloudSQLMySQLVectorOuterRefs2520 (sql) twice its measured time on a Mac with the MySQL image built, 67 (33.4 s); until a CI run gives its own.
+# #2540 (2026-12-05): TestCloudSQLMySQLVectorLookupCost2540 (sql) twice its measured time on a Mac with the MySQL image built, 44 (22.1 s; 64.1 s on the run that built the image); until a CI run gives its own.
+# #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
+# #2513 (2026-12-05): TestValkeyPscIPVersion2505 lost its IPV6 refusals (33 s on a Mac, carried as 66) to TestValkeyPscIPv6_2513 (memorystore, c, 64 s, carried as 128).
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -1371,12 +1379,14 @@ gke	c	TestGKEServiceEventAggregationAndSpamFilter2496	120
 gke	c	TestGKEServiceAddressInUseUserError2503	150
 gke	c	TestGKEServiceLoadBalancerIPAndQuota2510	110
 gke	c	TestGKEServiceStaticIPAndTier2516	180
+gke	c	TestGKEServiceIPv6AddressAndTierChange2518	110
 gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230
 gke	c	TestGKEDualStackCrossClusterIPv6_2483	275
 gke	c	TestGKEDualStackNodeLifecycle2495	295
 gke	c	TestGKEDualStackNodeAutoRepairKeepsItsRanges2499	320
+gke	c	TestGKEIPMasqAgentAndPodSecondaryRange2444	300
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
@@ -1707,7 +1717,8 @@ memorystore	c	TestRedisInstanceTags2457	66
 memorystore	c	TestValkeyMaintenanceV1Beta2467	232
 memorystore	c	TestValkeyV1BetaMethods2473	82
 memorystore	c	TestGcloudBetaMemorystore2473	72
-memorystore	c	TestValkeyPscIPVersion2505	152
+memorystore	c	TestValkeyPscIPVersion2505	66
+memorystore	c	TestValkeyPscIPv6_2513	128
 memorystore	c	TestValkeyRescheduleMaintenance	53
 mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
 mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185
@@ -2335,6 +2346,7 @@ sql	b	TestAlloyDBParityThroughThePage2251	101
 sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	94
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	240
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	90
+sql	b	TestAlloyDBPublicIPThroughThePage2462	120
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBSetUpConnectionThroughThePage2461	60
 sql	b	TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466	15
@@ -2428,6 +2440,8 @@ sql	c	TestCloudSQLMySQLVectorRename2506	90
 sql	c	TestCloudSQLMySQLVectorQueryForms2509	46
 sql	c	TestCloudSQLMySQLVectorJoins2515	56
 sql	c	TestCloudSQLMySQLVectorOuterRefs2520	67
+sql	c	TestCloudSQLMySQLVectorLookupCost2540	44
+sql	c	TestCloudSQLMySQLVectorIndexDDL2464	33
 sql	c	TestCloudSQLInstanceWrites	58
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	201
@@ -3060,6 +3074,7 @@ sql	c	TestCloudSQLAuthProxyEscapeIsCaught	21
 sql	c	TestCloudSQLDatabaseVersions	38
 sql	c	TestCloudSQLIAMDatabaseRoles1524	30
 sql	c	TestCloudSQLMajorVersionUpgrade	47
+sql	c	TestCloudSQLPITRFromStore	80
 sql	c	TestGcloudSQLPointInTimeRestoreRefused	2
 sql	c	TestServiceNetworkingProducers2489	2
 sql	c	TestBackupDRManagementServerNeedsTheConnection2488	2

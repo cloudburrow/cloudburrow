@@ -33,11 +33,14 @@ func IsVectorFlag(name string) bool {
 // 1073741824...innodb_buffer_pool_size/2", default 1073741824;
 // cloudsql_vector_iterative_filtering "boolean on | off", default off;
 // cloudsql_vector_iterative_filtering_max_neighbors "integer 10...1000",
-// default 500; each "supported in MySQL 8.0.36 and later". CloudBurrow
-// keeps them in the settings: an index is searched exactly, every leaf,
-// so no index memory is held and a filtered search returns every
-// matching row up to its LIMIT, which iterative filtering approaches
-// (UNVERIFIED, re-read 2026-12-03, that Cloud SQL's results are the same).
+// default 500; each "supported in MySQL 8.0.36 and later". The two
+// iterative-filtering flags are the global values of the session
+// variables of those names (#2464), which the vector library's daemon
+// plugin declares (components.WithCloudSQLMySQLVectorIterative). An index
+// is searched exactly, every leaf, so no index memory is held and a
+// filtered search returns every matching row up to its LIMIT, which
+// iterative filtering approaches (UNVERIFIED, re-read 2026-12-05, that
+// Cloud SQL's results are the same).
 const vectorIterative = "cloudsql_vector_iterative_filtering"
 
 var vectorIntFlags = map[string]*[2]int64{
@@ -104,6 +107,23 @@ func (s Spec) VectorMaxMemSize() int64 {
 		}
 	}
 	return 1073741824
+}
+
+// VectorIterative is the instance's cloudsql_vector_iterative_filtering
+// and cloudsql_vector_iterative_filtering_max_neighbors flags (#2464): on,
+// and the maximum, or 0 when the flag is not set (the default, 500).
+func (s Spec) VectorIterative() (on bool, maxNeighbors int64) {
+	for _, f := range s.Flags {
+		switch f.Name {
+		case vectorIterative:
+			on = strings.EqualFold(f.Value, "on")
+		case vectorIterative + "_max_neighbors":
+			if n, err := strconv.ParseInt(f.Value, 10, 64); err == nil && n > 0 {
+				maxNeighbors = n
+			}
+		}
+	}
+	return on, maxNeighbors
 }
 
 // mysql8036 reports whether a MySQL version is 8.0.36 or later: MYSQL_8_0
