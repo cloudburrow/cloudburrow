@@ -340,6 +340,17 @@
 # 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
 # browser step. Rows over their runs' times are kept.
+# The spark rows (2026-12-05) are raised to each test's longest passing time in
+# branch nightly run 47583681463 where that is over the row (18 rows: TestDataprocYARNHighAvailability
+# 374 s against 300, TestDataprocYARNHighAvailabilityJobs 257 against 195), so no part's browser
+# step meets its deadline behind the compat step's overrun (spark 29/30). TestDataprocClusters is
+# 185, the split's estimate below (162 s in that run; 601 was the unsplit test's), TestDataprocHDFS
+# 340 (307 s; 551 was a run's before the instance images were prefetched once a run), and so no part
+# plans past 480 s. TestDataprocHDFSHAStoppedMasters is an estimate, 450: its cluster's create
+# alone took 159 s and the test ran past 325 s of its 295 (spark 21/30).
+# TestDataprocOnGKEThroughThePage and TestDataprocOnGKE are estimates, 300: no run behind the egress block has passed them
+# (their node could not pull the Spark image until the dataprocgke node-images group), and their
+# Kubernetes Engine cluster, virtual cluster and the node's import of the 1.5 GB image come first.
 # TestDataprocClusters (255 to 601 s in those runs, one test) is split in five
 # for the 15-minute rule (#2276), each cluster test on a cluster of its own;
 # the rows are estimates, about twice each test's longest of two or three
@@ -2140,11 +2151,11 @@ served	c	TestTerraformPrivateCA	9
 served	c	TestTerraformPrivateCACertificateSubjectKeyID	9
 served	c	TestTerraformPrivateCAKMSKeyAndTemplateRules	14
 served	c	TestTerraformVPCAccessConnector	18
-spark	b	TestBigQuerySparkNotebookManageSessionsThroughThePage	21
+spark	b	TestBigQuerySparkNotebookManageSessionsThroughThePage	29
 spark	b	TestBigQuerySparkNotebookThroughThePage	149
 spark	b	TestBigQueryStudioConnectToARuntimeThroughThePage	139
 spark	b	TestBigQueryStudioNotebookRuntimeThroughThePage	140
-spark	b	TestDataflowJobFromThePipelineRunGraphPage	35
+spark	b	TestDataflowJobFromThePipelineRunGraphPage	96
 spark	b	TestDataflowSnapshotsPage	14
 spark	b	TestDataflowThroughThePage	86
 spark	b	TestDataprocBatchesThroughThePage	30
@@ -2154,33 +2165,33 @@ spark	b	TestDataprocHDFSThroughThePage	116
 spark	b	TestDataprocHiveOnDriverNodesThroughThePage	170
 spark	b	TestDataprocJupyterLabThroughComponentGateway	208
 spark	b	TestDataprocKernelGatewayThroughThePage	83
-spark	b	TestDataprocOnGKEThroughThePage	117
+spark	b	TestDataprocOnGKEThroughThePage	300
 spark	b	TestDataprocRangerThroughThePage	212
 spark	b	TestDataprocYARNHighAvailabilityThroughThePage	213
-spark	c	TestBigQuerySparkProcedureContainerImage	25
+spark	c	TestBigQuerySparkProcedureContainerImage	41
 spark	c	TestBigQuerySparkProcedureInvoker	55
-spark	c	TestBigQuerySparkProcedureRuntimesAndTypes	27
-spark	c	TestBigQuerySparkProcedureStagingAndCMEK	20
-spark	c	TestBigQuerySparkStoredProcedures	37
+spark	c	TestBigQuerySparkProcedureRuntimesAndTypes	35
+spark	c	TestBigQuerySparkProcedureStagingAndCMEK	38
+spark	c	TestBigQuerySparkStoredProcedures	43
 spark	c	TestBqSparkStoredProcedure	66
 spark	c	TestDataprocAssetInventory	45
 spark	c	TestDataprocClusterJobs	240
 spark	c	TestDataprocClusterJobsCancel	170
 spark	c	TestDataprocClusterStopStart	260
-spark	c	TestDataprocClusters	601
+spark	c	TestDataprocClusters	185
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
-spark	c	TestDataprocHDFS	551
-spark	c	TestDataprocHDFSHAStoppedMasters	295
-spark	c	TestDataprocHAJobDrivers	345
+spark	c	TestDataprocHDFS	340
+spark	c	TestDataprocHDFSHAStoppedMasters	450
+spark	c	TestDataprocHAJobDrivers	362
 spark	c	TestDataprocHDFSHighAvailability	310
 spark	c	TestDataprocHDFSLifecycle	360
 spark	c	TestDataprocHDFSLocalSSDs	316
 spark	c	TestDataprocHadoopHivePigJobs	403
 spark	c	TestDataprocJupyterNotebookAndSparkR	155
 spark	c	TestDataprocKernelGateway	308
-spark	c	TestDataprocNotebookMagics	47
-spark	c	TestDataprocOnGKE	142
+spark	c	TestDataprocNotebookMagics	75
+spark	c	TestDataprocOnGKE	300
 spark	c	TestDataprocOptionalComponents	308
 spark	c	TestDataprocPipelineBatchComponents	150
 spark	c	TestDataprocRangerComponentAdmin	300
@@ -2188,21 +2199,21 @@ spark	c	TestDataprocRangerComponentHDFS	420
 spark	c	TestDataprocRangerComponentHive	420
 spark	c	TestDataprocRangerComponentYARN	420
 spark	c	TestDataprocSecondaryWorkerNames	135
-spark	c	TestDataprocServerlessBatches	58
-spark	c	TestDataprocServerlessSessions	24
-spark	c	TestDataprocSparkAndHiveOnYarn	252
-spark	c	TestDataprocStoppedNodeKeepsAddress	120
+spark	c	TestDataprocServerlessBatches	120
+spark	c	TestDataprocServerlessSessions	26
+spark	c	TestDataprocSparkAndHiveOnYarn	296
+spark	c	TestDataprocStoppedNodeKeepsAddress	136
 spark	c	TestDataprocTableFormats	240
-spark	c	TestDataprocTableFormatsHudi	175
+spark	c	TestDataprocTableFormatsHudi	210
 spark	c	TestDataprocTableFormatsIceberg30	175
 spark	c	TestDataprocWorkflowTemplates	368
-spark	c	TestDataprocYARNHighAvailability	300
-spark	c	TestDataprocYARNHighAvailabilityJobs	195
-spark	c	TestDataprocZeppelin	283
-spark	c	TestDataprocZeppelin30	305
+spark	c	TestDataprocYARNHighAvailability	375
+spark	c	TestDataprocYARNHighAvailabilityJobs	257
+spark	c	TestDataprocZeppelin	323
+spark	c	TestDataprocZeppelin30	317
 spark	c	TestGcloudDataproc	209
 spark	c	TestTerraformDataprocClusterJobAndBatch	330
-spark	c	TestTerraformDataprocTemplatesAndPolicy	13
+spark	c	TestTerraformDataprocTemplatesAndPolicy	14
 spark	c	TestWorkbenchJupyterLabBearerAndIdentity	172
 spark	x	dockeroff	90
 spark	x	hdfsrestart	230

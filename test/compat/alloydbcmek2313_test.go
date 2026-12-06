@@ -145,9 +145,14 @@ func TestAlloyDBCMEK(t *testing.T) {
 	if in, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: primary.GetName()}); err != nil || in.GetState() != alloydbpb.Instance_STOPPED {
 		t.Errorf("with the version disabled, the primary: %v, %v; want STOPPED", in.GetState(), err)
 	}
-	if out, _ := dockerSh(sctx, node, `grep -c " `+openVol+` " /proc/mounts || true`); strings.TrimSpace(out) != "0" {
-		t.Errorf("with the version disabled, %s is still mounted: %q", openVol, out)
+	// A context of its own: the volume search's two minutes may have run
+	// out while the cluster stopped, and an exec under it prints nothing
+	// (nightly run 47539155241: `is still mounted: ""`).
+	mctx, mcancel := context.WithTimeout(ctx, time.Minute)
+	if out, err := dockerSh(mctx, node, `grep -c " `+openVol+` " /proc/mounts || true`); err != nil || strings.TrimSpace(out) != "0" {
+		t.Errorf("with the version disabled, %s is still mounted: %q (%v)", openVol, out, err)
 	}
+	mcancel()
 	cctx, ccancel := context.WithTimeout(ctx, 20*time.Second)
 	if conn, err := alloyDBConnErr(cctx, d, primary.GetName(), "postgres", "burrow-pw"); err == nil {
 		_ = conn.Close(ctx)

@@ -31,9 +31,9 @@ name: Cloud SQL ephemeral nightly
 # use (Google's connectors, the table formats'), which the spark-jars job
 # fetches once and carries from night to night as an artifact named by
 # their pins (fetch-artifact.sh --from-main). Its
-# browser step (#2234) brings the instance up again and runs the console
-# tests only this shard's instance serves (compat_browser_select spark in
-# scripts/compat-shards.sh): Dataproc's pages and BigQuery Studio's notebook
+# browser step (#2234), on the instance the suite step left running (or
+# brought up), runs the console tests only this shard's instance serves
+# (compat_browser_select spark in scripts/compat-shards.sh): Dataproc's pages and BigQuery Studio's notebook
 # runtime and Spark notebooks, in headless Chrome as ci.yml's browser step.
 #
 # The dataflow job runs the Dataflow tests (#2215) on the same instance as
@@ -708,7 +708,10 @@ jobs:
 
   # The Cloud SQL versions' images the instance's kind nodes pull only when
   # a test creates an instance of one (components.OnDemandNodeImages'
-  # postgres and mysql groups), as ci.yml's node-images job: pulled once,
+  # postgres and mysql groups), and the Apache Spark image a Dataproc on
+  # GKE virtual cluster's driver runs on a Kubernetes Engine node (its
+  # dataprocgke group: TestDataprocOnGKEThroughThePage, spark job), as
+  # ci.yml's node-images job: pulled once,
   # outside any egress block, and uploaded as node-images-<group>, which a
   # part's kindblock watch downloads the first time a node asks for one of
   # its images (#2390).
@@ -719,7 +722,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [postgres, mysql]
+        group: [postgres, mysql, dataprocgke]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -737,6 +740,72 @@ jobs:
         with:
           group: ${{ matrix.group }}
 
+  # Every image a shard's instance runs, prefetched once a run for all the
+  # shard's parts (`cloudburrow prefetch`, in a throwaway kind cluster,
+  # outside any egress block) and uploaded as instance-images-<shard>, as
+  # ci.yml's instance-images job does for its shards. Behind kindblock's
+  # block (#2390) each part prefetched them itself: about three minutes of
+  # its thirteen (nightly run 47539155241, spark 8: prefetch 3m08s, `up`
+  # 1m33s, the tools image 1m04s, leaving its tests 4m50s of their 8), and
+  # 20 of the 30 spark parts ran out of time. A part now downloads its
+  # shard's copy into its state directory's cache before the block, and
+  # its own prefetch finds everything there. A part whose copy is missing
+  # (this job failed) prefetches what is missing itself. The flags are the
+  # parts' own, so the plan is theirs: sql-ephemeral's (--mode ephemeral)
+  # for sql, sqlreplicas and alloydb, the spark and dataflow jobs' for
+  # theirs.
+  instance-images:
+    name: instance images (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [sql, sqlreplicas, alloydb, spark, dataflow]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+          version: v0.33.0
+      - name: Prefetch the shard's instance images
+        run: |
+          chmod +x bin/cloudburrow
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          compat_shard "$SHARD"
+          MODE=()
+          case "$SHARD" in sql | sqlreplicas | alloydb) MODE=(--mode ephemeral) ;; esac
+          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" ${MODE[@]+"${MODE[@]}"} "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
+            --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
+            --services "$SERVICES")
+          # Once more on a failure, as ci.yml's: a registry's stream cut
+          # short now and then; what the first try stored is kept.
+          for _ in 1 2; do
+            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1; then
+              tail -25 prefetch.log
+              exit 0
+            fi
+            tail -20 prefetch.log
+          done
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instance-images-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cb/cache
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          # Image archives are compressed already.
+          compression-level: 0
+
   sql-ephemeral:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }}, ephemeral)
     runs-on: ubuntu-latest
@@ -751,12 +820,15 @@ jobs:
     # AlloyDB at once ("Require AlloyDB's server images"), naming it.
     # And the Cloud SQL versions' images (node-images), whatever its result:
     # a missing artifact fails the part's kindblock check, naming it.
-    needs: [matrix, build, test-binaries, alloydb-images, node-images]
+    # And the shard's instance images (instance-images), whatever its
+    # result: a part without them prefetches them itself.
+    needs: [matrix, build, test-binaries, alloydb-images, node-images, instance-images]
     if: >-
       !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
       needs.test-binaries.result == 'success' &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
-      (needs.node-images.result == 'success' || needs.node-images.result == 'failure')
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
+      (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure')
     # actions: read, for the kindblock watch's download of the run's
     # node-images-<group> artifacts.
     permissions:
@@ -862,6 +934,16 @@ jobs:
       # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
       # before `up`, checked after the suite; it fails the job on any
       # attempt to reach a Google host from them.
+      # The shard's instance images, prefetched once a run by the
+      # instance-images job, into the state directory's cache, where the
+      # suite step's `cloudburrow prefetch` finds them and pulls nothing.
+      # Missing (that job failed) is not an error: prefetch pulls them.
+      - name: Restore the shard's instance images
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
+
       - name: Block the instance's kind nodes' egress
         env:
           # The node-images job's artifacts, downloaded by the watch the
@@ -886,9 +968,16 @@ jobs:
           compat_shard "$SHARD"
           # ci.yml's flags, with --mode ephemeral: no backend `up` runs has
           # a volume, and a created Cloud SQL server has one of its own (#1740).
-          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" --mode ephemeral "${FIXTURES[@]}"
+          # The shard's UP_FLAGS too, as ci.yml's: without them AlloyDB
+          # checked its customer-managed keys at Google's five minutes, not
+          # the shard's 10 s, and TestAlloyDBCMEK's cluster stopped about 3
+          # minutes after its key was disabled and never started again
+          # within the part (nightly runs 47364586661 and 47539155241,
+          # alloydb 20; 96 s in ci.yml's alloydb 20 of run 47571039571).
+          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" --mode ephemeral "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES")
+          start_tools_build
           # Every image the instance runs, into its state directory's cache, which
           # `up` imports: behind the egress block, a node's containerd pulls
           # nothing from outside the machine (#2390, as in ci.yml's compat job).
@@ -923,6 +1012,7 @@ jobs:
           : > compat.log
           rc=0
           if [ -s "$PART_DIR/c" ]; then
+            wait_tools_build || exit 1
             test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
             rc=$?
           fi
@@ -999,7 +1089,19 @@ jobs:
     # go test's timeouts come from PART_DEADLINE, 13 minutes after the
     # part's tests are chosen.
     timeout-minutes: 15
-    needs: [matrix, build, test-binaries, ranger-image, spark-jars]
+    # And the shard's instance images (instance-images), whatever its
+    # result: a part without them prefetches them itself.
+    needs: [matrix, build, test-binaries, ranger-image, spark-jars, node-images, instance-images]
+    if: >-
+      !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
+      needs.test-binaries.result == 'success' && needs.ranger-image.result == 'success' && needs.spark-jars.result == 'success' &&
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
+      (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure')
+    # actions: read, for fetch-artifact.sh's download of the run's
+    # instance-images-spark.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.spark) }}
@@ -1104,10 +1206,14 @@ jobs:
       # Every runtime version's pinned image, by the digest the CLI runs.
       - name: Pull the pinned Spark images
         run: |
-          images=$(grep -oE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go | sort -u)
-          [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go"; exit 1; }
-          # At once: one at a time took 75 to 105 s of a part.
-          echo "$images" | xargs -P 6 -n 1 docker pull --quiet
+          images=$(grep -ohE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go internal/components/nodeimages.go | sort -u)
+          [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go or internal/components/nodeimages.go"; exit 1; }
+          # At once: one at a time took 75 to 105 s of a part. Each pull
+          # is bounded and tried again: 51 to 90 s for all of them in the
+          # other parts of run 47583681463, but 11m23s in spark 16, which
+          # its 15 minutes then stopped before the tests.
+          # shellcheck disable=SC2016 # $1 is the inner bash's
+          echo "$images" | xargs -P 8 -I{} bash -c 'for i in 1 2 3; do timeout 150 docker pull --quiet "$1" && exit 0; echo "pull $1: try $i of 3 failed or ran past 150 s"; done; exit 1' bash {}
 
       # The Ranger Admin image ranger-image built (or kept), for a part that
       # runs a Ranger test: the CLI finds it by its tag and builds nothing.
@@ -1133,12 +1239,30 @@ jobs:
       # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
       # before `up`, checked after the suite; it fails the job on any
       # attempt to reach a Google host from them.
+      # The shard's instance images, prefetched once a run by the
+      # instance-images job, into the state directory's cache, where the
+      # suite step's `cloudburrow prefetch` finds them and pulls nothing.
+      # Missing (that job failed) is not an error: prefetch pulls them.
+      - name: Restore the shard's instance images
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
+
       - name: Block the instance's kind nodes' egress
+        env:
+          # The node-images job's dataprocgke artifact, downloaded by the
+          # watch when a Kubernetes Engine node asks for the Spark image
+          # (TestDataprocOnGKEThroughThePage's driver pod).
+          KINDBLOCK_FETCH_NODE_IMAGES: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
 
       - name: Start an instance and run the part's Spark tests
+        env:
+          BROWSER_NEXT: ${{ steps.part.outputs.browser }}
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
@@ -1150,7 +1274,12 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES")
-          # The browser step brings the same instance up again.
+          # The browser step runs on the same instance: left running after
+          # the compat tests when the part has browser tests, it is not
+          # stopped and brought up again (that took about 75 s of spark
+          # 11's 13 minutes in run 47583681463, which no plan counts), and
+          # the browser step's `up --detach` finds it running; else it
+          # brings it up.
           printf '%s\n' "${CB[@]}" > "$RUNNER_TEMP/cb-args"
           instance_env() {  # <flags...>: the compat variables of the instance they name
             ./bin/cloudburrow env "$@" --format json > env.json
@@ -1169,15 +1298,21 @@ jobs:
           }
           set -o pipefail
           : > compat.log
+          start_tools_build
+          # Every image the instance runs, into its state directory's cache, which
+          # `up` imports: behind the egress block, a node's containerd pulls
+          # nothing from outside the machine (#2390, as in ci.yml's compat job).
+          # Before any `up`: the browser step's and the DOCKER refusal's
+          # too, which a part without compat tests runs alone (nightly run
+          # 47539155241, spark 12 and 3: Pub/Sub's emulator image asked of
+          # gcr.io behind the block, "pubsub did not become ready").
+          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           if [ -s "$PART_DIR/c" ] || grep -qx hdfsrestart "$PART_DIR/x"; then
-            # Every image the instance runs, into its state directory's cache, which
-            # `up` imports: behind the egress block, a node's containerd pulls
-            # nothing from outside the machine (#2390, as in ci.yml's compat job).
-            ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
             ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
             ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
             instance_env "${CB[@]}"
             if [ -s "$PART_DIR/c" ]; then
+              wait_tools_build
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log || true
               echo "== compat summary (spark $PART/$PARTS): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped"
               mapfile -t want < "$PART_DIR/c"
@@ -1198,7 +1333,11 @@ jobs:
                 -run '^TestDataprocHDFSAcrossRestart$' | tee -a hdfs-restart.log || true
               passed hdfs-restart.log TestDataprocHDFSRestartSetup TestDataprocHDFSAcrossRestart || exit 1
             fi
-            ./bin/cloudburrow stop "${CB[@]}"
+            # Kept for the browser step, unless the DOCKER refusal below
+            # starts the instance again without the flag first.
+            if [ "$BROWSER_NEXT" != true ] || grep -qx dockeroff "$PART_DIR/x"; then
+              ./bin/cloudburrow stop "${CB[@]}"
+            fi
           fi
           if grep -qx dockeroff "$PART_DIR/x"; then
             # The DOCKER component's refusal (#2162) on the same instance
@@ -1207,6 +1346,8 @@ jobs:
             OFF=(--name ci --state-dir "$RUNNER_TEMP/cb" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
               --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
               --services "$SERVICES")
+            # Its plan, from the cache the prefetch above filled.
+            ./bin/cloudburrow prefetch "${OFF[@]}" > prefetch-off.log 2>&1 || { tail -40 prefetch-off.log; exit 1; }
             ./bin/cloudburrow up --detach --detach-timeout 10m "${OFF[@]}"
             ./bin/cloudburrow wait --timeout 1m "${OFF[@]}"
             instance_env "${OFF[@]}"
@@ -1329,7 +1470,18 @@ jobs:
     # 12; go test's timeouts come from PART_DEADLINE, 13 minutes after the
     # part's tests are chosen.
     timeout-minutes: 15
-    needs: [matrix, build, test-binaries, dataflow-templates]
+    # And the shard's instance images (instance-images), whatever its
+    # result: a part without them prefetches them itself.
+    needs: [matrix, build, test-binaries, dataflow-templates, instance-images]
+    if: >-
+      !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
+      needs.test-binaries.result == 'success' && needs.dataflow-templates.result == 'success' &&
+      (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure')
+    # actions: read, for fetch-artifact.sh's download of the run's
+    # instance-images-dataflow.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.dataflow) }}
@@ -1421,10 +1573,12 @@ jobs:
         if: steps.part.outputs.templates == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/cb/dataflow-templates"
-          for f in "$RUNNER_TEMP"/dataflow-templates/dataflow-templates-*.tar; do
-            tar -C "$RUNNER_TEMP/cb/dataflow-templates" -xf "$f"
-            rm -f "$f"
-          done
+          # Four at a time, each tar deleted once it is unpacked: one after
+          # another the 22 modules' 25 GB took about 2 minutes of the part
+          # (nightly run 47364586661, dataflow 1).
+          # shellcheck disable=SC2016 # $1 and $2 are the inner sh's
+          find "$RUNNER_TEMP/dataflow-templates" -maxdepth 1 -name 'dataflow-templates-*.tar' -print0 |
+            xargs -0 -r -P 4 -I{} sh -c 'tar -C "$1" -xf "$2" && rm -f "$2"' sh "$RUNNER_TEMP/cb/dataflow-templates" {}
           ls -la "$RUNNER_TEMP/cb/dataflow-templates"
           n=$(find "$RUNNER_TEMP/cb/dataflow-templates" -mindepth 2 -maxdepth 2 -name ok | wc -l)
           [ "$n" -ge 12 ] || { echo "only $n of the 12 modules' builds are here"; exit 1; }
@@ -1438,6 +1592,16 @@ jobs:
       # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
       # before `up`, checked after the suite; it fails the job on any
       # attempt to reach a Google host from them.
+      # The shard's instance images, prefetched once a run by the
+      # instance-images job, into the state directory's cache, where the
+      # suite step's `cloudburrow prefetch` finds them and pulls nothing.
+      # Missing (that job failed) is not an error: prefetch pulls them.
+      - name: Restore the shard's instance images
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
+
       - name: Block the instance's kind nodes' egress
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
@@ -1454,6 +1618,7 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES")
+          start_tools_build
           # Every image the instance runs, into its state directory's cache, which
           # `up` imports: behind the egress block, a node's containerd pulls
           # nothing from outside the machine (#2390, as in ci.yml's compat job).
@@ -1467,6 +1632,7 @@ jobs:
 
           set -o pipefail
           : > compat.log
+          wait_tools_build
           test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log || true
           echo "== compat summary (dataflow $PART/$PARTS): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped"
           ./bin/cloudburrow stop "${CB[@]}"
@@ -1613,7 +1779,7 @@ jobs:
     name: no job took longer than 15 minutes, or its budget
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, instance-images, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

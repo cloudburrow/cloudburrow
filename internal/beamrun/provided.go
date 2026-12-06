@@ -589,16 +589,75 @@ func (p *Provided) maven(ctx context.Context, module, script string) (string, er
 	if err := fetchSources(ctx, src); err != nil {
 		return "", err
 	}
+	if err := dropPublishWagon(src); err != nil {
+		return "", err
+	}
 	m2 := filepath.Join(filepath.Dir(dir), "m2")
 	if err := os.MkdirAll(m2, 0o777); err != nil {
 		return "", err
 	}
+	p.mavenMu.Lock()
+	defer p.mavenMu.Unlock()
+	for attempt := 1; ; attempt++ {
+		out, b, err := p.mavenOnce(ctx, src, m2, dir, script)
+		if err == nil {
+			return out, nil
+		}
+		if attempt >= mavenAttempts || !mavenResolveFailed(b) || ctx.Err() != nil {
+			return "", fmt.Errorf("%v: %s", err, lastLines(b, 5))
+		}
+		// Maven Central now and then answers an artifact that is there as
+		// missing: the nightly's build of the templates' Artifact Registry
+		// wagon extension failed so in one module of 21 on two nights of
+		// three (runs 47065743335 and 47539155241: "Could not find artifact
+		// com.google.cloud.artifactregistry:artifactregistry-maven-wagon:jar:2.2.5
+		// in central"), every other module resolving it. Maven records the
+		// miss in the local repository and would not ask again (its update
+		// policy), so the next attempt forces it (-U); what the attempt
+		// fetched before it failed stays in /m2.
+		p.D.logf("dataflow: Maven could not resolve an artifact (attempt %d of %d), trying again: %s", attempt, mavenAttempts, lastLines(b, 2))
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("%v: %s", err, lastLines(b, 5))
+		case <-time.After(time.Duration(attempt) * mavenRetryWait):
+		}
+		script = strings.ReplaceAll(script, "mvn -B -q ", "mvn -B -q -U ")
+	}
+}
+
+const (
+	// mavenAttempts bounds a Maven build's attempts, each after an
+	// artifact Maven could not resolve (mavenResolveFailed).
+	mavenAttempts = 3
+)
+
+// mavenRetryWait is how long maven waits before attempt n+1, times n.
+var mavenRetryWait = 10 * time.Second
+
+// mavenResolveFailed is whether Maven's output says an artifact could not
+// be resolved from a repository, which another attempt may resolve; a
+// compile error or a failing plugin is not retried.
+func mavenResolveFailed(out string) bool {
+	for _, s := range []string{"Could not find artifact ", "Could not transfer artifact ", "Could not transfer metadata ",
+		"could not be resolved: ", "Failed to read artifact descriptor "} {
+		if strings.Contains(out, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// mavenOnce runs script once in the Maven image over src (/src), m2 (/m2)
+// and a new output directory beside dir (/out), which it answers with
+// Maven's output; on an error the output directory is removed.
+func (p *Provided) mavenOnce(ctx context.Context, src, m2, dir, script string) (string, string, error) {
 	out, err := os.MkdirTemp(filepath.Dir(dir), "out-")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := os.Chmod(out, 0o777); err != nil {
-		return "", err
+		_ = os.RemoveAll(out)
+		return "", "", err
 	}
 	name := "cb-df-templates-build-" + fmt.Sprint(time.Now().UnixNano()%1e9)
 	args := []string{"run", "--rm", "--name", name, "--label", InstanceLabel + "=" + p.D.Instance,
@@ -608,13 +667,12 @@ func (p *Provided) maven(ctx context.Context, module, script string) (string, er
 		defer cancel()
 		_, _ = p.D.docker(c, "rm", "-f", "-v", name)
 	}()
-	p.mavenMu.Lock()
-	defer p.mavenMu.Unlock()
-	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	if err != nil {
 		_ = os.RemoveAll(out)
-		return "", fmt.Errorf("%v: %s", err, lastLines(string(b), 5))
+		return "", string(b), err
 	}
-	return out, nil
+	return out, string(b), nil
 }
 
 // fetchSources writes the release's sources into dir, from the
@@ -632,6 +690,34 @@ func fetchSources(ctx context.Context, dir string) error {
 	}
 	defer f.Close()
 	return untar(f, dir)
+}
+
+// dropPublishWagon removes the release's .mvn/extensions.xml when the one
+// extension it loads is Google's Artifact Registry wagon, which only
+// publishing to Artifact Registry uses: no repository of the release's
+// poms is an artifactregistry:// one, so a build that does not publish
+// never needs it. Maven still resolves a core extension before anything
+// else, and Maven Central answered the wagon's descriptor as missing in
+// whole builds (nightly runs 47065743335, 47539155241 and 47583681463:
+// three attempts in a row, "Failed to read artifact descriptor for
+// com.google.cloud.artifactregistry:artifactregistry-maven-wagon:jar:2.2.5"),
+// which failed the module's build before it fetched anything it uses. A
+// file that loads anything else is left alone.
+func dropPublishWagon(src string) error {
+	p := filepath.Join(src, ".mvn", "extensions.xml")
+	b, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	x := string(b)
+	if strings.Count(x, "<extension>") != 1 || !strings.Contains(x, "<groupId>com.google.cloud.artifactregistry</groupId>") ||
+		!strings.Contains(x, "<artifactId>artifactregistry-maven-wagon</artifactId>") {
+		return nil
+	}
+	return os.Remove(p)
 }
 
 // untar writes a gzipped tar's files into dir, without its one top
