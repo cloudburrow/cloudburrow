@@ -727,6 +727,7 @@ func (s *Server) DeleteInstance(_ context.Context, req *alloydbpb.DeleteInstance
 		return s.validateOnly(locationOf(in.GetName()), "delete", in.GetName()), nil
 	}
 	in.State = alloydbpb.Instance_DELETING
+	running := s.runningOn(in.GetName())
 	op, err := s.startOp(locationOf(in.GetName()), "delete", in.GetName(), req.GetRequestId())
 	if err != nil {
 		return nil, err
@@ -736,6 +737,7 @@ func (s *Server) DeleteInstance(_ context.Context, req *alloydbpb.DeleteInstance
 		if s.opts.Engine == nil {
 			return nil
 		}
+		s.waitDeleting(ctx, running, []string{name})
 		return s.removeNodes(ctx, servers)
 	}, func(err error) (proto.Message, error) {
 		if err != nil {
@@ -808,6 +810,47 @@ func (s *Server) BatchCreateInstances(_ context.Context, req *alloydbpb.BatchCre
 		return resp, nil
 	})
 	return op, nil
+}
+
+// waitDeleting waits for the operations running, which were running on
+// the instances when their delete began; one that ended (a create) marked
+// its instance READY, which is DELETING again until the delete ends.
+func (s *Server) waitDeleting(ctx context.Context, running, instances []string) {
+	if len(running) == 0 {
+		return
+	}
+	s.waitOps(ctx, running)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range instances {
+		if in, ok := s.instances[k]; ok {
+			in.State = alloydbpb.Instance_DELETING
+		}
+	}
+}
+
+// runningOn names the operations not yet done whose target is name or a
+// resource under it (a cluster's instances); the caller holds mu. A
+// delete waits for them before it removes the servers: a delete made
+// while an instance is still being created would otherwise remove the
+// servers the create then starts again, and their encrypted volume would
+// stay open under the new pod (#2313, #2519).
+func (s *Server) runningOn(name string) []string {
+	var names []string
+	for k, op := range s.ops {
+		if op.GetDone() {
+			continue
+		}
+		var md alloydbpb.OperationMetadata
+		if op.GetMetadata().UnmarshalTo(&md) != nil {
+			continue
+		}
+		if t := md.GetTarget(); t == name || strings.HasPrefix(t, name+"/") {
+			names = append(names, k)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 // waitOps waits until every named operation is done.
