@@ -8882,6 +8882,12 @@ function buildCreateForm(spec) {
           : f.browse === "artifact-registry" ? el("div", { class: "browse-row" }, control,
             el("button", { type: "button", class: "secondary", id: `browse-${f.name}`, text: "Browse",
               onclick: () => browseRepositories(control, entries) }))
+          // Use my IP (#2548): the browser's IPv4 address, as the console
+          // sees it, added as a /32 to a comma-separated CIDR list, as
+          // Google's AlloyDB Authorized external networks has it.
+          : f.browse === "my-ip" ? el("div", { class: "browse-row" }, control,
+            el("button", { type: "button", class: "secondary", id: `myip-${f.name}`, text: "Use my IP",
+              onclick: () => useMyIP(control, error) }))
           // A password field (#2141): Show password, and Generate where
           // Field.Generate asks, as Google's Cloud SQL Create instance has.
           : f.type === "password" ? passwordRow(f, control) : control,
@@ -23453,6 +23459,29 @@ async function browseRepositories(control, entries) {
 // browseKeys is a Cloud KMS key field's Browse (#1881): the project's
 // ENCRYPT_DECRYPT keys in location, from this instance's Cloud KMS, one of
 // which fills the field with its resource name.
+// useMyIP adds the browser's IPv4 address as a /32 to control's
+// comma-separated list (#2548); an IPv6 client is told it cannot, as
+// Google's "Use my IP isn't available for clients that use IPv6
+// addresses".
+async function useMyIP(control, error) {
+  try {
+    const me = await api("/api/myip");
+    if (!me.ipv4) {
+      if (error) { error.textContent = `Use my IP isn't available for clients that use IPv6 addresses (${me.ip}).`; error.hidden = false; }
+      return;
+    }
+    const cidr = `${me.ip}/32`;
+    const list = control.value.split(",").map((v) => v.trim()).filter((v) => v);
+    if (!list.includes(cidr)) list.push(cidr);
+    control.value = list.join(",");
+    if (error) { error.textContent = ""; error.hidden = true; }
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  } catch (err) {
+    if (error) { error.textContent = `Use my IP: ${err.message}`; error.hidden = false; }
+  }
+}
+
 async function browseKeys(control, location) {
   const { dialog, close } = openModal({ labelledBy: "browse-title" });
   const body = el("div", { class: "browse-list" }, loadingState(3, { what: "keys" }));

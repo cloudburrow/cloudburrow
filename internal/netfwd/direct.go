@@ -63,6 +63,13 @@ const (
 // directDialTimeout bounds one session's WebSocket handshake.
 var directDialTimeout = 10 * time.Second
 
+// directHalfCloseIdle is how long a session the client half-closed stays
+// open with nothing from the pod (#2537). It is longer than the second
+// containerd gives the other direction once one has ended, so a backend
+// that closes or resets the connection has its session ended from the pod
+// side first, with the pod's error, which the tunnel reports.
+var directHalfCloseIdle = 2 * time.Second
+
 // directChunk is the most the tunnel reads from a local connection, and
 // so carries in one message. The streaming server (wsstream, over
 // golang.org/x/net/websocket) takes each WebSocket frame for a whole
@@ -304,8 +311,11 @@ func (p *directProcess) carry(c net.Conn) {
 	}
 
 	// The local side to the pod. A WebSocket allows one writer at a time,
-	// and only this goroutine writes, but for the close below.
+	// and only this goroutine writes, but for the close below. localEOF is
+	// set, before localDone closes, when the client half-closed: it read
+	// EOF, rather than an error, from the local connection.
 	var writeMu sync.Mutex
+	var localEOF bool
 	localDone := make(chan struct{})
 	go func() {
 		defer close(localDone)
@@ -324,14 +334,18 @@ func (p *directProcess) carry(c net.Conn) {
 				}
 			}
 			if err != nil {
+				localEOF = errors.Is(err, io.EOF)
 				return
 			}
 		}
 	}()
 
-	// The pod to the local side, and its errors.
+	// The pod to the local side, and its errors. Every message carried to
+	// the client is signalled on podSent, which keeps a half-closed
+	// session open while the pod is still sending.
 	var errMsg strings.Builder
 	remoteDone := make(chan struct{})
+	podSent := make(chan struct{}, 1)
 	go func() {
 		defer close(remoteDone)
 		seen := map[byte]bool{}
@@ -357,6 +371,10 @@ func (p *directProcess) carry(c net.Conn) {
 					if _, err := c.Write(data); err != nil {
 						return
 					}
+					select {
+					case podSent <- struct{}{}:
+					default:
+					}
 				}
 			case errorChannel:
 				errMsg.Write(data)
@@ -367,24 +385,52 @@ func (p *directProcess) carry(c net.Conn) {
 	select {
 	case <-remoteDone:
 		// The pod's side ended: the backend closed, or reset, the
-		// connection. The client sees the same.
+		// connection, and the streaming server closed the session after
+		// its own grace (containerd gives the other direction a second).
+		// The client reads EOF after everything the pod sent.
 		if tc, ok := c.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 	case <-localDone:
-		// The client is done sending. The v4 protocol cannot half-close a
-		// channel, so the session ends: what the pod still had to send is
-		// given a moment to arrive first.
-		select {
-		case <-remoteDone:
-		case <-time.After(time.Second):
+		if !localEOF {
+			// The client reset its connection, or the session would not
+			// take its bytes: nothing more to carry.
+			break
 		}
+		// The client half-closed: it is done sending, and reads on (#2537).
+		// What the pod sends still reaches it, for as long as the pod
+		// sends, until the pod's side ends, as through a TCP connection.
+		// The v4 channel protocol has no half-close of a channel (only
+		// v5.channel.k8s.io has its close signal, and the streaming
+		// servers speak v4 for port-forward), so the backend never reads
+		// EOF; nor would it through kubectl, whose SPDY half-close
+		// containerd ends with the whole connection a second later. A pod
+		// silent for directHalfCloseIdle ends the session, as containerd's
+		// grace (socat's -t) would.
+		idle := time.NewTimer(directHalfCloseIdle)
+	halfClosed:
+		for {
+			select {
+			case <-remoteDone:
+				break halfClosed
+			case <-podSent:
+				// Go 1.23 timers: Reset leaves no stale tick to drain.
+				idle.Reset(directHalfCloseIdle)
+			case <-idle.C:
+				break halfClosed
+			}
+		}
+		idle.Stop()
 	}
 	writeMu.Lock()
 	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
 	writeMu.Unlock()
 	_ = ws.NetConn().Close()
 	<-remoteDone
+	// Neither goroutine outlives the connection: closing it ends the
+	// local read.
+	_ = c.Close()
+	<-localDone
 	if msg := strings.TrimSpace(errMsg.String()); msg != "" {
 		writeLine(p.stderr, "an error occurred forwarding %d: %s", p.remote, msg)
 		if !connectionScoped(msg) {

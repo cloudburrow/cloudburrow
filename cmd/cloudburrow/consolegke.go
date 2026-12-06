@@ -1098,6 +1098,19 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 			Help: "Makes the cluster a member of this project's fleet, named as the cluster, in its region.", Unavailable: fleetOff},
 		{Name: "network", Label: "Network", Type: "text", Default: "default", Section: "Networking"},
 		{Name: "subnet", Label: "Node subnet", Type: "text", Default: "default", Section: "Networking"},
+		// Google's Pod and Service address ranges (kubernetes-engine/docs/
+		// how-to/alias-ips, read 2026-12-05, #2546): Automatically create
+		// secondary ranges, with a range or a size for each, or the
+		// subnet's existing secondary ranges by name.
+		{Name: "autoRanges", Label: "Automatically create secondary ranges", Type: "checkbox", Default: "true", Section: "Networking"},
+		{Name: "podCidr", Label: "Pod address range", Type: "text", Section: "Networking", ShowWhen: "autoRanges", Pattern: `^\s*([0-9.]*\/[0-9]+)?\s*$`,
+			Help: "A range such as 10.0.0.0/14, or a size such as /14. Empty for a /14 GKE chooses."},
+		{Name: "svcCidr", Label: "Service address range", Type: "text", Section: "Networking", ShowWhen: "autoRanges", Pattern: `^\s*([0-9.]*\/[0-9]+)?\s*$`,
+			Help: "Empty for GKE's managed range, 34.118.224.0/20; a size such as /22 takes part of it; a range such as 10.4.0.0/19 is added to the subnet as a secondary range."},
+		{Name: "podRangeName", Label: "Cluster default Pod address range", Type: "text", Section: "Networking", ShowWhen: "!autoRanges",
+			Help: "The name of an existing secondary range of the node subnet, which the Pods take whole."},
+		{Name: "svcRangeName", Label: "Service secondary address range", Type: "text", Section: "Networking", ShowWhen: "!autoRanges",
+			Help: "The name of an existing secondary range of the node subnet for the Services, /16 to /28, used by no other cluster; empty for GKE's managed range."},
 		// Google's private cluster settings (kubernetes-engine/docs/how-to/
 		// legacy/network-isolation, read 2026-12-02): the Private cluster
 		// radio, Access control plane using its external IP address, and

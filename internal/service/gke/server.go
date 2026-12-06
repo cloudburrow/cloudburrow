@@ -154,6 +154,13 @@ type Server struct {
 	dnsPolicyConflict func(network string) string
 	wg                sync.WaitGroup
 
+	// rangeUses are the subnets' secondary ranges the clusters use,
+	// "SUBNET#NAME" to the clusters' names (ranges2546.go), a copy
+	// refreshed by saveLocked so SecondaryRangeUsers never takes mu:
+	// Compute Engine asks with its own lock held, which mu's holders take
+	// in turn (pickPodRangeLocked).
+	rangeUses atomic.Pointer[map[string][]string]
+
 	mu       sync.Mutex
 	clusters map[string]*entry   // by projects/P/locations/L/clusters/C
 	ops      map[string]*opEntry // by projects/P/locations/L/operations/ID
@@ -424,11 +431,13 @@ func (s *Server) restore() error {
 		s.ops[opName(project, op.Location, op.Name)] = &opEntry{op: op, project: project}
 	}
 	s.seq = st.Seq
+	s.refreshRangeUsesLocked()
 	return nil
 }
 
 // saveLocked writes the records; s.mu is held.
 func (s *Server) saveLocked() error {
+	s.refreshRangeUsesLocked()
 	if s.opts.State == "" {
 		return nil
 	}

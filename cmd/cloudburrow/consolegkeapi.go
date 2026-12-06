@@ -467,6 +467,10 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 		ReleaseChannel: &containerpb.ReleaseChannel{Channel: gkeChannels[v["channel"]]},
 		MasterAuth: &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{
 			IssueClientCertificate: v["clientCert"] == "true" || v["clientCert"] == "on"}}}
+	// The Pod and Service address ranges (#2546).
+	if ip := gkeRangesPolicy(v); ip != nil {
+		c.IpAllocationPolicy = ip
+	}
 	if v["access"] == "Private cluster" {
 		c.PrivateClusterConfig = &containerpb.PrivateClusterConfig{EnablePrivateNodes: true,
 			EnablePrivateEndpoint: v["externalCP"] != "true" && v["externalCP"] != "on",
@@ -593,4 +597,21 @@ func gkeDNSScopeText(dc *containerpb.DNSConfig) string {
 		return "Additive VPC scope (" + dc.GetAdditiveVpcScopeDnsDomain() + ")"
 	}
 	return "Cluster scope"
+}
+
+// gkeRangesPolicy is Create cluster's Pod and Service address ranges as
+// an ipAllocationPolicy (#2546), nil when none is given: ranges or sizes
+// with Automatically create secondary ranges, else the subnet's ranges
+// by name.
+func gkeRangesPolicy(v map[string]string) *containerpb.IPAllocationPolicy {
+	ip := &containerpb.IPAllocationPolicy{UseIpAliases: true}
+	if auto := v["autoRanges"]; auto == "true" || auto == "on" || auto == "" {
+		ip.ClusterIpv4CidrBlock, ip.ServicesIpv4CidrBlock = strings.TrimSpace(v["podCidr"]), strings.TrimSpace(v["svcCidr"])
+	} else {
+		ip.ClusterSecondaryRangeName, ip.ServicesSecondaryRangeName = strings.TrimSpace(v["podRangeName"]), strings.TrimSpace(v["svcRangeName"])
+	}
+	if ip.ClusterIpv4CidrBlock == "" && ip.ServicesIpv4CidrBlock == "" && ip.ClusterSecondaryRangeName == "" && ip.ServicesSecondaryRangeName == "" {
+		return nil
+	}
+	return ip
 }

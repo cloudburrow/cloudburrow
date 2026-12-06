@@ -289,6 +289,11 @@ func (p cloudSQLInstancesProvider) sqlCreateFormIn(project string) []console.Fie
 			Help:         "When this instance gets maintenance relative to Google's release (maintenanceWindow.updateTrack)."},
 		{Name: "flags", Label: "Database flags", Type: "text", Section: flagsSec,
 			Help: "name=value pairs, separated by commas, passed to the server."},
+		// Vertex AI integration (#2429), settings.enableGoogleMlIntegration;
+		// the console's own label is not in Google's pages (UNVERIFIED,
+		// re-read 2026-12-05: integrate-cloud-sql-with-vertex-ai gives
+		// gcloud's --enable-google-ml-integration only).
+		sqlVertexAIField(flagsSec, false),
 		{Name: "queryInsightsEnabled", Label: "Enable Query insights", Type: "checkbox", Section: insightsSec,
 			Help: "The instance's Query insights page lists its top queries, read from the server's own statistics."},
 	}, sqlInsightsFields(insightsSec)...)...), []console.Field{
@@ -428,6 +433,7 @@ func sqlCreateSettings(st *sqladminapi.Settings, v map[string]string) error {
 			st.UserLabels[l[0]] = l[1]
 		}
 	}
+	st.EnableGoogleMlIntegration = v["enableGoogleMlIntegration"] == "true"
 	if s := strings.TrimSpace(v["flags"]); s != "" {
 		pairs, err := parsePairs(s)
 		if err != nil {
@@ -458,6 +464,8 @@ var sqlPlace = map[string]string{
 	"create-database": "databases", "drop-database": "databases",
 	"edit-backups": "backups", "create-backup": "backups", "restore-backup": "backups", "delete-backup": "backups",
 	"pitr-restore": "backups", "binlog-clone": "backups", "switch-log-storage": "backups",
+	// The edition's Upgrade is Edit's, beside the title (#2550).
+	"upgrade-edition": "",
 	// The project's Backups API names the same backups (#1860): its
 	// actions are on Backups too.
 	"create-project-backup": "backups", "edit-project-backup": "backups",
@@ -775,4 +783,15 @@ func (p cloudSQLBackupsProvider) List(ctx context.Context, project string) (cons
 	}
 	l.Total = len(l.Items)
 	return l, nil
+}
+
+// sqlVertexAIField is settings.enableGoogleMlIntegration (#2420, #2428,
+// #2429), on Create instance and Edit.
+func sqlVertexAIField(section string, on bool) console.Field {
+	return console.Field{Name: "enableGoogleMlIntegration", Label: "Enable Vertex AI integrations", Type: "checkbox", Section: section,
+		Default: strconv.FormatBool(on),
+		Help: "settings.enableGoogleMlIntegration, on PostgreSQL 12 and later and MySQL 8.0.36 and later (not on a shared-core machine type). " +
+			"With the database flag cloudsql.enable_google_ml_integration=on, google_ml_integration's embedding, ml_predict_row and " +
+			"google_ml.* (PostgreSQL) or mysql.ml_embedding and mysql.ml_predict_row (MySQL) call models, answered by this instance's " +
+			"local Agent Platform models; nothing calls Google. Turning it on or off restarts the server."}
 }

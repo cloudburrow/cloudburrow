@@ -149,6 +149,10 @@ type ConfigOptions struct {
 	Mappings []PortMapping
 	// PodSubnet is networking.podSubnet, kind's own when empty.
 	PodSubnet string
+	// ServiceSubnet is networking.serviceSubnet's IPv4 range, kind's own
+	// (10.96.0.0/16) when empty: a Kubernetes Engine cluster's
+	// servicesIpv4Cidr (#2546).
+	ServiceSubnet string
 	// ServiceSubnetIPv6 is a dual-stack cluster's Services' IPv6 range
 	// (#2483, GKE's /112 of 2600:2d00:0:4::/64), kind's own when empty.
 	ServiceSubnetIPv6 string
@@ -194,10 +198,14 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 		if v4, v6, ok := strings.Cut(podSubnet, ","); ok && strings.Contains(v6, ":") && !strings.Contains(v4, ":") {
 			// An IPv4 and an IPv6 pod range: a dual-stack cluster
 			// (#2426), its Services' ranges kind's own two.
-			svc := DualStackServiceSubnet
-			if o.ServiceSubnetIPv6 != "" {
-				svc = strings.Split(svc, ",")[0] + "," + o.ServiceSubnetIPv6
+			v4s, v6s, _ := strings.Cut(DualStackServiceSubnet, ",")
+			if o.ServiceSubnet != "" {
+				v4s = o.ServiceSubnet
 			}
+			if o.ServiceSubnetIPv6 != "" {
+				v6s = o.ServiceSubnetIPv6
+			}
+			svc := v4s + "," + v6s
 			networking += "  ipFamily: dual\n  serviceSubnet: \"" + svc + "\"\n"
 			if o.NodePodRanges {
 				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n", "    controllerManager:\n      extraArgs:\n"+nodePodRangesArg, 1)
@@ -208,6 +216,10 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 					fmt.Sprintf("    controllerManager:\n      extraArgs:\n        - name: node-cidr-mask-size-ipv6\n          value: \"%d\"\n", m), 1)
 			}
 		}
+	}
+	if o.ServiceSubnet != "" && !strings.Contains(networking, "serviceSubnet:") {
+		// A single-stack cluster's Services' range (#2546).
+		networking += "  serviceSubnet: \"" + o.ServiceSubnet + "\"\n"
 	}
 	if apiPort != 0 {
 		networking += fmt.Sprintf("  apiServerAddress: \"127.0.0.1\"\n  apiServerPort: %d\n", apiPort)

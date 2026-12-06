@@ -22,6 +22,33 @@ package sqladmin
 // until the retention window, transactionLogRetentionDays on the retention
 // clock (pitr.go's Advance), has passed the switch, then
 // SWITCHED_TO_CLOUD_STORAGE.
+//
+// Enterprise Plus (#2550): "All Cloud SQL Enterprise Plus edition instances
+// store their binary logs [write-ahead logs] used for PITR in Cloud
+// Storage" (backup-recovery/restore, MySQL and PostgreSQL, read
+// 2026-12-05). So an Enterprise Plus instance, made by instances.insert,
+// clone or a restore to a new instance, is CLOUD_STORAGE from the start,
+// with no DISK phase: its log is shipped to the store as a switched
+// instance's is. And "If you upgrade a Cloud SQL Enterprise edition
+// instance to Cloud SQL Enterprise Plus edition, then the upgrade process
+// switches the log storage location to Cloud Storage automatically"
+// (configure-pitr, read 2026-12-05): an Enterprise instance whose log is
+// on disk goes through SWITCHING_TO_CLOUD_STORAGE to
+// SWITCHED_TO_CLOUD_STORAGE, as with the switch, when instances.patch
+// moves it to ENTERPRISE_PLUS; one without the log, or whose log is
+// turned on in the same patch, has nothing on disk and is CLOUD_STORAGE.
+// UNVERIFIED (re-read 2026-12-05, https://docs.cloud.google.com/sql/docs/mysql/backup-recovery/configure-pitr):
+// which states an upgraded instance shows (Google documents only that the
+// upgrade switches the location); the switch's are taken. Downgrading to
+// Enterprise leaves the log in Cloud Storage: logs are never moved back
+// to disk.
+//
+// Enterprise instances stay DISK here. Google's Enterprise instances
+// created with PITR since 2023-08-11 (MySQL) or 2023-01-09 (PostgreSQL)
+// store their log in Cloud Storage too, and only older ones are DISK
+// (restore, read 2026-12-05); a local instance has no creation date
+// before those, so the Enterprise edition stands for the older instances,
+// which keeps the switch and the upgrade's automatic switch reachable.
 
 import (
 	"context"
@@ -71,6 +98,32 @@ func (s *Server) logStorageState(spec Spec) string {
 		return logStorageSwitching
 	}
 	return spec.LogStorage
+}
+
+// settleLogStorage sets an Enterprise Plus instance's log storage to
+// Cloud Storage when nothing else has set it (#2550); SQL Server has no
+// such state.
+func (sp *Spec) settleLogStorage() {
+	if sp.LogStorage == "" && !IsSQLServer(sp.DatabaseVersion) && editionOf(*sp) == "ENTERPRISE_PLUS" {
+		sp.LogStorage = logStorageCloud
+	}
+}
+
+// editionLogStorage is the upgrade's automatic switch (#2550): next, prev
+// patched, moves to Cloud Storage when the patch takes prev from
+// Enterprise to Enterprise Plus. A log on disk starts switching at, and
+// the sweep (and each recovery) ships it from then on, as after the
+// switch.
+func (next *Spec) editionLogStorage(prev Spec, at time.Time) {
+	if next.LogStorage != "" || IsSQLServer(next.DatabaseVersion) || editionOf(prev) == "ENTERPRISE_PLUS" ||
+		editionOf(*next) != "ENTERPRISE_PLUS" {
+		return
+	}
+	if prev.PITREnabled() && next.PITREnabled() && prev.MasterInstanceName == "" {
+		next.LogStorage, next.LogSwitchTime = logStorageSwitching, at.UTC().Format(time.RFC3339Nano)
+		return
+	}
+	next.LogStorage = logStorageCloud
 }
 
 // switchRequested is whether body asks for the switch: the field set to

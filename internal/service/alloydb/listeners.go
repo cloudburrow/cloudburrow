@@ -560,6 +560,12 @@ func (c *Connector) serveDirect(raw net.Conn, ip, name string, pooled bool) {
 	if !ok {
 		return
 	}
+	if publicConn(in, ip) && !authorizedSource(in, raw.RemoteAddr()) {
+		// Not from one of the instance's authorized external networks
+		// (publicip.go, #2548).
+		c.s.logf("alloydb: refused a direct connection from %s to the public IP of %s: not in its authorized external networks", raw.RemoteAddr(), in.GetName())
+		return
+	}
 	var client net.Conn = raw
 	r := bufio.NewReader(raw)
 	encrypted := false

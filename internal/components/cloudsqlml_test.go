@@ -42,8 +42,14 @@ func TestCloudSQLMLBuild2420(t *testing.T) {
 		b, _ := io.ReadAll(tr)
 		have[hd.Name] = string(b)
 	}
-	if !strings.Contains(have["cloudsql/cloudsql.sql"], "Cannot invoke % if ''cloudsql.enable_google_ml_integration'' is off.") ||
-		have["google_ml/google_ml_integration--"+AlloyDBMLVersion+".sql"] == "" || !strings.Contains(have["Dockerfile"], "1.4.3") {
+	// #2429: 1.4.2 and 1.4.3, the update between them, Cloud SQL's control
+	// file, and none of AlloyDB's 1.6.5 SQL.
+	if !strings.Contains(have["google_ml/google_ml_integration--1.4.3.sql"], "Cannot invoke % if ''cloudsql.enable_google_ml_integration'' is off.") ||
+		have["google_ml/google_ml_integration--1.4.2.sql"] != have["google_ml/google_ml_integration--1.4.3.sql"] ||
+		have["google_ml/google_ml_integration--1.4.2--1.4.3.sql"] == "" ||
+		have["google_ml/google_ml_http.c"] == "" || have["google_ml/Makefile"] == "" ||
+		!strings.Contains(have["google_ml/google_ml_integration.control"], "default_version = '1.4.3'") ||
+		have["google_ml/google_ml_integration--"+AlloyDBMLVersion+".sql"] != "" {
 		t.Errorf("the build context lacks its files: %d files", len(have))
 	}
 	for n := range have {
@@ -129,5 +135,37 @@ func TestCloudSQLMySQLMLBuild2428(t *testing.T) {
 	}
 	if _, ok := b.Env["CLOUDSQL_ML_GATEWAY"]; ok {
 		t.Error("WithCloudSQLMySQLML changed the backend's own environment")
+	}
+}
+
+// TestCloudSQLMLScript2429: Cloud SQL's 1.4.x script has the surface
+// Google's Cloud SQL pages document and none of AlloyDB AI's.
+func TestCloudSQLMLScript2429(t *testing.T) {
+	s, err := CloudSQLMLScript()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"CREATE FUNCTION public.embedding(", "CREATE FUNCTION public.ml_predict_row(",
+		"CREATE PROCEDURE google_ml.create_model(", "CREATE PROCEDURE google_ml.alter_model(", "CREATE PROCEDURE google_ml.drop_model(",
+		"CREATE FUNCTION google_ml.list_model(", "CREATE PROCEDURE google_ml.create_sm_secret(", "CREATE PROCEDURE google_ml.alter_sm_secret(",
+		"CREATE PROCEDURE google_ml.drop_sm_secret(", "CREATE FUNCTION google_ml.embedding(model_id varchar(100), contents text)",
+		"CREATE FUNCTION google_ml.predict_row(model_id varchar(100), request_body json)", "CREATE VIEW google_ml.model_info_view",
+		"'textembedding-gecko@001'", "IF m.model_type NOT IN ('text_embedding', 'generic') THEN", "'cloudsql_service_agent_iam'",
+		"Failed to connect to remote host: Connection refused.", "CREATE FUNCTION google_ml._cloudsql_call(", "TO cloudsqlsuperuser",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("the script lacks %q", want)
+		}
+	}
+	for _, not := range []string{"CREATE SCHEMA ai", "CREATE FUNCTION ai.", "CREATE PROCEDURE ai.", "alloydb", "model_batch_in_transform_fn text DEFAULT", "model_qualified_name_of",
+		"google_ml.generate_model_request_url", "google_ml.vertexai_", "'gemini-", "_require('enable_model_support', true",
+		"google_ml.embedding(model_id varchar(100), content text)", "CREATE FUNCTION google_ml.image_embedding"} {
+		if strings.Contains(s, not) {
+			t.Errorf("the script has %q", not)
+		}
+	}
+	if !strings.HasPrefix(s, "-- CloudBurrow's google_ml_integration 1.4.x for Cloud SQL") {
+		t.Errorf("the script starts %q", s[:80])
 	}
 }
