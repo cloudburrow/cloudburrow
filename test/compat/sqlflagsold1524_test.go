@@ -23,8 +23,15 @@ func TestSQLAdminFlagsOldPostgreSQL1524(t *testing.T) {
 		{"POSTGRES_9_6", 175, []string{"replacement_sort_tuples", "min_parallel_relation_size", "pgaudit.log", "max_connections"},
 			[]string{"cron.database_name", "max_parallel_workers", "plan_cache_mode", "hash_mem_multiplier"}},
 		{"POSTGRES_10", 186, []string{"cron.database_name", "max_parallel_workers"}, []string{"replacement_sort_tuples", "enable_parallel_hash"}},
-		{"POSTGRES_11", 193, []string{"enable_parallel_hash", "max_parallel_maintenance_workers"}, []string{"plan_cache_mode"}},
-		{"POSTGRES_12", 196, []string{"plan_cache_mode", "ssl_min_protocol_version", "auto_explain.log_level"},
+		{"POSTGRES_11", 193, []string{"enable_parallel_hash", "max_parallel_maintenance_workers"},
+			[]string{"plan_cache_mode", "cloudsql.enable_google_ml_integration", "google_ml_integration.enable_model_support"}},
+		// 198: PostgreSQL 12 also takes the Vertex AI integration's two
+		// flags (#2420), cloudsql.enable_google_ml_integration and
+		// google_ml_integration.enable_model_support: the integration is
+		// for "a Cloud SQL for PostgreSQL database, version 12 and later"
+		// (https://docs.cloud.google.com/sql/docs/postgres/integrate-cloud-sql-with-vertex-ai).
+		{"POSTGRES_12", 198, []string{"plan_cache_mode", "ssl_min_protocol_version", "auto_explain.log_level",
+			"cloudsql.enable_google_ml_integration", "google_ml_integration.enable_model_support"},
 			[]string{"logical_decoding_work_mem", "pg_stat_statements.track_planning"}},
 	} {
 		list, err := svc.Flags.List().DatabaseVersion(c.version).Do()
