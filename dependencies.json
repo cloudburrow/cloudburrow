@@ -160,16 +160,16 @@
     },
     "cloudRouterBGP": {
       "gobgp": {
-        "$comment": "GoBGP's gobgpd and gobgp (#2140): Cloud Router's BGP speaker for router appliance peers. cmd/cloudburrow/computebgp.go builds them with `go install github.com/osrg/gobgp/v3/cmd/gobgpd@v3.37.0 github.com/osrg/gobgp/v3/cmd/gobgp@v3.37.0` (CGO_ENABLED=0, checked against sum.golang.org) into a FROM scratch image the first time a router has a subnetwork interface with BGP peers, and runs gobgpd in a pod on the network's VXLAN segment at the interface's address. NOT a Google-published component: Google publishes no Cloud Router software.",
+        "$comment": "GoBGP's gobgpd and gobgp (#2140): Cloud Router's BGP speaker for router appliance peers. cmd/cloudburrow/computebgp.go builds gobgp with `go install github.com/osrg/gobgp/v3/cmd/gobgp@v3.37.0`, and gobgpd from `go mod download github.com/osrg/gobgp/v3@v3.37.0` with CloudBurrow's patches (third_party/gobgp) applied (CGO_ENABLED=0, checked against sum.golang.org) into a FROM scratch image the first time a router has a subnetwork interface with BGP peers, and runs gobgpd in a pod on the network's VXLAN segment at the interface's address. NOT a Google-published component: Google publishes no Cloud Router software.",
         "module": "github.com/osrg/gobgp/v3",
         "version": "v3.37.0",
         "source": "https://github.com/osrg/gobgp",
         "license": "Apache-2.0",
-        "redistribution": "not published: built locally by the CLI (tag cloudburrow-gobgp:<Dockerfile hash>, label cloudburrow.dev/gobgp=v3.37.0) and loaded into the kind cluster; nothing of GoBGP is in the repository or linked into the CLI",
+        "redistribution": "not published: built locally by the CLI (tag cloudburrow-gobgp:<build context hash>, label cloudburrow.dev/gobgp=v3.37.0) and loaded into the kind cluster; of GoBGP the repository holds only CloudBurrow's patches to it (third_party/gobgp, Apache-2.0 modifications, each stating what it changes), embedded in the CLI as build context; no GoBGP code is linked into the CLI",
         "verification": "compat-tested",
         "updateFeed": "github-releases",
         "notGooglePublished": "Verified 2026-11-22: Google documents Cloud Router's BGP behaviour (network-connectivity/docs/router) but publishes no BGP speaker; GoBGP is the Apache-2.0 Go implementation.",
-        "notes": "Its module requirements (BurntSushi/toml, spf13/viper, grpc, protobuf and others, MIT, BSD and Apache-2.0) are built into the image only. A bump changes the two @v3.37.0 in gobgpDockerfile, which changes the image tag.",
+        "notes": "Its module requirements (BurntSushi/toml, spf13/viper, grpc, protobuf and others, MIT, BSD and Apache-2.0) are built into the image only. A bump changes the three @v3.37.0 in gobgpDockerfile, which changes the image tag, and must re-check that every patch in third_party/gobgp still applies (0001: a connection during the routine idle hold is taken in Active, main run 47643502032).",
         "skipDiscovery": "Built by go install at a pinned version; the current version is .Version in https://proxy.golang.org/github.com/osrg/gobgp/v3/@latest."
       },
       "golangBuild": {
