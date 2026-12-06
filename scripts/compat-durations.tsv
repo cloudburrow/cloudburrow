@@ -2399,7 +2399,7 @@ sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	123
 sql	b	TestAlloyDBQueryForwardingThroughThePage2354	160
 sql	b	TestAlloyDBCMEKThroughThePage	58
 sql	b	TestAlloyDBExtensionsListThroughThePage2311	120
-sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
+sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	195
 sql	b	TestAlloyDBInsightsThroughThePage2251	183
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
 sql	b	TestAlloyDBParityThroughThePage2251	101
