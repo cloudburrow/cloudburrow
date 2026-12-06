@@ -296,6 +296,9 @@ type gkeVPCNodes struct {
 	// rulesMade are the clusters whose automatic firewall rules this
 	// process has made sure of.
 	rulesMade map[string]bool
+	// backfilled is set once the clusters made before #2444 were given
+	// their pod ranges as subnet secondary ranges (#2546).
+	backfilled bool
 	// lbs are the clusters' LoadBalancer Services' load balancers
 	// (gkeservicelb.go).
 	lbs *gkeServiceLBs
@@ -399,6 +402,12 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 	var nodes []compute.GKENode
 	var masters []compute.GKEMaster
 	gw := e.gateway(ctx)
+	if !e.backfilled {
+		// Once a process: a cluster made before #2444 gets its
+		// GKE-managed pod range (gke/ranges2546.go).
+		g.API().BackfillPodRanges()
+		e.backfilled = true
+	}
 	nns := g.API().NodeNetworks()
 	running := map[string]bool{}
 	for _, nn := range nns {

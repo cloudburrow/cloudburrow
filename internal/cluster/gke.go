@@ -51,6 +51,9 @@ type GKE struct {
 	// serviceV6 are dual-stack clusters' Services' IPv6 ranges the next
 	// Create makes them with, by kind name (SetServiceIPv6Range, #2483).
 	serviceV6 map[string]string
+	// serviceV4 are clusters' Services' IPv4 ranges the next Create
+	// makes them with, by kind name (SetServiceRange, #2546).
+	serviceV4 map[string]string
 
 	// NodeIPv6Range reserves node's own /96 of its dual-stack cluster's
 	// subnet, "" for a cluster that is not dual-stack (#2485,
@@ -76,6 +79,18 @@ func (g *GKE) SetServiceIPv6Range(kind, cidr string) {
 		g.serviceV6 = map[string]string{}
 	}
 	g.serviceV6[kind] = cidr
+}
+
+// SetServiceRange is the Services' IPv4 range (kind's serviceSubnet)
+// the next Create of kind makes it with: the Kubernetes Engine cluster's
+// servicesIpv4Cidr, GKE's managed 34.118.224.0/20 by default (#2546).
+func (g *GKE) SetServiceRange(kind, cidr string) {
+	g.podMu.Lock()
+	defer g.podMu.Unlock()
+	if g.serviceV4 == nil {
+		g.serviceV4 = map[string]string{}
+	}
+	g.serviceV4[kind] = cidr
 }
 
 // SetCertSANs is the API server certificate's extra addresses the next
@@ -138,7 +153,7 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	// A second API server port, published unused, is the address a
 	// rotation moves the endpoint to (gkerotation.go).
 	g.podMu.Lock()
-	pods, sans, svc6 := g.podRanges[kind], g.certSANs[kind], g.serviceV6[kind]
+	pods, sans, svc6, svc4 := g.podRanges[kind], g.certSANs[kind], g.serviceV6[kind], g.serviceV4[kind]
 	g.podMu.Unlock()
 	// A configuration left by an earlier attempt gives its ports back
 	// first (#2376).
@@ -149,7 +164,7 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	_, pods6, dual := strings.Cut(pods, ",")
 	assign := dual && strings.Contains(pods6, ":") && g.NodeIPv6Range != nil && nodeMaskIPv6(pods6) == 112
 	cfg, err := WriteConfigOptions(filepath.Join(g.Dir, kind), ConfigOptions{Mappings: []PortMapping{{HostPort: 0, NodePort: spareAPIPort}, {HostPort: 0, NodePort: internalAPIPort}},
-		PodSubnet: pods, ServiceSubnetIPv6: svc6, NodePodRanges: assign})
+		PodSubnet: pods, ServiceSubnet: svc4, ServiceSubnetIPv6: svc6, NodePodRanges: assign})
 	if err != nil {
 		return GKEAccess{}, err
 	}

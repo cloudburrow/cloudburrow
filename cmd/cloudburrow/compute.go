@@ -328,7 +328,7 @@ func (s *computeService) Start(ctx context.Context) error {
 	s.netSvc = nsv
 	s.vms.opsAgentHosts = s.telemetryHosts
 	s.gkeLB, s.gkeLBFile = newGKELBRoutes(), dir("gke-service-lbs.json")
-	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, VMs: s.vms,
+	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, SecondaryRangeUsers: s.secondaryRangeUsers, VMs: s.vms,
 		PrivateServices: s.privateServices, ServiceAttachment: s.serviceAttachment,
 		ReservedAddresses: func(subnet string) map[string]string {
 			if s.kafkaReserved == nil {
@@ -715,6 +715,16 @@ func (s *computeService) networkUsers(rel string) []string {
 		out = append(out, s.vpcAccess.NetworkUsers(rel)...)
 	}
 	return out
+}
+
+// secondaryRangeUsers are the Kubernetes Engine clusters that use a
+// subnet's secondary range, which keep it from being removed or changed
+// (#2546).
+func (s *computeService) secondaryRangeUsers(subnet, name string) []string {
+	if api := s.gke.API(); api != nil {
+		return api.SecondaryRangeUsers(subnet, name)
+	}
+	return nil
 }
 
 // The networks each service checks against: nil interfaces (not a nil
