@@ -259,7 +259,7 @@ const nodeDNSName = "cloud-dns-node"
 
 // NodeDNSCorefile is the node DNS server's Corefile: every query to Cloud
 // DNS first, marked with the cluster and the asking pod, over TCP; then
-// the node's resolver, when Cloud DNS closes the connection unanswered.
+// the node's resolver, when Cloud DNS answers REFUSED (forwardViewTo).
 func NodeDNSCorefile(d NodeDNS) (string, error) {
 	for _, v := range []string{d.Addr, d.View, d.Target} {
 		if v == "" || strings.ContainsAny(v, " \t\n{}#\"") {
@@ -271,14 +271,10 @@ func NodeDNSCorefile(d NodeDNS) (string, error) {
     errors
     rewrite continue edns0 local set %s %s
     rewrite edns0 subnet set 32 128
-    forward . %s /host/etc/resolv.conf {
-        force_tcp
-        policy sequential
-        max_fails 0
-    }
+%s    }
     reload 2s 1s
 }
-`, d.Addr, dnsViewOption, d.View, d.Target), nil
+`, d.Addr, dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", "")), nil
 }
 
 // applyNodeDNSServer applies the DaemonSet and its ConfigMap, once d has
