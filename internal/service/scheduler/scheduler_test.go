@@ -126,6 +126,20 @@ func TestRunJobDeliversAtOnce(t *testing.T) {
 	}
 }
 
+// tickArmed waits until the runner's tick timer is armed for the fake clock's
+// current time plus interval: the runner has finished its last check for due
+// jobs and is waiting for the next tick. Advancing before then lets the
+// advance pass with no timer to fire; the runner then arms one relative to
+// the new time, which nothing advances past, and never checks again (#358).
+func tickArmed(t *testing.T, clock *sched.FakeClock, interval time.Duration) {
+	t.Helper()
+	for d := time.Now().Add(5 * time.Second); !clock.HasWaiterAt(clock.Now().Add(interval)); time.Sleep(time.Millisecond) {
+		if time.Now().After(d) {
+			t.Fatal("the runner never armed its tick")
+		}
+	}
+}
+
 func TestScheduleFiresPauseStopsResumeRestarts(t *testing.T) {
 	c, _, clock, _ := start(t)
 	ctx := context.Background()
@@ -134,13 +148,18 @@ func TestScheduleFiresPauseStopsResumeRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tickArmed(t, clock, time.Second)
 	clock.Advance(40 * time.Second) // past 10:01
 	wait(t, h.ch, "the scheduled run")
 
 	if p, err := c.PauseJob(ctx, &schedulerpb.PauseJobRequest{Name: j.GetName()}); err != nil || p.GetState() != schedulerpb.Job_PAUSED {
 		t.Fatalf("PauseJob = %v, %v", p, err)
 	}
+	tickArmed(t, clock, time.Second)
 	clock.Advance(2 * time.Minute)
+	// The runner has checked at the new time once it re-arms its tick; a
+	// paused job it wrongly fired is then on its way to the target.
+	tickArmed(t, clock, time.Second)
 	time.Sleep(200 * time.Millisecond)
 	select {
 	case <-h.ch:
@@ -148,9 +167,15 @@ func TestScheduleFiresPauseStopsResumeRestarts(t *testing.T) {
 	default:
 	}
 
-	if r, err := c.ResumeJob(ctx, &schedulerpb.ResumeJobRequest{Name: j.GetName()}); err != nil || r.GetState() != schedulerpb.Job_ENABLED {
+	r, err := c.ResumeJob(ctx, &schedulerpb.ResumeJobRequest{Name: j.GetName()})
+	if err != nil || r.GetState() != schedulerpb.Job_ENABLED {
 		t.Fatalf("ResumeJob = %v, %v", r, err)
 	}
+	// A resumed job fires at its next scheduled time, 10:04.
+	if got := r.GetScheduleTime().AsTime(); !got.Equal(time.Date(2026, 9, 24, 10, 4, 0, 0, time.UTC)) {
+		t.Errorf("schedule time after resume = %v, want 10:04", got)
+	}
+	tickArmed(t, clock, time.Second)
 	clock.Advance(time.Minute)
 	wait(t, h.ch, "the run after resume")
 }
