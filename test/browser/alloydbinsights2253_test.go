@@ -91,7 +91,14 @@ func TestAlloyDBInsightsRound3ThroughThePage2253(t *testing.T) {
 		return body
 	}
 
-	p := open(t)
+	// The tab outlives the waits below (the cluster's create, a sampler's
+	// minute between the two workloads, the Tags table, the P99 reading,
+	// the plan samples and Log errors), as long as the 15-minute job they
+	// run in, so each wait fails on its own deadline and message rather than
+	// the tab's: tabLimit's three minutes is about what the page part takes
+	// on CI (179.7 s to the keyboard subtest in main run 47643502032) and ran
+	// out at the query's Latency tab in main run 47680580110 (sql 11/28).
+	p := openWithin(t, 15*time.Minute)
 	p.navigate("/alloydb/clusters/create?project=" + project)
 	p.waitFor(`document.getElementById("f-clusterId") !== null`)
 	alloyDBSubmitCluster(p, map[string]string{"clusterId": "ins3-cl", "password": "burrow-pw", "version": "POSTGRES_16", "instanceId": "primary"})
