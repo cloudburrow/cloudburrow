@@ -813,7 +813,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 465 at 27). Every other part plans at most 480 s but the one-item parts
 # no count splits: gkeupgrade 600 s, emulators 540 s, localaispeech 513,
 # 496 and 487 s, and nightly spark 601 and 551 s.
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
+# #2550 (2026-12-05): TestCloudSQLLogsEnterprisePlus2550 (110 s),
+# TestCloudSQLLogsUpgradeSwitch2550 (150 s) and
+# TestCloudSQLUpgradeEditionThroughThePage2550 (30 s) take sql's fullest
+# part from 473 s to 484 s at 25 parts: sql to 26, at most 466 s
+# (compat_part_items and compat_part_seconds); sqlreplicas, with
+# TestCloudSQLLogsSwitchReplicaRefused2550 (60 s), stays at 18 (418 s).
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:26 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

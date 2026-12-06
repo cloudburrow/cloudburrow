@@ -3125,3 +3125,7 @@ memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	75
 served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
+sql	c	TestCloudSQLLogsEnterprisePlus2550	110
+sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
+sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	60
+sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	30
