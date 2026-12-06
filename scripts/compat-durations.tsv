@@ -2483,7 +2483,7 @@ sql	c	TestCloudSQLMySQLVectorCounters2463	90
 sql	c	TestCloudSQLMySQLVectorDataChangesAndTriggers2474	58
 sql	c	TestCloudSQLMySQLVectorRename2506	90
 sql	c	TestCloudSQLMySQLVectorQueryForms2509	46
-sql	c	TestCloudSQLMySQLVectorJoins2515	56
+sql	c	TestCloudSQLMySQLVectorJoins2515	100
 sql	c	TestCloudSQLMySQLVectorOuterRefs2520	67
 sql	c	TestCloudSQLMySQLVectorLookupCost2540	44
 sql	c	TestCloudSQLMySQLVectorIndexDDL2464	33
@@ -3116,7 +3116,7 @@ served	c	TestTerraformComputeMIGStandbyPool2283	71
 sql	b	TestCloudSQLConsoleReadPool	33
 sql	b	TestDataMigrationCloudSQLSelectedDatabasesThroughThePage	56
 sql	c	TestCloudSQLAuthProxyEscapeIsCaught	21
-sql	c	TestCloudSQLDatabaseVersions	38
+sql	c	TestCloudSQLDatabaseVersions	125
 sql	c	TestCloudSQLIAMDatabaseRoles1524	30
 sql	c	TestCloudSQLMajorVersionUpgrade	47
 sql	c	TestCloudSQLPITRFromStore	80
