@@ -111,8 +111,18 @@ func TestInstanceMovesOntoTheNewerImage2446(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inst, _ := s.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name}); inst.GetState() != redispb.Instance_UPDATING && !op.GetDone() {
-		t.Errorf("during the move the instance is %s", inst.GetState())
+	// The move may finish before GetInstance runs (the provisioner here is
+	// a fake), so the operation's state is read after the instance's: an
+	// instance that is not UPDATING is wrong only while its move is still
+	// running.
+	if inst, _ := s.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name}); inst.GetState() != redispb.Instance_UPDATING {
+		cur, err := s.operation(op.GetName())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cur.GetDone() {
+			t.Errorf("during the move the instance is %s", inst.GetState())
+		}
 	}
 	if op = wait(t, s, op); op.GetError() != nil {
 		t.Fatal(op.GetError())
