@@ -51,6 +51,9 @@ func TestComputeA1Screens(t *testing.T) {
 		"type": "pd-balanced", "sizeGb": "10"}, "name")
 	p.waitFor(`location.pathname === "/compute/disks" && ` + rowReady("browser-ha"))
 	eventually("compute-disks", `"Zone":"us-central1-a, us-central1-b"`)
+	// Deleted once READY: a disk still CREATING is refused at once,
+	// resourceNotReady, as on Google (#2491).
+	eventually("compute-disks", `"status":"READY"`)
 	vmRowMenu(p, "browser-ha", "Delete", nil, "browser-ha")
 
 	// A dual-stack network and subnet.

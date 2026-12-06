@@ -903,6 +903,9 @@ func (n *node_) apply(ctx context.Context) error {
 	if out, err := n.exec(ctx, `awk '$1=="search"{for(i=2;i<=NF;i++)print $i}' /etc/resolv.conf`); err == nil {
 		n.search = searchDomains(out)
 	}
+	if err := n.waitSystemd(ctx); err != nil {
+		return err
+	}
 	if err := n.startSink(ctx); err != nil {
 		return err
 	}
@@ -960,6 +963,40 @@ func (n *node_) ranges(ctx context.Context) error {
 // lookup and then the connection to the sink's answer (the console
 // terminal's egress-check.invalid, consoleterminal_test.go).
 const undelegatedTLDs = "example"
+
+// systemdUp is true (prints "up") once the node's systemd runs and, on a
+// cgroup v2 host, has enabled the controllers of the node's top cgroup.
+const systemdUp = `[ "$(cat /proc/1/comm)" = systemd ] || exit 0
+[ ! -f /sys/fs/cgroup/cgroup.controllers ] || [ -n "$(cat /sys/fs/cgroup/cgroup.subtree_control)" ] || exit 0
+echo up`
+
+// waitSystemd waits for systemdUp before the sink and its log's tail,
+// which run as long as the node, are started in it. Until systemd has
+// enabled the top cgroup's controllers, Docker puts what docker exec runs
+// in that cgroup itself (from then on, in systemd's init.scope), and one
+// process left there keeps the kubelet from starting: kind's
+// create-kubelet-cgroup-v2.sh, its ExecStartPre, needs the top cgroup
+// empty to write its cgroup.subtree_control. Main run 47593152474: a
+// node pool's node, its block applied while its systemd started, failed
+// its kubeadm join with the kubelet restarting 190 times on "this script
+// needs /sys/fs/cgroup/cgroup.procs to be empty". The node runs nothing
+// that reaches out before its systemd does.
+func (n *node_) waitSystemd(ctx context.Context) error {
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		out, err := n.exec(ctx, systemdUp)
+		if err == nil && out == "up" {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("its systemd did not start within 90s: %v %s", err, out)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
 
 // startSink copies the sink to the node and runs it in the node's network
 // namespace, its lines in a log of this application's own.
@@ -1107,10 +1144,30 @@ fi`
 	if out, err := n.exec(ctx, script); err != nil {
 		return fmt.Errorf("install the rules: %v %s", err, out)
 	}
-	if out, err := n.exec(ctx, firstCheck); err != nil || out != "" {
-		return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
+	// The product hooks its own chains first too, as it starts (Filestore's
+	// CLOUDBURROW-FILESTORE from nat PREROUTING and OUTPUT in every node of
+	// the instance's Kubernetes Engine clusters): one inserted between the
+	// install and the check is moved behind the block again, as keep does
+	// every few seconds, rather than leaving the node without its block's
+	// image imports (main run 47593152474: a node whose check lost that
+	// race pulled busybox from Docker Hub, which the block refused).
+	var out string
+	var err error
+	for try := 0; try < 10; try++ {
+		if try > 0 {
+			time.Sleep(500 * time.Millisecond)
+			if o, err := n.exec(ctx, hooks); err != nil {
+				return fmt.Errorf("hook the rules first: %v %s", err, o)
+			}
+		}
+		if out, err = n.exec(ctx, firstCheck); err == nil && out == "" {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
-	return nil
+	return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
 }
 
 // ruleLines are the IPv4 chains' commands, in order: CBKB (nat), CBKBF
