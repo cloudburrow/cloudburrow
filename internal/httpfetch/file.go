@@ -35,7 +35,8 @@ type FileOptions struct {
 	Size int64
 	// Mode is the file's permissions; 0 is 0o644.
 	Mode os.FileMode
-	// Header is added to every request (an Authorization a host needs).
+	// Header is added to every request (an Authorization a host needs); a
+	// User-Agent here replaces UserAgent.
 	Header http.Header
 	// Stall ends an attempt that receives no byte for this long; 0 is
 	// 60 s.
@@ -51,6 +52,17 @@ const DefaultStall = 60 * time.Second
 
 // ErrChecksum is a downloaded file whose SHA-256 is not the pinned one.
 var ErrChecksum = errors.New("SHA-256 mismatch")
+
+// ChecksumError is ErrChecksum with the digests: the downloaded file's
+// and the pinned one, for a caller that names both (errors.As).
+type ChecksumError struct{ Got, Want string }
+
+func (e *ChecksumError) Error() string {
+	return fmt.Sprintf("%v: %s, not the pinned %s", ErrChecksum, e.Got, e.Want)
+}
+
+// Is makes errors.Is(err, ErrChecksum) hold.
+func (e *ChecksumError) Is(target error) bool { return target == ErrChecksum }
 
 // errStalled is an attempt that received nothing for FileOptions.Stall.
 var errStalled = fmt.Errorf("no byte received within the stall timeout: %w", context.DeadlineExceeded)
@@ -150,7 +162,7 @@ func File(ctx context.Context, rawURL, dst string, o FileOptions) (int64, error)
 	}
 	if o.SHA256 != "" {
 		if got := hex.EncodeToString(d.h.Sum(nil)); !strings.EqualFold(got, o.SHA256) {
-			return fail(&Error{URL: rawURL, Err: fmt.Errorf("GET %s: %w: %s, not the pinned %s", rawURL, ErrChecksum, got, o.SHA256)})
+			return fail(&Error{URL: rawURL, Err: fmt.Errorf("GET %s: %w", rawURL, &ChecksumError{Got: got, Want: o.SHA256})})
 		}
 	}
 	if err := os.Chmod(name, mode); err != nil {
@@ -207,6 +219,9 @@ func (d *download) attempt(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.url, nil)
 	if err != nil {
 		return err
+	}
+	if d.o.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", UserAgent)
 	}
 	for k, vs := range d.o.Header {
 		for _, v := range vs {

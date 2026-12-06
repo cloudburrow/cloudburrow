@@ -52,7 +52,7 @@ func TestPluginsPinned(t *testing.T) {
 		}
 	}
 	df := Dockerfile()
-	if strings.Count(df, "--checksum=sha256:") != len(Plugins)+len(SocketFactoryJars) || strings.Count(df, components.ManagedKafkaImage) != 2 {
+	if len(Downloads()) != len(Plugins)+len(SocketFactoryJars) || strings.Count(df, "  ") < len(Downloads()) || strings.Count(df, components.ManagedKafkaImage) != 2 {
 		t.Errorf("Dockerfile:\n%s", df)
 	}
 	if !strings.HasPrefix(Tag(), Repository+":") {

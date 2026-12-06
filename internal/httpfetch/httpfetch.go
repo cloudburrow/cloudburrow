@@ -44,6 +44,13 @@ type Options struct {
 	Logf func(format string, a ...any)
 }
 
+// UserAgent is every request's User-Agent unless FileOptions.Header sets
+// one. Not Go's default: Maven Central's CDN answers
+// "Go-http-client/1.1" and "/2.0" with 429 Too Many Requests and an HTML
+// page, whatever the rate (2026-12-06, while curl's and BuildKit's agents
+// got the jar), which failed every Kafka Connect plugin download.
+var UserAgent = "cloudburrow (+https://github.com/cloudburrow/cloudburrow)"
+
 // Defaults of Options.
 const (
 	DefaultAttempts   = 5
@@ -145,6 +152,7 @@ func getOnce(ctx context.Context, rawURL string, o Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", UserAgent)
 	c := o.Client
 	if c == nil {
 		c = http.DefaultClient
