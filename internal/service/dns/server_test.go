@@ -334,6 +334,13 @@ func resolverFor(t *testing.T, s *Server, upstream []string) string {
 	return r.Addr()
 }
 
+// exchangeTimeout bounds a test's wait for the resolver's answer. It is a
+// deadline for a reply that comes in milliseconds, not a latency check: a
+// loaded CI runner can stall the whole test process for seconds, and 3s
+// lost TestZonalCloudDNS's first query to one (an i/o timeout on a
+// loopback exchange, macOS race shard, main CI run 47703074587).
+const exchangeTimeout = 30 * time.Second
+
 func query(t *testing.T, addr, name string, qtype uint16, opts ...mdns.EDNS0) *mdns.Msg {
 	t.Helper()
 	m := new(mdns.Msg)
@@ -343,7 +350,7 @@ func query(t *testing.T, addr, name string, qtype uint16, opts ...mdns.EDNS0) *m
 		o := m.IsEdns0()
 		o.Option = append(o.Option, opts...)
 	}
-	c := &mdns.Client{Net: "tcp", Timeout: 3 * time.Second}
+	c := &mdns.Client{Net: "tcp", Timeout: exchangeTimeout}
 	resp, _, err := c.Exchange(m, addr)
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
