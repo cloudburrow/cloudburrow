@@ -57,13 +57,41 @@ var mainForward = regexp.MustCompile(`^(\s*)forward \. /etc/resolv\.conf \{\s*$`
 // Cloud DNS closes the connection unanswered (a name none of its zones,
 // policies or rules answers for that pod). max_fails 0 keeps Cloud DNS
 // from being marked down by those closes.
-func forwardTo(indent, target, tag string) string {
+//
+// A Kubernetes Engine cluster's (view set) asks the node's resolver only
+// when Cloud DNS says so (forwardViewTo).
+func forwardTo(indent, target, tag string, view bool) string {
 	t := ""
 	if tag != "" {
 		t = " " + tag
 	}
+	if view {
+		return forwardViewTo(indent, target, "/etc/resolv.conf", t)
+	}
 	return fmt.Sprintf("%sforward . %s /etc/resolv.conf {%s\n%s    force_tcp%s\n%s    policy sequential%s\n%s    max_fails 0%s\n",
 		indent, target, t, indent, t, indent, t, indent, t)
+}
+
+// forwardViewTo is a Kubernetes Engine cluster's Cloud DNS forward, open
+// for the caller's lines and closing brace like forwardTo's: Cloud DNS
+// alone, over TCP, and the node's resolver (resolvConf) in a second
+// forward that CoreDNS reaches only through next REFUSED, the answer
+// Cloud DNS gives a query marked with a cluster's view that nothing of
+// its answers (internal/service/dns, resolver.go). A query whose exchange
+// with Cloud DNS fails (a connection CoreDNS's reload of a changed
+// Corefile cut, a timeout) is retried against Cloud DNS until forward's
+// deadline and is at worst SERVFAIL; with Cloud DNS and the node's
+// resolver in one forward under policy sequential it went on to the
+// node's resolver, and a name of a zone bound to the cluster got public
+// DNS's answer while the cluster's CoreDNS reloaded the Corefile a
+// rebinding of another zone wrote (TestGKEPodsResolveCloudDNSPrivateZones2350,
+// main run 47593152474: "the cluster's own zone after the rebinding:
+// 198.18.0.1"). Google's resolver answers a bound zone's names from the
+// zone throughout. Needs CoreDNS 1.12.0's next (every served Kubernetes
+// Engine version's CoreDNS has it, components.GKENodeImages).
+func forwardViewTo(indent, target, resolvConf, t string) string {
+	return fmt.Sprintf("%sforward . %s {%s\n%s    force_tcp%s\n%s    max_fails 0%s\n%s    next REFUSED%s\n%s}%s\n%sforward . %s {%s\n",
+		indent, target, t, indent, t, indent, t, indent, t, indent, t, indent, resolvConf, t)
 }
 
 func rewriteLine(indent string, f DNSForward, tag string) string {
@@ -102,7 +130,7 @@ func withRoot(corefile string, f DNSForward) string {
 	for _, l := range lines {
 		if m := mainForward.FindStringSubmatch(strings.TrimRight(l, "\n")); m != nil && !done {
 			b.WriteString(rewriteLine(m[1], f, rootTag))
-			b.WriteString(forwardTo(m[1], f.Target, rootTag))
+			b.WriteString(forwardTo(m[1], f.Target, rootTag, f.View != ""))
 			done = true
 			continue
 		}
@@ -152,7 +180,7 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 		}
 		fmt.Fprintf(&b, "%s:53 {\n", strings.TrimSuffix(z, "."))
 		b.WriteString(rewriteLine("    ", f, ""))
-		b.WriteString(forwardTo("    ", f.Target, ""))
+		b.WriteString(forwardTo("    ", f.Target, "", f.View != ""))
 		b.WriteString("    }\n}\n")
 	}
 	b.WriteString(dnsBlockEnd + "\n")
@@ -162,41 +190,50 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 // SetDNSForwards gives the cluster of kubeconfig's CoreDNS f's blocks.
 // It changes nothing when they are already there.
 func SetDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForward) error {
+	_, err := setDNSForwards(ctx, r, kubeconfig, f)
+	return err
+}
+
+// setDNSForwards is SetDNSForwards, and whether the Corefile it replaced
+// still had kind's plain reload line: CoreDNS then checks the file every
+// 30 seconds with up to 15 seconds' jitter, so each pod takes up to 45
+// seconds, each on its own, to load f's blocks.
+func setDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForward) (bool, error) {
 	if r == nil {
 		r = execRunner{}
 	}
 	kc := []string{"--kubeconfig", kubeconfig, "-n", "kube-system"}
 	out, err := r.Run(ctx, "kubectl", append(kc, "get", "configmap", "coredns", "-o", "json")...)
 	if err != nil {
-		return fmt.Errorf("read CoreDNS's Corefile: %w", err)
+		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
 	}
 	var cm struct {
 		Data map[string]string `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(out), &cm); err != nil {
-		return fmt.Errorf("read CoreDNS's Corefile: %w", err)
+		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
 	}
 	cur, ok := cm.Data["Corefile"]
 	if !ok {
-		return fmt.Errorf("CoreDNS's ConfigMap has no Corefile")
+		return false, fmt.Errorf("CoreDNS's ConfigMap has no Corefile")
 	}
 	next, err := CorefileWithDNS(cur, f)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if next != cur {
 		patch, _ := json.Marshal(map[string]any{"data": map[string]string{"Corefile": next}})
 		if _, err := r.Run(ctx, "kubectl", append(kc, "patch", "configmap", "coredns", "--type", "merge", "-p", string(patch))...); err != nil {
-			return fmt.Errorf("write CoreDNS's Corefile: %w", err)
+			return false, fmt.Errorf("write CoreDNS's Corefile: %w", err)
 		}
 	}
 	sum := sha256.Sum256([]byte(next))
 	digest := fmt.Sprintf("%x", sum[:8])
 	if _, err := r.Run(ctx, "kubectl", append(kc, "annotate", "pods", "-l", "k8s-app=kube-dns", "--overwrite",
 		dnsAnnotation+"="+digest)...); err != nil {
-		return fmt.Errorf("refresh CoreDNS's Corefile: %w", err)
+		return false, fmt.Errorf("refresh CoreDNS's Corefile: %w", err)
 	}
-	return nil
+	return reloadLine.MatchString(cur), nil
 }
 
 // SetDNSForwards gives the Kubernetes Engine cluster kind's CoreDNS f's
@@ -205,5 +242,26 @@ func (g *GKE) SetDNSForwards(ctx context.Context, kind string, f DNSForward) err
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
-	return SetDNSForwards(ctx, g.runner(), g.kubeconfig(kind), f)
+	r := g.runner()
+	kc := g.kubeconfig(kind)
+	slow, err := setDNSForwards(ctx, r, kc, f)
+	if err != nil || !slow {
+		return err
+	}
+	// The first write after the cluster is made: its CoreDNS pods still
+	// check the Corefile every 30 seconds (up to 45 with the jitter),
+	// so one could answer from kubeadm's Corefile, every name to the
+	// node's resolver, for most of a minute after a zone is bound
+	// (TestGKEPodsResolveCloudDNSPrivateZones2350, main run 47593152474:
+	// "the cluster's own zone after the rebinding: 198.18.0.1", while
+	// the other pod had loaded the zone's block). Restarted, they load
+	// the new Corefile, which checks every 2 seconds, at once.
+	kcs := []string{"--kubeconfig", kc, "-n", "kube-system"}
+	if _, err := r.Run(ctx, "kubectl", append(kcs, "rollout", "restart", "deployment", "coredns")...); err != nil {
+		return fmt.Errorf("restart CoreDNS: %w", err)
+	}
+	if _, err := r.Run(ctx, "kubectl", append(kcs, "rollout", "status", "deployment", "coredns", "--timeout=25s")...); err != nil {
+		return fmt.Errorf("restart CoreDNS: %w", err)
+	}
+	return nil
 }

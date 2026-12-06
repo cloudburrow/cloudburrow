@@ -67,7 +67,9 @@ func TestCorefileWithDNS(t *testing.T) {
 
 // TestCorefileRootForwarding (#2350 round 2): a server policy's
 // alternative name servers need every name, so the main block's forward
-// asks Cloud DNS first and the node's resolver next; undone whole.
+// asks Cloud DNS first and the node's resolver next; undone whole. A
+// Kubernetes Engine cluster's asks the node's resolver only on Cloud
+// DNS's REFUSED, never on a failed exchange (a reload's cut connection).
 func TestCorefileRootForwarding(t *testing.T) {
 	f := DNSForward{Zones: []string{"corp.internal."}, Target: "192.168.65.254:9077", View: "gke=k", Root: true}
 	root, err := CorefileWithDNS(kindCorefile, f)
@@ -75,8 +77,9 @@ func TestCorefileRootForwarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"    rewrite edns0 local set 0xffee gke=k " + rootTag + "\n    forward . 192.168.65.254:9077 /etc/resolv.conf { " + rootTag + "\n",
-		"        policy sequential " + rootTag + "\n", "       max_concurrent 1000\n    }\n    cache 30", "corp.internal:53 {"} {
+		"    rewrite edns0 local set 0xffee gke=k " + rootTag + "\n    forward . 192.168.65.254:9077 { " + rootTag + "\n",
+		"        next REFUSED " + rootTag + "\n    } " + rootTag + "\n    forward . /etc/resolv.conf { " + rootTag + "\n       max_concurrent 1000\n    }\n    cache 30",
+		"corp.internal:53 {\n    rewrite edns0 local set 0xffee gke=k\n    forward . 192.168.65.254:9077 {\n        force_tcp\n        max_fails 0\n        next REFUSED\n    }\n    forward . /etc/resolv.conf {\n    }\n}"} {
 		if !strings.Contains(root, want) {
 			t.Errorf("missing %q in\n%s", want, root)
 		}

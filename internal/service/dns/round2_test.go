@@ -497,6 +497,9 @@ func TestGKEClusterScopeComesFirst(t *testing.T) {
 	}
 }
 
+// TestUnansweredClusterQueriesCloseTheConnection: an instance cluster's
+// query nothing answers closes the connection, a Kubernetes Engine
+// cluster's is REFUSED.
 func TestUnansweredClusterQueriesCloseTheConnection(t *testing.T) {
 	s, svc := newTestServer(t, "")
 	addr := resolver2(t, s, &fakeTarget{addr: "10.50.0.1"}, true, nil).Addr()
@@ -513,6 +516,17 @@ func TestUnansweredClusterQueriesCloseTheConnection(t *testing.T) {
 	// Answered ones still are.
 	if m := query(t, addr, "db.corp.internal.", mdns.TypeA, vm(1)); m.Rcode != mdns.RcodeNameError {
 		t.Fatalf("the zone's NXDOMAIN: %v", m)
+	}
+	// A Kubernetes Engine cluster's (marked with its view) gets REFUSED,
+	// which its CoreDNS's next REFUSED hands to the node's resolver; a
+	// closed connection there is retried against Cloud DNS, so a reload's
+	// cut connection never sends a bound zone's name to public DNS.
+	gke := new(mdns.Msg)
+	gke.SetQuestion("db.corp.internal.", mdns.TypeA)
+	gke.SetEdns0(1232, false)
+	gke.IsEdns0().Option = append(gke.IsEdns0().Option, &mdns.EDNS0_LOCAL{Code: ViewOption, Data: []byte(GKEView + "kind-c1")})
+	if resp, _, err := c.Exchange(gke, addr); err != nil || resp.Rcode != mdns.RcodeRefused || len(resp.Answer) != 0 {
+		t.Fatalf("a cluster's unanswered query: %v %v", resp, err)
 	}
 }
 
