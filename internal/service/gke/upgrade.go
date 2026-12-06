@@ -59,6 +59,13 @@ type Upgrader interface {
 	RemoveNode(ctx context.Context, kind, name string) error
 }
 
+// EmulatingUpgrader is an Upgrader that can bring a rollback-safe
+// upgrade's control plane up with the previous minor version's behaviour
+// in the upgrade's own restart (#2100); SetEmulatedVersion still follows.
+type EmulatingUpgrader interface {
+	UpgradeControlPlaneEmulating(ctx context.Context, kind, image, minor string) error
+}
+
 // DefaultNodePoolSoakDuration is a blue-green upgrade's default pool soak:
 // one hour.
 const DefaultNodePoolSoakDuration = time.Hour
@@ -261,7 +268,13 @@ func (s *Server) startMasterUpgradeLocked(p parsed, e *entry, to Version, u Upgr
 			op.Detail = "Upgrading the control plane to " + to.GKE + "."
 			op.Progress = &containerpb.OperationProgress{Name: "control-plane", Status: containerpb.Operation_RUNNING}
 		})
-		if err := u.UpgradeControlPlane(ctx, kind, to.Image); err != nil {
+		var err error
+		if eu, ok := u.(EmulatingUpgrader); ok && emulated != "" {
+			err = eu.UpgradeControlPlaneEmulating(ctx, kind, to.Image, emulated)
+		} else {
+			err = u.UpgradeControlPlane(ctx, kind, to.Image)
+		}
+		if err != nil {
 			return status.Errorf(codes.Internal, "Upgrading the control plane to %s failed: %v", to.GKE, err)
 		}
 		// kubeadm rewrites the API server's manifest: legacy ABAC is

@@ -95,12 +95,21 @@ func TestTerraformBackupDR(t *testing.T) {
 	m := newTFModule(t)
 	n := time.Now().UnixNano() % 1e6
 	vault := fmt.Sprintf("tfvault-%d", n)
+	// The vault's minimum enforced retention is 0 (Google's minimum: "The
+	// minimum is 0 days and the maximum is 99 years"): when the test runs
+	// inside the daily rule's window (01:00 to 07:00 UTC) the schedule
+	// takes a backup, and "You cannot delete a backup vault until all
+	// contained backups meet their enforced retention and are expired or
+	// manually deleted"
+	// (https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/backup-vault-create),
+	// so with a longer one destroy could not remove the vault on Google
+	// either (#2498).
 	m.write(fmt.Sprintf(`
 resource "google_backup_dr_backup_vault" "v" {
   project                                    = %[1]q
   location                                   = "us-central1"
   backup_vault_id                            = %[2]q
-  backup_minimum_enforced_retention_duration = "100000s"
+  backup_minimum_enforced_retention_duration = "0s"
   ignore_inactive_datasources                = true
 }
 resource "google_backup_dr_backup_plan" "p" {

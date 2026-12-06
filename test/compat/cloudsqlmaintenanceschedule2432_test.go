@@ -17,14 +17,14 @@ import (
 // TestCloudSQLMaintenanceScheduleAndRestore2432 (#2432), in the sql
 // shard. Two POSTGRES_17 instances; the target is put on the older
 // release POSTGRES_17_10.R20260707.00_00 (CloudBurrow's control
-// endpoint). Through the official Go client
-// (google.golang.org/api/sqladmin/v1) and gcloud:
+// endpoint), after `gcloud sql instances patch
+// --maintenance-window-day/-hour` has set its window. Through the official
+// Go client (google.golang.org/api/sqladmin/v1) and gcloud:
 //   - `gcloud sql backups restore` of the source's backup into the target
 //     is refused (the target's maintenance version is older); the Go
 //     client's restoreBackup with ignoreMaintenanceVersion is taken;
-//   - `gcloud sql instances patch --maintenance-window-day/-hour` sets the
-//     target's window, and Cloud SQL schedules an event in it at least a
-//     week away (scheduledMaintenance), the newer release being due;
+//   - Cloud SQL schedules an event in the target's window at least a week
+//     away (scheduledMaintenance), the newer release being due;
 //   - `gcloud sql reschedule-maintenance` with NEXT_AVAILABLE_WINDOW moves
 //     it a week, SPECIFIC_TIME to a given time, and IMMEDIATE runs it: the
 //     target is then on POSTGRES_17_11.R20260921.00_00, its server 17.11,
@@ -56,6 +56,16 @@ func TestCloudSQLMaintenanceScheduleAndRestore2432(t *testing.T) {
 			t.Fatalf("create %s: %+v", n, op.Error.Errors[0])
 		}
 	}
+	// The window is set before the target falls behind: Cloud SQL may
+	// schedule the event as soon as a newer release is due, and "If you
+	// make changes to your maintenance window setting while the instance
+	// is already undergoing maintenance or is scheduled for maintenance,
+	// then the changes don't take effect immediately. These changes are
+	// reflected in future maintenance events"
+	// (https://docs.cloud.google.com/sql/docs/postgres/set-maintenance-window).
+	g := newGcloudSession(t, h)
+	g.must("sql", "instances", "patch", dst, "--project", project, "--maintenance-window-day=SUN", "--maintenance-window-hour=3", "--quiet")
+	behind := time.Now()
 	url := "http://" + h.Endpoint(EnvSQLAdmin) + "/cloudburrow/v1/projects/" + project + "/instances/" + dst + ":setMaintenanceVersion"
 	res, err := http.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+old+`"}`))
 	if err != nil {
@@ -84,7 +94,6 @@ func TestCloudSQLMaintenanceScheduleAndRestore2432(t *testing.T) {
 		t.Fatalf("backup runs: %v", err)
 	}
 	id := runs.Items[0].Id
-	g := newGcloudSession(t, h)
 	out, err := g.run(nil, "sql", "backups", "restore", fmt.Sprint(id), "--restore-instance="+dst, "--backup-instance="+src,
 		"--project", project, "--quiet")
 	if err == nil || !strings.Contains(out, "older than the source instance's") {
@@ -99,8 +108,7 @@ func TestCloudSQLMaintenanceScheduleAndRestore2432(t *testing.T) {
 		t.Fatalf("restore: %+v", op.Error.Errors[0])
 	}
 
-	// The maintenance window, and the event Cloud SQL schedules in it.
-	g.must("sql", "instances", "patch", dst, "--project", project, "--maintenance-window-day=SUN", "--maintenance-window-hour=3", "--quiet")
+	// The event Cloud SQL schedules in the maintenance window.
 	var sm *sqladmin.SqlScheduledMaintenance
 	for i := 0; i < 30 && sm == nil; i++ {
 		if in, err = svc.Instances.Get(project, dst).Do(); err != nil {
@@ -114,7 +122,8 @@ func TestCloudSQLMaintenanceScheduleAndRestore2432(t *testing.T) {
 		t.Fatal("no maintenance event was scheduled for the newer release")
 	}
 	start, _ := time.Parse(time.RFC3339Nano, sm.StartTime)
-	if start.Before(time.Now().Add(7*24*time.Hour-time.Minute)) || start.Weekday() != time.Sunday || start.Hour() != 3 || !sm.CanReschedule {
+	// Scheduled after the target fell behind, at least a week ahead.
+	if start.Before(behind.Add(7*24*time.Hour)) || start.Weekday() != time.Sunday || start.Hour() != 3 || !sm.CanReschedule {
 		t.Errorf("event %+v: want a Sunday 03:00 UTC window at least a week away", sm)
 	}
 	describe := func() string {

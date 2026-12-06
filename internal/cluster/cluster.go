@@ -275,6 +275,8 @@ func (c *Cluster) Ensure(ctx context.Context, configPath string) (created bool, 
 		args = append(args, "--config", configPath)
 	}
 
+	// kind's network with an MTU that carries a VPC network's (#2423).
+	c.ensureKindNetwork(ctx)
 	if _, err := c.runner.Run(ctx, "kind", args...); err != nil {
 		// A failed create can leave a partial cluster behind. Clean up only
 		// what we were creating, then report the original cause.

@@ -327,22 +327,17 @@ func TestBigQueryMLAnnotateImageDetections(t *testing.T) {
 // adaptation, diarization: INVALID_ARGUMENT, #2127) are refused before
 // anything is read; chirp's automatic punctuation in af-ZA is taken.
 //
+// The checks are two tests, each with its own connection, dataset, bucket
+// and models, so that neither runs past what a CI part may take
+// (docs/ci.md, "No job over 15 minutes"; as one test, ten transcriptions,
+// they took up to 532 s in main run 47571039571): the formats, the
+// recognizer and the refusals here (six transcriptions), and
+// transcript_normalization, the channels and the spoken clip in
+// TestBigQueryMLTranscribeChannelsAndNormalization (five, the WAV again
+// for its transcript).
+//
 // covers: bigquery.jobs.query
 func TestBigQueryMLTranscribe(t *testing.T) {
-	h := New(t)
-	h.Endpoint(EnvLocalAI)
-	c, project := bigqueryClient(t, h)
-	cc, _ := remoteConnectionClient(t, h)
-	sc := storageClient(t, h)
-	// Whisper transcriptions of every row with local whisper: more than h.Context()'s minute
-	// on a 4-vCPU runner (main run 44709318191 timed out at 60s). The
-	// queries run in it too, through mlQueryIn and mlRunIn: with
-	// mlQuery's h.Context() the ML.TRANSCRIBE query still ended at 60s
-	// (main run 44774469756).
-	// Ended by t.Cleanup, registered first so it runs last, after the
-	// test's own cleanups that still use ctx.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	t.Cleanup(cancel)
 	wav, err := os.ReadFile("../../internal/speech/testdata/jfk.wav")
 	if err != nil {
 		t.Fatal(err)
@@ -359,83 +354,16 @@ func TestBigQueryMLTranscribe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spoken, err := os.ReadFile("../../internal/speech/testdata/spoken.wav")
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := strings.ReplaceAll(h.Project(), "-", "_") + "_speech"
-	cn, err := cc.CreateConnection(ctx, &connectionpb.CreateConnectionRequest{Parent: "projects/" + project + "/locations/us", ConnectionId: id,
-		Connection: &connectionpb.Connection{Properties: &connectionpb.Connection_CloudResource{CloudResource: &connectionpb.CloudResourceProperties{}}}})
-	if err != nil {
-		t.Fatalf("CreateConnection: %v", err)
-	}
-	t.Cleanup(func() { _ = cc.DeleteConnection(ctx, &connectionpb.DeleteConnectionRequest{Name: cn.Name}) })
-	grantRemoteModel(t, h, cc, project, cn)
-	conn := project + ".us." + id
-
-	ds := "compat_speech_" + strings.ReplaceAll(h.Project(), "-", "_")
-	if err := c.Dataset(ds).Create(ctx, &bigquery.DatasetMetadata{Location: "US"}); err != nil {
-		t.Fatalf("Dataset.Create: %v", err)
-	}
-	t.Cleanup(func() { _ = c.Dataset(ds).DeleteWithContents(ctx) })
-	bh := sc.Bucket(strings.ReplaceAll(h.Project(), "_", "-") + "-speech")
-	if err := bh.Create(ctx, h.Project(), nil); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-	t.Cleanup(func() { emptyAndDelete(ctx, bh) })
-	for name, o := range map[string]struct {
-		ct   string
-		data []byte
-	}{
+	m := newMLTranscribe1(t, "speech", map[string]mlTranscribe2Object{
 		"audio/jfk.wav":   {"audio/wav", wav},
 		"audio/jfk.flac":  {"audio/flac", flac},
 		"audio/jfk.opus":  {"audio/ogg", oggOpus},
 		"audio/jfk.webm":  {"audio/webm", webmOpus},
 		"audio/song.ogg":  {"audio/ogg", []byte("OggS\x00\x02 not really")},
 		"audio/notes.txt": {"text/plain", []byte("not audio at all")},
-		"stereo/call.wav": {"audio/wav", stereoCall(t)},
 		"wav/jfk.wav":     {"audio/wav", wav},
-		"spoken/clip.wav": {"audio/wav", spoken},
-	} {
-		w := bh.Object(name).NewWriter(ctx)
-		w.ContentType = o.ct
-		if _, err := w.Write(o.data); err != nil {
-			t.Fatal(err)
-		}
-		if err := w.Close(); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-	}
-	pol, err := bh.IAM().Policy(ctx)
-	if err != nil {
-		t.Fatalf("bucket IAM Policy: %v", err)
-	}
-	pol.Add("serviceAccount:"+cn.GetCloudResource().GetServiceAccountId(), iam.RoleName("roles/storage.objectViewer"))
-	if err := bh.IAM().SetPolicy(ctx, pol); err != nil {
-		t.Fatalf("bucket IAM SetPolicy: %v", err)
-	}
-	run := func(sql string) error { return mlRunIn(ctx, c, sql) }
-	if err := run(fmt.Sprintf("CREATE EXTERNAL TABLE `%s.audio` WITH CONNECTION `%s` OPTIONS(object_metadata = 'SIMPLE', uris = ['gs://%s/audio/*'])",
-		ds, conn, bh.BucketName())); err != nil {
-		t.Fatalf("CREATE EXTERNAL TABLE: %v", err)
-	}
-	if err := run(fmt.Sprintf("CREATE EXTERNAL TABLE `%s.stereo` WITH CONNECTION `%s` OPTIONS(object_metadata = 'SIMPLE', uris = ['gs://%s/stereo/*'])",
-		ds, conn, bh.BucketName())); err != nil {
-		t.Fatalf("CREATE EXTERNAL TABLE stereo: %v", err)
-	}
-	// The WAV alone, for the queries that read one row. ML.TRANSCRIBE
-	// transcribes every object of its TABLE before a WHERE sees them: over
-	// audio, a WHERE uri LIKE '%.wav' still transcribed all four files and
-	// dropped three, six clips of the fourteen that took the test past its
-	// ten minutes at about 50 s a clip in main run 44830404935 (#2080).
-	if err := run(fmt.Sprintf("CREATE EXTERNAL TABLE `%s.wav` WITH CONNECTION `%s` OPTIONS(object_metadata = 'SIMPLE', uris = ['gs://%s/wav/*'])",
-		ds, conn, bh.BucketName())); err != nil {
-		t.Fatalf("CREATE EXTERNAL TABLE wav: %v", err)
-	}
-	if err := run(fmt.Sprintf("CREATE EXTERNAL TABLE `%s.spoken` WITH CONNECTION `%s` OPTIONS(object_metadata = 'SIMPLE', uris = ['gs://%s/spoken/*'])",
-		ds, conn, bh.BucketName())); err != nil {
-		t.Fatalf("CREATE EXTERNAL TABLE spoken: %v", err)
-	}
+	})
+	h, c, ctx, ds, conn, run := m.h, m.c, m.ctx, m.ds, m.conn, m.run
 	if err := run(fmt.Sprintf("CREATE MODEL `%s.refused` REMOTE WITH CONNECTION `%s` OPTIONS(REMOTE_SERVICE_TYPE = 'CLOUD_AI_SPEECH_TO_TEXT_V2', "+
 		"SPEECH_RECOGNIZER = 'projects/%s/locations/us/recognizers/none')", ds, conn, h.Project())); err == nil || !strings.Contains(err.Error(), "doesn't exist") {
 		t.Errorf("SPEECH_RECOGNIZER of no recognizer: %v", err)
@@ -498,6 +426,77 @@ func TestBigQueryMLTranscribe(t *testing.T) {
 	}
 	if status, _ := notes["status"].(string); !strings.Contains(status, "INVALID_ARGUMENT") || notes["transcripts"] != nil {
 		t.Errorf("text row: %v", notes)
+	}
+
+	recRows := mlQueryIn(t, ctx, c, fmt.Sprintf("SELECT uri, transcripts, ml_transcribe_status AS status, "+
+		"LAX_INT64(ml_transcribe_result.results[0].alternatives[0].words[1].start_offset.nanos) AS word_nanos "+
+		"FROM ML.TRANSCRIBE(MODEL `%s.speech_rec`, TABLE `%s.wav`)", ds, ds))
+	if len(recRows) != 1 || !strings.HasSuffix(fmt.Sprint(recRows[0]["uri"]), "/wav/jfk.wav") || recRows[0]["status"] != "" || recRows[0]["transcripts"] != text || recRows[0]["word_nanos"] == nil {
+		t.Errorf("ML.TRANSCRIBE with the recognizer: %v", recRows)
+	}
+
+	for cfg, want := range map[string]string{
+		"": "requires recognition_config",
+		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "long", "auto_decoding_config": {}}')`:                                                                                               "chirp",
+		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"diarization_config": {}}}')`:                                                      "does not support feature: features.diarizationConfig",
+		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"profanity_filter": true}}')`:                                                      "does not support feature: features.profanityFilter",
+		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"enable_word_confidence": true}}')`:                                                "features.enableWordConfidence",
+		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"enable_spoken_emojis": true}}')`:                                                  "features.enableSpokenEmojis",
+		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "adaptation": {"phrase_sets": [{"inline_phrase_set": {"phrases": [{"value": "Kennedy"}]}}]}}')`: "does not support feature: adaptation",
+		`, recognition_config => (JSON '{"language_codes": ["af-ZA"], "model": "chirp", "auto_decoding_config": {}, "features": {"enable_automatic_punctuation": true}}')`:                                          "",
+		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "transcript_normalization": {"entries": [{"replace": "x"}]}}')`:                                 "search is empty",
+	} {
+		// The one-clip wav table: the refusals come before any object is
+		// read, and the accepted af-ZA case transcribed audio's four clips,
+		// which took the test past its 10 minutes (main run 45047408927).
+		err := run(fmt.Sprintf("SELECT * FROM ML.TRANSCRIBE(MODEL `%s.speech`, TABLE `%s.wav`%s)", ds, ds, cfg))
+		if want == "" {
+			if err != nil {
+				t.Errorf("ML.TRANSCRIBE%s: %v", cfg, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ML.TRANSCRIBE%s: %v, want %q", cfg, err, want)
+		}
+	}
+}
+
+// TestBigQueryMLTranscribeChannelsAndNormalization (#1799): as
+// TestBigQueryMLTranscribe describes, on JFK's WAV, a stereo WAV and the
+// spoken clip: transcript_normalization's entries rewrite the WAV's
+// transcript, SEPARATE_RECOGNITION_PER_CHANNEL transcribes the stereo
+// WAV's channels apart, and chirp keeps the spoken clip's words.
+//
+// covers: bigquery.jobs.query
+func TestBigQueryMLTranscribeChannelsAndNormalization(t *testing.T) {
+	wav, err := os.ReadFile("../../internal/speech/testdata/jfk.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spoken, err := os.ReadFile("../../internal/speech/testdata/spoken.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newMLTranscribe1(t, "speechb", map[string]mlTranscribe2Object{
+		"stereo/call.wav": {"audio/wav", stereoCall(t)},
+		"wav/jfk.wav":     {"audio/wav", wav},
+		"spoken/clip.wav": {"audio/wav", spoken},
+	})
+	c, ctx, ds, run := m.c, m.ctx, m.ds, m.run
+	if err := run(fmt.Sprintf("CREATE MODEL `%s.speech` REMOTE WITH CONNECTION `%s` OPTIONS(REMOTE_SERVICE_TYPE = 'CLOUD_AI_SPEECH_TO_TEXT_V2')", ds, m.conn)); err != nil {
+		t.Fatalf("CREATE MODEL CLOUD_AI_SPEECH_TO_TEXT_V2: %v", err)
+	}
+	// The WAV's transcript, which TestBigQueryMLTranscribe checks.
+	wavRows := mlQueryIn(t, ctx, c, fmt.Sprintf("SELECT transcripts, ml_transcribe_status AS status "+
+		`FROM ML.TRANSCRIBE(MODEL `+"`%s.speech`, TABLE `%s.wav`"+`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", `+
+		`"auto_decoding_config": {}}'))`, ds, ds))
+	if len(wavRows) != 1 || wavRows[0]["status"] != "" {
+		t.Fatalf("wav rows: %v", wavRows)
+	}
+	text, _ := wavRows[0]["transcripts"].(string)
+	if !strings.Contains(strings.ToLower(text), "ask not what your country can do for you") {
+		t.Fatalf("jfk.wav's transcript: %q", text)
 	}
 
 	normRows := mlQueryIn(t, ctx, c, fmt.Sprintf("SELECT transcripts, ml_transcribe_status AS status, "+
@@ -563,40 +562,92 @@ func TestBigQueryMLTranscribe(t *testing.T) {
 	if text, _ := spRows[0]["transcripts"].(string); !strings.Contains(strings.ToLower(text), "shit") || !strings.Contains(strings.ToLower(text), "exclamation") {
 		t.Errorf("spoken clip on chirp: %q", text)
 	}
-
-	recRows := mlQueryIn(t, ctx, c, fmt.Sprintf("SELECT uri, transcripts, ml_transcribe_status AS status, "+
-		"LAX_INT64(ml_transcribe_result.results[0].alternatives[0].words[1].start_offset.nanos) AS word_nanos "+
-		"FROM ML.TRANSCRIBE(MODEL `%s.speech_rec`, TABLE `%s.wav`)", ds, ds))
-	if len(recRows) != 1 || !strings.HasSuffix(fmt.Sprint(recRows[0]["uri"]), "/wav/jfk.wav") || recRows[0]["status"] != "" || recRows[0]["transcripts"] != text || recRows[0]["word_nanos"] == nil {
-		t.Errorf("ML.TRANSCRIBE with the recognizer: %v", recRows)
-	}
-
-	for cfg, want := range map[string]string{
-		"": "requires recognition_config",
-		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "long", "auto_decoding_config": {}}')`:                                                                                               "chirp",
-		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"diarization_config": {}}}')`:                                                      "does not support feature: features.diarizationConfig",
-		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"profanity_filter": true}}')`:                                                      "does not support feature: features.profanityFilter",
-		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"enable_word_confidence": true}}')`:                                                "features.enableWordConfidence",
-		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "features": {"enable_spoken_emojis": true}}')`:                                                  "features.enableSpokenEmojis",
-		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "adaptation": {"phrase_sets": [{"inline_phrase_set": {"phrases": [{"value": "Kennedy"}]}}]}}')`: "does not support feature: adaptation",
-		`, recognition_config => (JSON '{"language_codes": ["af-ZA"], "model": "chirp", "auto_decoding_config": {}, "features": {"enable_automatic_punctuation": true}}')`:                                          "",
-		`, recognition_config => (JSON '{"language_codes": ["en-US"], "model": "chirp", "auto_decoding_config": {}, "transcript_normalization": {"entries": [{"replace": "x"}]}}')`:                                 "search is empty",
-	} {
-		// The one-clip wav table: the refusals come before any object is
-		// read, and the accepted af-ZA case transcribed audio's four clips,
-		// which took the test past its 10 minutes (main run 45047408927).
-		err := run(fmt.Sprintf("SELECT * FROM ML.TRANSCRIBE(MODEL `%s.speech`, TABLE `%s.wav`%s)", ds, ds, cfg))
-		if want == "" {
-			if err != nil {
-				t.Errorf("ML.TRANSCRIBE%s: %v", cfg, err)
-			}
-			continue
-		}
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("ML.TRANSCRIBE%s: %v, want %q", cfg, err, want)
-		}
-	}
 }
+
+// newMLTranscribe1 is TestBigQueryMLTranscribe's and
+// TestBigQueryMLTranscribeChannelsAndNormalization's setup: a
+// CLOUD_RESOURCE connection granted the remote model's roles, a dataset,
+// a bucket of the test's objects the connection may read, and an object
+// table of each prefix, all named for suffix.
+func newMLTranscribe1(t *testing.T, suffix string, objects map[string]mlTranscribe2Object) *mlTranscribe1 {
+	t.Helper()
+	h := New(t)
+	h.Endpoint(EnvLocalAI)
+	c, project := bigqueryClient(t, h)
+	cc, _ := remoteConnectionClient(t, h)
+	sc := storageClient(t, h)
+	// Whisper transcriptions of every row with local whisper: more than h.Context()'s minute
+	// on a 4-vCPU runner (main run 44709318191 timed out at 60s). The
+	// queries run in it too, through mlQueryIn and mlRunIn: with
+	// mlQuery's h.Context() the ML.TRANSCRIBE query still ended at 60s
+	// (main run 44774469756).
+	// Ended by t.Cleanup, registered first so it runs last, after the
+	// test's own cleanups that still use ctx.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	t.Cleanup(cancel)
+	under := strings.ReplaceAll(h.Project(), "-", "_")
+	id := under + "_" + suffix
+	cn, err := cc.CreateConnection(ctx, &connectionpb.CreateConnectionRequest{Parent: "projects/" + project + "/locations/us", ConnectionId: id,
+		Connection: &connectionpb.Connection{Properties: &connectionpb.Connection_CloudResource{CloudResource: &connectionpb.CloudResourceProperties{}}}})
+	if err != nil {
+		t.Fatalf("CreateConnection: %v", err)
+	}
+	t.Cleanup(func() { _ = cc.DeleteConnection(ctx, &connectionpb.DeleteConnectionRequest{Name: cn.Name}) })
+	grantRemoteModel(t, h, cc, project, cn)
+	m := &mlTranscribe1{h: h, c: c, ctx: ctx, conn: project + ".us." + id, ds: "compat_" + suffix + "_" + under}
+	if err := c.Dataset(m.ds).Create(ctx, &bigquery.DatasetMetadata{Location: "US"}); err != nil {
+		t.Fatalf("Dataset.Create: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Dataset(m.ds).DeleteWithContents(ctx) })
+	bh := sc.Bucket(strings.ReplaceAll(h.Project(), "_", "-") + "-" + suffix)
+	if err := bh.Create(ctx, h.Project(), nil); err != nil {
+		t.Fatalf("create bucket: %v", err)
+	}
+	t.Cleanup(func() { emptyAndDelete(ctx, bh) })
+	tables := map[string]bool{}
+	for name, o := range objects {
+		w := bh.Object(name).NewWriter(ctx)
+		w.ContentType = o.ct
+		if _, err := w.Write(o.data); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		tables[name[:strings.Index(name, "/")]] = true
+	}
+	pol, err := bh.IAM().Policy(ctx)
+	if err != nil {
+		t.Fatalf("bucket IAM Policy: %v", err)
+	}
+	pol.Add("serviceAccount:"+cn.GetCloudResource().GetServiceAccountId(), iam.RoleName("roles/storage.objectViewer"))
+	if err := bh.IAM().SetPolicy(ctx, pol); err != nil {
+		t.Fatalf("bucket IAM SetPolicy: %v", err)
+	}
+	// The WAV has a table of its own, for the queries that read one row.
+	// ML.TRANSCRIBE transcribes every object of its TABLE before a WHERE
+	// sees them: over audio, a WHERE uri LIKE '%.wav' still transcribed all
+	// four files and dropped three, six clips of the fourteen that took the
+	// test past its ten minutes at about 50 s a clip in main run
+	// 44830404935 (#2080).
+	for tbl := range tables {
+		if err := m.run(fmt.Sprintf("CREATE EXTERNAL TABLE `%s.%s` WITH CONNECTION `%s` OPTIONS(object_metadata = 'SIMPLE', uris = ['gs://%s/%s/*'])",
+			m.ds, tbl, m.conn, bh.BucketName(), tbl)); err != nil {
+			t.Fatalf("CREATE EXTERNAL TABLE %s: %v", tbl, err)
+		}
+	}
+	return m
+}
+
+// mlTranscribe1 is newMLTranscribe1's setup.
+type mlTranscribe1 struct {
+	h        *Harness
+	c        *bigquery.Client
+	ctx      context.Context
+	conn, ds string
+}
+
+func (m *mlTranscribe1) run(sql string) error { return mlRunIn(m.ctx, m.c, sql) }
 
 // TestBigQueryMLTranslate (#1799): ML.TRANSLATE over a
 // CLOUD_AI_TRANSLATE_V3 remote model, through the official

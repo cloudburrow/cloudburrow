@@ -16,6 +16,8 @@ import (
 	resourcemanager "cloud.google.com/go/resourcemanager/apiv3"
 	rmpb "cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 	"google.golang.org/api/backupdr/v1"
+	crmv3 "google.golang.org/api/cloudresourcemanager/v3"
+	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -321,7 +323,17 @@ func TestAPurgedProjectsSQLBackupAndRegistryStartEmpty(t *testing.T) {
 		t.Fatalf("set up %v, want %d pieces of state", got, want)
 	}
 
-	// Deleted and purged, and made again under the ID.
+	// Deleted and purged, and made again under the ID. The vault's backup
+	// is inside its one-day enforced retention, so Backup and DR has put
+	// its lien on the project: "Backup and DR automatically applies a
+	// project-level lien to any project containing a backup vault with
+	// backups protected by enforced retention", and "To delete a project,
+	// you must first remove the lien"
+	// (https://docs.cloud.google.com/backup-disaster-recovery/docs/configuration/project-liens,
+	// #2501). The user removes it first, as on Google.
+	if useDR {
+		removeBackupDRLien(t, h, id)
+	}
 	if _, err := pc.DeleteProject(ctx, &rmpb.DeleteProjectRequest{Name: parent}); err != nil {
 		t.Fatalf("DeleteProject: %v", err)
 	}
@@ -352,5 +364,34 @@ func TestAPurgedProjectsSQLBackupAndRegistryStartEmpty(t *testing.T) {
 	}
 	if got := left(true); len(got) != 0 {
 		t.Errorf("made again under the old names, they read the old project's %v", got)
+	}
+}
+
+// removeBackupDRLien removes the lien Backup and DR placed on project,
+// through the official cloudresourcemanager v3 client, failing unless there
+// is exactly one.
+func removeBackupDRLien(t *testing.T, h *Harness, project string) {
+	t.Helper()
+	ctx := h.Context()
+	v3, err := crmv3.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvResourceManager)+"/"),
+		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls, err := v3.Liens.List().Parent("projects/" + project).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("liens.list: %v", err)
+	}
+	var bdr []*crmv3.Lien
+	for _, l := range ls.Liens {
+		if l.Origin == bdrLienOrigin {
+			bdr = append(bdr, l)
+		}
+	}
+	if len(bdr) != 1 {
+		t.Fatalf("liens on %s: %+v; want Backup and DR's one", project, ls.Liens)
+	}
+	if _, err := v3.Liens.Delete(bdr[0].Name).Context(ctx).Do(); err != nil {
+		t.Fatalf("liens.delete %s: %v", bdr[0].Name, err)
 	}
 }
