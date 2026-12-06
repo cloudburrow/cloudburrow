@@ -14,4 +14,4 @@ pytest
 # google-auth 2.55.0 through 2.62.2 look up a Regional Access Boundary at
 # iamcredentials.googleapis.com whatever the environment says (#1981);
 # 2.63.1 is the first release that does not.
-google-auth>=2.63.1
+google-auth>=2.63.2
