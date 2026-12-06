@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	aiplatform "cloud.google.com/go/aiplatform/apiv1"
 	"cloud.google.com/go/aiplatform/apiv1/aiplatformpb"
@@ -392,5 +393,68 @@ func TestOmniRelayLabels2290(t *testing.T) {
 	}
 	if n := OmniRelayNames(); n[0] != "oauth2.googleapis.com" || n[1] != "discoveryengine.googleapis.com" || len(n) < 30 {
 		t.Errorf("OmniRelayNames = %v", n)
+	}
+}
+
+// TestOmniRelayCountsACallWhoseClientLeavesEarly2290: a client that has
+// read its answer and closes the response before the endpoint's body has
+// ended (the REST client of TestAlloyDBOmniModelRelay2290 decodes the
+// JSON and closes) aborts the relay's copy of the body; the call was
+// sent and answered, so it is still the server's model_call_count
+// (main's run 47582241549 lost one this way: 2, want 3).
+func TestOmniRelayCountsACallWhoseClientLeavesEarly2290(t *testing.T) {
+	s, server := mlTestServer(t)
+	answered := make(chan struct{})
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"predictions":[{"embeddings":{"values":[0.25,0.5]}}]}`)
+		w.(http.Flusher).Flush()
+		close(answered)
+		// The body's end is late: the client has gone by then.
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
+	}))
+	defer local.Close()
+	s.SetMLBackends(MLBackends{LocalAI: func() string { return strings.TrimPrefix(local.URL, "http://") }})
+	r, err := s.ServeOmniRelay("127.0.0.1:0", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	key, err := r.Key(server, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc, _ := relayClients(t, s, r.Addr())
+	jwt, err := google.JWTAccessTokenSourceWithScope(key, "https://www.googleapis.com/auth/cloud-platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rest := &http.Client{Transport: &oauth2.Transport{Source: jwt, Base: hc.Transport}}
+	res, err := rest.Post("https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google/models/text-embedding-005:predict",
+		"application/json", strings.NewReader(`{"instances":[{"content":"burrow"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rp struct {
+		Predictions []struct{ Embeddings struct{ Values []float64 } }
+	}
+	err = json.NewDecoder(res.Body).Decode(&rp)
+	<-answered
+	_ = res.Body.Close()
+	if err != nil || res.StatusCode != http.StatusOK || len(rp.Predictions) != 1 {
+		t.Fatalf("REST predict: %d %v %+v", res.StatusCode, err, rp)
+	}
+	k := MLCallKey{Provider: "google", ModelType: "text_embedding", QualifiedName: "text-embedding-005"}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		st := s.MLTelemetry(server)
+		if st.Calls[k] == 1 && len(st.Errors) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("model_call_count %+v, model_error_count %+v: want the call counted once, no error", st.Calls, st.Errors)
+		}
 	}
 }

@@ -569,16 +569,23 @@ func (r *OmniRelay) vertex(w http.ResponseWriter, req *http.Request, server stri
 		rp.Transport = r.h2c
 	}
 	started := time.Now()
-	rp.ServeHTTP(w, req)
-	if sendErr == nil && grpcCall {
-		code := w.Header().Get("Grpc-Status")
-		if code == "" {
-			code = w.Header().Get(http.TrailerPrefix + "Grpc-Status")
+	// Counted however the response's copy ends: a client that has read
+	// its answer and closes before the endpoint's body has ended aborts
+	// the copy (ReverseProxy panics with http.ErrAbortHandler), and the
+	// call, sent and answered, still counts, as the model gateway's would
+	// (main's run 47582241549 lost one this way).
+	defer func() {
+		if sendErr == nil && grpcCall {
+			code := w.Header().Get("Grpc-Status")
+			if code == "" {
+				code = w.Header().Get(http.TrailerPrefix + "Grpc-Status")
+			}
+			n, _ := strconv.Atoi(code)
+			status = httpStatusOfGRPC(n)
 		}
-		n, _ := strconv.Atoi(code)
-		status = httpStatusOfGRPC(n)
-	}
-	r.g.record(&MLCall{Server: server}, key, started, status, sendErr, true)
+		r.g.record(&MLCall{Server: server}, key, started, status, sendErr, true)
+	}()
+	rp.ServeHTTP(w, req)
 }
 
 // httpStatusOfGRPC is a gRPC code's HTTP status (google.rpc.Code's
