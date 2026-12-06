@@ -136,7 +136,11 @@ func alloyDBCheckExtensions(ctx context.Context, t *testing.T, pg *pgx.Conn, ver
 			break
 		}
 	}
-	if s := alloyDBScalar(ctx, t, pg, "SELECT coalesce(string_agg(status || ': ' || coalesce(return_message, ''), '; '), '') FROM cron.job_run_details WHERE status NOT IN ('succeeded', 'starting', 'connecting', 'sending', 'running')"); s != "" {
+	// cron.unschedule above cancels the run still in flight, and pg_cron
+	// records that run as failed with "job canceled" (its scheduler ends a
+	// task whose job is gone that way); only that run is the test's own
+	// doing, so only it is excused.
+	if s := alloyDBScalar(ctx, t, pg, "SELECT coalesce(string_agg(status || ': ' || coalesce(return_message, ''), '; '), '') FROM cron.job_run_details WHERE status NOT IN ('succeeded', 'starting', 'connecting', 'sending', 'running') AND NOT (status = 'failed' AND return_message = 'job canceled')"); s != "" {
 		t.Errorf("pg_cron's runs: %s", s)
 	}
 
