@@ -901,6 +901,9 @@ func (n *node_) apply(ctx context.Context) error {
 	if out, err := n.exec(ctx, `awk '$1=="search"{for(i=2;i<=NF;i++)print $i}' /etc/resolv.conf`); err == nil {
 		n.search = searchDomains(out)
 	}
+	if err := n.waitSystemd(ctx); err != nil {
+		return err
+	}
 	if err := n.startSink(ctx); err != nil {
 		return err
 	}
@@ -942,6 +945,40 @@ func (n *node_) ranges(ctx context.Context) error {
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("cluster %s: no pod and service ranges in %s's /kind/kubeadm.conf within 90s (%q, %v)", n.kind, cp, out, err)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// systemdUp is true (prints "up") once the node's systemd runs and, on a
+// cgroup v2 host, has enabled the controllers of the node's top cgroup.
+const systemdUp = `[ "$(cat /proc/1/comm)" = systemd ] || exit 0
+[ ! -f /sys/fs/cgroup/cgroup.controllers ] || [ -n "$(cat /sys/fs/cgroup/cgroup.subtree_control)" ] || exit 0
+echo up`
+
+// waitSystemd waits for systemdUp before the sink and its log's tail,
+// which run as long as the node, are started in it. Until systemd has
+// enabled the top cgroup's controllers, Docker puts what docker exec runs
+// in that cgroup itself (from then on, in systemd's init.scope), and one
+// process left there keeps the kubelet from starting: kind's
+// create-kubelet-cgroup-v2.sh, its ExecStartPre, needs the top cgroup
+// empty to write its cgroup.subtree_control. Main run 47593152474: a
+// node pool's node, its block applied while its systemd started, failed
+// its kubeadm join with the kubelet restarting 190 times on "this script
+// needs /sys/fs/cgroup/cgroup.procs to be empty". The node runs nothing
+// that reaches out before its systemd does.
+func (n *node_) waitSystemd(ctx context.Context) error {
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		out, err := n.exec(ctx, systemdUp)
+		if err == nil && out == "up" {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("its systemd did not start within 90s: %v %s", err, out)
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
