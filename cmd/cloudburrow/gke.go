@@ -169,6 +169,9 @@ func (b gkeBackend) SetPodRange(kind, cidr string) { b.g.SetPodRange(kind, cidr)
 // (#2483).
 func (b gkeBackend) SetServiceIPv6Range(kind, cidr string) { b.g.SetServiceIPv6Range(kind, cidr) }
 
+// SetServiceRange is a cluster's Services' IPv4 range (#2546).
+func (b gkeBackend) SetServiceRange(kind, cidr string) { b.g.SetServiceRange(kind, cidr) }
+
 // SetCertSANs is the addresses besides kind's a cluster's API server
 // certificate is made for: its private endpoint (#2365).
 func (b gkeBackend) SetCertSANs(kind string, sans []string) { b.g.SetCertSANs(kind, sans) }
