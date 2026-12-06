@@ -62,11 +62,58 @@ func (s *Server) pgConnAs(ctx context.Context, server, user, password, database 
 	}
 	cfg.User, cfg.Database, cfg.Password = user, database, password
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	conn, err := retryTransient(ctx, func() (*pgx.Conn, error) { return pgx.ConnectConfig(ctx, cfg) })
 	if err != nil {
 		return nil, pgError(err)
 	}
 	return conn, nil
+}
+
+// connectAttempts and connectBackoff bound retryTransient: a READY
+// instance's server is reached through its tunnel (netfwd), whose
+// connection can drop while the tunnel is re-established under load, and
+// AlloyDB Studio's sign-in dialog (its options call lists the databases
+// through here) must not fail on that one dropped connection (main run
+// 47667083504). A server that answers, even with an error, is not
+// retried, and the caller's deadline bounds every wait.
+const (
+	connectAttempts = 4
+	connectBackoff  = 750 * time.Millisecond
+)
+
+// retryTransient runs connect until it succeeds, fails with an answer
+// from the server, or has failed connectAttempts times: a connection
+// refused, reset or closed before the server answered (the tunnel's), or
+// the server's "starting up" (57P03), is tried again.
+func retryTransient[T any](ctx context.Context, connect func() (T, error)) (T, error) {
+	var (
+		out T
+		err error
+	)
+	for attempt := 1; ; attempt++ {
+		if out, err = connect(); err == nil || !transientConnErr(err) || attempt == connectAttempts || ctx.Err() != nil {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, err
+		case <-time.After(time.Duration(attempt) * connectBackoff):
+		}
+	}
+}
+
+// transientConnErr is whether a failed connect never reached a server
+// that could answer: no PostgreSQL error but "the database system is
+// starting up", and not the caller's own cancellation or deadline.
+func transientConnErr(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		return pe.Code == "57P03"
+	}
+	return true
 }
 
 // pgError maps a PostgreSQL error to the API's: a role or object that
