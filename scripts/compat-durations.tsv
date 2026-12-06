@@ -481,6 +481,16 @@
 # instance (images built), given about twice: TestNCCPolicyBasedRouteFromAVLANAttachment2425
 # 73 to 170 s (given 340), TestNCCPolicyBasedRoutesHashPerRoute2425 69 s (given 140),
 # TestNCCRouteQuotas2425 and TestNCCInternalRangeSmallestFitting2425 under 1 s (given 5 each).
+# Main run 47593152474 (2026-12-05, fix/ci-kafka-parts-593): a roll now ends
+# only once every broker has listed every broker for 13 s
+# (managedkafka/kafka.go's brokerSettle), about 14 s more a capacity
+# update: TestManagedKafkaResize 200 (two updates; 130 s at most before),
+# TestGcloudManagedKafka 120 (one; 102), TestManagedKafkaClusterTopicsAndGroups
+# 185 (one; 159) and TestTerraformManagedKafka 170 (one; 155). The rest are
+# their longest in main runs 47571039571, 47582241549 and 47593152474, which
+# passed their rows: TestManagedKafkaConnect 234, TestManagedKafkaDebeziumPrivateIP
+# 283, TestGcloudManagedKafkaAclsAndConnect 153, TestTerraformManagedKafkaAclsAndConnect
+# 182, TestManagedKafkaAclsAndAuth 140 and TestManagedKafkaAssetInventory 103.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1553,28 +1563,28 @@ managedkafka	b	TestManagedKafkaCMEKAndMTLSThroughThePage	150
 managedkafka	b	TestManagedKafkaConnectThroughThePage	300
 managedkafka	b	TestManagedKafkaSchemaRegistryThroughThePage	30
 managedkafka	b	TestManagedKafkaThroughThePage	100
-managedkafka	c	TestGcloudManagedKafka	100
-managedkafka	c	TestGcloudManagedKafkaAclsAndConnect	99
+managedkafka	c	TestGcloudManagedKafka	120
+managedkafka	c	TestGcloudManagedKafkaAclsAndConnect	153
 managedkafka	c	TestGcloudManagedKafkaCMEKAndMTLS	150
 managedkafka	c	TestGcloudManagedKafkaPublicClusterAndDisk	60
 managedkafka	c	TestGcloudManagedKafkaSchemaRegistry	15
-managedkafka	c	TestManagedKafkaAclsAndAuth	135
-managedkafka	c	TestManagedKafkaAssetInventory	65
+managedkafka	c	TestManagedKafkaAclsAndAuth	140
+managedkafka	c	TestManagedKafkaAssetInventory	103
 managedkafka	c	TestManagedKafkaBigQuerySink	260
 managedkafka	c	TestManagedKafkaCMEK	200
-managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	169
-managedkafka	c	TestManagedKafkaConnect	152
+managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	185
+managedkafka	c	TestManagedKafkaConnect	234
 managedkafka	c	TestManagedKafkaDebeziumCloudSQL	200
-managedkafka	c	TestManagedKafkaDebeziumPrivateIP	200
+managedkafka	c	TestManagedKafkaDebeziumPrivateIP	283
 managedkafka	c	TestManagedKafkaFromVMs	240
 managedkafka	c	TestManagedKafkaFullDisk	420
 managedkafka	c	TestManagedKafkaMTLS	200
 managedkafka	c	TestManagedKafkaPublicClusterAndDisk	80
 managedkafka	c	TestManagedKafkaResetRemovesConnectWorkers	150
-managedkafka	c	TestManagedKafkaResize	170
+managedkafka	c	TestManagedKafkaResize	200
 managedkafka	c	TestManagedKafkaSchemaRegistrySerde	50
-managedkafka	c	TestTerraformManagedKafka	134
-managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	160
+managedkafka	c	TestTerraformManagedKafka	170
+managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	182
 managedkafka	c	TestTerraformManagedKafkaCMEKAndMTLS	150
 managedkafka	c	TestTerraformManagedKafkaPublicClusterAndDisk	100
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12

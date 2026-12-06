@@ -813,7 +813,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 465 at 27). Every other part plans at most 480 s but the one-item parts
 # no count splits: gkeupgrade 600 s, emulators 540 s, localaispeech 513,
 # 496 and 487 s, and nightly spark 601 and 551 s.
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
+# Main run 47593152474 (fix/ci-kafka-parts-593, 2026-12-05): with
+# managedkafka's rows raised (scripts/compat-durations.tsv's note) it goes
+# from 10 parts to 11 (484 s at 10, 450 at 11).
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
