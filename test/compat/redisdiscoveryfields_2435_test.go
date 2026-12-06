@@ -33,6 +33,8 @@ func isBadRequest(err error) bool {
 // redis.googleapis.com v1 and v1beta1 (google.golang.org/api/redis/v1,
 // v1beta1) send and read the fields their discovery documents list and
 // no published proto has. An instance is created over v1beta1 with tags
+// (a Resource Manager tag key and value made first: Google binds
+// Instance.tags at create and refuses a key or value that does not exist)
 // and reads back its maintenanceVersion (v1's, which v1beta1's proto
 // lacks) over both versions; a self-service update to the running
 // version is refused and one to current_default succeeds. A cluster
@@ -47,6 +49,9 @@ func TestRedisDiscoveryFields2435(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("no Memorystore admin endpoint")
 	}
+	shardEndpoint(h, envMemorystoreResourceManager, EnvResourceManager)
+	env, _ := regionalTagValues(t, h, newTagClients(t, h))
+	envKey := strings.TrimSuffix(env.GetNamespacedName(), "/v")
 	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +87,7 @@ func TestRedisDiscoveryFields2435(t *testing.T) {
 		}
 	})
 	op, err := beta.Projects.Locations.Instances.Create(parent, &redisbetarest.Instance{Tier: "BASIC", MemorySizeGb: 1,
-		Tags: map[string]string{"123/environment": "production"}}).InstanceId(id).Context(h.Context()).Do()
+		Tags: map[string]string{envKey: "v"}}).InstanceId(id).Context(h.Context()).Do()
 	if err != nil {
 		t.Fatalf("v1beta1 instances.create with tags: %v", err)
 	}
@@ -98,7 +103,7 @@ func TestRedisDiscoveryFields2435(t *testing.T) {
 		UpdateMask("maintenance_version").Context(h.Context()).Do(); !isBadRequest(err) {
 		t.Errorf("a self-service update to the running version = %v; want 400", err)
 	}
-	if _, err := beta.Projects.Locations.Instances.Patch(name, &redisbetarest.Instance{Tags: map[string]string{"123/environment": "dev"}}).
+	if _, err := beta.Projects.Locations.Instances.Patch(name, &redisbetarest.Instance{Tags: map[string]string{envKey: "v"}}).
 		UpdateMask("labels").Context(h.Context()).Do(); !isBadRequest(err) {
 		t.Errorf("an update of the immutable tags = %v; want 400", err)
 	}
