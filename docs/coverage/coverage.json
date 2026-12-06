@@ -26247,7 +26247,7 @@
         "tests": [
           "test/compat/cloudasset2361_relations_test.go:32 TestCloudAsset2361ComputeRelationships",
           "test/compat/cloudasset2361_services_test.go:161 TestCloudAsset2361CloudSQLAndRun",
-          "test/compat/cloudasset2361_services_test.go:250 TestCloudAsset2361KubernetesEngine",
+          "test/compat/cloudasset2361_services_test.go:253 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
           "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
           "test/compat/cloudasset2366_test.go:143 TestCloudAsset2366MoreSources",
@@ -26305,7 +26305,7 @@
           "test/compat/cloudasset2361_next_test.go:38 TestCloudAsset2361SearchNext",
           "test/compat/cloudasset2361_relations_test.go:32 TestCloudAsset2361ComputeRelationships",
           "test/compat/cloudasset2361_services_test.go:161 TestCloudAsset2361CloudSQLAndRun",
-          "test/compat/cloudasset2361_services_test.go:250 TestCloudAsset2361KubernetesEngine",
+          "test/compat/cloudasset2361_services_test.go:253 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
           "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
           "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources",

@@ -164,7 +164,10 @@ func TestCloudAsset2361CloudSQLAndRun(t *testing.T) {
 	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_SQLADMIN", EnvSQLAdmin)
 	h.Endpoint(EnvRun)
 	h.Endpoint(EnvMetadata)
-	ctx := h.Context()
+	// A Cloud SQL instance and a Cloud Run service together: 37-63 s on
+	// CI (main run 47623891617, crossservice 23, ran out of Context's
+	// minute at CreateService), so give it room like its siblings.
+	ctx := h.ContextWithin(3 * time.Minute)
 	c := assetClient(t, h, rmEndpoint)
 
 	f := newAssetFixture(t, h, rmEndpoint, "arn-")
