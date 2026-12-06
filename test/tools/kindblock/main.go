@@ -39,7 +39,21 @@
 //     refusals are counted from the rules' counters ("EGRESS refused");
 //   - Docker's resolver (127.0.0.11) answers only the sink's marked
 //     queries, and IPv6 is refused but for the loopback and the link
-//     (link-local and multicast: the node's neighbour discovery).
+//     (link-local and multicast, and neighbour and router discovery,
+//     which RFC 4861 sends with a hop limit of 255 and no router
+//     forwards). A neighbour advertisement answers a solicitation from
+//     a global address unicast to it, and conntrack does not take it
+//     for a reply: refused, a dual-stack pod of a Kubernetes Engine
+//     node never resolved its gateway, and its IPv6 connections failed
+//     with "no route to host" (main run 47593152474,
+//     TestGKEDualStackCrossClusterIPv6_2483). What a Kubernetes Engine
+//     node sends out of vpc0 goes by too, and what comes in from vpc0
+//     for the node's pods (any interface but eth0): vpc0 is the
+//     emulated VPC's VXLAN device, whose datagrams to the machine's
+//     other kind nodes the IPv4 rules judge, so a dual-stack node, its
+//     pods and the VPC's VMs reach each other's IPv6 addresses (a VPC
+//     subnet's, of Google's 2600:1900::/28) and nothing past the
+//     machine.
 //
 // Every kind node of the instance is covered: the instance's cluster
 // (cloudburrow-NAME) and every Kubernetes Engine cluster's
@@ -1083,9 +1097,14 @@ func (n *node_) rules(ctx context.Context) error {
 if [ -e /proc/net/if_inet6 ]; then
   ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
   ip6tables -A CBKBF6 -o lo -j RETURN
+  ip6tables -A CBKBF6 -o vpc0 -j RETURN
+  ip6tables -A CBKBF6 -i vpc0 ! -o eth0 -j RETURN
   ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j RETURN
   ip6tables -A CBKBF6 -d fe80::/10 -j RETURN
   ip6tables -A CBKBF6 -d ff00::/8 -j RETURN
+  for t in router-solicitation router-advertisement neighbour-solicitation neighbour-advertisement; do
+    ip6tables -A CBKBF6 -p ipv6-icmp --icmpv6-type $t -m hl --hl-eq 255 -j RETURN
+  done
   ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
   ip6tables -A CBKBF6 -j REJECT
   for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
