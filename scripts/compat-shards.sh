@@ -832,8 +832,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # of its deadline in the browser block after TestCloudSQLMySQL56,
 # TestCloudSQLMySQLVectorOuterRefs2520 and TestCloudSQLCustomerManagedCA ran
 # past their rows; with those raised sql goes from 25 parts to 26 (482 s at
-# 25, 464 at 26).
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:8 vpcvms:17 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:26 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# 25, 464 at 26). The same run's 25 sql parts then refreshed 22 more rows
+# (each that ran over 15 % and 8 s past its row is planned at 110 % of its
+# time, the MySQL vector tests most): sql goes to 28 parts (496 s at 26,
+# 478 at 27, 462 at 28).
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:8 vpcvms:17 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

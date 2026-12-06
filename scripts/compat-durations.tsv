@@ -2380,15 +2380,15 @@ spark	c	TestTerraformDataprocTemplatesAndPolicy	13
 spark	c	TestWorkbenchJupyterLabBearerAndIdentity	172
 spark	x	dockeroff	90
 spark	x	hdfsrestart	230
-sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	90
+sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	123
 sql	b	TestAlloyDBQueryForwardingThroughThePage2354	160
-sql	b	TestAlloyDBCMEKThroughThePage	10
+sql	b	TestAlloyDBCMEKThroughThePage	58
 sql	b	TestAlloyDBExtensionsListThroughThePage2311	120
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
 sql	b	TestAlloyDBInsightsThroughThePage2251	183
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
 sql	b	TestAlloyDBParityThroughThePage2251	101
-sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	94
+sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	133
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	240
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	90
 sql	b	TestAlloyDBPublicIPThroughThePage2462	120
@@ -2412,7 +2412,7 @@ sql	b	TestBackupDRVaultAndPlanThroughThePage	7
 sql	b	TestCloudSQLAndBackupDRScreensMeetWCAG	49
 sql	b	TestCloudSQLConsoleBackupLocation	17
 sql	b	TestCloudSQLConsoleParity2141	30
-sql	b	TestCloudSQLConsoleReadPoolConnections	51
+sql	b	TestCloudSQLConsoleReadPoolConnections	104
 sql	b	TestCloudSQLConsoleReadPoolOperations	25
 sql	b	TestCloudSQLConsoleRound3DialogsAndCreateGroups	49
 sql	b	TestCloudSQLConsoleStopStartConnectionsAndPasswordPolicy	56
@@ -2435,7 +2435,7 @@ sql	b	TestCloudSQLStudioThroughThePage	55
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestCloudSQLPSCDNSAutomationFields2348	40
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
-sql	b	TestDataMigrationExistingDestinationThroughThePage	72
+sql	b	TestDataMigrationExistingDestinationThroughThePage	102
 sql	b	TestDataMigrationHeterogeneousThroughThePage	40
 sql	b	TestDataMigrationPSCInterfaceThroughThePage	30
 sql	b	TestDataMigrationPhysicalThroughThePage	170
@@ -2454,13 +2454,13 @@ sql	c	TestAlloyDBOmniRefusedWithoutAcceptance	8
 sql	c	TestAlloyDBPasswordAuthentication	9
 sql	c	TestAlloyDBSecondaryClusters	33
 sql	c	TestBackupDRAlloyDBRoundTrip	40
-sql	c	TestBackupDRCloudSQLRestore	76
+sql	c	TestBackupDRCloudSQLRestore	101
 sql	c	TestBackupDRFetchUnderFolders	21
 sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	20
 sql	c	TestBackupDRManagementServersAndInitialize1524	74
 sql	c	TestBackupDRRestoreEncryptionKeys1524	276
 sql	c	TestBackupDRRestoreToANewInstance	129
-sql	c	TestBackupDRUpdatesAndViews	12
+sql	c	TestBackupDRUpdatesAndViews	26
 sql	c	TestBackupDRVaultEncryptionConfig	4
 sql	c	TestBackupDRVaultLocationsAndRetentionLock	3
 sql	c	TestCloudAsset2366ShardSources	60
@@ -2473,20 +2473,20 @@ sql	c	TestCloudSQLDataAPIAndFinalBackup	57
 sql	c	TestCloudSQLDatabaseRoles1524	90
 sql	c	TestCloudSQLFieldsNeverSilentlyDropped	20
 sql	c	TestCloudSQLIAMDatabaseAuthentication	32
-sql	c	TestCloudSQLIAMGroupAuthentication	33
+sql	c	TestCloudSQLIAMGroupAuthentication	54
 sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLGoogleMLIntegration2420	30
 sql	c	TestCloudSQLMySQLMLIntegration2428	120
 sql	c	TestCloudSQLMySQLVector2453	150
-sql	c	TestCloudSQLMySQLVectorIndex2460	90
-sql	c	TestCloudSQLMySQLVectorCounters2463	90
-sql	c	TestCloudSQLMySQLVectorDataChangesAndTriggers2474	58
+sql	c	TestCloudSQLMySQLVectorIndex2460	178
+sql	c	TestCloudSQLMySQLVectorCounters2463	123
+sql	c	TestCloudSQLMySQLVectorDataChangesAndTriggers2474	124
 sql	c	TestCloudSQLMySQLVectorRename2506	90
-sql	c	TestCloudSQLMySQLVectorQueryForms2509	46
+sql	c	TestCloudSQLMySQLVectorQueryForms2509	129
 sql	c	TestCloudSQLMySQLVectorJoins2515	100
 sql	c	TestCloudSQLMySQLVectorOuterRefs2520	90
 sql	c	TestCloudSQLMySQLVectorLookupCost2540	44
-sql	c	TestCloudSQLMySQLVectorIndexDDL2464	33
+sql	c	TestCloudSQLMySQLVectorIndexDDL2464	106
 sql	c	TestCloudSQLInstanceWrites	58
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	260
@@ -2496,7 +2496,7 @@ sql	c	TestCloudSQLMySQLRootDeleted	57
 sql	c	TestCloudSQLParallelExportAndImport	6
 sql	c	TestCloudSQLPasswordValidationPolicy	74
 sql	c	TestCloudSQLPointInTimeRecovery	86
-sql	c	TestCloudSQLPointInTimeRecoveryBeforePostgres12	69
+sql	c	TestCloudSQLPointInTimeRecoveryBeforePostgres12	98
 sql	c	TestCloudSQLPointInTimeRetention	90
 sql	c	TestCloudSQLPostgresOldVersionsAndRefusals	103
 sql	c	TestCloudSQLProjectBackups	5
@@ -2518,7 +2518,7 @@ sql	c	TestConsoleCloudSQLInstanceEditAndBackups	30
 sql	c	TestConsoleCloudSQLInstancesCreateRestartAndDelete	15
 sql	c	TestConsoleCloudSQLParallelExportAndImport	3
 sql	c	TestConsoleCloudSQLPointInTimeRestore	30
-sql	c	TestConsoleCloudSQLVersionsAndUpgrade	47
+sql	c	TestConsoleCloudSQLVersionsAndUpgrade	64
 sql	c	TestConsoleConnectIsTheInstancesEnv	2
 sql	c	TestGcloudAlloyDB	52
 sql	c	TestGcloudBackupDR	60
@@ -2535,7 +2535,7 @@ sql	c	TestGcloudSQLImportAndExport	53
 sql	c	TestSQLAdminFlagsOldPostgreSQL1524	6
 sql	c	TestGcloudSQLInstances	25
 sql	c	TestGcloudSQLLogsToStorage	160
-sql	c	TestGcloudSQLOldPostgresVersion	43
+sql	c	TestGcloudSQLOldPostgresVersion	70
 sql	c	TestGcloudSQLParallelExportAndBinlogClone	81
 sql	c	TestGcloudSQLPointInTimeClone	88
 sql	c	TestHarnessGuards	12
@@ -2552,11 +2552,11 @@ sql	c	TestTerraformServiceNetworkingConnection2476	25
 sql	c	TestTerraformSQLBackupLocation	34
 sql	c	TestTerraformSQLDataSources	15
 sql	c	TestTerraformSQLDatabaseAndUser	12
-sql	c	TestTerraformSQLDatabaseInstance	32
+sql	c	TestTerraformSQLDatabaseInstance	45
 sql	c	TestTerraformSQLDatabaseInstanceEncryptionKey	31
 sql	c	TestTerraformSQLDatabaseVersion	62
 sql	c	TestTerraformSQLLatestRecoveryTime	47
-sql	c	TestTerraformSQLOldPostgresVersion	38
+sql	c	TestTerraformSQLOldPostgresVersion	57
 sql	c	TestTerraformSQLPostgres12Upgrade	62
 sql	c	TestTerraformSQLProvisionScript	38
 sql	c	TestTerraformSQLSourceRepresentation	9
@@ -3114,12 +3114,12 @@ served	c	TestNCCRouteQuotas2425	5
 served	c	TestTerraformComputeMIGRepairZone2275	10
 served	c	TestTerraformComputeMIGStandbyPool2283	71
 sql	b	TestCloudSQLConsoleReadPool	33
-sql	b	TestDataMigrationCloudSQLSelectedDatabasesThroughThePage	56
+sql	b	TestDataMigrationCloudSQLSelectedDatabasesThroughThePage	83
 sql	c	TestCloudSQLAuthProxyEscapeIsCaught	21
 sql	c	TestCloudSQLDatabaseVersions	125
-sql	c	TestCloudSQLIAMDatabaseRoles1524	30
+sql	c	TestCloudSQLIAMDatabaseRoles1524	44
 sql	c	TestCloudSQLMajorVersionUpgrade	47
-sql	c	TestCloudSQLPITRFromStore	80
+sql	c	TestCloudSQLPITRFromStore	143
 sql	c	TestGcloudSQLPointInTimeRestoreRefused	2
 sql	c	TestServiceNetworkingProducers2489	2
 sql	c	TestBackupDRManagementServerNeedsTheConnection2488	2
@@ -3136,7 +3136,7 @@ served	c	TestZonalCloudDNS2350	5
 sql	c	TestCloudSQLPhysicalBackups2418	60
 sql	c	TestGcloudSQLPhysicalBackups2418	40
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
-sql	c	TestBackupDRRestoreHyperdiskPerf2424	82
+sql	c	TestBackupDRRestoreHyperdiskPerf2424	115
 served	c	TestBackupDRRestoreHyperdiskPerf2424	82
 # #2491 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424 from 215 s to 43 s, its
 # cleanup no longer held by the delete of a disk still being restored; TestBackupDRVMRestoreHyperdiskPerf2491
