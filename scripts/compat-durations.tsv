@@ -348,8 +348,8 @@
 # 340 (307 s; 551 was a run's before the instance images were prefetched once a run), and so no part
 # plans past 480 s. TestDataprocHDFSHAStoppedMasters is an estimate, 450: its cluster's create
 # alone took 159 s and the test ran past 325 s of its 295 (spark 21/30).
-# TestDataprocOnGKEThroughThePage is an estimate, 300: no run behind the egress block has passed it
-# (its node could not pull the Spark image until the dataprocgke node-images group), and its
+# TestDataprocOnGKEThroughThePage and TestDataprocOnGKE are estimates, 300: no run behind the egress block has passed them
+# (their node could not pull the Spark image until the dataprocgke node-images group), and their
 # Kubernetes Engine cluster, virtual cluster and the node's import of the 1.5 GB image come first.
 # TestDataprocClusters (255 to 601 s in those runs, one test) is split in five
 # for the 15-minute rule (#2276), each cluster test on a cluster of its own;
@@ -2191,7 +2191,7 @@ spark	c	TestDataprocHadoopHivePigJobs	403
 spark	c	TestDataprocJupyterNotebookAndSparkR	155
 spark	c	TestDataprocKernelGateway	308
 spark	c	TestDataprocNotebookMagics	75
-spark	c	TestDataprocOnGKE	142
+spark	c	TestDataprocOnGKE	300
 spark	c	TestDataprocOptionalComponents	308
 spark	c	TestDataprocPipelineBatchComponents	150
 spark	c	TestDataprocRangerComponentAdmin	300

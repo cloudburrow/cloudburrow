@@ -507,7 +507,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # spark from 30 parts to 31 (2026-12-05): branch nightly run 47583681463's
 # spark rows (compat-durations.tsv, 18 raised to their passing times there,
 # TestDataprocClusters and TestDataprocHDFS lowered to theirs) plan up to
-# 485 s at 30 parts (spark 27/30) and 464 s at 31.
+# 485 s at 30 parts (spark 27/30) and 470 s at 31 (with TestDataprocOnGKE at 300 too).
 # served from 15 parts to 18 (2026-12-02, #2319): main's 15 parts already
 # planned up to 549 s of tests by compat-durations.tsv, and #2319's MIG
 # target pool tests (Go client, gcloud, Terraform and browser, 185 s by

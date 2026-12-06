@@ -1208,8 +1208,12 @@ jobs:
         run: |
           images=$(grep -ohE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go internal/components/nodeimages.go | sort -u)
           [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go or internal/components/nodeimages.go"; exit 1; }
-          # At once: one at a time took 75 to 105 s of a part.
-          echo "$images" | xargs -P 6 -n 1 docker pull --quiet
+          # At once: one at a time took 75 to 105 s of a part. Each pull
+          # is bounded and tried again: 51 to 90 s for all of them in the
+          # other parts of run 47583681463, but 11m23s in spark 16, which
+          # its 15 minutes then stopped before the tests.
+          # shellcheck disable=SC2016 # $1 is the inner bash's
+          echo "$images" | xargs -P 8 -I{} bash -c 'for i in 1 2 3; do timeout 150 docker pull --quiet "$1" && exit 0; echo "pull $1: try $i of 3 failed or ran past 150 s"; done; exit 1' bash {}
 
       # The Ranger Admin image ranger-image built (or kept), for a part that
       # runs a Ranger test: the CLI finds it by its tag and builds nothing.
