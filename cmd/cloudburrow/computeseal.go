@@ -257,7 +257,7 @@ func (b *computeVMs) closeCrypt(ctx context.Context, node string, names ...strin
 	if _, err := computeCryptSh(ctx, node, nil, computeCryptReleaseSh, args...); err != nil {
 		return fmt.Errorf("release the encrypted disk: %w", err)
 	}
-	b.logf("Compute Engine: released the busy encrypted disk mappings lazily: %s", strings.Join(busy, ", "))
+	b.logf("released the busy encrypted disk mappings lazily: %s", strings.Join(busy, ", "))
 	return nil
 }
 

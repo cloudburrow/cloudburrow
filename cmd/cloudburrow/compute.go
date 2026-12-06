@@ -364,9 +364,9 @@ func (s *computeService) Start(ctx context.Context) error {
 	// the Docker VM's loop devices (#2536). Before Compute Engine serves:
 	// a stale mapping of a disk's name would be mounted in its place.
 	if gone, err := s.vms.sweepCrypt(ctx, api.OpenDiskKeys()); err != nil {
-		s.vms.logf("Compute Engine: releasing the encrypted disks no running instance has open: %v", err)
+		s.vms.logf("releasing the encrypted disks no running instance has open: %v", err)
 	} else if len(gone) > 0 {
-		s.vms.logf("Compute Engine: released the encrypted disks no running instance has open: %s", strings.Join(gone, ", "))
+		s.vms.logf("released the encrypted disks no running instance has open: %s", strings.Join(gone, ", "))
 	}
 	// The firewall policy quotas' usage, for Cloud Quotas' check that a
 	// decrease stays above it (#2359).
