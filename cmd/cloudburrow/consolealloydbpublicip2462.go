@@ -42,7 +42,7 @@ func alloyDBPublicIPFields(in *alloydbpb.Instance, section string) []console.Fie
 			Help: "The instance gets a public IP address, which the AlloyDB connectors and the Auth Proxy reach from outside the cluster's VPC network " +
 				"(their public IP option); direct connections must come from an authorized external network."},
 		{Name: "authorizedNetworks", Label: "Authorized external networks", Type: "text", Section: section, ShowWhen: "publicIp",
-			Default: strings.Join(nets, ","),
+			Default: strings.Join(nets, ","), Browse: "my-ip",
 			Help: "CIDR ranges, separated by commas, such as 64.233.160.0/16; not a private network. Each update replaces the whole list. " +
 				"The connectors and the Auth Proxy need none."},
 	}
@@ -59,6 +59,10 @@ func alloyDBPublicIPConfig(values map[string]string, prev *alloydbpb.Instance_In
 		nc = proto.Clone(prev).(*alloydbpb.Instance_InstanceNetworkConfig)
 	}
 	nc.EnablePublicIp, nc.AuthorizedExternalNetworks = on(values["publicIp"]), nil
+	if v, ok := values["outboundPublicIp"]; ok {
+		// Outbound Public IP Connectivity (#2548), on Edit.
+		nc.EnableOutboundPublicIp = on(v)
+	}
 	list := strings.TrimSpace(values["authorizedNetworks"])
 	if !nc.EnablePublicIp {
 		// The console clears the list with public IP (connect-public-ip,
@@ -97,13 +101,13 @@ func alloyDBPublicIPConfig(values map[string]string, prev *alloydbpb.Instance_In
 // follows the gcloud field name.
 func alloyDBPublicIPProperties(in *alloydbpb.Instance, publicIP string) []console.Property {
 	if !in.GetNetworkConfig().GetEnablePublicIp() {
-		return []console.Property{{Label: "Public IP Connectivity", Value: "Disabled"}}
+		return append([]console.Property{{Label: "Public IP Connectivity", Value: "Disabled"}}, alloyDBOutboundProperties(in)...)
 	}
 	var nets []string
 	for _, n := range in.GetNetworkConfig().GetAuthorizedExternalNetworks() {
 		nets = append(nets, n.GetCidrRange())
 	}
-	return []console.Property{{Label: "Public IP Connectivity", Value: "Enabled"},
+	return append([]console.Property{{Label: "Public IP Connectivity", Value: "Enabled"},
 		{Label: "Public IP address", Value: kmsOrDash(publicIP)},
-		{Label: "Authorized external networks", Value: kmsOrDash(strings.Join(nets, ", "))}}
+		{Label: "Authorized external networks", Value: kmsOrDash(strings.Join(nets, ", "))}}, alloyDBOutboundProperties(in)...)
 }

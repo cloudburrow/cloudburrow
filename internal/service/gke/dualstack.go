@@ -74,10 +74,14 @@ const DualStackPodIPv6Range = "fd00:10:244::/56"
 // and all Pod IPv6 addresses originate from the node's designated /96",
 // read 2026-12-03). Here the cluster's pods take a /96 of the subnet's
 // /64, each node a /112 of it (cluster.nodeMaskIPv6), chosen by the
-// cluster's name from the top 65536 /96s, which Compute Engine, handing
-// out the subnet's /96s from the bottom up (ipv6.go freeV6Locked), does
-// not reach first. The pods' IPv6 addresses are therefore the subnet's,
-// though not of their own node's /96 (docs/gaps.md).
+// cluster's name from the top 65536 /96s of the /64's first half (/65),
+// which Compute Engine, handing out VMs' /96s from the bottom of that half
+// up (ipv6.go freeV6Locked), does not reach first. The first half because
+// the pods' addresses are of their node's /96, a VM's, and on an external
+// range "IP addresses for VMs must be from the first half (/65)"
+// (vpc/docs/reserve-static-external-ip-address, re-read 2026-12-05;
+// #2557). The pods' IPv6 addresses are therefore the subnet's, though not
+// of their own node's /96 (docs/gaps.md).
 func podIPv6Range(c *containerpb.Cluster) string {
 	p, err := netip.ParsePrefix(c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock())
 	if err != nil || !p.Addr().Is6() || p.Bits() > 64 {
@@ -86,7 +90,7 @@ func podIPv6Range(c *containerpb.Cluster) string {
 	h := fnv.New32a()
 	h.Write([]byte(c.GetSelfLink() + "|" + c.GetName() + "|" + c.GetLocation()))
 	b := p.Masked().Addr().As16()
-	binary.BigEndian.PutUint32(b[8:12], 0xffff0000|h.Sum32()&0xffff)
+	binary.BigEndian.PutUint32(b[8:12], 0x7fff0000|h.Sum32()&0xffff)
 	return netip.PrefixFrom(netip.AddrFrom16(b), 96).String()
 }
 

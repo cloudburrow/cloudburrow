@@ -1268,6 +1268,34 @@ and reading rows, and counts every attempt to leave:
   exporters stay off; re-read 2026-11-24 in the v1.18.0 `cmd/root.go`). Run it where nothing
   leaves the machine, as the tests do, in a container on an `--internal` Docker network.
 
+### Public IP (#2462, #2548)
+
+As <https://docs.cloud.google.com/alloydb/docs/connect-public-ip> has it (re-read 2026-12-05),
+`network_config.enable_public_ip` gives an instance a public IP address (this machine's address for
+it), and `network_config.authorized_external_networks` restricts the direct connections to it:
+
+- `CreateInstance` and `UpdateInstance` refuse, `INVALID_ARGUMENT`, authorized external networks
+  without public IP, an entry not in CIDR format (or an IPv6 range: the public IP is IPv4), and a
+  private network (RFC 1918). Disabling public IP while the list is left fails the same way:
+  clear it in the same update mask (`network_config.enable_public_ip` and
+  `network_config.authorized_external_networks`, the latter an empty list), as the console and
+  gcloud's `--assign-inbound-public-ip=NO_PUBLIC_IP` do. Update masks take each
+  `network_config.<field>` on its own.
+- A direct PostgreSQL connection (5432, and the pooler's 6432) at the public IP is accepted only
+  from an address of an authorized external network; with none, only the connectors and the
+  Auth Proxy connect (UNVERIFIED, re-read 2026-12-05, as Cloud SQL's public IP). The connectors' port 5433 and the
+  private IP's listeners are not checked. A refused connection is closed at once.
+- `network_config.enable_outbound_public_ip`, on primary and secondary instances only, gives two
+  `outbound_public_ip_addresses` (from 192.0.2.0/24, a documentation range). The instance's own
+  outbound connections do not yet go out from them (docs/gaps.md).
+- The console has Enable Public IP and Authorized external networks with **Use my IP** (this
+  browser's IPv4 address as a /32), Edit's **Outbound Public IP Connectivity**, the Connectivity
+  rows, and each instance row's **View connectivity configuration**.
+
+Clients on this machine connect from 127.0.0.1, so a direct connection to an instance's public IP
+needs `127.0.0.1/32` (or 127.0.0.0/8) among its authorized external networks; loopback is accepted
+as an authorized network here for that reason.
+
 ## Export and import
 
 `ExportCluster` writes one Cloud Storage object of this instance (`--services storage` with

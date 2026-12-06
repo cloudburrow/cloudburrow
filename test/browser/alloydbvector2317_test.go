@@ -44,7 +44,7 @@ func TestAlloyDBVectorSearchThroughThePage2317(t *testing.T) {
 		deadline := time.Now().Add(8 * time.Minute)
 		for d := detail(); !strings.Contains(d, `"Ready"`) || strings.Contains(d, `"Creating"`) ||
 			strings.Contains(d, `{"label":"Status","value":"Maintenance"}`); d = detail() {
-			if time.Now().After(deadline) {
+			if time.Now().After(deadline) || strings.Contains(d, `"Status":"Failed"`) {
 				t.Fatalf("the cluster is not ready: %s", d)
 			}
 			time.Sleep(2 * time.Second)

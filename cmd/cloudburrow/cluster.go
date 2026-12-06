@@ -82,6 +82,11 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 	if err := releaseAlloyDBVolumes(ctx, cfg); err != nil {
 		fmt.Fprintf(stderr, "warning: releasing AlloyDB's encrypted volumes: %v\n", err)
 	}
+	// Compute Engine's encrypted disks too, each a dm-crypt mapping on one
+	// of them (#2536).
+	if err := releaseComputeDisks(ctx, cfg); err != nil {
+		fmt.Fprintf(stderr, "warning: releasing Compute Engine's encrypted disks: %v\n", err)
+	}
 	used := instanceNodeImages(ctx, cfg.Name)
 	if err := c.Stop(ctx); err != nil {
 		return describeClusterError(err)
@@ -134,6 +139,11 @@ func runDelete(args []string, stdout, stderr io.Writer) error {
 	// them (#2519).
 	if err := releaseAlloyDBVolumes(ctx, cfg); err != nil {
 		fmt.Fprintf(stderr, "warning: releasing AlloyDB's encrypted volumes: %v\n", err)
+	}
+	// Compute Engine's encrypted disks too, each a dm-crypt mapping on one
+	// of them (#2536).
+	if err := releaseComputeDisks(ctx, cfg); err != nil {
+		fmt.Fprintf(stderr, "warning: releasing Compute Engine's encrypted disks: %v\n", err)
 	}
 	used := instanceNodeImages(ctx, cfg.Name)
 	if err := c.Delete(ctx); err != nil {

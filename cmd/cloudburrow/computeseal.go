@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
@@ -41,11 +42,19 @@ var safePath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 // global), at most 127 bytes.
 func (b *computeVMs) cryptName(claim string) string {
 	h := sha256.Sum256([]byte(b.cfg.Name + "/" + claim))
-	n := "cloudburrow-" + regexp.MustCompile(`[^a-z0-9-]`).ReplaceAllString(strings.ToLower(b.cfg.Name), "-")
+	return computeCryptPrefix(b.cfg.Name) + hex.EncodeToString(h[:12])
+}
+
+// computeCryptPrefix starts the device-mapper name of each encrypted disk
+// of the instance (cryptName), 24 hex digits following it, then "-src" or
+// "-new" for rekey's own mappings. AlloyDB's names have "adb-" after it
+// (alloyDBCryptPrefix), so they never match it with 24 hex digits.
+func computeCryptPrefix(instance string) string {
+	n := "cloudburrow-" + cryptNameRE.ReplaceAllString(strings.ToLower(instance), "-")
 	if len(n) > 60 {
 		n = n[:60]
 	}
-	return n + "-" + hex.EncodeToString(h[:12])
+	return n + "-"
 }
 
 func (b *computeVMs) cryptMount(claim string) string { return cryptRoot + "/" + b.cryptName(claim) }
@@ -224,6 +233,163 @@ func closeCrypt(ctx context.Context, node, name, mnt string) error {
 	return nil
 }
 
+// computeCryptSh runs an encrypted-disk script on the node; a variable for
+// the unit tests.
+var computeCryptSh = nodeSh
+
+// closeCrypt closes the instance's encrypted-disk mappings names (each
+// mounted at cryptRoot/<name>, if at all) on node. One still busy after
+// cryptCloseSh's minute is released all the same (computeCryptReleaseSh):
+// its mount detached lazily and its mapping removed by the kernel once
+// nothing has it open, and its loop device with it, so none outlives the
+// disk or its VM (#2536). Only a release that fails is an error.
+func (b *computeVMs) closeCrypt(ctx context.Context, node string, names ...string) error {
+	var busy []string
+	for _, n := range names {
+		if err := closeCrypt(ctx, node, n, cryptRoot+"/"+n); err != nil {
+			busy = append(busy, n)
+		}
+	}
+	if len(busy) == 0 {
+		return nil
+	}
+	args := append([]string{cryptRoot, computeCryptPrefix(b.cfg.Name), compute.CryptFile, "close"}, busy...)
+	if _, err := computeCryptSh(ctx, node, nil, computeCryptReleaseSh, args...); err != nil {
+		return fmt.Errorf("release the encrypted disk: %w", err)
+	}
+	b.logf("released the busy encrypted disk mappings lazily: %s", strings.Join(busy, ", "))
+	return nil
+}
+
+// sweepCrypt releases, on the instance's node, the mapping and loop device
+// of every encrypted disk of the instance but those of the disks in keep
+// (claims) whose loop device is still on an image the node has (#2536): a
+// node stopped or deleted with disks open (the mappings and loop devices
+// are the Docker VM kernel's, not the node's), or a run that ended before
+// it closed them, leaves them, and cryptOpenSh would mount a stale
+// mapping of a disk's name in place of the disk. Up runs it before
+// Compute Engine serves. It returns the device-mapper names released.
+func (b *computeVMs) sweepCrypt(ctx context.Context, keep []string) ([]string, error) {
+	node := b.cfg.ClusterName() + "-control-plane"
+	if !nodeRunning(ctx, node) {
+		return nil, nil
+	}
+	args := []string{cryptRoot, computeCryptPrefix(b.cfg.Name), compute.CryptFile, "sweep"}
+	b.mu.Lock()
+	for claim := range b.cryptNodes {
+		keep = append(keep, claim)
+	}
+	b.mu.Unlock()
+	for _, k := range keep {
+		args = append(args, b.cryptName(k))
+	}
+	out, err := computeCryptSh(ctx, node, nil, computeCryptReleaseSh, args...)
+	return strings.Fields(out), err
+}
+
+// releaseComputeDisks releases every open encrypted Compute Engine disk of
+// the instance on its node, before `cloudburrow stop` or `delete` stops or
+// deletes the node (#2536): each is unmounted (lazily while a VM's pod has
+// it) and its mapping removed once nothing has it open, which frees its
+// loop device. The disks' images stay in their claims; starting a VM opens
+// them again. A node that is not running has none open.
+func releaseComputeDisks(ctx context.Context, cfg config.Config) error {
+	node := cfg.ClusterName() + "-control-plane"
+	if !nodeRunning(ctx, node) {
+		return nil
+	}
+	_, err := computeCryptSh(ctx, node, nil, computeCryptReleaseSh, cryptRoot, computeCryptPrefix(cfg.Name), compute.CryptFile, "release")
+	return err
+}
+
+// computeCryptReleaseSh releases encrypted Compute Engine disks on the
+// node (#2536). $1 is the mounts' directory, $2 the instance's
+// device-mapper prefix (computeCryptPrefix), $3 the image's file name, $4
+// the mode:
+//   - release: every mapping of the instance;
+//   - sweep NAME...: every mapping of the instance but those named whose
+//     loop device's backing file is still there (not a former node's,
+//     which the kernel names "... (deleted)" or from below the node's gone
+//     /var volume);
+//   - close NAME...: those mappings (cryptCloseSh having tried for a
+//     minute).
+//
+// Only mappings named for the instance (the prefix, 24 hex digits, then
+// "-src" or "-new" or nothing; never AlloyDB's "<prefix>adb-...") are
+// touched, and in release and sweep only those whose loop device's
+// backing file is a disk image (the file name, or rekey's .new); a loop
+// device is detached only while its backing file still is one. A mount
+// busy is detached lazily, and a mapping still open is removed by the
+// kernel once its last user closes it (dmsetup's deferred removal: a
+// VM's pod's mount goes with the pod). The loop device, set to clear
+// itself when its mapping goes (cryptOpenSh), is detached as well, so
+// none outlives its disk. It prints the names it releases.
+// CLOUDBURROW_SYSFS stands in for /sys in the unit tests.
+const computeCryptReleaseSh = `root=$1; prefix=$2; file=$3; mode=$4; shift 4
+keep=" $* "; rc=0; sys=${CLOUDBURROW_SYSFS:-/sys}
+ours() {
+  rest=${1#"$prefix"}
+  [ "$rest" != "$1" ] || return 1
+  case $rest in *-src|*-new) rest=${rest%????};; esac
+  [ ${#rest} -eq 24 ] || return 1
+  case $rest in *[!0-9a-f]*) return 1;; esac
+}
+backing() { cat "$sys"/block/"$1"/loop/backing_file 2>/dev/null; }
+own_image() {
+  bf=$(backing "$1") || return 1
+  bf=${bf% (deleted)}
+  case ${bf##*/} in "$file"|"$file".new) return 0;; esac
+  return 1
+}
+live_image() {
+  bf=$(backing "$1") || return 1
+  case $bf in *" (deleted)") return 1;; esac
+  [ -e "$bf" ]
+}
+loop_of() {
+  dev=$(dmsetup table "$1" 2>/dev/null | awk '$3 == "crypt" { print $7; exit }')
+  [ -n "$dev" ] || return 1
+  l=$(readlink "$sys"/dev/block/"$dev" 2>/dev/null) || return 1
+  l=${l##*/}
+  case $l in loop[0-9]*) ;; *) return 1;; esac
+  own_image "$l" || return 1
+  echo "$l"
+}
+release() {
+  mnt=$root/$1
+  if mountpoint -q "$mnt" 2>/dev/null; then
+    umount "$mnt" 2>/dev/null || umount -l "$mnt" || return 1
+  fi
+  rmdir "$mnt" 2>/dev/null
+  if dmsetup info "$1" >/dev/null 2>&1; then
+    dmsetup remove --noudevsync "$1" 2>/dev/null || dmsetup remove --noudevsync --deferred "$1" || return 1
+  fi
+  if [ -n "$2" ] && own_image "$2"; then losetup -d /dev/"$2" 2>/dev/null; fi
+  return 0
+}
+case $mode in
+release|sweep)
+  for name in $(dmsetup ls --target crypt 2>/dev/null | awk '{ print $1 }'); do
+    ours "$name" || continue
+    loop=$(loop_of "$name") || continue
+    if [ "$mode" = sweep ]; then
+      case $keep in *" $name "*) live_image "$loop" && continue;; esac
+    fi
+    echo "$name"
+    release "$name" "$loop" || rc=1
+  done;;
+close)
+  for name; do
+    ours "$name" || { echo "$name is not this instance's" >&2; rc=1; continue; }
+    loop=$(loop_of "$name") || loop=
+    echo "$name"
+    release "$name" "$loop" || rc=1
+  done;;
+*) echo "mode $mode" >&2; exit 2;;
+esac
+exit $rc
+`
+
 // rekey leaves a claim whose files came from a source encrypted with from
 // (or in the clear) encrypted with to (or in the clear), its image sizeGb.
 func (b *computeVMs) rekey(ctx context.Context, claim string, sizeGb int64, from, to []byte) error {
@@ -251,7 +417,7 @@ func (b *computeVMs) rekey(ctx context.Context, claim string, sizeGb int64, from
 		if err := b.openCrypt(ctx, node, dir, base+"-src", src, from); err != nil {
 			return err
 		}
-		defer func() { _ = closeCrypt(context.Background(), node, base+"-src", src) }()
+		defer func() { _ = b.closeCrypt(context.Background(), node, base+"-src") }()
 	}
 	dst := dir
 	if to != nil {
@@ -266,10 +432,10 @@ func (b *computeVMs) rekey(ctx context.Context, claim string, sizeGb int64, from
 		dst = cryptRoot + "/" + base + "-new"
 		if _, err := nodeSh(ctx, node, keyInput(k, h), cryptFormatSh, base+"-new", dir+"/"+compute.CryptFile+".new", dst,
 			strconv.FormatInt(sizeGb<<30, 10)); err != nil {
-			_ = closeCrypt(context.Background(), node, base+"-new", dst)
+			_ = b.closeCrypt(context.Background(), node, base+"-new")
 			return fmt.Errorf("format the encrypted disk: %w", err)
 		}
-		defer func() { _ = closeCrypt(context.Background(), node, base+"-new", dst) }()
+		defer func() { _ = b.closeCrypt(context.Background(), node, base+"-new") }()
 	}
 	// Copy the files across, then leave only the result in the claim.
 	if _, err := nodeSh(ctx, node, nil, `set -e
@@ -278,11 +444,11 @@ sync`, src, dst); err != nil {
 		return fmt.Errorf("re-encrypt the disk: %w", err)
 	}
 	if to != nil {
-		if err := closeCrypt(ctx, node, base+"-new", dst); err != nil {
+		if err := b.closeCrypt(ctx, node, base+"-new"); err != nil {
 			return err
 		}
 		if from != nil {
-			if err := closeCrypt(ctx, node, base+"-src", src); err != nil {
+			if err := b.closeCrypt(ctx, node, base+"-src"); err != nil {
 				return err
 			}
 		}
@@ -291,7 +457,7 @@ cd "$1" && find . -mindepth 1 -maxdepth 1 ! -name `+compute.CryptFile+`.new -exe
 mv `+compute.CryptFile+`.new `+compute.CryptFile+` && sync`, dir)
 		return err
 	}
-	if err := closeCrypt(ctx, node, base+"-src", src); err != nil {
+	if err := b.closeCrypt(ctx, node, base+"-src"); err != nil {
 		return err
 	}
 	_, err = nodeSh(ctx, node, nil, `rm -f "$1" && sync`, dir+"/"+compute.CryptFile)
@@ -312,7 +478,7 @@ func (b *computeVMs) SealDisk(ctx context.Context, d compute.DiskSpec) error {
 		}
 		node = n
 	}
-	return closeCrypt(ctx, node, b.cryptName(d.Key), b.cryptMount(d.Key))
+	return b.closeCrypt(ctx, node, b.cryptName(d.Key))
 }
 
 // UnsealDisk opens an encrypted disk for a VM: its device mapped and

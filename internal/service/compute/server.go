@@ -66,6 +66,11 @@ type Options struct {
 	// network (projects/P/global/networks/N), which a network's deletion is
 	// refused while they exist, as Google refuses it.
 	NetworkUsers func(network string) []string
+	// SecondaryRangeUsers names the resources of other services (Kubernetes
+	// Engine clusters) that use the secondary range name of the subnetwork
+	// subnet (projects/P/regions/R/subnetworks/S), which subnetworks.patch
+	// refuses to remove or change while they exist (#2546).
+	SecondaryRangeUsers func(subnet, name string) []string
 	// VMs runs VM instances and keeps their disks (#1963); nil answers
 	// instances, disks and snapshots with 501.
 	VMs VMBackend

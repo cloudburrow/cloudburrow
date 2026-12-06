@@ -31,6 +31,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/mavenflags"
 )
 
 // ComponentRanger is the RANGER optional component.
@@ -184,9 +186,9 @@ func rangerAttempt(ctx context.Context, args []string, buildContext []byte, prog
 		return fmt.Errorf("docker build stopped (%v): %s", context.Cause(ctx), lastLines(at, 5))
 	}
 	if actx.Err() == context.DeadlineExceeded {
-		return fmt.Errorf("docker build did not finish in %s, stopped: %s", RangerAttemptTimeout, lastLines(at, 5))
+		return fmt.Errorf("docker build did not finish in %s, stopped: %s", RangerAttemptTimeout, withUnfinished(lastLines(at, 5), &out))
 	}
-	return fmt.Errorf("docker build: %v: %s", err, rangerFailure(out.String()))
+	return fmt.Errorf("docker build: %v: %s", err, withUnfinished(rangerFailure(out.String()), &out))
 }
 
 // rangerFailure is what a failed build's output says went wrong. BuildKit's
@@ -212,18 +214,43 @@ func rangerFailure(s string) string {
 	return strings.Join(append(why, lines...), "\n")
 }
 
+// withUnfinished is msg and, first, the Maven downloads out saw started
+// and never finished (#2555): what a stalled attempt was waiting on.
+func withUnfinished(msg string, out *rangerOutput) string {
+	if d := mavenflags.DescribeURLs(out.unfinished()); d != "" {
+		return d + "; " + msg
+	}
+	return msg
+}
+
 // rangerOutput keeps the first 256 KiB written to it, where Maven's
 // errors and the unpinned files are, and the last 64 KiB, BuildKit's
 // summary and the step running when an attempt was stopped.
+// It follows Maven's transfers through the whole output (#2555), as the
+// middle is not kept.
 type rangerOutput struct {
 	mu         sync.Mutex
 	head, tail []byte
+	line       []byte
+	transfers  mavenflags.Tracker
 }
 
 func (o *rangerOutput) Write(p []byte) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	n := len(p)
+	o.line = append(o.line, p...)
+	for {
+		i := bytes.IndexByte(o.line, '\n')
+		if i < 0 {
+			break
+		}
+		o.transfers.Line(string(o.line[:i]))
+		o.line = o.line[i+1:]
+	}
+	if len(o.line) > 64<<10 {
+		o.line = o.line[:0]
+	}
 	if room := 256<<10 - len(o.head); room > 0 {
 		k := min(room, len(p))
 		o.head = append(o.head, p[:k]...)
@@ -234,6 +261,14 @@ func (o *rangerOutput) Write(p []byte) (int, error) {
 		o.tail = append(o.tail[:0], o.tail[over:]...)
 	}
 	return n, nil
+}
+
+// unfinished are the Maven downloads the output started and did not
+// finish.
+func (o *rangerOutput) unfinished() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.transfers.Unfinished()
 }
 
 func (o *rangerOutput) String() string {

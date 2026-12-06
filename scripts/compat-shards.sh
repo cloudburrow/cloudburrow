@@ -279,7 +279,7 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeDiskAsyncReplicationThroughTheGoClient ComputePlacementPoliciesThroughTheGoClient
   ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
-  ComputeConcurrentVMBootsAnswerSSH2250"
+  ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -303,7 +303,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   HAVPNCarriesVMTrafficThroughTheGoClient2383 ClassicVPNThroughTheGoClient2383
   NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400
   NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425
-  ServiceNetworkingProducerDNSZoneFromVM2502"
+  ServiceNetworkingProducerDNSZoneFromVM2502 ExternalIPv6SubnetHalves2557"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -836,7 +836,27 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (each that ran over 15 % and 8 s past its row is planned at 110 % of its
 # time, the MySQL vector tests most): sql goes to 28 parts (496 s at 26,
 # 478 at 27, 462 at 28).
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:8 vpcvms:17 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2542 (2026-12-05): TestGKEILBIPv6HoldAndEndpointType2542 (95 s) keeps
+# gke at 26 parts (largest part still 475 s; 465 at 27).
+# #2557 (2026-12-05): TestExternalIPv6SubnetHalves2557 (225 s, a VM) in
+# vpcvms, which already planned 534 s at 15 parts; with it 549 at 15, 515
+# at 16, 485 at 17, 460 at 18: vpcvms to 18 parts (compat_part_items and
+# compat_part_seconds, each part checked). served plans 494 s at 25 on this
+# base, untouched here.
+# #2536 (2026-12-05): TestComputeCryptReleasesLoops2536 (240 s, an
+# estimate) takes computevms to 483 s at 8 parts: 9 parts, at most 440 s
+# (compat_part_items' greedy split over compat-durations.tsv).
+# #2550 (2026-12-05): TestCloudSQLLogsEnterprisePlus2550 (110 s),
+# TestCloudSQLLogsUpgradeSwitch2550 (150 s) and
+# TestCloudSQLUpgradeEditionThroughThePage2550 (30 s) take sql's fullest
+# part from 473 s to 484 s at 25 parts: sql to 26, at most 466 s
+# (compat_part_items and compat_part_seconds); sqlreplicas, with
+# TestCloudSQLLogsSwitchReplicaRefused2550 (60 s), stays at 18 (418 s).
+# #2546 (2026-12-05): TestGKEServicesAndPodRanges2546 (100 s) keeps gke
+# at 26 parts (475 s, 489 at 25) and TestGKEServedPodAndServiceRanges2546
+# (110 s, a browser test) served at 26 (479 s), by compat_part_items
+# and compat_part_seconds.
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:9 vpcvms:18 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
