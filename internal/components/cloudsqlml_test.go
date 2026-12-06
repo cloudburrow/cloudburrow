@@ -107,6 +107,12 @@ func TestCloudSQLMySQLMLBuild2428(t *testing.T) {
 		!strings.Contains(have["entrypoint.sh"], "--init-file=") || !strings.Contains(have["Dockerfile"], "ENTRYPOINT") {
 		t.Errorf("the build context lacks its files: %d files", len(have))
 	}
+	// mysqld's --init-file is under /var/lib/mysql, which a host's
+	// AppArmor profile for mysqld lets it read; /etc/cloudsql-ml is not
+	// (main run 47593152474: OS errno 13 at a restart).
+	if !strings.Contains(have["entrypoint.sh"], "init=/var/lib/mysql/") || strings.Contains(have["entrypoint.sh"], `--init-file="$start"`) {
+		t.Errorf("entrypoint.sh's --init-file is not under /var/lib/mysql")
+	}
 	// init.sql is read by mysqld's --init-file, which ends a statement at
 	// every semicolon: one statement a line, none with a semicolon inside.
 	for _, l := range strings.Split(strings.TrimSpace(have["init.sql"]), "\n") {

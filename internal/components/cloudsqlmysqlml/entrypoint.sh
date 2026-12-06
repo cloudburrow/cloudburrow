@@ -32,7 +32,18 @@ for a in "$@"; do
 	esac
 done
 if [ "${1:-}" = mysqld ] && [ -d "$datadir/mysql" ]; then
-	set -- "$@" --init-file="$start"
+	# mysqld reads --init-file itself, so the file must be one it may
+	# read where an AppArmor profile for /usr/sbin/mysqld confines it (a
+	# Linux host with MySQL's packages, as CI's runners have: mysqld got
+	# "File '/etc/cloudsql-ml/start.sql' not found (OS errno 13 -
+	# Permission denied)" there, main run 47593152474). Every such profile
+	# lets mysqld read /var/lib/mysql/**, where the physical sync's
+	# --init-file is too; the data directory is in it, or is it, and is
+	# initialised here, so a file beside it is harmless.
+	init=/var/lib/mysql/cloudsql-ml-start.sql
+	cp "$start" "$init"
+	chmod 0644 "$init"
+	set -- "$@" --init-file="$init"
 fi
 # #2463: the library's daemon plugin serves the status variable
 # Cloudsql_vector_knn_fallback while the flag is on.
