@@ -63,6 +63,10 @@
 # TestAlloyDBPublicIPThroughThePage2462 (sql) is an estimate, 120 (2026-12-05,
 # not yet run: a cluster made on the page, then one Edit instance, as
 # TestAlloyDBPoolMetricsThroughThePage2261's 56 s on an M-series Mac).
+# It first ran 2026-12-05 (#2548): 16 s on an M-series Mac with the images
+# built; kept at 120. #2548's TestAlloyDBUseMyIPThroughThePage2548 (sql)
+# 60 (16 s there) and TestAlloyDBPublicIPAuthorizedNetworks2548 (alloydb)
+# 40 (9 s there, its cluster and primary with the images built).
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -562,6 +566,7 @@ alloydb	c	TestAlloyDBInstancesConnectorAndBackups	74
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	43
 alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	45
 alloydb	c	TestAlloyDBPasswordAuthentication	43
+alloydb	c	TestAlloyDBPublicIPAuthorizedNetworks2548	40
 alloydb	c	TestAlloyDBReadPoolNodes2277	80
 alloydb	c	TestAlloyDBResetDuringAnAutoscale	400
 alloydb	c	TestAlloyDBSecondaryClusters	43
@@ -2399,6 +2404,7 @@ sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	133
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	240
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	90
 sql	b	TestAlloyDBPublicIPThroughThePage2462	120
+sql	b	TestAlloyDBUseMyIPThroughThePage2548	60
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBSetUpConnectionThroughThePage2461	60
 sql	b	TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466	15

@@ -917,6 +917,11 @@ func alloyDBInstanceEdit(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 		// A primary's Connectivity (#2462), as Google's Edit has it.
 		fields = append(fields, alloyDBPublicIPFields(in, alloyDBConnectivitySection)...)
 	}
+	if t := in.GetInstanceType(); t == alloydbpb.Instance_PRIMARY || t == alloydbpb.Instance_SECONDARY {
+		// Outbound Public IP Connectivity (#2548), on primary and
+		// secondary instances only.
+		fields = append(fields, alloyDBOutboundField(in, alloyDBConnectivitySection))
+	}
 	a := console.Action{ID: "edit", Label: "Edit", Title: "Edit " + alloyDBInstanceType(in.GetInstanceType()) + " instance " + lastSegment(in.GetName()),
 		Submit: "Update instance", Fields: fields}
 	if in.GetState() != alloydbpb.Instance_READY && in.GetState() != alloydbpb.Instance_STOPPED {
@@ -927,7 +932,7 @@ func alloyDBInstanceEdit(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 
 // alloyDBInstanceRowActions are an instance row's actions.
 func alloyDBInstanceRowActions(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cluster, in *alloydbpb.Instance) []console.Action {
-	return []console.Action{alloyDBInstanceEdit(ctx, s, c, in)}
+	return []console.Action{alloyDBInstanceEdit(ctx, s, c, in), alloyDBConnectivityAction}
 }
 
 // editInstanceRow is an instance row's Edit.
@@ -980,9 +985,15 @@ func (p alloyDBProvider) editInstanceRow(ctx context.Context, s *alloydb.Server,
 		if next.NetworkConfig, err = alloyDBPublicIPConfig(values, in.GetNetworkConfig()); err != nil {
 			return err
 		}
-		if !proto.Equal(next.NetworkConfig, in.GetNetworkConfig()) && (in.GetNetworkConfig() != nil || next.NetworkConfig.GetEnablePublicIp()) {
+		if !proto.Equal(next.NetworkConfig, in.GetNetworkConfig()) && (in.GetNetworkConfig() != nil || next.NetworkConfig.GetEnablePublicIp() ||
+			next.NetworkConfig.GetEnableOutboundPublicIp()) {
 			paths = append(paths, "network_config")
 		}
+	}
+	if _, ok := values["outboundPublicIp"]; ok && in.GetInstanceType() == alloydbpb.Instance_SECONDARY &&
+		on(values["outboundPublicIp"]) != in.GetNetworkConfig().GetEnableOutboundPublicIp() {
+		next.NetworkConfig = &alloydbpb.Instance_InstanceNetworkConfig{EnableOutboundPublicIp: on(values["outboundPublicIp"])}
+		paths = append(paths, "network_config.enable_outbound_public_ip")
 	}
 	pool := in.GetInstanceType() == alloydbpb.Instance_READ_POOL
 	if pool {
