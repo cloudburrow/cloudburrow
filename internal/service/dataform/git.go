@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"
@@ -27,6 +28,10 @@ import (
 // Dataform's own git repository.
 const internalBranch = "main"
 
+// gitWaitDelay is how long git has to exit once interrupted by a cancelled
+// context before it is killed.
+const gitWaitDelay = 10 * time.Second
+
 // gitCmd runs git in dir with extra -c settings, and returns its stdout.
 func gitCmd(ctx context.Context, dir string, conf []string, args ...string) (string, error) {
 	var full []string
@@ -35,6 +40,18 @@ func gitCmd(ctx context.Context, dir string, conf []string, args ...string) (str
 	}
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	// A cancelled call (a console page navigating away aborts its request)
+	// interrupts git rather than killing it: git removes the .lock files
+	// it holds (.git/config.lock, index.lock, a ref's lock) on SIGINT, but
+	// a SIGKILL leaves them, and every later git command in the workspace
+	// then fails with "could not lock config file .git/config: File
+	// exists". The interrupt goes to git's process group, so the helpers
+	// it runs (upload-pack, index-pack, remote-https, ssh) stop with it
+	// rather than holding its output open; gitWaitDelay later, git is
+	// killed all the same.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT) }
+	cmd.WaitDelay = gitWaitDelay
 	cmd.Dir = dir
 	// Never read the user's git configuration, prompts or credentials.
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_ALL=C")
@@ -901,9 +918,14 @@ func (s *Server) wsGit(ctx context.Context, name string) (dir string, rm remote,
 	if rm.internal && s.extraOf(name).Depth > 0 {
 		url = "file://" + filepath.ToSlash(rm.url)
 	}
-	if _, err := gitCmd(ctx, dir, nil, "remote", "set-url", "origin", url); err != nil {
-		unlock()
-		return "", remote{}, nil, gitFailure(err)
+	// The URL changes only with the repository's git_remote_settings: a
+	// read (FetchGitAheadBehind, which the console polls) need not rewrite
+	// .git/config each time.
+	if cur, err := gitCmd(ctx, dir, nil, "remote", "get-url", "origin"); err != nil || strings.TrimSpace(cur) != url {
+		if _, err := gitCmd(ctx, dir, nil, "remote", "set-url", "origin", url); err != nil {
+			unlock()
+			return "", remote{}, nil, gitFailure(err)
+		}
 	}
 	rm.branch = s.workspaceBranch(ctx, name, dir, rm)
 	return dir, rm, unlock, nil

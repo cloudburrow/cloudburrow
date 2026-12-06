@@ -19,6 +19,23 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
+  range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
+  range in use by another cluster cannot be taken or removed.
+- Cloud Router BGP sessions to an on-premises or HA VPN peer no longer stay down for minutes
+  when both ends retry in step. gobgpd v3.37.0 closed every connection it accepted during its
+  5-second idle hold, so two peers could keep missing each other. A patch to the bundled gobgpd
+  (third_party/gobgp) now accepts such a connection (#2610).
+- External IPv6 subnets are split in halves as Google does (#2557): VM interfaces and GKE nodes' and
+  pods' /96s come from the first /65, external passthrough load balancers' and forwarding rules'
+  from the second, and a /96 given from the wrong half is refused. Internal (ULA) ranges have no
+  halves, and their first and last /96 are reserved.
+- Internal IPv6 load balancing (#2542): an internal IPv6 forwarding rule's ephemeral /96 is recorded
+  as an address IN_USE by the rule, `ipv6EndpointType` is enforced, and GKE's internal load
+  balancer holds its IPv6 address before making its rules, as ingress-gce does.
+- Encrypted (CMEK and CSEK) Compute Engine disks always release their dm-crypt mappings and loop
+  devices when a VM or its node goes away, so a stale mapping can no longer be mounted in place of
+  a disk (#2536).
 - Terraform for Compute Engine networking and load balancing (#1578): firewalls, routes, VPC
   peering, Cloud Router with its interfaces, BGP peers and Cloud NAT, and the global and regional
   load balancers' health checks, backend buckets, URL maps, target proxies, SSL certificates and
@@ -104,6 +121,20 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
+  restored) stores its transaction log in Cloud Storage from the start
+  (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise
+  Plus switches a log on disk to Cloud Storage automatically, and a downgrade keeps it there. The
+  console's Edit offers Upgrade edition. Switching an instance that already stores its log in
+  Cloud Storage is refused, as on Google.
+- Cloud SQL for PostgreSQL's `google_ml_integration` is Cloud SQL's documented 1.4.x surface
+  (#2429): `embedding`, `ml_predict_row`, model management and secrets, versions 1.4.2 and 1.4.3
+  (default), and the extension can be created without the `enableGoogleMlIntegration` flag.
+- AlloyDB public IP (#2548): authorized external networks are checked on create and update and
+  enforced on direct connections to the public IP, outbound public IP gives an instance its
+  outbound addresses, and the console's Use my IP fills in your address.
+- AlloyDB Studio and Cloud SQL Studio retry a connection that drops before it reaches the database,
+  so a single dropped connection no longer fails the database list.
 - Spanner fine-grained access control is enforced in both dialects (#2343): a session's database
   role (the Go client's `DatabaseRole`, go-sql-spanner's `database_role`, gcloud's
   `--database-role`) is checked on every query, DML statement, read, mutation, batch and partition,
@@ -241,6 +272,16 @@ section and add its link at the bottom.
 
 ### Data and analytics
 
+- Managed Service for Apache Kafka: the Kafka Connect worker image's plugins are now downloaded
+  by CloudBurrow, retried on a failed or wrong download, checked against their pinned sha256 and
+  cached in the state directory, and `cloudburrow prefetch` fetches them for offline use. A
+  failure names the jar, URL, HTTP status and both digests.
+- Dataform: a request the console cancelled no longer leaves a git lock file in a workspace, which
+  broke every later push, pull and ahead/behind count there. Reading ahead/behind no longer
+  rewrites the workspace's git config.
+- Maven downloads in the Ranger and Dataflow Flex Template builds stop after a stalled read
+  instead of waiting 30 minutes, and CloudBurrow's own downloads send a `cloudburrow`
+  User-Agent, which Maven Central throttles less.
 - Dataform remote branches (#2299): `git_remote_settings.default_branch` is optional, as Google's is
   (`effective_default_branch` is it or `main`); a `remote_branch` git cannot name is refused
   `INVALID_ARGUMENT` on pull, push and ahead/behind. In the console, Edit Git connection's Default remote
@@ -390,6 +431,8 @@ section and add its link at the bottom.
 
 ### Developer tools
 
+- `kubectl port-forward` through CloudBurrow's in-process tunnel keeps carrying the pod's answer
+  after the client half-closes its side (#2537).
 - Cloud Build repositories (2nd gen): connections, linked repositories and their triggers, against
   the instance's own git server (#2197).
 - `cloudburrow terraform` points the Certificate Manager, Network Security, Network Services,
