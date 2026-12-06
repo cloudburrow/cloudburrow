@@ -175,6 +175,10 @@ type Options struct {
 	InstanceAddresses []string
 	// Ports, for tests, move the instance addresses' ports.
 	Ports *ListenPorts
+	// InstancePorts are the ports the instances with no address of their
+	// own take for their 5432 and 6432 at the shared address, in order
+	// (hostports.go); with none, the system picks them.
+	InstancePorts []int
 	// Transfers and Objects run ExportCluster and ImportCluster; nil
 	// refuses them with FAILED_PRECONDITION.
 	Transfers Transfers
@@ -184,6 +188,10 @@ type Options struct {
 	// KeyCheckEvery is how often RunKeyChecks checks the customer-managed
 	// keys (#2313); 0 is DefaultKeyCheckEvery.
 	KeyCheckEvery time.Duration
+	// Networks are Compute Engine's networks (nil when it is not served):
+	// an instance of a cluster whose network has a private services
+	// access range takes its private IP from it (#2448, privateip.go).
+	Networks func() Networks
 }
 
 // Server serves google.cloud.alloydb.v1.AlloyDBAdmin.
@@ -193,8 +201,12 @@ type Server struct {
 	opts  Options
 	state string
 
-	mu        sync.Mutex
-	clusters  map[string]*alloydbpb.Cluster
+	mu       sync.Mutex
+	clusters map[string]*alloydbpb.Cluster
+	// listen are the host addresses of the instances whose ip_address is
+	// a private IP of a private services access range, by instance name
+	// (#2448): their own loopback address, or the shared one.
+	listen    map[string]string
 	instances map[string]*alloydbpb.Instance
 	backups   map[string]*alloydbpb.Backup
 	users     map[string]*alloydbpb.User
@@ -239,12 +251,18 @@ type Server struct {
 	// signals the readings they act on; mu guards both.
 	autoscale map[string]*autoscaleState
 	signals   AutoscaleSignals
+	// scales are the autoscaler's resizes running, with their instances;
+	// a reset cancels and waits for them (#2405). mu guards it.
+	scales map[*scaleRun]string
 	// ml is the model gateway google_ml_integration calls (#2285), and
 	// mlModels the models each server's databases registered, by server
 	// and database; mu guards mlModels.
 	ml       *mlGateway
 	mlOnce   sync.Once
 	mlModels map[string]map[string][]MLModel
+	// mlKnown, set on a gateway of NewModelGateway's (#2420), decides
+	// which servers it serves in place of the clusters' instances.
+	mlKnown func(server string) bool
 	// mlProxies are the proxy models' function types each server's
 	// databases store (#2286), by server and database; mu guards it.
 	mlProxies map[string]map[string][]string
@@ -274,6 +292,11 @@ type Server struct {
 	ca *authority
 	// conn is the listeners, once ServeConnector runs.
 	conn *Connector
+	// hostPorts are the ports of the instances with no address of their
+	// own, their 5432's and 6432's, by instance (hostports.go).
+	hostPorts map[string][]int
+	// clients are the poolers' clients' addresses (poolerclients.go).
+	clients poolerClients
 	// work tracks the background operations, for Close.
 	work sync.WaitGroup
 }
@@ -582,6 +605,8 @@ type diskState struct {
 	// assistive_experiences_enabled), which protojson leaves out of
 	// Instances: their wire bytes, by instance name (#2353).
 	ObservabilityBeta map[string][]byte `json:"observabilityBeta,omitempty"`
+	// HostPorts are the instances' ports of their own (#2386).
+	HostPorts map[string][]int `json:"hostPorts,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -609,6 +634,7 @@ func unmarshalAll[T proto.Message](raw []json.RawMessage, mk func() T, name func
 
 // save writes the records; the caller holds mu.
 func (s *Server) save() error {
+	s.syncHostPorts()
 	if s.state == "" {
 		return nil
 	}
@@ -649,6 +675,7 @@ func (s *Server) save() error {
 			st.ObservabilityBeta[k] = append([]byte(nil), u...)
 		}
 	}
+	st.HostPorts = s.hostPorts
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -692,6 +719,9 @@ func (s *Server) load() error {
 	}
 	for k, v := range st.Requests {
 		s.requests[k] = v
+	}
+	if len(st.HostPorts) > 0 {
+		s.hostPorts = st.HostPorts
 	}
 	for k, v := range st.Restores {
 		s.restores[k] = v
@@ -820,15 +850,56 @@ func (s *Server) Resume(ctx context.Context) {
 	}
 }
 
+// resetPoll is how often a reset looks whether the operations it waits
+// for are done.
+var resetPoll = 200 * time.Millisecond
+
 // ResetProject deletes project's records and servers; "" deletes
-// everything.
+// everything. An operation still running in the project is waited for
+// first, so the nodes it starts are removed too (#2401).
 func (s *Server) ResetProject(ctx context.Context, project string) error {
-	s.mu.Lock()
 	prefix := "projects/" + project + "/"
 	if project == "" {
 		prefix = ""
 	}
-	var servers []string
+	// An autoscaler resize still running is cancelled and waited for,
+	// so it starts no node after the reset; the nodes it was to remove
+	// are removed with the others (#2405).
+	var extra []string
+	s.mu.Lock()
+	var scales []*scaleRun
+	for r, k := range s.scales {
+		if strings.HasPrefix(k, prefix) {
+			r.cancel()
+			scales = append(scales, r)
+			extra = append(extra, r.removed...)
+		}
+	}
+	s.mu.Unlock()
+	for _, r := range scales {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.done:
+		}
+	}
+	for {
+		s.mu.Lock()
+		running := false
+		for k, op := range s.ops {
+			running = running || strings.HasPrefix(k, prefix) && !op.GetDone()
+		}
+		if !running {
+			break // locked
+		}
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(resetPoll):
+		}
+	}
+	servers := extra
 	for k := range s.instances {
 		if strings.HasPrefix(k, prefix) {
 			servers = append(servers, serversOf(s.instances[k])...)

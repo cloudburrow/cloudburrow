@@ -17,7 +17,7 @@ func TestConsoleCloudRouterAndNAT2140(t *testing.T) {
 	screen := computeVMConsoleFixture(t)
 	const project = "router-2140"
 	routers := computeRoutersProvider{screen}
-	if got := vpcFieldNames(routers.CreateFormFor(ctx, project)); got != "name,description,network,region,asn,keepaliveInterval,identifierRange,advertiseMode,advertiseSubnets,customRanges" {
+	if got := vpcFieldNames(routers.CreateFormFor(ctx, project)); got != "name,description,network,region,encryptedInterconnectRouter,asn,keepaliveInterval,identifierRange,advertiseMode,advertiseSubnets,customRanges" {
 		t.Fatalf("Create a router fields = %s", got)
 	}
 	if _, err := routers.Create(ctx, project, map[string]string{"name": "r1", "network": "default", "region": "us-central1", "asn": "1234"}); err == nil ||

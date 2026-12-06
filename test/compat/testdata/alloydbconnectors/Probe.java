@@ -33,6 +33,9 @@ public class Probe {
       p.setProperty("socketFactory", "com.google.cloud.alloydb.SocketFactory");
       p.setProperty("alloydbInstanceName", inst);
       p.setProperty("alloydbNamedConnector", "cloudburrow");
+      // The primary's public IP (#2462): its private IP is reached only
+      // from the VPC network.
+      p.setProperty("alloydbIpType", "PUBLIC");
       p.setProperty("sslmode", "disable");
       try (Connection c = DriverManager.getConnection("jdbc:postgresql:///postgres", p); Statement s = c.createStatement()) {
         s.execute("CREATE TABLE IF NOT EXISTS connector_probe (client text)");

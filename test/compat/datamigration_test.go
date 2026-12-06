@@ -461,6 +461,7 @@ func TestDataMigrationPostgresToAlloyDB(t *testing.T) {
 	dmsPostgresSeed(t, src)
 	srcID, dstID, jobID := fmt.Sprintf("pga-src-%d", n), fmt.Sprintf("pga-dst-%d", n), fmt.Sprintf("pga-job-%d", n)
 	cluster := fmt.Sprintf("dms-adb-%d", n)
+	alloyDBPeered(t, h, project)
 	dmsCreateProfile(t, ctx, c, parent, srcID, dmsSourceProfile(src))
 	dmsCreateProfile(t, ctx, c, parent, dstID, &dmspb.ConnectionProfile{ConnectionProfile: &dmspb.ConnectionProfile_Alloydb{Alloydb: &dmspb.AlloyDbConnectionProfile{
 		ClusterId: cluster, Settings: &dmspb.AlloyDbSettings{InitialUser: &dmspb.AlloyDbSettings_UserPassword{User: "postgres", Password: "Adb-pass1"},

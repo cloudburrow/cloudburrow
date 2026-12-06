@@ -184,6 +184,13 @@ type clusterRecord struct {
 	UserEndpoints [][]userConn `json:"userEndpoints,omitempty"`
 	// AclPolicy is the attached ACL policy's name (aclpolicy.go), "" for none.
 	AclPolicy string `json:"aclPolicy,omitempty"`
+	// Release is the maintenance version the nodes run, "" the newest;
+	// MaintenanceVersion the one a self-service update last asked for;
+	// AllowFewerZones allow_fewer_zones_deployment (discoveryfields.go,
+	// #2435).
+	Release            string `json:"release,omitempty"`
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
+	AllowFewerZones    bool   `json:"allowFewerZonesDeployment,omitempty"`
 	// AutoBackup is the automated_backup_config, protojson; LastAutoBackup
 	// the time of the last automated backup (backups.go).
 	AutoBackup     string    `json:"autoBackup,omitempty"`
@@ -215,6 +222,9 @@ type clusterRecord struct {
 	message         string
 	pendingShards   int32
 	pendingReplicas int32
+	// pendingNodeType is the node_type an update moves to while the
+	// cluster is UPDATING (UpdateInfo.targetNodeType, #2446).
+	pendingNodeType string
 	// primaryAddr and readerAddr are a CLUSTER_DISABLED instance's
 	// primary and reader endpoints' host addresses (valkeyfailover.go).
 	primaryAddr, readerAddr string
@@ -272,9 +282,11 @@ type ClusterServer struct {
 // EnableClusters enables.
 func NewClusterServer(api *Server) *ClusterServer { return &ClusterServer{api: api} }
 
-// Register adds the service to a gRPC server or to the JSON transcoder.
+// Register adds the service, v1 and v1beta1 (clusterv1beta1.go, #2414),
+// to a gRPC server or to the JSON transcoder.
 func (s *ClusterServer) Register(g grpc.ServiceRegistrar) {
 	clusterpb.RegisterCloudRedisClusterServer(g, s)
+	s.RegisterV1Beta1(g)
 }
 
 // EnableClusters makes CreateCluster and the rest work over rt, keeping the
@@ -615,6 +627,10 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 			out.ZoneDistributionConfig = z
 		}
 	}
+	if out.ZoneDistributionConfig != nil {
+		// Output only (#2433): the zones its nodes are in.
+		out.ZoneDistributionConfig.ActiveZones = r.activeZones()
+	}
 	if r.Persistence != "" {
 		p := &clusterpb.ClusterPersistenceConfig{}
 		if json.Unmarshal([]byte(r.Persistence), p) == nil {
@@ -734,7 +750,7 @@ func (r *clusterRecord) spec(server string) Spec {
 		cfg[kv[0]] = kv[1]
 	}
 	if r.standalone() {
-		return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Dir: dataDir(r.DataGen), PortName: ValkeyPortName})
+		return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Release: r.nodeRelease(), Dir: dataDir(r.DataGen), PortName: ValkeyPortName})
 	}
 	if r.TransitCA != "" {
 		// The cluster bus, and MIGRATE between nodes, over TLS too.
@@ -745,7 +761,22 @@ func (r *clusterRecord) spec(server string) Spec {
 	cfg["cluster-config-file"] = "/tmp/nodes.conf"
 	cfg["cluster-node-timeout"] = "5000"
 	cfg["cluster-require-full-coverage"] = "yes"
-	return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Dir: dataDir(r.DataGen)})
+	return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Release: r.nodeRelease(), Dir: dataDir(r.DataGen)})
+}
+
+// nodeRelease is the maintenance release a Redis cluster's nodes run
+// (#2446), or a Valkey instance's of its engine version's line (#2458).
+func (r *clusterRecord) nodeRelease() string {
+	return releaseOf(r.releaseLine(), r.Release)
+}
+
+// releaseLine is the maintenance release line of r's nodes: a Valkey
+// instance's engine_version (#2458), "cluster" for a Redis cluster's.
+func (r *clusterRecord) releaseLine() string {
+	if r.Valkey != nil {
+		return r.engineVersion()
+	}
+	return clusterLine
 }
 
 // engineVersion is the Valkey version r's nodes run (#1557): a Valkey
@@ -853,6 +884,9 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 	r := &clusterRecord{Name: name, UID: newUID(), Created: c.now(), ShardCount: in.GetShardCount(), ReplicaCount: in.GetReplicaCount(),
 		NodeType: nt.String(), AuthMode: auth.String(), RedisConfigs: copyMap(in.GetRedisConfigs()),
 		DeletionProtect: in.GetDeletionProtectionEnabled(), state: clusterpb.Cluster_CREATING, pendingReplicas: -1}
+	if err := clusterExtrasCreate(extrasOf(ctx), r); err != nil {
+		return nil, err
+	}
 	if auth == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH || auth == clusterpb.AuthorizationMode_AUTH_MODE_IAM_AUTH {
 		// The default user's password is the cluster's own; with IAM auth
 		// the allowed tokens are its passwords too (iamauth.go).
@@ -900,6 +934,9 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 	keepJSON(&r.Persistence, in.GetPersistenceConfig())
 	if err := clusterZoneDist(in.GetZoneDistributionConfig()).check(m[2]); err != nil {
 		return nil, err
+	}
+	if z := in.GetZoneDistributionConfig(); z != nil {
+		z.ActiveZones = nil // output only
 	}
 	keepJSON(&r.ZoneDistribution, in.GetZoneDistributionConfig())
 	mp, err := clusterMaintenancePolicy(in.GetMaintenancePolicy(), time.Time{}, r.Created)
@@ -1563,9 +1600,22 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 			set["cross_cluster_replication_config"] = true
 		case "labels":
 			// Set by ClusterLabels, beside the transcoder.
+		case "maintenance_version", "maintenanceVersion", "simulate_maintenance_event", "simulateMaintenanceEvent",
+			"ondemand_maintenance", "ondemandMaintenance", "allow_fewer_zones_deployment", "allowFewerZonesDeployment":
+			// The JSON API's alone (discoveryfields.go, #2435): no
+			// published proto has them, so gRPC refuses them below.
+			if extrasOf(ctx) == nil {
+				return nil, apierror.InvalidArgument("update_mask path %q is not an updatable field of Cluster", p)
+			}
+			set[snakePath(p)] = true
 		case "rotate_server_certificate", "rotateServerCertificate":
 			set["rotate_server_certificate"] = in.GetRotateServerCertificate()
-		case "authorization_mode", "authorizationMode", "transit_encryption_mode", "transitEncryptionMode":
+		case "authorization_mode", "authorizationMode", "transit_encryption_mode", "transitEncryptionMode",
+			// auth_mode is the path `gcloud beta redis clusters update
+			// --auth-mode` sends (its UpdateAuthMode hook), the command
+			// Google's manage-basic-auth page gives (read 2026-12-01), so
+			// Google takes it for authorization_mode (#2414).
+			"auth_mode", "authMode":
 			if p == "transit_encryption_mode" || p == "transitEncryptionMode" {
 				return nil, apierror.InvalidArgument("transit_encryption_mode cannot be changed once a cluster is created")
 			}
@@ -1593,6 +1643,27 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		return s.updateCCR(c, r, in.GetCrossClusterReplicationConfig())
 	}
 	next := *r
+	maintainNow, err := clusterExtrasUpdate(extrasOf(ctx), set, r, &next)
+	if err != nil {
+		return nil, err
+	}
+	// A move to a newer release replaces the nodes under the update's
+	// operation (#2458), not in a maintenance event after it.
+	releaseMove := set["maintenance_version"] && releaseOf(clusterLine, next.Release) != releaseOf(clusterLine, r.Release)
+	if releaseMove {
+		maintainNow = false
+		for f := range set {
+			if f != "maintenance_version" {
+				return nil, apierror.InvalidArgument("maintenance_version is updated alone, not with %s", f)
+			}
+		}
+	}
+	if maintainNow {
+		// A maintenance event now, once this update is done and the
+		// lock is free, as RescheduleClusterMaintenance IMMEDIATE runs
+		// one.
+		defer func(name string) { go c.maintainNow(name) }(r.Name)
+	}
 	if set["shard_count"] {
 		next.ShardCount = in.GetShardCount()
 	}
@@ -1812,12 +1883,18 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 			c.finish(op, out, err)
 		})
 	}
+	if releaseMove {
+		return c.moveRelease(r, op)
+	}
 	if !reshape {
 		c.finish(op, c.render(r), nil)
 		return s.api.operation(op)
 	}
 	r.state, r.message = clusterpb.Cluster_UPDATING, "changing the cluster's shape"
 	r.pendingShards, r.pendingReplicas = shards, replicas
+	if set["node_type"] {
+		r.pendingNodeType = r.NodeType
+	}
 	c.busy[r.Name] = op
 	return s.api.launch(op, func() { c.reshape(r.Name, op, shards, replicas) })
 }
@@ -1880,7 +1957,7 @@ func (c *clusters) reshapeNodes(ctx context.Context, name string, shards, replic
 		}
 	}
 	c.mu.Lock()
-	r.pendingShards, r.pendingReplicas = 0, -1
+	r.pendingShards, r.pendingReplicas, r.pendingNodeType = 0, -1, ""
 	if err == nil {
 		r.Nodes, r.NextNode, r.ShardCount, r.ReplicaCount = snap.Nodes, snap.NextNode, shards, replicas
 		err = c.save(r)

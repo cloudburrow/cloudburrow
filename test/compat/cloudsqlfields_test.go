@@ -96,8 +96,10 @@ func TestCloudSQLFieldsNeverSilentlyDropped(t *testing.T) {
 	}
 	_, err := svc.Users.Insert(project, "postgres", &sqladmin.User{Name: "roles-" + suffix, DatabaseRoles: []string{"no_such_role_" + suffix}}).Do()
 	wantSQLRefusal(t, "users.insert with a role that does not exist", err, "no_such_role_"+suffix)
-	_, err = svc.BackupRuns.Insert(project, "postgres", &sqladmin.BackupRun{BackupKind: "PHYSICAL"}).Do()
-	wantSQLRefusal(t, "backupRuns.insert of a PHYSICAL backup", err, "backupKind")
+	// PHYSICAL is built (#2418, TestCloudSQLPhysicalBackups2418); a kind
+	// SqlBackupKind does not name is refused by name.
+	_, err = svc.BackupRuns.Insert(project, "postgres", &sqladmin.BackupRun{BackupKind: "DISK"}).Do()
+	wantSQLRefusal(t, "backupRuns.insert of a DISK backup", err, "backupKind")
 
 	name := "cmek-" + suffix
 	op, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: name, DatabaseVersion: "POSTGRES_17", RootPassword: "Root-pass1", Settings: tier,

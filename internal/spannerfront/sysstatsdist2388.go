@@ -119,14 +119,11 @@ func distributionFunctionsFlip(sql string, pg, flip bool) (string, bool, error) 
 		// query is wrapped: it aggregates, and an outer SELECT takes the
 		// percentile (wrapAggPercentile).
 		if c.fn == "distribution_percentile" && len(c.args) == 2 {
-			for _, in := range findDistCalls(c.args[0], pg) {
-				if in.fn != "distribution_agg" {
-					continue
-				}
-				if in.start != 0 || in.end != len(c.args[0]) {
-					return "", false, status.Error(codes.Unimplemented, "SPANNER_SYS.DISTRIBUTION_PERCENTILE of an expression around SPANNER_SYS.DISTRIBUTION_AGG is not supported locally; take the percentile of the aggregate itself, or aggregate in a subquery")
-				}
-				wrapped, err := wrapAggPercentile(sql, pg)
+			if hasAggCall(c.args[0], pg) {
+				// round 3: an expression around the aggregate moves into
+				// the aggregating SELECT with it; the SELECT may be a
+				// WITH's, a UNION's branch or a subquery
+				wrapped, err := wrapAggPercentileAt(sql, pg, c.start)
 				if err != nil {
 					return "", false, err
 				}
@@ -271,23 +268,187 @@ func jsonAgg(arg string, pg bool) string {
 	return "(CASE WHEN COUNT(" + cnt + ") = 0 THEN NULL ELSE " + body + " END)"
 }
 
+// wrapAggPercentileAt wraps the SELECT that holds the call at pos
+// (wrapAggPercentile): the innermost parenthesized query around it, else
+// the statement; past a WITH's common table expressions, the main query;
+// of a UNION, INTERSECT or EXCEPT, the branch that holds it, without the
+// ORDER BY and LIMIT that follow the last branch, which apply to them all.
+func wrapAggPercentileAt(sql string, pg bool, pos int) (string, error) {
+	toks, err := lexSQL(sql, pg)
+	if err != nil {
+		return wrapUnsupported("in a query CloudBurrow can read")
+	}
+	for len(toks) > 0 && (toks[len(toks)-1].kind == tkEOF || isPunct(toks[len(toks)-1], ";")) {
+		toks = toks[:len(toks)-1]
+	}
+	// the scope: tokens [a, b)
+	a, b := 0, len(toks)
+	var stack []int
+	for i, t := range toks {
+		switch {
+		case isPunct(t, "(") || isPunct(t, "["):
+			stack = append(stack, i)
+		case (isPunct(t, ")") || isPunct(t, "]")) && len(stack) > 0:
+			o := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if o+1 < i && (isWord(toks[o+1], "SELECT") || isWord(toks[o+1], "WITH")) &&
+				toks[o].start < pos && pos < t.start && o+1 > a {
+				a, b = o+1, i
+			}
+		}
+	}
+	// past the WITH
+	if a < b && isWord(toks[a], "WITH") {
+		i := a + 1
+		if i < b && isWord(toks[i], "RECURSIVE") {
+			i++
+		}
+		for i < b {
+			// name AS ( ... )
+			for i < b && !isPunct(toks[i], "(") {
+				i++
+			}
+			depth := 0
+			for ; i < b; i++ {
+				if isPunct(toks[i], "(") {
+					depth++
+				} else if isPunct(toks[i], ")") {
+					depth--
+					if depth == 0 {
+						i++
+						break
+					}
+				}
+			}
+			if i < b && isPunct(toks[i], ",") {
+				i++
+				continue
+			}
+			break
+		}
+		a = i
+	}
+	if a >= b {
+		return wrapUnsupported("in a query CloudBurrow can read")
+	}
+	// the branch
+	depth, start, end, setOps := 0, a, b, false
+	for i := a; i < b; i++ {
+		t := toks[i]
+		if isPunct(t, "(") || isPunct(t, "[") {
+			depth++
+		} else if isPunct(t, ")") || isPunct(t, "]") {
+			depth--
+		}
+		if depth != 0 || t.kind != tkIdent {
+			continue
+		}
+		switch {
+		case isWord(t, "UNION") || isWord(t, "INTERSECT") || isWord(t, "EXCEPT"):
+			setOps = true
+			if t.start > pos {
+				end = i
+				i = b
+				break
+			}
+			j := i + 1
+			for j < b && (isWord(toks[j], "ALL") || isWord(toks[j], "DISTINCT")) {
+				j++
+			}
+			start = j
+		case setOps && start > a && (isWord(t, "ORDER") || isWord(t, "LIMIT") || isWord(t, "OFFSET")) && t.start > pos:
+			// the last branch ends at the whole query's ORDER BY or LIMIT
+			end = i
+			i = b
+		}
+	}
+	if start >= end {
+		return wrapUnsupported("in a query CloudBurrow can read")
+	}
+	from, to := toks[start].start, toks[end-1].end
+	w, err := wrapAggPercentile(sql[from:to], pg, pos-from)
+	if err != nil {
+		return "", err
+	}
+	return sql[:from] + w + sql[to:], nil
+}
+
+func wrapUnsupported(why string) (string, error) {
+	return "", status.Error(codes.Unimplemented, "SPANNER_SYS.DISTRIBUTION_PERCENTILE of SPANNER_SYS.DISTRIBUTION_AGG in one SELECT is supported locally only "+why)
+}
+
+// wrapAggregates are the aggregate functions an outer SELECT must not see
+// around a percentile: they would aggregate its rows, not the query's.
+var wrapAggregates = map[string]bool{
+	"count": true, "sum": true, "avg": true, "min": true, "max": true, "any_value": true, "array_agg": true,
+	"array_concat_agg": true, "string_agg": true, "countif": true, "logical_and": true, "logical_or": true,
+	"bit_and": true, "bit_or": true, "bit_xor": true, "approx_count_distinct": true, "approx_quantiles": true,
+	"approx_top_count": true, "approx_top_sum": true, "stddev": true, "stddev_pop": true, "stddev_samp": true,
+	"var_pop": true, "var_samp": true, "variance": true, "corr": true, "covar_pop": true, "covar_samp": true,
+	"bool_and": true, "bool_or": true, "every": true, "jsonb_agg": true, "jsonb_object_agg": true,
+	"distribution_agg": true,
+}
+
+// wrapWords are the keywords and type names an expression around a
+// percentile may hold.
+var wrapWords = map[string]bool{
+	"as": true, "case": true, "when": true, "then": true, "else": true, "end": true, "and": true, "or": true,
+	"not": true, "is": true, "null": true, "true": true, "false": true, "in": true, "between": true, "safe": true,
+	"int64": true, "float64": true, "float32": true, "numeric": true, "string": true, "bool": true,
+	"bigint": true, "double": true, "precision": true, "real": true, "integer": true, "text": true,
+	"varchar": true, "boolean": true, "character": true, "varying": true,
+}
+
+// outerSafe says whether an expression, its percentile calls taken out,
+// reads nothing of the aggregating SELECT's rows: no column and no
+// aggregate, only literals, parameters, operators and scalar functions.
+func outerSafe(text string, pg bool) bool {
+	toks, err := lexSQL(text, pg)
+	if err != nil {
+		return false
+	}
+	for i, t := range toks {
+		switch t.kind {
+		case tkQIdent:
+			return false
+		case tkIdent:
+			w := strings.ToLower(t.text)
+			if i+1 < len(toks) && isPunct(toks[i+1], "(") {
+				if wrapAggregates[w] {
+					return false
+				}
+				continue
+			}
+			if !wrapWords[w] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // wrapAggPercentile writes a SELECT whose items take
 // DISTRIBUTION_PERCENTILE(DISTRIBUTION_AGG(x), n) as an aggregating SELECT
 // inside an outer one:
 //
-//	SELECT k, SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q._cb_d0, n) AS p
-//	FROM (SELECT k, SPANNER_SYS.DISTRIBUTION_AGG(x) AS _cb_d0 FROM ...
+//	SELECT _cb_q._cb_c0 AS k, SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q._cb_d0, n) AS p
+//	FROM (SELECT k AS _cb_c0, SPANNER_SYS.DISTRIBUTION_AGG(x) AS _cb_d0 FROM ...
 //	      WHERE ... GROUP BY ...) AS _cb_q ORDER BY ... LIMIT ...
 //
-// The outer SELECT names each column as the query did, so every other item
-// must have a name: an alias, or a column (its last name). A query that is
-// not a single SELECT (WITH, UNION), a SELECT DISTINCT, an item * or one
-// with no name, and a percentile of an aggregate elsewhere than a whole
-// item are 501.
-func wrapAggPercentile(sql string, pg bool) (string, error) {
-	unsupported := func(why string) (string, error) {
-		return "", status.Error(codes.Unimplemented, "SPANNER_SYS.DISTRIBUTION_PERCENTILE of SPANNER_SYS.DISTRIBUTION_AGG in one SELECT is supported locally only "+why)
-	}
+// The outer SELECT names each column as the query did: its alias, a
+// column's last name, else (GoogleSQL) no name; PostgreSQL names an
+// unnamed function call after the function. Round 3: an expression around
+// the aggregate (the percentile's whole argument) moves inside; one around
+// the percentile stays outside when it reads no column and no aggregate;
+// SELECT DISTINCT is the outer SELECT's. An item *, an expression around a
+// percentile that reads a column or an aggregate, SELECT AS STRUCT or AS
+// VALUE, and PostgreSQL's unnamed expressions other than a function call
+// are 501.
+//
+// at is the call's place in sql: in the SELECT list, not a WHERE, HAVING or
+// ORDER BY, which the wrapping would leave as it is.
+func wrapAggPercentile(sql string, pg bool, at int) (string, error) {
+	unsupported := wrapUnsupported
 	toks, err := lexSQL(sql, pg)
 	if err != nil {
 		return unsupported("in a query CloudBurrow can read")
@@ -296,10 +457,16 @@ func wrapAggPercentile(sql string, pg bool) (string, error) {
 		toks = toks[:len(toks)-1]
 	}
 	if len(toks) < 2 || !isWord(toks[0], "SELECT") {
-		return unsupported("in a plain SELECT (no WITH)")
+		return unsupported("in a SELECT")
 	}
-	if isWord(toks[1], "DISTINCT") || isWord(toks[1], "AS") || isWord(toks[1], "ALL") {
-		return unsupported("in a SELECT without DISTINCT or AS STRUCT")
+	first, distinct := 0, false
+	switch {
+	case isWord(toks[1], "AS"):
+		return unsupported("in a SELECT without AS STRUCT or AS VALUE")
+	case isWord(toks[1], "DISTINCT"):
+		first, distinct = 1, true
+	case isWord(toks[1], "ALL"):
+		first = 1
 	}
 	// the top-level clauses
 	depth, from, tail := 0, -1, len(toks)
@@ -324,8 +491,8 @@ func wrapAggPercentile(sql string, pg bool) (string, error) {
 		switch {
 		case isWord(t, "FROM") && from < 0:
 			from = i
-		case isWord(t, "UNION") || isWord(t, "INTERSECT") || isWord(t, "EXCEPT") && from >= 0:
-			return unsupported("in a single SELECT (no UNION, INTERSECT or EXCEPT)")
+		case isWord(t, "UNION") || isWord(t, "INTERSECT") || isWord(t, "EXCEPT"):
+			return unsupported("in a query CloudBurrow can read")
 		case from >= 0 && tail == len(toks) && (isWord(t, "LIMIT") || isWord(t, "OFFSET") ||
 			isWord(t, "ORDER") && i+1 < len(toks) && isWord(toks[i+1], "BY")):
 			tail = i
@@ -334,18 +501,19 @@ func wrapAggPercentile(sql string, pg bool) (string, error) {
 	if from < 0 {
 		return unsupported("in a SELECT with a FROM clause")
 	}
+	if at >= toks[from].start {
+		return unsupported("in the SELECT list (not in WHERE, HAVING or ORDER BY)")
+	}
 	// the items
-	bounds := append([]int{0}, commas...)
+	bounds := append([]int{first}, commas...)
 	bounds = append(bounds, from)
 	var inner, outer []string
-	names := map[string]bool{}
-	nd := 0
+	nd, nc := 0, 0
 	for k := 0; k+1 < len(bounds); k++ {
 		it := toks[bounds[k]+1 : bounds[k+1]]
 		if len(it) == 0 {
 			return unsupported("in a SELECT CloudBurrow can read")
 		}
-		text := strings.TrimSpace(sql[it[0].start:it[len(it)-1].end])
 		// the item's expression and its alias
 		expr, alias := it, ""
 		if n := len(it); n >= 2 && (it[n-1].kind == tkIdent || it[n-1].kind == tkQIdent) {
@@ -365,30 +533,47 @@ func wrapAggPercentile(sql string, pg bool) (string, error) {
 			return unsupported("without * in the SELECT list")
 		}
 		etext := strings.TrimSpace(sql[expr[0].start:expr[len(expr)-1].end])
-		if calls := findDistCalls(etext, pg); len(calls) == 1 && calls[0].start == 0 && calls[0].end == len(etext) &&
-			calls[0].fn == "distribution_percentile" && len(calls[0].args) == 2 {
-			if in := findDistCalls(calls[0].args[0], pg); len(in) == 1 && in[0].fn == "distribution_agg" && in[0].start == 0 && in[0].end == len(calls[0].args[0]) {
-				// named as jsonArg takes it, so that the outer percentile
-				// guesses its type as the inner aggregate does
-				col := fmt.Sprintf("_cb_d%d", nd)
-				if pg || jsonArg(in[0].args[0]) {
-					col += "_json_string"
-				}
-				nd++
-				inner = append(inner, calls[0].args[0]+" AS "+col)
-				o := "SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q." + col + ", " + calls[0].args[1] + ")"
-				if alias != "" {
-					o += " AS " + alias
-				}
-				outer = append(outer, o)
+		// the percentiles of aggregates in the item
+		var o strings.Builder
+		rest, last, took := "", 0, false
+		for _, c := range findDistCalls(etext, pg) {
+			if c.fn != "distribution_percentile" || len(c.args) != 2 || !hasAggCall(c.args[0], pg) {
 				continue
 			}
-		}
-		for _, c := range findDistCalls(etext, pg) {
-			if c.fn == "distribution_percentile" && len(c.args) > 0 && len(findDistCalls(c.args[0], pg)) > 0 {
-				return unsupported("as a whole item of the SELECT list")
+			ins := findDistCalls(c.args[0], pg)
+			col := fmt.Sprintf("_cb_d%d", nd)
+			// named as jsonArg takes it, so that the outer percentile
+			// guesses its type as the inner aggregate does
+			if pg || len(ins) > 0 && ins[0].fn == "distribution_agg" && len(ins[0].args) == 1 && jsonArg(ins[0].args[0]) {
+				col += "_json_string"
 			}
+			nd++
+			inner = append(inner, c.args[0]+" AS "+col)
+			if !outerSafe(c.args[1], pg) {
+				return unsupported("with a percentile that reads no column")
+			}
+			o.WriteString(etext[last:c.start])
+			o.WriteString("SPANNER_SYS.DISTRIBUTION_PERCENTILE(_cb_q." + col + ", " + c.args[1] + ")")
+			rest += etext[last:c.start] + " 0 "
+			last, took = c.end, true
 		}
+		if took {
+			o.WriteString(etext[last:])
+			rest += etext[last:]
+			if !outerSafe(rest, pg) {
+				return unsupported("when an expression around the percentile reads no column and no aggregate")
+			}
+			x := o.String()
+			if alias != "" {
+				x += " AS " + alias
+			}
+			outer = append(outer, x)
+			continue
+		}
+		col := fmt.Sprintf("_cb_c%d", nc)
+		nc++
+		inner = append(inner, etext+" AS "+col)
+		ref := "_cb_q." + col
 		name := alias
 		if name == "" {
 			// a column: a.b.c is named c
@@ -398,19 +583,23 @@ func wrapAggPercentile(sql string, pg bool) (string, error) {
 					path = false
 				}
 			}
-			if !path {
-				return unsupported("when every other column of the SELECT has a name (an alias or a column)")
+			if path {
+				l := expr[len(expr)-1]
+				name = sql[l.start:l.end]
 			}
-			last := expr[len(expr)-1]
-			name = sql[last.start:last.end]
 		}
-		key := strings.ToLower(strings.Trim(name, "`\""))
-		if names[key] {
-			return unsupported("when the SELECT's columns have different names")
+		switch {
+		case name != "":
+			outer = append(outer, ref+" AS "+name)
+		case !pg:
+			// GoogleSQL: an expression has no name, and nor does IF's
+			outer = append(outer, "IF(TRUE, "+ref+", NULL)")
+		case expr[0].kind == tkIdent && len(expr) >= 3 && isPunct(expr[1], "(") && isPunct(expr[len(expr)-1], ")") && closesAt(expr, 1) == len(expr)-1:
+			// PostgreSQL names a function call after the function
+			outer = append(outer, ref+` AS "`+strings.ToLower(expr[0].text)+`"`)
+		default:
+			return unsupported("when each other PostgreSQL column is named (an alias, a column or a function call)")
 		}
-		names[key] = true
-		inner = append(inner, text)
-		outer = append(outer, "_cb_q."+name)
 	}
 	rest := strings.TrimSpace(sql[toks[from].start:toks[len(toks)-1].end])
 	tailText := ""
@@ -418,5 +607,40 @@ func wrapAggPercentile(sql string, pg bool) (string, error) {
 		rest = strings.TrimSpace(sql[toks[from].start:toks[tail].start])
 		tailText = " " + strings.TrimSpace(sql[toks[tail].start:toks[len(toks)-1].end])
 	}
-	return "SELECT " + strings.Join(outer, ", ") + " FROM (SELECT " + strings.Join(inner, ", ") + " " + rest + ") AS _cb_q" + tailText, nil
+	sel := "SELECT "
+	if distinct {
+		sel = "SELECT DISTINCT "
+	}
+	return sel + strings.Join(outer, ", ") + " FROM (SELECT " + strings.Join(inner, ", ") + " " + rest + ") AS _cb_q" + tailText, nil
+}
+
+// hasAggCall says whether text holds a DISTRIBUTION_AGG call.
+func hasAggCall(text string, pg bool) bool {
+	for _, c := range findDistCalls(text, pg) {
+		if c.fn == "distribution_agg" {
+			return true
+		}
+		for _, a := range c.args {
+			if hasAggCall(a, pg) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// closesAt is the index of the token that closes the parenthesis at open.
+func closesAt(toks []token, open int) int {
+	depth := 0
+	for i := open; i < len(toks); i++ {
+		if isPunct(toks[i], "(") {
+			depth++
+		} else if isPunct(toks[i], ")") {
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }

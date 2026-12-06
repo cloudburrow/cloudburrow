@@ -788,6 +788,46 @@ const (
 	MemorystoreRedis50Image = "redis:5.0.14-alpine@sha256:1a3c609295332f1ce603948142a132656c92a08149d7096e203058533c415b8c"
 )
 
+// Images of each Memorystore for Redis line's previous maintenance release
+// (#2446): the patch build before the line's image above, of the same
+// major and minor version, so a resource on it has a newer release
+// (availableMaintenanceVersions) and a self-service update moves it onto
+// the line's image, its data kept. Each is pinned by the index digest
+// (linux/amd64 and linux/arm64 among others) and BSD-3-Clause:
+// Redis 3.2.11, 4.0.13, 5.0.13, 6.2.23 and 7.0.14, and Valkey 8.1.9 for
+// REDIS_7_2 and a Redis cluster's nodes (MemorystoreImage, Valkey 8.1.10,
+// being the newer).
+const (
+	MemorystoreRedis32PreviousImage  = "redis:3.2.11-alpine@sha256:ebf1948b84dcaaa0f8a2849cce6f2548edb8862e2829e3e7d9e4cd5a324fb3b7"
+	MemorystoreRedis40PreviousImage  = "redis:4.0.13-alpine@sha256:2d82b0968340166dfbe2bd80c47520c3e13216d5658be972254623adbfa5bdcb"
+	MemorystoreRedis50PreviousImage  = "redis:5.0.13-alpine@sha256:fea243676a4d2d67f5990ddcbd4a56db9423b7f25e55758491e39988efc1cfbe"
+	MemorystoreRedis62PreviousImage  = "redis:6.2.23-alpine@sha256:ec5e187c913d422cdf60f4216a5fdfb95246792c6de6fe21ff5bed75cbfc8c23"
+	MemorystoreRedis70PreviousImage  = "redis:7.0.14-alpine@sha256:45de526e9fbc1a4b183957ab93a448294181fae10ced9184fc6efe9956ca0ccc"
+	MemorystoreValkey81PreviousImage = "valkey/valkey:8.1.9-alpine@sha256:4934d214fd7e091d4ee77b398945b3fd62c6dd0ac71d8b79e2e3cbad8364f3b1"
+)
+
+// Images of Memorystore for Valkey's other engine lines' previous
+// maintenance release (#2458), likewise the patch build before the line's
+// image, pinned by the index digest (linux/amd64 and linux/arm64 among
+// others) and BSD-3-Clause: Valkey 7.2.13 (VALKEY_7_2, whose newer is
+// 7.2.14), 9.0.5 (VALKEY_9_0, 9.0.6) and 9.1.3 (VALKEY_9_1, 9.1.4).
+// VALKEY_8_0's is MemorystoreValkey81PreviousImage.
+const (
+	MemorystoreValkey72PreviousImage = "valkey/valkey:7.2.13-alpine@sha256:ac32d5e70f29e2be83384f5173180911b666c79a0e91ac0d074de5771638ed91"
+	MemorystoreValkey90PreviousImage = "valkey/valkey:9.0.5-alpine@sha256:c65fca7f083aaba3c2cf79602e65d61c90906f664d54d6cc2420afdb17670071"
+	MemorystoreValkey91PreviousImage = "valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b"
+)
+
+// MemorystorePreviousImages are the previous maintenance releases' images
+// (#2446, #2458), which `cloudburrow prefetch` keeps with memorystore
+// enabled, so a self-service maintenance pulls nothing inside an egress
+// block.
+var MemorystorePreviousImages = []string{
+	MemorystoreRedis32PreviousImage, MemorystoreRedis40PreviousImage, MemorystoreRedis50PreviousImage,
+	MemorystoreRedis62PreviousImage, MemorystoreRedis70PreviousImage, MemorystoreValkey81PreviousImage,
+	MemorystoreValkey72PreviousImage, MemorystoreValkey90PreviousImage, MemorystoreValkey91PreviousImage,
+}
+
 // memorystoreBeforeReplicaOf is whether image is a Redis before 5.0,
 // which names replication SLAVEOF only.
 func memorystoreBeforeReplicaOf(image string) bool {

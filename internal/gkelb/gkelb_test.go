@@ -373,7 +373,13 @@ func (c *counting) Call(method, project, path string, query map[string][]string,
 
 // Services of every mode on one cluster share its health check and its
 // rule without changing them back and forth: a second sync writes
-// nothing.
+// nothing but the address manager's hold and release of each L4
+// controller's Service's address (#2510: ingress-gce reserves the rule's
+// address under the rule's name and releases it on every sync,
+// pkg/l4/resources/l4.go and pkg/l4/address/manager.go), and the target
+// pool load balancer's (#2516: cloud-provider's ensureStaticIP promotes
+// the rule's ephemeral address under the load balancer's name, and the
+// sync releases it once the rule holds it).
 func TestSyncOfEveryModeIsSteady(t *testing.T) {
 	s, _ := fixture(t)
 	api := &counting{API: s}
@@ -390,9 +396,13 @@ func TestSyncOfEveryModeIsSteady(t *testing.T) {
 			t.Fatalf("%s: %v", k, v.Err)
 		}
 	}
+	var holds []string
+	for _, k := range []string{"default/ilb", "default/local", "default/rbs", "default/tp"} {
+		holds = append(holds, "POST regions/us-central1/addresses", "DELETE regions/us-central1/addresses/"+res[k].Rule[strings.LastIndex(res[k].Rule, "/")+1:])
+	}
 	api.writes = nil
-	if _, again, _ := r.Sync(cluster, nodeList, svcs, made); strings.Join(again, ",") != strings.Join(made, ",") || len(api.writes) != 0 {
-		t.Fatalf("the second sync wrote %v", api.writes)
+	if _, again, _ := r.Sync(cluster, nodeList, svcs, made); strings.Join(again, ",") != strings.Join(made, ",") || strings.Join(api.writes, ",") != strings.Join(holds, ",") {
+		t.Fatalf("the second sync wrote %v, want %v", api.writes, holds)
 	}
 	// One Service gone: its resources only.
 	_, left, _ := r.Sync(cluster, nodeList, svcs[1:], made)
@@ -537,8 +547,8 @@ func TestMixedProtocolServices(t *testing.T) {
 	}{
 		{"target pool", cluster, gkelb.Service{}, "backend service based"},
 		{"legacy internal", func() gkelb.Cluster { c := cluster; c.Subsetting = false; return c }(), gkelb.Service{Internal: true}, "GKE subsetting"},
-		{"two rules before 1.36.2", old, gkelb.Service{RBS: true}, "two forwarding rules"},
 		{"internal before 1.36.2", old, gkelb.Service{Internal: true}, "need GKE 1.36.2-gke.1498000"},
+		{"external before 1.34.1", func() gkelb.Cluster { c := cluster; c.Version = "1.34.1-gke.2189999"; return c }(), gkelb.Service{RBS: true}, "need GKE 1.36.2-gke.1498000"},
 	} {
 		svc := c.svc
 		svc.Namespace, svc.Name, svc.UID, svc.Ports = "default", "m", "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f61", mixed
@@ -557,4 +567,115 @@ func TestVersionAtLeast(t *testing.T) {
 			t.Errorf("%s: %v", v, got)
 		}
 	}
+}
+
+// An external mixed-protocol Service on 1.34.1-gke.2190000 up to
+// 1.36.2-gke.1498000 gets ingress-gce's split form: a TCP and a UDP
+// forwarding rule (k8s2-tcp-, k8s2-udp-) of their own ports on one
+// address, reserved under aUID and released once both hold it, and the
+// tcp- and udp-forwarding-rule annotations; each carries its protocol.
+func TestSplitMixedProtocolService(t *testing.T) {
+	s, f := fixture(t)
+	r := &gkelb.Reconciler{API: s}
+	c := cluster
+	c.Version = "1.35.9-gke.0"
+	svc := gkelb.Service{Namespace: "default", Name: "dns", UID: "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f62", RBS: true,
+		Ports: []gkelb.Port{{Protocol: "TCP", Port: 53, NodePort: 30053}, {Protocol: "UDP", Port: 53, NodePort: 30053},
+			{Protocol: "UDP", Port: 5353, NodePort: 30054}}}
+	if !gkelb.SplitMixed(c, svc) || gkelb.SplitMixed(cluster, svc) {
+		t.Fatal("SplitMixed")
+	}
+	res, made, _ := r.Sync(c, nodeList, []gkelb.Service{svc}, nil)
+	got := res["default/dns"]
+	if got.Err != nil {
+		t.Fatal(got.Err)
+	}
+	if len(got.Rules) != 2 || !strings.Contains(got.Rules[0], "/forwardingRules/k8s2-tcp-") || !strings.Contains(got.Rules[1], "/forwardingRules/k8s2-udp-") {
+		t.Fatalf("rules %v", got.Rules)
+	}
+	if fmt.Sprint(gkelb.ForwardingRulesOf(c, svc)) != fmt.Sprint(got.Rules) {
+		t.Fatalf("ForwardingRulesOf %v", gkelb.ForwardingRulesOf(c, svc))
+	}
+	tcp, udp := get(t, s, got.Rules[0]), get(t, s, got.Rules[1])
+	if tcp["IPProtocol"] != "TCP" || fmt.Sprint(tcp["ports"]) != "[53]" || udp["IPProtocol"] != "UDP" || fmt.Sprint(udp["ports"]) != "[53 5353]" {
+		t.Fatalf("rules %v %v", tcp, udp)
+	}
+	if tcp["IPAddress"] != got.IP || udp["IPAddress"] != got.IP || !strings.HasPrefix(got.IP, "203.0.113.") {
+		t.Fatalf("addresses %v %v %s", tcp["IPAddress"], udp["IPAddress"], got.IP)
+	}
+	if !strings.Contains(fmt.Sprint(tcp["description"]), `"networking.gke.io/service-ip":"`+got.IP+`"`) {
+		t.Errorf("description %v", tcp["description"])
+	}
+	// The reservation is released: the rules keep the address.
+	if _, err := s.Call("GET", "proj", "regions/us-central1/addresses/"+gkelb.LegacyName(svc.UID), nil, nil); err == nil {
+		t.Error("the reservation is still there")
+	}
+	a := got.Annotations
+	if a["service.kubernetes.io/tcp-forwarding-rule"] != got.Rules[0][strings.LastIndex(got.Rules[0], "/")+1:] ||
+		a["service.kubernetes.io/udp-forwarding-rule"] != got.Rules[1][strings.LastIndex(got.Rules[1], "/")+1:] ||
+		a["service.kubernetes.io/l3-forwarding-rule"] != "" || a["service.kubernetes.io/firewall-rule-deny"] == "" {
+		t.Fatalf("annotations %v", a)
+	}
+	// Again: nothing changes, the address is kept.
+	res2, made2, _ := r.Sync(c, nodeList, []gkelb.Service{svc}, made)
+	// The released reservation, kept in made the first time, is no more.
+	if res2["default/dns"].Err != nil || res2["default/dns"].IP != got.IP ||
+		names(made2) != strings.Replace(names(made), gkelb.LegacyName(svc.UID)+"(addresses) ", "", 1) {
+		t.Fatalf("second sync %v %v", res2["default/dns"], names(made2))
+	}
+	f.mu.Lock()
+	f.ports[got.Rules[0]], f.udp[got.Rules[1]] = []int{53}, []int{53, 5353}
+	f.mu.Unlock()
+	waitFor(t, "TCP through the TCP rule", func() bool { return read(t, s, got.Rules[0]) == "hello from the pod\n" })
+	waitFor(t, "UDP through the UDP rule", func() bool { return strings.Contains(udpRead(t, s, got.Rules[1], 5353), "udp 5353: ping") })
+	// Upgraded to 1.36.2: one L3_DEFAULT rule replaces them.
+	res3, made3, _ := r.Sync(cluster, nodeList, []gkelb.Service{svc}, made2)
+	if g := res3["default/dns"]; g.Err != nil || len(g.Rules) != 1 || !strings.Contains(g.Rule, "/forwardingRules/k8s2-l3-") ||
+		g.Annotations["service.kubernetes.io/l3-forwarding-rule"] == "" || g.Annotations["service.kubernetes.io/tcp-forwarding-rule"] != "" {
+		t.Fatalf("upgraded %+v", g)
+	}
+	for _, rel := range got.Rules {
+		if _, err := s.Call("GET", "proj", strings.SplitN(rel, "/", 3)[2], nil, nil); err == nil {
+			t.Errorf("%s is still there", rel)
+		}
+	}
+	if _, left, _ := r.Sync(cluster, nodeList, nil, made3); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// GKE subsetting's internal Service gets ingress-gce's annotations, its
+// deny rule's not among them; a legacy one gets none.
+func TestResourceAnnotations(t *testing.T) {
+	s, _ := fixture(t)
+	r := &gkelb.Reconciler{API: s}
+	ilb := gkelb.Service{Namespace: "default", Name: "web", UID: "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f63", Internal: true,
+		Ports: []gkelb.Port{{Protocol: "TCP", Port: 80, NodePort: 30080}}}
+	tp := gkelb.Service{Namespace: "default", Name: "tp", UID: "6c1f0a3e-2b44-4f6e-9d1a-0b2c3d4e5f64",
+		Ports: []gkelb.Port{{Protocol: "UDP", Port: 80, NodePort: 30081}}}
+	res, made, _ := r.Sync(cluster, nodeList, []gkelb.Service{ilb, tp}, nil)
+	n := gkelb.NewL4Namer(cluster.KubeSystemUID)
+	want := map[string]string{
+		"service.kubernetes.io/backend-service":      n.Backend("default", "web"),
+		"service.kubernetes.io/firewall-rule":        n.Backend("default", "web"),
+		"service.kubernetes.io/healthcheck":          n.HealthCheck("default", "web", true),
+		"service.kubernetes.io/firewall-rule-for-hc": n.HealthCheckFirewall("default", "web", true),
+		"service.kubernetes.io/tcp-forwarding-rule":  n.ForwardingRule("default", "web", "TCP"),
+	}
+	if g := res["default/web"]; g.Err != nil || fmt.Sprint(g.Annotations) != fmt.Sprint(want) {
+		t.Fatalf("internal %v\nwant %v", g.Annotations, want)
+	}
+	if g := res["default/tp"]; g.Err != nil || g.Annotations != nil {
+		t.Fatalf("target pool %+v", g)
+	}
+	for k := range want {
+		found := false
+		for _, a := range gkelb.ResourceAnnotations {
+			found = found || a == k
+		}
+		if !found {
+			t.Errorf("%s not in ResourceAnnotations", k)
+		}
+	}
+	_, _, _ = r.Sync(cluster, nodeList, nil, made)
 }

@@ -88,7 +88,7 @@ func TestAlloyDBInsightsThroughThePage2251(t *testing.T) {
 	p := open(t)
 	p.navigate("/alloydb/clusters/create?project=" + project)
 	p.waitFor(`document.getElementById("f-clusterId") !== null`)
-	p.submitForm(map[string]string{"clusterId": "ins-cl", "password": "burrow-pw", "version": "POSTGRES_16", "instanceId": "primary"}, "clusterId")
+	alloyDBSubmitCluster(p, map[string]string{"clusterId": "ins-cl", "password": "burrow-pw", "version": "POSTGRES_16", "instanceId": "primary"})
 	p.waitFor(listedRow("/alloydb/clusters", "ins-cl"))
 	t.Cleanup(func() {
 		for _, b := range []string{"ins-bk"} {

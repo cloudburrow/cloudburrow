@@ -168,7 +168,7 @@ func TestBackupDRComputeVMAndDiskRoundTrip(t *testing.T) {
 		}
 	}
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 	waitBDR(err)
 	_, err = vop.Wait(ctx)
 	waitBDR(err)
@@ -338,7 +338,7 @@ func TestGcloudBackupDRRestoreDisk(t *testing.T) {
 		_, _ = bdr.Projects.Locations.BackupPlans.Delete(loc + "/backupPlans/gr-p-" + sfx).Do()
 		_, _ = bdr.Projects.Locations.BackupVaults.Delete(loc + "/backupVaults/" + vault).Force(true).Do()
 	})
-	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &bdrv1.BackupVault{BackupMinimumEnforcedRetentionDuration: "86400s"}).BackupVaultId(vault).Do())
+	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &bdrv1.BackupVault{BackupMinimumEnforcedRetentionDuration: "0s"}).BackupVaultId(vault).Do())
 	wait(bdr.Projects.Locations.BackupPlans.Create(loc, &bdrv1.BackupPlan{BackupVault: loc + "/backupVaults/" + vault,
 		ResourceType: "compute.googleapis.com/Disk", BackupRules: dailyRule()}).BackupPlanId("gr-p-" + sfx).Do())
 	wait(bdr.Projects.Locations.BackupPlanAssociations.Create(loc, &bdrv1.BackupPlanAssociation{BackupPlan: loc + "/backupPlans/gr-p-" + sfx,
@@ -408,7 +408,7 @@ func TestGcloudBackupDRRestoreCompute(t *testing.T) {
 	if err != nil || op.Wait(ctx) != nil {
 		t.Fatalf("instance: %v", err)
 	}
-	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &bdrv1.BackupVault{BackupMinimumEnforcedRetentionDuration: "86400s"}).BackupVaultId(vault).Do())
+	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &bdrv1.BackupVault{BackupMinimumEnforcedRetentionDuration: "0s"}).BackupVaultId(vault).Do())
 	wait(bdr.Projects.Locations.BackupPlans.Create(loc, &bdrv1.BackupPlan{BackupVault: loc + "/backupVaults/" + vault,
 		ResourceType: "compute.googleapis.com/Instance", BackupRules: dailyRule()}).BackupPlanId("gc-p-" + sfx).Do())
 	wait(bdr.Projects.Locations.BackupPlanAssociations.Create(loc, &bdrv1.BackupPlanAssociation{BackupPlan: loc + "/backupPlans/gc-p-" + sfx,

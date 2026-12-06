@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,11 @@ import (
 // lockWaitTrailer is the emulator's trailing metadata key for a lock wait
 // (patch 0008, frontend/server/handler.h).
 const lockWaitTrailer = "x-cloudburrow-lock-wait-bin"
+
+// dmlBytesTrailer is the emulator's trailing metadata key for a DML
+// statement's bytes written, one entry a statement of the call, in order
+// (patch 0009, frontend/server/handler.h; round 3 of #2388).
+const dmlBytesTrailer = "x-cloudburrow-dml-bytes-written-bin"
 
 // lockSamplesKept is SAMPLE_LOCK_REQUESTS' limit: "Maximum of 20 entries".
 const lockSamplesKept = 20
@@ -178,6 +184,21 @@ func lockRow(at time.Time, l *lockAcc, top bool) []any {
 type lockSink struct {
 	mu   sync.Mutex
 	wait time.Duration
+	// dmlBytes are the call's statements' bytes written, when the
+	// emulator reported them (round 3).
+	dmlBytes []int64
+	dmlKnown bool
+}
+
+// written are the bytes the call's DML statements wrote, a statement each,
+// and whether the emulator reported them.
+func (k *lockSink) written() ([]int64, bool) {
+	if k == nil {
+		return nil, false
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return append([]int64(nil), k.dmlBytes...), k.dmlKnown
 }
 
 type lockSinkKey struct{}
@@ -255,6 +276,20 @@ func (c *lockClientStream) RecvMsg(m any) error {
 
 // noteLockWaits records the waits an answer to req carried.
 func (s *Instances) noteLockWaits(ctx context.Context, req any, md metadata.MD) {
+	sink, _ := ctx.Value(lockSinkKey{}).(*lockSink)
+	if dml := md.Get(dmlBytesTrailer); len(dml) > 0 && sink != nil {
+		sink.mu.Lock()
+		sink.dmlKnown = true
+		for _, v := range dml {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil {
+				sink.dmlKnown = false
+				break
+			}
+			sink.dmlBytes = append(sink.dmlBytes, n)
+		}
+		sink.mu.Unlock()
+	}
 	vals := md.Get(lockWaitTrailer)
 	if len(vals) == 0 {
 		return
@@ -268,7 +303,6 @@ func (s *Instances) noteLockWaits(ctx context.Context, req any, md metadata.MD) 
 	}
 	db := databaseOfSession(r.GetSession())
 	ownTag := r.GetRequestOptions().GetTransactionTag()
-	sink, _ := ctx.Value(lockSinkKey{}).(*lockSink)
 	for _, v := range vals {
 		var w lockWaitWire
 		if err := json.Unmarshal([]byte(v), &w); err != nil || w.WaitSeconds <= 0 {

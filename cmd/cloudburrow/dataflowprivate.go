@@ -21,6 +21,19 @@ package main
 //
 // The Compute Engine VMs on it are reached as a VM on it reaches them,
 // through the job's gateway on the network (dataflowvpc.go).
+//
+// And the Managed Service for Apache Kafka clusters connected to one of
+// its subnets (#2266 round 6): Google's Kafka templates read a cluster
+// at its bootstrap address with kafkaReadAuthenticationMode
+// APPLICATION_DEFAULT_CREDENTIALS (templates/provided/kafka-to-bigquery,
+// read 2026-12-03), and a cluster is reached from "the VPC networks of
+// the subnets" it is connected to (managed-service-for-apache-kafka/docs/
+// networking-kafka, read 2026-12-03). Each endpoint's address in a
+// subnet of the job's network (managedkafkanet.go) is relayed to the
+// front, which picks the cluster and broker by TLS server name, and its
+// name resolves to it, as Cloud DNS answers it on the network. The
+// front's certificate is of the instance's CA, where Google's brokers'
+// is publicly trusted: the job's JVMs trust that CA (beamrun's TrustCA).
 
 import (
 	"context"
@@ -32,6 +45,7 @@ import (
 	redispb "cloud.google.com/go/redis/apiv1/redispb"
 
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
@@ -47,13 +61,18 @@ type redisLister func(ctx context.Context, project string) ([]*redispb.Instance,
 // Memorystore instances (nil when Memorystore is not served), and api is
 // Compute Engine's (nil when it is not served: a subnetwork is then not
 // resolved, and a network is taken by its name).
-func dataflowPrivateServices(sql func() *sqladmin.Server, redis redisLister, api func() *compute.Server) func(project, network, subnetwork, region string) []beamrun.PrivateService {
+func dataflowPrivateServices(sql func() *sqladmin.Server, redis redisLister, api func() *compute.Server, kafka func(network string) []beamrun.PrivateService, alloy func() *alloydb.Server) func(project, network, subnetwork, region string) []beamrun.PrivateService {
 	return func(project, network, subnetwork, region string) []beamrun.PrivateService {
 		rel := dataflowNetwork(project, network, subnetwork, region, api)
 		if rel == "" {
 			return nil
 		}
 		out := memorystorePrivateServices(redis, project, rel)
+		if kafka != nil {
+			out = append(out, kafka(rel)...)
+		}
+		// AlloyDB's private IPs on it (#2448, alloydbprivate.go).
+		out = append(out, alloyDBDataflowServices(alloy, rel)...)
 		var srv *sqladmin.Server
 		if sql != nil {
 			srv = sql()

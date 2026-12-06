@@ -106,6 +106,9 @@ func (s *Server) CreateHub(_ context.Context, req *ncpb.CreateHubRequest) (*long
 	if _, ok := s.hubs[h.Name]; ok {
 		return nil, apierror.AlreadyExists("Resource '%s' already exists", h.Name)
 	}
+	if err := s.checkHubQuotaLocked(segment(h.Name, 1)); err != nil {
+		return nil, err
+	}
 	now := timestamppb.New(s.now())
 	h.CreateTime, h.UpdateTime = now, now
 	h.UniqueId = newUUID()

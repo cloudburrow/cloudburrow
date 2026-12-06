@@ -75,6 +75,10 @@ func TestMemorystoreRedisEditPageThroughThePage(t *testing.T) {
 		}
 	})
 
+	// Private services access needs the default network's Service
+	// Networking connection where Compute Engine is served (#2482).
+	psaConnectThroughTheConsole(t, project, "default", "br-redis-psa", "10.231.0.0", "16")
+
 	p := open(t)
 	q := "?project=" + project
 	p.navigate("/memorystore" + q)

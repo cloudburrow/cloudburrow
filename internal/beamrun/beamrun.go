@@ -77,10 +77,19 @@ const (
 	// submits it, and each fused stage of a large pipeline carries the
 	// pipeline's components (Text Files on Cloud Storage to Cloud
 	// Spanner's 933 steps came to about 200 MB of them, and its job failed
-	// with "Java heap space" in about half its runs).
+	// with "Java heap space" in about half its runs). It trusts the job's
+	// public CAs (writePublicCAs): a Java SDK's unbounded read the runner
+	// runs as its native source dials its server from here.
 	jobServerScript = `javac -nowarn -d /tmp/cb-patch -cp "jars/*" /cb-patch/*.java >/tmp/cb-patch.log 2>&1 || { cat /tmp/cb-patch.log; exit 1; }
 printf 'Premain-Class: CbJobJars\n' >/tmp/cb-agent.mf && jar cfm /tmp/cb-agent.jar /tmp/cb-agent.mf -C /tmp/cb-patch CbJobJars.class
-exec java -XX:MaxRAMPercentage=70 -javaagent:/tmp/cb-agent.jar -cp "/tmp/cb-patch:jars/*" org.apache.beam.runners.flink.FlinkJobServerDriver "$@"`
+TRUST=""
+if ls /cb/tls/public-ca-*.pem >/dev/null 2>&1; then
+  JH="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"
+  cp "$JH/lib/security/cacerts" /tmp/cb-trust.jks && chmod 600 /tmp/cb-trust.jks
+  ` + publicCATrust + `
+  TRUST="-Djavax.net.ssl.trustStore=/tmp/cb-trust.jks -Djavax.net.ssl.trustStorePassword=changeit"
+fi
+exec java -XX:MaxRAMPercentage=70 $TRUST -javaagent:/tmp/cb-agent.jar -cp "/tmp/cb-patch:jars/*" org.apache.beam.runners.flink.FlinkJobServerDriver "$@"`
 	// JobServerImage is Beam 2.78.0's Flink 1.20 job server.
 	JobServerImage = "apache/beam_flink1.20_job_server@sha256:b1f7e43440a148151e9db001dfc0498eb4f87bdd4d6808904daf52ab0b532053"
 	// BeamVersion is the Beam release whose SDK harnesses are pinned.
@@ -195,7 +204,61 @@ type PrivateService struct {
 	Port int
 	// Target is the host address (host:port) it is served at.
 	Target string
+	// Hosts are the DNS names the network's DNS answers with IP (a
+	// Managed Service for Apache Kafka cluster's bootstrap or broker name,
+	// #2266), which the job's containers resolve to it.
+	Hosts []string
+	// TrustCA is the CA (PEM) the server's certificate is of, where on
+	// Google it is a publicly trusted one (a Managed Service for Apache
+	// Kafka broker's), which the job's JVMs trust as Google's workers
+	// trust Google's: written to the job's tls/public-ca-N.pem.
+	TrustCA []byte
 }
+
+// privateHostArgs are docker run's --add-host flags resolving the
+// private services' DNS names to their addresses.
+func privateHostArgs(private []PrivateService) []string {
+	var args []string
+	seen := map[string]bool{}
+	for _, p := range private {
+		for _, h := range p.Hosts {
+			if h == "" || seen[h] || net.ParseIP(p.IP).To4() == nil {
+				continue
+			}
+			seen[h] = true
+			args = append(args, "--add-host", h+":"+p.IP)
+		}
+	}
+	return args
+}
+
+// writePublicCAs writes each distinct TrustCA of private to dir's
+// tls/public-ca-N.pem, which the job's JVMs import into their trust
+// stores (pool.sh, the launchers' and the job server's scripts).
+func writePublicCAs(dir string, private []PrivateService) error {
+	seen := map[string]bool{}
+	n := 0
+	for _, p := range private {
+		if len(p.TrustCA) == 0 || seen[string(p.TrustCA)] {
+			continue
+		}
+		seen[string(p.TrustCA)] = true
+		if err := os.MkdirAll(filepath.Join(dir, "tls"), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "tls", fmt.Sprintf("public-ca-%d.pem", n)), p.TrustCA, 0o644); err != nil {
+			return err
+		}
+		n++
+	}
+	return nil
+}
+
+// publicCATrust is the shell (sh) that imports the job's public CAs
+// (writePublicCAs, in /cb/tls) into the trust store /tmp/cb-trust.jks;
+// pool.sh does the same.
+const publicCATrust = `for f in /cb/tls/public-ca-*.pem; do if [ -f "$f" ]; then ` +
+	`keytool -importcert -noprompt -alias "cloudburrow-$(basename "$f" .pem)" -file "$f" -keystore /tmp/cb-trust.jks -storepass changeit >/dev/null 2>&1 || true; fi; done; `
 
 // Job is one job to run.
 type Job struct {
@@ -505,7 +568,10 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// Its workers share its network namespace and hosts file, so they
 	// resolve the googleHosts to the relay too.
 	jsArgs := append(append([]string{"run", "-d", "--name", js, "--label", label, "--network", network, "--memory", "3g",
-		"-v", filepath.Join(dir, "flink") + ":/cb-flink:ro"}, googleHostArgs(live, relayIP)...), javaEnv...)
+		"-v", filepath.Join(dir, "flink") + ":/cb-flink:ro"}, append(googleHostArgs(live, relayIP), privateHostArgs(private)...)...), javaEnv...)
+	if _, err := os.Stat(filepath.Join(dir, "tls")); err == nil {
+		jsArgs = append(jsArgs, "-v", filepath.Join(dir, "tls")+":/cb/tls:ro")
+	}
 	if d.Snapshots != "" {
 		if err := os.MkdirAll(d.Snapshots, 0o777); err != nil {
 			return failed(err.Error())
@@ -1043,6 +1109,9 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 		if err := writeRelayTLS(filepath.Join(dir, "tls"), append([]string{ip}, google...)...); err != nil {
 			return "", stop, err
 		}
+	}
+	if err := writePublicCAs(dir, private); err != nil {
+		return "", stop, err
 	}
 	return ip, stop, nil
 }

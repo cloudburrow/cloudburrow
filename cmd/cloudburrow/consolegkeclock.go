@@ -35,7 +35,7 @@ func (p gkeClustersProvider) ListActions(context.Context, string) []console.Acti
 	if p.gkeAPI() == nil {
 		a.Unavailable = gkeNoAPI
 	}
-	return []console.Action{a}
+	return []console.Action{a, gkeRepairDelayAction(p.gkeAPI() != nil)}
 }
 
 // ActAtResult implements console.ResultActor: the clock says where it is;
@@ -43,6 +43,9 @@ func (p gkeClustersProvider) ListActions(context.Context, string) []console.Acti
 func (p gkeClustersProvider) ActAtResult(ctx context.Context, project string, path []string, action string, values map[string]string) (*console.Listing, error) {
 	if len(path) != 0 {
 		return nil, p.ActAt(ctx, project, path, action, values)
+	}
+	if action == actGKERepairDelay {
+		return p.gkeSetRepairDelay(values)
 	}
 	if action != actGKEClock {
 		return nil, fmt.Errorf("%s is not a Kubernetes clusters list action", action)

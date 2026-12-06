@@ -323,6 +323,16 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 			// Cloud SQL's own (#1944), not the server's.
 			continue
 		}
+		if spec.MySQL() && f.Name == sqladmin.MLIntegrationFlag {
+			// MySQL's Vertex AI integration flag (#2428) is the model
+			// gateway's, not mysqld's: it answers the server while it is on.
+			continue
+		}
+		if sqladmin.IsVectorFlag(f.Name) {
+			// Vector search's flag (#2453) is Cloud SQL's: the server's
+			// image makes the vector functions while it is on.
+			continue
+		}
 		flags = append(flags, components.SQLInstanceFlag{Name: f.Name, Value: f.Value})
 	}
 	if spec.MySQLThreadPool() && !hasFlag(flags, "thread_cache_size") {
@@ -331,6 +341,13 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 		flags = append(flags, components.SQLInstanceFlag{Name: "thread_cache_size", Value: "0"})
 	}
 	b := components.CloudSQLInstanceBackend(spec.ServerName(), spec.DatabaseVersion, true, spec.RootPassword, flags)
+	if img := components.CloudSQLMaintenanceImage(spec.DatabaseVersion, spec.MaintenanceVersion); img != "" {
+		// The instance's maintenance version (#2416): its release's image,
+		// until self-service maintenance moves it to a newer one.
+		b.Image = img
+	}
+	// Vertex AI integration (#2420): google_ml_integration's image.
+	b = sqlML.with(b, spec)
 	if spec.PGPooling() {
 		// Managed connection pooling (#2141): PgBouncer beside the
 		// server, on Google's 6432.
@@ -564,6 +581,7 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 	if err := p.ensureThreadPoolImage(ctx, spec); err != nil {
 		return err
 	}
+	sqlML.ensure(ctx, spec)
 	primary := spec.PrimaryNode()
 	p.mu.Lock()
 	p.primaries[spec.ServerName()] = primary
@@ -648,7 +666,24 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 		return err
 	}
 	p.watchSignIns(ctx, spec)
+	p.vectorTriggers(ctx, spec)
 	return nil
+}
+
+// vectorTriggers gives a MySQL server with cloudsql_vector on, each time
+// it starts, the MUTATIONS triggers its vector indexes lack and drops
+// those no index has (#2475): an index made before the triggers existed,
+// or by a session that bypassed the connector, has them from then on. A
+// replica's or read pool node's come from its primary, by replication.
+func (p *sqlProvisioner) vectorTriggers(ctx context.Context, spec sqladmin.Spec) {
+	if !spec.MySQL() || !spec.VectorOn() || spec.MasterInstanceName != "" || spec.External != nil || spec.PoolServer != "" {
+		return
+	}
+	if m, ok := p.Engine(spec).(*sqladmin.MySQL); ok {
+		if err := m.EnsureVectorTriggers(ctx); err != nil {
+			p.logf("the vector index MUTATIONS triggers of Cloud SQL instance %s: %v", spec.Name, err)
+		}
+	}
 }
 
 // watchSignIns counts the failed sign-ins of spec's server, when one of
@@ -681,6 +716,7 @@ func (p *sqlProvisioner) Restart(ctx context.Context, spec sqladmin.Spec) error 
 		// semi-synchronous replication is set again, as at its start.
 		return p.mysqlStandby(ctx, spec)
 	}
+	p.vectorTriggers(ctx, spec)
 	return nil
 }
 

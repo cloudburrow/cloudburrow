@@ -239,6 +239,12 @@ type Server struct {
 	xdsOnce sync.Once
 	xdsGRPC *grpc.Server
 
+	// snUsers and snOps are the Service Networking API's (#2476).
+	snUsers func(network string) []string
+	// snRoles adds roles.add's bindings to a project's policy (#2489).
+	snRoles func(project string, bindings [][2]string) error
+	snOps   snOps
+
 	mu sync.Mutex
 	// kms is Cloud KMS, for disks' customer-managed keys (#2206).
 	kms KeyService
@@ -281,6 +287,13 @@ type Server struct {
 	// endpoints' addresses, by cluster (gkemasters.go, #2365).
 	gkeMasters  map[string]*GKEMaster
 	gkeReserved map[string][2]string
+	// gkePodV6 are dual-stack clusters' pod IPv6 /96s, subnetwork and
+	// address by cluster (gkenodesipv6.go, #2483).
+	gkePodV6 map[string][2]string
+	// gkeNodeV6 are dual-stack clusters' nodes' own IPv6 /96s, cluster
+	// and address by node (gkenodesipv6.go, #2485). Both are kept in
+	// the state file.
+	gkeNodeV6 map[string][2]string
 	// bgpStates are what Cloud Router's speakers reported, by speaker key
 	// (bgpspeakers.go).
 	bgpStates map[string]BGPState
@@ -439,6 +452,10 @@ type state struct {
 	// CSEKIngress is the key rsaEncryptedKey is unwrapped with
 	// (diskkeys.go).
 	CSEKIngress string `json:"csekIngress,omitempty"`
+	// GKEPodIPv6 and GKENodeIPv6 are dual-stack clusters' reserved IPv6
+	// /96s (#2485, gkenodesipv6.go).
+	GKEPodIPv6  map[string][2]string `json:"gkePodIPv6,omitempty"`
+	GKENodeIPv6 map[string][2]string `json:"gkeNodeIPv6,omitempty"`
 }
 
 func (s *Server) restore() error {
@@ -472,6 +489,7 @@ func (s *Server) restore() error {
 		s.seeded = st.Seeded
 	}
 	s.csekPEM = st.CSEKIngress
+	s.gkePodV6, s.gkeNodeV6 = st.GKEPodIPv6, st.GKENodeIPv6
 	return nil
 }
 
@@ -480,7 +498,8 @@ func (s *Server) saveLocked() error {
 	if s.opts.State == "" {
 		return nil
 	}
-	b, err := json.Marshal(state{Resources: s.res, Operations: s.ops, DefaultDeleted: s.defaultDeleted, Seeded: s.seeded, Automated: s.automated, CSEKIngress: s.csekPEM})
+	b, err := json.Marshal(state{Resources: s.res, Operations: s.ops, DefaultDeleted: s.defaultDeleted, Seeded: s.seeded, Automated: s.automated, CSEKIngress: s.csekPEM,
+		GKEPodIPv6: s.gkePodV6, GKENodeIPv6: s.gkeNodeV6})
 	if err != nil {
 		return err
 	}
@@ -494,34 +513,106 @@ func (s *Server) saveLocked() error {
 	return os.Rename(tmp, s.opts.State)
 }
 
-// ResetProject forgets one project's resources, or every project's for "".
-func (s *Server) ResetProject(project string) error {
+// ResetProject forgets one project's resources, or every project's for "",
+// and removes what they run on (#2401): each instance's pod and Service,
+// with its vTPM; each zonal and regional disk's volume; each snapshot's,
+// custom image's and machine image's stored disks. An operation still
+// running on one of them is waited for first, so what it starts goes too.
+func (s *Server) ResetProject(ctx context.Context, project string) error {
+	prefix := "projects/" + project + "/"
+	in := func(k string) bool { return project == "" || strings.HasPrefix(k, prefix) }
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var running []chan struct{}
+	for target, ch := range s.queue {
+		if in(target) {
+			running = append(running, ch)
+		}
+	}
+	s.mu.Unlock()
+	for _, ch := range running {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	s.mu.Lock()
+	var vms []VMSpec
+	var disks []DiskSpec
+	var stored []string
+	if s.opts.VMs != nil {
+		for k, o := range s.res {
+			if !in(k) {
+				continue
+			}
+			switch {
+			case strings.Contains(k, "/instances/"):
+				vms = append(vms, s.vmSpecLocked(o))
+			case strings.Contains(k, "/disks/"):
+				disks = append(disks, s.diskSpecLocked(o))
+			case strings.Contains(k, "/global/snapshots/"):
+				stored = append(stored, vmKey("snap", o))
+			case strings.Contains(k, "/global/images/"):
+				if key := str(o, "_storageKey"); key != "" {
+					stored = append(stored, key)
+				}
+			case strings.Contains(k, "/global/machineImages/"):
+				for _, e := range listOf(o["savedDisks"]) {
+					sd, _ := e.(map[string]any)
+					if key := str(sd, "_storageKey"); key != "" {
+						stored = append(stored, key)
+					}
+				}
+			}
+		}
+	}
 	if project == "" {
 		s.res, s.ops = map[string]obj{}, map[string]obj{}
 		s.defaultDeleted, s.seeded, s.automated = map[string]bool{}, map[string]bool{}, map[string]bool{}
-		return s.saveLocked()
+	} else {
+		for k := range s.automated {
+			if strings.HasPrefix(k, prefix) {
+				delete(s.automated, k)
+			}
+		}
+		for k := range s.res {
+			if strings.HasPrefix(k, prefix) {
+				delete(s.res, k)
+			}
+		}
+		for k := range s.ops {
+			if strings.HasPrefix(k, prefix) {
+				delete(s.ops, k)
+			}
+		}
+		delete(s.defaultDeleted, project)
+		delete(s.seeded, project)
 	}
-	prefix := "projects/" + project + "/"
-	for k := range s.automated {
-		if strings.HasPrefix(k, prefix) {
-			delete(s.automated, k)
+	err := s.saveLocked()
+	s.mu.Unlock()
+	// The instances first: they mount the disks.
+	var errs []error
+	for _, vm := range vms {
+		if e := s.opts.VMs.Stop(ctx, vm); e != nil {
+			errs = append(errs, fmt.Errorf("stop %s: %w", vm.Name, e))
+		}
+		if t, ok := s.opts.VMs.(VMTPM); ok && vm.VTPM {
+			if e := t.DeleteTPM(ctx, vm); e != nil {
+				errs = append(errs, fmt.Errorf("delete %s's vTPM: %w", vm.Name, e))
+			}
 		}
 	}
-	for k := range s.res {
-		if strings.HasPrefix(k, prefix) {
-			delete(s.res, k)
+	for _, d := range disks {
+		if e := s.opts.VMs.DeleteDisk(ctx, d); e != nil {
+			errs = append(errs, fmt.Errorf("delete disk %s: %w", d.Key, e))
 		}
 	}
-	for k := range s.ops {
-		if strings.HasPrefix(k, prefix) {
-			delete(s.ops, k)
+	for _, key := range stored {
+		if e := s.opts.VMs.DeleteSnapshot(ctx, key); e != nil {
+			errs = append(errs, fmt.Errorf("delete snapshot %s: %w", key, e))
 		}
 	}
-	delete(s.defaultDeleted, project)
-	delete(s.seeded, project)
-	return s.saveLocked()
+	return errors.Join(append([]error{err}, errs...)...)
 }
 
 // apiError is an error in Compute's JSON shape.

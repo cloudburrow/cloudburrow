@@ -94,7 +94,7 @@ func (g *tcpGate) untrack(c net.Conn) {
 // pipe copies c to the upstream and back, each direction closing its
 // write side when its reader ends.
 func (g *tcpGate) pipe(c net.Conn) {
-	u, err := net.DialTimeout("tcp", g.upstream(), 10*time.Second)
+	u, err := dialUpstream(g.upstream, g.isClosed)
 	if err != nil {
 		return
 	}
@@ -117,6 +117,35 @@ func (g *tcpGate) pipe(c net.Conn) {
 	go cp(c, u)
 	<-done
 	<-done
+}
+
+// upstreamWait is how long a connection the gate accepted waits for the
+// tunnel behind it while the supervisor re-establishes it (#2521): the
+// client is held rather than reset, and carried once the tunnel is back.
+var upstreamWait = 10 * time.Second
+
+// dialUpstream dials the tunnel's current address (upstream is read
+// again on each try: a relaunch may move kubectl's port), trying again
+// while nothing listens there, for up to upstreamWait.
+func dialUpstream(upstream func() string, closed func() bool) (net.Conn, error) {
+	deadline := time.Now().Add(upstreamWait)
+	for {
+		left := time.Until(deadline)
+		if left <= 0 {
+			left = 100 * time.Millisecond
+		}
+		u, err := net.DialTimeout("tcp", upstream(), left)
+		if err == nil || time.Now().After(deadline) || closed() {
+			return u, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (g *tcpGate) isClosed() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.closed
 }
 
 // close stops the listener and drops every connection through it.

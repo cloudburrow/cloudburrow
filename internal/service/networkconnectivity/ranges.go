@@ -35,7 +35,8 @@ import (
 // but not partly overlap another (UNVERIFIED, re-read 2026-12-02: the page
 // speaks of child ranges, not of partial overlaps). An immutable range
 // changes only its labels and description. FIRST_SMALLEST_FITTING
-// allocates as FIRST_AVAILABLE (docs/gaps.md). IPv6 ranges are
+// takes the first range of the smallest free block it fits (#2425,
+// smallestFitting). IPv6 ranges are
 // EXTERNAL_TO_VPC and FOR_SELF only, with an explicit range.
 
 const rangesColl = "internalRanges"
@@ -186,6 +187,8 @@ func (s *Server) allocateLocked(r *ncpb.InternalRange, create bool) error {
 		}
 	case ncpb.InternalRange_RANDOM, ncpb.InternalRange_ALLOCATION_STRATEGY_UNSPECIFIED:
 		want = 4096
+	case ncpb.InternalRange_FIRST_SMALLEST_FITTING:
+		want = 1 << 16
 	}
 	bits := int(r.GetPrefixLength())
 	for i, t := range targets {
@@ -218,11 +221,53 @@ func (s *Server) allocateLocked(r *ncpb.InternalRange, create bool) error {
 		return &apierror.Error{Code: codes.ResourceExhausted, Reason: "rateLimitExceeded", Message: fmt.Sprintf("No free /%d range is left in %s of the network %s", bits, strings.Join(targets, ", "), r.Network)}
 	}
 	pick := free[0]
+	if strategy == ncpb.InternalRange_FIRST_SMALLEST_FITTING {
+		pick = smallestFitting(free, used, targets)
+	}
 	if strategy == ncpb.InternalRange_RANDOM || strategy == ncpb.InternalRange_ALLOCATION_STRATEGY_UNSPECIFIED || strategy == ncpb.InternalRange_RANDOM_FIRST_N_AVAILABLE {
 		pick = free[rand.IntN(len(free))]
 	}
 	r.IpCidrRange = pick.String()
 	return nil
+}
+
+// smallestFitting is FIRST_SMALLEST_FITTING's pick (#2425): "the
+// smallest but fitting available range" (InternalRange.AllocationStrategy,
+// re-read 2026-12-03). Each free candidate's available range is the
+// largest aligned block holding it, within its target range, that
+// overlaps nothing used; the first candidate of the smallest such block
+// is taken.
+func smallestFitting(free, used []netip.Prefix, targets []string) netip.Prefix {
+	best, bestBits := free[0], -1
+	for _, c := range free {
+		floor := 0
+		for _, t := range targets {
+			if tp, err := netip.ParsePrefix(t); err == nil && tp.Masked().Overlaps(c) && tp.Bits() <= c.Bits() {
+				floor = tp.Bits()
+				break
+			}
+		}
+		bits := c.Bits()
+		for bits > floor {
+			up := netip.PrefixFrom(c.Addr(), bits-1).Masked()
+			clash := false
+			for _, u := range used {
+				if up.Overlaps(u) {
+					clash = true
+					break
+				}
+			}
+			if clash {
+				break
+			}
+			bits--
+		}
+		// A larger prefix length is a smaller block.
+		if bits > bestBits {
+			best, bestBits = c, bits
+		}
+	}
+	return best
 }
 
 func ipv4Uint(a netip.Addr) uint32 {

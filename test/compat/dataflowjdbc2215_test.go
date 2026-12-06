@@ -66,6 +66,7 @@ func newJDBCSource(t *testing.T, h *Harness, ctx context.Context, p, suffix stri
 	if err := op.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+	psaConnect(t, sqlComputeEndpoint(h), p, "default", rng)
 	name := "df-jdbc-" + suffix
 	in := createSQLInstance(t, svc, p, &sqladmin.DatabaseInstance{Name: name, DatabaseVersion: "POSTGRES_17", Region: "us-central1",
 		RootPassword: pgRootPassword, Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", IpConfiguration: &sqladmin.IpConfiguration{Ipv4Enabled: true,

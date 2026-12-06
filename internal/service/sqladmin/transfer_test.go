@@ -283,7 +283,7 @@ func TestTiersAndFlags(t *testing.T) {
 		t.Fatalf("tiers: %v", err)
 	}
 	all, err := svc.Flags.List().Do()
-	if err != nil || len(all.Items) != len(documentedFlags) {
+	if err != nil || len(all.Items) != len(documentedFlags)+len(oldOnlyFlags) {
 		t.Fatalf("flags: %v", err)
 	}
 	pg, err := svc.Flags.List().DatabaseVersion("POSTGRES_17").Do()

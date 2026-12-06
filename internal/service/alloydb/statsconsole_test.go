@@ -40,8 +40,9 @@ func startupFor(user, db string) []byte {
 // 1 to pooler_count on 6432's side and authproxy_pooler{n} on the
 // connectors', pooler_count the poolers running (a read pool's nodes); a
 // sign-in to alloydb_mcp_stats_{ID} reaches that pooler's console, as
-// pgbouncer; another side's or an unknown ID's is the server's; PgBouncer's
-// own name and CloudBurrow's metrics user are refused.
+// pgbouncer; another side's or an unknown ID's is the server's; the
+// server's database pgbouncer is reached by the poolers' name for it, and
+// CloudBurrow's metrics user is refused.
 func TestStatsConsoleRoutesByPoolerID(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, Options{})
@@ -74,6 +75,7 @@ func TestStatsConsoleRoutesByPoolerID(t *testing.T) {
 		name, user, db, at string
 		to, console        string
 		refused            string
+		sent               string
 	}{
 		{name: "the other node's console", user: "alice", db: "alloydb_mcp_stats_2", at: n0 + "/direct", to: n1 + "/direct", console: "alloydb_mcp_stats_2"},
 		{name: "its own console", user: "alice", db: "alloydb_mcp_stats_1", at: n0 + "/direct", to: n0 + "/direct", console: "alloydb_mcp_stats_1"},
@@ -83,7 +85,10 @@ func TestStatsConsoleRoutesByPoolerID(t *testing.T) {
 		{name: "6432's, through the connectors", user: "alice", db: "alloydb_mcp_stats_1", at: n0 + "/connectors", to: n0 + "/connectors"},
 		{name: "a pooler the instance does not run", user: "alice", db: "alloydb_mcp_stats_3", at: n0 + "/direct", to: n0 + "/direct"},
 		{name: "an application database", user: "alice", db: "postgres", at: n0 + "/direct", to: n0 + "/direct"},
-		{name: "PgBouncer's own console", user: "alice", db: "pgbouncer", at: n0 + "/direct", refused: "3D000"},
+		{name: "the server's database pgbouncer", user: "alice", db: "pgbouncer", at: n0 + "/direct", to: n0 + "/direct",
+			sent: components.AlloyDBPgBouncerAlias},
+		{name: "the server's database pgbouncer, through the connectors", user: "alice", db: "pgbouncer", at: n0 + "/connectors",
+			to: n0 + "/connectors", sent: components.AlloyDBPgBouncerAlias},
 		{name: "the metrics user", user: components.PoolerStatsUser, db: "alloydb_mcp_stats_1", at: n0 + "/direct", refused: "08P01"},
 		{name: "the server, not a pooler", user: "alice", db: "pgbouncer", at: "127.0.0.1:5432", to: "127.0.0.1:5432"},
 	} {
@@ -102,6 +107,9 @@ func TestStatsConsoleRoutesByPoolerID(t *testing.T) {
 		if c.console != "" {
 			wantDB = "pgbouncer"
 		}
+		if c.sent != "" {
+			wantDB = c.sent
+		}
 		if to != c.to || console != c.console || pgwire.StartupParams(out)["database"] != wantDB || pgwire.StartupParams(out)["user"] != c.user {
 			t.Errorf("%s: to %s, console %q, startup %v; want to %s, console %q, database %s", c.name, to, console,
 				pgwire.StartupParams(out), c.to, c.console, wantDB)
@@ -111,7 +119,10 @@ func TestStatsConsoleRoutesByPoolerID(t *testing.T) {
 
 // TestConsoleRowsNameTheStatsDatabase (#2386): the console's rows name
 // its database as the client did, in a result's database column and the
-// name column beside one, and nothing else changes.
+// name column beside one; the server's database pgbouncer, which the
+// poolers know by components.AlloyDBPgBouncerAlias, is pgbouncer; a
+// matched client's address and port are the address it connected from
+// (a server's are left); and nothing else changes.
 func TestConsoleRowsNameTheStatsDatabase(t *testing.T) {
 	rowDesc := func(cols ...string) []byte {
 		b := binary.BigEndian.AppendUint16(nil, uint16(len(cols)))
@@ -140,8 +151,14 @@ func TestConsoleRowsNameTheStatsDatabase(t *testing.T) {
 	in.Write(dataRow("postgres", "alice", "<null>"))
 	in.Write(rowDesc("name", "host", "database"))
 	in.Write(dataRow("pgbouncer", "<null>", "pgbouncer"))
+	in.Write(dataRow(components.AlloyDBPgBouncerAlias, "127.0.0.1", "pgbouncer"))
 	in.Write(rowDesc("name", "pool_size"))
 	in.Write(dataRow("pgbouncer", "2"))
+	in.Write(rowDesc("type", "user", "database", "addr", "port", "id"))
+	in.Write(dataRow("C", "alice", "postgres", "127.0.0.1", "41000", "7"))
+	in.Write(dataRow("C", "alice", components.AlloyDBPgBouncerAlias, "127.0.0.1", "41001", "8"))
+	in.Write(dataRow("S", "alice", "postgres", "127.0.0.1", "5432", "7"))
+	in.Write(dataRow("C", "bob", "postgres", "127.0.0.1", "41002", "9"))
 	var want bytes.Buffer
 	want.Write(pgwire.Auth(0, nil))
 	want.Write(rowDesc("database", "user", "cl_active"))
@@ -149,10 +166,18 @@ func TestConsoleRowsNameTheStatsDatabase(t *testing.T) {
 	want.Write(dataRow("postgres", "alice", "<null>"))
 	want.Write(rowDesc("name", "host", "database"))
 	want.Write(dataRow("alloydb_mcp_stats_1", "<null>", "alloydb_mcp_stats_1"))
+	want.Write(dataRow("pgbouncer", "127.0.0.1", "pgbouncer"))
 	want.Write(rowDesc("name", "pool_size"))
 	want.Write(dataRow("pgbouncer", "2"))
+	want.Write(rowDesc("type", "user", "database", "addr", "port", "id"))
+	want.Write(dataRow("C", "alice", "postgres", "192.0.2.10", "50001", "7"))
+	want.Write(dataRow("C", "alice", "pgbouncer", "127.0.0.1", "41001", "8"))
+	want.Write(dataRow("S", "alice", "postgres", "127.0.0.1", "5432", "7"))
+	want.Write(dataRow("C", "bob", "postgres", "127.0.0.1", "41002", "9"))
+	s := &Server{}
+	s.clients.addrs = map[string]map[string]string{"pooler:1": {"7": "192.0.2.10:50001"}, "other:1": {"9": "192.0.2.11:50002"}}
 	var out bytes.Buffer
-	if err := consoleRows(&out, &in, "alloydb_mcp_stats_1"); err == nil || !strings.Contains(err.Error(), "EOF") {
+	if err := s.consoleRows(&out, &in, "alloydb_mcp_stats_1", "pooler:1"); err == nil || !strings.Contains(err.Error(), "EOF") {
 		t.Fatalf("consoleRows ended with %v, want EOF", err)
 	}
 	if !bytes.Equal(out.Bytes(), want.Bytes()) {

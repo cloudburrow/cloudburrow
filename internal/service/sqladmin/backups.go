@@ -34,6 +34,10 @@ type DumpTarget struct {
 	// Version is its databaseVersion, when known: a MySQL 5.7 or 5.6
 	// server runs its recovery steps in its own statements (#1524).
 	Version string
+	// LogStore is the backup store's directory of its shipped transaction
+	// log once switched there (#2422), "" while it is on the server's
+	// volume.
+	LogStore string
 }
 
 // Dumper takes and loads backups.
@@ -79,6 +83,14 @@ type BackupRun struct {
 	KMSKey        string `json:"kmsKey,omitempty"`
 	KMSKeyVersion string `json:"kmsKeyVersion,omitempty"`
 	WrappedKey    []byte `json:"wrappedKey,omitempty"`
+	// MaintenanceVersion is the source instance's maintenance version when
+	// the backup was taken (#2432): restoreBackup refuses a target on an
+	// older one unless ignoreMaintenanceVersion is set. It is CloudBurrow's
+	// record, not a field of the BackupRun or Backup resources.
+	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
+	// BackupKind is SNAPSHOT or PHYSICAL (#2418, physicalbackup.go); empty
+	// is a run taken before it, a SNAPSHOT.
+	BackupKind string `json:"backupKind,omitempty"`
 }
 
 type backupStore struct {
@@ -180,14 +192,18 @@ func (s *Server) target(e Engine) DumpTarget {
 	s.emu.RLock()
 	defer s.emu.RUnlock()
 	created := s.writes != nil && s.writes.byName[e.Instance()] != nil
-	return DumpTarget{Instance: e.Instance(), MySQL: strings.HasPrefix(e.DatabaseVersion(), "MYSQL_"), Created: created,
+	t := DumpTarget{Instance: e.Instance(), MySQL: strings.HasPrefix(e.DatabaseVersion(), "MYSQL_"), Created: created,
 		Version: e.DatabaseVersion()}
+	if created && s.backups != nil && s.writes.byName[e.Instance()].spec.LogStorage != "" {
+		t.LogStore = s.logStoreDir(e.Instance())
+	}
+	return t
 }
 
 func backupRunJSON(base string, r *BackupRun) map[string]any {
 	out := map[string]any{
 		"kind": "sql#backupRun", "id": r.ID, "instance": r.Instance, "status": r.Status, "type": r.Type,
-		"enqueuedTime": r.EnqueuedTime, "windowStartTime": r.WindowStartTime, "backupKind": "SNAPSHOT",
+		"enqueuedTime": r.EnqueuedTime, "windowStartTime": r.WindowStartTime, "backupKind": backupKindOf(r),
 		"databaseVersion": r.DatabaseVersion, "location": backupLocation(r),
 		"selfLink": base + "projects/" + r.Project + "/instances/" + r.Instance + "/backupRuns/" + r.ID,
 	}
@@ -253,9 +269,16 @@ func (s *Server) backupRuns(r *http.Request, base, project string, e Engine, res
 			Description string `json:"description"`
 			Type        string `json:"type"`
 			Location    string `json:"location"`
+			BackupKind  string `json:"backupKind"`
 		}
 		if err := readChecked(r, "backupRun", backupRunFields, &body); err != nil {
 			return "sql.backupRuns.insert", nil, err
+		}
+		kind := normalBackupKind(body.BackupKind)
+		if kind == BackupKindPhysical {
+			if err := s.physicalRefusal(e); err != nil {
+				return "sql.backupRuns.insert", nil, err
+			}
 		}
 		if body.Type == "AUTOMATED" {
 			return "sql.backupRuns.insert", nil, Errorf(http.StatusBadRequest, "Invalid request: only an ON_DEMAND backup can be requested.")
@@ -273,7 +296,7 @@ func (s *Server) backupRuns(r *http.Request, base, project string, e Engine, res
 		if err := s.busy(e.Instance()); err != nil {
 			return "sql.backupRuns.insert", nil, err
 		}
-		op, _, err := s.takeBackupRunIn(base, project, e, "ON_DEMAND", body.Description, false, body.Location)
+		op, _, err := s.takeBackupRunKind(base, project, e, "ON_DEMAND", body.Description, false, body.Location, kind)
 		return "sql.backupRuns.insert", op, err
 	case len(rest) == 1:
 		if b == nil {
@@ -362,6 +385,12 @@ func (s *Server) takeBackupRun(base, project string, e Engine, typ, description 
 // default. A CMEK instance's backup is wrapped with its key's primary
 // version.
 func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, description string, backupDR bool, location string) (map[string]any, string, error) {
+	return s.takeBackupRunKind(base, project, e, typ, description, backupDR, location, BackupKindSnapshot)
+}
+
+// takeBackupRunKind is takeBackupRunIn of a backup kind (#2418): a
+// PHYSICAL one is a physical copy of the server's data directory.
+func (s *Server) takeBackupRunKind(base, project string, e Engine, typ, description string, backupDR bool, location, kind string) (map[string]any, string, error) {
 	if IsSQLServer(e.DatabaseVersion()) {
 		// SQL Server's backups are BACKUP DATABASE's files (#1916).
 		if _, _, _, _, err := s.msOf(e.Instance()); err != nil {
@@ -382,7 +411,10 @@ func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, descriptio
 	b.mu.Lock()
 	run := &BackupRun{ID: b.newIDLocked(), Project: project, Instance: e.Instance(), DatabaseVersion: e.DatabaseVersion(),
 		Type: typ, Description: description, Status: "RUNNING", EnqueuedTime: now, StartTime: now, WindowStartTime: now,
-		BackupDR: backupDR, Location: loc}
+		BackupDR: backupDR, Location: loc, MaintenanceVersion: s.engineMaintenanceVersion(e)}
+	if kind == BackupKindPhysical {
+		run.BackupKind = kind
+	}
 	if version != "" {
 		run.KMSKey, run.KMSKeyVersion, run.WrappedKey = spec.KMSKey, version, wrapped
 	}
@@ -400,7 +432,7 @@ func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, descriptio
 		// does not allow."
 		err := placeErr
 		if err == nil {
-			err = s.dump(t, run.ID)
+			err = s.dumpKind(t, run.ID, kind)
 		}
 		if err == nil {
 			// The base a point-in-time recovery starts from is part of
@@ -437,6 +469,12 @@ func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, descriptio
 }
 
 func (s *Server) dump(t DumpTarget, id string) error {
+	return s.dumpKind(t, id, BackupKindSnapshot)
+}
+
+// dumpKind is dump of a backup kind: a PHYSICAL one copies the server's
+// data directory (#2418).
+func (s *Server) dumpKind(t DumpTarget, id, kind string) error {
 	b := s.backups
 	dir := b.runDir(id)
 	_ = os.RemoveAll(dir)
@@ -445,7 +483,11 @@ func (s *Server) dump(t DumpTarget, id string) error {
 	}
 	ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 	defer cancel()
-	if err := s.dumpTo(ctx, t, dir, nil); err != nil {
+	take := func() error { return s.dumpTo(ctx, t, dir, nil) }
+	if kind == BackupKindPhysical {
+		take = func() error { return s.physicalDump(ctx, t, dir) }
+	}
+	if err := take(); err != nil {
 		_ = os.RemoveAll(dir)
 		return err
 	}
@@ -537,6 +579,7 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 		Backup              string          `json:"backup"`
 		BackupdrBackup      string          `json:"backupdrBackup"`
 		RestoreInstanceSets json.RawMessage `json:"restoreInstanceSettings"`
+		IgnoreMaintenance   bool            `json:"ignoreMaintenanceVersion"`
 	}
 	if err := decode(r, &body); err != nil {
 		return nil, err
@@ -594,6 +637,14 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: a %s backup cannot be restored into a %s instance.", cp.DatabaseVersion, e.DatabaseVersion())
 	}
 	if err := sqlServerRestoreRefusal(cp.DatabaseVersion, e.DatabaseVersion()); err != nil {
+		return nil, err
+	}
+	if !body.IgnoreMaintenance {
+		if err := s.restoreMaintenanceRefusal(cp, e); err != nil {
+			return nil, err
+		}
+	}
+	if err := physicalVersionRefusal(cp, e.DatabaseVersion()); err != nil {
 		return nil, err
 	}
 	if IsSQLServer(e.DatabaseVersion()) {

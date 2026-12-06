@@ -34,6 +34,11 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 		for _, c := range w.byName {
 			if in(c.spec.Project) {
 				c.state = "PENDING_DELETE"
+				if c.stopScale != nil {
+					// A read pool change still running starts no
+					// more nodes (#2405).
+					c.stopScale()
+				}
 				doomed = append(doomed, c)
 			}
 		}

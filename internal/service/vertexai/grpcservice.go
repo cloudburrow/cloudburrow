@@ -97,6 +97,8 @@ func (s *Server) RegisterGRPC(srv *grpc.Server) {
 	// which the Python SDK queries.
 	s.registerVectorSearch(srv)
 	betapb.RegisterMatchServiceServer(srv, &betaMatch{s: s})
+	// Tensorboard, Feature Store and RAG Engine (#2402, aprest.go).
+	s.registerAgentPlatform(srv)
 }
 
 // grpcError renders err as a status: an *apierror.Error keeps its code, a

@@ -92,6 +92,7 @@ func TestBackupDRAlloyDBRoundTrip(t *testing.T) {
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
+	alloyDBPeered(t, h, project)
 	sfx := fmt.Sprintf("%d", time.Now().UnixNano()%1e6)
 	id := "bda-" + sfx
 	name := loc + "/clusters/" + id
@@ -129,8 +130,8 @@ func TestBackupDRAlloyDBRoundTrip(t *testing.T) {
 	if _, err := waitLRO(ctx, op); err != nil {
 		t.Fatal(err)
 	}
-	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: name, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+		InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestBackupDRAlloyDBRoundTrip(t *testing.T) {
 	// The vaults and plans.
 	for _, v := range []string{vault, vault2} {
 		vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: v,
-			BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+			BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -257,8 +258,8 @@ func TestBackupDRAlloyDBRoundTrip(t *testing.T) {
 		op, err := rest.Projects.Locations.Clusters.Restore(loc, req).Context(ctx).Do()
 		created = append(created, loc+"/clusters/"+rid)
 		alloyDBRESTWait(ctx, t, rest, op, err)
-		iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: loc + "/clusters/" + rid, InstanceId: "primary", Instance: &alloydbpb.Instance{
-			InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+		iop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: loc + "/clusters/" + rid, InstanceId: "primary", Instance: alloyDBPublic(&alloydbpb.Instance{
+			InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}})})
 		if err != nil {
 			t.Fatal(err)
 		}

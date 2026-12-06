@@ -273,14 +273,49 @@ func (s *Server) updateFirewall(project, name string, b obj, replace bool) (obj,
 	return s.done(project, "global", op, rel, cur["id"])
 }
 
+// releasableLocked is whether an address in use by users may be
+// released: a regional external one held by load-balancing forwarding
+// rules only, which keep it as their ephemeral address. GKE's L4
+// controllers rely on it: ingress-gce's HoldExternalIPv4 reserves the
+// address a mixed-protocol Service's rules share and its ReleaseAddress
+// deletes the reservation once they hold it
+// (pkg/l4/address/hold.go and manager.go, read 2026-12-03), as
+// cloud-provider-gcp's external load balancer does with an address it
+// reserved. Google's addresses documentation does not say it for
+// forwarding rules (UNVERIFIED, re-read 2026-12-03 in ingress-gce's
+// pkg/l4/address; docs/gaps.md).
+//
+// A regional internal one held by load-balancing forwarding rules is
+// releasable too (#2510): "With the gcloud CLI or API, you can release it
+// whether or not it's in use ... it remains attached to the resource
+// until the resource is deleted" (vpc/docs/reserve-static-internal-ip-
+// address, re-read 2026-12-03), and ingress-gce's internal controller
+// releases the address it held after each sync (pkg/l4/resources/l4.go).
+func (s *Server) releasableLocked(a obj, users []string) bool {
+	if !strings.Contains(str(a, "region"), "/regions/") || (str(a, "addressType") == "INTERNAL" && len(users) == 0) {
+		return false
+	}
+	for _, u := range users {
+		if r, ok := s.res[u]; !ok || !strings.Contains(u, "/forwardingRules/") || r["_lb"] != true {
+			return false
+		}
+	}
+	return true
+}
+
 // deleteSimple deletes a firewall rule or an address.
 func (s *Server) deleteSimple(project, scope, kind, rel string) (obj, error) {
 	o, ok := s.res[rel]
 	if !ok {
 		return nil, notFound(rel)
 	}
-	if users := strs(o, "users"); len(users) > 0 {
+	if users := strs(o, "users"); len(users) > 0 && !(kind == "address" && s.releasableLocked(o, users)) {
 		return nil, inUse(kind, rel, users[0])
+	}
+	for _, u := range strs(o, "users") {
+		if r, ok := s.res[u]; ok && str(r, "_address") == rel {
+			delete(r, "_address") // the rule keeps the address, ephemeral now
+		}
 	}
 	delete(s.res, rel)
 	return s.done(project, scope, "delete", rel, o["id"])

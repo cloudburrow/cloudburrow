@@ -109,12 +109,16 @@ func (s *Server) snapshot() *snapshot {
 	if s.opts.Automated != nil {
 		auto = s.opts.Automated()
 	}
+	var snz []ServiceNetworkingZone
+	if s.opts.ServiceNetworking != nil {
+		snz = s.opts.ServiceNetworking()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.opts.Now()
 	// Remade daily too, so DNSSEC signatures are renewed (dnssec.go).
 	if s.snap != nil && s.snapGen == s.gen && now.Sub(s.snapAt) < 24*time.Hour {
-		return s.withGeneratedLocked(s.snap, now, auto)
+		return s.withGeneratedLocked(s.snap, now, auto, snz)
 	}
 	sn := &snapshot{policyByNet: map[string]*policyView{}, rpByNet: map[string]*rpView{}, rpByCluster: map[string]*rpView{},
 		endpointIP: map[string]string{}}
@@ -188,7 +192,7 @@ func (s *Server) snapshot() *snapshot {
 		}
 	}
 	s.snap, s.snapGen, s.snapAt = sn, s.gen, now
-	return s.withGeneratedLocked(sn, now, auto)
+	return s.withGeneratedLocked(sn, now, auto, snz)
 }
 
 // withGeneratedLocked is sn with the zones whose records another service
@@ -196,14 +200,14 @@ func (s *Server) snapshot() *snapshot {
 // (#2357), and the automated records' zones (automated.go), which change
 // without a change to this API. sn is returned as it is when there are
 // none.
-func (s *Server) withGeneratedLocked(sn *snapshot, now time.Time, auto []AutoRecord) *snapshot {
+func (s *Server) withGeneratedLocked(sn *snapshot, now time.Time, auto []AutoRecord, snz []ServiceNetworkingZone) *snapshot {
 	gen := map[string]*zone{}
 	for _, z := range s.zones {
 		if sdNamespace(z.Zone) != "" {
 			gen[z.Project+"/"+z.Zone.Name] = z
 		}
 	}
-	if len(gen) == 0 && len(auto) == 0 {
+	if len(gen) == 0 && len(auto) == 0 && len(snz) == 0 {
 		return sn
 	}
 	out := *sn
@@ -227,6 +231,9 @@ func (s *Server) withGeneratedLocked(sn *snapshot, now time.Time, auto []AutoRec
 		}
 	}
 	out.unbound = unbound
+	// Service Networking's zones (servicenetworking.go): private, never
+	// public.
+	out.zones = append(out.zones, serviceNetworkingViews(snz, now)...)
 	return &out
 }
 

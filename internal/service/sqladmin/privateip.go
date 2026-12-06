@@ -220,7 +220,8 @@ func (s *Server) privateRangesLocked(spec Spec, pn string) (map[string]*net.IPNe
 		// wording around it is UNVERIFIED (re-read 2026-11-22:
 		// https://docs.cloud.google.com/sql/docs/postgres/configure-private-ip).
 		return nil, nil, Errorf(http.StatusBadRequest, "Invalid request: Incorrect Service Networking config for instance: %s:%s:NETWORK_NOT_PEERED. "+
-			"Allocate an IP range for private services access on %s (a global address with purpose VPC_PEERING).", spec.Project, spec.Name, pn)
+			"Allocate an IP range for private services access on %s (a global address with purpose VPC_PEERING) and connect it to "+
+			"Service Networking (services.connections.create): a range with no connection is not peered (#2476).", spec.Project, spec.Name, pn)
 	}
 	names := make([]string, 0, len(ranges))
 	for n := range ranges {

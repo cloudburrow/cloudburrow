@@ -1,0 +1,93 @@
+package main
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
+)
+
+// TestMySQLModelPath2428: a MySQL model argument's Vertex AI URL.
+func TestMySQLModelPath2428(t *testing.T) {
+	for model, want := range map[string]string{
+		"text-embedding-005": "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google/models/text-embedding-005:predict",
+		"publishers/google/models/gemini-2.0-flash:generateContent":             "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google/models/gemini-2.0-flash:generateContent",
+		"projects/q/locations/europe-west4/publishers/google/models/text-bison": "https://europe-west4-aiplatform.googleapis.com/v1/projects/q/locations/europe-west4/publishers/google/models/text-bison:predict",
+		"endpoints/123": "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/123:predict",
+		"projects/q/locations/global/publishers/google/models/x": "https://aiplatform.googleapis.com/v1/projects/q/locations/global/publishers/google/models/x:predict",
+	} {
+		if got := mysqlModelURL(mysqlModelPath(model, "p", "us-central1")); got != want {
+			t.Errorf("%s: %s, want %s", model, got, want)
+		}
+	}
+}
+
+// TestMySQLMLHandler2428: the route refuses a server whose flag is off
+// with Google's message, sends ml_embedding as a :predict of the content
+// and answers its first embedding as float32 values, sends
+// ml_predict_row's request as given and answers its JSON, and answers a
+// model's error with its message.
+func TestMySQLMLHandler2428(t *testing.T) {
+	var calls []alloydb.MLCall
+	gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var c alloydb.MLCall
+		if r.URL.Path != "/tok/call" || json.NewDecoder(r.Body).Decode(&c) != nil {
+			http.Error(w, "bad call", http.StatusBadRequest)
+			return
+		}
+		calls = append(calls, c)
+		switch {
+		case strings.Contains(c.URL, "missing"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": 404, "body": `{"error":{"code":404,"message":"Publisher Model ` + "`x`" + ` not found."}}`})
+		case c.Function == "ml_embedding":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": 200, "body": `{"predictions":[{"embeddings":{"values":[0.5,-1,2]}}]}`})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": 200, "body": `{"candidates":[]}`})
+		}
+	})
+	h := mysqlMLHandler("/tok", gw, func(s string) bool { return s == "on" })
+	do := func(query, body string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/tok/mysql?project=p&region=us-central1&"+query, strings.NewReader(body)))
+		b, _ := io.ReadAll(rec.Body)
+		return rec.Code, string(b)
+	}
+	if code, msg := do("server=off&function=ml_predict_row&model=x", "{}"); code != http.StatusForbidden ||
+		msg != "Cannot invoke ml_predict_row if 'cloudsql.enable_google_ml_integration' is off." {
+		t.Errorf("flag off: %d %q", code, msg)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("flag off: the model was called: %+v", calls)
+	}
+	code, vec := do("server=on&function=ml_embedding&model=text-embedding-005", "hello burrow")
+	if code != http.StatusOK || len(vec) != 12 {
+		t.Fatalf("ml_embedding: %d %q", code, vec)
+	}
+	for i, want := range []float32{0.5, -1, 2} {
+		if got := math.Float32frombits(binary.LittleEndian.Uint32([]byte(vec[4*i:]))); got != want {
+			t.Errorf("value %d = %v, want %v", i, got, want)
+		}
+	}
+	if c := calls[0]; c.Server != "on" || c.ModelType != "text_embedding" || string(c.Body) != `{"instances":[{"content":"hello burrow"}]}` ||
+		!strings.HasSuffix(c.URL, "/publishers/google/models/text-embedding-005:predict") {
+		t.Errorf("ml_embedding's call: %+v %s", c, c.Body)
+	}
+	if code, out := do("server=on&function=ml_predict_row&model=publishers/google/models/gemini-2.0-flash:generateContent", `{"contents":[]}`); code != http.StatusOK || out != `{"candidates":[]}` {
+		t.Errorf("ml_predict_row: %d %q", code, out)
+	}
+	if string(calls[1].Body) != `{"contents":[]}` {
+		t.Errorf("ml_predict_row's body: %s", calls[1].Body)
+	}
+	if code, msg := do("server=on&function=ml_predict_row&model=missing", "{}"); code != http.StatusNotFound || msg != "Publisher Model `x` not found." {
+		t.Errorf("a missing model: %d %q", code, msg)
+	}
+	if code, _ := do("server=on&function=ml_predict_row&model=x", "not json"); code != http.StatusBadRequest {
+		t.Errorf("a request that is not JSON: %d", code)
+	}
+}

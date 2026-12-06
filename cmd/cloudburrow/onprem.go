@@ -115,6 +115,10 @@ type OnPremTunnelSpec struct {
 	BGPPeerASN uint32 `json:"bgpPeerAsn,omitempty"`
 	// Routes are static routes through the tunnel (a Classic VPN's).
 	Routes []string `json:"routes,omitempty"`
+	// MTU is the tunnel device's MTU: 1400 by default; a tunnel over an
+	// encrypted VLAN attachment (HA VPN over Cloud Interconnect, #2419)
+	// is set to Google's 1354 to 1386 payload MTU.
+	MTU int `json:"mtu,omitempty"`
 }
 
 // OnPremAttachmentSpec is one VLAN attachment the site's router ends
@@ -141,6 +145,26 @@ type OnPremAttachmentSpec struct {
 	LocalASN   uint32 `json:"localAsn,omitempty"`
 	// Routes are static routes through the attachment.
 	Routes []string `json:"routes,omitempty"`
+	// MTU is the router's interface MTU on the attachment (#2383, round
+	// 4): the attachment's mtu (1440, 1460, 1500 or 8896) as its owner
+	// sets it on the router; 1440, the attachment's default, when unset.
+	MTU int `json:"mtu,omitempty"`
+}
+
+// linkMTU is the MTU of the router's tunnel device.
+func (t OnPremTunnelSpec) linkMTU() int {
+	if t.MTU == 0 {
+		return 1400
+	}
+	return t.MTU
+}
+
+// linkMTU is the MTU of the router's side of the attachment.
+func (a OnPremAttachmentSpec) linkMTU() int {
+	if a.MTU == 0 {
+		return 1440
+	}
+	return a.MTU
 }
 
 var (
@@ -254,6 +278,9 @@ func (sp *OnPremSiteSpec) validate() error {
 		if t.SharedSecret == "" {
 			return fmt.Errorf("tunnels[%d].sharedSecret is required", i)
 		}
+		if t.MTU != 0 && (t.MTU < 576 || t.MTU > 1500) {
+			return fmt.Errorf("tunnels[%d].mtu %d: 576 to 1500", i, t.MTU)
+		}
 		if t.InsideIP != "" {
 			if _, err := netip.ParsePrefix(t.InsideIP); err != nil {
 				return fmt.Errorf("tunnels[%d].insideIp %q: an address with its prefix, as 169.254.0.2/30", i, t.InsideIP)
@@ -291,6 +318,9 @@ func (sp *OnPremSiteSpec) validate() error {
 		atts[a.Attachment] = true
 		if a.VLAN < 2 || a.VLAN > 4093 {
 			return fmt.Errorf("attachments[%d].vlan %d: the attachment's VLAN ID, 2 to 4093", i, a.VLAN)
+		}
+		if a.MTU != 0 && a.MTU != 1440 && a.MTU != 1460 && a.MTU != 1500 && a.MTU != 8896 {
+			return fmt.Errorf("attachments[%d].mtu %d: the attachment's MTU, 1440, 1460, 1500 or 8896", i, a.MTU)
 		}
 		in, err := netip.ParsePrefix(a.InsideIP)
 		if err != nil || !in.Addr().Is4() || !in.Addr().IsLinkLocalUnicast() {
@@ -698,7 +728,7 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 	cfg := ipsec.Config{}
 	for i, t := range sp.Tunnels {
 		cfg.Tunnels = append(cfg.Tunnels, ipsec.TunnelConfig{Name: t.Name, LocalID: t.Interface, RemoteID: t.PeerIP, PSK: t.SharedSecret,
-			Device: tunnelDevice(i), MTU: 1400, IKE: sp.IKE, ESP: sp.ESP})
+			Device: tunnelDevice(i), MTU: t.linkMTU(), IKE: sp.IKE, ESP: sp.ESP})
 	}
 	// VLAN attachments (#2383, round 3): the emulated cross-connect, keyed
 	// by the attachment and the VLAN ID the administrator gives
@@ -706,7 +736,7 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 	for i, a := range sp.Attachments {
 		local, _, _ := strings.Cut(a.InsideIP, "/")
 		cfg.Tunnels = append(cfg.Tunnels, ipsec.TunnelConfig{Name: a.Name, LocalID: local, RemoteID: a.CloudRouterIP,
-			PSK: compute.AttachmentLinkKey(a.Attachment, a.VLAN), Device: attachmentDevice(i), MTU: 1400})
+			PSK: compute.AttachmentLinkKey(a.Attachment, a.VLAN), Device: attachmentDevice(i), MTU: a.linkMTU()})
 	}
 	vpn, _ := json.MarshalIndent(cfg, "", "  ")
 	var bgp strings.Builder
@@ -747,11 +777,22 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 		"    ip saddr " + sp.Network + " oifname \"vpn*\" accept\n" +
 		"    ip saddr " + sp.Network + " oifname \"ic*\" accept\n" +
 		"    counter drop comment \"the site's router forwards between its network and its tunnels and attachments only\"\n  }\n}\n"
+	// A tunnel over a VLAN attachment (HA VPN over Cloud Interconnect,
+	// #2419) is answered from its VPN device address, the one its peer
+	// reached: cbvpnd's sockets are unbound, and it sends each reply from
+	// the datagram's destination (IP_PKTINFO, internal/ipsec), so several
+	// tunnels to one gateway address keep their own source (#2451).
 	run := `#!/bin/sh
 # An on-premises site's VPN router (CloudBurrow #2383): cbvpnd answers the
 # Cloud VPN tunnels; gobgpd speaks BGP over them and advertises the site.
 mkdir -p /run/cbvpn /run/onprem
 nft -f /etc/onprem/site.nft
+# The VPN device's addresses (the site's interfaces): reached over a VLAN
+# attachment by HA VPN over Cloud Interconnect's tunnels (#2419); over the
+# internet the tunnel endpoints reach the router at its own address.
+while read -r ip; do
+  [ -n "$ip" ] && ip addr add "$ip/32" dev lo
+done < /etc/onprem/interfaces
 # The site's network: lan0, and a network namespace per host on it.
 ip link add lan0 type bridge
 ip addr add "$(cat /etc/onprem/lan)" dev lan0
@@ -761,7 +802,7 @@ i=0
 while read -r name ip; do
   [ -n "$name" ] || continue
   ip netns add "$name"
-  ip link add "h$i" type veth peer name eth0 netns "$name"
+  ip link add "h$i" mtu 9000 type veth peer name eth0 mtu 9000 netns "$name"
   ip link set "h$i" master lan0 up
   ip -n "$name" link set lo up
   ip -n "$name" addr add "$ip/$len" dev eth0
@@ -781,7 +822,7 @@ wait
 	pfx := netip.MustParsePrefix(sp.Network)
 	run = strings.NewReplacer("${LAN_LEN}", strconv.Itoa(pfx.Bits()), "${ROUTER}", sp.Router).Replace(run)
 	files := map[string]string{"cbvpn.json": string(vpn), "gobgpd.toml": bgp.String(), "site.nft": nft, "run.sh": run,
-		"advertise": strings.Join(sp.Advertise, "\n") + "\n", "lan": sp.Router + "/" + strconv.Itoa(pfx.Bits()) + "\n"}
+		"advertise": strings.Join(sp.Advertise, "\n") + "\n", "interfaces": strings.Join(sp.Interfaces, "\n") + "\n", "lan": sp.Router + "/" + strconv.Itoa(pfx.Bits()) + "\n"}
 	var hosts strings.Builder
 	for _, h := range sp.Hosts {
 		fmt.Fprintf(&hosts, "%s %s\n", h.Name, h.IP)
@@ -826,6 +867,18 @@ func (m *onPremSites) makeRouter(ctx context.Context, sp OnPremSiteSpec, img, ki
 		return fmt.Errorf("start the site's router: %w", err)
 	}
 	return nil
+}
+
+// wantedRoutes are prefixes as readRouter's sweep matches them against
+// "ip route show": each, and a /32's bare address too (#2451).
+func wantedRoutes(prefixes []string) []string {
+	want := append([]string(nil), prefixes...)
+	for _, p := range prefixes {
+		if a, ok := strings.CutSuffix(p, "/32"); ok {
+			want = append(want, a)
+		}
+	}
+	return want
 }
 
 // readRouter reads the router's tunnels (cbvpnd's state) and sessions
@@ -912,8 +965,10 @@ func (m *onPremSites) readRouter(ctx context.Context, sp OnPremSiteSpec, st *OnP
 		st.Routes = append(st.Routes, line)
 		fmt.Fprintf(&script, "ip route replace %s\n", line)
 	}
-	// Stale routes through the tunnels go.
-	fmt.Fprintf(&script, "printf '%%s\\n' %s > /run/onprem/want\n", shellWords(prefixes))
+	// Stale routes through the tunnels go. "ip route show" prints a /32
+	// as its bare address (an HA VPN over Cloud Interconnect gateway's
+	// external address, #2451), so both forms are wanted.
+	fmt.Fprintf(&script, "printf '%%s\\n' %s > /run/onprem/want\n", shellWords(wantedRoutes(prefixes)))
 	script.WriteString(`for d in $(ip -o link show | sed -n 's/^[0-9]*: \(vpn[0-9]*\)[:@].*/\1/p;s/^[0-9]*: \(ic[0-9]*\)[:@].*/\1/p'); do
   ip -4 route show dev "$d" | while read -r cidr rest; do
     case "$rest" in *"proto kernel"*) continue ;; esac

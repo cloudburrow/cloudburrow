@@ -81,6 +81,7 @@ resource "google_alloydb_instance" "primary" {
 	}
 	write(conf(20000, true))
 	m.must("init", "-input=false", "-no-color")
+	alloyDBPeered(t, h, m.project)
 	m.apply()
 	name := "projects/" + m.project + "/locations/us-central1/clusters/" + id + "/instances/primary"
 	in, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name})

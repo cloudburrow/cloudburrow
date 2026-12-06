@@ -2,6 +2,7 @@ package backupdr
 
 import (
 	"fmt"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -166,3 +167,40 @@ func TestInitializeService1524(t *testing.T) {
 }
 
 func toString(v any) string { return fmt.Sprint(v) }
+
+// psaCompute is a Compute Engine whose networks all exist, and whose
+// network projects/p/global/networks/connected alone has a Service
+// Networking connection.
+type psaCompute struct{}
+
+func (psaCompute) Call(method, project, path string, query map[string][]string, body map[string]any) (map[string]any, error) {
+	return map[string]any{"name": strings.TrimPrefix(path, "global/networks/")}, nil
+}
+
+func (psaCompute) ResolveNetwork(ref, project string) (string, bool) { return ref, true }
+
+func (psaCompute) ConnectedRanges(network string) map[string]*net.IPNet {
+	if network == "projects/p/global/networks/connected" {
+		_, n, _ := net.ParseCIDR("10.20.0.0/24")
+		return map[string]*net.IPNet{"r": n}
+	}
+	return nil
+}
+
+// TestManagementServerNeedsTheConnection2488: with Compute Engine served,
+// a PRIVATE_SERVICE_ACCESS network with no Service Networking connection
+// is FAILED_PRECONDITION; a connected one is accepted.
+func TestManagementServerNeedsTheConnection2488(t *testing.T) {
+	s := NewServer("", &fakeSQL{runs: map[string]Run{}}, filepath.Join(t.TempDir(), "s.json"))
+	s.SetCompute(func() Compute { return psaCompute{} })
+	code, out := call(t, s, "POST", loc+"/managementServers?managementServerId=m",
+		`{"networks":[{"network":"projects/p/global/networks/default","peeringMode":"PRIVATE_SERVICE_ACCESS"}]}`)
+	if e, _ := out["error"].(map[string]any); code != 400 || e["status"] != "FAILED_PRECONDITION" ||
+		!strings.Contains(fmt.Sprint(e["message"]), "private services access connection") {
+		t.Fatalf("an unconnected network: %d %v", code, out)
+	}
+	if code, op := call(t, s, "POST", loc+"/managementServers?managementServerId=m",
+		`{"networks":[{"network":"projects/p/global/networks/connected"}]}`); code != 200 || op["done"] != true {
+		t.Fatalf("a connected network: %d %v", code, op)
+	}
+}

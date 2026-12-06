@@ -294,7 +294,7 @@ func (p redisClusterProvider) Detail(ctx context.Context, project string, path [
 	if project == "" {
 		return console.Detail{Prompt: "Choose a project in the toolbar."}, nil
 	}
-	api, _, err := p.api()
+	api, srv, err := p.api()
 	if err != nil {
 		return console.Detail{Unavailable: err.Error()}, nil
 	}
@@ -368,7 +368,11 @@ func (p redisClusterProvider) Detail(ctx context.Context, project string, path [
 		}
 	}
 	d.Sections = append(d.Sections, p.authSections(ctx, api, c)...)
-	d.Sections = append(d.Sections, memorystorePropsTab("maintenance", "Maintenance", redisClusterMaintenance(c).summary()), memorystoreMonitoring("cluster"))
+	// The Maintenance card's maintenance version and Self-service
+	// maintenance (#2447), which the published Cluster proto lacks.
+	effective, available, _ := srv.ClusterMaintenanceVersions(name)
+	d.Sections = append(d.Sections, memorystorePropsTab("maintenance", "Maintenance",
+		append(memorystoreSelfServiceProps(effective, available), redisClusterMaintenance(c).summary()...)), memorystoreMonitoring("cluster"))
 	memorystoreTabActions(&d, clusterPersistenceView(c).action(), redisClusterMaintenance(c))
 	d.Edit = &console.EditForm{
 		Label: "Edit", Title: "Edit cluster", Submit: "Save", Page: true,

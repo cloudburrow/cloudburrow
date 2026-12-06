@@ -98,6 +98,10 @@ var serviceAgents = map[string]string{
 	// Network Connectivity Service Account, the primary agent of
 	// networkconnectivity.googleapis.com (#2141; read 2026-11-22).
 	"networkconnectivity.googleapis.com": "gcp-sa-networkconnectivity.iam.gserviceaccount.com",
+	// Service Networking Service Agent, the primary agent of
+	// servicenetworking.googleapis.com (#2476; iam/docs/service-agents,
+	// read 2026-12-03).
+	"servicenetworking.googleapis.com": "service-networking.iam.gserviceaccount.com",
 	// External Key Management Service Service Account, Cloud KMS's primary
 	// agent, not the Cloud KMS Service Agent (gcp-sa-cloudkms, which is not
 	// primary): https://cloud.google.com/kms/docs/create-ekm-connection runs

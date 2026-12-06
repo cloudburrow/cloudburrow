@@ -138,6 +138,92 @@ var Catalog = []Quota{
 		QuotaDisplayName: "Lookup requests per minute per region", MetricUnit: "1/min/{project}/{region}", Default: -1,
 		Dimensions: []string{"region"}, RefreshInterval: "minute", Enforced: true, Source: "https://docs.cloud.google.com/service-directory/quotas",
 	},
+	// Network Connectivity Center (#2400 round 2): the quotas its page
+	// names by metric (re-read 2026-12-03). It gives no value for them, so
+	// the default is -1 (unlimited) and only a granted preference is
+	// enforced (internal/service/networkconnectivity/limits.go); active VPC
+	// spokes per hub is at most its documented limit, 250.
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "HUBS-per-project",
+		Metric: "networkconnectivity.googleapis.com/global-per-project-hubs", MetricDisplayName: "Hubs",
+		QuotaDisplayName: "Hubs per project", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "VPC-SPOKES-per-project",
+		Metric: "networkconnectivity.googleapis.com/global-per-project-vpc-spokes", MetricDisplayName: "VPC spokes",
+		QuotaDisplayName: "VPC spokes per project", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "VPN-TUNNEL-SPOKES-per-project-region",
+		Metric: "networkconnectivity.googleapis.com/regional-per-project-vpn-tunnel-spokes", MetricDisplayName: "VPN tunnel spokes",
+		QuotaDisplayName: "VPN tunnel spokes per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "INTERCONNECT-ATTACHMENT-SPOKES-per-project-region",
+		Metric: "networkconnectivity.googleapis.com/regional-per-project-interconnect-attachment-spokes", MetricDisplayName: "Interconnect VLAN attachment spokes",
+		QuotaDisplayName: "Interconnect VLAN attachment spokes per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ROUTER-APPLIANCE-INSTANCE-SPOKES-per-project-region",
+		Metric: "networkconnectivity.googleapis.com/regional-per-project-router-appliance-instance-spokes", MetricDisplayName: "Router appliance spokes",
+		QuotaDisplayName: "Router appliance spokes per project per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ACTIVE-VPC-SPOKES-per-hub",
+		Metric: "networkconnectivity.googleapis.com/active_vpc_spokes_per_hub", MetricDisplayName: "Active VPC spokes per hub",
+		QuotaDisplayName: "Active VPC spokes per hub", MetricUnit: "1/{project}", Default: 250,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	// The page's other quotas (#2425): subnet routes per route table and
+	// routing VPCs per hub enforced (limits.go); the rest listed only,
+	// since CloudBurrow does not propagate what they count.
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ROUTES-per-route-table",
+		Metric: "networkconnectivity.googleapis.com/routes_per_route_table", MetricDisplayName: "Subnet routes per hub route table",
+		QuotaDisplayName: "Subnet routes per hub route table", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "ROUTING-VPCS-per-hub",
+		Metric: "networkconnectivity.googleapis.com/routing_vpcs_per_hub", MetricDisplayName: "Routing VPC networks per hub",
+		QuotaDisplayName: "Routing VPC networks per hub", MetricUnit: "1/{project}", Default: -1,
+		Enforced: true, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "DYNAMIC-ROUTE-PREFIXES-per-hub-route-table-per-route-region",
+		Metric: "networkconnectivity.googleapis.com/dynamic_route_prefixes_per_hub_route_table_per_route_region", MetricDisplayName: "Dynamic routes per hub",
+		QuotaDisplayName: "Dynamic routes per hub route table per route region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "STATIC-ROUTES-per-hub",
+		Metric: "networkconnectivity.googleapis.com/static_routes_per_hub", MetricDisplayName: "Static routes with an internal passthrough Network Load Balancer next hop per hub",
+		QuotaDisplayName: "Static routes with an internal passthrough Network Load Balancer next hop per hub", MetricUnit: "1/{project}", Default: -1,
+		Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "PSC-GLOBAL-GAPI-ROUTES-per-route-table",
+		Metric: "networkconnectivity.googleapis.com/psc_global_gapi_routes_per_route_table", MetricDisplayName: "Private Service Connect endpoints for global Google APIs per route table",
+		QuotaDisplayName: "Private Service Connect endpoints for global Google APIs per route table", MetricUnit: "1/{project}", Default: -1,
+		Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "PSC-ILB-CONSUMER-FORWARDING-RULES-per-hub",
+		Metric: "networkconnectivity.googleapis.com/psc_ilb_consumer_forwarding_rules_per_hub", MetricDisplayName: "Private Service Connect forwarding rules per hub",
+		QuotaDisplayName: "Private Service Connect forwarding rules per hub", MetricUnit: "1/{project}", Default: -1,
+		Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
+	{
+		Service: "networkconnectivity.googleapis.com", QuotaID: "GATEWAY-SPOKES-per-hub-per-region",
+		Metric: "networkconnectivity.googleapis.com/gateway_spokes_per_hub_per_region", MetricDisplayName: "Gateway spokes per hub per region",
+		QuotaDisplayName: "Gateway spokes per hub per region", MetricUnit: "1/{project}/{region}", Default: -1,
+		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/network-connectivity/docs/network-connectivity-center/quotas",
+	},
 	// Organization-level quotas (#2102): IAM's quotas page lists these per
 	// organization, read 2026-11-21.
 	{
@@ -185,6 +271,22 @@ var Catalog = []Quota{
 		Metric: "compute.googleapis.com/unassociated_hierarchical_firewall_policies_in_organization", MetricDisplayName: "Unassociated hierarchical firewall policies",
 		QuotaDisplayName: "Unassociated hierarchical firewall policies per organization", MetricUnit: "1/{organization}", Default: 1000, Enforced: true,
 		Container: ContainerOrganization, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
+		// #2511, #2517: the documented metric; neither load-balancing/docs/quotas
+		// nor vpc/docs/quota gives a default (re-read 2026-12-03), and 500
+		// is the limit of the error text ingress-gce's tests capture
+		// (pkg/l4/utils/errors_test.go, kubernetes/ingress-gce master
+		// 3b16d969d, read 2026-12-03; UNVERIFIED 2026-12-03). The quota is
+		// per VPC network: network_id, Compute Engine's dimension
+		// (docs/quotas/terminology, read 2026-12-03), is the network's
+		// numeric ID; a preference without it sets every network. The
+		// quota ID is CloudBurrow's (Google's is not documented).
+		Service: "compute.googleapis.com", QuotaID: "INTERNAL-FORWARDING-RULES-PER-NETWORK-per-project",
+		Metric: "compute.googleapis.com/internal_lb_forwarding_rules_per_vpc_network", MetricDisplayName: "Internal passthrough Network Load Balancer forwarding rules per network",
+		QuotaDisplayName: "Internal passthrough Network Load Balancer forwarding rules per network", MetricUnit: "1/{project}", Default: 500, Enforced: true,
+		Dimensions: []string{"network_id"},
+		Source:     "https://docs.cloud.google.com/load-balancing/docs/quotas",
 	},
 	{
 		Service: "compute.googleapis.com", QuotaID: "RULE-ATTRIBUTES-PER-GLOBAL-NETWORK-FIREWALL-POLICY-per-project",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -44,6 +45,64 @@ func TestLienBlocksProjectDelete(t *testing.T) {
 	}
 	if _, err := reg.CreateLien(Lien{Parent: "projects/lien-project", Restrictions: []string{ProjectDeleteRestriction}, Reason: "r", Origin: "o"}); err == nil {
 		t.Error("a lien on a project pending deletion was accepted")
+	}
+}
+
+// A service's own lien (#2501): PlaceLien places one lien per origin,
+// parented by the project's number, and places it again once removed;
+// the delete it blocks is refused in Google's words, naming the origin;
+// RemoveLiens lifts only that origin's liens.
+func TestPlaceAndRemoveLiens(t *testing.T) {
+	reg := New(store.NewMemory())
+	p, err := reg.Create(Project{ProjectID: "svc-lien"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := reg.CreateLien(Lien{Parent: "projects/svc-lien", Restrictions: []string{ProjectDeleteRestriction}, Reason: "mine", Origin: "user@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := reg.PlaceLien("projects/svc-lien", "backupdr.googleapis.com", "backups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	num := strconv.FormatInt(numberOf(p), 10)
+	if l.Parent != "projects/"+num || !strings.HasPrefix(l.Name, "liens/p"+num+"-l") || l.Origin != "backupdr.googleapis.com" ||
+		len(l.Restrictions) != 1 || l.Restrictions[0] != ProjectDeleteRestriction {
+		t.Errorf("PlaceLien = %+v", l)
+	}
+	if again, err := reg.PlaceLien("projects/"+num, "backupdr.googleapis.com", "backups"); err != nil || again.Name != l.Name {
+		t.Errorf("PlaceLien again = %+v, %v; want the same lien", again, err)
+	}
+	if err := reg.DeleteLien(other.Name); err != nil {
+		t.Fatal(err)
+	}
+	_, err = reg.Delete("svc-lien")
+	if want := "A lien to prevent deletion was placed on the project by [backupdr.googleapis.com]. Remove the lien to allow deletion."; err == nil ||
+		apierror.From(err).Code != codes.FailedPrecondition || apierror.From(err).Message != want {
+		t.Fatalf("Delete with the service's lien = %v; want FAILED_PRECONDITION %q", err, want)
+	}
+	if err := reg.RemoveLiens("projects/svc-lien", "backupdr.googleapis.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := reg.Liens("projects/svc-lien"); len(got) != 0 {
+		t.Errorf("Liens after RemoveLiens = %v", got)
+	}
+	if err := reg.RemoveLiens("projects/svc-lien", "backupdr.googleapis.com"); err != nil {
+		t.Errorf("RemoveLiens with none left: %v", err)
+	}
+	again, err := reg.PlaceLien("projects/svc-lien", "backupdr.googleapis.com", "backups")
+	if err != nil || again.Name == l.Name {
+		t.Errorf("PlaceLien after removal = %+v, %v; want a new lien", again, err)
+	}
+	if err := reg.RemoveLiens("projects/svc-lien", "backupdr.googleapis.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Delete("svc-lien"); err != nil {
+		t.Fatalf("Delete after the lien is lifted: %v", err)
+	}
+	if _, err := reg.PlaceLien("projects/svc-lien", "backupdr.googleapis.com", "backups"); err == nil {
+		t.Error("a lien on a project pending deletion was placed")
 	}
 }
 

@@ -53,7 +53,9 @@ func run(ctx context.Context, inst, api, tok string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return d.Dial(ctx, inst) }
+	cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return d.Dial(ctx, inst, alloydbconn.WithPublicIP())
+	}
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return 0, err

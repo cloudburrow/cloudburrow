@@ -105,6 +105,11 @@ type vsStore struct {
 	// bg is the imports running; Stop joins them before the state file's
 	// owner is done with it.
 	bg sync.WaitGroup
+	// epoch counts the resets, and resets is each reset project's last
+	// ("" every project's): an index whose create began before it is
+	// not added (#2405).
+	epoch  uint64
+	resets map[string]uint64
 }
 
 func (s *Server) vectors() *vsStore {
@@ -518,6 +523,9 @@ func (is *indexService) CreateIndex(ctx context.Context, req *aiplatformpb.Creat
 	// (Google returns metadata without it after the import, UNVERIFIED, re-read 2026-12-01).
 	v := &vsIndex{ix: ix, space: sp, points: map[string]*vsPoint{}, probe: probe}
 	op := is.s.newOp(ix.GetName())
+	st.mu.Lock()
+	epoch := st.epoch
+	st.mu.Unlock()
 	meta := &aiplatformpb.CreateIndexOperationMetadata{GenericMetadata: genericMeta(now, now)}
 	_ = is.s.ops.SetMetadata(op, meta)
 	st.bg.Add(1)
@@ -542,6 +550,12 @@ func (is *indexService) CreateIndex(ctx context.Context, req *aiplatformpb.Creat
 			}
 		}
 		st.mu.Lock()
+		if st.resetSince(project, epoch) {
+			// Its project was reset meanwhile (#2405).
+			st.mu.Unlock()
+			_ = is.s.ops.Fail(op, apierror.Aborted("the project was reset while the index was being created"))
+			return
+		}
 		st.indexes[ix.GetName()] = v
 		st.save()
 		out := st.view(v)

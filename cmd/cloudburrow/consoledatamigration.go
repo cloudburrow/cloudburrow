@@ -749,7 +749,14 @@ func (p dmsJobsProvider) ActAt(ctx context.Context, project string, path []strin
 
 // ---- Connection profiles ----
 
-type dmsProfilesProvider struct{ svc *dataMigrationService }
+type dmsProfilesProvider struct {
+	svc *dataMigrationService
+	// compute is Compute Engine's API when it and AlloyDB are served
+	// (#2466): the AlloyDB destination's Network lists the project's VPC
+	// networks, with AlloyDB's Set up connection on one without private
+	// services access, as Create cluster has.
+	compute func() *compute.Server
+}
 
 func (dmsProfilesProvider) ID() string    { return "datamigration-profiles" }
 func (dmsProfilesProvider) Title() string { return "Connection profiles" }
@@ -797,7 +804,34 @@ func (p dmsProfilesProvider) CreateFormFor(ctx context.Context, project string) 
 			srcs = append(srcs, pr.GetName())
 		}
 	}
-	return p.profileFields(srcs)
+	return p.withNetworks(project, p.profileFields(srcs))
+}
+
+// withNetworks is fields with the AlloyDB destination's Network one of
+// project's VPC networks, with Set up connection (#2466), when Compute
+// Engine is served.
+func (p dmsProfilesProvider) withNetworks(project string, fields []console.Field) []console.Field {
+	var api *compute.Server
+	if p.compute != nil {
+		api = p.compute()
+	}
+	nets, ranges := psaNetworks(api, project)
+	if len(nets) == 0 {
+		return fields
+	}
+	out := make([]console.Field, 0, len(fields)+3)
+	for _, f := range fields {
+		if f.Name != "network" {
+			out = append(out, f)
+			continue
+		}
+		// The AlloyDB destination's Network and Set up connection (#2466).
+		for _, nf := range alloyDBNetworkFields(f.Section, nets, ranges, false) {
+			nf.ShowWhen = f.ShowWhen
+			out = append(out, nf)
+		}
+	}
+	return out
 }
 
 func (p dmsProfilesProvider) profileFields(srcs []string) []console.Field {

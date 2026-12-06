@@ -77,7 +77,7 @@ func TestBackupDRRestoreToANewInstance(t *testing.T) {
 	loc := "projects/" + project + "/locations/us-central1"
 
 	vaultName := loc + "/backupVaults/nvault-" + suffix
-	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "86400s"}).
+	wait(bdr.Projects.Locations.BackupVaults.Create(loc, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: "0s"}).
 		BackupVaultId("nvault-" + suffix).Do())
 	defer func() {
 		if op, err := bdr.Projects.Locations.BackupVaults.Delete(vaultName).Force(true).IgnoreBackupPlanReferences(true).Do(); err == nil {

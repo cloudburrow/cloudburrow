@@ -20,7 +20,7 @@ func backupName(r *BackupRun) string { return "projects/" + r.Project + "/backup
 func backupJSON(base string, r *BackupRun) map[string]any {
 	out := map[string]any{
 		"kind": "sql#backup", "name": backupName(r), "instance": r.Instance, "type": r.Type, "state": r.Status,
-		"databaseVersion": r.DatabaseVersion, "location": backupLocation(r), "backupKind": "SNAPSHOT",
+		"databaseVersion": r.DatabaseVersion, "location": backupLocation(r), "backupKind": backupKindOf(r),
 		"selfLink":  base + backupName(r),
 		"backupRun": base + "projects/" + r.Project + "/instances/" + r.Instance + "/backupRuns/" + r.ID,
 	}
@@ -378,7 +378,7 @@ func (s *Server) takeFinalBackup(project string, e Engine, fb finalBackup) error
 	b.mu.Lock()
 	run := &BackupRun{ID: b.newIDLocked(), Project: project, Instance: e.Instance(), DatabaseVersion: e.DatabaseVersion(),
 		Type: "FINAL", Description: fb.description, Status: "RUNNING", EnqueuedTime: now, StartTime: now, WindowStartTime: now,
-		ExpiryTime: fb.expiry, TTLDays: fb.ttlDays}
+		ExpiryTime: fb.expiry, TTLDays: fb.ttlDays, MaintenanceVersion: s.engineMaintenanceVersion(e)}
 	b.runs[run.ID] = run
 	_ = b.saveLocked()
 	b.mu.Unlock()

@@ -497,6 +497,7 @@ var sqlOverviewGroups = map[string]string{
 	"Instance type": "Replication", "Primary instance": "Replication", "Read replicas": "Replication",
 	"DR replica": "Replication", "Disaster recovery role": "Replication",
 	"Blue-green deployment": "Replication", "Blue-green deployment state": "Replication",
+	"Maintenance version": "Maintenance", "Available maintenance versions": "Maintenance",
 	"Maintenance window (UTC)": "Maintenance", "Scheduled maintenance": "Maintenance", "Reschedule deadline": "Maintenance",
 }
 

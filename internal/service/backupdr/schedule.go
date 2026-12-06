@@ -58,6 +58,9 @@ func (s *Server) tick(now time.Time) {
 	for _, d := range todo {
 		_, _, _ = s.backup(d.assoc, d.rule, false, 0, nil)
 	}
+	// Scheduled backups place their project's lien; one whose enforced
+	// retention ended, or that expired, may lift it (#2501).
+	s.syncLiens()
 }
 
 // lastScheduled is when the rule's last scheduled backup of the data

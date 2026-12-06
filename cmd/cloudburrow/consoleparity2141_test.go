@@ -266,6 +266,16 @@ func TestCloudSQLZonesAndPrivateIPFields(t *testing.T) {
 	}
 	p := cloudSQLInstancesProvider{compute: func() *compute.Server { return cs }}
 	by := map[string]console.Field{}
+	// A range with no Service Networking connection is not offered (#2476).
+	for _, f := range p.CreateFormFor(context.Background(), "proj-1") {
+		by[f.Name] = f
+	}
+	if r := by["allocatedIpRange"].OptionsFor["projects/proj-1/global/networks/default"]; len(r) != 1 {
+		t.Errorf("allocated ranges before the connection: %v", r)
+	}
+	if err := cs.CreateServiceNetworkingConnection("projects/proj-1/global/networks/default", []string{"psa-range"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range p.CreateFormFor(context.Background(), "proj-1") {
 		by[f.Name] = f
 	}

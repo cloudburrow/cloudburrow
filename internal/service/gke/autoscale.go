@@ -29,7 +29,7 @@ import (
 //     removed, never below the pool's minimum. GKE also moves the pods of
 //     an underused node to make it empty; locally only empty nodes go.
 //   - Auto-repair: a node of a pool with auto-repair that has been NotReady
-//     (or has reported no status) for RepairAfter, "approximately 10
+//     (or has reported no status) for RepairAfter (repairdelay.go), "approximately 10
 //     minutes" (re-read 2026-11-21:
 //     https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-auto-repair),
 //     is re-created with the same name, in an AUTO_REPAIR_NODES operation.
@@ -316,13 +316,6 @@ func (s *Server) repairOnce(key string, ctl Controller, nodes []k8sNode) *contai
 		})
 	}
 	return nil
-}
-
-func (s *Server) repairAfter() time.Duration {
-	if s.opts.RepairAfter > 0 {
-		return s.opts.RepairAfter
-	}
-	return DefaultRepairAfter
 }
 
 func (s *Server) scaleDownUnneeded() time.Duration {

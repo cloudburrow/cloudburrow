@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -199,6 +200,11 @@ func (r *Registry) CreateLien(in Lien) (Lien, error) {
 	if err != nil {
 		return Lien{}, err
 	}
+	return r.createLienLocked(p, in)
+}
+
+// createLienLocked stores in as a new lien on p. The caller holds r.mu.
+func (r *Registry) createLienLocked(p Project, in Lien) (Lien, error) {
 	if p.State != StateActive {
 		return Lien{}, apierror.FailedPrecondition("project %s is pending deletion", p.ProjectID)
 	}
@@ -284,6 +290,57 @@ func (r *Registry) DeleteLien(name string) error {
 	return nil
 }
 
+// PlaceLien places a lien restricting resourcemanager.projects.delete on
+// project ("projects/{id}" or "projects/{number}") for origin, unless the
+// project already holds one of origin's with that restriction. It is how a
+// service applies its own lien, as Backup and DR does to a project holding
+// backups inside their enforced retention (#2501). The lien's parent is
+// the project's number, as Google writes it.
+func (r *Registry) PlaceLien(project, origin, reason string) (Lien, error) {
+	r.mu.Lock()
+	defer r.unlock()
+	p, err := r.resolveProjectLocked(project)
+	if err != nil {
+		return Lien{}, err
+	}
+	liens, err := r.liensOfLocked(p.ProjectID)
+	if err != nil {
+		return Lien{}, err
+	}
+	for _, l := range liens {
+		if l.Origin == origin && slices.Contains(l.Restrictions, ProjectDeleteRestriction) {
+			return l, nil
+		}
+	}
+	return r.createLienLocked(p, Lien{Parent: "projects/" + strconv.FormatInt(numberOf(p), 10),
+		Restrictions: []string{ProjectDeleteRestriction}, Reason: reason, Origin: origin})
+}
+
+// RemoveLiens removes every lien origin placed on project, as a service
+// lifts its own lien (#2501). A project with none, or none any more, is no
+// error.
+func (r *Registry) RemoveLiens(project, origin string) error {
+	r.mu.Lock()
+	defer r.unlock()
+	p, err := r.resolveProjectLocked(project)
+	if err != nil {
+		return err
+	}
+	liens, err := r.liensOfLocked(p.ProjectID)
+	if err != nil {
+		return err
+	}
+	for _, l := range liens {
+		if l.Origin != origin {
+			continue
+		}
+		if err := r.st.Delete(lienPrefix + strings.TrimPrefix(l.Name, "liens/")); err != nil {
+			return apierror.Internal(err, "delete lien")
+		}
+	}
+	return nil
+}
+
 // checkDeleteLiensLocked refuses a project delete a lien restricts. The
 // caller holds r.mu.
 func (r *Registry) checkDeleteLiensLocked(projectID string) error {
@@ -294,8 +351,14 @@ func (r *Registry) checkDeleteLiensLocked(projectID string) error {
 	for _, l := range liens {
 		for _, s := range l.Restrictions {
 			if s == ProjectDeleteRestriction {
-				return apierror.FailedPrecondition("a lien to prevent deletion was placed on project %s by %s (%s, reason: %s); "+
-					"remove the lien to allow deletion", projectID, l.Origin, l.Name, l.Reason)
+				// Google's wording, as gcloud prints it: "FAILED_PRECONDITION:
+				// A lien to prevent deletion was placed on the project by
+				// [user@example.com]. Remove the lien to allow deletion."
+				// (quoted from gcloud output in a third-party write-up,
+				// https://qiita.com/Blufe/items/c910f2c6ff149f011bfc; Google's
+				// pages quote no error, re-read 2026-12-03, #2501).
+				return apierror.FailedPrecondition("A lien to prevent deletion was placed on the project by [%s]. "+
+					"Remove the lien to allow deletion.", l.Origin)
 			}
 		}
 	}

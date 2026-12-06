@@ -144,6 +144,19 @@ func (s *Store) SetMetadata(name string, metadata any) error {
 	return nil
 }
 
+// UpdateMetadata replaces an operation's metadata with what update makes
+// of it, under the store's lock, so no concurrent SetMetadata is lost.
+func (s *Store) UpdateMetadata(name string, update func(metadata any) any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	op, ok := s.ops[name]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, name)
+	}
+	op.Metadata, op.Updated = update(op.Metadata), s.now()
+	return nil
+}
+
 // Get returns a copy of an operation.
 func (s *Store) Get(name string) (Operation, error) {
 	s.mu.Lock()

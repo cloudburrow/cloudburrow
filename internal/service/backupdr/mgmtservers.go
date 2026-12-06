@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"regexp"
 	"sort"
@@ -240,7 +241,38 @@ func (s *Server) checkNetwork(project, network string) error {
 		}
 		return computeError(err)
 	}
+	// PRIVATE_SERVICE_ACCESS peers the management server through the
+	// network's Service Networking connection (#2488): "Connect using
+	// Private Service Access to the Management Server. Private services
+	// access provides an IP address range for multiple Google Cloud
+	// services" (NetworkConfig.PeeringMode, the v1 reference), so a
+	// network with no connection has no range to peer it into, as Cloud
+	// SQL, AlloyDB, Memorystore and Filestore refuse one (#2476, #2482).
+	// The refusal's code and wording are UNVERIFIED (re-read 2026-12-03: the
+	// reference, the deployment plan and the preparation pages quote no
+	// error: docs.cloud.google.com/backup-disaster-recovery/docs/deployment/
+	// deployment-plan and deployment-prep).
+	if psa, ok := c.(PrivateServicesAccess); ok {
+		rel := "projects/" + project + "/global/networks/" + network
+		if r, ok := psa.ResolveNetwork(rel, ""); ok {
+			rel = r
+		}
+		if len(psa.ConnectedRanges(rel)) == 0 {
+			return precondition("managementServer.networks: network %s has no private services access connection: allocate an IP range "+
+				"on it (a global address with purpose VPC_PEERING) and connect it to servicenetworking.googleapis.com before creating a "+
+				"management server with peering mode PRIVATE_SERVICE_ACCESS.", rel)
+		}
+	}
 	return nil
+}
+
+// PrivateServicesAccess is the Compute Engine side of private services
+// access: a network's ranges that its Service Networking connection
+// reserves (none without a connection). A Compute that implements it
+// makes management servers need the connection (#2488).
+type PrivateServicesAccess interface {
+	ResolveNetwork(ref, project string) (string, bool)
+	ConnectedRanges(network string) map[string]*net.IPNet
 }
 
 func (s *Server) getManagementServer(name string) (any, error) {

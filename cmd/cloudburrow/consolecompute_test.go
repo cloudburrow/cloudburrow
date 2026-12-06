@@ -60,10 +60,12 @@ func TestConsoleVPCNetworksAndSubnets(t *testing.T) {
 	if r == nil || r.Fields["Mode"] != "Custom" || r.Fields["Subnets"] != "1" || r.Fields["MTU"] != "1500" || r.Fields["Dynamic routing mode"] != "Global" {
 		t.Fatalf("vpc1 row = %+v", r)
 	}
-	if got := vpcActionIDs(p.DetailActions(ctx, project, []string{"vpc1"})); got != "addsubnet,delete" {
+	// Create connection (#2476) is offered while the network has no
+	// private services connection.
+	if got := vpcActionIDs(p.DetailActions(ctx, project, []string{"vpc1"})); got != "addsubnet,psaconnect,delete" {
 		t.Errorf("custom network actions = %s", got)
 	}
-	if got := vpcActionIDs(p.DetailActions(ctx, project, []string{"default"})); got != "addsubnet,custommode,delete" {
+	if got := vpcActionIDs(p.DetailActions(ctx, project, []string{"default"})); got != "addsubnet,psaconnect,custommode,delete" {
 		t.Errorf("auto network actions = %s", got)
 	}
 	if err := p.ActAt(ctx, project, []string{"vpc1"}, "addsubnet", map[string]string{"name": "sub2", "region": "us-central1",

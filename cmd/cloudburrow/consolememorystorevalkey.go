@@ -374,8 +374,16 @@ func (p valkeyProvider) Detail(ctx context.Context, project string, path []strin
 		conns = append(conns, console.Property{Label: "Discovery endpoint", Value: valkeyEndpoint(i, memorystorepb.ConnectionType_CONNECTION_TYPE_DISCOVERY)})
 	}
 	conns = append(conns, console.Property{Label: "PSC networks", Value: orDash(strings.Join(nets, ", "))})
+	// The Maintenance card of Google's "Instance at a glance" page, with
+	// the maintenance version and Self-service maintenance's "Update
+	// available" and View and apply (#2458,
+	// docs.cloud.google.com/memorystore/docs/valkey/self-service-maintenance).
+	ov := memorystorePropsTab("overview", "Overview", overview)
+	if m := memorystoreSelfServiceProps(i.GetEffectiveMaintenanceVersion(), i.GetAvailableMaintenanceVersions()); len(m) > 0 {
+		ov.Groups = append(ov.Groups, console.PropertyGroup{Heading: "Maintenance", Properties: m})
+	}
 	d := console.Detail{Sections: []console.Section{
-		memorystorePropsTab("overview", "Overview", overview),
+		ov,
 		memorystorePropsTab("configuration", "Configuration", config),
 		memorystorePropsTab("connections", "Connections", conns),
 	}}

@@ -486,6 +486,7 @@ func (c *connectServer) CreateConnectCluster(ctx context.Context, req *mkpb.Crea
 	}, func(res any, err error) proto.Message {
 		r, ok := s.connect[name]
 		if !ok {
+			s.removeWorkersLater(spec) // reset meanwhile
 			return nil
 		}
 		if err != nil {
@@ -626,7 +627,13 @@ func (c *connectServer) UpdateConnectCluster(ctx context.Context, req *mkpb.Upda
 		return s.provisionConnect(ctx, spec)
 	}, func(res any, err error) proto.Message {
 		r, ok := s.connect[name]
-		if !ok || err != nil {
+		if !ok {
+			if restart {
+				s.removeWorkersLater(spec) // reset meanwhile
+			}
+			return nil
+		}
+		if err != nil {
 			return nil
 		}
 		if a, _ := res.(string); a != "" {
@@ -1508,13 +1515,16 @@ func (s *Server) restoreConnectLocked() {
 			s.mu.Lock()
 			r, ok := s.connect[name]
 			if !ok {
+				s.removeWorkersLater(spec) // reset meanwhile
 				s.mu.Unlock()
 				return
 			}
 			if err != nil {
 				r.startErr = err.Error()
 				if verb == "create" {
+					// A failed create keeps nothing, as CreateConnectCluster's.
 					delete(s.connect, name)
+					s.removeWorkersLater(spec)
 					s.completeLocked(op, nil, err)
 				} else if op != nil {
 					s.completeLocked(op, nil, err)

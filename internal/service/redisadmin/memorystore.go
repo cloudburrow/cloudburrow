@@ -69,6 +69,10 @@ const DefaultValkeyVersion = "VALKEY_9_1"
 // before engine versions were (#1557) keeps: Valkey 8.1.
 const redisClusterEngineVersion = "VALKEY_8_0"
 
+// RedisClusterEngine is the engine_version a Redis cluster's nodes' Spec
+// names: VALKEY_8_0 (#2446).
+func RedisClusterEngine() string { return redisClusterEngineVersion }
+
 // valkeyNodeSizes are the GB a node of each node_type holds (its total
 // node capacity), as Memorystore for Valkey's node specification
 // (https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification,
@@ -123,6 +127,38 @@ type valkeyFields struct {
 type valkeyNetwork struct {
 	Project string `json:"project"`
 	Network string `json:"network"`
+	// IPVersion is the connection's ip_version, IPV4 (#2505); "" in a
+	// record kept before it is IPV4 too.
+	IPVersion string `json:"ipVersion,omitempty"`
+}
+
+// pscIPVersion checks a PSC auto connection's ip_version (#2505), which
+// memorystore.googleapis.com v1 and v1beta document as "Optional.
+// Immutable. The IP version used for the PSC auto-created endpoint. If not
+// specified, defaults to IPV4." and returns the version it is created
+// with. IPV6 is not served: Google documents no IPv6 endpoint for
+// Memorystore for Valkey (the networking page, the REST reference and the
+// release notes name none), so what an IPv6 auto-created endpoint's
+// forwarding rule and address are is unknown; the 501 and its wording are
+// UNVERIFIED (re-read 2026-12-03:
+// https://docs.cloud.google.com/memorystore/docs/valkey/networking).
+func pscIPVersion(v memorystorepb.IpVersion) (memorystorepb.IpVersion, error) {
+	switch v {
+	case memorystorepb.IpVersion_IP_VERSION_UNSPECIFIED, memorystorepb.IpVersion_IPV4:
+		return memorystorepb.IpVersion_IPV4, nil
+	case memorystorepb.IpVersion_IPV6:
+		return 0, apierror.Unimplemented("psc_auto_connections.ip_version IPV6 is not supported locally: CloudBurrow creates IPv4 PSC auto-created endpoints only")
+	}
+	return 0, apierror.InvalidArgument("psc_auto_connections.ip_version %d is not an IpVersion", v)
+}
+
+// ipVersion is the ip_version a network's connections answer: IPV4, also
+// for a record kept before ip_version was.
+func (n valkeyNetwork) ipVersion() memorystorepb.IpVersion {
+	if v, ok := memorystorepb.IpVersion_value[n.IPVersion]; ok && v != 0 {
+		return memorystorepb.IpVersion(v)
+	}
+	return memorystorepb.IpVersion_IPV4
 }
 
 func (v *valkeyFields) nodeType() memorystorepb.Instance_NodeType {
@@ -341,6 +377,14 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 	if m := r.Scheduled; m != nil {
 		out.MaintenanceSchedule = &memorystorepb.MaintenanceSchedule{StartTime: timestamppb.New(m.Start), EndTime: timestamppb.New(m.Start.Add(maintenanceWindow))}
 	}
+	// Self-service maintenance (#2458): the release the nodes run, the
+	// newer ones of the engine line, and the version last asked for.
+	effective := r.nodeRelease()
+	out.EffectiveMaintenanceVersion = proto.String(effective)
+	out.AvailableMaintenanceVersions = availableReleases(r.releaseLine(), effective)
+	if r.MaintenanceVersion != "" {
+		out.MaintenanceVersion = proto.String(r.MaintenanceVersion)
+	}
 	if r.state == clusterpb.Cluster_UPDATING {
 		ui := &memorystorepb.Instance_StateInfo_UpdateInfo{}
 		if r.pendingShards > 0 {
@@ -413,6 +457,7 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 				ServiceAttachment:   fmt.Sprintf("projects/%s/regions/%s/serviceAttachments/%s-%d", m[1], m[2], m[3], j),
 				PscConnectionStatus: memorystorepb.PscConnectionStatus_ACTIVE,
 				ConnectionType:      cn.kind,
+				IpVersion:           net.ipVersion(),
 			}
 			// Each in the form it was asked in: the Terraform provider reads
 			// psc_auto_connections back as desired_psc_auto_connections and
@@ -601,12 +646,24 @@ func networks(in *memorystorepb.Instance) ([]valkeyNetwork, bool, error) {
 		if p.GetNetwork() == "" || p.GetProjectId() == "" {
 			return apierror.InvalidArgument("a PSC auto connection needs project_id and network")
 		}
+		v, err := pscIPVersion(p.GetIpVersion())
+		if err != nil {
+			return err
+		}
 		for _, n := range out {
 			if n.Network == p.GetNetwork() {
+				if n.ipVersion() != v {
+					// One pair of endpoints per network (the networking
+					// page); its connections share one version. UNVERIFIED
+					// (re-read 2026-12-03:
+					// https://docs.cloud.google.com/memorystore/docs/valkey/networking):
+					// unreachable while IPV6 is refused.
+					return apierror.InvalidArgument("the PSC auto connections of network %s ask for different ip_version values", n.Network)
+				}
 				return nil
 			}
 		}
-		out = append(out, valkeyNetwork{Project: p.GetProjectId(), Network: p.GetNetwork()})
+		out = append(out, valkeyNetwork{Project: p.GetProjectId(), Network: p.GetNetwork(), IPVersion: v.String()})
 		return nil
 	}
 	for _, e := range in.GetEndpoints() {
@@ -690,6 +747,11 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	}
 	if version == "" {
 		version = DefaultValkeyVersion
+	}
+	// A new instance runs its line's newest release (#2458), as Google's
+	// create takes no other.
+	if _, err := createRelease(version, in.GetMaintenanceVersion()); err != nil {
+		return nil, err
 	}
 	auth := in.GetAuthorizationMode()
 	switch auth {
@@ -894,6 +956,14 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		case "authorization_mode", "authorizationMode":
 			// Token auth is turned on by an update (#1524); see below.
 			set["authorization_mode"] = true
+		case "maintenance_version", "maintenanceVersion":
+			// Self-service maintenance (#2458), an update of its own.
+			set["maintenance_version"] = true
+		case "simulate_maintenance_event", "simulateMaintenanceEvent":
+			// A maintenance event now (#2458); false asks for nothing.
+			if in.GetSimulateMaintenanceEvent() {
+				set["simulate_maintenance_event"] = true
+			}
 		case "transit_encryption_mode", "transitEncryptionMode", "mode",
 			"psc_auto_connections", "pscAutoConnections":
 			return nil, apierror.InvalidArgument("update_mask path %q is an immutable field of Instance", p)
@@ -932,6 +1002,17 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			return nil, apierror.InvalidArgument("cross_instance_replication_config is updated alone, not with other fields")
 		}
 		return s.updateCIR(c, r, in.GetCrossInstanceReplicationConfig())
+	}
+	if set["maintenance_version"] {
+		return s.updateRelease(c, r, in.GetMaintenanceVersion(), set)
+	}
+	if set["simulate_maintenance_event"] {
+		// A maintenance event, as simulate_maintenance_event asks: one
+		// scheduled now, which the maintenance loop applies once this
+		// update is done and the lock is free, replacing every node as a
+		// scheduled event does (#2458).
+		delete(set, "simulate_maintenance_event")
+		defer func(name string) { go c.maintainNow(name) }(r.Name)
 	}
 	next := *r
 	vf := *r.Valkey

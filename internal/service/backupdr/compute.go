@@ -63,6 +63,29 @@ func (s *Server) SetCompute(api func() Compute) {
 	s.mu.Unlock()
 }
 
+// HyperdiskPerf is Compute Engine's provisioned-performance rules for the
+// one disk type whose IOPS and throughput it serves, Hyperdisk Balanced
+// High Availability (#2424): a restore gives the new disk values within
+// them. Compute Engine implements it; the server is wired to it in
+// cmd/cloudburrow, since one service never imports another.
+type HyperdiskPerf interface {
+	// HAType is the disk type's name (diskTypes/{HAType}).
+	HAType() string
+	// HAPerfDefaults are a volume of size GiB's default IOPS and throughput.
+	HAPerfDefaults(size int64) (iops, tput int64)
+	// HAPerfRanges are the IOPS a volume of size GiB may have, and the
+	// throughput a volume with iops IOPS may have.
+	HAPerfRanges(size, iops int64) (iopsLo, iopsHi, tputLo, tputHi int64)
+}
+
+// SetHyperdiskPerf gives restores Compute Engine's provisioned-performance
+// rules. Without them no disk type takes provisioned IOPS or throughput.
+func (s *Server) SetHyperdiskPerf(p HyperdiskPerf) {
+	s.mu.Lock()
+	s.hdPerf = p
+	s.mu.Unlock()
+}
+
 // servedType is whether a plan or association of typ is served.
 func servedType(typ string) bool {
 	return typ == CloudSQLResourceType || isCompute(typ) || isWorkload(typ)
@@ -251,6 +274,11 @@ type computeDisk struct {
 	// KMSKey is the source disk's customer-managed key (its CryptoKey,
 	// without the version), which a restored disk gets by default (#1524).
 	KMSKey string `json:",omitempty"`
+	// ProvisionedIops and ProvisionedThroughput are the source disk's
+	// (Hyperdisk Balanced High Availability's), which a restored disk of
+	// its type gets by default (#2424).
+	ProvisionedIops       int64 `json:",omitempty"`
+	ProvisionedThroughput int64 `json:",omitempty"`
 }
 
 // runLocked is a backup run's state: a Compute Engine backup's, or Cloud
@@ -447,6 +475,7 @@ func (s *Server) computeBackup(assocName, planName, ruleID string, onDemand bool
 	}
 	s.st.ComputeRuns[runID] = run
 	s.st.Backups[b.Name] = b
+	s.lienForLocked(b.Name)
 	if ruleID != "" {
 		if a := s.st.Associations[assocName]; a != nil {
 			a.LastBackup[ruleID] = lastBackup{State: "PENDING", Time: a.LastBackup[ruleID].Time}
@@ -526,6 +555,11 @@ func waitCompute(c Compute, project, zone string, op map[string]any) error {
 					if m, _ := l[0].(map[string]any); str(m, "message") != "" {
 						msg = str(m, "message")
 					}
+				}
+				// A source gone under the work (a restore whose snapshot
+				// went with its vault, #2494) is the operation's 404: NOT_FOUND.
+				if hc, _ := op["httpErrorStatusCode"].(float64); hc == http.StatusNotFound {
+					return errorf(http.StatusNotFound, "NOT_FOUND", "%s", msg)
 				}
 				return errorf(http.StatusInternalServerError, "INTERNAL", "%s", msg)
 			}
@@ -609,7 +643,8 @@ func takeComputeBackup(c Compute, kind, project, zone, name, runID string, key [
 		ek, _ := disk["diskEncryptionKey"].(map[string]any)
 		out = append(out, computeDisk{DeviceName: str(sd.ad, "deviceName"), Snapshot: snap, Source: str(disk, "selfLink"),
 			Type: lastSeg(str(disk, "type")), Description: str(disk, "description"), Mode: str(sd.ad, "mode"), SizeGb: gb(disk["sizeGb"]),
-			Boot: boot, AutoDelete: auto, Labels: lab, Licenses: lic, ReplicaZones: rz, KMSKey: cryptoKeyOf(str(ek, "kmsKeyName"))})
+			Boot: boot, AutoDelete: auto, Labels: lab, Licenses: lic, ReplicaZones: rz, KMSKey: cryptoKeyOf(str(ek, "kmsKeyName")),
+			ProvisionedIops: gb(disk["provisionedIops"]), ProvisionedThroughput: gb(disk["provisionedThroughput"])})
 	}
 	return inst, out, computeProps(kind, rel, o), nil
 }
@@ -660,6 +695,12 @@ func (s *Server) computeBackupJSON(b *backup, d *dataSource, out map[string]any)
 			}
 			if len(dk.Labels) > 0 {
 				p["labels"] = dk.Labels
+			}
+			if dk.ProvisionedIops > 0 {
+				p["provisionedIops"] = strconv.FormatInt(dk.ProvisionedIops, 10)
+			}
+			if dk.ProvisionedThroughput > 0 {
+				p["provisionedThroughput"] = strconv.FormatInt(dk.ProvisionedThroughput, 10)
 			}
 		}
 		out["diskBackupProperties"] = p
@@ -713,7 +754,7 @@ func knownKeys(field string, m map[string]any, known ...string) error {
 	if len(extra) > 0 {
 		sort.Strings(extra)
 		return unimplemented("restoring with "+strings.Join(extra, ", "),
-			"Compute Engine here does not serve those settings (storage pools, provisioned IOPS, reservations, "+
+			"Compute Engine here does not serve those settings (storage pools, reservations, "+
 				"confidential VMs, GPUs and the like)")
 	}
 	return nil
@@ -823,7 +864,7 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 	switch {
 	case hasRegional:
 		props, _ := mapOf("diskRestoreProperties")
-		insert, err = diskInsert(name, run, props, kind, "regions/"+zone, clears)
+		insert, err = s.diskInsert(name, run, props, kind, "regions/"+zone, clears)
 		if err == nil {
 			insert["replicaZones"] = replicaZones
 		}
@@ -831,7 +872,7 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 		target = "projects/" + project + "/regions/" + zone + "/disks/" + str(insert, "name")
 	case hasZonal:
 		props, _ := mapOf("diskRestoreProperties")
-		insert, err = diskInsert(name, run, props, kind, "zones/"+zone, clears)
+		insert, err = s.diskInsert(name, run, props, kind, "zones/"+zone, clears)
 		typ, path = ComputeDiskResourceType, "zones/"+zone+"/disks"
 		target = "projects/" + project + "/zones/" + zone + "/disks/" + str(insert, "name")
 	default:
@@ -877,9 +918,10 @@ func snapshotRel(run computeRun, d computeDisk) string {
 
 // diskInsert is the disks.insert (or regionDisks.insert) body of a disk
 // restore into scope, zones/Z or regions/R.
-func diskInsert(name string, run computeRun, props map[string]any, kind, scope string, clears restoreClearMask) (map[string]any, error) {
+func (s *Server) diskInsert(name string, run computeRun, props map[string]any, kind, scope string, clears restoreClearMask) (map[string]any, error) {
 	if err := knownKeys("diskRestoreProperties", props, "name", "sizeGb", "type", "description", "labels", "architecture",
-		"licenses", "guestOsFeature", "physicalBlockSizeBytes", "instanceBackupSource", "diskEncryptionKey"); err != nil {
+		"licenses", "guestOsFeature", "physicalBlockSizeBytes", "instanceBackupSource", "diskEncryptionKey", "provisionedIops",
+		"provisionedThroughput"); err != nil {
 		return nil, err
 	}
 	if str(props, "name") == "" {
@@ -947,7 +989,71 @@ func diskInsert(name string, run computeRun, props map[string]any, kind, scope s
 	if ek := restoredDiskKey(props["diskEncryptionKey"], *src, clears.disk["diskEncryptionKey"]); ek != nil {
 		ins["diskEncryptionKey"] = ek
 	}
+	if err := s.restoredPerf(ins, props, *src, typ, size, scope); err != nil {
+		return nil, err
+	}
 	return ins, nil
+}
+
+// restoredPerf sets a restored disk's provisionedIops and
+// provisionedThroughput (#2424): diskRestoreProperties' ("how many IOPS
+// to provision for the disk", "how much throughput"), else the backed-up
+// disk's when it is restored as its own type, else the type's defaults,
+// within Google's documented limits for Hyperdisk Balanced High
+// Availability (docs/disks/hd-types/hyperdisk-balanced-ha, read
+// 2026-12-03): 3,000 to 100,000 IOPS, at most 500 per GiB (a 4 or 5 GiB
+// volume exactly that); throughput from MAX(140, IOPS/256) to MIN(2,400,
+// IOPS/4) MiB/s.
+func (s *Server) restoredPerf(ins, props map[string]any, src computeDisk, typ string, size int64, scope string) error {
+	iops, tput := gb(props["provisionedIops"]), gb(props["provisionedThroughput"])
+	for f, v := range map[string]any{"provisionedIops": props["provisionedIops"], "provisionedThroughput": props["provisionedThroughput"]} {
+		if v != nil && v != "" && gb(v) <= 0 {
+			return invalid("diskRestoreProperties.%s %v is not a positive integer.", f, v)
+		}
+	}
+	s.mu.Lock()
+	perf := s.hdPerf
+	s.mu.Unlock()
+	if perf == nil || typ != perf.HAType() {
+		switch {
+		case iops == 0 && tput == 0:
+			return nil
+		case strings.HasPrefix(typ, "pd-") && (typ != "pd-extreme" || tput != 0):
+			// Google: provisioned performance is a Hyperdisk's (and IOPS
+			// Extreme Persistent Disk's).
+			return invalid("diskRestoreProperties.provisionedIops and provisionedThroughput can't be set for disk type %s.", typ)
+		}
+		return unimplemented("restoring a "+typ+" disk with provisioned IOPS or throughput",
+			"Compute Engine here serves provisioned performance for Hyperdisk Balanced High Availability only")
+	}
+	if !strings.HasPrefix(scope, "regions/") {
+		return invalid("Disk type %s is regional: restore it with regionDiskTargetEnvironment.", typ)
+	}
+	di, dt := perf.HAPerfDefaults(size)
+	if src.Type == typ && src.ProvisionedIops > 0 {
+		di, dt = src.ProvisionedIops, src.ProvisionedThroughput
+	}
+	if iops == 0 {
+		iops = di
+	}
+	ilo, ihi, tlo, thi := perf.HAPerfRanges(size, iops)
+	if tput == 0 {
+		// The default fits the IOPS asked for.
+		tput = min(max(dt, tlo), thi)
+	}
+	switch {
+	case iops < ilo:
+		return invalid("diskRestoreProperties.provisionedIops %d is below the minimum, %d, for a %d GiB %s disk.", iops, ilo, size, typ)
+	case iops > ihi:
+		return invalid("diskRestoreProperties.provisionedIops %d is above the maximum, %d, for a %d GiB %s disk.", iops, ihi, size, typ)
+	case tput < tlo:
+		return invalid("diskRestoreProperties.provisionedThroughput %d is below the minimum, %d MiB/s, for %d IOPS.", tput, tlo, iops)
+	case tput > thi:
+		return invalid("diskRestoreProperties.provisionedThroughput %d is above the maximum, %d MiB/s, for %d IOPS.", tput, thi, iops)
+	}
+	ins["provisionedIops"] = strconv.FormatInt(iops, 10)
+	ins["provisionedThroughput"] = strconv.FormatInt(tput, 10)
+	return nil
 }
 
 // instanceInsert is the instances.insert body of a VM restore: the
@@ -1066,6 +1172,13 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string, 
 			// the region's next.
 			ip["replicaZones"] = defaultReplicaZones(zone)
 		}
+		if dk.ProvisionedIops > 0 {
+			// computeInstanceRestoreProperties' AttachedDisk has no
+			// provisioned performance: a Hyperdisk Balanced High
+			// Availability disk keeps its backed-up one (#2424).
+			ip["provisionedIops"] = strconv.FormatInt(dk.ProvisionedIops, 10)
+			ip["provisionedThroughput"] = strconv.FormatInt(dk.ProvisionedThroughput, 10)
+		}
 		ad := map[string]any{"boot": dk.Boot, "autoDelete": dk.AutoDelete, "deviceName": dk.DeviceName}
 		if dk.Mode != "" {
 			ad["mode"] = dk.Mode
@@ -1087,8 +1200,22 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string, 
 			if v := gb(o["diskSizeGb"]); v != 0 {
 				ip["diskSizeGb"] = strconv.FormatInt(v, 10)
 			}
-			if p, _ := o["initializeParams"].(map[string]any); str(p, "diskName") != "" {
+			p, _ := o["initializeParams"].(map[string]any)
+			if str(p, "diskName") != "" {
 				ip["diskName"] = str(p, "diskName")
+			}
+			if rz, _ := p["replicaZones"].([]any); len(rz) > 0 {
+				// gcloud's --create-disk replica-zones: "Required for each
+				// regional disk ... exactly two replica zones, and one zone
+				// must be the same as the instance zone".
+				if len(dk.ReplicaZones) == 0 {
+					return nil, invalid("computeInstanceRestoreProperties.disks[%s].initializeParams.replicaZones: the backed up disk %s is zonal.", dk.DeviceName, dk.DeviceName)
+				}
+				zs := make([]any, 0, len(rz))
+				for _, z := range rz {
+					zs = append(zs, "zones/"+lastSeg(fmt.Sprint(z)))
+				}
+				ip["replicaZones"] = zs
 			}
 		}
 		ad["initializeParams"] = ip

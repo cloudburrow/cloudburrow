@@ -67,6 +67,11 @@ type Resource struct {
 	// is drawn in italics, as Google's console draws it, and opens like any
 	// other row.
 	Absent bool `json:"absent,omitempty"`
+	// CellLinks make a column's value a link to another page of the same
+	// service: Spanner's Lock insights' Sample lock requests has a View
+	// transactions link a row, which opens Transaction insights filtered
+	// to the row's column (#2388 round 3).
+	CellLinks map[string]CellLink `json:"cellLinks,omitempty"`
 	// Actions are the operations available on this resource.
 	Actions []Action `json:"actions,omitempty"`
 	// ActsOn is the path this row's actions address, when it is not the
@@ -168,6 +173,14 @@ type InfoTab struct {
 	// click Add principal" (#1847). With several rows checked, Add principal
 	// grants the role on each of them.
 	Permissions bool `json:"permissions,omitempty"`
+}
+
+// CellLink is a link drawn in a row's column (Resource.CellLinks): the
+// resource path it opens and the query parameters it adds (a tab, a
+// section's filter).
+type CellLink struct {
+	Opens []string          `json:"opens"`
+	Query map[string]string `json:"query,omitempty"`
 }
 
 // Listing is a page of resources.
@@ -739,6 +752,23 @@ type Field struct {
 	// The fields stay the form's: their values are submitted with it, and
 	// the button is drawn while any of them is visible.
 	Panel string `json:"panel,omitempty"`
+	// PanelSave is the Panel dialog's submit button where Google's is not
+	// Save: AlloyDB's Set up connection ends in Create connection (#2461).
+	// PanelRequired, given on a member, makes the dialog a step the form
+	// cannot skip: the note it holds stands beside the button, and while
+	// the button is drawn and the dialog unsaved, submitting opens the
+	// dialog instead; PanelSavedNote replaces the note once it is saved,
+	// and a change of a field the members' VisibleWhen reads asks again.
+	PanelSave      string `json:"panelSave,omitempty"`
+	PanelRequired  string `json:"panelRequired,omitempty"`
+	PanelSavedNote string `json:"panelSavedNote,omitempty"`
+	// PanelCall, given on a member, is the "service:call" of the Studio
+	// call the Panel dialog's submit makes before it closes, with the
+	// form's values as the body (#2466): Google's Set up connection
+	// creates the private services access connection at Create
+	// connection, before the resource is created. An error stays in the
+	// dialog; an answer's "note" replaces PanelSavedNote.
+	PanelCall string `json:"panelCall,omitempty"`
 	// PickFrom, on a "picklist" field (PicklistFieldType), is the
 	// "service:call" of the Studio call that answers what the field's
 	// picker offers, as Google's Create role and Edit role have Add
@@ -1031,6 +1061,17 @@ type CreateHrefer interface {
 type CreateThener interface {
 	Creator
 	CreateThen() string
+}
+
+// CreateNexter is a Creator whose create page goes on to a page that
+// depends on what was made: the encrypted Add VLAN attachments wizard
+// makes two attachments and goes on to the first one's Configure HA VPN
+// step, as Google's flow does (#2465). CreateNext answers the resource
+// page's path and the action to open there, or a nil path to return to
+// the list as usual; it wins over CreateThen.
+type CreateNexter interface {
+	Creator
+	CreateNext(values map[string]string, name string) (path []string, action string)
 }
 
 // CreateCommitter is a Creator whose create page makes the resource
@@ -2363,8 +2404,11 @@ type Server struct {
 	instanceSrc InstanceSource
 	// mail is the local mail sink (mail.go), or nil; clocks the Instance
 	// page's service clocks.
-	mail              MailSource
-	clocks            []Clock
+	mail   MailSource
+	clocks []Clock
+	// communication is the Communication page's preferences
+	// (communication.go, #2480), or nil.
+	communication     CommunicationSource
 	instanceTokenFile string
 	// computeSrc is where the instance's compute runs (#2209); nil is this
 	// machine's Docker.
@@ -2468,6 +2512,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/instance/seed", s.handleInstanceSeed)
 	s.cloudRoutes(mux)
 	mux.HandleFunc("GET /api/mail", s.handleMail)
+	mux.HandleFunc("GET /api/communication", s.handleCommunication)
+	mux.HandleFunc("POST /api/communication", s.handleCommunicationSet)
 	mux.HandleFunc("GET /api/mail/{id}", s.handleMailMessage)
 	mux.HandleFunc("DELETE /api/mail", s.handleMailDelete)
 	mux.HandleFunc("GET /api/clocks", s.handleClocks)
@@ -3171,12 +3217,17 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		Severity: SeverityInfo, Source: p.ID(), Project: project,
 		Resource: name, OperationID: opID, Message: "created " + name,
 	})
+	res := map[string]any{"name": name, "operation": opID}
 	// A value shown once goes to this response only (onetime.go).
 	if once != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"name": name, "operation": opID, "oneTime": once})
-		return
+		res["oneTime"] = once
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"name": name, "operation": opID})
+	if cn, ok := p.(CreateNexter); ok {
+		if path, action := cn.CreateNext(values, name); len(path) > 0 {
+			res["next"] = map[string]any{"path": path, "action": action}
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // handleCreateCheck runs one of a create page's checks (CreateChecker): it

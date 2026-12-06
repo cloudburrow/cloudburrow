@@ -392,6 +392,7 @@ func TestDataMigrationPostgresExistingAlloyDBObjects(t *testing.T) {
 	src.mustExec(t, "", "CREATE DATABASE skipped")
 
 	cluster := fmt.Sprintf("dms-exadb-%d", n)
+	alloyDBPeered(t, h, project)
 	cop, err := adb.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: parent, ClusterId: cluster, Cluster: &alloydbpb.Cluster{
 		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: "Adb-pass1"},
 		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + project + "/global/networks/default"}}})

@@ -64,6 +64,9 @@ type GKENode struct {
 	// packets are sent; PodRange the node's pod range (an address range
 	// of the cluster's cluster_ipv4_cidr), ClusterPodRange the cluster's.
 	Underlay, PodRange, ClusterPodRange string
+	// PodRange6 is a dual-stack cluster's node's IPv6 pod range (a /112
+	// of the cluster's /96, gkenodesipv6.go, #2483), "" otherwise.
+	PodRange6 string
 	// Exempt are the addresses on Docker's network the node and its pods
 	// reach outside the firewall: its cluster's control plane, the
 	// instance's nodes (the VXLAN underlay and CloudBurrow's endpoints,
@@ -77,6 +80,9 @@ type GKENode struct {
 type GKENodeState struct {
 	GKENode
 	IP string
+	// IP6 is a dual-stack cluster's node's IPv6 address on its subnet
+	// (the start of its own /96, #2483), "" otherwise.
+	IP6 string
 }
 
 type gkeNode struct {
@@ -110,6 +116,16 @@ func (s *Server) SetGKENodes(nodes []GKENode) []GKENodeState {
 		s.pods = map[string]podSeen{}
 	}
 	now := s.opts.Now()
+	// The nodes that keep their addresses first, so a new node's address
+	// is chosen with theirs taken: a node missing from one listing (its
+	// cluster's kubectl failing) came back after another cluster's new
+	// node, and the two took one address (#2486).
+	nodes = append([]GKENode(nil), nodes...)
+	sort.SliceStable(nodes, func(i, j int) bool {
+		_, oi := old[nodes[i].rel()]
+		_, oj := old[nodes[j].rel()]
+		return oi && !oj
+	})
 	var out []GKENodeState
 	for _, n := range nodes {
 		if _, ok := s.res[n.Network]; !ok {
@@ -122,7 +138,7 @@ func (s *Server) SetGKENodes(nodes []GKENode) []GKENodeState {
 		rel := n.rel()
 		st := GKENodeState{GKENode: n}
 		if o, ok := old[rel]; ok && o.Subnetwork == n.Subnetwork {
-			st.IP = o.IP
+			st.IP, st.IP6 = o.IP, o.IP6
 		}
 		if st.IP == "" {
 			st.IP = s.gkeNodeIPLocked(n.Subnetwork)
@@ -130,6 +146,7 @@ func (s *Server) SetGKENodes(nodes []GKENode) []GKENodeState {
 		if st.IP == "" {
 			continue
 		}
+		st.IP6 = s.gkeNodeIPv6Locked(n, sub, st.IP6, old)
 		tok := ""
 		if o, ok := old[rel]; ok {
 			tok = o.token
@@ -186,6 +203,7 @@ func (s *Server) gkeNodeObjLocked(n *gkeNode) obj {
 	if n.PodRange != "" {
 		nic["aliasIpRanges"] = []any{obj{"ipCidrRange": n.PodRange, "subnetworkRangeName": "gke-pods"}}
 	}
+	s.gkeNodeNICv6Locked(n, nic)
 	tags := make([]any, 0, len(n.Tags))
 	for _, t := range n.Tags {
 		tags = append(tags, t)
@@ -242,6 +260,29 @@ func (s *Server) gkePodRoutesLocked(self vmNet, reach map[string]bool) string {
 	return strings.Join(lines, "")
 }
 
+// gkePodRoutes6Locked are the routevia6 lines of the dual-stack nodes'
+// IPv6 pod ranges on reach's networks, each through its node's IPv6
+// address (#2483), for a dual-stack VM or node: but self's own and those
+// of self's own cluster. A VM reaches a VPC-native pod's IPv6 address
+// directly, as on Google (#2486).
+func (s *Server) gkePodRoutes6Locked(self vmNet, reach map[string]bool) string {
+	if self.ip6 == "" {
+		return ""
+	}
+	cluster := ""
+	if n, ok := s.gkeNodes[self.rel]; ok {
+		cluster = n.Cluster
+	}
+	var lines []string
+	for rel, n := range s.gkeNodes {
+		if rel != self.rel && reach[n.Network] && n.PodRange6 != "" && n.IP6 != "" && (cluster == "" || n.Cluster != cluster) {
+			lines = append(lines, fmt.Sprintf("routevia6 %s %s\n", n.PodRange6, n.IP6))
+		}
+	}
+	sort.Strings(lines)
+	return strings.Join(lines, "")
+}
+
 // GKENodeConfig is the node's network configuration, in the format a VM's
 // guest reads (vpc.go): its segment (vni, mtu, addr, mac), its network's
 // and its peers' ranges (route, routevia), its peers (peer) and its
@@ -265,7 +306,7 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 		reach[p] = true
 	}
 	members, reachable := s.vpcPeersLocked(self.network, reach)
-	subnets, _ := s.vpcSubnetsLocked(self.network, reach)
+	subnets, subnets6 := s.vpcSubnetsLocked(self.network, reach)
 	mtu := 1460
 	if v, ok := nw["mtu"].(float64); ok && v > 0 {
 		mtu = int(v)
@@ -277,6 +318,26 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	}
 	b.WriteString(s.routeViaLocked(self))
 	b.WriteString(s.gkePodRoutesLocked(self, reach))
+	// The pods' range and the destinations their addresses are kept to,
+	// as GKE's IP masquerade agent's defaults keep them (#2417,
+	// GKENonMasqueradeCIDRs); what else the pods send through vpc0 leaves
+	// from the node's address.
+	if n.ClusterPodRange != "" {
+		fmt.Fprintf(&b, "podrange %s\n", n.ClusterPodRange)
+		for _, c := range GKENonMasqueradeCIDRs {
+			fmt.Fprintf(&b, "nonmasq %s\n", c)
+		}
+	}
+	if self.ip6 != "" {
+		// A dual-stack cluster's node on the network's IPv6 too (#2483),
+		// as a dual-stack VM's guest (vpc.go): its address and the
+		// network's dual-stack /64s on-link.
+		fmt.Fprintf(&b, "addr6 %s\n", self.ip6)
+		for _, c := range subnets6 {
+			fmt.Fprintf(&b, "route6 %s\n", c)
+		}
+		b.WriteString(s.gkePodRoutes6Locked(self, reach))
+	}
 	now := s.opts.Now()
 	var peerPods []string
 	for _, m := range reachable {
@@ -285,6 +346,9 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 		}
 		if p, ok := s.pods[m.rel]; ok && now.Sub(p.seen) < podFresh {
 			fmt.Fprintf(&b, "peer %s %s %s\n", m.ip, m.mac(), p.ip)
+			if m.ip6 != "" && self.ip6 != "" {
+				fmt.Fprintf(&b, "peer6 %s %s %s\n", m.ip6, m.mac(), p.ip)
+			}
 			peerPods = append(peerPods, p.ip)
 		}
 	}
@@ -314,6 +378,16 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	b.WriteString(strings.TrimSuffix(gkeNodeNFT(self, members, in, eg, n.PodRange, n.ClusterPodRange, x), "}\n") + relayNFT + "}\n")
 	return b.String(), true
 }
+
+// GKENonMasqueradeCIDRs are the IP masquerade agent's default
+// non-masquerade destinations, which a pod's packets keep its address to:
+// "GKE changes source Pod IP addresses to source node IP addresses for
+// packets sent to destinations outside of the default non-masquerade
+// destinations" (kubernetes-engine/docs/concepts/ip-masquerade-agent, read
+// 2026-12-03), and link-local, which masqLinkLocal (false by default)
+// leaves.
+var GKENonMasqueradeCIDRs = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "192.0.0.0/24",
+	"192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "169.254.0.0/16"}
 
 // gkeNodeExtras are what a node's table needs beyond its rules: its own
 // address on Docker's network, its cluster's other nodes' (theirs there

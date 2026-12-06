@@ -48,6 +48,9 @@ type gkeService struct {
 	api      *gke.Server
 	// networks are Compute Engine's (#1936), nil without compute.
 	networks func() gke.Networks
+	// clusterUp starts a new cluster's Service watch before its create
+	// operation is DONE (#2493, gkeservicewatch.go); nil without compute.
+	clusterUp func(ctx context.Context, nn gke.NodeNetwork)
 	// kind makes the clusters; its nodes join their networks (#2365,
 	// computegkenodes.go).
 	kind *cluster.GKE
@@ -161,6 +164,10 @@ func (b gkeBackend) SetNodeDNS(ctx context.Context, kind string, d gke.NodeDNS, 
 
 // SetPodRange is the pod range a cluster is made with (#2365).
 func (b gkeBackend) SetPodRange(kind, cidr string) { b.g.SetPodRange(kind, cidr) }
+
+// SetServiceIPv6Range is a dual-stack cluster's Services' IPv6 range
+// (#2483).
+func (b gkeBackend) SetServiceIPv6Range(kind, cidr string) { b.g.SetServiceIPv6Range(kind, cidr) }
 
 // SetCertSANs is the addresses besides kind's a cluster's API server
 // certificate is made for: its private endpoint (#2365).
@@ -294,6 +301,7 @@ func (s *gkeService) Start(ctx context.Context) error {
 		Versions:     gkeVersions(s.cfg.Cluster.NodeImage),
 		MinFreeBytes: gkeMinFree(),
 		Networks:     s.networks,
+		ClusterUp:    s.clusterUp,
 		MachineType: func(name string) (gke.MachineShape, bool) {
 			m, ok := compute.LookupMachineType(name)
 			return gke.MachineShape{CPUs: m.CPUs, MemoryMiB: m.MemoryMb, Shared: m.Shared}, ok
@@ -303,6 +311,9 @@ func (s *gkeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.api = api
+	// A dual-stack cluster's nodes' own /96s, which their pods take
+	// their /112s of (#2485).
+	s.kind.NodeIPv6Range, s.kind.ReleaseNodeIPv6Range = api.ReserveNodeIPv6Range, api.ReleaseNodeIPv6Range
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.GKE)))
 	s.server.Observe(s.calls)
 	if s.tracing != nil {

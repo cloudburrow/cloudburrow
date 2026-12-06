@@ -68,6 +68,15 @@ func newSQLAdminServer(cfg config.Config, fwds []*netfwd.Forwarder, creds compon
 	srv.SetConnectorOwner(cfg.Name)
 	// Instance writes (#1330): each created instance is a server of its
 	// own in the cluster, kept across `up` when the instance is persistent.
+	// Vertex AI integration's model gateway (#2420), before any server
+	// starts. Without it the setting's servers run without the extension.
+	if g, err := startCloudSQLML(cfg, logw); err != nil {
+		if logw != nil {
+			fmt.Fprintf(logw, "cloudsql: the model gateway: %v; google_ml_integration is not available\n", err)
+		}
+	} else {
+		sqlML = g
+	}
 	prov := newSQLProvisioner(cfg, logw)
 	prov.refused = srv.DirectRefused
 	srv.EnableInstanceWrites(prov, sqlInstancesStatePath(cfg))

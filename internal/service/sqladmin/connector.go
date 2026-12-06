@@ -22,6 +22,7 @@ package sqladmin
 // restarts. Keys never leave the host and are never printed.
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -45,6 +46,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -596,8 +598,37 @@ func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 	}
 	defer up.Close()
 	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(up, client); closeWrite(up); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(tc, up); _ = tc.CloseWrite(); done <- struct{}{} }()
+	toServer := func() { _, _ = io.Copy(up, client) }
+	toClient := func() { _, _ = io.Copy(tc, up) }
+	if mc, ok := client.(myClientConn); ok && s.vectorOn(target) {
+		// Vector search (#2453): VECTOR columns rewritten for mysqld;
+		// the MUTATIONS triggers made to follow the vector indexes once
+		// an index is made (#2470), or one may be dropped (#2475).
+		armed, always := new(atomic.Bool), new(atomic.Bool)
+		// A rename (#2506): the renamed tables' MUTATIONS triggers are
+		// dropped before it is sent, and made again for the new names
+		// when the reply comes.
+		var beforeRename func(string)
+		if vr, ok := target.(vectorRenamer); ok {
+			beforeRename = func(q string) {
+				ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
+				defer cancel()
+				_ = vr.DropVectorTriggersFor(ctx, q)
+			}
+		}
+		toServer = func() { _ = copyVectorCommandsHooked(up, mc, tc, mc.caps, armed, always, beforeRename) }
+		var onIndex func()
+		if vt, ok := target.(vectorTriggerer); ok {
+			onIndex = func() {
+				ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
+				defer cancel()
+				_ = vt.EnsureVectorTriggers(ctx)
+			}
+		}
+		toClient = func() { _ = copyVectorRepliesHooked(tc, up, mc.caps, armed, always, onIndex) }
+	}
+	go func() { toServer(); closeWrite(up); done <- struct{}{} }()
+	go func() { toClient(); _ = tc.CloseWrite(); done <- struct{}{} }()
 	<-done
 	<-done
 }

@@ -112,12 +112,17 @@ func (b *gkeLBTestBed) wait(what string) func(*computeapi.Operation, error) {
 	}
 }
 
-// makeVM makes the VM on the subnet.
-func (b *gkeLBTestBed) makeVM() error {
+// newSSHKey makes the bed's SSH key and returns its ssh-keys line.
+func (b *gkeLBTestBed) newSSHKey() string {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	sshPub, _ := ssh.NewPublicKey(pub)
 	b.signer, _ = ssh.NewSignerFromKey(priv)
-	keyLine := "tester:" + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))) + " tester"
+	return "tester:" + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))) + " tester"
+}
+
+// makeVM makes the VM on the subnet.
+func (b *gkeLBTestBed) makeVM() error {
+	keyLine := b.newSSHKey()
 	b.t.Cleanup(func() {
 		if op, err := b.insts.Delete(context.Background(), &computepb.DeleteInstanceRequest{Project: b.project, Zone: b.zone, Instance: b.vm}); err == nil {
 			_ = op.Wait(context.Background())

@@ -180,10 +180,10 @@ var instanceSamples = map[string][2]string{
 
 	"databaseCenterIntegrationEnabled":           {`true`, "refuse"},
 	"databaseCenterIntegration":                  {`"ENABLED"`, "refuse"},
-	"maintenanceVersion":                         {`"POSTGRES_17_11.R20260101.00_00"`, "refuse"},
+	"maintenanceVersion":                         {"", "elsewhere"}, // maintenanceversions_test.go (#2416)
 	"nodeCount":                                  {`2`, "refuse"},
 	"replicationCluster":                         {"", "elsewhere"},
-	"switchTransactionLogsToCloudStorageEnabled": {`true`, "refuse"},
+	"switchTransactionLogsToCloudStorageEnabled": {"", "elsewhere"},
 	// tags are bound by Resource Manager, which fieldsServer has not: 501 (tags_test.go).
 	"tags": {`{"tagKeys/1":"tagValues/2"}`, "refuse"},
 }
@@ -233,7 +233,7 @@ var settingsSamples = map[string][2]string{
 	"timeZone":                  {`"UTC"`, "refuse"},
 	"connectionPoolConfig":      {`{"connectionPoolingEnabled":false}`, "echo"},
 	"connectorEnforcement":      {`"REQUIRED"`, "echo"},
-	"enableGoogleMlIntegration": {`true`, "refuse"},
+	"enableGoogleMlIntegration": {`true`, "echo"},
 	"passwordValidationPolicy":  {`{"enablePasswordPolicy":true,"minLength":12}`, "echo"},
 	"readPoolAutoScaleConfig":   {`{"enabled":true}`, "refuse"},
 }
@@ -346,7 +346,7 @@ func TestSQLRequestBodyFieldsNeverSilentlyDropped(t *testing.T) {
 		{"PUT", "/users?name=cloudburrow", `{"password":"p","passwordPolicy":{"enableFailedAttemptsCheck":true}}`, "passwordPolicy"},
 		{"POST", "/users", `{"name":"u","nickname":"n"}`, "nickname"},
 		{"POST", "/databases", `{"name":"d","owner":"o"}`, "owner"},
-		{"POST", "/backupRuns", `{"backupKind":"PHYSICAL"}`, "backupKind"},
+		{"POST", "/backupRuns", `{"backupKind":"DISK"}`, "backupKind"},
 		{"POST", "/backupRuns", `{"location":"mars-1"}`, "mars-1"},
 		{"POST", "/backupRuns", `{"diskEncryptionConfiguration":{"kmsKeyName":"` + testKey + `"}}`, "diskEncryptionConfiguration"},
 		{"POST", "/backupRuns", `{"timeZone":"UTC"}`, "timeZone"},
