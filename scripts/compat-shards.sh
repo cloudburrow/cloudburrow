@@ -276,7 +276,7 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeDiskAsyncReplicationThroughTheGoClient ComputePlacementPoliciesThroughTheGoClient
   ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
-  ComputeConcurrentVMBootsAnswerSSH2250"
+  ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -813,7 +813,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 465 at 27). Every other part plans at most 480 s but the one-item parts
 # no count splits: gkeupgrade 600 s, emulators 540 s, localaispeech 513,
 # 496 and 487 s, and nightly spark 601 and 551 s.
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:6 computevms:8 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
+# #2536 (2026-12-05): TestComputeCryptReleasesLoops2536 (240 s, an
+# estimate) takes computevms to 483 s at 8 parts: 9 parts, at most 440 s
+# (compat_part_items' greedy split over compat-durations.tsv).
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:6 computevms:9 vpcvms:17 run:20 crossservice:23 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:10"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

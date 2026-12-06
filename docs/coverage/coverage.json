@@ -19367,6 +19367,7 @@
         "method": "compute.disks.createSnapshot",
         "status": "Verified",
         "tests": [
+          "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computediskencryption_test.go:342 TestComputeDiskAsyncReplicationThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance"
@@ -19376,6 +19377,7 @@
         "method": "compute.disks.delete",
         "status": "Verified",
         "tests": [
+          "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -20219,6 +20221,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
+          "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient"
         ]
@@ -20659,6 +20662,7 @@
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
+          "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
@@ -20680,6 +20684,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
+          "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance"
         ]
@@ -20905,6 +20910,7 @@
         "method": "compute.instances.startWithEncryptionKey",
         "status": "Verified",
         "tests": [
+          "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient"
         ]
@@ -20914,6 +20920,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
+          "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computediskencryption_test.go:224 TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient",
           "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient",
