@@ -102,7 +102,9 @@
 // refreshes from the cluster): an AAAA lookup of an IPv4-only Service
 // walks its search list to the bare name, which CoreDNS sends upstream
 // (PR #2456's run 47148810910: Knative's net-kourier-controller.knative-serving,
-// about 110 a part).
+// about 110 a part). And it answers a name under a top-level domain the
+// root never delegates (undelegatedTLDs: .example) NXDOMAIN, as public DNS
+// does, so a name no zone of the instance serves gets no answer.
 package main
 
 import (
@@ -947,6 +949,18 @@ func (n *node_) ranges(ctx context.Context) error {
 	}
 }
 
+// undelegatedTLDs are the top-level domains the sink answers NXDOMAIN
+// under (its -dns-nxdomain-tlds), as public DNS does: RFC 2606's example,
+// which the root zone never delegates. A name no zone of the instance
+// serves goes on from Cloud DNS to the node's resolver, here the sink, as
+// Google's resolver goes on to public DNS; the compat tests ask such names
+// under .example and expect public DNS's answer, none (#2487, #2507,
+// #2514: main run 47593152474 got the sink's 198.18.0.1). .invalid is not
+// among them: the console terminal's control (consoleterminal_test.go)
+// counts a lookup of egress-check.invalid and its connection to the
+// sink's answer.
+const undelegatedTLDs = "example"
+
 // startSink copies the sink to the node and runs it in the node's network
 // namespace, its lines in a log of this application's own.
 func (n *node_) startSink(ctx context.Context) error {
@@ -961,9 +975,9 @@ func (n *node_) startSink(ctx context.Context) error {
 	if _, err := docker(ctx, "exec", "-d", n.name, "sh", "-c",
 		`echo $$ > "$0/pid"; exec "$0/sink" -log "$0/egress-$1.log" -ready "$0/ready" -log-from -dns-listen "$2:$3" -dns-tcp `+
 			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" `+
-			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" > "$0/sink.out" 2>&1`,
+			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" -dns-nxdomain-tlds "$9" > "$0/sink.out" 2>&1`,
 		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark),
-		strings.Join(n.search, ",")); err != nil {
+		strings.Join(n.search, ","), undelegatedTLDs); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {

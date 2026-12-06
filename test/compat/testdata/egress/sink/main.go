@@ -78,6 +78,15 @@
 // answered NXDOMAIN, unlogged, as a search domain's name is. Only a name
 // two labels long that is an existing Service's is: a public name is not
 // one.
+// -dns-nxdomain-tlds names top-level domains the root zone never delegates
+// (RFC 2606's example): a name under one is answered NXDOMAIN, unlogged,
+// as public DNS answers it, so a workload that asks for a name no zone of
+// the instance serves meets public DNS's answer rather than the sink's
+// 198.18.0.1. Cloud DNS sends such a name on to public DNS (a producer's
+// pod asking a consumer's name before its peered DNS domain exists,
+// #2487, #2507, #2514): answered 198.18.0.1 it "resolved", which no
+// resolver off the machine would do (main run 47593152474). Nothing is
+// relayed: the answer is the sink's own.
 //
 // Around compat.test itself (test/tools/gocage, #2389), on the host rather
 // than in a container, it listens on the host's loopback only, on ports
@@ -126,6 +135,9 @@ var (
 
 	// -dns-nxdomain-under.
 	nxUnder []string
+
+	// -dns-nxdomain-tlds.
+	nxTLDs map[string]bool
 
 	// -dns-nxdomain-names-file: the file, and its names as last read.
 	nxNamesFile string
@@ -197,6 +209,7 @@ func main() {
 	dnsUpstream := flag.String("dns-upstream", "", "a resolver to relay single-label names and -dns-upstream-suffixes' to, unlogged")
 	dnsUpstreamSuffixes := flag.String("dns-upstream-suffixes", "", "comma-separated suffixes -dns-upstream also relays")
 	dnsNXUnder := flag.String("dns-nxdomain-under", "", "comma-separated search domains: a name under one is answered NXDOMAIN, unlogged")
+	dnsNXTLDs := flag.String("dns-nxdomain-tlds", "", "comma-separated top-level domains the root never delegates (example): a name under one is answered NXDOMAIN, unlogged, as public DNS does")
 	flag.StringVar(&nxNamesFile, "dns-nxdomain-names-file", "", "a file of names, one a line, answered NXDOMAIN, unlogged (the cluster's <service>.<namespace>); re-read when it changes")
 	tcpListen := flag.String("tcp-listen", ":9999", "where redirected TCP connections arrive")
 	udpListen := flag.String("udp-listen", ":9998", "where redirected UDP datagrams arrive")
@@ -221,6 +234,7 @@ func main() {
 			nxUnder = append(nxUnder, s)
 		}
 	}
+	nxTLDs = parseTLDs(*dnsNXTLDs)
 	fwdMark = *mark
 	if *dnsForward != "" {
 		suffix, server, ok := strings.Cut(*dnsForward, "=")
@@ -550,7 +564,7 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 				return nxdomain(q, end), ""
 			}
 		}
-		if clusterName(lower) {
+		if clusterName(lower) || reservedTLD(lower) {
 			return nxdomain(q, end), ""
 		}
 		egress("dns %s type %d%s", name, qtype, fromSuffix(from))
@@ -579,6 +593,26 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 		resp = append(resp, answer...)
 	}
 	return resp, ""
+}
+
+// parseTLDs is -dns-nxdomain-tlds' set, lower case, without dots.
+func parseTLDs(v string) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.ToLower(strings.Trim(strings.TrimSpace(s), ".")); s != "" {
+			out[s] = true
+		}
+	}
+	return out
+}
+
+// reservedTLD reports whether name (lower case, no trailing dot) is under
+// one of -dns-nxdomain-tlds' top-level domains.
+func reservedTLD(name string) bool {
+	if len(nxTLDs) == 0 || name == "" {
+		return false
+	}
+	return nxTLDs[name[strings.LastIndex(name, ".")+1:]]
 }
 
 // clusterName reports whether name is one of -dns-nxdomain-names-file's,
