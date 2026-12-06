@@ -14749,7 +14749,12 @@ async function renderCommunication(view) {
       "Enter your email address to choose your notifications.";
   };
 
+  // Each load and save takes a number; only the latest draws, so an
+  // answer for an older address (the first load, sent before the address
+  // was typed) cannot redraw the choices disabled after a newer one.
+  let latest = 0;
   const load = async () => {
+    const seq = ++latest;
     const email = input.value.trim();
     showError("");
     if (email && !communicationEmailValid(email)) {
@@ -14761,15 +14766,16 @@ async function renderCommunication(view) {
       const res = await fetch(`/api/communication?${q}`, { headers: { Accept: "application/json" } });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `/api/communication responded ${res.status}`);
-      if (location.pathname !== here) return;
+      if (location.pathname !== here || seq !== latest) return;
       draw(body.notifications || [], email);
     } catch (err) {
-      if (location.pathname !== here) return;
+      if (location.pathname !== here || seq !== latest) return;
       setChildren(table, errorState("Notifications unavailable", err.message, load));
     }
   };
 
   const save = async (row, on) => {
+    const seq = ++latest;
     const email = input.value.trim();
     showError("");
     try {
@@ -14779,6 +14785,7 @@ async function renderCommunication(view) {
       if (!res.ok) throw new Error(body.error || `the console responded ${res.status}`);
       rememberCommunicationEmail(email);
       notify(`${row.product}, ${row.name}: email ${on ? "on" : "off"}`);
+      if (seq !== latest) return;
       draw(body.notifications || [], email);
       const back = document.getElementById(`communication-${row.id}-email-${on ? "on" : "off"}`);
       if (back) back.focus();

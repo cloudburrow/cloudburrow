@@ -323,7 +323,10 @@ func TestManagedKafkaSchemaRegistrySerde(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := h.Context()
+	// Its cluster is created under ctx too: 25 s in most runs, 89 s on a
+	// slow runner (main run 47631780522, managedkafka 7), past Context's
+	// minute at CreateTopic.
+	ctx := h.ContextWithin(4 * time.Minute)
 	ss, err := reg.CreateSchema(ctx, "orders-value", sr.Schema{Schema: mkUserV2, Type: sr.TypeAvro})
 	if err != nil || ss.ID != 1 || ss.Version != 1 || ss.Subject != "orders-value" {
 		t.Fatalf("sr CreateSchema = %+v, %v", ss, err)
