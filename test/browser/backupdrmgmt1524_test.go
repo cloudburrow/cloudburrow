@@ -39,8 +39,11 @@ func TestBackupDRManagementServerAndDefaultPlanThroughThePage1524(t *testing.T) 
 	name := loc + "/managementServers/ms-page"
 	// The management server's PRIVATE_SERVICE_ACCESS network needs its
 	// Service Networking connection where Compute Engine is served
-	// (#2488): Create connection on the VPC network page.
-	psaConnectThroughTheConsole(t, project, "default", "br-bdr-psa", "10.232.0.0", "16")
+	// (#2488): Create connection on the VPC network page. default is an
+	// auto mode network, so the allocated range stays outside
+	// 10.128.0.0/9, which Google keeps for auto mode subnets
+	// (asia-southeast3's is 10.232.0.0/20).
+	psaConnectThroughTheConsole(t, project, "default", "br-bdr-psa", "10.41.0.0", "16")
 
 	p := open(t)
 	p.navigate("/backupdr-overview?project=" + project)

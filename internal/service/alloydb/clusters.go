@@ -552,6 +552,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 	for _, k := range insts {
 		s.instances[k].State = alloydbpb.Instance_DELETING
 	}
+	running := s.runningOn(c.GetName())
 	op, err := s.startOp(locationOf(c.GetName()), "delete", c.GetName(), req.GetRequestId())
 	if err != nil {
 		return nil, err
@@ -565,6 +566,9 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 		if s.opts.Engine == nil {
 			return nil
 		}
+		// An instance still being created is removed once its create
+		// ends (runningOn).
+		s.waitDeleting(ctx, running, insts)
 		for _, srv := range servers {
 			if err := s.opts.Engine.Remove(ctx, srv); err != nil {
 				return err

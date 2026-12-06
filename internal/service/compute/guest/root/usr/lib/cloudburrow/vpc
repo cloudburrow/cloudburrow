@@ -40,6 +40,8 @@
 set -u
 URL="${CLOUDBURROW_GUEST_METADATA}/cloudburrow/vpc"
 RUN=/run/cloudburrow-vpc
+# The MTU the machine's own Docker network is sure to carry (ipsec).
+UNDERLAY_MTU=1500
 mkdir -p "$RUN"
 log() { echo "$*" | /usr/lib/cloudburrow/console cloudburrow-vpc; }
 
@@ -418,6 +420,20 @@ ipsec() {
     else
       mv /run/cbvpn/config.json.new /run/cbvpn/config.json
     fi
+  fi
+  # The ESP-in-UDP datagrams to each peer (the far gateway, or an on-
+  # premises site's router across a VLAN attachment) cross the machine's
+  # own Docker network, which may carry 1500 bytes only and drops larger
+  # frames silently (a Docker Engine bridge does, whatever the network's
+  # MTU says): a route to the peer with MTU 1500 has the kernel fragment
+  # a larger datagram here, and the peer reassembles it, so a packet of
+  # the link's full MTU (an attachment's 1500 or 8896) crosses whole.
+  gw=$(ip -4 route show default dev eth0 | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)
+  if [ -n "$gw" ] && [ -s /run/cbvpn/config.json ]; then
+    tr ',{}' '\n\n\n' < /run/cbvpn/config.json | sed -n 's/^ *"remote": *"\([0-9.]*\)".*/\1/p' | sort -u | while read -r peer; do
+      ip -4 route show "$peer/32" dev eth0 | grep -q " mtu $UNDERLAY_MTU" ||
+        ip route replace "$peer/32" via "$gw" dev eth0 mtu "$UNDERLAY_MTU"
+    done
   fi
   tlocal=$(val ipsec)
   if ! ip link show vpn0 >/dev/null 2>&1; then

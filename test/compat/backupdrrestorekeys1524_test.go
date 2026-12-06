@@ -120,8 +120,13 @@ func TestBackupDRRestoreEncryptionKeys1524(t *testing.T) {
 			_ = op.Wait(c0)
 		}
 	})
+	// A 0-day minimum enforced retention (Google's minimum), so the cleanup
+	// can delete the vault holding the test's on-demand backup: "You cannot
+	// delete a backup vault until all contained backups meet their enforced
+	// retention" (#2498), and such a backup would also lien the project
+	// (#2501). The test asserts nothing on the retention.
 	vop, err := bdr.CreateBackupVault(ctx, &backupdrpb.CreateBackupVaultRequest{Parent: loc, BackupVaultId: vault,
-		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(24 * time.Hour)}})
+		BackupVault: &backupdrpb.BackupVault{BackupMinimumEnforcedRetentionDuration: durationpb.New(0)}})
 	if err != nil {
 		t.Fatal(err)
 	}

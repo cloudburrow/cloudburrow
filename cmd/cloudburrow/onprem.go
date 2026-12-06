@@ -694,6 +694,14 @@ func (m *onPremSites) syncSite(ctx context.Context, sp OnPremSiteSpec) OnPremSit
 	return st
 }
 
+// siteUnderlayMTU is the MTU of the router's routes over the kind network,
+// the most a Docker Engine bridge is sure to carry whatever its network's
+// MTU (on CI's, frames over 1500 bytes were dropped silently, and a
+// 1460-byte packet over a 1460 attachment never arrived: main run
+// 47605371460). The tunnel endpoints' guests route to the router with the
+// same MTU (internal/service/compute/guest's vpc, UNDERLAY_MTU).
+const siteUnderlayMTU = 1500
+
 // tunnelDevice is the TUN device of the site's tunnel i.
 func tunnelDevice(i int) string { return "vpn" + strconv.Itoa(i) }
 
@@ -787,6 +795,15 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 # Cloud VPN tunnels; gobgpd speaks BGP over them and advertises the site.
 mkdir -p /run/cbvpn /run/onprem
 nft -f /etc/onprem/site.nft
+# The tunnels' and attachments' ESP-in-UDP datagrams cross the kind
+# network, which may carry 1500 bytes only and drop larger frames silently
+# (a Docker Engine bridge does, whatever the network's MTU says): its
+# routes take MTU 1500, so the kernel fragments a larger datagram here and
+# the far end reassembles it, and a packet of an attachment's full MTU
+# (1500 or 8896) crosses whole.
+ip -4 route show dev eth0 | while read -r r; do
+  ip route replace $r dev eth0 mtu ${UNDERLAY_MTU}
+done
 # The VPN device's addresses (the site's interfaces): reached over a VLAN
 # attachment by HA VPN over Cloud Interconnect's tunnels (#2419); over the
 # internet the tunnel endpoints reach the router at its own address.
@@ -820,7 +837,8 @@ done < /etc/onprem/advertise
 wait
 `
 	pfx := netip.MustParsePrefix(sp.Network)
-	run = strings.NewReplacer("${LAN_LEN}", strconv.Itoa(pfx.Bits()), "${ROUTER}", sp.Router).Replace(run)
+	run = strings.NewReplacer("${LAN_LEN}", strconv.Itoa(pfx.Bits()), "${ROUTER}", sp.Router,
+		"${UNDERLAY_MTU}", strconv.Itoa(siteUnderlayMTU)).Replace(run)
 	files := map[string]string{"cbvpn.json": string(vpn), "gobgpd.toml": bgp.String(), "site.nft": nft, "run.sh": run,
 		"advertise": strings.Join(sp.Advertise, "\n") + "\n", "interfaces": strings.Join(sp.Interfaces, "\n") + "\n", "lan": sp.Router + "/" + strconv.Itoa(pfx.Bits()) + "\n"}
 	var hosts strings.Builder

@@ -67,7 +67,13 @@ type ResolverOptions struct {
 	// CoreDNS forwarded (marked with who asked) that nothing of Cloud
 	// DNS's answers, rather than asking Upstream: that CoreDNS then asks
 	// its next server, the cluster's own resolver, as Google's resolver
-	// goes on to internal and public DNS.
+	// goes on to internal and public DNS. A Kubernetes Engine cluster's
+	// query (marked with its view) is answered REFUSED instead, which
+	// its CoreDNS's forward hands to the node's resolver with next
+	// REFUSED (internal/cluster, forwardViewTo): a closed connection
+	// there is a failed exchange, retried against Cloud DNS, so that a
+	// connection CoreDNS's reload cut never sends a bound zone's name
+	// to public DNS.
 	CloseUnanswered bool
 	// Exchange sends a forwarded query to a forwarding zone's target or a
 	// server policy's alternative name server; nil sends one not Private
@@ -219,8 +225,10 @@ type identity struct {
 	private bool
 	network string
 	cluster string
-	// viaCluster is a query a cluster's CoreDNS forwarded.
+	// viaCluster is a query a cluster's CoreDNS forwarded; viaView, one a
+	// Kubernetes Engine cluster's marked with its view.
 	viaCluster bool
+	viaView    bool
 	// source is the log's source_type: gce-vm, inbound-forwarding,
 	// peering-zone or internet.
 	source  string
@@ -256,7 +264,7 @@ func (r *Resolver) identify(req *mdns.Msg) identity {
 		}
 	}
 	if view != "" {
-		id := identity{private: true, viaCluster: true, source: "gce-vm"}
+		id := identity{private: true, viaCluster: true, viaView: true, source: "gce-vm"}
 		if r.opts.Cluster != nil {
 			if name, network, ok := r.opts.Cluster(view); ok {
 				id.cluster, id.network = name, network
@@ -353,9 +361,15 @@ func (r *Resolver) serve(w mdns.ResponseWriter, req *mdns.Msg, inbound *identity
 	}
 	m, answered := r.answer(req, id, proto, r.opts.CloseUnanswered && id.viaCluster && !udp)
 	if !answered {
-		// The cluster's CoreDNS asks its next server.
-		_ = w.Close()
-		return
+		// The cluster's CoreDNS asks its next server: on REFUSED for a
+		// Kubernetes Engine cluster's, on the closed connection for
+		// another's.
+		if !id.viaView {
+			_ = w.Close()
+			return
+		}
+		m = new(mdns.Msg)
+		m.SetRcode(req, mdns.RcodeRefused)
 	}
 	size := 512
 	if opt := req.IsEdns0(); opt != nil {

@@ -42,6 +42,10 @@ func TestGKEServiceLoadBalancerIPAndQuota2510(t *testing.T) {
 	h := New(t)
 	opts := computeOpts(t, h) // skips without Compute Engine
 	cg, _ := gkeClients(t, h)
+	// Cloud Quotas, on Resource Manager's port, as the gke shard's
+	// LOGGING_RESOURCEMANAGER (main CI 47605371460: under RESOURCEMANAGER
+	// alone, which the gke shard does not export, it ran in no shard).
+	shardEndpoint(h, envLoggingResourceManager, EnvResourceManager)
 	quotas, _ := cloudQuotasClients(t, h) // skips without Cloud Quotas
 	if _, err := exec.LookPath("kubectl"); err != nil {
 		t.Skip("kubectl is required")

@@ -50,7 +50,11 @@ import (
 //     refused (v1 REST, v1beta gRPC, gcloud beta) and nothing is made.
 func TestValkeyPscIPv6_2513(t *testing.T) {
 	h := New(t)
-	opts := computeOpts(t, h)                   // skips without Compute Engine
+	// Compute Engine as the memorystore shard's MEMORYSTORE_COMPUTE: COMPUTE
+	// is exported only where Memorystore is not, so this ran in no shard
+	// (main CI 47605371460).
+	addr := runShardEndpoint(h, envMemorystoreCompute, EnvCompute) // skips without it
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
 	beta, vc, project := valkeyBetaClient(t, h) // skips without the admin API
 	endpoint := h.Endpoint(EnvMemorystoreAdmin)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

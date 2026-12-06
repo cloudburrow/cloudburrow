@@ -37,6 +37,10 @@ func TestServiceNetworkingProducers2489(t *testing.T) {
 	h.requireLocal(addr)
 	// A project of the test's own, in the project registry, whose IAM
 	// policy roles.add changes.
+	// Resource Manager as the sql shard's SQL_RESOURCEMANAGER: RESOURCEMANAGER
+	// alone is exported only where Compute Engine is not, so this ran in no
+	// shard (main CI 47605371460).
+	shardEndpoint(h, envSQLResourceManager, EnvResourceManager)
 	project := iamProject(t, h, "snp")
 	c := snClient(t, addr)
 	suffix := time.Now().UnixNano() % 1e6
