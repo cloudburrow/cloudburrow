@@ -640,6 +640,21 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 		}
 	}
 	var ip4, ip6 string
+	// The GKE subsetting internal load balancer holds its IPv6 address
+	// right after its IPv4 one, before any rule is made
+	// (L4.EnsureInternalLoadBalancer, pkg/l4/resources/l4.go, ingress-gce
+	// master 3b16d969d; #2542); its IPv4 hold is the rule's below, which
+	// makes no other change first. The NetLB holds it as it makes the IPv6
+	// rule (ensureIPv6ForwardingRule).
+	var held6 *heldAddress
+	if m == ModeILBSubsetting && s.IPv6() && pl.rule6 != nil && !v4 {
+		h, err := r.hold6(c, s, m, pl.rule6("")[0])
+		if err != nil {
+			return out, err
+		}
+		defer h.release()
+		held6 = h
+	}
 	if v4 {
 		if SplitMixed(c, s) {
 			ip, err := r.ensureSplit(c, s, pl, keep)
@@ -665,6 +680,14 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 					return out, err
 				}
 				defer release()
+				if m == ModeILBSubsetting && s.IPv6() && pl.rule6 != nil {
+					h, err := r.hold6(c, s, m, pl.rule6("")[0])
+					if err != nil {
+						return out, err
+					}
+					defer h.release()
+					held6 = h
+				}
 				body["IPAddress"] = ip
 				if m == ModeNetLBRBS {
 					body["networkTier"], _ = netLBTier(s)
@@ -696,13 +719,17 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 		// range, which its firewall rules name.
 		x := pl.rule6("")[0]
 		keep(x.rel)
-		// Its address: IPv6ToUse's, held by the NetLB (#2516).
-		ip, release, err := r.holdIPv6(c, s, m, x)
-		if err != nil {
-			return out, err
+		// Its address: IPv6ToUse's, held by the NetLB (#2516) and the
+		// subsetting ILB (#2542, above).
+		h := held6
+		if h == nil {
+			var err error
+			if h, err = r.hold6(c, s, m, pl.rule6("")[0]); err != nil {
+				return out, err
+			}
+			defer h.release()
 		}
-		defer release()
-		if ip != "" {
+		if ip := h.ip; ip != "" {
 			body := map[string]any{}
 			for k, v := range x.body {
 				body[k] = v

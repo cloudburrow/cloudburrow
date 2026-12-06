@@ -794,6 +794,8 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # On land/182 with #2518 gke already planned 522 s at 22 parts (476 at 25);
 # with #2444 537 at 22, 489 at 25, 475 at 26: gke to 26 parts
 # (compat_part_items and compat_part_seconds, each part checked).
+# #2542 (2026-12-05): TestGKEILBIPv6HoldAndEndpointType2542 (95 s) keeps
+# gke at 26 parts (largest part still 475 s; 465 at 27).
 COMPAT_SHARD_PARTS="storage:13 served:25 gke:26 gkeupgrade:6 computevms:8 vpcvms:15 run:20 crossservice:22 scale:8 emulators:13 memorystore:15 sql:22 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:11 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:9"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"

@@ -796,6 +796,10 @@ func (s *Server) ruleIPv6Locked(x lbCtx, b, o obj, internal bool, ports []int) e
 		if str(a, "addressType") != typ {
 			return invalid("Invalid value for field 'resource.IPAddress': '%s'. A forwarding rule of this scheme needs an %s address.", ref, typ)
 		}
+		if et := vpcOrStr(str(a, "ipv6EndpointType"), "VM"); typ == "EXTERNAL" && et != "NETLB" {
+			// A VM address on a forwarding rule (#2542, endpointTypeError).
+			return endpointTypeError("resource.IPAddress", ref, et, "NETLB", "a forwarding rule")
+		}
 		for _, u := range strs(a, "users") {
 			if other := s.res[u]; portsOverlap(other, ports) && str(other, "IPProtocol") == str(o, "IPProtocol") {
 				return errf(http.StatusBadRequest, "invalid", "IP address '%s' and port are already being used by forwarding rule '%s'.", str(a, "address"), u)
