@@ -116,7 +116,7 @@ func TestCloudSQLGoogleMLIntegration2420(t *testing.T) {
 		model_type => 'text_embedding', model_qualified_name => 'stub-embedder',
 		model_in_transform_fn => 'app.embed_in', model_out_transform_fn => 'app.embed_out')`, stub.url("/embed")))
 	var vec string
-	if err := db.QueryRowContext(ctx, "SELECT google_ml.embedding(model_id => 'stub-embed', content => 'hello burrow')::text").Scan(&vec); err != nil ||
+	if err := db.QueryRowContext(ctx, "SELECT google_ml.embedding(model_id => 'stub-embed', contents => 'hello burrow')::text").Scan(&vec); err != nil ||
 		vec != "{12,1,2}" {
 		t.Fatalf("google_ml.embedding = %q, %v", vec, err)
 	}
