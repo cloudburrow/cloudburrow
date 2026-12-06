@@ -17,9 +17,10 @@ import (
 // Dockerfile (apt from snapshot.debian.org, pip, npm, Maven). Such a
 // build takes one to three minutes on a CI runner; each of its network
 // steps gives up on a stalled connection and retries by itself (apt's
-// Acquire::http::Timeout, Maven's request timeout, whose default in
-// Maven 3.8 is 30 minutes, npm's fetch timeout, 5 minutes by default,
-// curl's --speed-time), so a build still running after this is stuck.
+// Acquire::http::Timeout, Maven 3.8's Wagon read timeout maven.wagon.rto,
+// 30 minutes by default and not reached by aether.connector.requestTimeout,
+// npm's fetch timeout, 5 minutes by default, curl's --speed-time), so a
+// build still running after this is stuck.
 const testImageBuildBudget = 6 * time.Minute
 
 // buildTestImage runs docker build with args (the last one the context)
