@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"os/exec"
 	"strconv"
@@ -13,11 +14,13 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/kafkaconnectimage"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
 )
 
@@ -264,7 +267,12 @@ func (p *managedKafkaProvisioner) connectImage(ctx context.Context) (string, err
 	if err != nil || arch == "" {
 		return "", fmt.Errorf("the cluster's node architecture: %v", err)
 	}
-	tag, err := kafkaconnectimage.Build(ctx, images.ExecRunner{}, arch)
+	// The plugins are kept in the prefetch cache, where `cloudburrow
+	// prefetch` stores them too.
+	tag, err := kafkaconnectimage.Build(ctx, images.ExecRunner{}, arch, kafkaconnectimage.BuildOptions{
+		Cache: kafkaconnectimage.CacheDir(prefetch.CacheDir(p.cfg.StateDir)),
+		Fetch: kafkaconnectimage.FetchOptions{Options: httpfetch.Options{Logf: log.Printf}},
+	})
 	if err != nil {
 		return "", err
 	}

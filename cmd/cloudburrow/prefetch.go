@@ -19,7 +19,9 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/images"
+	"github.com/cloudburrow/cloudburrow/internal/kafkaconnectimage"
 	"github.com/cloudburrow/cloudburrow/internal/osvscan"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/spannerimage"
@@ -161,6 +163,18 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 	printStored(stdout, stored)
+	// Managed Kafka Connect's plugins, which the workers' image is built
+	// from on the first Connect cluster: stored where the build looks
+	// first, so CI's managedkafka parts (instance-images) and an offline
+	// machine fetch none of them.
+	if serviceEnabled(cfg, config.ServiceManagedKafka) {
+		dir := kafkaconnectimage.CacheDir(cache.Dir)
+		o := kafkaconnectimage.FetchOptions{Options: httpfetch.Options{Logf: func(f string, a ...any) { fmt.Fprintf(stdout, f, a...) }}}
+		if _, err := kafkaconnectimage.Fetch(ctx, dir, o); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Managed Kafka Connect's %d plugin downloads are in %s\n", len(kafkaconnectimage.Downloads()), dir)
+	}
 	if scanning {
 		if !serviceEnabled(cfg, config.ServiceRun) {
 			return errors.New("--vulnerability-scanning: Artifact Registry's scanning is served with Cloud Run, which this configuration does not enable")

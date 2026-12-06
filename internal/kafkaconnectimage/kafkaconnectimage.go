@@ -1,8 +1,10 @@
 // Package kafkaconnectimage builds the image of Managed Kafka Connect's
 // workers (#2358): Apache Kafka's own Connect runtime, the brokers' image
 // pinned by digest, with the connector plugins Google's Connect clusters
-// run, each downloaded by the build from its publisher and checked against
-// the SHA-256 dependencies.json pins (components.emulatorBackends.managedKafkaConnectPlugins). The image
+// run, each downloaded from its publisher (Fetch, with retries, into the
+// state directory's cache) and checked against the SHA-256
+// dependencies.json pins
+// (components.emulatorBackends.managedKafkaConnectPlugins). The image
 // is built on the developer's machine, tagged with the content hash of its
 // Dockerfile, loaded into the instance's kind nodes and never published.
 // A rebuild is skipped when the image exists.
@@ -168,33 +170,32 @@ var SocketFactoryJars = []MavenJar{
 // MavenJar is one jar on Maven Central: its path there and its SHA-256.
 type MavenJar struct{ Path, SHA256 string }
 
-// Dockerfile is the whole image: the plugins fetched and unpacked in a
-// stage of their own, copied onto the brokers' image.
+// Dockerfile is the whole image: the plugins, fetched and checked by
+// Fetch into the build context's dl/ (Build), checked again against the
+// pins written here (which the Tag hashes) and unpacked in a stage of
+// their own, copied onto the brokers' image.
 func Dockerfile() string {
 	var b strings.Builder
 	dir := components.KafkaConnectPluginDir
-	fmt.Fprintf(&b, "FROM %s AS plugins\nUSER root\nRUN mkdir -p %s /dl\n", components.ManagedKafkaImage, dir)
+	fmt.Fprintf(&b, "FROM %s AS plugins\nUSER root\nRUN mkdir -p %s\nCOPY dl/ /dl/\n", components.ManagedKafkaImage, dir)
+	b.WriteString("COPY <<EOF /dl/SHA256SUMS\n")
+	for _, d := range Downloads() {
+		fmt.Fprintf(&b, "%s  %s\n", d.SHA256, d.File)
+	}
+	b.WriteString("EOF\nRUN cd /dl && sha256sum -c SHA256SUMS\n")
 	for _, p := range Plugins {
 		if p.Tar {
 			z := ""
 			if p.Gzip {
 				z = "z"
 			}
-			fmt.Fprintf(&b, "ADD --checksum=sha256:%s %s /dl/%s.tar\n", p.SHA256, p.URL, p.Name)
 			fmt.Fprintf(&b, "RUN mkdir -p %[1]s/%[2]s && tar -x%[3]sf /dl/%[2]s.tar -C %[1]s/%[2]s\n", dir, p.Name, z)
 		} else {
-			// A remote ADD is 0600 root (and --chmod would apply to the
-			// directories it makes too): the worker (appuser) must read it.
-			fmt.Fprintf(&b, "ADD --checksum=sha256:%s %s /dl/%s\n", p.SHA256, p.URL, filepath.Base(p.URL))
 			fmt.Fprintf(&b, "RUN install -D -m 0644 /dl/%[3]s %[1]s/%[2]s/%[3]s\n", dir, p.Name, filepath.Base(p.URL))
 		}
 	}
 	// Google's Cloud SQL socket factory beside Debezium's PostgreSQL
 	// driver, in the plugin's class loader.
-	b.WriteString("RUN mkdir -p /dl/sf\n")
-	for _, j := range SocketFactoryJars {
-		fmt.Fprintf(&b, "ADD --checksum=sha256:%s %s%s /dl/sf/%s\n", j.SHA256, MavenCentral, j.Path, filepath.Base(j.Path))
-	}
 	fmt.Fprintf(&b, "RUN install -m 0644 /dl/sf/*.jar %[1]s/%[2]s/ && rm %[1]s/%[2]s/%[3]s\n", dir, debeziumDir, debeziumProtobuf)
 	// The Cloud Storage and BigQuery sinks bundle Conscrypt, whose glibc
 	// native library crashes the JVM (SIGSEGV) on the image's Alpine
@@ -224,9 +225,18 @@ type Runner interface {
 	Run(ctx context.Context, name string, args ...string) (string, error)
 }
 
+// BuildOptions tunes Build.
+type BuildOptions struct {
+	// Cache is the directory the downloads are kept in (CacheDir of the
+	// state directory's prefetch cache); empty is a temporary one.
+	Cache string
+	// Fetch tunes the downloads.
+	Fetch FetchOptions
+}
+
 // Build makes the image for arch (a node architecture) unless it exists,
 // and returns its tag.
-func Build(ctx context.Context, r Runner, arch string) (string, error) {
+func Build(ctx context.Context, r Runner, arch string, o BuildOptions) (string, error) {
 	tag := Tag()
 	if _, err := r.Run(ctx, "docker", "image", "inspect", tag); err == nil {
 		return tag, nil
@@ -236,10 +246,22 @@ func Build(ctx context.Context, r Runner, arch string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(Dockerfile()), 0o644); err != nil {
+	cache := o.Cache
+	if cache == "" {
+		cache = filepath.Join(dir, "cache")
+	}
+	paths, err := Fetch(ctx, cache, o.Fetch)
+	if err != nil {
 		return "", err
 	}
-	if out, err := r.Run(ctx, "docker", "build", "--platform", "linux/"+arch, "-t", tag, dir); err != nil {
+	bctx := filepath.Join(dir, "context")
+	if err := stage(bctx, paths); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(bctx, "Dockerfile"), []byte(Dockerfile()), 0o644); err != nil {
+		return "", err
+	}
+	if out, err := r.Run(ctx, "docker", "build", "--platform", "linux/"+arch, "-t", tag, bctx); err != nil {
 		return "", fmt.Errorf("build %s: %w\n%s", tag, err, out)
 	}
 	return tag, nil
