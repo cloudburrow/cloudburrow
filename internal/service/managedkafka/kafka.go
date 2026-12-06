@@ -835,18 +835,40 @@ func (a *admin) waitInSync(ctx context.Context) error {
 // its own copy of the controller's metadata log, which can lag the others
 // (main CI 47412096122 saw 2 of 3 again after one broker had listed 3), so
 // every broker must list all n before the operation ends.
+//
+// They must go on listing all n for longer than the brokers' session
+// with the controller (brokerSettle). A roll restarts broker 0, the KRaft
+// controller, last: once it is back it counts each broker as unfenced
+// from its log, and fences one that has not heartbeated within the
+// session timeout. The other brokers reach it through broker 0's
+// Service, which has no endpoint until broker 0's client listener is
+// ready; under load that comes later than the timeout, and the brokers
+// it fences drop out of the metadata until they rejoin (main CI
+// 47593152474: three brokers listed, then "45 vCPUs: 1 brokers, want 3",
+// and a topic's new config unseen for over ten seconds).
 func (a *admin) waitBrokers(ctx context.Context, n int) error {
 	deadline := time.Now().Add(5 * time.Minute)
+	var since time.Time // since when every broker has listed n
 	for {
 		m, err := a.adm.BrokerMetadata(ctx)
 		if err == nil && len(m.Brokers) >= n {
-			if err = a.everyBrokerLists(ctx, m.Brokers, n); err == nil {
-				return nil
-			}
+			err = a.everyBrokerLists(ctx, m.Brokers, n)
 		} else if err == nil {
 			err = fmt.Errorf("%d of %d brokers in the metadata", len(m.Brokers), n)
 		}
+		switch {
+		case err != nil:
+			since = time.Time{}
+		case since.IsZero():
+			since = time.Now()
+		}
+		if err == nil && time.Since(since) >= brokerSettle {
+			return nil
+		}
 		if time.Now().After(deadline) {
+			if err == nil {
+				return nil
+			}
 			return err
 		}
 		select {
@@ -856,6 +878,11 @@ func (a *admin) waitBrokers(ctx context.Context, n int) error {
 		}
 	}
 }
+
+// brokerSettle is how long every broker must list every broker before a
+// roll ends: Kafka's broker.session.timeout.ms (9 s by default, which the
+// brokers keep), and a margin for the controller's fencing to run.
+const brokerSettle = 9*time.Second + 4*time.Second
 
 // everyBrokerLists asks each of brokers, directly, for the brokers it
 // knows, and reports the first that lists fewer than n.
