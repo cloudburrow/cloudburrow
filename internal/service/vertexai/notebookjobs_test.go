@@ -311,13 +311,18 @@ func TestSchedulesRunNotebookExecutions(t *testing.T) {
 		t.Fatalf("create = %v, %v", sc, err)
 	}
 	advance := func(d time.Duration) { mu.Lock(); clock = clock.Add(d); mu.Unlock() }
+	var lastRunAt time.Time
 	waitRuns := func(want int64) *aiplatformpb.Schedule {
 		t.Helper()
 		for i := 0; i < 300; i++ {
 			got, _ := sch.GetSchedule(ctx, &aiplatformpb.GetScheduleRequest{Name: sc.GetName()})
 			// A run is counted before its job is created and recorded in
-			// LastScheduledRunResponse, so wait for both.
-			if got.GetStartedRunCount() >= want && got.GetLastScheduledRunResponse() != nil {
+			// LastScheduledRunResponse, so wait for both. The response
+			// must be this run's (a later scheduled_run_time), not the
+			// previous run's, or the job may not exist yet.
+			last := got.GetLastScheduledRunResponse()
+			if got.GetStartedRunCount() >= want && last != nil && last.GetScheduledRunTime().AsTime().After(lastRunAt) {
+				lastRunAt = last.GetScheduledRunTime().AsTime()
 				return got
 			}
 			time.Sleep(10 * time.Millisecond)
