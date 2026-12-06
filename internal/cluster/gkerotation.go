@@ -372,15 +372,25 @@ func (g *GKE) exportAccess(ctx context.Context, kind string) (GKEAccess, error) 
 }
 
 // emulationScript runs the control plane's components with
-// --emulated-version=$1, or without the flag when $1 is empty.
+// --emulated-version=$1, or without the flag when $1 is empty. Each
+// manifest is edited in a copy outside the kubelet's manifests directory
+// and renamed into place, only when it changes: the kubelet, which watches
+// the directory, never reads a manifest between two edits (without the
+// flag, a restart of its own), and a manifest that already says so is not
+// touched, so a component is not restarted for nothing
+// (UpgradeControlPlaneEmulating has set the flag before
+// SetEmulatedVersion runs).
 const emulationScript = `set -e
 cd /etc/kubernetes/manifests
 for c in kube-apiserver kube-controller-manager kube-scheduler; do
-  sed -i -e '/--emulated-version=/d' "$c.yaml"
+  t=/etc/kubernetes/.$c.yaml.emulated
+  cp -p "$c.yaml" "$t"
+  sed -i -e '/--emulated-version=/d' "$t"
   if [ -n "$1" ]; then
-    sed -i -e "s/^\\( *\\)- $c\$/&\\n\\1- --emulated-version=$1/" "$c.yaml"
-    grep -q -- "--emulated-version=$1" "$c.yaml" || { echo "$c.yaml has no $c command" >&2; exit 1; }
+    sed -i -e "s/^\\( *\\)- $c\$/&\\n\\1- --emulated-version=$1/" "$t"
+    grep -q -- "--emulated-version=$1" "$t" || { rm -f "$t"; echo "$c.yaml has no $c command" >&2; exit 1; }
   fi
+  if cmp -s "$t" "$c.yaml"; then rm -f "$t"; else mv -f "$t" "$c.yaml"; fi
 done
 `
 

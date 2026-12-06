@@ -163,3 +163,79 @@ func TestUpgradeControlPlaneVerifiesTheArchive(t *testing.T) {
 }
 
 var errStopAfterImport = errors.New("stop after the import")
+
+// TestUpgradeControlPlaneAgainCopiesNoImages (#2100): a rollback-safe
+// upgrade again after a rollback finds the newer version's control-plane
+// images in the control plane, each by its digest, and copies none in;
+// the components kubeadm wrote are given --emulated-version before the
+// kubelet restarts. One image missing, or of another digest, is copied as
+// before.
+func TestUpgradeControlPlaneAgainCopiesNoImages(t *testing.T) {
+	kind := OwnerPrefix + "c"
+	cp, helper := kind+"-control-plane", kind+"-upgrade"
+	const header = "REF                                         TYPE                                    DIGEST   SIZE     PLATFORMS   LABELS\n"
+	helperImages := header +
+		"registry.k8s.io/kube-apiserver:v1.36.4  application/vnd.oci.image.manifest.v1+json  sha256:aaa  28.5 MiB  linux/amd64  io.cri-containerd.image=managed\n" +
+		"registry.k8s.io/etcd:3.6.1-0  application/vnd.oci.image.manifest.v1+json  sha256:bbb  60.1 MiB  linux/amd64  -\n" +
+		"docker.io/kindest/kindnetd:v2  application/vnd.oci.image.manifest.v1+json  sha256:ccc  10 MiB  linux/amd64  -\n"
+	run := func(cpImages string) []string {
+		var calls []string
+		r := &funcRunner{fn: func(cmd string) (string, error) {
+			calls = append(calls, cmd)
+			switch {
+			case cmd == "docker exec "+helper+" ctr -n k8s.io images ls":
+				return helperImages, nil
+			case cmd == "docker exec "+cp+" ctr -n k8s.io images ls":
+				return cpImages, nil
+			case strings.HasPrefix(cmd, "docker exec "+helper+" sh -c"):
+				return "amd64 fd90b142b93effa63ddd214f93c33a01447d052b364623ef29e4ef0974d83fa4\n", nil
+			case strings.Contains(cmd, "systemctl restart kubelet"):
+				// The step after the kubelet's restart ends the run here.
+				return "", errStopAfterImport
+			}
+			return "", nil
+		}}
+		g := &GKE{Dir: t.TempDir(), Runner: r}
+		if err := g.UpgradeControlPlaneEmulating(context.Background(), kind, "kindest/node:v1.36.4", "1.35"); !errors.Is(err, errStopAfterImport) {
+			t.Fatalf("the upgrade stopped at %v, not at the kubelet's restart", err)
+		}
+		return calls
+	}
+	has := func(calls []string, sub string) int {
+		for i, c := range calls {
+			if strings.Contains(c, sub) {
+				return i
+			}
+		}
+		return -1
+	}
+
+	all := header +
+		"registry.k8s.io/kube-apiserver:v1.36.4 application/vnd.oci.image.manifest.v1+json sha256:aaa 28.5 MiB linux/amd64 -\n" +
+		"registry.k8s.io/etcd:3.6.1-0 application/vnd.oci.image.manifest.v1+json sha256:bbb 60.1 MiB linux/amd64 -\n"
+	calls := run(all)
+	if i := has(calls, "images export"); i >= 0 {
+		t.Errorf("exported images the control plane holds: %q", calls[i])
+	}
+	if i := has(calls, "images import"); i >= 0 {
+		t.Errorf("imported images the control plane holds: %q", calls[i])
+	}
+	if has(calls, "upgrade-images.tar") >= 0 {
+		t.Errorf("copied an image archive: %q", calls)
+	}
+	apply, emu, restart := has(calls, "kubeadm upgrade apply v1.36.4"), has(calls, "--emulated-version="), has(calls, "systemctl restart kubelet")
+	if apply < 0 || emu < apply || restart < emu || !strings.HasSuffix(calls[emu], " sh 1.35") {
+		t.Errorf("kubeadm at %d, the emulated version at %d, the kubelet's restart at %d: %q", apply, emu, restart, calls)
+	}
+
+	for name, images := range map[string]string{
+		"one missing":      header + "registry.k8s.io/kube-apiserver:v1.36.4 x sha256:aaa 1 MiB linux/amd64 -\n",
+		"another digest":   strings.Replace(all, "sha256:bbb", "sha256:ddd", 1),
+		"none (no answer)": "",
+	} {
+		calls := run(images)
+		if has(calls, "images export") < 0 || has(calls, "images import") < 0 {
+			t.Errorf("%s: the images were not copied in: %q", name, calls)
+		}
+	}
+}

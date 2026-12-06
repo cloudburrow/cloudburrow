@@ -13,6 +13,7 @@ import (
 
 	speech "cloud.google.com/go/speech/apiv2"
 	"cloud.google.com/go/speech/apiv2/speechpb"
+	"cloud.google.com/go/storage"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -317,46 +318,17 @@ func TestSpeechAdaptationResources(t *testing.T) {
 // gs:// uri; and Google's other general models (long, short, telephony,
 // chirp_2, chirp_3) transcribing it, medical_dictation UNIMPLEMENTED.
 //
+// The checks are two tests, so that neither runs past what a CI part may
+// take (docs/ci.md, "No job over 15 minutes"; as one test, seven
+// transcriptions, they took up to 487 s): the output, the refusals,
+// Recognize and the long and short models here (four transcriptions), and
+// the telephony, chirp_2 and chirp_3 models in
+// TestSpeechBatchRecognizeModels (three).
+//
 // covers: google.cloud.speech.v2.Speech/BatchRecognize, google.cloud.speech.v2.Speech/Recognize
 func TestSpeechBatchRecognize(t *testing.T) {
-	h := New(t)
-	if h.Endpoint(EnvLocalAI) == "" || h.Endpoint(EnvStorage) == "" {
-		t.Skip("this instance serves no local AI endpoint or Cloud Storage")
-	}
-	g, r := speechClients(t, h)
-	sc := storageClient(t, h)
-	// Seven transcriptions with local whisper: more than h.Context()'s minute.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	bh := bucket(t, h, sc)
-	b := "gs://" + bh.BucketName()
-	clip, err := os.ReadFile("../../internal/speech/testdata/jfk.flac")
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := bh.Object("audio/jfk.flac").NewWriter(ctx)
-	w.ContentType = "audio/flac"
-	if _, err := w.Write(clip); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatalf("upload: %v", err)
-	}
-	// us: chirp_3 and the long, short and telephony models are offered
-	// there; chirp_2 in us-central1 (the supported languages table, #2127).
-	rec := "projects/" + h.Project() + "/locations/us/recognizers/_"
-	cfg := func(model string) *speechpb.RecognitionConfig {
-		return &speechpb.RecognitionConfig{Model: model, LanguageCodes: []string{"en-US"},
-			DecodingConfig: &speechpb.RecognitionConfig_AutoDecodingConfig{AutoDecodingConfig: &speechpb.AutoDetectDecodingConfig{}}}
-	}
-	file := func(uris ...string) []*speechpb.BatchRecognizeFileMetadata {
-		var out []*speechpb.BatchRecognizeFileMetadata
-		for _, u := range uris {
-			out = append(out, &speechpb.BatchRecognizeFileMetadata{AudioSource: &speechpb.BatchRecognizeFileMetadata_Uri{Uri: u}})
-		}
-		return out
-	}
-	inline := &speechpb.RecognitionOutputConfig{Output: &speechpb.RecognitionOutputConfig_InlineResponseConfig{InlineResponseConfig: &speechpb.InlineOutputConfig{}}}
+	sb := newSpeechBatch(t)
+	g, ctx, bh, b, rec, cfg, file, inline := sb.g, sb.ctx, sb.bh, sb.b, sb.rec, sb.cfg, sb.file, sb.inline
 	many := make([]string, 16)
 	for i := range many {
 		many[i] = b + "/audio/jfk.flac?" + strconv.Itoa(i)
@@ -408,14 +380,98 @@ func TestSpeechBatchRecognize(t *testing.T) {
 		t.Errorf("VTT: %q", vtt)
 	}
 
-	// Inline, through REST, with each served general model.
-	for _, model := range []string{"long", "short", "telephony", "chirp_2", "chirp_3"} {
-		recognizer := rec
+	// Inline, through REST, with the long and short models
+	// (TestSpeechBatchRecognizeModels has the others).
+	sb.inlineModels(t, "long", "short")
+	if _, err := g.BatchRecognize(ctx, &speechpb.BatchRecognizeRequest{Recognizer: rec, Config: cfg("medical_dictation"),
+		Files: file(b + "/audio/jfk.flac"), RecognitionOutputConfig: inline}); status.Code(err) != codes.Unimplemented {
+		t.Errorf("medical_dictation: %v", err)
+	}
+	rr, err := g.Recognize(ctx, &speechpb.RecognizeRequest{Recognizer: rec, Config: cfg("chirp_3"),
+		AudioSource: &speechpb.RecognizeRequest_Uri{Uri: b + "/audio/jfk.flac"}})
+	if err != nil || !strings.Contains(strings.ToLower(protojson.Format(rr)), "your country") {
+		t.Errorf("Recognize uri: %v %v", rr, err)
+	}
+}
+
+// TestSpeechBatchRecognizeModels (#1930): as TestSpeechBatchRecognize
+// describes, BatchRecognize through REST with inline output transcribes
+// the clip with the telephony, chirp_2 and chirp_3 models.
+//
+// covers: google.cloud.speech.v2.Speech/BatchRecognize
+func TestSpeechBatchRecognizeModels(t *testing.T) {
+	newSpeechBatch(t).inlineModels(t, "telephony", "chirp_2", "chirp_3")
+}
+
+// speechBatch is TestSpeechBatchRecognize's and
+// TestSpeechBatchRecognizeModels' setup: whisper.cpp's JFK clip in a
+// bucket of the instance's Cloud Storage, the Speech-to-Text clients, and
+// the requests' parts.
+type speechBatch struct {
+	h      *Harness
+	g, r   *speech.Client
+	ctx    context.Context
+	bh     *storage.BucketHandle
+	b, rec string
+	inline *speechpb.RecognitionOutputConfig
+}
+
+func newSpeechBatch(t *testing.T) *speechBatch {
+	t.Helper()
+	h := New(t)
+	if h.Endpoint(EnvLocalAI) == "" || h.Endpoint(EnvStorage) == "" {
+		t.Skip("this instance serves no local AI endpoint or Cloud Storage")
+	}
+	g, r := speechClients(t, h)
+	sc := storageClient(t, h)
+	// Four transcriptions with local whisper: more than h.Context()'s minute.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	t.Cleanup(cancel)
+	bh := bucket(t, h, sc)
+	clip, err := os.ReadFile("../../internal/speech/testdata/jfk.flac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := bh.Object("audio/jfk.flac").NewWriter(ctx)
+	w.ContentType = "audio/flac"
+	if _, err := w.Write(clip); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	// us: chirp_3 and the long, short and telephony models are offered
+	// there; chirp_2 in us-central1 (the supported languages table, #2127).
+	return &speechBatch{h: h, g: g, r: r, ctx: ctx, bh: bh, b: "gs://" + bh.BucketName(),
+		rec:    "projects/" + h.Project() + "/locations/us/recognizers/_",
+		inline: &speechpb.RecognitionOutputConfig{Output: &speechpb.RecognitionOutputConfig_InlineResponseConfig{InlineResponseConfig: &speechpb.InlineOutputConfig{}}}}
+}
+
+func (sb *speechBatch) cfg(model string) *speechpb.RecognitionConfig {
+	return &speechpb.RecognitionConfig{Model: model, LanguageCodes: []string{"en-US"},
+		DecodingConfig: &speechpb.RecognitionConfig_AutoDecodingConfig{AutoDecodingConfig: &speechpb.AutoDetectDecodingConfig{}}}
+}
+
+func (sb *speechBatch) file(uris ...string) []*speechpb.BatchRecognizeFileMetadata {
+	var out []*speechpb.BatchRecognizeFileMetadata
+	for _, u := range uris {
+		out = append(out, &speechpb.BatchRecognizeFileMetadata{AudioSource: &speechpb.BatchRecognizeFileMetadata_Uri{Uri: u}})
+	}
+	return out
+}
+
+// inlineModels runs BatchRecognize through REST, inline, with each model,
+// and wants JFK's words.
+func (sb *speechBatch) inlineModels(t *testing.T, models ...string) {
+	t.Helper()
+	ctx, b := sb.ctx, sb.b
+	for _, model := range models {
+		recognizer := sb.rec
 		if model == "chirp_2" {
-			recognizer = "projects/" + h.Project() + "/locations/us-central1/recognizers/_"
+			recognizer = "projects/" + sb.h.Project() + "/locations/us-central1/recognizers/_"
 		}
-		op, err := r.BatchRecognize(ctx, &speechpb.BatchRecognizeRequest{Recognizer: recognizer, Config: cfg(model), Files: file(b + "/audio/jfk.flac"),
-			RecognitionOutputConfig: inline})
+		op, err := sb.r.BatchRecognize(ctx, &speechpb.BatchRecognizeRequest{Recognizer: recognizer, Config: sb.cfg(model), Files: sb.file(b + "/audio/jfk.flac"),
+			RecognitionOutputConfig: sb.inline})
 		if err != nil {
 			t.Fatalf("BatchRecognize %s (REST): %v", model, err)
 		}
@@ -427,14 +483,5 @@ func TestSpeechBatchRecognize(t *testing.T) {
 		if !strings.Contains(strings.ToLower(protojson.Format(tr)), "your country") {
 			t.Errorf("BatchRecognize %s inline: %v", model, res)
 		}
-	}
-	if _, err := g.BatchRecognize(ctx, &speechpb.BatchRecognizeRequest{Recognizer: rec, Config: cfg("medical_dictation"),
-		Files: file(b + "/audio/jfk.flac"), RecognitionOutputConfig: inline}); status.Code(err) != codes.Unimplemented {
-		t.Errorf("medical_dictation: %v", err)
-	}
-	rr, err := g.Recognize(ctx, &speechpb.RecognizeRequest{Recognizer: rec, Config: cfg("chirp_3"),
-		AudioSource: &speechpb.RecognizeRequest_Uri{Uri: b + "/audio/jfk.flac"}})
-	if err != nil || !strings.Contains(strings.ToLower(protojson.Format(rr)), "your country") {
-		t.Errorf("Recognize uri: %v %v", rr, err)
 	}
 }
