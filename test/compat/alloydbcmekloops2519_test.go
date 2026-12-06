@@ -69,6 +69,10 @@ func TestAlloyDBCMEKReleasesLoops2519(t *testing.T) {
 	key := aiCMEKKey(t, h, k, "us-central1", fmt.Sprintf("adb-l-%d", suffix), alloyDBAgent(project))
 	id := fmt.Sprintf("loops-%d", suffix)
 	name := loc + "/clusters/" + id
+	// A cluster on a network needs its private services access connection
+	// (#2455, alloydb/docs/configure-connectivity): made before the
+	// cluster's cleanup, so it is removed after the cluster.
+	alloyDBPeered(t, h, project)
 	t.Cleanup(func() {
 		if op, err := c.DeleteCluster(context.Background(), &alloydbpb.DeleteClusterRequest{Name: name, Force: true}); err == nil {
 			_ = op.Wait(alloyDBWait(t))
