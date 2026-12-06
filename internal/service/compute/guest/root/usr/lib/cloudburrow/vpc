@@ -110,10 +110,31 @@ apply() {
       grep -qx "$ip" "$RUN/pins.new" || ip route del "$ip/32" dev eth0 2>/dev/null
     done < "$RUN/pins"
   fi
+  # An IPsec endpoint's peer over the underlay (ipsecpeer: the far
+  # gateway's pod, or an on-premises site's router, a VLAN attachment's
+  # among them) is pinned with MTU $UNDERLAY_MTU: the ESP-in-UDP datagrams
+  # cross the machine's own Docker network, which may carry 1500 bytes only
+  # and drops larger frames silently (a Docker Engine bridge does, whatever
+  # the network's MTU says), so the kernel fragments a larger datagram here
+  # and the peer reassembles it, and a packet of the link's full MTU (an
+  # attachment's 1500 or 8896) crosses whole (main run 47605371460). A peer
+  # reached another way is never pinned and keeps its path (HA VPN over
+  # Cloud Interconnect reaches the site's VPN address through the
+  # attachment, over vpc0).
+  sed -n 's/^ipsecpeer //p' "$RUN/conf" > "$RUN/ipsecpeers"
   if [ -n "$pgw" ]; then
     while read -r ip; do
-      ip route replace "$ip/32" via "$pgw" dev eth0
+      if grep -qx "$ip" "$RUN/ipsecpeers"; then
+        ip route replace "$ip/32" via "$pgw" dev eth0 mtu "$UNDERLAY_MTU"
+      else
+        ip route replace "$ip/32" via "$pgw" dev eth0
+      fi
     done < "$RUN/pins.new"
+    # A /32 an earlier guest put through eth0 with that MTU for a peer that
+    # is no pin (the IPsec peer reached over an attachment) goes.
+    ip -4 route show dev eth0 | sed -n "s/^\([0-9.]*\) via $pgw mtu $UNDERLAY_MTU *\$/\1/p" | while read -r ip; do
+      grep -qx "$ip" "$RUN/pins.new" || ip route del "$ip/32" via "$pgw" dev eth0
+    done
   fi
   mv "$RUN/pins.new" "$RUN/pins"
   # Routes: one per subnet range; stale ones removed.
@@ -420,20 +441,6 @@ ipsec() {
     else
       mv /run/cbvpn/config.json.new /run/cbvpn/config.json
     fi
-  fi
-  # The ESP-in-UDP datagrams to each peer (the far gateway, or an on-
-  # premises site's router across a VLAN attachment) cross the machine's
-  # own Docker network, which may carry 1500 bytes only and drops larger
-  # frames silently (a Docker Engine bridge does, whatever the network's
-  # MTU says): a route to the peer with MTU 1500 has the kernel fragment
-  # a larger datagram here, and the peer reassembles it, so a packet of
-  # the link's full MTU (an attachment's 1500 or 8896) crosses whole.
-  gw=$(ip -4 route show default dev eth0 | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)
-  if [ -n "$gw" ] && [ -s /run/cbvpn/config.json ]; then
-    tr ',{}' '\n\n\n' < /run/cbvpn/config.json | sed -n 's/^ *"remote": *"\([0-9.]*\)".*/\1/p' | sort -u | while read -r peer; do
-      ip -4 route show "$peer/32" dev eth0 | grep -q " mtu $UNDERLAY_MTU" ||
-        ip route replace "$peer/32" via "$gw" dev eth0 mtu "$UNDERLAY_MTU"
-    done
   fi
   tlocal=$(val ipsec)
   if ! ip link show vpn0 >/dev/null 2>&1; then
