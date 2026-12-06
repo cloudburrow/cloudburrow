@@ -55,7 +55,7 @@ for i in $(seq 1 "$trials"); do
   done
   docker exec "$net-b" gobgp neighbor 10.77.0.11 disable >/dev/null
   sleep 8
-  sleep "$(awk -v s="$RANDOM" 'BEGIN { srand(s); printf "%.1f", rand() * 7 }')"
+  sleep "$(awk -v s="$(date +%s)$i" 'BEGIN { srand(s); printf "%.1f", rand() * 7 }')"
   docker exec "$net-b" gobgp neighbor 10.77.0.11 enable >/dev/null
   t0=$(date +%s)
   until up || [ $(( $(date +%s) - t0 )) -ge 120 ]; do sleep 0.5; done
