@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
@@ -88,8 +89,44 @@ func TestBGPSpeakerPod(t *testing.T) {
 	if !strings.Contains(bgpSecretManifest("ns", name, sp), `"gobgpd.toml":"[global.config]\n"`) {
 		t.Fatal("secret lacks the configuration")
 	}
-	if !strings.Contains(gobgpDockerfile, "@sha256:") || !strings.Contains(gobgpDockerfile, "gobgpd@v3.37.0") {
+	if !strings.Contains(gobgpDockerfile, "@sha256:") || !strings.Contains(gobgpDockerfile, "cmd/gobgp@v3.37.0") ||
+		!strings.Contains(gobgpDockerfile, "go mod download github.com/osrg/gobgp/v3@v3.37.0") {
 		t.Fatal("the GoBGP build is not pinned")
+	}
+}
+
+// TestGoBGPPatches: gobgpd is built from v3.37.0 with CloudBurrow's
+// patches applied, which are in the image's build context and its tag.
+// 0001 makes a session in its routine idle hold take a peer's connection
+// (main run 47643502032, gke 2/26 and vpcvms 13/17: Cloud Router's and
+// the site's gobgpd each closed the other's connections in Idle for 5
+// minutes, in antiphase).
+func TestGoBGPPatches(t *testing.T) {
+	ctx := gobgpBuildContext()
+	p := string(ctx["gobgp-patches/0001-accept-a-connection-in-idle-hold.patch"])
+	if !strings.Contains(p, "\n--- a/pkg/server/fsm.go\n+++ b/pkg/server/fsm.go\n") ||
+		!strings.Contains(p, "return bgp.BGP_FSM_ACTIVE, newfsmStateReason(fsmNewConnection, nil, nil)") ||
+		!strings.Contains(p, "fsm.idleHoldTime <= holdtimeIdle") {
+		t.Fatalf("the idle hold patch: %q", p)
+	}
+	if len(ctx["cbvpnd/internal/ipsec/daemon.go"]) == 0 {
+		t.Fatal("cbvpnd's sources are not in the build context")
+	}
+	if !strings.Contains(string(ctx["gobgp-patches/apply/main.go"]), "func applyPatch(") || ctx["gobgp-patches/apply/main_test.go"] != nil {
+		t.Fatal("the patches' applier is not in the build context, or its test is")
+	}
+	if !strings.Contains(gobgpDockerfile, "COPY gobgp-patches /patches") ||
+		!strings.Contains(gobgpDockerfile, "go run /patches/apply/main.go -dir /gobgp /patches/*.patch") ||
+		!strings.Contains(gobgpDockerfile, "go build -ldflags=-s -o /go/bin/gobgpd ./cmd/gobgpd") {
+		t.Fatalf("the Dockerfile does not build a patched gobgpd: %s", gobgpDockerfile)
+	}
+	// The tag follows the patches.
+	ref := gobgpImageRef()
+	saved := gobgpPatchFiles
+	gobgpPatchFiles = fstest.MapFS{}
+	defer func() { gobgpPatchFiles = saved }()
+	if gobgpImageRef() == ref {
+		t.Fatal("the image's tag does not hash the patches")
 	}
 }
 

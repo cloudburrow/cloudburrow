@@ -56,7 +56,9 @@ func hybridSite(ctx context.Context, t *testing.T, h *Harness, prefix, cidr, lan
 			return l, st
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the session with the site: %v; the site: %s", rs, l.siteJSON())
+			// The Cloud Router's and the site's side of the link (main
+			// run 47643502032, gke 2/26: both sessions Idle).
+			t.Fatalf("the session with the site: %v; the site: %s%s", rs, l.siteJSON(), l.diagnose())
 		}
 		time.Sleep(5 * time.Second)
 	}

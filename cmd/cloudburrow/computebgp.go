@@ -21,6 +21,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/ipsec"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/third_party/gobgp"
 )
 
 // Cloud Router's BGP speakers (#2140, internal/service/compute/
@@ -40,11 +41,13 @@ import (
 //     compute API (SetBGPState), which getRouterStatus and the VMs' dynamic
 //     routes come from.
 //
-// gobgpd and gobgp are GoBGP v3.37.0 (Apache-2.0), built with `go install`
-// at that version (checked against sum.golang.org) in a pinned golang
+// gobgpd and gobgp are GoBGP v3.37.0 (Apache-2.0), built from that
+// version's module (checked against sum.golang.org) in a pinned golang
 // image the first time a router needs a speaker, into an image tagged by
-// the Dockerfile's hash and loaded into the kind cluster; nothing of GoBGP
-// is in CloudBurrow's binary (dependencies.json, "gobgp").
+// the build context's hash and loaded into the kind cluster; gobgpd with
+// CloudBurrow's patches (third_party/gobgp, gobgpPatchFiles) applied. Nothing
+// of GoBGP is in CloudBurrow's binary but those patches (dependencies.json,
+// "gobgp").
 //
 // The same image holds cbvpnd, Cloud VPN's IKEv2 and ESP daemon (#2383,
 // round 2): CloudBurrow's own internal/ipsec, standard library only, whose
@@ -63,7 +66,15 @@ const gobgpDockerfile = `# GoBGP v3.37.0 (Apache-2.0, https://github.com/osrg/go
 # cbvpnd: Cloud VPN's IKEv2 and ESP daemon (#2383), CloudBurrow's own code.
 FROM golang:1.24-alpine@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191 AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
-RUN go install -ldflags=-s github.com/osrg/gobgp/v3/cmd/gobgpd@v3.37.0 github.com/osrg/gobgp/v3/cmd/gobgp@v3.37.0
+RUN go install -ldflags=-s github.com/osrg/gobgp/v3/cmd/gobgp@v3.37.0
+# gobgpd: v3.37.0's module as sum.golang.org checks it, with CloudBurrow's
+# patches (third_party/gobgp) applied in order by their own
+# strict applier (the image has no patch(1)).
+COPY gobgp-patches /patches
+RUN go mod download github.com/osrg/gobgp/v3@v3.37.0 && \
+    cp -R "$(go env GOMODCACHE)/github.com/osrg/gobgp/v3@v3.37.0" /gobgp && chmod -R u+w /gobgp && \
+    GOPROXY=off go run /patches/apply/main.go -dir /gobgp /patches/*.patch && \
+    cd /gobgp && go build -ldflags=-s -o /go/bin/gobgpd ./cmd/gobgpd
 COPY cbvpnd /src
 RUN cd /src && GOPROXY=off GOFLAGS=-trimpath go build -ldflags=-s -o /go/bin/cbvpnd ./cmd/cbvpnd
 FROM scratch
@@ -96,12 +107,39 @@ func cbvpndContext() map[string][]byte {
 	return out
 }
 
-// gobgpImageRef is the GoBGP image's tag: the Dockerfile's and cbvpnd's
-// sources' hash.
+// gobgpPatchFiles are CloudBurrow's patches to GoBGP and their applier
+// (third_party/gobgp), which gobgpDockerfile runs before it builds
+// gobgpd: 0001 takes a peer's connection during the routine idle hold
+// time instead of closing it (main run 47643502032: Cloud Router's and the
+// site's sessions each sat in Idle for 5 minutes, connecting only while
+// the other held).
+var gobgpPatchFiles fs.FS = gobgp.Files
+
+// gobgpBuildContext is the GoBGP image's build context but its
+// Dockerfile, by path: cbvpnd's (under cbvpnd/), and the patches and
+// their applier (under gobgp-patches/).
+func gobgpBuildContext() map[string][]byte {
+	out := map[string][]byte{}
+	for p, b := range cbvpndContext() {
+		out["cbvpnd/"+p] = b
+	}
+	_ = fs.WalkDir(gobgpPatchFiles, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if b, err := fs.ReadFile(gobgpPatchFiles, p); err == nil {
+				out["gobgp-patches/"+strings.TrimPrefix(p, "patches/")] = b
+			}
+		}
+		return nil
+	})
+	return out
+}
+
+// gobgpImageRef is the GoBGP image's tag: the hash of the Dockerfile,
+// cbvpnd's sources and the GoBGP patches.
 func gobgpImageRef() string {
 	h := sha256.New()
 	h.Write([]byte(gobgpDockerfile))
-	ctx := cbvpndContext()
+	ctx := gobgpBuildContext()
 	paths := make([]string, 0, len(ctx))
 	for p := range ctx {
 		paths = append(paths, p)
@@ -489,8 +527,8 @@ func ensureGoBGPImage(ctx context.Context, b *computeVMs) (string, error) {
 		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(gobgpDockerfile), 0o644); err != nil {
 			return "", err
 		}
-		for p, b := range cbvpndContext() {
-			f := filepath.Join(dir, "cbvpnd", filepath.FromSlash(p))
+		for p, b := range gobgpBuildContext() {
+			f := filepath.Join(dir, filepath.FromSlash(p))
 			if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 				return "", err
 			}
