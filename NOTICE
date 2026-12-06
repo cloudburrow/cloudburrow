@@ -323,7 +323,12 @@ Telegraph and Telephone Corporation, under the Apache
 License, Version 2.0. GoBGP is not part of this repository, of the binary or
 of a release archive: the CLI builds gobgpd and gobgp from the module at that
 version (checked against sum.golang.org) into a local image the first time a
-router needs a BGP speaker (dependencies.json, cloudRouterBGP).
+router needs a BGP speaker (dependencies.json, cloudRouterBGP). gobgpd is
+built with CloudBurrow's modifications applied: the patches in
+third_party/gobgp/patches (each states what it changes and why; see
+third_party/gobgp/PROVENANCE.md), beside a copy of GoBGP's licence
+(third_party/gobgp/LICENSE); the CLI embeds those patches as the build's
+context.
 
 The binary is linked with Google's go-tpm (github.com/google/go-tpm v0.9.8),
 Copyright Google LLC, under the Apache License, Version 2.0, and includes

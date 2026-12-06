@@ -1,0 +1,44 @@
+GoBGP v3.37.0 (Apache-2.0, https://github.com/osrg/gobgp): CloudBurrow's
+change to pkg/server/fsm.go, applied by cmd/cloudburrow/computebgp.go's
+gobgpDockerfile before it builds gobgpd.
+
+A peer that connects while the session is in its routine idle hold time
+(the 5 s gobgpd waits in Idle after every failed connection) is taken in
+Active instead of being closed, as a router whose connect-retry timer
+keeps it listening does. Stock gobgpd closes it ("Closed an accepted
+connection"), so two gobgpd speakers that retry on the same 6 to 7 s
+cycle (Cloud Router's and the on-premises site's) can stay in antiphase
+for minutes, each connecting only while the other holds: main run
+47643502032, gke 2/26 and vpcvms 13/17, both sessions Idle for 5 minutes
+over an ESTABLISHED tunnel. The hold after an administrative reset
+(idle-hold-time-after-reset), an administratively down peer and a
+graceful restart are left as they were.
+
+--- a/pkg/server/fsm.go
++++ b/pkg/server/fsm.go
+@@ -440,6 +440,25 @@
+ 			if !ok {
+ 				break
+ 			}
++			fsm.lock.Lock()
++			early := fsm.adminState == adminStateUp && fsm.idleHoldTime <= holdtimeIdle &&
++				!fsm.pConf.GracefulRestart.State.PeerRestarting
++			if early {
++				fsm.idleHoldTime = holdtimeIdle
++			}
++			fsm.lock.Unlock()
++			if early {
++				// The peer connected during the routine idle hold
++				// time: take the connection in Active rather than drop
++				// it, or two speakers retrying on the same cycle can
++				// each connect only while the other holds, for minutes.
++				select {
++				case fsm.connCh <- conn:
++					idleHoldTimer.Stop()
++					return bgp.BGP_FSM_ACTIVE, newfsmStateReason(fsmNewConnection, nil, nil)
++				default:
++				}
++			}
+ 			conn.Close()
+ 			fsm.lock.RLock()
+ 			fsm.logger.Warn("Closed an accepted connection",
