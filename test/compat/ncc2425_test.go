@@ -366,7 +366,10 @@ func TestNCCPolicyBasedRoutesHashPerRoute2425(t *testing.T) {
 func TestNCCRouteQuotas2425(t *testing.T) {
 	h := New(t)
 	c := newNCCClients(t, h)
-	h.Endpoint(EnvResourceManager) // Cloud Quotas; skips without it
+	// Cloud Quotas, on Resource Manager's port, as the served shard's
+	// LOGGING_RESOURCEMANAGER: RESOURCEMANAGER alone is exported only where
+	// Compute Engine is not, so this ran in no shard (main CI 47605371460).
+	shardEndpoint(h, envLoggingResourceManager, EnvResourceManager) // skips without it
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)
 	p := h.Project()
