@@ -832,7 +832,7 @@ func (s *Server) ruleIPv6Locked(x lbCtx, b, o obj, internal bool, ports []int) e
 	if err != nil {
 		return invalid("Invalid value for field 'resource.subnetwork': '%s'. The subnetwork has no IPv6 range.", sub)
 	}
-	addr, static, err := s.wantV6Locked(so, base, ref, "resource.IPAddress")
+	addr, static, err := s.wantV6Locked(so, base, ref, "resource.IPAddress", true)
 	if err != nil {
 		return err
 	}

@@ -289,6 +289,7 @@
 # #2495 (2026-12-03, a Mac): TestGKEDualStackNodeLifecycle2495 117 s (a dual-stack Standard cluster resized 1, 2, 1, 2; an Autopilot dual-stack cluster); about 2.5 times that (295). Re-time it from the first run.
 # #2499 (2026-12-05, a Mac): TestGKEDualStackNodeAutoRepairKeepsItsRanges2499 127 s (a dual-stack cluster, its node's kubelet stopped, repaired after a 20 s delay); about 2.5 times that (320). Re-time it from the first run.
 # #2444 (2026-12-05, a Mac): TestGKEIPMasqAgentAndPodSecondaryRange2444 149 s (a cluster and a VM side by side, about 30 s the cluster's create, up to 60 s the agent's default resyncInterval before the ConfigMap is first read, then the 5 s one); 300 carried, the resync wait not scaling. Re-time it from the first run.
+# #2557 (2026-12-05, a Mac): TestExternalIPv6SubnetHalves2557 89 s (addresses, rules and refusals on an external and an internal dual-stack subnet, one dual-stack VM); about 2.5 times that (225). Re-time it from the first run.
 # #2542 (2026-12-05, a Mac): TestGKEILBIPv6HoldAndEndpointType2542 38 s (two endpoint type refusals, a 1.36 dual-stack cluster, a dual-stack internal Service, its resync and a promotion); about 2.5 times that (95). Re-time it from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
@@ -3158,6 +3159,7 @@ served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 # TestBackupDRRestoreHyperdiskPerf2424 47, TestBackupDRVMRestoreHyperdiskPerf2491 214 (TestBackupDRAlloyDBCMEKVault's 207 s
 # was the run's first test, paying the AlloyDB start); their rows stay:
 vpcvms	c	TestServiceNetworkingProducerDNSZoneFromVM2502	90
+vpcvms	c	TestExternalIPv6SubnetHalves2557	225
 sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 # #2500, #2501 (2026-12-03, a local instance with backupdr, compute, filestore, gke, cloudsql, cloudsql-mysql, kms, logging):

@@ -42,7 +42,7 @@ func (s *Server) ReservePodIPv6Range(cluster, subnetwork string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("subnetwork %s has no IPv6 range", subnetwork)
 	}
-	a, err := s.freeV6Locked(sub, base)
+	a, err := s.freeV6Locked(sub, base, false)
 	if err != nil {
 		return "", err
 	}
@@ -90,7 +90,7 @@ func (s *Server) ReserveNodeIPv6Range(cluster, node string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("subnetwork %s has no IPv6 range", c[0])
 	}
-	a, err := s.freeV6Locked(sub, base)
+	a, err := s.freeV6Locked(sub, base, false)
 	if err != nil {
 		return "", err
 	}
