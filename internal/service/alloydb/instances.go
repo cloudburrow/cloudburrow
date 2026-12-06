@@ -127,6 +127,9 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if err := checkPooling(in); err != nil {
 		return nil, err
 	}
+	if err := checkNetworkConfig(in); err != nil {
+		return nil, err
+	}
 	if in.GetGceZone() != "" && in.GetAvailabilityType() == alloydbpb.Instance_REGIONAL {
 		return nil, apierror.InvalidArgument("gce_zone can only be set for ZONAL instances")
 	}
@@ -251,7 +254,7 @@ func (s *Server) stampInstance(name string, in *alloydbpb.Instance, c *alloydbpb
 	in.CreateTime, in.UpdateTime = now, now
 	in.State = alloydbpb.Instance_CREATING
 	in.Reconciling = true
-	in.IpAddress, in.PublicIpAddress = "", "" // OUTPUT_ONLY
+	in.IpAddress, in.PublicIpAddress, in.OutboundPublicIpAddresses = "", "", nil // OUTPUT_ONLY
 	if in.AvailabilityType == alloydbpb.Instance_AVAILABILITY_TYPE_UNSPECIFIED && in.GetInstanceType() == alloydbpb.Instance_PRIMARY {
 		in.AvailabilityType = alloydbpb.Instance_REGIONAL
 	}
@@ -300,6 +303,7 @@ func (s *Server) stampAddresses(in *alloydbpb.Instance, c *alloydbpb.Cluster) {
 	if in.GetNetworkConfig().GetEnablePublicIp() {
 		in.PublicIpAddress = host
 	}
+	s.stampOutboundLocked(in)
 	if c.GetPscConfig().GetPscEnabled() {
 		if in.PscInstanceConfig == nil {
 			in.PscInstanceConfig = &alloydbpb.Instance_PscInstanceConfig{}
@@ -540,6 +544,13 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 			if err := setObservabilityField(next, src, strings.TrimPrefix(p, "observability_config.")); err != nil {
 				return nil, err
 			}
+		} else if top == "network_config" && strings.Contains(p, ".") {
+			// One field of the instance network configuration (#2548):
+			// network_config.enable_public_ip keeps the authorized
+			// external networks.
+			if err := setNetworkConfigField(next, src, strings.TrimPrefix(p, "network_config.")); err != nil {
+				return nil, err
+			}
 		} else if top == "machine_config" && strings.Contains(p, ".") {
 			if next.MachineConfig == nil {
 				next.MachineConfig = &alloydbpb.Instance_MachineConfig{}
@@ -575,6 +586,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 		return nil, err
 	}
 	if err := checkPooling(next); err != nil {
+		return nil, err
+	}
+	if err := checkNetworkConfig(next); err != nil {
 		return nil, err
 	}
 	stampPooling(next)

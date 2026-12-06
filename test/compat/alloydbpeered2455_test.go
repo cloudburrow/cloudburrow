@@ -92,14 +92,23 @@ func alloyDBPeered(t *testing.T, h *Harness, project string) *net.IPNet {
 
 // alloyDBPublic is in with public IP enabled (and returns it): an instance
 // on a peered network is otherwise reached only from the network, not from
-// the host the test runs on.
+// the host the test runs on. The host's loopback range is its authorized
+// external network, since a direct connection to a public IP comes only
+// from one (#2548); the connectors need none.
 func alloyDBPublic(in *alloydbpb.Instance) *alloydbpb.Instance {
 	if in.NetworkConfig == nil {
 		in.NetworkConfig = &alloydbpb.Instance_InstanceNetworkConfig{}
 	}
 	in.NetworkConfig.EnablePublicIp = true
+	if len(in.NetworkConfig.AuthorizedExternalNetworks) == 0 {
+		in.NetworkConfig.AuthorizedExternalNetworks = []*alloydbpb.Instance_InstanceNetworkConfig_AuthorizedNetwork{{CidrRange: alloyDBHostNetwork}}
+	}
 	return in
 }
+
+// alloyDBHostNetwork is the range the host's direct connections to an
+// instance's public IP come from.
+const alloyDBHostNetwork = "127.0.0.0/8"
 
 // alloyDBPublicBeta is alloyDBPublic for the v1beta client.
 func alloyDBPublicBeta(in *betapb.Instance) *betapb.Instance {
@@ -107,5 +116,8 @@ func alloyDBPublicBeta(in *betapb.Instance) *betapb.Instance {
 		in.NetworkConfig = &betapb.Instance_InstanceNetworkConfig{}
 	}
 	in.NetworkConfig.EnablePublicIp = true
+	if len(in.NetworkConfig.AuthorizedExternalNetworks) == 0 {
+		in.NetworkConfig.AuthorizedExternalNetworks = []*betapb.Instance_InstanceNetworkConfig_AuthorizedNetwork{{CidrRange: alloyDBHostNetwork}}
+	}
 	return in
 }

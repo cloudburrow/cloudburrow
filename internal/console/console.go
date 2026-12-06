@@ -673,7 +673,10 @@ type Field struct {
 	// repository of this instance's Artifact Registry of the format and in
 	// the location the form's format, locationType, location and
 	// multiRegion fields hold, filled in as its resource name, as Google's
-	// remote repository's Browse does (#2066).
+	// remote repository's Browse does (#2066); "my-ip" is Google's "Use
+	// my IP" beside AlloyDB's Authorized external networks, which adds
+	// the browser's IPv4 address (GET /api/myip) as a /32 to the field's
+	// comma-separated list (#2548).
 	Browse string `json:"browse,omitempty"`
 	// Unavailable, on a checkbox, is why the choice cannot be made on this
 	// instance: the box is drawn as Google's page has it, unchecked and
@@ -2517,6 +2520,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/mail/{id}", s.handleMailMessage)
 	mux.HandleFunc("DELETE /api/mail", s.handleMailDelete)
 	mux.HandleFunc("GET /api/clocks", s.handleClocks)
+	mux.HandleFunc("GET /api/myip", s.handleMyIP)
 	mux.HandleFunc("POST /api/clocks/{id}", s.handleClockAdvance)
 	mux.HandleFunc("GET /api/metrics", s.handleMetrics)
 	mux.HandleFunc("GET /api/metrics/series", s.handleSeries)

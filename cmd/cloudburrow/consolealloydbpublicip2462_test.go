@@ -81,10 +81,10 @@ func TestConsoleAlloyDBPublicIPFields2462(t *testing.T) {
 		}
 		return strings.Join(s, "|")
 	}
-	if got := props(alloyDBPublicIPProperties(in, "127.0.0.9")); got != "Public IP Connectivity=Enabled|Public IP address=127.0.0.9|Authorized external networks=64.233.160.0/16, 203.0.113.0/24" {
+	if got := props(alloyDBPublicIPProperties(in, "127.0.0.9")); got != "Public IP Connectivity=Enabled|Public IP address=127.0.0.9|Authorized external networks=64.233.160.0/16, 203.0.113.0/24|Outbound Public IP=Disabled" {
 		t.Errorf("Connectivity: %s", got)
 	}
-	if got := props(alloyDBPublicIPProperties(pool, "")); got != "Public IP Connectivity=Disabled" {
+	if got := props(alloyDBPublicIPProperties(pool, "")); got != "Public IP Connectivity=Disabled|Outbound Public IP=Disabled" {
 		t.Errorf("Connectivity without public IP: %s", got)
 	}
 }
