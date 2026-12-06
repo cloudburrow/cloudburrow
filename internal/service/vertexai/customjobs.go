@@ -227,7 +227,7 @@ func (s *Server) startCustomJob(base context.Context, parent string, in *aiplatf
 	st.customJobs[name] = e
 	st.save()
 	runner := st.pipelineRunner
-	go s.runCustomJob(ctx, e, runner, project, onEnd)
+	st.goBG(func() { s.runCustomJob(ctx, e, runner, project, onEnd) })
 	return proto.Clone(j).(*aiplatformpb.CustomJob), nil
 }
 

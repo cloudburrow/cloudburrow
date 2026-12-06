@@ -135,6 +135,7 @@ func (s *Server) Stop(ctx context.Context) error {
 	s.lis.mu.Unlock()
 
 	if srv == nil {
+		_ = s.waitNotebooks(ctx)
 		s.waitVectorSearch(ctx)
 		s.waitAgentPlatform()
 		s.stopVectorPlanes()
@@ -156,7 +157,9 @@ func (s *Server) Stop(ctx context.Context) error {
 	}
 	// No call is served now, so no deploy starts: join those running, which
 	// write the registry's state file, and the Vector Search imports, which
-	// write theirs.
+	// write theirs, and the notebook, pipeline and training jobs and
+	// schedule runs, which write the notebooks' (goBG).
+	_ = s.waitNotebooks(ctx)
 	s.waitVectorSearch(ctx)
 	s.waitAgentPlatform()
 	s.stopVectorPlanes()

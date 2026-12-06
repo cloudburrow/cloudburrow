@@ -301,7 +301,7 @@ func (s *Server) createJob(parent, id string, in *aiplatformpb.NotebookExecution
 	e := &jobEntry{Job: j, cancel: cancel, runAs: runAs}
 	st.jobs[name] = e
 	st.save()
-	go s.runJob(ctx, e, project)
+	st.goBG(func() { s.runJob(ctx, e, project) })
 	return proto.Clone(j).(*aiplatformpb.NotebookExecutionJob), nil
 }
 

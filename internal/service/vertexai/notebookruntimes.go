@@ -227,6 +227,41 @@ type notebookStore struct {
 	nasJobs map[string]*nasJobEntry
 	// ds are Vertex AI managed datasets (datasets.go, #2210).
 	ds *dsStore
+	// bg counts the goroutines goBG started, which write file: Stop
+	// waits for them (waitNotebooks).
+	bg sync.WaitGroup
+}
+
+// goBG runs f on a goroutine Stop waits for. Every job, run and operation
+// that saves st's state file after its call returns starts this way, so
+// no write lands after Stop, while the state directory is removed or the
+// next instance reads it.
+func (st *notebookStore) goBG(f func()) {
+	st.bg.Add(1)
+	go func() {
+		defer st.bg.Done()
+		f()
+	}()
+}
+
+// waitNotebooks waits, until ctx ends, for the goroutines goBG started,
+// and returns ctx's error if they had not all returned. The caller holds
+// neither s.mu nor the store's mu, which they take.
+func (s *Server) waitNotebooks(ctx context.Context) error {
+	s.mu.RLock()
+	st := s.nb
+	s.mu.RUnlock()
+	if st == nil {
+		return nil
+	}
+	done := make(chan struct{})
+	go func() { st.bg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // runtimeEntry is a runtime and what its lifecycle needs.

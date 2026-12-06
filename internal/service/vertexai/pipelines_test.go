@@ -124,7 +124,7 @@ func newPipelineServer(t *testing.T) (*Server, *fakePipelineRunner) {
 	s.SetNotebookRuntimes(newFakeHost(), filepath.Join(t.TempDir(), "nb.json"))
 	r := &fakePipelineRunner{fakeExecutor: fakeExecutor{objects: map[string][]byte{}, repos: map[string][]byte{}}}
 	s.SetPipelineRunner(r)
-	t.Cleanup(s.stopScheduler)
+	stopOnCleanup(t, s)
 	return s, r
 }
 
