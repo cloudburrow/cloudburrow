@@ -164,9 +164,14 @@ ANALYZE products;`); strings.HasPrefix(out, "ERROR") {
 	}
 
 	// WCAG 2.2 AA: Studio (its sign-in dialog) and the Edit dialog with the
-	// flag's row.
+	// flag's row. The sign-in dialog opens only once Studio's options call
+	// answers, after the page has settled, so the audit waits for it: an
+	// audit that began before it opened tagged the page behind it, and the
+	// dialog then took focus in the middle of the Tab walk, which never came
+	// back to its first stop (main run 47623891617).
 	auditScreens(t, []a11yPage{
-		{"AlloyDB Studio sign-in", clusterPath + "&tab=studio", settled, ""},
+		{"AlloyDB Studio sign-in", clusterPath + "&tab=studio",
+			settled + ` && document.getElementById("dbs-signin-title") !== null && document.querySelector(".modal.is-open") !== null`, ""},
 		{"instance edit dialog with vector_assist.enabled", clusterPath + "&tab=instances", settled + ` && document.querySelector("#view tbody tr .overflow-trigger") !== null`, openInstanceEdit},
 	})
 }

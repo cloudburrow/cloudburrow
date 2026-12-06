@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -76,8 +77,99 @@ func newJobServer(t *testing.T) (*Server, *fakeExecutor) {
 	x := &fakeExecutor{objects: map[string][]byte{"in/nb/run.ipynb": []byte(testNotebook)},
 		repos: map[string][]byte{"projects/p/locations/us-central1/repositories/r/content.ipynb": []byte(testNotebook)}}
 	s.SetNotebookExecutor(x)
-	t.Cleanup(s.stopScheduler)
+	stopOnCleanup(t, s)
 	return s, x
+}
+
+// stopOnCleanup stops s when the test ends. Registered after t.TempDir, it
+// runs before the directory's removal, and Stop joins the scheduler and
+// every job and run that writes the state file there: a write after it
+// failed RemoveAll with "directory not empty" (TestSchedulesRunNotebookExecutions).
+func stopOnCleanup(t *testing.T, s *Server) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_ = s.Stop(ctx)
+		if err := s.waitNotebooks(ctx); err != nil {
+			t.Errorf("the notebooks' background work did not end: %v", err)
+		}
+	})
+}
+
+// gatedExecutor is a fakeExecutor whose runs wait for gate.
+type gatedExecutor struct {
+	*fakeExecutor
+	started chan struct{}
+	gate    chan struct{}
+}
+
+func (x *gatedExecutor) Run(ctx context.Context, key, project string, nb []byte, o NotebookRuntimeOptions) ([]byte, error) {
+	x.started <- struct{}{}
+	<-x.gate
+	return x.fakeExecutor.Run(ctx, key, project, nb, o)
+}
+
+// TestStopWaitsForNotebookJobs: Stop returns only once the scheduler and
+// the executions it started have returned, their last state saved, so
+// nothing writes the state file, or its .tmp, after it.
+func TestStopWaitsForNotebookJobs(t *testing.T) {
+	ctx := context.Background()
+	old := scheduleTick
+	scheduleTick = 10 * time.Millisecond
+	t.Cleanup(func() { scheduleTick = old })
+	dir := t.TempDir()
+	file := filepath.Join(dir, "nb.json")
+	s := NewServer(nil)
+	s.SetNotebookRuntimes(newFakeHost(), file)
+	x := &gatedExecutor{fakeExecutor: &fakeExecutor{objects: map[string][]byte{"in/nb/run.ipynb": []byte(testNotebook)}, repos: map[string][]byte{}},
+		started: make(chan struct{}, 1), gate: make(chan struct{})}
+	s.SetNotebookExecutor(x) // starts the scheduler
+	n := &notebookService{s: s}
+	_, err := n.CreateNotebookExecutionJob(ctx, &aiplatformpb.CreateNotebookExecutionJobRequest{Parent: "projects/p/locations/us-central1", NotebookExecutionJob: &aiplatformpb.NotebookExecutionJob{
+		NotebookSource:    &aiplatformpb.NotebookExecutionJob_GcsNotebookSource_{GcsNotebookSource: &aiplatformpb.NotebookExecutionJob_GcsNotebookSource{Uri: "gs://in/nb/run.ipynb"}},
+		ExecutionSink:     &aiplatformpb.NotebookExecutionJob_GcsOutputUri{GcsOutputUri: "gs://out"},
+		ExecutionIdentity: &aiplatformpb.NotebookExecutionJob_ExecutionUser{ExecutionUser: "a@b.c"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-x.started
+	stopped := make(chan error, 1)
+	go func() { stopped <- s.Stop(ctx) }()
+	select {
+	case err := <-stopped:
+		t.Fatalf("Stop returned (%v) while an execution still ran", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	s.mu.RLock()
+	running := s.schedStop != nil
+	s.mu.RUnlock()
+	if running {
+		t.Error("Stop did not end the scheduler before waiting for the executions")
+	}
+	close(x.gate)
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	// Stop has returned: the job's end is saved, and nothing writes dir.
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(before), "JOB_STATE_SUCCEEDED") {
+		t.Fatalf("the state file after Stop lacks the job's end: %s", before)
+	}
+	time.Sleep(5 * scheduleTick)
+	after, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Error("the state file changed after Stop returned")
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
+		t.Errorf("the state directory after Stop = %v, want only nb.json", ents)
+	}
 }
 
 func waitJob(t *testing.T, n *notebookService, name string) *aiplatformpb.NotebookExecutionJob {

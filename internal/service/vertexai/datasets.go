@@ -912,7 +912,7 @@ func (d *datasetService) ImportData(_ context.Context, req *aiplatformpb.ImportD
 	}
 	op := d.s.newOp(req.GetName())
 	_ = d.s.ops.SetMetadata(op, &aiplatformpb.ImportDataOperationMetadata{GenericMetadata: generic()})
-	go func() {
+	d.s.notebooks().goBG(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		for i, c := range req.GetImportConfigs() {
@@ -922,7 +922,7 @@ func (d *datasetService) ImportData(_ context.Context, req *aiplatformpb.ImportD
 			}
 		}
 		_ = d.s.ops.Succeed(op, &aiplatformpb.ImportDataResponse{})
-	}()
+	})
 	return d.s.opView(op)
 }
 
@@ -976,7 +976,7 @@ func (d *datasetService) ExportData(_ context.Context, req *aiplatformpb.ExportD
 	op := d.s.newOp(req.GetName())
 	meta := &aiplatformpb.ExportDataOperationMetadata{GenericMetadata: generic(), GcsOutputDirectory: dir}
 	_ = d.s.ops.SetMetadata(op, meta)
-	go func() {
+	st.goBG(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		var resp *aiplatformpb.ExportDataResponse
@@ -996,7 +996,7 @@ func (d *datasetService) ExportData(_ context.Context, req *aiplatformpb.ExportD
 			return
 		}
 		_ = d.s.ops.Succeed(op, resp)
-	}()
+	})
 	return d.s.opView(op)
 }
 

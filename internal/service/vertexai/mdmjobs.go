@@ -231,7 +231,7 @@ func (x *jobService) CreateModelDeploymentMonitoringJob(_ context.Context, req *
 	st.saveMonitoring()
 	out := proto.Clone(j).(*aiplatformpb.ModelDeploymentMonitoringJob)
 	// Set up: the job runs, and waits for its first run.
-	go func() {
+	st.goBG(func() {
 		time.Sleep(time.Second)
 		st.mu.Lock()
 		defer st.mu.Unlock()
@@ -239,7 +239,7 @@ func (x *jobService) CreateModelDeploymentMonitoringJob(_ context.Context, req *
 			cur.State, cur.ScheduleState, cur.UpdateTime = aiplatformpb.JobState_JOB_STATE_RUNNING, aiplatformpb.ModelDeploymentMonitoringJob_PENDING, timestamppb.New(st.now())
 			st.saveMonitoring()
 		}
-	}()
+	})
 	x.s.startScheduler()
 	return out, nil
 }
