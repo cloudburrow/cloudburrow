@@ -546,14 +546,17 @@ func (r *Reconciler) holdIPv4(c Cluster, s Service, m Mode, x res, out *Result) 
 	return ip, func() { _ = am.releaseAddress() }, nil
 }
 
-// holdIPv6 holds the IPv6 address of x, the backend service based
-// external load balancer's IPv6 forwarding rule, as ingress-gce's
-// L4NetLB.ensureIPv6ForwardingRule does (#2516): Standard tier is the
-// user's UnsupportedNetworkTierError; the address is the static IP name
-// annotation's, the rule's own, or one reserved from the subnet's
-// external IPv6 range under the rule's name, released once the rule is
-// made. The internal load balancer's IPv6 rule takes IPv6ToUse's address
-// without a hold (L4.ensureIPv6ForwardingRule).
+// holdIPv6 holds the IPv6 address of x, a load balancer's IPv6
+// forwarding rule, as ingress-gce does (kubernetes/ingress-gce master
+// 3b16d969d): the backend service based external one as
+// L4NetLB.ensureIPv6ForwardingRule (#2516), where Standard tier is the
+// user's UnsupportedNetworkTierError, and the GKE subsetting internal one
+// as L4.EnsureInternalLoadBalancer (pkg/l4/resources/l4.go, #2542), an
+// INTERNAL Premium address manager of the IPv6 rule's name on the
+// Service's subnet. The address is the static IP name annotation's, the
+// rule's own (its ephemeral /96 promoted), or one reserved from the
+// subnet's IPv6 range under the rule's name, released once the rule is
+// made, or has failed.
 func (r *Reconciler) holdIPv6(c Cluster, s Service, m Mode, x res) (string, func(), error) {
 	subnet, _ := x.body["subnetwork"].(string)
 	target, name, err := r.ipv6ToUse(c, s, x.rel, subnet)
@@ -563,25 +566,35 @@ func (r *Reconciler) holdIPv6(c Cluster, s Service, m Mode, x res) (string, func
 		}
 		return "", func() {}, err
 	}
-	if m != ModeNetLBRBS {
-		return target, func() {}, nil
-	}
-	tier, fromAnnotation := netLBTier(s)
-	if tier == "STANDARD" {
-		return "", func() {}, &UnsupportedNetworkTierError{Resource: "IPv6 External Load Balancer", Tier: "Standard"}
-	}
 	am := &addressManager{r: r, project: c.Project, region: c.Region, name: last(x.rel), serviceName: s.Key(),
-		targetIP: target, subnet: subnet, tryRelease: true, addressName: name, tier: tier, ipv6: true}
-	if fromAnnotation {
-		if err := r.tearDownRuleIfTierMismatch(x.rel, tier); err != nil {
-			return "", func() {}, err
+		targetIP: target, subnet: subnet, tryRelease: true, addressName: name, tier: "PREMIUM", ipv6: true}
+	switch m {
+	case ModeILBSubsetting:
+		// "ILB can be created only in Premium Tier".
+		am.internal = true
+	case ModeNetLBRBS:
+		tier, fromAnnotation := netLBTier(s)
+		if tier == "STANDARD" {
+			return "", func() {}, &UnsupportedNetworkTierError{Resource: "IPv6 External Load Balancer", Tier: "Standard"}
 		}
-		if err := am.tearDownAddressIfTierMismatch(); err != nil {
-			return "", func() {}, err
+		am.tier = tier
+		if fromAnnotation {
+			if err := r.tearDownRuleIfTierMismatch(x.rel, tier); err != nil {
+				return "", func() {}, err
+			}
+			if err := am.tearDownAddressIfTierMismatch(); err != nil {
+				return "", func() {}, err
+			}
 		}
+	default:
+		return target, func() {}, nil
 	}
 	ip, err := am.holdAddress()
 	if err != nil {
+		if m == ModeILBSubsetting {
+			// L4.EnsureInternalLoadBalancer's wrap (pkg/l4/resources/l4.go).
+			err = fmt.Errorf("EnsureInternalLoadBalancer error: ipv6AddrMgr.HoldAddress() returned error %w", err)
+		}
 		return "", func() {}, err
 	}
 	return strings.Split(ip, "/")[0], func() { _ = am.releaseAddress() }, nil
@@ -683,4 +696,19 @@ func (r *Reconciler) targetPoolIP(c Cluster, s Service, x res) (string, func(mad
 			_, _ = r.call(http.MethodDelete, region+"/addresses/"+name, nil)
 		}
 	}, nil
+}
+
+// heldAddress is a held IPv6 address and its release.
+type heldAddress struct {
+	ip      string
+	release func()
+}
+
+// hold6 is holdIPv6 of x, the IPv6 rule.
+func (r *Reconciler) hold6(c Cluster, s Service, m Mode, x res) (*heldAddress, error) {
+	ip, release, err := r.holdIPv6(c, s, m, x)
+	if err != nil {
+		return nil, err
+	}
+	return &heldAddress{ip: ip, release: release}, nil
 }
