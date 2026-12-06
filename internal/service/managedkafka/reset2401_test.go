@@ -17,6 +17,8 @@ type fakeConnectProvisioner struct {
 	running map[string]bool
 	agents  map[string]bool
 	removed []string
+	// provisioned counts the ProvisionConnect calls that started workers.
+	provisioned int
 	// hold, when set, blocks ProvisionConnect until it is closed.
 	hold chan struct{}
 }
@@ -40,6 +42,7 @@ func (f *fakeConnectProvisioner) ProvisionConnect(ctx context.Context, spec Conn
 	defer f.mu.Unlock()
 	f.running[spec.Server] = true
 	f.agents[spec.Kafka.Agent] = true
+	f.provisioned++
 	return "127.0.0.1:1", nil
 }
 
@@ -236,8 +239,7 @@ func TestResetProjectDuringConnectCreate(t *testing.T) {
 	c.mu.Lock()
 	c.hold = hold
 	c.mu.Unlock()
-	op, err := s.Connect().CreateConnectCluster(context.Background(), connectReq("p", "c", kp))
-	if err != nil {
+	if _, err := s.Connect().CreateConnectCluster(context.Background(), connectReq("p", "c", kp)); err != nil {
 		t.Fatal(err)
 	}
 	name := "projects/p/locations/us-central1/connectClusters/c"
@@ -245,12 +247,24 @@ func TestResetProjectDuringConnectCreate(t *testing.T) {
 		t.Fatalf("ResetProject: %v", err)
 	}
 	close(hold)
-	waitOp(t, s, op.GetName())
+	// The reset dropped the operation, so it cannot be waited on: wait
+	// for the create's workers to start, and then for them to go.
 	deadline := time.Now().Add(10 * time.Second)
-	for c.isRunning(ConnectServerName(name)) && time.Now().Before(deadline) {
+	settled := func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.provisioned > 0 && !c.running[ConnectServerName(name)]
+	}
+	for !settled() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if c.isRunning(ConnectServerName(name)) {
+	c.mu.Lock()
+	provisioned, running := c.provisioned, c.running[ConnectServerName(name)]
+	c.mu.Unlock()
+	if provisioned == 0 {
+		t.Fatalf("the create never started its workers")
+	}
+	if running {
 		t.Errorf("the workers a create started after the reset still run")
 	}
 	if _, err := s.Connect().GetConnectCluster(context.Background(), &mkpb.GetConnectClusterRequest{Name: name}); err == nil {
