@@ -1191,9 +1191,35 @@ create`, `describe` showing `backupKind`, `restore`).
 
 ### Point-in-time recovery (#1330)
 
-`settings.backupConfiguration.transactionalLogStorageState` (output only) is `DISK` on a MySQL or
-PostgreSQL instance with point-in-time recovery (#1524, 2026-12-02): its logs stay on the
-instance's disk, as Google's instances created before the move to Cloud Storage keep them.
+`settings.backupConfiguration.transactionalLogStorageState` (output only) is `DISK` on an
+Enterprise edition MySQL or PostgreSQL instance with point-in-time recovery (#1524, 2026-12-02):
+its logs stay on the instance's disk, as Google's instances created before the move to Cloud
+Storage keep them. On Google, Enterprise instances created with PITR after 2023-08-11 (MySQL) or
+2023-01-09 (PostgreSQL) store their logs in Cloud Storage as well (backup-recovery/restore, read
+2026-12-05). A local instance has no creation date that early, so here the Enterprise edition
+stands in for those older instances, which keeps the switch and the upgrade's automatic switch
+reachable.
+
+An Enterprise Plus instance is `CLOUD_STORAGE` from the start (#2550): "All Cloud SQL Enterprise
+Plus edition instances store their binary logs [write-ahead logs] used for PITR in Cloud Storage"
+(backup-recovery/restore, MySQL and PostgreSQL, read 2026-12-05). This covers `instances.insert`
+(with `settings.edition` `ENTERPRISE_PLUS`, or by default on MySQL 8.4 and PostgreSQL 16 and
+later), a clone and a restore to a new instance. There is no `DISK` phase. Its log is shipped to the
+backup store as a switched instance's is, a recovery replays it from there, and the switch is
+refused as already storing in Cloud Storage. `instances.patch` taking an Enterprise instance to
+`ENTERPRISE_PLUS` (`gcloud sql instances patch --edition=enterprise-plus --tier=...`, or the
+console's Upgrade edition) "switches the log storage location to Cloud Storage automatically"
+(configure-pitr, read 2026-12-05). If the log is on disk, the instance goes to
+`SWITCHING_TO_CLOUD_STORAGE` at once and to `SWITCHED_TO_CLOUD_STORAGE` after
+`transactionLogRetentionDays`, as with the switch ("takes approximately the duration of the
+transactionLogRetentionDays PITR configuration setting to complete the switch",
+upgrade-cloud-sql-instance-to-enterprise-plus-in-place). An instance without the log, or whose log
+is turned on in the same patch, is `CLOUD_STORAGE`. Going back to Enterprise leaves the log in
+Cloud Storage. UNVERIFIED (re-read 2026-12-05,
+https://docs.cloud.google.com/sql/docs/mysql/backup-recovery/configure-pitr): Google does not name
+the states an upgraded instance passes through, so the switch's states are used here. Tested by
+`TestCloudSQLLogsEnterprisePlus2550`, `TestCloudSQLLogsUpgradeSwitch2550` and
+`TestCloudSQLLogsSwitchReplicaRefused2550`, all using the official Go client.
 
 `instances.patch` with `switchTransactionLogsToCloudStorageEnabled: true` (`gcloud sql instances
 patch --switch-transaction-logs-to-cloud-storage`) switches them into the backup store, Cloud
@@ -1227,10 +1253,10 @@ log ("PostgreSQL/MySQL transactional logging is not enabled on this instance."),
 or switched, and the switch with any other update in the same request ("You can't make additional
 updates to the instance in the same request"; an empty `settings`, which gcloud sends, is not an
 update). `instances.insert` with it is 400 (UNVERIFIED, re-read 2026-12-03,
-https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/configure-pitr: Google documents the field for patch only). A clone or restored instance is a new server whose log is on its own disk (`DISK`).
-`CLOUD_STORAGE` (an instance created on, or upgraded to, Cloud Storage) is not produced:
-Enterprise Plus upgrades switching automatically is UNVERIFIED (re-read 2026-12-03,
-https://docs.cloud.google.com/sql/docs/mysql/backup-recovery/configure-pitr).
+https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/configure-pitr: Google documents the field for patch only). A clone or restored instance is a new server: on Enterprise its log is on its own disk (`DISK`),
+and on Enterprise Plus it is in Cloud Storage (`CLOUD_STORAGE`). SQL Server's refusal is tested only
+by a unit test (`TestSwitchLogsRefusals2550`), because no SQL Server instance is created unless its
+user accepts Microsoft's licence. A replica's refusal is tested through a real MySQL replica.
 
 A created instance with `settings.backupConfiguration.pointInTimeRecoveryEnabled`
 (PostgreSQL) or `binaryLogEnabled` (MySQL) keeps the engine's own transaction log beside its

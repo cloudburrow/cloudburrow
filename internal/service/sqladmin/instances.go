@@ -176,8 +176,10 @@ type Spec struct {
 // point-in-time recovery base found no server of its own name.
 func (s *Spec) ownServer() {
 	s.Server, s.RebuildEpoch = "", 0
-	// A new server keeps its own log on its volume (#2422).
+	// A new server keeps its own log on its volume (#2422), or in Cloud
+	// Storage on Enterprise Plus (#2550).
 	s.LogStorage, s.LogSwitchTime = "", ""
+	s.settleLogStorage()
 }
 
 // ServerName is the name of the instance's server in the cluster.
@@ -805,6 +807,8 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	spec := Spec{Name: b.Name, Project: project, DatabaseVersion: b.DatabaseVersion, RootPassword: b.RootPassword,
 		CreateTime: time.Now().UTC().Format(time.RFC3339Nano), SettingsVersion: 1, AvailabilityType: "ZONAL"}
 	b.apply(&spec, false)
+	// Enterprise Plus keeps its log in Cloud Storage from the start (#2550).
+	spec.settleLogStorage()
 	if pool {
 		spec.NodeCount = int(*b.NodeCount)
 		if spec.NodeCount < 1 || spec.NodeCount > maxPoolNodes {
@@ -1406,6 +1410,8 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 			return nil, err
 		}
 	}
+	// An upgrade to Enterprise Plus switches the log to Cloud Storage (#2550).
+	next.editionLogStorage(c.spec, time.Now())
 	if next.ReadPool() || toReplica {
 		// A read pool's nodes are added, removed or started again, or a
 		// replica's server swapped for a pool's nodes, while the instance

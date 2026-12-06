@@ -464,6 +464,8 @@ var sqlPlace = map[string]string{
 	"create-database": "databases", "drop-database": "databases",
 	"edit-backups": "backups", "create-backup": "backups", "restore-backup": "backups", "delete-backup": "backups",
 	"pitr-restore": "backups", "binlog-clone": "backups", "switch-log-storage": "backups",
+	// The edition's Upgrade is Edit's, beside the title (#2550).
+	"upgrade-edition": "",
 	// The project's Backups API names the same backups (#1860): its
 	// actions are on Backups too.
 	"create-project-backup": "backups", "edit-project-backup": "backups",

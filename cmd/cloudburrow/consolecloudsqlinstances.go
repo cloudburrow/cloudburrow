@@ -526,6 +526,22 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 			Confirm: "Transaction logs used for point-in-time recovery start accruing in Cloud Storage at once, with no downtime; " +
 				"the switch completes after the transaction log retention period. It can't be undone."})
 	}
+	if !upSQLInstance(name) && in.MasterInstanceName == "" && !sqladmin.IsSQLServer(in.DatabaseVersion) && sqlEditionOf(in) == "ENTERPRISE" {
+		// Edit's "Choose a Cloud SQL edition" Upgrade (#2550,
+		// upgrade-cloud-sql-instance-to-enterprise-plus-in-place): the
+		// panel's machine and data cache, the instance ID typed back, then
+		// Upgrade edition. A log on disk moves to Cloud Storage with it.
+		d.Actions = append(d.Actions, console.Action{ID: "upgrade-edition", Label: "Upgrade edition",
+			Title: "Upgrade to Cloud SQL Enterprise Plus edition", ConfirmTitle: "Upgrade to Cloud SQL Enterprise Plus edition?",
+			Destructive: true,
+			Confirm: "The instance moves to the Enterprise Plus edition. If it stores its point-in-time recovery transaction logs on disk, " +
+				"the upgrade switches them to Cloud Storage, which takes about the transaction log retention period to complete.",
+			Fields: []console.Field{
+				{Name: "tier", Label: "Machine type", Type: "select", Required: true, Default: "db-perf-optimized-N-2",
+					Options: []string{"db-perf-optimized-N-2", "db-perf-optimized-N-4", "db-perf-optimized-N-8", "db-perf-optimized-N-16"},
+					Help:    "An Enterprise Plus machine type: recorded and reported; the server is not sized by it."},
+				{Name: "dataCache", Label: "Enable data cache", Type: "checkbox", Default: "true"}}})
+	}
 	if !upSQLInstance(name) {
 		d.Edit = &console.EditForm{Label: "Edit", Fields: []console.Field{
 			{Name: "tier", Label: "Machine type (tier)", Type: "text", Required: true, Default: st.Tier,
@@ -1363,6 +1379,15 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 				PointInTime: strings.TrimSpace(v["pointInTime"])}}).Context(ctx).Do()
 	case "switch-log-storage":
 		_, err = svc.Instances.Patch(project, name, &sqladminapi.DatabaseInstance{SwitchTransactionLogsToCloudStorageEnabled: true}).Context(ctx).Do()
+	case "upgrade-edition":
+		// gcloud sql instances patch --edition=enterprise-plus --tier=... (#2550).
+		tier := strings.TrimSpace(v["tier"])
+		if tier == "" {
+			tier = "db-perf-optimized-N-2"
+		}
+		dc := &sqladminapi.DataCacheConfig{DataCacheEnabled: v["dataCache"] != "false", ForceSendFields: []string{"DataCacheEnabled"}}
+		_, err = svc.Instances.Patch(project, name, &sqladminapi.DatabaseInstance{Settings: &sqladminapi.Settings{Edition: "ENTERPRISE_PLUS",
+			Tier: tier, DataCacheConfig: dc}}).Context(ctx).Do()
 	case "binlog-clone":
 		var pos int64
 		if pos, err = strconv.ParseInt(strings.TrimSpace(v["binLogPosition"]), 10, 64); err != nil {

@@ -45,7 +45,8 @@ func wantSQL400(t *testing.T, what string, err error, want string) {
 
 // TestCloudSQLLogsToStorage (#2422): instances.patch with
 // switchTransactionLogsToCloudStorageEnabled, through the official Go
-// client, on a PostgreSQL instance with pointInTimeRecoveryEnabled and a
+// client, on an Enterprise edition (an Enterprise Plus instance is
+// CLOUD_STORAGE from the start, #2550) PostgreSQL instance with pointInTimeRecoveryEnabled and a
 // MySQL one with binaryLogEnabled: refused with another update in the same
 // request, then taken; transactionalLogStorageState moves from DISK to
 // SWITCHING_TO_CLOUD_STORAGE, a second switch is refused; rows written
@@ -73,7 +74,8 @@ func TestCloudSQLLogsToStorage(t *testing.T) {
 				bc.BinaryLogEnabled = true
 			}
 			op, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: c.instance, DatabaseVersion: c.version,
-				RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", BackupConfiguration: bc}}).Do()
+				RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", Edition: "ENTERPRISE",
+					BackupConfiguration: bc}}).Do()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,7 +199,7 @@ func TestGcloudSQLLogsToStorage(t *testing.T) {
 				log = "--enable-bin-log"
 			}
 			g.must("sql", "instances", "create", src, "--project", g.project, "--database-version="+c.version,
-				"--tier=db-custom-1-3840", "--region=us-central1", "--backup", log, "--root-password=Root-pass1", "--quiet")
+				"--tier=db-custom-1-3840", "--edition=enterprise", "--region=us-central1", "--backup", log, "--root-password=Root-pass1", "--quiet")
 			defer g.run(nil, "sql", "instances", "delete", src, "--project", g.project, "--quiet")
 			waitRecoverable(t, svc, g.project, src)
 			conn := g.project + ":us-central1:" + src
