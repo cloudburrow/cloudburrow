@@ -34,15 +34,8 @@ func TestVMRelayReachesDNSEntryPoints(t *testing.T) {
 
 	// The network's inbound listener: it echoes what it gets, over UDP
 	// and TCP on one port.
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	pc, ln := udpTCPPair(t)
 	defer pc.Close()
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer ln.Close()
 	go func() {
 		b := make([]byte, 512)
@@ -127,4 +120,27 @@ func TestVMRelayReachesDNSEntryPoints(t *testing.T) {
 	if got := send(false, "10.0.0.3:54"); got != "" {
 		t.Errorf("another port: %q", got)
 	}
+}
+
+// udpTCPPair listens on one loopback port over both UDP and TCP. The UDP
+// port is the kernel's pick; another test's listener can take the same
+// number over TCP before this one binds it, so a taken TCP port is a new
+// pick, not a failure.
+func udpTCPPair(t *testing.T) (net.PacketConn, net.Listener) {
+	t.Helper()
+	var err error
+	for range 20 {
+		pc, perr := net.ListenPacket("udp", "127.0.0.1:0")
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		ln, lerr := net.Listen("tcp", pc.LocalAddr().String())
+		if lerr == nil {
+			return pc, ln
+		}
+		pc.Close()
+		err = lerr
+	}
+	t.Fatalf("no loopback port free over both UDP and TCP after 20 picks: %v", err)
+	return nil, nil
 }
