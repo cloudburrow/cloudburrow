@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	mdns "github.com/miekg/dns"
 	dnsv1 "google.golang.org/api/dns/v1"
@@ -509,7 +508,7 @@ func TestUnansweredClusterQueriesCloseTheConnection(t *testing.T) {
 	m.SetQuestion("db.corp.internal.", mdns.TypeA)
 	m.SetEdns0(1232, false)
 	m.IsEdns0().Option = append(m.IsEdns0().Option, vm(2))
-	c := &mdns.Client{Net: "tcp", Timeout: 3 * time.Second}
+	c := &mdns.Client{Net: "tcp", Timeout: exchangeTimeout}
 	if _, _, err := c.Exchange(m, addr); err == nil {
 		t.Fatal("a query nothing answers was answered, not closed")
 	}
@@ -546,7 +545,7 @@ func TestInboundForwarding(t *testing.T) {
 	for _, proto := range []string{"udp", "tcp"} {
 		m := new(mdns.Msg)
 		m.SetQuestion("db.corp.internal.", mdns.TypeA)
-		resp, _, err := (&mdns.Client{Net: proto, Timeout: 3 * time.Second}).Exchange(m, a)
+		resp, _, err := (&mdns.Client{Net: proto, Timeout: exchangeTimeout}).Exchange(m, a)
 		if err != nil || firstA(resp) != "10.4.0.1" {
 			t.Fatalf("inbound %s: %v %v", proto, resp, err)
 		}
@@ -554,7 +553,7 @@ func TestInboundForwarding(t *testing.T) {
 	// Unanswered names go on to public DNS (the upstream), not closed.
 	m := new(mdns.Msg)
 	m.SetQuestion("nothing.example.", mdns.TypeA)
-	if resp, _, err := (&mdns.Client{Net: "tcp", Timeout: 3 * time.Second}).Exchange(m, a); err != nil || resp.Rcode != mdns.RcodeNameError {
+	if resp, _, err := (&mdns.Client{Net: "tcp", Timeout: exchangeTimeout}).Exchange(m, a); err != nil || resp.Rcode != mdns.RcodeNameError {
 		t.Fatalf("inbound upstream: %v %v", resp, err)
 	}
 	r.SetInbound(nil)
