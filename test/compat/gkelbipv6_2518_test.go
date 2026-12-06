@@ -216,13 +216,24 @@ func TestGKEServiceIPv6AddressAndTierChange2518(t *testing.T) {
 	// The network tier change.
 	old := ingress("tier", 1)[0]
 	tierRule := annotation("tier", "service.kubernetes.io/tcp-forwarding-rule")
+	premium, err := frs.Get(ctx, &computepb.GetForwardingRuleRequest{Project: p, Region: region, ForwardingRule: tierRule})
+	if err != nil || premium.GetNetworkTier() != "PREMIUM" {
+		t.Fatalf("tier's rule %s before the tier change: %v, %v; want a PREMIUM one", tierRule, premium, err)
+	}
 	if out, err := kubectlRun(kc, "", time.Minute, "annotate", "--overwrite", "service", "tier", "cloud.google.com/network-tier=Standard"); err != nil {
 		t.Fatalf("kubectl annotate: %v\n%s", err, out)
 	}
 	wantTier := failed + `IP configuration error: "` + old + `" address not found. Check if the IP is valid and is reserved in your VPC.`
 	lb5Eventually(t, "tier's warning", func() string { return events("tier") }, func(s string) bool { return strings.Contains(s, wantTier) })
-	if _, err := frs.Get(ctx, &computepb.GetForwardingRuleRequest{Project: p, Region: region, ForwardingRule: tierRule}); computeCode(err) != 404 {
-		t.Errorf("the Premium rule %s after the tier change: %v, want 404 (torn down)", tierRule, err)
+	// The failed sync tore the Premium rule down before it reserved the
+	// address (tearDownRulesIfNetworkTierMismatch comes first). The rule's
+	// name may already hold a new STANDARD rule by the time the warning is
+	// read: CloudBurrow syncs every Service at each pass of its loop (3 s),
+	// so its next pass can make it before this Get. Either way the Premium
+	// rule itself (its id) must be gone.
+	fr, err := frs.Get(ctx, &computepb.GetForwardingRuleRequest{Project: p, Region: region, ForwardingRule: tierRule})
+	if computeCode(err) != 404 && (err != nil || fr.GetId() == premium.GetId() || fr.GetNetworkTier() != "STANDARD") {
+		t.Errorf("the Premium rule %s (id %d) after the tier change: %v, %v; want 404 (torn down), or a new STANDARD rule", tierRule, premium.GetId(), fr, err)
 	}
 	// An annotation change syncs it again (needsUpdate).
 	if out, err := kubectlRun(kc, "", time.Minute, "annotate", "service", "tier", "example.com/resync=1"); err != nil {
