@@ -122,6 +122,11 @@ type Docker struct {
 	stopLoop      context.CancelFunc
 	wake          chan struct{}
 	loopDone      chan struct{}
+	// gen counts the changes to addrs; passed is the gen the loop's last
+	// whole pass started from, and passedCh is closed when a pass ends
+	// (waitSynced).
+	gen, passed uint64
+	passedCh    chan struct{}
 }
 
 var _ filestore.Backend = (*Docker)(nil)
@@ -317,6 +322,7 @@ func (d *Docker) Ensure(ctx context.Context, key, ip string, spec filestore.Spec
 				}
 			}
 			d.own(key, spec.Address, ip)
+			d.waitSynced(ctx)
 			return ip, nil
 		}
 		// Stopped first, so its shares' filesystems and mappings close.
@@ -355,6 +361,7 @@ func (d *Docker) Ensure(ctx context.Context, key, ip string, spec filestore.Spec
 		return "", err
 	}
 	d.own(key, spec.Address, ip)
+	d.waitSynced(ctx)
 	return ip, nil
 }
 
