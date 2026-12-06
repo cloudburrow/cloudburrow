@@ -2468,7 +2468,7 @@ sql	c	TestCloudSQLAuthProxyBinary	52
 sql	c	TestCloudSQLBackupLocationsAndReencryption	71
 sql	c	TestCloudSQLBackups	72
 sql	c	TestCloudSQLCloneToBinLogCoordinates	49
-sql	c	TestCloudSQLCustomerManagedCA	11
+sql	c	TestCloudSQLCustomerManagedCA	30
 sql	c	TestCloudSQLDataAPIAndFinalBackup	57
 sql	c	TestCloudSQLDatabaseRoles1524	90
 sql	c	TestCloudSQLFieldsNeverSilentlyDropped	20
@@ -2484,12 +2484,12 @@ sql	c	TestCloudSQLMySQLVectorDataChangesAndTriggers2474	58
 sql	c	TestCloudSQLMySQLVectorRename2506	90
 sql	c	TestCloudSQLMySQLVectorQueryForms2509	46
 sql	c	TestCloudSQLMySQLVectorJoins2515	100
-sql	c	TestCloudSQLMySQLVectorOuterRefs2520	67
+sql	c	TestCloudSQLMySQLVectorOuterRefs2520	90
 sql	c	TestCloudSQLMySQLVectorLookupCost2540	44
 sql	c	TestCloudSQLMySQLVectorIndexDDL2464	33
 sql	c	TestCloudSQLInstanceWrites	58
 sql	c	TestCloudSQLLogsToStorage	100
-sql	c	TestCloudSQLMySQL56	201
+sql	c	TestCloudSQLMySQL56	260
 sql	c	TestCloudSQLMySQL57	278
 sql	c	TestCloudSQLMySQLDataPlane	3
 sql	c	TestCloudSQLMySQLRootDeleted	57

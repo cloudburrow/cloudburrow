@@ -828,7 +828,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # from 10 parts to 11 (484 s at 10, 450 at 11).
 # crossservice, its rows raised to main runs' times, from 23 parts to 25
 # (500 s at 23, 480 at 24 with 479 beside the one-item part, 460 at 25).
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:8 vpcvms:17 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:25 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# Main run 47643502032 (fix/ci-sql-durations-2, 2026-12-06): sql 9 ran out
+# of its deadline in the browser block after TestCloudSQLMySQL56,
+# TestCloudSQLMySQLVectorOuterRefs2520 and TestCloudSQLCustomerManagedCA ran
+# past their rows; with those raised sql goes from 25 parts to 26 (482 s at
+# 25, 464 at 26).
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:8 vpcvms:17 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:26 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
