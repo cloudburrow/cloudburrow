@@ -1142,6 +1142,12 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 			Help:    "Required for VPC scope and additive VPC scope: the domain of the cluster's Services, unique in the network. It cannot be changed later."},
 		{Name: "nodes", Label: "Number of nodes", Type: "text", Default: "3", Section: "Node pools: default-pool", ShowWhen: "mode=Standard", Pattern: `^[0-9]+$`},
 		{Name: "machine", Label: "Machine type", Type: "text", Default: "e2-medium", Section: "Node pools: default-pool", ShowWhen: "mode=Standard"},
+		// Google's Node pools > Networking: Maximum pods per node, which
+		// sizes each node's range of the Pod address range and is the
+		// cluster's default (kubernetes-engine/docs/how-to/
+		// flexible-pod-cidr, read 2026-12-07, #2575).
+		{Name: "maxPods", Label: "Maximum pods per node", Type: "text", Default: "110", Section: "Node pools: default-pool", ShowWhen: "mode=Standard",
+			Pattern: `^[0-9]*$`, Help: gkeMaxPodsHelp},
 		{Name: "pools", Label: "More node pools", Type: console.GroupFieldType, Section: "Node pools", ShowWhen: "mode=Standard",
 			AddLabel: "Add node pool", RemoveLabel: "Remove node pool",
 			Help: "Google's Create cluster lists default-pool and lets you add more before Create; each is made with the cluster.",
@@ -1150,6 +1156,8 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 				{Name: "nodes", Label: "Number of nodes", Type: "text", Default: "1", Pattern: `^[0-9]+$`},
 				{Name: "machine", Label: "Machine type", Type: "text", Default: "e2-medium"},
 				{Name: "image", Label: "Image type", Type: "select", Options: gkeImageTypes, Default: gkeImageTypes[0]},
+				{Name: "maxPods", Label: "Maximum pods per node", Type: "text", Pattern: `^[0-9]*$`,
+					Help: "8 to 512; empty for the cluster's default (default-pool's)."},
 			}},
 		{Name: "clientCert", Label: "Issue a client certificate", Type: "checkbox", Section: "Security",
 			Help: "The legacy admin client certificate, in the cluster's masterAuth: what kubectl authenticates with locally, since gke-gcloud-auth-plugin mints Google tokens."},

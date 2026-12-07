@@ -54,7 +54,9 @@ func (f *maxPodsRunner) Run(_ context.Context, name string, args ...string) (str
 		b.WriteString(poolNodeName(OwnerPrefix+"-gke-m", "small", 2) + "|\n")
 		return b.String(), nil
 	case strings.HasPrefix(cmd, "kubectl") && strings.Contains(cmd, " get nodes "):
-		return "", nil
+		// routePodRanges' listing: the joined node with its range.
+		k := OwnerPrefix + "-gke-m"
+		return k + "-control-plane 10.111.255.0/24 172.18.0.2\n" + poolNodeName(k, "small", 2) + " 10.61.0.16/28 172.18.0.9\n", nil
 	case strings.HasPrefix(cmd, "kubectl") && strings.Contains(cmd, " get node "):
 		return "True", nil
 	}
