@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
@@ -521,6 +522,24 @@ func (b *computeVMs) UnsealDisk(ctx context.Context, d compute.DiskSpec) error {
 	}
 	b.setCryptNode(d.Key, node)
 	return nil
+}
+
+// waitCluster reports whether the instance's cluster answers within
+// limit (#2572: up starts Compute Engine while a stopped node starts
+// again).
+func (b *computeVMs) waitCluster(ctx context.Context, limit time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for {
+		if _, err := b.kubectl(ctx, "get", "namespace", b.ns(), "-o", "name"); err == nil {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 func (b *computeVMs) setCryptNode(claim, node string) {

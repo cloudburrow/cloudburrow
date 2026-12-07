@@ -390,10 +390,18 @@ func (s *computeService) Start(ctx context.Context) error {
 	// opened again and their guests restarted, as Compute Engine does
 	// after a host event; an instance whose keys are not at hand is
 	// terminated (#2572, compute's hostevent.go). Once Cloud KMS is in
-	// use, to unwrap the customer-managed keys.
-	for _, l := range api.ReopenEncrypted(ctx) {
-		s.vms.logf("%s", l)
-	}
+	// use, to unwrap the customer-managed keys, and once the cluster
+	// answers: Cloud KMS keeps its keys there, and the guests run there
+	// (a node that was stopped is still starting).
+	go func() {
+		if !s.vms.waitCluster(s.vms.bg, 10*time.Minute) {
+			s.vms.logf("the cluster did not answer: the running instances' encrypted disks are not opened again")
+			return
+		}
+		for _, l := range api.ReopenEncrypted(s.vms.bg) {
+			s.vms.logf("%s", l)
+		}
+	}()
 	api.UseRelayAddress(func() string {
 		if s.relayAt == nil {
 			return ""

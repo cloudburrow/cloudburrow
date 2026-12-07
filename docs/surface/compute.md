@@ -300,7 +300,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `compute.instances.delete` | call | TestCloudNATGivesVMsWithoutExternalIPsEgress, TestCloudRouterBGPWithARouterApplianceVM2140, TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348, TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348, TestCloudSQLReadPoolConnectorPSCMySQL, TestCloudSQLReadPoolConnectorPSCPostgres, TestComputeConcurrentVMBootsAnswerSSH2250, TestComputeCryptReleasesLoops2536, TestComputeImageImportFromAVirtualDiskThroughTheGoClient, TestComputeImageImportFromCloudStorageThroughTheGoClient, TestComputeMIGRepairs2220, TestComputeVMNetworkingThroughTheGoClient, TestComputeVMsThroughTheGoClient |
 | `compute.instances.deleteAccessConfig` | call | TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient |
 | `compute.instances.detachDisk` | call | TestComputeCryptReleasesLoops2536, TestComputeRegionalDisksThroughTheGoClient, TestComputeVMsThroughTheGoClient |
-| `compute.instances.get` | call | TestBackupDRComputeVMAndDiskRoundTrip, TestComputeConcurrentVMBootsAnswerSSH2250, TestComputeIPv6ThroughTheGoClient, TestComputeMIGAbandonInstances2319, TestComputeMIGAllInstancesConfig2319, TestComputeVMNetworkingThroughTheGoClient, TestComputeVMsThroughTheGoClient, TestExternalIPv6SubnetHalves2557, TestGKEDualStackCrossClusterIPv6_2483, TestGKEDualStackNodeAutoRepairKeepsItsRanges2499, TestGKEDualStackNodeLifecycle2495, TestGKEFirewallPoliciesOnNodesAndPods2365, TestGcloudContainerDualStackIPv6FromAVM2481, TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140, TestTerraformComputeInstance |
+| `compute.instances.get` | call | TestBackupDRComputeVMAndDiskRoundTrip, TestComputeConcurrentVMBootsAnswerSSH2250, TestComputeIPv6ThroughTheGoClient, TestComputeMIGAbandonInstances2319, TestComputeMIGAllInstancesConfig2319, TestComputeReopenAcrossRestart2572, TestComputeVMNetworkingThroughTheGoClient, TestComputeVMsThroughTheGoClient, TestExternalIPv6SubnetHalves2557, TestGKEDualStackCrossClusterIPv6_2483, TestGKEDualStackNodeAutoRepairKeepsItsRanges2499, TestGKEDualStackNodeLifecycle2495, TestGKEFirewallPoliciesOnNodesAndPods2365, TestGcloudContainerDualStackIPv6FromAVM2481, TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140, TestTerraformComputeInstance |
 | `compute.instances.getEffectiveFirewalls` | call | TestFirewallPoliciesEnforcedOnVMs2359, TestGKEFirewallPoliciesOnNodesAndPods2365 |
 | `compute.instances.getGuestAttributes` | call | TestVMMetadataServerFromInsideTheVM2177 |
 | `compute.instances.getIamPolicy` | call | TestTerraformComputeResourceIAM |
@@ -319,8 +319,8 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `compute.instances.setScheduling` | call | TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient |
 | `compute.instances.setShieldedInstanceIntegrityPolicy` | call | TestShieldedVMHTTPSMetadataServer2179 |
 | `compute.instances.setTags` | call | TestComputeVMNetworkingThroughTheGoClient |
-| `compute.instances.start` | call | TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient, TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient, TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient, TestComputeVMsThroughTheGoClient |
-| `compute.instances.startWithEncryptionKey` | call | TestComputeCryptReleasesLoops2536, TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient, TestComputeDiskVolumeIsCiphertextWhileTheVMWrites |
+| `compute.instances.start` | call | TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient, TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient, TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient, TestComputeReopenAcrossRestart2572, TestComputeVMsThroughTheGoClient |
+| `compute.instances.startWithEncryptionKey` | call | TestComputeCryptReleasesLoops2536, TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient, TestComputeDiskVolumeIsCiphertextWhileTheVMWrites, TestComputeReopenAcrossRestart2572 |
 | `compute.instances.stop` | call | TestComputeCryptReleasesLoops2536, TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient, TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient, TestComputeDiskVolumeIsCiphertextWhileTheVMWrites, TestComputeInstanceScheduleStartsTheVMThroughTheGoClient, TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient, TestComputeMIGRepairZone2275, TestComputeMIGRepairs2220, TestComputePlacementPoliciesThroughTheGoClient, TestComputeVMsThroughTheGoClient |
 | `compute.instances.suspend` | call | TestComputeVMsThroughTheGoClient |
 | `compute.instances.testIamPermissions` | call | TestComputeVMResourcesSurface2623 |
@@ -732,7 +732,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `compute.vpnTunnels.setLabels` | call | TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383 |
 | `compute.zoneOperations.delete` | call | TestComputeNetworksOperationsAndNamedSetsSurface2623 |
 | `compute.zoneOperations.get` | sdk | TestComputeVMsThroughTheGoClient, TestTerraformComputeInstance |
-| `compute.zoneOperations.list` | call | TestComputeNetworksOperationsAndNamedSetsSurface2623 |
+| `compute.zoneOperations.list` | call | TestComputeNetworksOperationsAndNamedSetsSurface2623, TestComputeReopenAcrossRestart2572 |
 | `compute.zoneOperations.wait` | sdk | TestComputeVMsThroughTheGoClient |
 | `compute.zones.get` | call | TestComputeNetworksOperationsAndNamedSetsSurface2623 |
 | `compute.zones.list` | call | TestComputeVPCNetworksThroughTheGoClient |

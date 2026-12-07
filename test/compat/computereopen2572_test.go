@@ -195,7 +195,10 @@ func TestComputeReopenRestartSetup2572(t *testing.T) {
 // vm-a runs and reads both disks, vm-b and vm-c are TERMINATED, each by
 // its host event's operation, and start as Google documents; the console
 // shows the statuses and the disks' keys. In ephemeral mode the VMs are
-// gone.
+// gone. With CLOUDBURROW_TEST_COMPUTE_REOPEN_EXPECT=crash, a developer's
+// check that CI does not run (test/compat/README.md), the run was killed
+// with kill -9 while the node kept running: every VM still runs, its
+// disks open, with no host event.
 //
 // covers: compute.instances.get, compute.instances.start, compute.instances.startWithEncryptionKey, compute.zoneOperations.list
 func TestComputeReopenAcrossRestart2572(t *testing.T) {

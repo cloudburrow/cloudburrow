@@ -41,7 +41,7 @@ package compute
 // destroyed, Cloud KMS not served, a customer-supplied key with automatic
 // restart off) the instance is TERMINATED (compute.instances.hostError),
 // its disks sealed, as a host error leaves an instance that cannot boot.
-// UNVERIFIED (2026-12-07): Google documents neither the status an
+// UNVERIFIED (re-read 2026-12-07: the pages above): Google documents neither the status an
 // instance is left in when its automatic restart cannot boot it for a
 // revoked key, nor a host error's operation in the zone's list (its
 // troubleshooting page names it as a system event of the audit logs); a

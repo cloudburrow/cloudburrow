@@ -887,7 +887,14 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 12.4 to 13.1 minutes, allowed 14 in scripts/ci-job-trend-allowances.tsv)
 # and remotehosts' TestByocFirstRunWalkThrough (529 s, a part with no
 # instance of the shard's: jobs under 11 minutes).
-COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2572 (2026-12-07): computevms's restart probes,
+# TestComputeReopenRestartSetup2572 (180 s) and
+# TestComputeReopenAcrossRestart2572 (240 s), estimates (67-89 s and 45 s
+# on a Mac, with room for CI's slower runners), pinned to the first part,
+# whose PART1_SECONDS (140) are its two restarts: at 9 parts the fullest
+# planned 530 s, at 10 490 s; computevms to 11, at most 437 s, the first
+# 420 s (compat_part_items and compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:11 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
