@@ -444,7 +444,7 @@ func (n *node_) importWorkloads(ctx context.Context) {
 				return
 			}
 			if time.Now().After(deadline) {
-				if n.alive(ctx) {
+				if n.importable(ctx) {
 					n.w.logf("ERROR node %s: import %s: %v", n.name, ref, err)
 				}
 				break
@@ -528,7 +528,7 @@ func (n *node_) importGroup(ctx context.Context, l *images.Loader, group string)
 			continue // not cached: a pull of it is UNPREFETCHED
 		}
 		if err := n.importCached(ctx, l, c, archive); err != nil {
-			if ctx.Err() == nil && n.alive(ctx) {
+			if ctx.Err() == nil && n.importable(ctx) {
 				n.w.logf("ERROR node %s: import %s: %v", n.name, ref, err)
 			}
 			continue
@@ -820,7 +820,7 @@ func (n *node_) followPulls(ctx context.Context) {
 				}
 			}
 			if err := n.importCached(ctx, l, c, archive); err != nil {
-				if ctx.Err() == nil && n.alive(ctx) {
+				if ctx.Err() == nil && n.importable(ctx) {
 					n.w.logf("ERROR node %s: import %s on its pull: %v", n.name, c.ref, err)
 				}
 				return
@@ -922,6 +922,21 @@ func (n *node_) waitContainerd(ctx context.Context) error {
 func (n *node_) alive(ctx context.Context) bool {
 	s, err := docker(ctx, "inspect", "-f", "{{.State.Running}}", n.name)
 	return err == nil && s == "true"
+}
+
+// importable reports whether an import into the node that failed is the
+// watch's failure: the node runs and its containerd still listens. A node
+// that `cloudburrow stop` is shutting down runs for a moment after its
+// containerd has stopped, and an import then fails with "cannot access
+// socket /run/containerd/containerd.sock" (main run 47749768980,
+// alloydbmetrics 1/8 and 4/8, once the check's pipefail stopped tee from
+// hiding it): nothing in the node can pull, or needs the image, any more.
+func (n *node_) importable(ctx context.Context) bool {
+	if !n.alive(ctx) {
+		return false
+	}
+	_, err := n.exec(ctx, "test -S /run/containerd/containerd.sock")
+	return err == nil
 }
 
 // apply waits for the node's entrypoint, learns its addresses and the
