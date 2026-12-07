@@ -1452,6 +1452,7 @@ done`
 // filter table's refusals.
 func (n *node_) keep(ctx context.Context) {
 	failures := 0
+	var sinkDown sinkWatch
 	for {
 		select {
 		case <-ctx.Done():
@@ -1479,14 +1480,14 @@ true`, nodeDir)
 		}
 		failures = 0
 		n.followAttached(ctx)
-		refused, stopping := 0, false
+		refused, stopping, down := 0, false, false
 		for _, l := range strings.Split(out, "\n") {
 			f := strings.Fields(l)
 			switch {
 			case len(f) == 1 && f[0] == "NODESTOPPING":
 				stopping = true
 			case len(f) == 1 && f[0] == "SINKDOWN":
-				n.w.logf("ERROR node %s: its sink is not running", n.name)
+				down = true
 			case len(f) == 2 && (f[0] == "REFUSED" || f[0] == "REFUSED6"):
 				v, _ := strconv.Atoi(f[1])
 				refused += v
@@ -1499,7 +1500,39 @@ true`, nodeDir)
 		if stopping {
 			return // the node is being stopped; a start is a new event
 		}
+		if sinkDown.report(down, time.Now()) {
+			n.w.logf("ERROR node %s: its sink is not running (for %s)", n.name, sinkGrace)
+		}
 	}
+}
+
+// sinkGrace is how long a node's sink may be down before keep reports it:
+// longer than a `docker stop` takes (the move's waits 30 s, #2641), which
+// has the node's systemd kill every process in it, the sink among them,
+// while Docker still reports the node running, and systemctl does not
+// always say so ("stopping", "offline"; NODESTOPPING). A node that stops
+// within it is let go; one whose sink stays down while it runs on is
+// reported, and check fails a running node without its sink at once.
+const sinkGrace = 45 * time.Second
+
+// sinkWatch reports a sink that has been down for sinkGrace: once, and
+// again each sinkGrace while it stays down.
+type sinkWatch struct{ since time.Time }
+
+func (s *sinkWatch) report(down bool, now time.Time) bool {
+	if !down {
+		s.since = time.Time{}
+		return false
+	}
+	if s.since.IsZero() {
+		s.since = now
+		return false
+	}
+	if now.Sub(s.since) < sinkGrace {
+		return false
+	}
+	s.since = now
+	return true
 }
 
 // sinkCheck prints SINKDOWN when the node's sink is not running, unless the

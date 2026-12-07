@@ -379,7 +379,9 @@ case "$cmd" in
     # imports the workload images the sample cache holds into a node it
     # blocks, and any cached image a node asks for.
     sample=${SAMPLE_CACHE:-$dir/sample-image}
-    kb=$dir/kindblock-walk
+    # Each phase's watches in directories of their own, so every phase's
+    # logs are there for the job to keep.
+    kb=$dir/kindblock-walk-$test
     rm -rf "$kb-local" "$kb-$pa" "$kb-$pb"
     mkdir -p "$sample"
     (cd "$root" && scripts/kind-egress-block.sh start "$kb-local" "cloudburrow-$name" "$sample") > "$dir/walk-block.log" 2>&1 ||

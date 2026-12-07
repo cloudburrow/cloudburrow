@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sinkCheck tells a dead sink from a node that is being stopped (#2641):
@@ -61,5 +62,36 @@ func TestSinkCheckTellsAStoppingNodeFromADeadSink2641(t *testing.T) {
 		if got := run(t, c.pid, c.state); got != c.want {
 			t.Errorf("sink pid %d, systemd %s: %q, want %q", c.pid, c.state, got, c.want)
 		}
+	}
+}
+
+// keep reports a dead sink only once it has stayed down for sinkGrace,
+// longer than a node's `docker stop` takes, and again each sinkGrace while
+// it stays down; a sink back up starts the count again.
+func TestSinkWatchReportsASinkDownPastAStop2641(t *testing.T) {
+	t.Parallel()
+	var s sinkWatch
+	t0 := time.Unix(1_800_000_000, 0)
+	at := func(d time.Duration) time.Time { return t0.Add(d) }
+	for _, c := range []struct {
+		down bool
+		at   time.Duration
+		want bool
+	}{
+		{true, 0, false},
+		{true, 30 * time.Second, false},
+		{false, 33 * time.Second, false}, // back up: a restart, not a death
+		{true, 36 * time.Second, false},
+		{true, 36*time.Second + sinkGrace - time.Second, false},
+		{true, 36*time.Second + sinkGrace, true},
+		{true, 36*time.Second + sinkGrace + 3*time.Second, false},
+		{true, 36*time.Second + 2*sinkGrace, true},
+	} {
+		if got := s.report(c.down, at(c.at)); got != c.want {
+			t.Errorf("down=%v at %s: reported %v, want %v", c.down, c.at, got, c.want)
+		}
+	}
+	if sinkGrace <= 30*time.Second {
+		t.Errorf("sinkGrace %s is not longer than the move's docker stop -t 30", sinkGrace)
 	}
 }
