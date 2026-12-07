@@ -55,3 +55,40 @@ func TestCloudSQLMLWithoutTheSetting2429(t *testing.T) {
 		t.Errorf("with the setting: %v", got.Args)
 	}
 }
+
+// TestCloudSQLMLImageBuildCutOff2545: a MySQL vector server's image build
+// cut off with the call that started it (an operation's deadline) is not
+// a failure for good: the next server of the version builds it, while a
+// build that fails on its own is not tried again.
+func TestCloudSQLMLImageBuildCutOff2545(t *testing.T) {
+	builds := 0
+	fail := true
+	g := &cloudSQLML{servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{},
+		build: func(ctx context.Context, _ string) (string, error) {
+			builds++
+			if fail {
+				return "", ctx.Err()
+			}
+			return "dev.local/mysql-ml:8.0", nil
+		}}
+	spec := sqladmin.Spec{Name: "v", Project: "p", DatabaseVersion: "MYSQL_8_0", Flags: []sqladmin.Flag{{Name: sqladmin.VectorFlag, Value: "on"}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	g.ensure(ctx, spec)
+	if g.failed["MYSQL_8_0"] {
+		t.Fatal("a cut-off build is recorded as failed")
+	}
+	fail = false
+	g.ensure(context.Background(), spec)
+	if builds != 2 || g.images["MYSQL_8_0"] != "dev.local/mysql-ml:8.0" {
+		t.Fatalf("after the cut-off build: %d builds, image %q", builds, g.images["MYSQL_8_0"])
+	}
+	other := sqladmin.Spec{Name: "w", Project: "p", DatabaseVersion: "MYSQL_8_4", Flags: spec.Flags}
+	fail = true
+	g.build = func(context.Context, string) (string, error) { builds++; return "", context.DeadlineExceeded }
+	g.ensure(context.Background(), other)
+	g.ensure(context.Background(), other)
+	if builds != 3 || !g.failed["MYSQL_8_4"] {
+		t.Errorf("a build failing on its own: %d builds, failed %v; want 3 and failed", builds, g.failed["MYSQL_8_4"])
+	}
+}
