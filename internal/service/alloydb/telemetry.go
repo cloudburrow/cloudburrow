@@ -654,6 +654,59 @@ func (s *Server) collect(st *telemetryState) {
 	}
 }
 
+// catchUpWait bounds how long CatchUpLog waits for a collector tick in
+// progress on the same server.
+const catchUpWait = 3 * time.Second
+
+// CatchUpLog reads instance name's (node 0's) server log now, so its
+// readings hold every execution the server has logged so far rather than
+// those of the collector's last read, up to logReadEvery seconds old: a
+// page reading the readings beside pg_stat_statements then counts the
+// same executions (Times called, #2251). It waits for a tick in progress
+// (the collector's connection serves one statement at a time) and does
+// nothing for a server the collector is not reading yet.
+func (s *Server) CatchUpLog(ctx context.Context, name string) {
+	st := s.telemetryOf(name)
+	if st == nil {
+		return
+	}
+	for deadline := time.Now().Add(catchUpWait); ; {
+		st.mu.Lock()
+		if !st.busy {
+			st.busy = true
+			st.mu.Unlock()
+			break
+		}
+		st.mu.Unlock()
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer func() {
+		st.mu.Lock()
+		st.busy = false
+		st.mu.Unlock()
+	}()
+	st.mu.Lock()
+	conn, primed := st.conn, st.primed
+	st.mu.Unlock()
+	if conn == nil || conn.IsClosed() || !primed {
+		// Not connected, or the first read (which sets the offsets) not
+		// made yet: the collector's next tick reads the log.
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	if err := s.readLog(ctx, conn, st); err != nil && (conn.IsClosed() || ctx.Err() != nil) {
+		st.close()
+		return
+	}
+	if ids := st.unnamedQueries(); len(ids) > 0 {
+		s.readQueryTexts(ctx, conn, st, ids...)
+	}
+}
+
 // unnamedQueries are the query_ids executed whose text is not kept yet.
 func (st *telemetryState) unnamedQueries() []int64 {
 	st.mu.Lock()
