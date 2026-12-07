@@ -1387,7 +1387,19 @@ session's logging off:
   under the instance's flags, and a duration line only where the instance's own
   `log_min_duration_statement` would log it, is written to Cloud Logging as `projects/P/logs/alloydb.googleapis.com%2Fpostgres.log` on the
   `alloydb.googleapis.com/Instance` resource, which System insights' Log errors counts (severity
-  ERROR and above, the last day) and opens in Logs Explorer;
+  ERROR and above, the last day) and opens in Logs Explorer. A line over Cloud Logging's 256 KiB
+  entry limit ([quotas](https://docs.cloud.google.com/logging/quotas)) is truncated to fit, with
+  nothing added, as "Any LogEntry exceeding the size limit is dropped for jsonPayload logs and
+  truncated for textPayload logs" ([About GKE logs](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-logs),
+  read 2026-12-07); UNVERIFIED (re-read 2026-12-07) whether Google marks a truncated line. A record over 4 MiB is read as
+  its first 4 MiB. Each pass reads up to 32 MiB of a file; one more than 256 MiB behind (a burst
+  such as `auto_explain.log_min_duration` 0 during `CREATE EXTENSION postgis_tiger_geocoder`) is
+  read on from its last 32 MiB, the lines between passed over, so later lines arrive within
+  seconds; and the disk the csvlog files take is kept to about 1 GiB, by punching out the bytes
+  already read, oldest file first, checked every second, so no unread line is lost to it (#2659).
+  UNVERIFIED (re-read 2026-12-07): Google documents no retention or disk bound for a managed instance's own
+  log files, nor how its log shipping behaves under such a burst; AlloyDB Omni rotates at 200 MB
+  and keeps archives 7 days ([log rotation](https://docs.cloud.google.com/alloydb/omni/kubernetes/current/docs/configure-log-rotation));
 - has auto_explain (`alloydb_insights_explain` on the extensions image) log every top-level
   execution's plan (`sample_rate` 1 and `log_min_duration` 0, with `ALTER SYSTEM` and a reload,
   #2261): each execution's rows (the top
