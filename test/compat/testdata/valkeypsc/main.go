@@ -33,6 +33,9 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *wait)
 	defer cancel()
+	// The client's own retry log would mix with the one result line;
+	// the error, if it fails, is printed after FAIL.
+	redis.SetLogger(quiet{})
 	var c redis.UniversalClient
 	if *cluster {
 		c = redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{*addr}, DialTimeout: 5 * time.Second})
@@ -72,3 +75,8 @@ func fail(err error) {
 	fmt.Println("FAIL", err)
 	os.Exit(1)
 }
+
+// quiet drops go-redis's log.
+type quiet struct{}
+
+func (quiet) Printf(context.Context, string, ...interface{}) {}

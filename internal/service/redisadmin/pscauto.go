@@ -66,9 +66,11 @@ type AutoConsumer struct {
 
 // AutoEndpoint is one endpoint's state: Status is ACTIVE once made,
 // NetworkStatus the consumer network's policy state (VALID,
-// CONNECTION_POLICY_MISSING, POLICY_LIMIT_REACHED, ...).
+// CONNECTION_POLICY_MISSING, POLICY_LIMIT_REACHED, ...), Port the port
+// a client dials at IP (what the endpoint carries to the instance).
 type AutoEndpoint struct {
 	Network, Project, IP, Status, NetworkStatus, ForwardingRule, PSCConnectionID string
+	Port                                                                         int32
 }
 
 // PSCAutomation is service connectivity automation for the
@@ -211,9 +213,9 @@ func (c *clusters) autoEndpointsOf(r *clusterRecord) map[string]AutoEndpoint {
 }
 
 // withAutoEndpoint makes pac, the j-th connection of network n, the
-// endpoint automation made for it (#2543): its forwarding rule, address
-// and pscConnectionId. A network without a policy keeps the host address
-// pac has (UNVERIFIED, see above); one whose endpoint is not made
+// endpoint automation made for it (#2543): its forwarding rule, address,
+// port and pscConnectionId. A network without a policy keeps the host address
+// pac has (UNVERIFIED, re-read 2026-12-07, see above); one whose endpoint is not made
 // answers none, NOT_FOUND.
 func withAutoEndpoint(pac *memorystorepb.PscAutoConnection, made map[string]AutoEndpoint, attachment string) {
 	e, ok := made[attachment+"|"+pac.GetNetwork()]
@@ -226,6 +228,9 @@ func withAutoEndpoint(pac *memorystorepb.PscAutoConnection, made map[string]Auto
 		return
 	}
 	pac.IpAddress = e.IP
+	if e.Port > 0 {
+		pac.Ports = &memorystorepb.PscAutoConnection_Port{Port: e.Port}
+	}
 	pac.ForwardingRule = "https://www.googleapis.com/compute/v1/" + strings.TrimPrefix(e.ForwardingRule, "/")
 	pac.PscConnectionId = e.PSCConnectionID
 	if e.Project != "" {

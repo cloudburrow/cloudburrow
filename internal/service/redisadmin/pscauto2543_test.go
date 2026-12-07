@@ -66,7 +66,7 @@ func (f *fakeAutomation) AutoEndpoints(attachment string) []AutoEndpoint {
 		for _, v := range vs {
 			if v == c.IPVersion {
 				n := strings.Count(attachment, "") + i
-				e.Status, e.PSCConnectionID = "ACTIVE", fmt.Sprint(1000+n)
+				e.Status, e.PSCConnectionID, e.Port = "ACTIVE", fmt.Sprint(1000+n), 6379
 				e.IP = fmt.Sprintf("10.9.0.%d", n)
 				if v == "IPV6" {
 					e.IP = fmt.Sprintf("fd20:9::%d", n)
@@ -168,7 +168,7 @@ func TestValkeyPSCAutomation2543(t *testing.T) {
 		switch p.GetNetwork() {
 		case nw("v4pol"), nw("dualpol"):
 			v6 := p.GetNetwork() == nw("dualpol")
-			if ip == nil || (ip.To4() == nil) != v6 || ip.IsLoopback() || p.GetPscConnectionStatus() != memorystorepb.PscConnectionStatus_ACTIVE ||
+			if ip == nil || (ip.To4() == nil) != v6 || ip.IsLoopback() || p.GetPort() != 6379 || p.GetPscConnectionStatus() != memorystorepb.PscConnectionStatus_ACTIVE ||
 				!strings.HasPrefix(p.GetForwardingRule(), "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/forwardingRules/sca-auto-fr-") ||
 				!strings.HasSuffix(p.GetForwardingRule(), p.GetPscConnectionId()) {
 				t.Errorf("automated connection %v", p)

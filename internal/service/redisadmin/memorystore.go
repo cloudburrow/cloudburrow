@@ -510,9 +510,10 @@ func renderValkeyMade(r *clusterRecord, made map[string]AutoEndpoint) *memorysto
 		if len(v.Networks) > 0 {
 			ep.Network = v.Networks[0].Network
 			// The discovery endpoint's address on the first network.
-			pac := &memorystorepb.PscAutoConnection{Network: ep.Network, IpAddress: host}
+			pac := &memorystorepb.PscAutoConnection{Network: ep.Network, IpAddress: host,
+				Ports: &memorystorepb.PscAutoConnection_Port{Port: port}}
 			withAutoEndpoint(pac, made, fmt.Sprintf("projects/%s/regions/%s/serviceAttachments/%s-0", m[1], m[2], m[3]))
-			ep.Address = pac.GetIpAddress()
+			ep.Address, ep.Port = pac.GetIpAddress(), pac.GetPort()
 		}
 		out.DiscoveryEndpoints = []*memorystorepb.DiscoveryEndpoint{ep}
 	}

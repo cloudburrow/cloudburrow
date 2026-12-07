@@ -227,7 +227,8 @@ func TestValkeyPscEndpointsFromAVM2543(t *testing.T) {
 	disc := a.GetPscAutoConnections()[0]
 	ip4 := net.ParseIP(disc.GetIpAddress())
 	_, dsRange, _ := net.ParseCIDR("10.62.0.0/24")
-	if ip4 == nil || !dsRange.Contains(ip4) || disc.GetPscConnectionStatus() != memorystorepb.PscConnectionStatus_ACTIVE ||
+	// The endpoint serves the instance's port, 6379, not the host's.
+	if ip4 == nil || !dsRange.Contains(ip4) || disc.GetPort() != 6379 || disc.GetPscConnectionStatus() != memorystorepb.PscConnectionStatus_ACTIVE ||
 		disc.GetConnectionType() != memorystorepb.ConnectionType_CONNECTION_TYPE_DISCOVERY {
 		t.Fatalf("discovery connection %v; want ACTIVE, an address of %s", disc, ds)
 	}
@@ -235,8 +236,8 @@ func TestValkeyPscEndpointsFromAVM2543(t *testing.T) {
 		t.Errorf("discovery_endpoints %v; want the discovery connection's %s", d, disc.GetIpAddress())
 	}
 	fr := ruleOf(disc)
-	if fr.GetIPAddress() != disc.GetIpAddress() || fr.GetTarget() != disc.GetServiceAttachment() || fr.GetSubnetwork() != ds ||
-		fr.GetNetwork() != nw || fr.GetPscConnectionId() == 0 || strconv.FormatUint(fr.GetPscConnectionId(), 10) != disc.GetPscConnectionId() ||
+	if fr.GetIPAddress() != disc.GetIpAddress() || relLink(fr.GetTarget()) != disc.GetServiceAttachment() || relLink(fr.GetSubnetwork()) != ds ||
+		relLink(fr.GetNetwork()) != nw || fr.GetPscConnectionId() == 0 || strconv.FormatUint(fr.GetPscConnectionId(), 10) != disc.GetPscConnectionId() ||
 		fr.GetPscConnectionStatus() != "ACCEPTED" {
 		t.Errorf("forwarding rule %v of connection %v", fr, disc)
 	}
@@ -276,11 +277,11 @@ func TestValkeyPscEndpointsFromAVM2543(t *testing.T) {
 	var primary, reader string
 	for _, p := range b.GetPscAutoConnections() {
 		ip := net.ParseIP(p.GetIpAddress())
-		if ip == nil || ip.To4() != nil || p.GetIpVersion() != memorystorepb.IpVersion_IPV6 || p.GetPscConnectionStatus() != memorystorepb.PscConnectionStatus_ACTIVE {
+		if ip == nil || ip.To4() != nil || p.GetPort() != 6379 || p.GetIpVersion() != memorystorepb.IpVersion_IPV6 || p.GetPscConnectionStatus() != memorystorepb.PscConnectionStatus_ACTIVE {
 			t.Fatalf("IPV6 connection %v; want ACTIVE on an IPv6 address", p)
 		}
 		r := ruleOf(p)
-		if r.GetIPAddress() != p.GetIpAddress()+"/96" || r.GetIpVersion() != "IPV6" || r.GetSubnetwork() != o6 || r.GetTarget() != p.GetServiceAttachment() {
+		if r.GetIPAddress() != p.GetIpAddress()+"/96" || r.GetIpVersion() != "IPV6" || relLink(r.GetSubnetwork()) != o6 || relLink(r.GetTarget()) != p.GetServiceAttachment() {
 			t.Errorf("IPv6 forwarding rule %v of connection %v; want a /96 of %s", r, p, o6)
 		}
 		hp := net.JoinHostPort(p.GetIpAddress(), strconv.Itoa(int(p.GetPort())))
@@ -373,4 +374,12 @@ func TestValkeyPscEndpointsFromAVM2543(t *testing.T) {
 	if _, err := rules.Get(ctx, &computepb.GetForwardingRuleRequest{Project: project, Region: region, ForwardingRule: name}); err == nil {
 		t.Errorf("forwarding rule %s outlives its instance", name)
 	}
+}
+
+// relLink is a Compute Engine link's relative name (projects/...).
+func relLink(link string) string {
+	if i := strings.Index(link, "/projects/"); i >= 0 {
+		return link[i+1:]
+	}
+	return link
 }

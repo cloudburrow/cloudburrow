@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -304,7 +305,9 @@ func (a valkeyAutomation) AutoEndpoints(attachment string) []redisadmin.AutoEndp
 	var out []redisadmin.AutoEndpoint
 	for _, c := range nc.Producer(attachment) {
 		out = append(out, redisadmin.AutoEndpoint{Network: c.Network, Project: c.Project, IP: c.IP, Status: c.Status,
-			NetworkStatus: c.NetworkStatus, ForwardingRule: c.ForwardingRule, PSCConnectionID: c.PSCConnectionID})
+			NetworkStatus: c.NetworkStatus, ForwardingRule: c.ForwardingRule, PSCConnectionID: c.PSCConnectionID,
+			// serviceAttachment's endpoints serve the instance there.
+			Port: components.MemorystorePort})
 	}
 	return out
 }
