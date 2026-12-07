@@ -24,6 +24,18 @@
 #                               dependencies; once they are in the build
 #                               cache, go vet compiles only this module's
 #                               packages and a few of the standard library's.
+#   race-warm.sh mod-pkgs       this module's packages that cmd/cloudburrow's
+#                               race test binary needs, but cmd/cloudburrow
+#                               itself, one a line (ci.yml's race-warm-mod
+#                               job, macOS, #2621): on macos-latest the
+#                               race-binaries job's go test -c still ran
+#                               4.6 to 12.9 minutes after race-warm's
+#                               groups (main runs of 2026-12-06), and on
+#                               an M-series Mac about 80 of its 240 CPU
+#                               seconds are these packages, which race-warm-mod
+#                               compiles from race-warm's caches, leaving
+#                               race-binaries cmd/cloudburrow's compile and
+#                               the link.
 #
 # The units are the dependencies' modules. A package compiles its own
 # dependencies too, so a group's cost is the Go files of the union of its
@@ -51,8 +63,16 @@ vet-pkgs)
 	i=${2:?race-warm.sh vet-pkgs <i>}
 	root=./...
 	;;
+mod-pkgs)
+	cd "$(dirname "$0")/.."
+	# Separate commands, so a go list failure fails the script (sh has no
+	# pipefail).
+	deps=$(go list -deps -test -f '{{if .Module}}{{if eq .Module.Path "'"$MODULE"'"}}{{.ImportPath}}{{end}}{{end}}' ./cmd/cloudburrow/)
+	printf '%s\n' "$deps" | grep -v -e ' \[' -e '\.test$' -e "^$MODULE/cmd/cloudburrow\$" | grep . | sort -u
+	exit 0
+	;;
 *)
-	echo "usage: race-warm.sh parts | pkgs <i> | vet-pkgs <i>" >&2
+	echo "usage: race-warm.sh parts | pkgs <i> | vet-pkgs <i> | mod-pkgs" >&2
 	exit 2
 	;;
 esac

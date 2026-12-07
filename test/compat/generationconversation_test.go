@@ -5,6 +5,7 @@ package compat
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/genai"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
@@ -238,12 +240,13 @@ func TestCountTokensAndComputeTokensThroughTheOfficialSDK(t *testing.T) {
 	}
 }
 
-// covers: google.cloud.aiplatform.v1beta1.PredictionService/StreamGenerateContent, google.cloud.aiplatform.v1beta1.PredictionService/Predict, google.cloud.aiplatform.v1.LlmUtilityService/CountTokens, google.cloud.aiplatform.v1.LlmUtilityService/ComputeTokens
+// covers: google.cloud.aiplatform.v1beta1.PredictionService/StreamGenerateContent, google.cloud.aiplatform.v1beta1.PredictionService/Predict, google.cloud.aiplatform.v1.LlmUtilityService/CountTokens, google.cloud.aiplatform.v1.LlmUtilityService/ComputeTokens, google.cloud.aiplatform.v1beta1.LlmUtilityService/ComputeTokens
 //
 // TestV1Beta1PredictionClientServesWhatV1Serves: the official v1beta1
 // PredictionClient generates (unary and streaming) with usageMetadata and
 // counts tokens over gRPC; v1's LlmUtilityClient counts and computes the
-// same; and Predict on the generation model answers exactly as v1's does.
+// same, and v1beta1's LlmUtilityClient computes the same token IDs as v1's
+// (#2623); and Predict on the generation model answers exactly as v1's does.
 func TestV1Beta1PredictionClientServesWhatV1Serves(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvLocalAI)
@@ -300,6 +303,19 @@ func TestV1Beta1PredictionClientServesWhatV1Serves(t *testing.T) {
 	comp, err := llm.ComputeTokens(ctx, &aiplatformpb.ComputeTokensRequest{Endpoint: name, Model: name, Contents: v1Contents})
 	if err != nil || len(comp.GetTokensInfo()) != 1 || len(comp.GetTokensInfo()[0].GetTokenIds()) == 0 {
 		t.Errorf("LlmUtility ComputeTokens = %v, %v", comp, err)
+	}
+	betaLLM, err := aiplatformbeta.NewLlmUtilityClient(ctx, opts...)
+	if err != nil {
+		t.Fatalf("v1beta1 NewLlmUtilityClient: %v", err)
+	}
+	defer betaLLM.Close()
+	bcomp, err := betaLLM.ComputeTokens(ctx, &betapb.ComputeTokensRequest{Endpoint: name, Model: name, Contents: contents})
+	if err != nil || len(bcomp.GetTokensInfo()) != 1 ||
+		fmt.Sprint(bcomp.GetTokensInfo()[0].GetTokenIds()) != fmt.Sprint(comp.GetTokensInfo()[0].GetTokenIds()) {
+		t.Errorf("v1beta1 LlmUtility ComputeTokens = %v, %v; v1 answered %v", bcomp, err, comp)
+	}
+	if _, err := betaLLM.ComputeTokens(ctx, &betapb.ComputeTokensRequest{Endpoint: name}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("v1beta1 ComputeTokens with no contents: %v, want INVALID_ARGUMENT", err)
 	}
 
 	_, betaErr := beta.Predict(ctx, &betapb.PredictRequest{Endpoint: name})

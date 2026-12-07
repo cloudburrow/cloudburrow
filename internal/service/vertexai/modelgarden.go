@@ -137,6 +137,11 @@ func (o *operations) GetOperation(_ context.Context, req *longrunningpb.GetOpera
 		return nil, grpcError(apierror.NotFound("operation %s not found", req.GetName()))
 	}
 	out, err := opProto(op)
+	if err == nil {
+		if _, beta := o.s.betaOps.Load(out.GetName()); beta {
+			out, err = betaOperation(out)
+		}
+	}
 	return out, grpcError(err)
 }
 

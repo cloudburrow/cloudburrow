@@ -381,7 +381,17 @@ jobs:
 
       - name: Check the kind nodes' egress block
         if: always()
-        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+        # pipefail: with tee's status alone, a failed check passed the job
+        # (#2641). And `up` only warns when it could not give the cluster's
+        # pods the metadata server at metadata.google.internal and
+        # 169.254.169.254 (cluster-metadata): here that fails the job too,
+        # rather than only in a shard whose pods then look for Google's.
+        run: |
+          set -o pipefail
+          scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+          if grep -h 'warning: pods will not reach the metadata server' "$RUNNER_TEMP"/cb*/*/up.log 2>/dev/null; then
+            echo "::error title=cluster-metadata::up could not serve the metadata server in the instance's cluster (#2641)"; exit 1
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

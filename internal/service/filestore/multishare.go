@@ -272,12 +272,16 @@ func (b *BetaServer) CreateInstance(ctx context.Context, req *betapb.CreateInsta
 	} else if req.GetInstance() != nil && req.GetInstance().GetCapacityGb() != 0 {
 		return nil, apierror.InvalidArgument("capacity_gb is set only on a multishare instance: set the file share's capacity_gb")
 	}
-	return b.s.createInstance(ctx, v1, multi, b.answer)
+	return b.v1beta1(b.s.createInstance(ctx, v1, multi, b.answer))
 }
 
 // UpdateInstance updates an instance; a multishare instance's
 // capacity_gb, description, labels and deletion protection.
 func (b *BetaServer) UpdateInstance(ctx context.Context, req *betapb.UpdateInstanceRequest) (*longrunningpb.Operation, error) {
+	return b.v1beta1(b.updateInstance(ctx, req))
+}
+
+func (b *BetaServer) updateInstance(ctx context.Context, req *betapb.UpdateInstanceRequest) (*longrunningpb.Operation, error) {
 	s := b.s
 	s.mu.Lock()
 	r, err := s.instanceLocked(req.GetInstance().GetName())
@@ -389,19 +393,19 @@ func (s *Server) updateMulti(req *betapb.UpdateInstanceRequest, answer func(*fil
 // The rest of the instance and its snapshots and backups are v1's.
 
 func (b *BetaServer) RestoreInstance(ctx context.Context, req *betapb.RestoreInstanceRequest) (*longrunningpb.Operation, error) {
-	return b.s.RestoreInstance(ctx, convert(req, &filestorepb.RestoreInstanceRequest{}))
+	return b.v1beta1(b.s.RestoreInstance(ctx, convert(req, &filestorepb.RestoreInstanceRequest{})))
 }
 
 func (b *BetaServer) RevertInstance(ctx context.Context, req *betapb.RevertInstanceRequest) (*longrunningpb.Operation, error) {
-	return b.s.RevertInstance(ctx, convert(req, &filestorepb.RevertInstanceRequest{}))
+	return b.v1beta1(b.s.RevertInstance(ctx, convert(req, &filestorepb.RevertInstanceRequest{})))
 }
 
 func (b *BetaServer) PromoteReplica(ctx context.Context, req *betapb.PromoteReplicaRequest) (*longrunningpb.Operation, error) {
-	return b.s.PromoteReplica(ctx, convert(req, &filestorepb.PromoteReplicaRequest{}))
+	return b.v1beta1(b.s.PromoteReplica(ctx, convert(req, &filestorepb.PromoteReplicaRequest{})))
 }
 
 func (b *BetaServer) DeleteInstance(ctx context.Context, req *betapb.DeleteInstanceRequest) (*longrunningpb.Operation, error) {
-	return b.s.DeleteInstance(ctx, convert(req, &filestorepb.DeleteInstanceRequest{}))
+	return b.v1beta1(b.s.DeleteInstance(ctx, convert(req, &filestorepb.DeleteInstanceRequest{})))
 }
 
 func (b *BetaServer) ListSnapshots(ctx context.Context, req *betapb.ListSnapshotsRequest) (*betapb.ListSnapshotsResponse, error) {
@@ -421,15 +425,15 @@ func (b *BetaServer) GetSnapshot(ctx context.Context, req *betapb.GetSnapshotReq
 }
 
 func (b *BetaServer) CreateSnapshot(ctx context.Context, req *betapb.CreateSnapshotRequest) (*longrunningpb.Operation, error) {
-	return b.s.CreateSnapshot(ctx, convert(req, &filestorepb.CreateSnapshotRequest{}))
+	return b.v1beta1(b.s.CreateSnapshot(ctx, convert(req, &filestorepb.CreateSnapshotRequest{})))
 }
 
 func (b *BetaServer) DeleteSnapshot(ctx context.Context, req *betapb.DeleteSnapshotRequest) (*longrunningpb.Operation, error) {
-	return b.s.DeleteSnapshot(ctx, convert(req, &filestorepb.DeleteSnapshotRequest{}))
+	return b.v1beta1(b.s.DeleteSnapshot(ctx, convert(req, &filestorepb.DeleteSnapshotRequest{})))
 }
 
 func (b *BetaServer) UpdateSnapshot(ctx context.Context, req *betapb.UpdateSnapshotRequest) (*longrunningpb.Operation, error) {
-	return b.s.UpdateSnapshot(ctx, convert(req, &filestorepb.UpdateSnapshotRequest{}))
+	return b.v1beta1(b.s.UpdateSnapshot(ctx, convert(req, &filestorepb.UpdateSnapshotRequest{})))
 }
 
 func (b *BetaServer) ListBackups(ctx context.Context, req *betapb.ListBackupsRequest) (*betapb.ListBackupsResponse, error) {
@@ -449,15 +453,15 @@ func (b *BetaServer) GetBackup(ctx context.Context, req *betapb.GetBackupRequest
 }
 
 func (b *BetaServer) CreateBackup(ctx context.Context, req *betapb.CreateBackupRequest) (*longrunningpb.Operation, error) {
-	return b.s.CreateBackup(ctx, convert(req, &filestorepb.CreateBackupRequest{}))
+	return b.v1beta1(b.s.CreateBackup(ctx, convert(req, &filestorepb.CreateBackupRequest{})))
 }
 
 func (b *BetaServer) DeleteBackup(ctx context.Context, req *betapb.DeleteBackupRequest) (*longrunningpb.Operation, error) {
-	return b.s.DeleteBackup(ctx, convert(req, &filestorepb.DeleteBackupRequest{}))
+	return b.v1beta1(b.s.DeleteBackup(ctx, convert(req, &filestorepb.DeleteBackupRequest{})))
 }
 
 func (b *BetaServer) UpdateBackup(ctx context.Context, req *betapb.UpdateBackupRequest) (*longrunningpb.Operation, error) {
-	return b.s.UpdateBackup(ctx, convert(req, &filestorepb.UpdateBackupRequest{}))
+	return b.v1beta1(b.s.UpdateBackup(ctx, convert(req, &filestorepb.UpdateBackupRequest{})))
 }
 
 // shares
@@ -553,7 +557,11 @@ func (s *Server) readyLocked(r *instRecord) error {
 }
 
 // CreateShare creates a share of a multishare instance.
-func (b *BetaServer) CreateShare(_ context.Context, req *betapb.CreateShareRequest) (*longrunningpb.Operation, error) {
+func (b *BetaServer) CreateShare(ctx context.Context, req *betapb.CreateShareRequest) (*longrunningpb.Operation, error) {
+	return b.v1beta1(b.createShare(ctx, req))
+}
+
+func (b *BetaServer) createShare(_ context.Context, req *betapb.CreateShareRequest) (*longrunningpb.Operation, error) {
 	s := b.s
 	if !idRE.MatchString(req.GetShareId()) {
 		return nil, apierror.InvalidArgument("share_id %q is invalid: it must be 1 to 63 characters, start with a lowercase letter, contain only lowercase letters, digits and dashes, and end with a letter or digit", req.GetShareId())
@@ -629,6 +637,10 @@ func without(shares []*betapb.Share, name string) []*betapb.Share {
 // UpdateShare changes a share's description, labels, capacity_gb and
 // nfs_export_options.
 func (b *BetaServer) UpdateShare(ctx context.Context, req *betapb.UpdateShareRequest) (*longrunningpb.Operation, error) {
+	return b.v1beta1(b.updateShare(ctx, req))
+}
+
+func (b *BetaServer) updateShare(ctx context.Context, req *betapb.UpdateShareRequest) (*longrunningpb.Operation, error) {
 	s := b.s
 	in := req.GetShare()
 	paths := req.GetUpdateMask().GetPaths()
@@ -710,7 +722,11 @@ func (b *BetaServer) UpdateShare(ctx context.Context, req *betapb.UpdateShareReq
 }
 
 // DeleteShare deletes a share and its files.
-func (b *BetaServer) DeleteShare(_ context.Context, req *betapb.DeleteShareRequest) (*longrunningpb.Operation, error) {
+func (b *BetaServer) DeleteShare(ctx context.Context, req *betapb.DeleteShareRequest) (*longrunningpb.Operation, error) {
+	return b.v1beta1(b.deleteShare(ctx, req))
+}
+
+func (b *BetaServer) deleteShare(_ context.Context, req *betapb.DeleteShareRequest) (*longrunningpb.Operation, error) {
 	s := b.s
 	if err := s.noBackend(); err != nil {
 		return nil, err

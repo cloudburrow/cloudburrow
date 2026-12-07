@@ -325,6 +325,7 @@ row marked **Planned** names a package that does not exist yet.
 | `tools/bqengine/` | Builds the Linux BigQuery emulator the CLI embeds from `third_party/bigquery-emulator`: pinned, checksummed modules with CloudBurrow's patches applied strictly (#1061). |
 | `third_party/bigquery-emulator/` | The pins (a Go module of its own), patches, licences and provenance of the BigQuery emulator CloudBurrow builds (#1061); no upstream source is committed. |
 | `tools/coverage/` | Generates per-service API coverage from the proto surface (#288); `make docs-check` fails when it is stale. |
+| `tools/surface/` | The 1.0 API surface audit (#2623): every method of each served service tested by an official-SDK compat test, 501, or missing, in `docs/surface`; `make docs-check` fails a newly missing method, and its baseline only shrinks. |
 | `tools/depcheck/` | Reports every `dependencies.json` component as candidate, current, skipped (with the reason) or unreachable; discovery only (#703). |
 | `tools/docsmap/` | Fails `make docs-check` when this module map drifts from the tree, or a Console subject in compatibility.md is both Verified and Not supported (#588). |
 | `tools/doclinks/` | Fails `make docs-check` on a relative Markdown link to a path that does not exist (#520). |

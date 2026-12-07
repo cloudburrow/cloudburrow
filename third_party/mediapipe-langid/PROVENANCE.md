@@ -20,4 +20,4 @@ copied; the port follows the kernels' arithmetic. One difference: MediaPipe test
 its Plan 9 `utf` library's `isalpharune`, the port with Go's `unicode.IsLetter`, which can
 differ on a few runes.
 
-The licence text is the Apache License 2.0, as in the repository's `LICENSE`.
+The licence text is the Apache License 2.0, in `LICENSE` here (the repository's own `LICENSE` is CloudBurrow's MIT License).

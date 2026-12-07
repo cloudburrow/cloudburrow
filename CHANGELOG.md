@@ -19,6 +19,14 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Pods in an instance's cluster now find the metadata server where a GKE pod does (#2641).
+  `metadata.google.internal` resolves to 169.254.169.254 in the cluster's DNS, and
+  169.254.169.254:80 on each node is the instance's own metadata server. Other names under
+  `google.internal` get NXDOMAIN. Clients that ignore `GCE_METADATA_HOST` (such as the gcloud
+  behind the Pub/Sub emulator and gcsfuse for Cloud Run's Cloud Storage volumes) get the
+  instance's project instead of looking for Google's server. gRPC's `_grpclb._tcp.*.googleapis.com`
+  lookups, and `p.googleapis.com` names that no Private Service Connect zone serves, get
+  NXDOMAIN from the cluster's DNS, as they do from public DNS, without being forwarded upstream.
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.
@@ -428,6 +436,10 @@ section and add its link at the bottom.
 - Agent Platform Pipelines run Google Cloud Pipeline Components' Endpoint, Model, Dataset and
   Dataproc Serverless components on the instance's own services, and `VertexNotificationEmailOp`
   mails the local mail sink (part of #2362).
+- Agent Platform v1beta1: every TensorBoard, Feature Store and RAG Engine method, the prediction
+  methods (raw, direct, streaming, Explain, EmbedContent), `ComputeTokens` and `UpdateSchedule` are
+  tested through the official v1beta1 Go clients; the API surface audit lists no v1beta1 method as
+  missing (part of #2623).
 
 ### Developer tools
 
@@ -468,6 +480,11 @@ section and add its link at the bottom.
 - Nightly CI (#2256, #2276): Dataflow template builds run in stages of six minutes with Maven
   fetching 16 at a time, the dataflow shard in 40 parts, per-job budgets in
   `scripts/ci-job-budgets.tsv`, and `TestDataprocClusters` split in five tests of a cluster each.
+- Each release archive now carries `LICENSES-cli.txt`: the licence and notice texts of every Go
+  module the CLI links and of the third-party code it embeds from `third_party/` (#2625). A
+  release build fails if one of them has no licence file, or a GPL, LGPL, AGPL or SSPL licence.
+  NOTICE now also names the embedded WebAssembly decoders, the copied MP3, H.264 and JPEG
+  decoders, the Spanner emulator build and two more MPL-2.0 modules.
 
 ### Fixed
 
@@ -477,6 +494,30 @@ section and add its link at the bottom.
   seconds, so a query run moments before the page opened could read 1 call of 3, and calls made
   before the collector started reading the server were left out. The page now reads the log up
   to the moment it opens, and the calls the log has not given carry over to the query's row.
+
+- Filestore v1beta1: an operation a v1beta1 call starts now names v1beta1's types (its response a
+  `google.cloud.filestore.v1beta1` message, its metadata's `apiVersion` `v1beta1`); it named v1's
+  (#2623).
+- Agent Platform: `UpdateEndpointLongRunning` changes only `client_connection_config`, as Google
+  documents; a request changing any other field is INVALID_ARGUMENT. It overwrote the display name,
+  description, labels and traffic split and ignored the timeout. `UpdateEndpoint` refuses
+  `client_connection_config`; `inference_timeout` must be more than 0 and at most 3600 s; and a
+  prediction relayed to a Model Registry endpoint is cut off with DEADLINE_EXCEEDED after the
+  endpoint's `inference_timeout` (#2623).
+- BigQuery Data Transfer Service: `EnrollDataSources` and `UnenrollDataSources` with no data source
+  are INVALID_ARGUMENT ("It is required to provide at least one data source id"); they were
+  accepted (#2623).
+- Agent Platform v1beta1: an operation a v1beta1 TensorBoard, Feature Store or RAG Engine call
+  starts (creating a TensorBoard, a feature group, a corpus, an import...) now answers v1beta1's
+  messages, when it returns and when it is read again; it answered v1's, and the official v1beta1
+  clients' `Wait` failed with "mismatched message type" (#2623).
+- Agent Platform: a prediction relayed to an endpoint whose `client_connection_config` sets no
+  `inference_timeout` is cut off after Google's documented default of 600 seconds, not the
+  instance's own 2 minutes, including when the caller's deadline is longer; DirectRawPredict too
+  (#2623).
+- Network Security: an organization's address groups are created and listed only under an
+  organization Resource Manager holds; any other is PERMISSION_DENIED ("... (or it may not
+  exist)"), as Google answers. Any organization was accepted (#2623).
 
 - Filestore: an instance is READY only once its clients can reach it from their VPC addresses.
   The rules that carry a VM's or a Kubernetes Engine pod's NFS traffic to the instance's server,

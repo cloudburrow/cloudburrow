@@ -54,6 +54,7 @@ import (
 
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	nspb "cloud.google.com/go/networksecurity/apiv1/networksecuritypb"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -106,6 +107,9 @@ type Hooks struct {
 	// exists (projects/P/locations/L/caPools/X), for a TLS inspection
 	// policy.
 	CAPoolExists func(name string) bool
+	// OrganizationExists is whether Resource Manager holds an
+	// organization (organizations/O), the parent of its address groups.
+	OrganizationExists func(name string) bool
 }
 
 // Server is the Network Security API.
@@ -219,6 +223,23 @@ func parseOrgParent(parent string) (location string, err error) {
 	return m[2], nil
 }
 
+// checkOrg checks that the organization of parent (organizations/O/...)
+// exists in Resource Manager. Google answers a missing one as it answers
+// a resource the caller may not use: PERMISSION_DENIED, "Permission 'P'
+// denied on resource 'R' (or it may not exist)."
+func (s *Server) checkOrg(parent, permission string) error {
+	exists := s.hooksNow().OrganizationExists
+	if exists == nil {
+		return nil
+	}
+	p := strings.SplitN(parent, "/", 3)
+	org := p[0] + "/" + p[1]
+	if exists(org) {
+		return nil
+	}
+	return &apierror.Error{Code: codes.PermissionDenied, Reason: "forbidden", Message: fmt.Sprintf("Permission '%s' denied on resource '%s' (or it may not exist).", permission, org)}
+}
+
 // checkName checks an item's name, projects/P/locations/L/<coll>/ID
 // (or organizations/O/... for an address group).
 func checkName(name, coll string) error {
@@ -268,7 +289,9 @@ func (s *Server) create(parent, coll, idField, id string, m proto.Message, check
 	var loc string
 	var err error
 	if coll == collAddrGroup && strings.HasPrefix(parent, "organizations/") {
-		loc, err = parseOrgParent(parent)
+		if loc, err = parseOrgParent(parent); err == nil {
+			err = s.checkOrg(parent, "networksecurity.addressGroups.create")
+		}
 	} else {
 		_, loc, err = parseParent(parent)
 	}
@@ -324,6 +347,11 @@ func (s *Server) list(parent, coll string) ([]proto.Message, error) {
 		}
 	} else if _, _, err := parseParent(parent); err != nil {
 		return nil, err
+	}
+	if org {
+		if err := s.checkOrg(parent, "networksecurity.addressGroups.list"); err != nil {
+			return nil, err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
