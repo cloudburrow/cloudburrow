@@ -78,16 +78,25 @@ var googleTemplate = []string{
 }
 
 // CorefileWithGoogle is corefile with the google.internal block and the
-// main block's template lines, each replaced if already there.
+// main block's template lines, each replaced where it already is (a
+// Corefile that has them comes back unchanged, and CoreDNS is not
+// restarted for nothing), the block otherwise added at the end.
 func CorefileWithGoogle(corefile string) (string, error) {
 	out := corefile
+	placed := false
 	if i := strings.Index(out, googleBlockBegin); i >= 0 {
 		j := strings.Index(out, googleBlockEnd)
 		if j < i {
 			return "", fmt.Errorf("the Corefile's google.internal block has no end marker")
 		}
-		out = strings.TrimRight(out[:i], "\n") + "\n" + strings.TrimLeft(out[j+len(googleBlockEnd):], "\n")
+		out = strings.TrimRight(out[:i], "\n") + "\n" + googleBlock + strings.TrimLeft(out[j+len(googleBlockEnd):], "\n")
+		placed = true
 	}
+	// Cloud DNS forwards google.internal too (a VM's search domain,
+	// internalZones): the google.internal block takes its place, answering
+	// as Cloud DNS does (googleInternal), since CoreDNS loads no Corefile
+	// that serves a zone twice (CorefileWithDNS, #2507).
+	out = withoutDNSBlock(out, "google.internal.")
 	var b strings.Builder
 	done := false
 	for _, l := range strings.SplitAfter(out, "\n") {
@@ -105,6 +114,9 @@ func CorefileWithGoogle(corefile string) (string, error) {
 	}
 	if !done {
 		return "", fmt.Errorf("the Corefile has no main server block (.:53)")
+	}
+	if placed {
+		return strings.TrimRight(b.String(), "\n") + "\n", nil
 	}
 	return strings.TrimRight(b.String(), "\n") + "\n" + googleBlock, nil
 }

@@ -166,7 +166,20 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 		return "", fmt.Errorf("target %q cannot be a Corefile token", f.Target)
 	}
 	out = withRoot(out, f)
-	zones := append([]string(nil), f.Zones...)
+	// A zone another server block of the Corefile already serves (the
+	// google.internal block, CorefileWithGoogle) gets no block here:
+	// CoreDNS refuses a Corefile that defines a zone twice ("cannot serve
+	// dns://google.internal.:53 - it is already defined"), and its reload
+	// plugin then keeps the last Corefile it could load, so no zone made
+	// or bound afterwards, a peered DNS domain's among them (#2507),
+	// reached the cluster's pods.
+	served := servedZones(out)
+	var zones []string
+	for _, z := range f.Zones {
+		if !served[strings.ToLower(z)] {
+			zones = append(zones, z)
+		}
+	}
 	sort.Strings(zones)
 	if len(zones) == 0 {
 		return out, nil
@@ -185,6 +198,45 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 	}
 	b.WriteString(dnsBlockEnd + "\n")
 	return b.String(), nil
+}
+
+// serverBlock is a server block's first line, as kind and CorefileWithDNS
+// write it: the zone, port 53 and the opening brace.
+var serverBlock = regexp.MustCompile(`(?m)^([A-Za-z0-9_.-]*):53\s*\{\s*$`)
+
+// servedZones are the zones of corefile's server blocks, lower case and
+// absolute.
+func servedZones(corefile string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range serverBlock.FindAllStringSubmatch(corefile, -1) {
+		out[strings.ToLower(strings.TrimSuffix(m[1], "."))+"."] = true
+	}
+	return out
+}
+
+// withoutDNSBlock is corefile without the Cloud DNS block of zone
+// (absolute), the rest of the Cloud DNS blocks as they are.
+func withoutDNSBlock(corefile, zone string) string {
+	i := strings.Index(corefile, dnsBlockBegin)
+	j := strings.Index(corefile, dnsBlockEnd)
+	if i < 0 || j < i {
+		return corefile
+	}
+	head := strings.ToLower(strings.TrimSuffix(zone, ".")) + ":53 {"
+	var b strings.Builder
+	skip := false
+	for _, l := range strings.SplitAfter(corefile[i:j], "\n") {
+		trim := strings.TrimRight(l, "\n")
+		switch {
+		case skip:
+			skip = trim != "}"
+		case strings.ToLower(trim) == head:
+			skip = true
+		default:
+			b.WriteString(l)
+		}
+	}
+	return corefile[:i] + b.String() + corefile[j:]
 }
 
 // SetDNSForwards gives the cluster of kubeconfig's CoreDNS f's blocks.
