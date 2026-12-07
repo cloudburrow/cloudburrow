@@ -512,6 +512,15 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
+  database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
+  insights. Once the instance served again, the collector read its server as a new one,
+  so lines it had not read yet were lost when their minute's log file was not written after the
+  restart, and the lines in a file written after it were sent to Cloud Logging twice. The
+  collector now carries on from where it stopped reading. It also no longer guesses which
+  auto_explain logs Query insights' plans when the server does not answer that question in time.
+  A wrong guess left the user's own auto_explain plans out of `postgres.log`.
+
 - AlloyDB Query insights: a query's Times called is every call the server has counted
   (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
   only the executions the collector had read from the server's log, which it reads every five
