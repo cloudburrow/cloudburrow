@@ -371,6 +371,109 @@ func TestRemotehostsRunsTheEgressBlock2641(t *testing.T) {
 	}
 }
 
+// TestRemotehostsStandInsAndWalkThroughBehindTheBlock2641: the rest of
+// the remotehosts shard is behind the egress block too (#2641). The stand-in
+// tests' two stand-ins and the walk-through's two share an --internal
+// network per pair and get busybox from the stand-in image cache, never
+// from a registry; the walk-through's instance has its images prefetched
+// before up and its sample images imported, and kind-egress-block.sh
+// watches its nodes from before up on this machine's Docker and on each
+// stand-in's; after the tests each block and each stand-in is checked,
+// and a failed check fails the step.
+func TestRemotehostsStandInsAndWalkThroughBehindTheBlock2641(t *testing.T) {
+	root := repoRoot(t)
+	b, err := os.ReadFile(filepath.Join(root, "scripts", "remote-compute-shard.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(b)
+	section := func(start, end string) string {
+		t.Helper()
+		i := strings.Index(script, start)
+		if i < 0 {
+			t.Fatalf("remote-compute-shard.sh has no %q", start)
+		}
+		rest := script[i:]
+		if j := strings.Index(rest, end); j > 0 {
+			rest = rest[:j]
+		}
+		return rest
+	}
+	before := func(where, body, first, then string) {
+		t.Helper()
+		i, j := strings.Index(body, first), strings.Index(body, then)
+		if i < 0 || j < 0 || i > j {
+			t.Errorf("%s: %q is not before %q", where, first, then)
+		}
+	}
+	tests := section("standin_tests() {", "\n}\n")
+	for _, want := range []string{
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK=cb-remotehost-standin-net standin 23022`,
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK=cb-remotehost-standin-net standin 23023`,
+		`standin_images cb-remotehost-23022 cb-remotehost-23023`,
+		`standin_check cb-remotehost-23022 cb-remotehost-23023 | tee -a "$log" >&2 ||`,
+	} {
+		if !strings.Contains(tests, want) {
+			t.Errorf("standin_tests does not run %s", want)
+		}
+	}
+	before("standin_tests", tests, "standin_images", "pkg_test")
+	before("standin_tests", tests, "standin_check", "remove_standins")
+	if images := section("standin_images() {", "\n}\n"); !strings.Contains(images, "./test/tools/standinimages -cache") {
+		t.Error("standin_images does not load from the cache with test/tools/standinimages")
+	}
+	check := section("standin_check() {", "\n}\n")
+	for _, want := range []string{"{{.Internal}}", "images/create", "docker logs"} {
+		if !strings.Contains(check, want) {
+			t.Errorf("standin_check does not check %s", want)
+		}
+	}
+
+	walk := section("  walkthrough)\n", "\n  cleanup)\n")
+	for _, want := range []string{
+		`read -r pa pb pbase <<< "${WALK_PORTS:-23025 23026 23200}"`,
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pa"`,
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pb"`,
+		`DOCKER_HOST=$socka scripts/kind-egress-block.sh start "$kb-$pa"`,
+		`DOCKER_HOST=$sockb scripts/kind-egress-block.sh start "$kb-$pb"`,
+		`DOCKER_HOST=$socka scripts/kind-egress-block.sh check "$kb-$pa"`,
+		`DOCKER_HOST=$sockb scripts/kind-egress-block.sh check "$kb-$pb"`,
+		`scripts/kind-egress-block.sh check "$kb-local"`,
+		`standin_check "cb-remotehost-$pa" "cb-remotehost-$pb" || erc=1`,
+		`[ "$erc" = 0 ] || {`,
+		`go run ./tools/sampleimage -pull-in-throwaway -cache "$sample" -cluster "cloudburrow-$name"`,
+	} {
+		if !strings.Contains(walk, want) {
+			t.Errorf("the walk-through does not run %s", want)
+		}
+	}
+	up := `"$cli" up --detach`
+	before("walkthrough", walk, `"$cli" prefetch "${WALK[@]}"`, up)
+	before("walkthrough", walk, `scripts/kind-egress-block.sh start "$kb-local"`, up)
+	before("walkthrough", walk, `scripts/kind-egress-block.sh start "$kb-$pb"`, up)
+	before("walkthrough", walk, up, "go run ./tools/sampleimage")
+	before("walkthrough", walk, `scripts/kind-egress-block.sh check "$kb-local"`, `"$cli" stop`)
+
+	ci := readWorkflow(t, "ci.yml")
+	if !strings.Contains(ci, `WALK_CACHE=$RUNNER_TEMP/cb/cache SAMPLE_CACHE=$RUNNER_TEMP/sample-image \`+"\n"+`              scripts/remote-compute-shard.sh walkthrough`) {
+		t.Error("ci.yml's walk-through phases do not use the shard's instance images and the sample cache")
+	}
+	if !strings.Contains(ci, `WALK=(--name cbwalk --state-dir "$RUNNER_TEMP/cb" --port-base 23200)`) ||
+		!strings.Contains(walk, `name=${WALK_NAME:-cbwalk}`) || !strings.Contains(walk, `--port-base "$pbase"`) {
+		t.Error("the instance-images job does not prefetch the walk-through instance's images with its flags")
+	}
+	for _, step := range []string{"- name: Restore the shard's instance images\n", "- name: Restore the sample images\n"} {
+		i := strings.Index(ci, step)
+		if i < 0 || !strings.Contains(ci[i:i+200], "steps.part.outputs.walk == 'true'") {
+			t.Errorf("%q does not run in a walk-through part", strings.TrimSpace(step))
+		}
+	}
+	if !strings.Contains(ci, `export STANDINIMAGES=$RUNNER_TEMP/remotehosts-binaries/standinimages`) ||
+		!strings.Contains(ci, `go build -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/standinimages" ./test/tools/standinimages`) {
+		t.Error("the stand-in tests' part does not run the remotehosts-binaries job's standinimages")
+	}
+}
+
 // TestCompatPartsFetchArtifactsInRanges: a compat part downloads every
 // artifact with .github/scripts/fetch-artifact.sh, in parallel ranges
 // (actions/download-artifact's one stream ran at 3 to 16 MB/s with 60 jobs

@@ -369,6 +369,10 @@ func watch(ctx context.Context, instance, dir, sink, imgs string, fetch bool, re
 	return errors.New("docker events ended")
 }
 
+// applyRetries is how many more times start applies the block to a node
+// that is still running, from the same start, after applying it failed.
+const applyRetries = 2
+
 // start (re)applies the block to a node, in the background, replacing any
 // earlier run of it for that node.
 func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitGroup) {
@@ -385,6 +389,23 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 		n := &node_{w: w, name: node, kind: kind}
 		started := n.startedAt(ctx)
 		err := n.apply(nctx)
+		// A node that is still running, from the same start, is blocked
+		// again rather than left open: a step of the block ended by
+		// something in the node that is not its stop (#2641: a node a move
+		// had just recreated on this Docker, its docker exec ended by
+		// SIGTERM, "exit status 143", while the instance's up ran) would
+		// otherwise leave it unblocked until check. Applying again is
+		// harmless.
+		for retry := 1; err != nil && retry <= applyRetries && nctx.Err() == nil &&
+			n.alive(ctx) && n.startedAt(ctx) == started; retry++ {
+			w.logf("node %s (%s): blocking it failed (%v); trying again (%d of %d)", node, kind, err, retry, applyRetries)
+			select {
+			case <-nctx.Done():
+			case <-time.After(2 * time.Second):
+			}
+			n = &node_{w: w, name: node, kind: kind}
+			err = n.apply(nctx)
+		}
 		if done != nil {
 			done.Done()
 		}
@@ -1431,14 +1452,14 @@ done`
 // filter table's refusals.
 func (n *node_) keep(ctx context.Context) {
 	failures := 0
+	var sinkDown sinkWatch
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(3 * time.Second):
 		}
-		out, err := n.exec(ctx, hooks+clusterNames+`
-kill -0 "$(cat "$1/pid")" 2>/dev/null || echo SINKDOWN
+		out, err := n.exec(ctx, hooks+clusterNames+sinkCheck+`
 `+docRangesScript+`
 d=$(nft list counter ip cbkbdoc docrefused | awk '$1=="packets"{print $2}')
 iptables -nvxL CBKBF | awk -v d="${d:-0}" '$3=="REJECT"{s+=$1} END{print "REFUSED", s+d}'
@@ -1459,12 +1480,14 @@ true`, nodeDir)
 		}
 		failures = 0
 		n.followAttached(ctx)
-		refused := 0
+		refused, stopping, down := 0, false, false
 		for _, l := range strings.Split(out, "\n") {
 			f := strings.Fields(l)
 			switch {
+			case len(f) == 1 && f[0] == "NODESTOPPING":
+				stopping = true
 			case len(f) == 1 && f[0] == "SINKDOWN":
-				n.w.logf("ERROR node %s: its sink is not running", n.name)
+				down = true
 			case len(f) == 2 && (f[0] == "REFUSED" || f[0] == "REFUSED6"):
 				v, _ := strconv.Atoi(f[1])
 				refused += v
@@ -1474,8 +1497,61 @@ true`, nodeDir)
 			n.w.egress(n.name, fmt.Sprintf("EGRESS refused %d packets (the filter table: no sink saw them)", refused-n.refused))
 			n.refused = refused
 		}
+		if stopping {
+			return // the node is being stopped; a start is a new event
+		}
+		if sinkDown.report(down, time.Now()) {
+			n.w.logf("ERROR node %s: its sink is not running (for %s)", n.name, sinkGrace)
+		}
 	}
 }
+
+// sinkGrace is how long a node's sink may be down before keep reports it:
+// longer than a `docker stop` takes (the move's waits 30 s, #2641), which
+// has the node's systemd kill every process in it, the sink among them,
+// while Docker still reports the node running, and systemctl does not
+// always say so ("stopping", "offline"; NODESTOPPING). A node that stops
+// within it is let go; one whose sink stays down while it runs on is
+// reported, and check fails a running node without its sink at once.
+const sinkGrace = 45 * time.Second
+
+// sinkWatch reports a sink that has been down for sinkGrace: once, and
+// again each sinkGrace while it stays down.
+type sinkWatch struct{ since time.Time }
+
+func (s *sinkWatch) report(down bool, now time.Time) bool {
+	if !down {
+		s.since = time.Time{}
+		return false
+	}
+	if s.since.IsZero() {
+		s.since = now
+		return false
+	}
+	if now.Sub(s.since) < sinkGrace {
+		return false
+	}
+	s.since = now
+	return true
+}
+
+// sinkCheck prints SINKDOWN when the node's sink is not running, unless the
+// node is shutting down: `docker stop` (`cloudburrow stop`, and a move off
+// a compute host, #2641) has systemd, the node's init, stop every process
+// in it, the sink among them, for up to its timeout while Docker still
+// reports the node running. systemd says "stopping" while it stops its
+// units, and "offline" once it has handed PID 1 to systemd-shutdown, which
+// kills what is left ("an incompatible program is running as system
+// manager", systemctl(1)); a kind node runs systemd as PID 1 otherwise.
+// Either prints NODESTOPPING instead, and keep lets the node go as it does
+// a stopped one. The block's rules stay until the node stops, so what it
+// sends meanwhile is still refused and counted.
+const sinkCheck = `kill -0 "$(cat "$1/pid")" 2>/dev/null || {
+  case $(systemctl is-system-running 2>/dev/null) in
+    stopping | offline) echo NODESTOPPING ;;
+    *) echo SINKDOWN ;;
+  esac
+}`
 
 // networksFormat lists the Docker networks a container is connected to,
 // "<name> <address>/<bits>" a line.

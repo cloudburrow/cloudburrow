@@ -54,6 +54,22 @@ func cleanInstanceDocker(instance string, used map[string]bool, stdout io.Writer
 	}
 }
 
+// removeNodeVolumes removes the deleted nodes' own volumes that kind's
+// delete left (dockergc.RemoveNodeVolumes, #2641). Like
+// cleanInstanceDocker it never fails the delete.
+func removeNodeVolumes(ctx context.Context, instance string, names []string, stdout io.Writer) {
+	if len(names) == 0 {
+		return
+	}
+	removed, errs := dockergc.RemoveNodeVolumes(ctx, dockerGCRunner, instance, names)
+	if len(removed) > 0 {
+		fmt.Fprintf(stdout, "removed %d volume(s) of the cluster's nodes that kind's delete left\n", len(removed))
+	}
+	for _, e := range errs {
+		fmt.Fprintf(stdout, "warning: %v\n", e)
+	}
+}
+
 // dockerSize is n as docker images prints a size.
 func dockerSize(n int64) string {
 	const unit = 1000

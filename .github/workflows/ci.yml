@@ -1167,8 +1167,16 @@ jobs:
           # Once more on a failure: a registry's stream cut short now and
           # then (main run 47148810910's mgtimesfm: "unexpected EOF"); what
           # the first try stored is kept.
+          # remotehosts' walk-through phases each start an instance of their
+          # own on the parts' Docker (scripts/remote-compute-shard.sh
+          # walkthrough, its flags), behind the egress block (#2641): its
+          # images go into the same cache, which those parts restore as
+          # WALK_CACHE.
+          WALK=()
+          if [ "$SHARD" = remotehosts ]; then WALK=(--name cbwalk --state-dir "$RUNNER_TEMP/cb" --port-base 23200); fi
           for _ in 1 2; do
-            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1; then
+            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 &&
+              { [ ${#WALK[@]} = 0 ] || timeout 6m ./bin/cloudburrow prefetch "${WALK[@]}" >> prefetch.log 2>&1; }; then
               tail -25 prefetch.log
               exit 0
             fi
@@ -1412,6 +1420,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/remotehosts-binaries"
           time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" ./internal/remotecompute/
           time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" ./cmd/cloudburrow/
+          # What loads busybox into the stand-ins from the cache (#2641).
+          time go build -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/standinimages" ./test/tools/standinimages
           # The stand-in tests remote-compute-shard.sh's all_passed requires.
           "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" -test.list 'StandIn|Provisioned|SessionManagerTunnel'
           "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" -test.list '^TestProvisionedCompute'
@@ -2065,6 +2075,7 @@ jobs:
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
+            echo "walk=$([ -s "$d/w" ] && echo true || echo false)"
             echo "iamalone=$(grep -qx alone "$d/x" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
           {
@@ -2401,9 +2412,13 @@ jobs:
       - name: Run the stand-in remote hosts' tests
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
         run: |
-          chmod +x "$RUNNER_TEMP"/remotehosts-binaries/*.test
+          chmod +x "$RUNNER_TEMP"/remotehosts-binaries/*.test "$RUNNER_TEMP/remotehosts-binaries/standinimages"
           export REMOTECOMPUTE_TEST=$RUNNER_TEMP/remotehosts-binaries/remotecompute.test
           export CLOUDBURROW_CMD_TEST=$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test
+          # The stand-ins are on an internal network (#2641): busybox goes
+          # into them from the stand-in image cache, and the step fails if
+          # either was off it or its Docker tried to pull.
+          export STANDINIMAGES=$RUNNER_TEMP/remotehosts-binaries/standinimages
           scripts/remote-compute-shard.sh standin-tests "$RUNNER_TEMP/remotecompute" standin.log ||
             { grep -E -- '^(--- FAIL|    .*_test.go)' standin.log | head -40; exit 1; }
           grep -E -- '^--- (PASS|FAIL|SKIP)' standin.log
@@ -2433,7 +2448,7 @@ jobs:
       # for the rest (the Save step after the suite).
       - name: Restore the sample images
         id: sample-cache
-        if: steps.part.outputs.sample == 'true'
+        if: steps.part.outputs.sample == 'true' || steps.part.outputs.walk == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sample-image
@@ -2458,7 +2473,7 @@ jobs:
       # suite step's `cloudburrow prefetch` finds them and pulls nothing.
       # Missing (that job failed) is not an error: prefetch pulls them.
       - name: Restore the shard's instance images
-        if: steps.part.outputs.instance == 'true'
+        if: steps.part.outputs.instance == 'true' || steps.part.outputs.walk == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -3196,9 +3211,17 @@ jobs:
           # test-binaries job's browser.test and byocfakes, within the
           # part's deadline; the phase's output is shown as it runs, so a
           # cancelled job still says which step it reached.
+          # Every phase is behind the egress block (#2641): its instance's
+          # images from the shard's instance-images copy (WALK_CACHE), the
+          # sample images it deploys from the sample cache (SAMPLE_CACHE),
+          # the VMs' stand-ins on an internal network, and the instance's
+          # kind nodes watched on this machine's Docker and each stand-in's;
+          # the phase fails on its egress check, whose log
+          # (walkthrough-egress-<test>.log) is kept with the walk-through's.
           : > walk.log
           while read -r walk; do
             BROWSER_TEST=$BROWSER_TEST BYOCFAKES=$RUNNER_TEMP/test-binaries/byocfakes WALK_TIMEOUT=$(left) \
+              WALK_CACHE=$RUNNER_TEMP/cb/cache SAMPLE_CACHE=$RUNNER_TEMP/sample-image \
               scripts/remote-compute-shard.sh walkthrough "$RUNNER_TEMP/remotecompute" "$PWD/bin/cloudburrow" "walk-$walk.log" "$walk" || rc=1
             cat "walk-$walk.log" >> walk.log
           done < "$PART_DIR/w"
@@ -3241,6 +3264,7 @@ jobs:
             ${{ runner.temp }}/browser-screenshots
             browser.log
             walk-*.log
+            walkthrough-egress-*.log
             walkthrough-artifacts
           retention-days: 7
           if-no-files-found: ignore
@@ -3257,6 +3281,17 @@ jobs:
           mkdir -p kindblock-logs
           for f in "$RUNNER_TEMP"/kindblock/*.log "$RUNNER_TEMP"/kindblock/watch.out; do
             [ ! -f "$f" ] || cp "$f" kindblock-logs/
+          done
+          # And the remotehosts walk-through's (#2641): each phase's
+          # verdict, and each of its watches' logs, by where it watched.
+          for f in walkthrough-egress-*.log; do
+            [ ! -f "$f" ] || cp "$f" kindblock-logs/
+          done
+          for d in "$RUNNER_TEMP"/remotecompute/kindblock-walk-*; do
+            [ -d "$d" ] || continue
+            for f in "$d"/*.log "$d"/watch.out; do
+              [ ! -f "$f" ] || cp "$f" "kindblock-logs/${d##*/}-${f##*/}"
+            done
           done
 
       # The shard's test logs, for compat-coverage.

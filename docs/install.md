@@ -616,6 +616,13 @@ all of it in the state directory, and `up --offline` then needs none of those ho
 
 Without `--offline`, `up` still prefers what is cached and downloads only what is not.
 
+The cache's images are kept per architecture, under `cache/images/linux-<arch>/`, for the
+architecture of the Docker that `prefetch` ran against (#2641). One state directory can hold the
+images for both amd64 and arm64. `up` uses only those for its own Docker's architecture, and
+`up --offline` refuses an image the cache holds only for another architecture, naming it. So
+prefetch against a Docker of the offline machine's architecture. A cache written before this
+change is migrated in place: each archive is moved under the platform its image names.
+
 For an instance whose compute is a remote host ([docs/remote-compute.md](remote-compute.md)),
 `prefetch` with the same `--compute` runs against the host's Docker. It stores the images for
 the host's architecture here, and leaves the kind node image and the images the CLI builds loaded
