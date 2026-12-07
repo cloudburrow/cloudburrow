@@ -20,6 +20,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hooks"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
+	"github.com/cloudburrow/cloudburrow/internal/statefmt"
+	"github.com/cloudburrow/cloudburrow/internal/version"
 )
 
 // Running `up` in the background, waiting for it, and stopping it (#278).
@@ -499,6 +501,12 @@ func runDetached(args []string, timeout time.Duration, offline bool, stdout, std
 		return nil
 	}
 
+	// A state directory this release cannot bring up (#2624) is refused
+	// here, in the terminal, rather than in the background process's log.
+	// The background `up` checks again and does the migrating.
+	if _, err := statefmt.Check(cfg.InstanceDir(), version.Get().Version); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.InstanceDir(), 0o700); err != nil {
 		return err
 	}
