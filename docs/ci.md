@@ -255,16 +255,19 @@ not fit is split:
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:
-  - `vertexai-wasm` runs `internal/service/vertexai`'s three WebAssembly tests, the slowest under
-    `-race`, and `vertexai-rest` runs the rest of that package.
+  - `vertexai-wasm-1` and `vertexai-wasm-2` run `internal/service/vertexai`'s three WebAssembly
+    tests, the slowest under `-race`: `TestSpeechBatchRecognize` alone, then the other two. They
+    were one part until it took 13.9 minutes on macOS (main run 47692260063, #2621).
+    `vertexai-rest` runs the rest of that package.
   - `embedding` and `speech` are one WebAssembly package each.
   - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
     them from the binary `race-binaries` compiles; see below.
-  - `rest-1` to `rest-6` hold every other package but `test/repo`. They are balanced by the
+  - `rest-1` to `rest-7` hold every other package but `test/repo`. They are balanced by the
     seconds in `RACE_WEIGHTS` (each package's longest on macos-latest in main runs 47239808392,
-    47303490173 and 47374693358), and a package with no weight goes to a part chosen by a hash of
-    its path. They were four until `rest-4` took 13.4 minutes on macOS in run 46314075305, too
-    close to the 15-minute limit.
+    47303490173 and 47374693358, and in the runs of 2026-12-06 where more), and a package with no
+    weight goes to a part chosen by a hash of its path. They were four until `rest-4` took 13.4
+    minutes on macOS in run 46314075305, too close to the 15-minute limit, and six until `rest-3`
+    took 11.5 to 12.3 in four main runs in a row (#2621).
   - `repo-1` to `repo-3` are `test/repo`, its tests split in three by the seconds in
     `RACE_REPO_WEIGHTS` (under `-race` on an M-series Mac), a test with no weight by a hash of its
     name (`TestRaceShardsSplitTheRepoTestsOnce`). It was a package of `rest-1` until it took 708 s
@@ -276,14 +279,14 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 265 in all. Each part is a job named
+  shard its number of parts, 324 in all. Each part is a job named
   `official SDK compatibility (<shard> <part>/<parts>)`.
   - GitHub makes no job at all of a matrix over 256 (Landing 181's run 47111099326, with 265 parts
     in one matrix, ran no compat part). So the parts are two jobs with the same steps, `compat`
     and `compat-b`. `compat-b` takes `compat`'s condition, permissions, environment and steps by
     YAML alias, and only its matrix is its own. The `changes` job writes both matrices with
     `compat_matrix`, each with whole shards in `COMPAT_SHARDS`' order: `compat-matrix` (storage
-    to scale, 132 parts) and `compat-matrix-b` (emulators to remotehosts, 133). It fails, naming
+    to scale, 162 parts) and `compat-matrix-b` (emulators to remotehosts, 162). It fails, naming
     the matrix, if either is over 256.
   - `TestCompatMatricesFitGitHubsCap` keeps each matrix under 200, so new parts leave room. Past
     that, it names the shard to move to the next matrix. `compat-coverage`, `ci-green` and the main
@@ -303,8 +306,9 @@ not fit is split:
     first that has browser tests keeps its instance running for them, rather than stopping it and
     starting it again; the first part, with the restart probes, and parts without browser tests
     still stop it and check the stop. Each count keeps
-    the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
-    is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
+    the fullest part within about 11.5 minutes: its planned seconds, at most 480, plus the 90th
+    percentile of its shard's overhead past them in recent main runs (44 to 278 s a part, more in
+    a first part; #2621). The exception is a shard's longest single test where that alone is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
     moment the part's tools, images and models are in place and its kind nodes' egress block is up
     (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13.5 minutes from the
     job's first step (`JOB_DEADLINE`), so a slow download or the block's start takes nothing from
@@ -322,6 +326,18 @@ not fit is split:
   it is still under its timeout. An optional budgets file (`scripts/ci-job-budgets.tsv`, which the
   nightly passes) holds named jobs to fewer minutes. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt> [15 scripts/ci-job-budgets.tsv]`.
+- **No job over 12 minutes, run after run.** A job at 12 to 15 minutes passes that guard, but has
+  three minutes or less to spare on a slower runner. So on a push to main `ci-green` also runs
+  `scripts/ci-job-trend.sh` (#2621). It times every job of this run and of the two completed main
+  push runs before it (a cancelled run is passed over), and fails, naming the job, when one took
+  longer than 12 minutes in all three. A job over 12 in this run alone gets a warning only, since
+  runner speed varies (the macOS race build took 5.2 to 15.6 minutes in six runs of one day). A
+  job is known by its name, so a split or renamed one starts again from its first run.
+  `scripts/ci-job-trend-allowances.tsv` gives a job that no split can bring under 12 (one test
+  longer than a part's share) its own minutes, never more than 15. Each line names the test and
+  its issue. Today that is only `gkeupgrade`'s first part, `TestGKERollbackSafeUpgradeRollback`
+  alone (588 s: two control plane upgrades, a rollback and a create). Run it on any main run with
+  `sh scripts/ci-job-trend.sh cloudburrow/cloudburrow <run-id> <attempt> 12 3 scripts/ci-job-trend-allowances.tsv`.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
@@ -477,6 +493,17 @@ the merge needs no more than extracting each into one directory. Neither job use
 the repository's 10 GB of caches is full, and a cache per group would evict the others.
 `test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
 is in exactly one group, and that the workflow's part count matches the script's.
+
+On macos-latest `race-binaries` still ran 5.2 to 15.6 minutes in the main runs of 2026-12-06
+(cancelled at 15 in run 47643502032), its `go test -c` up to 771 s, as fast and slow runners
+came (#2621). So it is split once more there. `race-warm-mod`, on pushes only, merges
+`race-warm`'s caches, compiles this module's packages that the binary needs
+(`scripts/race-warm.sh mod-pkgs`, about 80 of the 240 CPU seconds left on an M-series Mac), and
+uploads only the files its build added to the cache. `race-binaries`' macOS row merges those too,
+so it compiles `cmd/cloudburrow` alone and links. And every row links without DWARF
+(`-ldflags=-w`): the link was 46 of those seconds with it and 11 without. The race detector's
+reports, panics and `runtime.Caller` read the pclntab and the symbol table, which stay.
+`TestRaceWarmModCompilesThisModulesPackages` keeps the list to the binary's packages.
 
 `build-macos`'s `make build` is warmed the same way. It compiled in 2.7 minutes when setup-go
 restored a build cache that held its dependencies (run 46636109120), 8 to 12 minutes when that

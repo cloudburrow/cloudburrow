@@ -19,9 +19,10 @@
 # The packages that run WebAssembly on wazero (the Makefile's WASM_PKGS)
 # run one package at a time (-p 1) under the wasm timeout, as test-race runs
 # them, each in a part of its own; internal/service/vertexai, the slowest
-# (up to 600 s on macos-latest), in two: its three wasm tests
+# (up to 600 s on macos-latest), in three: its three wasm tests
 # (TestSpeechBatchRecognize, TestDocumentAIBatchShards and TestRecognize,
-# 151 of its 226 s under -race on an M-series Mac) and the rest.
+# 151 of its 226 s under -race on an M-series Mac) in two, the first
+# alone (vertexai-wasm-1 and -2, #2621), and the rest.
 # cmd/cloudburrow, which imports every service and so takes the longest to
 # compile under -race (its part of rest-1 took 13 of that job's 14 minutes
 # on ubuntu-latest, PR #2274's first run, and 12.8 alone in its second), is
@@ -41,48 +42,62 @@
 # TestRaceShardsSplitTheRepoTestsOnce). The other packages are split over
 # RACE_REST_PARTS parts by their measured seconds (RACE_WEIGHTS, each
 # package's longest on macos-latest in main runs 47239808392, 47303490173
-# and 47374693358; seven parts' worth of packages in four had rest-4 at
-# 13.4 minutes in run 46314075305, so six since), longest first to the
-# lightest part, and those with no weight by a hash of their path.
+# and 47374693358, raised to its longest in 47667083504, 47692260063,
+# 47703074587 and 47715140373 where that is more; seven parts' worth of
+# packages in four had rest-4 at 13.4 minutes in run 46314075305, so six
+# then, and seven since rest-3 took 11.5 to 12.3 minutes on macOS in all
+# four of those runs, #2621), longest first to the lightest part, and
+# those with no weight by a hash of their path.
 set -eu
 
-RACE_REST_PARTS=6
+RACE_REST_PARTS=7
 RACE_CLI_PARTS=2
 RACE_REPO_PARTS=3
-VERTEXAI_WASM_TESTS='^(TestSpeechBatchRecognize|TestDocumentAIBatchShards|TestRecognize)$'
+# vertexai's wasm tests, in two parts (#2621): on an M-series Mac under
+# -race TestSpeechBatchRecognize took 75 s, TestDocumentAIBatchShards 45
+# and TestRecognize 30; the three in one part ran 471 s on macos-latest
+# (main run 47692260063, a 13.9-minute job with the package's compile).
+VERTEXAI_WASM_1='TestSpeechBatchRecognize'
+VERTEXAI_WASM_2='TestDocumentAIBatchShards|TestRecognize'
+VERTEXAI_WASM_TESTS="^($VERTEXAI_WASM_1|$VERTEXAI_WASM_2)\$"
 RACE_WEIGHTS='./internal/bigqueryfront 145
-./internal/netfwd 129
+./internal/netfwd 144
 ./tools/coverage 103
-./internal/ocr 82
-./internal/modelgarden 81
+./internal/ocr 92
+./internal/modelgarden 82
 ./internal/service/compute 49
 ./test/install 48
 ./third_party/aac-go 45
+./internal/sparkproc 43
 ./internal/archtest 40
-./internal/gkelb 37
-./internal/adapter/run 35
+./internal/gkelb 40
+./internal/adapter/run 39
+./internal/service/dataform 36
 ./internal/service/resourcemanager 33
-./internal/service/storage 31
+./internal/service/storage 32
 ./internal/service/kms 30
+./internal/service/alloydb 19
 ./internal/supervisor 19
 ./internal/pubsubfront 17
 ./internal/service/datamigration 15
-./internal/sparkproc 15
 ./third_party/govpx/vp9hbd 15
-./internal/service/dataform 14
+./internal/service/sqladmin 14
 ./internal/service/workflows 14
 ./internal/speaker 13
+./internal/osvscan 11
 ./internal/bigtablefront 10
 ./internal/firestoreadmin 10
 ./third_party/zetasketch/hllplus 10
-./internal/osvscan 9
+./internal/service/managedkafka 9
 ./internal/service/networkservices 9
-./internal/service/sqladmin 9
 ./internal/vmimages 9
 ./internal/admin 8
+./internal/beamrun 7
 ./internal/cluster 7
 ./internal/console 7
-./internal/service/alloydb 7'
+./internal/metadata 7
+./internal/service/redisadmin 7
+./internal/transport/grpc 7'
 RACE_REPO_WEIGHTS='TestDocsDoNotDenyVerifiedFeatures 34
 TestNothingAcceptsOracleInstantClientTerms 24
 TestNoFakeGCSServerReferences 22
@@ -117,7 +132,8 @@ TestCompatCleanupsDoNotUseACancelledContext 2
 TestVerifyLocalInstanceNamesFit 2'
 
 list() {
-  echo vertexai-wasm
+  echo vertexai-wasm-1
+  echo vertexai-wasm-2
   echo vertexai-rest
   echo embedding
   echo speech
@@ -171,7 +187,7 @@ pkgs() {
   part=$1
   shift
   case "$part" in
-    vertexai-wasm | vertexai-rest) echo ./internal/service/vertexai/ ;;
+    vertexai-wasm-1 | vertexai-wasm-2 | vertexai-rest) echo ./internal/service/vertexai/ ;;
     embedding) echo ./internal/embedding/ ;;
     speech) echo ./internal/speech/ ;;
     cli-*)
@@ -285,7 +301,8 @@ case "$cmd" in
         rm -f "$tmp"
         exec go test -race -timeout "$timeout" -run "$run" ./test/repo/
         ;;
-      vertexai-wasm) set -- -p 1 -timeout "$wasm_timeout" -run "$VERTEXAI_WASM_TESTS" ;;
+      vertexai-wasm-1) set -- -p 1 -timeout "$wasm_timeout" -run "^($VERTEXAI_WASM_1)\$" ;;
+      vertexai-wasm-2) set -- -p 1 -timeout "$wasm_timeout" -run "^($VERTEXAI_WASM_2)\$" ;;
       vertexai-rest) set -- -p 1 -timeout "$wasm_timeout" -skip "$VERTEXAI_WASM_TESTS" ;;
       embedding | speech) set -- -p 1 -timeout "$wasm_timeout" ;;
       *) set -- -timeout "$timeout" ;;

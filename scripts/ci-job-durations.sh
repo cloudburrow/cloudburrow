@@ -7,6 +7,11 @@
 # simply slow, is caught the run it happens.
 #
 #   ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes> [<budgets>]]
+#   ci-job-durations.sh -t <owner/repo> <run-id> <attempt>
+#
+# With -t it prints each completed job's seconds, conclusion and name, a
+# tab between them, longest first, and checks nothing
+# (scripts/ci-job-trend.sh reads several runs' that way).
 #
 # A budgets file (scripts/ci-job-budgets.tsv) holds some jobs to less than
 # the limit: each line is minutes, a tab, and an extended regular
@@ -25,7 +30,9 @@
 # there too. Needs gh, authenticated with actions: read, and jq.
 set -eu
 
-usage="usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes> [<budgets>]]"
+usage="usage: ci-job-durations.sh [-t] <owner/repo> <run-id> <attempt> [<max-minutes> [<budgets>]]"
+tsv=""
+if [ "${1:-}" = -t ]; then tsv=1; shift; fi
 repo=${1:?$usage}
 run=${2:?$usage}
 attempt=${3:?$usage}
@@ -65,6 +72,10 @@ jq -r '.jobs[]
 
 n=$(wc -l <"$tmp/durations" | tr -d ' ')
 [ "$n" -gt 0 ] || { echo "ci-job-durations.sh: run ${run} attempt ${attempt} lists no completed job" >&2; exit 1; }
+if [ -n "$tsv" ]; then
+  cat "$tmp/durations"
+  exit 0
+fi
 
 # Each job's own limit: its budget's, or max. seconds, conclusion, name, limit.
 awk -F '\t' -v max="$max" -v budgets="$budgets" '
