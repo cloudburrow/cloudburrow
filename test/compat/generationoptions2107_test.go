@@ -19,6 +19,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // The generation options #2107 serves on the local model, through Google's
@@ -210,7 +213,7 @@ func cacheDocument() string {
 	return b.String()
 }
 
-// covers: google.cloud.aiplatform.v1beta1.GenAiCacheService/CreateCachedContent, google.cloud.aiplatform.v1beta1.GenAiCacheService/GetCachedContent, google.cloud.aiplatform.v1beta1.GenAiCacheService/ListCachedContents, google.cloud.aiplatform.v1beta1.GenAiCacheService/UpdateCachedContent, google.cloud.aiplatform.v1beta1.GenAiCacheService/DeleteCachedContent, google.cloud.aiplatform.v1.GenAiCacheService/GetCachedContent, google.cloud.aiplatform.v1.GenAiCacheService/ListCachedContents, google.cloud.aiplatform.v1.GenAiCacheService/DeleteCachedContent, google.cloud.aiplatform.v1beta1.PredictionService/GenerateContent
+// covers: google.cloud.aiplatform.v1beta1.GenAiCacheService/CreateCachedContent, google.cloud.aiplatform.v1beta1.GenAiCacheService/GetCachedContent, google.cloud.aiplatform.v1beta1.GenAiCacheService/ListCachedContents, google.cloud.aiplatform.v1beta1.GenAiCacheService/UpdateCachedContent, google.cloud.aiplatform.v1beta1.GenAiCacheService/DeleteCachedContent, google.cloud.aiplatform.v1.GenAiCacheService/CreateCachedContent, google.cloud.aiplatform.v1.GenAiCacheService/GetCachedContent, google.cloud.aiplatform.v1.GenAiCacheService/ListCachedContents, google.cloud.aiplatform.v1.GenAiCacheService/UpdateCachedContent, google.cloud.aiplatform.v1.GenAiCacheService/DeleteCachedContent, google.cloud.aiplatform.v1beta1.PredictionService/GenerateContent
 //
 // TestCachedContentsThroughTheOfficialSDK: the Gen AI SDK's Caches create,
 // get, list, update (ttl and expireTime) and delete a cached content; a
@@ -218,7 +221,9 @@ func cacheDocument() string {
 // contents, reporting its tokens as cachedContentTokenCount within
 // promptTokenCount; a request that also sets a system instruction, and a
 // cache under the minimum, are refused; the v1 GenAiCacheClient reads, lists
-// and deletes the same caches over gRPC.
+// and deletes the same caches over gRPC, and creates and updates one of its
+// own (#2623: a cache under the 2,048-token minimum and an update of its
+// contents refused, ttl and expire_time updated).
 func TestCachedContentsThroughTheOfficialSDK(t *testing.T) {
 	h := New(t)
 	cl := genaiClient(t, h)
@@ -320,6 +325,51 @@ func TestCachedContentsThroughTheOfficialSDK(t *testing.T) {
 	if !listed {
 		t.Errorf("gRPC ListCachedContents does not list %s", cache.Name)
 	}
+	// v1 CreateCachedContent and UpdateCachedContent (#2623).
+	if _, err := grpcClient.CreateCachedContent(ctx, &aiplatformpb.CreateCachedContentRequest{Parent: parent, CachedContent: &aiplatformpb.CachedContent{
+		Model: cache.Model, Contents: []*aiplatformpb.Content{{Role: "user", Parts: []*aiplatformpb.Part{{Data: &aiplatformpb.Part_Text{Text: "Too short to cache."}}}}}}}); status.Code(err) != codes.InvalidArgument ||
+		!strings.Contains(err.Error(), "minimum token count") {
+		t.Errorf("gRPC CreateCachedContent under the minimum: %v", err)
+	}
+	v1Before := time.Now()
+	v1c, err := grpcClient.CreateCachedContent(ctx, &aiplatformpb.CreateCachedContentRequest{Parent: parent, CachedContent: &aiplatformpb.CachedContent{
+		Model: cache.Model, DisplayName: "v1 inventory",
+		SystemInstruction: &aiplatformpb.Content{Parts: []*aiplatformpb.Part{{Data: &aiplatformpb.Part_Text{Text: sys.Parts[0].Text}}}},
+		Contents:          []*aiplatformpb.Content{{Role: "user", Parts: []*aiplatformpb.Part{{Data: &aiplatformpb.Part_Text{Text: cacheDocument()}}}}},
+		Expiration:        &aiplatformpb.CachedContent_Ttl{Ttl: durationpb.New(5 * time.Minute)}}})
+	if err != nil {
+		t.Fatalf("gRPC CreateCachedContent: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = grpcClient.DeleteCachedContent(context.Background(), &aiplatformpb.DeleteCachedContentRequest{Name: v1c.GetName()})
+	})
+	if !strings.HasPrefix(v1c.GetName(), parent+"/cachedContents/") || v1c.GetDisplayName() != "v1 inventory" ||
+		v1c.GetUsageMetadata().GetTotalTokenCount() != cache.UsageMetadata.TotalTokenCount ||
+		v1c.GetExpireTime().AsTime().Before(v1Before.Add(4*time.Minute)) || v1c.GetExpireTime().AsTime().After(time.Now().Add(6*time.Minute)) {
+		t.Errorf("gRPC CreateCachedContent = %v", v1c)
+	}
+	if _, err := grpcClient.UpdateCachedContent(ctx, &aiplatformpb.UpdateCachedContentRequest{CachedContent: &aiplatformpb.CachedContent{Name: v1c.GetName(), DisplayName: "renamed"},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("gRPC UpdateCachedContent of display_name: %v, want INVALID_ARGUMENT", err)
+	}
+	v1u, err := grpcClient.UpdateCachedContent(ctx, &aiplatformpb.UpdateCachedContentRequest{CachedContent: &aiplatformpb.CachedContent{Name: v1c.GetName(),
+		Expiration: &aiplatformpb.CachedContent_Ttl{Ttl: durationpb.New(time.Hour)}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"ttl"}}})
+	if err != nil || v1u.GetExpireTime().AsTime().Before(time.Now().Add(59*time.Minute)) || v1u.GetDisplayName() != "v1 inventory" {
+		t.Errorf("gRPC UpdateCachedContent ttl: %v %v", err, v1u)
+	}
+	v1at := time.Now().Add(90 * time.Minute).UTC().Truncate(time.Second)
+	v1u, err = grpcClient.UpdateCachedContent(ctx, &aiplatformpb.UpdateCachedContentRequest{CachedContent: &aiplatformpb.CachedContent{Name: v1c.GetName(),
+		Expiration: &aiplatformpb.CachedContent_ExpireTime{ExpireTime: timestamppb.New(v1at)}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"expire_time"}}})
+	if err != nil || !v1u.GetExpireTime().AsTime().Equal(v1at) {
+		t.Errorf("gRPC UpdateCachedContent expire_time: %v %v", err, v1u)
+	}
+	if g, err := cl.Caches.Get(ctx, v1c.GetName(), nil); err != nil || !g.ExpireTime.Equal(v1at) {
+		t.Errorf("Caches.Get of the v1 cache: %v %+v", err, g)
+	}
+	if err := grpcClient.DeleteCachedContent(ctx, &aiplatformpb.DeleteCachedContentRequest{Name: v1c.GetName()}); err != nil {
+		t.Errorf("gRPC DeleteCachedContent of the v1 cache: %v", err)
+	}
+
 	if err := grpcClient.DeleteCachedContent(ctx, &aiplatformpb.DeleteCachedContentRequest{Name: cache.Name}); err != nil {
 		t.Fatalf("gRPC DeleteCachedContent: %v", err)
 	}

@@ -89,6 +89,13 @@ func (s *Server) relay(ctx context.Context, project, location, endpoint string, 
 		if err != nil {
 			return nil, err
 		}
+		// The endpoint's own inference timeout, when it sets one
+		// (client_connection_config, #2623).
+		if d := s.registry().inferenceTimeout(project, location, endpoint); d > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, d)
+			defer cancel()
+		}
 		a, err := s.forward(ctx, endpoint, target, body, contentType)
 		if a != nil {
 			a.deployedModel, a.model = dm, model
