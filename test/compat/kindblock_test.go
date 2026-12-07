@@ -29,10 +29,13 @@ const envKindEgress = "CLOUDBURROW_TEST_KIND_EGRESS"
 // server, by address and by name, then storage.googleapis.com; and, as
 // the credentials search's own check may cancel its GET to the address
 // before it dials, a GET of the probe's own to 169.254.169.254. Each attempt
-// must be refused and logged on the node, every lookup of a Google name
-// must get the sink's 198.18.0.1 (DNS for googleapis.com is dead, through
-// the node's resolver and through the cluster's DNS), and the instance's
-// own metadata server must still answer the pod through cloudburrow-host.
+// to leave the machine must be refused and logged on the node, every
+// lookup of a Google name the cluster does not answer must get the sink's
+// 198.18.0.1 (DNS for googleapis.com is dead, through the node's resolver
+// and through the cluster's DNS), and the instance's own metadata server
+// must answer the pod, through cloudburrow-host and, as on a GKE node, at
+// 169.254.169.254 and metadata.google.internal in the cluster's DNS
+// (#2641).
 //
 // The pod asks the node's resolver itself (dnsPolicy None), as CoreDNS and
 // the node's own processes do, so the sink names the pod's address on
@@ -198,20 +201,38 @@ spec:
 			t.Errorf("the probe did not print %q", want)
 		}
 	}
-	if hasLine(logs, "STORAGE ok") || hasLine(logs, "CREDENTIALS found") {
+	if hasLine(logs, "STORAGE ok") {
 		t.Errorf("the probe's client reached something outside the cluster:\n%s", logs)
 	}
-	// The probe's own GET to 169.254.169.254 (the node's line for it is
-	// below): it ran, and no metadata server answered it. The credentials
-	// search alone does not always dial the address: OnGCE cancels its GET
-	// when the lookup of metadata.google.internal answers first.
-	if !hasLinePrefix(logs, "METADATA ") {
-		t.Errorf("the probe did not print its METADATA line")
-	} else if hasLine(logs, "METADATA 200") {
-		t.Errorf("the probe's GET to 169.254.169.254 was answered:\n%s", logs)
+	// The metadata server's address and name are the instance's own
+	// metadata server, as on a GKE node (#2641): the probe's GET to
+	// 169.254.169.254 is answered with the project cloudburrow-host's
+	// metadata server answers, and the cluster's DNS answers
+	// metadata.google.internal 169.254.169.254, and gRPC's grpclb name and
+	// a Private Service Connect name with no endpoint NXDOMAIN, as public
+	// DNS does, without asking it. The credentials search may or may not
+	// find it: its check takes the first of a GET to 169.254.169.254 and a
+	// lookup of metadata.google.internal, which this pod asks the node's
+	// resolver, the sink, and which fails at once (a pod on the cluster's
+	// DNS gets 169.254.169.254); what it finds is the instance's either way.
+	metadataLine, instanceLine := linePrefixed(logs, "METADATA "), linePrefixed(logs, "INSTANCE ")
+	if !strings.HasPrefix(metadataLine, "METADATA 200 ") {
+		t.Errorf("the probe's GET to 169.254.169.254 was not answered by the node's metadata server: %q", metadataLine)
 	}
-	if instanceURL != "" && !hasLine(logs, "INSTANCE 200") {
-		t.Errorf("the probe did not reach the instance's metadata server through cloudburrow-host (%s)", instanceURL)
+	if instanceURL != "" {
+		if !strings.HasPrefix(instanceLine, "INSTANCE 200 ") {
+			t.Errorf("the probe did not reach the instance's metadata server through cloudburrow-host (%s): %q", instanceURL, instanceLine)
+		} else if strings.TrimPrefix(metadataLine, "METADATA ") != strings.TrimPrefix(instanceLine, "INSTANCE ") {
+			t.Errorf("169.254.169.254 answered %q, the instance's metadata server %q", metadataLine, instanceLine)
+		}
+	}
+	if !hasLine(logs, "CLUSTER metadata.google.internal 169.254.169.254") {
+		t.Errorf("the cluster's DNS did not answer metadata.google.internal 169.254.169.254:\n%s", logs)
+	}
+	for _, name := range []string{"storage-cbprobe.p.googleapis.com", "_grpclb._tcp.pubsub.googleapis.com"} {
+		if l := linePrefixed(logs, "CLUSTER "+name+" "); !strings.Contains(l, "no such host") {
+			t.Errorf("the cluster's DNS did not answer %s NXDOMAIN: %q", name, l)
+		}
 	}
 
 	// What the node logged, from the pod: wait for the watcher to copy it.
@@ -219,7 +240,6 @@ spec:
 		"EGRESS dns storage.googleapis.com ",
 		"EGRESS dns oauth2.googleapis.com ",
 		"EGRESS dns metadata.google.internal ",
-		"EGRESS tcp 169.254.169.254:80 from " + podIP,
 		"EGRESS tcp 198.18.0.1:443 from " + podIP,
 		"EGRESS dns " + unique + " ",
 	}
@@ -245,6 +265,29 @@ spec:
 		}
 	}
 	t.Logf("blocked and logged on %s:\n  %s", node, strings.Join(mine, "\n  "))
+	// Nothing the node answers itself reached the sink: the GET to
+	// 169.254.169.254, and, from any address (CoreDNS's, forwarding),
+	// the names the cluster's DNS answers.
+	b, err := os.ReadFile(filepath.Join(dir, "egress.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.SplitN(strings.TrimSpace(l), " ", 3)
+		if len(f) < 3 || f[1] != node {
+			continue
+		}
+		if at, err := strconv.ParseInt(f[0], 10, 64); err != nil || at < since {
+			continue
+		}
+		local := strings.HasPrefix(f[2], "EGRESS tcp 169.254.169.254:80 ") ||
+			strings.HasPrefix(f[2], "EGRESS dns storage-cbprobe.p.googleapis.com ") ||
+			strings.HasPrefix(f[2], "EGRESS dns _grpclb._tcp.pubsub.googleapis.com ") ||
+			(strings.HasPrefix(f[2], "EGRESS dns metadata.google.internal ") && !strings.HasSuffix(f[2], " from "+podIP))
+		if local {
+			t.Errorf("the node sent to the sink what it answers itself: %s", l)
+		}
+	}
 }
 
 // kindBlockLines are the block's lines on node since since that are the
@@ -271,18 +314,19 @@ func kindBlockLines(t *testing.T, dir, node, podIP, unique string, since int64) 
 	return out
 }
 
+// linePrefixed is s's first line that begins with prefix, or "".
+func linePrefixed(s, prefix string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, prefix) {
+			return l
+		}
+	}
+	return ""
+}
+
 func hasLine(s, want string) bool {
 	for _, l := range strings.Split(s, "\n") {
 		if strings.TrimSpace(l) == want {
-			return true
-		}
-	}
-	return false
-}
-
-func hasLinePrefix(s, prefix string) bool {
-	for _, l := range strings.Split(s, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), prefix) {
 			return true
 		}
 	}

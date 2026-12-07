@@ -381,7 +381,11 @@ jobs:
 
       - name: Check the kind nodes' egress block
         if: always()
-        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+        # pipefail: with tee's status alone, a failed check passed the job
+        # (#2641).
+        run: |
+          set -o pipefail
+          scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

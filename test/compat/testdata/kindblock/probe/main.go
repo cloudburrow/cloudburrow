@@ -4,16 +4,23 @@
 // override, no credentials and no proxy variable, which therefore goes
 // for Google: the metadata server (by address and by name) for
 // credentials, then storage.googleapis.com. Behind test/tools/kindblock's
-// block each attempt is refused and logged on the node.
+// block each attempt to leave the machine is refused and logged on the
+// node; the metadata server's address is the instance's own metadata
+// server on the node, as on a GKE node (#2641), and the cluster's DNS
+// answers metadata.google.internal and Google's names no public record
+// answers itself.
 //
 // It runs only in that pod, never on the host. It prints one line per
-// step: "LOOKUP <name> <addresses|error>", "CREDENTIALS <error|found>",
-// "METADATA <status|error>", "STORAGE <error|ok>", "INSTANCE <status|error>" and "DONE".
+// step: "LOOKUP <name> <addresses|error>", "CLUSTER <name> <addresses|error>"
+// (the cluster's DNS), "CREDENTIALS <error|found>", "METADATA <status
+// body|error>", "STORAGE <error|ok>", "INSTANCE <status body|error>" and
+// "DONE".
 package main
 
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -42,6 +49,19 @@ func main() {
 			return (&net.Dialer{}).DialContext(ctx, network, dns)
 		}}
 		lookup(ctx, r, name)
+		// Google's names the cluster's DNS answers itself (#2641): the
+		// metadata server's, and two that public DNS answers NXDOMAIN
+		// and a client asks on its own, gRPC's grpclb lookup and a
+		// Private Service Connect name with no endpoint.
+		lookupAs(ctx, r, "CLUSTER", "metadata.google.internal")
+		lookupAs(ctx, r, "CLUSTER", "storage-cbprobe.p.googleapis.com")
+		sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
+		if _, srvs, err := r.LookupSRV(sctx, "grpclb", "tcp", "pubsub.googleapis.com"); err != nil {
+			fmt.Println("CLUSTER _grpclb._tcp.pubsub.googleapis.com", oneLine(err))
+		} else {
+			fmt.Println("CLUSTER _grpclb._tcp.pubsub.googleapis.com", len(srvs), "records")
+		}
+		scancel()
 	}
 
 	// Application Default Credentials, as a client without any finds them:
@@ -59,6 +79,7 @@ func main() {
 	// cancelled before it dials, and the node logs no connection to the
 	// address (main run 47374693358, compat part 4). A client that skips
 	// the check, or takes GCE_METADATA_HOST's default, dials it anyway.
+	// The node answers it with the instance's metadata server (#2641).
 	metadataGet(ctx, "http://169.254.169.254/computeMetadata/v1/project/project-id")
 	// The client, at its default endpoint.
 	sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
@@ -83,8 +104,9 @@ func main() {
 		if err != nil {
 			fmt.Println("INSTANCE", oneLine(err))
 		} else {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 			resp.Body.Close()
-			fmt.Println("INSTANCE", resp.StatusCode)
+			fmt.Println("INSTANCE", resp.StatusCode, strings.TrimSpace(string(body)))
 		}
 	}
 	// Room for anything a library left running.
@@ -92,15 +114,17 @@ func main() {
 	fmt.Println("DONE")
 }
 
-func lookup(ctx context.Context, r *net.Resolver, name string) {
+func lookup(ctx context.Context, r *net.Resolver, name string) { lookupAs(ctx, r, "LOOKUP", name) }
+
+func lookupAs(ctx context.Context, r *net.Resolver, what, name string) {
 	lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	addrs, err := r.LookupHost(lctx, name)
 	if err != nil {
-		fmt.Println("LOOKUP", name, oneLine(err))
+		fmt.Println(what, name, oneLine(err))
 		return
 	}
-	fmt.Println("LOOKUP", name, strings.Join(addrs, ","))
+	fmt.Println(what, name, strings.Join(addrs, ","))
 }
 
 // metadataGet asks the metadata server at u as a client does, with its
@@ -118,8 +142,9 @@ func metadataGet(ctx context.Context, u string) {
 		fmt.Println("METADATA", oneLine(err))
 		return
 	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 	resp.Body.Close()
-	fmt.Println("METADATA", resp.StatusCode)
+	fmt.Println("METADATA", resp.StatusCode, strings.TrimSpace(string(body)))
 }
 
 func oneLine(err error) string { return strings.ReplaceAll(err.Error(), "\n", " ") }
