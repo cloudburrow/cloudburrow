@@ -271,18 +271,13 @@ func TestPinnedMediaIsListed(t *testing.T) {
 	}
 }
 
-// TestInstanceImagesCoverEveryShard (#2390): every shard whose parts start
-// an instance behind kindblock's block (all but remotehosts) has its
-// instance's images prefetched once a run by the instance-images job, and
-// the compat parts restore them into the state directory's cache before
-// the block and the suite's own prefetch.
+// TestInstanceImagesCoverEveryShard (#2390): every shard's parts start
+// an instance behind kindblock's block, remotehosts' too since #2641, so
+// every shard has its instance's images prefetched once a run by the
+// instance-images job, and the compat parts restore them into the state
+// directory's cache before the block and the suite's own prefetch.
 func TestInstanceImagesCoverEveryShard(t *testing.T) {
-	var want []string
-	for _, s := range strings.Fields(compatShard(t, "")["COMPAT_SHARDS"]) {
-		if s != "remotehosts" {
-			want = append(want, s)
-		}
-	}
+	want := strings.Fields(compatShard(t, "")["COMPAT_SHARDS"])
 	sort.Strings(want)
 	var wf struct {
 		Jobs map[string]struct {
@@ -304,13 +299,75 @@ func TestInstanceImagesCoverEveryShard(t *testing.T) {
 	}
 	sort.Strings(got)
 	if !slices.Equal(got, want) {
-		t.Errorf("ci.yml's instance-images matrix is %v, want every shard but remotehosts: %v", got, want)
+		t.Errorf("ci.yml's instance-images matrix is %v, want every shard: %v", got, want)
 	}
 	restore := strings.Index(ci, "- name: Restore the shard's instance images")
 	block := strings.Index(ci, "- name: Block the instance's kind nodes' egress")
 	if restore < 0 || block < 0 || restore > block ||
 		!strings.Contains(ci[restore:block], `.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"`) {
 		t.Error("the compat parts do not restore instance-images-<shard> into $RUNNER_TEMP/cb/cache (fetch-artifact.sh) before the block")
+	}
+}
+
+// TestRemotehostsRunsTheEgressBlock2641: the remotehosts shard's instance,
+// whose cluster is on the stand-in host, is behind the same block as every
+// other shard's and has the same check (#2641). Its stand-in has no route
+// off the machine (REMOTEHOST_INTERNAL), the block and the check reach the
+// stand-in's Docker through the harness's own forwarded socket
+// (REMOTEHOST_DOCKER), its prefetch runs with the shard's --compute, so it
+// loads the host's images there, and no step that blocks or checks is
+// skipped for it.
+func TestRemotehostsRunsTheEgressBlock2641(t *testing.T) {
+	ci := readWorkflow(t, "ci.yml")
+	start := strings.Index(ci, "    steps: &compat-steps")
+	if start < 0 {
+		t.Fatal("ci.yml has no &compat-steps")
+	}
+	steps := ci[start:]
+	if end := strings.Index(steps, "\n  # "); end > 0 {
+		steps = steps[:end]
+	}
+	step := func(name string) string {
+		t.Helper()
+		i := strings.Index(steps, "- name: "+name+"\n")
+		if i < 0 {
+			t.Fatalf("the compat parts have no step %q", name)
+		}
+		s := steps[i+len("- name: "):]
+		if j := strings.Index(s, "\n      - "); j > 0 {
+			s = s[:j]
+		}
+		if j := strings.Index(s, "\n\n      # "); j > 0 {
+			s = s[:j]
+		}
+		return s
+	}
+	for _, name := range []string{"Restore the shard's instance images", "Block the instance's kind nodes' egress", "Check the kind nodes' egress block"} {
+		for _, l := range strings.Split(step(name), "\n") {
+			if l = strings.TrimSpace(l); strings.HasPrefix(l, "if:") && strings.Contains(l, "remotehosts") {
+				t.Errorf("%q's condition names remotehosts: %s", name, l)
+			}
+		}
+	}
+	host := step("Start the stand-in remote host the instance runs on")
+	if !strings.Contains(host, "REMOTEHOST_INTERNAL=1 scripts/remote-compute-shard.sh instance-host") ||
+		!strings.Contains(host, `scripts/remote-compute-shard.sh docker-socket "$RUNNER_TEMP/remotecompute" 23024`) ||
+		!strings.Contains(host, "REMOTEHOST_DOCKER=") {
+		t.Error("the remotehosts stand-in the instance runs on is not internal, or its Docker socket is not forwarded for the block (REMOTEHOST_DOCKER)")
+	}
+	for _, name := range []string{"Block the instance's kind nodes' egress", "Check the kind nodes' egress block"} {
+		if !strings.Contains(step(name), `if [ "$SHARD" = remotehosts ]; then export DOCKER_HOST=$REMOTEHOST_DOCKER; fi`) {
+			t.Errorf("%q does not reach remotehosts' nodes on the stand-in's Docker (DOCKER_HOST=$REMOTEHOST_DOCKER)", name)
+		}
+	}
+	check := step("Check the kind nodes' egress block")
+	if !strings.Contains(check, "set -o pipefail") || !strings.Contains(check, "warning: pods will not reach the metadata server") {
+		t.Error("the egress check step lost its pipefail or its cluster-metadata warning check")
+	}
+	suite := step("Start an instance and run the compatibility suite")
+	if strings.Contains(suite, `if [ "$SHARD" != remotehosts ]; then
+            echo "== $(date -u +%T) prefetch`) || !strings.Contains(suite, `./bin/cloudburrow prefetch "${CB[@]}"`) {
+		t.Error("the suite's prefetch is skipped for remotehosts, or gone")
 	}
 }
 

@@ -1119,8 +1119,13 @@ jobs:
   # everything there and starts no cluster. A part whose copy is missing
   # (this job failed) prefetches what is missing itself, as before.
   # TestInstanceImagesCoverEveryShard (test/repo) holds the matrix to
-  # scripts/compat-shards.sh's shards but remotehosts, whose cluster is on
-  # the stand-in host.
+  # scripts/compat-shards.sh's shards. remotehosts' too, though its cluster
+  # is on the stand-in host (#2641): its parts' `prefetch --compute` finds
+  # them here, loads the host's images into the stand-in's Docker, and up
+  # imports the rest into its nodes; the stand-in has no route off the
+  # machine. Here its flags' --compute is empty (no stand-in in this job),
+  # so the images are stored from this runner's Docker, of the same
+  # architecture.
   instance-images:
     name: instance images (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -1132,7 +1137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [storage, served, gke, gkeupgrade, computevms, vpcvms, run, crossservice, scale, emulators, memorystore, sql, sqlreplicas, alloydb, alloydbmetrics, acceptance, iam, localai, localaispeech, alloydbai, bqforecast, mgtimesfm, mgtimesfm1, managedkafka]
+        shard: [storage, served, gke, gkeupgrade, computevms, vpcvms, run, crossservice, scale, emulators, memorystore, sql, sqlreplicas, alloydb, alloydbmetrics, acceptance, iam, localai, localaispeech, alloydbai, bqforecast, mgtimesfm, mgtimesfm1, managedkafka, remotehosts]
     env:
       SHARD: ${{ matrix.shard }}
     steps:
@@ -2368,6 +2373,13 @@ jobs:
       # starts the stand-in this shard's instance runs on (up --compute),
       # whose target compat_shard reads from CLOUDBURROW_TEST_REMOTE_HOST.
       # Every host is on 127.0.0.1; nothing signs in to a cloud.
+      # The instance's stand-in has no route off the machine
+      # (REMOTEHOST_INTERNAL, #2641): it is on an --internal network, its
+      # sshd published by a relay, so its Docker and its kind nodes pull
+      # nothing; the suite's `prefetch --compute` loads what it runs. Its
+      # Docker socket, forwarded by an ssh of the harness's own
+      # (docker-socket, REMOTEHOST_DOCKER), is where the egress block below
+      # watches its kind nodes, from before up to after the browser step.
       # The two halves are separate steps (remote-compute-shard.sh
       # standin-tests and instance-host), since the stand-in tests, about 5
       # minutes with their stand-ins, are a part of their own (SHARD_STEPS).
@@ -2398,8 +2410,9 @@ jobs:
       - name: Start the stand-in remote host the instance runs on
         if: matrix.shard == 'remotehosts' && steps.part.outputs.instance == 'true'
         run: |
-          scripts/remote-compute-shard.sh instance-host "$RUNNER_TEMP/remotecompute" "$RUNNER_TEMP/cb" ci > "$RUNNER_TEMP/remote-hosts.env"
+          REMOTEHOST_INTERNAL=1 scripts/remote-compute-shard.sh instance-host "$RUNNER_TEMP/remotecompute" "$RUNNER_TEMP/cb" ci > "$RUNNER_TEMP/remote-hosts.env"
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
+          echo "REMOTEHOST_DOCKER=$(scripts/remote-compute-shard.sh docker-socket "$RUNNER_TEMP/remotecompute" 23024)" >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
       # instance then loads into its cluster rather than building them, in
@@ -2436,23 +2449,23 @@ jobs:
       # before `up`, so the instance's first pod is behind it; checked by the
       # last step, which fails the job on any attempt to reach a Google
       # host. The product does not block its workloads' egress: this is the
-      # harness's opt-in. Not the remotehosts shard, whose cluster is on the
-      # stand-in host's Docker: the block and its check would have to reach
-      # that Docker, and the shard's nodes pull their images there, since
-      # nothing prefetches them (#2641 leaves this open).
+      # harness's opt-in. In the remotehosts shard the nodes are on the
+      # stand-in host's Docker, which the block reaches through
+      # REMOTEHOST_DOCKER (#2641); that shard runs no Model Garden, so no
+      # relay, and its stand-in itself is on an --internal network.
       # The shard's instance images, prefetched once a run by the
       # instance-images job, into the state directory's cache, where the
       # suite step's `cloudburrow prefetch` finds them and pulls nothing.
       # Missing (that job failed) is not an error: prefetch pulls them.
       - name: Restore the shard's instance images
-        if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        if: steps.part.outputs.instance == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
 
       - name: Block the instance's kind nodes' egress
-        if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        if: steps.part.outputs.instance == 'true'
         env:
           # The run's node-images-<group> artifacts, which the watch
           # downloads the first time a node asks for one of their images
@@ -2461,9 +2474,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # The Model Garden relay (test/tools/kindblock/relay.go): the
           # suite step passes its URL to `up --model-garden-proxy`, the
-          # HTTPS_PROXY of Model Garden's pods alone.
-          KINDBLOCK_RELAY: "1"
+          # HTTPS_PROXY of Model Garden's pods alone. Not remotehosts':
+          # the relay listens on this machine's Docker bridge.
+          KINDBLOCK_RELAY: ${{ matrix.shard != 'remotehosts' && '1' || '' }}
         run: |
+          # remotehosts' nodes are on the stand-in's Docker.
+          if [ "$SHARD" = remotehosts ]; then export DOCKER_HOST=$REMOTEHOST_DOCKER; fi
           # And the workload images tools/sampleimage caches, below, into
           # each Kubernetes Engine node as it starts, and into a node that
           # asks for one.
@@ -2569,11 +2585,12 @@ jobs:
             docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
             tools_build=$!
           fi
-          if [ "$SHARD" != remotehosts ]; then
-            echo "== $(date -u +%T) prefetch the instance's images"
-            ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
-            tail -3 prefetch.log
-          fi
+          # remotehosts' flags name the stand-in (--compute): prefetch
+          # loads the host's images into its Docker, which has no route
+          # off the machine, from the cache (#2641).
+          echo "== $(date -u +%T) prefetch the instance's images"
+          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+          tail -3 prefetch.log
           # up --detach returns only once /readyz is 200, and exits non-zero
           # with the log's tail otherwise (#278). Bounded: an external
           # cluster's readiness cannot be hurried.
@@ -2638,6 +2655,11 @@ jobs:
           # archived for the Save step. The tool checks each node's CRI has
           # each digest.
           if [ "$SAMPLE" = true ]; then
+            # remotehosts' DOCKER_HOST is the stand-in's, which cannot pull:
+            # a miss is stored from this machine's Docker first.
+            if [ "$SHARD" = remotehosts ] && [ "$SAMPLE_HIT" != true ]; then
+              DOCKER_HOST="" go run ./tools/sampleimage -store-only -cache "$RUNNER_TEMP/sample-image"
+            fi
             go run ./tools/sampleimage -pull-in-throwaway -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
             [ "$SAMPLE_HIT" = true ] || echo "SAMPLE_IMAGE_STORED=1" >> "$GITHUB_ENV"
           fi
@@ -3193,14 +3215,16 @@ jobs:
       # host among them, a node whose block failed or a watch that died
       # fails the job. After the browser step, whose instance is the same.
       - name: Check the kind nodes' egress block
-        if: always() && steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        if: always() && steps.part.outputs.instance == 'true'
         # pipefail: with tee's status alone, a failed check passed the job
         # (#2641). And `up` only warns when it could not give the cluster's
         # pods the metadata server at metadata.google.internal and
         # 169.254.169.254 (cluster-metadata): here that fails the job too,
         # rather than only in a shard whose pods then look for Google's.
+        # remotehosts' nodes are on the stand-in's Docker (REMOTEHOST_DOCKER).
         run: |
           set -o pipefail
+          if [ "$SHARD" = remotehosts ]; then export DOCKER_HOST=$REMOTEHOST_DOCKER; fi
           scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
           if grep -h 'warning: pods will not reach the metadata server' "$RUNNER_TEMP"/cb*/*/up.log 2>/dev/null; then
             echo "::error title=cluster-metadata::up could not serve the metadata server in the instance's cluster (#2641)"; exit 1

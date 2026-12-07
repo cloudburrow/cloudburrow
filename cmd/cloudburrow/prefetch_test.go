@@ -12,9 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/byoc"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
+	"github.com/cloudburrow/cloudburrow/internal/remotecompute"
 	"github.com/cloudburrow/cloudburrow/internal/terminal"
 )
 
@@ -265,5 +267,30 @@ func TestOSVMirrors(t *testing.T) {
 	}
 	if m := osvMirrors("none"); len(m) != 0 {
 		t.Errorf("none: %v", m)
+	}
+}
+
+// `cloudburrow prefetch` for an instance whose compute is on a host (#2209,
+// #2641) runs against that host's Docker, as up does: it connects first, so
+// the plan is for the host's architecture and the host's images end up in
+// its Docker. A host it cannot reach fails the command before anything
+// asks this machine's Docker a question.
+func TestPrefetchConnectsToTheComputeHostFirst2641(t *testing.T) {
+	log := fakeTools(t)
+	dir := t.TempDir()
+	if err := remotecompute.SaveRecord(filepath.Join(dir, "pf"), remotecompute.Record{
+		Target: remotecompute.Target{User: "ubuntu", Host: "198.51.100.7", Port: 22}, Provisioned: true}); err != nil {
+		t.Fatal(err)
+	}
+	stubProvisioned(t, func(config.Config) (byoc.RemoteTarget, error) {
+		return byoc.RemoteTarget{}, errors.New("pf-key: not in the keychain")
+	})
+	var out bytes.Buffer
+	err := runPrefetch(context.Background(), []string{"--name", "pf", "--state-dir", dir, "--services", "secretmanager"}, &out, &out)
+	if err == nil || !strings.Contains(err.Error(), "the VM at ssh://ubuntu@198.51.100.7:22") {
+		t.Fatalf("prefetch = %v, want the compute host's error\n%s", err, out.String())
+	}
+	if c := calls(t, log); c != "" {
+		t.Errorf("prefetch asked this machine's tools before connecting to the compute host:\n%s", c)
 	}
 }

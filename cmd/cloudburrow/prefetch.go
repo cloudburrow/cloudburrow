@@ -125,6 +125,17 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if tensorflow && !tfConverterEnabled(cfg) {
 		return errors.New("--tensorflow-converter: the TensorFlow converter serves BigQuery ML, which this configuration does not enable")
 	}
+	// On the instance's compute host, when it has one (--compute, or what
+	// its up recorded; #2209, #2641): from here every docker and kind this
+	// process runs reaches the host's Docker, as up's do, so the plan is
+	// for that Docker's architecture, the images are pulled or built there
+	// and stored here, and the host's images are left in it (below). Its
+	// up then pulls nothing: it loads and imports the rest from the cache.
+	compute, err := connectCompute(ctx, cfg, stdout, false)
+	if err != nil {
+		return err
+	}
+	defer compute.Close()
 	r := prefetch.ExecRunner{}
 	plan := offlinePlan(ctx, cfg, r)
 	if plan.Storage && plan.StorageImage == "" {
@@ -163,6 +174,19 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 	printStored(stdout, stored)
+	if compute != nil {
+		// What the host's Docker itself runs (the kind node image and the
+		// images this CLI builds), loaded there from the cache when it
+		// lacks them: an image already cached was not pulled or built on
+		// the host by this run. The nodes' images go into the nodes once
+		// up has made them, from the cache as well.
+		l := &prefetch.Loader{Cache: cache, Runner: r, Out: stdout}
+		if err := l.LoadHost(ctx, cache.Artifacts(plan)); err != nil {
+			return fmt.Errorf("compute host %s: %w", compute.record.Target, err)
+		}
+		fmt.Fprintf(stdout, "The kind node image and the images this CLI builds are in %s's Docker; up imports the cluster's images into its nodes from the cache.\n",
+			compute.record.Target)
+	}
 	// Managed Kafka Connect's plugins, which the workers' image is built
 	// from on the first Connect cluster: stored where the build looks
 	// first, so CI's managedkafka parts (instance-images) and an offline
