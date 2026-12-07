@@ -383,22 +383,12 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 	go func() {
 		defer w.wg.Done()
 		n := &node_{w: w, name: node, kind: kind}
-		started := n.startedAt(ctx)
 		err := n.apply(nctx)
 		if done != nil {
 			done.Done()
 		}
 		if err != nil {
-			switch {
-			case nctx.Err() != nil || !n.alive(ctx):
-			case n.startedAt(ctx) != started:
-				// Stopped and started again while being blocked (an
-				// instance's stop and up: the stop's SIGTERM ended the
-				// docker exec, "exit status 143", main run 47715140373,
-				// run 1): the new start's event blocks it again, and
-				// check finds it unblocked if that fails too.
-				w.logf("node %s (%s) restarted while being blocked (%v); its start blocks it again", node, kind, err)
-			default:
+			if nctx.Err() == nil && n.alive(ctx) {
 				w.logf("ERROR node %s (%s): %v", node, kind, err)
 			}
 			return
@@ -491,18 +481,6 @@ func (n *node_) importGroup(ctx context.Context, l *images.Loader, group string)
 	n.groups[group] = true
 	n.groupsMu.Unlock()
 	if done {
-		return
-	}
-	// The listing below, and the imports, need the node's containerd: a
-	// listing that failed would have the node's own images by tag
-	// re-imported and retagged.
-	if err := n.waitContainerd(ctx); err != nil {
-		if ctx.Err() == nil && n.alive(ctx) {
-			n.w.logf("ERROR node %s: the %s group's images: %v", n.name, group, err)
-		}
-		n.groupsMu.Lock()
-		n.groups[group] = false
-		n.groupsMu.Unlock()
 		return
 	}
 	have := map[string]bool{}
@@ -889,34 +867,6 @@ func (n *node_) exec(ctx context.Context, script string, args ...string) (string
 		return strings.TrimSpace(string(out)), fmt.Errorf("docker exec %s: %v: %s %s", n.name, err, strings.TrimSpace(string(out)), strings.TrimSpace(string(stderr)))
 	}
 	return strings.TrimSpace(string(out)), nil
-}
-
-// startedAt is when Docker last started the node, "" when it cannot say.
-func (n *node_) startedAt(ctx context.Context) string {
-	s, _ := docker(ctx, "inspect", "-f", "{{.State.StartedAt}}", n.name)
-	return s
-}
-
-// waitContainerd waits up to two minutes for the node's containerd to
-// answer, which it does only some seconds after the node starts: an
-// import before then failed ("ctr: cannot access socket
-// /run/containerd/containerd.sock", main run 47715140373, gke 17 and 21),
-// and the node then pulled what the import would have given it.
-func (n *node_) waitContainerd(ctx context.Context) error {
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		_, err := docker(ctx, "exec", n.name, "ctr", "--namespace=k8s.io", "version")
-		if err == nil {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("its containerd did not answer within 2 minutes: %v", err)
-		}
-		time.Sleep(time.Second)
-	}
 }
 
 func (n *node_) alive(ctx context.Context) bool {
