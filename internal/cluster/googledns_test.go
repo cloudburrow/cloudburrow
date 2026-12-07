@@ -92,6 +92,82 @@ func TestCorefileWithGoogle(t *testing.T) {
 	}
 }
 
+// #2507: the instance cluster's Cloud DNS forwards always name
+// google.internal (cmd/cloudburrow's internalZones), and CoreDNS loads no
+// Corefile that serves a zone twice: with both blocks it kept its last
+// good Corefile, and a peered DNS domain's zone, bound after, never
+// reached the cluster's pods (main run 47749768980). Every rewrite, in
+// either order, leaves each zone one server block, the Cloud DNS zones'
+// blocks forwarding, and google.internal answered by the google block.
+func TestCorefileWithGoogleAndCloudDNSZones2507(t *testing.T) {
+	t.Parallel()
+	before := DNSForward{Zones: []string{"c.p1.internal.", "google.internal."}, Target: "10.96.0.20:53"}
+	after := DNSForward{Zones: []string{"c.p1.internal.", "google.internal.", "mrpdcorp1.example."}, Target: "10.96.0.20:53"}
+	check := func(name, corefile string, zones ...string) {
+		t.Helper()
+		seen := map[string]int{}
+		for _, m := range serverBlock.FindAllStringSubmatch(corefile, -1) {
+			seen[strings.ToLower(strings.TrimSuffix(m[1], "."))+"."]++
+		}
+		for z, n := range seen {
+			if n != 1 {
+				t.Errorf("%s: zone %s has %d server blocks; CoreDNS refuses it:\n%s", name, z, n, corefile)
+			}
+		}
+		if !strings.Contains(corefile, googleBlock) {
+			t.Errorf("%s: no google.internal block:\n%s", name, corefile)
+		}
+		for _, z := range zones {
+			if !strings.Contains(corefile, dnsBlockBegin) || !strings.Contains(corefile, "\n"+strings.TrimSuffix(z, ".")+":53 {\n    rewrite edns0 subnet set 32 128\n    forward . 10.96.0.20:53 /etc/resolv.conf {") {
+				t.Errorf("%s: no Cloud DNS block forwarding %s:\n%s", name, z, corefile)
+			}
+		}
+	}
+	must := func(s string, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	// Cloud DNS first, as on a cluster that was up before #2641, then the
+	// google lines at up, then a peered DNS domain's zone.
+	c := must(CorefileWithDNS(kindCorefile136, before))
+	c = must(CorefileWithGoogle(c))
+	check("Cloud DNS, then google", c, "c.p1.internal.")
+	c = must(CorefileWithDNS(c, after))
+	check("Cloud DNS, google, then the peered zone", c, "c.p1.internal.", "mrpdcorp1.example.")
+	if again := must(CorefileWithGoogle(c)); again != c {
+		t.Errorf("the google rewrite changed an up-to-date Corefile:\n%s", again)
+	}
+	if again := must(CorefileWithDNS(c, after)); again != c {
+		t.Errorf("the Cloud DNS rewrite changed an up-to-date Corefile:\n%s", again)
+	}
+
+	// google first, as up runs it on a new cluster, then Cloud DNS.
+	c = must(CorefileWithGoogle(kindCorefile136))
+	c = must(CorefileWithDNS(c, before))
+	check("google, then Cloud DNS", c, "c.p1.internal.")
+	c = must(CorefileWithDNS(c, after))
+	check("google, Cloud DNS, then the peered zone", c, "c.p1.internal.", "mrpdcorp1.example.")
+
+	// A Corefile that already serves google.internal twice (written by
+	// the code before the fix) is repaired by the next google rewrite.
+	broken := must(CorefileWithGoogle(kindCorefile136))
+	broken = strings.TrimRight(broken, "\n") + "\n" + dnsBlockBegin + "\ngoogle.internal:53 {\n    rewrite edns0 subnet set 32 128\n" +
+		forwardTo("    ", "10.96.0.20:53", "", false) + "    }\n}\nmrpdcorp1.example:53 {\n    rewrite edns0 subnet set 32 128\n" +
+		forwardTo("    ", "10.96.0.20:53", "", false) + "    }\n}\n" + dnsBlockEnd + "\n"
+	check("repaired", must(CorefileWithGoogle(broken)), "mrpdcorp1.example.")
+
+	// Without the google block (a Kubernetes Engine cluster's CoreDNS),
+	// Cloud DNS keeps forwarding google.internal.
+	gke := must(CorefileWithDNS(kindCorefile136, after))
+	if !strings.Contains(gke, "\ngoogle.internal:53 {\n    rewrite edns0") {
+		t.Errorf("Cloud DNS no longer forwards google.internal without the google block:\n%s", gke)
+	}
+}
+
 type recordRunner struct {
 	corefile string
 	calls    []string
