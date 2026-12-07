@@ -886,7 +886,16 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 12.4 to 13.1 minutes, allowed 14 in scripts/ci-job-trend-allowances.tsv)
 # and remotehosts' TestByocFirstRunWalkThrough (529 s, a part with no
 # instance of the shard's: jobs under 11 minutes).
-COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# The control plane upgrade that restarts once (#2621) takes
+# TestGKERollbackSafeUpgradeRollback to 240 s (the allowance goes) and four
+# more gkeupgrade rows down, so it goes from 8 parts to 6 (at most 358 s;
+# 480 at 5). A warm start's fixes (#2621) take remotehosts'
+# TestByocFirstRunWalkThrough to 405 s and
+# TestByocWalkThroughCarriesAServiceAcrossClouds to 400. The two parts
+# gkeupgrade frees go to computevms, 9 to 10 (490 s at 9 with main's rows
+# on 2026-12-07, 437 at 10), and served, 27 to 28 (482 s at 27, 465 at
+# 28): no compat part plans past 480 s.
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:28 gkeupgrade:6 computevms:10 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes

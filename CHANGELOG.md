@@ -19,6 +19,29 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- GKE control plane upgrades and rollbacks are much faster: about 45 s instead of 4 to 5 minutes
+  on an M-series Mac (#2621). kubeadm's control-plane step restarted etcd, the API server, the
+  controller manager and the scheduler one at a time. After etcd's restart the old API server
+  could not reach etcd for up to a minute. The new kubelet then restarted each component again.
+  Now kubeadm's manifests for the new version replace the running ones while the kubelet is
+  stopped, so the control plane restarts once. kubeadm upgrade apply's other phases still run.
+  The operation's states, versions and rollback-safe steps are unchanged.
+- Cloud Run reconciles a new or changed service at once after `cloudburrow up` of a stopped
+  instance, and so after each `cloud move`, instead of about 60 s later (#2621). Knative's leader
+  election leases were still held by processes from before the stop. client-go lets a new process
+  take a lease only after watching it go unrenewed for the full 60 s, so Knative's new pods sat
+  idle that long. A warm start now deletes the leases last renewed before this boot's API server
+  started, so no live process can hold them.
+- `cloudburrow up` of a stopped instance with Cloud Run is ready about 25 s sooner: about 28 s
+  instead of 55 s on an M-series Mac (#2621). metrics-server started with the node before the
+  cluster's Service network worked, crashed, and the kubelet's restart backoff held it back. Its
+  release readiness probe also first asked 20 s after it started. Now a warm start replaces its
+  pod along with Knative's once the network answers, and its probe asks every 2 s from the start.
+  CoreDNS, net-kourier-controller and the Kourier gateway, which a warm start waits on in turn,
+  also get readiness probes that ask every 2 s from the start. Each probe's check is unchanged.
+- The console's Cloud Run deploy page shows a new service as soon as it is ready. It polls the
+  create operation every 0.5 s instead of with the client library's backoff, which waited up to a
+  minute between polls (#2621).
 - Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
   Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
   and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.
