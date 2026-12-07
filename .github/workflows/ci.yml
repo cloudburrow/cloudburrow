@@ -2551,7 +2551,9 @@ jobs:
       # last step, which fails the job on any attempt to reach a Google
       # host. The product does not block its workloads' egress: this is the
       # harness's opt-in. Not the remotehosts shard, whose cluster is on the
-      # stand-in host's Docker.
+      # stand-in host's Docker: the block and its check would have to reach
+      # that Docker, and the shard's nodes pull their images there, since
+      # nothing prefetches them (#2641 leaves this open).
       # The shard's instance images, prefetched once a run by the
       # instance-images job, into the state directory's cache, where the
       # suite step's `cloudburrow prefetch` finds them and pulls nothing.
@@ -3306,7 +3308,17 @@ jobs:
       # fails the job. After the browser step, whose instance is the same.
       - name: Check the kind nodes' egress block
         if: always() && steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
-        run: scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+        # pipefail: with tee's status alone, a failed check passed the job
+        # (#2641). And `up` only warns when it could not give the cluster's
+        # pods the metadata server at metadata.google.internal and
+        # 169.254.169.254 (cluster-metadata): here that fails the job too,
+        # rather than only in a shard whose pods then look for Google's.
+        run: |
+          set -o pipefail
+          scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+          if grep -h 'warning: pods will not reach the metadata server' "$RUNNER_TEMP"/cb*/*/up.log 2>/dev/null; then
+            echo "::error title=cluster-metadata::up could not serve the metadata server in the instance's cluster (#2641)"; exit 1
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'managedkafka' || matrix.shard == 'remotehosts')
