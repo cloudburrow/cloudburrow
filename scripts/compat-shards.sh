@@ -881,6 +881,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # TestGKERollbackSafeUpgradeRollback to 240 s (the allowance goes) and four
 # more gkeupgrade rows down: no part of its 8 has over 340 s of tests; the count
 # stays until main runs re-time them.
+# A warm start's fixes (#2621) take remotehosts' TestByocFirstRunWalkThrough
+# to 405 s and TestByocWalkThroughCarriesAServiceAcrossClouds to 400: no
+# compat part plans past 480 s.
 COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"

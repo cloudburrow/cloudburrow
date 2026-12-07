@@ -1786,8 +1786,8 @@ remotehosts	b	TestRemoteComputeConsole	12
 remotehosts	b	TestRemoteComputeConsoleGPUs2209	23
 remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
-remotehosts	w	TestByocFirstRunWalkThrough	529
-remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	486
+remotehosts	w	TestByocFirstRunWalkThrough	405
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	400
 remotehosts	w	TestByocWalkThroughMovesAcrossClouds	416
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	378
 remotehosts	x	standin	386
@@ -3208,6 +3208,17 @@ sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 # TestGKEUpgradeMasterThenNodePool 180 (116) and
 # TestGcloudContainerClustersUpgrade 180 (117). Re-time them from the
 # first main run.
+# A warm start's fixes (#2621: Knative's stale leases released, so Cloud
+# Run reconciles at once; metrics-server restarted with Knative and its
+# probe, and the gate's, asking every 2 s; the console's Run create polled
+# every 0.5 s) bring two remotehosts rows down by the Mac's ratio, each
+# test's main-run longest time scaled: TestByocFirstRunWalkThrough 405
+# (529 x 205/268: 268 s on the Mac before, one run; 185, 239 and 195 s
+# after, the 239 under a load average of 20) and
+# TestByocWalkThroughCarriesAServiceAcrossClouds 400 (486 x 217/266: 217 s
+# after, one run; before taken as TestByocFirstRunWalkThrough's 268 scaled
+# by the two tests' 431 and 435 s in main run 47715140373). Re-time them
+# from the first main run.
 crossservice	c	TestRunCancelOperationAsGoogle	2
 emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
