@@ -19,6 +19,13 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- `cloudburrow prefetch` for an instance on a remote compute host (`--compute ssh://…`, or a host
+  its `up` recorded) now runs against that host's Docker, as `up` does (#2641). Before, it used
+  this machine's Docker and architecture. The cache is filled for the host's architecture, and
+  the kind node image and the images the CLI builds are loaded into the host's Docker. `up` then
+  imports the cluster's images from the cache, so the host pulls nothing from a registry and
+  can run without internet access. The host's Docker needs the containerd image store (the
+  default in Docker 29, which `cloudburrow cloud create` installs).
 - Pods in an instance's cluster now find the metadata server where a GKE pod does (#2641).
   `metadata.google.internal` resolves to 169.254.169.254 in the cluster's DNS, and
   169.254.169.254:80 on each node is the instance's own metadata server. Other names under

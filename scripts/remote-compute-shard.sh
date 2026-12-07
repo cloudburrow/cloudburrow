@@ -26,6 +26,17 @@
 #       variables printed for eval. ci.yml runs the two halves in parts of
 #       their own (docs/ci.md, "No job over 15 minutes"): the stand-in
 #       tests took about 11 minutes when the part built them (#2309).
+#       With REMOTEHOST_INTERNAL=1 that stand-in has no route off the
+#       machine (scripts/remote-compute-standin.sh, #2641): what the
+#       instance runs must be prefetched (`cloudburrow prefetch --compute`).
+#   remote-compute-shard.sh docker-socket <dir> <port>
+#       The Docker socket of the stand-in on <port>, forwarded to a Unix
+#       socket here by an ssh of its own with the stand-in's bootstrap key,
+#       which it prints as a DOCKER_HOST (unix://...). For the harness's
+#       egress block round the instance's kind nodes on that host
+#       (scripts/kind-egress-block.sh, #2641), which starts before up and
+#       is checked after the instance has stopped, so it cannot use the
+#       socket up's own connection forwards. The ssh ends with cleanup.
 #   remote-compute-shard.sh walkthrough <dir> <cli> <log> [<test>]
 #       <test>, TestByocFirstRunWalkThrough unless given (or one of its
 #       phases, TestByocWalkThrough*; with BROWSER_TEST naming the browser
@@ -44,8 +55,9 @@
 #       how far it got; WALK_TIMEOUT is its go test -timeout (120m unless
 #       given), BYOCFAKES a prebuilt byocfakes (built here unless given).
 #   remote-compute-shard.sh cleanup <dir>
-#       Removes every stand-in this script started, by container ID, and
-#       ends byocfakes by its PID. Images are left to the caller, which
+#       Removes every stand-in this script started, by container ID (and
+#       an internal stand-in's network, by name), and ends byocfakes and
+#       docker-socket's ssh by their PIDs. Images are left to the caller, which
 #       removes the ones it did not have before by ID.
 #
 # Ports 23022 to 23026 (the stand-ins' sshd) and 23200 (the walk-through
@@ -56,7 +68,7 @@ set -euo pipefail
 unset DOCKER_HOST DOCKER_CONTEXT
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-cmd=${1:?usage: remote-compute-shard.sh hosts|standin-tests|instance-host|walkthrough|cleanup <dir> ...}
+cmd=${1:?usage: remote-compute-shard.sh hosts|standin-tests|instance-host|docker-socket|walkthrough|cleanup <dir> ...}
 dir=${2:?usage: remote-compute-shard.sh $cmd <dir> ...}
 mkdir -p "$dir"
 dir=$(cd "$dir" && pwd)
@@ -73,11 +85,13 @@ image="busybox:$(jq -er '.components.realTools.busybox.version' "$root/dependenc
 containers=$dir/containers
 
 # standin <port> <key dir> [<state-dir> <instance>]: starts one, records its
-# container for cleanup, and prints its variables.
+# containers (and an internal one's network) for cleanup, and prints its
+# variables.
 standin() {
   local out
   out=$("$root/scripts/remote-compute-standin.sh" "$2" "$1" ${3:+"$3"} ${4:+"$4"})
   sed -n 's/^# container \([0-9a-f]*\), image .*/\1/p' <<< "$out" >> "$containers"
+  sed -n 's/^# network \(.*\)/\1/p' <<< "$out" >> "$containers.networks"
   printf '%s\n' "$out"
 }
 
@@ -103,11 +117,28 @@ all_passed() {
 
 remove_standins() {
   local id
-  [ -s "$containers" ] || return 0
-  while read -r id; do
-    [ -n "$id" ] && docker rm -f -v "$id" >/dev/null 2>&1 || true
-  done < "$containers"
-  : > "$containers"
+  if [ -s "$containers" ]; then
+    while read -r id; do
+      [ -n "$id" ] && docker rm -f -v "$id" >/dev/null 2>&1 || true
+    done < "$containers"
+    : > "$containers"
+  fi
+  if [ -s "$containers.networks" ]; then
+    while read -r id; do
+      [ -n "$id" ] && docker network rm "$id" >/dev/null 2>&1 || true
+    done < "$containers.networks"
+    : > "$containers.networks"
+  fi
+}
+
+# stop_sockets: ends each docker-socket ssh by its PID.
+stop_sockets() {
+  local pid
+  [ -s "$dir/socket-pids" ] || return 0
+  while read -r pid; do
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  done < "$dir/socket-pids"
+  : > "$dir/socket-pids"
 }
 
 # pkg_test <binary or empty> <package> <timeout> <pattern>: the package's
@@ -175,6 +206,28 @@ case "$cmd" in
     state=${3:?usage: remote-compute-shard.sh instance-host <dir> <state-dir> <instance>}
     instance=${4:?usage: remote-compute-shard.sh instance-host <dir> <state-dir> <instance>}
     instance_host "$state" "$instance"
+    ;;
+  docker-socket)
+    port=${3:?usage: remote-compute-shard.sh docker-socket <dir> <port>}
+    key=$dir/key-instance/bootstrap
+    [ -f "$key" ] || { echo "remote-compute-shard.sh: no bootstrap key at $key: start the stand-in with instance-host first" >&2; exit 1; }
+    # A short path: sun_path holds 104 bytes on macOS.
+    tmp=${TMPDIR:-/tmp}
+    sockdir=$(mktemp -d "${tmp%/}/cbkb.XXXXXX")
+    sock=$sockdir/docker.sock
+    ssh -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+      -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+      -o StreamLocalBindUnlink=yes -N -p "$port" -L "$sock:/var/run/docker.sock" cb@127.0.0.1 \
+      > "$dir/docker-socket-$port.log" 2>&1 < /dev/null &
+    echo $! >> "$dir/socket-pids"
+    for _ in $(seq 1 30); do
+      [ -S "$sock" ] && DOCKER_HOST="unix://$sock" docker version >/dev/null 2>&1 && break
+      sleep 1
+    done
+    DOCKER_HOST="unix://$sock" docker version >/dev/null 2>&1 ||
+      { echo "remote-compute-shard.sh: the stand-in's Docker socket was not forwarded: $(cat "$dir/docker-socket-$port.log")" >&2; exit 1; }
+    echo "unix://$sock"
     ;;
   walkthrough)
     cli=${3:?usage: remote-compute-shard.sh walkthrough <dir> <cli> <log>}
@@ -244,9 +297,10 @@ case "$cmd" in
     ;;
   cleanup)
     if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
+    stop_sockets
     remove_standins
     containers=$dir/walk-containers
     remove_standins
     ;;
-  *) echo "remote-compute-shard.sh: unknown command $cmd (hosts, standin-tests, instance-host, walkthrough or cleanup)" >&2; exit 2 ;;
+  *) echo "remote-compute-shard.sh: unknown command $cmd (hosts, standin-tests, instance-host, docker-socket, walkthrough or cleanup)" >&2; exit 2 ;;
 esac

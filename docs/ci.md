@@ -778,13 +778,26 @@ and the workload images the tests run in a pod (`busybox:1.36`) are pulled the s
 (`tools/sampleimage -pull-in-throwaway`) on a cache miss, now also in the parts whose instance
 serves Kubernetes Engine, and the watch imports the workload images into each Kubernetes
 Engine node as it starts. The instance's images are prefetched once a run for every part of a
-shard by the `instance-images` job (one matrix entry a shard but `remotehosts`), which uploads
+shard by the `instance-images` job (one matrix entry a shard), which uploads
 the cache as `instance-images-<shard>`; a part restores it into `$RUNNER_TEMP/cb/cache`, and its
 own `prefetch` then finds every image there and starts no cluster. Each part prefetching for
 itself took about three minutes of its twelve (PR #2456's run 47148810910: emulators 12/13's
 suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
 part whose artifact is missing prefetches what is missing itself. The prefetched images are not
 kept in the Actions cache (the budget below has no room for them).
+
+The `remotehosts` shard's instance runs on a stand-in remote host (#2209) and is behind the same
+block and check since #2641. The stand-in has no route off the machine: it is on a network made
+with `docker network create --internal`, and a relay container publishes its sshd
+(`REMOTEHOST_INTERNAL=1`, `scripts/remote-compute-standin.sh`). Its Docker uses the containerd
+image store, as a provisioned VM's Docker 29 does. The part's `prefetch` runs with the shard's
+`--compute`, so it loads the node image and the storage image from the cache into the stand-in's
+Docker. `up` then imports the cluster's images into its nodes, also from the cache, and nothing
+is pulled on the host. The watch and the check reach the stand-in's Docker through a socket the
+harness forwards with an ssh of its own (`remote-compute-shard.sh docker-socket`,
+`REMOTEHOST_DOCKER`). They cannot use the socket `up` forwards, because that socket goes away
+whenever the instance stops. That shard runs no Model Garden, so it runs no relay. A sample
+image the Actions cache lacks is stored from the runner's Docker before it is imported.
 
 The images a node pulls only when a test creates an instance of another version or a Model
 Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Garden engines',

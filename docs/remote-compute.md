@@ -325,6 +325,19 @@ The host's own internet access is the host's. CloudBurrow pulls images there (th
 Knative, the emulators) as it would pull them on this machine. Nothing else on the host needs
 the network.
 
+`cloudburrow prefetch` for a remote instance (with `--compute`, or after its `up` recorded the
+host) runs against the host's Docker, as `up` does (#2641). The plan is for the host's
+architecture. What is not cached yet is pulled or built on the host and saved into this
+machine's cache. The kind node image and the images the CLI builds are then loaded into the
+host's Docker from the cache. The next `up` imports the cluster's other images into its nodes
+from the cache, over the same connection. So a host whose Docker has the cache's images, or a
+host with no internet access at all, starts the instance without pulling anything. The cache's
+archives keep their digest references only in Docker's containerd image store. Docker 29, which
+`cloudburrow cloud create` installs, uses that store by default; on a host with the classic
+store, the load fails and names the store. The cache is keyed by image reference, not by
+architecture, so prefetch again into another state directory before you use a host of another
+architecture.
+
 ## Tests
 
 - `internal/remotecompute` unit tests (`session_test.go`) cover the supervisor with an injected
@@ -342,7 +355,9 @@ the network.
   the host reaches a listener here through a reverse forward; and that both survive a reconnect.
   `scripts/remote-compute-standin.sh` starts the stand-in and prints its variables.
 - `test/compat`'s `TestRemoteCompute*` (`remotecompute_test.go`), against an instance started with
-  `--compute` on the stand-in, check that the instance's kind node is on the host and not on this
+  `--compute` on the stand-in (in CI, a stand-in on an `--internal` network with no route off the
+  machine, its images loaded by `prefetch --compute`, and its kind nodes behind the harness's
+  egress block, #2641), check that the instance's kind node is on the host and not on this
   machine's Docker. They then drive Storage, Pub/Sub, Cloud Tasks, Cloud Run (deploy and invoke)
   and Secret Manager with Google's Go clients, all served from the host. The rest of the compat
   suite runs unchanged against such an instance, with the `DOCKER_HOST` that `cloudburrow env`

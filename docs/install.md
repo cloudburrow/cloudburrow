@@ -616,6 +616,11 @@ all of it in the state directory, and `up --offline` then needs none of those ho
 
 Without `--offline`, `up` still prefers what is cached and downloads only what is not.
 
+For an instance whose compute is a remote host ([docs/remote-compute.md](remote-compute.md)),
+`prefetch` with the same `--compute` runs against the host's Docker. It stores the images for
+the host's architecture here, and leaves the kind node image and the images the CLI builds loaded
+on the host, so the host pulls nothing during `up` (#2641).
+
 BigQuery ML's imported TensorFlow models (`CREATE MODEL ... OPTIONS (MODEL_TYPE='TENSORFLOW')`)
 are converted by an image of Google's TensorFlow (2.3 GB). The first such `CREATE MODEL` builds it
 into the host's Docker, which needs the network, so the first import can take as long as the
