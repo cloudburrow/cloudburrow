@@ -512,6 +512,13 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- `cloudburrow stop --name <name>` and `delete --name <name>` without the `--state-dir` the
+  instance's `up` was started with now find that `up` and stop it with the cluster. They stopped
+  only the kind cluster and reported success, leaving the detached `up` running (logging
+  connection errors, and making the next `up` refuse with "instance is already running"). Each
+  running `up` records its state directory in `~/.cloudburrow/.running/<name>.json`; given
+  another `--state-dir` than the running `up`'s, or with an `up` from an older CloudBurrow
+  running elsewhere, they refuse, naming its state directory, and stop nothing (#2576).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
