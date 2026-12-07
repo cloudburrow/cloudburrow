@@ -512,6 +512,18 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Cloud Run Cloud Storage volumes: Cloud Storage FUSE's traces now go to the instance's Cloud
+  Trace, in the workload's project, as on Google Cloud they go to Cloud Trace
+  (`trace-sampling-ratio` mount option) (#2620). gcsfuse sets up Google's Cloud Trace exporter
+  every time it starts, even when it samples nothing. Since pods can reach the metadata server at
+  169.254.169.254 (#2641), the exporter finds a project, so every mount's pod looked up
+  `cloudtrace.googleapis.com` and dialed it on port 443. Cloud Trace now serves a relay at
+  Google's names (`cloudtrace.googleapis.com`, `telemetry.googleapis.com`), published to the
+  cluster at port 443. A mount's pod resolves those names to the relay, trusts only the relay's CA
+  (kept in the instance's directory and limited to those names), and is given the workload's
+  project. The pod no longer looks up or dials Google. Without Cloud Trace, gcsfuse's exporter
+  writes to its own log.
+
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

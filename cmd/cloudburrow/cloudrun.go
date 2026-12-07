@@ -77,6 +77,9 @@ type runService struct {
 	// vpc checks VPC access against Compute Engine and Serverless VPC
 	// Access (#2140); nil without compute.
 	vpc runadapter.VPC
+	// traceRelay is where Cloud Storage FUSE mounters reach Cloud Trace at
+	// Google's names (#2620); nil without Cloud Trace.
+	traceRelay runadapter.TraceRelay
 	// events serves functions' event triggers (#1414); nil without
 	// Pub/Sub, which refuses them.
 	events *eventsConfig
@@ -110,6 +113,15 @@ func (r *runService) useVPC(v runadapter.VPC) {
 		return
 	}
 	r.vpc = v
+}
+
+// useTraceRelay gives Cloud Storage FUSE mounters Cloud Trace's relay for
+// Google's names (#2620).
+func (r *runService) useTraceRelay(f runadapter.TraceRelay) {
+	if r == nil {
+		return
+	}
+	r.traceRelay = f
 }
 
 // useCloudSQL enables Cloud SQL volumes.
@@ -188,6 +200,9 @@ func (r *runService) Start(ctx context.Context) error {
 	}
 	if r.vpc != nil {
 		adapter = adapter.WithVPC(r.vpc)
+	}
+	if r.traceRelay != nil {
+		adapter = adapter.WithTraceRelay(r.traceRelay)
 	}
 	r.adapter.Store(adapter)
 	// Artifact Registry's Docker registry (#1383): content-addressed in
