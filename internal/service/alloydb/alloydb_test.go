@@ -162,6 +162,20 @@ func (e *fakeEngine) Start(_ context.Context, spec ServerSpec) error {
 	e.record("start " + spec.Server)
 	return nil
 }
+func (e *fakeEngine) SetOutbound(_ context.Context, server string, open bool) error {
+	e.mu.Lock()
+	if spec, ok := e.running[server]; ok {
+		spec.OutboundPublicIP = open
+		e.running[server] = spec
+	}
+	e.mu.Unlock()
+	state := "false"
+	if open {
+		state = "true"
+	}
+	e.record("outbound " + server + " " + state)
+	return nil
+}
 func (e *fakeEngine) Stop(_ context.Context, server string) error {
 	e.mu.Lock()
 	delete(e.running, server)

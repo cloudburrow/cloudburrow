@@ -207,3 +207,70 @@ func TestPublicIPAuthorizedNetworks2548(t *testing.T) {
 		t.Errorf("a direct connection with no authorized networks: accepted, want refused")
 	}
 }
+
+// TestOutboundPublicIPEgress2573: a server runs with its own connections
+// let out only while its instance has outbound public IP. Start is given
+// it with the spec; turning it on or off is an operation that sets the
+// running server's egress (Egress) without restarting it; a read pool's
+// servers never have it.
+func TestOutboundPublicIPEgress2573(t *testing.T) {
+	f := newFixture(t, Options{})
+	ctx := context.Background()
+	f.cluster(t, false)
+	name := cluster + "/instances/primary"
+	op, err := f.s.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: cluster, InstanceId: "primary",
+		Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2},
+			NetworkConfig: &alloydbpb.Instance_InstanceNetworkConfig{EnableOutboundPublicIp: true}}})
+	wait(t, f.s, op, err)
+	server := serverName(name)
+	spec := func(s string) ServerSpec {
+		f.eng.mu.Lock()
+		defer f.eng.mu.Unlock()
+		return f.eng.running[s]
+	}
+	if !spec(server).OutboundPublicIP {
+		t.Errorf("a primary created with outbound public IP started with its egress closed")
+	}
+	op, err = f.s.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: cluster, InstanceId: "pool",
+		Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 1},
+			MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	wait(t, f.s, op, err)
+	if spec(nodeServer(cluster+"/instances/pool", 0)).OutboundPublicIP {
+		t.Errorf("a read pool's server started with its egress open")
+	}
+
+	set := func(on bool) *alloydbpb.Instance {
+		t.Helper()
+		op, err := f.s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"network_config.enable_outbound_public_ip"}},
+			Instance: &alloydbpb.Instance{Name: name, NetworkConfig: &alloydbpb.Instance_InstanceNetworkConfig{EnableOutboundPublicIp: on}}})
+		wait(t, f.s, op, err)
+		in, err := f.s.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	in := set(false)
+	if spec(server).OutboundPublicIP || !f.eng.called("outbound "+server+" false") || len(in.GetOutboundPublicIpAddresses()) != 0 || in.GetReconciling() {
+		t.Errorf("outbound public IP off: egress open %v, calls %v, addresses %q, reconciling %v", spec(server).OutboundPublicIP, f.eng.calls,
+			in.GetOutboundPublicIpAddresses(), in.GetReconciling())
+	}
+	if f.eng.called("restart " + server) {
+		t.Errorf("turning outbound public IP off restarted the server: %v", f.eng.calls)
+	}
+	in = set(true)
+	if !spec(server).OutboundPublicIP || !f.eng.called("outbound "+server+" true") || len(in.GetOutboundPublicIpAddresses()) != 2 {
+		t.Errorf("outbound public IP on: egress open %v, calls %v, addresses %q", spec(server).OutboundPublicIP, f.eng.calls, in.GetOutboundPublicIpAddresses())
+	}
+	// A change that leaves it as it was sets nothing.
+	n := len(f.eng.calls)
+	set(true)
+	f.eng.mu.Lock()
+	extra := f.eng.calls[n:]
+	f.eng.mu.Unlock()
+	for _, c := range extra {
+		if strings.HasPrefix(c, "outbound ") {
+			t.Errorf("an update that kept outbound public IP on set the egress again: %v", extra)
+		}
+	}
+}

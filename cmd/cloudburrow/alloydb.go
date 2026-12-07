@@ -170,6 +170,14 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		state = filepath.Join(s.cfg.InstanceDir(), "alloydb.json")
 	}
 	s.engine = newAlloyDBEngine(s.cfg, s.logw)
+	// What a server without outbound public IP still reaches on this
+	// machine (#2573): its published ports.
+	s.engine.publishedPorts = func() []int {
+		if s.host == nil {
+			return nil
+		}
+		return s.host().PublishedPorts()
+	}
 	opts := alloydb.Options{Engine: s.engine, BackupsDir: filepath.Join(s.cfg.InstanceDir(), "alloydb-backups"),
 		ConnectorHost: s.cfg.BindAddress, Logf: s.logf,
 		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg),
@@ -516,6 +524,15 @@ type alloyDBEngine struct {
 	// volume opened meanwhile is never swept.
 	volMu  sync.Mutex
 	opened map[string]bool
+	// publishedPorts are this machine's ports published to the cluster,
+	// which a server without outbound public IP still reaches (#2573,
+	// alloydboutbound.go; nil: none); kindNet the kind network's IPv4
+	// subnet and gateway, read once by inspectKindNetwork (nil: docker
+	// network inspect); egressMu guards them.
+	publishedPorts     func() []int
+	inspectKindNetwork func(ctx context.Context) (string, error)
+	kindNet            *[2]string
+	egressMu           sync.Mutex
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
@@ -799,6 +816,10 @@ func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) erro
 		}
 	}
 	b = e.withOmniML(ctx, b, spec)
+	// Its own connections' egress, before its pod runs (#2573).
+	if err := e.SetOutbound(ctx, spec.Server, spec.OutboundPublicIP); err != nil {
+		return fmt.Errorf("the egress of %s: %w", spec.Server, err)
+	}
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {
 		return err
 	}
@@ -961,7 +982,7 @@ func (e *alloyDBEngine) Restart(ctx context.Context, server string) error {
 func (e *alloyDBEngine) Remove(ctx context.Context, server string) error {
 	e.stopTunnel(ctx, server)
 	_, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "delete", "deployment/"+server, "service/"+server,
-		"persistentvolumeclaim/"+server+"-data", "--ignore-not-found", "--wait=true")
+		"persistentvolumeclaim/"+server+"-data", "networkpolicy/"+alloyDBOutboundPolicyName(server), "--ignore-not-found", "--wait=true")
 	if err != nil {
 		return err
 	}
