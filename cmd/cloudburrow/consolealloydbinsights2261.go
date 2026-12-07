@@ -120,28 +120,55 @@ func loadShare(v, of float64) string {
 }
 
 // alloyDBQueryExecItems are the Queries table's rows from every
-// execution's figures (#2261), and the queries pg_stat_statements has
-// that the collector has seen no execution of (run before it started
-// reading the server), from stats, their client unknown. ok is false
-// without every execution's figures: the table is then
-// pg_stat_statements' alone.
+// execution's figures (#2261), and the executions pg_stat_statements has
+// counted that the collector has not read from the log (run before it
+// started reading the server, or logged since its last read), from
+// stats, their client unknown. ok is false without every execution's
+// figures: the table is then pg_stat_statements' alone.
+//
+// A normalized query's Times called is every call pg_stat_statements has
+// counted, as Google's is the query's aggregated calls (#2251): when one
+// client's executions are all the collector has read, that client's row
+// carries the calls it has not read, and with several clients a row of
+// unknown client carries them.
 func alloyDBQueryExecItems(t alloydb.Telemetry, stats []alloydb.QueryStat, cluster, instance string, length int) ([]console.Resource, bool) {
 	if !t.Executions {
 		return nil, false
 	}
 	rows := alloyDBQueryExecRows(t)
-	seen := map[[3]string]bool{}
+	byKey := map[[3]string][]int{}
 	texts := map[int64]string{}
-	for _, r := range rows {
-		seen[[3]string{r.hash, r.database, r.user}] = true
+	for i, r := range rows {
+		k := [3]string{r.hash, r.database, r.user}
+		byKey[k] = append(byKey[k], i)
 	}
 	for _, q := range stats {
 		texts[q.QueryID] = q.Query
-		if q.QueryID == 0 || seen[[3]string{alloydb.QueryHash(q.QueryID), q.Database, q.User}] {
+		if q.QueryID == 0 {
 			continue
 		}
-		rows = append(rows, alloyDBExecRow{queryID: q.QueryID, hash: alloydb.QueryHash(q.QueryID), database: q.Database, user: q.User,
-			calls: q.Calls, rows: q.Rows, totalUs: q.TotalMs * 1000, ioUs: q.IOMs * 1000})
+		// What pg_stat_statements has counted beyond the executions read.
+		missing := alloyDBExecRow{queryID: q.QueryID, hash: alloydb.QueryHash(q.QueryID), database: q.Database, user: q.User,
+			calls: q.Calls, rows: q.Rows, totalUs: q.TotalMs * 1000, ioUs: q.IOMs * 1000}
+		idx := byKey[[3]string{missing.hash, q.Database, q.User}]
+		for _, i := range idx {
+			missing.calls -= rows[i].calls
+			missing.rows -= rows[i].rows
+			missing.totalUs -= rows[i].totalUs
+			missing.ioUs -= rows[i].ioUs
+		}
+		if missing.calls <= 0 {
+			// Every call read (or more, run since pg_stat_statements was
+			// read).
+			continue
+		}
+		missing.rows, missing.totalUs, missing.ioUs = max(missing.rows, 0), math.Max(missing.totalUs, 0), math.Max(missing.ioUs, 0)
+		if len(idx) == 1 {
+			r := &rows[idx[0]]
+			r.calls, r.rows, r.totalUs, r.ioUs = r.calls+missing.calls, r.rows+missing.rows, r.totalUs+missing.totalUs, r.ioUs+missing.ioUs
+			continue
+		}
+		rows = append(rows, missing)
 	}
 	sortExecRows(rows)
 	var total, cpu, io, lock float64

@@ -471,6 +471,13 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- AlloyDB Query insights: a query's Times called is every call the server has counted
+  (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
+  only the executions the collector had read from the server's log, which it reads every five
+  seconds, so a query run moments before the page opened could read 1 call of 3, and calls made
+  before the collector started reading the server were left out. The page now reads the log up
+  to the moment it opens, and the calls the log has not given carry over to the query's row.
+
 - Filestore: an instance is READY only once its clients can reach it from their VPC addresses.
   The rules that carry a VM's or a Kubernetes Engine pod's NFS traffic to the instance's server,
   and the server's routes back, were loaded a few seconds after READY, and a connection made in
