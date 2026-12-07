@@ -334,9 +334,9 @@ from the cache, over the same connection. So a host whose Docker has the cache's
 host with no internet access at all, starts the instance without pulling anything. The cache's
 archives keep their digest references only in Docker's containerd image store. Docker 29, which
 `cloudburrow cloud create` installs, uses that store by default; on a host with the classic
-store, the load fails and names the store. The cache is keyed by image reference, not by
-architecture, so prefetch again into another state directory before you use a host of another
-architecture.
+store, the load fails and names the store. The cache keeps each architecture's images apart
+(`cache/images/linux-<arch>/`, #2641), so one state directory serves hosts of both architectures:
+prefetch once against each, and `up` uses only the images for its host's.
 
 ## Tests
 
@@ -353,7 +353,10 @@ architecture.
   configured. It checks that the user's config installs CloudBurrow's key, after which that key
   signs in alone; that a port a container publishes on the host answers here; that a container on
   the host reaches a listener here through a reverse forward; and that both survive a reconnect.
-  `scripts/remote-compute-standin.sh` starts the stand-in and prints its variables.
+  `scripts/remote-compute-standin.sh` starts the stand-in and prints its variables. In CI and
+  `scripts/verify-local.sh` (`remote-compute-shard.sh standin-tests`) the two stand-ins share one
+  `--internal` network with no route off the machine, and get busybox from a cache loaded from
+  this machine's Docker, so they pull nothing (#2641).
 - `test/compat`'s `TestRemoteCompute*` (`remotecompute_test.go`), against an instance started with
   `--compute` on the stand-in (in CI, a stand-in on an `--internal` network with no route off the
   machine, its images loaded by `prefetch --compute`, and its kind nodes behind the harness's

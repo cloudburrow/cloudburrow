@@ -114,8 +114,12 @@ func doctorOptions(cfg config.Config) doctor.Options {
 // `up` with this configuration downloads (#604). An incomplete cache is only
 // worth a warning when a host it would be downloaded from did not answer.
 func offlineCacheResult(ctx context.Context, cfg config.Config, r prefetch.Runner, report doctor.Report) doctor.Result {
-	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
-	arts := cache.Artifacts(offlinePlan(ctx, cfg, r))
+	plan := offlinePlan(ctx, cfg, r)
+	// For the Docker's architecture (#2641), an older cache's images filed
+	// under their platforms first, as up files them.
+	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
+	_ = cache.Migrate(io.Discard)
+	arts := cache.Artifacts(plan)
 	cached := 0
 	for _, a := range arts {
 		if cache.Has(a) {

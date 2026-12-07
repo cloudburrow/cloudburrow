@@ -108,8 +108,11 @@ func TestUpOfflineRefusesBeforeCreatingAnything(t *testing.T) {
 // fillCache writes a stand-in archive for every artifact of cfg.
 func fillCache(t *testing.T, cfg config.Config) []prefetch.Artifact {
 	t.Helper()
-	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
-	arts := cache.Artifacts(offlinePlan(context.Background(), cfg, prefetch.ExecRunner{}))
+	plan := offlinePlan(context.Background(), cfg, prefetch.ExecRunner{})
+	// Under the Docker's platform (fakeTools's arm64), where up reads
+	// them (#2641).
+	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
+	arts := cache.Artifacts(plan)
 	for _, a := range arts {
 		p := cache.Path(a)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -174,7 +177,7 @@ func TestUpOfflineNeverPullsOrDownloads(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"docker load --quiet --input " + prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}.Path(arts[0]),
+		"docker load --quiet --input " + prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: "arm64"}.Path(arts[0]),
 		"docker exec --privileged node-1 ctr --namespace=k8s.io images import --snapshotter=overlayfs /var/cloudburrow-import-",
 	} {
 		if !strings.Contains(got, want) {

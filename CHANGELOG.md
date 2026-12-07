@@ -486,6 +486,17 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- The offline image cache (`cloudburrow prefetch`, `up`, `up --offline`) is now kept per
+  architecture (#2641). Before, it was keyed by image reference alone. A cache prefetched where
+  Docker was arm64 was reused as-is on an amd64 host, and the reverse: a state directory copied
+  between machines, or a bring-your-own-cloud host of the other architecture. `up` then loaded
+  images that could not run there. Images are now stored under `cache/images/linux-<arch>/`, and
+  each archive is checked for that platform before it is stored. An image Docker holds for
+  another platform is pulled again for the right one. `up --offline` refuses an image the cache
+  holds only for another architecture and names that architecture. An existing cache is migrated
+  in place the first time `prefetch`, `up` or `doctor` runs: each archive is moved under the
+  platform its image config names, and nothing is re-downloaded for that platform. An archive
+  of another architecture is kept for a Docker of that architecture and is not used here.
 - AlloyDB Query insights: a query's Times called is every call the server has counted
   (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
   only the executions the collector had read from the server's log, which it reads every five

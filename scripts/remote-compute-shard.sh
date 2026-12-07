@@ -11,7 +11,16 @@
 #       The stand-in tests of internal/remotecompute and cmd/cloudburrow
 #       against two stand-ins that accept one bootstrap key, with the
 #       pinned busybox image (CLOUDBURROW_TEST_REMOTE_IMAGE), into <log>:
-#       every one of them must pass. Then the stand-in <instance> runs on,
+#       every one of them must pass. The two stand-ins have no route off
+#       the machine (#2641): they share one --internal network
+#       (scripts/remote-compute-standin.sh, REMOTEHOST_INTERNAL and
+#       REMOTEHOST_NETWORK), and busybox is stored in the stand-in image
+#       cache (STANDIN_CACHE, <dir>/standin-images unless given) from this
+#       machine's Docker and loaded from there into theirs
+#       (test/tools/standinimages, STANDINIMAGES a prebuilt one), so they
+#       pull nothing; after the tests, the egress check (standin_check)
+#       fails the step if either was off its internal network or its
+#       Docker tried to pull an image. Then the stand-in <instance> runs on,
 #       its own key already authorized, and its variables printed for eval
 #       (CLOUDBURROW_TEST_REMOTE_HOST, the `up --compute` target;
 #       CLOUDBURROW_TEST_REMOTE_STANDIN; CLOUDBURROW_TEST_REMOTE_COMPUTE).
@@ -29,10 +38,11 @@
 #       With REMOTEHOST_INTERNAL=1 that stand-in has no route off the
 #       machine (scripts/remote-compute-standin.sh, #2641): what the
 #       instance runs must be prefetched (`cloudburrow prefetch --compute`).
-#   remote-compute-shard.sh docker-socket <dir> <port>
+#   remote-compute-shard.sh docker-socket <dir> <port> [<key dir>]
 #       The Docker socket of the stand-in on <port>, forwarded to a Unix
-#       socket here by an ssh of its own with the stand-in's bootstrap key,
-#       which it prints as a DOCKER_HOST (unix://...). For the harness's
+#       socket here by an ssh of its own with the stand-in's bootstrap key
+#       (<key dir>/bootstrap, <dir>/key-instance unless given), which it
+#       prints as a DOCKER_HOST (unix://...). For the harness's
 #       egress block round the instance's kind nodes on that host
 #       (scripts/kind-egress-block.sh, #2641), which starts before up and
 #       is checked after the instance has stopped, so it cannot use the
@@ -44,6 +54,22 @@
 #       Azure VM), byocfakes, an instance of its own on this machine's
 #       Docker started with CLOUDBURROW_BYOC_FAKES, and the browser test,
 #       into <log>; it must pass. The instance is stopped and deleted after.
+#       Everything it runs is behind the egress block (#2641): the two VMs'
+#       stand-ins share one --internal network; the instance's images are
+#       prefetched before up (`cloudburrow prefetch`, into WALK_CACHE,
+#       <dir>/walk-cache unless given, which every phase shares) and the
+#       sample images the walk-through deploys are imported into its node
+#       (tools/sampleimage, from SAMPLE_CACHE, <dir>/sample-image unless
+#       given), whence the moves carry them; and scripts/kind-egress-block.sh
+#       watches the instance's kind nodes wherever they run, on this
+#       machine's Docker and on each stand-in's (through docker-socket),
+#       from before up. After the test each block is checked, and the
+#       stand-ins too (standin_check), into <log> and
+#       walkthrough-egress-<test>.log beside it; any failure fails the
+#       phase, as a failed test does. WALK_PORTS ("23025 23026 23200"
+#       unless given: the AWS and the Azure VM's stand-ins' ports and the
+#       instance's --port-base) and WALK_NAME (cbwalk) let a second run on
+#       one machine take others.
 #       A failed run keeps, in <log>'s directory under
 #       walkthrough-artifacts/: byocfakes's log, the instance's up log and
 #       its state directory's logs, its cluster's pods, Cloud Run services
@@ -56,9 +82,10 @@
 #       given), BYOCFAKES a prebuilt byocfakes (built here unless given).
 #   remote-compute-shard.sh cleanup <dir>
 #       Removes every stand-in this script started, by container ID (and
-#       an internal stand-in's network, by name), and ends byocfakes and
-#       docker-socket's ssh by their PIDs. Images are left to the caller, which
-#       removes the ones it did not have before by ID.
+#       an internal stand-in's network, by name), and ends byocfakes,
+#       docker-socket's ssh and the walk-through's block watches by their
+#       PIDs. Images are left to the caller, which removes the ones it did
+#       not have before by ID.
 #
 # Ports 23022 to 23026 (the stand-ins' sshd) and 23200 (the walk-through
 # instance's --port-base) on 127.0.0.1.
@@ -131,14 +158,95 @@ remove_standins() {
   fi
 }
 
-# stop_sockets: ends each docker-socket ssh by its PID.
+# stop_sockets [<pid file>]: ends each docker-socket ssh recorded in the
+# file (<dir>/socket-pids unless given) by its PID.
 stop_sockets() {
-  local pid
-  [ -s "$dir/socket-pids" ] || return 0
+  local pid pids=${1:-$dir/socket-pids}
+  [ -s "$pids" ] || return 0
   while read -r pid; do
     [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
-  done < "$dir/socket-pids"
-  : > "$dir/socket-pids"
+  done < "$pids"
+  : > "$pids"
+}
+
+# stop_walk_watches: ends the walk-through's block watches by their PIDs,
+# for cleanup after a phase that did not get to stop them.
+stop_walk_watches() {
+  local w pid
+  for w in "$dir"/kindblock-walk-*/pid; do
+    [ -s "$w" ] || continue
+    pid=$(cat "$w")
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  done
+}
+
+# docker_socket <port> <key dir> <pid file>: forwards the Docker socket
+# of the stand-in on <port> to a Unix socket here, with an ssh of its own
+# signed in with <key dir>/bootstrap, records the ssh's PID in <pid file>
+# and prints the socket as a DOCKER_HOST.
+docker_socket() {
+  local port=$1 key=$2/bootstrap pids=$3 tmp sockdir sock
+  [ -f "$key" ] || { echo "remote-compute-shard.sh: no bootstrap key at $key: start the stand-in first" >&2; return 1; }
+  # A short path: sun_path holds 104 bytes on macOS.
+  tmp=${TMPDIR:-/tmp}
+  sockdir=$(mktemp -d "${tmp%/}/cbkb.XXXXXX")
+  sock=$sockdir/docker.sock
+  ssh -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+    -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+    -o StreamLocalBindUnlink=yes -N -p "$port" -L "$sock:/var/run/docker.sock" cb@127.0.0.1 \
+    > "$dir/docker-socket-$port.log" 2>&1 < /dev/null &
+  echo $! >> "$pids"
+  for _ in $(seq 1 30); do
+    [ -S "$sock" ] && DOCKER_HOST="unix://$sock" docker version >/dev/null 2>&1 && break
+    sleep 1
+  done
+  DOCKER_HOST="unix://$sock" docker version >/dev/null 2>&1 ||
+    { echo "remote-compute-shard.sh: the stand-in's Docker socket was not forwarded: $(cat "$dir/docker-socket-$port.log")" >&2; return 1; }
+  echo "unix://$sock"
+}
+
+# standin_images <container>...: busybox into each stand-in's Docker from
+# the stand-in image cache, stored there from this machine's Docker first
+# (test/tools/standinimages, #2641). The stand-ins are on an internal
+# network and cannot pull it.
+standin_images() {
+  local into
+  into=$(IFS=,; echo "$*")
+  if [ -n "${STANDINIMAGES:-}" ]; then
+    "$STANDINIMAGES" -cache "${STANDIN_CACHE:-$dir/standin-images}" -into "$into" "$image"
+  else
+    (cd "$root" && go run ./test/tools/standinimages -cache "${STANDIN_CACHE:-$dir/standin-images}" -into "$into" "$image")
+  fi
+}
+
+# standin_check <container>...: the stand-ins' egress check (#2641), what
+# kind-egress-block.sh check is for a kind node: each must be on one
+# --internal network alone, so nothing in it had a route off the machine,
+# and its Docker must not have tried to pull an image (the pull API's and
+# a registry's errors in its log, which an internal network makes of any
+# pull). Prints a line a stand-in; fails on any problem, naming it.
+standin_check() {
+  local c nets internal hits bad=
+  for c in "$@"; do
+    nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$c" 2>&1) ||
+      { echo "STANDIN $c: not found: $nets"; bad=1; continue; }
+    nets=$(grep . <<< "$nets" | paste -sd' ' -)
+    case $nets in
+      *" "* | "") echo "STANDIN $c: on the networks '$nets', not one internal network alone"; bad=1; continue ;;
+    esac
+    internal=$(docker network inspect -f '{{.Internal}}' "$nets" 2>&1)
+    [ "$internal" = true ] || { echo "STANDIN $c: its network $nets is not --internal ($internal)"; bad=1; continue; }
+    hits=$(docker logs "$c" 2>&1 | grep -E 'images/create|failed to resolve reference|pull access denied|error pulling|registry-1\.docker\.io|ghcr\.io|gcr\.io|pkg\.dev|quay\.io|registry\.k8s\.io' | head -20 || true)
+    if [ -n "$hits" ]; then
+      echo "STANDIN $c: its Docker tried to pull an image:"
+      printf '  %s\n' "$hits"
+      bad=1
+      continue
+    fi
+    echo "STANDIN $c: on the internal network $nets; its Docker pulled nothing"
+  done
+  [ -z "$bad" ]
 }
 
 # pkg_test <binary or empty> <package> <timeout> <pattern>: the package's
@@ -162,11 +270,17 @@ standin_tests() {
   for b in "$rbin" "$cbin"; do
     [ -z "$b" ] || [ -x "$b" ] || { echo "$b is not an executable test binary" >&2; return 1; }
   done
-  docker pull -q "$image" >/dev/null
-  echo "== stand-in tests: busybox pulled in $((SECONDS - t0)) s" >&2; t0=$SECONDS
-  a=$(standin 23022 "$dir/key")
-  standin 23023 "$dir/key" >/dev/null
+  # This machine's Docker, outside the block, has busybox (the carry
+  # tests run it here too); the stand-ins get it from the cache.
+  docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+  echo "== stand-in tests: busybox on this machine's Docker in $((SECONDS - t0)) s" >&2; t0=$SECONDS
+  # On one internal network: the direct copy between them dials the other
+  # host's own address (#2297, #2641).
+  a=$(REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK=cb-remotehost-standin-net standin 23022 "$dir/key")
+  REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK=cb-remotehost-standin-net standin 23023 "$dir/key" >/dev/null
   echo "== stand-in tests: two stand-ins started in $((SECONDS - t0)) s" >&2; t0=$SECONDS
+  standin_images cb-remotehost-23022 cb-remotehost-23023 >&2
+  echo "== stand-in tests: busybox loaded into them from the cache in $((SECONDS - t0)) s" >&2; t0=$SECONDS
   eval "$(grep '^export ' <<< "$a")"
   export CLOUDBURROW_TEST_REMOTE_HOST_2=ssh://cb@127.0.0.1:23023 CLOUDBURROW_TEST_REMOTE_IMAGE="$image"
   pkg_test "$rbin" ./internal/remotecompute/ 30m 'StandIn|Provisioned|SessionManagerTunnel' > "$log" 2>&1 || rc=1
@@ -176,6 +290,9 @@ standin_tests() {
   all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ "$rbin" || rc=1
   all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ "$cbin" || rc=1
   echo "== stand-in tests: $(grep -c -- '^--- PASS' "$log") passed, $(grep -c -- '^--- FAIL' "$log") failed, $(grep -c -- '^--- SKIP' "$log") skipped" >&2
+  # The block's verdict, before the stand-ins go.
+  standin_check cb-remotehost-23022 cb-remotehost-23023 | tee -a "$log" >&2 ||
+    { echo "the stand-in tests' stand-ins were not behind the block (see $log)" >&2; rc=1; }
   remove_standins
   unset CLOUDBURROW_TEST_REMOTE_HOST CLOUDBURROW_TEST_REMOTE_HOST_2 CLOUDBURROW_TEST_REMOTE_BOOTSTRAP_KEY CLOUDBURROW_TEST_REMOTE_STANDIN
   [ "$rc" = 0 ] || { echo "the stand-in tests did not all pass (see $log)" >&2; return 1; }
@@ -208,26 +325,8 @@ case "$cmd" in
     instance_host "$state" "$instance"
     ;;
   docker-socket)
-    port=${3:?usage: remote-compute-shard.sh docker-socket <dir> <port>}
-    key=$dir/key-instance/bootstrap
-    [ -f "$key" ] || { echo "remote-compute-shard.sh: no bootstrap key at $key: start the stand-in with instance-host first" >&2; exit 1; }
-    # A short path: sun_path holds 104 bytes on macOS.
-    tmp=${TMPDIR:-/tmp}
-    sockdir=$(mktemp -d "${tmp%/}/cbkb.XXXXXX")
-    sock=$sockdir/docker.sock
-    ssh -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
-      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-      -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
-      -o StreamLocalBindUnlink=yes -N -p "$port" -L "$sock:/var/run/docker.sock" cb@127.0.0.1 \
-      > "$dir/docker-socket-$port.log" 2>&1 < /dev/null &
-    echo $! >> "$dir/socket-pids"
-    for _ in $(seq 1 30); do
-      [ -S "$sock" ] && DOCKER_HOST="unix://$sock" docker version >/dev/null 2>&1 && break
-      sleep 1
-    done
-    DOCKER_HOST="unix://$sock" docker version >/dev/null 2>&1 ||
-      { echo "remote-compute-shard.sh: the stand-in's Docker socket was not forwarded: $(cat "$dir/docker-socket-$port.log")" >&2; exit 1; }
-    echo "unix://$sock"
+    port=${3:?usage: remote-compute-shard.sh docker-socket <dir> <port> [<key dir>]}
+    docker_socket "$port" "${4:-$dir/key-instance}" "$dir/socket-pids"
     ;;
   walkthrough)
     cli=${3:?usage: remote-compute-shard.sh walkthrough <dir> <cli> <log>}
@@ -235,8 +334,21 @@ case "$cmd" in
     test=${5:-TestByocFirstRunWalkThrough}
     case "$test" in TestByocFirstRunWalkThrough | TestByocWalkThrough[A-Za-z]*) ;; *) echo "remote-compute-shard.sh: $test is not a walk-through test" >&2; exit 2 ;; esac
     containers=$dir/walk-containers
-    standin 23025 "$dir/walk-key" >/dev/null
-    standin 23026 "$dir/walk-key" >/dev/null
+    # The VMs' stand-ins' ports and the instance's port base, and its name:
+    # WALK_PORTS and WALK_NAME, so a second run on one machine can take
+    # others.
+    read -r pa pb pbase <<< "${WALK_PORTS:-23025 23026 23200}"
+    # What an earlier phase that failed early left (its own cleanup is at
+    # its end): its watches, sockets, stand-ins and fakes.
+    stop_walk_watches
+    stop_sockets "$dir/walk-socket-pids"
+    remove_standins
+    if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
+    # The VMs' stand-ins, on one internal network: a move from one to the
+    # other copies directly, host to host (#2297), and nothing leaves the
+    # machine (#2641).
+    REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pa" "$dir/walk-key" >/dev/null
+    REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pb" "$dir/walk-key" >/dev/null
     # byocfakes, prebuilt when BYOCFAKES names it (ci.yml's test-binaries
     # job: its build here took a minute of each walk-through part).
     fakesbin=${BYOCFAKES:-}
@@ -245,23 +357,54 @@ case "$cmd" in
       fakesbin=$dir/byocfakes
     fi
     # Each phase's fakes and instance state in directories of its own.
-    "$fakesbin" --dir "$dir/fakes-$test" --aws-standin cb-remotehost-23025=127.0.0.1:23025 \
-      --azure-standin cb-remotehost-23026=127.0.0.1:23026 > "$dir/fakes.log" 2>&1 &
+    "$fakesbin" --dir "$dir/fakes-$test" --aws-standin "cb-remotehost-$pa=127.0.0.1:$pa" \
+      --azure-standin "cb-remotehost-$pb=127.0.0.1:$pb" > "$dir/fakes.log" 2>&1 &
     echo $! > "$dir/fakes.pid"
     for _ in $(seq 1 60); do [ -s "$dir/fakes-$test/fakes.json" ] && break; sleep 1; done
     [ -s "$dir/fakes-$test/fakes.json" ] || { echo "byocfakes wrote no fakes file: $(cat "$dir/fakes.log")" >&2; exit 1; }
     fakes="$dir/fakes-$test/fakes.json"
-    wstate="$dir/walk-state-$test" name=cbwalk
-    WALK=(--name "$name" --state-dir "$wstate" --port-base 23200)
+    wstate="$dir/walk-state-$test" name=${WALK_NAME:-cbwalk}
+    WALK=(--name "$name" --state-dir "$wstate" --port-base "$pbase")
+    # The instance's images, prefetched outside the block into the cache
+    # every phase shares (in CI the instance-images job's), so up loads
+    # them and its nodes pull nothing (#2641).
+    walkcache=${WALK_CACHE:-$dir/walk-cache}
+    mkdir -p "$wstate" "$walkcache"
+    ln -sfn "$walkcache" "$wstate/cache"
+    "$cli" prefetch "${WALK[@]}" > "$dir/walk-prefetch.log" 2>&1 ||
+      { tail -n 20 "$dir/walk-prefetch.log" >&2; exit 1; }
+    # The egress block round the instance's kind nodes, wherever a move
+    # takes them: this machine's Docker and each VM's stand-in's, whose
+    # socket an ssh of this script's forwards (docker_socket). Each watch
+    # imports the workload images the sample cache holds into a node it
+    # blocks, and any cached image a node asks for.
+    sample=${SAMPLE_CACHE:-$dir/sample-image}
+    kb=$dir/kindblock-walk
+    rm -rf "$kb-local" "$kb-$pa" "$kb-$pb"
+    mkdir -p "$sample"
+    (cd "$root" && scripts/kind-egress-block.sh start "$kb-local" "cloudburrow-$name" "$sample") > "$dir/walk-block.log" 2>&1 ||
+      { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
+    socka=$(docker_socket "$pa" "$dir/walk-key" "$dir/walk-socket-pids")
+    sockb=$(docker_socket "$pb" "$dir/walk-key" "$dir/walk-socket-pids")
+    (cd "$root" && DOCKER_HOST=$socka scripts/kind-egress-block.sh start "$kb-$pa" "cloudburrow-$name" "$sample") >> "$dir/walk-block.log" 2>&1 ||
+      { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
+    (cd "$root" && DOCKER_HOST=$sockb scripts/kind-egress-block.sh start "$kb-$pb" "cloudburrow-$name" "$sample") >> "$dir/walk-block.log" 2>&1 ||
+      { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" up --detach --detach-timeout 15m "${WALK[@]}" > "$dir/walk-up.log" 2>&1 ||
       { tail -n 20 "$dir/walk-up.log" >&2; exit 1; }
+    # The sample images the walk-through deploys, into the instance's node
+    # here before the first move, which carries the node's images with it:
+    # from the cache, or on a miss pulled once in a throwaway kind cluster
+    # outside the block (#2339).
+    (cd "$root" && go run ./tools/sampleimage -pull-in-throwaway -cache "$sample" -cluster "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 ||
+      { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
     rc=0
     artifacts="$(cd "$(dirname "$log")" && pwd)/walkthrough-artifacts"
     (
       eval "$("$root/scripts/compat-env.sh" --only CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER --cli "$cli" -- "${WALK[@]}" 2>/dev/null)"
       export CLOUDBURROW_TEST_BYOC_ARTIFACTS=$artifacts
       export CLOUDBURROW_TEST_BYOC_WALKTHROUGH=$fakes CLOUDBURROW_TEST_BYOC_INSTANCE_DIR=$wstate/$name \
-        CLOUDBURROW_TEST_REMOTE_STANDIN=cb-remotehost-23025 CLOUDBURROW_TEST_REMOTE_STANDIN_2=cb-remotehost-23026
+        CLOUDBURROW_TEST_REMOTE_STANDIN="cb-remotehost-$pa" CLOUDBURROW_TEST_REMOTE_STANDIN_2="cb-remotehost-$pb"
       # Behind test/tools/gocage's block when GOCAGE names it (ci.yml,
       # -mode require; #2389), as test_bin runs every other test binary.
       if [ -n "${BROWSER_TEST:-}" ]; then
@@ -271,6 +414,23 @@ case "$cmd" in
       fi
     ) 2>&1 | tee "$log" || rc=1
     grep -q -- "^--- PASS: $test (" "$log" || rc=1
+    # The block's verdict for every place the instance's nodes ran, and the
+    # stand-ins' own, beside the test's log and in it: any failure fails
+    # the phase.
+    egress="$(cd "$(dirname "$log")" && pwd)/walkthrough-egress-$test.log"
+    erc=0
+    {
+      echo "== the walk-through's egress block ($test): this machine's Docker"
+      (cd "$root" && scripts/kind-egress-block.sh check "$kb-local" "cloudburrow-$name") || erc=1
+      echo "== the AWS VM's stand-in (cb-remotehost-$pa)"
+      (cd "$root" && DOCKER_HOST=$socka scripts/kind-egress-block.sh check "$kb-$pa" "cloudburrow-$name") || erc=1
+      echo "== the Azure VM's stand-in (cb-remotehost-$pb)"
+      (cd "$root" && DOCKER_HOST=$sockb scripts/kind-egress-block.sh check "$kb-$pb" "cloudburrow-$name") || erc=1
+      standin_check "cb-remotehost-$pa" "cb-remotehost-$pb" || erc=1
+    } > "$egress" 2>&1
+    cat "$egress" >> "$log"
+    cat "$egress"
+    [ "$erc" = 0 ] || { echo "$test: the walk-through's egress check failed (see $egress)" >&2; rc=1; }
     if [ "$rc" != 0 ]; then
       # What the test cannot see itself: the fakes' side and the instance's.
       mkdir -p "$artifacts"
@@ -290,14 +450,21 @@ case "$cmd" in
     fi
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" stop "${WALK[@]}" >> "$dir/walk-up.log" 2>&1 || true
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" delete "${WALK[@]}" >> "$dir/walk-up.log" 2>&1 || true
-    # Its stand-ins and fakes go with it: the next phase starts its own.
+    # Its watches, sockets, stand-ins and fakes go with it: the next phase
+    # starts its own.
+    (cd "$root" && scripts/kind-egress-block.sh stop "$kb-local" "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 || true
+    (cd "$root" && DOCKER_HOST=$socka scripts/kind-egress-block.sh stop "$kb-$pa" "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 || true
+    (cd "$root" && DOCKER_HOST=$sockb scripts/kind-egress-block.sh stop "$kb-$pb" "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 || true
+    stop_sockets "$dir/walk-socket-pids"
     remove_standins
     if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
     [ "$rc" = 0 ] || { echo "$test did not pass: $(grep -- "^--- [A-Z]*: $test " "$log" || echo 'no result')" >&2; exit 1; }
     ;;
   cleanup)
     if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
+    stop_walk_watches
     stop_sockets
+    stop_sockets "$dir/walk-socket-pids"
     remove_standins
     containers=$dir/walk-containers
     remove_standins

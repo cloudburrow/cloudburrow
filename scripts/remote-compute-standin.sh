@@ -26,7 +26,13 @@
 # "# network" lines, for removal by ID and name. Its Docker uses the
 # containerd image store, as a provisioned VM's Docker 29 does, where
 # `docker load` keeps the cache's digest references
-# (testdata/remotehost/entrypoint.sh).
+# (testdata/remotehost/entrypoint.sh). With REMOTEHOST_NETWORK naming
+# one, the internal network is that one, made by the first stand-in that
+# names it and shared by the others: two stand-ins that copy to each other
+# directly (internal/remotecompute's direct copy, which dials the other
+# host's own address) are on one network, and still on no route off the
+# machine. An existing network of that name that is not internal is
+# refused.
 set -euo pipefail
 
 dir=${1:?usage: remote-compute-standin.sh <dir> <port> [<state-dir> <instance>]}
@@ -41,8 +47,12 @@ name="cb-remotehost-$port"
 
 image=$(docker build -q "$root/testdata/remotehost")
 if [ "${REMOTEHOST_INTERNAL:-}" = 1 ]; then
-  net="$name-internal"
-  docker network create --internal "$net" >/dev/null
+  net=${REMOTEHOST_NETWORK:-$name-internal}
+  if internal=$(docker network inspect -f '{{.Internal}}' "$net" 2>/dev/null); then
+    [ "$internal" = true ] || { echo "remote-compute-standin.sh: the network $net is not --internal" >&2; exit 1; }
+  else
+    docker network create --internal "$net" >/dev/null
+  fi
   container=$(docker run -d --privileged --name "$name" --network "$net" -e REMOTEHOST_CONTAINERD_STORE=1 "$image")
   # The relay: on the default bridge, where -p publishes, and on the
   # stand-in's network, where it reaches the stand-in's sshd by name.

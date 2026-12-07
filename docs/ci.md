@@ -772,6 +772,21 @@ harness forwards with an ssh of its own (`remote-compute-shard.sh docker-socket`
 whenever the instance stops. That shard runs no Model Garden, so it runs no relay. A sample
 image the Actions cache lacks is stored from the runner's Docker before it is imported.
 
+The rest of the shard is behind the block too (#2641). The stand-in tests' two stand-ins share
+one internal network (`REMOTEHOST_NETWORK`), since a move between them copies directly from
+host to host. They get busybox, which the tests run on them, from a stand-in image cache: it is
+stored from the runner's Docker and loaded into theirs (`test/tools/standinimages`, built by the
+`remotehosts-binaries` job), so they pull nothing. Each walk-through phase does the same for its
+two VM stand-ins. It also prefetches its own instance's images before `up`, from the shard's
+`instance-images` copy (that job prefetches the walk-through instance's flags too, as
+`WALK_CACHE`), and imports the sample images it deploys into the instance's node before the
+first move carries them. Its kind nodes are watched from before `up` on the runner's Docker and
+on each stand-in's, through sockets the harness forwards. A stand-in has no kind nodes of its
+own to watch, so its check is that it sat on one `--internal` network alone and that its
+Docker's log shows no attempt to pull an image (`standin_check`). The stand-in tests' step and
+each walk-through phase fail on their check, as on a failed test. A phase's verdict is
+`walkthrough-egress-<test>.log`, kept with the block's logs.
+
 The images a node pulls only when a test creates an instance of another version or a Model
 Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Garden engines',
 `components.OnDemandNodeImages`) are pulled once a run by the

@@ -150,7 +150,8 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		_, why := spannerimage.TagFor(plan.Arch)
 		fmt.Fprint(stderr, spannerFallbackWarning(plan.Arch, why))
 	}
-	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
+	// Keyed by the Docker's architecture (#2641): the images are for it.
+	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
 	fmt.Fprintf(stdout, "prefetching into %s for services %s\n", cache.Dir, servicesList(cfg))
 	p := &prefetch.Prefetcher{
 		Cache:  cache,
@@ -373,8 +374,15 @@ type offlineCache struct {
 // newOfflineCache resolves the plan against the cache. With offline set it
 // refuses, before anything is created, when an artifact is missing.
 func newOfflineCache(ctx context.Context, cfg config.Config, offline bool, r prefetch.Runner, out io.Writer) (*offlineCache, error) {
-	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
 	plan := offlinePlan(ctx, cfg, r)
+	// The images for the Docker's architecture alone (#2641): an older
+	// cache's are filed under their own platforms first, so an archive
+	// prefetched where Docker was of another architecture is never loaded
+	// here, and `up --offline` names it rather than start with it.
+	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
+	if err := cache.Migrate(out); err != nil {
+		return nil, fmt.Errorf("the offline cache: %w", err)
+	}
 	oc := &offlineCache{cache: cache, plan: plan, arts: cache.Artifacts(plan), offline: offline, runner: r, out: out}
 	if offline {
 		if a, missing := cache.FirstMissing(oc.arts); missing {
