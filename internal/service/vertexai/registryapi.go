@@ -417,8 +417,7 @@ func (es *endpointService) UpdateEndpointLongRunning(ctx context.Context, req *a
 	if r == nil {
 		return nil, grpcError(apierror.NotFound("Endpoint %s not found", req.GetEndpoint().GetName()))
 	}
-	// The long-running form replaces every updatable field.
-	out, err := r.updateEndpoint(req.GetEndpoint(), []string{"display_name", "description", "labels", "traffic_split"})
+	out, err := r.updateConnection(req.GetEndpoint())
 	if err != nil {
 		return nil, grpcError(err)
 	}
