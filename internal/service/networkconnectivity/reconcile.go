@@ -115,12 +115,18 @@ func (s *Server) reconcileLocked() {
 		}
 		res, err := c.CreateAutoEndpoint(Endpoint{Project: w.cfg.GetProject(), Region: region, Name: endpointName(k), Network: w.cfg.GetNetwork(),
 			Subnetworks: pol.GetPscConfig().GetSubnetworks(), Target: w.sa, GlobalAccess: !w.cfg.GetDisableGlobalAccess(),
-			Description: "Created by service connectivity automation for " + w.m.GetServiceClass() + "."})
+			Description: "Created by service connectivity automation for " + w.m.GetServiceClass() + ".", IPVersion: ipVersionName(w.cfg)})
 		if err != nil {
 			existing.State = ncpb.ServiceConnectionMap_ConsumerPscConnection_FAILED
 			reason := "ERROR_CREATING_FORWARDING_RULE"
 			if errors.Is(err, ErrNoAddress) {
 				reason = "NO_IP_ADDRESS_AVAILABLE"
+			}
+			if errors.Is(err, ErrNoCompatibleSubnet) {
+				// UNVERIFIED reason (re-read 2026-12-07: the page says
+				// only that "the request fails, and no endpoint is
+				// created").
+				reason = "NO_COMPATIBLE_SUBNETWORK"
 			}
 			existing.ErrorType = ncpb.ConnectionErrorType_ERROR_CONSUMER_SIDE
 			existing.ErrorInfo = &errdetails.ErrorInfo{Reason: reason, Domain: "networkconnectivity.googleapis.com",
@@ -137,6 +143,15 @@ func (s *Server) reconcileLocked() {
 			SelectedSubnetwork: res.Subnetwork, ProducerInstanceId: w.cfg.GetProducerInstanceId(),
 			ProducerInstanceMetadata: w.cfg.GetProducerInstanceMetadata(), ServiceClass: w.m.GetServiceClass(), IpVersion: w.cfg.IpVersion})
 	}
+}
+
+// ipVersionName is a consumer configuration's ip_version for Compute
+// Engine: "IPV6", or "IPV4" when unset (#2543).
+func ipVersionName(cfg *ncpb.ServiceConnectionMap_ConsumerPscConfig) string {
+	if cfg.GetIpVersion() == ncpb.IPVersion_IPV6 {
+		return "IPV6"
+	}
+	return "IPV4"
 }
 
 // setState keeps the worst state a consumer configuration's attachments

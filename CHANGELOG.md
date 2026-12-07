@@ -141,6 +141,21 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Memorystore for Valkey: PSC auto-created endpoints are real Compute Engine forwarding rules
+  (#2543). When the consumer network has a `gcp-memorystore` service connection policy in the
+  instance's region, the Network Connectivity API's service connectivity automation creates one
+  endpoint per service attachment in each network (a pair per network). Their addresses come from
+  the policy's subnets: IPv4-only subnets give IPv4 endpoints, dual-stack subnets either version,
+  and IPv6-only subnets IPv6 endpoints, each a `/96` of an internal IPv6 range. The connection's
+  `ipAddress`, `forwardingRule` and `pscConnectionId`, and `discoveryEndpoints`, show that
+  endpoint. A VM in the network connects to the instance at that address. An IPv6 endpoint
+  reaches the IPv4 service attachment through the guest's IPv6 relay. A create or endpoints
+  update fails with `INVALID_ARGUMENT` when the policy has no subnet for the connection's IP
+  version. An endpoint the policy's connection limit blocks has no address and status
+  `NOT_FOUND` until the limit is raised. Deleting the instance removes its forwarding rules. A
+  network without a policy still gets the host address. Compute Engine's `forwardingRules.insert`
+  now creates IPv6 Private Service Connect endpoints (`ipVersion` `IPV6`, or a reserved IPv6
+  address). The instance page's Connections tab lists each connection with its forwarding rule.
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start
   (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise

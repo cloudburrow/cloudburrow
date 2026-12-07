@@ -365,10 +365,6 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 				}
 			}
 		}
-		// The VPC firewall rules and the firewall policies (#2359,
-		// fwpolicyeval.go), in Google's evaluation order.
-		table = firewallStagesNFT(self, members, s.fwStagesLocked(self, "INGRESS", members),
-			s.fwStagesLocked(self, "EGRESS", members), peerPods)
 		// Private services access and Cloud SQL's Private Service Connect
 		// endpoints (#2141).
 		var eps []PrivateService
@@ -376,6 +372,22 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			eps = s.opts.PrivateServices(self.network)
 		}
 		eps = append(eps, s.pscEndpointsLocked(self.network, regionOfZone(self.zone))...)
+		// An IPv6 Private Service Connect endpoint (#2543): through relay6,
+		// to its producer's IPv4 target, on a dual-stack VM; its address
+		// on lo is subject to the egress rules below.
+		for _, l := range pscRelay6(eps) {
+			if self.ip6 == "" || relayed[net.JoinHostPort(l.ip, strconv.Itoa(l.port))] {
+				continue
+			}
+			fmt.Fprintf(&b, "relay6 %s %d %s\n", l.ip, l.port, l.to)
+			if !hasStr(self.relay6, l.ip) {
+				self.relay6 = append(self.relay6, l.ip)
+			}
+		}
+		// The VPC firewall rules and the firewall policies (#2359,
+		// fwpolicyeval.go), in Google's evaluation order.
+		table = firewallStagesNFT(self, members, s.fwStagesLocked(self, "INGRESS", members),
+			s.fwStagesLocked(self, "EGRESS", members), peerPods)
 		table = withPrivateServices(table, eps, relayText != "")
 		// The DNS records Cloud SQL's automation makes for its automatic
 		// endpoints in the network (#2348), in the same /etc/hosts block
@@ -850,6 +862,32 @@ func withPrivateServices(fw string, eps []PrivateService, relayed bool) string {
 		strings.Join(lines, "") + "  }\n" +
 		"  chain private-services-source {\n    type nat hook postrouting priority 100; policy accept;\n" +
 		"    ip daddr { " + strings.Join(ts, ", ") + " } ct status dnat masquerade\n  }\n" + fw[end:]
+}
+
+// pscRelay6 are the address, port and IPv4 target of each IPv6 endpoint
+// of eps (#2543), its main port, extra ports and forwards, for the
+// guest's relay6: nftables cannot rewrite an IPv6 destination to an IPv4
+// one, so withPrivateServices leaves them out.
+func pscRelay6(eps []PrivateService) []vpcService {
+	var out []vpcService
+	add := func(e PrivateService, port int, ip string, to int) {
+		if port > 0 && to > 0 && net.ParseIP(ip).To4() != nil {
+			out = append(out, vpcService{ip: e.IP, port: port, to: net.JoinHostPort(ip, strconv.Itoa(to)), what: e.Name, v6: true})
+		}
+	}
+	for _, e := range eps {
+		if ip := net.ParseIP(e.IP); ip == nil || ip.To4() != nil {
+			continue
+		}
+		add(e, e.Port, e.TargetIP, e.TargetPort)
+		for _, x := range e.ExtraPorts {
+			add(e, x, e.TargetIP, x)
+		}
+		for _, f := range e.Forwards {
+			add(e, f.Port, f.TargetIP, f.TargetPort)
+		}
+	}
+	return out
 }
 
 // endpointHosts are the guest's host lines for the endpoints' DNS names.

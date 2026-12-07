@@ -645,6 +645,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Engine's when compute is served (#1936).
 		if computeSvc != nil {
 			memorystoreAdminSvc.networks = computeSvc.memorystoreNetworks
+			// Valkey's PSC auto-created endpoints are made by service
+			// connectivity automation (#2543).
+			memorystoreAdminSvc.pscAuto = computeSvc.memorystoreAutomation
 			// Forwarding rules to its instances' service attachments
 			// (user-registered connections, #1578).
 			computeSvc.memorystore = memorystoreAdminSvc.published.Load
