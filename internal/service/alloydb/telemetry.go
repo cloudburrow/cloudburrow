@@ -479,6 +479,7 @@ type telemetryState struct {
 	// diskWarned whether one could not be (#2659).
 	logSkipped, logTruncated int64
 	diskWarned               bool
+	skipLogged               time.Time
 }
 
 type latKey struct {
@@ -1097,7 +1098,8 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			// telemetryReadMax bytes, from the first whole record there.
 			st.logSkipped += f.size - telemetryReadMax - lf.offset
 			lf.restart(f.size - telemetryReadMax)
-			if s.opts.Logf != nil {
+			if now := time.Now(); s.opts.Logf != nil && now.Sub(st.skipLogged) >= time.Minute {
+				st.skipLogged = now
 				s.opts.Logf("AlloyDB: %s's server log: %d bytes behind in %s; the collector reads on from its last %d bytes",
 					st.instance.Name, backlog, f.name, telemetryReadMax)
 			}
@@ -1151,7 +1153,10 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			}
 		}
 	}
-	s.boundLogDisk(ctx, src, st, files)
+	// Its own few seconds: the reads may have taken the pass's.
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	s.boundLogDisk(bctx, src, st, files)
+	cancel()
 	// The audit backlog: what the server wrote that is not read yet.
 	backlog := int64(0)
 	st.mu.Lock()

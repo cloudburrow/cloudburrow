@@ -86,7 +86,10 @@ func (m *memLog) read(_ context.Context, name string, offset, n int64) ([]byte, 
 	return append([]byte(nil), b[offset:end]...), nil
 }
 
-func (m *memLog) truncate(_ context.Context, name string) error {
+func (m *memLog) truncate(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err // as pgx's Exec on a context already done
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.files[name] = nil
@@ -273,5 +276,26 @@ func TestTelemetryLogBurst2659(t *testing.T) {
 		if proto.Size(e) > logging.MaxEntryBytes {
 			t.Fatalf("a line is still over Cloud Logging's entry limit")
 		}
+	}
+}
+
+// TestTelemetryLogDiskBoundAfterASlowPass2659: the disk bound holds when
+// the pass's reads took all its time (an instance's run of #2659's
+// compat test: "cannot be emptied: timeout: context already done").
+func TestTelemetryLogDiskBoundAfterASlowPass2659(t *testing.T) {
+	scaleLogBounds(t, 1<<20, 256<<10, 512<<10, 64<<20, 4<<20)
+	s, st, _ := burstServer(t)
+	log := newMemLog()
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 10; i++ {
+		log.write("postgresql-00.csv", at, csvRecord(at, 7, i+1, autoExplainPlan(1<<20)))
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if err := s.readLogFrom(ctx, log, st); err != nil {
+		t.Fatal(err)
+	}
+	if total := log.total(); total > telemetryLogDiskMax {
+		t.Fatalf("the csvlog files hold %d bytes after the pass, over the bound %d", total, telemetryLogDiskMax)
 	}
 }
