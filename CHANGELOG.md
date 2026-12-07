@@ -26,6 +26,22 @@ section and add its link at the bottom.
   Now kubeadm's manifests for the new version replace the running ones while the kubelet is
   stopped, so the control plane restarts once. kubeadm upgrade apply's other phases still run.
   The operation's states, versions and rollback-safe steps are unchanged.
+- Cloud Run reconciles a new or changed service at once after `cloudburrow up` of a stopped
+  instance, and so after each `cloud move`, instead of about 60 s later (#2621). Knative's leader
+  election leases were still held by processes from before the stop. client-go lets a new process
+  take a lease only after watching it go unrenewed for the full 60 s, so Knative's new pods sat
+  idle that long. A warm start now deletes the leases last renewed before this boot's API server
+  started, so no live process can hold them.
+- `cloudburrow up` of a stopped instance with Cloud Run is ready about 25 s sooner: about 28 s
+  instead of 55 s on an M-series Mac (#2621). metrics-server started with the node before the
+  cluster's Service network worked, crashed, and the kubelet's restart backoff held it back. Its
+  release readiness probe also first asked 20 s after it started. Now a warm start replaces its
+  pod along with Knative's once the network answers, and its probe asks every 2 s from the start.
+  CoreDNS, net-kourier-controller and the Kourier gateway, which a warm start waits on in turn,
+  also get readiness probes that ask every 2 s from the start. Each probe's check is unchanged.
+- The console's Cloud Run deploy page shows a new service as soon as it is ready. It polls the
+  create operation every 0.5 s instead of with the client library's backoff, which waited up to a
+  minute between polls (#2621).
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.
