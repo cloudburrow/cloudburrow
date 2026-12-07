@@ -809,6 +809,7 @@ crossservice	c	TestKMSInventoryCountsCMEKResources	11
 crossservice	c	TestPubSubBigQuerySubscriptionPermissionDenied	5
 crossservice	c	TestRunCloudStorageFUSEVolumes	22
 crossservice	c	TestRunCloudStorageVolumeObjectsGoWithTheirLastWorkload	116
+crossservice	c	TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620	20
 crossservice	c	TestRunDirectVPCEgressReachesAnOnPremSite2417	156
 crossservice	c	TestRunH2CPortServesGRPC	38
 crossservice	c	TestRunInstanceLifecycle	12
@@ -3287,3 +3288,6 @@ storage	c	TestIAMServiceAccounts	2
 vpcvms	b	TestPSCEndpointGlobalAccessThroughTheBrowser2140d	2
 computevms	c	TestComputeVMResourcesSurface2623	140
 computevms	c	TestComputeManagedGroupsSurface2623	60
+# #2620 (2026-12-07, a local instance with storage, run, trace and logging behind the kind egress block):
+# TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620 took 9 s on a Mac; 20 allows for CI's runners,
+# as TestRunWorkerPoolMountsACloudStorageVolume, its pattern, took 4-9 s locally and 12 s on CI.

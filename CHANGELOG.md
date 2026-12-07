@@ -524,6 +524,12 @@ section and add its link at the bottom.
   project. The pod no longer looks up or dials Google. Without Cloud Trace, gcsfuse's exporter
   writes to its own log.
 
+- The metadata server answers `instance/hostname`, a Compute Engine instance's internal DNS name
+  (`cloudburrow-local.us-central1-a.c.PROJECT.internal`). OpenTelemetry's GCP resource detector
+  reads it, and without it failed the whole resource. Cloud Storage FUSE then turned its tracing
+  off (`error detecting resource: ... "instance/hostname" not defined`), so none of its spans were
+  exported anywhere (#2620).
+
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
