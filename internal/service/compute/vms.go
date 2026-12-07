@@ -32,6 +32,18 @@ var diskTypes = map[string]struct{ min, max int64 }{
 	"pd-extreme": {500, 65536}, "hyperdisk-balanced": {4, 65536},
 }
 
+// diskTypeDefaults are each zonal disk type's defaultDiskSizeGb and
+// description, as diskTypes.get answers them on Google (#2623): a disk
+// made without sizeGb (and no image) gets the default.
+var diskTypeDefaults = map[string]struct {
+	size int64
+	desc string
+}{
+	"pd-standard": {500, "Standard Persistent Disk"}, "pd-balanced": {100, "Balanced Persistent Disk"},
+	"pd-ssd": {100, "SSD Persistent Disk"}, "pd-extreme": {1000, "Extreme Persistent Disk"},
+	"hyperdisk-balanced": {100, "Hyperdisk Balanced Persistent Disk"},
+}
+
 func noVMs() error {
 	return unimplemented("VM instances and disks need the instance's Kubernetes cluster, which runs each VM as a systemd container (#1963); start CloudBurrow with the cluster to serve them.")
 }
@@ -249,8 +261,9 @@ func (s *Server) zonal(c call, zone string) (obj, error) {
 func diskTypeObj(project, zone, name string) obj {
 	d := diskTypes[name]
 	return obj{"kind": "compute#diskType", "id": stableID(name), "name": name, "zone": "projects/" + project + "/zones/" + zone,
-		"description": name, "validDiskSize": fmt.Sprintf("%dGB-%dGB", d.min, d.max), "defaultDiskSizeGb": "100",
-		"selfLink": zoneRel(project, zone, "diskTypes", name), "creationTimestamp": "1969-12-31T16:00:00.000-08:00"}
+		"description": diskTypeDefaults[name].desc, "validDiskSize": fmt.Sprintf("%dGB-%dGB", d.min, d.max),
+		"defaultDiskSizeGb": strconv.FormatInt(diskTypeDefaults[name].size, 10),
+		"selfLink":          zoneRel(project, zone, "diskTypes", name), "creationTimestamp": "1969-12-31T16:00:00.000-08:00"}
 }
 
 func (s *Server) diskTypesCall(c call, zone string) (obj, error) {
@@ -464,8 +477,8 @@ func (s *Server) newDiskLocked(project, zone string, b obj, field string) (obj, 
 	}
 	if !set && size == 0 {
 		size = 100
-		if typ == "pd-standard" {
-			size = 500
+		if d, ok := diskTypeDefaults[typ]; ok {
+			size = d.size
 		}
 	}
 	if size < minSize || size > lim.max {

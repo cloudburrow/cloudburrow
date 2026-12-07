@@ -3213,8 +3213,6 @@ gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
 sql	c	TestCloudSQLLogsEnterprisePlus2550	110
 sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
-sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
-sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 # #2621 (2026-12-06, no job over 12 minutes): every row is raised to its
 # test's longest time in main runs 47643502032, 47667083504, 47680580110,
 # 47692260063, 47703074587 and 47715140373 where that is more (rows
@@ -3222,6 +3220,8 @@ sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 # added below. TestGKERollbackSafeUpgradeRollback's 490 s estimate is its
 # measured 588 (create 64 s, step one 272, the rollback 49, step one
 # again 198 in 47715140373).
+sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
+sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
 emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
@@ -3285,3 +3285,5 @@ storage	c	TestIAMDeletedServiceAccountBindings	2
 storage	c	TestIAMImpersonationInheritsGrants	2
 storage	c	TestIAMServiceAccounts	2
 vpcvms	b	TestPSCEndpointGlobalAccessThroughTheBrowser2140d	2
+computevms	c	TestComputeVMResourcesSurface2623	140
+computevms	c	TestComputeManagedGroupsSurface2623	60

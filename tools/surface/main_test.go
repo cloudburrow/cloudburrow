@@ -202,7 +202,7 @@ func TestClassify(t *testing.T) {
 		{coverageRow{Method: "m/A", Status: "Not served"}, Row{Service: "s", Method: "m/A", Status: StatusMissing, Evidence: "not-served"}},
 		{coverageRow{Method: "m/A", Status: "Unknown"}, Row{Service: "s", Method: "m/A", Status: StatusMissing, Evidence: "unknown"}},
 	} {
-		if got := classify(c, "s", tc.in); !reflect.DeepEqual(got, tc.want) {
+		if got := classify(c, nil, "s", tc.in); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("classify(%+v) =\n  %+v; want\n  %+v", tc.in, got, tc.want)
 		}
 	}

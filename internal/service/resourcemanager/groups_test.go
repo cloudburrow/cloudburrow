@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
-
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/store"
+	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
 )
 
 func TestGroupsPrincipals1812(t *testing.T) {
@@ -86,6 +86,8 @@ func TestCloudIdentityUnservedAre501(t *testing.T) {
 		rt.ServeHTTP(rec, req)
 		if got := rec.Code == http.StatusNotImplemented; got == m.Served {
 			t.Errorf("%s (%s %s) = %d, served %v", id, m.HTTPMethod, path, rec.Code, m.Served)
+		} else if got && !apierror.NamesMethod(rec.Body.String(), id) {
+			t.Errorf("%s answers 501 with %s, which does not name the method (#2623)", id, rec.Body)
 		}
 	}
 }

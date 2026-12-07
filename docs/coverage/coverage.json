@@ -7964,10 +7964,10 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
@@ -7978,7 +7978,7 @@
         "method": "google.cloud.aiplatform.v1.ModelGardenService/GetPublisherModel",
         "status": "Verified",
         "tests": [
-          "test/compat/modelgardenruntimes2148_test.go:282 TestModelGardenHuggingFacePublisherModel",
+          "test/compat/modelgardenruntimes2148_test.go:307 TestModelGardenHuggingFacePublisherModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelregistry_test.go:490 TestGetPublisherModelDescribesTheServedModels"
         ]
@@ -8435,10 +8435,10 @@
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
@@ -8457,10 +8457,10 @@
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/predictiongrpc_test.go:63 TestPredictionClientReachesACustomEndpoint",
           "test/compat/rawpredict_test.go:26 TestRawPredictOnTheEmbeddingModel",
@@ -9965,7 +9965,8 @@
         "tests": [
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
-          "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU"
+          "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp"
         ]
       },
       {
@@ -19235,9 +19236,8 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 156,
       "Unimplemented": 70,
-      "Verified": 482
+      "Verified": 638
     },
     "rows": [
       {
@@ -19314,8 +19314,10 @@
       },
       {
         "method": "compute.addresses.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.addresses.testIamPermissions",
@@ -19324,8 +19326,10 @@
       },
       {
         "method": "compute.autoscalers.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.autoscalers.delete",
@@ -19383,8 +19387,10 @@
       },
       {
         "method": "compute.backendBuckets.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.delete",
@@ -19409,8 +19415,10 @@
       },
       {
         "method": "compute.backendBuckets.getIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.insert",
@@ -19421,13 +19429,17 @@
       },
       {
         "method": "compute.backendBuckets.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.listUsable",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.patch",
@@ -19438,18 +19450,24 @@
       },
       {
         "method": "compute.backendBuckets.setEdgeSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.setIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.update",
@@ -19467,8 +19485,10 @@
       },
       {
         "method": "compute.backendServices.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.delete",
@@ -19512,8 +19532,10 @@
       },
       {
         "method": "compute.backendServices.getIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.insert",
@@ -19527,13 +19549,17 @@
       },
       {
         "method": "compute.backendServices.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.listUsable",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.patch",
@@ -19550,13 +19576,17 @@
       },
       {
         "method": "compute.backendServices.setEdgeSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.setIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.setSecurityPolicy",
@@ -19567,13 +19597,17 @@
       },
       {
         "method": "compute.backendServices.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.diskTypes.aggregatedList",
@@ -19584,13 +19618,17 @@
       },
       {
         "method": "compute.diskTypes.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.diskTypes.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.disks.addResourcePolicies",
@@ -19602,8 +19640,10 @@
       },
       {
         "method": "compute.disks.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.disks.bulkInsert",
@@ -19692,8 +19732,10 @@
       },
       {
         "method": "compute.disks.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.disks.startAsyncReplication",
@@ -19718,8 +19760,10 @@
       },
       {
         "method": "compute.disks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.disks.update",
@@ -19999,8 +20043,10 @@
       },
       {
         "method": "compute.firewalls.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.forwardingRules.aggregatedList",
@@ -20138,8 +20184,10 @@
       },
       {
         "method": "compute.globalAddresses.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalAddresses.move",
@@ -20148,8 +20196,10 @@
       },
       {
         "method": "compute.globalAddresses.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalAddresses.testIamPermissions",
@@ -20258,8 +20308,10 @@
       },
       {
         "method": "compute.globalNetworkEndpointGroups.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.globalNetworkEndpointGroups.listNetworkEndpoints",
@@ -20270,13 +20322,17 @@
       },
       {
         "method": "compute.globalOperations.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalOperations.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalOperations.get",
@@ -20291,8 +20347,10 @@
       },
       {
         "method": "compute.globalOperations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalOperations.wait",
@@ -20303,8 +20361,10 @@
       },
       {
         "method": "compute.healthChecks.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.delete",
@@ -20329,23 +20389,31 @@
       },
       {
         "method": "compute.healthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.delete",
@@ -20370,8 +20438,10 @@
       },
       {
         "method": "compute.httpHealthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.patch",
@@ -20382,13 +20452,17 @@
       },
       {
         "method": "compute.httpHealthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.delete",
@@ -20413,8 +20487,10 @@
       },
       {
         "method": "compute.httpsHealthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.patch",
@@ -20425,13 +20501,17 @@
       },
       {
         "method": "compute.httpsHealthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.images.delete",
@@ -20444,8 +20524,10 @@
       },
       {
         "method": "compute.images.deprecate",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.images.get",
@@ -20544,8 +20626,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.applyUpdatesToInstances",
@@ -20633,8 +20717,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.listErrors",
@@ -20710,8 +20796,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.resumeInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.setInstanceTemplate",
@@ -20745,8 +20833,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.suspendInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.updatePerInstanceConfigs",
@@ -20766,8 +20856,10 @@
       },
       {
         "method": "compute.instanceGroups.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroups.delete",
@@ -20810,8 +20902,10 @@
       },
       {
         "method": "compute.instanceGroups.removeInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroups.setNamedPorts",
@@ -20828,18 +20922,24 @@
       },
       {
         "method": "compute.instanceTemplates.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.getIamPolicy",
@@ -20848,13 +20948,17 @@
       },
       {
         "method": "compute.instanceTemplates.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.setIamPolicy",
@@ -21077,8 +21181,10 @@
       },
       {
         "method": "compute.instances.setDeletionProtection",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instances.setIamPolicy",
@@ -21196,8 +21302,10 @@
       },
       {
         "method": "compute.instances.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instances.update",
@@ -21402,8 +21510,10 @@
       },
       {
         "method": "compute.machineImages.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.machineImages.setIamPolicy",
@@ -21508,8 +21618,10 @@
       },
       {
         "method": "compute.networkEdgeSecurityServices.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.networkEdgeSecurityServices.delete",
@@ -21585,8 +21697,10 @@
       },
       {
         "method": "compute.networkEndpointGroups.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.networkEndpointGroups.listNetworkEndpoints",
@@ -21597,8 +21711,10 @@
       },
       {
         "method": "compute.networkEndpointGroups.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.networkFirewallPolicies.addAssociation",
@@ -21853,8 +21969,10 @@
       },
       {
         "method": "compute.networks.switchToCustomMode",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.networks.updatePeering",
@@ -22030,13 +22148,17 @@
       },
       {
         "method": "compute.regionBackendServices.getHealth",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.getIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.insert",
@@ -22050,13 +22172,17 @@
       },
       {
         "method": "compute.regionBackendServices.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.listUsable",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.patch",
@@ -22068,23 +22194,31 @@
       },
       {
         "method": "compute.regionBackendServices.setIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.setSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionDiskTypes.get",
@@ -22253,8 +22387,10 @@
       },
       {
         "method": "compute.regionHealthChecks.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.insert",
@@ -22266,23 +22402,31 @@
       },
       {
         "method": "compute.regionHealthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagerResizeRequests.cancel",
@@ -22319,8 +22463,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.applyUpdatesToInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.createInstances",
@@ -22605,8 +22751,10 @@
       },
       {
         "method": "compute.regionNetworkEndpointGroups.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionNetworkEndpointGroups.listNetworkEndpoints",
@@ -22750,8 +22898,10 @@
       },
       {
         "method": "compute.regionOperations.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.regionOperations.get",
@@ -22765,8 +22915,10 @@
       },
       {
         "method": "compute.regionOperations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.regionOperations.wait",
@@ -22814,13 +22966,17 @@
       },
       {
         "method": "compute.regionSecurityPolicies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.patchRule",
@@ -22838,8 +22994,10 @@
       },
       {
         "method": "compute.regionSecurityPolicies.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslCertificates.delete",
@@ -22864,8 +23022,10 @@
       },
       {
         "method": "compute.regionSslCertificates.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.delete",
@@ -22895,13 +23055,17 @@
       },
       {
         "method": "compute.regionSslPolicies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.listAvailableFeatures",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.patch",
@@ -22917,33 +23081,45 @@
       },
       {
         "method": "compute.regionSslPolicies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.delete",
@@ -22968,23 +23144,31 @@
       },
       {
         "method": "compute.regionTargetHttpsProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.setSslCertificates",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetTcpProxies.delete",
@@ -23009,43 +23193,59 @@
       },
       {
         "method": "compute.regionTargetTcpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.validate",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regions.get",
@@ -23148,8 +23348,10 @@
       },
       {
         "method": "compute.routers.deleteNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.deleteRoutePolicy",
@@ -23169,8 +23371,10 @@
       },
       {
         "method": "compute.routers.getNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.getNatIpInfo",
@@ -23249,8 +23453,10 @@
       },
       {
         "method": "compute.routers.listNamedSets",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.listRoutePolicies",
@@ -23276,8 +23482,10 @@
       },
       {
         "method": "compute.routers.patchNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.patchRoutePolicy",
@@ -23305,8 +23513,10 @@
       },
       {
         "method": "compute.routers.updateNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.updateRoutePolicy",
@@ -23363,8 +23573,10 @@
       },
       {
         "method": "compute.securityPolicies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.securityPolicies.delete",
@@ -23414,8 +23626,10 @@
       },
       {
         "method": "compute.securityPolicies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.securityPolicies.patchRule",
@@ -23529,8 +23743,10 @@
       },
       {
         "method": "compute.snapshots.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.snapshots.list",
@@ -23556,13 +23772,17 @@
       },
       {
         "method": "compute.snapshots.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.sslCertificates.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslCertificates.delete",
@@ -23587,13 +23807,17 @@
       },
       {
         "method": "compute.sslCertificates.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.delete",
@@ -23623,13 +23847,17 @@
       },
       {
         "method": "compute.sslPolicies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.listAvailableFeatures",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.patch",
@@ -23645,8 +23873,10 @@
       },
       {
         "method": "compute.sslPolicies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.subnetworks.aggregatedList",
@@ -23784,18 +24014,24 @@
       },
       {
         "method": "compute.targetGrpcProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetGrpcProxies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.delete",
@@ -23823,23 +24059,31 @@
       },
       {
         "method": "compute.targetHttpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.delete",
@@ -23864,8 +24108,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.patch",
@@ -23876,8 +24122,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.setCertificateMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.setQuicOverride",
@@ -23888,8 +24136,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.setSslCertificates",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.setSslPolicy",
@@ -23900,13 +24150,17 @@
       },
       {
         "method": "compute.targetHttpsProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.delete",
@@ -23931,18 +24185,24 @@
       },
       {
         "method": "compute.targetInstances.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.setSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.addHealthCheck",
@@ -23953,13 +24213,17 @@
       },
       {
         "method": "compute.targetPools.addInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.delete",
@@ -23981,8 +24245,10 @@
       },
       {
         "method": "compute.targetPools.getHealth",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.insert",
@@ -23995,8 +24261,10 @@
       },
       {
         "method": "compute.targetPools.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.removeHealthCheck",
@@ -24007,23 +24275,31 @@
       },
       {
         "method": "compute.targetPools.removeInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.setBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.setSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.delete",
@@ -24048,18 +24324,24 @@
       },
       {
         "method": "compute.targetSslProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setBackendService",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setCertificateMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setProxyHeader",
@@ -24070,23 +24352,31 @@
       },
       {
         "method": "compute.targetSslProxies.setSslCertificates",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setSslPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.delete",
@@ -24111,23 +24401,31 @@
       },
       {
         "method": "compute.targetTcpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.setBackendService",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.setProxyHeader",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetVpnGateways.aggregatedList",
@@ -24173,8 +24471,10 @@
       },
       {
         "method": "compute.urlMaps.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.delete",
@@ -24209,18 +24509,24 @@
       },
       {
         "method": "compute.urlMaps.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.update",
@@ -24350,8 +24656,10 @@
       },
       {
         "method": "compute.zoneOperations.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.zoneOperations.get",
@@ -24363,8 +24671,10 @@
       },
       {
         "method": "compute.zoneOperations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.zoneOperations.wait",
@@ -24375,8 +24685,10 @@
       },
       {
         "method": "compute.zones.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.zones.list",

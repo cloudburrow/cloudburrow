@@ -45,6 +45,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/callfront"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
 	"github.com/cloudburrow/cloudburrow/internal/grafeas"
@@ -450,44 +451,10 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 			t.Errorf("%s is %s in the registry, but the server returned %v", full, want, code)
 		case want == regImplemented && unimplemented:
 			t.Errorf("%s is implemented in the registry, but the server returned UNIMPLEMENTED", full)
-		case unimplemented && !namesMethod(st.Message(), full):
+		case unimplemented && !apierror.NamesMethod(st.Message(), full):
 			t.Errorf("%s answers UNIMPLEMENTED with %q, which does not name the method: a 501 must say which method is not served (#2623)", full, st.Message())
 		}
 	}
-}
-
-// namesMethod reports whether an UNIMPLEMENTED message names the method
-// full (package.Service/Method): by its name, Method, as gRPC's own
-// "method Method not implemented" does; by its REST name, method, as in
-// "migrationJobs.method"; or by its full name. A client that gets a 501
-// learns what was refused, not only that something was (#2623).
-func namesMethod(msg, full string) bool {
-	_, name, _ := cut(full)
-	if name == "" {
-		return false
-	}
-	rest := strings.ToLower(name[:1]) + name[1:]
-	return containsWord(msg, name) || containsWord(msg, rest) || strings.Contains(msg, full) || strings.Contains(msg, strings.Replace(full, "/", ".", 1))
-}
-
-// containsWord reports whether s holds word bounded by non-identifier
-// characters, so that Get is not found in GetFoo.
-func containsWord(s, word string) bool {
-	for i := 0; ; {
-		j := strings.Index(s[i:], word)
-		if j < 0 {
-			return false
-		}
-		start, end := i+j, i+j+len(word)
-		if (start == 0 || !isIdent(s[start-1])) && (end == len(s) || !isIdent(s[end])) {
-			return true
-		}
-		i = start + 1
-	}
-}
-
-func isIdent(c byte) bool {
-	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 func cut(full string) (service, method string, ok bool) {
@@ -520,23 +487,4 @@ func invoke(t *testing.T, conn *grpc.ClientConn, full string, md protoreflect.Me
 		return status.Convert(stream.RecvMsg(dynamicpb.NewMessage(md.Output())))
 	}
 	return status.Convert(conn.Invoke(ctx, path, dynamicpb.NewMessage(md.Input()), dynamicpb.NewMessage(md.Output())))
-}
-
-func TestNamesMethod(t *testing.T) {
-	for _, c := range []struct {
-		msg  string
-		want bool
-	}{
-		{"method CreateFoo not implemented", true},
-		{"projects.locations.foos.createFoo is not served", true},
-		{"a.b.v1.Svc/CreateFoo is not served", true},
-		{"a.b.v1.Svc.CreateFoo is not served", true},
-		{"not implemented", false},
-		{"method CreateFooBar not implemented", false},
-		{"encryptionSpec is not supported", false},
-	} {
-		if got := namesMethod(c.msg, "a.b.v1.Svc/CreateFoo"); got != c.want {
-			t.Errorf("namesMethod(%q) = %v, want %v", c.msg, got, c.want)
-		}
-	}
 }
