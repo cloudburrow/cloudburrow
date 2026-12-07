@@ -19,6 +19,18 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
+  Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
+  and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.
+  Inserting or patching an INTERNAL or INTERNAL_SELF_MANAGED backend service with a security
+  policy is now refused, as `setSecurityPolicy` already was; the check had read the request,
+  which carries no scheme, and let it through (#2623).
+- Compute Engine: a security policy takes at most 8 user-defined fields, Cloud Armor's documented
+  limit; a ninth is refused with 400 (#2623).
+- Compute Engine: disk types report Google's default sizes and descriptions (pd-standard 500 GB,
+  pd-extreme 1000 GB, the rest 100 GB; "Standard Persistent Disk" and so on, where each said
+  100 GB and its own name). A disk made without a size takes its type's default, so a pd-extreme
+  disk without `sizeGb` is no longer refused under its 500 GB minimum (#2623).
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.

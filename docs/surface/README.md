@@ -18,7 +18,7 @@ Machine-readable: [surface.tsv](surface.tsv), [surface.json](surface.json). CI r
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4009 methods: 3552 tested, 301 501, 156 missing.**
+**4009 methods: 3708 tested, 301 501, 0 missing.**
 
 | Service | Methods | Tested | 501 | Missing |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Service Usage API (v1)](../coverage/serviceusage.md) | 10 | 10 | 0 | 0 |
 | [API Keys API (v2)](../coverage/apikeys.md) | 9 | 9 | 0 | 0 |
 | [Firebase Rules API (v1)](../coverage/firebaserules.md) | 11 | 11 | 0 | 0 |
-| [Compute Engine API (v1): VPC networking](../coverage/compute.md) | 708 | 482 | 70 | 156 |
+| [Compute Engine API (v1): VPC networking](../coverage/compute.md) | 708 | 638 | 70 | 0 |
 | [Network Connectivity API (v1)](../coverage/networkconnectivity.md) | 62 | 50 | 12 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](../coverage/storagejobs.md) | 50 | 50 | 0 | 0 |
 | [Backup and DR Service API (v1)](../coverage/backupdr.md) | 61 | 55 | 6 | 0 |
@@ -104,164 +104,3 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [BigQuery Data Transfer Service (v1)](../coverage/datatransfer.md) | 16 | 16 | 0 | 0 |
 
 ## Missing methods
-
-### Compute Engine API (v1): VPC networking
-
-| Method | Why |
-|---|---|
-| `compute.addresses.setLabels` | untested |
-| `compute.autoscalers.aggregatedList` | untested |
-| `compute.backendBuckets.aggregatedList` | untested |
-| `compute.backendBuckets.getIamPolicy` | untested |
-| `compute.backendBuckets.list` | untested |
-| `compute.backendBuckets.listUsable` | untested |
-| `compute.backendBuckets.setEdgeSecurityPolicy` | untested |
-| `compute.backendBuckets.setIamPolicy` | untested |
-| `compute.backendBuckets.testIamPermissions` | untested |
-| `compute.backendServices.aggregatedList` | untested |
-| `compute.backendServices.getIamPolicy` | untested |
-| `compute.backendServices.list` | untested |
-| `compute.backendServices.listUsable` | untested |
-| `compute.backendServices.setEdgeSecurityPolicy` | untested |
-| `compute.backendServices.setIamPolicy` | untested |
-| `compute.backendServices.testIamPermissions` | untested |
-| `compute.backendServices.update` | untested |
-| `compute.diskTypes.get` | untested |
-| `compute.diskTypes.list` | untested |
-| `compute.disks.aggregatedList` | untested |
-| `compute.disks.setLabels` | untested |
-| `compute.disks.testIamPermissions` | untested |
-| `compute.firewalls.update` | untested |
-| `compute.globalAddresses.list` | untested |
-| `compute.globalAddresses.setLabels` | untested |
-| `compute.globalNetworkEndpointGroups.list` | untested |
-| `compute.globalOperations.aggregatedList` | untested |
-| `compute.globalOperations.delete` | untested |
-| `compute.globalOperations.list` | untested |
-| `compute.healthChecks.aggregatedList` | untested |
-| `compute.healthChecks.list` | untested |
-| `compute.healthChecks.patch` | untested |
-| `compute.healthChecks.testIamPermissions` | untested |
-| `compute.healthChecks.update` | untested |
-| `compute.httpHealthChecks.list` | untested |
-| `compute.httpHealthChecks.testIamPermissions` | untested |
-| `compute.httpHealthChecks.update` | untested |
-| `compute.httpsHealthChecks.list` | untested |
-| `compute.httpsHealthChecks.testIamPermissions` | untested |
-| `compute.httpsHealthChecks.update` | untested |
-| `compute.images.deprecate` | untested |
-| `compute.instanceGroupManagers.aggregatedList` | untested |
-| `compute.instanceGroupManagers.list` | untested |
-| `compute.instanceGroupManagers.resumeInstances` | untested |
-| `compute.instanceGroupManagers.suspendInstances` | untested |
-| `compute.instanceGroups.aggregatedList` | untested |
-| `compute.instanceGroups.removeInstances` | untested |
-| `compute.instanceTemplates.aggregatedList` | untested |
-| `compute.instanceTemplates.delete` | untested |
-| `compute.instanceTemplates.get` | untested |
-| `compute.instanceTemplates.insert` | untested |
-| `compute.instanceTemplates.list` | untested |
-| `compute.instances.setDeletionProtection` | untested |
-| `compute.instances.testIamPermissions` | untested |
-| `compute.machineImages.list` | untested |
-| `compute.networkEdgeSecurityServices.aggregatedList` | untested |
-| `compute.networkEndpointGroups.list` | untested |
-| `compute.networkEndpointGroups.testIamPermissions` | untested |
-| `compute.networks.switchToCustomMode` | untested |
-| `compute.regionBackendServices.getHealth` | untested |
-| `compute.regionBackendServices.getIamPolicy` | untested |
-| `compute.regionBackendServices.list` | untested |
-| `compute.regionBackendServices.listUsable` | untested |
-| `compute.regionBackendServices.setIamPolicy` | untested |
-| `compute.regionBackendServices.setSecurityPolicy` | untested |
-| `compute.regionBackendServices.testIamPermissions` | untested |
-| `compute.regionBackendServices.update` | untested |
-| `compute.regionHealthChecks.get` | untested |
-| `compute.regionHealthChecks.list` | untested |
-| `compute.regionHealthChecks.patch` | untested |
-| `compute.regionHealthChecks.testIamPermissions` | untested |
-| `compute.regionHealthChecks.update` | untested |
-| `compute.regionInstanceGroupManagers.applyUpdatesToInstances` | untested |
-| `compute.regionNetworkEndpointGroups.list` | untested |
-| `compute.regionOperations.delete` | untested |
-| `compute.regionOperations.list` | untested |
-| `compute.regionSecurityPolicies.list` | untested |
-| `compute.regionSecurityPolicies.patch` | untested |
-| `compute.regionSecurityPolicies.setLabels` | untested |
-| `compute.regionSslCertificates.list` | untested |
-| `compute.regionSslPolicies.list` | untested |
-| `compute.regionSslPolicies.listAvailableFeatures` | untested |
-| `compute.regionSslPolicies.testIamPermissions` | untested |
-| `compute.regionTargetHttpProxies.delete` | untested |
-| `compute.regionTargetHttpProxies.get` | untested |
-| `compute.regionTargetHttpProxies.insert` | untested |
-| `compute.regionTargetHttpProxies.list` | untested |
-| `compute.regionTargetHttpProxies.setUrlMap` | untested |
-| `compute.regionTargetHttpsProxies.list` | untested |
-| `compute.regionTargetHttpsProxies.patch` | untested |
-| `compute.regionTargetHttpsProxies.setSslCertificates` | untested |
-| `compute.regionTargetHttpsProxies.setUrlMap` | untested |
-| `compute.regionTargetTcpProxies.list` | untested |
-| `compute.regionUrlMaps.delete` | untested |
-| `compute.regionUrlMaps.get` | untested |
-| `compute.regionUrlMaps.insert` | untested |
-| `compute.regionUrlMaps.list` | untested |
-| `compute.regionUrlMaps.patch` | untested |
-| `compute.regionUrlMaps.update` | untested |
-| `compute.regionUrlMaps.validate` | untested |
-| `compute.routers.deleteNamedSet` | untested |
-| `compute.routers.getNamedSet` | untested |
-| `compute.routers.listNamedSets` | untested |
-| `compute.routers.patchNamedSet` | untested |
-| `compute.routers.updateNamedSet` | untested |
-| `compute.securityPolicies.aggregatedList` | untested |
-| `compute.securityPolicies.patch` | untested |
-| `compute.snapshots.insert` | untested |
-| `compute.snapshots.testIamPermissions` | untested |
-| `compute.sslCertificates.aggregatedList` | untested |
-| `compute.sslCertificates.list` | untested |
-| `compute.sslPolicies.aggregatedList` | untested |
-| `compute.sslPolicies.list` | untested |
-| `compute.sslPolicies.listAvailableFeatures` | untested |
-| `compute.sslPolicies.testIamPermissions` | untested |
-| `compute.targetGrpcProxies.list` | untested |
-| `compute.targetGrpcProxies.patch` | untested |
-| `compute.targetHttpProxies.aggregatedList` | untested |
-| `compute.targetHttpProxies.list` | untested |
-| `compute.targetHttpProxies.patch` | untested |
-| `compute.targetHttpProxies.setUrlMap` | untested |
-| `compute.targetHttpsProxies.aggregatedList` | untested |
-| `compute.targetHttpsProxies.list` | untested |
-| `compute.targetHttpsProxies.setCertificateMap` | untested |
-| `compute.targetHttpsProxies.setSslCertificates` | untested |
-| `compute.targetHttpsProxies.setUrlMap` | untested |
-| `compute.targetInstances.aggregatedList` | untested |
-| `compute.targetInstances.list` | untested |
-| `compute.targetInstances.setSecurityPolicy` | untested |
-| `compute.targetInstances.testIamPermissions` | untested |
-| `compute.targetPools.addInstance` | untested |
-| `compute.targetPools.aggregatedList` | untested |
-| `compute.targetPools.getHealth` | untested |
-| `compute.targetPools.list` | untested |
-| `compute.targetPools.removeInstance` | untested |
-| `compute.targetPools.setBackup` | untested |
-| `compute.targetPools.setSecurityPolicy` | untested |
-| `compute.targetPools.testIamPermissions` | untested |
-| `compute.targetSslProxies.list` | untested |
-| `compute.targetSslProxies.setBackendService` | untested |
-| `compute.targetSslProxies.setCertificateMap` | untested |
-| `compute.targetSslProxies.setSslCertificates` | untested |
-| `compute.targetSslProxies.setSslPolicy` | untested |
-| `compute.targetSslProxies.testIamPermissions` | untested |
-| `compute.targetTcpProxies.aggregatedList` | untested |
-| `compute.targetTcpProxies.list` | untested |
-| `compute.targetTcpProxies.setBackendService` | untested |
-| `compute.targetTcpProxies.setProxyHeader` | untested |
-| `compute.targetTcpProxies.testIamPermissions` | untested |
-| `compute.urlMaps.aggregatedList` | untested |
-| `compute.urlMaps.list` | untested |
-| `compute.urlMaps.patch` | untested |
-| `compute.urlMaps.testIamPermissions` | untested |
-| `compute.zoneOperations.delete` | untested |
-| `compute.zoneOperations.list` | untested |
-| `compute.zones.get` | untested |

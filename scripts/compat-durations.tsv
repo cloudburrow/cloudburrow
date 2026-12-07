@@ -3215,3 +3215,5 @@ sql	c	TestCloudSQLLogsEnterprisePlus2550	110
 sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
 sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	60
 sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	30
+computevms	c	TestComputeVMResourcesSurface2623	140
+computevms	c	TestComputeManagedGroupsSurface2623	60

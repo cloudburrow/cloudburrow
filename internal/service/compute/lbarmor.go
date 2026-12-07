@@ -82,8 +82,9 @@ func buildSecurityPolicy(s *Server, x lbCtx, b, old obj) (obj, error) {
 		return nil, invalid("Invalid value for field 'resource.type': 'CLOUD_ARMOR_EDGE'. Edge security policies are global.")
 	}
 	// "You can use up to eight user-defined fields per policy"
-	// (armor/docs/network-edge-policies, read 2026-12-07, #2623); the
-	// message is UNVERIFIED.
+	// (armor/docs/network-edge-policies, read 2026-12-06, #2623); the
+	// message is UNVERIFIED (re-read 2026-12-06, the same page: it gives
+	// the limit, not the error's wording).
 	if udf := listOf(b["userDefinedFields"]); len(udf) > 8 {
 		return nil, invalid("Invalid value for field 'resource.userDefinedFields': ''. A security policy can have at most 8 user-defined fields; %d were given.", len(udf))
 	}
@@ -865,7 +866,7 @@ func schemeTakesArmor(scheme, field string) error {
 // Network Load Balancer's, which takes a network edge security policy
 // (CLOUD_ARMOR_NETWORK), as https://docs.cloud.google.com/armor/docs/network-edge-policies
 // lists those load balancers among the policy's frontends (read
-// 2026-12-07, #2623).
+// 2026-12-06, #2623).
 func backendPolicyTypes(x lbCtx, scheme string) []string {
 	if x.region != "" && scheme == "EXTERNAL" {
 		return []string{"CLOUD_ARMOR_NETWORK"}

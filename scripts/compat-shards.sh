@@ -279,7 +279,8 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeDiskAsyncReplicationThroughTheGoClient ComputePlacementPoliciesThroughTheGoClient
   ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
-  ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536"
+  ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536
+  ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -859,6 +860,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2623 part 3 (2026-12-06): TestV1Beta1PredictionClientOnCustomContainers2623
 # (50 s) takes scale's fullest part from 477 s to 484 s at 8 parts: scale
 # to 9 (compat_part_items and compat_part_seconds, each part checked).
+# #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
+# and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
+# doubled for CI's runners) boot VMs: computevms, whose fullest part goes
+# from 440 s to 460 s at 9 parts (compat_part_items and
+# compat_part_seconds, each part checked). The part's five API-only tests
+# take under 2 s each and run in served with no row.
 COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:9 vpcvms:18 run:20 crossservice:25 scale:9 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"

@@ -1042,7 +1042,9 @@ func TestComputeBackendsAndSecurityPoliciesSurface2623(t *testing.T) {
 	for _, cl := range []interface{ Close() error }{bss, rbss, bbs, sps, rsps, ness, negs, gnegs, rnegs, rhcs} {
 		t.Cleanup(func() { _ = cl.Close() })
 	}
-	regional := func(coll, name string) string { return "projects/" + c.p + "/regions/" + region + "/" + coll + "/" + name }
+	regional := func(coll, name string) string {
+		return "projects/" + c.p + "/regions/" + region + "/" + coll + "/" + name
+	}
 
 	// Security policies of each kind.
 	pol := func(name, typ string, regionalPol bool) string {
