@@ -105,7 +105,7 @@ func TestArm64WorkflowRunsCheckUpAndACompatSubset(t *testing.T) {
 		// would run it (.github/scripts/test-bin.sh).
 		"go test -c -tags=compat -o \"$RUNNER_TEMP/compat/compat.test\" ./test/compat/",
 		". .github/scripts/test-bin.sh",
-		`test_bin "$COMPAT_TEST" test/compat -count=1 -timeout 10m -v -run "$TESTS"`,
+		`test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run "$TESTS"`,
 		// The skip guard: every selected test must have passed.
 		`test_bin "$COMPAT_TEST" test/compat -list "$TESTS"`,
 		`grep -q -- "^--- PASS: $t ("`,
