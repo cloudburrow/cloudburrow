@@ -12,9 +12,10 @@
 //
 // It runs only in that pod, never on the host. It prints one line per
 // step: "LOOKUP <name> <addresses|error>", "CLUSTER <name> <addresses|error>"
-// (the cluster's DNS), "CREDENTIALS <error|found>", "METADATA <status
-// body|error>", "STORAGE <error|ok>", "INSTANCE <status body|error>" and
-// "DONE".
+// (the cluster's DNS), "CREDENTIALS <error|found project=ID>", "TOKEN
+// <error|ok type prefix>" when found, "METADATA <status body|error>",
+// "STORAGE <error|ok>", "INSTANCE <status body|error>" and "DONE"; with
+// PROBE_MODE=credentials, only the CREDENTIALS and TOKEN lines and "DONE".
 package main
 
 import (
@@ -35,6 +36,17 @@ import (
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+
+	// PROBE_MODE=credentials: the second pod, on the cluster's DNS as a
+	// GKE pod is (dnsPolicy ClusterFirst), where the credentials search
+	// must find the metadata server, the instance's, and get a token from
+	// it. It asks nothing else.
+	if os.Getenv("PROBE_MODE") == "credentials" {
+		credentials(ctx, true)
+		time.Sleep(2 * time.Second)
+		fmt.Println("DONE")
+		return
+	}
 
 	// The pod's own resolver (the node's, which the block sends to the
 	// sink), as a client's lookups go.
@@ -65,12 +77,11 @@ func main() {
 	}
 
 	// Application Default Credentials, as a client without any finds them:
-	// the metadata server, by address and by name.
-	if _, err := google.FindDefaultCredentials(ctx, storage.ScopeReadOnly); err != nil {
-		fmt.Println("CREDENTIALS", oneLine(err))
-	} else {
-		fmt.Println("CREDENTIALS found")
-	}
+	// the metadata server, by address and by name. Through this pod's
+	// resolver, the sink, the name is not the metadata server's, and
+	// OnGCE's race may go either way; whatever it finds must be the
+	// instance's (credentials).
+	credentials(ctx, false)
 	// The metadata server by address, unconditionally. The search above
 	// asks it only through cloud.google.com/go/compute/metadata's OnGCE,
 	// which races a lookup of metadata.google.internal against a GET to
@@ -112,6 +123,33 @@ func main() {
 	// Room for anything a library left running.
 	time.Sleep(2 * time.Second)
 	fmt.Println("DONE")
+}
+
+// credentials runs the Application Default Credentials search and prints
+// "CREDENTIALS <error>" or "CREDENTIALS found project=<project id>", and,
+// with token or when found, "TOKEN <error>" or "TOKEN ok <type>
+// <prefix>": the token's type and its first five characters, never the
+// token (a real Google access token starts "ya29.").
+func credentials(ctx context.Context, token bool) {
+	creds, err := google.FindDefaultCredentials(ctx, storage.ScopeReadOnly)
+	if err != nil {
+		fmt.Println("CREDENTIALS", oneLine(err))
+		if token {
+			fmt.Println("TOKEN no credentials")
+		}
+		return
+	}
+	fmt.Printf("CREDENTIALS found project=%s\n", creds.ProjectID)
+	t, err := creds.TokenSource.Token()
+	if err != nil {
+		fmt.Println("TOKEN", oneLine(err))
+		return
+	}
+	prefix := t.AccessToken
+	if len(prefix) > 5 {
+		prefix = prefix[:5]
+	}
+	fmt.Println("TOKEN ok", t.Type(), prefix)
 }
 
 func lookup(ctx context.Context, r *net.Resolver, name string) { lookupAs(ctx, r, "LOOKUP", name) }

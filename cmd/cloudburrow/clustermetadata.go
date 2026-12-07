@@ -55,6 +55,8 @@ func (m *clusterMetadata) Name() string { return "cluster-metadata" }
 // server this way (a rootless engine whose kind gateway is not an address
 // of this machine, clusterHost.gatewayBindable) runs as before, with a
 // warning, its pods finding the metadata server through GCE_METADATA_HOST.
+// The CI workflows' egress check steps fail a job whose up.log has the
+// warning: keep its wording in step with them.
 func (m *clusterMetadata) Start(ctx context.Context) error {
 	if err := m.start(ctx); err != nil {
 		fmt.Fprintf(m.out, "  warning: pods will not reach the metadata server at metadata.google.internal or %s: %v\n", cluster.MetadataIP, err)
