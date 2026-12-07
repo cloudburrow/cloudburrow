@@ -26,8 +26,16 @@ func fakeRangerDocker(t *testing.T, script string) *[][]string {
 		rangerDocker, rangerRetryWait, RangerAttemptTimeout, rangerWaitDelay = oldDocker, oldWait, oldTimeout, oldDelay
 	})
 	rangerDocker = func(ctx context.Context, args ...string) *exec.Cmd {
+		// No image before a build; after one, the image built, which
+		// the instance then references (#2597).
 		if args[0] == "image" {
-			return exec.CommandContext(ctx, "false")
+			if len(calls) == 0 {
+				return exec.CommandContext(ctx, "false")
+			}
+			return exec.CommandContext(ctx, "echo", "sha256:0123")
+		}
+		if args[0] == "tag" {
+			return exec.CommandContext(ctx, "true")
 		}
 		calls = append(calls, args)
 		cmd := exec.CommandContext(ctx, "sh", "-c", script)
