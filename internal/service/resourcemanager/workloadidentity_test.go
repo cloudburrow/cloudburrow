@@ -3,12 +3,14 @@ package resourcemanager
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	"github.com/cloudburrow/cloudburrow/internal/wif"
 )
@@ -140,6 +142,30 @@ func TestWorkloadIdentityPoolsAndProviders(t *testing.T) {
 
 // Every unserved workload identity method (managed workload identity's
 // namespaces and attestation rules, the pools' IAM policies) answers 501.
+// wifPath is the request of a pool's method, tail its discovery ID past
+// workloadIdentityPools (getIamPolicy, namespaces.managedIdentities.create).
+func wifPath(pool, tail string) (method, path string) {
+	parts := strings.Split(tail, ".")
+	verb := parts[len(parts)-1]
+	path = pool
+	for _, c := range parts[:len(parts)-1] {
+		path += "/" + c + "/x"
+	}
+	switch verb {
+	case "get":
+		return "GET", path
+	case "list":
+		return "GET", strings.TrimSuffix(path, "/x")
+	case "create":
+		return "POST", strings.TrimSuffix(path, "/x")
+	case "patch":
+		return "PATCH", path
+	case "delete":
+		return "DELETE", path
+	}
+	return "POST", path + ":" + verb
+}
+
 func TestWorkloadIdentityUnservedAre501(t *testing.T) {
 	r := New(store.NewMemory())
 	if _, err := r.Create(Project{ProjectID: "wif-unserved"}); err != nil {
@@ -155,13 +181,11 @@ func TestWorkloadIdentityUnservedAre501(t *testing.T) {
 			continue
 		}
 		n++
-		tail := strings.TrimPrefix(id, "iam.projects.locations.workloadIdentityPools.")
-		method, path := "POST", pool+":"+tail
-		if strings.HasPrefix(tail, "namespaces.") {
-			method, path = "GET", pool+"/namespaces/ns-one"
-		}
-		if code, _ := wifCall(t, r, method, path, map[string]any{}); code != 501 {
+		method, path := wifPath(pool, strings.TrimPrefix(id, "iam.projects.locations.workloadIdentityPools."))
+		if code, out := wifCall(t, r, method, path, map[string]any{}); code != 501 {
 			t.Errorf("%s (%s %s) = %d; want 501", id, method, path, code)
+		} else if msg := fmt.Sprint(out["error"]); !apierror.NamesMethod(msg, id) {
+			t.Errorf("%s answers 501 with %s, which does not name the method (#2623)", id, msg)
 		}
 	}
 	if n == 0 {

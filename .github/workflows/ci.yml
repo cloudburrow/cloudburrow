@@ -339,7 +339,11 @@ jobs:
       # in tools/surface/baseline.tsv, which only shrinks. A newly served
       # method with neither a test nor a 501 fails here, and so does a line
       # added to the baseline since the base commit (the pull request's
-      # base, the merge group's, or the push's previous head).
+      # base, the merge group's, or the push's previous head). "Tested"
+      # counts only compat tests some shard of this workflow runs (read from
+      # scripts/compat-shards.sh and the tests' guards); README.md's support
+      # matrix and docs/surface's pages must be current; and every HTTP-only
+      # API's 501s must be held to naming the method by a test.
       - name: API surface audit (tested or 501)
         if: runner.os == 'Linux' && matrix.go == '1.27'
         # The SHAs arrive through the environment, never interpolated into

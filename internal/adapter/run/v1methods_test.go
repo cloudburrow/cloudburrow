@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/option"
 	runv1 "google.golang.org/api/run/v1"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 )
 
@@ -45,6 +46,8 @@ func TestV1EveryUnservedMethodIsNotImplemented(t *testing.T) {
 			var ge *googleapi.Error
 			if err := call(); !errors.As(err, &ge) || ge.Code != http.StatusNotImplemented {
 				t.Errorf("%s = %v; want 501", m, err)
+			} else if !apierror.NamesMethod(ge.Message, m) {
+				t.Errorf("%s answers 501 with %q, which does not name the method (#2623)", m, ge.Message)
 			}
 		}
 	}

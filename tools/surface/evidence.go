@@ -98,6 +98,8 @@ type compatCode struct {
 	funcs   map[string][]*ast.FuncDecl // name → declarations (a method name may have several)
 	imports map[*ast.FuncDecl]map[string]string
 	cache   map[string]*testCode
+	// consts are the package's string constants, as EnvKMS.
+	consts map[string]string
 }
 
 func loadCompat(root string) (*compatCode, error) {
@@ -107,7 +109,7 @@ func loadCompat(root string) (*compatCode, error) {
 		return nil, err
 	}
 	sort.Strings(files)
-	c := &compatCode{roots: []string{root, dir}, fixture: map[string]bool{}, funcs: map[string][]*ast.FuncDecl{}, imports: map[*ast.FuncDecl]map[string]string{}, cache: map[string]*testCode{}}
+	c := &compatCode{roots: []string{root, dir}, fixture: map[string]bool{}, funcs: map[string][]*ast.FuncDecl{}, imports: map[*ast.FuncDecl]map[string]string{}, cache: map[string]*testCode{}, consts: map[string]string{}}
 	fset := token.NewFileSet()
 	for _, f := range files {
 		src, err := os.ReadFile(f)
@@ -133,6 +135,20 @@ func loadCompat(root string) (*compatCode, error) {
 			imps[name] = p
 		}
 		for _, d := range file.Decls {
+			if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.CONST {
+				for _, sp := range gd.Specs {
+					vs := sp.(*ast.ValueSpec)
+					for i, n := range vs.Names {
+						if i < len(vs.Values) {
+							if lit, ok := vs.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+								if v, err := strconv.Unquote(lit.Value); err == nil {
+									c.consts[n.Name] = v
+								}
+							}
+						}
+					}
+				}
+			}
 			fn, ok := d.(*ast.FuncDecl)
 			if !ok || fn.Body == nil {
 				continue

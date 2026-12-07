@@ -111,9 +111,14 @@
 # that list alone, so the BigQuery and Cloud Storage suites, whose endpoints
 # these tests read too, stay in their shards. The model's path is
 # CLOUDBURROW_LOCALAI_MODEL, which ci.yml fetches by its pin
-# (scripts/localai-models.sh) and verify-local.sh requires.
+# (scripts/localai-models.sh) and verify-local.sh requires. #2623 part 3's
+# v1beta1 twins of the #2402 tests and of EmbedContent read the embedding
+# endpoint too, and ran in no shard until tools/surface's check of the
+# tests CI runs found them (#2623 part 5).
 COMPAT_LOCALAI_TEST_NAMES="
   AgentPlatformTensorboard2402 AgentPlatformFeatureStore2402 AgentPlatformRAGEngine2402
+  AgentPlatformTensorboardV1Beta1_2623 AgentPlatformFeatureStoreV1Beta1_2623 AgentPlatformRAGEngineV1Beta1_2623
+  EmbedContentThroughTheV1Beta1PredictionClient2623
   GcloudAgentPlatformTensorboards2402 TerraformAgentPlatform2402 PythonAgentPlatform2402
   BigQueryAIAgg BigQueryAICountTokens BigQueryAIEmbed BigQueryAIGenerate
   BigQueryAIGenerateStructured BigQueryAIManagedFunctions

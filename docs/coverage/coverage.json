@@ -7964,10 +7964,10 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
@@ -7978,7 +7978,7 @@
         "method": "google.cloud.aiplatform.v1.ModelGardenService/GetPublisherModel",
         "status": "Verified",
         "tests": [
-          "test/compat/modelgardenruntimes2148_test.go:282 TestModelGardenHuggingFacePublisherModel",
+          "test/compat/modelgardenruntimes2148_test.go:307 TestModelGardenHuggingFacePublisherModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelregistry_test.go:490 TestGetPublisherModelDescribesTheServedModels"
         ]
@@ -8435,10 +8435,10 @@
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
@@ -8457,10 +8457,10 @@
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/predictiongrpc_test.go:63 TestPredictionClientReachesACustomEndpoint",
           "test/compat/rawpredict_test.go:26 TestRawPredictOnTheEmbeddingModel",
@@ -9965,7 +9965,8 @@
         "tests": [
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
-          "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU"
+          "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp"
         ]
       },
       {
