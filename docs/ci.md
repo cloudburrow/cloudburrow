@@ -727,9 +727,13 @@ A plain name is asked of the API by name. A glob (`vm-image-*`, `alloydb-images-
 run's whole artifact list, which the API pages by offset, newest first, while the run's other jobs
 add and delete artifacts: a row deleted ahead of a page boundary moves the next page's first row
 onto the page already read. Main's run 47571039571 lost `alloydb-images-16` that way, and the glob
-fetched four of five and exited 0. The script now keeps only a pass over the pages whose
-`total_count` held still and that saw that many distinct artifacts (it pages again, up to 8 times,
-otherwise), and fails unless every match was fetched (`test/repo/fetchartifact_test.go`).
+fetched four of five and exited 0. A pass can also look whole when a row moved: the list is ordered
+by id, and an artifact's id does not follow its upload, so an `overwrite: true` upload deletes a row
+already read and adds its new copy to a page not yet read; the count holds and the row that moved
+back over the boundary is missed. Main's run 47749768980 lost `vm-image-debian-12` that way (served
+9/27). The script now keeps only a pass over the pages whose `total_count` held still, that saw that
+many distinct artifacts, and that saw the same artifacts as the pass before it (it pages again, up
+to 8 times, otherwise), and fails unless every match was fetched (`test/repo/fetchartifact_test.go`).
 
 Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
 left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for
