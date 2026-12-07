@@ -245,6 +245,10 @@ type Server struct {
 	telMu   sync.Mutex
 	tel     map[string]*telemetryState
 	logSink func(LogLine)
+	// telLogs are how far each server's log was read while its instance
+	// does not serve (an update's restart, a stop), by telemetry key, so
+	// the collector reads on from there when it serves again (#2311).
+	telLogs map[string]logPosition
 	// auditSink is where it sends the servers' pgAudit records (#2278).
 	auditSink func(AuditEntry)
 	// autoscale are the read pools' autoscalers, by instance (#2278), and

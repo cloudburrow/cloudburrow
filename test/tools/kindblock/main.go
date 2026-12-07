@@ -383,12 +383,22 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 	go func() {
 		defer w.wg.Done()
 		n := &node_{w: w, name: node, kind: kind}
+		started := n.startedAt(ctx)
 		err := n.apply(nctx)
 		if done != nil {
 			done.Done()
 		}
 		if err != nil {
-			if nctx.Err() == nil && n.alive(ctx) {
+			switch {
+			case nctx.Err() != nil || !n.alive(ctx):
+			case n.startedAt(ctx) != started:
+				// Stopped and started again while being blocked (an
+				// instance's stop and up: the stop's SIGTERM ended the
+				// docker exec, "exit status 143", main run 47715140373,
+				// run 1): the new start's event blocks it again, and
+				// check finds it unblocked if that fails too.
+				w.logf("node %s (%s) restarted while being blocked (%v); its start blocks it again", node, kind, err)
+			default:
 				w.logf("ERROR node %s (%s): %v", node, kind, err)
 			}
 			return
@@ -434,7 +444,7 @@ func (n *node_) importWorkloads(ctx context.Context) {
 				return
 			}
 			if time.Now().After(deadline) {
-				if n.alive(ctx) {
+				if n.importable(ctx) {
 					n.w.logf("ERROR node %s: import %s: %v", n.name, ref, err)
 				}
 				break
@@ -483,6 +493,18 @@ func (n *node_) importGroup(ctx context.Context, l *images.Loader, group string)
 	if done {
 		return
 	}
+	// The listing below, and the imports, need the node's containerd: a
+	// listing that failed would have the node's own images by tag
+	// re-imported and retagged.
+	if err := n.waitContainerd(ctx); err != nil {
+		if ctx.Err() == nil && n.alive(ctx) {
+			n.w.logf("ERROR node %s: the %s group's images: %v", n.name, group, err)
+		}
+		n.groupsMu.Lock()
+		n.groups[group] = false
+		n.groupsMu.Unlock()
+		return
+	}
 	have := map[string]bool{}
 	if out, err := docker(ctx, "exec", n.name, "ctr", "--namespace=k8s.io", "images", "ls", "-q"); err == nil {
 		for _, ref := range strings.Fields(out) {
@@ -506,7 +528,7 @@ func (n *node_) importGroup(ctx context.Context, l *images.Loader, group string)
 			continue // not cached: a pull of it is UNPREFETCHED
 		}
 		if err := n.importCached(ctx, l, c, archive); err != nil {
-			if ctx.Err() == nil && n.alive(ctx) {
+			if ctx.Err() == nil && n.importable(ctx) {
 				n.w.logf("ERROR node %s: import %s: %v", n.name, ref, err)
 			}
 			continue
@@ -798,7 +820,7 @@ func (n *node_) followPulls(ctx context.Context) {
 				}
 			}
 			if err := n.importCached(ctx, l, c, archive); err != nil {
-				if ctx.Err() == nil && n.alive(ctx) {
+				if ctx.Err() == nil && n.importable(ctx) {
 					n.w.logf("ERROR node %s: import %s on its pull: %v", n.name, c.ref, err)
 				}
 				return
@@ -869,9 +891,52 @@ func (n *node_) exec(ctx context.Context, script string, args ...string) (string
 	return strings.TrimSpace(string(out)), nil
 }
 
+// startedAt is when Docker last started the node, "" when it cannot say.
+func (n *node_) startedAt(ctx context.Context) string {
+	s, _ := docker(ctx, "inspect", "-f", "{{.State.StartedAt}}", n.name)
+	return s
+}
+
+// waitContainerd waits up to two minutes for the node's containerd to
+// answer, which it does only some seconds after the node starts: an
+// import before then failed ("ctr: cannot access socket
+// /run/containerd/containerd.sock", main run 47715140373, gke 17 and 21),
+// and the node then pulled what the import would have given it.
+func (n *node_) waitContainerd(ctx context.Context) error {
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		_, err := docker(ctx, "exec", n.name, "ctr", "--namespace=k8s.io", "version")
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("its containerd did not answer within 2 minutes: %v", err)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func (n *node_) alive(ctx context.Context) bool {
 	s, err := docker(ctx, "inspect", "-f", "{{.State.Running}}", n.name)
 	return err == nil && s == "true"
+}
+
+// importable reports whether an import into the node that failed is the
+// watch's failure: the node runs and its containerd still listens. A node
+// that `cloudburrow stop` is shutting down runs for a moment after its
+// containerd has stopped, and an import then fails with "cannot access
+// socket /run/containerd/containerd.sock" (main run 47749768980,
+// alloydbmetrics 1/8 and 4/8, once the check's pipefail stopped tee from
+// hiding it): nothing in the node can pull, or needs the image, any more.
+func (n *node_) importable(ctx context.Context) bool {
+	if !n.alive(ctx) {
+		return false
+	}
+	_, err := n.exec(ctx, "test -S /run/containerd/containerd.sock")
+	return err == nil
 }
 
 // apply waits for the node's entrypoint, learns its addresses and the
