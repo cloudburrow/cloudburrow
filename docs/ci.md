@@ -310,9 +310,22 @@ not fit is split:
     percentile of its shard's overhead past them in recent main runs (44 to 278 s a part, more in
     a first part; #2621). The exception is a shard's longest single test where that alone is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
     moment the part's tools, images and models are in place and its kind nodes' egress block is up
-    (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13.5 minutes from the
+    (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13 minutes from the
     job's first step (`JOB_DEADLINE`), so a slow download or the block's start takes nothing from
     the tests and the job still ends inside 15.
+  - **No hang is silent** (#2620). Every step that starts an instance and runs a suite on it starts
+    `.github/scripts/watchdog.sh`'s watchdog. At `STEP_DEADLINE`, 90 seconds before the job's
+    `timeout-minutes` (13.5 minutes in a 15-minute job), it prints an `::error` naming the step's
+    running tests (or, with none, that the hang is outside them), the step's process tree, sends
+    `SIGQUIT` to its Go test binaries (each prints every goroutine's stack) and then stops the
+    step, so the log, the egress block's logs and the diagnostics always upload. `JOB_DEADLINE` is
+    30 seconds earlier, so `go test`'s own `-timeout` names the hung test first; `left`, the
+    timeout every step gives `go test`, never runs past `STEP_DEADLINE` less 20 seconds. The 90
+    seconds cover the watchdog's own stop (at most 20 s) and the failure path's steps, which took
+    at most 33 s together in the failed compat jobs of main's last 40 runs. Main run 47796761772's
+    `memorystore 5/16` hung until the job's own timeout and uploaded nothing.
+    `TestTestStepsEndBeforeTheJobTimeout2620` checks every such job's deadlines against its
+    `timeout-minutes`, and that each such step starts the watchdog.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
