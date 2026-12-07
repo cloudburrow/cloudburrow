@@ -66,6 +66,9 @@ func (s *Server) startOpLocked(location, target, verb string, work func(ctx cont
 			a, _ := anypb.New(res)
 			rec.Op.Result = &longrunningpb.Operation_Response{Response: a}
 		}
+		if rec.beta {
+			s.betaOpLocked(rec.Op)
+		}
 		_ = s.saveLocked()
 		close(rec.done)
 	}()
