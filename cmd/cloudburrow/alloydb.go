@@ -416,6 +416,10 @@ func alloyDBLogWriter(api func() *logging.Server) func(alloydb.LogLine) {
 			Payload:   &loggingpb.LogEntry_TextPayload{TextPayload: l.Text},
 			Timestamp: timestamppb.New(l.At), Severity: sev, Labels: labels, InsertId: fmt.Sprintf("%016x", h.Sum64()),
 		}
+		// A line over Cloud Logging's 256 KiB entry (auto_explain's plan of
+		// a statement in a 1 MB extension script) is truncated to fit, as
+		// Google's agents truncate an over-limit text entry (#2659).
+		logging.FitEntry(e)
 		if _, err := srv.WriteLogEntries(context.Background(), &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{e}}); err != nil {
 			log.Printf("alloydb: writing a server log line: %v", err)
 		}
