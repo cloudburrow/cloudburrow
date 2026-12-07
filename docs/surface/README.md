@@ -18,7 +18,7 @@ Machine-readable: [surface.tsv](surface.tsv), [surface.json](surface.json). CI r
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4009 methods: 3410 tested, 301 501, 298 missing.**
+**4009 methods: 3481 tested, 301 501, 227 missing.**
 
 | Service | Methods | Tested | 501 | Missing |
 |---|---|---|---|---|
@@ -41,18 +41,18 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Resource Manager v1 REST (projects, org policies; liens on v1 and v3)](../coverage/resourcemanagerv1.md) | 38 | 38 | 0 | 0 |
 | [Cloud Scheduler](../coverage/scheduler.md) | 10 | 10 | 0 | 0 |
 | [Cloud Logging](../coverage/logging.md) | 43 | 43 | 0 | 0 |
-| [Vertex AI PredictionService](../coverage/vertexai.md) | 312 | 295 | 12 | 5 |
+| [Vertex AI PredictionService](../coverage/vertexai.md) | 312 | 300 | 12 | 0 |
 | [Vertex AI Workbench](../coverage/workbench.md) | 12 | 10 | 2 | 0 |
 | [Document AI v1beta3 datasets](../coverage/documentaiv1beta3.md) | 7 | 7 | 0 | 0 |
 | [Speech-to-Text v1](../coverage/speechv1.md) | 13 | 13 | 0 | 0 |
 | [Vertex AI PredictionService v1beta1](../coverage/vertexaiv1beta1.md) | 139 | 40 | 28 | 71 |
 | [Memorystore for Redis](../coverage/memorystore.md) | 73 | 73 | 0 | 0 |
-| [Memorystore for Redis Cluster v1beta1](../coverage/redisclusterv1beta1.md) | 30 | 6 | 0 | 24 |
-| [Memorystore for Redis v1beta1](../coverage/redisv1beta1.md) | 11 | 6 | 0 | 5 |
+| [Memorystore for Redis Cluster v1beta1](../coverage/redisclusterv1beta1.md) | 30 | 30 | 0 | 0 |
+| [Memorystore for Redis v1beta1](../coverage/redisv1beta1.md) | 11 | 11 | 0 | 0 |
 | [Memorystore for Valkey v1beta](../coverage/memorystorev1beta.md) | 32 | 32 | 0 | 0 |
 | [Pub/Sub](../coverage/pubsub.md) | 47 | 47 | 0 | 0 |
 | [Cloud Storage (JSON API)](../coverage/storage.md) | 86 | 83 | 3 | 0 |
-| [Cloud Storage (gRPC API v2)](../coverage/storagegrpc.md) | 31 | 30 | 0 | 1 |
+| [Cloud Storage (gRPC API v2)](../coverage/storagegrpc.md) | 31 | 31 | 0 | 0 |
 | [Firestore](../coverage/firestore.md) | 17 | 17 | 0 | 0 |
 | [Firestore Admin API](../coverage/firestoreadmin.md) | 32 | 32 | 0 | 0 |
 | [Datastore](../coverage/datastore.md) | 8 | 8 | 0 | 0 |
@@ -75,7 +75,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Site Verification API (v1)](../coverage/siteverification.md) | 7 | 7 | 0 | 0 |
 | [Observability API (v1)](../coverage/observability.md) | 45 | 45 | 0 | 0 |
 | [Cloud DNS API (v1)](../coverage/dns.md) | 51 | 51 | 0 | 0 |
-| [GKE Hub API (v1)](../coverage/gkehub.md) | 73 | 7 | 62 | 4 |
+| [GKE Hub API (v1)](../coverage/gkehub.md) | 73 | 11 | 62 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](../coverage/workloadidentity.md) | 88 | 63 | 25 | 0 |
 | [Certificate Authority Service (v1)](../coverage/privateca.md) | 29 | 29 | 0 | 0 |
 | [Parameter Manager (v1)](../coverage/parametermanager.md) | 22 | 22 | 0 | 0 |
@@ -88,32 +88,22 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [App Hub (v1)](../coverage/apphub.md) | 31 | 31 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](../coverage/alloydb.md) | 37 | 37 | 0 | 0 |
 | [Filestore (v1)](../coverage/filestore.md) | 18 | 18 | 0 | 0 |
-| [Filestore (v1beta1)](../coverage/filestorev1beta1.md) | 23 | 10 | 0 | 13 |
+| [Filestore (v1beta1)](../coverage/filestorev1beta1.md) | 23 | 23 | 0 | 0 |
 | [Cloud Trace API (v1 and v2)](../coverage/trace.md) | 5 | 5 | 0 | 0 |
 | [Serverless VPC Access (v1)](../coverage/vpcaccess.md) | 4 | 4 | 0 | 0 |
-| [Certificate Manager (v1)](../coverage/certificatemanager.md) | 30 | 28 | 0 | 2 |
-| [Network Security (v1)](../coverage/networksecurity.md) | 63 | 54 | 0 | 9 |
+| [Certificate Manager (v1)](../coverage/certificatemanager.md) | 30 | 30 | 0 | 0 |
+| [Network Security (v1)](../coverage/networksecurity.md) | 63 | 63 | 0 | 0 |
 | [Network Services (v1)](../coverage/networkservices.md) | 83 | 15 | 68 | 0 |
 | [Service Directory (v1)](../coverage/servicedirectory.md) | 19 | 19 | 0 | 0 |
 | [Service Directory (v1beta1)](../coverage/servicedirectoryv1beta1.md) | 19 | 19 | 0 | 0 |
-| [Identity-Aware Proxy (v1)](../coverage/iap.md) | 19 | 13 | 0 | 6 |
+| [Identity-Aware Proxy (v1)](../coverage/iap.md) | 19 | 19 | 0 | 0 |
 | [Workflows and Workflow Executions (v1)](../coverage/workflows.md) | 10 | 10 | 0 | 0 |
 | [Kubernetes Engine API (v1)](../coverage/gke.md) | 37 | 37 | 0 | 0 |
-| [BigQuery sharing (Analytics Hub) API (v1)](../coverage/analyticshub.md) | 29 | 28 | 0 | 1 |
+| [BigQuery sharing (Analytics Hub) API (v1)](../coverage/analyticshub.md) | 29 | 29 | 0 | 0 |
 | [Cloud Monitoring API (v3) and Dashboards API (v1)](../coverage/monitoring.md) | 56 | 55 | 1 | 0 |
-| [BigQuery Data Transfer Service (v1)](../coverage/datatransfer.md) | 16 | 15 | 0 | 1 |
+| [BigQuery Data Transfer Service (v1)](../coverage/datatransfer.md) | 16 | 16 | 0 | 0 |
 
 ## Missing methods
-
-### Vertex AI PredictionService
-
-| Method | Why |
-|---|---|
-| `google.cloud.aiplatform.v1.EndpointService/UpdateEndpointLongRunning` | untested |
-| `google.cloud.aiplatform.v1.GenAiCacheService/CreateCachedContent` | untested |
-| `google.cloud.aiplatform.v1.GenAiCacheService/UpdateCachedContent` | untested |
-| `google.cloud.aiplatform.v1.JobService/CancelBatchPredictionJob` | untested |
-| `google.cloud.aiplatform.v1.PipelineService/CancelTrainingPipeline` | untested |
 
 ### Vertex AI PredictionService v1beta1
 
@@ -190,51 +180,6 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | `google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagEngineConfig` | untested |
 | `google.cloud.aiplatform.v1beta1.VertexRagDataService/UploadRagFile` | untested |
 | `google.cloud.aiplatform.v1beta1.VertexRagService/AugmentPrompt` | untested |
-
-### Memorystore for Redis Cluster v1beta1
-
-| Method | Why |
-|---|---|
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/AddAuthToken` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/AddTokenAuthUser` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/BackupCluster` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/CreateAclPolicy` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteAclPolicy` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteAuthToken` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteBackup` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteTokenAuthUser` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ExportBackup` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAclPolicy` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAclPolicyRevision` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAuthToken` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetBackup` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetBackupCollection` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetClusterCertificateAuthority` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetSharedRegionalCertificateAuthority` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetTokenAuthUser` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAclPolicies` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAclPolicyRevisions` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAuthTokens` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListBackups` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListTokenAuthUsers` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/RescheduleClusterMaintenance` | untested |
-| `google.cloud.redis.cluster.v1beta1.CloudRedisCluster/UpdateAclPolicy` | untested |
-
-### Memorystore for Redis v1beta1
-
-| Method | Why |
-|---|---|
-| `google.cloud.redis.v1beta1.CloudRedis/ExportInstance` | untested |
-| `google.cloud.redis.v1beta1.CloudRedis/FailoverInstance` | untested |
-| `google.cloud.redis.v1beta1.CloudRedis/ImportInstance` | untested |
-| `google.cloud.redis.v1beta1.CloudRedis/RescheduleMaintenance` | untested |
-| `google.cloud.redis.v1beta1.CloudRedis/UpgradeInstance` | untested |
-
-### Cloud Storage (gRPC API v2)
-
-| Method | Why |
-|---|---|
-| `google.storage.v2.Storage/CancelResumableWrite` | untested |
 
 ### Compute Engine API (v1): VPC networking
 
@@ -396,74 +341,3 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | `compute.zoneOperations.delete` | untested |
 | `compute.zoneOperations.list` | untested |
 | `compute.zones.get` | untested |
-
-### GKE Hub API (v1)
-
-| Method | Why |
-|---|---|
-| `gkehub.projects.locations.features.list` | untested |
-| `gkehub.projects.locations.get` | untested |
-| `gkehub.projects.locations.list` | untested |
-| `gkehub.projects.locations.operations.list` | untested |
-
-### Filestore (v1beta1)
-
-| Method | Why |
-|---|---|
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateBackup` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateSnapshot` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteBackup` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteSnapshot` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/GetBackup` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/GetSnapshot` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/ListBackups` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/ListSnapshots` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/PromoteReplica` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/RestoreInstance` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/RevertInstance` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateBackup` | untested |
-| `google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateSnapshot` | untested |
-
-### Certificate Manager (v1)
-
-| Method | Why |
-|---|---|
-| `google.cloud.certificatemanager.v1.CertificateManager/ListCertificateIssuanceConfigs` | untested |
-| `google.cloud.certificatemanager.v1.CertificateManager/UpdateCertificateIssuanceConfig` | untested |
-
-### Network Security (v1)
-
-| Method | Why |
-|---|---|
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/AddAddressGroupItems` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/CloneAddressGroupItems` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/CreateAddressGroup` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/DeleteAddressGroup` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/GetAddressGroup` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/ListAddressGroupReferences` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/ListAddressGroups` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/RemoveAddressGroupItems` | untested |
-| `google.cloud.networksecurity.v1.OrganizationAddressGroupService/UpdateAddressGroup` | untested |
-
-### Identity-Aware Proxy (v1)
-
-| Method | Why |
-|---|---|
-| `google.cloud.iap.v1.IdentityAwareProxyOAuthService/CreateIdentityAwareProxyClient` | untested |
-| `google.cloud.iap.v1.IdentityAwareProxyOAuthService/DeleteIdentityAwareProxyClient` | untested |
-| `google.cloud.iap.v1.IdentityAwareProxyOAuthService/GetBrand` | untested |
-| `google.cloud.iap.v1.IdentityAwareProxyOAuthService/GetIdentityAwareProxyClient` | untested |
-| `google.cloud.iap.v1.IdentityAwareProxyOAuthService/ListIdentityAwareProxyClients` | untested |
-| `google.cloud.iap.v1.IdentityAwareProxyOAuthService/ResetIdentityAwareProxyClientSecret` | untested |
-
-### BigQuery sharing (Analytics Hub) API (v1)
-
-| Method | Why |
-|---|---|
-| `google.cloud.bigquery.analyticshub.v1.AnalyticsHubService/ListOrgDataExchanges` | untested |
-
-### BigQuery Data Transfer Service (v1)
-
-| Method | Why |
-|---|---|
-| `google.cloud.bigquery.datatransfer.v1.DataTransferService/UnenrollDataSources` | untested |

@@ -6753,9 +6753,8 @@
     "Key": "vertexai",
     "Title": "Vertex AI PredictionService",
     "counts": {
-      "Implemented": 5,
       "Unimplemented": 12,
-      "Verified": 295
+      "Verified": 300
     },
     "rows": [
       {
@@ -7014,8 +7013,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.EndpointService/UpdateEndpointLongRunning",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/vertexsurface2623_test.go:33 TestVertexAIUpdateEndpointLongRunning2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore",
@@ -7237,34 +7238,38 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/CreateCachedContent",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/DeleteCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/GetCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/ListCachedContents",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/UpdateCachedContent",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.IndexEndpointService/CreateIndexEndpoint",
@@ -7430,8 +7435,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.JobService/CancelBatchPredictionJob",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/vertexsurface2623_test.go:120 TestVertexAICancelTrainingPipelineAndBatchPrediction2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.JobService/CancelCustomJob",
@@ -8274,8 +8281,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.PipelineService/CancelTrainingPipeline",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/vertexsurface2623_test.go:120 TestVertexAICancelTrainingPipelineAndBatchPrediction2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.PipelineService/CreatePipelineJob",
@@ -9756,35 +9765,35 @@
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/CreateCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/DeleteCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/GetCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/ListCachedContents",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/UpdateCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
@@ -9939,12 +9948,12 @@
         "status": "Verified",
         "tests": [
           "test/compat/generationconversation_test.go:47 TestGenerateContentMultiTurnChatThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:128 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:342 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:35 TestGenerateContentCandidateCountThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:403 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:476 TestGenerateContentLogprobsWithOtherFeaturesThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:131 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:38 TestGenerateContentCandidateCountThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:392 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:453 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:526 TestGenerateContentLogprobsWithOtherFeaturesThroughTheOfficialSDK"
         ]
       },
       {
@@ -9979,9 +9988,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/generationconversation_test.go:247 TestV1Beta1PredictionClientServesWhatV1Serves",
-          "test/compat/generationoptions2107_test.go:128 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:342 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:403 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:131 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:392 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:453 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK"
         ]
       },
       {
@@ -11185,52 +11194,66 @@
     "Key": "redisclusterv1beta1",
     "Title": "Memorystore for Redis Cluster v1beta1",
     "counts": {
-      "Implemented": 24,
-      "Verified": 6
+      "Verified": 30
     },
     "rows": [
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/AddAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/AddTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/BackupCluster",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/CreateAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/CreateCluster",
         "status": "Verified",
         "tests": [
           "test/compat/redisclusterv1beta1_2414_test.go:148 TestGcloudBetaRedisCluster",
-          "test/compat/redisclusterv1beta1_2414_test.go:30 TestRedisClusterV1Beta1"
+          "test/compat/redisclusterv1beta1_2414_test.go:30 TestRedisClusterV1Beta1",
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
         ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteCluster",
@@ -11242,38 +11265,52 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ExportBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAclPolicyRevision",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetBackupCollection",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetCluster",
@@ -11285,33 +11322,45 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetClusterCertificateAuthority",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetSharedRegionalCertificateAuthority",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAclPolicies",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAclPolicyRevisions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAuthTokens",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListBackupCollections",
@@ -11322,8 +11371,10 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListBackups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListClusters",
@@ -11335,24 +11386,31 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListTokenAuthUsers",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/RescheduleClusterMaintenance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/UpdateAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/redisclusterv1beta1_2414_test.go:148 TestGcloudBetaRedisCluster"
+          "test/compat/redisclusterv1beta1_2414_test.go:148 TestGcloudBetaRedisCluster",
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
         ]
       }
     ]
@@ -11361,8 +11419,7 @@
     "Key": "redisv1beta1",
     "Title": "Memorystore for Redis v1beta1",
     "counts": {
-      "Implemented": 5,
-      "Verified": 6
+      "Verified": 11
     },
     "rows": [
       {
@@ -11383,13 +11440,17 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/ExportInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/FailoverInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/GetInstance",
@@ -11408,8 +11469,10 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/ImportInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/ListInstances",
@@ -11421,8 +11484,10 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/RescheduleMaintenance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/UpdateInstance",
@@ -11434,8 +11499,10 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/UpgradeInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       }
     ]
   },
@@ -13378,8 +13445,7 @@
     "Key": "storagegrpc",
     "Title": "Cloud Storage (gRPC API v2)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 30
+      "Verified": 31
     },
     "rows": [
       {
@@ -13402,8 +13468,10 @@
       },
       {
         "method": "google.storage.v2.Storage/CancelResumableWrite",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/storagegrpccancel2623_test.go:38 TestStorageGRPCCancelResumableWrite2623"
+        ]
       },
       {
         "method": "google.storage.v2.Storage/ComposeObject",
@@ -27427,9 +27495,8 @@
     "Key": "gkehub",
     "Title": "GKE Hub API (v1)",
     "counts": {
-      "Implemented": 4,
       "Unimplemented": 62,
-      "Verified": 7
+      "Verified": 11
     },
     "rows": [
       {
@@ -27465,8 +27532,10 @@
       },
       {
         "method": "gkehub.projects.locations.features.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.features.patch",
@@ -27512,13 +27581,17 @@
       },
       {
         "method": "gkehub.projects.locations.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.memberships.bindings.create",
@@ -27643,8 +27716,10 @@
       },
       {
         "method": "gkehub.projects.locations.operations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.rolloutSequences.create",
@@ -32601,14 +32676,15 @@
     "Key": "filestorev1beta1",
     "Title": "Filestore (v1beta1)",
     "counts": {
-      "Implemented": 13,
-      "Verified": 10
+      "Verified": 23
     },
     "rows": [
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateInstance",
@@ -32626,13 +32702,17 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteInstance",
@@ -32650,13 +32730,17 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/GetBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/GetInstance",
@@ -32674,13 +32758,17 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/GetSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/ListBackups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/ListInstances",
@@ -32698,28 +32786,38 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/ListSnapshots",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/PromoteReplica",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/RestoreInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/RevertInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateInstance",
@@ -32737,8 +32835,10 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       }
     ]
   },
@@ -32832,8 +32932,7 @@
     "Key": "certificatemanager",
     "Title": "Certificate Manager (v1)",
     "counts": {
-      "Implemented": 2,
-      "Verified": 28
+      "Verified": 30
     },
     "rows": [
       {
@@ -32970,8 +33069,10 @@
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/ListCertificateIssuanceConfigs",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:230 TestCertificateIssuanceConfigListAndUpdate2623"
+        ]
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/ListCertificateMapEntries",
@@ -33017,8 +33118,10 @@
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/UpdateCertificateIssuanceConfig",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:230 TestCertificateIssuanceConfigListAndUpdate2623"
+        ]
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/UpdateCertificateMap",
@@ -33055,8 +33158,7 @@
     "Key": "networksecurity",
     "Title": "Network Security (v1)",
     "counts": {
-      "Implemented": 9,
-      "Verified": 54
+      "Verified": 63
     },
     "rows": [
       {
@@ -33485,48 +33587,66 @@
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/AddAddressGroupItems",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/CloneAddressGroupItems",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/CreateAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/DeleteAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/GetAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/ListAddressGroupReferences",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/ListAddressGroups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/RemoveAddressGroupItems",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/UpdateAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       }
     ]
   },
@@ -34307,8 +34427,7 @@
     "Key": "iap",
     "Title": "Identity-Aware Proxy (v1)",
     "counts": {
-      "Implemented": 6,
-      "Verified": 13
+      "Verified": 19
     },
     "rows": [
       {
@@ -34412,23 +34531,31 @@
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/CreateIdentityAwareProxyClient",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:185 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/DeleteIdentityAwareProxyClient",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:185 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/GetBrand",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:185 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/GetIdentityAwareProxyClient",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:185 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/ListBrands",
@@ -34439,13 +34566,17 @@
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/ListIdentityAwareProxyClients",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:185 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/ResetIdentityAwareProxyClientSecret",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:185 TestIAPOAuthClients2623"
+        ]
       }
     ]
   },
@@ -34909,8 +35040,7 @@
     "Key": "analyticshub",
     "Title": "BigQuery sharing (Analytics Hub) API (v1)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 28
+      "Verified": 29
     },
     "rows": [
       {
@@ -35035,8 +35165,10 @@
       },
       {
         "method": "google.cloud.bigquery.analyticshub.v1.AnalyticsHubService/ListOrgDataExchanges",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/analyticshuborg2623_test.go:29 TestAnalyticsHubListOrgDataExchanges2623"
+        ]
       },
       {
         "method": "google.cloud.bigquery.analyticshub.v1.AnalyticsHubService/ListQueryTemplates",
@@ -35637,8 +35769,7 @@
     "Key": "datatransfer",
     "Title": "BigQuery Data Transfer Service (v1)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 15
+      "Verified": 16
     },
     "rows": [
       {
@@ -35754,8 +35885,10 @@
       },
       {
         "method": "google.cloud.bigquery.datatransfer.v1.DataTransferService/UnenrollDataSources",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/datatransferunenroll2623_test.go:28 TestBigQueryDataTransferUnenroll2623"
+        ]
       },
       {
         "method": "google.cloud.bigquery.datatransfer.v1.DataTransferService/UpdateTransferConfig",

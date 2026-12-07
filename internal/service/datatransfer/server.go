@@ -440,6 +440,11 @@ func (s *Server) enroll(name string, ids []string, on bool) (*emptypb.Empty, err
 	if err != nil {
 		return nil, apierror.Wrap(err)
 	}
+	if len(ids) == 0 {
+		// "It is required to provide at least one data source id."
+		// (dataSourceIds, enrollDataSources and unenrollDataSources).
+		return nil, apierror.Wrap(apierror.InvalidArgument("data_source_ids is required: provide at least one data source id."))
+	}
 	for _, id := range ids {
 		if _, ok := dataSources[id]; !ok {
 			return nil, apierror.Wrap(apierror.InvalidArgument("Data source with id %s not found.", id))

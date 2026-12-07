@@ -471,6 +471,19 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Filestore v1beta1: an operation a v1beta1 call starts now names v1beta1's types (its response a
+  `google.cloud.filestore.v1beta1` message, its metadata's `apiVersion` `v1beta1`); it named v1's
+  (#2623).
+- Vertex AI: `UpdateEndpointLongRunning` changes only `client_connection_config`, as Google
+  documents; a request changing any other field is INVALID_ARGUMENT. It overwrote the display name,
+  description, labels and traffic split and ignored the timeout. `UpdateEndpoint` refuses
+  `client_connection_config`; `inference_timeout` must be more than 0 and at most 3600 s; and a
+  prediction relayed to a Model Registry endpoint is cut off with DEADLINE_EXCEEDED after the
+  endpoint's `inference_timeout` (#2623).
+- BigQuery Data Transfer Service: `EnrollDataSources` and `UnenrollDataSources` with no data source
+  are INVALID_ARGUMENT ("It is required to provide at least one data source id"); they were
+  accepted (#2623).
+
 - Filestore: an instance is READY only once its clients can reach it from their VPC addresses.
   The rules that carry a VM's or a Kubernetes Engine pod's NFS traffic to the instance's server,
   and the server's routes back, were loaded a few seconds after READY, and a connection made in

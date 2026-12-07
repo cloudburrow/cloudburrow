@@ -15,7 +15,9 @@ import (
 // client, over gRPC and REST. Enrolled in scheduled_query and
 // cross_region_copy, the project unenrolls one over gRPC and the other over
 // REST, each by projects/{project}/locations/{location}; unenrolling again
-// succeeds, as it changes nothing; a data source that does not exist is
+// succeeds, as it changes nothing; no data source at all is
+// INVALID_ARGUMENT ("It is required to provide at least one data source
+// id", the method's reference); a data source that does not exist is
 // INVALID_ARGUMENT ("Data source with id ... not found.", the text
 // EnrollDataSources answers) and a malformed name is INVALID_ARGUMENT over
 // gRPC (over REST it matches no binding of the method). The
@@ -41,6 +43,9 @@ func TestBigQueryDataTransferUnenroll2623(t *testing.T) {
 	}
 	if err := g.UnenrollDataSources(ctx, &datatransferpb.UnenrollDataSourcesRequest{Name: parent, DataSourceIds: both}); err != nil {
 		t.Errorf("UnenrollDataSources of sources not enrolled: %v", err)
+	}
+	if err := r.UnenrollDataSources(ctx, &datatransferpb.UnenrollDataSourcesRequest{Name: parent}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("UnenrollDataSources of no data source: %v, want INVALID_ARGUMENT", err)
 	}
 	err := g.UnenrollDataSources(ctx, &datatransferpb.UnenrollDataSourcesRequest{Name: parent, DataSourceIds: []string{"no_such_source"}})
 	if status.Code(err) != codes.InvalidArgument || status.Convert(err).Message() != "Data source with id no_such_source not found." {
