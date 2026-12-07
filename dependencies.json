@@ -3544,13 +3544,13 @@
       },
       "goStorage": {
         "module": "cloud.google.com/go/storage",
-        "version": "v1.68.0",
+        "version": "v1.70.0",
         "license": "Apache-2.0",
         "verification": "go.sum"
       },
       "goCloudTasks": {
         "module": "cloud.google.com/go/cloudtasks",
-        "version": "v1.19.0",
+        "version": "v1.20.0",
         "license": "Apache-2.0",
         "verification": "go.sum",
         "notes": "Generated contract types for the service CloudBurrow implements."
@@ -3571,7 +3571,7 @@
       },
       "goGrpc": {
         "module": "google.golang.org/grpc",
-        "version": "v1.83.2",
+        "version": "v1.85.0",
         "license": "Apache-2.0",
         "verification": "go.sum",
         "notes": "Minimum v1.83.2: earlier versions carry GO-2026-6348 and GO-2026-6443, both reachable once a gRPC server is served."
@@ -3595,14 +3595,14 @@
       },
       "goOAuth2": {
         "module": "golang.org/x/oauth2",
-        "version": "0.36.0",
+        "version": "0.38.0",
         "license": "BSD-3-Clause",
         "verification": "go.sum",
         "notes": "Promoted from indirect to direct: the credentials compatibility test drives google.FindDefaultCredentials through it. Same version as before; no new dependency was added."
       },
       "goSecretManager": {
         "module": "cloud.google.com/go/secretmanager",
-        "version": "v1.21.0",
+        "version": "v1.22.0",
         "license": "Apache-2.0",
         "verification": "go.sum",
         "notes": "Generated contract types for the Secret Manager implementation, and the client the compatibility tests drive it with."
@@ -3616,14 +3616,14 @@
       },
       "goTink": {
         "module": "github.com/tink-crypto/tink-go/v2",
-        "version": "v2.8.0",
+        "version": "v2.9.0",
         "license": "Apache-2.0",
         "verification": "go.sum",
         "notes": "Test-only (#416): the compat suite's envelope-encryption client for Cloud KMS, and its independent ML-DSA and SLH-DSA verifier (#1946). Never linked into the binary (TestTheBinaryDoesNotLinkTink); the server's crypto is the Go standard library and, for SLH-DSA, CIRCL (goCircl)."
       },
       "goChromedp": {
         "module": "github.com/chromedp/chromedp",
-        "version": "v0.16.0",
+        "version": "v0.21.0",
         "source": "https://github.com/chromedp/chromedp",
         "license": "MIT",
         "verification": "go.sum",
@@ -3654,7 +3654,7 @@
       },
       "goNet": {
         "module": "golang.org/x/net",
-        "version": "0.58.0",
+        "version": "0.62.0",
         "license": "BSD-3-Clause",
         "verification": "go.sum",
         "notes": "Promoted from indirect to direct for h2c, which lets Secret Manager serve gRPC and JSON on one port. Same version as before; no new dependency was added."

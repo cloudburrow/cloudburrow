@@ -15,8 +15,8 @@ import (
 
 // The licence guard. CloudBurrow's own code is MIT-licensed (v0.1.0 to
 // v0.5.0 were first published under Apache 2.0), and third-party code keeps its own
-// licence, which must never be GPL, LGPL or AGPL in the repository or in
-// what the CLI links (AGENTS rules; CONTRIBUTING.md).
+// licence, which must never be GPL, LGPL, AGPL or SSPL in the repository
+// or in what the CLI links (AGENTS rules; CONTRIBUTING.md).
 
 // mitBody is the MIT License as opensource.org/license/mit publishes it,
 // after its "Copyright <YEAR> <COPYRIGHT HOLDER>" line.
@@ -27,9 +27,10 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 `
 
-// copyleft is a licensecheck ID of the GPL family: GPL, LGPL and AGPL in
-// every version (not "CNRI-Python-GPL-Compatible", which is permissive).
-var copyleft = regexp.MustCompile(`^(A|L)?GPL(-|LR|$)`)
+// copyleft is a licensecheck ID of the GPL family, GPL, LGPL and AGPL in
+// every version (not "CNRI-Python-GPL-Compatible", which is permissive),
+// or the SSPL (#2625).
+var copyleft = regexp.MustCompile(`^((A|L)?GPL(-|LR|$)|SSPL)`)
 
 // TestLicenceIsMIT checks LICENSE is the unmodified MIT text under one
 // copyright line, that licensecheck reads it as MIT and nothing else, and
@@ -80,7 +81,8 @@ func isLicenceFile(path string) bool {
 	return strings.Contains(filepath.ToSlash(path), "/licenses/")
 }
 
-// copyleftMatches is the GPL-family licences licensecheck finds in b.
+// copyleftMatches is the GPL-family and SSPL licences licensecheck finds
+// in b.
 func copyleftMatches(b []byte) []string {
 	var ids []string
 	for _, m := range licensecheck.Scan(b).Match {
@@ -91,7 +93,7 @@ func copyleftMatches(b []byte) []string {
 	return ids
 }
 
-// TestNoCopyleftInThirdParty refuses a GPL, LGPL or AGPL licence text in
+// TestNoCopyleftInThirdParty refuses a GPL, LGPL, AGPL or SSPL licence text in
 // third_party/ and in the console's vendored assets.
 func TestNoCopyleftInThirdParty(t *testing.T) {
 	root := repoRoot(t)
@@ -108,7 +110,7 @@ func TestNoCopyleftInThirdParty(t *testing.T) {
 			scanned++
 			if ids := copyleftMatches(b); len(ids) > 0 {
 				rel, _ := filepath.Rel(root, p)
-				t.Errorf("%s: %v; GPL, LGPL and AGPL code may not be in the repository", rel, ids)
+				t.Errorf("%s: %v; GPL, LGPL, AGPL and SSPL code may not be in the repository", rel, ids)
 			}
 			return nil
 		})
@@ -122,7 +124,7 @@ func TestNoCopyleftInThirdParty(t *testing.T) {
 }
 
 // TestNoCopyleftLinkedIntoTheCLI refuses a module whose licence is GPL,
-// LGPL or AGPL among the packages the CLI links.
+// LGPL, AGPL or SSPL among the packages the CLI links.
 func TestNoCopyleftLinkedIntoTheCLI(t *testing.T) {
 	root := repoRoot(t)
 	cmd := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}}\t{{.Dir}}{{end}}{{end}}", "./cmd/cloudburrow")
@@ -151,7 +153,7 @@ func TestNoCopyleftLinkedIntoTheCLI(t *testing.T) {
 				continue
 			}
 			if ids := copyleftMatches(b); len(ids) > 0 {
-				t.Errorf("%s (%s): %v; the CLI may not link GPL, LGPL or AGPL code", mod, e.Name(), ids)
+				t.Errorf("%s (%s): %v; the CLI may not link GPL, LGPL, AGPL or SSPL code", mod, e.Name(), ids)
 			}
 		}
 	}
@@ -161,9 +163,9 @@ func TestNoCopyleftLinkedIntoTheCLI(t *testing.T) {
 }
 
 // TestCopyleftComponentsAreNotRedistributed lets dependencies.json list a
-// GPL-family component (FFmpeg, MySQL) only as something a user's machine
-// pulls or builds and runs as a separate program, never one CloudBurrow
-// publishes.
+// GPL-family or SSPL component (FFmpeg, MySQL) only as something a user's
+// machine pulls or builds and runs as a separate program, never one
+// CloudBurrow publishes.
 func TestCopyleftComponentsAreNotRedistributed(t *testing.T) {
 	root := repoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, "dependencies.json"))
@@ -174,7 +176,7 @@ func TestCopyleftComponentsAreNotRedistributed(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	gpl := regexp.MustCompile(`\b(A|L)?GPL\b|GPL-`)
+	gpl := regexp.MustCompile(`\b(A|L)?GPL\b|GPL-|\bSSPL\b`)
 	var walk func(path string, v any)
 	walk = func(path string, v any) {
 		switch v := v.(type) {
@@ -182,7 +184,7 @@ func TestCopyleftComponentsAreNotRedistributed(t *testing.T) {
 			if lic, ok := v["license"].(string); ok && gpl.MatchString(lic) {
 				red, _ := v["redistribution"].(string)
 				if !strings.HasPrefix(red, "not") {
-					t.Errorf("%s: licence %q with redistribution %q; a GPL-family component must be not published or not redistributed", path, lic, red)
+					t.Errorf("%s: licence %q with redistribution %q; a GPL-family or SSPL component must be not published or not redistributed", path, lic, red)
 				}
 			}
 			for k, c := range v {

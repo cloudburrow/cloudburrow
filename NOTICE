@@ -10,6 +10,12 @@ those releases available under the MIT License. Third-party code in this reposit
 binary keeps its own licence, as recorded below, in third_party/*/ and in
 dependencies.json.
 
+Each release archive carries the full licence and notice texts of every Go
+module the binary links and of the third_party/ code it contains, in
+LICENSES-cli.txt (written by tools/clilicences, #2625), beside
+LICENSES-bigquery-emulator.txt and LICENSES-spanner-emulator.txt for the
+emulators it embeds. None of them is under the GPL, LGPL, AGPL or SSPL.
+
 CloudBurrow is not affiliated with,
 endorsed by, or sponsored by Google LLC. "Google Cloud", "Cloud Storage",
 "Pub/Sub", "Cloud Tasks", and "Cloud Run" are trademarks of Google LLC, used
@@ -40,6 +46,15 @@ ExecutableStageDoFnOperator.java (https://github.com/apache/beam), Copyright The
 under the Apache License, Version 2.0, in internal/beamrun/assets/java/; a
 Dataflow job's Flink job server compiles and runs them. The change and the licence text are in
 third_party/apache-beam/.
+
+Every release CLI embeds two builds (linux/amd64 and linux/arm64) of Google's
+Cloud Spanner emulator v1.5.58
+(https://github.com/GoogleCloudPlatform/cloud-spanner-emulator) with Google's
+GoogleSQL 2026.7.2 (https://github.com/google/googlesql), Copyright Google
+LLC, under the Apache License, Version 2.0, built from source with
+CloudBurrow's patches; third_party/spanner-emulator holds the patches and
+pins and PROVENANCE.md says what each patch changes. The licences of the
+build's dependencies are each archive's LICENSES-spanner-emulator.txt.
 
 The binary is linked with Google's license classifier,
 github.com/google/licensecheck v0.3.1, Copyright (c) 2019 The Go Authors,
@@ -120,6 +135,36 @@ PacketVideo, under the Apache License, Version 2.0, whose files also carry an
 ISO/IEC software copyright notice (Copyright (c) ISO/IEC 2002, 2003);
 third_party/aac-go holds the licence, the NOTICE texts of both, and
 PROVENANCE.md records what was copied and changed.
+
+The binary is linked with a copy of hajimehoshi/go-mp3 v0.3.4
+(https://github.com/hajimehoshi/go-mp3), an MP3 decoder, Copyright Hajime
+Hoshi and the authors in its AUTHORS file, under the Apache License, Version
+2.0, which CloudBurrow extends to MPEG-2.5; with a copy of oops1/go.264
+v1.14.0 (https://github.com/oops1/go.264), an H.264 decoder, Copyright Valery
+Chukalin, under the BSD 2-Clause License; and with a copy of the Go standard
+library's image/jpeg decoder (go1.27.4), Copyright The Go Authors, under the
+BSD 3-Clause License, which CloudBurrow extends to arithmetic coding and
+12-bit samples. third_party/go-mp3, third_party/go264 and third_party/gojpeg
+hold their licences, and each PROVENANCE.md records what was copied and
+changed.
+
+The binary embeds four WebAssembly modules CloudBurrow compiles from source
+with wasi-sdk 34, each with wasi-libc and musl libc (MIT License), and, for
+the C++ ones, LLVM's libc++, libc++abi and libunwind (Apache License,
+Version 2.0 with LLVM Exceptions): opencore-amr 0.1.6's AMR decoders,
+Copyright (C) 2009 PacketVideo and the opencore-amr authors, under the
+Apache License, Version 2.0, with OpenCORE's notices (third_party/amr-wasm);
+RNNoise 0.2 and its built-in model, Copyright Jean-Marc Valin, Xiph.Org
+Foundation and the other holders its COPYING names, under the BSD 3-Clause
+License (third_party/rnnoise-wasm); Tesseract OCR 5.5.4 and tessdata_fast
+4.1.0's eng and osd models, Copyright the Tesseract OCR authors, under the
+Apache License, Version 2.0, with Leptonica 1.87.0, Copyright Leptonica,
+under the BSD 2-Clause License (third_party/tesseract-wasm); and whisper.cpp
+1.9.5 with its ggml, Copyright The ggml authors, under the MIT License
+(third_party/whisper-wasm). Each directory's NOTICE, licenses/ and
+PROVENANCE.md record the sources, digests and licence texts. The models
+fetched on first use (the Whisper base model, Copyright OpenAI, MIT License;
+tessdata_fast's script models) are not distributed with CloudBurrow.
 
 internal/embedding/alac.go is a Go port of the algorithms of Apple's Apple
 Lossless Audio Codec reference decoder (https://github.com/macosforge/alac:
@@ -225,6 +270,11 @@ among them the Kubernetes client libraries (k8s.io/*, Copyright The
 Kubernetes Authors, Apache License, Version 2.0), and
 github.com/cyphar/filepath-securejoin, github.com/hashicorp/errwrap and
 github.com/hashicorp/go-multierror, unmodified, under the Mozilla Public
+License, Version 2.0, whose source is at their upstream repositories.
+
+The binary is also linked, unmodified, with github.com/go-sql-driver/mysql
+(Cloud SQL for MySQL's administration) and github.com/hashicorp/golang-lru/v2
+(a dependency of github.com/apache/iceberg-go), under the Mozilla Public
 License, Version 2.0, whose source is at their upstream repositories.
 
 Model Garden's Hugging Face deployments (#1840, #2148) run, without
