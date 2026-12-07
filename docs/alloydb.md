@@ -1073,8 +1073,9 @@ auto embeddings and optimized functions series), and calls of other providers' m
 
 `connection_pool_config.enabled` on a primary or read pool instance runs a pooler beside its
 server: PgBouncer (`edoburu/pgbouncer`, ISC licence), as Cloud SQL's managed pooling does here
-(#2141). Clients reach it on port 6432 at the instance's address; the connectors and the Auth
-Proxy are pooled too, in a pool of their own. Google's pooling flags (`pool_mode`,
+(#2141). Clients reach it on port 6432 at the instance's address (its private IP's, when it has
+public IP: see [Public IP](#public-ip-2462-2548)); the connectors and the Auth Proxy are pooled
+too, in a pool of their own. Google's pooling flags (`pool_mode`,
 `max_pool_size`, `min_pool_size`, `max_client_connections`, `client_connection_idle_timeout`,
 `server_connection_idle_timeout`, `query_wait_timeout`, `max_prepared_statements`,
 `ignore_startup_parameters`, `server_lifetime`, `stats_users`) are checked against Google's
@@ -1281,10 +1282,20 @@ it), and `network_config.authorized_external_networks` restricts the direct conn
   `network_config.authorized_external_networks`, the latter an empty list), as the console and
   gcloud's `--assign-inbound-public-ip=NO_PUBLIC_IP` do. Update masks take each
   `network_config.<field>` on its own.
-- A direct PostgreSQL connection (5432, and the pooler's 6432) at the public IP is accepted only
-  from an address of an authorized external network; with none, only the connectors and the
-  Auth Proxy connect (UNVERIFIED, re-read 2026-12-05, as Cloud SQL's public IP). The connectors' port 5433 and the
+- A direct PostgreSQL connection on 5432 at the public IP is accepted only from an address of an
+  authorized external network; with none, only the connectors and the Auth Proxy connect
+  (UNVERIFIED, re-read 2026-12-05, as Cloud SQL's public IP). The connectors' port 5433 and the
   private IP's listeners are not checked. A refused connection is closed at once.
+- "Managed connection pooling isn't supported for public IP connections"
+  (<https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>, re-read
+  2026-12-07, #2574): the pooler's 6432 at the public IP resets every connection, from an
+  authorized network too, before anything is read. Google documents no message or error for it
+  (UNVERIFIED, 2026-12-07): the reset is how a port nothing serves answers. The pooler, and its
+  statistics console, are reached at the private IP's 6432: the cluster's **Connectivity** and
+  the Instances list's **Port 6432 (connection pooling)** give where this machine serves it, and
+  the hidden column **Port 6432 (public IP, not pooled)** the public IP's. The connectors keep
+  their pool. Verified by `TestAlloyDBPoolingNotOverPublicIP2574` (the official Go client and
+  connector, and pgx) and `TestPoolingNotOverPublicIP2574`.
 - `network_config.enable_outbound_public_ip`, on primary and secondary instances only, gives two
   `outbound_public_ip_addresses` (from 192.0.2.0/24, a documentation range). The instance's own
   outbound connections do not yet go out from them (docs/gaps.md).

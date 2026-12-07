@@ -32669,6 +32669,7 @@
           "test/compat/alloydbpg18default2291_test.go:317 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:90 TestAlloyDBDefaultVersion2291",
           "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
+          "test/compat/alloydbpoolingpublicip2574_test.go:31 TestAlloyDBPoolingNotOverPublicIP2574",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
@@ -32811,7 +32812,7 @@
           "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:49 TestAlloyDBConnectorsSendRealSQL",
           "test/compat/alloydbprivate2448_test.go:58 TestAlloyDBPrivateIPReachableFromAVM",
-          "test/compat/alloydbreplication_test.go:457 TestAlloyDBConnectionPoolingAndAddresses"
+          "test/compat/alloydbreplication_test.go:458 TestAlloyDBConnectionPoolingAndAddresses"
         ]
       },
       {
@@ -32822,6 +32823,7 @@
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
+          "test/compat/alloydbpoolingpublicip2574_test.go:31 TestAlloyDBPoolingNotOverPublicIP2574",
           "test/compat/alloydbpublicip2548_test.go:38 TestAlloyDBPublicIPAuthorizedNetworks2548",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
@@ -32953,7 +32955,7 @@
           "test/compat/alloydbpoolmetrics2261_test.go:42 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbpublicip2548_test.go:38 TestAlloyDBPublicIPAuthorizedNetworks2548",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/alloydbreplication_test.go:457 TestAlloyDBConnectionPoolingAndAddresses",
+          "test/compat/alloydbreplication_test.go:458 TestAlloyDBConnectionPoolingAndAddresses",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
           "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
         ]

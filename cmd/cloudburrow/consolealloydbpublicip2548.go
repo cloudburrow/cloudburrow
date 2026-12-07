@@ -109,7 +109,7 @@ func alloyDBInstanceConnectivity(ctx context.Context, s *alloydb.Server, in *all
 	}
 	props = append(props, console.Property{Label: "Enforce mTLS via AlloyDB connectors", Value: mtls})
 	if direct, pooler := s.HostPorts(in.GetName()); direct != "" {
-		props = append(props, console.Property{Label: alloyDBDirectLabel, Value: direct}, console.Property{Label: alloyDBPoolerLabel, Value: pooler})
+		props = append(props, console.Property{Label: alloyDBDirectLabel, Value: direct}, console.Property{Label: alloyDBPoolerLabel, Value: kmsOrDash(pooler)})
 	}
 	return props
 }
