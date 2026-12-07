@@ -222,12 +222,25 @@ not fit is split:
   it (`-stage postgis`), each several minutes from source; one job did both until #2311's
   extensions took it to about 13 minutes. Every part whose instance serves AlloyDB (the `alloydb*`
   shards', and `sql`'s and `sqlreplicas'`, whose instance is `alloydb`'s) loads `alloydb-images`'
-  artifacts, both images a version, before its instance starts, which then loads them into its
+  artifacts, the images of a version, before its instance starts, which then loads them into its
   cluster instead of building them in the part's 12 minutes (Landing 173's run 46579391478: four of
   `sql`'s AlloyDB browser tests timed out while their instance built PostgreSQL 18's images, about
-  7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
+  7.5 minutes on a runner). Since #2621 a part loads only the versions its tests start AlloyDB
+  servers of: `test/alloydb-versions.tsv` gives each test's, and `compat_part_alloydb_majors`
+  (`scripts/compat-shards.sh`) the union over the part's `compat_part_items`, which the part step
+  passes to `load-alloydb-images` (none for most of `sql`'s parts and all of `sqlreplicas'`). All
+  five versions were about 1.2 GB, which every such part downloaded and loaded: a median 50 s of
+  its setup over main runs 47715140373, 47738035633 and 47766943133, and 290 s on a degraded runner
+  in run 47749768980, whose `alloydb` 9/21 ran out of its setup time. The part's instance then runs
+  with `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES`: it builds no AlloyDB image, and a server of a version
+  the part did not load fails its start, naming that variable, rather than build (past 15 minutes)
+  or run on the plain PostgreSQL image (a pull the egress block refuses anyway).
+  `TestAlloyDBVersionsCoverTheTests` fails when a test that starts AlloyDB servers has no row there,
+  or names a version (a cluster's, an upgrade's, a console form's, or the form's default) its row
+  does not give; `TestEveryAlloyDBPartLoadsItsTestsVersions` holds each part's versions to its
+  tests' rows. A failed build fails the run: `alloydb-images` fails at once, naming
   `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
-  when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
+  when it failed or one of their versions' artifacts is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
   `ci-green` needs both jobs.
   `alloydb-images` also builds each version's plv8 and rdkit image over its PostGIS image (#2315)
   with RDKit's libraries, which do not depend on the version and take longer to compile than a job

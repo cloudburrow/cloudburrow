@@ -2162,6 +2162,10 @@ jobs:
           # Landing 173's run 46579391478 and timed out.
           alloydb=false
           if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then alloydb=true; fi
+          # Only the versions the part's tests start AlloyDB servers of
+          # (test/alloydb-versions.tsv, #2621), not all five.
+          alloydb_majors=""
+          if [ "$alloydb" = true ]; then alloydb_majors=$(compat_part_alloydb_majors "$d/items"); fi
           # The parts whose instance serves Cloud Run (and acceptance's,
           # whose test/k8s deploys Knative services) deploy the sample
           # images, which they preload (tools/sampleimage, #2339); and,
@@ -2175,6 +2179,7 @@ jobs:
             echo "instance=$instance"
             echo "vm=$vm"
             echo "alloydb=$alloydb"
+            echo "alloydb_majors=$alloydb_majors"
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
@@ -2521,13 +2526,20 @@ jobs:
 
       # AlloyDB's server images the alloydb-images job built, which the
       # instance then loads into its cluster rather than building them, in
-      # every part whose instance serves AlloyDB (steps.part.outputs.alloydb).
-      # Every version's must be there: a part does not build one itself.
-      # The download and load are .github/actions/load-alloydb-images,
-      # which nightly-sql-ephemeral.yml's parts run too.
+      # every part whose instance serves AlloyDB (steps.part.outputs.alloydb):
+      # the versions the part's tests start servers of and no others
+      # (steps.part.outputs.alloydb_majors, from test/alloydb-versions.tsv,
+      # #2621), each of which must be there: a part does not build one
+      # itself, and its instance builds none (CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES),
+      # so a test that starts a server of a version the file does not give
+      # it fails, naming that variable. The download and load are
+      # .github/actions/load-alloydb-images, which nightly-sql-ephemeral.yml's
+      # parts run too.
       - name: Load AlloyDB's server images
         if: steps.part.outputs.alloydb == 'true'
         uses: ./.github/actions/load-alloydb-images
+        with:
+          majors: ${{ steps.part.outputs.alloydb_majors }}
 
       # The helloworld-go images the suites deploy (test/sampleimage), as
       # the archives tools/sampleimage imports into the instance's nodes

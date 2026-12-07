@@ -490,6 +490,10 @@ type alloyDBEngine struct {
 	extFailed map[string]bool
 	extMu     sync.Mutex
 	buildExt  func(ctx context.Context, version string) (string, error)
+	// prebuilt: AlloyDB's server images are used only as they are in
+	// Docker, never built, and a version's that are not there fail its
+	// servers' start (alloyDBPrebuiltEnv, #2621).
+	prebuilt bool
 	// buildPostGIS builds a version's PostGIS image over its extensions
 	// image (#2310; nil: alloyDBPostGISImage) and buildPLV8RDKit its plv8
 	// and rdkit image over that (#2315; nil: alloyDBPLV8RDKitImage);
@@ -522,7 +526,7 @@ func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
 	e := &alloyDBEngine{cfg: cfg, logw: logw,
 		inst: &components.Installer{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace, Instance: cfg.Name},
 		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{},
-		growers: map[string]func(){}, opened: map[string]bool{}}
+		growers: map[string]func(){}, opened: map[string]bool{}, prebuilt: alloyDBPrebuiltFromEnv()}
 	// sqlDumper names a created instance's server sqlinst-<name>; an
 	// AlloyDB server's Deployment is its name alone.
 	e.dump = &sqlDumper{cfg: cfg, exec: func(d string) func(context.Context, io.Reader, io.Writer, ...string) error {
@@ -775,7 +779,9 @@ func (e *alloyDBEngine) psql(ctx context.Context, server, script string) (string
 }
 
 func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) error {
-	e.ensureExt(ctx, spec)
+	if err := e.ensureExt(ctx, spec); err != nil {
+		return err
+	}
 	if err := e.ensurePgAudit(ctx, spec); err != nil {
 		return err
 	}
