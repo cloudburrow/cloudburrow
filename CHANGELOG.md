@@ -42,6 +42,12 @@ section and add its link at the bottom.
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.
+- GKE: maximum pods per node. A Standard cluster's `defaultMaxPodsConstraint` and a node pool's
+  `maxPodsConstraint` (8 to 512, 110 by default) size each node's pod range from /28 to /22, as
+  GKE's do, and set the kubelet's pod capacity; pod ranges down to /28 are accepted, and nodes
+  that do not fit the pod range are refused with GKE's "IP space ... is exhausted". The control
+  plane no longer takes part of the cluster's pod range. Create cluster and Add node pool have
+  Maximum pods per node (#2575).
 - Cloud Router BGP sessions to an on-premises or HA VPN peer no longer stay down for minutes
   when both ends retry in step. gobgpd v3.37.0 closed every connection it accepted during its
   5-second idle hold, so two peers could keep missing each other. A patch to the bundled gobgpd

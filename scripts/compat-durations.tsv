@@ -299,6 +299,7 @@
 # #2557 (2026-12-05, a Mac): TestExternalIPv6SubnetHalves2557 89 s (addresses, rules and refusals on an external and an internal dual-stack subnet, one dual-stack VM); about 2.5 times that (225). Re-time it from the first run.
 # #2542 (2026-12-05, a Mac): TestGKEILBIPv6HoldAndEndpointType2542 38 s (two endpoint type refusals, a 1.36 dual-stack cluster, a dual-stack internal Service, its resync and a promotion); about 2.5 times that (95). Re-time it from the first run.
 # #2546 (2026-12-05, a Mac): TestGKEServicesAndPodRanges2546 40 s (two clusters made side by side, about 36 s); about 2.5 times that (100). TestGKEServedPodAndServiceRanges2546 45 s (served); about 2.5 times that (110). Re-time them from the first run.
+# #2575 (2026-12-07, a Mac): TestGKEMaxPodsPerNode2575 83 s (a cluster and two pools, made one after the other), TestTerraformContainerMaxPodsPerNode2575 101 s; about 2.5 times that (210, 255). TestGKEServedMaxPodsPerNode2575 (served) 61 s; about 2.5 times that (150). Re-time them from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
@@ -1455,6 +1456,8 @@ gke	c	TestGKEDualStackNodeAutoRepairKeepsItsRanges2499	320
 gke	c	TestGKEIPMasqAgentAndPodSecondaryRange2444	300
 gke	c	TestGKEILBIPv6HoldAndEndpointType2542	95
 gke	c	TestGKEServicesAndPodRanges2546	100
+gke	c	TestGKEMaxPodsPerNode2575	210
+gke	c	TestTerraformContainerMaxPodsPerNode2575	255
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
@@ -2121,6 +2124,7 @@ served	b	TestGKEAuthorizedNetworksThroughTheBrowser2365	110
 served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedPodAndServiceRanges2546	110
+served	b	TestGKEServedMaxPodsPerNode2575	150
 served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	154

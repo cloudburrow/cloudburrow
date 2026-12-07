@@ -886,7 +886,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 12.4 to 13.1 minutes, allowed 14 in scripts/ci-job-trend-allowances.tsv)
 # and remotehosts' TestByocFirstRunWalkThrough (529 s, a part with no
 # instance of the shard's: jobs under 11 minutes).
-COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2575 (2026-12-07): TestGKEMaxPodsPerNode2575 (210 s) and
+# TestTerraformContainerMaxPodsPerNode2575 (255 s) take gke's fullest part
+# from 472 s to 490 s at 28 parts: gke to 29, at most 480 s; and
+# TestGKEServedMaxPodsPerNode2575 (150 s, a browser test) takes served's
+# from 482 s to 487 s at 27: served to 28, at most 470 s (compat_part_items
+# and compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:29 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes

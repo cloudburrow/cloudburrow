@@ -25,7 +25,8 @@ import (
 // the cluster each node's podCIDR is a range of the pod range of its
 // pool's size, no two overlap, its kubelet's pod capacity is the pool's
 // maximum, the control plane's node takes no range of the pod range, and
-// kube-dns's pods have addresses of it. A node of 8 pods runs 8 and no
+// kube-dns's pods, as every pod not on its node's network, have
+// addresses of it. A node of 8 pods runs 8 and no
 // more: the rest of a Deployment pinned to it stays Pending ("Too many
 // pods").
 //
@@ -163,6 +164,23 @@ func TestGKEMaxPodsPerNode2575(t *testing.T) {
 	for _, ip := range strings.Fields(ips) {
 		if a, err := netip.ParseAddr(ip); err != nil || !cluster.Contains(a) {
 			t.Errorf("a kube-dns pod's address %q is not in %s", ip, cluster)
+		}
+	}
+
+	// No pod of the cluster has an address outside its pod range: the
+	// control plane's node runs none on the pod network.
+	out, err = kubectlRun(kc, "", time.Minute, "get", "pods", "-A", "-o",
+		`jsonpath={range .items[*]}{.metadata.namespace}/{.metadata.name}|{.spec.nodeName}|{.status.podIP}|{.status.hostIP}{"\n"}{end}`)
+	if err != nil {
+		t.Fatalf("kubectl get pods: %v\n%s", err, out)
+	}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimSpace(l), "|")
+		if len(f) != 4 || f[2] == "" || f[2] == f[3] {
+			continue
+		}
+		if a, err := netip.ParseAddr(f[2]); err != nil || !cluster.Contains(a) {
+			t.Errorf("pod %s on %s has address %s, outside the pod range %s", f[0], f[1], f[2], cluster)
 		}
 	}
 

@@ -35214,6 +35214,8 @@
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/gkeipmasq2444_test.go:38 TestGKEIPMasqAgentAndPodSecondaryRange2444",
+          "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
+          "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
           "test/compat/gkeranges2546_test.go:33 TestGKEServicesAndPodRanges2546",
           "test/compat/gkeserviceevents2442_test.go:28 TestGKEServiceEventOrderAndL4LBConfig2442",
           "test/compat/gkeserviceevents2492_test.go:33 TestGKEServiceSyncEventsAndWarnings2492",
@@ -35230,6 +35232,8 @@
         "tests": [
           "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
+          "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
+          "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
@@ -35246,6 +35250,8 @@
           "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/gkeipmasq2444_test.go:38 TestGKEIPMasqAgentAndPodSecondaryRange2444",
+          "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
+          "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
           "test/compat/gkeranges2546_test.go:33 TestGKEServicesAndPodRanges2546",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
@@ -35256,6 +35262,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -35284,6 +35291,7 @@
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
           "test/compat/gkeranges2546_test.go:33 TestGKEServicesAndPodRanges2546",
           "test/compat/gkeserviceevents2442_test.go:28 TestGKEServiceEventOrderAndL4LBConfig2442",
           "test/compat/gkeserviceevents2492_test.go:33 TestGKEServiceSyncEventsAndWarnings2492",
@@ -35305,6 +35313,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
+          "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },

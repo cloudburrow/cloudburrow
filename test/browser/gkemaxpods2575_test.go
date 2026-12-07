@@ -10,13 +10,13 @@ import (
 	"time"
 )
 
-// TestGKEMaxPodsPerNodeThroughTheBrowser2575 (#2575): Create cluster's
+// TestGKEServedMaxPodsPerNode2575 (#2575): Create cluster's
 // default-pool has Google's Maximum pods per node (110 by default), which
 // is the cluster's default; the cluster's Details show it, and the Node
 // pools tab lists each pool's. Add node pool's Networking takes its own,
 // the cluster's default by default: a pool of 8 pods is made with a /28
 // per node (podIpv4CidrSize 28, through the API).
-func TestGKEMaxPodsPerNodeThroughTheBrowser2575(t *testing.T) {
+func TestGKEServedMaxPodsPerNode2575(t *testing.T) {
 	needService(t, "gkeclusters")
 	gkeAddr := endpoint(t, envGKE)
 	project := uniqueProject(t)
