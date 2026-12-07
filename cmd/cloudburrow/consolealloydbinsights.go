@@ -509,6 +509,9 @@ func alloyDBQueryInsightsTab(ctx context.Context, s *alloydb.Server, a monitorin
 		tab.Listing = l
 		return tab
 	}
+	// The log read up to now first, so every execution's figures count
+	// what pg_stat_statements counts (#2251).
+	s.CatchUpLog(ctx, in.GetName())
 	stats, err := s.QueryInsights(ctx, in.GetName())
 	if err != nil {
 		l.Unavailable = "cannot read the server's statistics: " + consoleErr(err)

@@ -147,14 +147,29 @@ func TestInterconnectAttachmentMTUsThroughTheGoClient2423(t *testing.T) {
 			t.Fatalf("start the receiver on port %d: %v %s", port, err, out)
 		}
 	}
-	// arrived is what the receiver on port took, once it holds want or
-	// after 15 seconds.
-	arrived := func(port int, want string) string {
+	// took is whether the receiver's file, as cat printed it, records a
+	// datagram of want bytes: a line that is exactly that size. Not a
+	// substring: before anything arrives cat prints "cat: /tmp/rx9100: No
+	// such file or directory", which holds "100", so the 1460 case's gate
+	// on port 9100 passed at once and its measured datagram went before
+	// the VM could reach the host (main run 47703074587), the race the
+	// gate was added for (main runs 47605371460 and 47667083504).
+	took := func(out string, want int) bool {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.TrimSpace(line) == strconv.Itoa(want) {
+				return true
+			}
+		}
+		return false
+	}
+	// arrived is what the receiver on port took, once it holds a datagram
+	// of want bytes or after 15 seconds.
+	arrived := func(port, want int) string {
 		t.Helper()
 		deadline := time.Now().Add(15 * time.Second)
 		for {
 			out, _ := l.host(st, "sink", fmt.Sprintf("cat /tmp/rx%d 2>&1; echo end", port))
-			if strings.Contains(out, want) || time.Now().After(deadline) {
+			if took(out, want) || time.Now().After(deadline) {
 				return out
 			}
 			time.Sleep(time.Second)
@@ -179,7 +194,7 @@ func TestInterconnectAttachmentMTUsThroughTheGoClient2423(t *testing.T) {
 		deadline := time.Now().Add(3 * time.Minute)
 		for {
 			v.run(vm, fmt.Sprintf("head -c 100 /dev/zero | socat -u - UDP:192.168.93.10:%d", reach))
-			if strings.Contains(arrived(reach, "100"), "100") {
+			if took(arrived(reach, 100), 100) {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -192,7 +207,7 @@ func TestInterconnectAttachmentMTUsThroughTheGoClient2423(t *testing.T) {
 		if mtu == 8896 {
 			// A jumbo datagram, 8896 bytes with its headers, with DF: whole.
 			v.run(vm, fmt.Sprintf("head -c 8868 /dev/zero | socat -u -b 65536 - UDP:192.168.93.10:%d; sleep 1", port))
-			if got := arrived(port, "8868"); !strings.Contains(got, "8868") {
+			if got := arrived(port, 8868); !took(got, 8868) {
 				t.Fatalf("the 8896-byte datagram over the 8896 attachment: the host received %q%s", got, path(vm))
 			}
 			if out := v.run(vm, "ip route get 192.168.93.10"); strings.Contains(out, " mtu ") {
@@ -203,7 +218,7 @@ func TestInterconnectAttachmentMTUsThroughTheGoClient2423(t *testing.T) {
 		// A datagram of the attachment's MTU crosses whole.
 		payload := mtu - 28
 		v.run(vm, fmt.Sprintf("head -c %d /dev/zero | socat -u -b 65536 - UDP:192.168.93.10:%d; sleep 1", payload, port))
-		if got := arrived(port, strconv.Itoa(payload)); !strings.Contains(got, strconv.Itoa(payload)) {
+		if got := arrived(port, payload); !took(got, payload) {
 			t.Fatalf("a %d-byte datagram over the %d attachment: the host received %q%s", mtu, mtu, got, path(vm))
 		}
 		// One 20 bytes larger is refused with the link's MTU, which the VM
