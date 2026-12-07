@@ -1003,7 +1003,7 @@ COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[
 # API's service connection policies and the automatic endpoints made
 # through them, and managed connection pooling, which the sql shard (near
 # its COMPAT_TIMEOUT) had no time left for.
-COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLPSCAutoConnections|CloudSQLPSCAutoConnectionStatuses2348|CloudSQLConnectorsPSCJavaPythonNode(Postgres|MySQL)2348|CloudSQLManagedConnectionPooling|CloudSQLMySQLManagedConnectionPooling|CloudSQLConnectionPoolingMetrics|NetworkConnectivity[A-Za-z]*)$'
+COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLPSCAutoConnections|CloudSQLPSCAutoConnectionStatuses2348|CloudSQLConnectorsPSCJavaPythonNode(Postgres|MySQL)2348|CloudSQLManagedConnectionPooling|CloudSQLMySQLManagedConnectionPooling|CloudSQLConnectionPoolingMetrics|CloudSQLMySQLVectorPrivateIPFromAVM2545|NetworkConnectivity[A-Za-z]*)$'
 # And, for the same reason (the sql shard's suite reached its 60m in the
 # nightly ephemeral run of Landing 169, at 3,504 s of tests): the
 # password authentication test, an instance of every Cloud SQL version

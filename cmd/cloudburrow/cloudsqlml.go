@@ -212,6 +212,12 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 		if g.logw != nil {
 			fmt.Fprintf(g.logw, "cloudsql: google_ml_integration is not available on %s servers: its image: %v\n", v, err)
 		}
+		if ctx.Err() != nil {
+			// The build was cut off with the call that started it (an
+			// operation's deadline, #2545): the next server of the
+			// version builds it again, not without its image for good.
+			return
+		}
 		g.mu.Lock()
 		g.failed[v] = true
 		g.mu.Unlock()

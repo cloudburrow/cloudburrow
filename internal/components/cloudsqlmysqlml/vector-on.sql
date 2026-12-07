@@ -270,4 +270,18 @@ BEGIN
 	EXECUTE cloudsql_vector_stmt;
 	DEALLOCATE PREPARE cloudsql_vector_stmt;
 END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_alter_renaming$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_alter_renaming(IN cur_db VARCHAR(64), IN in_db VARCHAR(64), IN in_table VARCHAR(64), IN in_head LONGTEXT, IN in_check_tail LONGTEXT, IN in_tail LONGTEXT, IN in_instant VARCHAR(32)) SQL SECURITY INVOKER
+BEGIN
+	DECLARE v_db VARCHAR(64) DEFAULT COALESCE(in_db, cur_db);
+	IF v_db IS NULL OR in_tail IS NULL THEN
+		SIGNAL SQLSTATE '3D000' SET MYSQL_ERRNO = 1046, MESSAGE_TEXT = 'No database selected';
+	END IF;
+	CALL mysql.cloudsql_vector_ddl_check(cur_db, in_db, in_table, in_head, in_check_tail, in_instant);
+	SET @cloudsql_vector_q = CONCAT(in_head, '`', REPLACE(v_db, '`', '``'), '`.`', REPLACE(in_table, '`', '``'), '`', in_tail);
+	PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+	SET @cloudsql_vector_q = NULL;
+	EXECUTE cloudsql_vector_stmt;
+	DEALLOCATE PREPARE cloudsql_vector_stmt;
+END$$
 DELIMITER ;

@@ -141,6 +141,16 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Cloud SQL for MySQL vector search (#2545): the `VECTOR(n) USING VARBINARY` syntax, `CREATE VECTOR
+  INDEX`, the index's counters and the DDL a vector index refuses now work on every path to the
+  server, not only through the connectors: Cloud SQL Studio, Run SQL (Data API) and the console
+  terminal's `gcloud sql instances execute-sql`, direct connections to the public and
+  private IP, Private Service Connect, the compressed protocol (zlib and zstd), query attributes,
+  prepared statements (`COM_STMT_PREPARE`, and SQL's `PREPARE ... FROM` and `EXECUTE`), and an
+  `ALTER TABLE` that also renames the table, which is checked without its rename and lands in
+  the session's own database. A front in the server's pod does it, in front of mysqld and the
+  thread pool. A MySQL server's image whose build an operation's deadline cut off is built again
+  for the next server, rather than left unbuilt until CloudBurrow restarts.
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start
   (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise

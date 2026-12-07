@@ -1,4 +1,4 @@
-package sqladmin
+package mysqlvector
 
 import (
 	"bytes"
@@ -10,7 +10,7 @@ import (
 // TestGuardVectorDDL (#2464): a statement altering a table whose name has
 // a vector index becomes the server's mysql.cloudsql_vector_alter call,
 // with the text around the table's name; any other statement, a table
-// without one, and a rename are sent as they are.
+// without one, and a statement that only renames are sent as they are.
 func TestGuardVectorDDL(t *testing.T) {
 	has := func(db, tbl string) bool { return tbl == "books" && (db == "" || db == "lib") }
 	for _, c := range []struct{ q, want string }{
@@ -24,7 +24,10 @@ func TestGuardVectorDDL(t *testing.T) {
 		{"ALTER TABLE other.books FORCE", ""},
 		{"ALTER TABLE other FORCE", ""},
 		{"ALTER TABLE books RENAME TO b2", ""},
-		{"ALTER TABLE books FORCE, RENAME AS b2", ""},
+		// #2545: an ALTER TABLE that also renames is checked without its
+		// rename clause, and run whole, the target in the caller's database.
+		{"ALTER TABLE books FORCE, RENAME AS b2", "CALL mysql.cloudsql_vector_alter_renaming(DATABASE(), NULL, 'books', 'ALTER TABLE ', ' FORCE', " +
+			"CONCAT(' FORCE, RENAME AS ', CONCAT('`', REPLACE(DATABASE(), '`', '``'), '`'), '.', '`b2`', ''), ', ALGORITHM=INSTANT')"},
 		{"RENAME TABLE books TO b2", ""},
 		{"SELECT * FROM books", ""},
 		{"DROP TABLE books", ""},
