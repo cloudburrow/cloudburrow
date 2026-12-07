@@ -450,8 +450,19 @@ case "$cmd" in
       fi
       echo "the walk-through's logs and the page's network log: $artifacts" >&2
     fi
+    # The volumes the instance's node mounts here (its /var, which a move
+    # back recreates by name), which delete must remove with it (#2641:
+    # each phase left 3 to 7 GB until it did).
+    nodevols=$(docker ps -a -q --filter "label=io.x-k8s.kind.cluster=cloudburrow-$name" |
+      xargs -n1 docker container inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{"\n"}}{{end}}{{end}}' 2>/dev/null | grep . || true)
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" stop "${WALK[@]}" >> "$dir/walk-up.log" 2>&1 || true
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" delete "${WALK[@]}" >> "$dir/walk-up.log" 2>&1 || true
+    for v in $nodevols; do
+      if docker volume inspect "$v" >/dev/null 2>&1; then
+        echo "$test: cloudburrow delete left the node's volume $v" | tee -a "$log" >&2
+        rc=1
+      fi
+    done
     # Its watches, sockets, stand-ins and fakes go with it: the next phase
     # starts its own.
     (cd "$root" && scripts/kind-egress-block.sh stop "$kb-local" "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 || true
