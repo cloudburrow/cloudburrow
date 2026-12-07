@@ -537,6 +537,14 @@
 # TestStorageGRPCCancelResumableWrite2623 14 s with its Python image cached
 # (given 60, for the image's build on CI), and
 # TestVertexAICancelTrainingPipelineAndBatchPrediction2623 7 s.
+# #2623 part 3's: TestV1Beta1PredictionClientOnCustomContainers2623 took
+# 35 s on a Mac (one local instance, the predictor image built in it; given
+# 50, the two deployments the v1 tests' 25 and 10 s rows time apart, plus
+# CI's slower build); TestAgentPlatformFeatureStoreV1Beta1_2623 2.2 s there
+# (given its v1 twin's 3), TestAgentPlatformTensorboardV1Beta1_2623 under
+# 2 s (left out); TestAgentPlatformRAGEngineV1Beta1_2623 and
+# TestEmbedContentThroughTheV1Beta1PredictionClient2623 need the localai
+# shard's embedding model and are given their v1 twins' 10 and 2.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1509,7 +1517,9 @@ localai	b	TestEmbeddingsPageReadsAScannedPDFWithOCR	30
 localai	b	TestSpeechWorkspaceAndPlaybackThroughThePage	116
 localai	b	TestStudioManagesLocalModelsAndTestsEmbeddings	5
 localai	c	TestAgentPlatformFeatureStore2402	3
+localai	c	TestAgentPlatformFeatureStoreV1Beta1_2623	3
 localai	c	TestAgentPlatformRAGEngine2402	10
+localai	c	TestAgentPlatformRAGEngineV1Beta1_2623	10
 localai	c	TestBigQueryAIAgg	70
 localai	c	TestBigQueryAICountTokens	10
 localai	c	TestBigQueryAIEmbed	4
@@ -1566,6 +1576,7 @@ localai	c	TestEmbedContentEmbedsVP9AndAV1ThroughThePredictionClient	145
 localai	c	TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient	162
 localai	c	TestEmbedContentEmbedsWebPAndBMPThroughThePredictionClient	85
 localai	c	TestEmbedContentThroughThePredictionClient	2
+localai	c	TestEmbedContentThroughTheV1Beta1PredictionClient2623	2
 localai	c	TestEmbeddingGemmaThroughTheOfficialSDK	2
 localai	c	TestGcloudAgentPlatformTensorboards2402	16
 localai	c	TestGenerateContentCandidateCountThroughTheOfficialSDK	22
@@ -2075,6 +2086,7 @@ scale	c	TestTerraformRunServiceScalingControls	40
 scale	c	TestTerraformRunWorkerPoolAutomaticScaling	36
 scale	c	TestTerraformVertexAIEndpoint	44
 scale	c	TestTerraformVertexAIVectorSearch	88
+scale	c	TestV1Beta1PredictionClientOnCustomContainers2623	50
 scale	c	TestVectorSearch	5
 scale	c	TestVertexAICancelTrainingPipelineAndBatchPrediction2623	7
 scale	c	TestVertexAICustomTraining	64

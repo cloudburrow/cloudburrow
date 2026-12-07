@@ -18,7 +18,7 @@ Machine-readable: [surface.tsv](surface.tsv), [surface.json](surface.json). CI r
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4009 methods: 3481 tested, 301 501, 227 missing.**
+**4009 methods: 3552 tested, 301 501, 156 missing.**
 
 | Service | Methods | Tested | 501 | Missing |
 |---|---|---|---|---|
@@ -45,7 +45,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Vertex AI Workbench](../coverage/workbench.md) | 12 | 10 | 2 | 0 |
 | [Document AI v1beta3 datasets](../coverage/documentaiv1beta3.md) | 7 | 7 | 0 | 0 |
 | [Speech-to-Text v1](../coverage/speechv1.md) | 13 | 13 | 0 | 0 |
-| [Vertex AI PredictionService v1beta1](../coverage/vertexaiv1beta1.md) | 139 | 40 | 28 | 71 |
+| [Vertex AI PredictionService v1beta1](../coverage/vertexaiv1beta1.md) | 139 | 111 | 28 | 0 |
 | [Memorystore for Redis](../coverage/memorystore.md) | 73 | 73 | 0 | 0 |
 | [Memorystore for Redis Cluster v1beta1](../coverage/redisclusterv1beta1.md) | 30 | 30 | 0 | 0 |
 | [Memorystore for Redis v1beta1](../coverage/redisv1beta1.md) | 11 | 11 | 0 | 0 |
@@ -104,82 +104,6 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [BigQuery Data Transfer Service (v1)](../coverage/datatransfer.md) | 16 | 16 | 0 | 0 |
 
 ## Missing methods
-
-### Vertex AI PredictionService v1beta1
-
-| Method | Why |
-|---|---|
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureView` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureView` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureOnlineStore` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureView` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureViewSync` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureOnlineStores` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViews` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/SyncFeatureView` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/UpdateFeatureOnlineStore` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/UpdateFeatureView` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/SearchNearestEntities` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/BatchCreateFeatures` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeature` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureGroup` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeature` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureGroup` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeature` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureGroup` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatureGroups` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatures` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeature` | untested |
-| `google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeatureGroup` | untested |
-| `google.cloud.aiplatform.v1beta1.LlmUtilityService/ComputeTokens` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/DirectPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/DirectRawPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/EmbedContent` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/Explain` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/RawPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/ServerStreamingPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/StreamDirectPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/StreamDirectRawPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/StreamRawPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/StreamingPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.PredictionService/StreamingRawPredict` | untested |
-| `google.cloud.aiplatform.v1beta1.ScheduleService/UpdateSchedule` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/BatchCreateTensorboardRuns` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/BatchCreateTensorboardTimeSeries` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/BatchReadTensorboardTimeSeriesData` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboard` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboard` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardRun` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardTimeSeries` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/ExportTensorboardTimeSeriesData` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardExperiment` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardRun` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardTimeSeries` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboards` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardSize` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardUsage` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboard` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardExperiment` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardRun` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardTimeSeries` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/WriteTensorboardExperimentData` | untested |
-| `google.cloud.aiplatform.v1beta1.TensorboardService/WriteTensorboardRunData` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/CreateRagCorpus` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagCorpus` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagFile` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagCorpus` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagEngineConfig` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagFile` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/ImportRagFiles` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagCorpora` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagFiles` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagCorpus` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagEngineConfig` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagDataService/UploadRagFile` | untested |
-| `google.cloud.aiplatform.v1beta1.VertexRagService/AugmentPrompt` | untested |
 
 ### Compute Engine API (v1): VPC networking
 

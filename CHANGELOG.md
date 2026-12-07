@@ -428,6 +428,10 @@ section and add its link at the bottom.
 - Agent Platform Pipelines run Google Cloud Pipeline Components' Endpoint, Model, Dataset and
   Dataproc Serverless components on the instance's own services, and `VertexNotificationEmailOp`
   mails the local mail sink (part of #2362).
+- Agent Platform v1beta1: every TensorBoard, Feature Store and RAG Engine method, the prediction
+  methods (raw, direct, streaming, Explain, EmbedContent), `ComputeTokens` and `UpdateSchedule` are
+  tested through the official v1beta1 Go clients; the API surface audit lists no v1beta1 method as
+  missing (part of #2623).
 
 ### Developer tools
 
@@ -474,7 +478,7 @@ section and add its link at the bottom.
 - Filestore v1beta1: an operation a v1beta1 call starts now names v1beta1's types (its response a
   `google.cloud.filestore.v1beta1` message, its metadata's `apiVersion` `v1beta1`); it named v1's
   (#2623).
-- Vertex AI: `UpdateEndpointLongRunning` changes only `client_connection_config`, as Google
+- Agent Platform: `UpdateEndpointLongRunning` changes only `client_connection_config`, as Google
   documents; a request changing any other field is INVALID_ARGUMENT. It overwrote the display name,
   description, labels and traffic split and ignored the timeout. `UpdateEndpoint` refuses
   `client_connection_config`; `inference_timeout` must be more than 0 and at most 3600 s; and a
@@ -483,6 +487,17 @@ section and add its link at the bottom.
 - BigQuery Data Transfer Service: `EnrollDataSources` and `UnenrollDataSources` with no data source
   are INVALID_ARGUMENT ("It is required to provide at least one data source id"); they were
   accepted (#2623).
+- Agent Platform v1beta1: an operation a v1beta1 TensorBoard, Feature Store or RAG Engine call
+  starts (creating a TensorBoard, a feature group, a corpus, an import...) now answers v1beta1's
+  messages, when it returns and when it is read again; it answered v1's, and the official v1beta1
+  clients' `Wait` failed with "mismatched message type" (#2623).
+- Agent Platform: a prediction relayed to an endpoint whose `client_connection_config` sets no
+  `inference_timeout` is cut off after Google's documented default of 600 seconds, not the
+  instance's own 2 minutes, including when the caller's deadline is longer; DirectRawPredict too
+  (#2623).
+- Network Security: an organization's address groups are created and listed only under an
+  organization Resource Manager holds; any other is PERMISSION_DENIED ("... (or it may not
+  exist)"), as Google answers. Any organization was accepted (#2623).
 
 - Filestore: an instance is READY only once its clients can reach it from their VPC addresses.
   The rules that carry a VM's or a Kubernetes Engine pod's NFS traffic to the instance's server,

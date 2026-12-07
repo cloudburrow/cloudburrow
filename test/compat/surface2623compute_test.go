@@ -37,8 +37,8 @@ import (
 // second group of the organization; the type and capacity cannot change,
 // items never exceed the capacity, a DEFAULT-purpose group is capped at
 // 1,000, an IPv6 item is refused in an IPv4 group and removing an absent
-// item is refused; it has no references; both are deleted (NOT_FOUND
-// after).
+// item is refused; an organization Resource Manager does not hold is 403
+// (#2623); it has no references; both are deleted (NOT_FOUND after).
 func TestOrganizationAddressGroups2623(t *testing.T) {
 	h := New(t)
 	opts := computeOpts(t, h) // skips without Compute Engine
@@ -78,7 +78,16 @@ func TestOrganizationAddressGroups2623(t *testing.T) {
 	}
 	t.Cleanup(func() { del(src.GetName()) })
 
-	// The documented refusals.
+	// The documented refusals. An organization Resource Manager does not
+	// hold is refused as Google refuses a resource the caller cannot see:
+	// 403, "(or it may not exist)".
+	if _, err := c.CreateAddressGroup(ctx, &networksecuritypb.CreateAddressGroupRequest{Parent: "organizations/1/locations/global", AddressGroupId: "org-none-" + sfx,
+		AddressGroup: &networksecuritypb.AddressGroup{Type: networksecuritypb.AddressGroup_IPV4, Capacity: 1}}); computeCode(err) != http.StatusForbidden {
+		t.Errorf("a group of an organization that does not exist: %v; want 403", err)
+	}
+	if _, err := c.ListAddressGroups(ctx, &networksecuritypb.ListAddressGroupsRequest{Parent: "organizations/1/locations/global"}).Next(); computeCode(err) != http.StatusForbidden {
+		t.Errorf("listing an organization that does not exist: %v; want 403", err)
+	}
 	if _, err := create("org-v6-"+sfx, &networksecuritypb.AddressGroup{Type: networksecuritypb.AddressGroup_IPV4, Capacity: 1,
 		Items: []string{"2001:db8::/32"}}); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("an IPv6 item in an IPv4 group: %v; want 400", err)

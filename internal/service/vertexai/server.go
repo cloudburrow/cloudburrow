@@ -110,6 +110,10 @@ type Server struct {
 	ap           *apStore
 	apRESTOnce   sync.Once
 	apTranscoder *rest.Transcoder
+	// betaOps are the names of the operations a v1beta1 method of those
+	// services started (bridgeBeta): reading one answers its metadata and
+	// response as v1beta1 messages, as the v1beta1 clients unpack them.
+	betaOps sync.Map
 }
 
 // NewServer returns a server. A nil generator is valid and makes every

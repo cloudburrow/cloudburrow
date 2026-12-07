@@ -21,7 +21,8 @@ import (
 // TestInferenceTimeout2623: an endpoint's client_connection_config
 // inference_timeout is at most one hour, changed by
 // UpdateEndpointLongRunning alone (which changes nothing else), and bounds
-// a prediction relayed to its deployed model.
+// a prediction relayed to its deployed model; without one, Google's
+// 600 s default does.
 func TestInferenceTimeout2623(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.ReadAll(r.Body)
@@ -55,6 +56,17 @@ func TestInferenceTimeout2623(t *testing.T) {
 		t.Fatal(err)
 	}
 	ep := parent + "/endpoints/ep1"
+	if d := s.registryInferenceTimeout("p", "us-central1", "ep1"); d != time.Hour {
+		t.Errorf("ep1's relay timeout = %v, want its inference_timeout, 1h", d)
+	}
+	// With no inference_timeout, Google's documented default: "The default
+	// timeout duration for inference requests is 600 seconds".
+	if _, err := es.CreateEndpoint(ctx, &aiplatformpb.CreateEndpointRequest{Parent: parent, EndpointId: "ep0", Endpoint: &aiplatformpb.Endpoint{DisplayName: "e0"}}); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.registryInferenceTimeout("p", "us-central1", "ep0"); d != 600*time.Second {
+		t.Errorf("the relay timeout of an endpoint with no inference_timeout = %v, want 600s", d)
+	}
 	if _, err := es.UpdateEndpoint(ctx, &aiplatformpb.UpdateEndpointRequest{Endpoint: &aiplatformpb.Endpoint{Name: ep, ClientConnectionConfig: timeout(time.Second)},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"client_connection_config"}}}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("UpdateEndpoint of client_connection_config = %v, want INVALID_ARGUMENT", err)

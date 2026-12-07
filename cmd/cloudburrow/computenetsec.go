@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -9,12 +10,14 @@ import (
 	"strings"
 
 	cmpb "cloud.google.com/go/certificatemanager/apiv1/certificatemanagerpb"
+	"cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/networksecurity"
 	"github.com/cloudburrow/cloudburrow/internal/service/networkservices"
+	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 )
 
 // Network Security (#2160), served on the Compute Engine port beside
@@ -254,6 +257,12 @@ func useNetSec(api *compute.Server, ns *networksecurity.Server, cm *certificatem
 			return out
 		},
 		CertificateScope: cm.CertificateScope,
+		// An organization's address groups need the organization, as
+		// Resource Manager holds it (#2623).
+		OrganizationExists: func(name string) bool {
+			_, err := resourcemanager.NewOrganizationsServer(nil).GetOrganization(context.Background(), &resourcemanagerpb.GetOrganizationRequest{Name: name})
+			return err == nil
+		},
 	})
 	cm.UseTrustUsers(ns.TrustConfigUsers)
 	cm.UseCertificateUsers(ns.CertificateUsers)
