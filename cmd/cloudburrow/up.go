@@ -1210,10 +1210,6 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Docker before kind creates the node, and the backend and Knative
 	// images in the node before anything runs them.
 	coord.Register(control, runtime, metaSrv, offlineHostComponent{cached}, clusterComp, offlineNodesComponent{cached})
-	// The metadata server where a GKE pod finds it, at
-	// metadata.google.internal and 169.254.169.254 (#2641), before any
-	// pod runs.
-	coord.Register(newClusterMetadata(cfg, stdout, metaSrv.Addr))
 	// Knative's install, the longest step of a cold start, begins as soon
 	// as the cluster (and, offline, its images) is there, and runs while
 	// the images load, the backends roll out and their tunnels bind; the
