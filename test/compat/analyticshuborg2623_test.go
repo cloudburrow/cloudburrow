@@ -40,7 +40,9 @@ func TestAnalyticsHubListOrgDataExchanges2623(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateFolder: %v", err)
 	}
-	t.Cleanup(func() { _, _ = fc.DeleteFolder(context.Background(), &rmpb.DeleteFolderRequest{Name: folder.GetName()}) })
+	t.Cleanup(func() {
+		_, _ = fc.DeleteFolder(context.Background(), &rmpb.DeleteFolderRequest{Name: folder.GetName()})
+	})
 	project := func(prefix, parent string) string {
 		t.Helper()
 		id := v1ID(h, prefix)
@@ -51,7 +53,9 @@ func TestAnalyticsHubListOrgDataExchanges2623(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateProject %s in %s: %v", id, parent, err)
 		}
-		t.Cleanup(func() { _, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: "projects/" + id}) })
+		t.Cleanup(func() {
+			_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: "projects/" + id})
+		})
 		return id
 	}
 	inOrg, inFolder := project("aho-o-", localOrg), project("aho-f-", folder.GetName())
