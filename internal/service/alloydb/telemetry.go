@@ -762,6 +762,10 @@ func (s *Server) collect(st *telemetryState) {
 		}
 		// A primary's read pool nodes, for query forwarding (#2354).
 		fail(s.syncForwarding(ctx, conn, mi))
+	} else {
+		// The log's disk bound every second, between reads: a burst
+		// writes hundreds of MB a second (#2659).
+		fail(s.boundLog(ctx, pgLogSource{conn}, st))
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -1219,6 +1223,23 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	return nil
 }
 
+// boundLog is boundLogDisk on its own, between the log's reads: on the
+// bytes read so far, once the collector has read the log.
+func (s *Server) boundLog(ctx context.Context, src logSource, st *telemetryState) error {
+	st.mu.Lock()
+	primed := st.primed
+	st.mu.Unlock()
+	if !primed {
+		return nil
+	}
+	files, err := src.list(ctx)
+	if err != nil {
+		return err
+	}
+	s.boundLogDisk(ctx, src, st, files)
+	return nil
+}
+
 // boundLogDisk keeps the disk the csvlog files take to
 // telemetryLogDiskMax: past it, each file's bytes the collector has read
 // (or passed over) are freed, oldest file first, by punching them out
@@ -1232,7 +1253,7 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 // current/docs/configure-log-rotation, re-read 2026-12-07) rotates at
 // 200 MB and keeps archives 7 days, gzipped. This bound is CloudBurrow's:
 // a server's log takes no more than about telemetryLogDiskMax plus what
-// it writes between two passes.
+// it writes in a second or two (boundLog runs every second).
 func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryState, files []logEntry) {
 	st.mu.Lock()
 	total := int64(0)
@@ -1256,9 +1277,12 @@ func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryS
 			}
 			if overUnread && lf.offset < f.size {
 				// Every byte read is freed and the unread ones alone are
-				// over the bound: pass over this file's, to its end.
+				// over the bound: pass over this file's, to its end (the
+				// server may be inside a record there: read on from the
+				// first whole one, its start found from the last one's
+				// end, two bytes before).
 				st.logSkipped += f.size - lf.offset
-				lf.offset, lf.partial, lf.quoted, lf.skip, lf.resync = f.size, nil, false, false, false
+				lf.restart(max(f.size-2, 0))
 			}
 			upTo := lf.offset &^ (logBlock - 1)
 			freed, read := lf.freed, lf.offset >= f.size

@@ -367,3 +367,39 @@ func TestTelemetryLogNewerFileRead2659(t *testing.T) {
 	}
 	t.Fatalf("the newer file's line was not read in the pass (%d lines shipped)", len(*shipped))
 }
+
+// TestTelemetryLogBoundBetweenReads2659: the bound the collector keeps
+// every second between its reads (boundLog), with the unread bytes alone
+// over it, passes them over to the file's end, and the next line the
+// server writes is read whole, not lost to the resync.
+func TestTelemetryLogBoundBetweenReads2659(t *testing.T) {
+	scaleLogBounds(t, 1<<20, 256<<10, 512<<10, 64<<20, 4<<20)
+	s, st, shipped := burstServer(t)
+	log := newMemLog()
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	log.write("postgresql-00.csv", at, csvRecord(at, 7, 1, "first"))
+	if err := s.readLogFrom(context.Background(), log, st); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		log.write("postgresql-00.csv", at, csvRecord(at, 7, i+2, autoExplainPlan(1<<20)))
+	}
+	if err := s.boundLog(context.Background(), log, st); err != nil {
+		t.Fatal(err)
+	}
+	if total := log.total(); total > telemetryLogDiskMax {
+		t.Fatalf("the csvlog files hold %d bytes after boundLog, over %d", total, telemetryLogDiskMax)
+	}
+	const marker = "the next line"
+	log.write("postgresql-00.csv", at, csvRecord(at.Add(time.Second), 8, 1, marker))
+	if err := s.readLogFrom(context.Background(), log, st); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range *shipped {
+		got = append(got, l.Fields["message"])
+	}
+	if len(got) != 2 || got[0] != "first" || got[1] != marker {
+		t.Fatalf("shipped %q, want the first line and the next one", got)
+	}
+}
