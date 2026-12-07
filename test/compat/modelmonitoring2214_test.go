@@ -16,11 +16,12 @@ import (
 	betapb "cloud.google.com/go/aiplatform/apiv1beta1/aiplatformpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
-// covers: google.cloud.aiplatform.v1beta1.ModelMonitoringService/CreateModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/GetModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/ListModelMonitors, google.cloud.aiplatform.v1beta1.ModelMonitoringService/UpdateModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/DeleteModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/CreateModelMonitoringJob, google.cloud.aiplatform.v1beta1.ModelMonitoringService/GetModelMonitoringJob, google.cloud.aiplatform.v1beta1.ModelMonitoringService/ListModelMonitoringJobs, google.cloud.aiplatform.v1beta1.ModelMonitoringService/DeleteModelMonitoringJob, google.cloud.aiplatform.v1beta1.ModelMonitoringService/SearchModelMonitoringStats, google.cloud.aiplatform.v1beta1.ModelMonitoringService/SearchModelMonitoringAlerts, google.cloud.aiplatform.v1beta1.ScheduleService/CreateSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/GetSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/ListSchedules, google.cloud.aiplatform.v1beta1.ScheduleService/PauseSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/ResumeSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/DeleteSchedule
+// covers: google.cloud.aiplatform.v1beta1.ModelMonitoringService/CreateModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/GetModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/ListModelMonitors, google.cloud.aiplatform.v1beta1.ModelMonitoringService/UpdateModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/DeleteModelMonitor, google.cloud.aiplatform.v1beta1.ModelMonitoringService/CreateModelMonitoringJob, google.cloud.aiplatform.v1beta1.ModelMonitoringService/GetModelMonitoringJob, google.cloud.aiplatform.v1beta1.ModelMonitoringService/ListModelMonitoringJobs, google.cloud.aiplatform.v1beta1.ModelMonitoringService/DeleteModelMonitoringJob, google.cloud.aiplatform.v1beta1.ModelMonitoringService/SearchModelMonitoringStats, google.cloud.aiplatform.v1beta1.ModelMonitoringService/SearchModelMonitoringAlerts, google.cloud.aiplatform.v1beta1.ScheduleService/CreateSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/GetSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/ListSchedules, google.cloud.aiplatform.v1beta1.ScheduleService/PauseSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/ResumeSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/UpdateSchedule, google.cloud.aiplatform.v1beta1.ScheduleService/DeleteSchedule
 //
 // TestAgentPlatformModelMonitoring (#2214): through the official aiplatform
 // v1beta1 Go clients (gRPC), a ModelMonitor of a Model Registry model is
@@ -29,7 +30,8 @@ import (
 // statistics (L-infinity for the categorical feature, Jensen-Shannon for the
 // numeric one) and the alerts its thresholds raise are searched, a schedule
 // of runs (create_model_monitoring_job_request) is created, listed with its
-// filter, paused, resumed and deleted, and the monitor is read over REST,
+// filter, paused, resumed, updated (its cron and its request, #2623) and
+// deleted, and the monitor is read over REST,
 // updated and deleted.
 func TestAgentPlatformModelMonitoring(t *testing.T) {
 	h := New(t)
@@ -232,6 +234,40 @@ func TestAgentPlatformModelMonitoring(t *testing.T) {
 	}
 	if err := sched.ResumeSchedule(ctx, &betapb.ResumeScheduleRequest{Name: s.GetName()}); err != nil {
 		t.Fatalf("ResumeSchedule: %v", err)
+	}
+	// UpdateSchedule (#2623): the display name and cron with a mask, the
+	// next run recomputed from the new cron; the scheduled request's target
+	// dataset; and its parent, which cannot change.
+	u, err := sched.UpdateSchedule(ctx, &betapb.UpdateScheduleRequest{Schedule: &betapb.Schedule{Name: s.GetName(), DisplayName: "compat monitoring daily " + suffix,
+		TimeSpecification: &betapb.Schedule_Cron{Cron: "TZ=America/New_York 30 6 * * *"}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name", "cron"}}})
+	if err != nil {
+		t.Fatalf("UpdateSchedule: %v", err)
+	}
+	if u.GetDisplayName() != "compat monitoring daily "+suffix || u.GetCron() != "TZ=America/New_York 30 6 * * *" || u.GetMaxConcurrentRunCount() != 1 ||
+		u.GetCreateModelMonitoringJobRequest().GetParent() != name {
+		t.Errorf("UpdateSchedule = %v", u)
+	}
+	if nyc, err := time.LoadLocation("America/New_York"); err == nil {
+		if next := u.GetNextRunTime().AsTime().In(nyc); next.Hour() != 6 || next.Minute() != 30 {
+			t.Errorf("the next run after the cron's update = %v, want 06:30 New York time", next)
+		}
+	}
+	retarget := proto.Clone(u.GetCreateModelMonitoringJobRequest()).(*betapb.CreateModelMonitoringJobRequest)
+	retarget.ModelMonitoringJob.ModelMonitoringSpec.ObjectiveSpec.TargetDataset = gcs("gs://"+bkt+"/serve/day2/*.jsonl",
+		betapb.ModelMonitoringInput_ModelMonitoringDataset_ModelMonitoringGcsSource_JSONL)
+	if u, err := sched.UpdateSchedule(ctx, &betapb.UpdateScheduleRequest{Schedule: &betapb.Schedule{Name: s.GetName(),
+		Request: &betapb.Schedule_CreateModelMonitoringJobRequest{CreateModelMonitoringJobRequest: retarget}},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"create_model_monitoring_job_request"}}}); err != nil ||
+		u.GetCreateModelMonitoringJobRequest().GetModelMonitoringJob().GetModelMonitoringSpec().GetObjectiveSpec().GetTargetDataset().GetColumnizedDataset().GetGcsSource().GetGcsUri() != "gs://"+bkt+"/serve/day2/*.jsonl" ||
+		u.GetDisplayName() != "compat monitoring daily "+suffix {
+		t.Errorf("UpdateSchedule of the scheduled request = %v, %v", u, err)
+	}
+	moved := proto.Clone(retarget).(*betapb.CreateModelMonitoringJobRequest)
+	moved.Parent = parent + "/modelMonitors/123"
+	if _, err := sched.UpdateSchedule(ctx, &betapb.UpdateScheduleRequest{Schedule: &betapb.Schedule{Name: s.GetName(),
+		Request: &betapb.Schedule_CreateModelMonitoringJobRequest{CreateModelMonitoringJobRequest: moved}},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"create_model_monitoring_job_request"}}}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("UpdateSchedule moving the request to another monitor: %v, want INVALID_ARGUMENT", err)
 	}
 	if op, err := mm.DeleteModelMonitor(ctx, &betapb.DeleteModelMonitorRequest{Name: name}); status.Code(err) != codes.FailedPrecondition {
 		if err == nil {

@@ -459,6 +459,7 @@ tidy:
 .PHONY: docs-check
 docs-check:
 	go run ./tools/coverage -check
+	go run ./tools/surface -check
 	go run ./tools/doclinks
 	go run ./tools/docsmap
 

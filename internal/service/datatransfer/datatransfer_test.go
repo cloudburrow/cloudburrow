@@ -378,3 +378,31 @@ func TestRoutesBindTheAPI(t *testing.T) {
 		}
 	}
 }
+
+// TestEnrollmentNeedsADataSource2623: enrollDataSources and
+// unenrollDataSources each require "at least one data source id"
+// (dataSourceIds in Google's REST reference); an empty list is
+// INVALID_ARGUMENT, and one data source is taken and given back.
+func TestEnrollmentNeedsADataSource2623(t *testing.T) {
+	s, _, _, _ := newTestServer(t)
+	ctx := context.Background()
+	const parent = "projects/enroll-project/locations/us"
+	if _, err := s.EnrollDataSources(ctx, &dtpb.EnrollDataSourcesRequest{Name: parent}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("EnrollDataSources with no data source: %v, want INVALID_ARGUMENT", err)
+	}
+	if _, err := s.UnenrollDataSources(ctx, &dtpb.UnenrollDataSourcesRequest{Name: parent}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("UnenrollDataSources with no data source: %v, want INVALID_ARGUMENT", err)
+	}
+	if _, err := s.EnrollDataSources(ctx, &dtpb.EnrollDataSourcesRequest{Name: parent, DataSourceIds: []string{"scheduled_query"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Enrolled(ProjectNumber("enroll-project")); len(got) != 1 || got[0] != "scheduled_query" {
+		t.Errorf("Enrolled = %v", got)
+	}
+	if _, err := s.UnenrollDataSources(ctx, &dtpb.UnenrollDataSourcesRequest{Name: parent, DataSourceIds: []string{"scheduled_query"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Enrolled(ProjectNumber("enroll-project")); len(got) != 0 {
+		t.Errorf("Enrolled after unenrolling = %v", got)
+	}
+}

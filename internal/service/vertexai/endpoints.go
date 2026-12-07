@@ -55,10 +55,12 @@ func (s *Server) ServesEndpoints() bool {
 	return s.endpoints != nil
 }
 
-// endpointPredictDeadline bounds one relayed prediction when the caller set
-// no deadline. The first request to an endpoint scaled to zero pays a cold
-// start, so it is generous.
-const endpointPredictDeadline = 2 * time.Minute
+// defaultInferenceTimeout bounds one relayed prediction to an endpoint
+// whose client_connection_config sets no inference_timeout: "The default
+// timeout duration for inference requests is 600 seconds (10 minutes)"
+// (docs.cloud.google.com/vertex-ai/docs/predictions/create-public-endpoint,
+// read 2026-12-06). A caller's shorter deadline still ends it sooner.
+const defaultInferenceTimeout = 600 * time.Second
 
 // endpointBodyLimit bounds a relayed response.
 const endpointBodyLimit = 8 << 20
@@ -89,6 +91,9 @@ func (s *Server) relay(ctx context.Context, project, location, endpoint string, 
 		if err != nil {
 			return nil, err
 		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.registryInferenceTimeout(project, location, endpoint))
+		defer cancel()
 		a, err := s.forward(ctx, endpoint, target, body, contentType)
 		if a != nil {
 			a.deployedModel, a.model = dm, model
@@ -107,7 +112,20 @@ func (s *Server) relay(ctx context.Context, project, location, endpoint string, 
 	if err != nil {
 		return nil, err
 	}
+	// A Cloud Run endpoint has no client_connection_config: Google's default.
+	ctx, cancel := context.WithTimeout(ctx, defaultInferenceTimeout)
+	defer cancel()
 	return s.forward(ctx, endpoint, target, body, contentType)
+}
+
+// registryInferenceTimeout is how long a prediction relayed to a Model
+// Registry endpoint may take: its own inference_timeout
+// (client_connection_config, #2623), else Google's default.
+func (s *Server) registryInferenceTimeout(project, location, endpoint string) time.Duration {
+	if d := s.registry().inferenceTimeout(project, location, endpoint); d > 0 {
+		return d
+	}
+	return defaultInferenceTimeout
 }
 
 // forward posts body to a workload's URL in the cluster, through the
@@ -130,7 +148,7 @@ func (s *Server) forward(ctx context.Context, endpoint, target string, body []by
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, endpointPredictDeadline)
+		ctx, cancel = context.WithTimeout(ctx, defaultInferenceTimeout)
 		defer cancel()
 	}
 	// Knative routes on the Host header, so the request goes to the gateway

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/big"
 	mrand "math/rand/v2"
 	"os"
@@ -997,6 +998,9 @@ func (r *registry) createEndpoint(parent, id string, in *aiplatformpb.Endpoint) 
 	if len(in.GetDeployedModels()) > 0 || len(in.GetTrafficSplit()) > 0 {
 		return nil, apierror.InvalidArgument("endpoint.deployed_models and traffic_split are set by DeployModel, not CreateEndpoint")
 	}
+	if err := checkClientConnection(in.GetClientConnectionConfig()); err != nil {
+		return nil, err
+	}
 	if id == "" {
 		id = regNumericID()
 	} else if !endpointIDPattern.MatchString(id) {
@@ -1123,6 +1127,11 @@ func (r *registry) updateEndpoint(in *aiplatformpb.Endpoint, paths []string) (*a
 			} else {
 				next.TrafficSplit = in.GetTrafficSplit()
 			}
+		case "client_connection_config", "clientConnectionConfig":
+			// "The EndpointService.UpdateEndpoint method does not support
+			// this modification" (create-public-endpoint, read 2026-12-06).
+			return nil, apierror.InvalidArgument("update_mask path %q is not updatable by UpdateEndpoint: change the inference "+
+				"timeout with UpdateEndpointLongRunning", path)
 		default:
 			return nil, apierror.InvalidArgument("update_mask path %q is not updatable; the updatable fields are display_name, "+
 				"description, labels and traffic_split", path)
@@ -1133,6 +1142,93 @@ func (r *registry) updateEndpoint(in *aiplatformpb.Endpoint, paths []string) (*a
 	e.Endpoint = next
 	r.save()
 	return proto.Clone(next).(*aiplatformpb.Endpoint), nil
+}
+
+// Google's inference timeout limits: "The default timeout duration for
+// inference requests is 600 seconds (10 minutes)" and "The maximum
+// permissible timeout value is one hour"
+// (docs.cloud.google.com/vertex-ai/docs/predictions/create-public-endpoint,
+// read 2026-12-06).
+const maxInferenceTimeout = time.Hour
+
+// checkClientConnection checks an endpoint's client_connection_config.
+func checkClientConnection(c *aiplatformpb.ClientConnectionConfig) error {
+	t := c.GetInferenceTimeout()
+	if t == nil {
+		return nil
+	}
+	if err := t.CheckValid(); err != nil {
+		return apierror.InvalidArgument("endpoint.client_connection_config.inference_timeout is invalid: %v", err)
+	}
+	if d := t.AsDuration(); d <= 0 || d > maxInferenceTimeout {
+		return apierror.InvalidArgument("endpoint.client_connection_config.inference_timeout is %v; it must be more than 0 and at "+
+			"most 3600 seconds (one hour)", d)
+	}
+	return nil
+}
+
+// updateConnection is UpdateEndpointLongRunning: it changes the endpoint's
+// client_connection_config alone, as Google documents ("Currently we only
+// support updating the client_connection_config field, all the other
+// fields' update will be blocked", UpdateEndpointLongRunningRequest). A
+// request that changes another updatable field is refused; one that
+// repeats the endpoint's values, or leaves them empty, is not a change.
+func (r *registry) updateConnection(in *aiplatformpb.Endpoint) (*aiplatformpb.Endpoint, error) {
+	p, l, id, err := parseChild("endpoint.name", "endpoints", in.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if err := checkClientConnection(in.GetClientConnectionConfig()); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, err := r.endpoint(p, l, id)
+	if err != nil {
+		return nil, err
+	}
+	cur := e.Endpoint
+	if in.GetEtag() != "" && in.GetEtag() != cur.GetEtag() {
+		return nil, apierror.Aborted("endpoint.etag %q does not match the endpoint's current etag", in.GetEtag())
+	}
+	blocked := func(field string) error {
+		return apierror.InvalidArgument("endpoint.%s cannot be changed by UpdateEndpointLongRunning, which updates "+
+			"client_connection_config only; use UpdateEndpoint", field)
+	}
+	switch {
+	case in.GetDisplayName() != "" && in.GetDisplayName() != cur.GetDisplayName():
+		return nil, blocked("display_name")
+	case in.GetDescription() != "" && in.GetDescription() != cur.GetDescription():
+		return nil, blocked("description")
+	case len(in.GetLabels()) > 0 && !maps.Equal(in.GetLabels(), cur.GetLabels()):
+		return nil, blocked("labels")
+	case len(in.GetTrafficSplit()) > 0 && !maps.Equal(in.GetTrafficSplit(), cur.GetTrafficSplit()):
+		return nil, blocked("traffic_split")
+	case in.GetDedicatedEndpointEnabled() && !cur.GetDedicatedEndpointEnabled():
+		return nil, blocked("dedicated_endpoint_enabled")
+	}
+	next := proto.Clone(cur).(*aiplatformpb.Endpoint)
+	next.ClientConnectionConfig = proto.Clone(in.GetClientConnectionConfig()).(*aiplatformpb.ClientConnectionConfig)
+	if in.GetClientConnectionConfig() == nil {
+		next.ClientConnectionConfig = nil
+	}
+	now := timestamppb.New(r.now())
+	next.UpdateTime, next.Etag = now, etagOf(now)
+	e.Endpoint = next
+	r.save()
+	return proto.Clone(next).(*aiplatformpb.Endpoint), nil
+}
+
+// inferenceTimeout is the endpoint's client_connection_config
+// inference_timeout, or 0 when it sets none.
+func (r *registry) inferenceTimeout(project, location, id string) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, err := r.endpoint(project, location, id)
+	if err != nil {
+		return 0
+	}
+	return e.Endpoint.GetClientConnectionConfig().GetInferenceTimeout().AsDuration()
 }
 
 func (r *registry) deleteEndpoint(name string) error {

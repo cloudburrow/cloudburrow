@@ -856,7 +856,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # at 26 parts (475 s, 489 at 25) and TestGKEServedPodAndServiceRanges2546
 # (110 s, a browser test) served at 26 (479 s), by compat_part_items
 # and compat_part_seconds.
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:9 vpcvms:18 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2623 part 3 (2026-12-06): TestV1Beta1PredictionClientOnCustomContainers2623
+# (50 s) takes scale's fullest part from 477 s to 484 s at 8 parts: scale
+# to 9 (compat_part_items and compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:9 vpcvms:18 run:20 crossservice:25 scale:9 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
