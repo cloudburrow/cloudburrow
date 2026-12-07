@@ -335,8 +335,9 @@ not fit is split:
   job is known by its name, so a split or renamed one starts again from its first run.
   `scripts/ci-job-trend-allowances.tsv` gives a job that no split can bring under 12 (one test
   longer than a part's share) its own minutes, never more than 15. Each line names the test and
-  its issue. Today that is only `gkeupgrade`'s first part, `TestGKERollbackSafeUpgradeRollback`
-  alone (588 s: two control plane upgrades, a rollback and a create). Run it on any main run with
+  its issue. Today it names none: `gkeupgrade`'s first part, `TestGKERollbackSafeUpgradeRollback`
+  alone (588 s: two control plane upgrades, a rollback and a create), had one until the control
+  plane upgrade restarted once (#2621). Run it on any main run with
   `sh scripts/ci-job-trend.sh cloudburrow/cloudburrow <run-id> <attempt> 12 3 scripts/ci-job-trend-allowances.tsv`.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,

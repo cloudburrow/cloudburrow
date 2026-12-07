@@ -19,6 +19,13 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- GKE control plane upgrades and rollbacks are much faster: about 45 s instead of 4 to 5 minutes
+  on an M-series Mac (#2621). kubeadm's control-plane step restarted etcd, the API server, the
+  controller manager and the scheduler one at a time. After etcd's restart the old API server
+  could not reach etcd for up to a minute. The new kubelet then restarted each component again.
+  Now kubeadm's manifests for the new version replace the running ones while the kubelet is
+  stopped, so the control plane restarts once. kubeadm upgrade apply's other phases still run.
+  The operation's states, versions and rollback-safe steps are unchanged.
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.
