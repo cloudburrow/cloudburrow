@@ -31,6 +31,14 @@ section and add its link at the bottom.
   pd-extreme 1000 GB, the rest 100 GB; "Standard Persistent Disk" and so on, where each said
   100 GB and its own name). A disk made without a size takes its type's default, so a pd-extreme
   disk without `sizeGb` is no longer refused under its 500 GB minimum (#2623).
+- Pods in an instance's cluster now find the metadata server where a GKE pod does (#2641).
+  `metadata.google.internal` resolves to 169.254.169.254 in the cluster's DNS, and
+  169.254.169.254:80 on each node is the instance's own metadata server. Other names under
+  `google.internal` get NXDOMAIN. Clients that ignore `GCE_METADATA_HOST` (such as the gcloud
+  behind the Pub/Sub emulator and gcsfuse for Cloud Run's Cloud Storage volumes) get the
+  instance's project instead of looking for Google's server. gRPC's `_grpclb._tcp.*.googleapis.com`
+  lookups, and `p.googleapis.com` names that no Private Service Connect zone serves, get
+  NXDOMAIN from the cluster's DNS, as they do from public DNS, without being forwarded upstream.
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.
