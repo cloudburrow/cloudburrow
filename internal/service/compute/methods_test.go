@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
 // TestEveryUnservedMethodIsNotImplemented: each method of a served resource
@@ -33,7 +35,7 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		{"compute.resourcePolicies.getIamPolicy", "GET", "projects/p/regions/us-central1/resourcePolicies/x/getIamPolicy"},
 		{"compute.resourcePolicies.setIamPolicy", "POST", "projects/p/regions/us-central1/resourcePolicies/x/setIamPolicy"},
 		{"compute.resourcePolicies.testIamPermissions", "POST", "projects/p/regions/us-central1/resourcePolicies/x/testIamPermissions"},
-		{"compute.instances.getScreenshot", "GET", "projects/p/zones/us-central1-a/instances/x/getScreenshot"},
+		{"compute.instances.getScreenshot", "GET", "projects/p/zones/us-central1-a/instances/x/screenshot"},
 		{"compute.instances.performMaintenance", "POST", "projects/p/zones/us-central1-a/instances/x/performMaintenance"},
 		{"compute.instances.setMinCpuPlatform", "POST", "projects/p/zones/us-central1-a/instances/x/setMinCpuPlatform"},
 		{"compute.instances.setName", "POST", "projects/p/zones/us-central1-a/instances/x/setName"},
@@ -95,11 +97,30 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		s.ServeHTTP(rec, req)
 		if rec.Code != http.StatusNotImplemented {
 			t.Errorf("%s (%s %s): %d %s", u.id, u.method, u.path, rec.Code, rec.Body)
+		} else if !apierror.NamesMethod(rec.Body.String(), u.id) {
+			t.Errorf("%s answers 501 with %s, which does not name the method (#2623)", u.id, rec.Body)
 		}
 	}
 	for id, built := range MethodStatuses() {
 		if !built && !listed[id] {
 			t.Errorf("%s is unimplemented but not checked here", id)
+		}
+	}
+}
+
+// TestUnimplementedRoutesAreTheUnimplementedMethods: unimplementedRoutes,
+// by which a 501 names its method, has a route for each method Methods
+// marks unimplemented, and for no other.
+func TestUnimplementedRoutesAreTheUnimplementedMethods(t *testing.T) {
+	statuses := MethodStatuses()
+	for id, built := range statuses {
+		if _, ok := unimplementedRoutes[id]; !built && !ok {
+			t.Errorf("%s is unimplemented but has no route in unimplementedRoutes", id)
+		}
+	}
+	for id := range unimplementedRoutes {
+		if built, ok := statuses[id]; !ok || built {
+			t.Errorf("unimplementedRoutes has %s, which Methods does not mark unimplemented", id)
 		}
 	}
 }

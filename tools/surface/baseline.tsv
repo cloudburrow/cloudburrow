@@ -1,0 +1,4 @@
+# Methods missing (neither tested nor 501) when #2623's audit began, one
+# "service<TAB>method" a line. go run ./tools/surface -check fails a missing
+# method not listed here and a listed one no longer missing; CI fails a line
+# added. Shrink it with go run ./tools/surface -baseline; never add to it.

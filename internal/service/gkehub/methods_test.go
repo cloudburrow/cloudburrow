@@ -2,10 +2,13 @@ package gkehub
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
 // TestUnimplementedMethodsAnswer501: every gkehub method
@@ -64,9 +67,12 @@ func TestUnimplementedMethodsAnswer501(t *testing.T) {
 				path += "/global"
 			}
 		}
-		code, _ := call(t, h, method, path, `{}`)
+		code, out := call(t, h, method, path, `{}`)
 		if (status == "unimplemented") != (code == http.StatusNotImplemented) {
 			t.Errorf("%s (%s %s) = %d, registry says %s", m, method, path, code, status)
+		}
+		if msg := fmt.Sprint(out["error"]); code == http.StatusNotImplemented && !apierror.NamesMethod(msg, m) {
+			t.Errorf("%s answers 501 with %s, which does not name the method (#2623)", m, msg)
 		}
 	}
 	if n < 70 {

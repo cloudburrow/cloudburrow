@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
@@ -434,12 +435,30 @@ func (s *Server) fail(w http.ResponseWriter, method string, err error) {
 	if s.Observe != nil {
 		s.Observe(method, ae.code)
 	}
+	if ae.code == http.StatusNotImplemented && method != "" && !apierror.NamesMethod(ae.msg, discoveryID(method)) {
+		// Every 501 names its method, by its discovery ID (#2623).
+		method = discoveryID(method)
+		named := *ae
+		named.msg = method + ": " + ae.msg
+		ae = &named
+	}
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
 	w.WriteHeader(ae.code)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
 		"code": ae.code, "message": ae.msg, "status": ae.status,
 		"errors": []map[string]any{{"domain": "global", "reason": strings.ToLower(ae.status), "message": ae.msg}},
 	}})
+}
+
+// discoveryID is method as the discovery document spells it, whose IDs'
+// verbs are not all lower camel case (sql.instances.ListEntraIdCertificates).
+func discoveryID(method string) string {
+	for _, m := range Methods {
+		if strings.EqualFold(m.ID, method) {
+			return m.ID
+		}
+	}
+	return method
 }
 
 func unimplemented(what, why string) error {

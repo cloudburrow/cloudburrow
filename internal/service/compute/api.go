@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
 // Prefix is the path every Compute Engine v1 call is under.
@@ -69,6 +71,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.URL.Path, Prefix) {
 		writeError(w, unimplemented("CloudBurrow's Compute Engine API serves %s only (%s %s).", Prefix, r.Method, r.URL.Path))
 		return
+	}
+	if id := unimplementedMethod(r); id != "" {
+		// Every 501 names its method (#2623).
+		nw := apierror.NameUnimplemented(w, id)
+		defer nw.Finish()
+		w = nw
 	}
 	if s.opts.Extra != nil && s.opts.Extra(w, r) {
 		return

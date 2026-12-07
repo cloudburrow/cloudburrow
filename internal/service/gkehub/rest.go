@@ -30,7 +30,7 @@ func NewRESTHandler(s *Server, authorize Authorize) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		out, err := s.serve(r, authorize)
 		if err != nil {
-			apierror.WriteJSON(w, err)
+			apierror.WriteJSON(w, apierror.NameMethod(err, methodID(r)))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
@@ -68,6 +68,16 @@ func (s *Server) Call(method, path string, body any) (map[string]any, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// methodID is the discovery ID of the method a request names
+// (gkehub.projects.locations.scopes.list), which every 501 names (#2623).
+func methodID(r *http.Request) string {
+	_, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, Prefix), "/") // less the version
+	if !ok {
+		return ""
+	}
+	return apierror.DiscoveryID("gkehub", r.Method, rest)
 }
 
 func notFoundURL(r *http.Request) error {

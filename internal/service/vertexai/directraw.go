@@ -118,11 +118,10 @@ func (p *predictionService) DirectRawPredict(ctx context.Context, req *aiplatfor
 		return nil, grpcError(err)
 	}
 	defer func() { _ = conn.Close() }()
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, endpointPredictDeadline)
-		defer cancel()
-	}
+	// Google's default inference timeout bounds the call; a caller's
+	// shorter deadline ends it sooner.
+	ctx, cancel := context.WithTimeout(ctx, defaultInferenceTimeout)
+	defer cancel()
 	in, out := req.GetInput(), []byte(nil)
 	if in == nil {
 		in = []byte{}

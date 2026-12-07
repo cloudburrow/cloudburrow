@@ -45,6 +45,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/callfront"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
 	"github.com/cloudburrow/cloudburrow/internal/grafeas"
@@ -442,13 +443,16 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 			t.Errorf("%s: no such method", full)
 			continue
 		}
-		code := invoke(t, conn, full, md)
+		st := invoke(t, conn, full, md)
+		code := st.Code()
 		unimplemented := code == codes.Unimplemented
 		switch {
 		case (want == regUnimplemented || want == regNotServed) && !unimplemented:
 			t.Errorf("%s is %s in the registry, but the server returned %v", full, want, code)
 		case want == regImplemented && unimplemented:
 			t.Errorf("%s is implemented in the registry, but the server returned UNIMPLEMENTED", full)
+		case unimplemented && !apierror.NamesMethod(st.Message(), full):
+			t.Errorf("%s answers UNIMPLEMENTED with %q, which does not name the method: a 501 must say which method is not served (#2623)", full, st.Message())
 		}
 	}
 }
@@ -462,12 +466,12 @@ func cut(full string) (service, method string, ok bool) {
 	return full, "", false
 }
 
-func invoke(t *testing.T, conn *grpc.ClientConn, full string, md protoreflect.MethodDescriptor) (code codes.Code) {
+func invoke(t *testing.T, conn *grpc.ClientConn, full string, md protoreflect.MethodDescriptor) (st *status.Status) {
 	t.Helper()
 	defer func() {
 		if r := recover(); r != nil {
 			t.Errorf("%s panicked on an empty request: %v", full, r)
-			code = codes.Internal
+			st = status.New(codes.Internal, fmt.Sprint(r))
 		}
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -476,11 +480,11 @@ func invoke(t *testing.T, conn *grpc.ClientConn, full string, md protoreflect.Me
 	if md.IsStreamingClient() || md.IsStreamingServer() {
 		stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: md.IsStreamingServer(), ClientStreams: md.IsStreamingClient()}, path)
 		if err != nil {
-			return status.Code(err)
+			return status.Convert(err)
 		}
 		_ = stream.SendMsg(dynamicpb.NewMessage(md.Input()))
 		_ = stream.CloseSend()
-		return status.Code(stream.RecvMsg(dynamicpb.NewMessage(md.Output())))
+		return status.Convert(stream.RecvMsg(dynamicpb.NewMessage(md.Output())))
 	}
-	return status.Code(conn.Invoke(ctx, path, dynamicpb.NewMessage(md.Input()), dynamicpb.NewMessage(md.Output())))
+	return status.Convert(conn.Invoke(ctx, path, dynamicpb.NewMessage(md.Input()), dynamicpb.NewMessage(md.Output())))
 }

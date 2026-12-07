@@ -531,6 +531,20 @@
 # 52 to 71 (32) and TestCloudAsset2366Round6 238 to 288 (255). The shard's
 # compat rows are raised to their longest in those three runs where that
 # is more (55 rows; the Cloud Asset, Eventarc and Run ones most).
+# #2623 part 2's tests are times measured on a Mac (one local instance):
+# TestRedisClusterOperationsV1Beta1 34 s, TestRedisInstanceOperationsV1Beta1 40 s,
+# TestFilestoreV1Beta1SnapshotsBackupsAndReplicas 39-41 s (given 45),
+# TestStorageGRPCCancelResumableWrite2623 14 s with its Python image cached
+# (given 60, for the image's build on CI), and
+# TestVertexAICancelTrainingPipelineAndBatchPrediction2623 7 s.
+# #2623 part 3's: TestV1Beta1PredictionClientOnCustomContainers2623 took
+# 35 s on a Mac (one local instance, the predictor image built in it; given
+# 50, the two deployments the v1 tests' 25 and 10 s rows time apart, plus
+# CI's slower build); TestAgentPlatformFeatureStoreV1Beta1_2623 2.2 s there
+# (given its v1 twin's 3), TestAgentPlatformTensorboardV1Beta1_2623 under
+# 2 s (left out); TestAgentPlatformRAGEngineV1Beta1_2623 and
+# TestEmbedContentThroughTheV1Beta1PredictionClient2623 need the localai
+# shard's embedding model and are given their v1 twins' 10 and 2.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1503,7 +1517,9 @@ localai	b	TestEmbeddingsPageReadsAScannedPDFWithOCR	30
 localai	b	TestSpeechWorkspaceAndPlaybackThroughThePage	116
 localai	b	TestStudioManagesLocalModelsAndTestsEmbeddings	5
 localai	c	TestAgentPlatformFeatureStore2402	4
+localai	c	TestAgentPlatformFeatureStoreV1Beta1_2623	3
 localai	c	TestAgentPlatformRAGEngine2402	10
+localai	c	TestAgentPlatformRAGEngineV1Beta1_2623	10
 localai	c	TestBigQueryAIAgg	91
 localai	c	TestBigQueryAICountTokens	40
 localai	c	TestBigQueryAIEmbed	4
@@ -1560,6 +1576,7 @@ localai	c	TestEmbedContentEmbedsVP9AndAV1ThroughThePredictionClient	146
 localai	c	TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient	169
 localai	c	TestEmbedContentEmbedsWebPAndBMPThroughThePredictionClient	91
 localai	c	TestEmbedContentThroughThePredictionClient	2
+localai	c	TestEmbedContentThroughTheV1Beta1PredictionClient2623	2
 localai	c	TestEmbeddingGemmaThroughTheOfficialSDK	2
 localai	c	TestGcloudAgentPlatformTensorboards2402	31
 localai	c	TestGenerateContentCandidateCountThroughTheOfficialSDK	22
@@ -1747,10 +1764,12 @@ memorystore	c	TestPinnedToolsGainNoUnmappedEndpoint	6
 memorystore	c	TestRedisClusterAutoAndUserEndpoints1578	90
 memorystore	c	TestRedisClusterAutomaticFailover	33
 memorystore	c	TestRedisClusterCrossClusterReplication	92
+memorystore	c	TestRedisClusterOperationsV1Beta1	34
 memorystore	c	TestRedisClusterRescheduleMaintenance	53
 memorystore	c	TestRedisClusterServerCAModes	32
 memorystore	c	TestRedisClusterServerCertRotation	34
 memorystore	c	TestRedisClusterV1Beta1	20
+memorystore	c	TestRedisInstanceOperationsV1Beta1	40
 memorystore	c	TestRedisInstancesV1Beta1	20
 memorystore	c	TestRedisDiscoveryFields2435	26
 memorystore	c	TestRedisSecondMaintenanceRelease2458	229
@@ -2067,7 +2086,9 @@ scale	c	TestTerraformRunServiceScalingControls	40
 scale	c	TestTerraformRunWorkerPoolAutomaticScaling	36
 scale	c	TestTerraformVertexAIEndpoint	44
 scale	c	TestTerraformVertexAIVectorSearch	88
+scale	c	TestV1Beta1PredictionClientOnCustomContainers2623	50
 scale	c	TestVectorSearch	5
+scale	c	TestVertexAICancelTrainingPipelineAndBatchPrediction2623	7
 scale	c	TestVertexAICustomTraining	70
 scale	c	TestVertexAIResetRemovesARunningCustomJob	10
 scale	c	TestVertexAIDatasets	22
@@ -2160,6 +2181,7 @@ served	c	TestFilestoreInstancesSnapshotsAndBackups	53
 served	c	TestFilestorePrivateServiceAccessNeedsTheConnection2482	40
 served	c	TestFilestoreMultishareInstancesAndShares	34
 served	c	TestFilestorePerformanceLimitsAreEnforced	62
+served	c	TestFilestoreV1Beta1SnapshotsBackupsAndReplicas	45
 served	c	TestGcloudAndTerraformInterceptingSinks	15
 served	c	TestGcloudComputeConnectionDraining2226	53
 served	c	TestGcloudComputeDiskKeysLicensesAndSchedules	136
@@ -2892,6 +2914,7 @@ storage	c	TestStorageAnywhereCachesJSON	6
 storage	c	TestStorageBatchOperationsJobs	4
 storage	c	TestStorageCMEK	9
 storage	c	TestStorageEncryptionEnforcement	2
+storage	c	TestStorageGRPCCancelResumableWrite2623	60
 storage	c	TestStorageObjectChangeChannelSelection	4
 storage	c	TestStorageObjectChangeChannels	2
 storage	c	TestStorageRapidCachesControl	26
@@ -3190,8 +3213,6 @@ gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
 sql	c	TestCloudSQLLogsEnterprisePlus2550	110
 sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
-sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
-sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 # #2621 (2026-12-06, no job over 12 minutes): every row is raised to its
 # test's longest time in main runs 47643502032, 47667083504, 47680580110,
 # 47692260063, 47703074587 and 47715140373 where that is more (rows
@@ -3219,6 +3240,8 @@ sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 # after, one run; before taken as TestByocFirstRunWalkThrough's 268 scaled
 # by the two tests' 431 and 435 s in main run 47715140373). Re-time them
 # from the first main run.
+sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
+sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
 emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
@@ -3282,3 +3305,5 @@ storage	c	TestIAMDeletedServiceAccountBindings	2
 storage	c	TestIAMImpersonationInheritsGrants	2
 storage	c	TestIAMServiceAccounts	2
 vpcvms	b	TestPSCEndpointGlobalAccessThroughTheBrowser2140d	2
+computevms	c	TestComputeVMResourcesSurface2623	140
+computevms	c	TestComputeManagedGroupsSurface2623	60

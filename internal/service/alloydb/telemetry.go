@@ -477,6 +477,37 @@ type logFile struct {
 	head   []byte
 }
 
+// logPosition is how far a server's log was read: its files' offsets,
+// copied, and the server they are of.
+type logPosition struct {
+	server string
+	files  map[string]*logFile
+}
+
+// logPosition copies how far st has read its server's log, ok false
+// before its first read (which sets the offsets). The caller holds st.mu.
+func (st *telemetryState) logPosition() (logPosition, bool) {
+	if !st.primed {
+		return logPosition{}, false
+	}
+	files := make(map[string]*logFile, len(st.files))
+	for name, lf := range st.files {
+		files[name] = &logFile{offset: lf.offset, head: append([]byte(nil), lf.head...)}
+	}
+	return logPosition{server: st.instance.Server, files: files}, true
+}
+
+// resume has a new st read its server's log on from pos rather than as a
+// server first seen (readLog): what the server wrote after the last read,
+// before its instance stopped serving (an update restarts its server), is
+// neither lost nor shipped twice.
+func (st *telemetryState) resume(pos logPosition) {
+	if pos.files == nil || pos.server != st.instance.Server {
+		return
+	}
+	st.files, st.primed = pos.files, true
+}
+
 func newTelemetryState(mi MetricInstance) *telemetryState {
 	return &telemetryState{instance: mi, eff: mi.effective(), load: map[int64]map[LoadKey]*LoadValue{}, files: map[string]*logFile{}, pending: map[string]float64{},
 		agg: map[latKey]*Histogram{}, perQ: map[latKey]*Histogram{}, perT: map[latKey]*Histogram{}, tags: map[string]Tags{},
@@ -525,8 +556,14 @@ func (s *Server) telemetryTick() {
 		return
 	}
 	seen := map[string]bool{}
+	// known are every instance's servers, serving or not, by key: a
+	// server whose instance does not serve keeps its log's position.
+	known := map[string]string{}
 	var nodes []MetricInstance
 	for _, mi := range s.MetricInstances("") {
+		for _, srv := range mi.Servers {
+			known[telemetryKey(mi.Name, srv)] = srv
+		}
 		if !mi.Serving {
 			continue
 		}
@@ -548,10 +585,18 @@ func (s *Server) telemetryTick() {
 		// Advanced query insights turned on or off reset the instance's
 		// dashboard, as Google's (#2353).
 		if st == nil || st.instance.Server != mi.Server || st.instance.advanced() != mi.advanced() {
+			pos, ok := s.telLogs[key]
+			delete(s.telLogs, key)
 			if st != nil {
+				st.mu.Lock()
+				pos, ok = st.logPosition()
+				st.mu.Unlock()
 				st.close()
 			}
 			st = newTelemetryState(mi)
+			if ok {
+				st.resume(pos)
+			}
 			s.tel[key] = st
 		}
 		s.telMu.Unlock()
@@ -574,8 +619,30 @@ func (s *Server) telemetryTick() {
 	s.telMu.Lock()
 	for k, st := range s.tel {
 		if !seen[k] {
+			// An instance that stops serving (an update that restarts its
+			// server, a stop) keeps how far its server's log was read: the
+			// lines written since the last read, up to the server's
+			// shutdown, are read when it serves again. Read as a new
+			// server's, those in a file not written since its restart were
+			// lost (main CI 47759122003: auto_explain's plan of a query run
+			// just before UpdateInstance never reached postgres.log).
+			st.mu.Lock()
+			pos, ok := st.logPosition()
+			st.mu.Unlock()
+			if ok && known[k] == pos.server {
+				if s.telLogs == nil {
+					s.telLogs = map[string]logPosition{}
+				}
+				s.telLogs[k] = pos
+			}
 			st.close()
 			delete(s.tel, k)
+		}
+	}
+	for k, pos := range s.telLogs {
+		if known[k] != pos.server {
+			// The instance is gone.
+			delete(s.telLogs, k)
 		}
 	}
 	s.telMu.Unlock()
@@ -626,7 +693,13 @@ func (s *Server) collect(st *telemetryState) {
 			return
 		}
 		conn = c
-		explain := explainLibrary(ctx, c)
+		explain, err := explainLibrary(ctx, c)
+		if err != nil {
+			// Not known, the user's auto_explain lines could be taken for
+			// Query insights' (observeRecord): the next tick asks again.
+			_ = c.Close(context.Background())
+			return
+		}
 		st.mu.Lock()
 		st.conn = c
 		st.explain = explain
@@ -651,6 +724,59 @@ func (s *Server) collect(st *telemetryState) {
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
 		s.readQueryTexts(ctx, conn, st)
+	}
+}
+
+// catchUpWait bounds how long CatchUpLog waits for a collector tick in
+// progress on the same server.
+const catchUpWait = 3 * time.Second
+
+// CatchUpLog reads instance name's (node 0's) server log now, so its
+// readings hold every execution the server has logged so far rather than
+// those of the collector's last read, up to logReadEvery seconds old: a
+// page reading the readings beside pg_stat_statements then counts the
+// same executions (Times called, #2251). It waits for a tick in progress
+// (the collector's connection serves one statement at a time) and does
+// nothing for a server the collector is not reading yet.
+func (s *Server) CatchUpLog(ctx context.Context, name string) {
+	st := s.telemetryOf(name)
+	if st == nil {
+		return
+	}
+	for deadline := time.Now().Add(catchUpWait); ; {
+		st.mu.Lock()
+		if !st.busy {
+			st.busy = true
+			st.mu.Unlock()
+			break
+		}
+		st.mu.Unlock()
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer func() {
+		st.mu.Lock()
+		st.busy = false
+		st.mu.Unlock()
+	}()
+	st.mu.Lock()
+	conn, primed := st.conn, st.primed
+	st.mu.Unlock()
+	if conn == nil || conn.IsClosed() || !primed {
+		// Not connected, or the first read (which sets the offsets) not
+		// made yet: the collector's next tick reads the log.
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	if err := s.readLog(ctx, conn, st); err != nil && (conn.IsClosed() || ctx.Err() != nil) {
+		st.close()
+		return
+	}
+	if ids := st.unnamedQueries(); len(ids) > 0 {
+		s.readQueryTexts(ctx, conn, st, ids...)
 	}
 }
 
@@ -1340,13 +1466,17 @@ func planLimit(q *alloydbpb.Instance_QueryInsightsInstanceConfig) int {
 
 // explainLibrary is the library the server's plans come from:
 // insightsExplain where the server has it loaded (the extensions image,
-// TelemetryArgs), else auto_explain.
-func explainLibrary(ctx context.Context, c *pgx.Conn) string {
+// TelemetryArgs), else auto_explain; an error when the server does not
+// say.
+func explainLibrary(ctx context.Context, c *pgx.Conn) (string, error) {
 	var n int
-	if err := c.QueryRow(ctx, "SELECT count(*) FROM pg_settings WHERE name = $1", insightsExplain+".sample_rate").Scan(&n); err == nil && n > 0 {
-		return insightsExplain
+	if err := c.QueryRow(ctx, "SELECT count(*) FROM pg_settings WHERE name = $1", insightsExplain+".sample_rate").Scan(&n); err != nil {
+		return "", err
 	}
-	return "auto_explain"
+	if n > 0 {
+		return insightsExplain, nil
+	}
+	return "auto_explain", nil
 }
 
 // staleExplainSettings are the settings an older CloudBurrow's tunePlans
@@ -1371,10 +1501,13 @@ func (s *Server) tunePlans(ctx context.Context, c *pgx.Conn, st *telemetryState)
 	if set {
 		return
 	}
+	var err error
 	if explain == "" {
-		explain = explainLibrary(ctx, c)
+		if explain, err = explainLibrary(ctx, c); err != nil {
+			return
+		}
 	}
-	_, err := c.Exec(ctx, "ALTER SYSTEM SET "+explain+".log_min_duration = 0")
+	_, err = c.Exec(ctx, "ALTER SYSTEM SET "+explain+".log_min_duration = 0")
 	if err == nil {
 		_, err = c.Exec(ctx, "ALTER SYSTEM SET "+explain+".sample_rate = 1")
 	}

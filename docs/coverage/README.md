@@ -29,18 +29,18 @@ Do not edit these files by hand.
 | [Resource Manager v1 REST (projects, org policies; liens on v1 and v3)](resourcemanagerv1.md) | 38 | 38 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Scheduler](scheduler.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Logging](logging.md) | 43 | 43 | 0 | 0 | 0 | 0 | 0 | 2 |
-| [Vertex AI PredictionService](vertexai.md) | 312 | 295 | 0 | 12 | 5 | 0 | 0 | 1 |
+| [Vertex AI PredictionService](vertexai.md) | 312 | 300 | 0 | 12 | 0 | 0 | 0 | 1 |
 | [Vertex AI Workbench](workbench.md) | 12 | 10 | 0 | 2 | 0 | 0 | 0 | 0 |
 | [Document AI v1beta3 datasets](documentaiv1beta3.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Speech-to-Text v1](speechv1.md) | 13 | 13 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Vertex AI PredictionService v1beta1](vertexaiv1beta1.md) | 139 | 40 | 0 | 28 | 71 | 0 | 0 | 0 |
+| [Vertex AI PredictionService v1beta1](vertexaiv1beta1.md) | 139 | 111 | 0 | 28 | 0 | 0 | 0 | 0 |
 | [Memorystore for Redis](memorystore.md) | 73 | 73 | 0 | 0 | 0 | 0 | 0 | 1 |
-| [Memorystore for Redis Cluster v1beta1](redisclusterv1beta1.md) | 30 | 6 | 0 | 0 | 24 | 0 | 0 | 0 |
-| [Memorystore for Redis v1beta1](redisv1beta1.md) | 11 | 6 | 0 | 0 | 5 | 0 | 0 | 0 |
+| [Memorystore for Redis Cluster v1beta1](redisclusterv1beta1.md) | 30 | 30 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [Memorystore for Redis v1beta1](redisv1beta1.md) | 11 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Memorystore for Valkey v1beta](memorystorev1beta.md) | 32 | 32 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Pub/Sub](pubsub.md) | 47 | 47 | 0 | 0 | 0 | 0 | 0 | 4 |
 | [Cloud Storage (JSON API)](storage.md) | 86 | 83 | 0 | 3 | 0 | 0 | 0 | 33 |
-| [Cloud Storage (gRPC API v2)](storagegrpc.md) | 31 | 30 | 0 | 0 | 1 | 0 | 0 | 0 |
+| [Cloud Storage (gRPC API v2)](storagegrpc.md) | 31 | 31 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Firestore](firestore.md) | 17 | 17 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Firestore Admin API](firestoreadmin.md) | 32 | 32 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Datastore](datastore.md) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -52,7 +52,7 @@ Do not edit these files by hand.
 | [Service Usage API (v1)](serviceusage.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [API Keys API (v2)](apikeys.md) | 9 | 9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](firebaserules.md) | 11 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Compute Engine API (v1): VPC networking](compute.md) | 708 | 482 | 0 | 70 | 156 | 0 | 0 | 0 |
+| [Compute Engine API (v1): VPC networking](compute.md) | 708 | 638 | 0 | 70 | 0 | 0 | 0 | 0 |
 | [Network Connectivity API (v1)](networkconnectivity.md) | 62 | 50 | 0 | 12 | 0 | 0 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](backupdr.md) | 61 | 55 | 0 | 6 | 0 | 0 | 0 | 0 |
@@ -63,7 +63,7 @@ Do not edit these files by hand.
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Observability API (v1)](observability.md) | 45 | 45 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud DNS API (v1)](dns.md) | 51 | 51 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [GKE Hub API (v1)](gkehub.md) | 73 | 7 | 0 | 62 | 4 | 0 | 0 | 0 |
+| [GKE Hub API (v1)](gkehub.md) | 73 | 11 | 0 | 62 | 0 | 0 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 0 | 25 | 0 | 0 | 0 | 0 |
 | [Certificate Authority Service (v1)](privateca.md) | 29 | 29 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Parameter Manager (v1)](parametermanager.md) | 22 | 22 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -76,20 +76,20 @@ Do not edit these files by hand.
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 1 |
 | [Filestore (v1)](filestore.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Filestore (v1beta1)](filestorev1beta1.md) | 23 | 10 | 0 | 0 | 13 | 0 | 0 | 0 |
+| [Filestore (v1beta1)](filestorev1beta1.md) | 23 | 23 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Trace API (v1 and v2)](trace.md) | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Serverless VPC Access (v1)](vpcaccess.md) | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Certificate Manager (v1)](certificatemanager.md) | 30 | 28 | 0 | 0 | 2 | 0 | 0 | 0 |
-| [Network Security (v1)](networksecurity.md) | 63 | 54 | 0 | 0 | 9 | 0 | 0 | 0 |
+| [Certificate Manager (v1)](certificatemanager.md) | 30 | 30 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [Network Security (v1)](networksecurity.md) | 63 | 63 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Network Services (v1)](networkservices.md) | 83 | 15 | 0 | 68 | 0 | 0 | 0 | 0 |
 | [Service Directory (v1)](servicedirectory.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Service Directory (v1beta1)](servicedirectoryv1beta1.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Identity-Aware Proxy (v1)](iap.md) | 19 | 13 | 0 | 0 | 6 | 0 | 0 | 0 |
+| [Identity-Aware Proxy (v1)](iap.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Workflows and Workflow Executions (v1)](workflows.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](gke.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [BigQuery sharing (Analytics Hub) API (v1)](analyticshub.md) | 29 | 28 | 0 | 0 | 1 | 0 | 0 | 0 |
+| [BigQuery sharing (Analytics Hub) API (v1)](analyticshub.md) | 29 | 29 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Monitoring API (v3) and Dashboards API (v1)](monitoring.md) | 56 | 55 | 0 | 1 | 0 | 0 | 0 | 0 |
-| [BigQuery Data Transfer Service (v1)](datatransfer.md) | 16 | 15 | 0 | 0 | 1 | 0 | 0 | 0 |
+| [BigQuery Data Transfer Service (v1)](datatransfer.md) | 16 | 16 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 **Statuses.** *Verified*: an official-SDK compat test, linked, exercises it. *Refused*: a compat
 test proves the upstream emulator refuses it. *Unimplemented*: CloudBurrow returns `UNIMPLEMENTED`, proven

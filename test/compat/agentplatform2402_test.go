@@ -726,6 +726,12 @@ func apRagStore(corpus string) *aiplatformpb.RetrieveContextsRequest_VertexRagSt
 // upload does.
 func apUpload(t *testing.T, endpoint, corpus, name, body string) (int, string) {
 	t.Helper()
+	return apUploadAt(t, endpoint, "v1", corpus, name, body)
+}
+
+// apUploadAt is apUpload to the API version's upload path (v1, v1beta1).
+func apUploadAt(t *testing.T, endpoint, version, corpus, name, body string) (int, string) {
+	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	mp, _ := mw.CreateFormField("metadata")
@@ -735,7 +741,7 @@ func apUpload(t *testing.T, endpoint, corpus, name, body string) (int, string) {
 	fp, _ := mw.CreateFormFile("file", name)
 	_, _ = fp.Write([]byte(body))
 	_ = mw.Close()
-	req, err := http.NewRequest(http.MethodPost, "http://"+stripScheme(endpoint)+"/upload/v1/"+corpus+"/ragFiles:upload", &buf)
+	req, err := http.NewRequest(http.MethodPost, "http://"+stripScheme(endpoint)+"/upload/"+version+"/"+corpus+"/ragFiles:upload", &buf)
 	if err != nil {
 		t.Fatal(err)
 	}

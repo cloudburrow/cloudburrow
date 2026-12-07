@@ -6753,9 +6753,8 @@
     "Key": "vertexai",
     "Title": "Vertex AI PredictionService",
     "counts": {
-      "Implemented": 5,
       "Unimplemented": 12,
-      "Verified": 295
+      "Verified": 300
     },
     "rows": [
       {
@@ -7014,8 +7013,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.EndpointService/UpdateEndpointLongRunning",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/vertexsurface2623_test.go:33 TestVertexAIUpdateEndpointLongRunning2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore",
@@ -7237,34 +7238,38 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/CreateCachedContent",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/DeleteCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/GetCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/ListCachedContents",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.GenAiCacheService/UpdateCachedContent",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.IndexEndpointService/CreateIndexEndpoint",
@@ -7430,8 +7435,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.JobService/CancelBatchPredictionJob",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/vertexsurface2623_test.go:120 TestVertexAICancelTrainingPipelineAndBatchPrediction2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.JobService/CancelCustomJob",
@@ -7444,7 +7451,7 @@
         "method": "google.cloud.aiplatform.v1.JobService/CancelDataLabelingJob",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
         ]
       },
       {
@@ -7480,7 +7487,7 @@
         "method": "google.cloud.aiplatform.v1.JobService/CreateDataLabelingJob",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
         ]
       },
       {
@@ -7496,7 +7503,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:38 TestAgentPlatformDeploymentMonitoringRuns",
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals",
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals",
           "test/compat/monitoring2214r3_test.go:482 TestAgentPlatformDeploymentMonitoringAttributionAndAlerts"
         ]
       },
@@ -7526,7 +7533,7 @@
         "method": "google.cloud.aiplatform.v1.JobService/DeleteDataLabelingJob",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
         ]
       },
       {
@@ -7578,7 +7585,7 @@
         "method": "google.cloud.aiplatform.v1.JobService/GetDataLabelingJob",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
         ]
       },
       {
@@ -7594,7 +7601,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:38 TestAgentPlatformDeploymentMonitoringRuns",
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals",
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals",
           "test/compat/monitoring2214r3_test.go:482 TestAgentPlatformDeploymentMonitoringAttributionAndAlerts"
         ]
       },
@@ -7630,7 +7637,7 @@
         "method": "google.cloud.aiplatform.v1.JobService/ListDataLabelingJobs",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
         ]
       },
       {
@@ -7644,7 +7651,7 @@
         "method": "google.cloud.aiplatform.v1.JobService/ListModelDeploymentMonitoringJobs",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:294 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
+          "test/compat/modelmonitoring2214_test.go:330 TestAgentPlatformDataLabelingAndDeploymentMonitoringRefusals"
         ]
       },
       {
@@ -7695,14 +7702,14 @@
         "method": "google.cloud.aiplatform.v1.LlmUtilityService/ComputeTokens",
         "status": "Verified",
         "tests": [
-          "test/compat/generationconversation_test.go:247 TestV1Beta1PredictionClientServesWhatV1Serves"
+          "test/compat/generationconversation_test.go:250 TestV1Beta1PredictionClientServesWhatV1Serves"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.LlmUtilityService/CountTokens",
         "status": "Verified",
         "tests": [
-          "test/compat/generationconversation_test.go:247 TestV1Beta1PredictionClientServesWhatV1Serves"
+          "test/compat/generationconversation_test.go:250 TestV1Beta1PredictionClientServesWhatV1Serves"
         ]
       },
       {
@@ -7957,10 +7964,10 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
@@ -7971,7 +7978,7 @@
         "method": "google.cloud.aiplatform.v1.ModelGardenService/GetPublisherModel",
         "status": "Verified",
         "tests": [
-          "test/compat/modelgardenruntimes2148_test.go:282 TestModelGardenHuggingFacePublisherModel",
+          "test/compat/modelgardenruntimes2148_test.go:307 TestModelGardenHuggingFacePublisherModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelregistry_test.go:490 TestGetPublisherModelDescribesTheServedModels"
         ]
@@ -8274,8 +8281,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1.PipelineService/CancelTrainingPipeline",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/vertexsurface2623_test.go:120 TestVertexAICancelTrainingPipelineAndBatchPrediction2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1.PipelineService/CreatePipelineJob",
@@ -8426,10 +8435,10 @@
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
           "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
@@ -8448,10 +8457,10 @@
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
-          "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
-          "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
-          "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
+          "test/compat/modelgardenruntimes2148_test.go:199 TestModelGardenDeploysOnHuggingFacePyTorchInference",
+          "test/compat/modelgardenruntimes2148_test.go:251 TestModelGardenDeploysAnONNXModel",
+          "test/compat/modelgardenruntimes2148_test.go:281 TestModelGardenDeploysAnMLXModel",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/predictiongrpc_test.go:63 TestPredictionClientReachesACustomEndpoint",
           "test/compat/rawpredict_test.go:26 TestRawPredictOnTheEmbeddingModel",
@@ -8803,7 +8812,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/CreateRagCorpus",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
           "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
@@ -8812,7 +8821,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/DeleteRagCorpus",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
           "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
@@ -8821,7 +8830,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/DeleteRagFile",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
@@ -8829,7 +8838,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/GetRagCorpus",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
@@ -8837,7 +8846,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/GetRagEngineConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
           "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
@@ -8846,7 +8855,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/GetRagFile",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
@@ -8854,7 +8863,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/ImportRagFiles",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
           "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
@@ -8863,7 +8872,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/ListRagCorpora",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
@@ -8871,7 +8880,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/ListRagFiles",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402",
           "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
@@ -8880,7 +8889,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/UpdateRagCorpus",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
@@ -8888,7 +8897,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/UpdateRagEngineConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:125 TestTerraformAgentPlatform2402"
         ]
       },
@@ -8896,7 +8905,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagDataService/UploadRagFile",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402"
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402"
         ]
       },
       {
@@ -8913,7 +8922,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagService/AugmentPrompt",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402"
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402"
         ]
       },
       {
@@ -8925,7 +8934,7 @@
         "method": "google.cloud.aiplatform.v1.VertexRagService/RetrieveContexts",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
           "test/compat/agentplatform2402tools_test.go:414 TestPythonAgentPlatform2402"
         ]
       },
@@ -9560,75 +9569,100 @@
     "Key": "vertexaiv1beta1",
     "Title": "Vertex AI PredictionService v1beta1",
     "counts": {
-      "Implemented": 71,
       "Unimplemented": 28,
-      "Verified": 40
+      "Verified": 111
     },
     "rows": [
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureOnlineStore",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/CreateFeatureView",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureOnlineStore",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/DeleteFeatureView",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureOnlineStore",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureView",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/GetFeatureViewSync",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureOnlineStores",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViewSyncs",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/ListFeatureViews",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/SyncFeatureView",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/UpdateFeatureOnlineStore",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreAdminService/UpdateFeatureView",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/FeatureViewDirectWrite",
@@ -9639,7 +9673,8 @@
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/FetchFeatureValues",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402"
+          "test/compat/agentplatform2402_test.go:393 TestAgentPlatformFeatureStore2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
         ]
       },
       {
@@ -9649,8 +9684,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/SearchNearestEntities",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureOnlineStoreService/StreamingFetchFeatureValues",
@@ -9659,18 +9696,24 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/BatchCreateFeatures",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeature",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/CreateFeatureMonitor",
@@ -9684,13 +9727,17 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeature",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/DeleteFeatureMonitor",
@@ -9699,13 +9746,17 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeature",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/GetFeatureMonitor",
@@ -9719,8 +9770,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatureGroups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatureMonitorJobs",
@@ -9734,18 +9787,24 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/ListFeatures",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeature",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeatureGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:325 TestAgentPlatformFeatureStoreV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.FeatureRegistryService/UpdateFeatureMonitor",
@@ -9756,41 +9815,43 @@
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/CreateCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/DeleteCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/GetCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/ListCachedContents",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.GenAiCacheService/UpdateCachedContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK"
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.LlmUtilityService/ComputeTokens",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/generationconversation_test.go:250 TestV1Beta1PredictionClientServesWhatV1Serves"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.MatchService/FindNeighbors",
@@ -9813,7 +9874,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring",
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring",
           "test/compat/monitoring2214r3_test.go:166 TestAgentPlatformModelMonitoringInputsAndAlerts"
         ]
       },
@@ -9822,7 +9883,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring",
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring",
           "test/compat/monitoring2214r3_test.go:166 TestAgentPlatformModelMonitoringInputsAndAlerts"
         ]
       },
@@ -9831,7 +9892,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring",
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring",
           "test/compat/monitoring2214r3_test.go:166 TestAgentPlatformModelMonitoringInputsAndAlerts"
         ]
       },
@@ -9839,7 +9900,7 @@
         "method": "google.cloud.aiplatform.v1beta1.ModelMonitoringService/DeleteModelMonitoringJob",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
@@ -9847,7 +9908,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
@@ -9855,7 +9916,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring",
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring",
           "test/compat/monitoring2214r3_test.go:166 TestAgentPlatformModelMonitoringInputsAndAlerts"
         ]
       },
@@ -9864,14 +9925,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ModelMonitoringService/ListModelMonitors",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
@@ -9879,7 +9940,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
@@ -9887,7 +9948,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mdm2214_test.go:248 TestPythonAIPlatformModelMonitoring",
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring",
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring",
           "test/compat/monitoring2214r3_test.go:166 TestAgentPlatformModelMonitoringInputsAndAlerts"
         ]
       },
@@ -9895,7 +9956,7 @@
         "method": "google.cloud.aiplatform.v1beta1.ModelMonitoringService/UpdateModelMonitor",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
@@ -9904,243 +9965,296 @@
         "tests": [
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
-          "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU"
+          "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
+          "test/compat/modelgardenruntimes2148_test.go:146 TestModelGardenDeploysAGGUFModelOnLlamaCpp"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/CountTokens",
         "status": "Verified",
         "tests": [
-          "test/compat/generationconversation_test.go:198 TestCountTokensAndComputeTokensThroughTheOfficialSDK"
+          "test/compat/generationconversation_test.go:200 TestCountTokensAndComputeTokensThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/DirectPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/DirectRawPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/EmbedContent",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:278 TestEmbedContentThroughTheV1Beta1PredictionClient2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/Explain",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/GenerateContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationconversation_test.go:47 TestGenerateContentMultiTurnChatThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:128 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:222 TestCachedContentsThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:342 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:35 TestGenerateContentCandidateCountThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:403 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:476 TestGenerateContentLogprobsWithOtherFeaturesThroughTheOfficialSDK"
+          "test/compat/generationconversation_test.go:49 TestGenerateContentMultiTurnChatThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:131 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:227 TestCachedContentsThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:38 TestGenerateContentCandidateCountThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:392 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:453 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:526 TestGenerateContentLogprobsWithOtherFeaturesThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/Predict",
         "status": "Verified",
         "tests": [
-          "test/compat/generationconversation_test.go:247 TestV1Beta1PredictionClientServesWhatV1Serves"
+          "test/compat/generationconversation_test.go:250 TestV1Beta1PredictionClientServesWhatV1Serves"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/RawPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/ServerStreamingPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/StreamDirectPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/StreamDirectRawPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/StreamGenerateContent",
         "status": "Verified",
         "tests": [
-          "test/compat/generationconversation_test.go:247 TestV1Beta1PredictionClientServesWhatV1Serves",
-          "test/compat/generationoptions2107_test.go:128 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:342 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
-          "test/compat/generationoptions2107_test.go:403 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK"
+          "test/compat/generationconversation_test.go:250 TestV1Beta1PredictionClientServesWhatV1Serves",
+          "test/compat/generationoptions2107_test.go:131 TestGenerateContentThinkingConfigThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:392 TestGenerateContentResponseLogprobsThroughTheOfficialSDK",
+          "test/compat/generationoptions2107_test.go:453 TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/StreamRawPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/StreamingPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.PredictionService/StreamingRawPredict",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/predictionv1beta1_2623_test.go:44 TestV1Beta1PredictionClientOnCustomContainers2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/CreateSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/DeleteSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/GetSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/ListSchedules",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/PauseSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/ResumeSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/modelmonitoring2214_test.go:34 TestAgentPlatformModelMonitoring"
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ScheduleService/UpdateSchedule",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/modelmonitoring2214_test.go:36 TestAgentPlatformModelMonitoring"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/BatchCreateTensorboardRuns",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/BatchCreateTensorboardTimeSeries",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/BatchReadTensorboardTimeSeriesData",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboard",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardExperiment",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardRun",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/CreateTensorboardTimeSeries",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboard",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardExperiment",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardRun",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/DeleteTensorboardTimeSeries",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ExportTensorboardTimeSeriesData",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboard",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402"
+          "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardExperiment",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardRun",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/GetTensorboardTimeSeries",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardExperiments",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
@@ -10148,20 +10262,24 @@
         "status": "Verified",
         "tests": [
           "test/compat/agentplatform2402_test.go:56 TestAgentPlatformTensorboard2402",
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboardTimeSeries",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ListTensorboards",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardBlobData",
@@ -10170,50 +10288,67 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardSize",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardTimeSeriesData",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402"
+          "test/compat/agentplatform2402tools_test.go:32 TestGcloudAgentPlatformTensorboards2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/ReadTensorboardUsage",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboard",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardExperiment",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardRun",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/UpdateTensorboardTimeSeries",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/WriteTensorboardExperimentData",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.TensorboardService/WriteTensorboardRunData",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:48 TestAgentPlatformTensorboardV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/BatchCreateRagDataSchemas",
@@ -10237,8 +10372,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/CreateRagCorpus",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/CreateRagDataSchema",
@@ -10252,8 +10389,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagCorpus",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagDataSchema",
@@ -10262,8 +10401,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagFile",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/DeleteRagMetadata",
@@ -10272,8 +10413,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagCorpus",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagDataSchema",
@@ -10282,13 +10425,17 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagEngineConfig",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagFile",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/GetRagMetadata",
@@ -10297,13 +10444,17 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ImportRagFiles",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagCorpora",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagDataSchemas",
@@ -10312,8 +10463,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagFiles",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/ListRagMetadata",
@@ -10322,13 +10475,17 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagCorpus",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagEngineConfig",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UpdateRagMetadata",
@@ -10337,8 +10494,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagDataService/UploadRagFile",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagService/AskContexts",
@@ -10352,8 +10511,10 @@
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagService/AugmentPrompt",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.VertexRagService/CorroborateContent",
@@ -10364,7 +10525,8 @@
         "method": "google.cloud.aiplatform.v1beta1.VertexRagService/RetrieveContexts",
         "status": "Verified",
         "tests": [
-          "test/compat/agentplatform2402_test.go:767 TestAgentPlatformRAGEngine2402"
+          "test/compat/agentplatform2402_test.go:773 TestAgentPlatformRAGEngine2402",
+          "test/compat/agentplatformv1beta1_2623_test.go:653 TestAgentPlatformRAGEngineV1Beta1_2623"
         ]
       }
     ]
@@ -11185,52 +11347,66 @@
     "Key": "redisclusterv1beta1",
     "Title": "Memorystore for Redis Cluster v1beta1",
     "counts": {
-      "Implemented": 24,
-      "Verified": 6
+      "Verified": 30
     },
     "rows": [
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/AddAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/AddTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/BackupCluster",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/CreateAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/CreateCluster",
         "status": "Verified",
         "tests": [
           "test/compat/redisclusterv1beta1_2414_test.go:148 TestGcloudBetaRedisCluster",
-          "test/compat/redisclusterv1beta1_2414_test.go:30 TestRedisClusterV1Beta1"
+          "test/compat/redisclusterv1beta1_2414_test.go:30 TestRedisClusterV1Beta1",
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
         ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteCluster",
@@ -11242,38 +11418,52 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/DeleteTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ExportBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAclPolicyRevision",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetAuthToken",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetBackupCollection",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetCluster",
@@ -11285,33 +11475,45 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetClusterCertificateAuthority",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetSharedRegionalCertificateAuthority",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/GetTokenAuthUser",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAclPolicies",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAclPolicyRevisions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListAuthTokens",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListBackupCollections",
@@ -11322,8 +11524,10 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListBackups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListClusters",
@@ -11335,24 +11539,31 @@
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/ListTokenAuthUsers",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/RescheduleClusterMaintenance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/UpdateAclPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/redisclusterv1beta1_2414_test.go:148 TestGcloudBetaRedisCluster"
+          "test/compat/redisclusterv1beta1_2414_test.go:148 TestGcloudBetaRedisCluster",
+          "test/compat/redisclusterv1beta1ops2623_test.go:48 TestRedisClusterOperationsV1Beta1"
         ]
       }
     ]
@@ -11361,8 +11572,7 @@
     "Key": "redisv1beta1",
     "Title": "Memorystore for Redis v1beta1",
     "counts": {
-      "Implemented": 5,
-      "Verified": 6
+      "Verified": 11
     },
     "rows": [
       {
@@ -11383,13 +11593,17 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/ExportInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/FailoverInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/GetInstance",
@@ -11408,8 +11622,10 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/ImportInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/ListInstances",
@@ -11421,8 +11637,10 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/RescheduleMaintenance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/UpdateInstance",
@@ -11434,8 +11652,10 @@
       },
       {
         "method": "google.cloud.redis.v1beta1.CloudRedis/UpgradeInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/redisinstancesv1beta1ops2623_test.go:48 TestRedisInstanceOperationsV1Beta1"
+        ]
       }
     ]
   },
@@ -13378,8 +13598,7 @@
     "Key": "storagegrpc",
     "Title": "Cloud Storage (gRPC API v2)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 30
+      "Verified": 31
     },
     "rows": [
       {
@@ -13402,8 +13621,10 @@
       },
       {
         "method": "google.storage.v2.Storage/CancelResumableWrite",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/storagegrpccancel2623_test.go:38 TestStorageGRPCCancelResumableWrite2623"
+        ]
       },
       {
         "method": "google.storage.v2.Storage/ComposeObject",
@@ -19015,9 +19236,8 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 156,
       "Unimplemented": 70,
-      "Verified": 482
+      "Verified": 638
     },
     "rows": [
       {
@@ -19094,8 +19314,10 @@
       },
       {
         "method": "compute.addresses.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.addresses.testIamPermissions",
@@ -19104,8 +19326,10 @@
       },
       {
         "method": "compute.autoscalers.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.autoscalers.delete",
@@ -19163,8 +19387,10 @@
       },
       {
         "method": "compute.backendBuckets.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.delete",
@@ -19189,8 +19415,10 @@
       },
       {
         "method": "compute.backendBuckets.getIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.insert",
@@ -19201,13 +19429,17 @@
       },
       {
         "method": "compute.backendBuckets.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.listUsable",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.patch",
@@ -19218,18 +19450,24 @@
       },
       {
         "method": "compute.backendBuckets.setEdgeSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.setIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendBuckets.update",
@@ -19247,8 +19485,10 @@
       },
       {
         "method": "compute.backendServices.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.delete",
@@ -19292,8 +19532,10 @@
       },
       {
         "method": "compute.backendServices.getIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.insert",
@@ -19307,13 +19549,17 @@
       },
       {
         "method": "compute.backendServices.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.listUsable",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.patch",
@@ -19330,13 +19576,17 @@
       },
       {
         "method": "compute.backendServices.setEdgeSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.setIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.setSecurityPolicy",
@@ -19347,13 +19597,17 @@
       },
       {
         "method": "compute.backendServices.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.backendServices.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.diskTypes.aggregatedList",
@@ -19364,13 +19618,17 @@
       },
       {
         "method": "compute.diskTypes.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.diskTypes.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.disks.addResourcePolicies",
@@ -19382,8 +19640,10 @@
       },
       {
         "method": "compute.disks.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.disks.bulkInsert",
@@ -19472,8 +19732,10 @@
       },
       {
         "method": "compute.disks.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.disks.startAsyncReplication",
@@ -19498,8 +19760,10 @@
       },
       {
         "method": "compute.disks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.disks.update",
@@ -19779,8 +20043,10 @@
       },
       {
         "method": "compute.firewalls.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.forwardingRules.aggregatedList",
@@ -19918,8 +20184,10 @@
       },
       {
         "method": "compute.globalAddresses.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalAddresses.move",
@@ -19928,8 +20196,10 @@
       },
       {
         "method": "compute.globalAddresses.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalAddresses.testIamPermissions",
@@ -20038,8 +20308,10 @@
       },
       {
         "method": "compute.globalNetworkEndpointGroups.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.globalNetworkEndpointGroups.listNetworkEndpoints",
@@ -20050,13 +20322,17 @@
       },
       {
         "method": "compute.globalOperations.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalOperations.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalOperations.get",
@@ -20071,8 +20347,10 @@
       },
       {
         "method": "compute.globalOperations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.globalOperations.wait",
@@ -20083,8 +20361,10 @@
       },
       {
         "method": "compute.healthChecks.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.delete",
@@ -20109,23 +20389,31 @@
       },
       {
         "method": "compute.healthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.healthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.delete",
@@ -20150,8 +20438,10 @@
       },
       {
         "method": "compute.httpHealthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.patch",
@@ -20162,13 +20452,17 @@
       },
       {
         "method": "compute.httpHealthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.delete",
@@ -20193,8 +20487,10 @@
       },
       {
         "method": "compute.httpsHealthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.patch",
@@ -20205,13 +20501,17 @@
       },
       {
         "method": "compute.httpsHealthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.images.delete",
@@ -20224,8 +20524,10 @@
       },
       {
         "method": "compute.images.deprecate",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.images.get",
@@ -20324,8 +20626,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.applyUpdatesToInstances",
@@ -20413,8 +20717,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.listErrors",
@@ -20490,8 +20796,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.resumeInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.setInstanceTemplate",
@@ -20525,8 +20833,10 @@
       },
       {
         "method": "compute.instanceGroupManagers.suspendInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.updatePerInstanceConfigs",
@@ -20546,8 +20856,10 @@
       },
       {
         "method": "compute.instanceGroups.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroups.delete",
@@ -20590,8 +20902,10 @@
       },
       {
         "method": "compute.instanceGroups.removeInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceGroups.setNamedPorts",
@@ -20608,18 +20922,24 @@
       },
       {
         "method": "compute.instanceTemplates.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.getIamPolicy",
@@ -20628,13 +20948,17 @@
       },
       {
         "method": "compute.instanceTemplates.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instanceTemplates.setIamPolicy",
@@ -20857,8 +21181,10 @@
       },
       {
         "method": "compute.instances.setDeletionProtection",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instances.setIamPolicy",
@@ -20976,8 +21302,10 @@
       },
       {
         "method": "compute.instances.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.instances.update",
@@ -21182,8 +21510,10 @@
       },
       {
         "method": "compute.machineImages.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.machineImages.setIamPolicy",
@@ -21288,8 +21618,10 @@
       },
       {
         "method": "compute.networkEdgeSecurityServices.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.networkEdgeSecurityServices.delete",
@@ -21365,8 +21697,10 @@
       },
       {
         "method": "compute.networkEndpointGroups.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.networkEndpointGroups.listNetworkEndpoints",
@@ -21377,8 +21711,10 @@
       },
       {
         "method": "compute.networkEndpointGroups.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.networkFirewallPolicies.addAssociation",
@@ -21633,8 +21969,10 @@
       },
       {
         "method": "compute.networks.switchToCustomMode",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.networks.updatePeering",
@@ -21810,13 +22148,17 @@
       },
       {
         "method": "compute.regionBackendServices.getHealth",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.getIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.insert",
@@ -21830,13 +22172,17 @@
       },
       {
         "method": "compute.regionBackendServices.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.listUsable",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.patch",
@@ -21848,23 +22194,31 @@
       },
       {
         "method": "compute.regionBackendServices.setIamPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.setSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionBackendServices.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionDiskTypes.get",
@@ -22033,8 +22387,10 @@
       },
       {
         "method": "compute.regionHealthChecks.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.insert",
@@ -22046,23 +22402,31 @@
       },
       {
         "method": "compute.regionHealthChecks.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionHealthChecks.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:138 TestComputeHealthChecksSurface2623"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagerResizeRequests.cancel",
@@ -22099,8 +22463,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.applyUpdatesToInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:391 TestComputeManagedGroupsSurface2623"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.createInstances",
@@ -22385,8 +22751,10 @@
       },
       {
         "method": "compute.regionNetworkEndpointGroups.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionNetworkEndpointGroups.listNetworkEndpoints",
@@ -22530,8 +22898,10 @@
       },
       {
         "method": "compute.regionOperations.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.regionOperations.get",
@@ -22545,8 +22915,10 @@
       },
       {
         "method": "compute.regionOperations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.regionOperations.wait",
@@ -22594,13 +22966,17 @@
       },
       {
         "method": "compute.regionSecurityPolicies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.patchRule",
@@ -22618,8 +22994,10 @@
       },
       {
         "method": "compute.regionSecurityPolicies.setLabels",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslCertificates.delete",
@@ -22644,8 +23022,10 @@
       },
       {
         "method": "compute.regionSslCertificates.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.delete",
@@ -22675,13 +23055,17 @@
       },
       {
         "method": "compute.regionSslPolicies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.listAvailableFeatures",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.patch",
@@ -22697,33 +23081,45 @@
       },
       {
         "method": "compute.regionSslPolicies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.delete",
@@ -22748,23 +23144,31 @@
       },
       {
         "method": "compute.regionTargetHttpsProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.setSslCertificates",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionTargetTcpProxies.delete",
@@ -22789,43 +23193,59 @@
       },
       {
         "method": "compute.regionTargetTcpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regionUrlMaps.validate",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.regions.get",
@@ -22928,8 +23348,10 @@
       },
       {
         "method": "compute.routers.deleteNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.deleteRoutePolicy",
@@ -22949,8 +23371,10 @@
       },
       {
         "method": "compute.routers.getNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.getNatIpInfo",
@@ -23029,8 +23453,10 @@
       },
       {
         "method": "compute.routers.listNamedSets",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.listRoutePolicies",
@@ -23056,8 +23482,10 @@
       },
       {
         "method": "compute.routers.patchNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.patchRoutePolicy",
@@ -23085,8 +23513,10 @@
       },
       {
         "method": "compute.routers.updateNamedSet",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.routers.updateRoutePolicy",
@@ -23143,8 +23573,10 @@
       },
       {
         "method": "compute.securityPolicies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.securityPolicies.delete",
@@ -23194,8 +23626,10 @@
       },
       {
         "method": "compute.securityPolicies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1025 TestComputeBackendsAndSecurityPoliciesSurface2623"
+        ]
       },
       {
         "method": "compute.securityPolicies.patchRule",
@@ -23309,8 +23743,10 @@
       },
       {
         "method": "compute.snapshots.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.snapshots.list",
@@ -23336,13 +23772,17 @@
       },
       {
         "method": "compute.snapshots.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.sslCertificates.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslCertificates.delete",
@@ -23367,13 +23807,17 @@
       },
       {
         "method": "compute.sslCertificates.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.delete",
@@ -23403,13 +23847,17 @@
       },
       {
         "method": "compute.sslPolicies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.listAvailableFeatures",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.sslPolicies.patch",
@@ -23425,8 +23873,10 @@
       },
       {
         "method": "compute.sslPolicies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.subnetworks.aggregatedList",
@@ -23564,18 +24014,24 @@
       },
       {
         "method": "compute.targetGrpcProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetGrpcProxies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.delete",
@@ -23603,23 +24059,31 @@
       },
       {
         "method": "compute.targetHttpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.delete",
@@ -23644,8 +24108,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.patch",
@@ -23656,8 +24122,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.setCertificateMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.setQuicOverride",
@@ -23668,8 +24136,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.setSslCertificates",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.setSslPolicy",
@@ -23680,13 +24150,17 @@
       },
       {
         "method": "compute.targetHttpsProxies.setUrlMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.delete",
@@ -23711,18 +24185,24 @@
       },
       {
         "method": "compute.targetInstances.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.setSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetInstances.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.addHealthCheck",
@@ -23733,13 +24213,17 @@
       },
       {
         "method": "compute.targetPools.addInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.delete",
@@ -23761,8 +24245,10 @@
       },
       {
         "method": "compute.targetPools.getHealth",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.insert",
@@ -23775,8 +24261,10 @@
       },
       {
         "method": "compute.targetPools.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.removeHealthCheck",
@@ -23787,23 +24275,31 @@
       },
       {
         "method": "compute.targetPools.removeInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.setBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.setSecurityPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetPools.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4vms_test.go:51 TestComputeVMResourcesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.delete",
@@ -23828,18 +24324,24 @@
       },
       {
         "method": "compute.targetSslProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setBackendService",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setCertificateMap",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setProxyHeader",
@@ -23850,23 +24352,31 @@
       },
       {
         "method": "compute.targetSslProxies.setSslCertificates",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setSslPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetSslProxies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.delete",
@@ -23891,23 +24401,31 @@
       },
       {
         "method": "compute.targetTcpProxies.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.setBackendService",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.setProxyHeader",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:623 TestComputeTLSAndStreamProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.targetVpnGateways.aggregatedList",
@@ -23953,8 +24471,10 @@
       },
       {
         "method": "compute.urlMaps.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.delete",
@@ -23989,18 +24509,24 @@
       },
       {
         "method": "compute.urlMaps.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.testIamPermissions",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:339 TestComputeURLMapsAndHTTPProxiesSurface2623"
+        ]
       },
       {
         "method": "compute.urlMaps.update",
@@ -24130,8 +24656,10 @@
       },
       {
         "method": "compute.zoneOperations.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.zoneOperations.get",
@@ -24143,8 +24671,10 @@
       },
       {
         "method": "compute.zoneOperations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.zoneOperations.wait",
@@ -24155,8 +24685,10 @@
       },
       {
         "method": "compute.zones.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
+        ]
       },
       {
         "method": "compute.zones.list",
@@ -27427,9 +27959,8 @@
     "Key": "gkehub",
     "Title": "GKE Hub API (v1)",
     "counts": {
-      "Implemented": 4,
       "Unimplemented": 62,
-      "Verified": 7
+      "Verified": 11
     },
     "rows": [
       {
@@ -27465,8 +27996,10 @@
       },
       {
         "method": "gkehub.projects.locations.features.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.features.patch",
@@ -27512,13 +28045,17 @@
       },
       {
         "method": "gkehub.projects.locations.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.memberships.bindings.create",
@@ -27643,8 +28180,10 @@
       },
       {
         "method": "gkehub.projects.locations.operations.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkehublists2623_test.go:28 TestFleetLocationsFeaturesAndOperationsLists2623"
+        ]
       },
       {
         "method": "gkehub.projects.locations.rolloutSequences.create",
@@ -32601,14 +33140,15 @@
     "Key": "filestorev1beta1",
     "Title": "Filestore (v1beta1)",
     "counts": {
-      "Implemented": 13,
-      "Verified": 10
+      "Verified": 23
     },
     "rows": [
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateInstance",
@@ -32626,13 +33166,17 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/CreateSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteInstance",
@@ -32650,13 +33194,17 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/DeleteSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/GetBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/GetInstance",
@@ -32674,13 +33222,17 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/GetSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/ListBackups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/ListInstances",
@@ -32698,28 +33250,38 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/ListSnapshots",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/PromoteReplica",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/RestoreInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/RevertInstance",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateBackup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateInstance",
@@ -32737,8 +33299,10 @@
       },
       {
         "method": "google.cloud.filestore.v1beta1.CloudFilestoreManager/UpdateSnapshot",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/filestorev1beta1ops2623_test.go:29 TestFilestoreV1Beta1SnapshotsBackupsAndReplicas"
+        ]
       }
     ]
   },
@@ -32832,8 +33396,7 @@
     "Key": "certificatemanager",
     "Title": "Certificate Manager (v1)",
     "counts": {
-      "Implemented": 2,
-      "Verified": 28
+      "Verified": 30
     },
     "rows": [
       {
@@ -32970,8 +33533,10 @@
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/ListCertificateIssuanceConfigs",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:239 TestCertificateIssuanceConfigListAndUpdate2623"
+        ]
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/ListCertificateMapEntries",
@@ -33017,8 +33582,10 @@
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/UpdateCertificateIssuanceConfig",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:239 TestCertificateIssuanceConfigListAndUpdate2623"
+        ]
       },
       {
         "method": "google.cloud.certificatemanager.v1.CertificateManager/UpdateCertificateMap",
@@ -33055,8 +33622,7 @@
     "Key": "networksecurity",
     "Title": "Network Security (v1)",
     "counts": {
-      "Implemented": 9,
-      "Verified": 54
+      "Verified": 63
     },
     "rows": [
       {
@@ -33485,48 +34051,66 @@
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/AddAddressGroupItems",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/CloneAddressGroupItems",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/CreateAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/DeleteAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/GetAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/ListAddressGroupReferences",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/ListAddressGroups",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/RemoveAddressGroupItems",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       },
       {
         "method": "google.cloud.networksecurity.v1.OrganizationAddressGroupService/UpdateAddressGroup",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:42 TestOrganizationAddressGroups2623"
+        ]
       }
     ]
   },
@@ -34307,8 +34891,7 @@
     "Key": "iap",
     "Title": "Identity-Aware Proxy (v1)",
     "counts": {
-      "Implemented": 6,
-      "Verified": 13
+      "Verified": 19
     },
     "rows": [
       {
@@ -34412,23 +34995,31 @@
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/CreateIdentityAwareProxyClient",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:194 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/DeleteIdentityAwareProxyClient",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:194 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/GetBrand",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:194 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/GetIdentityAwareProxyClient",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:194 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/ListBrands",
@@ -34439,13 +35030,17 @@
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/ListIdentityAwareProxyClients",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:194 TestIAPOAuthClients2623"
+        ]
       },
       {
         "method": "google.cloud.iap.v1.IdentityAwareProxyOAuthService/ResetIdentityAwareProxyClientSecret",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/surface2623compute_test.go:194 TestIAPOAuthClients2623"
+        ]
       }
     ]
   },
@@ -34909,8 +35504,7 @@
     "Key": "analyticshub",
     "Title": "BigQuery sharing (Analytics Hub) API (v1)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 28
+      "Verified": 29
     },
     "rows": [
       {
@@ -35035,8 +35629,10 @@
       },
       {
         "method": "google.cloud.bigquery.analyticshub.v1.AnalyticsHubService/ListOrgDataExchanges",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/analyticshuborg2623_test.go:29 TestAnalyticsHubListOrgDataExchanges2623"
+        ]
       },
       {
         "method": "google.cloud.bigquery.analyticshub.v1.AnalyticsHubService/ListQueryTemplates",
@@ -35637,8 +36233,7 @@
     "Key": "datatransfer",
     "Title": "BigQuery Data Transfer Service (v1)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 15
+      "Verified": 16
     },
     "rows": [
       {
@@ -35754,8 +36349,10 @@
       },
       {
         "method": "google.cloud.bigquery.datatransfer.v1.DataTransferService/UnenrollDataSources",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/datatransferunenroll2623_test.go:28 TestBigQueryDataTransferUnenroll2623"
+        ]
       },
       {
         "method": "google.cloud.bigquery.datatransfer.v1.DataTransferService/UpdateTransferConfig",
