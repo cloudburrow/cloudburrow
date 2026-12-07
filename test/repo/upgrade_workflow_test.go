@@ -10,8 +10,9 @@ import (
 	"testing"
 )
 
-// The Upgrade test workflow (#1714) runs test/upgrade nightly: 11 minutes of
-// a runner, two instances and the older release's published binary. It
+// The Upgrade test workflow (#1714, #2624) runs test/upgrade nightly, once
+// per release it upgrades from: two instances and that release's published
+// binary per job. It
 // can only really run on GitHub. What can be checked here is its shape: when
 // it runs, where the older release comes from, that a skipped test cannot
 // pass it, and that nothing in it can run unbounded, unpinned or with more
@@ -61,6 +62,10 @@ func TestUpgradeWorkflowRunsNightlyAndByHandOnly(t *testing.T) {
 		// go test's own deadline must fire first, so a hung test ends with
 		// its goroutine dump and the test's cleanup, not a cancelled job.
 		job, _ := strconv.Atoi(m[1])
+		// No job of it over 12 minutes (#2624).
+		if job > 12 {
+			t.Errorf("job %s: timeout-minutes %d, over 12", name, job)
+		}
 		for _, g := range goTimeout.FindAllStringSubmatch(j, -1) {
 			if n, _ := strconv.Atoi(g[1]); n >= job {
 				t.Errorf("job %s: go test -timeout %sm is not below timeout-minutes %s", name, g[1], m[1])
@@ -110,31 +115,54 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 		t.Errorf("%s does not check the archive's checksum before unpacking it", upgradeWorkflow)
 	}
 
-	// The step's own line reads the tag from the test, so moving
-	// OlderRelease forward moves the workflow with it. Run it.
-	line := regexp.MustCompile(`(?m)^\s*(OLDER=\$\(sed .+\))$`).FindStringSubmatch(all)
+	// One upgrade job per release (#2624), from the build job's list.
+	for _, want := range []string{
+		"releases: ${{ steps.releases.outputs.releases }}",
+		"older: ${{ fromJSON(needs.build.outputs.releases) }}",
+		"OLDER: ${{ matrix.older }}",
+		"fail-fast: false",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("%s does not contain %q", upgradeWorkflow, want)
+		}
+	}
+
+	// The step's own line reads the releases from the test, so moving
+	// CIReleases forward moves the workflow with it. Run it.
+	line := regexp.MustCompile(`(?m)^\s*(RELEASES=\$\(sed .+\))$`).FindStringSubmatch(all)
 	if line == nil {
-		t.Fatalf("%s does not read OLDER from test/upgrade", upgradeWorkflow)
+		t.Fatalf("%s does not read RELEASES from test/upgrade", upgradeWorkflow)
 	}
 	src, err := os.ReadFile(filepath.Join("..", "upgrade", "upgrade_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := regexp.MustCompile(`(?m)^const OlderRelease = "(v[^"]+)"$`).FindStringSubmatch(string(src))
+	want := regexp.MustCompile(`(?m)^const CIReleases = "(v[^"]+)"$`).FindStringSubmatch(string(src))
 	if want == nil {
-		t.Fatal("test/upgrade/upgrade_test.go declares no OlderRelease")
+		t.Fatal("test/upgrade/upgrade_test.go declares no CIReleases")
+	}
+	// The latest release, the one a run by hand upgrades from, is among
+	// them, and so is every release the test has expectations for.
+	latest := regexp.MustCompile(`(?m)^const OlderRelease = "(v[^"]+)"$`).FindStringSubmatch(string(src))
+	if latest == nil || !strings.Contains(" "+want[1]+" ", " "+latest[1]+" ") {
+		t.Errorf("CIReleases %q does not include OlderRelease %v", want[1], latest)
+	}
+	for _, r := range strings.Fields(want[1]) {
+		if !strings.Contains(string(src), "\t\""+r+"\": ") {
+			t.Errorf("CIReleases names %s, which olderReleases has no expectations for", r)
+		}
 	}
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not found")
 	}
-	cmd := exec.Command("bash", "-c", line[1]+`; printf %s "$OLDER"`)
+	cmd := exec.Command("bash", "-c", line[1]+`; printf %s "$RELEASES"`)
 	cmd.Dir = filepath.Join("..", "..")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("%s: %v", line[1], err)
 	}
 	if string(out) != want[1] {
-		t.Errorf("the workflow reads OLDER=%q from test/upgrade; the test names %s", out, want[1])
+		t.Errorf("the workflow reads RELEASES=%q from test/upgrade; the test names %s", out, want[1])
 	}
 }
 
