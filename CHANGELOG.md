@@ -487,8 +487,8 @@ section and add its link at the bottom.
   truncated to fit, as Google's agents truncate an over-limit text entry, instead of being refused
   with InvalidArgument; a record of any length no longer stops the log's reading; the collector
   reads up to 32 MiB of each file every 5 seconds and, more than 256 MiB behind on one, reads on
-  from its last 32 MiB; and a server's csvlog files are kept to about 1 GiB, the oldest emptied
-  first.
+  from its last 32 MiB; and the disk a server's csvlog files take is kept to about 1 GiB, by
+  freeing the bytes the collector has read, oldest first, so no unread line is lost to it.
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

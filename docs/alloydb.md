@@ -1395,7 +1395,8 @@ session's logging off:
   its first 4 MiB. Each pass reads up to 32 MiB of a file; one more than 256 MiB behind (a burst
   such as `auto_explain.log_min_duration` 0 during `CREATE EXTENSION postgis_tiger_geocoder`) is
   read on from its last 32 MiB, the lines between passed over, so later lines arrive within
-  seconds; and the csvlog files are kept to about 1 GiB, the oldest emptied first (#2659).
+  seconds; and the disk the csvlog files take is kept to about 1 GiB, by punching out the bytes
+  already read, oldest file first, so no unread line is lost to it (#2659).
   UNVERIFIED (re-read 2026-12-07): Google documents no retention or disk bound for a managed instance's own
   log files, nor how its log shipping behaves under such a burst; AlloyDB Omni rotates at 200 MB
   and keeps archives 7 days ([log rotation](https://docs.cloud.google.com/alloydb/omni/kubernetes/current/docs/configure-log-rotation));

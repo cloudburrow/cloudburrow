@@ -474,12 +474,12 @@ type telemetryState struct {
 	audits                                 []AuditEntry
 	auditBytes, auditEntries, auditBacklog int64
 	// logSkipped are the bytes of the log passed over unread (a backlog
-	// past telemetryMaxBacklog, or a file emptied unread), logTruncated
-	// the files emptied to keep the log to telemetryLogDiskMax, and
-	// diskWarned whether one could not be (#2659).
-	logSkipped, logTruncated int64
-	diskWarned               bool
-	skipLogged               time.Time
+	// past telemetryMaxBacklog, or unread bytes over the disk bound),
+	// logFreed the bytes freed to keep the log to telemetryLogDiskMax,
+	// and diskWarned whether some could not be (#2659).
+	logSkipped, logFreed int64
+	diskWarned           bool
+	skipLogged           time.Time
 }
 
 type latKey struct {
@@ -507,6 +507,8 @@ type logFile struct {
 	// whether offset may be inside a record (the collector skipped ahead,
 	// or the file was emptied), so the next record's start is looked for.
 	skip, resync bool
+	// freed is how much of the file's start boundLogDisk punched out.
+	freed int64
 }
 
 // clone is a copy of lf.
@@ -976,6 +978,9 @@ type logSource interface {
 	started(ctx context.Context) (time.Time, error)
 	// read is n bytes of name from offset on (fewer at its end).
 	read(ctx context.Context, name string, offset, n int64) ([]byte, error)
+	// free punches name's bytes before upTo out (they read as zeros,
+	// and take no disk), keeping its length.
+	free(ctx context.Context, name string, upTo int64) error
 	// truncate empties name.
 	truncate(ctx context.Context, name string) error
 }
@@ -1025,6 +1030,24 @@ func (p pgLogSource) truncate(ctx context.Context, name string) error {
 	return err
 }
 
+// logFreeProgram punches a file's first bytes out: fallocate(2) with
+// FALLOC_FL_PUNCH_HOLE|FALLOC_FL_KEEP_SIZE, through the python3 the
+// server image has for plpython3u (its busybox fallocate has no
+// --punch-hole).
+const logFreeProgram = `python3 -c 'import ctypes,os,sys
+fd=os.open(sys.argv[1],os.O_WRONLY)
+r=ctypes.CDLL(None,use_errno=True).fallocate(fd,3,ctypes.c_longlong(0),ctypes.c_longlong(int(sys.argv[2])))
+sys.exit(0 if r==0 else 1)'`
+
+func (p pgLogSource) free(ctx context.Context, name string, upTo int64) error {
+	if !logFileName.MatchString(name) {
+		return fmt.Errorf("log file %q: not a csvlog file name", name)
+	}
+	_, err := p.c.Exec(ctx, `COPY (SELECT 1 WHERE false) TO PROGRAM `+
+		quotePGLiteral(logFreeProgram+" '"+telemetryLogDir+"/"+name+"' "+strconv.FormatInt(upTo, 10)))
+	return err
+}
+
 // quotePGLiteral is s as a PostgreSQL string literal.
 func quotePGLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
@@ -1045,8 +1068,8 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 //     unread part is over telemetryMaxBacklog is read on from its last
 //     telemetryReadMax bytes, the lines between passed over: the lines
 //     after a burst reach Cloud Logging within a few passes, not hours;
-//   - the csvlog files' total is kept to telemetryLogDiskMax: past it,
-//     files are emptied, oldest first, the newest last.
+//   - the disk the csvlog files take is kept to telemetryLogDiskMax:
+//     past it, the bytes read are freed (boundLogDisk).
 func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetryState) error {
 	files, err := src.list(ctx)
 	if err != nil {
@@ -1070,7 +1093,22 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	// The server writes csvlog: its log is read from here on.
 	st.logsRead = st.logsRead || len(files) > 0
 	st.mu.Unlock()
-	for _, f := range files {
+	for i, f := range files {
+		// This file's share of the pass's time left, among the files with
+		// lines unread: one far behind does not keep the newer ones,
+		// which hold the latest lines, from being read.
+		var until time.Time
+		if d, ok := ctx.Deadline(); ok {
+			behind := 0
+			st.mu.Lock()
+			for _, g := range files[i:] {
+				if lf := st.files[g.name]; lf == nil || g.size != lf.offset {
+					behind++
+				}
+			}
+			st.mu.Unlock()
+			until = time.Now().Add((time.Until(d) - time.Second) / time.Duration(max(behind, 1)))
+		}
 		head, err := src.read(ctx, f.name, 0, 64)
 		if err != nil {
 			continue
@@ -1088,9 +1126,10 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		}
 		if f.size < lf.offset || len(lf.head) > 0 && !bytes.HasPrefix(head, lf.head) && !bytes.HasPrefix(lf.head, head) {
 			// The file was overwritten (log_truncate_on_rotation) or
-			// emptied (below): read it from its start, from its first
-			// whole record.
+			// emptied (boundLogDisk): read it from its start, from its
+			// first whole record.
 			lf.restart(0)
+			lf.freed = 0
 		}
 		lf.head = head
 		if backlog := f.size - lf.offset; backlog > telemetryMaxBacklog {
@@ -1113,7 +1152,7 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			if offset >= f.size {
 				break
 			}
-			if d, ok := ctx.Deadline(); ok && time.Until(d) < time.Second {
+			if d, ok := ctx.Deadline(); ok && time.Until(d) < time.Second || read > 0 && !until.IsZero() && time.Now().After(until) {
 				break // the rest next pass
 			}
 			n := min(telemetryChunk, f.size-offset, telemetryReadMax-read)
@@ -1180,53 +1219,92 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	return nil
 }
 
-// boundLogDisk keeps the csvlog files' total to telemetryLogDiskMax,
-// emptying files oldest first (the newest, the one the server writes,
-// last), once each has been read as far as this pass could. What a file
-// held unread is passed over. UNVERIFIED: Google documents no disk bound
-// or retention for an AlloyDB instance's own log files (its logs are
-// read in Cloud Logging, alloydb.googleapis.com/postgres.log); AlloyDB
-// Omni's log rotation page (docs.cloud.google.com/alloydb/omni/kubernetes/
-// current/docs/configure-log-rotation, re-read 2026-12-07) rotates at 200 MB
-// and keeps archives 7 days, gzipped. This bound is CloudBurrow's: a
-// server's log never takes more than about telemetryLogDiskMax plus what
+// boundLogDisk keeps the disk the csvlog files take to
+// telemetryLogDiskMax: past it, each file's bytes the collector has read
+// (or passed over) are freed, oldest file first, by punching them out
+// (the file keeps its length and the server appends on, so no line yet
+// unread is lost), or, where that is refused, a file read to its end is
+// emptied; only if the unread parts alone are over the bound are they
+// passed over, oldest first. UNVERIFIED: Google documents no disk bound
+// or retention for an AlloyDB instance's own log files (its logs are read
+// in Cloud Logging, alloydb.googleapis.com/postgres.log); AlloyDB Omni's
+// log rotation page (docs.cloud.google.com/alloydb/omni/kubernetes/
+// current/docs/configure-log-rotation, re-read 2026-12-07) rotates at
+// 200 MB and keeps archives 7 days, gzipped. This bound is CloudBurrow's:
+// a server's log takes no more than about telemetryLogDiskMax plus what
 // it writes between two passes.
 func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryState, files []logEntry) {
+	st.mu.Lock()
 	total := int64(0)
 	for _, f := range files {
 		total += f.size
-	}
-	for _, f := range files {
-		if total <= telemetryLogDiskMax {
-			return
-		}
-		if f.size == 0 {
-			continue
-		}
-		if err := src.truncate(ctx, f.name); err != nil {
-			st.mu.Lock()
-			warned := st.diskWarned
-			st.diskWarned = true
-			st.mu.Unlock()
-			if !warned && s.opts.Logf != nil {
-				s.opts.Logf("AlloyDB: %s's server log: %d bytes of csvlog, over %d, and %s cannot be emptied: %v",
-					st.instance.Name, total, telemetryLogDiskMax, f.name, err)
-			}
-			return
-		}
-		total -= f.size
-		st.mu.Lock()
 		if lf := st.files[f.name]; lf != nil {
-			if f.size > lf.offset {
-				st.logSkipped += f.size - lf.offset
-			}
-			lf.restart(0)
-			lf.head = nil
+			total -= min(lf.freed, f.size)
 		}
-		st.logTruncated++
-		st.mu.Unlock()
+	}
+	st.mu.Unlock()
+	for overUnread := false; total > telemetryLogDiskMax; overUnread = true {
+		for _, f := range files {
+			if total <= telemetryLogDiskMax {
+				return
+			}
+			st.mu.Lock()
+			lf := st.files[f.name]
+			if lf == nil {
+				st.mu.Unlock()
+				continue
+			}
+			if overUnread && lf.offset < f.size {
+				// Every byte read is freed and the unread ones alone are
+				// over the bound: pass over this file's, to its end.
+				st.logSkipped += f.size - lf.offset
+				lf.offset, lf.partial, lf.quoted, lf.skip, lf.resync = f.size, nil, false, false, false
+			}
+			upTo := lf.offset &^ (logBlock - 1)
+			freed, read := lf.freed, lf.offset >= f.size
+			st.mu.Unlock()
+			if upTo <= freed {
+				continue
+			}
+			err := src.free(ctx, f.name, upTo)
+			emptied := false
+			if err != nil && read {
+				err, emptied = src.truncate(ctx, f.name), true
+			}
+			if err != nil {
+				st.mu.Lock()
+				warned := st.diskWarned
+				st.diskWarned = true
+				st.mu.Unlock()
+				if !warned && s.opts.Logf != nil {
+					s.opts.Logf("AlloyDB: %s's server log: %d bytes of csvlog, over %d, and %s's cannot be freed: %v",
+						st.instance.Name, total, telemetryLogDiskMax, f.name, err)
+				}
+				return
+			}
+			st.mu.Lock()
+			if emptied {
+				total -= f.size - freed
+				lf.restart(0)
+				lf.freed = 0
+			} else {
+				total -= upTo - freed
+				lf.freed = upTo
+			}
+			// The file's head is zeros, or gone: the next pass takes it as
+			// it then is (readLogFrom's overwrite check).
+			lf.head = nil
+			st.logFreed += upTo - freed
+			st.mu.Unlock()
+		}
+		if overUnread {
+			return
+		}
 	}
 }
+
+// logBlock is the unit freed: a file system block.
+const logBlock = 4096
 
 // restart has lf read on from offset, at the first whole record there
 // (offset 0: the file's start, or its first record after a line cut in

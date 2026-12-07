@@ -23,12 +23,14 @@ type memLog struct {
 	mu        sync.Mutex
 	files     map[string][]byte
 	modified  map[string]time.Time
+	punched   map[string]int64 // bytes punched out of each file's start
+	delay     time.Duration    // each read's, as a slow connection's
 	truncated int
-	reads     int64 // bytes read
+	freed     int64
 }
 
 func newMemLog() *memLog {
-	return &memLog{files: map[string][]byte{}, modified: map[string]time.Time{}}
+	return &memLog{files: map[string][]byte{}, modified: map[string]time.Time{}, punched: map[string]int64{}}
 }
 
 func (m *memLog) write(name string, at time.Time, b []byte) {
@@ -42,7 +44,7 @@ func (m *memLog) write(name string, at time.Time, b []byte) {
 func (m *memLog) rotate(name string, at time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.files[name] = nil
+	m.files[name], m.punched[name] = nil, 0
 	m.modified[name] = at
 }
 
@@ -50,8 +52,8 @@ func (m *memLog) total() int64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := int64(0)
-	for _, b := range m.files {
-		n += int64(len(b))
+	for name, b := range m.files {
+		n += int64(len(b)) - m.punched[name]
 	}
 	return n
 }
@@ -75,6 +77,7 @@ func (m *memLog) list(context.Context) ([]logEntry, error) {
 func (m *memLog) started(context.Context) (time.Time, error) { return time.Time{}, nil }
 
 func (m *memLog) read(_ context.Context, name string, offset, n int64) ([]byte, error) {
+	time.Sleep(m.delay)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b := m.files[name]
@@ -82,7 +85,6 @@ func (m *memLog) read(_ context.Context, name string, offset, n int64) ([]byte, 
 		return nil, nil
 	}
 	end := min(offset+n, int64(len(b)))
-	m.reads += end - offset
 	return append([]byte(nil), b[offset:end]...), nil
 }
 
@@ -92,8 +94,26 @@ func (m *memLog) truncate(ctx context.Context, name string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.files[name] = nil
+	m.files[name], m.punched[name] = nil, 0
 	m.truncated++
+	return nil
+}
+
+// free punches name's first upTo bytes out: they read as zeros.
+func (m *memLog) free(ctx context.Context, name string, upTo int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b := m.files[name]
+	upTo = min(upTo, int64(len(b)))
+	if upTo <= m.punched[name] {
+		return nil
+	}
+	clear(b[m.punched[name]:upTo])
+	m.freed += upTo - m.punched[name]
+	m.punched[name] = upTo
 	return nil
 }
 
@@ -151,7 +171,15 @@ func burstServer(t *testing.T) (*Server, *telemetryState, *[]LogLine) {
 // read (shipped as their first part), which never stop the read. Every
 // line, through logging.FitEntry, is an entry Cloud Logging accepts.
 func TestTelemetryLogRecords2659(t *testing.T) {
-	scaleLogBounds(t, 4<<20, 256<<10, 1<<20, 64<<20, 256<<20)
+	// Whether or not the disk bound frees the bytes read as it goes: no
+	// line unread is lost to it.
+	for _, disk := range []int64{256 << 20, 10 << 20} {
+		t.Run(fmt.Sprint(disk), func(t *testing.T) { testTelemetryLogRecords(t, disk) })
+	}
+}
+
+func testTelemetryLogRecords(t *testing.T, disk int64) {
+	scaleLogBounds(t, 4<<20, 256<<10, 1<<20, 64<<20, disk)
 	s, st, shipped := burstServer(t)
 	log := newMemLog()
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -169,6 +197,19 @@ func TestTelemetryLogRecords2659(t *testing.T) {
 		if err := s.readLogFrom(context.Background(), log, st); err != nil {
 			t.Fatal(err)
 		}
+		if pass == 2 {
+			// More lines once some were read (and, with the small bound,
+			// freed): read after the freed bytes, not from the file's
+			// start again.
+			for i := 0; i < 3; i++ {
+				msg := fmt.Sprintf("later line %d", i)
+				want = append(want, msg)
+				log.write("postgresql-00.csv", at, csvRecord(at.Add(time.Second), 100+len(want)-1, len(want), msg))
+			}
+		}
+	}
+	if disk < 12<<20 && log.freed == 0 {
+		t.Errorf("nothing was freed under a %d-byte bound", disk)
 	}
 	if len(*shipped) != len(want) {
 		t.Fatalf("shipped %d lines, want %d", len(*shipped), len(want))
@@ -265,10 +306,10 @@ func TestTelemetryLogBurst2659(t *testing.T) {
 		t.Errorf("the line after the burst was shipped %d times", n)
 	}
 	st.mu.Lock()
-	skipped, truncated := st.logSkipped, st.logTruncated
+	skipped, freed := st.logSkipped, st.logFreed
 	st.mu.Unlock()
-	if skipped == 0 || truncated == 0 || log.truncated == 0 {
-		t.Errorf("the burst should have been passed over in part (skipped %d bytes) and files emptied (%d)", skipped, truncated)
+	if skipped == 0 || freed == 0 || log.freed == 0 {
+		t.Errorf("the burst should have been passed over in part (skipped %d bytes) and its read bytes freed (%d)", skipped, freed)
 	}
 	for _, l := range *shipped {
 		e := &loggingpb.LogEntry{Payload: &loggingpb.LogEntry_TextPayload{TextPayload: l.Text}}
@@ -298,4 +339,31 @@ func TestTelemetryLogDiskBoundAfterASlowPass2659(t *testing.T) {
 	if total := log.total(); total > telemetryLogDiskMax {
 		t.Fatalf("the csvlog files hold %d bytes after the pass, over the bound %d", total, telemetryLogDiskMax)
 	}
+}
+
+// TestTelemetryLogNewerFileRead2659: an older file far behind, on a slow
+// connection, does not take a pass's whole time: the newer file, which
+// holds the line written after the burst, is read in the same pass.
+func TestTelemetryLogNewerFileRead2659(t *testing.T) {
+	scaleLogBounds(t, 64<<20, 256<<10, 1<<20, 256<<20, 1<<30)
+	s, st, shipped := burstServer(t)
+	log := newMemLog()
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 40; i++ {
+		log.write("postgresql-00.csv", at, csvRecord(at, 7, i+1, autoExplainPlan(1<<20)))
+	}
+	const marker = "the line in the newer file"
+	log.write("postgresql-01.csv", at.Add(time.Minute), csvRecord(at.Add(time.Minute), 8, 1, marker))
+	log.delay = 50 * time.Millisecond // 256 KiB a read: the old file's 40 MB would take 8 s
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.readLogFrom(ctx, log, st); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range *shipped {
+		if strings.Contains(l.Text, marker) {
+			return
+		}
+	}
+	t.Fatalf("the newer file's line was not read in the pass (%d lines shipped)", len(*shipped))
 }
