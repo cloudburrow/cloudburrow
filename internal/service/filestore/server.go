@@ -233,6 +233,8 @@ type opRecord struct {
 	Op *longrunningpb.Operation
 	// done is closed when the operation finishes.
 	done chan struct{}
+	// beta: a v1beta1 call started it, so it is answered as v1beta1's.
+	beta bool
 }
 
 // NewServer loads the records in state ("" keeps them in memory).
