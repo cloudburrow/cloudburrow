@@ -79,17 +79,26 @@ named() {
 }
 
 # list: every artifact of the run, "<id>\t<name>\t<size>\t<digest>", from
-# a pass over the pages that saw the list hold still. The pages are offsets
-# into a list newest first, and a run's other jobs add artifacts to it (and
-# overwrite: true deletes them) while a pass pages through it: an artifact
-# removed ahead of a page boundary moves the first row of the next page onto
-# the page already read, and the pass never sees it. That dropped
-# alloydb-images-16, row 103 of the 145, from main's run 47571039571, though
-# it had been uploaded 24 minutes before. A pass counts: when every page gave
-# the same total_count and the pass saw that many distinct artifacts, no row
-# moved; otherwise it pages through again, and after 8 passes it fails.
+# two passes in a row over the pages that saw the same artifacts. The pages
+# are offsets into a list ordered by id, highest first, and a run's other
+# jobs add artifacts to it (and overwrite: true deletes them) while a pass
+# pages through it: an artifact removed ahead of a page boundary moves the
+# first row of the next page onto the page already read, and the pass never
+# sees it. That dropped alloydb-images-16, row 103 of the 145, from main's
+# run 47571039571, though it had been uploaded 24 minutes before. A pass
+# whose pages gave different total_counts, or fewer distinct artifacts than
+# that, saw rows move. A pass can also look whole when a row moved: an
+# artifact's id does not follow its upload (run 47749768980's
+# vm-image-debian-12, uploaded at 04:31:32, has a higher id than an
+# artifact uploaded at 04:38:39), so an overwrite: true upload deletes a
+# row already read and adds its new copy to a page not yet read, the count
+# holds, and the row that moved back over the boundary is missed. That
+# dropped vm-image-debian-12, row 429 of 466, from that run's served 9/27.
+# So a pass counts only when it is whole and the pass before it saw the same
+# artifacts: a row a move hid from one pass is in the other. Otherwise it
+# pages through again, and after 8 passes it fails.
 list() {
-  local pass page out total totals n got all
+  local pass page out total totals n got all ids prev=""
   for pass in 1 2 3 4 5 6 7 8; do
     all="" totals="" page=1
     while :; do
@@ -102,14 +111,21 @@ list() {
       page=$((page + 1))
     done
     got=$(cut -f1 <<<"$all" | grep -c . || true)
-    if [ "$totals" = " $total" ] && [ "$got" -eq "$total" ] && [ "$(cut -f1 <<<"$all" | grep . | sort -u | grep -c .)" -eq "$got" ]; then
-      awk -F'\t' '$5 == "false" { print $1 "\t" $2 "\t" $3 "\t" $4 }' <<<"$all"
-      return 0
+    ids=$(cut -f1 <<<"$all" | grep . | sort -u)
+    if [ "$totals" = " $total" ] && [ "$got" -eq "$total" ] && [ "$(grep -c . <<<"$ids")" -eq "$got" ]; then
+      if [ "$ids" = "$prev" ]; then
+        awk -F'\t' '$5 == "false" { print $1 "\t" $2 "\t" $3 "\t" $4 }' <<<"$all"
+        return 0
+      fi
+      [ -z "$prev" ] || echo "fetch-artifact.sh: pass $pass saw other artifacts than the pass before it ($got rows); paging again" >&2
+      prev=$ids
+      continue
     fi
+    prev=""
     echo "fetch-artifact.sh: the run's artifacts changed while pass $pass paged through them ($got rows, total_count$totals); paging again" >&2
     sleep "$pass"
   done
-  echo "fetch-artifact.sh: the run's artifacts never held still for a whole pass in 8 tries" >&2
+  echo "fetch-artifact.sh: the run's artifacts never held still for two whole passes in a row in 8 tries" >&2
   return 1
 }
 
