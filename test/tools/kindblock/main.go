@@ -369,6 +369,10 @@ func watch(ctx context.Context, instance, dir, sink, imgs string, fetch bool, re
 	return errors.New("docker events ended")
 }
 
+// applyRetries is how many more times start applies the block to a node
+// that is still running, from the same start, after applying it failed.
+const applyRetries = 2
+
 // start (re)applies the block to a node, in the background, replacing any
 // earlier run of it for that node.
 func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitGroup) {
@@ -385,6 +389,23 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 		n := &node_{w: w, name: node, kind: kind}
 		started := n.startedAt(ctx)
 		err := n.apply(nctx)
+		// A node that is still running, from the same start, is blocked
+		// again rather than left open: a step of the block ended by
+		// something in the node that is not its stop (#2641: a node a move
+		// had just recreated on this Docker, its docker exec ended by
+		// SIGTERM, "exit status 143", while the instance's up ran) would
+		// otherwise leave it unblocked until check. Applying again is
+		// harmless.
+		for retry := 1; err != nil && retry <= applyRetries && nctx.Err() == nil &&
+			n.alive(ctx) && n.startedAt(ctx) == started; retry++ {
+			w.logf("node %s (%s): blocking it failed (%v); trying again (%d of %d)", node, kind, err, retry, applyRetries)
+			select {
+			case <-nctx.Done():
+			case <-time.After(2 * time.Second):
+			}
+			n = &node_{w: w, name: node, kind: kind}
+			err = n.apply(nctx)
+		}
 		if done != nil {
 			done.Done()
 		}
