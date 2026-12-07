@@ -468,6 +468,11 @@ section and add its link at the bottom.
 - Nightly CI (#2256, #2276): Dataflow template builds run in stages of six minutes with Maven
   fetching 16 at a time, the dataflow shard in 40 parts, per-job budgets in
   `scripts/ci-job-budgets.tsv`, and `TestDataprocClusters` split in five tests of a cluster each.
+- Each release archive now carries `LICENSES-cli.txt`: the licence and notice texts of every Go
+  module the CLI links and of the third-party code it embeds from `third_party/` (#2625). A
+  release build fails if one of them has no licence file, or a GPL, LGPL, AGPL or SSPL licence.
+  NOTICE now also names the embedded WebAssembly decoders, the copied MP3, H.264 and JPEG
+  decoders, the Spanner emulator build and two more MPL-2.0 modules.
 
 ### Fixed
 
