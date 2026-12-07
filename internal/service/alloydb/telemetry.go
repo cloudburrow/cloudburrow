@@ -1182,7 +1182,7 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 // or retention for an AlloyDB instance's own log files (its logs are
 // read in Cloud Logging, alloydb.googleapis.com/postgres.log); AlloyDB
 // Omni's log rotation page (docs.cloud.google.com/alloydb/omni/kubernetes/
-// current/docs/configure-log-rotation, read 2026-12-07) rotates at 200 MB
+// current/docs/configure-log-rotation, re-read 2026-12-07) rotates at 200 MB
 // and keeps archives 7 days, gzipped. This bound is CloudBurrow's: a
 // server's log never takes more than about telemetryLogDiskMax plus what
 // it writes between two passes.

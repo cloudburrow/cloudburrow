@@ -1391,12 +1391,12 @@ session's logging off:
   entry limit ([quotas](https://docs.cloud.google.com/logging/quotas)) is truncated to fit, with
   nothing added, as "Any LogEntry exceeding the size limit is dropped for jsonPayload logs and
   truncated for textPayload logs" ([About GKE logs](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-logs),
-  read 2026-12-07); UNVERIFIED whether Google marks a truncated line. A record over 4 MiB is read as
+  read 2026-12-07); UNVERIFIED (re-read 2026-12-07) whether Google marks a truncated line. A record over 4 MiB is read as
   its first 4 MiB. Each pass reads up to 32 MiB of a file; one more than 256 MiB behind (a burst
   such as `auto_explain.log_min_duration` 0 during `CREATE EXTENSION postgis_tiger_geocoder`) is
   read on from its last 32 MiB, the lines between passed over, so later lines arrive within
   seconds; and the csvlog files are kept to about 1 GiB, the oldest emptied first (#2659).
-  UNVERIFIED (2026-12-07): Google documents no retention or disk bound for a managed instance's own
+  UNVERIFIED (re-read 2026-12-07): Google documents no retention or disk bound for a managed instance's own
   log files, nor how its log shipping behaves under such a burst; AlloyDB Omni rotates at 200 MB
   and keeps archives 7 days ([log rotation](https://docs.cloud.google.com/alloydb/omni/kubernetes/current/docs/configure-log-rotation));
 - has auto_explain (`alloydb_insights_explain` on the extensions image) log every top-level

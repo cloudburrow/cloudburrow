@@ -17,7 +17,7 @@ import (
 // LogEntry (docs.cloud.google.com/logging/quotas, read 2026-12-07). The
 // text is cut at a UTF-8 character's boundary, with nothing added.
 // UNVERIFIED: whether Google marks a truncated entry (a suffix or a
-// label); neither page says, nor AlloyDB's (read 2026-12-07). It
+// label); neither page says, nor AlloyDB's (re-read 2026-12-07). It
 // reports whether it truncated; an entry over the limit by its other
 // fields, or a jsonPayload one, is left as it is, for the API to refuse.
 func FitEntry(e *loggingpb.LogEntry) bool {
