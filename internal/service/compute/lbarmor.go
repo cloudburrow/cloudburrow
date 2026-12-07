@@ -81,6 +81,12 @@ func buildSecurityPolicy(s *Server, x lbCtx, b, old obj) (obj, error) {
 	if typ == "CLOUD_ARMOR_EDGE" && x.region != "" {
 		return nil, invalid("Invalid value for field 'resource.type': 'CLOUD_ARMOR_EDGE'. Edge security policies are global.")
 	}
+	// "You can use up to eight user-defined fields per policy"
+	// (armor/docs/network-edge-policies, read 2026-12-07, #2623); the
+	// message is UNVERIFIED.
+	if udf := listOf(b["userDefinedFields"]); len(udf) > 8 {
+		return nil, invalid("Invalid value for field 'resource.userDefinedFields': ''. A security policy can have at most 8 user-defined fields; %d were given.", len(udf))
+	}
 	o := obj{"type": typ}
 	copyFields(o, b, "adaptiveProtectionConfig", "recaptchaOptionsConfig", "userDefinedFields", "labels")
 	if typ != "CLOUD_ARMOR" && b["adaptiveProtectionConfig"] != nil {
@@ -806,11 +812,15 @@ func setSecurityPolicyOn(field string, types ...string) func(*Server, lbCtx, obj
 		ref := str(b, "securityPolicy")
 		var rel string
 		if ref != "" {
-			var err error
-			if rel, err = s.policyRef(x, "securityPolicy", ref, types...); err != nil {
+			if err := securityPolicyFits(o, field); err != nil {
 				return nil, err
 			}
-			if err := securityPolicyFits(o, field); err != nil {
+			ts := types
+			if field == "securityPolicy" && str(o, "kind") == "compute#backendService" {
+				ts = backendPolicyTypes(x, str(o, "loadBalancingScheme"))
+			}
+			var err error
+			if rel, err = s.policyRef(x, "securityPolicy", ref, ts...); err != nil {
 				return nil, err
 			}
 		}
@@ -836,11 +846,31 @@ func securityPolicyFits(o obj, field string) error {
 	if str(o, "kind") != "compute#backendService" {
 		return nil
 	}
-	switch str(o, "loadBalancingScheme") {
+	return schemeTakesArmor(str(o, "loadBalancingScheme"), field)
+}
+
+// schemeTakesArmor refuses a security policy on a backend service of a
+// scheme Cloud Armor does not filter.
+func schemeTakesArmor(scheme, field string) error {
+	switch scheme {
 	case "INTERNAL", "INTERNAL_SELF_MANAGED":
-		return invalid("Invalid value for field '%s': ''. Google Cloud Armor security policies are not supported for backend services with the %s load balancing scheme.", field, str(o, "loadBalancingScheme"))
+		return invalid("Invalid value for field '%s': ''. Google Cloud Armor security policies are not supported for backend services with the %s load balancing scheme.", field, scheme)
 	}
 	return nil
+}
+
+// backendPolicyTypes are the security policy types a backend service's
+// securityPolicy takes: a backend security policy (CLOUD_ARMOR), except
+// on a regional EXTERNAL backend service, a regional external passthrough
+// Network Load Balancer's, which takes a network edge security policy
+// (CLOUD_ARMOR_NETWORK), as https://docs.cloud.google.com/armor/docs/network-edge-policies
+// lists those load balancers among the policy's frontends (read
+// 2026-12-07, #2623).
+func backendPolicyTypes(x lbCtx, scheme string) []string {
+	if x.region != "" && scheme == "EXTERNAL" {
+		return []string{"CLOUD_ARMOR_NETWORK"}
+	}
+	return []string{"CLOUD_ARMOR"}
 }
 
 // effectiveSecurityPolicies is backendServices.getEffectiveSecurityPolicies:
@@ -863,11 +893,13 @@ func effectiveSecurityPolicies(s *Server, x lbCtx, o obj, _ call) (obj, error) {
 func (s *Server) buildPolicyFields(x lbCtx, b, o obj, backend bool) error {
 	if backend {
 		if ref := str(b, "securityPolicy"); ref != "" {
-			rel, err := s.policyRef(x, "resource.securityPolicy", ref, "CLOUD_ARMOR")
-			if err != nil {
+			// o holds the checked scheme (b, the request, has no kind, so
+			// securityPolicyFits would pass anything).
+			if err := schemeTakesArmor(str(o, "loadBalancingScheme"), "resource.securityPolicy"); err != nil {
 				return err
 			}
-			if err := securityPolicyFits(b, "resource.securityPolicy"); err != nil {
+			rel, err := s.policyRef(x, "resource.securityPolicy", ref, backendPolicyTypes(x, str(o, "loadBalancingScheme"))...)
+			if err != nil {
 				return err
 			}
 			o["securityPolicy"] = rel
