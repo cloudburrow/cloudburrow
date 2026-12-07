@@ -467,7 +467,7 @@ mv `+compute.CryptFile+`.new `+compute.CryptFile+` && sync`, dir)
 // SealDisk closes an open encrypted disk: unmounted from the node and
 // unmapped, its claim ciphertext as ever.
 func (b *computeVMs) SealDisk(ctx context.Context, d compute.DiskSpec) error {
-	if d.DataKey == nil || d.Open {
+	if (d.DataKey == nil && !d.Crypt) || d.Open {
 		return nil
 	}
 	node := b.cryptNode(d.Key)
@@ -482,9 +482,22 @@ func (b *computeVMs) SealDisk(ctx context.Context, d compute.DiskSpec) error {
 }
 
 // UnsealDisk opens an encrypted disk for a VM: its device mapped and
-// mounted on the node at cryptMount, where the VM's pod mounts it.
+// mounted on the node at cryptMount, where the VM's pod mounts it. An
+// encrypted disk whose key is not at hand (d.Crypt without d.DataKey,
+// #2572) is used only while it is still open.
 func (b *computeVMs) UnsealDisk(ctx context.Context, d compute.DiskSpec) error {
 	if d.DataKey == nil {
+		if !d.Crypt {
+			return nil
+		}
+		node, open, err := b.cryptOpenOn(ctx, d.Key)
+		if err != nil {
+			return err
+		}
+		if !open {
+			return fmt.Errorf("the encrypted disk %s is closed and its key is not at hand", d.Key)
+		}
+		b.setCryptNode(d.Key, node)
 		return nil
 	}
 	if err := b.installer.Apply(ctx, pvcManifest(b.ns(), d.Key, d.SizeGb, "disk")); err != nil {
@@ -506,13 +519,40 @@ func (b *computeVMs) UnsealDisk(ctx context.Context, d compute.DiskSpec) error {
 	if err := b.openCrypt(ctx, node, dir, b.cryptName(d.Key), b.cryptMount(d.Key), d.DataKey); err != nil {
 		return err
 	}
+	b.setCryptNode(d.Key, node)
+	return nil
+}
+
+func (b *computeVMs) setCryptNode(claim, node string) {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.cryptNodes == nil {
 		b.cryptNodes = map[string]string{}
 	}
-	b.cryptNodes[d.Key] = node
-	b.mu.Unlock()
-	return nil
+	b.cryptNodes[claim] = node
+}
+
+// cryptIsOpenSh is whether the mapping $1 is there and its file system
+// mounted at $2: "open" or "closed".
+const cryptIsOpenSh = `if dmsetup info "$1" >/dev/null 2>&1 && mountpoint -q "$2"; then echo open; else echo closed; fi`
+
+// cryptOpenOn is the node of an encrypted disk's claim, and whether the
+// disk is open there: its mapping in the kernel and mounted at cryptMount
+// (#2572: a run that ended while the node and its VMs kept running).
+func (b *computeVMs) cryptOpenOn(ctx context.Context, claim string) (string, bool, error) {
+	node := b.cryptNode(claim)
+	if node == "" {
+		n, _, err := b.claimDir(ctx, claim)
+		if err != nil {
+			return "", false, err
+		}
+		node = n
+	}
+	out, err := computeCryptSh(ctx, node, nil, cryptIsOpenSh, b.cryptName(claim), b.cryptMount(claim))
+	if err != nil {
+		return "", false, err
+	}
+	return node, strings.TrimSpace(out) == "open", nil
 }
 
 func (b *computeVMs) cryptNode(claim string) string {

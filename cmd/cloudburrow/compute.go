@@ -385,6 +385,15 @@ func (s *computeService) Start(ctx context.Context) error {
 	if s.kms != nil {
 		api.UseKMS(sqlAdminKMS{svc: s.kms})
 	}
+	// The running and suspended instances' encrypted disks, which the
+	// sweep above left closed unless a guest still has them open, are
+	// opened again and their guests restarted, as Compute Engine does
+	// after a host event; an instance whose keys are not at hand is
+	// terminated (#2572, compute's hostevent.go). Once Cloud KMS is in
+	// use, to unwrap the customer-managed keys.
+	for _, l := range api.ReopenEncrypted(ctx) {
+		s.vms.logf("%s", l)
+	}
 	api.UseRelayAddress(func() string {
 		if s.relayAt == nil {
 			return ""

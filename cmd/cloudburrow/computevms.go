@@ -281,7 +281,7 @@ func (b *computeVMs) DeleteDisk(ctx context.Context, d compute.DiskSpec) error {
 	// been interrupted) go before its claim, even when this run did not
 	// open it or one stays busy: its loop device would otherwise outlive
 	// it, on an image deleted with the claim (#2536).
-	if d.DataKey != nil {
+	if d.DataKey != nil || d.Crypt {
 		node := b.cryptNode(d.Key)
 		if node == "" {
 			node = b.cfg.ClusterName() + "-control-plane"
@@ -302,7 +302,7 @@ func (b *computeVMs) DeleteDisk(ctx context.Context, d compute.DiskSpec) error {
 // so a disk's directory already has the machine's free space; an
 // encrypted disk's image (computeseal.go) is grown, with its file system.
 func (b *computeVMs) ResizeDisk(ctx context.Context, d compute.DiskSpec) error {
-	if d.DataKey != nil {
+	if d.DataKey != nil || d.Crypt {
 		return b.growCrypt(ctx, d)
 	}
 	return nil
@@ -342,8 +342,10 @@ func (b *computeVMs) podManifest(vm compute.VMSpec, ref string) string {
 	}
 	mounts = append(mounts, map[string]any{"name": "run", "mountPath": "/run"}, map[string]any{"name": "tmp", "mountPath": "/tmp"})
 	boot := map[string]any{"name": "boot", "persistentVolumeClaim": map[string]any{"claimName": vm.BootDisk.Key}}
-	if vm.BootDisk.DataKey != nil {
-		// An encrypted disk: the node's mount of its decrypted device.
+	if vm.BootDisk.DataKey != nil || vm.BootDisk.Crypt {
+		// An encrypted disk: the node's mount of its decrypted device,
+		// never its claim, which holds only ciphertext (#2572: its key
+		// may not be at hand while it stays open).
 		boot = b.cryptVolume("boot", vm.BootDisk)
 	}
 	volumes := []any{
@@ -354,7 +356,7 @@ func (b *computeVMs) podManifest(vm compute.VMSpec, ref string) string {
 	for i, d := range vm.Disks {
 		vn := "disk" + strconv.Itoa(i)
 		mounts = append(mounts, map[string]any{"name": vn, "mountPath": "/mnt/disks/" + d.DeviceName, "readOnly": d.ReadOnly})
-		if d.Disk.DataKey != nil {
+		if d.Disk.DataKey != nil || d.Disk.Crypt {
 			volumes = append(volumes, b.cryptVolume(vn, d.Disk))
 		} else {
 			volumes = append(volumes, map[string]any{"name": vn, "persistentVolumeClaim": map[string]any{"claimName": d.Disk.Key, "readOnly": d.ReadOnly}})
@@ -449,14 +451,57 @@ func (b *computeVMs) Start(ctx context.Context, vm compute.VMSpec) error {
 	if err != nil {
 		return err
 	}
+	b.setTunnel(vm.Key, f)
+	return nil
+}
+
+func (b *computeVMs) setTunnel(key string, f *netfwd.Forwarder) {
 	b.mu.Lock()
-	old := b.tunnel[vm.Key]
-	b.tunnel[vm.Key] = f
+	old := b.tunnel[key]
+	b.tunnel[key] = f
 	b.mu.Unlock()
 	if old != nil {
 		_ = old.Stop(context.Background())
 	}
-	return nil
+}
+
+// Adopt implements compute.VMAdopter (#2572): the instance's pod is
+// running and ready, and each of its encrypted disks is still open on the
+// pod's node (a run that ended while the node and its VMs kept running:
+// a node that stopped took its mounts with it, and `cloudburrow stop`
+// closed them first). Its SSH tunnel starts again, unless it is
+// suspended (its guest frozen, so its sshd answers nothing).
+func (b *computeVMs) Adopt(ctx context.Context, vm compute.VMSpec, suspended bool) (bool, error) {
+	out, err := b.kubectl(ctx, "get", "pod", vm.Key, "--ignore-not-found", "-o",
+		`jsonpath={.spec.nodeName} {.status.phase} {.status.containerStatuses[?(@.name=="vm")].ready}`)
+	if err != nil {
+		return false, err
+	}
+	f := strings.Fields(out)
+	if len(f) != 3 || f[1] != "Running" || f[2] != "true" {
+		return false, nil
+	}
+	for _, d := range vm.Encrypted() {
+		node, open, err := b.cryptOpenOn(ctx, d.Key)
+		if err != nil {
+			return false, err
+		}
+		if !open || node != f[0] {
+			return false, nil
+		}
+	}
+	for _, d := range vm.Encrypted() {
+		b.setCryptNode(d.Key, f[0])
+	}
+	if suspended {
+		return true, nil
+	}
+	fw, err := b.forwardSSH(ctx, vm)
+	if err != nil {
+		return false, err
+	}
+	b.setTunnel(vm.Key, fw)
+	return true, nil
 }
 
 // vmSSHWait bounds how long a started instance's sshd may take to listen.

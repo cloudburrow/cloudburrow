@@ -102,6 +102,13 @@ type DiskSpec struct {
 	// Open is set when another running instance has the disk open (a
 	// multi-writer disk): SealDisk then leaves it as it is.
 	Open bool
+	// Crypt is set when the disk's storage is a dm-crypt image (it has a
+	// customer-managed or customer-supplied key), whether or not DataKey
+	// is at hand: a Cloud KMS key version disabled, or a customer-supplied
+	// key not given again, leaves it nil (#2572). Such a disk is mounted
+	// only through its decrypted device, never its claim, and SealDisk
+	// closes that device without the key.
+	Crypt bool
 
 	rel string // the disk's relative name
 }
