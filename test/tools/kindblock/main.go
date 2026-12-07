@@ -1437,8 +1437,7 @@ func (n *node_) keep(ctx context.Context) {
 			return
 		case <-time.After(3 * time.Second):
 		}
-		out, err := n.exec(ctx, hooks+clusterNames+`
-kill -0 "$(cat "$1/pid")" 2>/dev/null || echo SINKDOWN
+		out, err := n.exec(ctx, hooks+clusterNames+sinkCheck+`
 `+docRangesScript+`
 d=$(nft list counter ip cbkbdoc docrefused | awk '$1=="packets"{print $2}')
 iptables -nvxL CBKBF | awk -v d="${d:-0}" '$3=="REJECT"{s+=$1} END{print "REFUSED", s+d}'
@@ -1459,10 +1458,12 @@ true`, nodeDir)
 		}
 		failures = 0
 		n.followAttached(ctx)
-		refused := 0
+		refused, stopping := 0, false
 		for _, l := range strings.Split(out, "\n") {
 			f := strings.Fields(l)
 			switch {
+			case len(f) == 1 && f[0] == "NODESTOPPING":
+				stopping = true
 			case len(f) == 1 && f[0] == "SINKDOWN":
 				n.w.logf("ERROR node %s: its sink is not running", n.name)
 			case len(f) == 2 && (f[0] == "REFUSED" || f[0] == "REFUSED6"):
@@ -1474,8 +1475,29 @@ true`, nodeDir)
 			n.w.egress(n.name, fmt.Sprintf("EGRESS refused %d packets (the filter table: no sink saw them)", refused-n.refused))
 			n.refused = refused
 		}
+		if stopping {
+			return // the node is being stopped; a start is a new event
+		}
 	}
 }
+
+// sinkCheck prints SINKDOWN when the node's sink is not running, unless the
+// node is shutting down: `docker stop` (`cloudburrow stop`, and a move off
+// a compute host, #2641) has systemd, the node's init, stop every process
+// in it, the sink among them, for up to its timeout while Docker still
+// reports the node running. systemd says "stopping" while it stops its
+// units, and "offline" once it has handed PID 1 to systemd-shutdown, which
+// kills what is left ("an incompatible program is running as system
+// manager", systemctl(1)); a kind node runs systemd as PID 1 otherwise.
+// Either prints NODESTOPPING instead, and keep lets the node go as it does
+// a stopped one. The block's rules stay until the node stops, so what it
+// sends meanwhile is still refused and counted.
+const sinkCheck = `kill -0 "$(cat "$1/pid")" 2>/dev/null || {
+  case $(systemctl is-system-running 2>/dev/null) in
+    stopping | offline) echo NODESTOPPING ;;
+    *) echo SINKDOWN ;;
+  esac
+}`
 
 // networksFormat lists the Docker networks a container is connected to,
 // "<name> <address>/<bits>" a line.

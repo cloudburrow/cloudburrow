@@ -497,6 +497,10 @@ section and add its link at the bottom.
   in place the first time `prefetch`, `up` or `doctor` runs: each archive is moved under the
   platform its image config names, and nothing is re-downloaded for that platform. An archive
   of another architecture is kept for a Docker of that architecture and is not used here.
+- Moving an instance between compute hosts no longer briefly shows its helper containers as nodes
+  of the instance's kind cluster (#2641). The tar and compression helpers run from the committed
+  node image, which keeps the node's kind labels, so `kind get nodes` listed them while they ran,
+  and so did the move's own listing of the instance's nodes. They now run with those labels empty.
 - AlloyDB Query insights: a query's Times called is every call the server has counted
   (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
   only the executions the collector had read from the server's log, which it reads every five
