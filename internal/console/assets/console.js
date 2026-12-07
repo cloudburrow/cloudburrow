@@ -3061,6 +3061,7 @@ function filterBar({ noun, columns, onChange, extra = [], valuesOf = null }) {
   });
   const chipRow = el("div", { class: "filter-chips", role: "list", "aria-label": "Filters" });
   const menu = el("ul", { class: "filter-menu", role: "listbox", "aria-label": "Filter by property", hidden: true });
+  const filterBox = el("div", { class: "filter-box" }, input, menu);
 
   const parse = (text) => {
     const m = /^([^:]+):\s*(.*)$/.exec(text);
@@ -3071,6 +3072,9 @@ function filterBar({ noun, columns, onChange, extra = [], valuesOf = null }) {
     return { column: null, value: text.trim() };
   };
   const closeMenu = () => { menu.hidden = true; input.setAttribute("aria-expanded", "false"); };
+  // Escape closes the menu and puts focus back in the box without opening
+  // it again, as Google's does; the next focus or ArrowDown opens it.
+  let quiet = false;
   const addChip = (chip) => {
     chips.push(chip);
     input.value = "";
@@ -3087,7 +3091,7 @@ function filterBar({ noun, columns, onChange, extra = [], valuesOf = null }) {
     setChildren(menu,
       el("li", { class: "filter-menu-title", role: "presentation", text: column }),
       ...values.map((v) => el("li", { role: "presentation" },
-        el("button", { type: "button", role: "option", class: "filter-menu-item", text: v,
+        el("button", { type: "button", role: "option", class: "filter-menu-item", text: v, tabindex: "-1",
           onmousedown: (e) => e.preventDefault(),
           onclick: () => { addChip({ column, value: v }); closeMenu(); input.focus(); } }))));
     menu.hidden = false;
@@ -3100,7 +3104,7 @@ function filterBar({ noun, columns, onChange, extra = [], valuesOf = null }) {
     setChildren(menu,
       el("li", { class: "filter-menu-title", role: "presentation", text: "Properties" }),
       ...columns().map((c) => el("li", { role: "presentation" },
-        el("button", { type: "button", role: "option", class: "filter-menu-item", text: c,
+        el("button", { type: "button", role: "option", class: "filter-menu-item", text: c, tabindex: "-1",
           onmousedown: (e) => e.preventDefault(),
           onclick: () => { input.value = `${c}: `; closeMenu(); input.focus(); valuesMenu(); } }))));
     menu.hidden = false;
@@ -3116,15 +3120,24 @@ function filterBar({ noun, columns, onChange, extra = [], valuesOf = null }) {
       chips.length ? el("button", { type: "button", class: "chip-clear-all", text: "Clear filters",
         onclick: () => { chips = []; drawChips(); onChange(); input.focus(); } }) : null);
   };
-  input.addEventListener("focus", openMenu);
+  // The menu is a listbox, as Google's is: its options are reached with the
+  // arrow keys while it is open and are never Tab stops (tabindex -1), and
+  // it closes the moment focus leaves the box, so Tab goes on to the next
+  // control and never lands on an option of a menu closing under it (#2620:
+  // a deferred close hid the option a Tab had just focused). A click on an
+  // option keeps focus in the box (mousedown is not let take it), so it is
+  // not a leaving.
+  input.addEventListener("focus", () => { if (quiet) quiet = false; else openMenu(); });
   input.addEventListener("click", openMenu);
-  input.addEventListener("blur", () => setTimeout(closeMenu, 150));
+  menu.addEventListener("mousedown", (e) => e.preventDefault());
+  filterBox.addEventListener("focusout", (e) => { if (!filterBox.contains(e.relatedTarget)) closeMenu(); });
   input.addEventListener("input", () => { openMenu(); onChange(); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { closeMenu(); return; }
-    if (e.key === "ArrowDown" && !menu.hidden) {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
-      const first = menu.querySelector("button");
+      if (menu.hidden) openMenu();
+      const first = menu.hidden ? null : menu.querySelector("button");
       if (first) first.focus();
       return;
     }
@@ -3139,7 +3152,7 @@ function filterBar({ noun, columns, onChange, extra = [], valuesOf = null }) {
     const at = items.indexOf(document.activeElement);
     if (e.key === "ArrowDown" && at < items.length - 1) { e.preventDefault(); items[at + 1].focus(); }
     if (e.key === "ArrowUp") { e.preventDefault(); if (at > 0) items[at - 1].focus(); else input.focus(); }
-    if (e.key === "Escape") { closeMenu(); input.focus(); }
+    if (e.key === "Escape") { closeMenu(); quiet = true; input.focus(); }
   });
 
   const test = (chip, get) => {
@@ -3153,7 +3166,7 @@ function filterBar({ noun, columns, onChange, extra = [], valuesOf = null }) {
     node: el("div", { class: "filter-field" },
       el("span", { class: "filter-icon", "aria-hidden": "true",
         html: '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>' }),
-      el("div", { class: "filter-box" }, input, menu),
+      filterBox,
       ...extra),
     chips: chipRow,
     matches: (get) => [...chips, parse(input.value)].every((c) => test(c, get)),
@@ -15882,14 +15895,14 @@ function initSearch() {
                   (data.products || []).length;
     setChildren(panel,
       ...rows.slice(0, SUGGEST_LIMIT).map((row) =>
-        el("a", { href: row.href, class: "suggest-row", role: "option",
+        el("a", { href: row.href, class: "suggest-row", role: "option", tabindex: "-1",
                   "aria-selected": "false" },
           el("span", { class: "suggest-label", text: row.label }),
           el("span", { class: "suggest-kind", text: row.kind }))),
       // Always reachable: the panel is a shortcut, never the whole answer, and a
       // reader who wants the full set must be able to get to it.
       el("a", { href: `/search?q=${encodeURIComponent(q)}${project ? `&project=${encodeURIComponent(project)}` : ""}`,
-                class: "suggest-row suggest-all", role: "option", "aria-selected": "false" },
+                class: "suggest-row suggest-all", role: "option", tabindex: "-1", "aria-selected": "false" },
         el("span", { class: "suggest-label", text: `All results for “${q}”` }),
         el("span", { class: "suggest-kind", text: `${total} match${total === 1 ? "" : "es"}` })));
     panel.hidden = false;
