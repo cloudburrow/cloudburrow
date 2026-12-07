@@ -1,0 +1,168 @@
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Google's names in the instance's cluster (#2641), as a GKE pod resolves
+// them, answered by the cluster's CoreDNS itself rather than sent on to
+// the node's resolver and off the machine:
+//
+//   - google.internal, the metadata server's zone: metadata.google.internal
+//     is 169.254.169.254, the address the metadata server answers at on
+//     every Compute Engine VM and GKE node ("metadata.google.internal ...
+//     169.254.169.254", compute/docs/metadata/querying-metadata), and any other name of the zone NXDOMAIN, as the
+//     metadata server's resolver answers it (cloudburrow's own Cloud DNS
+//     does the same for a VM, googleInternal). The nodes serve the address
+//     (MetadataNodeScript);
+//   - two kinds of googleapis.com name that public DNS answers NXDOMAIN
+//     and a client asks only on its own initiative: gRPC's grpclb lookup,
+//     _grpclb._tcp.HOST (gRFC A5; Google publishes no such record, and
+//     grpc-java's and the Java client libraries' lookups of it are
+//     answered NXDOMAIN, googleapis/sdk-platform-java#4143), and a name
+//     under p.googleapis.com, which only the private zone Private Service
+//     Connect makes for a network serves
+//     (vpc/docs/configure-private-service-connect-apis). A network's p.googleapis.com zone, once Cloud DNS binds
+//     it (CorefileWithDNS), is a server block of its own and answers
+//     first: the template is the main block's, reached only without it.
+//
+// The google.internal block sits between two marker lines and the
+// main block's template lines end with googleTag, so each rewrite replaces
+// them whole and leaves the Cloud DNS blocks (CorefileWithDNS) alone.
+
+const (
+	googleBlockBegin = "# cloudburrow google.internal: begin"
+	googleBlockEnd   = "# cloudburrow google.internal: end"
+	// googleTag ends each line CorefileWithGoogle adds to the main
+	// server block.
+	googleTag = "# cloudburrow-google"
+	// MetadataIP is the metadata server's address on Google.
+	MetadataIP = "169.254.169.254"
+)
+
+// mainBlock is the first line of kind's main server block.
+var mainBlock = regexp.MustCompile(`^\.:53\s*\{\s*$`)
+
+// googleBlock is the google.internal server block.
+const googleBlock = googleBlockBegin + `
+google.internal:53 {
+    errors
+    template IN A google.internal {
+        match "(?i)^metadata\.google\.internal\.$"
+        answer "{{ .Name }} 30 IN A ` + MetadataIP + `"
+        fallthrough
+    }
+    template ANY ANY google.internal {
+        match "(?i)^metadata\.google\.internal\.$"
+        rcode NOERROR
+        fallthrough
+    }
+    template ANY ANY google.internal {
+        rcode NXDOMAIN
+    }
+}
+` + googleBlockEnd + "\n"
+
+// googleTemplate are the main block's lines, before the tag.
+var googleTemplate = []string{
+	`template ANY ANY googleapis.com {`,
+	`    match "(?i)^_grpclb\._tcp\.([a-z0-9-]+\.)+googleapis\.com\.$"`,
+	`    match "(?i)^([a-z0-9-]+\.)+p\.googleapis\.com\.$"`,
+	`    rcode NXDOMAIN`,
+	`    fallthrough`,
+	`}`,
+}
+
+// CorefileWithGoogle is corefile with the google.internal block and the
+// main block's template lines, each replaced if already there.
+func CorefileWithGoogle(corefile string) (string, error) {
+	out := corefile
+	if i := strings.Index(out, googleBlockBegin); i >= 0 {
+		j := strings.Index(out, googleBlockEnd)
+		if j < i {
+			return "", fmt.Errorf("the Corefile's google.internal block has no end marker")
+		}
+		out = strings.TrimRight(out[:i], "\n") + "\n" + strings.TrimLeft(out[j+len(googleBlockEnd):], "\n")
+	}
+	var b strings.Builder
+	done := false
+	for _, l := range strings.SplitAfter(out, "\n") {
+		trim := strings.TrimRight(l, "\n")
+		if strings.HasSuffix(trim, googleTag) {
+			continue
+		}
+		b.WriteString(l)
+		if !done && mainBlock.MatchString(trim) {
+			for _, t := range googleTemplate {
+				b.WriteString("    " + t + " " + googleTag + "\n")
+			}
+			done = true
+		}
+	}
+	if !done {
+		return "", fmt.Errorf("the Corefile has no main server block (.:53)")
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n" + googleBlock, nil
+}
+
+// SetGoogleDNS gives the CoreDNS of kubeconfig's cluster the google.internal
+// block and the template (CorefileWithGoogle), and reports whether the
+// Corefile changed. A changed Corefile restarts CoreDNS, so its pods
+// answer from the new one at once rather than at their reload plugin's
+// next check (up to 45 seconds): a pod that starts meanwhile, Pub/Sub's
+// gcloud emulator among them, asks for the metadata server as it starts.
+func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig string) (bool, error) {
+	if r == nil {
+		r = execRunner{}
+	}
+	kc := []string{"--kubeconfig", kubeconfig, "-n", "kube-system"}
+	out, err := r.Run(ctx, "kubectl", append(kc, "get", "configmap", "coredns", "-o", "json")...)
+	if err != nil {
+		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
+	}
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &cm); err != nil {
+		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
+	}
+	cur, ok := cm.Data["Corefile"]
+	if !ok {
+		return false, fmt.Errorf("CoreDNS's ConfigMap has no Corefile")
+	}
+	next, err := CorefileWithGoogle(cur)
+	if err != nil {
+		return false, err
+	}
+	if next == cur {
+		return false, nil
+	}
+	patch, _ := json.Marshal(map[string]any{"data": map[string]string{"Corefile": next}})
+	if _, err := r.Run(ctx, "kubectl", append(kc, "patch", "configmap", "coredns", "--type", "merge", "-p", string(patch))...); err != nil {
+		return false, fmt.Errorf("write CoreDNS's Corefile: %w", err)
+	}
+	if _, err := r.Run(ctx, "kubectl", append(kc, "rollout", "restart", "deployment", "coredns")...); err != nil {
+		return true, fmt.Errorf("restart CoreDNS: %w", err)
+	}
+	return true, nil
+}
+
+// MetadataNodeScript is the shell script that makes a kind node of the
+// instance's cluster serve the metadata server at 169.254.169.254:80, as a
+// GKE node does for its pods (#2641): the address on the node's loopback,
+// and a nat chain, CLOUDBURROW-METADATA, first in PREROUTING (the pods)
+// and OUTPUT (the node and host-network pods), that sends its port 80 to
+// $1, the address and port this machine's metadata server is reached at
+// from the node. Re-running it replaces the chain.
+const MetadataNodeScript = `set -e
+ip -4 addr show dev lo | grep -q ' ` + MetadataIP + `/32 ' || ip addr add ` + MetadataIP + `/32 dev lo
+iptables -t nat -N CLOUDBURROW-METADATA 2>/dev/null || iptables -t nat -F CLOUDBURROW-METADATA
+iptables -t nat -A CLOUDBURROW-METADATA -d ` + MetadataIP + `/32 -p tcp --dport 80 -j DNAT --to-destination "$1"
+for c in PREROUTING OUTPUT; do
+  iptables -t nat -C "$c" -j CLOUDBURROW-METADATA 2>/dev/null || iptables -t nat -I "$c" 1 -j CLOUDBURROW-METADATA
+done
+`

@@ -1,0 +1,122 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"runtime"
+	"strings"
+	"sync"
+
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
+	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
+	"github.com/cloudburrow/cloudburrow/internal/images"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
+)
+
+// clusterMetadata gives every pod of the instance's cluster the metadata
+// server where a GKE pod finds it (#2641): metadata.google.internal
+// resolves to 169.254.169.254 in the cluster's DNS, and 169.254.169.254:80
+// on each node is this machine's metadata server. A client that never
+// reads GCE_METADATA_HOST, and so asks Google's name or address (gcloud,
+// which Pub/Sub's and the other emulators run, checks for Compute Engine
+// that way as it starts; gcsfuse, which Cloud Run's Cloud Storage volumes
+// mount with, dials 169.254.169.254), is answered here, by the server
+// whose tokens authorise nothing, instead of reaching for Google's.
+//
+// It starts once the cluster exists and before anything is installed in
+// it, so the first pod already has both. It runs on every up: a node's
+// address and nat chain are gone after the node restarts.
+type clusterMetadata struct {
+	cfg config.Config
+	// docker runs the docker and kubectl CLIs; meta is the metadata
+	// server's bound address on this machine.
+	docker dockerRunner
+	meta   func() string
+	out    io.Writer
+	// host discovers how pods reach this machine (clusterHost.discover).
+	host *clusterHost
+
+	mu    sync.Mutex
+	relay *hostrelay.Relay
+}
+
+func newClusterMetadata(cfg config.Config, out io.Writer, meta func() string) *clusterMetadata {
+	r := images.ExecRunner{}
+	return &clusterMetadata{cfg: cfg, docker: r, meta: meta, out: out,
+		host: &clusterHost{cfg: cfg, docker: r, out: out, listen: portrange.Listen, goos: runtime.GOOS}}
+}
+
+func (m *clusterMetadata) Name() string { return "cluster-metadata" }
+
+// Start never fails up: a cluster whose pods cannot reach the metadata
+// server this way (a rootless engine whose kind gateway is not an address
+// of this machine, clusterHost.gatewayBindable) runs as before, with a
+// warning, its pods finding the metadata server through GCE_METADATA_HOST.
+// The CI workflows' egress check steps fail a job whose up.log has the
+// warning: keep its wording in step with them.
+func (m *clusterMetadata) Start(ctx context.Context) error {
+	if err := m.start(ctx); err != nil {
+		fmt.Fprintf(m.out, "  warning: pods will not reach the metadata server at metadata.google.internal or %s: %v\n", cluster.MetadataIP, err)
+	}
+	return nil
+}
+
+func (m *clusterMetadata) start(ctx context.Context) error {
+	target := m.meta()
+	if target == "" {
+		return nil
+	}
+	_, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return fmt.Errorf("the metadata server's address %q: %w", target, err)
+	}
+	address, relay, err := m.host.discover(ctx)
+	if err != nil {
+		return err
+	}
+	dest := net.JoinHostPort(address, port)
+	if relay {
+		// Docker Engine: the node reaches this machine only at the kind
+		// network's gateway, where a relay of its own listens (a port of
+		// the instance's range; cloudburrow-host's relays are separate).
+		r := &hostrelay.Relay{Listen: net.JoinHostPort(address, "0"), Target: target}
+		if err := r.Start(ctx); err != nil {
+			return fmt.Errorf("publish the metadata server to the cluster's nodes: %w", err)
+		}
+		m.mu.Lock()
+		m.relay = r
+		m.mu.Unlock()
+		dest = r.Addr()
+		if _, p, err := net.SplitHostPort(dest); err == nil {
+			dest = net.JoinHostPort(address, p)
+		}
+	}
+	nodes, err := m.docker.Run(ctx, "kind", "get", "nodes", "--name", m.cfg.ClusterName())
+	if err != nil {
+		return fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	for _, n := range strings.Fields(nodes) {
+		if out, err := m.docker.Run(ctx, "docker", "exec", n, "sh", "-c", cluster.MetadataNodeScript, "sh", dest); err != nil {
+			return fmt.Errorf("serve the metadata server at %s on node %s: %w %s", cluster.MetadataIP, n, err, strings.TrimSpace(out))
+		}
+	}
+	if _, err := cluster.SetGoogleDNS(ctx, m.docker, m.cfg.KubeconfigPath()); err != nil {
+		return err
+	}
+	fmt.Fprintf(m.out, "  pods reach the metadata server at metadata.google.internal and %s (%s)\n", cluster.MetadataIP, dest)
+	return nil
+}
+
+func (m *clusterMetadata) Stop(context.Context) error {
+	m.mu.Lock()
+	r := m.relay
+	m.relay = nil
+	m.mu.Unlock()
+	if r != nil {
+		return r.Close()
+	}
+	return nil
+}
