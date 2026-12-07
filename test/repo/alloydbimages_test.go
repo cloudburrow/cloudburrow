@@ -49,8 +49,11 @@ func alloyDBAction(t *testing.T, name string) string {
 // AlloyDB fail at once, naming it, when it did not succeed, and the load
 // requires an artifact for every version the job's matrix builds. Since
 // #2311, alloydb-ext-images builds the extensions images and alloydb-images
-// the PostGIS images over them. Every workflow in alloyDBImagesWorkflows
-// is held to this, with the steps shared in .github/actions.
+// the PostGIS images over them. Since #2621 a part loads only the versions
+// its tests start servers of (test/alloydb-versions.tsv), each of which
+// must be there, and its instance builds none. Every workflow in
+// alloyDBImagesWorkflows is held to this, with the steps shared in
+// .github/actions.
 func TestAlloyDBImagesFailLoudly(t *testing.T) {
 	ext := alloyDBAction(t, "alloydb-ext-images")
 	images := alloyDBAction(t, "alloydb-images")
@@ -91,19 +94,35 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 			t.Errorf(".github/actions/alloydb-images does not contain %q", want)
 		}
 	}
-	if !strings.Contains(load, `run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" 'alloydb-images-*'`) {
-		t.Error(".github/actions/load-alloydb-images does not download every alloydb-images-* artifact")
+	// #2621: a part downloads and loads the versions its tests start
+	// servers of (the majors input, compat_part_alloydb_majors), each a
+	// plain artifact name, which fetch-artifact.sh requires to exist, and
+	// fails on a version the alloydb-images job does not build; its
+	// instance then builds none (CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES), set
+	// before the step can end, even with nothing to load.
+	if !strings.Contains(load, "\ninputs:\n  majors:\n") || !strings.Contains(load, "MAJORS: ${{ inputs.majors }}") {
+		t.Error(".github/actions/load-alloydb-images does not take the part's versions (inputs.majors)")
 	}
-	lm := regexp.MustCompile(`for major in ([0-9 ]+); do`).FindStringSubmatch(load)
+	if !strings.Contains(load, `names+=("alloydb-images-$major")`) || !strings.Contains(load, `.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" "${names[@]}"`) {
+		t.Error(".github/actions/load-alloydb-images does not download each of the part's versions' alloydb-images-<major> artifacts by name")
+	}
+	if strings.Contains(load, "alloydb-images-*") {
+		t.Error(".github/actions/load-alloydb-images downloads every version's artifact (alloydb-images-*), not the part's")
+	}
+	lm := regexp.MustCompile(`case "\$major" in\n\s+([0-9|]+)\) majors\+=\("\$major"\) ;;\n\s+\*\) echo "::error title=alloydb-images::[^\n]*"; exit 1 ;;`).FindStringSubmatch(load)
 	if lm == nil {
-		t.Fatal(".github/actions/load-alloydb-images does not require every version's artifact")
+		t.Fatal(".github/actions/load-alloydb-images does not fail, naming alloydb-images, on a version the job does not build")
 	}
-	loadMajors := strings.Fields(lm[1])
-	if !regexp.MustCompile(`(?s)for major in [0-9 ]+; do\n\s+if \[ ! -s "\$RUNNER_TEMP/alloydb-images/alloydb-\$major\.tar" \]; then\n\s+echo "::error title=alloydb-images::[^\n]*"\n\s+exit 1`).MatchString(load) {
+	loadMajors := strings.Split(lm[1], "|")
+	if !regexp.MustCompile(`(?s)for major in "\$\{majors\[@\]\}"; do\n\s+if \[ ! -s "\$RUNNER_TEMP/alloydb-images/alloydb-\$major\.tar" \]; then\n\s+echo "::error title=alloydb-images::[^\n]*"\n\s+exit 1`).MatchString(load) {
 		t.Error(".github/actions/load-alloydb-images does not fail, naming alloydb-images, when a version's artifact is missing")
 	}
-	if !strings.Contains(load, `docker load -q -i "$f"`) {
+	if !strings.Contains(load, `docker load -q -i "$RUNNER_TEMP/alloydb-images/alloydb-$major.tar"`) {
 		t.Error(".github/actions/load-alloydb-images does not load the images into Docker")
+	}
+	prebuilt := strings.Index(load, `echo "CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES=1" >> "$GITHUB_ENV"`)
+	if prebuilt < 0 || prebuilt > strings.Index(load, "exit 0") || prebuilt > strings.Index(load, "fetch-artifact.sh") {
+		t.Error(".github/actions/load-alloydb-images does not set CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES before it can end, so the instance could build a version the part did not load")
 	}
 
 	// The actions' own actions are pinned by SHA, at ci.yml's pins.
@@ -251,8 +270,13 @@ func checkAlloyDBImagesWorkflow(t *testing.T, file, consumer string, loadMajors 
 	if !strings.Contains(compat, `case ",$SERVICES," in *,alloydb,*) true`) || !strings.Contains(compat, `echo "alloydb=$alloydb"`) {
 		t.Errorf("%s's %s part step does not set steps.part.outputs.alloydb from the shard's SERVICES", file, consumer)
 	}
-	if !regexp.MustCompile(`- name: Load AlloyDB's server images\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n\s+uses: \./\.github/actions/load-alloydb-images\n`).MatchString(compat) {
-		t.Errorf("%s's %s parts do not load the AlloyDB images (.github/actions/load-alloydb-images) gated on steps.part.outputs.alloydb (every part whose instance serves AlloyDB)", file, consumer)
+	// #2621: the versions are the part's tests' (compat_part_alloydb_majors
+	// over its items), not all five.
+	if !regexp.MustCompile(`alloydb_majors=\$\(compat_part_alloydb_majors "\$d/[a-z-]+"\)`).MatchString(compat) || !strings.Contains(compat, `echo "alloydb_majors=$alloydb_majors"`) {
+		t.Errorf("%s's %s part step does not set steps.part.outputs.alloydb_majors from compat_part_alloydb_majors over the part's items", file, consumer)
+	}
+	if !regexp.MustCompile(`- name: Load AlloyDB's server images\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n\s+uses: \./\.github/actions/load-alloydb-images\n\s+with:\n\s+majors: \$\{\{ steps\.part\.outputs\.alloydb_majors \}\}\n`).MatchString(compat) {
+		t.Errorf("%s's %s parts do not load the AlloyDB images (.github/actions/load-alloydb-images) of the part's versions (steps.part.outputs.alloydb_majors), gated on steps.part.outputs.alloydb (every part whose instance serves AlloyDB)", file, consumer)
 	}
 	if regexp.MustCompile(`(?s)- name: Load AlloyDB's server images\n(?:\s+[a-z-]+: [^\n]*\n)*?\s+continue-on-error`).MatchString(compat) {
 		t.Errorf("%s: the AlloyDB images' load has continue-on-error", file)

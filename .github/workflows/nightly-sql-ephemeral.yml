@@ -829,17 +829,28 @@ jobs:
           alloydb=false
           if compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac; then alloydb=true; fi
           echo "alloydb=$alloydb" | tee -a "$GITHUB_OUTPUT"
+          # The versions its compat tests start AlloyDB servers of
+          # (test/alloydb-versions.tsv, #2621), as ci.yml's part step does.
+          alloydb_majors=""
+          if [ "$alloydb" = true ]; then
+            awk -F '\t' '$1 == "c"' "$d/items" > "$d/c-items"
+            alloydb_majors=$(compat_part_alloydb_majors "$d/c-items")
+          fi
+          echo "alloydb_majors=$alloydb_majors" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
             echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
           } >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
-      # instance then loads into its cluster rather than building them
-      # (about 35 s; ci.yml's compat parts run the same action).
+      # instance then loads into its cluster rather than building them:
+      # the versions the part's tests start servers of (#2621; ci.yml's
+      # compat parts run the same action).
       - name: Load AlloyDB's server images
         if: steps.part.outputs.alloydb == 'true'
         uses: ./.github/actions/load-alloydb-images
+        with:
+          majors: ${{ steps.part.outputs.alloydb_majors }}
 
       - name: Install kubectl
         run: |

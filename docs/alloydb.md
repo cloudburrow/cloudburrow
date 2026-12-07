@@ -195,8 +195,12 @@ Google's extensions page (re-read 2026-11-30, "Last updated 2026-11-17":
 are available on every AlloyDB instance". On the PostgreSQL engine every server runs its version's
 extensions image. CloudBurrow builds that image on the machine from the version's pinned
 PostgreSQL image (`components.AlloyDBExtBuild`), once per version, and loads it into the cluster;
-pgAudit's and `google_ml_integration`'s images are built over it. Each release in it is pinned by
-the hash of its GitHub archive:
+pgAudit's and `google_ml_integration`'s images are built over it. With
+`CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES=1` set on `up`, the instance builds none of a version's
+extensions, PostGIS, and plv8 and rdkit images: it uses them only as they already are in Docker
+(`go run ./tools/alloydbimages` builds them ahead, as CI does), and a server whose version's images
+are not there fails to start, saying so, rather than start without the extensions (#2621). Each
+release in it is pinned by the hash of its GitHub archive:
 
 | Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
 | --- | --- | --- | --- | --- | --- | --- |

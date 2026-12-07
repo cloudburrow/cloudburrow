@@ -900,6 +900,9 @@ COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # compat_part_items balances the parts by; scripts/compat-durations.sh
 # writes it from a run's compat-log artifacts.
 COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compat-durations.tsv}
+# The AlloyDB server versions each test starts (#2621), which
+# compat_part_alloydb_majors reads.
+ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
@@ -2250,6 +2253,41 @@ compat_part_seconds() {
     }
     NF >= 2 { s += w[$1 "\t" $2] }
     END { printf "%d\n", s + 0.5 }' "$items"
+}
+
+# compat_part_alloydb_majors <items>: the PostgreSQL major versions of the
+# AlloyDB servers a part's items (compat_part_items' output, "<kind>\t<name>"
+# lines) start, by test/alloydb-versions.tsv's third column (ALLOYDB_VERSIONS): ascending,
+# space-separated, each once, and nothing when none does. ci.yml's and
+# nightly-sql-ephemeral.yml's parts load those versions' alloydb-images
+# artifacts and no others (.github/actions/load-alloydb-images, #2621).
+# Fails on a row whose versions are not 14 to 18.
+compat_part_alloydb_majors() {
+  local items=$1
+  [ -r "$ALLOYDB_VERSIONS" ] || { echo "compat_part_alloydb_majors: no $ALLOYDB_VERSIONS" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v vfile="$ALLOYDB_VERSIONS" '
+    BEGIN {
+      while ((getline line < vfile) > 0) {
+        if (line ~ /^#/ || line == "") continue
+        split(line, f, "\t")
+        if (f[3] == "-") continue
+        n = split(f[3], m, ",")
+        for (i = 1; i <= n; i++) {
+          if (m[i] !~ /^1[4-8]$/) { printf "compat_part_alloydb_majors: %s: %s: version %s is not 14 to 18\n", vfile, f[2], m[i] > "/dev/stderr"; bad = 1; exit 1 }
+          v[f[1] "\t" f[2]] = v[f[1] "\t" f[2]] " " m[i]
+        }
+      }
+    }
+    NF >= 2 && (($1 "\t" $2) in v) {
+      n = split(v[$1 "\t" $2], m, " ")
+      for (i = 1; i <= n; i++) want[m[i]] = 1
+    }
+    END {
+      if (bad) exit 1
+      out = ""
+      for (x = 14; x <= 18; x++) if (want[x]) out = out (out == "" ? "" : " ") x
+      print out
+    }' "$items"
 }
 
 # The official Spanner clients export built-in metrics to Google's Cloud
