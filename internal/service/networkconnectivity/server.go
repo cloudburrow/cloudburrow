@@ -79,6 +79,8 @@ type Endpoint struct {
 	Target                         string
 	GlobalAccess                   bool
 	Description                    string
+	// IPVersion is IPV4 or IPV6 (#2543).
+	IPVersion string
 }
 
 // EndpointResult is the endpoint made.
@@ -89,6 +91,10 @@ type EndpointResult struct {
 // ErrNoAddress is the error CreateAutoEndpoint answers when none of the
 // policy's subnets has an address free.
 var ErrNoAddress = errors.New("no subnetwork of the policy has a free address")
+
+// ErrNoCompatibleSubnet is the error CreateAutoEndpoint answers when no
+// subnet of the policy supports the endpoint's IP version (#2543).
+var ErrNoCompatibleSubnet = errors.New("the service connection policy has no subnetwork compatible with the endpoint's IP version")
 
 // Server is the Network Connectivity API's service connectivity
 // automation.

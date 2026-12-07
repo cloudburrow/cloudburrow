@@ -19,6 +19,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/networkconnectivity"
+	"github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
@@ -33,8 +34,11 @@ func (c ncCompute) Subnetwork(ref, project, region string) (string, bool) {
 
 func (c ncCompute) CreateAutoEndpoint(e networkconnectivity.Endpoint) (networkconnectivity.EndpointResult, error) {
 	r, err := c.api.CreateAutoEndpoint(compute.AutoEndpoint{Project: e.Project, Region: e.Region, Name: e.Name, Network: e.Network,
-		Subnetworks: e.Subnetworks, Target: e.Target, GlobalAccess: e.GlobalAccess, Description: e.Description})
-	if errors.Is(err, compute.ErrNoSubnetAddress) || (err != nil && strings.Contains(err.Error(), "exhausted")) {
+		Subnetworks: e.Subnetworks, Target: e.Target, GlobalAccess: e.GlobalAccess, Description: e.Description, IPVersion: e.IPVersion})
+	switch {
+	case errors.Is(err, compute.ErrNoCompatibleSubnet):
+		err = errors.Join(networkconnectivity.ErrNoCompatibleSubnet, err)
+	case errors.Is(err, compute.ErrNoSubnetAddress) || (err != nil && strings.Contains(err.Error(), "exhausted")):
 		err = errors.Join(networkconnectivity.ErrNoAddress, err)
 	}
 	return networkconnectivity.EndpointResult{ForwardingRule: r.ForwardingRule, IP: r.IP, Subnetwork: r.Subnetwork,
@@ -246,6 +250,61 @@ func (a sqlAutoConnections) AutoConnections(attachment string) []sqladmin.AutoCo
 		pol := nc.AutoPolicyOf(attachment, c.Network)
 		out = append(out, sqladmin.AutoConnection{Network: c.Network, Project: c.Project, IP: c.IP, Status: c.Status,
 			NetworkStatus: c.NetworkStatus, ForwardingRule: c.ForwardingRule, Policy: pol.Policy, PolicyResult: pol.Result})
+	}
+	return out
+}
+
+// valkeyAutomation is service connectivity automation for Memorystore for
+// Valkey's PSC auto-created endpoints (#2543), service class
+// gcp-memorystore, when Compute Engine is served.
+type valkeyAutomation struct{ svc *computeService }
+
+// memorystoreAutomation is Valkey's automation; nil until Compute Engine
+// and the Network Connectivity API run.
+func (s *computeService) memorystoreAutomation() redisadmin.PSCAutomation {
+	if s.NetworkConnectivity() == nil || s.API() == nil {
+		return nil
+	}
+	return valkeyAutomation{svc: s}
+}
+
+func (a valkeyAutomation) CompatibleSubnetworks(network, region, ipVersion string) ([]string, bool) {
+	nc, api := a.svc.NetworkConnectivity(), a.svc.API()
+	if nc == nil || api == nil {
+		return nil, false
+	}
+	subs, ok := nc.PolicySubnetworks(network, region, networkconnectivity.MemorystoreServiceClass)
+	if !ok {
+		return nil, false
+	}
+	project := ""
+	if p := strings.Split(network, "/"); len(p) > 1 {
+		project = p[1]
+	}
+	return api.CompatibleSubnetworks(subs, project, region, ipVersion), true
+}
+
+func (a valkeyAutomation) SetAutoEndpoints(attachment, project, instance string, consumers []redisadmin.AutoConsumer) error {
+	nc := a.svc.NetworkConnectivity()
+	if nc == nil {
+		return nil
+	}
+	cs := make([]networkconnectivity.Consumer, 0, len(consumers))
+	for _, c := range consumers {
+		cs = append(cs, networkconnectivity.Consumer{Network: c.Network, Project: c.Project, IPVersion: c.IPVersion})
+	}
+	return nc.SetProducer(networkconnectivity.MemorystoreServiceClass, attachment, project, instance, cs)
+}
+
+func (a valkeyAutomation) AutoEndpoints(attachment string) []redisadmin.AutoEndpoint {
+	nc := a.svc.NetworkConnectivity()
+	if nc == nil {
+		return nil
+	}
+	var out []redisadmin.AutoEndpoint
+	for _, c := range nc.Producer(attachment) {
+		out = append(out, redisadmin.AutoEndpoint{Network: c.Network, Project: c.Project, IP: c.IP, Status: c.Status,
+			NetworkStatus: c.NetworkStatus, ForwardingRule: c.ForwardingRule, PSCConnectionID: c.PSCConnectionID})
 	}
 	return out
 }
