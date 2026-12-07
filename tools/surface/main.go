@@ -16,27 +16,38 @@
 // reaches, is read, and a covers: claim on a test that reaches no official
 // SDK of the method's API counts for nothing. Statuses:
 //
+// And the test must run on main CI (ci.go): one that no CI shard selects,
+// or that every shard selecting it skips, is no evidence.
+//
 //   - tested: covered by such a test; the evidence column says whether a
 //     call named for the method was found (call) or the SDK is a
 //     handwritten client whose calls are not named for the RPC (sdk).
 //   - 501: CloudBurrow answers UNIMPLEMENTED (proven in-process by
-//     tools/coverage/servers_test.go), or an official-SDK test proves the
-//     upstream emulator refuses it.
-//   - missing: neither. Served with no official-SDK test, an upstream
-//     emulator's method no test covers, a covers: claim no SDK backs, or a
-//     method not served at all.
+//     tools/coverage/servers_test.go), or an official-SDK test that runs
+//     on CI proves the upstream emulator refuses it.
+//   - licence-gated: implemented, its tests waiting for a licence or terms
+//     only the end user may accept (CLOUDBURROW_ACCEPT_*), so they never
+//     run on CI: buildable as an opt-in, never tested.
+//   - missing: none of these. Served with no official-SDK test, an
+//     upstream emulator's method no test covers, a covers: claim no SDK
+//     backs, a test CI never runs, or a method not served at all.
 //
-// Outputs, under docs/surface: surface.tsv and surface.json (one row a
-// method) and README.md (the per-service summary and every missing method).
+// Outputs: under docs/surface, surface.tsv and surface.json (one row a
+// method), README.md (the per-service summary, every missing method and
+// every compat test CI never runs) and one page a service (its methods by
+// status: each 501 with why); and README.md's support matrix, between its
+// surface markers.
 //
-// The CI check (-check) fails when the outputs are stale, when a method is
+// The CI check (-check) fails when the outputs are stale, when an API
+// served over HTTP only answers a 501 that no test of its package holds to
+// naming the method (names501.go), when a method is
 // missing that tools/surface/baseline.tsv does not list (a newly served
 // method needs a test or a 501), and when the baseline lists a method that
 // is no longer missing (so the baseline only shrinks). With -base, the
 // baseline of the base commit, it also fails when the baseline gained a
 // method.
 //
-//	go run ./tools/surface                       # write docs/surface
+//	go run ./tools/surface                       # write docs/surface and README.md's matrix
 //	go run ./tools/surface -check                # CI: stale outputs or a new missing method
 //	go run ./tools/surface -check -base old.tsv  # and the baseline did not grow
 //	go run ./tools/surface -format tsv|json      # print instead of writing
@@ -59,6 +70,11 @@ const (
 	StatusTested  = "tested"
 	Status501     = "501"
 	StatusMissing = "missing"
+	// StatusLicence: implemented, and claimed by an official-SDK test that
+	// never runs on CI because it waits for a licence or terms only the
+	// end user may accept (CLOUDBURROW_ACCEPT_MSSQL_EULA): an opt-in
+	// CloudBurrow builds but never accepts, so it is not tested.
+	StatusLicence = "licence-gated"
 )
 
 // coverageRow and coveragePage are docs/coverage/coverage.json's shape.
@@ -80,12 +96,17 @@ type Row struct {
 	Method  string `json:"method"`
 	Status  string `json:"status"`
 	// Evidence: for tested, call or sdk; for 501, unimplemented (in-process)
-	// or refused (an SDK test); for missing, untested, unknown,
-	// unbacked or not-served.
+	// or refused (an SDK test); for licence-gated, the CLOUDBURROW_ACCEPT_*
+	// variable its tests wait for; for missing, untested, unknown,
+	// unbacked, never-run or not-served.
 	Evidence string `json:"evidence"`
-	// Tests are the compat tests behind a tested or refused row, as
-	// FuncName; for an unbacked row, the tests whose claim nothing backs.
+	// Tests are the compat tests behind a tested or refused row that run
+	// on main CI, as FuncName; for an unbacked row, the tests whose claim
+	// nothing backs; for never-run and licence-gated, the tests that never
+	// run on CI.
 	Tests []string `json:"tests,omitempty"`
+	// Note is the coverage's note: for a 501, why.
+	Note string `json:"-"`
 }
 
 // Service is one service's rows.
@@ -125,25 +146,38 @@ func main() {
 }
 
 func run(root string, check bool, base, format string) error {
-	svcs, err := build(root)
+	svcs, ci, err := build(root)
 	if err != nil {
 		return err
 	}
-	files := render(svcs)
+	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		return err
+	}
+	files, err := render(svcs, ci, readme)
+	if err != nil {
+		return err
+	}
 	switch format {
 	case "":
 	case "tsv", "json":
-		_, err := os.Stdout.Write(files["surface."+format])
+		_, err := os.Stdout.Write(files["docs/surface/surface."+format])
 		return err
 	default:
 		return fmt.Errorf("-format %q: want tsv or json", format)
 	}
 	var problems []string
-	for name, want := range files {
-		path := filepath.Join(root, "docs", "surface", name)
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		want := files[name]
+		path := filepath.Join(root, filepath.FromSlash(name))
 		if check {
 			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
-				problems = append(problems, fmt.Sprintf("%s is stale; run `go run ./tools/surface` and commit it", path))
+				problems = append(problems, fmt.Sprintf("%s is stale; run `go run ./tools/surface` and commit it", name))
 			}
 			continue
 		}
@@ -151,6 +185,22 @@ func run(root string, check bool, base, format string) error {
 			return err
 		}
 		if err := os.WriteFile(path, want, 0o644); err != nil {
+			return err
+		}
+	}
+	// A service page whose service is gone.
+	pages, err := filepath.Glob(filepath.Join(root, "docs", "surface", "*.md"))
+	if err != nil {
+		return err
+	}
+	for _, p := range pages {
+		name := "docs/surface/" + filepath.Base(p)
+		if _, ok := files[name]; ok {
+			continue
+		}
+		if check {
+			problems = append(problems, fmt.Sprintf("%s is no service's page; run `go run ./tools/surface`, which removes it", name))
+		} else if err := os.Remove(p); err != nil {
 			return err
 		}
 	}
@@ -162,6 +212,7 @@ func run(root string, check bool, base, format string) error {
 		return err
 	}
 	problems = append(problems, checkBaseline(svcs, baseline)...)
+	problems = append(problems, check501Names(root, svcs)...)
 	if base != "" {
 		old, err := readBaseline(base)
 		if err != nil {
@@ -176,28 +227,32 @@ func run(root string, check bool, base, format string) error {
 	return nil
 }
 
-func build(root string) ([]Service, error) {
+func build(root string) ([]Service, *ciRuns, error) {
 	b, err := os.ReadFile(filepath.Join(root, "docs", "coverage", "coverage.json"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var pages []coveragePage
 	if err := json.Unmarshal(b, &pages); err != nil {
-		return nil, fmt.Errorf("docs/coverage/coverage.json: %w", err)
+		return nil, nil, fmt.Errorf("docs/coverage/coverage.json: %w", err)
 	}
 	code, err := loadCompat(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	ci, err := loadCIRuns(root, code)
+	if err != nil {
+		return nil, nil, err
 	}
 	var out []Service
 	for _, p := range pages {
 		s := Service{Key: p.Key, Title: p.Title}
 		for _, cr := range p.Rows {
-			s.Rows = append(s.Rows, classify(code, p.Key, cr))
+			s.Rows = append(s.Rows, classify(code, ci, p.Key, cr))
 		}
 		out = append(out, s)
 	}
-	return out, nil
+	return out, ci, nil
 }
 
 // testName is a coverage test reference's function name:
@@ -207,8 +262,10 @@ func testName(ref string) string {
 	return fn
 }
 
-func classify(code *compatCode, service string, cr coverageRow) Row {
-	r := Row{Service: service, Method: cr.Method}
+// classify grades one coverage row. ci, when not nil, says which compat
+// tests run on main CI: a test that never runs there is no evidence.
+func classify(code *compatCode, ci *ciRuns, service string, cr coverageRow) Row {
+	r := Row{Service: service, Method: cr.Method, Note: cr.Note}
 	var names []string
 	for _, t := range cr.Tests {
 		names = append(names, testName(t))
@@ -236,13 +293,25 @@ func classify(code *compatCode, service string, cr coverageRow) Row {
 				}
 			}
 		}
-		if best == EvidenceNone {
+		switch {
+		case best == EvidenceNone:
 			r.Status, r.Evidence, r.Tests = StatusMissing, "unbacked", names
-		} else {
-			r.Status, r.Evidence, r.Tests = StatusTested, string(best), backed
+		case !ci.anyRuns(backed):
+			// Every test that backs the claim never runs on CI.
+			r.Status, r.Evidence, r.Tests = StatusMissing, "never-run", backed
+			if ci.licence(backed) != "" {
+				r.Status, r.Evidence = StatusLicence, ci.licence(backed)
+			}
+		default:
+			r.Status, r.Evidence, r.Tests = StatusTested, string(best), ci.running(backed)
 		}
 	case "Refused":
 		r.Status, r.Evidence, r.Tests = Status501, "refused", names
+		if !ci.anyRuns(names) {
+			r.Status, r.Evidence = StatusMissing, "never-run"
+		} else {
+			r.Tests = ci.running(names)
+		}
 	case "Unimplemented":
 		r.Status, r.Evidence = Status501, "unimplemented"
 	case "Implemented":
@@ -290,7 +359,7 @@ const baselineHeader = `# Methods missing (neither tested nor 501) when #2623's 
 `
 
 func writeBaseline(root string) error {
-	svcs, err := build(root)
+	svcs, _, err := build(root)
 	if err != nil {
 		return err
 	}
@@ -345,90 +414,4 @@ func checkShrinks(old, cur map[string]bool) []string {
 		}
 	}
 	return problems
-}
-
-func render(svcs []Service) map[string][]byte {
-	out := map[string][]byte{}
-
-	var tsv bytes.Buffer
-	tsv.WriteString("service\tmethod\tstatus\tevidence\ttests\n")
-	for _, s := range svcs {
-		for _, r := range s.Rows {
-			fmt.Fprintf(&tsv, "%s\t%s\t%s\t%s\t%s\n", r.Service, r.Method, r.Status, r.Evidence, strings.Join(r.Tests, ","))
-		}
-	}
-	out["surface.tsv"] = tsv.Bytes()
-
-	// One row a line, so a change to one method is a one-line diff.
-	var js bytes.Buffer
-	js.WriteString("[\n")
-	for i, s := range svcs {
-		k, _ := json.Marshal(s.Key)
-		ti, _ := json.Marshal(s.Title)
-		fmt.Fprintf(&js, "{\"key\": %s, \"title\": %s, \"rows\": [\n", k, ti)
-		for j, r := range s.Rows {
-			b, _ := json.Marshal(r)
-			js.Write(b)
-			if j < len(s.Rows)-1 {
-				js.WriteString(",")
-			}
-			js.WriteString("\n")
-		}
-		js.WriteString("]}")
-		if i < len(svcs)-1 {
-			js.WriteString(",")
-		}
-		js.WriteString("\n")
-	}
-	js.WriteString("]\n")
-	out["surface.json"] = js.Bytes()
-
-	var md bytes.Buffer
-	md.WriteString("# API surface audit\n\n")
-	md.WriteString("Generated by `go run ./tools/surface` (#2623) from [the API coverage](../coverage/README.md) and the\n" +
-		"compat tests' code. Do not edit by hand. Every method of Google's surface for each service CloudBurrow\n" +
-		"serves is one of:\n\n" +
-		"- **tested**: a compat test that drives an official Google SDK of the method's API claims it (`// covers:`).\n" +
-		"  *call*: a call named for the method was found in the test or a helper it reaches; *sdk*: the SDK is a\n" +
-		"  handwritten client whose calls are not named for the RPC, so the claim pins the call.\n" +
-		"- **501**: CloudBurrow answers `UNIMPLEMENTED` (proven in-process), or an official-SDK test proves the\n" +
-		"  upstream emulator refuses it.\n" +
-		"- **missing**: neither. *untested*: served, with no official-SDK test; *unknown*: an upstream emulator's\n" +
-		"  method no test covers; *unbacked*: a `covers:` claim on a test that reaches no official SDK of the\n" +
-		"  method's API; *not-served*: on no port.\n\n" +
-		"Machine-readable: [surface.tsv](surface.tsv), [surface.json](surface.json). CI runs\n" +
-		"`go run ./tools/surface -check`, which fails when a method is missing that\n" +
-		"[`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline\n" +
-		"lists a method that is no longer missing or gained one: the baseline only shrinks.\n\n")
-	var tot [4]int
-	for _, s := range svcs {
-		tot[0] += len(s.Rows)
-		tot[1] += s.count(StatusTested)
-		tot[2] += s.count(Status501)
-		tot[3] += s.count(StatusMissing)
-	}
-	fmt.Fprintf(&md, "**%d methods: %d tested, %d 501, %d missing.**\n\n", tot[0], tot[1], tot[2], tot[3])
-	md.WriteString("| Service | Methods | Tested | 501 | Missing |\n|---|---|---|---|---|\n")
-	for _, s := range svcs {
-		fmt.Fprintf(&md, "| [%s](../coverage/%s.md) | %d | %d | %d | %d |\n", s.Title, s.Key, len(s.Rows), s.count(StatusTested), s.count(Status501), s.count(StatusMissing))
-	}
-	md.WriteString("\n## Missing methods\n")
-	for _, s := range svcs {
-		if s.count(StatusMissing) == 0 {
-			continue
-		}
-		fmt.Fprintf(&md, "\n### %s\n\n| Method | Why |\n|---|---|\n", s.Title)
-		for _, r := range s.Rows {
-			if r.Status != StatusMissing {
-				continue
-			}
-			why := r.Evidence
-			if len(r.Tests) > 0 {
-				why += ": " + strings.Join(r.Tests, ", ")
-			}
-			fmt.Fprintf(&md, "| `%s` | %s |\n", r.Method, why)
-		}
-	}
-	out["README.md"] = md.Bytes()
-	return out
 }

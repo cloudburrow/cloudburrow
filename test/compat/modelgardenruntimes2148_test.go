@@ -13,7 +13,11 @@ import (
 
 	aiplatform "cloud.google.com/go/aiplatform/apiv1"
 	"cloud.google.com/go/aiplatform/apiv1/aiplatformpb"
+	aiplatformbeta "cloud.google.com/go/aiplatform/apiv1beta1"
+	betapb "cloud.google.com/go/aiplatform/apiv1beta1/aiplatformpb"
 	"google.golang.org/genproto/googleapis/api/httpbody"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -128,13 +132,17 @@ func structInstance(t *testing.T, v any) *structpb.Value {
 	return s
 }
 
-// covers: google.cloud.aiplatform.v1.ModelGardenService/Deploy, google.cloud.aiplatform.v1.PredictionService/Predict, google.cloud.aiplatform.v1.PredictionService/RawPredict
+// covers: google.cloud.aiplatform.v1.ModelGardenService/Deploy, google.cloud.aiplatform.v1.PredictionService/Predict, google.cloud.aiplatform.v1.PredictionService/RawPredict, google.cloud.aiplatform.v1beta1.PredictionService/ChatCompletions
 //
 // TestModelGardenDeploysAGGUFModelOnLlamaCpp (#2148): a GGUF repository
 // deploys on llama.cpp's server on the instance's cluster, its pod
 // downloading the Q4_K_M file at the card's revision. Predict takes Model
 // Garden's prompt instances and answers "Prompt:\n…\nOutput:\n…", as on
-// vLLM; RawPredict relays an OpenAI chat completions body.
+// vLLM; RawPredict relays an OpenAI chat completions body, and so does
+// v1beta1 ChatCompletions through the official v1beta1 client (#2623: the
+// one CI shard's test of it, the others needing the Apple GPU or
+// CLOUDBURROW_TEST_HF_DEPLOY), which refuses an endpoint that does not
+// exist.
 func TestModelGardenDeploysAGGUFModelOnLlamaCpp(t *testing.T) {
 	h, ctx := hfRuntimeContext(t, false)
 	endpoint := hfDeployment(t, h, ctx, hfGGUFModel)
@@ -153,13 +161,30 @@ func TestModelGardenDeploysAGGUFModelOnLlamaCpp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RawPredict: %v", err)
 	}
-	var chat struct {
+	var rawChat struct {
 		Choices []struct {
 			Message struct{ Content string } `json:"message"`
 		} `json:"choices"`
 	}
-	if err := json.Unmarshal(raw.GetData(), &chat); err != nil || len(chat.Choices) != 1 || chat.Choices[0].Message.Content == "" {
+	if err := json.Unmarshal(raw.GetData(), &rawChat); err != nil || len(rawChat.Choices) != 1 || rawChat.Choices[0].Message.Content == "" {
 		t.Fatalf("RawPredict = %.300s (%v)", raw.GetData(), err)
+	}
+	if got := chat(t, h, ctx, endpoint, "Say hi"); got == "" {
+		t.Errorf("ChatCompletions answered no content")
+	}
+	missing := endpoint[:strings.LastIndex(endpoint, "/")+1] + "999999999"
+	bc, err := aiplatformbeta.NewPredictionClient(ctx, gardenOpts(h, EnvLocalAI)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bc.Close()
+	cs, err := bc.ChatCompletions(ctx, &betapb.ChatCompletionsRequest{Endpoint: missing, HttpBody: &httpbody.HttpBody{
+		ContentType: "application/json", Data: []byte(`{"messages":[{"role":"user","content":"Say hi"}],"max_tokens":8}`)}})
+	if err == nil {
+		_, err = cs.Recv()
+	}
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("ChatCompletions on %s = %v; want NOT_FOUND", missing, err)
 	}
 }
 

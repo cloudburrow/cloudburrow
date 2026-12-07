@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
 func newTestServer(t *testing.T) *httptest.Server {
@@ -239,7 +241,7 @@ func TestStorageEveryUnbuiltMethodIsNotImplemented(t *testing.T) {
 			body = "{}"
 		}
 		resp, b := do(t, m.Verb, h.URL+"/storage/v1/"+strings.Join(segs, "/"), body)
-		if resp.StatusCode != 501 || !strings.Contains(string(b), m.ID) {
+		if resp.StatusCode != 501 || !apierror.NamesMethod(string(b), m.ID) {
 			t.Errorf("%s %s (%s) = %d %s; want 501 naming %s", m.Verb, m.Path, m.ID, resp.StatusCode, b, m.ID)
 		}
 	}

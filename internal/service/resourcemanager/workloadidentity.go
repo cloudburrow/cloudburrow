@@ -1147,7 +1147,8 @@ func isWIFPath(path string) bool {
 // collection, its providers, keys and operations.
 func (r *Registry) ServeWorkloadIdentity(w http.ResponseWriter, req *http.Request) {
 	if err := r.serveWIF(w, req); err != nil {
-		rest.WriteError(w, err)
+		// Every 501 names its method (#2623).
+		rest.WriteError(w, apierror.NameMethod(err, apierror.DiscoveryID("iam", req.Method, strings.TrimPrefix(req.URL.Path, "/v1/"))))
 	}
 }
 

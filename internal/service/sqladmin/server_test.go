@@ -2,6 +2,7 @@ package sqladmin
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -9,6 +10,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
 // fake is an engine over maps, for the router's tests; the real engines are
@@ -96,10 +99,14 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		out, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		got := resp.StatusCode == http.StatusNotImplemented
 		if got == m.Implemented {
 			t.Errorf("%s (%s /%s): status %d, but the table says implemented=%v", m.ID, m.HTTPMethod, path, resp.StatusCode, m.Implemented)
+		}
+		if got && !apierror.NamesMethod(string(out), m.ID) {
+			t.Errorf("%s answers 501 with %s, which does not name the method (#2623)", m.ID, out)
 		}
 	}
 }

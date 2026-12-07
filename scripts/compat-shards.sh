@@ -111,9 +111,14 @@
 # that list alone, so the BigQuery and Cloud Storage suites, whose endpoints
 # these tests read too, stay in their shards. The model's path is
 # CLOUDBURROW_LOCALAI_MODEL, which ci.yml fetches by its pin
-# (scripts/localai-models.sh) and verify-local.sh requires.
+# (scripts/localai-models.sh) and verify-local.sh requires. #2623 part 3's
+# v1beta1 twins of the #2402 tests and of EmbedContent read the embedding
+# endpoint too, and ran in no shard until tools/surface's check of the
+# tests CI runs found them (#2623 part 5).
 COMPAT_LOCALAI_TEST_NAMES="
   AgentPlatformTensorboard2402 AgentPlatformFeatureStore2402 AgentPlatformRAGEngine2402
+  AgentPlatformTensorboardV1Beta1_2623 AgentPlatformFeatureStoreV1Beta1_2623 AgentPlatformRAGEngineV1Beta1_2623
+  EmbedContentThroughTheV1Beta1PredictionClient2623
   GcloudAgentPlatformTensorboards2402 TerraformAgentPlatform2402 PythonAgentPlatform2402
   BigQueryAIAgg BigQueryAICountTokens BigQueryAIEmbed BigQueryAIGenerate
   BigQueryAIGenerateStructured BigQueryAIManagedFunctions
@@ -279,7 +284,8 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeDiskAsyncReplicationThroughTheGoClient ComputePlacementPoliciesThroughTheGoClient
   ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
-  ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536"
+  ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536
+  ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -881,6 +887,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and remotehosts' TestByocFirstRunWalkThrough (529 s, a part with no
 # instance of the shard's: jobs under 11 minutes).
 COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
+# and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
+# doubled for CI's runners) boot VMs: computevms, whose fullest part goes
+# from 440 s to 460 s at 9 parts (compat_part_items and
+# compat_part_seconds, each part checked). The part's five API-only tests
+# take under 2 s each and run in served with no row.
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

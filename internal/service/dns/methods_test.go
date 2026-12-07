@@ -10,6 +10,8 @@ import (
 
 	dnsv1 "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
 // TestMethodStatusesMatchTheRegistry: every method of the official
@@ -152,6 +154,8 @@ func TestEveryUnservedMethodIs501(t *testing.T) {
 		}
 		if ge == nil || ge.Code != 501 {
 			t.Errorf("%s: %v; want 501", id, err)
+		} else if !apierror.NamesMethod(ge.Message, id) {
+			t.Errorf("%s answers 501 with %q, which does not name the method (#2623)", id, ge.Message)
 		}
 	}
 }

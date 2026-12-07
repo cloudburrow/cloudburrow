@@ -61,7 +61,10 @@ func TestStorageGRPCCancelResumableWrite2623(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	network := internalNetwork(t, ctx, storageGRPCPyImage, port)
+	// Cloud Storage's port is on the host's loopback alone, not one `up`
+	// publishes to the cluster, so the relay reaches it through the test
+	// process (loopbackNetwork), not the kind network's gateway.
+	network := loopbackNetwork(t, ctx, storageGRPCPyImage, endpoint)
 	run := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "storagegrpcpy", "cancel.py")+":/flow/cancel.py:ro",
 		"-e", "CB_ENDPOINT=host.docker.internal:"+port, "-e", "CB_BUCKET="+bkt,
