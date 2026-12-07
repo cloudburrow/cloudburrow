@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,13 @@ func TestCIJobsTimeOutWithin15Minutes(t *testing.T) {
 	// And ci-green fails a run in which a job took longer.
 	if !strings.Contains(ci["ci-green"], `sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15`) {
 		t.Error("ci.yml's ci-green does not run scripts/ci-job-durations.sh on its own run with a limit of 15")
+	}
+	// And on pushes to main, a job over 12 minutes in each of the last
+	// three main runs (#2621).
+	if !strings.Contains(ci["ci-green"], "        if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n") ||
+		!strings.Contains(ci["ci-green"], `sh scripts/ci-job-trend.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 12 3 scripts/ci-job-trend-allowances.tsv`) ||
+		!strings.Contains(ci["ci-green"], "            scripts/ci-job-trend.sh\n") || !strings.Contains(ci["ci-green"], "            scripts/ci-job-trend-allowances.tsv\n") {
+		t.Error("ci.yml's ci-green does not run scripts/ci-job-trend.sh with a limit of 12 over 3 runs on pushes to main")
 	}
 	if !strings.Contains(ci["ci-green"], "actions: read") {
 		t.Error("ci.yml's ci-green cannot read its run's jobs without actions: read")
@@ -107,7 +115,7 @@ func TestRaceShardsMatchTheUnitMatrix(t *testing.T) {
 		}
 	}
 	if !strings.Contains(ci["unit-cli"], `CLI_RACE_TEST="$RUNNER_TEMP/race/cloudburrow.test"`) || !strings.Contains(ci["unit-cli"], "needs: race-binaries") ||
-		!strings.Contains(ci["race-binaries"], "go test -c -race -o \"$RUNNER_TEMP/race/cloudburrow.test\" ./cmd/cloudburrow/") {
+		!strings.Contains(ci["race-binaries"], "go test -c -race -ldflags=-w -o \"$RUNNER_TEMP/race/cloudburrow.test\" ./cmd/cloudburrow/") {
 		t.Error("ci.yml's unit-cli job does not run the race-binaries job's cmd/cloudburrow race test binary")
 	}
 }
@@ -241,8 +249,8 @@ func TestRaceShardsSplitTheRepoTestsOnce(t *testing.T) {
 // Every package make test-race runs is in exactly one of race-shards.sh's
 // parts: the rest parts hold every package but the WebAssembly ones,
 // cmd/cloudburrow and test/repo, each once, and each WebAssembly package
-// is a part's (internal/service/vertexai two parts', split by test name,
-// -run and -skip of one pattern), and so are cmd/cloudburrow (cli-1 and
+// is a part's (internal/service/vertexai three parts', split by test name:
+// -run of two patterns and -skip of their union), and so are cmd/cloudburrow (cli-1 and
 // cli-2, split by a hash of its tests' names) and test/repo (repo-1 to
 // repo-3, split by its tests' weights).
 func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
@@ -299,12 +307,14 @@ func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 			t.Errorf("%s is in no part of race-shards.sh", p)
 		}
 	}
-	// vertexai's two parts are one pattern, run and skipped.
+	// vertexai's three parts are two patterns run and their union
+	// skipped, so each test runs in exactly one.
 	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "race-shards.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`-run "$VERTEXAI_WASM_TESTS"`, `-skip "$VERTEXAI_WASM_TESTS"`} {
+	for _, want := range []string{`-run "^($VERTEXAI_WASM_1)\$"`, `-run "^($VERTEXAI_WASM_2)\$"`, `-skip "$VERTEXAI_WASM_TESTS"`,
+		`VERTEXAI_WASM_TESTS="^($VERTEXAI_WASM_1|$VERTEXAI_WASM_2)\$"`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("race-shards.sh does not split internal/service/vertexai with %s", want)
 		}
@@ -328,6 +338,180 @@ func raceShards(t *testing.T, args ...string) []string {
 		t.Fatalf("race-shards.sh %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.Fields(string(out))
+}
+
+// ci-job-trend.sh, against a fake gh (#2621): it fails when a job took
+// longer than 12 minutes in this run and in each of the two newest
+// completed push runs of its workflow and branch before it, passing over
+// cancelled runs and newer ones; a job over the limit in this run alone
+// only warns, and so does one with too few earlier runs to judge.
+func TestCIJobTrendFailsAJobOverTheLimitInEveryRun(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh is not on PATH")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq is not on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "ci-job-trend.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// gh api <path> [--paginate] [--jq <filter>]: the file for the path,
+	// through jq -r when a filter is given, as gh prints it.
+	const fake = `#!/bin/sh
+echo "$*" >>"$FAKE_GH/calls"
+url="" jqx=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --jq) jqx=$2; shift 2 ;;
+    api | --paginate) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+case "$url" in
+  */actions/runs/*/attempts/*/jobs*) r=${url#*/actions/runs/}; f="$FAKE_GH/jobs-${r%%/*}.json" ;;
+  */actions/workflows/*/runs*) f="$FAKE_GH/runs.json" ;;
+  */actions/runs/*) f="$FAKE_GH/run.json" ;;
+  *) echo "fake gh: no $url" >&2; exit 1 ;;
+esac
+if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
+`
+	// job is a completed job that ran the given minutes.
+	job := func(name string, minutes int) string {
+		return fmt.Sprintf(`{"name":%q,"status":"completed","conclusion":"success","started_at":"2026-12-06T10:00:00Z","completed_at":"2026-12-06T10:%02d:30Z"}`, name, minutes)
+	}
+	type run struct {
+		id, attempt    int
+		created, concl string
+		jobs           []string
+	}
+	var allowances string
+	exec1 := func(t *testing.T, runs ...run) (int, string, string, string) {
+		t.Helper()
+		bin, data := t.TempDir(), t.TempDir()
+		write := func(name, body string) {
+			if err := os.WriteFile(filepath.Join(data, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// runs[0] is this run; the rest are the workflow's listing, newest
+		// first.
+		write("run.json", fmt.Sprintf(`{"id":%d,"workflow_id":77,"head_branch":"main","created_at":%q}`, runs[0].id, runs[0].created))
+		var listed []string
+		for _, r := range runs {
+			write(fmt.Sprintf("jobs-%d.json", r.id), `{"jobs":[`+strings.Join(r.jobs, ",")+`]}`)
+			if r.concl != "" {
+				listed = append(listed, fmt.Sprintf(`{"id":%d,"run_attempt":%d,"created_at":%q,"conclusion":%q}`, r.id, r.attempt, r.created, r.concl))
+			}
+		}
+		write("runs.json", `{"workflow_runs":[`+strings.Join(listed, ",")+`]}`)
+		summary := filepath.Join(data, "summary.md")
+		args := []string{script, "cloudburrow/cloudburrow", strconv.Itoa(runs[0].id), strconv.Itoa(runs[0].attempt), "12", "3"}
+		if allowances != "" {
+			write("allowances.tsv", allowances)
+			args = append(args, filepath.Join(data, "allowances.tsv"))
+		}
+		cmd := exec.Command(sh, args...)
+		cmd.Env = append(os.Environ(),
+			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"FAKE_GH="+data,
+			"GITHUB_STEP_SUMMARY="+summary)
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if err != nil {
+			ee, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatal(err)
+			}
+			code = ee.ExitCode()
+		}
+		calls, _ := os.ReadFile(filepath.Join(data, "calls"))
+		sum, _ := os.ReadFile(summary)
+		return code, string(out), string(sum), string(calls)
+	}
+	const slow, fast, other = "official SDK compatibility (sql 22/28)", "build the race test binary (macos-latest, go 1.27)", "unit tests (macos-latest, go 1.27, rest-3)"
+	this := run{100, 2, "2026-12-06T23:00:00Z", "", []string{job(slow, 13), job(fast, 13), job(other, 5)}}
+	newer := run{101, 1, "2026-12-06T23:30:00Z", "success", []string{job(slow, 1), job(fast, 1)}}
+	cancelled := run{99, 1, "2026-12-06T22:30:00Z", "cancelled", []string{job(slow, 1), job(fast, 1)}}
+	earlier1 := run{98, 1, "2026-12-06T22:00:00Z", "failure", []string{job(slow, 12), job(fast, 9)}}
+	earlier2 := run{97, 3, "2026-12-06T21:00:00Z", "success", []string{job(slow, 14), job(fast, 14)}}
+	oldest := run{96, 1, "2026-12-06T20:00:00Z", "success", []string{job(slow, 1), job(fast, 1)}}
+
+	t.Run("over in every run", func(t *testing.T) {
+		code, out, sum, calls := exec1(t, this, newer, cancelled, earlier1, earlier2, oldest)
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		for _, want := range []string{
+			"fail   13.5  12.5  14.5  " + slow,
+			"warn   13.5   9.5  14.5  " + fast,
+			"::warning title=Job over 12 minutes::" + fast,
+			"::error title=Jobs over 12 minutes in 3 runs::1 job(s)",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output does not say %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, other) {
+			t.Errorf("output names a job under the limit:\n%s", out)
+		}
+		if !strings.Contains(sum, slow) || strings.Contains(sum, fast) {
+			t.Errorf("the summary names the wrong jobs: %q", sum)
+		}
+		for _, want := range []string{"actions/runs/100/attempts/2/jobs", "actions/runs/98/attempts/1/jobs", "actions/runs/97/attempts/3/jobs",
+			"actions/workflows/77/runs?branch=main&event=push&status=completed"} {
+			if !strings.Contains(calls, want) {
+				t.Errorf("gh was not called for %q:\n%s", want, calls)
+			}
+		}
+		for _, unwanted := range []string{"runs/101/", "runs/99/", "runs/96/"} {
+			if strings.Contains(calls, unwanted) {
+				t.Errorf("gh read %q, a newer, cancelled or fourth run:\n%s", unwanted, calls)
+			}
+		}
+	})
+	t.Run("over in this run alone", func(t *testing.T) {
+		code, out, sum, _ := exec1(t, this, earlier1, run{97, 1, "2026-12-06T21:00:00Z", "success", []string{job(slow, 11), job(fast, 11)}})
+		if code != 0 {
+			t.Fatalf("exit %d, want 0:\n%s", code, out)
+		}
+		if !strings.Contains(out, "warn   13.5  12.5  11.5  "+slow) || sum != "" {
+			t.Errorf("output does not warn of %s alone, or a summary was written (%q):\n%s", slow, sum, out)
+		}
+	})
+	t.Run("too few runs", func(t *testing.T) {
+		code, out, _, _ := exec1(t, this, earlier2)
+		if code != 0 || !strings.Contains(out, "warn   13.5  14.5  "+slow) {
+			t.Fatalf("exit %d, want 0 and a warning:\n%s", code, out)
+		}
+	})
+	t.Run("an allowance", func(t *testing.T) {
+		allowances = "# a comment\n15\t^official SDK compatibility \\(sql [0-9]+/[0-9]+\\)$\n"
+		defer func() { allowances = "" }()
+		code, out, _, _ := exec1(t, this, earlier1, earlier2)
+		if code != 0 || !strings.Contains(out, "warn   13.5  12.5  14.5  "+slow+" (allowed 15)") {
+			t.Fatalf("exit %d, want 0 and a warning naming the allowance:\n%s", code, out)
+		}
+		allowances = "13\t^official SDK compatibility \\(sql [0-9]+/[0-9]+\\)$\n"
+		over := run{98, 1, "2026-12-06T22:00:00Z", "success", []string{job(slow, 13)}}
+		if code, out, _, _ := exec1(t, this, over, earlier2); code != 1 || !strings.Contains(out, "fail   13.5  13.5  14.5  "+slow+" (allowed 13)") {
+			t.Fatalf("exit %d, want 1: every run is over the allowance of 13:\n%s", code, out)
+		}
+		allowances = "16\t^x$\n"
+		if code, out, _, _ := exec1(t, this, earlier1, earlier2); code != 2 {
+			t.Fatalf("exit %d, want 2: an allowance over 15 is refused:\n%s", code, out)
+		}
+	})
+	t.Run("a job missing from a run", func(t *testing.T) {
+		code, out, _, _ := exec1(t, this, earlier1, run{97, 1, "2026-12-06T21:00:00Z", "success", []string{job(fast, 14)}})
+		if code != 0 || !strings.Contains(out, "warn   13.5  12.5     -  "+slow) {
+			t.Fatalf("exit %d, want 0 and a warning:\n%s", code, out)
+		}
+	})
 }
 
 // ci-job-durations.sh, against a fake gh: it passes when every completed
@@ -582,6 +766,64 @@ func TestCIJobBudgetsHoldTheDataflowJobs(t *testing.T) {
 // as many caches (docs/ci.md, "No job over 15 minutes").
 func TestRaceWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 	checkWarmGroups(t, "pkgs", "./cmd/cloudburrow/", "race-warm")
+}
+
+// race-warm.sh mod-pkgs is every package of this module that
+// cmd/cloudburrow's race test binary needs, but cmd/cloudburrow, and
+// ci.yml's race-warm-mod job compiles them on macOS from race-warm's
+// caches, which race-binaries' macOS row merges before its go test -c
+// (#2621).
+func TestRaceWarmModCompilesThisModulesPackages(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not on PATH")
+	}
+	dir := filepath.Join("..", "..")
+	const self = "github.com/cloudburrow/cloudburrow"
+	cmd := exec.Command("go", "list", "-deps", "-test", "-f", "{{if .Module}}{{if eq .Module.Path \""+self+"\"}}{{.ImportPath}}{{end}}{{end}}", "./cmd/cloudburrow/")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list -deps: %v", err)
+	}
+	want := map[string]bool{}
+	for _, p := range strings.Split(string(out), "\n") {
+		if p == "" || strings.Contains(p, " [") || strings.HasSuffix(p, ".test") || p == self+"/cmd/cloudburrow" {
+			continue
+		}
+		want[p] = true
+	}
+	cmd = exec.Command("sh", filepath.Join("scripts", "race-warm.sh"), "mod-pkgs")
+	cmd.Dir = dir
+	out, err = cmd.Output()
+	if err != nil {
+		t.Fatalf("race-warm.sh mod-pkgs: %v", err)
+	}
+	got := map[string]bool{}
+	for _, p := range strings.Fields(string(out)) {
+		if got[p] {
+			t.Errorf("race-warm.sh mod-pkgs lists %s twice", p)
+		}
+		got[p] = true
+		if !want[p] {
+			t.Errorf("race-warm.sh mod-pkgs lists %s, not a package of this module that cmd/cloudburrow's tests need", p)
+		}
+	}
+	for p := range want {
+		if !got[p] {
+			t.Errorf("race-warm.sh mod-pkgs leaves out %s", p)
+		}
+	}
+	_, ci := workflowJobs(t, "ci.yml")
+	for _, s := range []string{"needs: race-warm\n", "os: [macos-latest]", "xargs go build -race < \"$RUNNER_TEMP/race-warm-mod.txt\"", "scripts/race-warm.sh mod-pkgs", "name: race-mod-${{ matrix.os }}-go${{ matrix.go }}"} {
+		if !strings.Contains(ci["race-warm-mod"], s) {
+			t.Errorf("ci.yml's race-warm-mod job has no %q", s)
+		}
+	}
+	for _, s := range []string{"needs: [race-warm, race-warm-mod]", "name: race-mod-${{ matrix.os }}-go${{ matrix.go }}", "Merge the race-warm-mod build cache (macOS)"} {
+		if !strings.Contains(ci["race-binaries"], s) {
+			t.Errorf("ci.yml's race-binaries job has no %q", s)
+		}
+	}
 }
 
 // The same for make vet on macOS: every package outside this module that

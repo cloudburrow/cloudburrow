@@ -856,7 +856,28 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # at 26 parts (475 s, 489 at 25) and TestGKEServedPodAndServiceRanges2546
 # (110 s, a browser test) served at 26 (479 s), by compat_part_items
 # and compat_part_seconds.
-COMPAT_SHARD_PARTS="storage:13 served:26 gke:26 gkeupgrade:7 computevms:9 vpcvms:18 run:20 crossservice:25 scale:8 emulators:13 memorystore:15 sql:28 sqlreplicas:18 alloydb:20 alloydbmetrics:8 acceptance:1 iam:3 localai:9 localaispeech:12 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2621 (2026-12-06, no job over 12 minutes): with compat-durations.tsv's
+# rows raised to the six main runs of 2026-12-06, each part's job was its
+# planned seconds plus a shard's overhead (setup, the instance's start and
+# stop, the browser step's restart, the uploads) of 90th percentile 44 s
+# (vpcvms) to 278 s (alloydbmetrics) over those runs, and more in a first
+# part (the restart probes and the suites: up to 534 s in run's). Each
+# count is now the least that keeps every part's planned seconds plus its
+# shard's 90th-percentile overhead within 11.5 minutes and its tests
+# within 480 s, by compat_part_items and compat_part_seconds, each part
+# checked: served 26 to 27, gke 26 to 28, gkeupgrade 7 to 8, vpcvms 18 to
+# 19, run 20 to 22, crossservice 25 to 27, scale 8 to 9, emulators 13 to
+# 14, memorystore 15 to 16, sql 28 to 31, sqlreplicas 18 to 21 (its
+# overhead the largest but alloydbmetrics': 413 s a part at most), alloydb
+# 20 to 21 and localai 9 to 10, 162 parts in each matrix; and run's,
+# emulators', served's and sql's first parts start at more seconds
+# (PART1_SECONDS), so they take fewer tests. Two parts still plan past
+# 480 s, each one test alone that no count splits:
+# gkeupgrade's first (TestGKERollbackSafeUpgradeRollback, 588 s; the job
+# 12.4 to 13.1 minutes, allowed 14 in scripts/ci-job-trend-allowances.tsv)
+# and remotehosts' TestByocFirstRunWalkThrough (529 s, a part with no
+# instance of the shard's: jobs under 11 minutes).
+COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -1466,7 +1487,10 @@ compat_shard() {
         SETUP_TESTS="TestKMSRestartSetup"
         PROBE_TESTS="TestKMSAcrossRestart"
         PROBE_VARS=KMS
-        PART1_SECONDS=85
+        # 100, not 85, since #2621: the first part ran 287 s past its
+        # tests' planned seconds (90th percentile), 198 more than the
+        # others, and planned 413 s of tests at 26 parts.
+        PART1_SECONDS=100
       fi ;;
     run|crossservice)
       # tasks too: TestAPodReachesTheCLIHostedServices (#575) needs Secret
@@ -1552,7 +1576,10 @@ compat_shard() {
         SETUP_TESTS="TestWorkflowsRestartSetup"
         PROBE_TESTS="TestWorkflowsAcrossRestart"
         PROBE_VARS=WORKFLOWS
-        PART1_SECONDS=190
+        # 330, not 190, since #2621: the first part ran 534 s past its
+        # tests' planned seconds (90th percentile; 13.8 minutes in main
+        # run 47680580110), 312 more than the others.
+        PART1_SECONDS=330
       fi ;;
     scale)
       # The tests that take minutes each (#1821), split from run: Cloud
@@ -1877,8 +1904,10 @@ compat_shard() {
       # The probe entity TestDatastoreAcrossRestart reads is the suite's,
       # written by TestDatastoreSurvivesAPodRestart; and the Node.js suite.
       # The Node.js suite's box image (#2174), built on the part's cold
-      # Docker: about 40 s, less the host npm install it replaces.
-      PART1_TESTS="TestDatastoreSurvivesAPodRestart" PART1_SECONDS=235 ;;
+      # Docker: about 40 s, less the host npm install it replaces. 280, not
+      # 235, since #2621: the first part's job ran 468 s past its tests'
+      # planned seconds (90th percentile), 344 more than the others'.
+      PART1_TESTS="TestDatastoreSurvivesAPodRestart" PART1_SECONDS=280 ;;
     memorystore)
       # Memorystore for Redis (#296), Redis Cluster and Valkey, split from
       # the emulators shard (#1568). Cloud Storage for the exports and
@@ -1973,7 +2002,10 @@ compat_shard() {
         PROBE_TESTS="TestCloudSQLMySQLAcrossRestart TestCloudSQLAcrossRestart"
         PROBE_VARS=MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD
         # TestCloudSQLMySQLAcrossRestart's row is TestCloudSQLMySQLDataPlane's.
-        PART1_TESTS="TestCloudSQLMySQLDataPlane" PART1_SECONDS=120
+        # 160, not 120, since #2621: the first part ran 325 s past its
+        # tests' planned seconds (90th percentile; 13.4 minutes in main
+        # run 47703074587), 129 more than the others.
+        PART1_TESTS="TestCloudSQLMySQLDataPlane" PART1_SECONDS=160
       fi ;;
     *) echo "unknown shard $1" >&2; return 1 ;;
   esac

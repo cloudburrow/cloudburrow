@@ -457,9 +457,9 @@ jobs:
       - run: make vet
 
   # make test-race, in parts (scripts/race-shards.sh, make test-race-part):
-  # the WebAssembly packages one a part (internal/service/vertexai in two),
+  # the WebAssembly packages one a part (internal/service/vertexai in three),
   # cmd/cloudburrow in two (unit-cli), the rest by their measured times in
-  # six, and test/repo's tests by theirs in three (708 s of rest-1 alone on
+  # seven, and test/repo's tests by theirs in three (708 s of rest-1 alone on
   # macOS, main run 47374693358, which ran out the job's 15 minutes). Every
   # package runs in exactly
   # one part (test/repo's TestRaceShardsRunEveryPackageOnce), on the same
@@ -467,16 +467,17 @@ jobs:
   unit:
     name: unit tests (${{ matrix.target.os }}, go ${{ matrix.target.go }}, ${{ matrix.part }})
     runs-on: ${{ matrix.target.os }}
-    # The longest part, vertexai-wasm on macOS, is its three wasm tests
+    # The longest part was vertexai-wasm on macOS, its three wasm tests
     # under -race: 151 of the package's 226 s on an M-series Mac, and the
-    # package took up to 600 s on macos-latest in one process.
+    # package took up to 600 s on macos-latest in one process; 13.9
+    # minutes in main run 47692260063, so they are two parts since #2621.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         target: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
         # cli-1 and cli-2, cmd/cloudburrow's, are unit-cli's.
-        part: [vertexai-wasm, vertexai-rest, embedding, speech, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, repo-1, repo-2, repo-3]
+        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, repo-1, repo-2, repo-3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -582,11 +583,87 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # And this module's own packages that the binary needs (race-warm.sh
+  # mod-pkgs), on macOS, from race-warm's caches (#2621): there the
+  # race-binaries job ran 5.2 to 15.6 minutes (the main runs of 2026-12-06;
+  # cancelled at 15 in 47643502032), its go test -c up to 771 s. This job
+  # compiles them and uploads the files it added to the build cache, so
+  # race-binaries compiles cmd/cloudburrow alone and links. Pushes only,
+  # as macOS's row of race-binaries.
+  race-warm-mod:
+    name: race build cache (${{ matrix.os }}, go ${{ matrix.go }}, this module)
+    if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    needs: race-warm
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        go: ["1.27"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ matrix.go }}
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: race-warm-${{ matrix.os }}-go${{ matrix.go }}-*
+          path: ${{ runner.temp }}/race-warm
+      # As race-binaries merges them; the marker after the merge dates
+      # what this job adds (the merged files keep their older times, and
+      # Go touches a cache file it uses only when it is an hour old).
+      - name: Merge the race-warm build caches
+        run: |
+          cache=$(go env GOCACHE)
+          mkdir -p "$cache"
+          n=0
+          for f in "$RUNNER_TEMP"/race-warm/*/race-warm.tar.zst; do
+            zstd -dc -q "$f" | tar -xf - -C "$cache"
+            n=$((n + 1))
+          done
+          [ "$n" = 3 ] || { echo "merged $n race-warm caches; want 3"; exit 1; }
+          du -sh "$cache"
+          touch "$RUNNER_TEMP/race-warm-mod.marker"
+      - name: go build -race (scripts/race-warm.sh mod-pkgs)
+        run: |
+          scripts/race-warm.sh mod-pkgs > "$RUNNER_TEMP/race-warm-mod.txt"
+          wc -l < "$RUNNER_TEMP/race-warm-mod.txt"
+          xargs go build -race < "$RUNNER_TEMP/race-warm-mod.txt"
+      - name: Pack what the build added to the cache
+        run: |
+          cd "$(go env GOCACHE)"
+          find . -type f -newer "$RUNNER_TEMP/race-warm-mod.marker" > "$RUNNER_TEMP/race-warm-mod.files"
+          wc -l < "$RUNNER_TEMP/race-warm-mod.files"
+          tar -cf - -T "$RUNNER_TEMP/race-warm-mod.files" | zstd -T0 -3 -q -o "$RUNNER_TEMP/race-warm-mod.tar.zst"
+          ls -l "$RUNNER_TEMP/race-warm-mod.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: race-mod-${{ matrix.os }}-go${{ matrix.go }}
+          path: ${{ runner.temp }}/race-warm-mod.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   race-binaries:
     name: build the race test binary (${{ matrix.os }}, go ${{ matrix.go }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    needs: race-warm
+    needs: [race-warm, race-warm-mod]
+    # race-warm-mod is skipped on a pull request and a merge group, whose
+    # matrix has no macOS row.
+    if: ${{ !cancelled() && needs.race-warm.result == 'success' && (needs.race-warm-mod.result == 'success' || needs.race-warm-mod.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -616,12 +693,26 @@ jobs:
           done
           [ "$n" = 3 ] || { echo "merged $n race-warm caches; want 3"; exit 1; }
           du -sh "$cache"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: runner.os == 'macOS'
+        with:
+          name: race-mod-${{ matrix.os }}-go${{ matrix.go }}
+          path: ${{ runner.temp }}/race-mod
+      - name: Merge the race-warm-mod build cache (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          zstd -dc -q "$RUNNER_TEMP/race-mod/race-warm-mod.tar.zst" | tar -xf - -C "$(go env GOCACHE)"
+          du -sh "$(go env GOCACHE)"
       - name: go test -c -race ./cmd/cloudburrow/
         # Named cloudburrow.test, as go test names it: the tests find an
-        # up they fake by its process's name (detach.go's isOurUp).
+        # up they fake by its process's name (detach.go's isOurUp). Linked
+        # without DWARF (-ldflags=-w, #2621), most of the link's time (46 s
+        # of it with, 11 without, on an M-series Mac): the race detector's
+        # reports, panics and runtime.Caller read the pclntab and the
+        # symbol table, which stay.
         run: |
           mkdir -p "$RUNNER_TEMP/race"
-          go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
+          go test -c -race -ldflags=-w -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-cli-${{ matrix.os }}-go${{ matrix.go }}
@@ -3429,7 +3520,7 @@ jobs:
   # failure, so a broken main is a single thing to watch.
   report-main-failure:
     name: report main failure
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3459,7 +3550,7 @@ jobs:
   # And a green main closes that issue, so it never outlives the problem.
   report-main-recovered:
     name: report main recovered
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3482,12 +3573,15 @@ jobs:
   # compat job on a docs-only pull request). The merge queue and branch rule
   # require this job alone, so a conditional job can never leave a PR waiting
   # on a check that will not run. It also fails when any job of the run took
-  # longer than 15 minutes (docs/ci.md, "No job over 15 minutes").
+  # longer than 15 minutes (docs/ci.md, "No job over 15 minutes"), and on a
+  # push to main when a job took longer than 12 in each of the last three
+  # main runs (#2621). 10 minutes: the second check reads three runs' jobs,
+  # about 15 pages each, side by side (3.7 minutes one after another).
   ci-green:
     name: ci-green
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, compat, compat-b, compat-coverage]
+    timeout-minutes: 10
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, compat, compat-b, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
@@ -3504,7 +3598,10 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/ci-job-durations.sh
+          sparse-checkout: |
+            scripts/ci-job-durations.sh
+            scripts/ci-job-trend.sh
+            scripts/ci-job-trend-allowances.tsv
           sparse-checkout-cone-mode: false
       # Every job of this run attempt (they all finished: ci-green needs
       # them), by its runner time; a re-run attempt is checked alone.
@@ -3512,3 +3609,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15
+      # And no job over 12 minutes run after run (#2621): one that took
+      # longer in this run and in each of the two main push runs before it
+      # fails main, naming it, while it still has up to three minutes to
+      # spare; one slow run only warns. A job that no split brings under 12
+      # (a single test past a part's share) is allowed its minutes, at
+      # most 15, in scripts/ci-job-trend-allowances.tsv. Pushes to main
+      # only: a pull request runs the fast jobs alone, and the main runs'
+      # times are not its own.
+      - name: No job took longer than 12 minutes in each of the last 3 main runs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-job-trend.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 12 3 scripts/ci-job-trend-allowances.tsv
