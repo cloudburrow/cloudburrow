@@ -488,12 +488,6 @@ section and add its link at the bottom.
 
 ### Fixed
 
-- Private Cloud DNS zones and peered DNS domains resolve again from pods in an instance's cluster,
-  including Memorystore for Redis, AlloyDB and Filestore workloads (#2507). The `google.internal`
-  answers added for #2641 gave the cluster's DNS a second `google.internal` server block beside the
-  Cloud DNS one. CoreDNS refuses a configuration that defines a zone twice and kept its previous
-  one, so zones created or bound after `up` never reached the pods. `google.internal` now has one
-  block, and the next `up` repairs a cluster whose DNS configuration already has both.
 - AlloyDB Query insights: a query's Times called is every call the server has counted
   (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
   only the executions the collector had read from the server's log, which it reads every five
