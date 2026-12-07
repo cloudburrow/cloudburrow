@@ -186,3 +186,34 @@ func WithCloudSQLMySQLVectorIterative(b Backend, on bool, maxNeighbors int64) Ba
 	b.Env = env
 	return b
 }
+
+// MySQLVectorFrontPort is the pod port of Cloud SQL for MySQL's vector
+// front (#2545), which the instance's Service's 3306 targets while
+// cloudsql_vector is on.
+const MySQLVectorFrontPort = 13308
+
+// MySQLVectorFrontContainer is the vector front's container.
+const MySQLVectorFrontContainer = "vector-front"
+
+// CloudSQLMySQLVectorFront puts Cloud SQL for MySQL's vector front
+// (internal/mysqlvector, run from image, the locally built
+// cloudburrow-storage image) in front of b's server on every path to it
+// (#2545): the Service's 3306, which the connectors, the Auth Proxy, Cloud
+// SQL Studio, direct and private IP connections and Private Service Connect
+// reach, targets the front, which relays each session to what the Service
+// targeted before (mysqld, or the thread pool, #2141). Its management
+// connection to mysqld is admin's (adminPassword), or root's (the
+// server's MYSQL_ROOT_PASSWORD) on a server made before admin existed.
+func CloudSQLMySQLVectorFront(b Backend, image, admin, adminPassword string) Backend {
+	env := map[string]string{"CLOUDSQL_ADMIN_USER": admin, "CLOUDSQL_ADMIN_PASSWORD": adminPassword}
+	if root := b.Env["MYSQL_ROOT_PASSWORD"]; root != "" {
+		env["MYSQL_ROOT_PASSWORD"] = root
+	}
+	b.Sidecars = append(append([]Sidecar{}, b.Sidecars...), Sidecar{Name: MySQLVectorFrontContainer, Image: image, PullPolicy: "Never",
+		Port: MySQLVectorFrontPort, Unpublished: true, Env: env,
+		Args: []string{"mysql-vector-front", "--listen", "0.0.0.0:" + strconv.Itoa(MySQLVectorFrontPort),
+			"--upstream", "127.0.0.1:" + strconv.Itoa(b.serviceTarget()),
+			"--server", "127.0.0.1:" + strconv.Itoa(CloudSQLMySQLPort)}})
+	b.ServiceTargetPort = MySQLVectorFrontPort
+	return b
+}

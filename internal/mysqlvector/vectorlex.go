@@ -1,4 +1,4 @@
-package sqladmin
+package mysqlvector
 
 import "strings"
 

@@ -184,23 +184,28 @@ func (p *sqlProvisioner) syncPooler(ctx context.Context, spec sqladmin.Spec) err
 var sqlThreadPoolImage func(context.Context) (string, error)
 
 // ensureThreadPoolImage builds the storage image before a server of
-// spec's that pools connections starts with its thread pool.
+// spec's that pools connections starts with its thread pool, or one with
+// cloudsql_vector on with its vector front (#2545).
 func (p *sqlProvisioner) ensureThreadPoolImage(ctx context.Context, spec sqladmin.Spec) error {
-	if !spec.MySQLThreadPool() || p.threadPoolImage() != "" {
+	if !(spec.MySQLThreadPool() || vectorFront(spec)) || p.threadPoolImage() != "" {
 		return nil
 	}
 	if sqlThreadPoolImage == nil {
-		return fmt.Errorf("instance %s pools connections, and this instance cannot build the cloudburrow-storage image its thread pool runs from", spec.Name)
+		return fmt.Errorf("instance %s pools connections or has cloudsql_vector on, and this instance cannot build the cloudburrow-storage image its thread pool and vector front run from", spec.Name)
 	}
 	img, err := sqlThreadPoolImage(ctx)
 	if err != nil {
-		return fmt.Errorf("the thread pool of instance %s: %w", spec.Name, err)
+		return fmt.Errorf("the thread pool or vector front of instance %s: %w", spec.Name, err)
 	}
 	p.mu.Lock()
 	p.poolImage = img
 	p.mu.Unlock()
 	return nil
 }
+
+// vectorFront is whether spec's server runs the vector front: a MySQL
+// server with cloudsql_vector on (#2545).
+func vectorFront(spec sqladmin.Spec) bool { return spec.MySQL() && spec.VectorOn() }
 
 func (p *sqlProvisioner) threadPoolImage() string {
 	p.mu.Lock()
@@ -359,6 +364,15 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 		// Start made sure of.
 		if img := p.threadPoolImage(); img != "" {
 			b = components.CloudSQLMySQLThreadPool(b, img, spec.MySQLPoolSize())
+		}
+	}
+	if vectorFront(spec) {
+		// Cloud SQL for MySQL's vector syntax and the DDL a vector index
+		// refuses (#2545): the vector front in front of mysqld (and its
+		// thread pool) on every path to the server, from the storage
+		// image, which Start made sure of.
+		if img := p.threadPoolImage(); img != "" {
+			b = components.CloudSQLMySQLVectorFront(b, img, sqladmin.MySQLAdminUser, postgresAdminPassword(p.cfg))
 		}
 	}
 	if spec.PITREnabled() && !spec.MySQL() {

@@ -1,4 +1,4 @@
-package sqladmin
+package mysqlvector
 
 import (
 	"context"
@@ -102,7 +102,7 @@ type vectorCarried struct {
 // their MUTATIONS triggers count under them.
 func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, error) {
 	if _, err := db.ExecContext(ctx, vectorIndexIDsDDL); err != nil {
-		return nil, myError(err)
+		return nil, err
 	}
 	var rows, live []vectorKeyed
 	scan := func(out *[]vectorKeyed) func(*sql.Rows) error {
@@ -126,12 +126,12 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 	moves, ids := vectorRenamePlan(rows, live)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, myError(err)
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, k := range ids {
 		if _, err := tx.ExecContext(ctx, "REPLACE INTO mysql.cloudsql_vector_index_ids VALUES (?, ?, ?)", k.db, k.tbl, k.id); err != nil {
-			return nil, myError(err)
+			return nil, err
 		}
 	}
 	if len(moves) == 0 {
@@ -151,12 +151,12 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 		if err := tx.QueryRowContext(ctx, "SELECT v.column_name, v.dimension, v.dist_measure, v.num_leaves, c.config FROM mysql.cloudsql_vector_indexes v "+
 			"LEFT JOIN mysql.cloudsql_vector_index_configs c ON c.db = v.db AND c.tbl = v.tbl WHERE v.db = ? AND v.tbl = ?", mv.from.db, mv.from.tbl).
 			Scan(&g.col, &g.dim, &g.measure, &g.leaves, &g.config); err != nil {
-			return nil, myError(err)
+			return nil, err
 		}
 		key := sqlString(mv.from.db + "." + mv.from.tbl)
 		if err := tx.QueryRowContext(ctx, "SELECT cloudsql_vector_counter('q', "+key+", 0), cloudsql_vector_counter('m', "+key+", 0)").
 			Scan(&g.queries, &g.mutation); err != nil {
-			return nil, myError(err)
+			return nil, err
 		}
 	}
 	var carried []vectorCarried
@@ -164,11 +164,11 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 		for _, t := range []vectorTableKey{mv.from.table(), mv.to.table()} {
 			for _, table := range []string{"cloudsql_vector_indexes", "cloudsql_vector_index_configs", "cloudsql_vector_index_ids"} {
 				if _, err := tx.ExecContext(ctx, "DELETE FROM mysql."+table+" WHERE db = ? AND tbl = ?", t.db, t.tbl); err != nil {
-					return nil, myError(err)
+					return nil, err
 				}
 			}
 			if _, err := tx.ExecContext(ctx, "DO cloudsql_vector_counter('r', "+sqlString(t.db+"."+t.tbl)+", 0)"); err != nil {
-				return nil, myError(err)
+				return nil, err
 			}
 		}
 		carried = append(carried, vectorCarried{mv.to.db + "." + mv.to.tbl, got[i].queries, got[i].mutation})
@@ -177,15 +177,15 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 		g, to := got[i], mv.to
 		if _, err := tx.ExecContext(ctx, "INSERT INTO mysql.cloudsql_vector_indexes VALUES (?, ?, ?, ?, ?, ?, ?)",
 			to.db, to.tbl, to.index, g.col, g.dim, g.measure, g.leaves); err != nil {
-			return nil, myError(err)
+			return nil, err
 		}
 		if g.config.Valid {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO mysql.cloudsql_vector_index_configs VALUES (?, ?, ?)", to.db, to.tbl, g.config.String); err != nil {
-				return nil, myError(err)
+				return nil, err
 			}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO mysql.cloudsql_vector_index_ids VALUES (?, ?, ?)", to.db, to.tbl, to.id); err != nil {
-			return nil, myError(err)
+			return nil, err
 		}
 	}
 	if err := commitTx(tx); err != nil {
@@ -196,7 +196,7 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 
 func commitTx(tx *sql.Tx) error {
 	if err := tx.Commit(); err != nil {
-		return myError(err)
+		return err
 	}
 	return nil
 }
@@ -207,7 +207,7 @@ func carryVectorCounters(ctx context.Context, db *sql.DB, carried []vectorCarrie
 	for _, c := range carried {
 		key := sqlString(c.key)
 		if _, err := db.ExecContext(ctx, "DO cloudsql_vector_counter('q', "+key+", "+strconv.FormatInt(c.queries, 10)+"), cloudsql_vector_counter('m', "+key+", "+strconv.FormatInt(c.mutations, 10)+")"); err != nil {
-			return myError(err)
+			return err
 		}
 	}
 	return nil
@@ -333,23 +333,11 @@ func vectorRenameDrops(q string, existing []vectorTrigger, table []string) []str
 	return out
 }
 
-// vectorRenamer is an engine whose MUTATIONS triggers are dropped before
-// a rename (#2506).
-type vectorRenamer interface {
-	DropVectorTriggersFor(ctx context.Context, q string) error
-}
-
-// DropVectorTriggersFor drops the MUTATIONS triggers of every table
-// whose name rename statement q has, so that mysqld can move the table
-// into another schema (#2506); the reply's sync makes them again.
-func (m *MySQL) DropVectorTriggersFor(ctx context.Context, q string) error {
-	ctx, cancel := context.WithTimeout(ctx, engineTimeout)
-	defer cancel()
-	db, err := m.db()
-	if err != nil {
-		return err
-	}
-	defer db.Close()
+// DropTriggersFor drops the MUTATIONS triggers of every table whose name
+// rename statement q has, so that mysqld can move the table into another
+// schema (#2506); the reply's sync makes them again. db is a connection to
+// the server as its management account.
+func DropTriggersFor(ctx context.Context, db *sql.DB, q string) error {
 	var existing []vectorTrigger
 	var table []string
 	if err := myRows(ctx, db, func(r *sql.Rows) error {
@@ -366,7 +354,7 @@ func (m *MySQL) DropVectorTriggersFor(ctx context.Context, q string) error {
 	}
 	for _, s := range vectorRenameDrops(q, existing, table) {
 		if _, err := db.ExecContext(ctx, s); err != nil {
-			return myError(err)
+			return err
 		}
 	}
 	return nil

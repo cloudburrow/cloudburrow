@@ -1,7 +1,6 @@
-package sqladmin
+package mysqlvector
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"fmt"
@@ -41,12 +40,6 @@ import (
 // server starts with cloudsql_vector on, which gives an index made before
 // the triggers existed, or by a session that bypassed the connector, its
 // triggers.
-
-// vectorTriggerer is an engine that gives the indexed tables their
-// MUTATIONS triggers.
-type vectorTriggerer interface {
-	EnsureVectorTriggers(ctx context.Context) error
-}
 
 // vectorTriggerPrefix begins the name of every MUTATIONS trigger.
 const vectorTriggerPrefix = "cloudsql_vector_mutations_"
@@ -126,16 +119,10 @@ func vectorTriggerPlan(indexes []vectorIndexed, existing []vectorTrigger) []stri
 	return append(out, creates...)
 }
 
-// EnsureVectorTriggers gives every table with a vector index (#2470) its
-// MUTATIONS triggers, and drops the triggers no index has (#2475).
-func (m *MySQL) EnsureVectorTriggers(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, engineTimeout)
-	defer cancel()
-	db, err := m.db()
-	if err != nil {
-		return err
-	}
-	defer db.Close()
+// EnsureTriggers gives every table with a vector index (#2470) its
+// MUTATIONS triggers, and drops the triggers no index has (#2475); db is
+// a connection to the server as its management account.
+func EnsureTriggers(ctx context.Context, db *sql.DB) error {
 	// A renamed table's index takes its metadata with it first (#2506).
 	carried, err := followVectorRenames(ctx, db)
 	if err != nil {
@@ -166,7 +153,7 @@ func (m *MySQL) EnsureVectorTriggers(ctx context.Context) error {
 	}
 	for _, s := range vectorTriggerPlan(indexes, existing) {
 		if _, err := db.ExecContext(ctx, s); err != nil {
-			return myError(err)
+			return err
 		}
 	}
 	return carryVectorCounters(ctx, db, carried)
@@ -176,16 +163,16 @@ func (m *MySQL) EnsureVectorTriggers(ctx context.Context) error {
 func myRows(ctx context.Context, db *sql.DB, scan func(*sql.Rows) error, query string) error {
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
-		return myError(err)
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		if err := scan(rows); err != nil {
-			return myError(err)
+			return err
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return myError(err)
+		return err
 	}
 	return nil
 }
@@ -223,31 +210,5 @@ func copyVectorReplies(toClient io.Writer, up io.Reader, caps uint32, armed *ato
 // MUTATIONS triggers the connector dropped before sending it, so an
 // error has them made again too (#2506).
 func copyVectorRepliesHooked(toClient io.Writer, up io.Reader, caps uint32, armed, always *atomic.Bool, onIndex func()) error {
-	if caps&myCompress != 0 {
-		_, err := io.Copy(toClient, up)
-		return err
-	}
-	r := bufio.NewReader(up)
-	var hdr [4]byte
-	for {
-		if _, err := io.ReadFull(r, hdr[:]); err != nil {
-			return err
-		}
-		n := int(hdr[0]) | int(hdr[1])<<8 | int(hdr[2])<<16
-		pkt := make([]byte, 4+n)
-		copy(pkt, hdr[:])
-		if _, err := io.ReadFull(r, pkt[4:]); err != nil {
-			return err
-		}
-		if hdr[3] == 1 {
-			ok := armed.Swap(false) && n > 0 && pkt[4] == 0x00
-			anyReply := always != nil && always.Swap(false)
-			if (ok || anyReply) && onIndex != nil {
-				onIndex()
-			}
-		}
-		if _, err := toClient.Write(pkt); err != nil {
-			return err
-		}
-	}
+	return copyReplies(toClient, up, caps, &hooks{armed: armed, always: always, onIndex: onIndex})
 }
