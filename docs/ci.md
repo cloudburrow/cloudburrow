@@ -737,6 +737,46 @@ its tests (`compat_part_seconds`). When setup has left less, the part fails ther
 total and every download over 60 s, rather than start its tests with a `-timeout` too short for
 them.
 
+### Bounded network calls
+
+Every network call in CI's scripts (`.github/scripts/`), composite actions (`.github/actions/`),
+workflow `run:` blocks and the compat parts' setup scripts (`scripts/localai-models.sh`,
+`scripts/oci-tools.sh`) has a bound on a stall and on its whole time, a bounded number of tries,
+and gives up with an `::error` naming what it was fetching and why. None waits silently: main's
+run 47796761772's crossservice 13/27 printed nothing for 8 minutes in "Restore the shard's instance
+images", in a `fetch-artifact.sh` API `curl` that retried but had no `--max-time`, until the job's
+15 minutes cancelled it (#2620).
+
+- `.github/scripts/fetch-url.sh [-m seconds] [-t tries] <what> <url> <file>` downloads one file:
+  a try fails when no byte came for 60 s (`FETCH_URL_STALL_SECONDS`), the whole download has
+  `-m` seconds (300), tries and waits included, and a line with the bytes so far is printed every
+  30 s. kubectl, Chrome for Testing, pack, the tests' media, the Spark jars, the OCI clients and
+  the generation model come through it.
+- `.github/scripts/fetch-artifact.sh` gives each API call 30 s (`FETCH_API_SECONDS`) and 4 tries,
+  fails a range's try when under 1 KB/s came for 60 s (`FETCH_STALL_SECONDS`), has 480 s for the
+  whole invocation (`FETCH_ARTIFACT_SECONDS`), and prints each artifact's bytes so far every 30 s.
+- `.github/scripts/bounded.sh [-m seconds] [-t tries] [-q] <what> -- <command>...` bounds a
+  command with no timeout of its own (`gh`, `docker pull`, `git fetch`, `apt-get`): it is killed
+  at `-m` seconds (120), says it is still running every 30 s, and is tried `-t` times (1; only a
+  read, pull or fetch is given more). With `-q` a failure that is an answer (`gh release view` of
+  a release that does not exist) gets no `::error`; running out of time still does.
+- A job with no checkout, where the scripts are not on disk (the report jobs, `promote`, `tap`,
+  the scheduled release's `tag`), runs each `gh` and `git` call under `timeout <seconds>`, with an
+  `::error` naming it if it fails.
+- `actions/cache/restore` abandons a 128 MB segment that has not finished in 4 minutes
+  (`SEGMENT_DOWNLOAD_TIMEOUT_MINS` in ci.yml's `env`, default 10) as a cache miss.
+
+The bounds fit the compat parts' budget: "Note the job's deadline" sets `SETUP_DEADLINE` 10 minutes
+after the job's first step, and `fetch-url.sh`, `fetch-artifact.sh` and `bounded.sh` cut every
+bound to it, so a stalled setup download fails, named, with 3.5 minutes to the part's
+`JOB_DEADLINE`; "Check the time setup left" then names every slow download (`fetch-url.sh` and
+`fetch-artifact.sh` both write to `$FETCH_ARTIFACT_LOG`). "Start the part's clock" clears
+`SETUP_DEADLINE`, and the egress block's step unsets it for its watch, whose on-demand fetches
+outlive setup. `test/repo/networkbounds_test.go` fails on a `curl` without `--max-time` (or
+`fetch-url.sh`), and on a `gh`, `docker pull`, `git fetch`/`clone`/`push`/`ls-remote` or `wget`
+outside `bounded.sh` or `timeout`; `test/repo/fetchstall_test.go` runs the three scripts against a
+server that accepts a connection and never answers, and against one that trickles.
+
 ### The kind nodes' egress block
 
 Every job that starts an instance (ci.yml's compat parts but remotehosts', functions.yml,

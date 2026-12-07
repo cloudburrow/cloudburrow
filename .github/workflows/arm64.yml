@@ -286,8 +286,8 @@ jobs:
       # installed here in case the arm64 image lacks it.
       - name: Install kubectl
         run: |
-          command -v jq >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq jq; }
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/arm64/kubectl"
+          command -v jq >/dev/null || { .github/scripts/bounded.sh -m 180 -t 2 "apt-get update" -- sudo apt-get update -q && .github/scripts/bounded.sh -m 180 -t 2 "apt-get install jq" -- sudo apt-get install -yq jq; }
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/arm64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # The action picks the kind binary for the runner's architecture.

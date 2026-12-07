@@ -45,7 +45,9 @@ fetch() {
     return
   fi
   echo "localai-models: fetching $url ($bytes bytes)" >&2
-  curl --retry 5 --retry-all-errors -fsSL -o "$dest.part" "$url"
+  # Bounded, with its progress every 30 s and an ::error naming the file
+  # if it stalls or runs out of time (docs/ci.md, "Bounded network calls").
+  "$root/.github/scripts/fetch-url.sh" -m 600 -t 3 "$(basename "$dest")" "$url" "$dest.part" || exit 1
   local got
   got=$(wc -c < "$dest.part" | tr -d ' ')
   [ "$got" = "$bytes" ] || { echo "localai-models: $url is $got bytes, want $bytes" >&2; rm -f "$dest.part"; exit 1; }

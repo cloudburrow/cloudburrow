@@ -36,6 +36,11 @@ env:
   # failed on one HTTP/2 stream error from proxy.golang.org. Checksums are
   # still verified against sum.golang.org either way.
   GOPROXY: "https://proxy.golang.org|direct"
+  # actions/cache/restore abandons a segment of its download (128 MB) that
+  # has not finished in this many minutes, as a cache miss with a warning,
+  # rather than its default 10, which a stalled connection would spend of
+  # a compat part's 15 (docs/ci.md, "Bounded network calls").
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: "4"
 
 jobs:
   # Decides whether a pull request touches code the slow suites cover.
@@ -353,7 +358,7 @@ jobs:
         run: |
           base=
           if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] &&
-            git fetch --quiet --depth=1 origin "$BASE" &&
+            .github/scripts/bounded.sh -m 120 -t 2 -q "git fetch of the base commit $BASE" -- git fetch --quiet --depth=1 origin "$BASE" &&
             git show FETCH_HEAD:tools/surface/baseline.tsv > "$RUNNER_TEMP/base-baseline.tsv" 2>/dev/null; then
             base="-base $RUNNER_TEMP/base-baseline.tsv"
           else
@@ -1656,7 +1661,7 @@ jobs:
           ./bin/cloudburrow storage-server --listen 127.0.0.1:4443 --host storage.localhost --pubsub-emulator 127.0.0.1:8095 \
             --cors-allow-origin https://app.test:8443 \
             --signing-cert "signer@cloudburrow-ci.iam.gserviceaccount.com=$RUNNER_TEMP/sign-cert.pem" > storage-server.log 2>&1 &
-          for _ in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:4443/storage/v1/b?project=p && break; sleep 0.2; done
+          for _ in $(seq 1 50); do curl -s -m 2 -o /dev/null http://127.0.0.1:4443/storage/v1/b?project=p && break; sleep 0.2; done
           set -o pipefail
           CLOUDBURROW_TEST_STORAGE=http://127.0.0.1:4443 CLOUDBURROW_TEST_PUBSUB=127.0.0.1:8095 CLOUDBURROW_TEST_CORS_ORIGIN=https://app.test:8443 \
             CLOUDBURROW_TEST_SIGNING_KEY="$RUNNER_TEMP/sign-key.pem" CLOUDBURROW_TEST_SIGNING_EMAIL=signer@cloudburrow-ci.iam.gserviceaccount.com \
@@ -1694,7 +1699,7 @@ jobs:
           persist() {
             ./bin/cloudburrow storage-server --listen 127.0.0.1:4444 --data-dir "$RUNNER_TEMP/gcs-data" --mode "${1:-persistent}" >> storage-persist.log 2>&1 &
             PERSIST=$!
-            for _ in $(seq 1 50); do curl -s -o /dev/null 'http://127.0.0.1:4444/storage/v1/b?project=p' && break; sleep 0.2; done
+            for _ in $(seq 1 50); do curl -s -m 2 -o /dev/null 'http://127.0.0.1:4444/storage/v1/b?project=p' && break; sleep 0.2; done
           }
           probe() {
             CLOUDBURROW_TEST_STORAGE=http://127.0.0.1:4444 \
@@ -1848,7 +1853,7 @@ jobs:
       - name: Install kubectl
         run: |
           KUBECTL_VERSION=v1.36.4
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl ${KUBECTL_VERSION}" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -2025,14 +2030,21 @@ jobs:
     steps: &compat-steps
       # The latest PART_DEADLINE may be: 13.5 minutes from here, the job's
       # first step ("Start the part's clock").
-      # And its start, and where .github/scripts/fetch-artifact.sh notes each
-      # download's seconds, which "Start the part's clock" names when setup
-      # ran long.
+      # And its start, and where .github/scripts/fetch-artifact.sh and
+      # fetch-url.sh note each download's seconds, which "Check the time
+      # setup left" names when setup ran long. And SETUP_DEADLINE, 10
+      # minutes from here, past which fetch-artifact.sh, fetch-url.sh and
+      # bounded.sh give up, each with an ::error naming its download, so a
+      # stalled connection ends setup before the job's 15 minutes do (main
+      # run 47796761772's crossservice 13/27 sat 8 minutes in an API call
+      # until they did); "Start the part's clock" clears it (docs/ci.md,
+      # "Bounded network calls").
       - name: Note the job's deadline
         run: |
           {
             echo "JOB_START=$(date +%s)"
             echo "JOB_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "SETUP_DEADLINE=$(( $(date +%s) + 600 ))"
             echo "FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv"
           } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (the alloydb* shards, and
@@ -2118,7 +2130,8 @@ jobs:
           mkdir -p "$d"
           while IFS="$(printf '\t')" read -r name url sum; do
             case "$name" in ''|'#'*) continue ;; esac
-            if curl --retry 5 --retry-all-errors -fsSLo "$d/$name" "$url" && echo "$sum  $d/$name" | sha256sum -c --quiet -; then
+            if FETCH_URL_ANNOTATION=warning .github/scripts/fetch-url.sh -m 120 "test media $name" "$url" "$d/$name" &&
+              echo "$sum  $d/$name" | sha256sum -c --quiet -; then
               continue
             fi
             rm -f "$d/$name"
@@ -2264,7 +2277,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # The real registry clients TestIAMEnforcementArtifactRegistryOCIClients
@@ -2302,7 +2315,7 @@ jobs:
         if: matrix.shard == 'crossservice' || matrix.shard == 'iam'
         run: |
           image="python@$(jq -er '.components.realTools.pipelineTaskImage.digest' dependencies.json)"
-          docker pull -q "$image"
+          .github/scripts/bounded.sh -m 180 -t 3 "the pipeline task image ($image)" -- docker pull -q "$image"
           echo "CLOUDBURROW_TEST_PIPELINE_IMAGE=$image" >> "$GITHUB_ENV"
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -2403,15 +2416,15 @@ jobs:
           else
             # The latest release's image, if its deploy/litert-lm is this
             # commit's (the same tree object).
-            tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-            git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+            tag=$(.github/scripts/bounded.sh -m 60 -t 3 "the latest release's tag" -- gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            .github/scripts/bounded.sh -m 60 -t 3 "git fetch of $tag" -- git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
             here=$(git rev-parse HEAD:deploy/litert-lm) there=$(git rev-parse "$tag:deploy/litert-lm")
             if [ "$here" != "$there" ]; then
               echo "::error title=LiteRT-LM image not cached::no LiteRT-LM image is cached for deploy/litert-lm's inputs, which changed since $tag: run the LiteRT-LM image workflow (litert-lm-image.yml, about an hour), then re-run this job (docs/ci.md)"
               exit 1
             fi
-            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            docker pull -q "ghcr.io/cloudburrow/litert-lm:$tag"
+            printf '%s' "$GH_TOKEN" | .github/scripts/bounded.sh -m 60 "docker login ghcr.io" -- docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            .github/scripts/bounded.sh -m 420 -t 2 "the LiteRT-LM image $tag" -- docker pull -q "ghcr.io/cloudburrow/litert-lm:$tag"
             docker logout ghcr.io
             docker tag "ghcr.io/cloudburrow/litert-lm:$tag" cloudburrow/litert-lm:local
             echo "== the LiteRT-LM image is $tag's (deploy/litert-lm $here)"
@@ -2582,6 +2595,9 @@ jobs:
           # HTTPS_PROXY of Model Garden's pods alone.
           KINDBLOCK_RELAY: "1"
         run: |
+          # The watch outlives setup and fetches node images on demand
+          # through fetch-artifact.sh: setup's deadline is not its.
+          unset SETUP_DEADLINE
           # And the workload images tools/sampleimage caches, below, into
           # each Kubernetes Engine node as it starts, and into a node that
           # asks for one.
@@ -2602,6 +2618,8 @@ jobs:
           d=$(( $(date +%s) + 12 * 60 ))
           [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
           echo "PART_DEADLINE=$d" >> "$GITHUB_ENV"
+          # Setup is over: the tests' own downloads have their own bounds.
+          echo "SETUP_DEADLINE=" >> "$GITHUB_ENV"
           echo "== $(( d - $(date +%s) )) s for this part's tests"
 
       # Setup must leave the part the time its tests are planned at
@@ -2624,7 +2642,7 @@ jobs:
             slow=$(awk -F '\t' '$2 >= 60 { printf "%s%s %d s", (n++ ? ", " : ""), $1, $2 }' "$FETCH_ARTIFACT_LOG")
           fi
           if [ "$left" -lt "$planned" ]; then
-            echo "::error title=setup ran long::setup took $(( now - JOB_START )) s of the job's 15 minutes and left this part $left s, under the $planned s its tests are planned at; slow downloads: ${slow:-none over 60 s} (.github/scripts/fetch-artifact.sh's lines). The tests were not started: re-run the part."
+            echo "::error title=setup ran long::setup took $(( now - JOB_START )) s of the job's 15 minutes and left this part $left s, under the $planned s its tests are planned at; slow downloads: ${slow:-none over 60 s} (the fetch-artifact.sh and fetch-url.sh lines above). The tests were not started: re-run the part."
             exit 1
           fi
           [ -z "$slow" ] || echo "::warning title=slow downloads::$slow"
@@ -3121,7 +3139,7 @@ jobs:
           if [ -z "$CHROME" ]; then
             CFT=154.0.8037.57
             echo "no google-chrome on this runner; installing Chrome for Testing $CFT"
-            curl --retry 5 --retry-all-errors -fsSLo "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip"
+            .github/scripts/fetch-url.sh -m 180 "Chrome for Testing $CFT" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip" "$RUNNER_TEMP/chrome.zip"
             unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
             CHROME="$RUNNER_TEMP/chrome-linux64/chrome"
           fi
@@ -3572,18 +3590,24 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # Each gh call is bounded (timeout, exit 124), and names itself in
+        # an ::error if it fails: no checkout here, so no bounded.sh
+        # (docs/ci.md, "Bounded network calls").
         run: |
-          gh label create main-broken --repo "$REPO" --color b60205 \
+          timeout 60 gh label create main-broken --repo "$REPO" --color b60205 \
             --description "CI is failing on main" 2>/dev/null || true
-          n=$(gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty')
+          n=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty') ||
+            { echo "::error title=gh failed::listing the open main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
           body="CI failed on \`main\` at $SHA: $RUN_URL"
           if [ -n "$n" ]; then
-            gh issue comment "$n" --repo "$REPO" --body "$body"
+            timeout 60 gh issue comment "$n" --repo "$REPO" --body "$body" ||
+              { echo "::error title=gh failed::commenting on issue #$n failed or took over 60 s (exit $?)"; exit 1; }
           else
-            gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
+            timeout 60 gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
               --body "$body
 
-          Opened automatically by the CI workflow. It closes itself when main passes again."
+          Opened automatically by the CI workflow. It closes itself when main passes again." ||
+              { echo "::error title=gh failed::opening the main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
           fi
 
   # And a green main closes that issue, so it never outlives the problem.
@@ -3603,8 +3627,11 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          for n in $(gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number'); do
-            gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL"
+          open=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number') ||
+            { echo "::error title=gh failed::listing the open main-broken issues failed or took over 60 s (exit $?)"; exit 1; }
+          for n in $open; do
+            timeout 60 gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL" ||
+              { echo "::error title=gh failed::closing issue #$n failed or took over 60 s (exit $?)"; exit 1; }
           done
 
   # ci-green is the single required check: it fails when any job failed or was

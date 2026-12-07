@@ -80,7 +80,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Fetch every tag
-        run: git fetch --force --tags --quiet origin
+        run: .github/scripts/bounded.sh -m 180 -t 3 "git fetch of every tag" -- git fetch --force --tags --quiet origin
       - name: Decide
         id: plan
         env:
@@ -150,9 +150,14 @@ jobs:
           printf '%s\n' "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::bad tag '${TAG}'"; exit 1; }
           printf '%s\n' "${SHA}" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::bad SHA '${SHA}'"; exit 1; }
           message="$(printf 'CloudBurrow %s\n\n%s\n' "${TAG}" "${NOTES}")"
-          object="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" \
-            -f tag="${TAG}" -f message="${message}" -f object="${SHA}" -f type=commit --jq .sha)"
-          gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${object}" --jq .ref
+          # Each call bounded (no checkout here, so timeout, not
+          # bounded.sh), and named if it fails (docs/ci.md, "Bounded
+          # network calls").
+          object="$(timeout 60 gh api "repos/${GITHUB_REPOSITORY}/git/tags" \
+            -f tag="${TAG}" -f message="${message}" -f object="${SHA}" -f type=commit --jq .sha)" ||
+            { echo "::error title=gh failed::creating the tag object ${TAG} failed or took over 60 s (exit $?)"; exit 1; }
+          timeout 60 gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${object}" --jq .ref ||
+            { echo "::error title=gh failed::creating the ref refs/tags/${TAG} failed or took over 60 s (exit $?)"; exit 1; }
           echo "Tagged ${TAG} at ${SHA}"
 
   # The real release, exactly as a pushed tag runs it.

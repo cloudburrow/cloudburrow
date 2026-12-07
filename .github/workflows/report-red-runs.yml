@@ -73,21 +73,27 @@ jobs:
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+        # Each gh call is bounded (timeout, exit 124), and names itself in
+        # an ::error if it fails: no checkout here, so no bounded.sh
+        # (docs/ci.md, "Bounded network calls").
         run: |
           set -euo pipefail
-          gh label create workflow-red --repo "$REPO" --color b60205 \
+          timeout 60 gh label create workflow-red --repo "$REPO" --color b60205 \
             --description "A workflow outside CI is failing on main or on its schedule" 2>/dev/null || true
           title="$WORKFLOW is failing"
-          n=$(gh issue list --repo "$REPO" --label workflow-red --state open --limit 100 --json number,title |
-            jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
+          n=$(timeout 60 gh issue list --repo "$REPO" --label workflow-red --state open --limit 100 --json number,title |
+            jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty') ||
+            { echo "::error title=gh failed::listing the open workflow-red issues failed or took over 60 s (exit $?)"; exit 1; }
           body="$WORKFLOW: $CONCLUSION on a $EVENT run at $SHA: $RUN_URL"
           if [ -n "$n" ]; then
-            gh issue comment "$n" --repo "$REPO" --body "$body"
+            timeout 60 gh issue comment "$n" --repo "$REPO" --body "$body" ||
+              { echo "::error title=gh failed::commenting on issue #$n failed or took over 60 s (exit $?)"; exit 1; }
           else
-            gh issue create --repo "$REPO" --title "$title" --label workflow-red --assignee identity-wael \
+            timeout 60 gh issue create --repo "$REPO" --title "$title" --label workflow-red --assignee identity-wael \
               --body "$body
 
-          Opened automatically by the Report red runs workflow. It closes itself when $WORKFLOW next passes on main or on its schedule."
+          Opened automatically by the Report red runs workflow. It closes itself when $WORKFLOW next passes on main or on its schedule." ||
+              { echo "::error title=gh failed::opening the workflow-red issue failed or took over 60 s (exit $?)"; exit 1; }
           fi
 
   # And the next green run of the same workflow closes its issue, so it
@@ -115,7 +121,10 @@ jobs:
         run: |
           set -euo pipefail
           title="$WORKFLOW is failing"
-          for n in $(gh issue list --repo "$REPO" --label workflow-red --state open --limit 100 --json number,title |
-            jq -r --arg t "$title" '.[] | select(.title == $t) | .number'); do
-            gh issue close "$n" --repo "$REPO" --comment "$WORKFLOW is green again at $SHA: $RUN_URL"
+          open=$(timeout 60 gh issue list --repo "$REPO" --label workflow-red --state open --limit 100 --json number,title |
+            jq -r --arg t "$title" '.[] | select(.title == $t) | .number') ||
+            { echo "::error title=gh failed::listing the open workflow-red issues failed or took over 60 s (exit $?)"; exit 1; }
+          for n in $open; do
+            timeout 60 gh issue close "$n" --repo "$REPO" --comment "$WORKFLOW is green again at $SHA: $RUN_URL" ||
+              { echo "::error title=gh failed::closing issue #$n failed or took over 60 s (exit $?)"; exit 1; }
           done

@@ -174,7 +174,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -204,7 +204,7 @@ jobs:
           ARCHIVE="cloudburrow_${OLDER}_linux_amd64.tar.gz"
           mkdir -p "$RUNNER_TEMP/older"
           cd "$RUNNER_TEMP/older"
-          gh release download "$OLDER" --repo "$GITHUB_REPOSITORY" --pattern "$ARCHIVE" --pattern checksums.txt
+          "$GITHUB_WORKSPACE/.github/scripts/bounded.sh" -m 180 -t 3 "$OLDER's $ARCHIVE" -- gh release download "$OLDER" --repo "$GITHUB_REPOSITORY" --pattern "$ARCHIVE" --pattern checksums.txt --clobber
           grep -E "  $ARCHIVE\$" checksums.txt | sha256sum -c -
           tar -xzf "$ARCHIVE"
           echo "CLOUDBURROW_UPGRADE_OLD_BIN=$RUNNER_TEMP/older/${ARCHIVE%.tar.gz}/cloudburrow" >> "$GITHUB_ENV"
