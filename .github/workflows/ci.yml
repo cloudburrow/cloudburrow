@@ -334,6 +334,29 @@ jobs:
       - name: API coverage is current
         if: runner.os == 'Linux' && matrix.go == '1.27'
         run: go run ./tools/coverage -check
+      # The API surface audit (#2623), on the coverage just checked: every
+      # method is tested by an official-SDK compat test, answers 501, or is
+      # in tools/surface/baseline.tsv, which only shrinks. A newly served
+      # method with neither a test nor a 501 fails here, and so does a line
+      # added to the baseline since the base commit (the pull request's
+      # base, the merge group's, or the push's previous head).
+      - name: API surface audit (tested or 501)
+        if: runner.os == 'Linux' && matrix.go == '1.27'
+        # The SHAs arrive through the environment, never interpolated into
+        # the script.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          base=
+          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] &&
+            git fetch --quiet --depth=1 origin "$BASE" &&
+            git show FETCH_HEAD:tools/surface/baseline.tsv > "$RUNNER_TEMP/base-baseline.tsv" 2>/dev/null; then
+            base="-base $RUNNER_TEMP/base-baseline.tsv"
+          else
+            echo "no baseline at the base commit ($BASE): checking the current baseline alone"
+          fi
+          # shellcheck disable=SC2086
+          go run ./tools/surface -check $base
 
       - name: shellcheck the release scripts
         if: runner.os == 'Linux'

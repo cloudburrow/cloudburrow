@@ -30,6 +30,11 @@ an official Google SDK — `cloud.google.com/go/...`, `google-cloud-*` for Pytho
 A curl invocation, a handwritten HTTP request, or an internal unit test is not sufficient
 evidence, because those test our understanding of the API rather than the client's.
 
+**The surface audit.** [docs/surface](surface/README.md) (`go run ./tools/surface`, #2623) lists
+every method of each served service as *tested* (a compat test that reaches an official SDK of
+the method's API claims it), *501*, or *missing*, and CI fails a newly missing method: the
+missing set in `tools/surface/baseline.tsv` only shrinks.
+
 **Control plane vs data plane.** These are tracked separately because they fail
 independently, and conflating them is the standard way an emulator overstates itself.
 Creating a Cloud Run service and receiving a well-formed `Service` response says nothing
