@@ -388,7 +388,10 @@ func (s *Server) scaleOnce(ctx context.Context, key string, nodes []k8sNode, pod
 				}
 				zones := len(np.Locations)
 				_, hi := poolLimits(np)
-				if poolNodes(np, zones)+zones > hi || clusterNodes(c)+zones > MaxNodesPerCluster || !fits(pod, np, nodes) {
+				// Nor past the pod range (#2575): GKE's node creation
+				// fails once the range is exhausted.
+				if poolNodes(np, zones)+zones > hi || clusterNodes(c)+zones > MaxNodesPerCluster || !fits(pod, np, nodes) ||
+					podSpaceErr(c, map[string]int{np.Name: poolNodes(np, zones) + zones}) != nil {
 					continue
 				}
 				grow = np

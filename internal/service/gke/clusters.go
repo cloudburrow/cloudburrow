@@ -261,6 +261,10 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := s.checkClusterVPC(c, p.project, p.location); err != nil {
 		return nil, err
 	}
+	// Maximum pods per node (maxpods2575.go, #2575).
+	if err := setClusterMaxPods(c); err != nil {
+		return nil, err
+	}
 	if err := checkCreateSettings(c); err != nil {
 		return nil, err
 	}
@@ -362,6 +366,19 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := s.chooseRangesLocked(c, p.project, name); err != nil {
 		return nil, err
 	}
+	// Each node's range of it, by its pool's maximum pods per node
+	// (maxpods2575.go, #2575), and a Standard control plane node's,
+	// outside it.
+	if err := additionalPodRangesErr(c, c.NodePools...); err != nil {
+		return nil, err
+	}
+	if err := podSpaceErr(c, nil); err != nil {
+		return nil, err
+	}
+	cpPods := ""
+	if !autopilot {
+		cpPods = s.controlPlanePodRangeLocked(c, p.project)
+	}
 	// The control plane's access: authorized networks, global access,
 	// GKE's peering or the Private Service Connect endpoint's subnet
 	// (controlplane.go, #2365).
@@ -421,6 +438,9 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		}
 		if sr, ok := s.backend.(ServiceRangeSetter); ok {
 			sr.SetServiceRange(kind, svcRange)
+		}
+		if cr, ok := s.backend.(ControlPlanePodRanger); ok && cpPods != "" {
+			cr.SetControlPlanePodRange(kind, cpPods)
 		}
 		if pr, ok := s.backend.(PodRanger); ok {
 			// A dual-stack cluster's IPv6 ranges (dualstack.go, #2483).

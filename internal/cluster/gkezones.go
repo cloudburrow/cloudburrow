@@ -39,6 +39,11 @@ type poolZones struct {
 	Kubelet map[string]any `json:"kubelet,omitempty"`
 	// Machine is the machine type's resources its nodes are given.
 	Machine *NodeMachine `json:"machine,omitempty"`
+	// MaxPods is the pool's maximum pods per node, its nodes' kubelet
+	// maxPods (0 for the kubelet's default), and PodBits its nodes' pod
+	// range size (#2575, gkemaxpods.go).
+	MaxPods int `json:"maxPods,omitempty"`
+	PodBits int `json:"podBits,omitempty"`
 }
 
 // NodeTaint is a Kubernetes taint of a pool's nodes: Effect is NoSchedule,

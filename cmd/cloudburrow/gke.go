@@ -172,6 +172,22 @@ func (b gkeBackend) SetServiceIPv6Range(kind, cidr string) { b.g.SetServiceIPv6R
 // SetServiceRange is a cluster's Services' IPv4 range (#2546).
 func (b gkeBackend) SetServiceRange(kind, cidr string) { b.g.SetServiceRange(kind, cidr) }
 
+// SetControlPlanePodRange is a Standard cluster's control plane node's
+// pod range, outside the cluster's (#2575).
+func (b gkeBackend) SetControlPlanePodRange(kind, cidr string) {
+	b.g.SetControlPlanePodRange(kind, cidr)
+}
+
+// ConfigurePodsPerNode is a pool's maximum pods per node and its nodes'
+// pod range size (#2575).
+func (b gkeBackend) ConfigurePodsPerNode(ctx context.Context, kind, pool string, maxPods, bits int) error {
+	return b.g.ConfigurePodsPerNode(ctx, kind, pool, maxPods, bits)
+}
+
+// AssignsPodRanges is whether a cluster's nodes take pod ranges sized by
+// their pools' maximum pods per node (#2575).
+func (b gkeBackend) AssignsPodRanges(kind string) bool { return b.g.AssignsPodRanges(kind) }
+
 // SetCertSANs is the addresses besides kind's a cluster's API server
 // certificate is made for: its private endpoint (#2365).
 func (b gkeBackend) SetCertSANs(kind string, sans []string) { b.g.SetCertSANs(kind, sans) }

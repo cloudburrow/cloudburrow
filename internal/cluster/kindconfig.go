@@ -156,9 +156,11 @@ type ConfigOptions struct {
 	// ServiceSubnetIPv6 is a dual-stack cluster's Services' IPv6 range
 	// (#2483, GKE's /112 of 2600:2d00:0:4::/64), kind's own when empty.
 	ServiceSubnetIPv6 string
-	// NodePodRanges is a dual-stack cluster whose nodes CloudBurrow gives
-	// their pod ranges (gkenodeipv6.go, #2485): the controller manager's
-	// node IPAM off, and the IPv6 pod range the subnet's /64.
+	// NodePodRanges is a cluster whose nodes CloudBurrow gives their pod
+	// ranges: the controller manager's node IPAM off. A dual-stack
+	// cluster's IPv6 pod range is then the subnet's /64 (gkenodeipv6.go,
+	// #2485); an IPv4 cluster's nodes take ranges sized by their pools'
+	// maximum pods per node (gkemaxpods.go, #2575).
 	NodePodRanges bool
 	// GPUs mounts /dev/null at GPUDevicesMount in the node, which gives
 	// it every GPU of a host whose NVIDIA runtime reads
@@ -216,6 +218,11 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 					fmt.Sprintf("    controllerManager:\n      extraArgs:\n        - name: node-cidr-mask-size-ipv6\n          value: \"%d\"\n", m), 1)
 			}
 		}
+	}
+	if _, _, dual := strings.Cut(podSubnet, ","); o.NodePodRanges && podSubnet != "" && !dual && !strings.Contains(podSubnet, ":") {
+		// An IPv4 cluster whose nodes CloudBurrow gives their ranges
+		// (#2575).
+		cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n", "    controllerManager:\n      extraArgs:\n"+nodePodRangesArg, 1)
 	}
 	if o.ServiceSubnet != "" && !strings.Contains(networking, "serviceSubnet:") {
 		// A single-stack cluster's Services' range (#2546).
