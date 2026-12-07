@@ -107,6 +107,21 @@ func (s *Server) CreateNodePool(_ context.Context, req *containerpb.CreateNodePo
 	if total := clusterNodes(c) + n; total > MaxNodesPerCluster {
 		return nil, status.Errorf(codes.ResourceExhausted, "The cluster would have %d nodes; a local cluster may have at most %d.", total, MaxNodesPerCluster)
 	}
+	// Its maximum pods per node, the cluster's default when not given,
+	// and its nodes' ranges of the pod range (maxpods2575.go, #2575).
+	if err := setPoolMaxPods(c, np, "node_pool.max_pods_constraint.max_pods_per_node"); err != nil {
+		return nil, err
+	}
+	if err := s.checkPoolOnOldCluster(e.kind, np); err != nil {
+		return nil, err
+	}
+	if err := additionalPodRangesErr(c, np); err != nil {
+		return nil, err
+	}
+	if err := podSpaceErr(&containerpb.Cluster{ClusterIpv4Cidr: c.GetClusterIpv4Cidr(), Autopilot: c.GetAutopilot(),
+		NodePools: append(append([]*containerpb.NodePool(nil), c.NodePools...), np)}, nil); err != nil {
+		return nil, err
+	}
 	if err := s.checkDisk(); err != nil {
 		return nil, err
 	}
@@ -219,6 +234,10 @@ func (s *Server) SetNodePoolSize(_ context.Context, req *containerpb.SetNodePool
 	}
 	if want > have {
 		if err := s.checkDisk(); err != nil {
+			return nil, err
+		}
+		// Its new nodes' ranges of the pod range (#2575).
+		if err := podSpaceErr(c, map[string]int{np.Name: want}); err != nil {
 			return nil, err
 		}
 	}
@@ -448,6 +467,10 @@ func (s *Server) updatePoolNodesLocked(p parsed, e *entry, np *containerpb.NodeP
 	}
 	if want > have {
 		if err := s.checkDisk(); err != nil {
+			return nil, err
+		}
+		// Its new nodes' ranges of the pod range (#2575).
+		if err := podSpaceErr(c, map[string]int{np.Name: want}); err != nil {
 			return nil, err
 		}
 	}

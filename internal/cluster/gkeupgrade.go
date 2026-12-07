@@ -429,6 +429,11 @@ ctr -n k8s.io images import --local --platform "linux/$3" "$1"`
 		"--ignore-preflight-errors=SystemVerification"); err != nil {
 		return fmt.Errorf("kubeadm upgrade apply %s: %w", version, err)
 	}
+	// kubeadm applied its CoreDNS again, which tolerates the control
+	// plane's taint: a Standard cluster's nodes keep running it (#2575).
+	if err := g.keepSystemPodsOff(ctx, kind); err != nil {
+		return err
+	}
 	for _, b := range []string{"kubelet", "kubectl"} {
 		if _, err := r.Run(ctx, "docker", "cp", filepath.Join(stage, b), cp+":/usr/bin/"+b); err != nil {
 			return fmt.Errorf("install %s %s: %w", b, version, err)

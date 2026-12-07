@@ -164,5 +164,8 @@ func (s *Server) configurePoolOf(ctx context.Context, kind string, np *container
 	if err := s.configureMachine(ctx, kind, np.GetName(), np.GetConfig().GetMachineType()); err != nil {
 		return err
 	}
+	if err := s.configurePodsPerNode(ctx, kind, np); err != nil {
+		return err
+	}
 	return s.configurePool(ctx, kind, np.GetName(), nodeLabels(np.GetConfig()), t, true)
 }

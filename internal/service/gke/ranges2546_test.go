@@ -33,7 +33,8 @@ func (b *svcRangeBackend) SetServiceRange(kind, cidr string) {
 // gke-CLUSTER-services-HASH secondary range for a range, or a named
 // secondary range of the subnet; its pods a given range, a free range of
 // a given size or a named secondary range; refusals as documented (and
-// CloudBurrow's own limits as 501); a range a cluster uses cannot be
+// CloudBurrow's own limits as 501; a range too small for the nodes of
+// its pools' sizes, #2575, as GKE's exhausted IP space); a range a cluster uses cannot be
 // removed or changed by subnetworks.patch; a cluster made before #2444
 // gets its pod range back as a secondary range.
 func TestServicesAndPodRanges2546(t *testing.T) {
@@ -148,7 +149,10 @@ func TestServicesAndPodRanges2546(t *testing.T) {
 	refused("a shared pod range", codes.Unimplemented, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "pods"})
 	refused("a missing range", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "nope"})
 	refused("a /15 Services range by name", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ServicesSecondaryRangeName: "huge"})
-	refused("a pod range of 64 addresses", codes.Unimplemented, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "tiny"})
+	// Since #2575 a node takes a range of its pool's size (a /24 for 110
+	// pods), so a /26 holds no node of 110 pods: GKE's IP space is
+	// exhausted.
+	refused("a pod range of 64 addresses for a node of 110 pods", codes.ResourceExhausted, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "tiny"})
 	refused("one range for both", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "spare", ServicesSecondaryRangeName: "spare"})
 	refused("a name and a range", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "spare", ClusterIpv4CidrBlock: "10.60.0.0/16"})
 	refused("a name on a routes-based cluster", codes.InvalidArgument, &containerpb.IPAllocationPolicy{UseRoutes: true, ServicesSecondaryRangeName: "spare"})
@@ -164,7 +168,8 @@ func TestServicesAndPodRanges2546(t *testing.T) {
 	}
 	del("podsize")
 	refused("a pod range over another's", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ClusterIpv4CidrBlock: "10.60.128.0/17"})
-	refused("a /25 pod range", codes.Unimplemented, &containerpb.IPAllocationPolicy{ClusterIpv4CidrBlock: "/25"})
+	refused("a /25 pod range for a node of 110 pods", codes.ResourceExhausted, &containerpb.IPAllocationPolicy{ClusterIpv4CidrBlock: "/25"})
+	refused("a /29 pod range, smaller than the smallest", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ClusterIpv4CidrBlock: "/29"})
 	refused("a /8 pod range", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ClusterIpv4CidrBlock: "/8"})
 	refused("the instance's pod range", codes.Unimplemented, &containerpb.IPAllocationPolicy{ClusterIpv4CidrBlock: "10.244.0.0/16"})
 
