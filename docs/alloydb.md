@@ -1290,7 +1290,7 @@ it), and `network_config.authorized_external_networks` restricts the direct conn
   (<https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>, re-read
   2026-12-07, #2574): the pooler's 6432 at the public IP resets every connection, from an
   authorized network too, before anything is read. Google documents no message or error for it
-  (UNVERIFIED, 2026-12-07): the reset is how a port nothing serves answers. The pooler, and its
+  (UNVERIFIED, re-read 2026-12-07): the reset is how a port nothing serves answers. The pooler, and its
   statistics console, are reached at the private IP's 6432: the cluster's **Connectivity** and
   the Instances list's **Port 6432 (connection pooling)** give where this machine serves it, and
   the hidden column **Port 6432 (public IP, not pooled)** the public IP's. The connectors keep

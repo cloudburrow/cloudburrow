@@ -37,7 +37,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 21 | 7 | 3 | 10 | 1 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 5 | 0 | 2 | 3 | 0 |
-| AlloyDB for PostgreSQL | 32 | 7 | 12 | 13 | 0 |
+| AlloyDB for PostgreSQL | 33 | 7 | 12 | 14 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 3 | 1 | 1 | 1 | 0 |
 | Database Migration Service | 15 | 3 | 4 | 8 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 26 | 8 | 12 | 6 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **259** | **47** | **76** | **128** | **8** |
+| **Total** | **260** | **47** | **76** | **129** | **8** |
 
 ## Cloud Storage
 
