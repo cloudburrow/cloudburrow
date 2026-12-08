@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -184,6 +185,9 @@ func TestGKEServiceFailedSyncRetries2496(t *testing.T) {
 	if n := len(f.recorded()); n != 10 {
 		t.Fatalf("%d events, want no new one", n)
 	}
+	// An update carries a new resourceVersion, which the sync reads
+	// (#2587: an enqueue of a version a sync has read adds nothing).
+	k = svc2492(rbsSvc2492("11", ``, true))
 	l.deliver(ctx, f, nn, k, handled{netLB: true})
 	l.failedSync(ctx, f, nn, k, gkelb.ModeNetLBRBS, boom, t2496.Add(4500*time.Millisecond))
 	if got := f.recorded(); len(got) != 11 || got[10].Count != 11 {
@@ -246,6 +250,8 @@ func TestGKEServiceFailedSyncRetriesBackoff2496(t *testing.T) {
 	f2 := &fakeServiceWatcher{}
 	at := t2496
 	for i := 0; i < 600; i++ {
+		// Each update a new resourceVersion, which its sync reads (#2587).
+		k := svc2492(ilbSvc2442("ilb", "u1", strconv.Itoa(11+i), "", ""))
 		l2.deliver(ctx, f2, nn, k, handled{ilb: true})
 		l2.failedSync(ctx, f2, nn, k, gkelb.ModeILBSubsetting, boom, at)
 		at = at.Add(time.Second)

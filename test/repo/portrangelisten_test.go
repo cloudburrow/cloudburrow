@@ -180,6 +180,8 @@ var librariesThatListen = map[string]struct {
 	"k8s.io/utils/net": {
 		reason:  "linked through apimachinery's and client-go's address helpers; its listeners are MultiListen's and LocalPort's, which nothing calls",
 		imports: []string{"k8s.io/utils/net"},
+		// ParseIPNets only: ingress-gce's parse of a Service's source ranges (#2587).
+		importedBy: []string{"internal/gkelb/usererror.go"},
 	},
 }
 

@@ -122,7 +122,14 @@ func TestGKEFailedSyncSkippedUntilRetryDue2587(t *testing.T) {
 	if !r.due.After(now) || !l.skipSync(key, "|netlb", r.due.Add(-time.Millisecond)) || l.skipSync(key, "|netlb", r.due) {
 		t.Fatalf("the retry due at %s is not when the Service is synced again", r.due.Sub(t2496))
 	}
-	// An update meanwhile syncs it at once.
+	// An update meanwhile syncs it at once; one whose version a sync has
+	// read already (the loop's list saw it before the watch delivered
+	// it) adds nothing.
+	l.deliver(ctx, f, nn, k, handled{netLB: true})
+	if !l.skipSync(key, "|netlb", now.Add(time.Second)) {
+		t.Fatal("an enqueue of the version the sync read syncs the Service again")
+	}
+	k = svc2492(rbsSvc2492("11", ``, true))
 	l.deliver(ctx, f, nn, k, handled{netLB: true})
 	if l.skipSync(key, "|netlb", now.Add(time.Second)) {
 		t.Fatal("an update during the backoff does not sync the Service")
@@ -147,4 +154,52 @@ func warnings2587(f *fakeServiceWatcher) []cluster.ServiceEvent {
 		}
 	}
 	return out
+}
+
+// The loop lists the Services apart from the watch that delivers their
+// updates (#2587): an update or resync the watch delivers after a pass's
+// list is still owed a sync; one the pass's list read already is not.
+func TestGKEEnqueueAfterTheList2587(t *testing.T) {
+	ctx := context.Background()
+	nn := gke.NodeNetwork{Cluster: "projects/p/locations/us-central1-c/clusters/x", Kind: "cloudburrow-gke-x"}
+	c := gkelb.Cluster{Version: "1.35.1-gke.1", Subsetting: true}
+	userErr := &gkelb.IPConfigurationError{IP: "34.1.2.3", Reason: "address not found. Check if the IP is valid and is reserved in your VPC."}
+	k10 := svc2492(ilbSvc2442("web", "u1", "10", "", ""))
+	k11 := svc2492(ilbSvc2442("web", "u1", "11", `,"example.com/x":"1"`, ""))
+	key := nn.Cluster + "/" + k10.key()
+	for _, tc := range []struct {
+		name  string
+		after func(l *gkeServiceLBs, f *fakeServiceWatcher)
+		owed  bool
+	}{
+		{"an update after the list", func(l *gkeServiceLBs, f *fakeServiceWatcher) { l.deliver(ctx, f, nn, k11, handle(c, &k10, k11)) }, true},
+		{"a resync after the list", func(l *gkeServiceLBs, f *fakeServiceWatcher) { l.deliver(ctx, f, nn, k10, handle(c, &k10, k10)) }, true},
+		{"nothing", func(*gkeServiceLBs, *fakeServiceWatcher) {}, false},
+	} {
+		l := newGKEServiceLBs(nil, nil, "")
+		f := &fakeServiceWatcher{}
+		l.deliver(ctx, f, nn, k10, handle(c, nil, k10))
+		l.failedSync(ctx, f, nn, k10, gkelb.ModeILBSubsetting, userErr, t2496)
+		// A pass lists (k10) ...
+		l.deliver(ctx, f, nn, k10, handle(c, &k10, k10)) // a resync: due
+		l.mu.Lock()
+		l.listed[nn.Cluster] = l.enqueueSeq
+		l.mu.Unlock()
+		// ... then the watch delivers, then the sync fails.
+		tc.after(l, f)
+		l.failedSync(ctx, f, nn, k10, gkelb.ModeILBSubsetting, userErr, t2496.Add(time.Minute))
+		if got := !l.skipSync(key, "|ilb", t2496.Add(2*time.Minute)); got != tc.owed {
+			t.Errorf("%s: owed a sync %v, want %v", tc.name, got, tc.owed)
+		}
+	}
+	// The list read the update before the watch delivered it: nothing owed.
+	l := newGKEServiceLBs(nil, nil, "")
+	f := &fakeServiceWatcher{}
+	l.deliver(ctx, f, nn, k10, handle(c, nil, k10))
+	l.failedSync(ctx, f, nn, k10, gkelb.ModeILBSubsetting, userErr, t2496)
+	l.failedSync(ctx, f, nn, k11, gkelb.ModeILBSubsetting, userErr, t2496.Add(time.Minute))
+	l.deliver(ctx, f, nn, k11, handle(c, &k10, k11))
+	if !l.skipSync(key, "|ilb", t2496.Add(2*time.Minute)) {
+		t.Error("an update the sync had read syncs the Service again")
+	}
 }

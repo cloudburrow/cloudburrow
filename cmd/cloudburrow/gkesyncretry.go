@@ -96,7 +96,8 @@ type syncRetry struct {
 	// The enqueues a sync has not taken yet (#2587): enqueuedRV is the
 	// newest resourceVersion an update enqueued, syncedRV the one the
 	// last sync read, and resyncSeq the enqueue sequence number
-	// (gkeServiceLBs.enqueueSeq) of a resync's enqueue, 0 for none. The loop lists the Services apart from the watch that
+	// (gkeServiceLBs.enqueueSeq) of the latest resync's enqueue, 0 for
+	// none. The loop lists the Services apart from the watch that
 	// delivers their updates, so a sync may read an update before its
 	// enqueue arrives, which then adds nothing, or an enqueue may arrive
 	// after the sync's list, which it then still owes a sync.
@@ -141,9 +142,7 @@ func resourceVersion(k k8sService) int64 {
 // already.
 func (r *syncRetry) enqueue(k k8sService, resync bool, seq uint64) {
 	if resync {
-		if r.resyncSeq == 0 {
-			r.resyncSeq = seq
-		}
+		r.resyncSeq = seq // the latest: one after a sync's list is owed
 		r.enqueued = true
 		return
 	}
