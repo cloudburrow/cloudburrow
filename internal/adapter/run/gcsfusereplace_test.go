@@ -304,3 +304,75 @@ func TestAnUnreadableOlderMounterIsRemoved(t *testing.T) {
 		t.Errorf("calls = %q; want %q", f.calls, want)
 	}
 }
+
+// lateRelay is Cloud Trace's relay published only after the adapter asked
+// for it after times times, as when Cloud Trace starts after it.
+type lateRelay struct {
+	mu    sync.Mutex
+	asked int
+	after int
+}
+
+func (l *lateRelay) get() *TraceRelayConfig {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.asked++
+	if l.asked <= l.after {
+		return nil
+	}
+	return testRelay
+}
+
+// At start Cloud Trace's relay may not be published yet: an older mounter
+// is stopped at once (its gcsfuse may be dialing Google), and its one
+// replacement applied once the relay is published, exporting to it from
+// its start. A mounter an earlier start made without the relay (stdout's
+// exporter) is replaced by the relay's then too, while it runs on (#2620).
+func TestAtStartAnOlderMounterIsReplacedOnceWithTheRelay(t *testing.T) {
+	t.Parallel()
+	old := &runpb.GCSVolumeSource{Bucket: "old", MountOptions: []string{"trace-sampling-ratio=1"}}
+	stdout := &runpb.GCSVolumeSource{Bucket: "stdout"}
+	m, err := gcsFusePod("cloudburrow-run", "inst", "http://s:1", "proj-a", stdout, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fuseKube{pods: map[string]map[string]any{gcsMountName(old): olderMounter(old)}}
+	if _, err := f.Run(context.Background(), m, "--kubeconfig", "k", "-n", "ns", "apply", "-f", "-"); err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	late := &lateRelay{after: 3}
+	s := NewServer(&Knative{Kube: k8s.NewWith(f, "k", "", "cloudburrow-run")}, "inst", time.Second).
+		WithTraceRelay(late.get).WithNodeUnmount(f.unmount)
+	n, err := s.RefreshGCSFuse(context.Background())
+	if err != nil || n != 2 {
+		t.Fatalf("RefreshGCSFuse = %d, %v; want both mounters replaced", n, err)
+	}
+	o, so := gcsMountName(old), gcsMountName(stdout)
+	// The older pod first, before the relay; then, in either order, the
+	// two applied with it.
+	early := []string{"delete " + o, "unmount " + GCSFuseHostRoot + "/" + o}
+	rest := []string{"unmount " + GCSFuseHostRoot + "/" + o, "apply " + o,
+		"delete " + so, "unmount " + GCSFuseHostRoot + "/" + so, "apply " + so}
+	got := append([]string(nil), f.calls...)
+	if len(got) < 2 || !reflect.DeepEqual(got[:2], early) {
+		t.Fatalf("calls = %q; want %q first", got, early)
+	}
+	later := got[2:]
+	sort.Strings(later)
+	sort.Strings(rest)
+	if !reflect.DeepEqual(later, rest) {
+		t.Errorf("calls after the relay = %q; want %q", later, rest)
+	}
+	for _, name := range []string{o, so} {
+		p := f.pod(t, name)
+		args, _ := p.gcsfuse()
+		if p.Metadata.Annotations[annTraceRelay] != testRelay.IP || strings.Contains(strings.Join(args, " "), "trace-exporters") {
+			t.Errorf("%s after the start: relay %q, gcsfuse %q; want the relay's exporter", name, p.Metadata.Annotations[annTraceRelay], args)
+		}
+	}
+	f.calls = nil
+	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background()); err != nil || n != 0 || len(f.calls) != 0 {
+		t.Errorf("the next start = %d, %v, %q; want no second replacement", n, err, f.calls)
+	}
+}

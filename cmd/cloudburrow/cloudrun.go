@@ -432,7 +432,7 @@ func (r *runService) Start(ctx context.Context) error {
 		}
 		// Then the Cloud Storage FUSE mounters an older version made,
 		// whose gcsfuse would reach Google's Cloud Trace (#2620).
-		rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		rctx, rcancel := context.WithTimeout(context.Background(), 8*time.Minute)
 		defer rcancel()
 		if n, err := adapter.RefreshGCSFuse(rctx); err != nil {
 			slog.Warn("Cloud Run could not replace Cloud Storage FUSE pods of an older spec", "err", err)

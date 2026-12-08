@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -85,9 +86,11 @@ type TraceRelayConfig struct {
 	CAPEM []byte
 }
 
-// TraceRelay returns the relay's configuration, or nil when Cloud Trace is
-// not served. It is read per request: the relay is published to the
-// cluster after the adapter starts.
+// TraceRelay returns the relay's configuration once it is published, nil
+// (or a configuration without an IP) before. It is given only when Cloud
+// Trace is served, and read per request: the relay is published to the
+// cluster after the adapter starts, and its CA made when Cloud Trace
+// starts, which may be after the adapter too (#2620).
 type TraceRelay func() *TraceRelayConfig
 
 // WithTraceRelay gives Cloud Storage FUSE mounters the instance's Cloud
@@ -105,34 +108,46 @@ const gcsTraceCAConfigMap = "cloudburrow-trace-ca"
 const gcsTraceCADir = "/etc/cloudburrow-trace"
 
 // gcsTraceRelayWait bounds how long a mount waits for the relay to be
-// published, which `up` does before it reports the instance ready.
-var gcsTraceRelayWait = 30 * time.Second
+// published, which `up` does before it reports the instance ready;
+// gcsTraceRelayStartWait how long the start's pass over older mounters
+// (RefreshGCSFuse) does, which begins as the adapter starts, before Cloud
+// Trace may have.
+var (
+	gcsTraceRelayWait      = 30 * time.Second
+	gcsTraceRelayStartWait = 3 * time.Minute
+)
 
-// gcsTraceRelay is the relay a mounter is given, waiting for it to be
-// published; nil without one.
-func (s *Server) gcsTraceRelay(ctx context.Context) *TraceRelayConfig {
+// gcsTraceRelay is the relay a mounter is given, waiting up to wait for it
+// to be published. It is nil when Cloud Trace is not served, and when the
+// relay is not published in time: the mounter's exporter is then stdout's,
+// which never dials anything, and the pod is replaced by the relay's once
+// it is (gcsFuseState.stale).
+func (s *Server) gcsTraceRelay(ctx context.Context, wait time.Duration) *TraceRelayConfig {
 	if s.traceRelay == nil {
 		return nil
 	}
-	deadline := time.Now().Add(gcsTraceRelayWait)
+	deadline := time.Now().Add(wait)
 	for {
-		r := s.traceRelay()
-		if r == nil {
-			return nil
-		}
-		if r.IP != "" && len(r.CAPEM) > 0 && len(r.Names) > 0 {
+		if r := s.traceRelay(); r != nil && r.IP != "" && len(r.CAPEM) > 0 && len(r.Names) > 0 {
 			return r
 		}
 		if time.Now().After(deadline) {
+			if wait == 0 {
+				return nil
+			}
+			slog.Warn("Cloud Run: Cloud Trace's relay is not published; a Cloud Storage FUSE mounter exports its spans to its log until it is", "waited", wait)
 			return nil
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(time.Second):
+		case <-time.After(gcsTraceRelayPoll):
 		}
 	}
 }
+
+// gcsTraceRelayPoll is how often gcsTraceRelay asks.
+const gcsTraceRelayPoll = 500 * time.Millisecond
 
 // gcsFuseOptions are the mount options passed to FUSE itself (`-o`); every
 // other option is a gcsfuse flag, as GKE's driver passes them.
@@ -403,7 +418,7 @@ func (s *Server) ensureGCSFuse(ctx context.Context, project string, volumes []*r
 	if endpoint == "" {
 		return apierror.FailedPrecondition("a Cloud Storage volume mounts a bucket, but Cloud Storage is not enabled on this instance")
 	}
-	relay := s.gcsTraceRelay(ctx)
+	relay := s.gcsTraceRelay(ctx, gcsTraceRelayWait)
 	var restart []string
 	for _, g := range mounts {
 		manifest, err := gcsFusePod(s.kn.namespace(), s.instance, endpoint, project, g, relay)

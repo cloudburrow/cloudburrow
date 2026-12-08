@@ -173,58 +173,118 @@ func (s *Server) replaceGCSFuse(ctx context.Context, name, manifest string, exis
 
 // RefreshGCSFuse replaces every mounter's pod of this instance whose spec
 // is older than the current one, or whose relay is not the relay now, and
-// waits for each to mount its bucket again. It returns how many it
-// replaced. A pod whose mount cannot be read back is deleted, and its
-// node directory unmounted, without one in its place: the next workload
-// written that mounts the bucket makes it again; it is never left running.
+// waits for each to mount its bucket again; then the workloads' pods on
+// those mounts are started again. It returns how many it replaced.
+//
+// It runs as the adapter starts, beside Cloud Trace, whose relay may not
+// be published yet. Then an older mounter, whose gcsfuse may be dialing
+// Google, is stopped at once, and its replacement applied only once the
+// relay is published (gcsTraceRelayStartWait at most), so that it exports
+// to the relay from its start; without Cloud Trace served, or the relay
+// not published in time, the replacement's exporter is stdout's. A pod
+// whose mount cannot be read back is deleted, and its node directory
+// unmounted, without one in its place: the next workload written that
+// mounts the bucket makes it again; it is never left running.
 func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
-	relay := s.gcsTraceRelay(ctx)
-	// No collection in between: it could take a replaced pod as unused.
+	type mount struct {
+		name, bucket string
+		apply        func(*TraceRelayConfig) string
+	}
+	relay := s.gcsTraceRelay(ctx, 0)
+	var pending []mount
+	err := func() error {
+		// No collection in between: it could take a replaced pod as unused.
+		s.volumeMu.RLock()
+		defer s.volumeMu.RUnlock()
+		owned := labelOwned + "=true," + labelInstance + "=" + s.instance + "," + labelGCSFuse
+		out, err := s.kn.Kube.Do(ctx, "", "get", resPod, "-l", owned, "-o", "json")
+		if err != nil {
+			return apierror.Internal(err, "list Cloud Storage FUSE pods")
+		}
+		var list struct {
+			Items []gcsFuseState `json:"items"`
+		}
+		if err := json.Unmarshal([]byte(out), &list); err != nil {
+			return apierror.Internal(err, "decode Cloud Storage FUSE pods")
+		}
+		early := relay == nil && s.traceRelay != nil
+		for i := range list.Items {
+			p := &list.Items[i]
+			name := p.Metadata.Name
+			// A current pod made without the relay (stdout's exporter) is
+			// replaced too once the relay is published.
+			late := early && p.Metadata.Annotations[annTraceRelay] == ""
+			if !volumeObject(name) || p.Metadata.DeletionTimestamp != "" || !(p.stale(relay) || late) {
+				continue
+			}
+			bucket, opts, ok := p.mount()
+			_, endpoint := p.gcsfuse()
+			project := p.Metadata.Annotations[annGCSProject]
+			if !ok || endpoint == "" {
+				slog.Warn("Cloud Run: a Cloud Storage FUSE pod of an older spec, whose mount cannot be read back, is removed; the next workload that mounts its bucket makes it again", "pod", name)
+				if _, err := s.refreshGCSFuse(ctx, name, "", relay); err != nil {
+					return err
+				}
+				continue
+			}
+			if early && p.stale(nil) {
+				// The relay is not published yet: an older pod, whose
+				// gcsfuse may be dialing Google, goes now.
+				if _, err := s.refreshGCSFuse(ctx, name, "", relay); err != nil {
+					return err
+				}
+			}
+			pending = append(pending, mount{name: name, bucket: bucket, apply: func(r *TraceRelayConfig) string {
+				return gcsFuseManifest(s.kn.namespace(), s.instance, endpoint, project, name, bucket, opts, r)
+			}})
+		}
+		return nil
+	}()
+	if err != nil || len(pending) == 0 {
+		return 0, err
+	}
+	if relay == nil && s.traceRelay != nil {
+		// Cloud Trace starts beside the adapter: the replacements wait
+		// for its relay, so that they export to it at once.
+		relay = s.gcsTraceRelay(ctx, gcsTraceRelayStartWait)
+	}
 	s.volumeMu.RLock()
 	defer s.volumeMu.RUnlock()
-	owned := labelOwned + "=true," + labelInstance + "=" + s.instance + "," + labelGCSFuse
-	out, err := s.kn.Kube.Do(ctx, "", "get", resPod, "-l", owned, "-o", "json")
-	if err != nil {
-		return 0, apierror.Internal(err, "list Cloud Storage FUSE pods")
-	}
-	var list struct {
-		Items []gcsFuseState `json:"items"`
-	}
-	if err := json.Unmarshal([]byte(out), &list); err != nil {
-		return 0, apierror.Internal(err, "decode Cloud Storage FUSE pods")
-	}
-	type mounted struct{ name, bucket string }
-	var replaced []mounted
-	for i := range list.Items {
-		p := &list.Items[i]
-		name := p.Metadata.Name
-		if !volumeObject(name) || p.Metadata.DeletionTimestamp != "" || !p.stale(relay) {
-			continue
-		}
-		bucket, opts, ok := p.mount()
-		_, endpoint := p.gcsfuse()
-		manifest := ""
-		if ok && endpoint != "" {
-			manifest = gcsFuseManifest(s.kn.namespace(), s.instance, endpoint, p.Metadata.Annotations[annGCSProject], name, bucket, opts, relay)
-		} else {
-			slog.Warn("Cloud Run: a Cloud Storage FUSE pod of an older spec, whose mount cannot be read back, is removed; the next workload that mounts its bucket makes it again", "pod", name)
-		}
-		done, err := s.refreshGCSFuse(ctx, name, manifest, relay)
+	var names []string
+	for _, m := range pending {
+		done, err := s.applyGCSFuse(ctx, m.name, m.apply(relay), relay)
 		if err != nil {
-			return len(replaced), err
+			return len(names), err
 		}
-		if done && manifest != "" {
-			replaced = append(replaced, mounted{name, bucket})
+		if done {
+			names = append(names, m.name)
 		}
 	}
-	names := make([]string, 0, len(replaced))
-	for _, m := range replaced {
-		if err := s.awaitGCSMount(ctx, m.name, m.bucket); err != nil {
-			return len(replaced), err
+	for i, n := range names {
+		bucket := ""
+		for _, m := range pending {
+			if m.name == n {
+				bucket = m.bucket
+			}
 		}
-		names = append(names, m.name)
+		if err := s.awaitGCSMount(ctx, n, bucket); err != nil {
+			return i, err
+		}
 	}
-	return len(replaced), s.restartMountUsers(ctx, names)
+	return len(names), s.restartMountUsers(ctx, names)
+}
+
+// applyGCSFuse makes the mounter name the manifest's, unless a workload
+// written meanwhile already made a current one; it reports whether it
+// applied it.
+func (s *Server) applyGCSFuse(ctx context.Context, name, manifest string, relay *TraceRelayConfig) (bool, error) {
+	s.gcsMu.Lock()
+	defer s.gcsMu.Unlock()
+	cur, err := s.getGCSFuse(ctx, name)
+	if err != nil || (cur != nil && !cur.stale(relay)) {
+		return false, err
+	}
+	return true, s.replaceGCSFuse(ctx, name, manifest, cur != nil)
 }
 
 // mountUser is a workload's pod as far as restartMountUsers reads it.
