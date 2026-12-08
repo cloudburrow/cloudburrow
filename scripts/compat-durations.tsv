@@ -67,6 +67,9 @@
 # built; kept at 120. #2548's TestAlloyDBUseMyIPThroughThePage2548 (sql)
 # 60 (16 s there) and TestAlloyDBPublicIPAuthorizedNetworks2548 (alloydb)
 # 40 (9 s there, its cluster and primary with the images built).
+# #2573's TestAlloyDBOutboundPublicIP2573 (alloydb) is an estimate, 120:
+# one cluster and primary, two updates, and three dblink tries that wait
+# out their 5-second connect timeouts.
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -581,6 +584,7 @@ alloydb	c	TestAlloyDBInstancesConnectorAndBackups	126
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	63
 alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	48
 alloydb	c	TestAlloyDBPasswordAuthentication	70
+alloydb	c	TestAlloyDBOutboundPublicIP2573	120
 alloydb	c	TestAlloyDBPublicIPAuthorizedNetworks2548	40
 alloydb	c	TestAlloyDBReadPoolNodes2277	91
 alloydb	c	TestAlloyDBResetDuringAnAutoscale	400

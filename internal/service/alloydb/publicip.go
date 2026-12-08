@@ -44,9 +44,9 @@ package alloydb
 //   - the outbound addresses are from 192.0.2.0/24, a documentation range
 //     (no address here is reachable from the internet; Compute Engine's
 //     external addresses here are 203.0.113.0/24 and 198.51.100.0/24).
-//     Connections the instance's PostgreSQL makes leave through this
-//     machine's own network whether or not outbound public IP is enabled
-//     (open work, #2548's follow-up).
+//     The connections the instance's PostgreSQL makes leave only with
+//     outbound public IP (#2573, outbound.go), from this machine's
+//     address, not from these.
 
 import (
 	"fmt"

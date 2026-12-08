@@ -1286,8 +1286,24 @@ it), and `network_config.authorized_external_networks` restricts the direct conn
   Auth Proxy connect (UNVERIFIED, re-read 2026-12-05, as Cloud SQL's public IP). The connectors' port 5433 and the
   private IP's listeners are not checked. A refused connection is closed at once.
 - `network_config.enable_outbound_public_ip`, on primary and secondary instances only, gives two
-  `outbound_public_ip_addresses` (from 192.0.2.0/24, a documentation range). The instance's own
-  outbound connections do not yet go out from them (docs/gaps.md).
+  `outbound_public_ip_addresses` (from 192.0.2.0/24, a documentation range), and is the
+  instance's way out (#2573): Google's "so your database can initiate connections to external
+  sources", such as `dblink` or `postgres_fdw` to an external database
+  (<https://docs.cloud.google.com/alloydb/docs/connection-overview>, re-read 2026-12-07).
+  Without it, a server's own connections reach only its network: the cluster's other servers and
+  pods, the kind network's containers (Database Migration Service's sources, the VMs), and
+  Google's services as this machine serves them (its published ports: the model gateway, the
+  search and BigQuery relays). Anything else, the internet and this machine's other ports, is
+  dropped by the server's NetworkPolicy, so the connection's connect times out. With it, the
+  policy is removed and the server's connections go out as any pod's. Turning it on or off is an
+  update operation that changes the running servers without a restart; a read pool never has
+  it. A destination sees this machine's address (the kind node's on Linux, the host's loopback
+  through Docker Desktop), not one of the two reported addresses, which nothing here can send
+  from (UNVERIFIED, re-read 2026-12-07: <https://docs.cloud.google.com/alloydb/docs/connect-public-ip>; so is
+  how Google's refusal shows, which is not documented).
+  Verified by `TestAlloyDBOutboundPublicIP2573` (the official Go client and connector, pgx, and
+  `dblink` to a PostgreSQL server the test starts on this machine) and
+  `TestOutboundPublicIPEgress2573`, `TestAlloyDBOutboundPolicy2573`.
 - The console has Enable Public IP and Authorized external networks with **Use my IP** (this
   browser's IPv4 address as a /32), Edit's **Outbound Public IP Connectivity**, the Connectivity
   rows, and each instance row's **View connectivity configuration**.
