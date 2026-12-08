@@ -512,6 +512,16 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Kubernetes Engine: a LoadBalancer Service whose load balancer sync failed with a user error
+  (such as an address no longer reserved after a network tier change) is left alone until its
+  next enqueue, as ingress-gce's L4 controllers forget it (`skipUserError`): an update their
+  handlers take, or the informer's 10-minute resync. It was synced again every 3 s, so a tier
+  change, for one, was made at the next pass. A sync that fails with another error is retried
+  only when its work queue's backoff (5 ms doubled, at most 1000 s) is due; a skipped Service's
+  resources stay as its last sync left them, its network endpoint groups still following the
+  nodes. An empty or invalid `service.beta.kubernetes.io/load-balancer-source-ranges`
+  annotation, or an invalid `loadBalancerSourceRanges` entry, is now the user's error, as
+  ingress-gce parses them; it was taken as no ranges (#2587).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

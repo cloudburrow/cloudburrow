@@ -173,6 +173,7 @@ func (l *gkeServiceLBs) unwatchLocked(clusterName string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.clusters, clusterName)
+	delete(l.listed, clusterName)
 	l.forgetLocked(clusterName + "/")
 }
 
@@ -201,6 +202,11 @@ func (l *gkeServiceLBs) forgetLocked(prefix string) {
 	for k := range l.retries {
 		if match(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(k, "|ilb"), "|netlb"), svcController)) {
 			delete(l.retries, k)
+		}
+	}
+	for k := range l.held {
+		if match(k) {
+			delete(l.held, k)
 		}
 	}
 	// A recorder's correlator outlives the Services it recorded on (its
@@ -453,9 +459,11 @@ func (l *gkeServiceLBs) deliver(ctx context.Context, kc serviceEvents, nn gke.No
 	// A Service its work queue is retrying is synced again at once
 	// (#2496), the service controller's too (#2511): the informer's
 	// enqueue adds it to the queue while the rate-limited add waits.
+	// An update a sync has read already adds nothing (#2587).
+	l.enqueueSeq++
 	for ctrl, on := range map[string]bool{"|ilb": h.ilb, "|netlb": h.netLB, svcController: h.svc} {
 		if r := l.retries[key+ctrl]; on && r != nil {
-			r.enqueued = true
+			r.enqueue(k, h.resync, l.enqueueSeq)
 		}
 	}
 	l.mu.Unlock()
