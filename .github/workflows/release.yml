@@ -136,10 +136,10 @@ jobs:
             TAG="${RELEASE_TAG}"
             # The annotated tag object itself: a scheduled release's notes
             # are its message (scripts/release-notes.sh).
-            git fetch --force --no-tags --quiet origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+            .github/scripts/bounded.sh -m 120 -t 3 "git fetch of the tag ${TAG}" -- git fetch --force --no-tags --quiet origin "+refs/tags/${TAG}:refs/tags/${TAG}"
           elif [ -n "${DRY_RUN_TAG}" ]; then
             TAG="${DRY_RUN_TAG}"
-            git fetch --force --no-tags --quiet origin "+refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
+            .github/scripts/bounded.sh -m 120 -t 3 -q "git fetch of the tag ${TAG}" -- git fetch --force --no-tags --quiet origin "+refs/tags/${TAG}:refs/tags/${TAG}" || true
           else
             echo "::notice::not a tag and no tag input; release notes not rendered"
             exit 0
@@ -310,7 +310,10 @@ jobs:
           DIGEST: ${{ steps.index.outputs.digest }}
         run: |
           set -eu
-          gh attestation verify "oci://${LOCAL_AI_IMAGE}@${DIGEST}" --repo "${GITHUB_REPOSITORY}"
+          # Bounded (no checkout here, so timeout, not bounded.sh), and named
+          # if it fails (docs/ci.md, "Bounded network calls").
+          timeout 300 gh attestation verify "oci://${LOCAL_AI_IMAGE}@${DIGEST}" --repo "${GITHUB_REPOSITORY}" ||
+            { echo "::error title=gh failed::verifying the local AI image's attestation failed or took over 300 s (exit $?)"; exit 1; }
           {
             echo "## Local AI runtime image"
             echo
@@ -958,7 +961,7 @@ jobs:
           VERSION="${RELEASE_TAG}"
           # Checked in verify already; run again so these notes are exactly
           # the section, or the generated notes, at this tag.
-          git fetch --force --no-tags --quiet origin "+refs/tags/${VERSION}:refs/tags/${VERSION}"
+          .github/scripts/bounded.sh -m 120 -t 3 "git fetch of the tag ${VERSION}" -- git fetch --force --no-tags --quiet origin "+refs/tags/${VERSION}:refs/tags/${VERSION}"
           RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}" \
             sh scripts/release-notes.sh "${VERSION}" > section.md
           # One line per paragraph and list item: a release body shows every
@@ -1017,8 +1020,9 @@ jobs:
           # action's `version: latest` install) until smoke has passed on
           # every OS and promote marks it (#680). Not a draft: a draft's
           # assets cannot be downloaded anonymously, and smoke installs them
-          # the way a user would.
-          gh release create "${VERSION}" \
+          # the way a user would. Once, bounded inside the job's 15 minutes:
+          # a second try would find the release the first made.
+          .github/scripts/bounded.sh -m 600 "gh release create ${VERSION}" -- gh release create "${VERSION}" \
             --title "CloudBurrow ${VERSION}" \
             --notes-file notes.md \
             --verify-tag \
@@ -1084,7 +1088,7 @@ jobs:
             [ -x /home/linuxbrew/.linuxbrew/bin/brew ] || { echo "the matrix says ${{ matrix.os }} has Homebrew, but it has none" >&2; exit 1; }
             eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           fi
-          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern cloudburrow.rb --dir dist
+          .github/scripts/bounded.sh -m 120 -t 3 "the release's cloudburrow.rb" -- gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern cloudburrow.rb --dir dist --clobber
           brew tap-new --no-git cloudburrow-smoke/local
           cp dist/cloudburrow.rb "$(brew --repository cloudburrow-smoke/local)/Formula/cloudburrow.rb"
           brew install --formula cloudburrow-smoke/local/cloudburrow
@@ -1183,7 +1187,11 @@ jobs:
       - name: Mark the release a full release, and latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease=false --latest
+        # Bounded (no checkout here, so timeout, not bounded.sh), and named
+        # if it fails (docs/ci.md, "Bounded network calls").
+        run: |
+          timeout 120 gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease=false --latest ||
+            { echo "::error title=gh failed::marking ${RELEASE_TAG} the latest release failed or took over 120 s (exit $?)"; exit 1; }
 
   # After smoke and promote, so `brew upgrade` never delivers a release that
   # failed its smoke test or is not yet latest (#680).
@@ -1208,8 +1216,13 @@ jobs:
             echo "::notice::HOMEBREW_TAP_TOKEN is not set; the tap was not updated. cloudburrow.rb is attached to the release."
             exit 0
           fi
-          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern cloudburrow.rb
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/cloudburrow/homebrew-tap.git" tap
+          # Each network call bounded (no checkout here, so timeout, not
+          # bounded.sh), and named if it fails (docs/ci.md, "Bounded network
+          # calls").
+          timeout 120 gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern cloudburrow.rb ||
+            { echo "::error title=gh failed::downloading ${RELEASE_TAG}'s cloudburrow.rb failed or took over 120 s (exit $?)"; exit 1; }
+          timeout 120 git clone "https://x-access-token:${TAP_TOKEN}@github.com/cloudburrow/homebrew-tap.git" tap ||
+            { echo "::error title=git failed::cloning cloudburrow/homebrew-tap failed or took over 120 s (exit $?)"; exit 1; }
           mkdir -p tap/Formula
           cp cloudburrow.rb tap/Formula/cloudburrow.rb
           cd tap
@@ -1218,4 +1231,5 @@ jobs:
           git add Formula/cloudburrow.rb
           git diff --cached --quiet && { echo "formula unchanged"; exit 0; }
           git commit -m "cloudburrow ${RELEASE_TAG}"
-          git push origin HEAD
+          timeout 120 git push origin HEAD ||
+            { echo "::error title=git failed::pushing the formula to cloudburrow/homebrew-tap failed or took over 120 s (exit $?)"; exit 1; }
