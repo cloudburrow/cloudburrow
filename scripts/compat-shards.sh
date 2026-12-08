@@ -285,7 +285,8 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
   ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536
-  ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623"
+  ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623
+  ComputeReopenRestartSetup2572 ComputeReopenAcrossRestart2572"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -886,7 +887,14 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 12.4 to 13.1 minutes, allowed 14 in scripts/ci-job-trend-allowances.tsv)
 # and remotehosts' TestByocFirstRunWalkThrough (529 s, a part with no
 # instance of the shard's: jobs under 11 minutes).
-COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:9 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2572 (2026-12-07): computevms's restart probes,
+# TestComputeReopenRestartSetup2572 (180 s) and
+# TestComputeReopenAcrossRestart2572 (240 s), estimates (67-89 s and 45 s
+# on a Mac, with room for CI's slower runners), pinned to the first part,
+# whose PART1_SECONDS (140) are its two restarts: at 9 parts the fullest
+# planned 530 s, at 10 490 s; computevms to 11, at most 437 s, the first
+# 420 s (compat_part_items and compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:11 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
@@ -1472,6 +1480,15 @@ compat_shard() {
         # The served shard's instance again, for the Compute Engine tests
         # that boot VMs (COMPAT_COMPUTE_VM_TESTS).
         COMPAT_RUN=$COMPAT_COMPUTE_VM_TESTS
+        # Compute Engine's encrypted disks across stop and up (#2572):
+        # three running VMs with Cloud KMS and customer-supplied disks,
+        # one restarted and two terminated as host events, and the
+        # console's view of them. The probe reads the console too.
+        SETUP_TESTS="TestComputeReopenRestartSetup2572"
+        PROBE_TESTS="TestComputeReopenAcrossRestart2572"
+        PROBE_VARS=COMPUTE,KMS,CONSOLE
+        # The two restarts of the instance, as gke's (140).
+        PART1_SECONDS=140
       elif [ "$1" = vpcvms ]; then
         # The served shard's instance again, for the VPC tests that carry
         # VM traffic (COMPAT_VPC_VM_TESTS), and Resource Manager, which every
@@ -2085,6 +2102,7 @@ compat_setup_exports() {
                CLOUDBURROW_TEST_STORAGE_RESTART_PROBE="setup:$2/storage-restart-probe.json" ;;
     run) export CLOUDBURROW_TEST_WORKFLOWS_PROBE="$2/workflows-probe.json" ;;
     sql) export CLOUDBURROW_TEST_CLOUDSQL_SETUP=1 ;;
+    computevms) export CLOUDBURROW_TEST_COMPUTE_REOPEN_PROBE="$2/compute-reopen-probe.json" ;;
     emulators) export CLOUDBURROW_TEST_FIRESTORE_SETUP=1 ;;
   esac
 }
@@ -2094,7 +2112,7 @@ compat_setup_exports() {
 # fixture in <dir>.
 compat_probe_expect() {
   local v
-  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS; do
+  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS COMPUTE_REOPEN; do
     echo "CLOUDBURROW_TEST_${v}_EXPECT=$1"
   done
   echo "CLOUDBURROW_TEST_STORAGE_RESTART_PROBE=$1:$2/storage-restart-probe.json"

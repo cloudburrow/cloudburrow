@@ -271,8 +271,12 @@ type Server struct {
 	// file; csekPriv is it parsed.
 	csekPEM  string
 	csekPriv *rsa.PrivateKey
-	res      map[string]obj // by relative name: projects/P/global/networks/N
-	ops      map[string]obj // by relative name: projects/P/global/operations/O
+	// restartKey wraps the customer-supplied data keys of the running
+	// instances that restart automatically (#2572, hostevent.go), kept in
+	// the state file.
+	restartKey []byte
+	res        map[string]obj // by relative name: projects/P/global/networks/N
+	ops        map[string]obj // by relative name: projects/P/global/operations/O
 	// defaultDeleted are the projects whose default network was deleted,
 	// so it is not made again.
 	defaultDeleted map[string]bool
@@ -457,6 +461,9 @@ type state struct {
 	// CSEKIngress is the key rsaEncryptedKey is unwrapped with
 	// (diskkeys.go).
 	CSEKIngress string `json:"csekIngress,omitempty"`
+	// RestartKey wraps the customer-supplied keys a running instance
+	// keeps for its automatic restart (hostevent.go).
+	RestartKey []byte `json:"restartKey,omitempty"`
 	// GKEPodIPv6 and GKENodeIPv6 are dual-stack clusters' reserved IPv6
 	// /96s (#2485, gkenodesipv6.go).
 	GKEPodIPv6  map[string][2]string `json:"gkePodIPv6,omitempty"`
@@ -494,6 +501,7 @@ func (s *Server) restore() error {
 		s.seeded = st.Seeded
 	}
 	s.csekPEM = st.CSEKIngress
+	s.restartKey = st.RestartKey
 	s.gkePodV6, s.gkeNodeV6 = st.GKEPodIPv6, st.GKENodeIPv6
 	return nil
 }
@@ -503,8 +511,9 @@ func (s *Server) saveLocked() error {
 	if s.opts.State == "" {
 		return nil
 	}
+	s.retainRestartKeysLocked()
 	b, err := json.Marshal(state{Resources: s.res, Operations: s.ops, DefaultDeleted: s.defaultDeleted, Seeded: s.seeded, Automated: s.automated, CSEKIngress: s.csekPEM,
-		GKEPodIPv6: s.gkePodV6, GKENodeIPv6: s.gkeNodeV6})
+		RestartKey: s.restartKey, GKEPodIPv6: s.gkePodV6, GKENodeIPv6: s.gkeNodeV6})
 	if err != nil {
 		return err
 	}
