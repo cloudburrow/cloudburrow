@@ -49,8 +49,14 @@ type recordingRunner struct {
 
 func (r *recordingRunner) Run(_ context.Context, name string, args ...string) (string, error) {
 	r.calls = append(r.calls, name+" "+strings.Join(args, " "))
-	if len(args) > 1 && args[0] == "image" && args[1] == "inspect" && !r.exists {
-		return "", errors.New("no such image")
+	if len(args) > 1 && args[0] == "image" && args[1] == "inspect" {
+		if !r.exists {
+			return "", errors.New("no such image")
+		}
+		return "sha256:0123", nil
+	}
+	if len(args) > 0 && args[0] == "build" {
+		r.exists = true
 	}
 	return "", nil
 }
@@ -69,14 +75,17 @@ func TestBuild(t *testing.T) {
 	}
 	r := &recordingRunner{}
 	tag, err := Build(context.Background(), r, "amd64", "w1")
-	if err != nil || !strings.HasPrefix(tag, Repository) || len(r.calls) != 2 || !strings.Contains(r.calls[1], "docker build --platform linux/amd64 --label io.cloudburrow.instance=w1 -t "+tag) {
+	if err != nil || !strings.HasPrefix(tag, Repository) || len(r.calls) != 4 || !strings.Contains(r.calls[1], "docker build --platform linux/amd64 --label io.cloudburrow.instance=w1 -t "+tag) ||
+		r.calls[3] != "docker tag sha256:0123 cloudburrow.local/ref/w1:0123" {
 		t.Errorf("Build = %s, %v; calls %v", tag, err, r.calls)
 	}
 	// Another instance, or another worktree with the same binary, reuses
 	// the image the first built: the tag is the content's, not the
 	// instance's (#2152).
 	again := &recordingRunner{exists: true}
-	if got, err := Build(context.Background(), again, "amd64", "w2"); err != nil || got != tag || len(again.calls) != 1 {
+	// It references the image it reuses, so w1's stop keeps it (#2597).
+	if got, err := Build(context.Background(), again, "amd64", "w2"); err != nil || got != tag || len(again.calls) != 2 ||
+		again.calls[1] != "docker tag sha256:0123 cloudburrow.local/ref/w2:0123" {
 		t.Errorf("a second Build = %s, rebuilt: %v %v", got, again.calls, err)
 	}
 }

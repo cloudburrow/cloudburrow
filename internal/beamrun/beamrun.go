@@ -817,7 +817,10 @@ func (d *Docker) jobServerJDK17(ctx context.Context) (string, error) {
 	df := fmt.Sprintf(jobServerJDK17Dockerfile, JavaImages["17"], JobServerImage)
 	sum := sha256.Sum256([]byte(df))
 	tag := "cloudburrow.local/dataflow/flink-job-server-jdk17:" + hex.EncodeToString(sum[:])[:24]
-	if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", tag); err == nil {
+	// The image is shared by every instance on the machine (its tag is
+	// its content's): the instance references it, so another instance's
+	// stop keeps it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, d.docker, d.Instance, tag); err == nil {
 		return tag, nil
 	}
 	args := []string{"build", "--network", "none", "-q", "-t", tag}
@@ -829,6 +832,9 @@ func (d *Docker) jobServerJDK17(ctx context.Context) (string, error) {
 	cmd.Stdin = strings.NewReader(df)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build the Flink job server image with the Java 17 JDK: %v: %s", err, lastLines(string(b), 5))
+	}
+	if err := dockergc.Reference(ctx, d.docker, d.Instance, tag); err != nil {
+		return "", err
 	}
 	return tag, nil
 }

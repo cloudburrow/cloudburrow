@@ -137,14 +137,17 @@ func Dockerfile() string {
 // The tag is the content's, so the same build reuses the image whichever
 // instance or worktree asks; a new one is labelled for instance
 // (dockergc.InstanceLabel), whose stop or delete removes it once no other
-// instance uses it (#2152).
+// instance uses it (#2152); each instance that uses it references it
+// (dockergc.Reference, #2597).
 func Build(ctx context.Context, r Runner, arch, instance string) (string, error) {
 	bin, err := Binary(arch)
 	if err != nil {
 		return "", err
 	}
 	tag := Tag(bin)
-	if _, err := r.Run(ctx, "docker", "image", "inspect", tag); err == nil {
+	// The instance references the image, so no other instance's stop
+	// removes it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, dockergc.DockerOf(r), instance, tag); err == nil {
 		return tag, nil
 	}
 	dir, err := os.MkdirTemp("", "cloudburrow-storage-image-")
@@ -160,6 +163,9 @@ func Build(ctx context.Context, r Runner, arch, instance string) (string, error)
 	}
 	if out, err := r.Run(ctx, "docker", append(append([]string{"build", "--platform", "linux/" + arch}, dockergc.LabelArgs(instance)...), "-t", tag, dir)...); err != nil {
 		return "", fmt.Errorf("build %s: %w\n%s", tag, err, out)
+	}
+	if err := dockergc.Reference(ctx, dockergc.DockerOf(r), instance, tag); err != nil {
+		return "", err
 	}
 	return tag, nil
 }
