@@ -56,6 +56,7 @@ var compatEnvExceptions = map[string]string{
 	"CLOUDBURROW_TEST_WORKFLOWS_PROBE":          "restart probe fixture file",
 	"CLOUDBURROW_TEST_GKE_LOGS_PROBE":           "restart probe fixture file",
 	"CLOUDBURROW_TEST_COMPUTE_REOPEN_PROBE":     "restart probe fixture file",
+	"CLOUDBURROW_TEST_COMPUTE_TUNNELS_PROBE":    "restart probe fixture file",
 	"CLOUDBURROW_TEST_STORAGE_RESTART_PROBE":    "restart probe mode and fixture file",
 	"CLOUDBURROW_TEST_STORAGE_VERSIONING_PROBE": "builtin storage-server restart probe mode and file",
 	"CLOUDBURROW_TEST_CLOUDSQL_SETUP":           "restart probe setup switch",
@@ -72,6 +73,7 @@ var compatEnvExceptions = map[string]string{
 	"CLOUDBURROW_TEST_WORKFLOWS_EXPECT":         "restart probe expectation (present or absent)",
 	"CLOUDBURROW_TEST_GKE_LOGS_EXPECT":          "restart probe expectation (present or absent)",
 	"CLOUDBURROW_TEST_COMPUTE_REOPEN_EXPECT":    "restart probe expectation (present or absent; crash for a developer's check after a killed run)",
+	"CLOUDBURROW_TEST_COMPUTE_TUNNELS_EXPECT":   "restart probe expectation (present or absent; crash for a developer's check after a killed run)",
 	"CLOUDBURROW_TEST_DATAPROC_HDFS_SETUP":      "restart probe setup switch",
 	"CLOUDBURROW_TEST_DATAPROC_HDFS_EXPECT":     "restart probe expectation (present)",
 	// The image the Cloud Build arbitrary-step tests run (#1382), when the

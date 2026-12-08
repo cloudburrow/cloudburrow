@@ -55,6 +55,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // restartKeysKey are a running instance's customer-supplied data keys,
@@ -184,21 +185,28 @@ func (s *Server) reopenKeysLocked(o obj) error {
 }
 
 // VMAdopter is a VM backend whose instances can outlive the CLI's run
-// (#2572): Adopt reports whether vm's guest still runs (frozen, when
-// suspended) with each of its encrypted disks open beneath it, and if so
-// takes it back: its open disks' node, and a running one's SSH tunnel.
+// (#2572, #2679): Adopt reports whether vm's guest still runs (frozen,
+// when suspended) with each of its encrypted disks open beneath it, and if
+// so takes it back: its open disks' node, a suspended one frozen, and a
+// running one's SSH tunnel. A guest whose node is starting again (`up`
+// after `cloudburrow stop`) is waited for.
 type VMAdopter interface {
 	Adopt(ctx context.Context, vm VMSpec, suspended bool) (bool, error)
 }
 
-// ReopenEncrypted handles, once at up and after the encrypted disks'
-// sweep, each RUNNING or SUSPENDED instance with an encrypted disk as a
-// host event (#2572, see the top of this file): taken back as it is when
-// its guest still runs with its disks open, restarted with its disks
-// opened again when their keys are at hand, TERMINATED when they are not.
-// The restarts run as zonal operations, in the background. It returns a
-// line for up.log for each instance.
-func (s *Server) ReopenEncrypted(ctx context.Context) []string {
+// RecoverInstances handles, once at up and after the encrypted disks'
+// sweep, each RUNNING or SUSPENDED instance, whatever its disks (#2572,
+// #2679). The host tunnels a running instance is reached by (its SSH
+// port's, which its cloudburrowSshAddress names and gcloud compute ssh and
+// the console's SSH button use) are this process's, so none outlives a
+// run: an instance whose guest still runs, with its encrypted disks open,
+// is taken back as it is (VMAdopter), its tunnels started again; on
+// Google a running VM stays reachable after a host event. Any other is a
+// host event (see the top of this file): restarted with its disks opened
+// again when it restarts automatically and their keys are at hand,
+// TERMINATED when not. The restarts run as zonal operations, in the
+// background. It returns a line for up.log for each instance.
+func (s *Server) RecoverInstances(ctx context.Context) []string {
 	if s.opts.VMs == nil {
 		return nil
 	}
@@ -206,36 +214,57 @@ func (s *Server) ReopenEncrypted(ctx context.Context) []string {
 		rel       string
 		vm        VMSpec
 		suspended bool
+		crypt     bool
 	}
 	var cands []cand
 	s.mu.Lock()
 	for rel, o := range s.res {
-		if !isInstance(rel, o) {
+		if !isInstance(rel, o) || isGKENodeObj(o) {
 			continue
 		}
 		if st := str(o, "status"); st != stRunning && st != stSuspended {
 			continue
 		}
-		if len(s.cryptDisksLocked(o)) > 0 {
-			cands = append(cands, cand{rel, s.vmSpecLocked(o), str(o, "status") == stSuspended})
-		}
+		cands = append(cands, cand{rel, s.vmSpecLocked(o), str(o, "status") == stSuspended, len(s.cryptDisksLocked(o)) > 0})
 	}
 	s.mu.Unlock()
 	sort.Slice(cands, func(i, j int) bool { return cands[i].rel < cands[j].rel })
-	var lines []string
-	adopter, _ := s.opts.VMs.(VMAdopter)
-	adopted := map[string]bool{}
-	for _, c := range cands {
-		if adopter == nil {
-			break
+	// The guests are taken back at once: after a stop every one boots
+	// again with its node, and each adoption waits for its own.
+	type adoption struct {
+		ok  bool
+		err error
+	}
+	got := make([]adoption, len(cands))
+	if adopter, _ := s.opts.VMs.(VMAdopter); adopter != nil {
+		var wg sync.WaitGroup
+		for i, c := range cands {
+			wg.Add(1)
+			go func(i int, c cand) {
+				defer wg.Done()
+				ok, err := adopter.Adopt(ctx, c.vm, c.suspended)
+				got[i] = adoption{ok, err}
+			}(i, c)
 		}
-		ok, err := adopter.Adopt(ctx, c.vm, c.suspended)
-		if err != nil {
+		wg.Wait()
+	}
+	var lines []string
+	adopted := map[string]bool{}
+	for i, c := range cands {
+		if err := got[i].err; err != nil {
 			lines = append(lines, fmt.Sprintf("instance %s: whether its guest still runs: %v", c.rel, err))
 		}
-		if ok {
-			adopted[c.rel] = true
+		if !got[i].ok {
+			continue
+		}
+		adopted[c.rel] = true
+		switch {
+		case c.crypt:
 			lines = append(lines, fmt.Sprintf("instance %s still runs with its encrypted disks open", c.rel))
+		case c.suspended:
+			lines = append(lines, fmt.Sprintf("instance %s is still suspended", c.rel))
+		default:
+			lines = append(lines, fmt.Sprintf("instance %s still runs: its SSH tunnel is up again", c.rel))
 		}
 	}
 	s.mu.Lock()
@@ -249,10 +278,21 @@ func (s *Server) ReopenEncrypted(ctx context.Context) []string {
 		if status != stRunning && status != stSuspended {
 			continue
 		}
+		// Changed since (stopped, deleted, restarted by its user): that
+		// operation has the guest.
+		if s.queued[c.rel] > 0 {
+			continue
+		}
 		project := strings.Split(c.rel, "/")[1]
 		scope := "zones/" + lastSeg(str(o, "zone"))
 		rel := c.rel
-		if kerr := s.reopenKeysLocked(o); kerr != nil {
+		kerr := s.reopenKeysLocked(o)
+		if kerr == nil && !autoRestart(o) {
+			// "If automatic restart is disabled, then you must manually
+			// restart your instance" (host-maintenance-overview).
+			kerr = fmt.Errorf("its guest is gone and scheduling.automaticRestart is false: start it with instances.start")
+		}
+		if kerr != nil {
 			vm := s.vmSpecLocked(o)
 			o["status"] = stStopping
 			op, err := s.runOpLocked(project, scope, "compute.instances.hostError", rel, func(ctx context.Context) error {
@@ -265,8 +305,12 @@ func (s *Server) ReopenEncrypted(ctx context.Context) []string {
 					cur["status"], cur["lastStopTimestamp"] = stTerminated, s.stamp()
 				}
 			})
+			what := "its encrypted disks could not be opened again: "
+			if !c.crypt {
+				what = ""
+			}
 			if err == nil {
-				s.systemEventLocked(op, "Instance terminated by Compute Engine: its encrypted disks could not be opened again: "+kerr.Error())
+				s.systemEventLocked(op, "Instance terminated by Compute Engine: "+what+kerr.Error())
 			}
 			lines = append(lines, fmt.Sprintf("instance %s is TERMINATED: %v", rel, kerr))
 			continue
@@ -296,7 +340,11 @@ func (s *Server) ReopenEncrypted(ctx context.Context) []string {
 		if err == nil {
 			s.systemEventLocked(op, "")
 		}
-		lines = append(lines, fmt.Sprintf("instance %s: its encrypted disks are opened again and its guest restarted", rel))
+		if c.crypt {
+			lines = append(lines, fmt.Sprintf("instance %s: its encrypted disks are opened again and its guest restarted", rel))
+		} else {
+			lines = append(lines, fmt.Sprintf("instance %s: its guest is gone and is restarted", rel))
+		}
 	}
 	return lines
 }

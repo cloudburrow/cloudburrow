@@ -525,6 +525,16 @@ section and add its link at the bottom.
   scheduled for destruction, Cloud KMS not served, or a customer-supplied key on a VM whose
   `scheduling.automaticRestart` is off. Starting it then needs the key again, through
   `instances.startWithEncryptionKey` or an enabled key version (#2572).
+- Compute Engine: a running VM is reachable again after `cloudburrow stop` and `up`, or after a
+  crash, whatever its disks. Before, only a VM whose encrypted disks `up` reopened got its SSH tunnel
+  back (#2572); any other running VM had no `cloudburrowSshAddress`, so `gcloud compute ssh` and the
+  console's SSH button could not reach it until it was stopped and started. `up` now takes back every
+  running or suspended VM whose guest still runs, waiting for its node to start again, and starts its
+  SSH tunnel, as a running VM stays reachable on Google after a host event. A suspended VM is frozen
+  again, and its tunnel starts when it is resumed. A load balancer's or forwarding rule's route to a
+  VM's port starts again on its first connection. A VM whose guest is gone is restarted as a
+  `compute.instances.automaticRestart` operation, or, with `scheduling.automaticRestart` off, left
+  `TERMINATED` as a `compute.instances.hostError` operation (#2679).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

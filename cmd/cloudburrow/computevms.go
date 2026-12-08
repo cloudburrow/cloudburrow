@@ -465,36 +465,61 @@ func (b *computeVMs) setTunnel(key string, f *netfwd.Forwarder) {
 	}
 }
 
-// Adopt implements compute.VMAdopter (#2572): the instance's pod is
-// running and ready, and each of its encrypted disks is still open on the
-// pod's node (a run that ended while the node and its VMs kept running:
-// a node that stopped took its mounts with it, and `cloudburrow stop`
-// closed them first). Its SSH tunnel starts again, unless it is
-// suspended (its guest frozen, so its sshd answers nothing).
+// vmAdoptWait bounds how long Adopt waits for an instance's guest to be
+// ready again: after `cloudburrow stop` its node starts with `up`, and
+// its pod's containers with the node (#2679).
+var vmAdoptWait = 5 * time.Minute
+
+// vmAdoptPoll is how often waitGuest reads the pod.
+var vmAdoptPoll = 2 * time.Second
+
+// Adopt implements compute.VMAdopter (#2572, #2679): the instance's pod
+// is running, or starting again on a node that stopped, and each of its
+// encrypted disks is still open on the pod's node (a run that ended while
+// the node and its VMs kept running: a node that stopped took its mounts
+// with it, and `cloudburrow stop` closed them first). Once its guest is
+// ready again its tunnels start: its SSH port's now, unless it is
+// suspended (its guest frozen again, so its sshd answers nothing: Resume
+// starts it), and its load balancers' as they ask (computelb.go). A pod
+// that is gone, or failed, is not adopted.
 func (b *computeVMs) Adopt(ctx context.Context, vm compute.VMSpec, suspended bool) (bool, error) {
-	out, err := b.kubectl(ctx, "get", "pod", vm.Key, "--ignore-not-found", "-o",
-		`jsonpath={.spec.nodeName} {.status.phase} {.status.containerStatuses[?(@.name=="vm")].ready}`)
-	if err != nil {
-		return false, err
-	}
-	f := strings.Fields(out)
-	if len(f) != 3 || f[1] != "Running" || f[2] != "true" {
-		return false, nil
-	}
+	// An encrypted disk closed (the sweep found no guest with it open)
+	// leaves nothing to wait for.
+	cryptNodes := map[string]string{}
 	for _, d := range vm.Encrypted() {
 		node, open, err := b.cryptOpenOn(ctx, d.Key)
 		if err != nil {
 			return false, err
 		}
-		if !open || node != f[0] {
+		if !open {
+			return false, nil
+		}
+		cryptNodes[d.Key] = node
+	}
+	node, ok, err := b.waitGuest(ctx, vm)
+	if err != nil || !ok {
+		return false, err
+	}
+	for _, n := range cryptNodes {
+		if n != node {
 			return false, nil
 		}
 	}
-	for _, d := range vm.Encrypted() {
-		b.setCryptNode(d.Key, f[0])
+	for k := range cryptNodes {
+		b.setCryptNode(k, node)
 	}
 	if suspended {
-		return true, nil
+		// Frozen still when only the run ended; started again, and so
+		// running, when its node did. The pod's status may name the
+		// container from before the node's restart for a moment.
+		var err error
+		for i := 0; i < 30; i++ {
+			if err = b.freeze(ctx, vm, true); err == nil || ctx.Err() != nil {
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+		return true, err
 	}
 	fw, err := b.forwardSSH(ctx, vm)
 	if err != nil {
@@ -502,6 +527,37 @@ func (b *computeVMs) Adopt(ctx context.Context, vm compute.VMSpec, suspended boo
 	}
 	b.setTunnel(vm.Key, fw)
 	return true, nil
+}
+
+// waitGuest waits, for up to vmAdoptWait, for the instance's pod to run
+// with its guest's container ready, and answers its node; false when the
+// pod is gone or has ended, or is not ready by then.
+func (b *computeVMs) waitGuest(ctx context.Context, vm compute.VMSpec) (string, bool, error) {
+	deadline := time.Now().Add(vmAdoptWait)
+	for {
+		out, err := b.kubectl(ctx, "get", "pod", vm.Key, "--ignore-not-found", "-o",
+			`jsonpath={.spec.nodeName} {.status.phase} {.status.containerStatuses[?(@.name=="vm")].ready}`)
+		if err != nil {
+			return "", false, err
+		}
+		f := strings.Fields(out)
+		switch {
+		case len(f) == 0:
+			return "", false, nil
+		case len(f) == 3 && f[1] == "Running" && f[2] == "true":
+			return f[0], true, nil
+		case len(f) >= 2 && (f[1] == "Failed" || f[1] == "Succeeded"):
+			return "", false, nil
+		}
+		if time.Now().After(deadline) {
+			return "", false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", false, ctx.Err()
+		case <-time.After(vmAdoptPoll):
+		}
+	}
 }
 
 // vmSSHWait bounds how long a started instance's sshd may take to listen.
@@ -683,8 +739,25 @@ func (b *computeVMs) freeze(ctx context.Context, vm compute.VMSpec, on bool) err
 func (b *computeVMs) Suspend(ctx context.Context, vm compute.VMSpec) error {
 	return b.freeze(ctx, vm, true)
 }
+
+// Resume thaws the guest; its SSH tunnel, which an instance taken back
+// suspended at up has none of (Adopt), starts again.
 func (b *computeVMs) Resume(ctx context.Context, vm compute.VMSpec) error {
-	return b.freeze(ctx, vm, false)
+	if err := b.freeze(ctx, vm, false); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	f := b.tunnel[vm.Key]
+	b.mu.Unlock()
+	if f != nil {
+		return nil
+	}
+	fw, err := b.forwardSSH(ctx, vm)
+	if err != nil {
+		return err
+	}
+	b.setTunnel(vm.Key, fw)
+	return nil
 }
 
 // CPUUsage implements compute.VMCPU: the CPU seconds the VM's container

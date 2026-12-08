@@ -21057,6 +21057,7 @@
           "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
+          "test/compat/computetunnels2679_test.go:231 TestComputeTunnelsAcrossRestart2679",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
@@ -24677,6 +24678,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
+          "test/compat/computetunnels2679_test.go:231 TestComputeTunnelsAcrossRestart2679",
           "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
         ]
       },
