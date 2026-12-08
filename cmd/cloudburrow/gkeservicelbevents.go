@@ -188,6 +188,9 @@ type handled struct {
 	// svc is whether Kubernetes' service controller's update handler
 	// enqueued the Service (#2511): needsUpdate or needsCleanup.
 	svc bool
+	// resync is whether it was the informer's resync (or a relist's
+	// delivery of an unchanged Service), old and new one object (#2587).
+	resync bool
 }
 
 // svcNeedsUpdate is the service controller's needsUpdate
@@ -296,6 +299,7 @@ func handle(c gkelb.Cluster, old *k8sService, cur k8sService) handled {
 	ev := func(e [2]string) gkeEvent { return gkeEvent{"Normal", e[0], e[1], gkeLBController} }
 	add := gkeEvent{"Normal", "ADD", cur.key(), gkeLBController}
 	resync := old != nil && old.Metadata.ResourceVersion != "" && old.Metadata.ResourceVersion == cur.Metadata.ResourceVersion
+	h.resync = resync
 	cls := cur.Spec.LoadBalancerClass
 	if c.Subsetting && (cls == nil || *cls == gkeClassInternal) {
 		w, _ := wants(cur, true)
