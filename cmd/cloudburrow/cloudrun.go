@@ -80,6 +80,9 @@ type runService struct {
 	// traceRelay is where Cloud Storage FUSE mounters reach Cloud Trace at
 	// Google's names (#2620); nil without Cloud Trace.
 	traceRelay runadapter.TraceRelay
+	// nodeUnmount clears a replaced Cloud Storage FUSE mounter's dead
+	// mount from the kind node (#2620).
+	nodeUnmount runadapter.NodeUnmount
 	// events serves functions' event triggers (#1414); nil without
 	// Pub/Sub, which refuses them.
 	events *eventsConfig
@@ -122,6 +125,15 @@ func (r *runService) useTraceRelay(f runadapter.TraceRelay) {
 		return
 	}
 	r.traceRelay = f
+}
+
+// useNodeUnmount lets a Cloud Storage FUSE mounter's pod be replaced, its
+// dead mount cleared from the node (#2620).
+func (r *runService) useNodeUnmount(f runadapter.NodeUnmount) {
+	if r == nil {
+		return
+	}
+	r.nodeUnmount = f
 }
 
 // useCloudSQL enables Cloud SQL volumes.
@@ -203,6 +215,9 @@ func (r *runService) Start(ctx context.Context) error {
 	}
 	if r.traceRelay != nil {
 		adapter = adapter.WithTraceRelay(r.traceRelay)
+	}
+	if r.nodeUnmount != nil {
+		adapter = adapter.WithNodeUnmount(r.nodeUnmount)
 	}
 	r.adapter.Store(adapter)
 	// Artifact Registry's Docker registry (#1383): content-addressed in
@@ -414,6 +429,15 @@ func (r *runService) Start(ctx context.Context) error {
 		defer cancel()
 		if _, err := adapter.CollectVolumes(cctx); err != nil {
 			slog.Warn("Cloud Run could not remove unused volume objects", "err", err)
+		}
+		// Then the Cloud Storage FUSE mounters an older version made,
+		// whose gcsfuse would reach Google's Cloud Trace (#2620).
+		rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer rcancel()
+		if n, err := adapter.RefreshGCSFuse(rctx); err != nil {
+			slog.Warn("Cloud Run could not replace Cloud Storage FUSE pods of an older spec", "err", err)
+		} else if n > 0 {
+			slog.Info("Cloud Run replaced Cloud Storage FUSE pods of an older spec", "pods", n)
 		}
 	}()
 	return r.server.Start(ctx)

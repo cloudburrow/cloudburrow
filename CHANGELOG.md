@@ -522,7 +522,15 @@ section and add its link at the bottom.
   cluster at port 443. A mount's pod resolves those names to the relay, trusts only the relay's CA
   (kept in the instance's directory and limited to those names), and is given the workload's
   project. The pod no longer looks up or dials Google. Without Cloud Trace, gcsfuse's exporter
-  writes to its own log.
+  writes to its own log, and a mount option can no longer name Google's exporter.
+  A mount's pod made by an older version, which an instance keeps across a stop, is replaced when
+  the instance starts, and when a workload that mounts the bucket is written. Its pod now carries
+  a spec version (`cloudburrow.dev/gcsfuse-spec`). The old pod is deleted (gcsfuse writes what it
+  holds to the bucket as it stops), its dead mount is unmounted from the kind node, and a pod of
+  the current spec mounts the bucket at the same node directory. The workloads' pods that mount
+  it are then started again by their controllers on the new mount. This also fixes a mount made
+  again under the name of an earlier removed pod, whose dead mount the kubelet refused
+  (`CreateContainerError`).
 
 - The metadata server answers `instance/hostname`, a Compute Engine instance's internal DNS name
   (`cloudburrow-local.us-central1-a.c.PROJECT.internal`). OpenTelemetry's GCP resource detector

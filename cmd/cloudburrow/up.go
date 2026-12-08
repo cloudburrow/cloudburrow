@@ -2400,6 +2400,16 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return &runadapter.TraceRelayConfig{IP: hostComp.ServiceIP(traceRelayService), Names: traceRelayNames(), CAPEM: ca}
 		})
 	}
+	// A mounter's pod replaced (an older version's, #2620) leaves a dead
+	// FUSE mount on the node, which only the node can unmount.
+	if runEnabled {
+		runSvc.useNodeUnmount(func(ctx context.Context, path string) error {
+			if !strings.HasPrefix(path, runadapter.GCSFuseHostRoot+"/") {
+				return fmt.Errorf("refusing to unmount %s", path)
+			}
+			return c.UnmountNodePath(ctx, path)
+		})
+	}
 	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
 		if managedKafkaSvc != nil {

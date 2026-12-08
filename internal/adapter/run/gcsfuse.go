@@ -22,7 +22,7 @@ import (
 // a gcsfuse pod per distinct mount (bucket, read-only, options) runs
 // Google's own gcsfuse, pointed at the instance's storage server with
 // --custom-endpoint and --anonymous-access, and mounts the bucket on the
-// kind node under gcsFuseHostRoot, with Bidirectional propagation so the
+// kind node under GCSFuseHostRoot, with Bidirectional propagation so the
 // mount is the node's. A revision, a job's task or a worker pool's pod then
 // mounts that host directory with HostToContainer propagation, so it sees
 // the FUSE mount made under it. Knative refuses a privileged container and a
@@ -48,8 +48,8 @@ const GCSFuseImage = "gke.gcr.io/gcs-fuse-csi-driver-sidecar-mounter:v1.24.9-gke
 // Storage FUSE.
 const gcsFuseDriver = "gcsfuse.run.googleapis.com"
 
-// gcsFuseHostRoot is the node directory the buckets are mounted under.
-const gcsFuseHostRoot = "/var/lib/cloudburrow/gcsfuse"
+// GCSFuseHostRoot is the node directory the buckets are mounted under.
+const GCSFuseHostRoot = "/var/lib/cloudburrow/gcsfuse"
 
 // gcsFuseMounted is what gcsfuse logs, in the foreground, once the bucket
 // is mounted.
@@ -208,8 +208,20 @@ func gcsMountName(g *runpb.GCSVolumeSource) string {
 
 // gcsHostPath is the node directory a volume's bucket is mounted on.
 func gcsHostPath(g *runpb.GCSVolumeSource) string {
-	return gcsFuseHostRoot + "/" + gcsMountName(g)
+	return GCSFuseHostRoot + "/" + gcsMountName(g)
 }
+
+// The mounter pod's spec version (#2620): a pod without it, or with an
+// older one, is replaced (gcsfusereplace.go). Version 2 is the first whose
+// gcsfuse never reaches Google's Cloud Trace: its exporter is the relay's,
+// or stdout's. annTraceRelay is the relay's address the pod was given ("",
+// stdout's exporter), annGCSProject the project its spans are in.
+const (
+	labelGCSFuseSpec = "cloudburrow.dev/gcsfuse-spec"
+	gcsFuseSpec      = "2"
+	annGCSProject    = "cloudburrow.dev/gcs-project"
+	annTraceRelay    = "cloudburrow.dev/trace-relay"
+)
 
 // gcsStorageEndpoint is the storage server's in-cluster URL, from the
 // STORAGE_EMULATOR_HOST every workload is given, or "" when Cloud Storage
@@ -240,18 +252,34 @@ func gcsFusePod(namespace, instance, endpoint, project string, g *runpb.GCSVolum
 	if err != nil {
 		return "", err
 	}
-	name := gcsMountName(g)
+	return gcsFuseManifest(namespace, instance, endpoint, project, gcsMountName(g), g.GetBucket(), opts, relay), nil
+}
+
+// gcsFuseManifest renders the pod of the mount name, of bucket, with opts,
+// gcsfuse's flags from the volume's options (gcsFuseArgs).
+func gcsFuseManifest(namespace, instance, endpoint, project, name, bucket string, opts []string, relay *TraceRelayConfig) string {
 	args := []string{"--foreground", "--anonymous-access", "--custom-endpoint=" + endpoint + "/storage/v1/",
 		"--implicit-dirs", "-o", "allow_other"}
 	if relay != nil && project != "" && !hasFlag(opts, "trace-project-id") {
 		args = append(args, "--trace-project-id="+project)
 	}
-	args = append(args, opts...)
 	if relay == nil {
-		// After the options, so no mount option names Google's exporter.
-		args = append(args, "--trace-exporters=stdout")
+		// gcsfuse adds up its trace-exporters flags: none of the options'
+		// may name Google's exporter.
+		kept := make([]string, 0, len(opts))
+		for _, o := range opts {
+			if !strings.HasPrefix(o, "--trace-exporters") {
+				kept = append(kept, o)
+			}
+		}
+		opts = append(kept, "--trace-exporters=stdout")
 	}
-	args = append(args, g.GetBucket(), "/mnt/gcsfuse/"+name)
+	args = append(args, opts...)
+	args = append(args, bucket, "/mnt/gcsfuse/"+name)
+	relayIP := ""
+	if relay != nil {
+		relayIP = relay.IP
+	}
 	var b strings.Builder
 	if relay != nil {
 		fmt.Fprintf(&b, `apiVersion: v1
@@ -276,8 +304,11 @@ metadata:
     cloudburrow.dev/owned: "true"
     cloudburrow.dev/instance: %[3]q
     cloudburrow.dev/gcsfuse: %[1]s
+    %[14]s: %[15]q
   annotations:
     cloudburrow.dev/gcs-bucket: %[4]q
+    %[16]s: %[17]q
+    %[18]s: %[19]q
 spec:
   restartPolicy: Always
   terminationGracePeriodSeconds: 10
@@ -307,9 +338,10 @@ spec:
         path: %[9]s
         type: DirectoryOrCreate
 %[13]s---
-`, name, namespace, instance, g.GetBucket(), GCSFuseImage, quote(args), endpoint, gcsFuseHostRoot, gcsHostPath(g),
-		traceAliases(relay), traceEnv(relay), traceMount(relay), traceVolume(relay))
-	return b.String(), nil
+`, name, namespace, instance, bucket, GCSFuseImage, quote(args), endpoint, GCSFuseHostRoot, GCSFuseHostRoot+"/"+name,
+		traceAliases(relay), traceEnv(relay), traceMount(relay), traceVolume(relay),
+		labelGCSFuseSpec, gcsFuseSpec, annGCSProject, project, annTraceRelay, relayIP)
+	return b.String()
 }
 
 // hasFlag reports whether args, gcsfuse's flags from mount options, set
@@ -372,32 +404,30 @@ func (s *Server) ensureGCSFuse(ctx context.Context, project string, volumes []*r
 		return apierror.FailedPrecondition("a Cloud Storage volume mounts a bucket, but Cloud Storage is not enabled on this instance")
 	}
 	relay := s.gcsTraceRelay(ctx)
+	var restart []string
 	for _, g := range mounts {
 		manifest, err := gcsFusePod(s.kn.namespace(), s.instance, endpoint, project, g, relay)
 		if err != nil {
 			return apierror.InvalidArgument("%v", err)
 		}
-		if err := s.kn.Apply(ctx, manifest); err != nil {
-			// The mount's pod is already running, made for another
-			// workload (another project's, or before the relay was
-			// published or by an older version): a pod's spec cannot
-			// change, and the running pod serves this mount as it is.
-			if !strings.Contains(err.Error(), "pod updates may not change fields") {
-				return err
-			}
+		replaced, err := s.ensureGCSFusePod(ctx, gcsMountName(g), manifest, relay)
+		if err != nil {
+			return err
+		}
+		if replaced {
+			restart = append(restart, gcsMountName(g))
 		}
 	}
 	for _, g := range mounts {
-		if err := s.awaitGCSMount(ctx, g); err != nil {
+		if err := s.awaitGCSMount(ctx, gcsMountName(g), g.GetBucket()); err != nil {
 			return err
 		}
 	}
-	return nil
+	return s.restartMountUsers(ctx, restart)
 }
 
-// awaitGCSMount waits for a gcsfuse pod to report its bucket mounted.
-func (s *Server) awaitGCSMount(ctx context.Context, g *runpb.GCSVolumeSource) error {
-	name := gcsMountName(g)
+// awaitGCSMount waits for the gcsfuse pod name to report bucket mounted.
+func (s *Server) awaitGCSMount(ctx context.Context, name, bucket string) error {
 	deadline := time.Now().Add(gcsFuseWait)
 	var last string
 	for {
@@ -413,11 +443,11 @@ func (s *Server) awaitGCSMount(ctx context.Context, g *runpb.GCSVolumeSource) er
 				last = last[i+1:]
 			}
 			return apierror.FailedPrecondition("bucket %q was not mounted by Cloud Storage FUSE within %s: %s",
-				g.GetBucket(), gcsFuseWait, last)
+				bucket, gcsFuseWait, last)
 		}
 		select {
 		case <-ctx.Done():
-			return apierror.FailedPrecondition("bucket %q: %v", g.GetBucket(), ctx.Err())
+			return apierror.FailedPrecondition("bucket %q: %v", bucket, ctx.Err())
 		case <-time.After(time.Second):
 		}
 	}

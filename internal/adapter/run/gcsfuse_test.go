@@ -98,7 +98,7 @@ func TestGCSFusePodTracesToTheInstancesCloudTrace(t *testing.T) {
 		t.Errorf("the pod with the relay overrides the exporter:\n%s", m)
 	}
 	own := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-project-id=other"}}
-	if m, _ := gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", own, relay); strings.Contains(m, "proj-a") || !strings.Contains(m, `"--trace-project-id=other"`) {
+	if m, _ := gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", own, relay); strings.Contains(m, "--trace-project-id=proj-a") || !strings.Contains(m, `"--trace-project-id=other"`) {
 		t.Errorf("a mount option's trace-project-id was not kept:\n%s", m)
 	}
 	bare := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-exporters=gcpexporter"}}
@@ -106,8 +106,8 @@ func TestGCSFusePodTracesToTheInstancesCloudTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m, `"--trace-exporters=gcpexporter", "--trace-exporters=stdout", "data"`) {
-		t.Errorf("without the relay the exporter is not stdout's, last:\n%s", m)
+	if !strings.Contains(m, `"--trace-exporters=stdout", "data"`) || strings.Contains(m, "gcpexporter") {
+		t.Errorf("without the relay the exporter is not stdout's alone:\n%s", m)
 	}
 	for _, not := range []string{"hostAliases", "SSL_CERT_FILE", "kind: ConfigMap", "trace-project-id"} {
 		if strings.Contains(m, not) {
