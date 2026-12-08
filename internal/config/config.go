@@ -1080,6 +1080,11 @@ type Source struct {
 	// --hooks-dir, CLOUDBURROW_HOOKS_DIR or an explicitly named config file.
 	// The developer chose it, so its scripts need no trust record.
 	HooksDirNamed bool
+	// StateDirSet is true when StateDir was set by --state-dir,
+	// CLOUDBURROW_STATE_DIR or a configuration file, rather than defaulted:
+	// `stop` and `delete` then never act on a running instance found in
+	// another state directory (#2576).
+	StateDirSet bool
 	// TrustDir holds trust records: StateDir when --state-dir,
 	// CLOUDBURROW_STATE_DIR or an explicitly named file set it, otherwise the
 	// default state directory under $HOME. Never a directory the discovered

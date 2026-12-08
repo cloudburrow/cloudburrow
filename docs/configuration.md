@@ -82,6 +82,15 @@ which serves as its pidfile. `stop` sends that process SIGTERM, waits for its bo
 removes the file, then stops the cluster. Before signalling, it checks that the pid is still a
 CloudBurrow process, so a stale file cannot lead it to signal a pid the system has since reused.
 
+Each running `up` also records its state directory in a per-user registry,
+`~/.cloudburrow/.running/<name>.json`, whatever `--state-dir` it was given (#2576). So `stop
+--name <name>` and `delete --name <name>` find an instance's `up` without its `--state-dir`: they
+say `instance <name> runs with state directory <dir>` and act on that directory. When
+`--state-dir` (or `CLOUDBURROW_STATE_DIR`, or a config file's `stateDir`) names another directory
+than the running `up`'s, they refuse, naming the `up`'s, and stop nothing; so they do for an `up`
+of the instance that a CloudBurrow before #2576 started with another state directory, which they
+find by its command line. Neither ever stops the cluster under an `up` it did not stop.
+
 `wait [--timeout 5m]` polls `/readyz`. It finds the control port in `up.json`, so an OS-assigned
 one works, and prints the per-component breakdown. `up --detach` exits with the same codes:
 

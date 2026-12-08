@@ -206,7 +206,11 @@ jobs:
   # Pub/Sub, AlloyDB and Kubernetes Engine instance up and its sockets
   # listed, then a Kubernetes Engine cluster (one more kind cluster)
   # created and deleted; 71 s on a Mac, so about 150 on a runner, taking it
-  # to about 360 s of tests, 8 minutes in all.
+  # to about 360 s of tests, 8 minutes in all. It also runs
+  # TestStopByNameWithoutStateDir (#2576): two Secret Manager-only
+  # instances up, one stopped and the other deleted by --name alone; 66 s
+  # on a Mac (main's last five runs of this shard: 242 to 303 s). The
+  # second shard's headroom is left to #2597's heavier two-instance test.
   shard:
     name: cmd/cloudburrow integration (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -217,7 +221,7 @@ jobs:
       matrix:
         include:
           - shard: 1
-            tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange
+            tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange TestStopByNameWithoutStateDir
           - shard: 2
             tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning
     steps:
