@@ -1768,9 +1768,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # An exact patch, dependencies.json toolchain.goRelease (#2620):
+      # govulncheck judges the standard library of the Go that runs it, and
+      # "1.27" takes the runner image's cached patch, which lags go.dev. On
+      # 2026-12-08 that was go1.27.4, whose six advisories fixed in go1.27.5
+      # made govulncheck build call traces until the runner shut down.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27"
+          go-version: "1.27.5"
           cache: false
       # Go's module downloads, restored only: ci.yml's check job saves them on
       # main, the one Go cache (docs/ci.md, "The Actions cache budget").

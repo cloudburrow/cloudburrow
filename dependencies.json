@@ -3511,15 +3511,15 @@
         "skipDiscovery": "The go.mod minimum, raised deliberately rather than tracked against the newest release; the compiler releases are built with is goRelease."
       },
       "goRelease": {
-        "version": "1.27.4",
+        "version": "1.27.5",
         "source": "https://go.dev/dl/",
         "license": "BSD-3-Clause",
         "redistribution": "not-redistributed",
-        "usedBy": ".github/workflows/release.yml, verify and build jobs: setup-go go-version, so every released binary is compiled by exactly this Go",
+        "usedBy": ".github/workflows/release.yml, verify and build jobs: setup-go go-version, so every released binary is compiled by exactly this Go; .github/workflows/ci.yml, modules job, so govulncheck judges this Go's standard library (#2620)",
         "updateFeed": "go-release-feed",
-        "skipDiscovery": "Released on go.dev, not GitHub; the current versions are the .version fields of https://go.dev/dl/?mode=json. A bump changes this pin and both go-version lines in release.yml together.",
+        "skipDiscovery": "Released on go.dev, not GitHub; the current versions are the .version fields of https://go.dev/dl/?mode=json. A bump changes this pin, every go-version line in release.yml and the modules job's in ci.yml together.",
         "verification": "exact-version",
-        "notes": "The release pins an exact patch (#695). The other workflows still take the newest 1.27.x, so CI can run a newer patch than the last release was built with."
+        "notes": "The release pins an exact patch (#695), and so does ci.yml's modules job (#2620). The other workflows take the runner image's cached 1.27.x (check-latest is off), which can lag or lead the release's patch."
       },
       "govulncheck": {
         "version": "v1.8.0",
@@ -3654,7 +3654,7 @@
       },
       "goNet": {
         "module": "golang.org/x/net",
-        "version": "0.62.0",
+        "version": "0.64.0",
         "license": "BSD-3-Clause",
         "verification": "go.sum",
         "notes": "Promoted from indirect to direct for h2c, which lets Secret Manager serve gRPC and JSON on one port. Same version as before; no new dependency was added."
@@ -3699,7 +3699,7 @@
         "version": "v1.6.1",
         "license": "Apache-2.0",
         "verification": "go.sum",
-        "notes": "The Security Token Service's SAML exchange (#2065, internal/wif/saml.go): verifies a SAML 2.0 response's or assertion's enveloped XML signature (exclusive C14N, XML-DSig) against the signing certificates of a workload or workforce pool provider's IdP metadata. Google publishes no XML-DSig library for Go. Pure Go, no cgo. It brings github.com/beevik/etree v1.7.0 (BSD-2-Clause), the XML tree it signs and walks, and github.com/jonboulle/clockwork v0.5.0 (Apache-2.0), indirect. internal/wif/samltest also signs test assertions with it, with keys generated in memory."
+        "notes": "The Security Token Service's SAML exchange (#2065, internal/wif/saml.go): verifies a SAML 2.0 response's or assertion's enveloped XML signature (exclusive C14N, XML-DSig) against the signing certificates of a workload or workforce pool provider's IdP metadata. Google publishes no XML-DSig library for Go. Pure Go, no cgo. It brings github.com/beevik/etree v1.7.1 (BSD-2-Clause), the XML tree it signs and walks, and github.com/jonboulle/clockwork v0.5.0 (Apache-2.0), indirect. internal/wif/samltest also signs test assertions with it, with keys generated in memory."
       },
       "goPrometheus": {
         "module": "github.com/prometheus/prometheus",
