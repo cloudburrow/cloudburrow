@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
@@ -176,8 +177,9 @@ func (s *Server) replaceGCSFuse(ctx context.Context, name, manifest string, exis
 // waits for each to mount its bucket again; then the workloads' pods on
 // those mounts are started again. It returns how many it replaced.
 //
-// It runs as the adapter starts, beside Cloud Trace, whose relay may not
-// be published yet. Then an older mounter, whose gcsfuse may be dialing
+// It runs as the adapter starts, before the cluster's API may answer
+// (awaitGCSFuseList waits for it), and beside Cloud Trace, whose relay may
+// not be published yet. Then an older mounter, whose gcsfuse may be dialing
 // Google, is stopped at once, and its replacement applied only once the
 // relay is published (gcsTraceRelayStartWait at most), so that it exports
 // to the relay from its start; without Cloud Trace served, or the relay
@@ -190,13 +192,16 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 		name, bucket string
 		apply        func(*TraceRelayConfig) string
 	}
+	owned := labelOwned + "=true," + labelInstance + "=" + s.instance + "," + labelGCSFuse
+	if err := s.awaitGCSFuseList(ctx, owned); err != nil {
+		return 0, err
+	}
 	relay := s.gcsTraceRelay(ctx, 0)
 	var pending []mount
 	err := func() error {
 		// No collection in between: it could take a replaced pod as unused.
 		s.volumeMu.RLock()
 		defer s.volumeMu.RUnlock()
-		owned := labelOwned + "=true," + labelInstance + "=" + s.instance + "," + labelGCSFuse
 		out, err := s.kn.Kube.Do(ctx, "", "get", resPod, "-l", owned, "-o", "json")
 		if err != nil {
 			return apierror.Internal(err, "list Cloud Storage FUSE pods")
@@ -272,6 +277,29 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 		}
 	}
 	return len(names), s.restartMountUsers(ctx, names)
+}
+
+// gcsKubePoll is how often awaitGCSFuseList asks again.
+const gcsKubePoll = time.Second
+
+// awaitGCSFuseList waits until the mounters can be listed. RefreshGCSFuse
+// runs as the adapter starts, and when an instance starts again after a
+// stop, the kind node's API server answers only some seconds later: the
+// first lists are refused, and giving up then would leave an older
+// mounter running, dialing Google (#2620). It asks until ctx ends, and
+// then returns the last refusal.
+func (s *Server) awaitGCSFuseList(ctx context.Context, owned string) error {
+	for {
+		_, err := s.kn.Kube.Do(ctx, "", "get", resPod, "-l", owned, "-o", "json")
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return apierror.Internal(err, "list Cloud Storage FUSE pods")
+		case <-time.After(gcsKubePoll):
+		}
+	}
 }
 
 // applyGCSFuse makes the mounter name the manifest's, unless a workload

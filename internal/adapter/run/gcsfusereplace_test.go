@@ -25,6 +25,9 @@ type fuseKube struct {
 	pods      map[string]map[string]any
 	workloads map[string]map[string]any
 	calls     []string
+	// down is how many lists of the mounters fail as a kind node's API
+	// server does while it starts again.
+	down int
 }
 
 func (f *fuseKube) Run(_ context.Context, stdin string, args ...string) (string, error) {
@@ -33,6 +36,10 @@ func (f *fuseKube) Run(_ context.Context, stdin string, args ...string) (string,
 	args = args[4:] // --kubeconfig k -n ns
 	switch {
 	case args[0] == "get" && args[1] == resPod && (args[2] == "-l" || args[2] == "-o"):
+		if args[2] == "-l" && f.down > 0 {
+			f.down--
+			return "", errors.New("The connection to the server 127.0.0.1:27432 was refused - did you specify the right host or port?")
+		}
 		items := []any{}
 		for _, p := range f.pods {
 			items = append(items, p)
@@ -374,5 +381,30 @@ func TestAtStartAnOlderMounterIsReplacedOnceWithTheRelay(t *testing.T) {
 	f.calls = nil
 	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background()); err != nil || n != 0 || len(f.calls) != 0 {
 		t.Errorf("the next start = %d, %v, %q; want no second replacement", n, err, f.calls)
+	}
+}
+
+// After a stop the instance's start runs Cloud Run's adapter before the
+// kind node's API server answers again: the start's pass asks again until
+// it does, and replaces the older mounter then, rather than giving up on
+// the first refused list and leaving it dialing Google (#2620).
+func TestAtStartTheMountersAreListedOnceTheClusterAnswers(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-sampling-ratio=1"}}
+	name := gcsMountName(g)
+	f := &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, down: 2}
+	n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("RefreshGCSFuse with the API down for two lists = %d, %v; want 1 pod replaced", n, err)
+	}
+	if p := f.pod(t, name); p.stale(testRelay) {
+		t.Errorf("the replacement is stale: %+v", p.Metadata)
+	}
+	// It gives up only when its context does.
+	f = &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, down: 1 << 30}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(ctx); err == nil || n != 0 || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("RefreshGCSFuse with the API down = %d, %v; want the refusal once its context ends", n, err)
 	}
 }
