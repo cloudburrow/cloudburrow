@@ -83,9 +83,13 @@ type alloyDBService struct {
 	mlAddr   string
 	// omniRelay is the AlloyDB Omni engine's model relay (#2290), and host
 	// the cluster-host publication, whose Service gives the relay its
-	// cluster IP; nil without one.
-	omniRelay *alloydb.OmniRelay
-	host      func() *clusterHost
+	// cluster IP; nil without one. relayMu guards omniRelay, which an
+	// Omni server's start serves again when it is not serving (#2681),
+	// and relayStopped, set by Stop.
+	omniRelay    *alloydb.OmniRelay
+	relayMu      sync.Mutex
+	relayStopped bool
+	host         func() *clusterHost
 	// keys is Cloud KMS for customer-managed keys (#2313); nil without kms.
 	keys *cmek.Keys
 	// networks are Compute Engine's networks, whose private services
@@ -286,8 +290,9 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	}
 	// The Omni engine's model relay (#2290), before any server starts.
 	if err := s.serveOmniRelay(api); err != nil {
-		s.logf("AlloyDB: the AlloyDB Omni model relay: %v; Omni servers' Vertex AI calls are not served", err)
+		s.logf("AlloyDB: the AlloyDB Omni model relay: %v; an Omni server's start serves it again, and fails without it", err)
 	}
+	s.wireOmniML(api)
 	// The servers of the instances kept (a persistent instance's), and
 	// the removal of those that are not; then the automated backups.
 	s.stop = make(chan struct{})
@@ -433,10 +438,13 @@ func (s *alloyDBService) Stop(ctx context.Context) error {
 		_ = s.mlServer.Close()
 		s.mlServer, s.mlAddr = nil, ""
 	}
+	s.relayMu.Lock()
 	if s.omniRelay != nil {
 		_ = s.omniRelay.Close()
 		s.omniRelay = nil
 	}
+	s.relayStopped = true
+	s.relayMu.Unlock()
 	if s.engine != nil {
 		s.engine.Close()
 	}
@@ -798,7 +806,10 @@ func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) erro
 			e.logf("AlloyDB: %s's service account key: %v", spec.Server, err)
 		}
 	}
-	b = e.withOmniML(ctx, b, spec)
+	if b, err = e.withOmniML(ctx, b, spec); err != nil {
+		e.logf("AlloyDB: %v", err)
+		return err
+	}
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {
 		return err
 	}

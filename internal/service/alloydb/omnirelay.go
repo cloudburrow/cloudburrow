@@ -90,6 +90,18 @@ func OmniRelayNames() []string {
 	return out
 }
 
+// omniKeyFileHosts are the other Google hosts a key file names (its
+// auth_uri and certificate URLs), which the ML agent has no call to make.
+var omniKeyFileHosts = []string{"accounts.google.com", "www.googleapis.com"}
+
+// OmniPinnedNames are every Google name an Omni server's configuration
+// gives (#2681): the relay's names and the key file's other hosts, all
+// pinned to the relay's address, whose TLS handshake refuses the names it
+// does not serve, so nothing Omni is given resolves to Google.
+func OmniPinnedNames() []string {
+	return append(OmniRelayNames(), omniKeyFileHosts...)
+}
+
 func omniRelayName(host string) bool {
 	host = strings.ToLower(host)
 	return host == OmniTokenHost || host == omniRankingHost || vertexHostRE.MatchString(host)

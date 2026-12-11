@@ -458,3 +458,53 @@ func TestOmniRelayCountsACallWhoseClientLeavesEarly2290(t *testing.T) {
 		}
 	}
 }
+
+// Every Google host a key file names is one of OmniPinnedNames (#2681),
+// so an Omni server given the key resolves none of them to Google; the
+// relay serves its own names and refuses, at the TLS handshake, the key
+// file's other hosts, which no call is made to.
+func TestOmniPinnedNamesCoverTheKeyFile2681(t *testing.T) {
+	s, server := mlTestServer(t)
+	r, err := s.ServeOmniRelay("127.0.0.1:0", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	b, err := r.Key(server, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f map[string]string
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	pinned := map[string]bool{}
+	for _, n := range OmniPinnedNames() {
+		pinned[n] = true
+	}
+	var seen int
+	for k, v := range f {
+		if !strings.HasPrefix(v, "https://") {
+			continue
+		}
+		host := strings.SplitN(strings.TrimPrefix(v, "https://"), "/", 2)[0]
+		if !pinned[host] {
+			t.Errorf("the key file's %s names %s, which is not pinned to the relay", k, host)
+		}
+		seen++
+	}
+	if seen != 4 {
+		t.Errorf("%d URLs in the key file, want auth_uri, token_uri and the two certificate URLs", seen)
+	}
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(s.CACertPEM()))
+	for _, host := range OmniPinnedNames() {
+		c, err := tls.Dial("tcp", r.Addr(), &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12})
+		if served := omniRelayName(host); served != (err == nil) {
+			t.Errorf("%s: the handshake's error %v (the relay serves it: %v)", host, err, served)
+		}
+		if err == nil {
+			_ = c.Close()
+		}
+	}
+}
