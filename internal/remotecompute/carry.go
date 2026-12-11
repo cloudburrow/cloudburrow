@@ -867,8 +867,8 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 		}
 		c.progress("volume", "Copying volume %s", short(v))
 		read, write := volumeTarArgs(codec)
-		readArgs := append([]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper}, read...)
-		writeArgs := append([]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper}, write...)
+		readArgs := append(helperRun("--network", "none", "-v", v+":/v:ro", "--entrypoint", "tar", helper), read...)
+		writeArgs := append(helperRun("-i", "--network", "none", "-v", v+":/v", "--entrypoint", "tar", c.o.To.Helper), write...)
 		if err := c.transfer(ctx, "volume "+short(v), readArgs, writeArgs, func(bool) ([]string, []string) {
 			return []string{dockerShell(readArgs...)}, []string{dockerShell(writeArgs...)}
 		}); err != nil {
@@ -902,6 +902,18 @@ type helperTools struct {
 	pigz bool // and pigz (pigzProbe)
 }
 
+// helperRun is `docker run --rm` for a helper container, with args after
+// it. A helper runs the carried node's image, and the image `docker
+// commit` makes of a kind node keeps the node's labels: a helper would
+// carry io.x-k8s.kind.cluster and io.x-k8s.kind.role, and while it ran,
+// kind (`kind get nodes`), this carry's own listing of the instance's
+// nodes (by that label) and anything else that finds a cluster's nodes by
+// them would take a tar container for one of the cluster's nodes (#2641:
+// the CI egress block's watch did). Both are set empty on a helper.
+func helperRun(args ...string) []string {
+	return append([]string{"run", "--rm", "--label", "io.x-k8s.kind.cluster=", "--label", "io.x-k8s.kind.role="}, args...)
+}
+
 // helperTools probes helper on side once, in one container, and keeps the
 // answer for the carry.
 func (c *Carry) helperTools(ctx context.Context, side DockerEndpoint, helper string) helperTools {
@@ -915,8 +927,8 @@ func (c *Carry) helperTools(ctx context.Context, side DockerEndpoint, helper str
 	if ok {
 		return t
 	}
-	out, err := c.run(ctx, side, "run", "--rm", "--network", "none", "--entrypoint", "sh", helper, "-c",
-		gzipProbe+" && echo cloudburrow-gzip && { ( "+pigzProbe+" ) >/dev/null 2>&1 && echo cloudburrow-pigz || true; }")
+	out, err := c.run(ctx, side, helperRun("--network", "none", "--entrypoint", "sh", helper, "-c",
+		gzipProbe+" && echo cloudburrow-gzip && { ( "+pigzProbe+" ) >/dev/null 2>&1 && echo cloudburrow-pigz || true; }")...)
 	if err == nil {
 		t.gzip = strings.Contains(out, "cloudburrow-gzip")
 		t.pigz = t.gzip && strings.Contains(out, "cloudburrow-pigz")
@@ -967,7 +979,7 @@ func volumeTarArgs(codec tarCodec) (read, write []string) {
 // the host's gzip -1 otherwise. The target's gzip -dc reads either.
 func (c *Carry) imageCompressor(ctx context.Context) string {
 	if h := c.o.From.Helper; h != "" && c.helperTools(ctx, c.o.From, h).pigz {
-		return dockerShell("run", "--rm", "-i", "--network", "none", "--entrypoint", "pigz", h, "-1")
+		return dockerShell(helperRun("-i", "--network", "none", "--entrypoint", "pigz", h, "-1")...)
 	}
 	return "gzip -1"
 }
@@ -1423,8 +1435,8 @@ func (c *Carry) bindVolume(ctx context.Context, src string) (string, error) {
 		// The source is a remote host: the path is that host's, read there
 		// through a helper container.
 		c.progress("volume", "Copying %s of the source host into volume %s", src, v)
-		readArgs := []string{"run", "--rm", "--network", "none", "-v", src + ":/v:ro", "--entrypoint", "tar", c.o.From.Helper, "-C", "/v", "-cf", "-", "."}
-		writeArgs := []string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-"}
+		readArgs := helperRun("--network", "none", "-v", src+":/v:ro", "--entrypoint", "tar", c.o.From.Helper, "-C", "/v", "-cf", "-", ".")
+		writeArgs := helperRun("-i", "--network", "none", "-v", v+":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-")
 		if err := c.transfer(ctx, src, readArgs, writeArgs, func(gz bool) ([]string, []string) {
 			if gz {
 				return []string{dockerShell(readArgs...), "gzip -1"}, []string{"gzip -dc", dockerShell(writeArgs...)}
@@ -1437,7 +1449,7 @@ func (c *Carry) bindVolume(ctx context.Context, src string) (string, error) {
 		return v, c.save()
 	}
 	c.progress("volume", "Copying %s of this machine into volume %s", src, v)
-	cmd := c.cmd(ctx, c.o.To, "run", "--rm", "-i", "--network", "none", "-v", v+":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-")
+	cmd := c.cmd(ctx, c.o.To, helperRun("-i", "--network", "none", "-v", v+":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-")...)
 	pr, pw := io.Pipe()
 	cmd.Stdin = pr
 	var errOut bytes.Buffer

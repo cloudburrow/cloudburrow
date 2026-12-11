@@ -31,6 +31,13 @@ section and add its link at the bottom.
   pd-extreme 1000 GB, the rest 100 GB; "Standard Persistent Disk" and so on, where each said
   100 GB and its own name). A disk made without a size takes its type's default, so a pd-extreme
   disk without `sizeGb` is no longer refused under its 500 GB minimum (#2623).
+- `cloudburrow prefetch` for an instance on a remote compute host (`--compute ssh://…`, or a host
+  its `up` recorded) now runs against that host's Docker, as `up` does (#2641). Before, it used
+  this machine's Docker and architecture. The cache is filled for the host's architecture, and
+  the kind node image and the images the CLI builds are loaded into the host's Docker. `up` then
+  imports the cluster's images from the cache, so the host pulls nothing from a registry and
+  can run without internet access. The host's Docker needs the containerd image store (the
+  default in Docker 29, which `cloudburrow cloud create` installs).
 - Pods in an instance's cluster now find the metadata server where a GKE pod does (#2641).
   `metadata.google.internal` resolves to 169.254.169.254 in the cluster's DNS, and
   169.254.169.254:80 on each node is the instance's own metadata server. Other names under
@@ -520,7 +527,26 @@ section and add its link at the bottom.
   collector now carries on from where it stopped reading. It also no longer guesses which
   auto_explain logs Query insights' plans when the server does not answer that question in time.
   A wrong guess left the user's own auto_explain plans out of `postgres.log`.
-
+- The offline image cache (`cloudburrow prefetch`, `up`, `up --offline`) is now kept per
+  architecture (#2641). Before, it was keyed by image reference alone. A cache prefetched where
+  Docker was arm64 was reused as-is on an amd64 host, and the reverse: a state directory copied
+  between machines, or a bring-your-own-cloud host of the other architecture. `up` then loaded
+  images that could not run there. Images are now stored under `cache/images/linux-<arch>/`, and
+  each archive is checked for that platform before it is stored. An image Docker holds for
+  another platform is pulled again for the right one. `up --offline` refuses an image the cache
+  holds only for another architecture and names that architecture. An existing cache is migrated
+  in place the first time `prefetch`, `up` or `doctor` runs: each archive is moved under the
+  platform its image config names, and nothing is re-downloaded for that platform. An archive
+  of another architecture is kept for a Docker of that architecture and is not used here.
+- `cloudburrow delete` now removes the node's `/var` volume of an instance that was moved between
+  compute hosts and back (#2641). A move recreates the node with a copy of that volume, mounted
+  by name, and kind's delete (`docker rm -v`) removes only a node's anonymous volumes. So each
+  such instance left 3 to 7 GB of images, logs and cluster state on the Docker it last ran on.
+  `stop` keeps the volume as before, with the stopped node.
+- Moving an instance between compute hosts no longer briefly shows its helper containers as nodes
+  of the instance's kind cluster (#2641). The tar and compression helpers run from the committed
+  node image, which keeps the node's kind labels, so `kind get nodes` listed them while they ran,
+  and so did the move's own listing of the instance's nodes. They now run with those labels empty.
 - AlloyDB Query insights: a query's Times called is every call the server has counted
   (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
   only the executions the collector had read from the server's log, which it reads every five

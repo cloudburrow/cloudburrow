@@ -271,18 +271,13 @@ func TestPinnedMediaIsListed(t *testing.T) {
 	}
 }
 
-// TestInstanceImagesCoverEveryShard (#2390): every shard whose parts start
-// an instance behind kindblock's block (all but remotehosts) has its
-// instance's images prefetched once a run by the instance-images job, and
-// the compat parts restore them into the state directory's cache before
-// the block and the suite's own prefetch.
+// TestInstanceImagesCoverEveryShard (#2390): every shard's parts start
+// an instance behind kindblock's block, remotehosts' too since #2641, so
+// every shard has its instance's images prefetched once a run by the
+// instance-images job, and the compat parts restore them into the state
+// directory's cache before the block and the suite's own prefetch.
 func TestInstanceImagesCoverEveryShard(t *testing.T) {
-	var want []string
-	for _, s := range strings.Fields(compatShard(t, "")["COMPAT_SHARDS"]) {
-		if s != "remotehosts" {
-			want = append(want, s)
-		}
-	}
+	want := strings.Fields(compatShard(t, "")["COMPAT_SHARDS"])
 	sort.Strings(want)
 	var wf struct {
 		Jobs map[string]struct {
@@ -304,13 +299,178 @@ func TestInstanceImagesCoverEveryShard(t *testing.T) {
 	}
 	sort.Strings(got)
 	if !slices.Equal(got, want) {
-		t.Errorf("ci.yml's instance-images matrix is %v, want every shard but remotehosts: %v", got, want)
+		t.Errorf("ci.yml's instance-images matrix is %v, want every shard: %v", got, want)
 	}
 	restore := strings.Index(ci, "- name: Restore the shard's instance images")
 	block := strings.Index(ci, "- name: Block the instance's kind nodes' egress")
 	if restore < 0 || block < 0 || restore > block ||
 		!strings.Contains(ci[restore:block], `.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"`) {
 		t.Error("the compat parts do not restore instance-images-<shard> into $RUNNER_TEMP/cb/cache (fetch-artifact.sh) before the block")
+	}
+}
+
+// TestRemotehostsRunsTheEgressBlock2641: the remotehosts shard's instance,
+// whose cluster is on the stand-in host, is behind the same block as every
+// other shard's and has the same check (#2641). Its stand-in has no route
+// off the machine (REMOTEHOST_INTERNAL), the block and the check reach the
+// stand-in's Docker through the harness's own forwarded socket
+// (REMOTEHOST_DOCKER), its prefetch runs with the shard's --compute, so it
+// loads the host's images there, and no step that blocks or checks is
+// skipped for it.
+func TestRemotehostsRunsTheEgressBlock2641(t *testing.T) {
+	ci := readWorkflow(t, "ci.yml")
+	start := strings.Index(ci, "    steps: &compat-steps")
+	if start < 0 {
+		t.Fatal("ci.yml has no &compat-steps")
+	}
+	steps := ci[start:]
+	if end := strings.Index(steps, "\n  # "); end > 0 {
+		steps = steps[:end]
+	}
+	step := func(name string) string {
+		t.Helper()
+		i := strings.Index(steps, "- name: "+name+"\n")
+		if i < 0 {
+			t.Fatalf("the compat parts have no step %q", name)
+		}
+		s := steps[i+len("- name: "):]
+		if j := strings.Index(s, "\n      - "); j > 0 {
+			s = s[:j]
+		}
+		if j := strings.Index(s, "\n\n      # "); j > 0 {
+			s = s[:j]
+		}
+		return s
+	}
+	for _, name := range []string{"Restore the shard's instance images", "Block the instance's kind nodes' egress", "Check the kind nodes' egress block"} {
+		for _, l := range strings.Split(step(name), "\n") {
+			if l = strings.TrimSpace(l); strings.HasPrefix(l, "if:") && strings.Contains(l, "remotehosts") {
+				t.Errorf("%q's condition names remotehosts: %s", name, l)
+			}
+		}
+	}
+	host := step("Start the stand-in remote host the instance runs on")
+	if !strings.Contains(host, "REMOTEHOST_INTERNAL=1 scripts/remote-compute-shard.sh instance-host") ||
+		!strings.Contains(host, `scripts/remote-compute-shard.sh docker-socket "$RUNNER_TEMP/remotecompute" 23024`) ||
+		!strings.Contains(host, "REMOTEHOST_DOCKER=") {
+		t.Error("the remotehosts stand-in the instance runs on is not internal, or its Docker socket is not forwarded for the block (REMOTEHOST_DOCKER)")
+	}
+	for _, name := range []string{"Block the instance's kind nodes' egress", "Check the kind nodes' egress block"} {
+		if !strings.Contains(step(name), `if [ "$SHARD" = remotehosts ]; then export DOCKER_HOST=$REMOTEHOST_DOCKER; fi`) {
+			t.Errorf("%q does not reach remotehosts' nodes on the stand-in's Docker (DOCKER_HOST=$REMOTEHOST_DOCKER)", name)
+		}
+	}
+	check := step("Check the kind nodes' egress block")
+	if !strings.Contains(check, "set -o pipefail") || !strings.Contains(check, "warning: pods will not reach the metadata server") {
+		t.Error("the egress check step lost its pipefail or its cluster-metadata warning check")
+	}
+	suite := step("Start an instance and run the compatibility suite")
+	if strings.Contains(suite, `if [ "$SHARD" != remotehosts ]; then
+            echo "== $(date -u +%T) prefetch`) || !strings.Contains(suite, `./bin/cloudburrow prefetch "${CB[@]}"`) {
+		t.Error("the suite's prefetch is skipped for remotehosts, or gone")
+	}
+}
+
+// TestRemotehostsStandInsAndWalkThroughBehindTheBlock2641: the rest of
+// the remotehosts shard is behind the egress block too (#2641). The stand-in
+// tests' two stand-ins and the walk-through's two share an --internal
+// network per pair and get busybox from the stand-in image cache, never
+// from a registry; the walk-through's instance has its images prefetched
+// before up and its sample images imported, and kind-egress-block.sh
+// watches its nodes from before up on this machine's Docker and on each
+// stand-in's; after the tests each block and each stand-in is checked,
+// and a failed check fails the step.
+func TestRemotehostsStandInsAndWalkThroughBehindTheBlock2641(t *testing.T) {
+	root := repoRoot(t)
+	b, err := os.ReadFile(filepath.Join(root, "scripts", "remote-compute-shard.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(b)
+	section := func(start, end string) string {
+		t.Helper()
+		i := strings.Index(script, start)
+		if i < 0 {
+			t.Fatalf("remote-compute-shard.sh has no %q", start)
+		}
+		rest := script[i:]
+		if j := strings.Index(rest, end); j > 0 {
+			rest = rest[:j]
+		}
+		return rest
+	}
+	before := func(where, body, first, then string) {
+		t.Helper()
+		i, j := strings.Index(body, first), strings.Index(body, then)
+		if i < 0 || j < 0 || i > j {
+			t.Errorf("%s: %q is not before %q", where, first, then)
+		}
+	}
+	tests := section("standin_tests() {", "\n}\n")
+	for _, want := range []string{
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK=cb-remotehost-standin-net standin 23022`,
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK=cb-remotehost-standin-net standin 23023`,
+		`standin_images cb-remotehost-23022 cb-remotehost-23023`,
+		`standin_check cb-remotehost-23022 cb-remotehost-23023 | tee -a "$log" >&2 ||`,
+	} {
+		if !strings.Contains(tests, want) {
+			t.Errorf("standin_tests does not run %s", want)
+		}
+	}
+	before("standin_tests", tests, "standin_images", "pkg_test")
+	before("standin_tests", tests, "standin_check", "remove_standins")
+	if images := section("standin_images() {", "\n}\n"); !strings.Contains(images, "./test/tools/standinimages -cache") {
+		t.Error("standin_images does not load from the cache with test/tools/standinimages")
+	}
+	check := section("standin_check() {", "\n}\n")
+	for _, want := range []string{"{{.Internal}}", "images/create", "docker logs"} {
+		if !strings.Contains(check, want) {
+			t.Errorf("standin_check does not check %s", want)
+		}
+	}
+
+	walk := section("  walkthrough)\n", "\n  cleanup)\n")
+	for _, want := range []string{
+		`read -r pa pb pbase <<< "${WALK_PORTS:-23025 23026 23200}"`,
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pa"`,
+		`REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pb"`,
+		`DOCKER_HOST=$socka scripts/kind-egress-block.sh start "$kb-$pa"`,
+		`DOCKER_HOST=$sockb scripts/kind-egress-block.sh start "$kb-$pb"`,
+		`DOCKER_HOST=$socka scripts/kind-egress-block.sh check "$kb-$pa"`,
+		`DOCKER_HOST=$sockb scripts/kind-egress-block.sh check "$kb-$pb"`,
+		`scripts/kind-egress-block.sh check "$kb-local"`,
+		`standin_check "cb-remotehost-$pa" "cb-remotehost-$pb" || erc=1`,
+		`[ "$erc" = 0 ] || {`,
+		`go run ./tools/sampleimage -pull-in-throwaway -cache "$sample" -cluster "cloudburrow-$name"`,
+	} {
+		if !strings.Contains(walk, want) {
+			t.Errorf("the walk-through does not run %s", want)
+		}
+	}
+	up := `"$cli" up --detach`
+	before("walkthrough", walk, `"$cli" prefetch "${WALK[@]}"`, up)
+	before("walkthrough", walk, `scripts/kind-egress-block.sh start "$kb-local"`, up)
+	before("walkthrough", walk, `scripts/kind-egress-block.sh start "$kb-$pb"`, up)
+	before("walkthrough", walk, up, "go run ./tools/sampleimage")
+	before("walkthrough", walk, `scripts/kind-egress-block.sh check "$kb-local"`, `"$cli" stop`)
+
+	ci := readWorkflow(t, "ci.yml")
+	if !strings.Contains(ci, `WALK_CACHE=$RUNNER_TEMP/cb/cache SAMPLE_CACHE=$RUNNER_TEMP/sample-image \`+"\n"+`              scripts/remote-compute-shard.sh walkthrough`) {
+		t.Error("ci.yml's walk-through phases do not use the shard's instance images and the sample cache")
+	}
+	if !strings.Contains(ci, `WALK=(--name cbwalk --state-dir "$RUNNER_TEMP/cb" --port-base 23200)`) ||
+		!strings.Contains(walk, `name=${WALK_NAME:-cbwalk}`) || !strings.Contains(walk, `--port-base "$pbase"`) {
+		t.Error("the instance-images job does not prefetch the walk-through instance's images with its flags")
+	}
+	for _, step := range []string{"- name: Restore the shard's instance images\n", "- name: Restore the sample images\n"} {
+		i := strings.Index(ci, step)
+		if i < 0 || !strings.Contains(ci[i:i+200], "steps.part.outputs.walk == 'true'") {
+			t.Errorf("%q does not run in a walk-through part", strings.TrimSpace(step))
+		}
+	}
+	if !strings.Contains(ci, `export STANDINIMAGES=$RUNNER_TEMP/remotehosts-binaries/standinimages`) ||
+		!strings.Contains(ci, `go build -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/standinimages" ./test/tools/standinimages`) {
+		t.Error("the stand-in tests' part does not run the remotehosts-binaries job's standinimages")
 	}
 }
 

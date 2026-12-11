@@ -10,6 +10,7 @@ import (
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/remotecompute"
 	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 	"github.com/cloudburrow/cloudburrow/internal/version"
@@ -146,10 +147,17 @@ func runDelete(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "warning: releasing Compute Engine's encrypted disks: %v\n", err)
 	}
 	used := instanceNodeImages(ctx, cfg.Name)
+	// The nodes' volumes, read before kind deletes the nodes: its
+	// `docker rm -v` keeps a /var a move recreated by name (#2641).
+	nodeVolumes, err := dockergc.NodeVolumes(ctx, dockerGCRunner, cfg.ClusterName())
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: the cluster's node volumes: %v\n", err)
+	}
 	if err := c.Delete(ctx); err != nil {
 		return describeClusterError(err)
 	}
 	fmt.Fprintf(stdout, "deleted cluster %s and its state\n", c.Name())
+	removeNodeVolumes(ctx, cfg.Name, nodeVolumes, stdout)
 	cleanInstanceDocker(cfg.Name, used, stdout)
 	if compute != nil {
 		// The instance is gone from the host; a next up may choose again.
