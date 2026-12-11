@@ -23,10 +23,11 @@ import (
 //     kube-controller-manager, kube-scheduler, kube-proxy, etcd, CoreDNS,
 //     pause) are copied out of the newer kind node image, by a helper
 //     container of that image which runs only containerd, and into the
-//     control plane's node. `kubeadm upgrade apply` then rewrites the
-//     static pods to the new version, with etcd's data kept, and the
-//     control plane's kubelet is replaced and restarted. Nothing is
-//     downloaded: every image is the pinned node image's own.
+//     control plane's node. kubeadm upgrade apply's phases then run, with
+//     kubeadm's manifests for the new version (etcd's data kept) put in
+//     place while the kubelet is stopped and the new kubelet started on
+//     them, so the control plane restarts once (upgradeControlPlane).
+//     Nothing is downloaded: every image is the pinned node image's own.
 //  2. The nodes: a node pool's nodes are replaced, never changed in place,
 //     as GKE replaces its VMs. A new node of the newer node image joins
 //     the cluster (AddNode), an old one is cordoned and drained (the
@@ -419,55 +420,90 @@ ctr -n k8s.io images import --local --platform "linux/$3" "$1"`
 	if _, err := r.Run(ctx, "docker", "cp", filepath.Join(stage, "kubeadm"), cp+":/usr/bin/kubeadm"); err != nil {
 		return fmt.Errorf("install kubeadm %s: %w", version, err)
 	}
+	// kubeadm upgrade apply's phases, run one by one, with its
+	// control-plane phase replaced (#2621): that phase restarts etcd, the
+	// API server, the controller manager and the scheduler one at a time
+	// under the old kubelet, waiting minutes for each (after etcd's restart
+	// the old API server's etcd client backs off for up to a minute), and
+	// the new kubelet then restarts every one of them again. Here kubeadm
+	// writes the same manifests (its init phases, from the cluster's own
+	// kubeadm configuration at the new version) to a staging directory,
+	// and they replace the running ones with the kubelet stopped, so the
+	// control plane restarts once, on the new kubelet: the one window of
+	// unavailability a zonal GKE control plane has in an upgrade.
+	//
 	// The version is given, so kubeadm looks nothing up online, and the
 	// images are present, so it pulls none. SystemVerification checks the
 	// host's kernel, which a kind node shares and cannot load modules into:
 	// on a kernel built without CONFIG_IKCONFIG (GitHub's 7.0 azure runners)
 	// it fails reading the kernel config, so it is skipped here, as kind
 	// skips the whole preflight phase at init and join.
-	if _, err := r.Run(ctx, "docker", "exec", cp, "kubeadm", "upgrade", "apply", version, "--yes",
+	if _, err := r.Run(ctx, "docker", "exec", cp, "kubeadm", "upgrade", "apply", "phase", "preflight", version, "--yes",
 		"--ignore-preflight-errors=SystemVerification"); err != nil {
-		return fmt.Errorf("kubeadm upgrade apply %s: %w", version, err)
+		return fmt.Errorf("kubeadm upgrade apply %s (preflight): %w", version, err)
+	}
+	kubeadmPhase := func(phase ...string) error {
+		args := append(append([]string{"exec", cp, "kubeadm", "upgrade", "apply", "phase"}, phase...), version)
+		if _, err := r.Run(ctx, "docker", args...); err != nil {
+			return fmt.Errorf("kubeadm upgrade apply %s (%s): %w", version, phase[0], err)
+		}
+		return nil
+	}
+	defer func() { _, _ = r.Run(context.WithoutCancel(ctx), "docker", "exec", cp, "rm", "-rf", upgradeStageDir) }()
+	if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", stageManifestsScript, "sh", version); err != nil {
+		return fmt.Errorf("write the control plane's %s manifests: %w", version, err)
+	}
+	if _, err := r.Run(ctx, "docker", "exec", cp, "systemctl", "stop", "kubelet"); err != nil {
+		return fmt.Errorf("stop the control plane's kubelet: %w", err)
+	}
+	// Whatever fails from here, the kubelet runs again.
+	stopped := true
+	defer func() {
+		if stopped {
+			_, _ = r.Run(context.WithoutCancel(ctx), "docker", "exec", cp, "sh", "-c", "systemctl daemon-reload; systemctl restart kubelet")
+		}
+	}()
+	// The certificates kubeadm's control-plane phase renews; then, while
+	// the old API server still serves (the kubelet's containers outlive
+	// it), kubeadm's configuration phases, so the new kubelet starts on its
+	// version's configuration.
+	if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", renewCertsScript); err != nil {
+		return fmt.Errorf("renew the control plane's certificates: %w", err)
+	}
+	for _, phase := range [][]string{{"upload-config", "all"}, {"kubelet-config"}} {
+		if err := kubeadmPhase(phase...); err != nil {
+			return err
+		}
 	}
 	for _, b := range []string{"kubelet", "kubectl"} {
 		if _, err := r.Run(ctx, "docker", "cp", filepath.Join(stage, b), cp+":/usr/bin/"+b); err != nil {
 			return fmt.Errorf("install %s %s: %w", b, version, err)
 		}
 	}
+	if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", replaceStagedScript); err != nil {
+		return fmt.Errorf("run the control plane's %s manifests: %w", version, err)
+	}
 	if minor != "" {
 		if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", emulationScript, "sh", minor); err != nil {
 			return fmt.Errorf("set the emulated version: %w", err)
 		}
 	}
+	stopped = false
 	if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", "systemctl daemon-reload && systemctl restart kubelet"); err != nil {
 		return fmt.Errorf("restart the control plane's kubelet: %w", err)
 	}
-	// The API server is back, and the control plane's node reports the
-	// new version.
+	// The new API server serves, and the control plane's node reports the
+	// new kubelet, Ready. Each poll gives up after five seconds: a request
+	// made while the API server restarts otherwise hangs until the
+	// connection's own timeout (40 s in main run 47715140373's logs).
+	if err := g.waitAPIVersion(ctx, kind, version, 4*time.Minute); err != nil {
+		return err
+	}
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
-		out, err := r.Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "node", cp, "-o", "jsonpath={.status.nodeInfo.kubeletVersion}")
-		if err == nil && strings.TrimSpace(out) == version {
-			break
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("the control plane did not come back on %s (kubelet %q, %v)", version, strings.TrimSpace(out), err)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
-	}
-	// And Ready. The API server can still drop a connection here, as the
-	// restarted kubelet brings the control plane's static pods back, and
-	// kubectl wait gives up on the first dropped one ("Unable to connect
-	// to the server: EOF"), so the condition is polled to the deadline.
-	deadline = time.Now().Add(3 * time.Minute)
-	for {
-		out, err := r.Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "node", cp, "-o",
-			`jsonpath={.status.conditions[?(@.type=="Ready")].status}`)
-		if err == nil && strings.TrimSpace(out) == "True" {
+		out, err := r.Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "node", cp, "--request-timeout=5s", "-o",
+			`jsonpath={.status.nodeInfo.kubeletVersion} {.status.conditions[?(@.type=="Ready")].status}`)
+		if err == nil && strings.TrimSpace(out) == version+" True" {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -476,18 +512,139 @@ ctr -n k8s.io images import --local --platform "linux/$3" "$1"`
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(time.Second):
 		}
 	}
-	// And steady: the new kubelet restarts the static pods whose
-	// container hash its version computes differently, the API server and
-	// etcd among them, seconds after the node is Ready, and a client then
-	// reads "Unable to connect to the server: EOF" (main run 45047408927,
-	// TestGKEUpgradeMasterThenNodePool's first call after the operation).
-	// GKE's UPGRADE_MASTER is done once the API server serves, so the
-	// operation waits for it to answer readyz throughout a quiet window.
+	// kubeadm's phases after the control plane's, on the new API server.
+	// Each is kubeadm's own and can be run again, so one that meets the
+	// API server still settling is retried.
+	for _, phase := range [][]string{{"bootstrap-token"}, {"addon", "all"}, {"post-upgrade"}} {
+		var err error
+		for i := 0; i < 5; i++ {
+			if err = kubeadmPhase(phase...); err == nil || ctx.Err() != nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// And steady: GKE's UPGRADE_MASTER is done once the API server serves,
+	// and a client's first call after the operation must not meet a
+	// restart (main run 45047408927, TestGKEUpgradeMasterThenNodePool:
+	// "Unable to connect to the server: EOF"), so the operation waits for
+	// it to answer readyz throughout a quiet window.
 	return g.waitAPISteady(ctx, kind, apiSteadyFor, 3*time.Minute)
 }
+
+// waitAPIVersion polls the cluster's API server's /version every second
+// until it reports version, or fails after timeout.
+func (g *GKE) waitAPIVersion(ctx context.Context, kind, version string, timeout time.Duration) error {
+	r := g.runner()
+	deadline := time.Now().Add(timeout)
+	for {
+		out, err := r.Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "--raw", "/version", "--request-timeout=5s")
+		var v struct {
+			GitVersion string `json:"gitVersion"`
+		}
+		if err == nil && json.Unmarshal([]byte(out), &v) == nil && v.GitVersion == version {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the API server did not come back on %s (%q, %v)", version, v.GitVersion, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// upgradeStageDir is where an upgrade's manifests are written before they
+// replace the running ones.
+const upgradeStageDir = "/etc/kubernetes/tmp/cloudburrow-upgrade"
+
+// stageManifestsScript has kubeadm write the control plane's manifests for
+// version $1 to upgradeStageDir/manifests, as kubeadm upgrade apply builds
+// them: the cluster's ClusterConfiguration (the kubeadm-config ConfigMap)
+// at the new version, and this node's name and API endpoint (the API
+// server's manifest's annotation). kubeadm's init phases with --dry-run
+// write them to KUBEADM_INIT_DRYRUN_DIR and leave the running ones alone.
+const stageManifestsScript = `set -e
+v=$1 d=` + upgradeStageDir + `
+rm -rf "$d"; mkdir -p "$d"
+kubectl --kubeconfig /etc/kubernetes/admin.conf -n kube-system get configmap kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' > "$d/cluster.yaml"
+grep -q '^kubernetesVersion:' "$d/cluster.yaml" || { echo "the kubeadm-config ConfigMap has no kubernetesVersion" >&2; exit 1; }
+sed -i -E "s/^(kubernetesVersion:[[:space:]]*).*/\1$v/" "$d/cluster.yaml"
+api=$(sed -n 's/^apiVersion: *//p' "$d/cluster.yaml")
+ep=$(sed -n 's/^ *kubeadm\.kubernetes\.io\/kube-apiserver\.advertise-address\.endpoint: *//p' /etc/kubernetes/manifests/kube-apiserver.yaml)
+[ -n "$ep" ] || { echo "the API server's manifest names no advertise address" >&2; exit 1; }
+{ cat "$d/cluster.yaml"; printf -- '---\napiVersion: %s\nkind: InitConfiguration\nlocalAPIEndpoint:\n  advertiseAddress: %s\n  bindPort: %s\nnodeRegistration:\n  name: %s\n  criSocket: unix:///run/containerd/containerd.sock\n' "$api" "${ep%:*}" "${ep##*:}" "$(hostname)"; } > "$d/config.yaml"
+export KUBEADM_INIT_DRYRUN_DIR="$d/manifests"
+kubeadm init phase etcd local --config "$d/config.yaml" --dry-run >/dev/null
+kubeadm init phase control-plane all --config "$d/config.yaml" --dry-run >/dev/null
+for c in etcd kube-apiserver kube-controller-manager kube-scheduler; do
+  [ -s "$d/manifests/$c.yaml" ] || { echo "kubeadm wrote no $c manifest" >&2; exit 1; }
+done
+`
+
+// renewCertsScript renews the certificates kubeadm upgrade apply's
+// control-plane phase renews for the components it upgrades.
+const renewCertsScript = `set -e
+for c in etcd-server etcd-peer etcd-healthcheck-client apiserver apiserver-kubelet-client front-proxy-client apiserver-etcd-client controller-manager.conf scheduler.conf; do
+  kubeadm certs renew $c >/dev/null
+done
+`
+
+// replaceManifestsFunc is a shell function, replace_manifests DIR, run
+// with the kubelet stopped and before a kubelet of another version starts:
+// the control plane's components are stopped, and each manifest in DIR that
+// is not the one its component runs from replaces it (one with no manifest
+// in DIR keeps its own). A kubelet started on a changed manifest runs it as
+// a new pod at once, beside the old pod's container, which it no longer
+// knows and which holds the component's ports (etcd: "bind: address already
+// in use") until it is killed, and the new pod restarts after a back-off;
+// and a kubelet of another version restarts even an unchanged component,
+// whose container hash it computes differently: etcd restarted under a
+// newly started API server leaves it unable to answer for most of a minute
+// while its etcd client backs off (main run 47715140373's step one again).
+// So every component is stopped, and all start together on the new
+// kubelet. The controller manager, the scheduler and the API server are
+// stopped first, given five seconds (the API server otherwise takes its
+// pods' whole 30 s grace period: it has no state to save), and etcd last,
+// given 30 s.
+const replaceManifestsFunc = `replace_manifests() {
+  n=$(hostname)
+  for c in kube-scheduler kube-controller-manager kube-apiserver etcd; do
+    t=5; [ "$c" = etcd ] && t=30
+    ids=$(crictl ps -q --name "^$c\$" --label "io.kubernetes.pod.name=$c-$n" --state running 2>/dev/null || true)
+    [ -z "$ids" ] || crictl stop --timeout $t $ids >/dev/null
+  done
+  for c in kube-scheduler kube-controller-manager kube-apiserver etcd; do
+    [ -f "$1/$c.yaml" ] || continue
+    cmp -s "$1/$c.yaml" /etc/kubernetes/manifests/$c.yaml && continue
+    cp "$1/$c.yaml" /etc/kubernetes/.$c.yaml.new
+    mv -f /etc/kubernetes/.$c.yaml.new /etc/kubernetes/manifests/$c.yaml
+  done
+}
+`
+
+// replaceStagedScript runs the staged manifests. As kubeadm upgrade
+// apply, it never moves etcd to an older version than it runs ("the
+// desired etcd version ... is older than the currently installed ...
+// Skipping etcd upgrade").
+const replaceStagedScript = `set -e
+` + replaceManifestsFunc + `d=` + upgradeStageDir + `/manifests
+cv=$(sed -n 's/^ *image: *//p' /etc/kubernetes/manifests/etcd.yaml | head -n1) nv=$(sed -n 's/^ *image: *//p' "$d/etcd.yaml" | head -n1)
+cv=${cv##*:} nv=${nv##*:}
+if [ -n "$cv" ] && [ "$cv" != "$nv" ] && [ "$(printf '%s\n%s\n' "$cv" "$nv" | sort -V | tail -n1)" = "$cv" ]; then rm -f "$d/etcd.yaml"; fi
+replace_manifests "$d"
+`
 
 // apiSteadyFor is how long a control plane's API server must answer
 // readyz without a failure to count as steady after an upgrade.
@@ -541,14 +698,17 @@ kubectl --kubeconfig /etc/kubernetes/admin.conf -n kube-system get daemonset kub
   -o jsonpath='{.spec.template.spec.containers[?(@.name=="kube-proxy")].image}' > "$d/kube-proxy-image" || true
 `
 
-// restorePreviousScript puts them back, $1 being the version they are.
+// restorePreviousScript puts them back, $1 being the version they are,
+// with the kubelet stopped, so the components restart once, on the
+// previous kubelet (replace_manifests); the kubelet runs again whatever
+// fails.
 const restorePreviousScript = `set -e
-d=` + previousDir + `
+` + replaceManifestsFunc + `d=` + previousDir + `
 [ "$(cat "$d/version")" = "$1" ] || { echo "the kept control plane is $(cat "$d/version"), not $1" >&2; exit 1; }
+trap 'systemctl daemon-reload; systemctl restart kubelet' EXIT
+systemctl stop kubelet
 for b in kubeadm kubectl kubelet; do cp "$d/$b" /usr/bin/$b.previous; mv -f /usr/bin/$b.previous /usr/bin/$b; done
-for c in kube-apiserver kube-controller-manager kube-scheduler; do cp "$d/$c.yaml" /etc/kubernetes/manifests/$c.yaml; done
-systemctl daemon-reload
-systemctl restart kubelet
+replace_manifests "$d"
 `
 
 // RollbackControlPlane runs kind's control plane on the version it ran
@@ -572,23 +732,8 @@ func (g *GKE) RollbackControlPlane(ctx context.Context, kind, image string) erro
 	if _, err := r.Run(ctx, "docker", "exec", cp, "sh", "-c", restorePreviousScript, "sh", version); err != nil {
 		return fmt.Errorf("restore the control plane's %s: %w", version, err)
 	}
-	deadline := time.Now().Add(4 * time.Minute)
-	for {
-		out, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "get", "--raw", "/version")
-		var v struct {
-			GitVersion string `json:"gitVersion"`
-		}
-		if err == nil && json.Unmarshal([]byte(out), &v) == nil && v.GitVersion == version {
-			break
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("the API server did not come back on %s (%v)", version, err)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
+	if err := g.waitAPIVersion(ctx, kind, version, 4*time.Minute); err != nil {
+		return err
 	}
 	// kubeadm's record of the version, which a later upgrade starts from.
 	cfg, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "-n", "kube-system", "get", "configmap", "kubeadm-config",
@@ -607,9 +752,9 @@ func (g *GKE) RollbackControlPlane(ctx context.Context, kind, image string) erro
 			return fmt.Errorf("run kube-proxy %s: %w", p, err)
 		}
 	}
-	deadline = time.Now().Add(3 * time.Minute)
+	deadline := time.Now().Add(3 * time.Minute)
 	for {
-		out, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "get", "node", cp, "-o",
+		out, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "get", "node", cp, "--request-timeout=5s", "-o",
 			`jsonpath={.status.nodeInfo.kubeletVersion} {.status.conditions[?(@.type=="Ready")].status}`)
 		if err == nil && strings.TrimSpace(out) == version+" True" {
 			return nil
@@ -620,7 +765,7 @@ func (g *GKE) RollbackControlPlane(ctx context.Context, kind, image string) erro
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(time.Second):
 		}
 	}
 }

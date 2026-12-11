@@ -574,15 +574,16 @@ jobs:
           elif [ $? -ne 3 ]; then
             echo "::warning title=spark-jars::$KEY: the earlier night's artifact did not download; fetching the jars"
           fi
-      # Maven Central's 429s are waited out: curl retries every error,
-      # 15 s apart, honouring Retry-After.
+      # Maven Central's 429s are waited out: fetch-url.sh tries each jar 10
+      # times, 15, 30, 45 s... apart, within 300 s, and names the jar if it
+      # gives up (docs/ci.md, "Bounded network calls").
       - name: Fetch the jars
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           while IFS=$'\t' read -r dir url sum; do
             mkdir -p "$RUNNER_TEMP/spark-jars/$dir"
             f="$RUNNER_TEMP/spark-jars/$dir/${url##*/}"
-            curl --retry 10 --retry-all-errors --retry-delay 15 -fsSLo "$f" "$url"
+            FETCH_URL_RETRY_WAIT=15 .github/scripts/fetch-url.sh -m 300 -t 10 "Spark jar ${url##*/}" "$url" "$f"
             echo "$sum  $f" | sha256sum -c -
           done < "$RUNNER_TEMP/spark-jars.tsv"
       # Named by the key, kept four days: the spark parts' artifact
@@ -770,6 +771,17 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
     steps:
+      # The job's deadlines (#2620, .github/scripts/watchdog.sh), as in
+      # ci.yml's compat job: STEP_DEADLINE, 90 s before timeout-minutes,
+      # when a test step's watchdog stops it, and JOB_DEADLINE, 30 s
+      # earlier, past which no go test -timeout (PART_DEADLINE) runs.
+      - name: Note the job's deadline
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (every shard here: sql's
       # and sqlreplicas' instance is alloydb's) run AlloyDB's servers on the
       # images the alloydb-images job built; without them a part fails
@@ -831,7 +843,9 @@ jobs:
           echo "alloydb=$alloydb" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
-            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+            d=$(( $(date +%s) + 13 * 60 ))
+            [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+            echo "PART_DEADLINE=$d"
           } >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
@@ -843,7 +857,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # Google's Cloud SQL Auth Proxy for TestCloudSQLAuthProxyBinary, as in
@@ -875,10 +889,13 @@ jobs:
       - name: Start an ephemeral instance and run the part's Cloud SQL tests
         run: |
           # The compat package's test binary, run as go test runs it, and
-          # each go test's timeout: what is left of the part's 13 minutes.
+          # each go test's timeout: what is left of the part's 13 minutes,
+          # never past the job's JOB_DEADLINE; and the step's watchdog.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log
           # The shard's services, fixtures and compat-env.sh variables, from
           # the file ci.yml and scripts/verify-local.sh read (#705).
           # shellcheck source=scripts/compat-shards.sh
@@ -1018,6 +1035,17 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
     steps:
+      # The job's deadlines (#2620, .github/scripts/watchdog.sh), as in
+      # ci.yml's compat job: STEP_DEADLINE, 90 s before timeout-minutes,
+      # when a test step's watchdog stops it, and JOB_DEADLINE, 30 s
+      # earlier, past which no go test -timeout (PART_DEADLINE) runs.
+      - name: Note the job's deadline
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1078,7 +1106,9 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
-            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+            d=$(( $(date +%s) + 13 * 60 ))
+            [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+            echo "PART_DEADLINE=$d"
           } >> "$GITHUB_ENV"
 
       # The jars spark-jars fetched (or kept), where the CLI keeps them
@@ -1108,7 +1138,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # Every runtime version's pinned image, by the digest the CLI runs.
@@ -1117,7 +1147,7 @@ jobs:
           images=$(grep -oE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go | sort -u)
           [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go"; exit 1; }
           # At once: one at a time took 75 to 105 s of a part.
-          echo "$images" | xargs -P 6 -n 1 docker pull --quiet
+          echo "$images" | xargs -P 6 -I{} .github/scripts/bounded.sh -m 300 -t 2 "docker pull {}" -- docker pull --quiet {}
 
       # The Ranger Admin image ranger-image built (or kept), for a part that
       # runs a Ranger test: the CLI finds it by its tag and builds nothing.
@@ -1152,7 +1182,9 @@ jobs:
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log hdfs-restart.log
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
@@ -1242,7 +1274,9 @@ jobs:
           set -o pipefail
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start browser.log
           # ubuntu-latest ships Google Chrome, as in ci.yml; only if an image
           # ever drops it, the same pinned Chrome for Testing from Google's
           # own distribution.
@@ -1250,7 +1284,7 @@ jobs:
           if [ -z "$CHROME" ]; then
             CFT=154.0.8037.57
             echo "no google-chrome on this runner; installing Chrome for Testing $CFT"
-            curl --retry 5 --retry-all-errors -fsSLo "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip"
+            .github/scripts/fetch-url.sh -m 180 "Chrome for Testing $CFT" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip" "$RUNNER_TEMP/chrome.zip"
             unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
             CHROME="$RUNNER_TEMP/chrome-linux64/chrome"
           fi
@@ -1365,6 +1399,17 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
     steps:
+      # The job's deadlines (#2620, .github/scripts/watchdog.sh), as in
+      # ci.yml's compat job: STEP_DEADLINE, 90 s before timeout-minutes,
+      # when a test step's watchdog stops it, and JOB_DEADLINE, 30 s
+      # earlier, past which no go test -timeout (PART_DEADLINE) runs.
+      - name: Note the job's deadline
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1420,7 +1465,9 @@ jobs:
           echo "templates=$(grep -qE "$COMPAT_DATAFLOW_TEMPLATE_TESTS" "$d/c" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
-            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+            d=$(( $(date +%s) + 13 * 60 ))
+            [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+            echo "PART_DEADLINE=$d"
           } >> "$GITHUB_ENV"
 
       # The Flink job server's, the Beam SDKs' and the Flex Templates'
@@ -1431,7 +1478,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # Every module's build of Google's DataflowTemplates, from the
@@ -1474,7 +1521,9 @@ jobs:
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"

@@ -206,7 +206,14 @@ jobs:
   # Pub/Sub, AlloyDB and Kubernetes Engine instance up and its sockets
   # listed, then a Kubernetes Engine cluster (one more kind cluster)
   # created and deleted; 71 s on a Mac, so about 150 on a runner, taking it
-  # to about 360 s of tests, 8 minutes in all.
+  # to about 360 s of tests, 8 minutes in all. It also runs
+  # TestStopByNameWithoutStateDir (#2576): two Secret Manager-only
+  # instances up, one stopped and the other deleted by --name alone; 66 s
+  # on a Mac (main's last five runs of this shard: 242 to 303 s). The
+  # second, which had the most headroom (169 to 241 s in main's last five
+  # runs), also runs TestStopKeepsSharedImageAnotherInstanceUses (#2597):
+  # two Compute Engine instances, an on-premises site each from one shared
+  # routers' image, the image removed and built again; 108 s on a Mac.
   shard:
     name: cmd/cloudburrow integration (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -217,9 +224,9 @@ jobs:
       matrix:
         include:
           - shard: 1
-            tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange
+            tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange TestStopByNameWithoutStateDir
           - shard: 2
-            tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning
+            tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning TestStopKeepsSharedImageAnotherInstanceUses
     steps:
       # The tests run from cmd/cloudburrow, as go test runs them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,10 +241,10 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
           # TestEveryListenerIsInThePortRange lists the instance's sockets.
-          command -v lsof >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq lsof; }
+          command -v lsof >/dev/null || { .github/scripts/bounded.sh -m 180 -t 2 "apt-get update" -- sudo apt-get update -q && .github/scripts/bounded.sh -m 180 -t 2 "apt-get install lsof" -- sudo apt-get install -yq lsof; }
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:

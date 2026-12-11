@@ -2214,7 +2214,7 @@ func (p runProvider) Create(ctx context.Context, project string, values map[stri
 	// Waited on rather than returned as accepted: a deployment that is
 	// reported created and then never becomes ready is the failure the
 	// console exists to make visible.
-	svc, err := op.Wait(ctx)
+	svc, err := waitRunCreate(ctx, op)
 	if err != nil {
 		return "", fmt.Errorf("the service never became ready: %w", err)
 	}
@@ -2226,6 +2226,32 @@ func (p runProvider) Create(ctx context.Context, project string, values map[stri
 		}
 	}
 	return svc.GetName(), nil
+}
+
+// runCreatePoll is how often the deploy page's create asks after its
+// operation.
+const runCreatePoll = 500 * time.Millisecond
+
+// waitRunCreate polls a CreateService operation until it is done, at
+// runCreatePoll, as waitBatchRecognize does. The client library's Wait
+// doubles its pause between polls up to a minute, so the page was shown a
+// ready service up to that much late: in the BYOC walk-through (#2621) a
+// revision Ready at 05:09:37 was seen at 05:10:07, the polls before it 22
+// and 38 s apart.
+func waitRunCreate(ctx context.Context, op *runclient.CreateServiceOperation) (*runpb.Service, error) {
+	t := time.NewTicker(runCreatePoll)
+	defer t.Stop()
+	for {
+		svc, err := op.Poll(ctx)
+		if err != nil || op.Done() {
+			return svc, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-t.C:
+		}
+	}
 }
 
 // runFormTemplate builds the revision template the deploy form describes.

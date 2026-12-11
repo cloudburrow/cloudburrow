@@ -35,6 +35,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/service/storagejobs"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
+	"github.com/cloudburrow/cloudburrow/internal/statefmt"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
@@ -86,6 +87,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if info, ok := running(cfg); ok {
 		return fmt.Errorf("instance %q is %w (pid %d, control http://%s); "+
 			"`cloudburrow stop` ends it", cfg.Name, errAlreadyRunning, info.PID, info.Control)
+	}
+	// Before anything is created or changed: a state directory a newer
+	// release wrote, or one too old to migrate, is refused here (#2624).
+	statePlan, err := statefmt.Check(cfg.InstanceDir(), version.Get().Version)
+	if err != nil {
+		return err
 	}
 	// Before anything is created: an invalid seed file must leave nothing
 	// behind, not a cluster that then fails to seed.
@@ -142,6 +149,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 
 	cached.out = stdout
+
+	// Every preflight passed: the state directory is migrated to, and
+	// recorded in, the format this release writes (#2624), before the
+	// cluster or any store in it is opened. After up.log is open, so the
+	// migration is in it.
+	if err := applyStateFormat(statePlan, stdout); err != nil {
+		return err
+	}
 
 	c, err := newCluster(cfg)
 	if err != nil {
@@ -645,6 +660,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Engine's when compute is served (#1936).
 		if computeSvc != nil {
 			memorystoreAdminSvc.networks = computeSvc.memorystoreNetworks
+			// Valkey's PSC auto-created endpoints are made by service
+			// connectivity automation (#2543).
+			memorystoreAdminSvc.pscAuto = computeSvc.memorystoreAutomation
 			// Forwarding rules to its instances' service attachments
 			// (user-registered connections, #1578).
 			computeSvc.memorystore = memorystoreAdminSvc.published.Load
@@ -2115,6 +2133,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := traceSvc.Addr(); a != "" {
 			live["trace"] = a
 		}
+		if a := traceSvc.RelayAddr(); a != "" {
+			live[traceRelayService] = a
+		}
 		if a := gkeSvc.Addr(); a != "" {
 			live["gke"] = a
 		}
@@ -2218,7 +2239,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
 			"scheduler": true, "logging": true, "resourcemanager": true, "serviceusage": true, "apikeys": true, "metadata": true,
 			"storagebatchoperations": true, "storageinsights": true, "storagetransfer": true,
-			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true}
+			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true,
+			// Cloud Storage FUSE mounters reach Cloud Trace at Google's
+			// name (#2620).
+			traceRelayService: true}
 		if !runEnabled {
 			published = map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true}
 			// The storage server reads IAM service accounts' certificates
@@ -2382,6 +2406,28 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// (#2348). And Managed Kafka Connect's workers, whose Cloud SQL for
 	// PostgreSQL Source dials the connector through Google's socket factory
 	// (#2358 round 4).
+	// Cloud Storage FUSE mounters reach Cloud Trace at Google's names
+	// through its relay, the relay's Service's cluster IP in their host
+	// aliases (#2620).
+	if runEnabled && traceSvc != nil && hostComp != nil {
+		runSvc.useTraceRelay(func() *runadapter.TraceRelayConfig {
+			ca := traceSvc.RelayCAPEM()
+			if len(ca) == 0 {
+				return nil
+			}
+			return &runadapter.TraceRelayConfig{IP: hostComp.ServiceIP(traceRelayService), Names: traceRelayNames(), CAPEM: ca}
+		})
+	}
+	// A mounter's pod replaced (an older version's, #2620) leaves a dead
+	// FUSE mount on the node, which only the node can unmount.
+	if runEnabled {
+		runSvc.useNodeUnmount(func(ctx context.Context, path string) error {
+			if !strings.HasPrefix(path, runadapter.GCSFuseHostRoot+"/") {
+				return fmt.Errorf("refusing to unmount %s", path)
+			}
+			return c.UnmountNodePath(ctx, path)
+		})
+	}
 	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
 		if managedKafkaSvc != nil {

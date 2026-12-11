@@ -169,10 +169,14 @@ func pscIPVersion(v memorystorepb.IpVersion) (memorystorepb.IpVersion, error) {
 // this instance serves Compute Engine, the consumer network needs a
 // subnetwork in the instance's region with an internal IPv6 range
 // (dual-stack or IPv6-only, ipv6AccessType INTERNAL). UNVERIFIED (named
-// in docs/gaps.md): which subnets Google consults (the policy's, as the
-// page says, where these are the network's own), the error's code and
-// wording, and Google's address, an internal IPv6 address of the subnet
-// in a Compute Engine forwarding rule, which a dual-stack VM reaches.
+// in docs/gaps.md): the error's code and wording.
+//
+// A network with a gcp-memorystore service connection policy in the
+// instance's region gets Google's endpoints instead (pscauto.go, #2543):
+// Compute Engine forwarding rules made by service connectivity
+// automation, an IPv6 one's address a /96 of an internal IPv6 range of
+// one of the policy's subnetworks, which a dual-stack VM of the network
+// reaches.
 
 // pscIPv6Host is the address an IPv6 connection answers.
 const pscIPv6Host = "::1"
@@ -192,9 +196,17 @@ type IPv6Subnets interface {
 // checkPSCIPv6 checks the IPV6 networks of nets (#2513): the host must
 // serve ::1, and, when Compute Engine is served, each network must have a
 // subnetwork in region an IPv6 endpoint takes its address from.
+//
+// A network with a gcp-memorystore service connection policy in region
+// is checked against the policy's subnetworks instead, for either
+// version, and its endpoints are automation's (pscauto.go, #2543).
 func (s *MemorystoreServer) checkPSCIPv6(c *clusters, nets []valkeyNetwork, region string) error {
+	policy, err := s.checkPolicySubnets(nets, region)
+	if err != nil {
+		return err
+	}
 	for _, n := range nets {
-		if n.ipVersion() != memorystorepb.IpVersion_IPV6 {
+		if n.ipVersion() != memorystorepb.IpVersion_IPV6 || policy[n.Network] {
 			continue
 		}
 		if lr, ok := c.rt.(Loopback6Runtime); !ok || !lr.ServesLoopback6() {
@@ -347,8 +359,14 @@ func (s *MemorystoreServer) find(name string) (*clusters, *clusterRecord, error)
 	return c, r, nil
 }
 
-// renderValkey is r as Google shapes an instance. Call with mu held.
-func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
+// renderValkeyBase is r as Google shapes an instance, its PSC
+// auto-created endpoints with no endpoint automation made. Call with mu
+// held.
+func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance { return renderValkeyMade(r, nil) }
+
+// renderValkeyMade is r as Google shapes an instance, with the endpoints
+// automation made (pscauto.go, #2543). Call with mu held.
+func renderValkeyMade(r *clusterRecord, made map[string]AutoEndpoint) *memorystorepb.Instance {
 	v := r.Valkey
 	m := nodesOwnerRE.FindStringSubmatch(r.Name)
 	mode := memorystorepb.Instance_CLUSTER
@@ -491,6 +509,11 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 		ep := &memorystorepb.DiscoveryEndpoint{Address: host, Port: port}
 		if len(v.Networks) > 0 {
 			ep.Network = v.Networks[0].Network
+			// The discovery endpoint's address on the first network.
+			pac := &memorystorepb.PscAutoConnection{Network: ep.Network, IpAddress: host,
+				Ports: &memorystorepb.PscAutoConnection_Port{Port: port}}
+			withAutoEndpoint(pac, made, fmt.Sprintf("projects/%s/regions/%s/serviceAttachments/%s-0", m[1], m[2], m[3]))
+			ep.Address, ep.Port = pac.GetIpAddress(), pac.GetPort()
 		}
 		out.DiscoveryEndpoints = []*memorystorepb.DiscoveryEndpoint{ep}
 	}
@@ -517,6 +540,7 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 				ConnectionType:      cn.kind,
 				IpVersion:           net.ipVersion(),
 			}
+			withAutoEndpoint(pac, made, pac.GetServiceAttachment())
 			// Each in the form it was asked in: the Terraform provider reads
 			// psc_auto_connections back as desired_psc_auto_connections and
 			// endpoints as desired_auto_created_endpoints, each forcing a
@@ -1372,6 +1396,7 @@ func (s *MemorystoreServer) DeleteInstance(ctx context.Context, req *memorystore
 		delete(c.busy, name)
 		delete(c.byName, name)
 		c.api.dropAttachments(name)
+		c.dropAutoEndpoints(name)
 		var err error
 		if c.db != nil {
 			if derr := c.db.Delete(valkeyPrefix + clusterKey(name)); derr != nil && !errors.Is(derr, store.ErrNotFound) {

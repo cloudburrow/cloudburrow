@@ -36,6 +36,11 @@ env:
   # failed on one HTTP/2 stream error from proxy.golang.org. Checksums are
   # still verified against sum.golang.org either way.
   GOPROXY: "https://proxy.golang.org|direct"
+  # actions/cache/restore abandons a segment of its download (128 MB) that
+  # has not finished in this many minutes, as a cache miss with a warning,
+  # rather than its default 10, which a stalled connection would spend of
+  # a compat part's 15 (docs/ci.md, "Bounded network calls").
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: "4"
 
 jobs:
   # Decides whether a pull request touches code the slow suites cover.
@@ -353,7 +358,7 @@ jobs:
         run: |
           base=
           if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] &&
-            git fetch --quiet --depth=1 origin "$BASE" &&
+            .github/scripts/bounded.sh -m 120 -t 2 -q "git fetch of the base commit $BASE" -- git fetch --quiet --depth=1 origin "$BASE" &&
             git show FETCH_HEAD:tools/surface/baseline.tsv > "$RUNNER_TEMP/base-baseline.tsv" 2>/dev/null; then
             base="-base $RUNNER_TEMP/base-baseline.tsv"
           else
@@ -1237,8 +1242,13 @@ jobs:
   # everything there and starts no cluster. A part whose copy is missing
   # (this job failed) prefetches what is missing itself, as before.
   # TestInstanceImagesCoverEveryShard (test/repo) holds the matrix to
-  # scripts/compat-shards.sh's shards but remotehosts, whose cluster is on
-  # the stand-in host.
+  # scripts/compat-shards.sh's shards. remotehosts' too, though its cluster
+  # is on the stand-in host (#2641): its parts' `prefetch --compute` finds
+  # them here, loads the host's images into the stand-in's Docker, and up
+  # imports the rest into its nodes; the stand-in has no route off the
+  # machine. Here its flags' --compute is empty (no stand-in in this job),
+  # so the images are stored from this runner's Docker, of the same
+  # architecture.
   instance-images:
     name: instance images (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -1250,7 +1260,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [storage, served, gke, gkeupgrade, computevms, vpcvms, run, crossservice, scale, emulators, memorystore, sql, sqlreplicas, alloydb, alloydbmetrics, acceptance, iam, localai, localaispeech, alloydbai, bqforecast, mgtimesfm, mgtimesfm1, managedkafka]
+        shard: [storage, served, gke, gkeupgrade, computevms, vpcvms, run, crossservice, scale, emulators, memorystore, sql, sqlreplicas, alloydb, alloydbmetrics, acceptance, iam, localai, localaispeech, alloydbai, bqforecast, mgtimesfm, mgtimesfm1, managedkafka, remotehosts]
     env:
       SHARD: ${{ matrix.shard }}
     steps:
@@ -1280,8 +1290,16 @@ jobs:
           # Once more on a failure: a registry's stream cut short now and
           # then (main run 47148810910's mgtimesfm: "unexpected EOF"); what
           # the first try stored is kept.
+          # remotehosts' walk-through phases each start an instance of their
+          # own on the parts' Docker (scripts/remote-compute-shard.sh
+          # walkthrough, its flags), behind the egress block (#2641): its
+          # images go into the same cache, which those parts restore as
+          # WALK_CACHE.
+          WALK=()
+          if [ "$SHARD" = remotehosts ]; then WALK=(--name cbwalk --state-dir "$RUNNER_TEMP/cb" --port-base 23200); fi
           for _ in 1 2; do
-            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1; then
+            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 &&
+              { [ ${#WALK[@]} = 0 ] || timeout 6m ./bin/cloudburrow prefetch "${WALK[@]}" >> prefetch.log 2>&1; }; then
               tail -25 prefetch.log
               exit 0
             fi
@@ -1525,6 +1543,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/remotehosts-binaries"
           time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" ./internal/remotecompute/
           time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" ./cmd/cloudburrow/
+          # What loads busybox into the stand-ins from the cache (#2641).
+          time go build -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/standinimages" ./test/tools/standinimages
           # The stand-in tests remote-compute-shard.sh's all_passed requires.
           "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" -test.list 'StandIn|Provisioned|SessionManagerTunnel'
           "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" -test.list '^TestProvisionedCompute'
@@ -1656,7 +1676,7 @@ jobs:
           ./bin/cloudburrow storage-server --listen 127.0.0.1:4443 --host storage.localhost --pubsub-emulator 127.0.0.1:8095 \
             --cors-allow-origin https://app.test:8443 \
             --signing-cert "signer@cloudburrow-ci.iam.gserviceaccount.com=$RUNNER_TEMP/sign-cert.pem" > storage-server.log 2>&1 &
-          for _ in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:4443/storage/v1/b?project=p && break; sleep 0.2; done
+          for _ in $(seq 1 50); do curl -s -m 2 -o /dev/null http://127.0.0.1:4443/storage/v1/b?project=p && break; sleep 0.2; done
           set -o pipefail
           CLOUDBURROW_TEST_STORAGE=http://127.0.0.1:4443 CLOUDBURROW_TEST_PUBSUB=127.0.0.1:8095 CLOUDBURROW_TEST_CORS_ORIGIN=https://app.test:8443 \
             CLOUDBURROW_TEST_SIGNING_KEY="$RUNNER_TEMP/sign-key.pem" CLOUDBURROW_TEST_SIGNING_EMAIL=signer@cloudburrow-ci.iam.gserviceaccount.com \
@@ -1694,7 +1714,7 @@ jobs:
           persist() {
             ./bin/cloudburrow storage-server --listen 127.0.0.1:4444 --data-dir "$RUNNER_TEMP/gcs-data" --mode "${1:-persistent}" >> storage-persist.log 2>&1 &
             PERSIST=$!
-            for _ in $(seq 1 50); do curl -s -o /dev/null 'http://127.0.0.1:4444/storage/v1/b?project=p' && break; sleep 0.2; done
+            for _ in $(seq 1 50); do curl -s -m 2 -o /dev/null 'http://127.0.0.1:4444/storage/v1/b?project=p' && break; sleep 0.2; done
           }
           probe() {
             CLOUDBURROW_TEST_STORAGE=http://127.0.0.1:4444 \
@@ -1848,7 +1868,7 @@ jobs:
       - name: Install kubectl
         run: |
           KUBECTL_VERSION=v1.36.4
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl ${KUBECTL_VERSION}" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -1971,9 +1991,10 @@ jobs:
     # do once. A part's tests are about 7 minutes; with the tools, the
     # instance's start and the browser step's restart, about 12. The go
     # test timeouts below come from PART_DEADLINE, 12 minutes after the
-    # part's tools and models are in place and never past 13.5 minutes from
+    # part's tools and models are in place and never past 13 minutes from
     # the job's start, so a hung test fails with its stack before the job's
-    # limit.
+    # limit; and each test step's watchdog stops whatever else hangs at
+    # 13.5, naming it, so the logs and diagnostics upload (#2620).
     timeout-minutes: 15
     # Same rule as integration: the suite that caught #268 only after it merged.
     # The CLI (build), its onnx build (build-onnx), the test binaries
@@ -2023,16 +2044,33 @@ jobs:
       # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
     steps: &compat-steps
-      # The latest PART_DEADLINE may be: 13.5 minutes from here, the job's
-      # first step ("Start the part's clock").
-      # And its start, and where .github/scripts/fetch-artifact.sh notes each
-      # download's seconds, which "Start the part's clock" names when setup
-      # ran long.
+      # The job's deadlines, from its first step (#2620,
+      # .github/scripts/watchdog.sh): STEP_DEADLINE, 90 s before the job's
+      # timeout-minutes (900 - 90 = 810), is when a test step's watchdog
+      # stops it, naming its running tests, so the logs, the block's logs
+      # and the diagnostics always upload; JOB_DEADLINE, 30 s before that,
+      # the latest any go test -timeout ends (PART_DEADLINE, "Start the
+      # part's clock", is never later), so go test's own timeout names the
+      # hung test first. Main run 47796761772's memorystore 5/16 hung past
+      # 13.5 minutes in its suite step and was cancelled with nothing
+      # uploaded. test/repo's TestTestStepsEndBeforeTheJobTimeout2620
+      # checks both against timeout-minutes.
+      # And its start, and where .github/scripts/fetch-artifact.sh and
+      # fetch-url.sh note each download's seconds, which "Check the time
+      # setup left" names when setup ran long. And SETUP_DEADLINE, 10
+      # minutes from here, past which fetch-artifact.sh, fetch-url.sh and
+      # bounded.sh give up, each with an ::error naming its download, so a
+      # stalled connection ends setup before the job's 15 minutes do (main
+      # run 47796761772's crossservice 13/27 sat 8 minutes in an API call
+      # until they did); "Start the part's clock" clears it (docs/ci.md,
+      # "Bounded network calls").
       - name: Note the job's deadline
         run: |
           {
             echo "JOB_START=$(date +%s)"
-            echo "JOB_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+            echo "SETUP_DEADLINE=$(( $(date +%s) + 600 ))"
             echo "FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv"
           } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (the alloydb* shards, and
@@ -2118,7 +2156,8 @@ jobs:
           mkdir -p "$d"
           while IFS="$(printf '\t')" read -r name url sum; do
             case "$name" in ''|'#'*) continue ;; esac
-            if curl --retry 5 --retry-all-errors -fsSLo "$d/$name" "$url" && echo "$sum  $d/$name" | sha256sum -c --quiet -; then
+            if FETCH_URL_ANNOTATION=warning .github/scripts/fetch-url.sh -m 120 "test media $name" "$url" "$d/$name" &&
+              echo "$sum  $d/$name" | sha256sum -c --quiet -; then
               continue
             fi
             rm -f "$d/$name"
@@ -2178,6 +2217,7 @@ jobs:
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
+            echo "walk=$([ -s "$d/w" ] && echo true || echo false)"
             echo "iamalone=$(grep -qx alone "$d/x" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
           {
@@ -2264,7 +2304,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # The real registry clients TestIAMEnforcementArtifactRegistryOCIClients
@@ -2302,7 +2342,7 @@ jobs:
         if: matrix.shard == 'crossservice' || matrix.shard == 'iam'
         run: |
           image="python@$(jq -er '.components.realTools.pipelineTaskImage.digest' dependencies.json)"
-          docker pull -q "$image"
+          .github/scripts/bounded.sh -m 180 -t 3 "the pipeline task image ($image)" -- docker pull -q "$image"
           echo "CLOUDBURROW_TEST_PIPELINE_IMAGE=$image" >> "$GITHUB_ENV"
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -2403,15 +2443,15 @@ jobs:
           else
             # The latest release's image, if its deploy/litert-lm is this
             # commit's (the same tree object).
-            tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-            git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+            tag=$(.github/scripts/bounded.sh -m 60 -t 3 "the latest release's tag" -- gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            .github/scripts/bounded.sh -m 60 -t 3 "git fetch of $tag" -- git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
             here=$(git rev-parse HEAD:deploy/litert-lm) there=$(git rev-parse "$tag:deploy/litert-lm")
             if [ "$here" != "$there" ]; then
               echo "::error title=LiteRT-LM image not cached::no LiteRT-LM image is cached for deploy/litert-lm's inputs, which changed since $tag: run the LiteRT-LM image workflow (litert-lm-image.yml, about an hour), then re-run this job (docs/ci.md)"
               exit 1
             fi
-            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            docker pull -q "ghcr.io/cloudburrow/litert-lm:$tag"
+            printf '%s' "$GH_TOKEN" | .github/scripts/bounded.sh -m 60 "docker login ghcr.io" -- docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            .github/scripts/bounded.sh -m 420 -t 2 "the LiteRT-LM image $tag" -- docker pull -q "ghcr.io/cloudburrow/litert-lm:$tag"
             docker logout ghcr.io
             docker tag "ghcr.io/cloudburrow/litert-lm:$tag" cloudburrow/litert-lm:local
             echo "== the LiteRT-LM image is $tag's (deploy/litert-lm $here)"
@@ -2486,6 +2526,13 @@ jobs:
       # starts the stand-in this shard's instance runs on (up --compute),
       # whose target compat_shard reads from CLOUDBURROW_TEST_REMOTE_HOST.
       # Every host is on 127.0.0.1; nothing signs in to a cloud.
+      # The instance's stand-in has no route off the machine
+      # (REMOTEHOST_INTERNAL, #2641): it is on an --internal network, its
+      # sshd published by a relay, so its Docker and its kind nodes pull
+      # nothing; the suite's `prefetch --compute` loads what it runs. Its
+      # Docker socket, forwarded by an ssh of the harness's own
+      # (docker-socket, REMOTEHOST_DOCKER), is where the egress block below
+      # watches its kind nodes, from before up to after the browser step.
       # The two halves are separate steps (remote-compute-shard.sh
       # standin-tests and instance-host), since the stand-in tests, about 5
       # minutes with their stand-ins, are a part of their own (SHARD_STEPS).
@@ -2507,17 +2554,22 @@ jobs:
       - name: Run the stand-in remote hosts' tests
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
         run: |
-          chmod +x "$RUNNER_TEMP"/remotehosts-binaries/*.test
+          chmod +x "$RUNNER_TEMP"/remotehosts-binaries/*.test "$RUNNER_TEMP/remotehosts-binaries/standinimages"
           export REMOTECOMPUTE_TEST=$RUNNER_TEMP/remotehosts-binaries/remotecompute.test
           export CLOUDBURROW_CMD_TEST=$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test
+          # The stand-ins are on an internal network (#2641): busybox goes
+          # into them from the stand-in image cache, and the step fails if
+          # either was off it or its Docker tried to pull.
+          export STANDINIMAGES=$RUNNER_TEMP/remotehosts-binaries/standinimages
           scripts/remote-compute-shard.sh standin-tests "$RUNNER_TEMP/remotecompute" standin.log ||
             { grep -E -- '^(--- FAIL|    .*_test.go)' standin.log | head -40; exit 1; }
           grep -E -- '^--- (PASS|FAIL|SKIP)' standin.log
       - name: Start the stand-in remote host the instance runs on
         if: matrix.shard == 'remotehosts' && steps.part.outputs.instance == 'true'
         run: |
-          scripts/remote-compute-shard.sh instance-host "$RUNNER_TEMP/remotecompute" "$RUNNER_TEMP/cb" ci > "$RUNNER_TEMP/remote-hosts.env"
+          REMOTEHOST_INTERNAL=1 scripts/remote-compute-shard.sh instance-host "$RUNNER_TEMP/remotecompute" "$RUNNER_TEMP/cb" ci > "$RUNNER_TEMP/remote-hosts.env"
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
+          echo "REMOTEHOST_DOCKER=$(scripts/remote-compute-shard.sh docker-socket "$RUNNER_TEMP/remotecompute" 23024)" >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
       # instance then loads into its cluster rather than building them, in
@@ -2538,7 +2590,7 @@ jobs:
       # for the rest (the Save step after the suite).
       - name: Restore the sample images
         id: sample-cache
-        if: steps.part.outputs.sample == 'true'
+        if: steps.part.outputs.sample == 'true' || steps.part.outputs.walk == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sample-image
@@ -2554,23 +2606,23 @@ jobs:
       # before `up`, so the instance's first pod is behind it; checked by the
       # last step, which fails the job on any attempt to reach a Google
       # host. The product does not block its workloads' egress: this is the
-      # harness's opt-in. Not the remotehosts shard, whose cluster is on the
-      # stand-in host's Docker: the block and its check would have to reach
-      # that Docker, and the shard's nodes pull their images there, since
-      # nothing prefetches them (#2641 leaves this open).
+      # harness's opt-in. In the remotehosts shard the nodes are on the
+      # stand-in host's Docker, which the block reaches through
+      # REMOTEHOST_DOCKER (#2641); that shard runs no Model Garden, so no
+      # relay, and its stand-in itself is on an --internal network.
       # The shard's instance images, prefetched once a run by the
       # instance-images job, into the state directory's cache, where the
       # suite step's `cloudburrow prefetch` finds them and pulls nothing.
       # Missing (that job failed) is not an error: prefetch pulls them.
       - name: Restore the shard's instance images
-        if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        if: steps.part.outputs.instance == 'true' || steps.part.outputs.walk == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
 
       - name: Block the instance's kind nodes' egress
-        if: steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        if: steps.part.outputs.instance == 'true'
         env:
           # The run's node-images-<group> artifacts, which the watch
           # downloads the first time a node asks for one of their images
@@ -2579,9 +2631,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # The Model Garden relay (test/tools/kindblock/relay.go): the
           # suite step passes its URL to `up --model-garden-proxy`, the
-          # HTTPS_PROXY of Model Garden's pods alone.
-          KINDBLOCK_RELAY: "1"
+          # HTTPS_PROXY of Model Garden's pods alone. Not remotehosts':
+          # the relay listens on this machine's Docker bridge.
+          KINDBLOCK_RELAY: ${{ matrix.shard != 'remotehosts' && '1' || '' }}
         run: |
+          # remotehosts' nodes are on the stand-in's Docker.
+          if [ "$SHARD" = remotehosts ]; then export DOCKER_HOST=$REMOTEHOST_DOCKER; fi
+          # The watch outlives setup and fetches node images on demand
+          # through fetch-artifact.sh: setup's deadline is not its.
+          unset SETUP_DEADLINE
           # And the workload images tools/sampleimage caches, below, into
           # each Kubernetes Engine node as it starts, and into a node that
           # asks for one.
@@ -2594,14 +2652,17 @@ jobs:
       # which every go test's timeout reads; PR #2456's run 47207823942
       # started it before the instance images' restore and the block,
       # 57 s that gkeupgrade 1/6's TestGKERollbackSafeUpgrade, about 550 s
-      # on main, then lacked). They never run past 13.5 minutes from the
-      # job's first step (JOB_DEADLINE), which leaves the job's own 15 for
-      # the browser step's restart, the uploads and the teardown.
+      # on main, then lacked). They never run past 13 minutes from the
+      # job's first step (JOB_DEADLINE), and no step past 13.5
+      # (STEP_DEADLINE, its watchdog), which leaves the job's own 15 for
+      # the uploads and the teardown.
       - name: Start the part's clock
         run: |
           d=$(( $(date +%s) + 12 * 60 ))
           [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
           echo "PART_DEADLINE=$d" >> "$GITHUB_ENV"
+          # Setup is over: the tests' own downloads have their own bounds.
+          echo "SETUP_DEADLINE=" >> "$GITHUB_ENV"
           echo "== $(( d - $(date +%s) )) s for this part's tests"
 
       # Setup must leave the part the time its tests are planned at
@@ -2624,7 +2685,7 @@ jobs:
             slow=$(awk -F '\t' '$2 >= 60 { printf "%s%s %d s", (n++ ? ", " : ""), $1, $2 }' "$FETCH_ARTIFACT_LOG")
           fi
           if [ "$left" -lt "$planned" ]; then
-            echo "::error title=setup ran long::setup took $(( now - JOB_START )) s of the job's 15 minutes and left this part $left s, under the $planned s its tests are planned at; slow downloads: ${slow:-none over 60 s} (.github/scripts/fetch-artifact.sh's lines). The tests were not started: re-run the part."
+            echo "::error title=setup ran long::setup took $(( now - JOB_START )) s of the job's 15 minutes and left this part $left s, under the $planned s its tests are planned at; slow downloads: ${slow:-none over 60 s} (the fetch-artifact.sh and fetch-url.sh lines above). The tests were not started: re-run the part."
             exit 1
           fi
           [ -z "$slow" ] || echo "::warning title=slow downloads::$slow"
@@ -2641,10 +2702,14 @@ jobs:
           # (#1985), which loads ONNX Runtime from ONNXRUNTIME_LIB, fetched
           # above.
           # The compat package's test binary, run as go test runs it, and
-          # each go test's timeout: what is left of the part's 12 minutes.
+          # each go test's timeout (left): what is left of the part's 12
+          # minutes. The step's watchdog (#2620) stops it at STEP_DEADLINE,
+          # naming the running test from these logs, whatever hangs.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log probe-setup.log probe.log e2e.log k8s.log
           # The shard's services, fixtures, compat-env.sh variables and restart
           # probes, from the file scripts/verify-local.sh reads too (#705).
           # shellcheck source=scripts/compat-shards.sh
@@ -2687,11 +2752,12 @@ jobs:
             docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
             tools_build=$!
           fi
-          if [ "$SHARD" != remotehosts ]; then
-            echo "== $(date -u +%T) prefetch the instance's images"
-            ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
-            tail -3 prefetch.log
-          fi
+          # remotehosts' flags name the stand-in (--compute): prefetch
+          # loads the host's images into its Docker, which has no route
+          # off the machine, from the cache (#2641).
+          echo "== $(date -u +%T) prefetch the instance's images"
+          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+          tail -3 prefetch.log
           # up --detach returns only once /readyz is 200, and exits non-zero
           # with the log's tail otherwise (#278). Bounded: an external
           # cluster's readiness cannot be hurried.
@@ -2756,6 +2822,11 @@ jobs:
           # archived for the Save step. The tool checks each node's CRI has
           # each digest.
           if [ "$SAMPLE" = true ]; then
+            # remotehosts' DOCKER_HOST is the stand-in's, which cannot pull:
+            # a miss is stored from this machine's Docker first.
+            if [ "$SHARD" = remotehosts ] && [ "$SAMPLE_HIT" != true ]; then
+              DOCKER_HOST="" go run ./tools/sampleimage -store-only -cache "$RUNNER_TEMP/sample-image"
+            fi
             go run ./tools/sampleimage -pull-in-throwaway -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
             [ "$SAMPLE_HIT" = true ] || echo "SAMPLE_IMAGE_STORED=1" >> "$GITHUB_ENV"
           fi
@@ -3043,7 +3114,9 @@ jobs:
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start iam-alone.log
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
@@ -3109,10 +3182,13 @@ jobs:
           SAMPLE: ${{ steps.part.outputs.sample }}
         run: |
           set -o pipefail
-          # The browser package's test binary, as in the step above.
+          # The browser package's test binary, its timeout and the step's
+          # watchdog, as in the step above.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start browser.log walk.log
           # ubuntu-latest ships Google Chrome: it is in the runner image's
           # Browsers and Drivers list (actions/runner-images,
           # images/ubuntu/Ubuntu2404-Readme.md). Only if an image ever drops
@@ -3121,7 +3197,7 @@ jobs:
           if [ -z "$CHROME" ]; then
             CFT=154.0.8037.57
             echo "no google-chrome on this runner; installing Chrome for Testing $CFT"
-            curl --retry 5 --retry-all-errors -fsSLo "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip"
+            .github/scripts/fetch-url.sh -m 180 "Chrome for Testing $CFT" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip" "$RUNNER_TEMP/chrome.zip"
             unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
             CHROME="$RUNNER_TEMP/chrome-linux64/chrome"
           fi
@@ -3292,9 +3368,17 @@ jobs:
           # test-binaries job's browser.test and byocfakes, within the
           # part's deadline; the phase's output is shown as it runs, so a
           # cancelled job still says which step it reached.
+          # Every phase is behind the egress block (#2641): its instance's
+          # images from the shard's instance-images copy (WALK_CACHE), the
+          # sample images it deploys from the sample cache (SAMPLE_CACHE),
+          # the VMs' stand-ins on an internal network, and the instance's
+          # kind nodes watched on this machine's Docker and each stand-in's;
+          # the phase fails on its egress check, whose log
+          # (walkthrough-egress-<test>.log) is kept with the walk-through's.
           : > walk.log
           while read -r walk; do
             BROWSER_TEST=$BROWSER_TEST BYOCFAKES=$RUNNER_TEMP/test-binaries/byocfakes WALK_TIMEOUT=$(left) \
+              WALK_CACHE=$RUNNER_TEMP/cb/cache SAMPLE_CACHE=$RUNNER_TEMP/sample-image \
               scripts/remote-compute-shard.sh walkthrough "$RUNNER_TEMP/remotecompute" "$PWD/bin/cloudburrow" "walk-$walk.log" "$walk" || rc=1
             cat "walk-$walk.log" >> walk.log
           done < "$PART_DIR/w"
@@ -3311,14 +3395,16 @@ jobs:
       # host among them, a node whose block failed or a watch that died
       # fails the job. After the browser step, whose instance is the same.
       - name: Check the kind nodes' egress block
-        if: always() && steps.part.outputs.instance == 'true' && matrix.shard != 'remotehosts'
+        if: always() && steps.part.outputs.instance == 'true'
         # pipefail: with tee's status alone, a failed check passed the job
         # (#2641). And `up` only warns when it could not give the cluster's
         # pods the metadata server at metadata.google.internal and
         # 169.254.169.254 (cluster-metadata): here that fails the job too,
         # rather than only in a shard whose pods then look for Google's.
+        # remotehosts' nodes are on the stand-in's Docker (REMOTEHOST_DOCKER).
         run: |
           set -o pipefail
+          if [ "$SHARD" = remotehosts ]; then export DOCKER_HOST=$REMOTEHOST_DOCKER; fi
           scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
           if grep -h 'warning: pods will not reach the metadata server' "$RUNNER_TEMP"/cb*/*/up.log 2>/dev/null; then
             echo "::error title=cluster-metadata::up could not serve the metadata server in the instance's cluster (#2641)"; exit 1
@@ -3335,6 +3421,7 @@ jobs:
             ${{ runner.temp }}/browser-screenshots
             browser.log
             walk-*.log
+            walkthrough-egress-*.log
             walkthrough-artifacts
           retention-days: 7
           if-no-files-found: ignore
@@ -3351,6 +3438,17 @@ jobs:
           mkdir -p kindblock-logs
           for f in "$RUNNER_TEMP"/kindblock/*.log "$RUNNER_TEMP"/kindblock/watch.out; do
             [ ! -f "$f" ] || cp "$f" kindblock-logs/
+          done
+          # And the remotehosts walk-through's (#2641): each phase's
+          # verdict, and each of its watches' logs, by where it watched.
+          for f in walkthrough-egress-*.log; do
+            [ ! -f "$f" ] || cp "$f" kindblock-logs/
+          done
+          for d in "$RUNNER_TEMP"/remotecompute/kindblock-walk-*; do
+            [ -d "$d" ] || continue
+            for f in "$d"/*.log "$d"/watch.out; do
+              [ ! -f "$f" ] || cp "$f" "kindblock-logs/${d##*/}-${f##*/}"
+            done
           done
 
       # The shard's test logs, for compat-coverage.
@@ -3572,18 +3670,24 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # Each gh call is bounded (timeout, exit 124), and names itself in
+        # an ::error if it fails: no checkout here, so no bounded.sh
+        # (docs/ci.md, "Bounded network calls").
         run: |
-          gh label create main-broken --repo "$REPO" --color b60205 \
+          timeout 60 gh label create main-broken --repo "$REPO" --color b60205 \
             --description "CI is failing on main" 2>/dev/null || true
-          n=$(gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty')
+          n=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty') ||
+            { echo "::error title=gh failed::listing the open main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
           body="CI failed on \`main\` at $SHA: $RUN_URL"
           if [ -n "$n" ]; then
-            gh issue comment "$n" --repo "$REPO" --body "$body"
+            timeout 60 gh issue comment "$n" --repo "$REPO" --body "$body" ||
+              { echo "::error title=gh failed::commenting on issue #$n failed or took over 60 s (exit $?)"; exit 1; }
           else
-            gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
+            timeout 60 gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
               --body "$body
 
-          Opened automatically by the CI workflow. It closes itself when main passes again."
+          Opened automatically by the CI workflow. It closes itself when main passes again." ||
+              { echo "::error title=gh failed::opening the main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
           fi
 
   # And a green main closes that issue, so it never outlives the problem.
@@ -3603,8 +3707,11 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          for n in $(gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number'); do
-            gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL"
+          open=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number') ||
+            { echo "::error title=gh failed::listing the open main-broken issues failed or took over 60 s (exit $?)"; exit 1; }
+          for n in $open; do
+            timeout 60 gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL" ||
+              { echo "::error title=gh failed::closing issue #$n failed or took over 60 s (exit $?)"; exit 1; }
           done
 
   # ci-green is the single required check: it fails when any job failed or was

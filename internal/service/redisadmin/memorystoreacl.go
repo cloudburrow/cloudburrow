@@ -24,7 +24,7 @@ func (s *MemorystoreServer) acls() *aclAPI { return &aclAPI{api: s.api, get: s.i
 // renderValkey is r as Google shapes an instance, with its ACL policy.
 // Call with mu held.
 func (c *clusters) renderValkey(r *clusterRecord) *memorystorepb.Instance {
-	out := renderValkeyBase(r)
+	out := renderValkeyMade(r, c.autoEndpointsOf(r))
 	out.Endpoints = append(out.Endpoints, c.valkeyUserEndpoints(r)...)
 	if r.AclPolicy != "" {
 		out.AclPolicy = proto.String(r.AclPolicy)

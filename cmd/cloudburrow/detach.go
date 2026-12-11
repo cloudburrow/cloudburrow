@@ -20,6 +20,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hooks"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
+	"github.com/cloudburrow/cloudburrow/internal/statefmt"
+	"github.com/cloudburrow/cloudburrow/internal/version"
 )
 
 // Running `up` in the background, waiting for it, and stopping it (#278).
@@ -228,7 +230,15 @@ func (r *runtimeFile) Start(context.Context) error {
 			return fmt.Errorf("write the admin token: %w", err)
 		}
 	}
-	return r.write()
+	if err := r.write(); err != nil {
+		return err
+	}
+	// Recorded where `stop --name` finds it whatever its state directory
+	// (#2576).
+	if err := registerInstance(r.cfg, r.info); err != nil {
+		return fmt.Errorf("record the instance in %s: %w", instanceRegistryDir(), err)
+	}
+	return nil
 }
 
 // RecordHooks records a stage's outcomes, for `status`.
@@ -266,6 +276,7 @@ func (r *runtimeFile) write() error {
 }
 
 func (r *runtimeFile) Stop(context.Context) error {
+	unregisterInstance(r.cfg, os.Getpid())
 	// Only our own file: a second instance racing this one must not lose its.
 	if info, err := readRuntime(r.cfg); err == nil && info.PID == os.Getpid() {
 		_ = os.Remove(adminTokenPath(r.cfg))
@@ -499,6 +510,12 @@ func runDetached(args []string, timeout time.Duration, offline bool, stdout, std
 		return nil
 	}
 
+	// A state directory this release cannot bring up (#2624) is refused
+	// here, in the terminal, rather than in the background process's log.
+	// The background `up` checks again and does the migrating.
+	if _, err := statefmt.Check(cfg.InstanceDir(), version.Get().Version); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.InstanceDir(), 0o700); err != nil {
 		return err
 	}
@@ -620,6 +637,7 @@ func stopRunning(cfg config.Config, stdout io.Writer) error {
 	}
 	_ = os.Remove(runtimePath(cfg))
 	_ = os.Remove(adminTokenPath(cfg))
+	unregisterInstance(cfg, info.PID)
 	fmt.Fprintf(stdout, "stopped cloudburrow up (pid %d)\n", info.PID)
 	return nil
 }

@@ -885,6 +885,8 @@
         "tests": [
           "test/compat/orgpolicycustom1895_test.go:185 TestOrgPolicyCustomConstraintsRunJobsWorkerPools",
           "test/compat/runcpuscaling_test.go:180 TestRunWorkerPoolCPUScaling",
+          "test/compat/rungcsfusereplace2620_test.go:37 TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620",
+          "test/compat/rungcsfusetrace2620_test.go:35 TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
           "test/compat/runworkerpoolgcs_test.go:22 TestRunWorkerPoolMountsACloudStorageVolume",
           "test/compat/runworkerpools_test.go:55 TestRunWorkerPoolLifecycle",
@@ -10617,6 +10619,7 @@
           "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/valkeymaintenance2458_test.go:66 TestValkeyMaintenanceVersions2458",
+          "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543",
           "test/compat/valkeypscipv6_2513_test.go:51 TestValkeyPscIPv6_2513",
           "test/compat/valkeypscipversion2505_test.go:36 TestValkeyPscIPVersion2505"
         ]
@@ -10655,7 +10658,8 @@
           "test/compat/memorystorevalkey_test.go:85 TestMemorystoreValkeyInstance",
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
-          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543"
         ]
       },
       {
@@ -10754,6 +10758,7 @@
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/valkeymaintenance2458_test.go:66 TestValkeyMaintenanceVersions2458",
+          "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543",
           "test/compat/valkeypscipv6_2513_test.go:51 TestValkeyPscIPv6_2513"
         ]
       },
@@ -20092,6 +20097,7 @@
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543",
           "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -24721,7 +24727,8 @@
         "tests": [
           "test/compat/networkconnectivity2141_test.go:397 TestNetworkConnectivityPoliciesThroughTheRESTClient",
           "test/compat/networkconnectivity2141_test.go:88 TestNetworkConnectivityServiceConnectionPolicies",
-          "test/compat/terraform_served1578_test.go:680 TestTerraformNetworkConnectivityServiceConnectionPolicy"
+          "test/compat/terraform_served1578_test.go:680 TestTerraformNetworkConnectivityServiceConnectionPolicy",
+          "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543"
         ]
       },
       {
@@ -24781,7 +24788,8 @@
         "tests": [
           "test/compat/networkconnectivity2141_test.go:397 TestNetworkConnectivityPoliciesThroughTheRESTClient",
           "test/compat/networkconnectivity2141_test.go:88 TestNetworkConnectivityServiceConnectionPolicies",
-          "test/compat/terraform_served1578_test.go:680 TestTerraformNetworkConnectivityServiceConnectionPolicy"
+          "test/compat/terraform_served1578_test.go:680 TestTerraformNetworkConnectivityServiceConnectionPolicy",
+          "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543"
         ]
       },
       {
@@ -24840,7 +24848,8 @@
         "tests": [
           "test/compat/networkconnectivity2141_test.go:397 TestNetworkConnectivityPoliciesThroughTheRESTClient",
           "test/compat/networkconnectivity2141_test.go:88 TestNetworkConnectivityServiceConnectionPolicies",
-          "test/compat/terraform_served1578_test.go:680 TestTerraformNetworkConnectivityServiceConnectionPolicy"
+          "test/compat/terraform_served1578_test.go:680 TestTerraformNetworkConnectivityServiceConnectionPolicy",
+          "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543"
         ]
       },
       {
@@ -33324,6 +33333,7 @@
         "method": "google.devtools.cloudtrace.v1.TraceService/ListTraces",
         "status": "Verified",
         "tests": [
+          "test/compat/rungcsfusetrace2620_test.go:35 TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620",
           "test/compat/trace2118_test.go:124 TestCloudTraceWriteV2ReadV1"
         ]
       },

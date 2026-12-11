@@ -19,6 +19,29 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- GKE control plane upgrades and rollbacks are much faster: about 45 s instead of 4 to 5 minutes
+  on an M-series Mac (#2621). kubeadm's control-plane step restarted etcd, the API server, the
+  controller manager and the scheduler one at a time. After etcd's restart the old API server
+  could not reach etcd for up to a minute. The new kubelet then restarted each component again.
+  Now kubeadm's manifests for the new version replace the running ones while the kubelet is
+  stopped, so the control plane restarts once. kubeadm upgrade apply's other phases still run.
+  The operation's states, versions and rollback-safe steps are unchanged.
+- Cloud Run reconciles a new or changed service at once after `cloudburrow up` of a stopped
+  instance, and so after each `cloud move`, instead of about 60 s later (#2621). Knative's leader
+  election leases were still held by processes from before the stop. client-go lets a new process
+  take a lease only after watching it go unrenewed for the full 60 s, so Knative's new pods sat
+  idle that long. A warm start now deletes the leases last renewed before this boot's API server
+  started, so no live process can hold them.
+- `cloudburrow up` of a stopped instance with Cloud Run is ready about 25 s sooner: about 28 s
+  instead of 55 s on an M-series Mac (#2621). metrics-server started with the node before the
+  cluster's Service network worked, crashed, and the kubelet's restart backoff held it back. Its
+  release readiness probe also first asked 20 s after it started. Now a warm start replaces its
+  pod along with Knative's once the network answers, and its probe asks every 2 s from the start.
+  CoreDNS, net-kourier-controller and the Kourier gateway, which a warm start waits on in turn,
+  also get readiness probes that ask every 2 s from the start. Each probe's check is unchanged.
+- The console's Cloud Run deploy page shows a new service as soon as it is ready. It polls the
+  create operation every 0.5 s instead of with the client library's backoff, which waited up to a
+  minute between polls (#2621).
 - Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
   Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
   and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.
@@ -31,6 +54,13 @@ section and add its link at the bottom.
   pd-extreme 1000 GB, the rest 100 GB; "Standard Persistent Disk" and so on, where each said
   100 GB and its own name). A disk made without a size takes its type's default, so a pd-extreme
   disk without `sizeGb` is no longer refused under its 500 GB minimum (#2623).
+- `cloudburrow prefetch` for an instance on a remote compute host (`--compute ssh://…`, or a host
+  its `up` recorded) now runs against that host's Docker, as `up` does (#2641). Before, it used
+  this machine's Docker and architecture. The cache is filled for the host's architecture, and
+  the kind node image and the images the CLI builds are loaded into the host's Docker. `up` then
+  imports the cluster's images from the cache, so the host pulls nothing from a registry and
+  can run without internet access. The host's Docker needs the containerd image store (the
+  default in Docker 29, which `cloudburrow cloud create` installs).
 - Pods in an instance's cluster now find the metadata server where a GKE pod does (#2641).
   `metadata.google.internal` resolves to 169.254.169.254 in the cluster's DNS, and
   169.254.169.254:80 on each node is the instance's own metadata server. Other names under
@@ -141,6 +171,21 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Memorystore for Valkey: PSC auto-created endpoints are real Compute Engine forwarding rules
+  (#2543). When the consumer network has a `gcp-memorystore` service connection policy in the
+  instance's region, the Network Connectivity API's service connectivity automation creates one
+  endpoint per service attachment in each network (a pair per network). Their addresses come from
+  the policy's subnets: IPv4-only subnets give IPv4 endpoints, dual-stack subnets either version,
+  and IPv6-only subnets IPv6 endpoints, each a `/96` of an internal IPv6 range. The connection's
+  `ipAddress`, `forwardingRule` and `pscConnectionId`, and `discoveryEndpoints`, show that
+  endpoint. A VM in the network connects to the instance at that address. An IPv6 endpoint
+  reaches the IPv4 service attachment through the guest's IPv6 relay. A create or endpoints
+  update fails with `INVALID_ARGUMENT` when the policy has no subnet for the connection's IP
+  version. An endpoint the policy's connection limit blocks has no address and status
+  `NOT_FOUND` until the limit is raised. Deleting the instance removes its forwarding rules. A
+  network without a policy still gets the host address. Compute Engine's `forwardingRules.insert`
+  now creates IPv6 Private Service Connect endpoints (`ipVersion` `IPV6`, or a reserved IPv6
+  address). The instance page's Connections tab lists each connection with its forwarding rule.
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start
   (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise
@@ -467,6 +512,12 @@ section and add its link at the bottom.
 - Agent Platform v1beta1: `PredictionService.ChatCompletions` on a Model Garden llama.cpp endpoint
   is tested with the official Go SDK, and the v1beta1 Feature Store, Tensorboard, RAG Engine and
   `EmbedContent` tests now run on CI (#2623).
+- Upgrades: an instance's state directory now records its state format and the release that last
+  brought it up (`state-format.json`, #2624). `up` migrates a directory written by v0.15.0 or
+  earlier (format 0) to format 1, reading its layout as it is, and refuses a directory a newer
+  release wrote (`downgrading is not supported`) or one too old to migrate, before it creates or
+  changes anything. State from v0.14.0 and v0.15.0 is checked to come up intact every night, one
+  job per release; see [Upgrading](docs/install.md#upgrading).
 - `kubectl port-forward` through CloudBurrow's in-process tunnel keeps carrying the pod's answer
   after the client half-closes its side (#2537).
 - Cloud Build repositories (2nd gen): connections, linked repositories and their triggers, against
@@ -512,6 +563,67 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
+  options are reached with the arrow keys while it is open and are never Tab stops, and the menu
+  closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which
+  then closed under the option it had focused: focus was left on a hidden option, or dropped to
+  the top of the page (main run 47796761772, the Alerting summary's keyboard audit). Escape in the
+  menu now puts focus back in the box without opening the menu again, and ArrowDown opens it. The
+  search bar's suggestions are no longer Tab stops either.
+- `cloudburrow stop --name <name>` and `delete --name <name>` without the `--state-dir` the
+  instance's `up` was started with now find that `up` and stop it with the cluster. They stopped
+  only the kind cluster and reported success, leaving the detached `up` running (logging
+  connection errors, and making the next `up` refuse with "instance is already running"). Each
+  running `up` records its state directory in `~/.cloudburrow/.running/<name>.json`; given
+  another `--state-dir` than the running `up`'s, or with an `up` from an older CloudBurrow
+  running elsewhere, they refuse, naming its state directory, and stop nothing (#2576).
+- `cloudburrow stop` or `delete` of one instance no longer removes a shared image another
+  instance on the machine still uses, such as the on-premises sites' routers'
+  `cloudburrow-onprem:<hash>`, which carries the label of the instance that built it first: each
+  instance that builds or reuses a shared image (storage, BigQuery, Spanner, Compute Engine VM,
+  on-premises router, Filestore, AlloyDB and Cloud SQL extension, Dataflow and Dataproc images)
+  references it with the tag `cloudburrow.local/ref/<instance>:<image ID>`, and stop and delete
+  remove an image only when no other instance references it, and never one the running instance
+  that built it may use. A running instance whose cached image is gone builds it again, rather
+  than failing every new on-premises site with "Unable to find image" until a restart (#2597).
+- CI: a stalled download no longer hangs a job silently until its time limit. Main's run
+  47796761772 lost a compat part that way: an API call in `.github/scripts/fetch-artifact.sh`
+  retried but had no time limit, and printed nothing for 8 minutes until the job's 15 were gone.
+  Every network call in CI's scripts, composite actions and workflow steps now has a bound on a
+  stall and on its whole time, retries a bounded number of times, prints its progress every 30 s,
+  and on giving up fails with an `::error` naming what it was fetching and why. A compat part's
+  setup gives up 10 minutes in, leaving time for "Check the time setup left" to name the slow
+  downloads. `test/repo/networkbounds_test.go` fails on an unbounded `curl`, `gh`, `docker pull`
+  or `git fetch` in those files (docs/ci.md, "Bounded network calls").
+- Cloud Run Cloud Storage volumes: Cloud Storage FUSE's traces now go to the instance's Cloud
+  Trace, in the workload's project, as on Google Cloud they go to Cloud Trace
+  (`trace-sampling-ratio` mount option) (#2620). gcsfuse sets up Google's Cloud Trace exporter
+  every time it starts, even when it samples nothing. Since pods can reach the metadata server at
+  169.254.169.254 (#2641), the exporter finds a project, so every mount's pod looked up
+  `cloudtrace.googleapis.com` and dialed it on port 443. Cloud Trace now serves a relay at
+  Google's names (`cloudtrace.googleapis.com`, `telemetry.googleapis.com`), published to the
+  cluster at port 443. A mount's pod resolves those names to the relay, trusts only the relay's CA
+  (kept in the instance's directory and limited to those names), and is given the workload's
+  project. The pod no longer looks up or dials Google. Without Cloud Trace, gcsfuse's exporter
+  writes to its own log, and a mount option can no longer name Google's exporter.
+  A mount's pod made by an older version, which an instance keeps across a stop, is replaced when
+  the instance starts, and when a workload that mounts the bucket is written. Its pod now carries
+  a spec version (`cloudburrow.dev/gcsfuse-spec`). After a stop, the start's pass waits for the
+  kind node's Kubernetes API to answer again, rather than giving up on its first refused list
+  and leaving the older pod running. At start, Cloud Trace's relay may not be
+  published yet: the older pod is stopped at once, and its replacement waits for the relay (up to
+  3 minutes), so that it exports to the relay from its start rather than to its log. The old pod is deleted (gcsfuse writes what it
+  holds to the bucket as it stops), its dead mount is unmounted from the kind node, and a pod of
+  the current spec mounts the bucket at the same node directory. The workloads' pods that mount
+  it are then started again by their controllers on the new mount. This also fixes a mount made
+  again under the name of an earlier removed pod, whose dead mount the kubelet refused
+  (`CreateContainerError`).
+
+- The metadata server answers `instance/hostname`, a Compute Engine instance's internal DNS name
+  (`cloudburrow-local.us-central1-a.c.PROJECT.internal`). OpenTelemetry's GCP resource detector
+  reads it, and without it failed the whole resource. Cloud Storage FUSE then turned its tracing
+  off (`error detecting resource: ... "instance/hostname" not defined`), so none of its spans were
+  exported anywhere (#2620).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
@@ -520,7 +632,26 @@ section and add its link at the bottom.
   collector now carries on from where it stopped reading. It also no longer guesses which
   auto_explain logs Query insights' plans when the server does not answer that question in time.
   A wrong guess left the user's own auto_explain plans out of `postgres.log`.
-
+- The offline image cache (`cloudburrow prefetch`, `up`, `up --offline`) is now kept per
+  architecture (#2641). Before, it was keyed by image reference alone. A cache prefetched where
+  Docker was arm64 was reused as-is on an amd64 host, and the reverse: a state directory copied
+  between machines, or a bring-your-own-cloud host of the other architecture. `up` then loaded
+  images that could not run there. Images are now stored under `cache/images/linux-<arch>/`, and
+  each archive is checked for that platform before it is stored. An image Docker holds for
+  another platform is pulled again for the right one. `up --offline` refuses an image the cache
+  holds only for another architecture and names that architecture. An existing cache is migrated
+  in place the first time `prefetch`, `up` or `doctor` runs: each archive is moved under the
+  platform its image config names, and nothing is re-downloaded for that platform. An archive
+  of another architecture is kept for a Docker of that architecture and is not used here.
+- `cloudburrow delete` now removes the node's `/var` volume of an instance that was moved between
+  compute hosts and back (#2641). A move recreates the node with a copy of that volume, mounted
+  by name, and kind's delete (`docker rm -v`) removes only a node's anonymous volumes. So each
+  such instance left 3 to 7 GB of images, logs and cluster state on the Docker it last ran on.
+  `stop` keeps the volume as before, with the stopped node.
+- Moving an instance between compute hosts no longer briefly shows its helper containers as nodes
+  of the instance's kind cluster (#2641). The tar and compression helpers run from the committed
+  node image, which keeps the node's kind labels, so `kind get nodes` listed them while they ran,
+  and so did the move's own listing of the instance's nodes. They now run with those labels empty.
 - AlloyDB Query insights: a query's Times called is every call the server has counted
   (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
   only the executions the collector had read from the server's log, which it reads every five

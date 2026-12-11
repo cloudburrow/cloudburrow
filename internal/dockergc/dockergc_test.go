@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -55,6 +56,17 @@ func (f *fakeDocker) Run(_ context.Context, name string, args ...string) (string
 	switch {
 	case strings.HasPrefix(j, "image ls -q --no-trunc"):
 		var out []string
+		if repo, ok := strings.CutPrefix(args[len(args)-1], "reference="); ok {
+			for id, img := range f.images {
+				for _, t := range img.tags {
+					if r, _, _ := strings.Cut(t, ":"); r == repo {
+						out = append(out, id)
+					}
+				}
+			}
+			sort.Strings(out)
+			return strings.Join(out, "\n"), nil
+		}
 		filter := ""
 		if i := strings.Index(j, "label="); i >= 0 {
 			filter = j[i+len("label="):]
@@ -119,6 +131,19 @@ func (f *fakeDocker) Run(_ context.Context, name string, args ...string) (string
 		}
 		delete(f.images, id)
 		return "Deleted: " + id, nil
+	case args[0] == "tag" && len(args) == 3:
+		id := f.lookup(args[1])
+		if id == "" {
+			return "", errors.New("no such image")
+		}
+		if other := f.lookup(args[2]); other != "" && other != id {
+			// Docker moves a tag to the image it is given.
+			f.untag(other, args[2])
+		}
+		if !slices.Contains(f.images[id].tags, args[2]) {
+			f.images[id].tags = append(f.images[id].tags, args[2])
+		}
+		return "", nil
 	case j == "ps -a -q --no-trunc":
 		var out []string
 		for _, c := range f.containers {
@@ -195,6 +220,12 @@ func (f *fakeDocker) Run(_ context.Context, name string, args ...string) (string
 		return args[2], nil
 	}
 	return "", fmt.Errorf("unexpected docker %s", j)
+}
+
+// untag removes tag from the image id.
+func (f *fakeDocker) untag(id, tag string) {
+	img := f.images[id]
+	img.tags = slices.DeleteFunc(slices.Clone(img.tags), func(t string) bool { return t == tag })
 }
 
 // lookup resolves an ID or a tag to an ID.
@@ -475,5 +506,202 @@ func TestCleanMoveImages(t *testing.T) {
 	}
 	if _, err := CleanMoveImages(context.Background(), f, ""); err == nil {
 		t.Error("CleanMoveImages of no instance ran")
+	}
+}
+
+func refTo(instance, id string) string { return RefTag(instance, "sha256:"+id) }
+
+func TestRefTag(t *testing.T) {
+	if got := RefTag("w1", "sha256:abc"); got != "cloudburrow.local/ref/w1:abc" {
+		t.Errorf("RefTag = %s", got)
+	}
+	for tag, want := range map[string]string{
+		"cloudburrow.local/ref/w1:abc":        "w1",
+		"cloudburrow.local/ref/cloudburrow:a": "cloudburrow",
+		"cloudburrow.local/ref/w1/x:abc":      "",
+		"cloudburrow.local/refs/w1:abc":       "",
+		"cloudburrow-onprem:abc":              "",
+	} {
+		if got := refInstance(tag); got != want {
+			t.Errorf("refInstance(%s) = %q, want %q", tag, got, want)
+		}
+	}
+}
+
+// Two instances share the on-premises routers' image, which carries the
+// label of the instance that built it first (#2597). That instance's stop
+// keeps it, less its own reference, while the other references it; the
+// other's stop then removes it.
+func TestCleanInstanceKeepsImageAnotherInstanceReferences(t *testing.T) {
+	f := newFake()
+	const shared = "cloudburrow-onprem:b22457d27f58"
+	f.image("onprem", map[string]string{InstanceLabel: "w1", ownedLabel: "true"}, shared)
+	f.image("vm", inst("w2"), "cloudburrow-vm-debian-12:1ab64d203ce3")
+	f.image("w1only", inst("w1"), "dev.local/gcr.io/p/a:v1")
+	ctx := context.Background()
+	for _, ref := range []struct{ instance, image string }{
+		{"w1", shared}, {"w2", shared}, {"w1", "cloudburrow-vm-debian-12:1ab64d203ce3"},
+		{"w2", "cloudburrow-vm-debian-12:1ab64d203ce3"}, {"w1", "dev.local/gcr.io/p/a:v1"},
+	} {
+		if err := Reference(ctx, DockerOf(f), ref.instance, ref.image); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.node("cloudburrow-w1", false)
+	f.node("cloudburrow-w2", true) // its nodes hold none of them: the routers are plain containers
+
+	res, err := CleanInstance(ctx, f, "w1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.has("onprem") || !f.has("vm") || f.has("w1only") {
+		t.Fatalf("w1's stop removed %v; left %v", res.Removed, f.images)
+	}
+	if f.lookup(shared) != "sha256:onprem" {
+		t.Errorf("w1's stop untagged %s", shared)
+	}
+	if f.lookup(refTo("w1", "onprem")) != "" || f.lookup(refTo("w1", "vm")) != "" {
+		t.Error("w1's stop left its own references")
+	}
+	if f.lookup(refTo("w2", "onprem")) == "" || f.lookup(refTo("w2", "vm")) == "" {
+		t.Error("w1's stop removed w2's references")
+	}
+	// The VM image is w2's, which runs: never w1's to remove.
+	if len(res.Kept) != 1 || res.Kept[0].Image.ID != "sha256:onprem" || len(res.Errors) != 0 {
+		t.Errorf("kept %v, errors %v", res.Kept, res.Errors)
+	}
+	for _, k := range res.Kept {
+		if k.Reason != "instance w2 uses it" {
+			t.Errorf("kept %s: %s", k.Image.ID, k.Reason)
+		}
+	}
+	// w2 still has its image; once it stops, nothing references it.
+	if err := Use(ctx, DockerOf(f), "w2", shared, func() error { t.Fatal("rebuilt an image that is there"); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.containers = nil
+	f.node("cloudburrow-w1", false)
+	f.node("cloudburrow-w2", false)
+	res, err = CleanInstance(ctx, f, "w2", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.has("onprem") || f.has("vm") || len(res.Removed) != 2 {
+		t.Errorf("w2's stop removed %v, kept %v; left %v", res.Removed, res.Kept, f.images)
+	}
+}
+
+// A reference to an image CloudBurrow did not make (none of its labels or
+// repositories) never makes it removable: only the reference goes.
+func TestCleanInstanceNeverRemovesForeignReferencedImage(t *testing.T) {
+	f := newFake()
+	f.image("user", nil, "dev.local/myapp:1")
+	if err := Reference(context.Background(), DockerOf(f), "w1", "dev.local/myapp:1"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := CleanInstance(context.Background(), f, "w1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.has("user") || len(res.Removed) != 0 || f.lookup(refTo("w1", "user")) != "" {
+		t.Errorf("removed %v, kept %v; images %v", res.Removed, res.Kept, f.images)
+	}
+}
+
+// An image whose only tag is the instance's reference is removed with the
+// reference when nothing else holds it, and kept with it when a container
+// uses it (untagging the last tag would remove it).
+func TestCleanInstanceReferenceOnlyTag(t *testing.T) {
+	f := newFake()
+	f.image("bare", inst("w1"), refTo("w1", "bare"))
+	f.image("busy", inst("w1"), refTo("w1", "busy"))
+	f.containers = append(f.containers, fakeContainer{id: "c", image: "sha256:busy"})
+	res, err := CleanInstance(context.Background(), f, "w1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.has("bare") || !f.has("busy") || f.lookup(refTo("w1", "busy")) == "" {
+		t.Errorf("removed %v, kept %v; images %v", res.Removed, res.Kept, f.images)
+	}
+}
+
+// Use builds a missing image, references an existing one without building,
+// and builds again an image that vanished (#2597); with no instance it
+// only makes sure the image is there.
+func TestUse(t *testing.T) {
+	f := newFake()
+	ctx := context.Background()
+	const ref = "cloudburrow-onprem:abc"
+	builds := 0
+	build := func() error {
+		builds++
+		f.image(fmt.Sprintf("built%d", builds), inst("w1"), ref)
+		return nil
+	}
+	if err := Use(ctx, DockerOf(f), "w1", ref, build); err != nil || builds != 1 {
+		t.Fatalf("Use of a missing image = %v after %d builds", err, builds)
+	}
+	if f.lookup(refTo("w1", "built1")) != "sha256:built1" {
+		t.Fatalf("Use did not reference the built image: %v", f.images["sha256:built1"].tags)
+	}
+	if err := Use(ctx, DockerOf(f), "w2", ref, build); err != nil || builds != 1 {
+		t.Fatalf("Use of an existing image = %v after %d builds", err, builds)
+	}
+	if f.lookup(refTo("w2", "built1")) != "sha256:built1" {
+		t.Fatal("Use did not reference the existing image")
+	}
+	delete(f.images, "sha256:built1") // gc, or a CLI before #2597
+	if err := Use(ctx, DockerOf(f), "w2", ref, build); err != nil || builds != 2 || f.lookup(ref) != "sha256:built2" {
+		t.Fatalf("Use of a vanished image = %v after %d builds", err, builds)
+	}
+	if err := Use(ctx, DockerOf(f), "", ref, build); err != nil || builds != 2 {
+		t.Fatalf("Use with no instance = %v after %d builds", err, builds)
+	}
+	if n := len(f.images["sha256:built2"].tags); n != 2 {
+		t.Errorf("tags %v", f.images["sha256:built2"].tags)
+	}
+	failed := errors.New("build failed")
+	if err := Use(ctx, DockerOf(f), "w1", "cloudburrow-onprem:none", func() error { return failed }); !errors.Is(err, failed) {
+		t.Errorf("Use of a failed build = %v", err)
+	}
+	if err := Reference(ctx, DockerOf(f), "w1", "cloudburrow-onprem:none"); !errors.Is(err, ErrNoImage) {
+		t.Errorf("Reference of a missing image = %v", err)
+	}
+}
+
+// gc never lists an image an existing instance references, whoever built
+// it; a reference of an instance that is gone protects nothing.
+func TestCollectKeepsReferencedImages(t *testing.T) {
+	f := newFake()
+	f.image("shared", inst("gone"), "cloudburrow-onprem:aaaa", refTo("w1", "shared"))
+	f.image("stale", inst("gone"), "cloudburrow-onprem:bbbb", refTo("gone2", "stale"))
+	f.image("unlabelled", nil, "dev.local/cloudburrow-storage:cccc", refTo("w1", "unlabelled"))
+	f.node("cloudburrow-w1", false)
+	imgs, err := Collect(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(imgs) != 1 || imgs[0].ID != "sha256:stale" {
+		t.Errorf("Collect = %v", imgs)
+	}
+}
+
+// An image another running instance built stays whatever this instance
+// referenced: that instance may use it without a reference of its own (a
+// CLI before #2597). Only this instance's reference goes.
+func TestCleanInstanceKeepsRunningBuildersImage(t *testing.T) {
+	f := newFake()
+	f.image("demo", inst("demo"), "cloudburrow-onprem:aaaa")
+	if err := Reference(context.Background(), DockerOf(f), "w1", "cloudburrow-onprem:aaaa"); err != nil {
+		t.Fatal(err)
+	}
+	f.node("cloudburrow-w1", false)
+	f.node("cloudburrow-demo", true)
+	res, err := CleanInstance(context.Background(), f, "w1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.has("demo") || len(res.Removed) != 0 || f.lookup(refTo("w1", "demo")) != "" || f.lookup("cloudburrow-onprem:aaaa") == "" {
+		t.Errorf("removed %v, kept %v; images %v", res.Removed, res.Kept, f.images)
 	}
 }

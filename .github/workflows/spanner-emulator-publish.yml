@@ -53,8 +53,10 @@ jobs:
           set -euo pipefail
           version=$(bash scripts/spanner-emulator-binaries.sh -version)
           tag="spanner-emulator-$version"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-             [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+          # Bounded (docs/ci.md, "Bounded network calls"); view's failure
+          # is the answer "no such release", so -q.
+          if .github/scripts/bounded.sh -m 60 -q "gh release view $tag" -- gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null ||
+             [ -n "$(.github/scripts/bounded.sh -m 60 -t 3 "git ls-remote of $tag" -- git ls-remote --tags origin "refs/tags/$tag")" ]; then
             echo "::error title=Already published::$tag exists; a published build is never replaced. Pin its sums from its prebuilt.json, or change the patches for a new version"
             exit 1
           fi
@@ -168,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/spanner-emulator"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if "$GITHUB_WORKSPACE/.github/scripts/bounded.sh" -m 60 -q "gh release view $TAG" -- gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
             echo "::error::$TAG was published while this run built; a published build is never replaced"
             exit 1
           fi
@@ -176,7 +178,7 @@ jobs:
           notes="CloudBurrow's patched build of Google's Cloud Spanner emulator (Apache-2.0), version $VERSION, for linux/amd64 and linux/arm64: built by [run $GITHUB_RUN_ID]($url/actions/runs/$GITHUB_RUN_ID) from [\`${GITHUB_SHA:0:12}\`]($url/commit/$GITHUB_SHA)'s third_party/spanner-emulator (sources.json and the patches PROVENANCE.md describes). It is an input of CloudBurrow's releases, which embed it after checking each archive against the SHA-256 sums third_party/spanner-emulator/prebuilt.json pins; it is not a CloudBurrow release. Never replaced: a new build is a new version. The licences of everything in each archive are in LICENSES-spanner-emulator-linux-<arch>.txt."
           # A prerelease, never the latest: /releases/latest, which the
           # install docs and scripts use, stays CloudBurrow's own release.
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          "$GITHUB_WORKSPACE/.github/scripts/bounded.sh" -m 420 "gh release create $TAG" -- gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Spanner emulator $VERSION (build input)" --notes "$notes" \
             --prerelease --latest=false \
             "spanner-emulator-$VERSION-linux-amd64.tar.gz" "spanner-emulator-$VERSION-linux-arm64.tar.gz" \

@@ -253,7 +253,9 @@ jobs:
     # 15, as every job here: a part's tests are 2.5 to 5 minutes on a slow
     # runner, the instance about 2 and the builder's first pull about 1.5.
     # go test's timeout comes from PART_DEADLINE, 13 minutes after the job
-    # starts, so a hung test fails with its stack before the job's limit.
+    # starts, never past JOB_DEADLINE, so a hung test fails with its stack
+    # before the job's limit; the step's watchdog stops anything else that
+    # hangs 90 s before it (#2620).
     timeout-minutes: 15
     needs: [build, test-binaries, parts]
     strategy:
@@ -262,8 +264,18 @@ jobs:
     env:
       PART_TESTS: ${{ matrix.tests }}
     steps:
+      # And the job's (#2620, .github/scripts/watchdog.sh), as in ci.yml's
+      # compat job: STEP_DEADLINE, 90 s before timeout-minutes, when the
+      # test step's watchdog stops it, and JOB_DEADLINE, 30 s earlier, which
+      # caps PART_DEADLINE.
       - name: Set the part's deadline
-        run: echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))" >> "$GITHUB_ENV"
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -288,7 +300,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -301,7 +313,7 @@ jobs:
       # publishes (pack-v0.40.9-linux.tgz.sha256) before it is unpacked.
       - name: Install pack
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo "$RUNNER_TEMP/pack.tgz" https://github.com/buildpacks/pack/releases/download/v0.40.9/pack-v0.40.9-linux.tgz
+          .github/scripts/fetch-url.sh -m 180 "pack v0.40.9" https://github.com/buildpacks/pack/releases/download/v0.40.9/pack-v0.40.9-linux.tgz "$RUNNER_TEMP/pack.tgz"
           echo "dc0ee1e931cf8a106d7555a01a214864f9acb60b77adf15d69b74df4404758e9  $RUNNER_TEMP/pack.tgz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/pack.tgz" -C /usr/local/bin pack
           pack version
@@ -321,7 +333,9 @@ jobs:
           # its timeout: what is left of the part's 13 minutes.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start functions.log
           # The run shard's services and fixtures, from the file ci.yml's
           # compat job reads (#705), and the same flags, so the instance is
           # the one TestFunctionsFrameworkBuiltWithBuildpacks would meet in

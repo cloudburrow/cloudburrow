@@ -3,7 +3,6 @@ package compute
 import (
 	"encoding/json"
 	"net"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -243,19 +242,5 @@ func (s *Server) InternalIPv6Subnetworks(network, region string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_ = s.ensureProjectLocked(p[1])
-	prefix := "projects/" + p[1] + "/regions/" + region + "/subnetworks/"
-	var out []string
-	for rel, o := range s.res {
-		if !strings.HasPrefix(rel, prefix) || Rel(str(o, "network"), p[1]) != network {
-			continue
-		}
-		if pu := str(o, "purpose"); pu != "" && pu != "PRIVATE" {
-			continue
-		}
-		if st := str(o, "stackType"); (st == "IPV4_IPV6" || st == "IPV6_ONLY") && str(o, "ipv6AccessType") == "INTERNAL" {
-			out = append(out, rel)
-		}
-	}
-	sort.Strings(out)
-	return out
+	return s.internalIPv6SubnetsLocked(network, region)
 }

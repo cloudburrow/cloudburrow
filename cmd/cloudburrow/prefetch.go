@@ -125,6 +125,17 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if tensorflow && !tfConverterEnabled(cfg) {
 		return errors.New("--tensorflow-converter: the TensorFlow converter serves BigQuery ML, which this configuration does not enable")
 	}
+	// On the instance's compute host, when it has one (--compute, or what
+	// its up recorded; #2209, #2641): from here every docker and kind this
+	// process runs reaches the host's Docker, as up's do, so the plan is
+	// for that Docker's architecture, the images are pulled or built there
+	// and stored here, and the host's images are left in it (below). Its
+	// up then pulls nothing: it loads and imports the rest from the cache.
+	compute, err := connectCompute(ctx, cfg, stdout, false)
+	if err != nil {
+		return err
+	}
+	defer compute.Close()
 	r := prefetch.ExecRunner{}
 	plan := offlinePlan(ctx, cfg, r)
 	if plan.Storage && plan.StorageImage == "" {
@@ -139,7 +150,8 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		_, why := spannerimage.TagFor(plan.Arch)
 		fmt.Fprint(stderr, spannerFallbackWarning(plan.Arch, why))
 	}
-	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
+	// Keyed by the Docker's architecture (#2641): the images are for it.
+	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
 	fmt.Fprintf(stdout, "prefetching into %s for services %s\n", cache.Dir, servicesList(cfg))
 	p := &prefetch.Prefetcher{
 		Cache:  cache,
@@ -163,6 +175,19 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 	printStored(stdout, stored)
+	if compute != nil {
+		// What the host's Docker itself runs (the kind node image and the
+		// images this CLI builds), loaded there from the cache when it
+		// lacks them: an image already cached was not pulled or built on
+		// the host by this run. The nodes' images go into the nodes once
+		// up has made them, from the cache as well.
+		l := &prefetch.Loader{Cache: cache, Runner: r, Out: stdout}
+		if err := l.LoadHost(ctx, cache.Artifacts(plan)); err != nil {
+			return fmt.Errorf("compute host %s: %w", compute.record.Target, err)
+		}
+		fmt.Fprintf(stdout, "The kind node image and the images this CLI builds are in %s's Docker; up imports the cluster's images into its nodes from the cache.\n",
+			compute.record.Target)
+	}
 	// Managed Kafka Connect's plugins, which the workers' image is built
 	// from on the first Connect cluster: stored where the build looks
 	// first, so CI's managedkafka parts (instance-images) and an offline
@@ -349,8 +374,15 @@ type offlineCache struct {
 // newOfflineCache resolves the plan against the cache. With offline set it
 // refuses, before anything is created, when an artifact is missing.
 func newOfflineCache(ctx context.Context, cfg config.Config, offline bool, r prefetch.Runner, out io.Writer) (*offlineCache, error) {
-	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
 	plan := offlinePlan(ctx, cfg, r)
+	// The images for the Docker's architecture alone (#2641): an older
+	// cache's are filed under their own platforms first, so an archive
+	// prefetched where Docker was of another architecture is never loaded
+	// here, and `up --offline` names it rather than start with it.
+	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
+	if err := cache.Migrate(out); err != nil {
+		return nil, fmt.Errorf("the offline cache: %w", err)
+	}
 	oc := &offlineCache{cache: cache, plan: plan, arts: cache.Artifacts(plan), offline: offline, runner: r, out: out}
 	if offline {
 		if a, missing := cache.FirstMissing(oc.arts); missing {

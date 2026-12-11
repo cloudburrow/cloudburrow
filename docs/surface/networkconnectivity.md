@@ -41,7 +41,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | Method | Evidence | Tests that run on CI |
 |---|---|---|
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/CreateServiceConnectionMap` | call | TestNetworkConnectivityServiceConnectionPolicies |
-| `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/CreateServiceConnectionPolicy` | call | TestNetworkConnectivityServiceConnectionPolicies |
+| `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/CreateServiceConnectionPolicy` | call | TestNetworkConnectivityServiceConnectionPolicies, TestValkeyPscEndpointsFromAVM2543 |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/CreateServiceConnectionToken` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/DeleteServiceClass` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/DeleteServiceConnectionMap` | call | TestNetworkConnectivityServiceConnectionPolicies |
@@ -49,7 +49,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/DeleteServiceConnectionToken` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/GetServiceClass` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/GetServiceConnectionMap` | call | TestNetworkConnectivityServiceConnectionPolicies |
-| `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/GetServiceConnectionPolicy` | call | TestNetworkConnectivityServiceConnectionPolicies, TestTerraformNetworkConnectivityServiceConnectionPolicy |
+| `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/GetServiceConnectionPolicy` | call | TestNetworkConnectivityServiceConnectionPolicies, TestTerraformNetworkConnectivityServiceConnectionPolicy, TestValkeyPscEndpointsFromAVM2543 |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/GetServiceConnectionToken` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/ListServiceClasses` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/ListServiceConnectionMaps` | call | TestNetworkConnectivityServiceConnectionPolicies |
@@ -57,7 +57,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/ListServiceConnectionTokens` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/UpdateServiceClass` | call | TestNetworkConnectivityServiceConnectionPolicies |
 | `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/UpdateServiceConnectionMap` | call | TestNetworkConnectivityServiceConnectionPolicies |
-| `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/UpdateServiceConnectionPolicy` | call | TestNetworkConnectivityServiceConnectionPolicies |
+| `google.cloud.networkconnectivity.v1.CrossNetworkAutomationService/UpdateServiceConnectionPolicy` | call | TestNetworkConnectivityServiceConnectionPolicies, TestValkeyPscEndpointsFromAVM2543 |
 | `google.cloud.networkconnectivity.v1.HubService/AcceptHubSpoke` | call | TestNCCHubsThroughTheGoClient2400 |
 | `google.cloud.networkconnectivity.v1.HubService/AcceptSpokeUpdate` | call | TestNCCHubsThroughTheGoClient2400 |
 | `google.cloud.networkconnectivity.v1.HubService/CreateHub` | call | TestNCCHubsThroughTheGoClient2400, TestNCCLimitsAndQuotas2400, TestNCCTrafficAcrossSpokes2400 |

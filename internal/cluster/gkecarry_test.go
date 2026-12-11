@@ -223,9 +223,11 @@ func TestUpgradeControlPlaneAgainCopiesNoImages(t *testing.T) {
 	if has(calls, "upgrade-images.tar") >= 0 {
 		t.Errorf("copied an image archive: %q", calls)
 	}
-	apply, emu, restart := has(calls, "kubeadm upgrade apply v1.36.4"), has(calls, "--emulated-version="), has(calls, "systemctl restart kubelet")
-	if apply < 0 || emu < apply || restart < emu || !strings.HasSuffix(calls[emu], " sh 1.35") {
-		t.Errorf("kubeadm at %d, the emulated version at %d, the kubelet's restart at %d: %q", apply, emu, restart, calls)
+	preflight, stage, stop := has(calls, "kubeadm upgrade apply phase preflight v1.36.4"), has(calls, "kubeadm init phase etcd local"), has(calls, "systemctl stop kubelet")
+	replace, emu, restart := has(calls, "replace_manifests"), has(calls, "--emulated-version="), has(calls, "systemctl restart kubelet")
+	if preflight < 0 || stage < preflight || stop < stage || replace < stop || emu < replace || restart < emu || !strings.HasSuffix(calls[emu], " sh 1.35") {
+		t.Errorf("preflight at %d, the staged manifests at %d, the kubelet stopped at %d, the manifests replaced at %d, the emulated version at %d, the kubelet's restart at %d: %q",
+			preflight, stage, stop, replace, emu, restart, calls)
 	}
 
 	for name, images := range map[string]string{

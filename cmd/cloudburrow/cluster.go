@@ -10,6 +10,7 @@ import (
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/remotecompute"
 	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 	"github.com/cloudburrow/cloudburrow/internal/version"
@@ -51,6 +52,12 @@ func describeClusterError(err error) error {
 func runStop(args []string, stdout, stderr io.Writer) error {
 	cfg, err := config.Load(config.Options{Args: args, Output: stderr})
 	if err != nil {
+		return err
+	}
+	// The instance's up, wherever its state directory is (#2576): stopping
+	// the cluster under an up this command did not find left it serving
+	// nothing, and reported success.
+	if cfg, err = locateInstance(args, cfg, "stop", stdout, stderr); err != nil {
 		return err
 	}
 	// Firestore's documents are exported first, through `up`'s tunnel
@@ -106,6 +113,10 @@ func runDelete(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// As for stop (#2576).
+	if cfg, err = locateInstance(args, cfg, "delete", stdout, stderr); err != nil {
+		return err
+	}
 	// As for stop: the `up` serving this instance goes first, or deleting its
 	// cluster leaves a detached process serving tunnels to nothing (#282).
 	if err := stopRunning(cfg, stdout); err != nil {
@@ -146,10 +157,17 @@ func runDelete(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "warning: releasing Compute Engine's encrypted disks: %v\n", err)
 	}
 	used := instanceNodeImages(ctx, cfg.Name)
+	// The nodes' volumes, read before kind deletes the nodes: its
+	// `docker rm -v` keeps a /var a move recreated by name (#2641).
+	nodeVolumes, err := dockergc.NodeVolumes(ctx, dockerGCRunner, cfg.ClusterName())
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: the cluster's node volumes: %v\n", err)
+	}
 	if err := c.Delete(ctx); err != nil {
 		return describeClusterError(err)
 	}
 	fmt.Fprintf(stdout, "deleted cluster %s and its state\n", c.Name())
+	removeNodeVolumes(ctx, cfg.Name, nodeVolumes, stdout)
 	cleanInstanceDocker(cfg.Name, used, stdout)
 	if compute != nil {
 		// The instance is gone from the host; a next up may choose again.

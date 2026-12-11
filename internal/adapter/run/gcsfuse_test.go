@@ -48,7 +48,7 @@ func TestServiceGCSVolumeIsTheMountedHostPath(t *testing.T) {
 func TestGCSFusePodPointsAtTheInstance(t *testing.T) {
 	t.Parallel()
 	g := &runpb.GCSVolumeSource{Bucket: "data", ReadOnly: true, MountOptions: []string{"only-dir=sub;uid=1000", "noexec"}}
-	m, err := gcsFusePod("cloudburrow", "test", "http://storage.cb.svc.cluster.local:4443", g)
+	m, err := gcsFusePod("cloudburrow", "test", "http://storage.cb.svc.cluster.local:4443", "p", g, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +63,55 @@ func TestGCSFusePodPointsAtTheInstance(t *testing.T) {
 	} {
 		if !strings.Contains(m, want) {
 			t.Errorf("pod lacks %s:\n%s", want, m)
+		}
+	}
+}
+
+// The gcsfuse pod's trace exporter (#2620): with the relay, Google's
+// Cloud Trace names are the relay's cluster IP, the relay's CA is the only
+// trust, and the spans are the workload's project's unless a mount option
+// names another; without it the exporter is stdout's, whatever the mount
+// options say, so the pod never dials cloudtrace.googleapis.com.
+func TestGCSFusePodTracesToTheInstancesCloudTrace(t *testing.T) {
+	t.Parallel()
+	relay := &TraceRelayConfig{IP: "10.96.0.42", Names: []string{"cloudtrace.googleapis.com", "telemetry.googleapis.com"},
+		CAPEM: []byte("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")}
+	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-sampling-ratio=1"}}
+	m, err := gcsFusePod("cloudburrow", "test", "http://storage.cb.svc.cluster.local:4443", "proj-a", g, relay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"kind: ConfigMap\nmetadata:\n  name: " + gcsTraceCAConfigMap,
+		`ca.pem: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"`,
+		"  hostAliases:\n    - ip: \"10.96.0.42\"\n      hostnames: [\"cloudtrace.googleapis.com\", \"telemetry.googleapis.com\"]\n  containers:",
+		"- name: SSL_CERT_FILE\n          value: \"" + gcsTraceCADir + "/ca.pem\"",
+		"- name: trace-ca\n          mountPath: " + gcsTraceCADir + "\n          readOnly: true",
+		"- name: trace-ca\n      configMap:\n        name: " + gcsTraceCAConfigMap,
+		`"--trace-project-id=proj-a", "--trace-sampling-ratio=1"`,
+	} {
+		if !strings.Contains(m, want) {
+			t.Errorf("pod lacks %q:\n%s", want, m)
+		}
+	}
+	if strings.Contains(m, "trace-exporters") {
+		t.Errorf("the pod with the relay overrides the exporter:\n%s", m)
+	}
+	own := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-project-id=other"}}
+	if m, _ := gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", own, relay); strings.Contains(m, "--trace-project-id=proj-a") || !strings.Contains(m, `"--trace-project-id=other"`) {
+		t.Errorf("a mount option's trace-project-id was not kept:\n%s", m)
+	}
+	bare := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-exporters=gcpexporter"}}
+	m, err = gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", bare, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(m, `"--trace-exporters=stdout", "data"`) || strings.Contains(m, "gcpexporter") {
+		t.Errorf("without the relay the exporter is not stdout's alone:\n%s", m)
+	}
+	for _, not := range []string{"hostAliases", "SSL_CERT_FILE", "kind: ConfigMap", "trace-project-id"} {
+		if strings.Contains(m, not) {
+			t.Errorf("the pod without the relay has %s:\n%s", not, m)
 		}
 	}
 }

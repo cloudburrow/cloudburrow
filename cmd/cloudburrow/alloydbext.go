@@ -143,15 +143,17 @@ func alloyDBExtImage(ctx context.Context, cfg config.Config, version string) (st
 // alloyDBBuild builds tag from dockerfile with args for the cluster's
 // nodes' architecture, labelled for the instance, unless it is built.
 func alloyDBBuild(ctx context.Context, cfg config.Config, tag string, args []string, dockerfile string) error {
-	if alloyDBBuilt(ctx, tag) {
+	if alloyDBBuilt(ctx, cfg, tag) {
 		return nil
 	}
 	return alloyDBBuildAlways(ctx, cfg, tag, args, dockerfile)
 }
 
-// alloyDBBuilt reports whether tag is an image in this machine's Docker.
-func alloyDBBuilt(ctx context.Context, tag string) bool {
-	return exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run() == nil
+// alloyDBBuilt reports whether tag is an image in this machine's Docker,
+// which the instance then references: another instance's stop keeps it
+// while this one uses it (#2597).
+func alloyDBBuilt(ctx context.Context, cfg config.Config, tag string) bool {
+	return dockergc.Reference(ctx, vmDocker, cfg.Name, tag) == nil
 }
 
 // alloyDBBuildAlways builds tag as alloyDBBuild does, whether or not it is
@@ -171,7 +173,7 @@ func alloyDBBuildAlways(ctx context.Context, cfg config.Config, tag string, args
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("docker build: %v\n%s", err, tailLines(string(out), 25))
 	}
-	return nil
+	return dockergc.Reference(ctx, vmDocker, cfg.Name, tag)
 }
 
 // alloyDBLoad loads tag into the cluster.
@@ -202,7 +204,7 @@ func alloyDBPLV8RDKitImage(ctx context.Context, cfg config.Config, version, base
 	if !ok {
 		return "", fmt.Errorf("no plv8 and rdkit image for %s", version)
 	}
-	if alloyDBBuilt(ctx, tag) {
+	if alloyDBBuilt(ctx, cfg, tag) {
 		return tag, nil
 	}
 	if _, err := alloyDBRDKitImage(ctx, cfg); err != nil {
@@ -218,12 +220,12 @@ func alloyDBPLV8RDKitImage(ctx context.Context, cfg config.Config, version, base
 // 5.5 minutes on an M-series Mac.
 func alloyDBRDKitImage(ctx context.Context, cfg config.Config) (string, error) {
 	lib, _ := components.AlloyDBRDKitBuild("")
-	if alloyDBBuilt(ctx, lib) {
+	if alloyDBBuilt(ctx, cfg, lib) {
 		return lib, nil
 	}
 	step, _ := components.AlloyDBRDKitStepBuild("", 0)
 	from := ""
-	if alloyDBBuilt(ctx, step) {
+	if alloyDBBuilt(ctx, cfg, step) {
 		from = step
 	}
 	_, args := components.AlloyDBRDKitStepBuild(from, 0)
