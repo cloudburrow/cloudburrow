@@ -542,6 +542,13 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
+  options are reached with the arrow keys while it is open and are never Tab stops, and the menu
+  closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which
+  then closed under the option it had focused: focus was left on a hidden option, or dropped to
+  the top of the page (main run 47796761772, the Alerting summary's keyboard audit). Escape in the
+  menu now puts focus back in the box without opening the menu again, and ArrowDown opens it. The
+  search bar's suggestions are no longer Tab stops either.
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
