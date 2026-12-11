@@ -895,6 +895,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # whose PART1_SECONDS (140) are its two restarts: at 9 parts the fullest
 # planned 530 s, at 10 490 s; computevms to 11, at most 437 s, the first
 # 420 s (compat_part_items and compat_part_seconds, each part checked).
+# #2679 (2026-12-11): a plain VM's tunnels ride the same stop and up, no
+# third restart: TestComputeTunnelsRestartSetup2679 (60 s; 16 and 13 s on
+# a Mac) and TestComputeTunnelsAcrossRestart2679 (60 s; 6 and 4 s) join
+# the first part, and TestComputeReopenAcrossRestart2572 goes from 240 s
+# to 120 s as measured (29 s on a Mac, 45 s before, under 9 s after a
+# crash), so the first part still plans 420 s (180 + 120 + 60 + 60) at
+# 11 parts, the others unchanged, at most 437 s.
 COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:11 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
