@@ -647,9 +647,11 @@ computevms	c	TestComputePlacementPoliciesThroughTheGoClient	67
 computevms	c	TestComputeRegionalDisksHAThroughTheGoClient	251
 computevms	c	TestComputeRegionalDisksThroughTheGoClient	288
 computevms	c	TestComputeRegionalGroupsThroughTheGoClient	175
-computevms	c	TestComputeReopenAcrossRestart2572	240
+computevms	c	TestComputeReopenAcrossRestart2572	120
 computevms	c	TestComputeReopenRestartSetup2572	180
 computevms	c	TestComputeRollingUpdatesThroughTheGoClient2139	115
+computevms	c	TestComputeTunnelsAcrossRestart2679	60
+computevms	c	TestComputeTunnelsRestartSetup2679	60
 computevms	c	TestComputeVMsThroughTheGoClient	209
 computevms	c	TestGcloudComputeInstances	135
 computevms	c	TestShieldedVMHTTPSMetadataServer2179	136

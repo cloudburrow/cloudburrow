@@ -286,7 +286,8 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
   ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536
   ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623
-  ComputeReopenRestartSetup2572 ComputeReopenAcrossRestart2572"
+  ComputeReopenRestartSetup2572 ComputeReopenAcrossRestart2572
+  ComputeTunnelsRestartSetup2679 ComputeTunnelsAcrossRestart2679"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -894,6 +895,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # whose PART1_SECONDS (140) are its two restarts: at 9 parts the fullest
 # planned 530 s, at 10 490 s; computevms to 11, at most 437 s, the first
 # 420 s (compat_part_items and compat_part_seconds, each part checked).
+# #2679 (2026-12-11): a plain VM's tunnels ride the same stop and up, no
+# third restart: TestComputeTunnelsRestartSetup2679 (60 s; 16 and 13 s on
+# a Mac) and TestComputeTunnelsAcrossRestart2679 (60 s; 6 and 4 s) join
+# the first part, and TestComputeReopenAcrossRestart2572 goes from 240 s
+# to 120 s as measured (29 s on a Mac, 45 s before, under 9 s after a
+# crash), so the first part still plans 420 s (180 + 120 + 60 + 60) at
+# 11 parts, the others unchanged, at most 437 s.
 COMPAT_SHARD_PARTS="storage:13 served:27 gke:28 gkeupgrade:8 computevms:11 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
@@ -1484,8 +1492,11 @@ compat_shard() {
         # three running VMs with Cloud KMS and customer-supplied disks,
         # one restarted and two terminated as host events, and the
         # console's view of them. The probe reads the console too.
-        SETUP_TESTS="TestComputeReopenRestartSetup2572"
-        PROBE_TESTS="TestComputeReopenAcrossRestart2572"
+        # And a plain VM's host tunnels across them (#2679): SSH at its
+        # cloudburrowSshAddress and through the console's SSH action, and
+        # its port 80 through a forwarding rule.
+        SETUP_TESTS="TestComputeReopenRestartSetup2572 TestComputeTunnelsRestartSetup2679"
+        PROBE_TESTS="TestComputeReopenAcrossRestart2572 TestComputeTunnelsAcrossRestart2679"
         PROBE_VARS=COMPUTE,KMS,CONSOLE
         # The two restarts of the instance, as gke's (140).
         PART1_SECONDS=140
@@ -2102,7 +2113,8 @@ compat_setup_exports() {
                CLOUDBURROW_TEST_STORAGE_RESTART_PROBE="setup:$2/storage-restart-probe.json" ;;
     run) export CLOUDBURROW_TEST_WORKFLOWS_PROBE="$2/workflows-probe.json" ;;
     sql) export CLOUDBURROW_TEST_CLOUDSQL_SETUP=1 ;;
-    computevms) export CLOUDBURROW_TEST_COMPUTE_REOPEN_PROBE="$2/compute-reopen-probe.json" ;;
+    computevms) export CLOUDBURROW_TEST_COMPUTE_REOPEN_PROBE="$2/compute-reopen-probe.json" \
+                  CLOUDBURROW_TEST_COMPUTE_TUNNELS_PROBE="$2/compute-tunnels-probe.json" ;;
     emulators) export CLOUDBURROW_TEST_FIRESTORE_SETUP=1 ;;
   esac
 }
@@ -2112,7 +2124,7 @@ compat_setup_exports() {
 # fixture in <dir>.
 compat_probe_expect() {
   local v
-  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS COMPUTE_REOPEN; do
+  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS COMPUTE_REOPEN COMPUTE_TUNNELS; do
     echo "CLOUDBURROW_TEST_${v}_EXPECT=$1"
   done
   echo "CLOUDBURROW_TEST_STORAGE_RESTART_PROBE=$1:$2/storage-restart-probe.json"

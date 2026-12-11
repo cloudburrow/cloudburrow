@@ -87,7 +87,7 @@ func (r *hostEventRig) restart() []string {
 	r.vms.starts = map[string]VMSpec{}
 	r.vms.mu.Unlock()
 	r.s = r.server()
-	lines := r.s.ReopenEncrypted(context.Background())
+	lines := r.s.RecoverInstances(context.Background())
 	r.waitAll()
 	return lines
 }
@@ -271,7 +271,7 @@ func TestReopenEncryptedAdoptAndSuspend2572(t *testing.T) {
 	r.vms.adopt = true
 	r.kms.disabled[hostKey+"/cryptoKeyVersions/1"] = true
 	r.s = r.server()
-	lines := r.s.ReopenEncrypted(context.Background())
+	lines := r.s.RecoverInstances(context.Background())
 	r.waitAll()
 	if st := r.status("vm"); st != stRunning || len(lines) != 1 || !strings.Contains(lines[0], "still runs") {
 		t.Errorf("adopted: %s, %q", st, lines)
