@@ -206,6 +206,55 @@ func TestFetchArtifactGlobGetsEveryMatchWhileTheListMoves(t *testing.T) {
 	}
 }
 
+// A glob gets every match although an overwrite moves rows while the
+// script pages through the list and its total stays the same. The API
+// lists a run's artifacts by id, highest first, but an artifact's id does
+// not follow its upload: in main's run 47749768980 vm-image-debian-12,
+// uploaded at 04:31:32, has id 16029995733, and vet-warm-macos-latest-
+// go1.27-2, uploaded at 04:38:39, has 16029074015. So an overwrite: true
+// upload deletes a row the script has read and adds its new copy on a page
+// it has not: the rows between move back one, the first of them onto the
+// page already read, and the pass still counts total_count distinct rows.
+// served 9/27 of that run listed 'vm-image-*' as two matches, without
+// vm-image-debian-12 (row 429 of 466, uploaded 36 minutes before), and
+// failed for want of the debian-12 VM image.
+func TestFetchArtifactGlobGetsEveryMatchWhenAnOverwriteMovesRows(t *testing.T) {
+	f := fakeRunArtifacts(t)
+	f.afterPage[1] = func() {
+		// Three filler rows of page 1 are uploaded again (overwrite:
+		// true): each old row goes, and each new copy's id puts it after
+		// row 140, on page 2.
+		var moved []*fakeArtifact
+		for _, a := range f.arts[9:12] {
+			moved = append(moved, newFakeArtifact(t, a.id+10000, a.name))
+		}
+		f.arts = append(f.arts[:9:9], f.arts[12:]...)
+		rest := append([]*fakeArtifact{}, f.arts[137:]...)
+		f.arts = append(append(f.arts[:137:137], moved...), rest...)
+		if f.arts[99].name != "alloydb-images-16" || len(f.arts) != 150 {
+			t.Errorf("the fake's move put %s at row 100 of %d, not alloydb-images-16 of 150", f.arts[99].name, len(f.arts))
+		}
+	}
+	err, out, dest := runFetchArtifact(t, f, "alloydb-images-*")
+	if err != nil {
+		t.Fatalf("fetch-artifact.sh 'alloydb-images-*': %v\n%s", err, out)
+	}
+	if len(f.afterPage) != 0 {
+		t.Fatal("the list never moved under the script")
+	}
+	for _, major := range []string{"14", "15", "16", "17", "18"} {
+		if _, err := os.Stat(filepath.Join(dest, "alloydb-images-"+major+".tar")); err != nil {
+			t.Errorf("alloydb-images-%s was not extracted: %v\n%s", major, err, out)
+		}
+	}
+	if !strings.Contains(out, "alloydb-images-*: all 5 matches") {
+		t.Errorf("the script did not name its five matches:\n%s", out)
+	}
+	if !strings.Contains(out, "pass 2 saw other artifacts than the pass before it") {
+		t.Errorf("the script did not page through the list again when its second pass saw other artifacts:\n%s", out)
+	}
+}
+
 // A match that fails to download fails the script, naming it, rather than
 // leaving the next step to find its file missing.
 func TestFetchArtifactGlobFailsWhenAMatchFails(t *testing.T) {
