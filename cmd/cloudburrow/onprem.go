@@ -588,13 +588,20 @@ func specHash(sp OnPremSiteSpec) string {
 
 // ensureImage builds the routers' and hosts' image: the VM image (Debian,
 // with ip, nft, socat and perl) with GoBGP and cbvpnd from the GoBGP
-// image.
+// image. The image is shared by every instance on the machine (its tag is
+// its content's), so the instance references it (dockergc.Use): another
+// instance's stop keeps it while this one uses it (#2597). The cached name
+// is checked each time, and an image gone from Docker (`cloudburrow gc`,
+// or a CLI before #2597) is built again rather than failing a site with
+// "Unable to find image".
 func (m *onPremSites) ensureImage(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	img := m.image
 	m.mu.Unlock()
 	if img != "" {
-		return img, nil
+		if _, err := m.docker(ctx, "image", "inspect", "--format", "{{.Id}}", img); err == nil {
+			return img, nil
+		}
 	}
 	vms := m.svc.vms
 	if vms == nil {
@@ -612,26 +619,40 @@ func (m *onPremSites) ensureImage(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dockerfile := "FROM " + vmRef + "\nCOPY --from=" + bgpRef + " /usr/bin/gobgpd /usr/bin/gobgp /usr/bin/cbvpnd /usr/bin/\n"
-	h := sha256.Sum256([]byte(dockerfile))
-	ref := "cloudburrow-onprem:" + hex.EncodeToString(h[:])[:12]
-	if _, err := m.docker(ctx, "image", "inspect", "--format", "{{.Id}}", ref); err != nil {
-		dir, err := os.MkdirTemp("", "cloudburrow-onprem-")
-		if err != nil {
-			return "", err
-		}
-		defer os.RemoveAll(dir)
-		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644); err != nil {
-			return "", err
-		}
-		args := append([]string{"build", "--label", "cloudburrow.dev/owned=true"}, dockergc.LabelArgs(m.instance())...)
-		if _, err := m.docker(ctx, append(args, "-t", ref, dir)...); err != nil {
-			return "", fmt.Errorf("build the on-premises router image: %w", err)
-		}
+	ref, err := onPremImage(ctx, m.docker, m.instance(), vmRef, bgpRef)
+	if err != nil {
+		return "", err
 	}
 	m.mu.Lock()
 	m.image = ref
 	m.mu.Unlock()
+	return ref, nil
+}
+
+// onPremImage builds the routers' image from vmRef and bgpRef unless
+// docker has it, and references it for instance.
+func onPremImage(ctx context.Context, docker dockergc.Docker, instance, vmRef, bgpRef string) (string, error) {
+	dockerfile := "FROM " + vmRef + "\nCOPY --from=" + bgpRef + " /usr/bin/gobgpd /usr/bin/gobgp /usr/bin/cbvpnd /usr/bin/\n"
+	h := sha256.Sum256([]byte(dockerfile))
+	ref := "cloudburrow-onprem:" + hex.EncodeToString(h[:])[:12]
+	err := dockergc.Use(ctx, docker, instance, ref, func() error {
+		dir, err := os.MkdirTemp("", "cloudburrow-onprem-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644); err != nil {
+			return err
+		}
+		args := append([]string{"build", "--label", "cloudburrow.dev/owned=true"}, dockergc.LabelArgs(instance)...)
+		if _, err := docker(ctx, append(args, "-t", ref, dir)...); err != nil {
+			return fmt.Errorf("build the on-premises router image: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
 	return ref, nil
 }
 

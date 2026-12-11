@@ -658,7 +658,10 @@ func (d *Docker) registryImage(ctx context.Context, uri string) (string, map[str
 		env[k] = v
 	}
 	local := "cloudburrow.local/dataflow-flex:" + digest.Hex[:32]
-	if _, err := d.docker(ctx, "image", "inspect", local); err != nil {
+	// The image is shared by every instance that runs the same template:
+	// the instance references it, so another instance's stop keeps it
+	// while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, d.docker, d.Instance, local); err != nil {
 		tag, err := name.NewTag(local)
 		if err != nil {
 			return "", nil, err
@@ -667,6 +670,9 @@ func (d *Docker) registryImage(ctx context.Context, uri string) (string, map[str
 			return "", nil, fmt.Errorf("load the template's image %s into Docker: %v", uri, err)
 		}
 		d.logf("dataflow: loaded Flex Template image %s as %s", uri, local)
+		if err := dockergc.Reference(ctx, d.docker, d.Instance, local); err != nil {
+			return "", nil, err
+		}
 	}
 	return local, env, nil
 }

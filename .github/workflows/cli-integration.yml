@@ -210,7 +210,10 @@ jobs:
   # TestStopByNameWithoutStateDir (#2576): two Secret Manager-only
   # instances up, one stopped and the other deleted by --name alone; 66 s
   # on a Mac (main's last five runs of this shard: 242 to 303 s). The
-  # second shard's headroom is left to #2597's heavier two-instance test.
+  # second, which had the most headroom (169 to 241 s in main's last five
+  # runs), also runs TestStopKeepsSharedImageAnotherInstanceUses (#2597):
+  # two Compute Engine instances, an on-premises site each from one shared
+  # routers' image, the image removed and built again; 108 s on a Mac.
   shard:
     name: cmd/cloudburrow integration (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -223,7 +226,7 @@ jobs:
           - shard: 1
             tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange TestStopByNameWithoutStateDir
           - shard: 2
-            tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning
+            tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning TestStopKeepsSharedImageAnotherInstanceUses
     steps:
       # The tests run from cmd/cloudburrow, as go test runs them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

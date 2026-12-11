@@ -252,14 +252,17 @@ type Runner = storageimage.Runner
 
 // Build makes the image for arch unless it exists, and returns its tag. A
 // new one is labelled for instance (dockergc.InstanceLabel), whose stop or
-// delete removes it once no other instance uses it. An error wrapping
+// delete removes it once no other instance uses it; each instance that
+// uses it references it (dockergc.Reference, #2597). An error wrapping
 // ErrNotEmbedded means this CLI has no build for arch.
 func Build(ctx context.Context, r Runner, arch, instance string) (string, error) {
 	tag, err := TagFor(arch)
 	if err != nil {
 		return "", err
 	}
-	if _, err := r.Run(ctx, "docker", "image", "inspect", tag); err == nil {
+	// The instance references the image, so no other instance's stop
+	// removes it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, dockergc.DockerOf(r), instance, tag); err == nil {
 		return tag, nil
 	}
 	dir, err := os.MkdirTemp("", "cloudburrow-spanner-image-")
@@ -275,6 +278,9 @@ func Build(ctx context.Context, r Runner, arch, instance string) (string, error)
 	}
 	if out, err := r.Run(ctx, "docker", append(append([]string{"build", "--platform", "linux/" + arch}, dockergc.LabelArgs(instance)...), "-t", tag, dir)...); err != nil {
 		return "", fmt.Errorf("build %s: %w\n%s", tag, err, out)
+	}
+	if err := dockergc.Reference(ctx, dockergc.DockerOf(r), instance, tag); err != nil {
+		return "", err
 	}
 	return tag, nil
 }

@@ -515,10 +515,12 @@ func ensureGoBGPImage(ctx context.Context, b *computeVMs) (string, error) {
 	ref := gobgpImageRef()
 	b.build.Lock()
 	defer b.build.Unlock()
-	if b.built[ref] {
+	// The on-premises sites' routers are built from this machine's copy,
+	// which may be gone since it was loaded (#2597).
+	if b.built[ref] && hostHasImage(ctx, ref) {
 		return ref, nil
 	}
-	if _, err := vmDocker(ctx, "image", "inspect", "--format", "{{.Id}}", ref); err != nil {
+	if !hostHasImage(ctx, ref) {
 		dir, err := os.MkdirTemp("", "cloudburrow-gobgp-")
 		if err != nil {
 			return "", err

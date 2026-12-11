@@ -571,6 +571,15 @@ section and add its link at the bottom.
   running `up` records its state directory in `~/.cloudburrow/.running/<name>.json`; given
   another `--state-dir` than the running `up`'s, or with an `up` from an older CloudBurrow
   running elsewhere, they refuse, naming its state directory, and stop nothing (#2576).
+- `cloudburrow stop` or `delete` of one instance no longer removes a shared image another
+  instance on the machine still uses, such as the on-premises sites' routers'
+  `cloudburrow-onprem:<hash>`, which carries the label of the instance that built it first: each
+  instance that builds or reuses a shared image (storage, BigQuery, Spanner, Compute Engine VM,
+  on-premises router, Filestore, AlloyDB and Cloud SQL extension, Dataflow and Dataproc images)
+  references it with the tag `cloudburrow.local/ref/<instance>:<image ID>`, and stop and delete
+  remove an image only when no other instance references it, and never one the running instance
+  that built it may use. A running instance whose cached image is gone builds it again, rather
+  than failing every new on-premises site with "Unable to find image" until a restart (#2597).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

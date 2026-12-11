@@ -115,7 +115,10 @@ func (d *Docker) customImage(ctx context.Context, uri, runtimeImage string) (*cu
 		env[k] = v
 	}
 	local := "cloudburrow.local/spark-container:" + digest.Hex[:32]
-	if _, err := d.docker(ctx, "image", "inspect", local); err != nil {
+	// The image is shared by every instance that runs the same container
+	// image: the instance references it, so another instance's stop keeps
+	// it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, d.docker, d.Instance, local); err != nil {
 		tag, err := name.NewTag(local)
 		if err != nil {
 			return nil, err
@@ -124,6 +127,9 @@ func (d *Docker) customImage(ctx context.Context, uri, runtimeImage string) (*cu
 			return nil, &Unavailable{Msg: "load container_image " + uri + " into Docker: " + err.Error()}
 		}
 		d.logf("spark: loaded container_image %s as %s", uri, local)
+		if err := dockergc.Reference(ctx, d.docker, d.Instance, local); err != nil {
+			return nil, err
+		}
 	}
 	sparkDir, javaDir, err := d.trees(ctx, runtimeImage)
 	if err != nil {
