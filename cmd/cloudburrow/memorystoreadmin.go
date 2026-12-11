@@ -69,8 +69,11 @@ type memorystoreAdminService struct {
 	events redisadmin.EventRecorder
 	// networks are Compute Engine's (#1936), nil without compute.
 	networks func() redisadmin.Networks
-	server   *grpctransport.Server
-	api      *redisadmin.Server
+	// pscAuto is service connectivity automation for Valkey's PSC
+	// auto-created endpoints (#2543), when compute is served.
+	pscAuto func() redisadmin.PSCAutomation
+	server  *grpctransport.Server
+	api     *redisadmin.Server
 	// published is api once Start made it, for Compute Engine's service
 	// attachments (#1578).
 	published atomic.Pointer[redisadmin.Server]
@@ -151,6 +154,9 @@ func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	s.api.RecordEvents(s.events)
 	if s.networks != nil {
 		s.api.SetNetworks(s.networks)
+	}
+	if s.pscAuto != nil {
+		s.api.SetPSCAutomation(s.pscAuto)
 	}
 	if s.registry != nil {
 		// Instance tags are Resource Manager's tag bindings (#2457).

@@ -117,6 +117,10 @@ type Server struct {
 	// psc is every instance's service attachments (userpsc.go, #1578).
 	pscOnce sync.Once
 	psc     *pscRegistry
+	// pscAuto is service connectivity automation, which makes Valkey's
+	// PSC auto-created endpoints (pscauto.go, #2543); nil, or nil from
+	// it, makes none.
+	pscAuto func() PSCAutomation
 }
 
 // EventRecorder records an event of service, of kind, about target, as

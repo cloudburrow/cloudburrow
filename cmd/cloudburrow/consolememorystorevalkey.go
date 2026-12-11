@@ -65,6 +65,41 @@ func valkeyEndpoint(inst *memorystorepb.Instance, kind memorystorepb.ConnectionT
 	return "—"
 }
 
+// valkeyConnectionsTab is the Connections tab's endpoints, beside its
+// Private Service Connect connections (valkeyPSCConnections).
+func valkeyConnectionsTab(conns []console.Property) console.Section {
+	t := memorystorePropsTab("connections", "Endpoints", conns)
+	t.Group = "Connections"
+	return t
+}
+
+// valkeyPSCConnections is the Connections tab's table of the instance's
+// Private Service Connect auto-created endpoints (#2543): each
+// connection's forwarding rule in the consumer network, its address and
+// port, network, project, connection type, IP version and status, as
+// gcloud memorystore instances describe answers them. A connection
+// service connectivity automation made is a Compute Engine forwarding
+// rule, on Private Service Connect's Connected endpoints page too.
+func valkeyPSCConnections(inst *memorystorepb.Instance) console.Section {
+	l := console.Listing{Columns: []string{"Connection type", "IP address", "Port", "Network", "Project", "Forwarding rule", "PSC connection ID",
+		"IP version", "Status"}, NameColumn: "Forwarding rule", Noun: "connections",
+		Note: "The Private Service Connect endpoints Memorystore creates in each network through its gcp-memorystore service connection policy: forwarding rules a VM of the network connects to."}
+	for _, a := range valkeyConnections(inst) {
+		fr := a.GetForwardingRule()
+		name := fr[strings.LastIndex(fr, "/")+1:]
+		kind := strings.TrimPrefix(a.GetConnectionType().String(), "CONNECTION_TYPE_")
+		row := console.Resource{Name: orDash(name), Fields: map[string]string{
+			"Connection type": vpcTitle(kind), "IP address": orDash(a.GetIpAddress()), "Port": strconv.Itoa(int(a.GetPort())),
+			"Network": vpcLast(a.GetNetwork()), "Project": a.GetProjectId(), "Forwarding rule": orDash(name),
+			"PSC connection ID": orDash(a.GetPscConnectionId()),
+			"IP version":        map[memorystorepb.IpVersion]string{memorystorepb.IpVersion_IPV4: "IPv4", memorystorepb.IpVersion_IPV6: "IPv6"}[a.GetIpVersion()],
+			"Status":            vpcTitle(strings.ReplaceAll(a.GetPscConnectionStatus().String(), "_", " "))}}
+		l.Items = append(l.Items, row)
+	}
+	l.Total = len(l.Items)
+	return console.Section{ID: "psc-connections", Label: "Private Service Connect connections", Group: "Connections", Listing: l}
+}
+
 // valkeyConnections are an instance's PSC auto connections, from its
 // endpoints or the deprecated psc_auto_connections.
 func valkeyConnections(inst *memorystorepb.Instance) []*memorystorepb.PscAutoConnection {
@@ -391,7 +426,8 @@ func (p valkeyProvider) Detail(ctx context.Context, project string, path []strin
 	d := console.Detail{Sections: []console.Section{
 		ov,
 		memorystorePropsTab("configuration", "Configuration", config),
-		memorystorePropsTab("connections", "Connections", conns),
+		valkeyConnectionsTab(conns),
+		valkeyPSCConnections(i),
 	}}
 	if i.GetTransitEncryptionMode() == memorystorepb.Instance_SERVER_AUTHENTICATION {
 		// The CA its clients trust (#1549), as GetCertificateAuthority
