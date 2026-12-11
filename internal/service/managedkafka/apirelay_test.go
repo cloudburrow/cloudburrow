@@ -1,6 +1,7 @@
 package managedkafka
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
@@ -307,5 +308,47 @@ func TestCheckGoogleHosts2680(t *testing.T) {
 	err := checkConnectorConfigs(map[string]string{"connector.class": classPubSubSink, "topics": "t", "cps.topic": "x", "cps.project": "p", "cps.endpoint": "aiplatform.googleapis.com:443"})
 	if err == nil || !strings.Contains(err.Error(), "InvalidArgument") && !strings.Contains(err.Error(), "aiplatform") {
 		t.Errorf("checkConnectorConfigs: %v", err)
+	}
+}
+
+// TestReadSecretsGoogleHosts2680: a secret version a Connect cluster
+// mounts that names an unserved Google host is refused; a service account
+// key file (its token_uri the relay refuses) is not.
+func TestReadSecretsGoogleHosts2680(t *testing.T) {
+	t.Parallel()
+	vals := map[string]string{
+		"projects/p/secrets/key/versions/1":   `{"type":"service_account","token_uri":"https://oauth2.googleapis.com/token","universe_domain":"googleapis.com"}`,
+		"projects/p/secrets/props/versions/1": "sasl.oauthbearer.token.endpoint.url=https://securetoken.googleapis.com/v1/token\n",
+	}
+	s := &Server{opts: Options{Secrets: func(_ context.Context, v string) ([]byte, error) { return []byte(vals[v]), nil }}}
+	if _, err := s.readSecrets(context.Background(), []string{"projects/p/secrets/key/versions/1"}); err != nil {
+		t.Errorf("a key file: %v", err)
+	}
+	if _, err := s.readSecrets(context.Background(), []string{"projects/p/secrets/props/versions/1"}); err == nil || !strings.Contains(err.Error(), "securetoken.googleapis.com") {
+		t.Errorf("a file naming securetoken.googleapis.com: %v", err)
+	}
+}
+
+// TestHostAliasGroups2680: every name the relay answers is in exactly one
+// group, and each group's /etc/hosts line fits musl's 512-byte buffer.
+func TestHostAliasGroups2680(t *testing.T) {
+	t.Parallel()
+	seen := map[string]int{}
+	for _, g := range HostAliasGroups() {
+		line := "255.255.255.255\t" + strings.Join(g, " ")
+		if len(line) > 511 {
+			t.Errorf("a line of %d bytes: %s", len(line), line)
+		}
+		for _, n := range g {
+			seen[n]++
+		}
+	}
+	for _, n := range GoogleAPINames {
+		if seen[n] != 1 {
+			t.Errorf("%s is in %d groups", n, seen[n])
+		}
+	}
+	if len(seen) != len(GoogleAPINames) {
+		t.Errorf("%d names grouped, %d answered", len(seen), len(GoogleAPINames))
 	}
 }

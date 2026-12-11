@@ -90,3 +90,31 @@ func TestConnectRESTRebalanceOutlastingTheWaitIsUnavailable(t *testing.T) {
 		t.Errorf("another 409 = %v after %d calls; want ABORTED after 1", err, calls.Load())
 	}
 }
+
+// A worker forwarding a write to a leader that is moving answers 500 "IO
+// Error trying to forward REST request" (#2680's run: CreateConnector
+// right after the Connect cluster was ACTIVE): waited through as well.
+func TestConnectRESTWaitsThroughALeaderForward2680(t *testing.T) {
+	var calls atomic.Int32
+	s := rebalanceServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Write([]byte(`{"name":"ps-sink","connector":{"state":"RUNNING"},"tasks":[]}`))
+			return
+		}
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"error_code":500,"message":"IO Error trying to forward REST request: java.net.ConnectException: Connection refused"}`))
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	if _, err := s.Connect().RestartConnector(context.Background(), &mkpb.RestartConnectorRequest{Name: rebalanceConnector}); err != nil {
+		t.Fatalf("RestartConnector through a leader's move: %v", err)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("the restart was sent %d times, want 2", n)
+	}
+	if rebalancing([]byte(`{"error_code":500,"message":"Failed to create connector"}`), 500) {
+		t.Error("another 500 is taken for a rebalance")
+	}
+}

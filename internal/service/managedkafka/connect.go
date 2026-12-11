@@ -406,6 +406,12 @@ func (s *Server) readSecrets(ctx context.Context, paths []string) (map[string]st
 		if err != nil {
 			return nil, err
 		}
+		// A mounted file a connector reads (a key file's URLs, a
+		// properties file) names no Google host the workers cannot reach
+		// locally either (#2680).
+		if err := checkGoogleHosts("gcp_config.secret_paths", map[string]string{p: string(b)}); err != nil {
+			return nil, err
+		}
 		out[m[1]+"-"+m[2]+"-"+m[3]] = string(b)
 	}
 	return out, nil
@@ -780,10 +786,17 @@ var connectRebalanceWait = 60 * time.Second
 // because of a conflicting operation (e.g. worker rebalance)". Its other
 // 409, "Connector X already exists", is no such thing.
 func rebalancing(b []byte, code int) bool {
+	m := strings.ToLower(restErr(b, code))
+	// A worker that is not the leader forwards a write to the leader's
+	// URL; while a rebalance moves the leadership that URL can refuse the
+	// connection, and Kafka Connect answers 500 "IO Error trying to forward
+	// REST request" (#2680's run): a moment's wait as well.
+	if code == http.StatusInternalServerError && strings.Contains(m, "trying to forward rest request") {
+		return true
+	}
 	if code != http.StatusConflict {
 		return false
 	}
-	m := strings.ToLower(restErr(b, code))
 	return strings.Contains(m, "momentarily") || strings.Contains(m, "rebalanc") || strings.Contains(m, "conflicting operation")
 }
 

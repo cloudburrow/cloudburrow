@@ -108,6 +108,34 @@ func init() {
 	sort.Strings(GoogleAPINames)
 }
 
+// hostsLineBytes bounds a line of the workers' /etc/hosts. The workers'
+// image is Alpine's, whose musl reads /etc/hosts a 512-byte line at a
+// time: a name past that is not matched and falls through to DNS, which on
+// a user's machine is Google's (#2680's run: one line of every name sent
+// the workers' pubsub.googleapis.com to the cluster's DNS).
+const hostsLineBytes = 300
+
+// HostAliasGroups are GoogleAPINames split into groups whose /etc/hosts
+// line (an IPv4 address, then the names) stays within hostsLineBytes: one
+// host alias each.
+func HostAliasGroups() [][]string {
+	var out [][]string
+	var cur []string
+	n := len("255.255.255.255")
+	for _, name := range GoogleAPINames {
+		if len(cur) > 0 && n+1+len(name) > hostsLineBytes {
+			out = append(out, cur)
+			cur, n = nil, len("255.255.255.255")
+		}
+		cur = append(cur, name)
+		n += 1 + len(name)
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
 // pubsubRegions are the regions whose Pub/Sub endpoints are served.
 func pubsubRegions() []string {
 	seen := map[string]bool{}

@@ -333,6 +333,10 @@ func (s KafkaConnectSettings) worker() string {
 }
 
 // KafkaConnectWorker is a Connect cluster's worker's backend.
+// connectNoOpenSSL turns off netty-tcnative in every Netty the workers
+// load: gRPC's shaded copy (its relocated property) and plain Netty's.
+const connectNoOpenSSL = "-Dio.grpc.netty.shaded.io.netty.handler.ssl.noOpenSsl=true -Dio.netty.handler.ssl.noOpenSsl=true"
+
 func KafkaConnectWorker(s KafkaConnectSettings) Backend {
 	memory := s.MemoryMiB
 	if memory <= 0 {
@@ -343,8 +347,13 @@ func KafkaConnectWorker(s KafkaConnectSettings) Backend {
 		"CB_CA_PEM":            s.CAPEM,
 		"CB_WORKER_PROPERTIES": s.WorkerProperties(),
 		"KAFKA_HEAP_OPTS":      fmt.Sprintf("-Xms%dm -Xmx%dm", heap/2, heap),
-		"GCE_METADATA_HOST":    s.MetadataHost,
-		"GCE_METADATA_ROOT":    s.MetadataHost,
+		// gRPC's shaded Netty loads netty-tcnative's glibc library, which
+		// crashes the JVM (SIGSEGV in init_have_lse_atomics) on the image's
+		// Alpine (musl): the BigQuery sink's Storage Write API client did
+		// (#2680). Netty then uses the JDK's TLS, as without Conscrypt.
+		"KAFKA_OPTS":        connectNoOpenSSL,
+		"GCE_METADATA_HOST": s.MetadataHost,
+		"GCE_METADATA_ROOT": s.MetadataHost,
 	}
 	names := make([]string, 0, len(s.SecretFiles))
 	for n := range s.SecretFiles {
