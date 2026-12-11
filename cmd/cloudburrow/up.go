@@ -2115,6 +2115,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := traceSvc.Addr(); a != "" {
 			live["trace"] = a
 		}
+		if a := traceSvc.RelayAddr(); a != "" {
+			live[traceRelayService] = a
+		}
 		if a := gkeSvc.Addr(); a != "" {
 			live["gke"] = a
 		}
@@ -2218,7 +2221,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
 			"scheduler": true, "logging": true, "resourcemanager": true, "serviceusage": true, "apikeys": true, "metadata": true,
 			"storagebatchoperations": true, "storageinsights": true, "storagetransfer": true,
-			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true}
+			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true,
+			// Cloud Storage FUSE mounters reach Cloud Trace at Google's
+			// name (#2620).
+			traceRelayService: true}
 		if !runEnabled {
 			published = map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true}
 			// The storage server reads IAM service accounts' certificates
@@ -2382,6 +2388,28 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// (#2348). And Managed Kafka Connect's workers, whose Cloud SQL for
 	// PostgreSQL Source dials the connector through Google's socket factory
 	// (#2358 round 4).
+	// Cloud Storage FUSE mounters reach Cloud Trace at Google's names
+	// through its relay, the relay's Service's cluster IP in their host
+	// aliases (#2620).
+	if runEnabled && traceSvc != nil && hostComp != nil {
+		runSvc.useTraceRelay(func() *runadapter.TraceRelayConfig {
+			ca := traceSvc.RelayCAPEM()
+			if len(ca) == 0 {
+				return nil
+			}
+			return &runadapter.TraceRelayConfig{IP: hostComp.ServiceIP(traceRelayService), Names: traceRelayNames(), CAPEM: ca}
+		})
+	}
+	// A mounter's pod replaced (an older version's, #2620) leaves a dead
+	// FUSE mount on the node, which only the node can unmount.
+	if runEnabled {
+		runSvc.useNodeUnmount(func(ctx context.Context, path string) error {
+			if !strings.HasPrefix(path, runadapter.GCSFuseHostRoot+"/") {
+				return fmt.Errorf("refusing to unmount %s", path)
+			}
+			return c.UnmountNodePath(ctx, path)
+		})
+	}
 	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
 		if managedKafkaSvc != nil {
