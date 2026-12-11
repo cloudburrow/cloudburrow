@@ -3287,3 +3287,5 @@ storage	c	TestIAMServiceAccounts	2
 vpcvms	b	TestPSCEndpointGlobalAccessThroughTheBrowser2140d	2
 computevms	c	TestComputeVMResourcesSurface2623	140
 computevms	c	TestComputeManagedGroupsSurface2623	60
+run	c	TestMetadataRedirectRestartSetup2687	60
+run	c	TestMetadataRedirectAcrossRestart2687	30

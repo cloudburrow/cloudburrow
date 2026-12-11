@@ -555,7 +555,7 @@ service.
 | **BigQuery** | **No**: the emulator keeps its data in memory, and a restart of it loses a dataset | none; `TestBigQueryEmulatorRestartsPromptly` restarts the emulator alone |
 | **Bigtable** | **No**: the emulator is in memory, as Google documents, and is given no volume | none |
 | **Cloud Logging** | **Entries, no**: they are held in memory. Its log-based metrics, sinks and exclusions are written to `<state-dir>/<name>/logging` in persistent mode, but no test restarts an instance and reads it back | none |
-| Cloud Run | **Not measured**: services are Knative objects in the cluster, which `stop` keeps, but no restart probe deploys one | none |
+| Cloud Run | **Yes**, for a worker pool: its instance runs again after the restart, its Cloud Storage volume mounted, and carries on from what it wrote (#2687, which also checks that no pod the restarted node starts reaches for Google's metadata server). Services are Knative objects in the cluster, which `stop` keeps, but no restart probe deploys one | `TestMetadataRedirectAcrossRestart2687` |
 | Backup and DR, Resource Manager's projects, the Cloud SQL Admin API's created instances and backups | **Not measured**: written to the state directory in persistent mode, but no restart probe reads them back | none |
 
 A restart of one emulator's container alone, which Kubernetes does when it crashes, is a
