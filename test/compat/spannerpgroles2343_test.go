@@ -100,8 +100,10 @@ func TestSpannerPostgreSQLDatabaseRoles(t *testing.T) {
 		}
 		return strings.Join(got.GetStatements(), "\n")
 	}
+	// GetDatabaseDdl prints the grants in the documented form, with the
+	// optional TABLE keyword (#2343, pgroles2343.go)
 	for _, want := range []string{"CREATE ROLE analyst", "CREATE ROLE hr_manager", "GRANT SELECT ON TABLE singers TO analyst",
-		"GRANT INSERT, UPDATE(name) ON singers TO hr_manager", "GRANT analyst TO hr_manager"} {
+		"GRANT INSERT, UPDATE(name) ON TABLE singers TO hr_manager", "GRANT analyst TO hr_manager"} {
 		if !strings.Contains(ddl(), want) {
 			t.Errorf("GetDatabaseDdl lacks %q:\n%s", want, ddl())
 		}
@@ -166,7 +168,7 @@ func TestSpannerPostgreSQLDatabaseRoles(t *testing.T) {
 	if r := roles(); r["analyst"] || !r["hr_manager"] {
 		t.Errorf("after DROP ROLE analyst, ListDatabaseRoles = %v", r)
 	}
-	if got := ddl(); strings.Contains(got, "analyst") || !strings.Contains(got, "GRANT INSERT, UPDATE(name) ON singers TO hr_manager") {
+	if got := ddl(); strings.Contains(got, "analyst") || !strings.Contains(got, "GRANT INSERT, UPDATE(name) ON TABLE singers TO hr_manager") {
 		t.Errorf("after DROP ROLE analyst, GetDatabaseDdl =\n%s\nwant no analyst and hr_manager's grant kept", got)
 	}
 	if err := pgDDL2343(f, db, "REVOKE INSERT, UPDATE(name) ON singers FROM hr_manager", "DROP ROLE hr_manager"); err != nil {

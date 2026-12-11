@@ -15292,7 +15292,8 @@
           "test/compat/spannerpgplacements2346_test.go:181 TestSpannerPlacementRoutingMetadataAndKeys",
           "test/compat/spannerplacements2346b_test.go:57 TestSpannerPlacementLimits2346",
           "test/compat/spannerplacements2346c_test.go:46 TestSpannerRootPlacementTable2346",
-          "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns"
+          "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns",
+          "test/compat/spannerrolerules2343_test.go:34 TestSpannerRoleRules2343"
         ]
       },
       {
@@ -15441,7 +15442,8 @@
           "test/compat/spannerpgplacements2346_test.go:77 TestSpannerPostgreSQLPlacements",
           "test/compat/spannerplacements2346b_test.go:57 TestSpannerPlacementLimits2346",
           "test/compat/spannerplacements2346c_test.go:196 TestSpannerPostgreSQLRootPlacementTable2346",
-          "test/compat/spannerplacements2346c_test.go:46 TestSpannerRootPlacementTable2346"
+          "test/compat/spannerplacements2346c_test.go:46 TestSpannerRootPlacementTable2346",
+          "test/compat/spannerrolerules2343_test.go:34 TestSpannerRoleRules2343"
         ]
       },
       {

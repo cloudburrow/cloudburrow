@@ -277,8 +277,12 @@ func pruneRevoked(kept []string, pg bool) []string {
 	return out
 }
 
-// checkRoles refuses stmts if a DROP ROLE in them is refused.
+// checkRoles refuses stmts if a role statement in them breaks one of
+// Google's rules (rolerules2343.go) or a DROP ROLE in them is refused.
 func (s *Instances) checkRoles(database string, stmts []string, pg bool) error {
+	if err := checkRoleRules(s.roleDDL(database), stmts, pg); err != nil {
+		return err
+	}
 	_, err := applyRoles(s.roleDDL(database), stmts, pg)
 	return err
 }
@@ -441,6 +445,17 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
 		req.ExtraStatements = fwd
 	}
+	// Google's rules for the role statements among the extra statements
+	// (rolerules2343.go): the database is new, so it has no role yet
+	if err := checkRoleRules(nil, req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); err != nil {
+		return nil, err
+	}
+	if _, err := applyRoles(nil, req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); err != nil {
+		return nil, err
+	}
+	if err := checkRoleObjects(nil, req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); err != nil {
+		return nil, err
+	}
 	asWritten := req.GetExtraStatements()
 	if fwd := forEmulator(req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); fwd != nil {
 		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
@@ -517,6 +532,9 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 	if err := d.s.checkRoles(req.GetDatabase(), req.GetStatements(), pg); err != nil {
 		return nil, err
 	}
+	if err := d.s.checkGrantObjects(ctx, req.GetDatabase(), req.GetStatements(), pg); err != nil {
+		return nil, err
+	}
 	asWritten := req.GetStatements()
 	if fwd := forEmulator(req.GetStatements(), pg); fwd != nil {
 		req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)
@@ -550,7 +568,12 @@ func (d databases) GetDatabaseDdl(ctx context.Context, req *databasepb.GetDataba
 		resp.Statements = optimizerDDL(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), o, resp.Statements)
 	}
 	resp.Statements = d.s.withLeases(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), resp.Statements)
-	resp.Statements = append(resp.Statements, d.s.roleDDL(req.GetDatabase())...)
+	roles := d.s.roleDDL(req.GetDatabase())
+	if len(roles) > 0 && d.s.isPGDatabase(ctx, req.GetDatabase()) {
+		// the privileges as they are, in PostgreSQL's form (pgroles2343.go)
+		roles = pgRoleDDL(roles)
+	}
+	resp.Statements = append(resp.Statements, roles...)
 	return resp, nil
 }
 

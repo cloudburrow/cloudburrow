@@ -1104,6 +1104,7 @@ emulators	b	TestSpannerQueryPlanView	3
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	5
 emulators	b	TestSpannerStudioGraphInNamedSchema	3
 emulators	b	TestSpannerStudioDatabaseRole2343	3
+emulators	b	TestSpannerPostgreSQLRolesConsole2343	4
 emulators	b	TestSpannerStudioGraphQueryPlans	3
 emulators	b	TestSpannerStudioNamedSchemaObjects	8
 emulators	b	TestSpannerStudioOptimizerOptions2369	5
@@ -1341,6 +1342,7 @@ emulators	c	TestSpannerCMEK	10
 emulators	c	TestSpannerCallsReachMetricsAndTheRequestLog	2
 emulators	c	TestSpannerFromInsideAPod	79
 emulators	c	TestSpannerFineGrainedAccessControl	2
+emulators	c	TestSpannerRoleRules2343	2
 emulators	c	TestSpannerFrontRestartKeepsItsState	4
 emulators	c	TestSpannerGraphQueryPlansOfEveryPattern	21
 emulators	c	TestSpannerGraphQueryPlansOfEveryStatement	25
