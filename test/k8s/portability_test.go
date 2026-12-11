@@ -10,6 +10,7 @@ package k8s
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -226,6 +227,14 @@ spec:
               properties:
                 size: { type: integer }
 `
+	// A run before this one (an earlier -count, or a reused instance) deletes
+	// the CRD without waiting. Applying onto a CRD that is still terminating
+	// changes nothing, and it stays Established while it refuses new custom
+	// resources, so wait for any such CRD to be gone first.
+	if out, err := kubectl(t, ctx, "", "delete", "crd", "widgets.cloudburrow.test",
+		"--ignore-not-found", "--wait=true", "--timeout=120s"); err != nil {
+		t.Fatalf("remove an earlier run's CRD: %v\n%s", err, out)
+	}
 	if out, err := kubectl(t, ctx, crd, "apply", "-f", "-"); err != nil {
 		t.Fatalf("apply CRD: %v\n%s", err, out)
 	}
@@ -233,10 +242,7 @@ spec:
 		_, _ = kubectl(t, context.Background(), "", "delete", "crd", "widgets.cloudburrow.test", "--wait=false")
 	})
 
-	if out, err := kubectl(t, ctx, "", "wait", "--for=condition=Established",
-		"crd/widgets.cloudburrow.test", "--timeout=60s"); err != nil {
-		t.Fatalf("CRD never established: %v\n%s", err, out)
-	}
+	waitCRDEstablished(t, ctx, "widgets.cloudburrow.test", 60*time.Second)
 
 	instance := `apiVersion: cloudburrow.test/v1
 kind: Widget
@@ -323,4 +329,91 @@ func mustWrite(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+// waitCRDEstablished waits until the CRD's Established condition is True for
+// its current generation, the check `kubectl wait --for=condition=Established`
+// makes, within timeout.
+//
+// kubectl wait cannot be used for this (#2620). A CRD's status.conditions has
+// no omitempty (apiextensions/v1 CustomResourceDefinitionStatus), so a CRD
+// read before the API server's naming controller has run carries
+// "conditions": null. kubectl wait (k8s.io/kubectl pkg/cmd/wait/condition.go)
+// reads it with unstructured.NestedSlice, which returns an error for an
+// explicit null, and kubectl fails at once: ".status.conditions accessor
+// error: <nil> is of the type <nil>, expected []interface{}". Pods, Jobs,
+// Deployments and Knative Services omit an empty list, so their waits keep
+// waiting as intended.
+func waitCRDEstablished(t *testing.T, ctx context.Context, name string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	last := "never read"
+	for {
+		out, err := kubectl(t, ctx, "", "get", "crd", name, "-o", "json")
+		if err != nil {
+			last = fmt.Sprintf("get: %v\n%s", err, out)
+		} else {
+			ok, state, perr := crdEstablished([]byte(out))
+			if perr != nil {
+				t.Fatalf("CRD %s: %v\n%s", name, perr, out)
+			}
+			if ok {
+				return
+			}
+			last = state
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("CRD %s never established within %s: %s", name, timeout, last)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("CRD %s never established: %v: %s", name, ctx.Err(), last)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// crdEstablished reports whether a CRD, as `kubectl get -o json` prints it,
+// has Established=True for its current generation, and otherwise what it has.
+func crdEstablished(raw []byte) (bool, string, error) {
+	var crd struct {
+		Metadata struct {
+			Generation int64 `json:"generation"`
+		} `json:"metadata"`
+		Status struct {
+			ObservedGeneration *int64 `json:"observedGeneration"`
+			Conditions         []struct {
+				Type               string `json:"type"`
+				Status             string `json:"status"`
+				Reason             string `json:"reason"`
+				ObservedGeneration *int64 `json:"observedGeneration"`
+			} `json:"conditions"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &crd); err != nil {
+		return false, "", fmt.Errorf("decode CRD: %w", err)
+	}
+	if len(crd.Status.Conditions) == 0 {
+		return false, "no status.conditions yet", nil
+	}
+	for _, c := range crd.Status.Conditions {
+		if !strings.EqualFold(c.Type, "Established") {
+			continue
+		}
+		// As kubectl wait: a condition observed for an older generation (the
+		// condition's own observedGeneration, else the status's) is not yet
+		// the answer for this one.
+		observed := c.ObservedGeneration
+		if observed == nil {
+			observed = crd.Status.ObservedGeneration
+		}
+		if observed != nil && *observed < crd.Metadata.Generation {
+			return false, fmt.Sprintf("Established is for generation %d, the CRD is at %d", *observed, crd.Metadata.Generation), nil
+		}
+		if strings.EqualFold(c.Status, "True") {
+			return true, "", nil
+		}
+		return false, fmt.Sprintf("Established=%s (%s)", c.Status, c.Reason), nil
+	}
+	return false, "no Established condition yet", nil
 }
