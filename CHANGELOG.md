@@ -153,6 +153,11 @@ section and add its link at the bottom.
 - AlloyDB public IP (#2548): authorized external networks are checked on create and update and
   enforced on direct connections to the public IP, outbound public IP gives an instance its
   outbound addresses, and the console's Use my IP fills in your address.
+- AlloyDB managed connection pooling is refused at an instance's public IP, as Google's
+  "Managed connection pooling isn't supported for public IP connections" says (#2574): port 6432
+  there resets every connection, from an authorized network too. The pooler is reached at the
+  private IP's 6432, which the console's Port 6432 (connection pooling) now shows, and through
+  the connectors.
 - AlloyDB Studio and Cloud SQL Studio retry a connection that drops before it reaches the database,
   so a single dropped connection no longer fails the database list.
 - Spanner fine-grained access control is enforced in both dialects (#2343): a session's database

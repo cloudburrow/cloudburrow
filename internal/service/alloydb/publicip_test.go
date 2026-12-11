@@ -207,3 +207,76 @@ func TestPublicIPAuthorizedNetworks2548(t *testing.T) {
 		t.Errorf("a direct connection with no authorized networks: accepted, want refused")
 	}
 }
+
+// TestPoolingNotOverPublicIP2574: "Managed connection pooling isn't
+// supported for public IP connections". 6432 at an instance's public IP
+// resets every connection, from an authorized network too, while 5432
+// there takes it; the private IP's 6432 pools, and HostPorts names it
+// for the pooler.
+func TestPoolingNotOverPublicIP2574(t *testing.T) {
+	nets := fakeNetworks{network: {"psa": mustCIDR(t, "10.20.0.0/24")}}
+	f := newFixture(t, Options{Networks: func() Networks { return nets }})
+	conn, err := f.s.ServeConnector("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx := context.Background()
+	op, err := f.s.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "c1", Cluster: &alloydbpb.Cluster{
+		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network},
+		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: "pw"}}})
+	wait(t, f.s, op, err)
+	name := cluster + "/instances/primary"
+	op, err = f.s.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: cluster, InstanceId: "primary",
+		Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2},
+			ConnectionPoolConfig: &alloydbpb.Instance_ConnectionPoolConfig{Enabled: true},
+			NetworkConfig:        &alloydbpb.Instance_InstanceNetworkConfig{EnablePublicIp: true, AuthorizedExternalNetworks: authNets("127.0.0.1/32")}}})
+	wait(t, f.s, op, err)
+	hp := func(a string) (string, int) {
+		h, p, err := net.SplitHostPort(a)
+		if err != nil {
+			t.Fatalf("%q: %v", a, err)
+		}
+		n, _ := strconv.Atoi(p)
+		return h, n
+	}
+	eps := f.s.PrivateEndpoints()
+	if len(eps) != 1 {
+		t.Fatalf("PrivateEndpoints = %+v", eps)
+	}
+	pub, pooler := f.s.HostPorts(name)
+	publicPooler := f.s.PublicPooler(name)
+	if pooler != eps[0].Pooler {
+		t.Errorf("HostPorts' pooler %q, want the private IP's 6432 %q", pooler, eps[0].Pooler)
+	}
+	if publicPooler == "" || publicPooler == pooler {
+		t.Fatalf("PublicPooler %q (pooler %q), want the public IP's 6432", publicPooler, pooler)
+	}
+	if h, p := hp(pub); direct(h, p, "require") != nil {
+		t.Errorf("5432 at the public IP %s from an authorized network: refused", pub)
+	}
+	h, p := hp(publicPooler)
+	err = direct(h, p, "require")
+	if err == nil || !strings.Contains(err.Error(), "reset") {
+		t.Errorf("6432 at the public IP %s: %v, want the connection reset", publicPooler, err)
+	}
+	// Plaintext is reset too, before anything is read.
+	if err := direct(h, p, "disable"); err == nil {
+		t.Errorf("6432 at the public IP %s without SSL: accepted", publicPooler)
+	}
+	if h, p := hp(pooler); direct(h, p, "require") != nil {
+		t.Errorf("6432 at the private IP %s: refused", pooler)
+	}
+
+	// Public IP off: the instance's address is no public IP, and its 6432
+	// pools there again.
+	op, err = f.s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"network_config"}},
+		Instance: &alloydbpb.Instance{Name: name, NetworkConfig: &alloydbpb.Instance_InstanceNetworkConfig{}}})
+	wait(t, f.s, op, err)
+	if a := f.s.PublicPooler(name); a != "" {
+		t.Errorf("PublicPooler without public IP: %q, want none", a)
+	}
+	if err := direct(h, p, "require"); err != nil {
+		t.Errorf("6432 at the instance's address %s without public IP: %v", publicPooler, err)
+	}
+}

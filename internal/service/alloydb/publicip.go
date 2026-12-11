@@ -17,6 +17,26 @@ package alloydb
 //     networks aren't required when you connect by using the AlloyDB
 //     Language Connectors or the AlloyDB Auth Proxy".
 //
+// Managed connection pooling (#2574), from docs.cloud.google.com/alloydb/
+// docs/configure-managed-connection-pooling (re-read 2026-12-07): its
+// Limitations say "Managed connection pooling isn't supported for public
+// IP connections", and "You can access the stats console on port 6432
+// through a private IP address using private services access or Private
+// Service Connect". Here a connection to 6432 at an instance's public IP
+// is refused, from every address, authorized or not, before anything is
+// read: it is reset at once (resetConn), so the client's connect fails
+// with "connection reset by peer". The pooler is reached at the instance's
+// private IP (HostPorts), and through the connectors.
+//
+// UNVERIFIED (2026-12-07; configure-managed-connection-pooling,
+// connect-public-ip and connection-overview say nothing more): how
+// Google's public IP answers on 6432. No message, error code or timeout
+// is documented; the reset is the answer of a port nothing listens on.
+// The connectors keep their own pool ("Managed connection pooling also
+// supports connections with the AlloyDB Auth Proxy or AlloyDB Language
+// Connectors"), whichever address they dial: whether Google pools a
+// connector's connection made over public IP is not said.
+//
 // Here a direct connection (5432, and the pooler's 6432) that reaches an
 // instance at its public IP address is accepted only from an address of
 // one of its authorized external networks; the connectors' port (5433)
@@ -155,6 +175,16 @@ func (s *Server) stampOutboundLocked(in *alloydbpb.Instance) {
 // its private IP (whose listeners pass that address).
 func publicConn(in *alloydbpb.Instance, ip string) bool {
 	return in.GetPublicIpAddress() != "" && ip != in.GetIpAddress()
+}
+
+// resetConn closes conn with a reset (SO_LINGER 0), as a port nothing
+// listens on answers a connection: the pooler's 6432 at a public IP
+// (#2574).
+func resetConn(conn net.Conn) {
+	if t, ok := conn.(*net.TCPConn); ok {
+		_ = t.SetLinger(0)
+	}
+	_ = conn.Close()
 }
 
 // authorizedSource is whether a direct connection from remote may reach

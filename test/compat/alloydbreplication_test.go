@@ -446,13 +446,14 @@ func TestAlloyDBSecondaryClusters(t *testing.T) {
 
 // TestAlloyDBConnectionPoolingAndAddresses (#2191): managed connection
 // pooling through UpdateInstance (flags checked, pooler_count set); the
-// pooler answers the connectors and, at the instance's address, port 6432
-// with the user's password checked; each instance has an address of its
+// pooler answers the connectors and, at the instance's private IP, port
+// 6432 with the user's password checked (its public IP's 6432 pools
+// nothing, #2574); each instance has an address of its
 // own where the connector reaches it by instance URI and PostgreSQL
 // answers on 5432 over SSL; plaintext and require_connectors are refused.
 // Where an instance has no address of its own (macOS without lo0
-// aliases), its 5432 and 6432 are checked at the ports of its own the
-// console shows (#2386).
+// aliases), its 5432 is checked at the port of its own the console shows
+// (#2386); 6432 at the private IP's host port the console shows.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/GetConnectionInfo
 func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	h := New(t)
@@ -551,9 +552,8 @@ func TestAlloyDBConnectionPoolingAndAddresses(t *testing.T) {
 	if err := a.QueryRow(ctx, "SELECT count(*) FROM orders", pgx.QueryExecModeSimpleProtocol).Scan(&n); err != nil || n != 2 {
 		t.Errorf("through the pooler: %d rows, %v", n, err)
 	}
-	// Port 6432: at the instance's address, or, with none of its own
-	// (macOS without lo0 aliases), at the port of its own the console
-	// shows (#2386).
+	// Port 6432: at the private IP's host port the console shows; the
+	// public IP's pools nothing (#2574).
 	_, primaryPooler := alloyDBInstancePorts(t, h, name, primary)
 	poolDirect, poolPooler := alloyDBInstancePorts(t, h, name, pool)
 	x := alloyDBDirectAt(ctx, t, primaryPooler, "postgres", "burrow-pw", "require")
