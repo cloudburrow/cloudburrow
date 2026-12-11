@@ -1,0 +1,410 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	runpb "cloud.google.com/go/run/apiv2/runpb"
+	"sigs.k8s.io/yaml"
+
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
+)
+
+// fuseKube is a kubectl over the namespace's pods: it reads, deletes and
+// applies them, and reports every pod's bucket mounted. calls is what the
+// adapter did, in order, with the node's unmounts.
+type fuseKube struct {
+	mu        sync.Mutex
+	pods      map[string]map[string]any
+	workloads map[string]map[string]any
+	calls     []string
+	// down is how many lists of the mounters fail as a kind node's API
+	// server does while it starts again.
+	down int
+}
+
+func (f *fuseKube) Run(_ context.Context, stdin string, args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	args = args[4:] // --kubeconfig k -n ns
+	switch {
+	case args[0] == "get" && args[1] == resPod && (args[2] == "-l" || args[2] == "-o"):
+		if args[2] == "-l" && f.down > 0 {
+			f.down--
+			return "", errors.New("The connection to the server 127.0.0.1:27432 was refused - did you specify the right host or port?")
+		}
+		items := []any{}
+		for _, p := range f.pods {
+			items = append(items, p)
+		}
+		if args[2] == "-o" {
+			for _, p := range f.workloads {
+				items = append(items, p)
+			}
+		}
+		b, err := json.Marshal(map[string]any{"items": items})
+		return string(b), err
+	case args[0] == "get" && args[1] == resPod:
+		p, ok := f.pods[args[2]]
+		if !ok {
+			return "", nil
+		}
+		b, err := json.Marshal(p)
+		return string(b), err
+	case args[0] == "delete":
+		if _, ok := f.workloads[args[2]]; ok {
+			f.calls = append(f.calls, "restart "+args[2])
+			return "", nil
+		}
+		f.calls = append(f.calls, "delete "+args[2])
+		delete(f.pods, args[2])
+		return "", nil
+	case args[0] == "apply":
+		for _, doc := range strings.Split(stdin, "\n---\n") {
+			var obj map[string]any
+			if err := yaml.Unmarshal([]byte(doc), &obj); err != nil {
+				return "", err
+			}
+			if obj["kind"] != "Pod" {
+				continue
+			}
+			name := obj["metadata"].(map[string]any)["name"].(string)
+			if _, ok := f.pods[name]; ok {
+				return "", errors.New(`The Pod "` + name + `" is invalid: spec: Forbidden: pod updates may not change fields`)
+			}
+			f.calls = append(f.calls, "apply "+name)
+			f.pods[name] = obj
+		}
+		return "", nil
+	case args[0] == "logs":
+		return "successfully mounted", nil
+	}
+	return "", errors.New("unexpected kubectl " + strings.Join(args, " "))
+}
+
+func (f *fuseKube) unmount(_ context.Context, path string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "unmount "+path)
+	return nil
+}
+
+func (f *fuseKube) pod(t *testing.T, name string) *gcsFuseState {
+	t.Helper()
+	b, err := json.Marshal(f.pods[name])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p gcsFuseState
+	if err := json.Unmarshal(b, &p); err != nil {
+		t.Fatal(err)
+	}
+	return &p
+}
+
+func fuseServer(f *fuseKube, relay *TraceRelayConfig) *Server {
+	s := NewServer(&Knative{Kube: k8s.NewWith(f, "k", "", "cloudburrow-run")}, "inst", time.Second)
+	if relay != nil {
+		s = s.WithTraceRelay(func() *TraceRelayConfig { return relay })
+	}
+	return s.WithNodeUnmount(f.unmount)
+}
+
+var testRelay = &TraceRelayConfig{IP: "10.96.0.42", Names: []string{"cloudtrace.googleapis.com", "telemetry.googleapis.com"},
+	CAPEM: []byte("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")}
+
+// olderMounter is a gcsfuse pod as CloudBurrow made it before #2620: no
+// spec version, no trace flags, so gcsfuse's exporter is Google's Cloud
+// Trace's.
+func olderMounter(g *runpb.GCSVolumeSource) map[string]any {
+	name := gcsMountName(g)
+	opts, _ := gcsFuseArgs(g)
+	args := append([]any{"--foreground", "--anonymous-access", "--custom-endpoint=http://s:1/storage/v1/",
+		"--implicit-dirs", "-o", "allow_other"}, toAny(opts)...)
+	args = append(args, g.GetBucket(), "/mnt/gcsfuse/"+name)
+	return map[string]any{
+		"metadata": map[string]any{"name": name,
+			"labels":      map[string]any{labelOwned: "true", labelInstance: "inst", labelGCSFuse: name},
+			"annotations": map[string]any{"cloudburrow.dev/gcs-bucket": g.GetBucket()}},
+		"spec": map[string]any{"containers": []any{map[string]any{"name": "gcsfuse", "args": args,
+			"env": []any{map[string]any{"name": "STORAGE_EMULATOR_HOST", "value": "http://s:1"}}}}},
+	}
+}
+
+// workloadPod is a workload's pod with one volume; owned, a controller
+// starts it again.
+func workloadPod(name string, owned bool, vol map[string]any) map[string]any {
+	vol["name"] = "v"
+	md := map[string]any{"name": name}
+	if owned {
+		md["ownerReferences"] = []any{map[string]any{"kind": "ReplicaSet", "controller": true}}
+	}
+	return map[string]any{"metadata": md, "spec": map[string]any{"volumes": []any{vol}}}
+}
+
+func toAny(s []string) []any {
+	out := make([]any, len(s))
+	for i, v := range s {
+		out[i] = v
+	}
+	return out
+}
+
+// An instance started by a version with the relay replaces the mounter an
+// older version made (whose gcsfuse would dial Google's Cloud Trace): the
+// pod is deleted, the node's dead mount unmounted and the current spec
+// applied under the same name, its mount (bucket, read-only, options) as
+// it was, its exporter the relay's (#2620). A second start replaces
+// nothing.
+func TestAnOlderVersionsMounterIsReplacedAtStart(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data", ReadOnly: true, MountOptions: []string{"trace-sampling-ratio=1,implicit-dirs"}}
+	name := gcsMountName(g)
+	f := &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, workloads: map[string]map[string]any{
+		"pool-1":    workloadPod("pool-1", true, map[string]any{"hostPath": map[string]any{"path": GCSFuseHostRoot + "/" + name}}),
+		"rev-1":     workloadPod("rev-1", true, map[string]any{"persistentVolumeClaim": map[string]any{"claimName": name}}),
+		"bare":      workloadPod("bare", false, map[string]any{"hostPath": map[string]any{"path": GCSFuseHostRoot + "/" + name}}),
+		"elsewhere": workloadPod("elsewhere", true, map[string]any{"hostPath": map[string]any{"path": GCSFuseHostRoot + "/run-gcsfuse-other"}}),
+	}}
+	s := fuseServer(f, testRelay)
+	n, err := s.RefreshGCSFuse(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("RefreshGCSFuse = %d, %v; want 1 pod replaced", n, err)
+	}
+	restarts := f.calls[3:]
+	sort.Strings(restarts)
+	want := []string{"delete " + name, "unmount " + GCSFuseHostRoot + "/" + name, "apply " + name, "restart pool-1", "restart rev-1"}
+	if !reflect.DeepEqual(f.calls, want) {
+		t.Errorf("calls = %q; want %q", f.calls, want)
+	}
+	p := f.pod(t, name)
+	if p.stale(testRelay) {
+		t.Errorf("the replacement is stale: %+v", p.Metadata)
+	}
+	args, endpoint := p.gcsfuse()
+	got := strings.Join(args, " ")
+	if endpoint != "http://s:1" || !strings.Contains(got, "-o ro --trace-sampling-ratio=1 --implicit-dirs data /mnt/gcsfuse/"+name) {
+		t.Errorf("the replacement's gcsfuse = %s (%s); want the mount as it was", got, endpoint)
+	}
+	if strings.Contains(got, "trace-exporters") {
+		t.Errorf("the replacement names an exporter with the relay: %s", got)
+	}
+	raw, _ := json.Marshal(f.pods[name])
+	for _, want := range []string{`"hostAliases":[{"hostnames":["cloudtrace.googleapis.com","telemetry.googleapis.com"],"ip":"10.96.0.42"}]`,
+		`"SSL_CERT_FILE"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("the replacement lacks %s: %s", want, raw)
+		}
+	}
+	f.calls = nil
+	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background()); err != nil || n != 0 || len(f.calls) != 0 {
+		t.Errorf("a second start = %d, %v, %q; want nothing replaced", n, err, f.calls)
+	}
+}
+
+// Writing a workload that mounts the bucket replaces an older mounter too,
+// and keeps a current one made for another project's workload. Without the
+// relay a stale pod's replacement exports to stdout, whatever the options
+// say; once the relay is there, that pod is replaced by the relay's.
+func TestWritingAWorkloadReplacesAnOlderMounter(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-exporters=gcpexporter"}}
+	name := gcsMountName(g)
+	f := &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}}
+	ensure := func(s *Server, project string, relay *TraceRelayConfig) {
+		t.Helper()
+		m, err := gcsFusePod("cloudburrow-run", "inst", "http://s:1", project, g, relay)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.ensureGCSFusePod(context.Background(), name, m, relay); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ensure(fuseServer(f, nil), "proj-a", nil)
+	args, _ := f.pod(t, name).gcsfuse()
+	if got := strings.Join(args, " "); strings.Contains(got, "gcpexporter") || !strings.Contains(got, "--trace-exporters=stdout data") {
+		t.Errorf("without the relay the replacement's gcsfuse = %s; want stdout's exporter alone", got)
+	}
+	ensure(fuseServer(f, testRelay), "proj-a", testRelay)
+	p := f.pod(t, name)
+	args, _ = p.gcsfuse()
+	if got := strings.Join(args, " "); !strings.Contains(got, "--trace-project-id=proj-a --trace-exporters=gcpexporter data") ||
+		p.Metadata.Annotations[annTraceRelay] != testRelay.IP {
+		t.Errorf("with the relay the replacement's gcsfuse = %s; want the relay's, in proj-a", got)
+	}
+	want := []string{"delete " + name, "unmount " + GCSFuseHostRoot + "/" + name, "apply " + name,
+		"delete " + name, "unmount " + GCSFuseHostRoot + "/" + name, "apply " + name}
+	if !reflect.DeepEqual(f.calls, want) {
+		t.Errorf("calls = %q; want %q", f.calls, want)
+	}
+	f.calls = nil
+	ensure(fuseServer(f, testRelay), "proj-b", testRelay)
+	if len(f.calls) != 0 {
+		t.Errorf("another project's workload replaced a current mounter: %q", f.calls)
+	}
+	// Where no pod is, a dead mount an earlier one left goes first.
+	delete(f.pods, name)
+	ensure(fuseServer(f, testRelay), "proj-b", testRelay)
+	if want := []string{"unmount " + GCSFuseHostRoot + "/" + name, "apply " + name}; !reflect.DeepEqual(f.calls, want) {
+		t.Errorf("calls = %q; want %q", f.calls, want)
+	}
+}
+
+// A current pod's mount reads back as the options it was rendered from,
+// whichever exporter it has.
+func TestAMountersMountReadsBack(t *testing.T) {
+	t.Parallel()
+	for _, opts := range [][]string{nil, {"trace-sampling-ratio=1", "ro"}, {"trace-project-id=other"}} {
+		for _, relay := range []*TraceRelayConfig{nil, testRelay} {
+			g := &runpb.GCSVolumeSource{Bucket: "b", MountOptions: opts}
+			m, err := gcsFusePod("ns", "inst", "http://s:1", "proj-a", g, relay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := &fuseKube{pods: map[string]map[string]any{}}
+			if _, err := f.Run(context.Background(), m, "--kubeconfig", "k", "-n", "ns", "apply", "-f", "-"); err != nil {
+				t.Fatal(err)
+			}
+			bucket, got, ok := f.pod(t, gcsMountName(g)).mount()
+			want, _ := gcsFuseArgs(g)
+			if relay == nil {
+				want = slicesWithout(want, "--trace-exporters")
+			}
+			if !ok || bucket != "b" || strings.Join(got, " ") != strings.Join(want, " ") {
+				t.Errorf("options %q, relay %v: mount() = %q, %q, %v; want %q", opts, relay != nil, bucket, got, ok, want)
+			}
+		}
+	}
+}
+
+func slicesWithout(s []string, prefix string) []string {
+	var out []string
+	for _, v := range s {
+		if !strings.HasPrefix(v, prefix) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// An older pod whose mount cannot be read back is removed, never left
+// running, and nothing is applied in its place.
+func TestAnUnreadableOlderMounterIsRemoved(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data"}
+	name := gcsMountName(g)
+	old := olderMounter(g)
+	old["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["args"] = []any{"data", "/mnt/gcsfuse/" + name}
+	f := &fuseKube{pods: map[string]map[string]any{name: old}}
+	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background()); err != nil || n != 0 {
+		t.Fatalf("RefreshGCSFuse = %d, %v", n, err)
+	}
+	if want := []string{"delete " + name, "unmount " + GCSFuseHostRoot + "/" + name}; !reflect.DeepEqual(f.calls, want) {
+		t.Errorf("calls = %q; want %q", f.calls, want)
+	}
+}
+
+// lateRelay is Cloud Trace's relay published only after the adapter asked
+// for it after times times, as when Cloud Trace starts after it.
+type lateRelay struct {
+	mu    sync.Mutex
+	asked int
+	after int
+}
+
+func (l *lateRelay) get() *TraceRelayConfig {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.asked++
+	if l.asked <= l.after {
+		return nil
+	}
+	return testRelay
+}
+
+// At start Cloud Trace's relay may not be published yet: an older mounter
+// is stopped at once (its gcsfuse may be dialing Google), and its one
+// replacement applied once the relay is published, exporting to it from
+// its start. A mounter an earlier start made without the relay (stdout's
+// exporter) is replaced by the relay's then too, while it runs on (#2620).
+func TestAtStartAnOlderMounterIsReplacedOnceWithTheRelay(t *testing.T) {
+	t.Parallel()
+	old := &runpb.GCSVolumeSource{Bucket: "old", MountOptions: []string{"trace-sampling-ratio=1"}}
+	stdout := &runpb.GCSVolumeSource{Bucket: "stdout"}
+	m, err := gcsFusePod("cloudburrow-run", "inst", "http://s:1", "proj-a", stdout, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fuseKube{pods: map[string]map[string]any{gcsMountName(old): olderMounter(old)}}
+	if _, err := f.Run(context.Background(), m, "--kubeconfig", "k", "-n", "ns", "apply", "-f", "-"); err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	late := &lateRelay{after: 3}
+	s := NewServer(&Knative{Kube: k8s.NewWith(f, "k", "", "cloudburrow-run")}, "inst", time.Second).
+		WithTraceRelay(late.get).WithNodeUnmount(f.unmount)
+	n, err := s.RefreshGCSFuse(context.Background())
+	if err != nil || n != 2 {
+		t.Fatalf("RefreshGCSFuse = %d, %v; want both mounters replaced", n, err)
+	}
+	o, so := gcsMountName(old), gcsMountName(stdout)
+	// The older pod first, before the relay; then, in either order, the
+	// two applied with it.
+	early := []string{"delete " + o, "unmount " + GCSFuseHostRoot + "/" + o}
+	rest := []string{"unmount " + GCSFuseHostRoot + "/" + o, "apply " + o,
+		"delete " + so, "unmount " + GCSFuseHostRoot + "/" + so, "apply " + so}
+	got := append([]string(nil), f.calls...)
+	if len(got) < 2 || !reflect.DeepEqual(got[:2], early) {
+		t.Fatalf("calls = %q; want %q first", got, early)
+	}
+	later := got[2:]
+	sort.Strings(later)
+	sort.Strings(rest)
+	if !reflect.DeepEqual(later, rest) {
+		t.Errorf("calls after the relay = %q; want %q", later, rest)
+	}
+	for _, name := range []string{o, so} {
+		p := f.pod(t, name)
+		args, _ := p.gcsfuse()
+		if p.Metadata.Annotations[annTraceRelay] != testRelay.IP || strings.Contains(strings.Join(args, " "), "trace-exporters") {
+			t.Errorf("%s after the start: relay %q, gcsfuse %q; want the relay's exporter", name, p.Metadata.Annotations[annTraceRelay], args)
+		}
+	}
+	f.calls = nil
+	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background()); err != nil || n != 0 || len(f.calls) != 0 {
+		t.Errorf("the next start = %d, %v, %q; want no second replacement", n, err, f.calls)
+	}
+}
+
+// After a stop the instance's start runs Cloud Run's adapter before the
+// kind node's API server answers again: the start's pass asks again until
+// it does, and replaces the older mounter then, rather than giving up on
+// the first refused list and leaving it dialing Google (#2620).
+func TestAtStartTheMountersAreListedOnceTheClusterAnswers(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-sampling-ratio=1"}}
+	name := gcsMountName(g)
+	f := &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, down: 2}
+	n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("RefreshGCSFuse with the API down for two lists = %d, %v; want 1 pod replaced", n, err)
+	}
+	if p := f.pod(t, name); p.stale(testRelay) {
+		t.Errorf("the replacement is stale: %+v", p.Metadata)
+	}
+	// It gives up only when its context does.
+	f = &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, down: 1 << 30}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(ctx); err == nil || n != 0 || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("RefreshGCSFuse with the API down = %d, %v; want the refusal once its context ends", n, err)
+	}
+}

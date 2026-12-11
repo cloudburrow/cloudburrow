@@ -211,7 +211,7 @@ func (s *Server) Handler() http.Handler {
 			s.text(w, listing)
 		})
 	}
-	dir("/computeMetadata/v1/instance/", "id\nmachine-type\nname\nservice-accounts/\nzone\n")
+	dir("/computeMetadata/v1/instance/", "hostname\nid\nmachine-type\nname\nservice-accounts/\nzone\n")
 	dir("/computeMetadata/v1/project/", "numeric-project-id\nproject-id\n")
 	dir("/computeMetadata/v1/universe/", "universe-domain\n")
 	// The universe the instance's credentials are of: Google's, as on any
@@ -236,7 +236,16 @@ func (s *Server) Handler() http.Handler {
 		s.text(w, "0000000000000000000")
 	})
 	mux.HandleFunc("/computeMetadata/v1/instance/name", func(w http.ResponseWriter, r *http.Request) {
-		s.text(w, "cloudburrow-local")
+		s.text(w, InstanceName)
+	})
+	// The instance's host name, as Compute Engine's predefined
+	// instance/hostname is its internal DNS name, NAME.ZONE.c.PROJECT.internal
+	// (zonal DNS, compute/docs/internal-dns). OpenTelemetry's GCP resource
+	// detector reads it for a Compute Engine resource and fails the whole
+	// resource without it: Cloud Storage FUSE then gave up its tracing
+	// (#2620).
+	mux.HandleFunc("/computeMetadata/v1/instance/hostname", func(w http.ResponseWriter, r *http.Request) {
+		s.text(w, InstanceHostname(s.project))
 	})
 	// Zone is returned in its fully qualified form, because clients parse the
 	// last path segment out of it and a bare zone name breaks that.
@@ -292,6 +301,15 @@ func (s *Server) Handler() http.Handler {
 
 // DefaultZone is the zone reported to clients.
 const DefaultZone = "us-central1-a"
+
+// InstanceName is the metadata server's instance/name.
+const InstanceName = "cloudburrow-local"
+
+// InstanceHostname is the metadata server's instance/hostname for project:
+// the internal DNS name Compute Engine gives an instance in a zone.
+func InstanceHostname(project string) string {
+	return InstanceName + "." + DefaultZone + ".c." + project + ".internal"
+}
 
 // requireFlavor enforces the anti-SSRF header Google's metadata server
 // requires.

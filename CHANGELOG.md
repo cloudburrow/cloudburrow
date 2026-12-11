@@ -595,6 +595,35 @@ section and add its link at the bottom.
   setup gives up 10 minutes in, leaving time for "Check the time setup left" to name the slow
   downloads. `test/repo/networkbounds_test.go` fails on an unbounded `curl`, `gh`, `docker pull`
   or `git fetch` in those files (docs/ci.md, "Bounded network calls").
+- Cloud Run Cloud Storage volumes: Cloud Storage FUSE's traces now go to the instance's Cloud
+  Trace, in the workload's project, as on Google Cloud they go to Cloud Trace
+  (`trace-sampling-ratio` mount option) (#2620). gcsfuse sets up Google's Cloud Trace exporter
+  every time it starts, even when it samples nothing. Since pods can reach the metadata server at
+  169.254.169.254 (#2641), the exporter finds a project, so every mount's pod looked up
+  `cloudtrace.googleapis.com` and dialed it on port 443. Cloud Trace now serves a relay at
+  Google's names (`cloudtrace.googleapis.com`, `telemetry.googleapis.com`), published to the
+  cluster at port 443. A mount's pod resolves those names to the relay, trusts only the relay's CA
+  (kept in the instance's directory and limited to those names), and is given the workload's
+  project. The pod no longer looks up or dials Google. Without Cloud Trace, gcsfuse's exporter
+  writes to its own log, and a mount option can no longer name Google's exporter.
+  A mount's pod made by an older version, which an instance keeps across a stop, is replaced when
+  the instance starts, and when a workload that mounts the bucket is written. Its pod now carries
+  a spec version (`cloudburrow.dev/gcsfuse-spec`). After a stop, the start's pass waits for the
+  kind node's Kubernetes API to answer again, rather than giving up on its first refused list
+  and leaving the older pod running. At start, Cloud Trace's relay may not be
+  published yet: the older pod is stopped at once, and its replacement waits for the relay (up to
+  3 minutes), so that it exports to the relay from its start rather than to its log. The old pod is deleted (gcsfuse writes what it
+  holds to the bucket as it stops), its dead mount is unmounted from the kind node, and a pod of
+  the current spec mounts the bucket at the same node directory. The workloads' pods that mount
+  it are then started again by their controllers on the new mount. This also fixes a mount made
+  again under the name of an earlier removed pod, whose dead mount the kubelet refused
+  (`CreateContainerError`).
+
+- The metadata server answers `instance/hostname`, a Compute Engine instance's internal DNS name
+  (`cloudburrow-local.us-central1-a.c.PROJECT.internal`). OpenTelemetry's GCP resource detector
+  reads it, and without it failed the whole resource. Cloud Storage FUSE then turned its tracing
+  off (`error detecting resource: ... "instance/hostname" not defined`), so none of its spans were
+  exported anywhere (#2620).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

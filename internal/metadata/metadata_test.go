@@ -633,6 +633,7 @@ func TestProjectNumberIsTheOneEveryServiceReports(t *testing.T) {
 		"/computeMetadata/v1/project/numeric-project-id": want,
 		"/computeMetadata/v1/instance/zone":              "projects/" + want + "/zones/" + DefaultZone,
 		"/computeMetadata/v1/instance/machine-type":      "projects/" + want + "/machineTypes/cloudburrow-local",
+		"/computeMetadata/v1/instance/hostname":          "cloudburrow-local." + DefaultZone + ".c.demo.internal",
 	} {
 		if code, body, _ := getMeta(t, srv, path); code != http.StatusOK || body != wantBody {
 			t.Errorf("GET %s = %d %q, want %q", path, code, body, wantBody)

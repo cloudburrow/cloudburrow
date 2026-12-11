@@ -79,7 +79,7 @@
 {"service":"run","method":"google.cloud.run.v2.SourceUpload/UploadSource","status":"tested","evidence":"call","tests":["TestRunUploadSource"]},
 {"service":"run","method":"google.cloud.run.v2.Tasks/GetTask","status":"tested","evidence":"call","tests":["TestRunTasksAreAnExecutionsPods"]},
 {"service":"run","method":"google.cloud.run.v2.Tasks/ListTasks","status":"tested","evidence":"call","tests":["TestRunTasksAreAnExecutionsPods"]},
-{"service":"run","method":"google.cloud.run.v2.WorkerPools/CreateWorkerPool","status":"tested","evidence":"call","tests":["TestOrgPolicyCustomConstraintsRunJobsWorkerPools","TestRunNamesPerProject","TestRunWorkerPoolLifecycle","TestRunWorkerPoolMountsACloudStorageVolume"]},
+{"service":"run","method":"google.cloud.run.v2.WorkerPools/CreateWorkerPool","status":"tested","evidence":"call","tests":["TestOrgPolicyCustomConstraintsRunJobsWorkerPools","TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620","TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620","TestRunNamesPerProject","TestRunWorkerPoolLifecycle","TestRunWorkerPoolMountsACloudStorageVolume"]},
 {"service":"run","method":"google.cloud.run.v2.WorkerPools/DeleteWorkerPool","status":"tested","evidence":"call","tests":["TestRunNamesPerProject","TestRunWorkerPoolLifecycle"]},
 {"service":"run","method":"google.cloud.run.v2.WorkerPools/GetIamPolicy","status":"tested","evidence":"call","tests":["TestConsoleRunWorkerPoolDeployEditScaleDelete","TestRunWorkerPoolLifecycle","TestTerraformRunWorkerPoolIAM"]},
 {"service":"run","method":"google.cloud.run.v2.WorkerPools/GetWorkerPool","status":"tested","evidence":"call","tests":["TestRunNamesPerProject","TestRunWorkerPoolAutomaticScaling","TestRunWorkerPoolLifecycle","TestRunWorkerPoolMountsACloudStorageVolume","TestTerraformRunWorkerPool"]},
@@ -3754,7 +3754,7 @@
 ]},
 {"key": "trace", "title": "Cloud Trace API (v1 and v2)", "rows": [
 {"service":"trace","method":"google.devtools.cloudtrace.v1.TraceService/GetTrace","status":"tested","evidence":"call","tests":["TestCloudTraceWriteV2ReadV1"]},
-{"service":"trace","method":"google.devtools.cloudtrace.v1.TraceService/ListTraces","status":"tested","evidence":"call","tests":["TestCloudTraceWriteV2ReadV1"]},
+{"service":"trace","method":"google.devtools.cloudtrace.v1.TraceService/ListTraces","status":"tested","evidence":"call","tests":["TestCloudTraceWriteV2ReadV1","TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620"]},
 {"service":"trace","method":"google.devtools.cloudtrace.v1.TraceService/PatchTraces","status":"tested","evidence":"call","tests":["TestCloudTraceWriteV2ReadV1"]},
 {"service":"trace","method":"google.devtools.cloudtrace.v2.TraceService/BatchWriteSpans","status":"tested","evidence":"call","tests":["TestCloudTraceWriteV2ReadV1"]},
 {"service":"trace","method":"google.devtools.cloudtrace.v2.TraceService/CreateSpan","status":"tested","evidence":"call","tests":["TestCloudTraceWriteV2ReadV1"]}
