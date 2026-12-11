@@ -1986,9 +1986,10 @@ jobs:
     # do once. A part's tests are about 7 minutes; with the tools, the
     # instance's start and the browser step's restart, about 12. The go
     # test timeouts below come from PART_DEADLINE, 12 minutes after the
-    # part's tools and models are in place and never past 13.5 minutes from
+    # part's tools and models are in place and never past 13 minutes from
     # the job's start, so a hung test fails with its stack before the job's
-    # limit.
+    # limit; and each test step's watchdog stops whatever else hangs at
+    # 13.5, naming it, so the logs and diagnostics upload (#2620).
     timeout-minutes: 15
     # Same rule as integration: the suite that caught #268 only after it merged.
     # The CLI (build), its onnx build (build-onnx), the test binaries
@@ -2038,8 +2039,17 @@ jobs:
       # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
     steps: &compat-steps
-      # The latest PART_DEADLINE may be: 13.5 minutes from here, the job's
-      # first step ("Start the part's clock").
+      # The job's deadlines, from its first step (#2620,
+      # .github/scripts/watchdog.sh): STEP_DEADLINE, 90 s before the job's
+      # timeout-minutes (900 - 90 = 810), is when a test step's watchdog
+      # stops it, naming its running tests, so the logs, the block's logs
+      # and the diagnostics always upload; JOB_DEADLINE, 30 s before that,
+      # the latest any go test -timeout ends (PART_DEADLINE, "Start the
+      # part's clock", is never later), so go test's own timeout names the
+      # hung test first. Main run 47796761772's memorystore 5/16 hung past
+      # 13.5 minutes in its suite step and was cancelled with nothing
+      # uploaded. test/repo's TestTestStepsEndBeforeTheJobTimeout2620
+      # checks both against timeout-minutes.
       # And its start, and where .github/scripts/fetch-artifact.sh notes each
       # download's seconds, which "Start the part's clock" names when setup
       # ran long.
@@ -2047,7 +2057,8 @@ jobs:
         run: |
           {
             echo "JOB_START=$(date +%s)"
-            echo "JOB_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
             echo "FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv"
           } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (the alloydb* shards, and
@@ -2625,9 +2636,10 @@ jobs:
       # which every go test's timeout reads; PR #2456's run 47207823942
       # started it before the instance images' restore and the block,
       # 57 s that gkeupgrade 1/6's TestGKERollbackSafeUpgrade, about 550 s
-      # on main, then lacked). They never run past 13.5 minutes from the
-      # job's first step (JOB_DEADLINE), which leaves the job's own 15 for
-      # the browser step's restart, the uploads and the teardown.
+      # on main, then lacked). They never run past 13 minutes from the
+      # job's first step (JOB_DEADLINE), and no step past 13.5
+      # (STEP_DEADLINE, its watchdog), which leaves the job's own 15 for
+      # the uploads and the teardown.
       - name: Start the part's clock
         run: |
           d=$(( $(date +%s) + 12 * 60 ))
@@ -2672,10 +2684,14 @@ jobs:
           # (#1985), which loads ONNX Runtime from ONNXRUNTIME_LIB, fetched
           # above.
           # The compat package's test binary, run as go test runs it, and
-          # each go test's timeout: what is left of the part's 12 minutes.
+          # each go test's timeout (left): what is left of the part's 12
+          # minutes. The step's watchdog (#2620) stops it at STEP_DEADLINE,
+          # naming the running test from these logs, whatever hangs.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log probe-setup.log probe.log e2e.log k8s.log
           # The shard's services, fixtures, compat-env.sh variables and restart
           # probes, from the file scripts/verify-local.sh reads too (#705).
           # shellcheck source=scripts/compat-shards.sh
@@ -3080,7 +3096,9 @@ jobs:
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start iam-alone.log
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
@@ -3146,10 +3164,13 @@ jobs:
           SAMPLE: ${{ steps.part.outputs.sample }}
         run: |
           set -o pipefail
-          # The browser package's test binary, as in the step above.
+          # The browser package's test binary, its timeout and the step's
+          # watchdog, as in the step above.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start browser.log walk.log
           # ubuntu-latest ships Google Chrome: it is in the runner image's
           # Browsers and Drivers list (actions/runner-images,
           # images/ubuntu/Ubuntu2404-Readme.md). Only if an image ever drops

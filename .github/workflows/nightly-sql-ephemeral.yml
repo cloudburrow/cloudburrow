@@ -770,6 +770,17 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
     steps:
+      # The job's deadlines (#2620, .github/scripts/watchdog.sh), as in
+      # ci.yml's compat job: STEP_DEADLINE, 90 s before timeout-minutes,
+      # when a test step's watchdog stops it, and JOB_DEADLINE, 30 s
+      # earlier, past which no go test -timeout (PART_DEADLINE) runs.
+      - name: Note the job's deadline
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (every shard here: sql's
       # and sqlreplicas' instance is alloydb's) run AlloyDB's servers on the
       # images the alloydb-images job built; without them a part fails
@@ -831,7 +842,9 @@ jobs:
           echo "alloydb=$alloydb" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
-            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+            d=$(( $(date +%s) + 13 * 60 ))
+            [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+            echo "PART_DEADLINE=$d"
           } >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
@@ -875,10 +888,13 @@ jobs:
       - name: Start an ephemeral instance and run the part's Cloud SQL tests
         run: |
           # The compat package's test binary, run as go test runs it, and
-          # each go test's timeout: what is left of the part's 13 minutes.
+          # each go test's timeout: what is left of the part's 13 minutes,
+          # never past the job's JOB_DEADLINE; and the step's watchdog.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log
           # The shard's services, fixtures and compat-env.sh variables, from
           # the file ci.yml and scripts/verify-local.sh read (#705).
           # shellcheck source=scripts/compat-shards.sh
@@ -1018,6 +1034,17 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
     steps:
+      # The job's deadlines (#2620, .github/scripts/watchdog.sh), as in
+      # ci.yml's compat job: STEP_DEADLINE, 90 s before timeout-minutes,
+      # when a test step's watchdog stops it, and JOB_DEADLINE, 30 s
+      # earlier, past which no go test -timeout (PART_DEADLINE) runs.
+      - name: Note the job's deadline
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1078,7 +1105,9 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
-            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+            d=$(( $(date +%s) + 13 * 60 ))
+            [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+            echo "PART_DEADLINE=$d"
           } >> "$GITHUB_ENV"
 
       # The jars spark-jars fetched (or kept), where the CLI keeps them
@@ -1152,7 +1181,9 @@ jobs:
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log hdfs-restart.log
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
@@ -1242,7 +1273,9 @@ jobs:
           set -o pipefail
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start browser.log
           # ubuntu-latest ships Google Chrome, as in ci.yml; only if an image
           # ever drops it, the same pinned Chrome for Testing from Google's
           # own distribution.
@@ -1365,6 +1398,17 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
     steps:
+      # The job's deadlines (#2620, .github/scripts/watchdog.sh), as in
+      # ci.yml's compat job: STEP_DEADLINE, 90 s before timeout-minutes,
+      # when a test step's watchdog stops it, and JOB_DEADLINE, 30 s
+      # earlier, past which no go test -timeout (PART_DEADLINE) runs.
+      - name: Note the job's deadline
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1420,7 +1464,9 @@ jobs:
           echo "templates=$(grep -qE "$COMPAT_DATAFLOW_TEMPLATE_TESTS" "$d/c" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
-            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+            d=$(( $(date +%s) + 13 * 60 ))
+            [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
+            echo "PART_DEADLINE=$d"
           } >> "$GITHUB_ENV"
 
       # The Flink job server's, the Beam SDKs' and the Flex Templates'
@@ -1474,7 +1520,9 @@ jobs:
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
-          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"

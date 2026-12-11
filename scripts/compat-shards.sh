@@ -683,7 +683,8 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # test, 270 s, had 218): such a part spends about 212 s before "Check the
 # time setup left" (Load AlloyDB's server images alone 86 s), then about
 # 125 s on the instance's prefetch and `up` and 48 s on compat.test's tools
-# container, which that check does not count, out of the job's 810 s. By
+# container, which that check does not count, out of the job's 810 s
+# (780 since #2620's watchdog). By
 # compat_part_items: sql from 19 parts to 22 (470 s, 426 at 21, 407 at
 # 22), sqlreplicas from 16 to 18 (458, 413), alloydbmetrics from 7 to 8
 # (460, 400). alloydb's and alloydbai's longest parts are one item each
