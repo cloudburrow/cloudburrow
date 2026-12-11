@@ -201,7 +201,7 @@ onnx-test: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
 $(BIN_DIR)/tokenizers/$(TOKENIZERS_VERSION)/%/libtokenizers.a:
 	@test -n "$(TOKENIZERS_ASSET_$*)" -a -n "$(TOKENIZERS_SHA256_$*)" || { echo "build-onnx: no pinned libtokenizers for $$(go env GOOS)/$$(go env GOARCH); set TOKENIZERS_LIB_DIR to a directory holding libtokenizers.a"; exit 1; }
 	@mkdir -p $(@D)
-	curl -fsSL -o $(@D)/libtokenizers.tar.gz \
+	curl --retry 3 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 --max-time 300 -fsSL -o $(@D)/libtokenizers.tar.gz \
 		https://github.com/daulet/tokenizers/releases/download/$(TOKENIZERS_VERSION)/libtokenizers.$(TOKENIZERS_ASSET_$*).tar.gz
 	echo "$(TOKENIZERS_SHA256_$*)  $(@D)/libtokenizers.tar.gz" | shasum -a 256 -c -
 	tar -xzf $(@D)/libtokenizers.tar.gz -C $(@D) libtokenizers.a
@@ -265,7 +265,7 @@ cloud-sql-proxy: $(CLOUD_SQL_PROXY_BIN)
 $(BIN_DIR)/cloud-sql-proxy/$(CLOUD_SQL_PROXY_VERSION)/%/cloud-sql-proxy:
 	@test -n "$(CLOUD_SQL_PROXY_SHA256_$*)" || { echo "cloud-sql-proxy: no pinned binary for $*" >&2; exit 1; }
 	@mkdir -p $(@D)
-	@curl --retry 5 --retry-all-errors -fsSL -o $@.download \
+	@curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 --max-time 180 -fsSL -o $@.download \
 		https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/$(CLOUD_SQL_PROXY_VERSION)/cloud-sql-proxy.$*
 	@echo "$(CLOUD_SQL_PROXY_SHA256_$*)  $@.download" | shasum -a 256 -c - >&2 || { rm -f $@.download; exit 1; }
 	@chmod +x $@.download && mv $@.download $@

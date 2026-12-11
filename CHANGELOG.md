@@ -580,6 +580,15 @@ section and add its link at the bottom.
   remove an image only when no other instance references it, and never one the running instance
   that built it may use. A running instance whose cached image is gone builds it again, rather
   than failing every new on-premises site with "Unable to find image" until a restart (#2597).
+- CI: a stalled download no longer hangs a job silently until its time limit. Main's run
+  47796761772 lost a compat part that way: an API call in `.github/scripts/fetch-artifact.sh`
+  retried but had no time limit, and printed nothing for 8 minutes until the job's 15 were gone.
+  Every network call in CI's scripts, composite actions and workflow steps now has a bound on a
+  stall and on its whole time, retries a bounded number of times, prints its progress every 30 s,
+  and on giving up fails with an `::error` naming what it was fetching and why. A compat part's
+  setup gives up 10 minutes in, leaving time for "Check the time setup left" to name the slow
+  downloads. `test/repo/networkbounds_test.go` fails on an unbounded `curl`, `gh`, `docker pull`
+  or `git fetch` in those files (docs/ci.md, "Bounded network calls").
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

@@ -125,7 +125,7 @@ jobs:
           restore-keys: go-mod-
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
@@ -173,7 +173,7 @@ jobs:
           restore-keys: go-mod-
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
@@ -212,7 +212,7 @@ jobs:
           ref: ${{ inputs.ref }}
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
@@ -257,8 +257,12 @@ jobs:
           ACTION: ${{ needs.changes.outputs.action }}
         run: |
           set -euo pipefail
-          jobs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name | test("(^|/ )action[ ,]")) | select(.conclusion != "skipped") | "\(.id) \(.name)"')
+          # Each gh call is bounded (timeout, exit 124) and names itself in
+          # an ::error if it fails: no checkout here, so no bounded.sh
+          # (docs/ci.md, "Bounded network calls").
+          jobs=$(timeout 60 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | test("(^|/ )action[ ,]")) | select(.conclusion != "skipped") | "\(.id) \(.name)"') ||
+            { echo "::error title=gh failed::listing this run's jobs failed or took over 60 s (exit $?)"; exit 1; }
           echo "$jobs"
           # All three, or a renamed job would drop out of the check unseen;
           # only selftest when a pull request changes the CLI alone. The API
@@ -273,7 +277,8 @@ jobs:
           while read -r id name; do
             # Job logs carry terminal escape sequences, which gh refuses to
             # print without being told; they are stripped before matching.
-            log=$(gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${id}/logs" | sed 's/\x1b\[[0-9;]*m//g')
+            log=$(timeout 120 gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${id}/logs" | sed 's/\x1b\[[0-9;]*m//g') ||
+              { echo "::error title=gh failed::fetching job '${name}''s log failed or took over 120 s (exit $?)"; exit 1; }
             if ! grep -q 'setup-cloudburrow: cluster cloudburrow-ci-[0-9a-z-]* deleted' <<<"$log"; then
               echo "::error::job '${name}' did not report its cluster deleted"
               grep -n 'setup-cloudburrow' <<<"$log" | tail -20 || true
@@ -287,6 +292,7 @@ jobs:
           # The log is read whole before matching: piped into grep -q under
           # pipefail, grep's early exit could fail gh with SIGPIPE and fail
           # this check although the line was there (run 38988381388).
-          flog=$(gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${fid}/logs")
+          flog=$(timeout 120 gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${fid}/logs") ||
+            { echo "::error title=gh failed::fetching the failing job's log failed or took over 120 s (exit $?)"; exit 1; }
           grep -q 'failing on purpose' <<<"$flog" ||
             { echo "::error::the failing job never ran its failing step"; exit 1; }

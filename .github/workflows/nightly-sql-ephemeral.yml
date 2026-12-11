@@ -574,15 +574,16 @@ jobs:
           elif [ $? -ne 3 ]; then
             echo "::warning title=spark-jars::$KEY: the earlier night's artifact did not download; fetching the jars"
           fi
-      # Maven Central's 429s are waited out: curl retries every error,
-      # 15 s apart, honouring Retry-After.
+      # Maven Central's 429s are waited out: fetch-url.sh tries each jar 10
+      # times, 15, 30, 45 s... apart, within 300 s, and names the jar if it
+      # gives up (docs/ci.md, "Bounded network calls").
       - name: Fetch the jars
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           while IFS=$'\t' read -r dir url sum; do
             mkdir -p "$RUNNER_TEMP/spark-jars/$dir"
             f="$RUNNER_TEMP/spark-jars/$dir/${url##*/}"
-            curl --retry 10 --retry-all-errors --retry-delay 15 -fsSLo "$f" "$url"
+            FETCH_URL_RETRY_WAIT=15 .github/scripts/fetch-url.sh -m 300 -t 10 "Spark jar ${url##*/}" "$url" "$f"
             echo "$sum  $f" | sha256sum -c -
           done < "$RUNNER_TEMP/spark-jars.tsv"
       # Named by the key, kept four days: the spark parts' artifact
@@ -856,7 +857,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # Google's Cloud SQL Auth Proxy for TestCloudSQLAuthProxyBinary, as in
@@ -1137,7 +1138,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # Every runtime version's pinned image, by the digest the CLI runs.
@@ -1146,7 +1147,7 @@ jobs:
           images=$(grep -oE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go | sort -u)
           [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go"; exit 1; }
           # At once: one at a time took 75 to 105 s of a part.
-          echo "$images" | xargs -P 6 -n 1 docker pull --quiet
+          echo "$images" | xargs -P 6 -I{} .github/scripts/bounded.sh -m 300 -t 2 "docker pull {}" -- docker pull --quiet {}
 
       # The Ranger Admin image ranger-image built (or kept), for a part that
       # runs a Ranger test: the CLI finds it by its tag and builds nothing.
@@ -1283,7 +1284,7 @@ jobs:
           if [ -z "$CHROME" ]; then
             CFT=154.0.8037.57
             echo "no google-chrome on this runner; installing Chrome for Testing $CFT"
-            curl --retry 5 --retry-all-errors -fsSLo "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip"
+            .github/scripts/fetch-url.sh -m 180 "Chrome for Testing $CFT" "https://storage.googleapis.com/chrome-for-testing-public/$CFT/linux64/chrome-linux64.zip" "$RUNNER_TEMP/chrome.zip"
             unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
             CHROME="$RUNNER_TEMP/chrome-linux64/chrome"
           fi
@@ -1477,7 +1478,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # Every module's build of Google's DataflowTemplates, from the

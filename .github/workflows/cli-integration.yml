@@ -241,10 +241,10 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
           # TestEveryListenerIsInThePortRange lists the instance's sockets.
-          command -v lsof >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq lsof; }
+          command -v lsof >/dev/null || { .github/scripts/bounded.sh -m 180 -t 2 "apt-get update" -- sudo apt-get update -q && .github/scripts/bounded.sh -m 180 -t 2 "apt-get install lsof" -- sudo apt-get install -yq lsof; }
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
