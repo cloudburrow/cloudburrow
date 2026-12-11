@@ -39,6 +39,14 @@ section and add its link at the bottom.
   instance's project instead of looking for Google's server. gRPC's `_grpclb._tcp.*.googleapis.com`
   lookups, and `p.googleapis.com` names that no Private Service Connect zone serves, get
   NXDOMAIN from the cluster's DNS, as they do from public DNS, without being forwarded upstream.
+- A pod that dials 169.254.169.254 as an instance's kind node restarts (`stop` and `up` with the
+  cluster kept, Docker restarting, the host rebooting) no longer reaches for Google's metadata
+  server (#2687). The kubelet starts a restarted node's pods at once, seconds before `up` pointed
+  the address at the instance's metadata server again, so a pod reading the metadata server as it
+  started (Cloud Storage FUSE's mounter, gcloud) sent packets to the real 169.254.169.254: on a
+  Linux host running on Compute Engine, Google's own metadata server. A systemd unit in each node,
+  required by containerd and the kubelet and started before them, now puts the address on the
+  node and refuses it there until `up` redirects it.
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.

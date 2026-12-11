@@ -1588,9 +1588,13 @@ compat_shard() {
         COMPAT_SKIP=$COMPAT_CROSSSERVICE_TESTS
         # Workflows (#1996): an execution waiting on a callback when the
         # instance stops carries on after it starts again.
-        SETUP_TESTS="TestWorkflowsRestartSetup"
-        PROBE_TESTS="TestWorkflowsAcrossRestart"
-        PROBE_VARS=WORKFLOWS
+        # The metadata server's address across the restart (#2687): two
+        # worker pools whose pods ask 169.254.169.254 as the restarted
+        # node starts them (one through Cloud Storage FUSE's mounter); no
+        # packet for the address may reach the egress block.
+        SETUP_TESTS="TestWorkflowsRestartSetup TestMetadataRedirectRestartSetup2687"
+        PROBE_TESTS="TestWorkflowsAcrossRestart TestMetadataRedirectAcrossRestart2687"
+        PROBE_VARS=WORKFLOWS,RUN_STORAGE
         # 330, not 190, since #2621: the first part ran 534 s past its
         # tests' planned seconds (90th percentile; 13.8 minutes in main
         # run 47680580110), 312 more than the others.
@@ -2083,7 +2087,8 @@ compat_setup_exports() {
                CLOUDBURROW_TEST_TASKS_PROBE="$2/tasks-probe.json" \
                CLOUDBURROW_TEST_SCHEDULER_PROBE="$2/scheduler-probe.json" \
                CLOUDBURROW_TEST_STORAGE_RESTART_PROBE="setup:$2/storage-restart-probe.json" ;;
-    run) export CLOUDBURROW_TEST_WORKFLOWS_PROBE="$2/workflows-probe.json" ;;
+    run) export CLOUDBURROW_TEST_WORKFLOWS_PROBE="$2/workflows-probe.json" \
+           CLOUDBURROW_TEST_METADATA_BOOT_PROBE="$2/metadata-boot-probe.json" ;;
     sql) export CLOUDBURROW_TEST_CLOUDSQL_SETUP=1 ;;
     emulators) export CLOUDBURROW_TEST_FIRESTORE_SETUP=1 ;;
   esac
@@ -2094,7 +2099,7 @@ compat_setup_exports() {
 # fixture in <dir>.
 compat_probe_expect() {
   local v
-  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS; do
+  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS METADATA_BOOT; do
     echo "CLOUDBURROW_TEST_${v}_EXPECT=$1"
   done
   echo "CLOUDBURROW_TEST_STORAGE_RESTART_PROBE=$1:$2/storage-restart-probe.json"

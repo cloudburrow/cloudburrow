@@ -28,7 +28,11 @@ import (
 //
 // It starts once the cluster exists and before anything is installed in
 // it, so the first pod already has both. It runs on every up: a node's
-// address and nat chain are gone after the node restarts.
+// address and nat chain are gone after the node restarts. Until it has
+// run again, the node's own unit (cluster.MetadataNodeScript's hold,
+// #2687), started before containerd and the kubelet, keeps the address on
+// the node and refuses it there, so a pod the restarted node starts never
+// reaches Google's.
 type clusterMetadata struct {
 	cfg config.Config
 	// docker runs the docker and kubectl CLIs; meta is the metadata

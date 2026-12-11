@@ -3,7 +3,9 @@ package cluster
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -214,9 +216,88 @@ func TestMetadataNodeScriptParses(t *testing.T) {
 	if out, err := exec.Command(sh, "-n", "-c", MetadataNodeScript).CombinedOutput(); err != nil {
 		t.Fatalf("sh -n: %v %s", err, out)
 	}
-	for _, want := range []string{"ip addr add 169.254.169.254/32 dev lo", "--dport 80 -j DNAT --to-destination \"$1\"", "-I \"$c\" 1 -j CLOUDBURROW-METADATA"} {
+	for _, want := range []string{"--dport 80 -j DNAT --to-destination \"$1\"", "-I \"$c\" 1 -j CLOUDBURROW-METADATA",
+		"sh " + metadataHoldPath + "\n"} {
 		if !strings.Contains(MetadataNodeScript, want) {
 			t.Errorf("the script lacks %q", want)
 		}
+	}
+}
+
+// The node's hold (#2687): run by up before the nat chain, and by the
+// node's systemd before containerd and the kubelet, which require it.
+func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	if out, err := exec.Command(sh, "-n", "-c", metadataHoldScript).CombinedOutput(); err != nil {
+		t.Fatalf("sh -n the hold: %v %s", err, out)
+	}
+	for _, want := range []string{"ip addr add 169.254.169.254/32 dev lo",
+		"-A CLOUDBURROW-METADATA-HOLD -d 169.254.169.254/32 -p tcp -m conntrack --ctstate NEW -j REJECT --reject-with tcp-reset",
+		"-A CLOUDBURROW-METADATA-HOLD -d 169.254.169.254/32 -m conntrack --ctstate NEW -j REJECT\n",
+		"for c in INPUT FORWARD OUTPUT; do"} {
+		if !strings.Contains(metadataHoldScript, want) {
+			t.Errorf("the hold lacks %q", want)
+		}
+	}
+	for _, want := range []string{"DefaultDependencies=no\n", "Before=containerd.service kubelet.service\n",
+		"Type=oneshot\n", "ExecStart=/bin/sh " + metadataHoldPath + "\n", "RequiredBy=containerd.service kubelet.service\n"} {
+		if !strings.Contains(metadataHoldUnitFile, want) {
+			t.Errorf("the unit lacks %q", want)
+		}
+	}
+	// up writes both files whole, enables the unit as `systemctl enable`
+	// would (RequiredBy), and holds the address before it redirects it.
+	hold := strings.Index(MetadataNodeScript, "\nsh "+metadataHoldPath+"\n")
+	nat := strings.Index(MetadataNodeScript, "iptables -t nat -N CLOUDBURROW-METADATA")
+	if hold < 0 || nat < 0 || hold > nat {
+		t.Errorf("the hold (at %d) must run before the nat chain (at %d)", hold, nat)
+	}
+	for _, want := range []string{metadataHoldScript + "CLOUDBURROW_EOF\n", metadataHoldUnitFile + "CLOUDBURROW_EOF\n",
+		"ln -sf ../" + metadataHoldUnit + " /etc/systemd/system/$u.service.requires/" + metadataHoldUnit} {
+		if !strings.Contains(MetadataNodeScript, want) {
+			t.Errorf("the node script lacks %q", want)
+		}
+	}
+	// The script really writes them: run with stand-ins for the node's
+	// commands and its file system under a directory of the test's.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"ip", "iptables"} {
+		if err := os.WriteFile(filepath.Join(bin, c), []byte("#!/bin/sh\necho \"${0##*/} $*\" >> \"$CALLS\"\ncase \" $* \" in *\" -C \"*|*\" show \"*) exit 1;; esac\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := filepath.Join(dir, "root")
+	// The node's paths under root: the unit's ExecStart too.
+	under := strings.NewReplacer("/etc/", root+"/etc/")
+	script := under.Replace(MetadataNodeScript)
+	cmd := exec.Command(sh, "-c", script, "sh", "10.0.0.1:8080")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+filepath.Join(dir, "calls"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the node script: %v %s", err, out)
+	}
+	if b, err := os.ReadFile(root + metadataHoldPath); err != nil || string(b) != metadataHoldScript {
+		t.Errorf("the hold written: %q %v", b, err)
+	}
+	if b, err := os.ReadFile(root + "/etc/systemd/system/" + metadataHoldUnit); err != nil || string(b) != under.Replace(metadataHoldUnitFile) {
+		t.Errorf("the unit written: %q %v", b, err)
+	}
+	for _, u := range []string{"containerd", "kubelet"} {
+		l := root + "/etc/systemd/system/" + u + ".service.requires/" + metadataHoldUnit
+		if target, err := os.Readlink(l); err != nil || target != "../"+metadataHoldUnit {
+			t.Errorf("%s: %q %v", l, target, err)
+		}
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if !strings.Contains(string(calls), "ip addr add 169.254.169.254/32 dev lo") || !strings.Contains(string(calls), "iptables -I INPUT 1 -j CLOUDBURROW-METADATA-HOLD") ||
+		!strings.Contains(string(calls), "iptables -t nat -A CLOUDBURROW-METADATA -d 169.254.169.254/32 -p tcp --dport 80 -j DNAT --to-destination 10.0.0.1:8080") {
+		t.Errorf("the hold did not run:\n%s", calls)
 	}
 }
