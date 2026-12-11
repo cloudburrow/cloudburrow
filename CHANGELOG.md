@@ -512,6 +512,12 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- AlloyDB: an AlloyDB Omni server (the end-user opt-in) is no longer started without CloudBurrow's
+  model relay. When the relay's Service was not published yet, Omni started with no relay, so its
+  `google_ml_integration` model calls failed, with nothing pinning Google's names to a local
+  address. Its start now waits for the relay (at most two minutes, picking up a relay published or
+  started again meanwhile) and otherwise fails with an error naming the relay; the key file's other
+  Google hosts are pinned to the relay too (#2681).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

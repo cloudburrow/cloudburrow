@@ -162,8 +162,8 @@ func TestConsoleAlloyDBOmniCheckbox(t *testing.T) {
 // resolve to the relay's cluster IP, its key and the CA are written by an
 // init container of Omni's image into a memory volume, owned by postgres
 // with the key's mode 600, and Google's two settings name the key. A
-// PostgreSQL server, and an Omni one when the relay's Service is not
-// published, are unchanged.
+// PostgreSQL server is unchanged; an Omni one whose relay's Service is not
+// published is not started (#2681).
 func TestAlloyDBOmniServerGetsTheModelRelay2290(t *testing.T) {
 	e := newAlloyDBEngine(config.Config{}, nil)
 	var asked []string
@@ -175,12 +175,12 @@ func TestAlloyDBOmniServerGetsTheModelRelay2290(t *testing.T) {
 	}
 	spec := alloydb.ServerSpec{Server: "alloydb-abc", Version: "POSTGRES_16", Flags: map[string]string{}}
 	pg := e.backend(spec)
-	if b := e.withOmniML(context.Background(), pg, spec); len(b.HostAliases) != 0 || len(b.Files) != 0 || len(asked) != 0 {
+	if b, err := e.withOmniML(context.Background(), pg, spec); err != nil || len(b.HostAliases) != 0 || len(b.Files) != 0 || len(asked) != 0 {
 		t.Errorf("a PostgreSQL server got the relay: %+v", b)
 	}
 	spec.Omni = &alloydb.OmniAcceptance{AcceptedBy: "dev", AcceptedAt: "2026-12-02T00:00:00Z", Via: alloydb.OmniViaFlag}
-	b := e.withOmniML(context.Background(), e.backend(spec), spec)
-	if len(asked) != 1 {
+	b, err := e.withOmniML(context.Background(), e.backend(spec), spec)
+	if err != nil || len(asked) != 1 {
 		t.Fatalf("the settings were asked for %v", asked)
 	}
 	m := b.Manifest("ns", "inst")
@@ -204,12 +204,12 @@ func TestAlloyDBOmniServerGetsTheModelRelay2290(t *testing.T) {
 	if a := strings.Join(b.Args, " "); !strings.Contains(a, "shared_preload_libraries="+components.AlloyDBOmniPreload) {
 		t.Errorf("args %q", a)
 	}
-	// No relay Service: the server runs as before.
+	// No relay Service: the server is not started (#2681).
 	e.omniML = func(context.Context, alloydb.ServerSpec) (components.AlloyDBOmniML, error) {
 		return components.AlloyDBOmniML{}, nil
 	}
-	if b := e.withOmniML(context.Background(), e.backend(spec), spec); len(b.HostAliases) != 0 || len(b.Files) != 0 {
-		t.Errorf("without the relay's Service: %+v", b.HostAliases)
+	if _, err := e.withOmniML(context.Background(), e.backend(spec), spec); err == nil || !strings.Contains(err.Error(), "model relay") {
+		t.Errorf("without the relay's Service: %v", err)
 	}
 	// POSTGRES_14 has no Omni image: PostgreSQL, unchanged.
 	spec.Version = "POSTGRES_14"
@@ -217,7 +217,9 @@ func TestAlloyDBOmniServerGetsTheModelRelay2290(t *testing.T) {
 		t.Error("asked for a POSTGRES_14 server")
 		return components.AlloyDBOmniML{}, nil
 	}
-	_ = e.withOmniML(context.Background(), e.backend(spec), spec)
+	if _, err := e.withOmniML(context.Background(), e.backend(spec), spec); err != nil {
+		t.Errorf("POSTGRES_14: %v", err)
+	}
 }
 
 // The Omni model relay is published on a Service of its own at port 443

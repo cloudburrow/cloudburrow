@@ -1022,10 +1022,23 @@ process instead of Google:
 - `/etc/hosts` entries sending `oauth2.googleapis.com`, `discoveryengine.googleapis.com`,
   `aiplatform.googleapis.com` and every region's `REGION-aiplatform.googleapis.com` to the relay's
   Service, `cloudburrow-host-alloydb-googleapis`, at port 443 (a Service of its own: the
-  `cloudburrow-host` Service's 443 is Managed Kafka Connect's relay);
+  `cloudburrow-host` Service's 443 is Managed Kafka Connect's relay), and the key file's other
+  hosts, `accounts.google.com` and `www.googleapis.com`, to the same address, where the relay
+  refuses them at the TLS handshake, so no Google name an Omni server is given resolves to Google;
 - the AlloyDB CA (`CLOUDBURROW_ALLOYDB_CA_FILE`), which signs the relay's certificates, as
   `/etc/cloudburrow-ml/ca.pem`, named by `SSL_CERT_FILE`, `CURL_CA_BUNDLE` and
   `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`.
+
+An Omni server never starts without the relay (#2681). Its start waits, for at most two minutes,
+for the relay's Service to be published in the cluster, reading it again every second, so a relay
+published meanwhile, or published again at a new address, is what the server is given; a relay
+that failed to start with `up` is started again by the next Omni server's start. When the relay
+cannot serve, or its Service is not published in time, the start fails with an error naming the
+relay and `cloudburrow-host-alloydb-googleapis`, and nothing is applied to the cluster: Omni is
+never run with Google's endpoints to fall back to. A server on PostgreSQL does not wait for it.
+`TestAlloyDBOmniStartWaitsForTheRelay2681`, `TestAlloyDBOmniStartFailsWithoutTheRelay2681`,
+`TestAlloyDBOmniRelayComingBackIsPickedUp2681` and `TestAlloyDBOmniConfigHasNoGoogleHost2681`
+check this with a stand-in kubectl in place of the cluster, as no test runs Omni.
 
 The relay (`CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT` on this machine; TLS only, the name sent as SNI,
 any other name refused at the handshake):
