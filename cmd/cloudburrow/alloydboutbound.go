@@ -30,7 +30,8 @@ import (
 //
 // Anything else, the internet and this machine's other ports among it, is
 // dropped (kindnet's NetworkPolicy enforcement), so the client waits for
-// its connect timeout. With outbound public IP the policy is deleted and
+// its connect timeout (dblink's and postgres_fdw's, which ignore
+// connect_timeout, for TCP's SYN retries or a statement_timeout). With outbound public IP the policy is deleted and
 // the pod's connections leave as any pod's do. The pod's own loopback (its
 // PostgreSQL and its poolers) is never filtered.
 

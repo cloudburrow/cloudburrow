@@ -4,6 +4,7 @@ package compat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
@@ -31,8 +33,11 @@ import (
 // nothing on the internet is reached. Through the official Go client and
 // connector, and pgx:
 //   - a primary created without outbound public IP has no outbound
-//     addresses, and dblink to the source fails (its connect times out)
-//     while the source sees no connection; dblink to the server itself
+//     addresses, and dblink to the source does not connect while the
+//     source sees no connection: the connect hangs until the session's
+//     statement_timeout (10 s) cancels it, since PostgreSQL 17+'s dblink
+//     connects asynchronously and does not apply libpq's connect_timeout,
+//     so a dropped SYN waits out TCP's retries; dblink to the server itself
 //     (loopback) still works;
 //   - with enable_outbound_public_ip set (UpdateInstance, mask
 //     network_config.enable_outbound_public_ip) the instance has two
@@ -67,13 +72,20 @@ func TestAlloyDBOutboundPublicIP2573(t *testing.T) {
 		return from, err
 	}
 	// blocked waits (at most a minute, as the policy reaches the node) for
-	// a dblink that cannot connect.
+	// a dblink that cannot connect: refused ("could not"), or still
+	// connecting when the server's statement_timeout cancels it (57014),
+	// since dblink's asynchronous connect ignores connect_timeout. The
+	// server cancels the statement, so the session stays usable.
 	blocked := func(what string) {
 		t.Helper()
+		alloyDBExec(ctx, t, pg, "SET statement_timeout = '10s'")
+		defer alloyDBExec(ctx, t, pg, "RESET statement_timeout")
 		for deadline := time.Now().Add(time.Minute); ; {
 			n := src.connections()
 			from, err := probe()
-			if err != nil && strings.Contains(err.Error(), "could not") && src.connections() == n {
+			var pe *pgconn.PgError
+			refused := err != nil && (strings.Contains(err.Error(), "could not") || errors.As(err, &pe) && pe.Code == "57014")
+			if refused && src.connections() == n {
 				t.Logf("%s: dblink to %s:%d: %v", what, src.dial, src.port, err)
 				return
 			}

@@ -28,14 +28,16 @@ package alloydb
 // BigQuery relays); DNS still answers. Everything else, this machine's
 // other ports among it, stands for the internet and is not reached: the
 // Engine (Egress) drops the connection, so the client waits for its
-// connect timeout. Turning outbound public IP on or off is an update
+// connect timeout (PostgreSQL 17+'s dblink and postgres_fdw connect
+// asynchronously and ignore connect_timeout: they wait out TCP's SYN
+// retries, about two minutes, or a statement_timeout). Turning outbound public IP on or off is an update
 // operation that changes the running servers at once, with no restart.
 //
 // UNVERIFIED (2026-12-07; connect-public-ip and connection-overview say
 // nothing more):
 //   - how an outbound connection without outbound public IP fails on
 //     Google: no message is documented; with no route out, the client's
-//     connect times out, as here;
+//     connect hangs until it times out, as here;
 //   - that a connection made before outbound public IP is turned off goes
 //     on (none is said to be cut);
 //   - the source address a destination sees. On Google it is one of

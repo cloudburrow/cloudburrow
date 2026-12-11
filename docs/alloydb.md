@@ -1294,7 +1294,9 @@ it), and `network_config.authorized_external_networks` restricts the direct conn
   pods, the kind network's containers (Database Migration Service's sources, the VMs), and
   Google's services as this machine serves them (its published ports: the model gateway, the
   search and BigQuery relays). Anything else, the internet and this machine's other ports, is
-  dropped by the server's NetworkPolicy, so the connection's connect times out. With it, the
+  dropped by the server's NetworkPolicy, so the connection's connect hangs until it times out
+  (dblink and postgres_fdw ignore `connect_timeout` from PostgreSQL 17 on, so they wait out TCP's
+  SYN retries, about two minutes, unless a `statement_timeout` ends them first). With it, the
   policy is removed and the server's connections go out as any pod's. Turning it on or off is an
   update operation that changes the running servers without a restart; a read pool never has
   it. A destination sees this machine's address (the kind node's on Linux, the host's loopback
