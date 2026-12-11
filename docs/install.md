@@ -750,18 +750,20 @@ What this is tested to do, and what it is not:
 
 ## Upgrading
 
-**The upgrade promise (#1605, #1807).** State written by `v0.2.0`, the latest release, loads in
-this one, and so does state written by `v0.1.0` before it. What is checked: a persistent
-instance's state directory and cluster, brought up again by the new `cloudburrow up` with the
-same `--name` and `--state-dir`, and a `cloudburrow state save` archive, loaded with the new
-`cloudburrow state load`. What that release kept is read back as it was written, with these
-exceptions:
+**The upgrade promise (#1605, #1807, #2624).** State written by `v0.15.0`, the latest release,
+and by `v0.14.0` before it, loads in this one. What is checked: a persistent instance's state
+directory and cluster, brought up again by the new `cloudburrow up` with the same `--name` and
+`--state-dir`, and a `cloudburrow state save` archive, loaded with the new `cloudburrow state
+load`. What that release kept is read back as it was written, with these exceptions:
 
-- **What the older release never kept.** In `v0.2.0`, Pub/Sub, Spanner, BigQuery, Bigtable and
-  Cloud Logging's entries are not kept across a `stop` (see
-  [What survives a restart](#what-survives-a-restart)), so their state is not there to upgrade;
-  in `v0.1.0`, Firestore was not kept either. Cloud Run services are Knative objects in the
-  cluster, which `up` keeps; the upgrade test deploys none.
+- **What the older release never kept.** In `v0.15.0`, `v0.14.0` and every release since
+  `v0.2.0`, Pub/Sub, Spanner, BigQuery, Bigtable and Cloud Logging's entries are not kept across a
+  `stop` (see [What survives a restart](#what-survives-a-restart)): those emulators hold their
+  data in memory, so a `stop` loses it in the older release itself, and there is nothing of it to
+  upgrade. Pub/Sub's topics and subscriptions are in a `state save` archive and come back from it;
+  Spanner's, BigQuery's and Bigtable's data is not in one either. In `v0.1.0`, Firestore was not
+  kept. Cloud Run services are Knative objects in the cluster, which `up` keeps; the upgrade test
+  deploys none, and none of AlloyDB, Kubernetes Engine clusters or Compute Engine VMs.
 - **Cloud Storage on the volume, from before the builtin server (#519)** is migrated by `up`
   (#1606, below): `v0.1.0` kept its buckets in the layout of the server it ran then, which the
   builtin server cannot read. Every bucket keeps its location and storage class and every object
@@ -779,24 +781,56 @@ exceptions:
   without a password stops working. Run `eval "$(cloudburrow env)"` again, or pass `PGPASSWORD`,
   and it signs in again.
 - **What an archive never held.** The archive captures what the older release's `state save`
-  listed as captured (`v0.2.0`: Cloud Storage, Cloud Tasks, Cloud Scheduler, Secret Manager,
-  projects, Pub/Sub's resources without their messages, and Cloud SQL for PostgreSQL; `v0.1.0`:
-  Cloud Storage, Cloud Tasks, Secret Manager, projects and Cloud SQL for PostgreSQL); its manifest
-  names the rest and why.
+  listed as captured (`v0.15.0`, `v0.14.0` and every release since `v0.2.0`: Cloud Storage, Cloud
+  Tasks, Cloud Scheduler, Secret Manager, projects, Pub/Sub's resources without their messages,
+  and Cloud SQL for PostgreSQL; `v0.1.0`: Cloud Storage, Cloud Tasks, Secret Manager, projects and
+  Cloud SQL for PostgreSQL); its manifest names the rest and why.
 
 Checked against real instances by `test/upgrade` (`go test -tags upgrade ./test/upgrade/`, which
-builds `v0.2.0`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
+builds `v0.15.0`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
 service through the official clients, stops it, and reads everything back with this release, from
-the state directory and from the archive; `CLOUDBURROW_UPGRADE_OLDER=v0.1.0` runs it from
-`v0.1.0`), nightly in CI by the Upgrade test workflow ([CI](ci.md#the-upgrade-test)), and in
-every CI run by `TestStateDirFromV020Loads`, `TestStateArchiveFromV020Loads`,
-`TestStateDirFromV010Loads`, `TestStateArchiveFromV010Loads` and `TestEarlierStorageSpoolLoads`
-against what each release wrote, kept in `cmd/cloudburrow/testdata/state-v0.2.0` and
-`state-v0.1.0`. A release that changes a stored layout reads the earlier one; the release after
-this moves the promise to the then-latest tag.
+the state directory and from the archive; `CLOUDBURROW_UPGRADE_OLDER=v0.14.0` runs it from
+`v0.14.0`, and `v0.2.0` and `v0.1.0` are still listed), nightly in CI by the Upgrade test workflow,
+once from `v0.15.0` and once from `v0.14.0` ([CI](ci.md#the-upgrade-test)), and in every CI run by
+`TestStateDirFromV020Loads`, `TestStateArchiveFromV020Loads`, `TestStateDirFromV010Loads`,
+`TestStateArchiveFromV010Loads` and `TestEarlierStorageSpoolLoads` against what each release
+wrote, kept in `cmd/cloudburrow/testdata/state-v0.2.0` and `state-v0.1.0`. A release that changes a
+stored layout reads the earlier one, through a state format migration (below); each release moves
+the promise to the two latest tags.
 
-Before 1.0 the promise covers one release back: upgrading across several releases goes through
-each, or through `state save` and `state load`.
+Before 1.0 the promise covers two releases back: upgrading across more goes through each, or
+through `state save` and `state load`.
+
+### The state format, and downgrading
+
+**Every state directory records its format (#2624).** `up` writes `state-format.json` in the
+instance's state directory (`<state-dir>/<name>`): the format of the directory's layout, the
+release that last brought it up, and every migration applied to it. The format changes only when a
+release stores something in a way an earlier release cannot read; most releases keep it. `up`
+reads the record before it creates or changes anything, and:
+
+| The state directory | What `up` does |
+|---|---|
+| Is new, or holds no state yet | Records it in this release's format |
+| Has no record and holds state: written by `v0.15.0` or earlier (format 0) | **Migrates** it: says `migrating from state format 0 ... to state format 1`, applies each step and records it. From format 0 nothing is rewritten: the layout is read as it is, and the migrations of older layouts run in the services that own them, as below |
+| Is in an older format this release migrates | **Migrates** it, one step at a time, rewriting the record after each step, so an interrupted migration resumes where it stopped on the next `up` |
+| Is in a format older than any this release migrates | **Refuses**, naming the formats it migrates: bring the directory up once with a release in between, or `state save` it with the older release and `state load` it into a new instance |
+| Is in a newer format, written by a newer release | **Refuses**: `downgrading is not supported`, naming the release that wrote it |
+| Has a record `up` cannot read | **Refuses** rather than guess at the format |
+
+The record is written only after `up`'s preflight checks (ports, embedded images, the offline
+cache) pass, so an `up` refused by one of them leaves the directory as it found it. `up --detach`
+makes the same checks in the terminal before it starts the background process.
+
+**Downgrading is not supported.** Run a release at least as new as the one that last brought the
+state up. A release that reads the same format can still run it (two releases that differ in no
+stored layout), and one that reads only an older format refuses it with the message above.
+**`v0.15.0` and earlier cannot tell:** they predate the record, and bring up a directory a newer
+release migrated without checking it. Within format 1 that works, but it is not tested and not
+promised. To go back to an older release, keep a `cloudburrow state save` archive taken before the
+upgrade and load it into a new instance of the older release (another `--name` or `--state-dir`),
+which leaves the newer instance as it is. (`cloudburrow delete` destroys the instance's cluster,
+and with it the state its volumes hold.)
 
 Install the new release as you installed the first, then run `cloudburrow up` as usual. Every
 cluster is stamped with the versions it was built from: a ConfigMap `cloudburrow-stamp` in

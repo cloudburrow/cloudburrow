@@ -436,7 +436,8 @@ func TestScheduledReleaseReleasesMainsHeadAfter24Hours(t *testing.T) {
 		"Built from [`" + short + "`](https://github.com/o/r/commit/" + r.head + ") on main after its full CI run passed, " +
 		"compatibility shards included. Changes since [v0.3.0](https://github.com/o/r/releases/tag/v0.3.0): " +
 		"[full diff](https://github.com/o/r/compare/v0.3.0...v0.4.0). Only a row marked Verified in " +
-		"[docs/compatibility.md](docs/compatibility.md) is a support claim.\n\n" +
+		"[docs/compatibility.md](docs/compatibility.md) is a support claim. Upgrading: state from the two releases " +
+		"before this one comes up on it, and downgrading is not supported ([docs/install.md](docs/install.md#upgrading)).\n\n" +
 		"### Added\n\n- The thing, for users, across two wrapped lines and a third (#11).\n\n" +
 		"### Fixed\n\n- The other bug, wrapped too (#21).\n"
 	if notes != want {

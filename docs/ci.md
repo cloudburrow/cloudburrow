@@ -914,25 +914,44 @@ REFUSED line naming it.
 
 ### The upgrade test
 
-`.github/workflows/upgrade.yml` ("Upgrade test", #1714) runs the end-to-end upgrade test,
+`.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
 `test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
-older=v0.1.0` upgrades from another release the test lists in `olderReleases`). It downloads the
-release the test names (`OlderRelease`, today `v0.2.0`) from this repository's GitHub release with
-`gh release download` and the run's token, checks the archive against the release's
-`checksums.txt`, builds this commit's CLI with `make build`, and runs
-`TestUpgradeFromOlderRelease`: a persistent instance of sixteen services is brought up with the
-older binary, seeded through the official clients, saved with `state save` and stopped, then
-brought up from the same state directory with the new CLI and read back, and the archive is
-loaded into it and read back. The run fails unless the test passed, so a skip does not count.
+older=v0.1.0` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
+from each release the test's `CIReleases` names, today `v0.15.0` and `v0.14.0`, in one job each,
+side by side (`upgrade from v0.15.0`, `upgrade from v0.14.0`; `fail-fast` off, so one release's
+failure does not hide the other's result). The build job reads the list from the test, and each
+upgrade job downloads its release from this repository's GitHub release with `gh release
+download` and the run's token, checks the archive against the release's `checksums.txt` before
+unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
+persistent instance of sixteen services is brought up with the older binary, seeded through the
+official clients (Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a backlog,
+Firestore and Datastore documents, Spanner and BigQuery tables with rows, Bigtable, Cloud SQL for
+PostgreSQL and MySQL rows, Memorystore, Cloud Tasks, Cloud Scheduler, Secret Manager, Cloud KMS,
+Resource Manager and Logging), saved with `state save` and stopped, then brought up from the same
+state directory with the new CLI and read back: every service the older release keeps across a
+`stop`, resource by resource and row by row. The test then checks that the directory was migrated
+to this release's state format (`state-format.json`, format 0 to 1), loads the archive and reads
+that back (Pub/Sub's resources among it), and last stops the instance, marks its directory as a
+newer release's and wants `up` refused with the downgrade message and the record left as it was.
+The official clients run only on the runner, which reaches nothing of Google's: every client is
+built from an endpoint `cloudburrow env` printed and refuses an empty one. The run fails unless the
+test passed, so a skip does not count.
 
-The first run (44094936759) took 11 minutes: 4.5 for `make build` with the emulator from `ci.yml`'s
-cache, 5.5 for the test (about 8 more when the emulator must be built). That is a runner on every
-landing, so it runs neither on pull requests nor on every push to main, and it is not a required
-check. A failed run uploads `upgrade-diagnostics` (the test log,
-the instance's `up.log` and its `cloudburrow diagnose` bundle), and a red scheduled run, or one
-dispatched on main, opens a `workflow-red` issue through `report-red-runs.yml`.
-`test/repo/upgrade_workflow_test.go` keeps the workflow's triggers, its download and its pass
-check in shape.
+Spanner, BigQuery, Bigtable and Logging's entries are seeded but not read back: their emulators
+hold them in memory, so the older release loses them at its own `stop`
+([What survives a restart](install.md#what-survives-a-restart)). AlloyDB, Kubernetes Engine
+clusters and Compute Engine VMs are not seeded: no restart probe measures that they survive a
+`stop` within one release yet, so an upgrade test of them would measure that first.
+
+Timing: from `v0.2.0` the test took 3.6 to 5.5 minutes, its job about 6 (run 47662214898), and the
+build job 8.5 with the emulator from `ci.yml`'s cache (about 8 more when the emulator must be
+built, in its own job). Every job's timeout is 12 minutes, and go test's `-timeout 10m` fires
+first. That is four runners per run (emulator, build, two upgrades), so it runs neither on pull
+requests nor on every push to main, and it is not a required check. A failed upgrade job uploads
+`upgrade-diagnostics-<release>` (the test log, the instance's `up.log` and its `cloudburrow
+diagnose` bundle), and a red scheduled run, or one dispatched on main, opens a `workflow-red`
+issue through `report-red-runs.yml`. `test/repo/upgrade_workflow_test.go` keeps the workflow's
+triggers, its matrix, its download, its timeouts and its pass check in shape.
 
 ### The Cloud SQL ephemeral nightly
 

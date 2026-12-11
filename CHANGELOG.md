@@ -512,6 +512,12 @@ section and add its link at the bottom.
 - Agent Platform v1beta1: `PredictionService.ChatCompletions` on a Model Garden llama.cpp endpoint
   is tested with the official Go SDK, and the v1beta1 Feature Store, Tensorboard, RAG Engine and
   `EmbedContent` tests now run on CI (#2623).
+- Upgrades: an instance's state directory now records its state format and the release that last
+  brought it up (`state-format.json`, #2624). `up` migrates a directory written by v0.15.0 or
+  earlier (format 0) to format 1, reading its layout as it is, and refuses a directory a newer
+  release wrote (`downgrading is not supported`) or one too old to migrate, before it creates or
+  changes anything. State from v0.14.0 and v0.15.0 is checked to come up intact every night, one
+  job per release; see [Upgrading](docs/install.md#upgrading).
 - `kubectl port-forward` through CloudBurrow's in-process tunnel keeps carrying the pod's answer
   after the client half-closes its side (#2537).
 - Cloud Build repositories (2nd gen): connections, linked repositories and their triggers, against
