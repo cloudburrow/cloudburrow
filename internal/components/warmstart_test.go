@@ -128,13 +128,13 @@ func TestAWarmStartRestartsKnativeOnTheNetwork(t *testing.T) {
 		t.Fatal("the Service network was not waited for")
 	}
 	got := strings.Join(w.patched(), " ")
-	want := "kube-system/coredns knative-serving/activator knative-serving/net-kourier-controller " +
+	want := "kube-system/coredns kube-system/metrics-server knative-serving/activator knative-serving/net-kourier-controller " +
 		"knative-serving/webhook kourier-system/3scale-kourier-gateway"
 	if got != want {
 		t.Errorf("restarted %s, want %s", got, want)
 	}
 	mu.Lock()
-	for _, dep := range []string{"activator", "webhook", "3scale-kourier-gateway"} {
+	for _, dep := range []string{"activator", "webhook", "3scale-kourier-gateway", "metrics-server"} {
 		if polls[dep] < 3 {
 			t.Errorf("returned before %s was Ready (%d polls)", dep, polls[dep])
 		}
@@ -145,6 +145,46 @@ func TestAWarmStartRestartsKnativeOnTheNetwork(t *testing.T) {
 	}
 	if r.find("patch configmap/config-deployment") == "" {
 		t.Errorf("the install's settings were not applied: %v", r.calls)
+	}
+}
+
+// A warm start's restart gives CoreDNS, net-kourier-controller and the
+// gateway readiness probes that ask from the start, every 2 s, in the same
+// strategic merge patch, naming only a container the Deployment has; the
+// other Deployments get the stamp alone (#2621).
+func TestAWarmStartAsksTheGatesReadinessPromptly(t *testing.T) {
+	t.Parallel()
+	w := newWarmCluster(func(string) bool { return true })
+	w.deploys = map[string]string{
+		"knative-serving": "activator=1=activator\nnet-kourier-controller=1=controller\nwebhook=2=webhook\n",
+		"kube-system":     "coredns=2=coredns\nmetrics-server=1=metrics-server\n",
+		// A gateway whose container is named otherwise.
+		"kourier-system": "3scale-kourier-gateway=1=envoy\n",
+	}
+	r := &recordingRunner{respond: w.respond}
+	if err := newTestInstaller(r).RestartKnative(context.Background(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	probe := `"readinessProbe":{"initialDelaySeconds":0,"periodSeconds":2}`
+	for _, tc := range []struct{ deploy, container string }{
+		{"-n kube-system patch deployment coredns ", "coredns"},
+		{"-n knative-serving patch deployment net-kourier-controller ", "controller"},
+		{"-n knative-serving patch deployment activator ", ""},
+		{"-n kube-system patch deployment metrics-server ", ""},
+		{"-n kourier-system patch deployment 3scale-kourier-gateway ", ""},
+	} {
+		call := r.find(tc.deploy)
+		if call == "" {
+			t.Errorf("no %s: %v", tc.deploy, r.calls)
+			continue
+		}
+		if !strings.Contains(call, "--type strategic") || !stampRe.MatchString(call) {
+			t.Errorf("not a strategic patch with the stamp: %s", call)
+		}
+		want := tc.container != "" && strings.Contains(call, `{"name":"`+tc.container+`",`+probe+`}`)
+		if (tc.container != "") != want || (tc.container == "" && strings.Contains(call, "readinessProbe")) {
+			t.Errorf("%s: probe patch %v, want one for container %q", call, strings.Contains(call, "readinessProbe"), tc.container)
+		}
 	}
 }
 
@@ -321,4 +361,63 @@ func TestTheClusterDNSIsWaitedForOnARunningCluster(t *testing.T) {
 	if len(r.calls) > 0 {
 		t.Errorf("with Cloud Run, the cluster's DNS is RestartKnative's; called %v", r.calls)
 	}
+}
+
+// A warm start deletes the leader election leases last renewed before this
+// boot's kube-apiserver started, and keeps those renewed since; with no
+// start time to compare against it deletes none (#2621).
+func TestAWarmStartReleasesLeasesHeldBeforeTheRestart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		boot string
+		want []string
+	}{
+		{"2026-12-07T05:14:05Z", []string{"-n knative-serving delete lease controller.service", "-n kourier-system delete lease gateway"}},
+		{"", nil},
+		{"not-a-time", nil},
+	} {
+		w := newWarmCluster(func(string) bool { return true })
+		r := &recordingRunner{respond: func(call string) (string, error) {
+			switch {
+			case strings.Contains(call, "-l component=kube-apiserver"):
+				return tc.boot + "\n", nil
+			case strings.Contains(call, "-n knative-serving get lease"):
+				return "controller.service|2026-12-07T05:13:56.585214Z\nwebhook.defaulting|2026-12-07T05:14:20.5Z\nautoscaler-bucket|\n", nil
+			case strings.Contains(call, "-n kourier-system get lease"):
+				return "gateway|2026-12-07T05:14:04.999999Z\n", nil
+			}
+			return w.respond(call)
+		}}
+		if err := newTestInstaller(r).RestartKnative(context.Background(), time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		var deleted []string
+		for _, c := range r.calls {
+			if strings.Contains(c, " delete lease ") {
+				deleted = append(deleted, c)
+			}
+		}
+		if len(deleted) != len(tc.want) {
+			t.Errorf("boot %q: deleted %q, want %q", tc.boot, deleted, tc.want)
+			continue
+		}
+		for k, want := range tc.want {
+			if !strings.Contains(deleted[k], want) {
+				t.Errorf("boot %q: deleted %q, want %q", tc.boot, deleted, tc.want)
+			}
+		}
+		// Before any pod is replaced, so the new ones find the leases free.
+		if len(deleted) > 0 && indexOfCall(r.calls, deleted[len(deleted)-1]) > indexOfCall(r.calls, " patch deployment ") {
+			t.Errorf("a lease was deleted after the restart began: %q", r.calls)
+		}
+	}
+}
+
+func indexOfCall(calls []string, sub string) int {
+	for i, c := range calls {
+		if strings.Contains(c, sub) {
+			return i
+		}
+	}
+	return -1
 }

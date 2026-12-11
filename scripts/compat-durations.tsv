@@ -1463,12 +1463,12 @@ gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	194
 gkeupgrade	c	TestGKEBlueGreenCompleteNodePoolUpgrade	150
 gkeupgrade	c	TestGKERollbackNodePoolUpgrade	165
-gkeupgrade	c	TestGKERollbackSafeUpgrade	360
-gkeupgrade	c	TestGKERollbackSafeUpgradeRollback	588
-gkeupgrade	c	TestGKERollbackSafeUpgradeComplete	382
+gkeupgrade	c	TestGKERollbackSafeUpgrade	140
+gkeupgrade	c	TestGKERollbackSafeUpgradeRollback	240
+gkeupgrade	c	TestGKERollbackSafeUpgradeComplete	190
 gkeupgrade	c	TestGKERotationLocationsAndUpgradeInfo	142
-gkeupgrade	c	TestGKEUpgradeMasterThenNodePool	397
-gkeupgrade	c	TestGcloudContainerClustersUpgrade	351
+gkeupgrade	c	TestGKEUpgradeMasterThenNodePool	180
+gkeupgrade	c	TestGcloudContainerClustersUpgrade	180
 gkeupgrade	c	TestGcloudContainerNodePoolsCompleteUpgrade	118
 gkeupgrade	c	TestGcloudContainerNodePoolsRollback	174
 gkeupgrade	c	TestGcloudContainerRotationLocationsAndUpgradeInfo	148
@@ -1805,8 +1805,8 @@ remotehosts	b	TestRemoteComputeConsole	12
 remotehosts	b	TestRemoteComputeConsoleGPUs2209	23
 remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
-remotehosts	w	TestByocFirstRunWalkThrough	529
-remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	486
+remotehosts	w	TestByocFirstRunWalkThrough	405
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	400
 remotehosts	w	TestByocWalkThroughMovesAcrossClouds	416
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	378
 remotehosts	x	standin	386
@@ -3220,6 +3220,26 @@ sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
 # added below. TestGKERollbackSafeUpgradeRollback's 490 s estimate is its
 # measured 588 (create 64 s, step one 272, the rollback 49, step one
 # again 198 in 47715140373).
+# The control plane upgrade that restarts once (#2621) brings five
+# gkeupgrade rows down, from an M-series Mac's run of the shard's client
+# tests (2026-12-06) times 1.5, the runners' ratio to the Mac for the
+# tests it left alone: TestGKERollbackSafeUpgradeRollback 240 (148 and
+# 158 s on the Mac, 511 and 591 before), TestGKERollbackSafeUpgrade 140
+# (90 s), TestGKERollbackSafeUpgradeComplete 190 (125),
+# TestGKEUpgradeMasterThenNodePool 180 (116) and
+# TestGcloudContainerClustersUpgrade 180 (117). Re-time them from the
+# first main run.
+# A warm start's fixes (#2621: Knative's stale leases released, so Cloud
+# Run reconciles at once; metrics-server restarted with Knative and its
+# probe, and the gate's, asking every 2 s; the console's Run create polled
+# every 0.5 s) bring two remotehosts rows down by the Mac's ratio, each
+# test's main-run longest time scaled: TestByocFirstRunWalkThrough 405
+# (529 x 205/268: 268 s on the Mac before, one run; 185, 239 and 195 s
+# after, the 239 under a load average of 20) and
+# TestByocWalkThroughCarriesAServiceAcrossClouds 400 (486 x 217/266: 217 s
+# after, one run; before taken as TestByocFirstRunWalkThrough's 268 scaled
+# by the two tests' 431 and 435 s in main run 47715140373). Re-time them
+# from the first main run.
 sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
 sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
