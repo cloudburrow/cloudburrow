@@ -243,6 +243,21 @@ Google. So a connector's configuration is the one you would write for Google:
 so on. MirrorMaker 2 bootstrap servers that name a cluster of the instance are rewritten to its
 brokers' in-cluster listener.
 
+Nothing a connector is configured with reaches Google (#2680). The relay also serves the BigQuery
+Storage API (`bigquerystorage.googleapis.com`, the BigQuery sink's `useStorageWriteApi=true`),
+every region's Pub/Sub endpoints (`REGION-pubsub.googleapis.com` and
+`pubsub.REGION.rep.googleapis.com`, a Pub/Sub connector's `cps.endpoint`), Cloud Storage at a
+`gcs.endpoint` of `https://storage.googleapis.com`, and Managed Kafka's own API
+(`managedkafka.googleapis.com`, a converter's `schema.registry.url`). The other Google hosts the
+connectors' libraries can dial are answered only to be refused with `PERMISSION_DENIED`: the
+token endpoints a service account key or impersonation uses (`oauth2.googleapis.com`,
+`accounts.google.com`, `iamcredentials`, `sts`), the `*.mtls.googleapis.com` endpoints, Cloud
+Storage's metrics exporter (`monitoring.googleapis.com`) and DirectPath. A connector's or a
+Connect cluster's configuration that names any other Google host (for example
+`storage.us-central1.rep.googleapis.com` as `gcs.endpoint`) is refused with `INVALID_ARGUMENT`,
+a CloudBurrow refusal: Google's workers would reach Google. `TestManagedKafkaConnectGoogleHosts`
+runs the connectors at those endpoints behind the kind nodes' egress block.
+
 Google's required configurations are checked when a connector is created. A connector class
 Google does not offer is `INVALID_ARGUMENT`, Debezium's MySQL connector among them: Google
 documents no MySQL source for Managed Kafka Connect. Google's limits

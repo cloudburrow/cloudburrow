@@ -292,6 +292,16 @@ section and add its link at the bottom.
 
 ### Data and analytics
 
+- Managed Kafka Connect: connectors can no longer reach Google hosts that the instance does not
+  serve (#2680). The workers' Google API relay now also serves the BigQuery Storage API (the
+  BigQuery sink's `useStorageWriteApi`), every region's locational and regional Pub/Sub
+  endpoints (`REGION-pubsub.googleapis.com` and `pubsub.REGION.rep.googleapis.com`, the Pub/Sub
+  connectors' `cps.endpoint`) and Managed Kafka's own API (a converter's schema registry). It
+  answers the other Google hosts the connectors' libraries can dial only to refuse them with
+  `PERMISSION_DENIED`: the token endpoints (`oauth2`, `accounts.google.com`, `iamcredentials`,
+  `sts`), the mTLS endpoints, Cloud Storage's metrics exporter and DirectPath. A connector or
+  Connect cluster configuration that names any other Google host is refused with
+  `INVALID_ARGUMENT`.
 - Managed Service for Apache Kafka: the Kafka Connect worker image's plugins are now downloaded
   by CloudBurrow, retried on a failed or wrong download, checked against their pinned sha256 and
   cached in the state directory, and `cloudburrow prefetch` fetches them for offline use. A
