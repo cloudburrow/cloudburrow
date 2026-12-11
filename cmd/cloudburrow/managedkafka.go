@@ -293,6 +293,18 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 			return forwarded(service)
 		}
 	}
+	// Managed Kafka's own API (its schema registries, a converter's
+	// schema.registry.url) is served in process too (#2680).
+	inProcess := backend
+	backend = func(service string) string {
+		if service == "managedkafka" {
+			if s.server == nil || s.server.Addr() == "" {
+				return ""
+			}
+			return dialable(s.server.Addr())
+		}
+		return inProcess(service)
+	}
 	relay, err := managedkafka.NewAPIRelay(front, net.JoinHostPort(s.cfg.BindAddress, "0"), backend)
 	if err != nil {
 		_ = front.Close()

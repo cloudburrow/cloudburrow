@@ -1640,6 +1640,7 @@ managedkafka	c	TestManagedKafkaBigQuerySink	260
 managedkafka	c	TestManagedKafkaCMEK	200
 managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	185
 managedkafka	c	TestManagedKafkaConnect	242
+managedkafka	c	TestManagedKafkaConnectGoogleHosts	300
 managedkafka	c	TestManagedKafkaDebeziumCloudSQL	266
 managedkafka	c	TestManagedKafkaDebeziumPrivateIP	283
 managedkafka	c	TestManagedKafkaFromVMs	240
