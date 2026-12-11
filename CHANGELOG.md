@@ -512,6 +512,10 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Releases build with Go 1.27.5, which fixes GO-2026-7052, -7051, -7049, -7039, -7038 and -7037
+  (`net/http`, HTTP/2, `mime/multipart`, `encoding/json`), and CloudBurrow now uses
+  `golang.org/x/net` v0.64.0 (GO-2026-7052, -7051) and `github.com/beevik/etree` v1.7.1, the SAML
+  exchange's XML tree (GO-2026-6817). Builds with Go 1.26 should use 1.26.12 or later (#2620).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
