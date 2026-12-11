@@ -54,6 +54,12 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// The instance's up, wherever its state directory is (#2576): stopping
+	// the cluster under an up this command did not find left it serving
+	// nothing, and reported success.
+	if cfg, err = locateInstance(args, cfg, "stop", stdout, stderr); err != nil {
+		return err
+	}
 	// Firestore's documents are exported first, through `up`'s tunnel
 	// (#1615).
 	if info, ok := running(cfg); ok {
@@ -105,6 +111,10 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 func runDelete(args []string, stdout, stderr io.Writer) error {
 	cfg, err := config.Load(config.Options{Args: args, Output: stderr})
 	if err != nil {
+		return err
+	}
+	// As for stop (#2576).
+	if cfg, err = locateInstance(args, cfg, "delete", stdout, stderr); err != nil {
 		return err
 	}
 	// As for stop: the `up` serving this instance goes first, or deleting its
