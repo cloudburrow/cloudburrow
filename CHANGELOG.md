@@ -328,6 +328,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `google_ml_integration`'s image (#2556, #2732), that image was always built from the version's
   newest release, and an instance put on an older one kept running the newest minor; the image is
   now built over the instance's own release (#2432, #2416).
+- An image imported into a kind node from the offline cache (`up`'s on-demand images, #2696) is
+  copied into a file of its own import, not one named for the image alone: two imports of the same
+  image into one node at once, such as a new Kubernetes Engine node's kube-proxy and CoreDNS, could
+  remove each other's copy and fail with "no such file or directory". The test harness's egress
+  block now also lets a Kubernetes Engine node reach the prefixes its VPC routes (a VPN or
+  Interconnect site's LAN), and CI's compat parts store in their instance cache only the on-demand
+  images no other artifact brings them, and load Compute Engine's VM images rather than build them.
 - Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
   Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
   only that wagon, which only publishing to Artifact Registry uses, so the build now removes it

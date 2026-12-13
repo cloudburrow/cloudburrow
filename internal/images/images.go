@@ -10,6 +10,7 @@ package images
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -254,14 +255,11 @@ func (l *Loader) ImportArchive(ctx context.Context, archive, ref string) error {
 	if err != nil {
 		return err
 	}
-	// Named for the reference: `up` imports an optional image in the
-	// background while it imports the others, into the same node.
-	sum := sha256.Sum256([]byte(ref))
-	inNode := "/var/cloudburrow-import-" + hex.EncodeToString(sum[:8]) + ".tar"
 	for _, node := range nodes {
 		if l.NodeHas(ctx, node, ref) {
 			continue
 		}
+		inNode := importPath(ref)
 		err := l.importInto(ctx, node, archive, inNode, info.Size(), ref)
 		// Removed whatever happened: the node's disk holds the images.
 		_, _ = l.Runner.Run(ctx, "docker", "exec", node, "rm", "-f", inNode)
@@ -285,11 +283,28 @@ func (l *Loader) ImportArchiveInto(ctx context.Context, node, archive, ref strin
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256([]byte(ref))
-	inNode := "/var/cloudburrow-import-" + hex.EncodeToString(sum[:8]) + ".tar"
+	inNode := importPath(ref)
 	err = l.importInto(ctx, node, archive, inNode, info.Size(), ref)
 	_, _ = l.Runner.Run(ctx, "docker", "exec", node, "rm", "-f", inNode)
 	return err
+}
+
+// importPath is the file in the node one import copies its archive to:
+// named for the reference and, besides, for this import alone. Two
+// importers of the same image into the same node at once, `up`'s offline
+// cache (#2696, importGKE and a pull it follows) and the harness's egress
+// block (test/tools/kindblock, its gke group and a pull it follows), each
+// importing a Kubernetes Engine node's kube-proxy and CoreDNS as the node
+// starts, shared one file named for the reference alone: the first to
+// finish removed it, and the other's stat ("cannot statx ...: No such file
+// or directory", main run 49075073682's served 23/28) or ctr ("open ...:
+// no such file or directory", its served 8/28 and gke 2/32) failed in a
+// node that ran on. Each import now copies, checks and removes its own.
+func importPath(ref string) string {
+	sum := sha256.Sum256([]byte(ref))
+	var nonce [8]byte
+	_, _ = rand.Read(nonce[:]) // crypto/rand.Read never fails (Go 1.24+)
+	return "/var/cloudburrow-import-" + hex.EncodeToString(sum[:8]) + "-" + hex.EncodeToString(nonce[:]) + ".tar"
 }
 
 // criSync bounds the wait for the CRI to list an image ctr has imported:

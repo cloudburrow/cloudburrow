@@ -2563,7 +2563,7 @@ sql	c	TestCloudSQLCustomerManagedCA	30
 sql	c	TestCloudSQLDataAPIAndFinalBackup	57
 sql	c	TestCloudSQLDatabaseRoles1524	90
 sql	c	TestCloudSQLFieldsNeverSilentlyDropped	32
-sql	c	TestCloudSQLIAMDatabaseAuthentication	40
+sql	c	TestCloudSQLIAMDatabaseAuthentication	70
 sql	c	TestCloudSQLIAMGroupAuthentication	54
 sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLGoogleMLIntegration2420	30
@@ -2647,7 +2647,7 @@ sql	c	TestTerraformSQLDataSources	16
 sql	c	TestTerraformSQLDatabaseAndUser	12
 sql	c	TestTerraformSQLDatabaseInstance	52
 sql	c	TestTerraformSQLDatabaseInstanceEncryptionKey	51
-sql	c	TestTerraformSQLDatabaseVersion	92
+sql	c	TestTerraformSQLDatabaseVersion	104
 sql	c	TestTerraformSQLLatestRecoveryTime	49
 sql	c	TestTerraformSQLOldPostgresVersion	71
 sql	c	TestTerraformSQLPostgres12Upgrade	62
@@ -3229,7 +3229,7 @@ storage	b	TestStorageRequesterPaysAndWebsiteThroughTheBrowser1868	14
 storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	9
 served	c	TestZonalCloudDNS2350	5
-sql	c	TestCloudSQLPhysicalBackups2418	60
+sql	c	TestCloudSQLPhysicalBackups2418	117
 sql	c	TestGcloudSQLPhysicalBackups2418	40
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
 sql	c	TestBackupDRRestoreHyperdiskPerf2424	139
@@ -3387,3 +3387,5 @@ sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
 # #2737 (2026-12-12): TestCloudSQLMySQLReplicaRestart2737 took 135 s locally (its
 # MYSQL_8_0 and MYSQL_8_4 subtests in parallel, three restarts each); planned at 160.
 sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	160
+# Main run 49075073682 (Landing 203), sql 32/32: TestCloudSQLIAMDatabaseAuthentication 40 to 70, TestCloudSQLPhysicalBackups2418 60 to 117 and
+# TestTerraformSQLDatabaseVersion 92 to 104, as measured (the part ran out of its time); sql's 32 parts then plan at most 469 s.
