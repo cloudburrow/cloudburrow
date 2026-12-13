@@ -897,12 +897,28 @@ func (l *gkeServiceLBs) emit(ctx context.Context, kc serviceEvents, nn gke.NodeN
 // queue of its own (#2511), as each broadcaster's watcher goroutine does:
 // an Event whose write must be retried keeps the later Events of its
 // recorder waiting behind it, on a goroutine, and never the other
-// recorders' or the caller. A recorder with nothing waiting writes at
-// once, in the caller.
+// recorders' or the caller. The caller only queues the Event, made at
+// now, as client-go's recorder hands it to its broadcaster's channel
+// (#2542): a write to an API server that cannot be reached, which kubectl
+// may take seconds to give up, never holds back the Service watch or the
+// loop, nor the times of the Events they record meanwhile. A sink whose
+// writes cannot block (inlineEventSink, an in-memory one) is written at
+// once, in the caller, when its recorder has nothing waiting.
 func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent, now time.Time) {
 	q := l.recorderQueue(nn.Cluster, e.component, k.Metadata.Namespace)
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if _, inline := kc.(inlineEventSink); !inline && !q.retrying {
+		q.retrying = true
+		q.backlog = append(q.backlog, func() {
+			if cont := l.writeEvent(ctx, kc, nn, k, e, now, false); cont != nil {
+				cont()
+			}
+		})
+		l.eventWG.Add(1)
+		go l.drainRecorder(q)
+		return
+	}
 	if q.retrying {
 		q.backlog = append(q.backlog, func() {
 			if cont := l.writeEvent(ctx, kc, nn, k, e, now, false); cont != nil {
@@ -919,8 +935,17 @@ func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.Nod
 	}
 }
 
+// inlineEventSink is a serviceEvents whose writes return at once (an
+// in-memory sink): emitAt writes its Events in the caller while their
+// recorder has nothing waiting.
+type inlineEventSink interface {
+	serviceEvents
+	inlineEvents()
+}
+
 // recorderEvents is one recorder's write queue: backlog are the writes
-// waiting while retrying, which one goroutine runs in order.
+// waiting while one goroutine runs them in order (retrying: that
+// goroutine is running).
 type recorderEvents struct {
 	mu       sync.Mutex
 	retrying bool
