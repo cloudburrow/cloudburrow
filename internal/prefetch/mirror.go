@@ -93,12 +93,37 @@ type blobAt struct {
 	off, size int64
 }
 
-func (m *Mirror) dirs() []string {
-	var out []string
+// mirrorDir is a directory of image archives, and whether the mirror
+// answers a tag from its archives or only digests.
+type mirrorDir struct {
+	path string
+	tags bool
+}
+
+// dirs are the directories the mirror reads: the cache's platform's, then
+// Dirs, then the cache's other platforms' (#2696). An image published for
+// one platform only (MySQL 5.7's server, XtraBackup 2.4) is stored under
+// that platform's directory on any host (Artifact.Platform), and a node
+// asks for it by its pinned digest, so those directories answer digests
+// only: a tag always names the image of the node's own platform.
+func (m *Mirror) dirs() []mirrorDir {
+	var out []mirrorDir
 	if m.Cache.Dir != "" {
-		out = append(out, m.Cache.imagesDir())
+		out = append(out, mirrorDir{m.Cache.imagesDir(), true})
 	}
-	return append(out, m.Dirs...)
+	for _, d := range m.Dirs {
+		out = append(out, mirrorDir{d, true})
+	}
+	if m.Cache.Dir != "" && m.Cache.Arch != "" {
+		others, _ := filepath.Glob(filepath.Join(m.Cache.Dir, "images", "linux-*"))
+		sort.Strings(others)
+		for _, d := range others {
+			if d != m.Cache.imagesDir() {
+				out = append(out, mirrorDir{d, false})
+			}
+		}
+	}
+	return out
 }
 
 // scan indexes every archive not indexed yet, or changed since.
@@ -108,7 +133,7 @@ func (m *Mirror) scan() {
 	}
 	m.scanned = time.Now()
 	for _, dir := range m.dirs() {
-		paths, _ := filepath.Glob(filepath.Join(dir, "*.tar"))
+		paths, _ := filepath.Glob(filepath.Join(dir.path, "*.tar"))
 		for _, p := range paths {
 			info, err := os.Stat(p)
 			if err != nil || !info.Mode().IsRegular() {
@@ -118,7 +143,7 @@ func (m *Mirror) scan() {
 			if old, ok := m.files[p]; ok && old == st {
 				continue
 			}
-			if err := m.index(p); err != nil {
+			if err := m.index(p, dir.tags); err != nil {
 				m.logf("image mirror: skipping %s: %v\n", p, err)
 			}
 			m.files[p] = st
@@ -126,8 +151,9 @@ func (m *Mirror) scan() {
 	}
 }
 
-// index reads one archive's blobs and index.json.
-func (m *Mirror) index(path string) error {
+// index reads one archive's blobs and index.json, and its images' tags
+// when tags is set.
+func (m *Mirror) index(path string, tags bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -180,7 +206,7 @@ func (m *Mirror) index(path string) error {
 		m.blobs[d] = b
 	}
 	for _, d := range index.Manifests {
-		if _, ok := blobs[d.Digest]; !ok {
+		if _, ok := blobs[d.Digest]; !ok || !tags {
 			continue
 		}
 		if repo, tag := mirrorTagOf(d.Annotations[annotationName]); repo != "" && tag != "" {

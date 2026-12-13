@@ -354,6 +354,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the linked Secure Source Manager repository: its pull requests and comments are the ones the link
   opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
   through link.
+- Offline runs of each on-demand group, listed: docs/install.md has a table that names, for
+  every `prefetch --on-demand` group, the compat tests that passed under `up --offline` behind
+  the kind egress block, from a cache `prefetch` wrote. XtraBackup 8.0 and 2.4 now run offline
+  too, for the mysql group's physical syncs and MySQL 5.7's physical backups. Dataproc (#2759),
+  Model Garden and the GPU images (#2760) have not been run offline yet.
+  `TestEveryOnDemandGroupHasAnOfflineRun2696` fails when a group has no row, or when a row names
+  a test that does not exist (#2696).
+- The instance's image mirror now serves an image the cache keeps for another platform, by its
+  pinned digest: XtraBackup 2.4 and MySQL 5.7's and 5.6's servers, which are published for
+  linux/amd64 only. On an arm64 host, a node's first pull of XtraBackup 2.4 under `up --offline`
+  failed `UNPREFETCHED` before `up`'s import on the pull took over (#2696).
 - Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
   deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
   Google's builder installs the language runtime during the build, from dl.google.com; offline it
