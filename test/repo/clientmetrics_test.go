@@ -1,12 +1,10 @@
 package repo
 
 import (
-	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,12 +18,21 @@ import (
 var clientConstructors = map[string][]string{
 	"cloud.google.com/go/spanner":  {"NewClient", "NewClientWithConfig", "NewMultiEndpointClient", "NewMultiEndpointClientWithConfig"},
 	"cloud.google.com/go/bigtable": {"NewClient", "NewClientWithConfig"},
-	"cloud.google.com/go/storage":  {"NewGRPCClient"},
+	// the JSON client exports too when GCP_STORAGE_GO_ENABLE_OTEL_METRICS
+	// is set in the shell; a NewClient call given
+	// storage.WithDisabledClientMetrics() itself is fine (inlineOptOuts)
+	"cloud.google.com/go/storage": {"NewGRPCClient", "NewClient"},
 	// the database/sql driver makes a spanner client per connector (#2029)
 	"github.com/googleapis/go-sql-spanner": {"CreateConnector"},
 	// sql.Open("spanner", dsn) reaches the same driver; directClientCalls
 	// reports it only with that driver name
 	"database/sql": {"Open"},
+}
+
+// inlineOptOuts are, by import path and constructor, the option that turns
+// the export off when the call is given it directly.
+var inlineOptOuts = map[string]map[string]string{
+	"cloud.google.com/go/storage": {"NewClient": "WithDisabledClientMetrics"},
 }
 
 // packageNames are the package names of the paths above whose last element
@@ -39,14 +46,9 @@ var packageNames = map[string]string{"github.com/googleapis/go-sql-spanner": "sp
 // monitoring.googleapis.com every minute; a new direct call would again.
 func TestOfficialClientsGoThroughLocalclient(t *testing.T) {
 	root := repoRoot(t)
-	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--", "*.go").Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	checked := 0
-	for _, f := range bytes.Split(bytes.TrimRight(out, "\x00"), []byte{0}) {
-		rel := filepath.ToSlash(string(f))
-		if strings.HasPrefix(rel, "third_party/") || strings.HasPrefix(rel, "internal/localclient/") {
+	for _, rel := range goFilesForChecks(t, root) {
+		if strings.HasPrefix(rel, "internal/localclient/") {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(root, rel))
@@ -54,7 +56,8 @@ func TestOfficialClientsGoThroughLocalclient(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, call := range directClientCalls(t, rel, src) {
-			t.Errorf("%s: %s: make it with internal/localclient, which turns the client's built-in metrics export to Google off", rel, call)
+			t.Errorf("%s: %s: make it with internal/localclient, which turns the client's built-in metrics export to Google off "+
+				"(a storage.NewClient call may pass storage.WithDisabledClientMetrics() itself instead)", rel, call)
 		}
 		checked++
 	}
@@ -102,6 +105,39 @@ func directClientCalls(t *testing.T, name string, src []byte) []string {
 		}
 		return true
 	})
+	// constructor calls given their inline opt-out
+	optedOut := map[*ast.SelectorExpr]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		want := inlineOptOuts[local[id.Name]][sel.Sel.Name]
+		if want == "" {
+			return true
+		}
+		for _, a := range c.Args {
+			ast.Inspect(a, func(n ast.Node) bool {
+				if oc, ok := n.(*ast.CallExpr); ok {
+					if osel, ok := oc.Fun.(*ast.SelectorExpr); ok && osel.Sel.Name == want {
+						if ox, ok := osel.X.(*ast.Ident); ok && ox.Name == id.Name {
+							optedOut[sel] = true
+						}
+					}
+				}
+				return true
+			})
+		}
+		return true
+	})
 	var calls []string
 	ast.Inspect(file, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
@@ -110,6 +146,9 @@ func directClientCalls(t *testing.T, name string, src []byte) []string {
 		}
 		id, ok := sel.X.(*ast.Ident)
 		if !ok {
+			return true
+		}
+		if optedOut[sel] {
 			return true
 		}
 		for _, fn := range clientConstructors[local[id.Name]] {
@@ -142,6 +181,8 @@ func f() {
 	_, _ = sp.NewClient(nil, "")
 	_, _ = bigtable.NewClientWithConfig(nil, "", "", bigtable.ClientConfig{})
 	_, _ = storage.NewClient(nil)
+	_, _ = storage.NewClient(nil, storage.WithDisabledClientMetrics())
+	_, _ = storage.NewClient(nil, append(opts, storage.WithDisabledClientMetrics())...)
 	_, _ = localclient.StorageGRPC(nil)
 	g := storage.NewGRPCClient
 	_ = g
@@ -152,8 +193,8 @@ func f() {
 }
 `)
 	got := directClientCalls(t, "p.go", src)
-	want := []string{"line 15: sp.NewClient", "line 16: bigtable.NewClientWithConfig", "line 19: storage.NewGRPCClient",
-		"line 21: spannerdriver.CreateConnector", "line 22: sql.Open"}
+	want := []string{"line 15: sp.NewClient", "line 16: bigtable.NewClientWithConfig", "line 17: storage.NewClient",
+		"line 21: storage.NewGRPCClient", "line 23: spannerdriver.CreateConnector", "line 24: sql.Open"}
 	if strings.Join(got, ";") != strings.Join(want, ";") {
 		t.Errorf("directClientCalls = %q, want %q", got, want)
 	}

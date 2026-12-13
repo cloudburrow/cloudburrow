@@ -189,7 +189,7 @@ func (r *recordRunner) Run(_ context.Context, name string, args ...string) (stri
 func TestSetGoogleDNS(t *testing.T) {
 	t.Parallel()
 	r := &recordRunner{corefile: kindCorefile136}
-	changed, err := SetGoogleDNS(context.Background(), r, "/kc")
+	changed, err := SetGoogleDNS(context.Background(), r, "/kc", "")
 	if err != nil || !changed {
 		t.Fatalf("SetGoogleDNS: %v, %v", changed, err)
 	}
@@ -208,7 +208,7 @@ func TestSetGoogleDNS(t *testing.T) {
 	}
 	done, _ := CorefileWithGoogle(kindCorefile136)
 	r2 := &recordRunner{corefile: done}
-	if changed, err := SetGoogleDNS(context.Background(), r2, "/kc"); err != nil || changed || len(r2.calls) != 1 {
+	if changed, err := SetGoogleDNS(context.Background(), r2, "/kc", ""); err != nil || changed || len(r2.calls) != 1 {
 		t.Errorf("an up-to-date Corefile: %v, %v, calls %q", changed, err, r2.calls)
 	}
 }

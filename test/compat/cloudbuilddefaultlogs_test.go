@@ -27,7 +27,7 @@ var defaultLogsBucketRE = regexp.MustCompile(`^gs://[0-9]+\.cloudbuild-logs\.goo
 // storage, as buildLogText's.
 func defaultLogsClient(ctx context.Context, t *testing.T, h *Harness) *storage.Client {
 	t.Helper()
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

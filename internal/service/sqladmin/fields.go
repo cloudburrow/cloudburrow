@@ -100,27 +100,6 @@ func sqlServerOnly() fieldRule {
 	}}
 }
 
-// refusedValues takes the values in ok (and the default) and refuses any
-// other with 501, saying why.
-func refusedValues(why string, ok ...string) fieldRule {
-	return fieldRule{how: fieldRefused, refuse: func(f string, v any) error {
-		if notSet(v) {
-			return nil
-		}
-		s, _ := v.(string)
-		for _, o := range ok {
-			if s == o {
-				return nil
-			}
-		}
-		return unimplemented(fmt.Sprintf("%s %v", f, v), why)
-	}}
-}
-
-const (
-	databaseCenterWhy = "Database Center is not served: no instance metadata is sent anywhere"
-)
-
 // instanceFields are DatabaseInstance's properties, as instances.insert,
 // patch and update take them.
 var instanceFields = map[string]fieldRule{
@@ -149,11 +128,10 @@ var instanceFields = map[string]fieldRule{
 	"sqlNetworkArchitecture": output, "state": output, "suspensionReason": output,
 	"upgradableDatabaseVersions": output, "writeEndpoint": output,
 
-	"databaseCenterIntegrationEnabled": refused501(databaseCenterWhy),
-	// databaseCenterIntegration (#1700) is the enum form of the same: ENABLED
-	// is refused as true is above; DISABLED, and UNSPECIFIED (Cloud SQL's
-	// default, enabled), are taken as an unset databaseCenterIntegrationEnabled is.
-	"databaseCenterIntegration": refusedValues(databaseCenterWhy, "DATABASE_CENTER_INTEGRATION_UNSPECIFIED", "DISABLED"),
+	// Database Center integration (#2566, dbcenter.go): recorded and
+	// answered; no Database Center is served, so nothing is sent anywhere.
+	"databaseCenterIntegrationEnabled": dbCenterEnabledRule,
+	"databaseCenterIntegration":        dbCenterStateRule,
 	// geminiConfig (#1524): every field of GeminiInstanceConfig is output
 	// only in the reference (entitled, googleVacuumMgmtEnabled,
 	// oomSessionCancelEnabled, activeQueryEnabled, indexAdvisorEnabled,

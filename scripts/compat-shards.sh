@@ -275,6 +275,8 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # IPsec tunnels to an on-premises site, a router container and hosts on
 # a Docker network of the instance's. Round 3's (#2383) carry them over
 # Cloud Interconnect VLAN attachments to such a site.
+# A VM guest's curl of storage.googleapis.com by name through the shared
+# Google API relay (#2689) boots a VM too.
 COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
@@ -287,7 +289,8 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536
   ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623
   ComputeReopenRestartSetup2572 ComputeReopenAcrossRestart2572
-  ComputeTunnelsRestartSetup2679 ComputeTunnelsAcrossRestart2679"
+  ComputeTunnelsRestartSetup2679 ComputeTunnelsAcrossRestart2679
+  ComputeVMGuestCurlsGoogleAPIsByName2689"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -975,7 +978,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (185 s, Landing 206) beside them, gke's fullest part plans 482 s at 33
 # parts: gke to 34, at most 475 s (compat_part_items and
 # compat_part_seconds, each part checked).
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:34 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:32 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# #2566 (2026-12-13): TestCloudSQLDatabaseCenterIntegration2566's compat
+# and browser rows (46 s and 26 s) take sql's fullest part to 481 s at 32;
+# at 33 it plans 468 s (each part checked by compat_part_items and
+# compat_part_seconds over the test lists).
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:34 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes

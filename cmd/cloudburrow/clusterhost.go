@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/doctor"
@@ -89,13 +90,15 @@ type clusterHost struct {
 // Google's name (#2620).
 var clusterServicePort = map[string]int{"cloudsql-connector": sqladmin.ConnectorPort,
 	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaMTLSService: components.KafkaAdvertisedMTLSPort,
-	managedKafkaRelayService: 443, alloyDBOmniRelayService: 443, traceRelayService: 443}
+	managedKafkaRelayService: 443, alloyDBOmniRelayService: 443, traceRelayService: 443,
+	// Every *.googleapis.com name a pod asks the cluster's DNS (#2689).
+	googleAPIsRelayService: 443}
 
 // dedicatedHostServices are published services with a Service, and so a
 // cluster IP, of their own, cloudburrow-host-<name>: a pod's /etc/hosts
 // sends Google's names to that IP at port 443, which the cloudburrow-host
 // Service gives Managed Kafka Connect's relay (#2290).
-var dedicatedHostServices = map[string]bool{alloyDBOmniRelayService: true, traceRelayService: true}
+var dedicatedHostServices = map[string]bool{alloyDBOmniRelayService: true, traceRelayService: true, googleAPIsRelayService: true}
 
 // traceRelayService is Cloud Trace's relay for Google's name (#2620,
 // trace.GoogleRelay), which Cloud Run's Cloud Storage FUSE mounters reach
@@ -393,9 +396,23 @@ func clusterHostManifest(namespace, instance, address string, ports map[string]i
 // EndpointSlice.
 func hostServiceManifest(service, namespace, instance, address string, names []string, ports map[string]int) string {
 	var svc, eps strings.Builder
+	extra := ""
 	for _, n := range names {
 		fmt.Fprintf(&svc, "    - name: %s\n      port: %d\n      targetPort: %d\n      protocol: TCP\n", n, servicePort(n, ports[n]), ports[n])
 		fmt.Fprintf(&eps, "  - name: %s\n    port: %d\n    protocol: TCP\n", n, ports[n])
+		if n == googleAPIsRelayService {
+			// The Private Google Access addresses, which a private zone
+			// for googleapis.com answers with, reach the relay as on
+			// Google they reach Google's front ends, at HTTPS's port
+			// and HTTP's (#2689, cluster.PrivateGoogleAccessIPs).
+			fmt.Fprintf(&svc, "    - name: %s-http\n      port: 80\n      targetPort: %d\n      protocol: TCP\n", n, ports[n])
+			fmt.Fprintf(&eps, "  - name: %s-http\n    port: %d\n    protocol: TCP\n", n, ports[n])
+			q := make([]string, len(cluster.PrivateGoogleAccessIPs))
+			for i, ip := range cluster.PrivateGoogleAccessIPs {
+				q[i] = strconv.Quote(ip)
+			}
+			extra = "  externalIPs: [" + strings.Join(q, ", ") + "]\n"
+		}
 	}
 	return fmt.Sprintf(`apiVersion: v1
 kind: Service
@@ -406,7 +423,7 @@ metadata:
     cloudburrow.dev/owned: "true"
     cloudburrow.dev/instance: %[3]q
 spec:
-  ports:
+%[7]s  ports:
 %[5]s---
 apiVersion: discovery.k8s.io/v1
 kind: EndpointSlice
@@ -422,7 +439,7 @@ addressType: IPv4
 endpoints:
   - addresses: [%[4]q]
 ports:
-%[6]s`, service, namespace, instance, address, svc.String(), eps.String())
+%[6]s`, service, namespace, instance, address, svc.String(), eps.String(), extra)
 }
 
 // registryMirrorHosts is the containerd hosts.toml that sends a pull from

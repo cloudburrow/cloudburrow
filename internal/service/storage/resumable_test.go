@@ -219,7 +219,7 @@ func TestStorageResumableSurvivesRestart(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		t.Fatalf("finishing after a restart = %d %s", resp.StatusCode, b)
 	}
-	c, err := gcs.NewClient(context.Background(), option.WithEndpoint(h2.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h2.URL+"/storage/v1/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -57,7 +57,7 @@ func TestCloudRunRevisionUsesInjectedMetadataADCAndServedEndpoints(t *testing.T)
 	}
 
 	// What the revision reads: an object, a key and a job.
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -627,7 +627,10 @@ server stored with `prefetch --on-demand`, comes from the cache, and one prefetc
 instance runs is found on its first pull. With `--offline`, or `--local-image-pulls` (which an
 egress-blocked test harness sets), the mirror is the nodes' only registry: a pull of an image the
 cache lacks fails at once, and the instance's log names it `UNPREFETCHED` with the `prefetch` to
-run. Without either, a miss goes on to the registry.
+run. Without either, a miss goes on to the registry. An image published for one platform only
+(MySQL 5.7's and 5.6's servers, XtraBackup 2.4: linux/amd64) is kept under that platform's
+directory on any host, and the mirror serves it there by its pinned digest, the way a node asks
+for it; a tag is answered only from the archives of the nodes' own platform (#2696).
 
 The cache's images are kept per architecture, under `cache/images/linux-<arch>/`, for the
 architecture of the Docker that `prefetch` ran against (#2641). One state directory can hold the
@@ -723,6 +726,24 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   Docker, which may be signed in, and stored from its archive. Run prefetch again to fill gaps.
   `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
   keep the list.
+
+  Each group was run from a cache `prefetch` wrote, by `up --offline` behind
+  `scripts/kind-egress-block.sh` started without its own image cache, and the block's check then
+  had no `GOOGLE` or `UNPREFETCHED` line. These compat tests passed there
+  (`TestEveryOnDemandGroupHasAnOfflineRun2696` keeps the table whole):
+
+  | Group | Run offline by |
+  |---|---|
+  | `postgres` | `TestCloudSQLDatabaseVersions` (`POSTGRES_9_6`, `10`, `14`, `16`, `18`) |
+  | `mysql` | `TestCloudSQLDatabaseVersions` (`MYSQL_8_0`), `TestCloudSQLMySQL56` (5.6, and the upgrade to 5.7), `TestCloudSQLExternalMySQLPhysical` (XtraBackup 8.0), `TestCloudSQLExternalMySQL57Physical` and `TestCloudSQLPhysicalBackupsMySQL57_2667` (XtraBackup 2.4) |
+  | `gke` | `TestGKEUpgradeMasterThenNodePool` |
+  | `dataflow` | `TestPythonDataflowWordCount`, `TestDataflowProvidedWordCount` (a template `prefetch --dataflow-templates` built) |
+  | `dataform` | `TestDataformCompileAndInvoke` |
+  | `compute` | `TestComputeVMFromEachPublicImage2759` |
+  | `buildpacks` | `TestFunctionsSubmitBuildRuntimes2696` (Go, Node.js, Python), `TestFunctionsSubmitBuildRuntimesMore2759` (Java, Ruby, PHP, .NET), `TestFunctionsSubmitBuildPHPFunction2775` |
+  | `dataproc` | not yet: #2759 (the group needs about 140 GB free to run) |
+  | `modelgarden` | not yet: #2760 |
+  | `gpu` | not yet: #2760 (needs a node with NVIDIA GPUs) |
 
 - **Vulnerability scanning** (#1912), only with `--vulnerability-scanning` (which needs `run`):
   Google's OSV-Scanner v2.7.1 for this machine (about 56 MB, from its GitHub release) and the OSV

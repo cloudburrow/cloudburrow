@@ -46,6 +46,9 @@ type computeVMs struct {
 	// opsAgentHosts are the Ops Agent's Logging and Monitoring addresses
 	// (#2139, computeopsagent.go); nil or "" when not served.
 	opsAgentHosts func() (logging, monitoring string)
+	// relayCA reports whether the Google API relay's CA is applied to the
+	// instance's namespace (#2689, computevmca.go); nil means it is not.
+	relayCA func() bool
 	// logw is up.log (#2250): each VM's SSH tunnel's lines, and the serial
 	// console of a guest whose sshd never answered, which is gone with
 	// its pod once the insert is undone. nil discards them.
@@ -433,6 +436,10 @@ func (b *computeVMs) podManifest(vm compute.VMSpec, ref string) string {
 	}
 	vmc := spec["containers"].([]any)[0].(map[string]any)
 	vmc["volumeMounts"] = vtpmPod(vm, ref, spec, mounts)
+	// The Google API relay's CA in the guest's system store (#2689).
+	if b.relayCA != nil && b.relayCA() {
+		withVMCA(spec)
+	}
 	// metadata.google.internal (and metadata, under the google.internal
 	// search domain) is the metadata server, as on Compute Engine (#2177).
 	pod["spec"].(map[string]any)["hostAliases"] = []any{map[string]any{"ip": "169.254.169.254",

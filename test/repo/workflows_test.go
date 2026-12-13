@@ -124,13 +124,31 @@ func TestReportRedRunsWatchesTheUnreportedWorkflows(t *testing.T) {
 }
 
 // TestReportRedRunsJobsAreBoundedAndLeastPrivilege: no default permissions,
-// every job has a timeout, and no job can write anything but issues.
+// every job has a timeout, no job can write anything but issues, and every
+// gh call goes through bounded.sh, which waits out GitHub's rate limit
+// (#2816). The one action a job may use is a sparse checkout, pinned as
+// the repository's other checkouts are, of bounded.sh and the gh-api.sh it
+// sources, from the default branch (no ref: never the watched run's
+// commit) and with no token left behind; contents: read is the one scope
+// it adds.
 func TestReportRedRunsJobsAreBoundedAndLeastPrivilege(t *testing.T) {
 	const file = "report-red-runs.yml"
 	body := readWorkflow(t, file)
 	if !strings.Contains(body, "\npermissions: {}\n") {
 		t.Errorf("%s does not drop the default permissions", file)
 	}
+	pin := regexp.MustCompile(`(?m)^\s+- uses: (actions/checkout@[0-9a-f]{40} # v[0-9.]+)$`).FindStringSubmatch(readWorkflow(t, "ci.yml"))
+	if pin == nil {
+		t.Fatal("ci.yml has no pinned actions/checkout")
+	}
+	checkout := `      - uses: ` + pin[1] + `
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+`
 	_, jobs, ok := strings.Cut(body, "\njobs:\n")
 	if !ok {
 		t.Fatalf("%s has no jobs", file)
@@ -141,19 +159,44 @@ func TestReportRedRunsJobsAreBoundedAndLeastPrivilege(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatalf("%s has no jobs", file)
 	}
+	allowed := map[string]bool{"actions: read": true, "contents: read": true, "issues: write": true}
+	ghCall := regexp.MustCompile(`(^|[\s$(|])gh [a-z]`)
 	for i, m := range names {
 		j := parts[i]
 		if !strings.Contains(j, "\n    timeout-minutes: ") {
 			t.Errorf("job %s has no timeout-minutes", m[1])
 		}
+		if perms := regexp.MustCompile(`(?s)\n    permissions:\n((?:      [a-z-]+: [a-z]+\n)+)`).FindStringSubmatch(j); perms == nil {
+			t.Errorf("job %s sets no permissions of its own", m[1])
+		} else {
+			for _, p := range strings.Split(strings.TrimSpace(perms[1]), "\n") {
+				if !allowed[strings.TrimSpace(p)] {
+					t.Errorf("job %s asks for %q; it needs only actions: read, contents: read and issues: write", m[1], strings.TrimSpace(p))
+				}
+			}
+		}
+		uses := 0
 		for _, line := range strings.Split(j, "\n") {
 			s := strings.TrimSpace(line)
 			if strings.HasSuffix(s, ": write") && s != "issues: write" {
 				t.Errorf("job %s asks for %q", m[1], s)
 			}
 			if strings.HasPrefix(s, "uses: ") || strings.HasPrefix(s, "- uses: ") {
-				t.Errorf("job %s uses an action (%q); it needs only gh", m[1], s)
+				uses++
 			}
+			if strings.HasPrefix(s, "#") {
+				continue
+			}
+			if loc := ghCall.FindStringIndex(s); loc != nil && !strings.Contains(s[:loc[0]], ".github/scripts/bounded.sh ") {
+				t.Errorf("job %s calls gh outside bounded.sh: %q", m[1], s)
+			}
+		}
+		// The checkout's with: is exactly that: no ref, token or path.
+		if uses != 1 || !strings.Contains(j, checkout+"      - ") {
+			t.Errorf("job %s uses %d actions; want exactly the sparse checkout of bounded.sh and gh-api.sh:\n%s", m[1], uses, checkout)
+		}
+		if strings.Contains(j, "timeout 60 gh") || !strings.Contains(j, ".github/scripts/bounded.sh ") {
+			t.Errorf("job %s does not bound its gh calls with bounded.sh", m[1])
 		}
 	}
 }

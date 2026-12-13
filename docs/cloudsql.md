@@ -462,17 +462,49 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `settings.readPoolAutoScaleConfig`, `nodeCount`, `nodes` | Read pools (#1524): see [Read pools](#read-pools). |
 | `settings.activeDirectoryConfig`, `advancedMachineFeatures`, `collation`, `entraidConfig`, `sqlServerAuditConfig`, `timeZone` | 400: SQL Server settings. |
 | `replicationCluster.failoverDrReplicaName` | Applied on a MySQL or PostgreSQL primary: see DR replicas and switchover. `drReplica` is answered on the DR replica; `psaWriteEndpoint`, a private services access DNS name, is never answered, as no instance has a private IP. |
-| `databaseCenterIntegrationEnabled` | 501 when set, saying what is not served. |
+| `databaseCenterIntegrationEnabled`, `databaseCenterIntegration` | Recorded and answered (#2566): see [Database Center integration](#database-center-integration-2566). |
 | `switchTransactionLogsToCloudStorageEnabled` | Taken by `instances.patch`, alone in the request: the point-in-time recovery log moves into the backup store (#2422, [below](#point-in-time-recovery-1330)). |
 | `maintenanceVersion`, `availableMaintenanceVersions` | Self-service maintenance (#2416): see [Database versions](#database-versions-and-major-version-upgrades-1381). |
 | `geminiConfig` | Ignored, as Cloud SQL ignores it (#1524): every field of `GeminiInstanceConfig` is output only in the reference (read 2026-12-01). `TestCloudSQLFieldsNeverSilentlyDropped` patches it. |
 | `tags` | Served (#1524), as `gcloud sql instances create --tags=tagKeys/1234=tagValues/5678` sends it ([manage-tags](https://docs.cloud.google.com/sql/docs/mysql/manage-tags), read 2026-11-30): `instances.insert` binds each value through Resource Manager on the instance's full resource name, `//sqladmin.googleapis.com/projects/PROJECT/instances/INSTANCE`, where `ListTagBindings` and `ListEffectiveTags` (and `gcloud resource-manager tags bindings list --parent=... --location=REGION`) read them, and tags are attached and detached there afterwards. A key is a namespaced name or `tagKeys/N`, a value a short name, a namespaced name or `tagValues/N`; one that does not exist, or a value of another key, refuses the insert with 400 and nothing is made. The field is input only, so `instances.get` returns none, and immutable, so a `patch` or `update` with tags is 400 (wording UNVERIFIED, re-read 2026-11-30: manage-tags gives none). Deleting the instance removes its bindings. Source representation instances take tags too. Without Resource Manager they are 501, never dropped. The console's Create instance has a Tags field in Labels. Tests: `TestCloudSQLInstanceTags1524`, `TestGcloudSQLInstanceTags1524`. |
-| `databaseCenterIntegration` `ENABLED` | 501, as `databaseCenterIntegrationEnabled` `true` is: Database Center is not served. `DISABLED` and `DATABASE_CENTER_INTEGRATION_UNSPECIFIED` are taken (#1700). |
 | `skipPrecheck` | Taken. A major version upgrade here has no separate precheck step to skip: what `preCheckMajorVersionUpgrade` reports is the validation `instances.patch` makes either way (#1700). |
 | `connectionName`, `ipAddresses`, `state`, `gceZone`, `serverCaCert`, `selfLink` and the other output fields | Ignored, as Cloud SQL ignores them. |
 | `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users take them the same way: `TestCloudSQLIAMDatabaseRoles1524` inserts a `CLOUD_IAM_SERVICE_ACCOUNT` user with a custom role on PostgreSQL 17 and MySQL 8.4, which signs in with `WithIAMAuthN` and reads only what the role may; `users.update` gives a role-less one the role and `revokeExistingRoles` takes it away. IAM groups take them too: a `CLOUD_IAM_GROUP` user's roles, by `users.insert`, `users.update` and `gcloud sql users assign-roles --type=CLOUD_IAM_GROUP`, are what its members sign in with (`TestCloudSQLIAMGroupDatabaseRoles1524`). Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
 | `databases`: `sqlserverDatabaseDetails` | 400 (SQL Server). |
 | `backupRuns.insert`: `backupKind` | `SNAPSHOT` (the default) and, since #2418, `PHYSICAL`: a physical copy of the server's data directory (see [Physical backups](#physical-backups-2418)); any other value is 400. `PHYSICAL` is served on every engine and version since #2667 (MySQL 5.6 and 5.7 through XtraBackup 2.4; SQL Server's `BACKUP DATABASE`). `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
+
+### Database Center integration (#2566)
+
+`DatabaseInstance.databaseCenterIntegrationEnabled` ("Optional. If true, instance metadata is sent to
+the Database Center. If false, instance metadata is not sent to the Database Center") and its enum
+form `databaseCenterIntegration` (`DATABASE_CENTER_INTEGRATION_UNSPECIFIED`, `ENABLED`, `DISABLED`;
+"When unspecified, Database Center integration is enabled by default") are taken by
+`instances.insert`, `patch` and `update` on every engine and edition, as the
+[Admin API reference](https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1/instances) and
+[Database Center's overview](https://docs.cloud.google.com/database-center/docs/overview) name no
+limit (read 2026-12-13). CloudBurrow serves no Database Center, so nothing is sent anywhere: both are
+recorded with the instance (a source representation instance too) and answered by `instances.get` and
+`list` as set, `false` and `DATABASE_CENTER_INTEGRATION_UNSPECIFIED` included (the first is a
+`google.protobuf.BoolValue` and the second an optional enum, so Cloud SQL keeps their presence). A
+patch that does not name one keeps it, `null` clears it, and a change is done at once with no
+restart. A value of the wrong type, or outside the enum, is 400 naming the field, as the API's
+decoding answers. gcloud's `sql instances create` and `patch` take them as the hidden
+`--[no-]database-center-integration-enabled` and `--database-center-integration=enabled|disabled`,
+and `patch` also `--clear-database-center-integration` (hidden in gcloud 594.0.1, "until ready to be
+public").
+
+The console's Create instance page has **Enable Database Center integration** in Flags, checked (a
+cleared box sends `false`; checked leaves the field unset, Cloud SQL's default); Edit has the same
+box, and the Overview's Configuration card shows **Database Center integration** Enabled or Disabled
+(the enum, when `ENABLED` or `DISABLED`, then the boolean, then the default).
+
+UNVERIFIED (re-read 2026-12-13; Google does not document these): the console's label and placement; whether
+Cloud SQL answers either field on an instance never given it (here neither is); whether setting one
+changes the other, or a contradicting pair is refused (here each is kept as sent); what
+`instances.update` does with one it leaves out (here it is kept); and whether a change restarts the
+instance (here it does not). `TestSQLDatabaseCenterIntegration2566` (unit),
+`TestCloudSQLDatabaseCenterIntegration2566` (official Go client and gcloud) and the browser test of
+the same name check it.
 
 ### Customer-managed encryption keys (#1538)
 

@@ -107,7 +107,7 @@ func (m *clusterMetadata) start(ctx context.Context) error {
 			return fmt.Errorf("serve the metadata server at %s on node %s: %w %s", cluster.MetadataIP, n, err, strings.TrimSpace(out))
 		}
 	}
-	if _, err := cluster.SetGoogleDNS(ctx, m.docker, m.cfg.KubeconfigPath()); err != nil {
+	if _, err := cluster.SetGoogleDNS(ctx, m.docker, m.cfg.KubeconfigPath(), googleAPIsRelayTarget(m.cfg)); err != nil {
 		return err
 	}
 	fmt.Fprintf(m.out, "  pods reach the metadata server at metadata.google.internal and %s (%s)\n", cluster.MetadataIP, dest)

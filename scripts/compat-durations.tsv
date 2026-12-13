@@ -318,6 +318,7 @@
 # #1524 round 5 (2026-12-03): TestSQLAdminFlagsOldPostgreSQL1524 carries twice its time on a Mac (3 s, one run), as an estimate of a CI runner's, until a CI run gives its.
 # #2430 (2026-12-03): TestCloudSQLSelfServiceMaintenance2416 (sql) carries twice its longer measured time on a Mac (27 s and 37 s, two runs, the 16.14 image pulled by the kind node), as an estimate of a CI runner's, until a CI run gives its own; #2431's TestCloudSQLSelfServiceMaintenanceThroughThePage2431 (sql, b) likewise, 58 (29 s).
 # #2432 (2026-12-03): TestCloudSQLMaintenanceScheduleAndRestore2432 (sql) carries twice its measured time on a Mac (44 s, the 17.10 image pulled by the kind node), 90, as an estimate until a CI run gives its own.
+# #2566 (2026-12-13): TestCloudSQLDatabaseCenterIntegration2566 (sql) carries twice its time on a Mac, compat 46 (23 s: one POSTGRES_17 instance and five gcloud calls) and browser 26 (13 s), as estimates until a CI run gives their own.
 # #2447 (2026-12-03): TestMemorystoreSelfServiceMaintenanceThroughThePage2447 (memorystore, b) carries twice its time on a Mac (36 s, one run), as an estimate of a CI runner's, until a CI run gives its own.
 # #2458, #2452 (2026-12-03): TestRedisSecondMaintenanceRelease2458 (memorystore, c, 114 s) and TestMemorystoreSelfServiceApplyThroughThePage2452 (memorystore, b, 64 s) carry twice their time on a Mac (one run each), as an estimate of a CI runner's, until a CI run gives its own.
 # #2458 (2026-12-03, Valkey): TestValkeyMaintenanceVersions2458 (memorystore, c, 128 s) and TestValkeySelfServiceApplyThroughThePage2458 (memorystore, b, 45 s) carry twice their time on a Mac (one run each), until a CI run gives its own.
@@ -2509,6 +2510,7 @@ sql	b	TestAlloyDBPublicIPThroughThePage2462	120
 sql	b	TestAlloyDBUseMyIPThroughThePage2548	67
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBSetUpConnectionThroughThePage2461	60
+sql	b	TestCloudSQLDatabaseCenterIntegration2566	26
 sql	b	TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466	15
 sql	b	TestAlloyDBStudioThroughThePage	85
 sql	b	TestAlloyDBThroughThePage	69
@@ -2586,6 +2588,7 @@ sql	c	TestCloudSQLBackups	79
 sql	c	TestCloudSQLCloneToBinLogCoordinates	60
 sql	c	TestCloudSQLCustomerManagedCA	30
 sql	c	TestCloudSQLDataAPIAndFinalBackup	57
+sql	c	TestCloudSQLDatabaseCenterIntegration2566	46
 sql	c	TestCloudSQLDatabaseRoles1524	90
 sql	c	TestCloudSQLFieldsNeverSilentlyDropped	32
 sql	c	TestCloudSQLIAMDatabaseAuthentication	70
@@ -3418,3 +3421,14 @@ sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
 sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	160
 # Main run 49075073682 (Landing 203), sql 32/32: TestCloudSQLIAMDatabaseAuthentication 40 to 70, TestCloudSQLPhysicalBackups2418 60 to 117 and
 # TestTerraformSQLDatabaseVersion 92 to 104, as measured (the part ran out of its time); sql's 32 parts then plan at most 469 s.
+# #2689 (2026-12-13, a local instance with run, storage, pubsub and gke behind the kind egress block):
+# TestRelayServesOfficialClientsByName2689 took 82 s on a Mac with testdata/relayclients' layers cached;
+# 240 allows for CI's runners building it (apt, Maven and pip downloads). TestRelayServesOfficialClientsByNameOnGKE2689
+# took 51 s (a one-node cluster, the image imported into its node); planned at 150.
+# TestConsoleTerminalGcloudByNameThroughTheRelay2689 took 3 s with the terminal running; 60 allows for its first start.
+run	c	TestRelayServesOfficialClientsByName2689	240
+run	c	TestRelayServesOfficialClientsByNameOnGKE2689	150
+storage	c	TestConsoleTerminalGcloudByNameThroughTheRelay2689	60
+# TestComputeVMGuestCurlsGoogleAPIsByName2689 took 23 s (a debian-12 VM booting and answering SSH) with compute,
+# storage, logging and monitoring behind the block; 90 allows for a slower runner booting the VM.
+computevms	c	TestComputeVMGuestCurlsGoogleAPIsByName2689	90

@@ -1464,6 +1464,17 @@ func (n *node_) ruleLines() []string {
 	// run 47181621262, gke 10, 15, 17, 18 and served 20). The metadata
 	// address elsewhere (no node holds it) still goes to the sink.
 	add("iptables -t nat -A CBKB -m addrtype --dst-type LOCAL -j RETURN")
+	// The Private Google Access addresses at HTTPS's and HTTP's ports
+	// are the shared Google API relay's Service's external IPs (#2689):
+	// kube-proxy's KUBE-SERVICES, after this chain, sends them to the
+	// relay on this machine, which the filter chain passes. Where no
+	// Service has them, the filter chain refuses and logs them, as
+	// Google's addresses.
+	for _, r := range []string{"199.36.153.4/30", "199.36.153.8/30"} {
+		for _, port := range []string{"443", "80"} {
+			add("iptables -t nat -A CBKB -d %s -p tcp --dport %s -j RETURN", r, port)
+		}
+	}
 	for _, c := range n.cluster {
 		add("iptables -t nat -A CBKB -d %s -j RETURN", c)
 	}

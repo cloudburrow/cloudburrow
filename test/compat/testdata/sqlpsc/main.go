@@ -76,6 +76,8 @@ func run(admin, instance, engine, user, password, db, query string, dns bool) er
 		cloudsqlconn.WithAdminAPIEndpoint(admin),
 		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
 		cloudsqlconn.WithDefaultDialOptions(cloudsqlconn.WithPSC()),
+		// No built-in metrics export to monitoring.googleapis.com.
+		cloudsqlconn.WithBuiltInMetrics(false),
 	}
 	if dns {
 		opts = append(opts, cloudsqlconn.WithDNSResolver())

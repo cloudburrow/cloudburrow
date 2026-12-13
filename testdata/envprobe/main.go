@@ -152,7 +152,7 @@ func probe(ctx context.Context, bucket, topic string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
-	sc, err := storage.NewClient(ctx)
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics())
 	if err != nil {
 		return "", fmt.Errorf("storage.NewClient: %w", err)
 	}
