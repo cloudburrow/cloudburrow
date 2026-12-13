@@ -242,6 +242,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   from Docker's official golang image, pinned), about 2.5 GB. A source that asks for another version, or downloads
   dependencies (npm, PyPI, Maven, Go modules, NuGet), still needs the network; vendor them to
   build offline (#2696).
+- Offline source builds of PHP and .NET apps: `prefetch --on-demand=buildpacks` also stores what
+  their builds install besides the language runtime, so they build under `up --offline`: nginx
+  1.31.10 and Google's pid1 1.0.9, which a PHP app's build installs to serve it, and ASP.NET Core
+  8.0.0, the exact version a `net8.0` project's build installs. Proven offline behind the egress
+  block with no other cache: Java 21 (an executable JAR), Ruby 3.4 (no Gemfile), PHP 8.4 and .NET 8
+  builds, a VM from each public image (debian-12, ubuntu-2404-lts, rocky-linux-9) and the
+  Word_Count template, with no request to Google and no image pulled. Still online-only: a Ruby
+  app with a Gemfile.lock (the builder fetches RubyGems, #2776) and a PHP function (the functions
+  builder fetches Composer, #2775) (#2759).
 - CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
   are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
   two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI

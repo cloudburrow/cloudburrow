@@ -488,7 +488,8 @@
           "test/compat/functionsfields_test.go:62 TestFunctionsFields",
           "test/compat/runbuilds_test.go:138 TestRunSubmitBuildDockerDeploys",
           "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks",
-          "test/compat/runbuildsruntimes2696_test.go:74 TestFunctionsSubmitBuildRuntimes2696"
+          "test/compat/runbuildsruntimes2696_test.go:75 TestFunctionsSubmitBuildRuntimes2696",
+          "test/compat/runbuildsruntimes2759_test.go:59 TestFunctionsSubmitBuildRuntimesMore2759"
         ]
       },
       {
@@ -20605,6 +20606,7 @@
         "method": "compute.images.getFromFamily",
         "status": "Verified",
         "tests": [
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21086,6 +21088,7 @@
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
@@ -21168,6 +21171,7 @@
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21197,6 +21201,7 @@
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
