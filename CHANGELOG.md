@@ -610,7 +610,8 @@ section and add its link at the bottom.
   the instance starts, and when a workload that mounts the bucket is written. Its pod now carries
   a spec version (`cloudburrow.dev/gcsfuse-spec`). After a stop, the start's pass waits for the
   kind node's Kubernetes API to answer again, rather than giving up on its first refused list
-  and leaving the older pod running. At start, Cloud Trace's relay may not be
+  and leaving the older pod running. The pass runs in the background and never delays an
+  instance's readiness. At start, Cloud Trace's relay may not be
   published yet: the older pod is stopped at once, and its replacement waits for the relay (up to
   3 minutes), so that it exports to the relay from its start rather than to its log. The old pod is deleted (gcsfuse writes what it
   holds to the bucket as it stops), its dead mount is unmounted from the kind node, and a pod of
