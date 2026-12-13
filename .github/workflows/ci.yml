@@ -1231,6 +1231,30 @@ jobs:
           group: ${{ matrix.group }}
           save: ${{ github.ref == 'refs/heads/main' }}
 
+  # Cloud SQL's google_ml_integration images (#2420, #2429), one a
+  # PostgreSQL version from 12 to 18, built once a run (go run
+  # ./tools/cloudsqlmlimages, .github/actions/cloudsql-ml-images): every
+  # PostgreSQL 12+ Cloud SQL server runs its version's (#2556), which an
+  # instance otherwise builds on its first server of that version, about a
+  # minute on a cold runner. The parts whose instance serves Cloud SQL load
+  # their versions' ("Load Cloud SQL's google_ml_integration images"); a
+  # failed build here costs those parts the build, not the run.
+  cloudsql-ml-images:
+    name: Cloud SQL google_ml_integration image (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["12", "13", "14", "15", "16", "17", "18"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/cloudsql-ml-images
+        with:
+          major: ${{ matrix.major }}
+
   # Every image a shard's instance runs, prefetched once a run for all
   # the shard's parts (`cloudburrow prefetch`, in a throwaway kind cluster,
   # outside any egress block) and uploaded as instance-images-<shard>.
@@ -2019,7 +2043,7 @@ jobs:
     # And the on-demand node images (node-images), whatever its result: a
     # part's watch downloads one only when a node asks for it, and a missing
     # artifact then fails the part's kindblock check, naming it.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, cloudsql-ml-images]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
@@ -2585,6 +2609,29 @@ jobs:
       - name: Load AlloyDB's server images
         if: steps.part.outputs.alloydb == 'true'
         uses: ./.github/actions/load-alloydb-images
+
+      # Cloud SQL's google_ml_integration images the cloudsql-ml-images job
+      # built (#2556), in every part whose instance serves Cloud SQL: the
+      # versions its tests start servers of (compat_part_cloudsql_majors).
+      # The instance finds them in Docker and builds none of them; one
+      # missing is built on its first server, as a developer's instance
+      # does. Whatever that job's result: compat's condition does not name
+      # it.
+      - name: Choose this part's Cloud SQL PostgreSQL versions
+        id: cloudsqlml
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          majors=""
+          if [ "${{ steps.part.outputs.instance }}" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,cloudsql,*) true ;; *) false ;; esac); then
+            majors=$(compat_part_cloudsql_majors "$RUNNER_TEMP/part/items")
+          fi
+          echo "majors=$majors" | tee -a "$GITHUB_OUTPUT"
+      - name: Load Cloud SQL's google_ml_integration images
+        if: steps.cloudsqlml.outputs.majors != ''
+        uses: ./.github/actions/load-cloudsql-ml-images
+        with:
+          majors: ${{ steps.cloudsqlml.outputs.majors }}
 
       # The helloworld-go images the suites deploy (test/sampleimage), as
       # the archives tools/sampleimage imports into the instance's nodes
@@ -3518,7 +3565,7 @@ jobs:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, cloudsql-ml-images]
     if: *compat-if
     strategy:
       fail-fast: false
@@ -3732,7 +3779,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, compat, compat-b, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, cloudsql-ml-images, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, compat, compat-b, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

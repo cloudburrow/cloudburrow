@@ -1,0 +1,47 @@
+name: Cloud SQL google_ml_integration image
+description: >-
+  Builds one PostgreSQL version's Cloud SQL google_ml_integration image
+  (go run ./tools/cloudsqlmlimages, #2420, #2429), which every PostgreSQL
+  12+ Cloud SQL server runs (#2556), and uploads it as the
+  cloudsql-ml-images-<major> artifact, which the parts whose instance
+  serves Cloud SQL load (.github/actions/load-cloudsql-ml-images) instead
+  of building it on their first server of that version. ci.yml's
+  cloudsql-ml-images job runs it, a job a version, after checking out the
+  repository.
+inputs:
+  major:
+    description: The PostgreSQL major version (the job's matrix.major).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version: "1.27"
+        check-latest: false
+        cache: false
+    # Go's module downloads, restored only: ci.yml's check job saves them on
+    # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+    - name: Restore Go's module downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod/cache/download
+        key: go-mod-${{ hashFiles('go.sum') }}
+        restore-keys: go-mod-
+    - name: Build the google_ml_integration image
+      shell: bash
+      env:
+        MAJOR: ${{ inputs.major }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/cloudsql-ml-images"
+        time go run ./tools/cloudsqlmlimages -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/cloudsql-ml-images/cloudsql-ml-$MAJOR.tar"
+        ls -l "$RUNNER_TEMP/cloudsql-ml-images"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: cloudsql-ml-images-${{ inputs.major }}
+        path: ${{ runner.temp }}/cloudsql-ml-images
+        retention-days: 1
+        if-no-files-found: error
+        overwrite: true
+        # Image archives are compressed already.
+        compression-level: 0

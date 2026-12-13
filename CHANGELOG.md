@@ -171,6 +171,14 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Cloud SQL for PostgreSQL: google_ml_integration (1.4.2 and 1.4.3, 1.4.3 by default) is
+  available on every PostgreSQL 12 and later server, as Google's extensions page lists it, with
+  or without `settings.enableGoogleMlIntegration` (#2556). Before, a server without the setting
+  had it only once the instance had built its version's image for a server with it. Without the
+  setting the extension installs and stays, and a model call fails with "Failed to connect to
+  remote host: Connection refused." The first server of a version on an instance builds that
+  version's image (12 to 30 s on an M-series Mac); `go run ./tools/cloudsqlmlimages` builds them
+  ahead, and CI builds them once a run (cloudsql-ml-images) for the parts that serve Cloud SQL.
 - Memorystore for Valkey: PSC auto-created endpoints are real Compute Engine forwarding rules
   (#2543). When the consumer network has a `gcp-memorystore` service connection policy in the
   instance's region, the Network Connectivity API's service connectivity automation creates one
