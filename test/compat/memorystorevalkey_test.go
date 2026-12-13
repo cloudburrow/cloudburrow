@@ -198,7 +198,7 @@ func TestMemorystoreValkeyInstance(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if cfg["maxmemory-policy"] != "allkeys-lru" || cfg["maxmemory"] != strconv.FormatInt(int64(6.5*(1<<30)), 10) ||
+		if cfg["maxmemory-policy"] != "allkeys-lru" || cfg["maxmemory"] != "5583457484" /* STANDARD_SMALL default writable keyspace, 5.2 GB (#2751) */ ||
 			cfg["appendonly"] != "yes" || cfg["appendfsync"] != "always" {
 			return fmt.Errorf("node %s: maxmemory %s, policy %s, appendonly %s, appendfsync %s", m.Options().Addr,
 				cfg["maxmemory"], cfg["maxmemory-policy"], cfg["appendonly"], cfg["appendfsync"])

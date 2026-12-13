@@ -695,6 +695,7 @@ var valkeyConfigs = map[string]bool{
 	"maxmemory-policy": true, "maxmemory-clients": true, "notify-keyspace-events": true,
 	"slowlog-log-slower-than": true, "maxclients": true, "lfu-log-factor": true, "lfu-decay-time": true,
 	"maxmemory-samples": true, "stream-node-max-bytes": true, "stream-node-max-entries": true, "activedefrag": true,
+	"maxmemory": true,
 }
 
 func checkValkeyConfigs(cfg map[string]string) error {
@@ -879,7 +880,8 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	if err := checkValkeyConfigs(in.GetEngineConfigs()); err != nil {
 		return nil, err
 	}
-	if err := checkValkeyMaxClients(nt, in.GetEngineConfigs()); err != nil {
+	// What the node type supports (nodetypelimits.go, #2751).
+	if err := checkNodeConfigs("engine_configs", nt.String(), nt, in.GetEngineConfigs()); err != nil {
 		return nil, err
 	}
 	if err := checkPersistence(in.GetPersistenceConfig()); err != nil {
@@ -1197,12 +1199,16 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		next.RedisConfigs = copyMap(in.GetEngineConfigs())
 	}
 	if vf.NodeType != r.Valkey.NodeType {
-		// The refusals of a node type change (valkeynodetype.go, #2750).
-		if err := c.checkValkeyNodeTypeMove(ctx, r, vf.nodeType(), next.RedisConfigs); err != nil {
+		// The refusals of a node type change (valkeynodetype.go, #2750,
+		// and nodetypelimits.go, #2751).
+		if vf.nodeType() == memorystorepb.Instance_SHARED_CORE_NANO {
+			return nil, apierror.InvalidArgument("node_type of instance %s cannot be changed to SHARED_CORE_NANO: an instance cannot be scaled down to the shared-core-nano node type", r.Name)
+		}
+		if err := c.checkNodeTypeMove(ctx, r, vf.nodeType(), next.RedisConfigs); err != nil {
 			return nil, err
 		}
 	} else if set["engine_configs"] {
-		if err := checkValkeyMaxClients(vf.nodeType(), next.RedisConfigs); err != nil {
+		if err := r.checkConfigsOn(vf.nodeType(), next.RedisConfigs); err != nil {
 			return nil, err
 		}
 	}
@@ -1274,7 +1280,14 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		}
 	}
 	if set["node_type"] || set["engine_configs"] || set["persistence_config"] {
-		settings := serverConfigs(next.RedisConfigs)
+		// The node type's defaults under the configs set (#2751): on a
+		// node type move, the nodes there are keep their own node
+		// type's, and the new nodes start with the new one's.
+		base := vf.nodeType()
+		if nodeTypeMove {
+			base = r.limitType()
+		}
+		settings := nodeSettings(base, next.RedisConfigs)
 		for k := range serverConfigs(r.RedisConfigs) {
 			if _, kept := settings[k]; !kept {
 				if d, ok := configDefaults[k]; ok {
@@ -1394,9 +1407,10 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 }
 
 // valkeyConfigDefaults are the values an engine config goes back to when
-// it is removed, for those configDefaults has not: Valkey's own.
+// it is removed, for those neither configDefaults nor the node type
+// (nodeDefaults, #2751) has: Valkey's own.
 var valkeyConfigDefaults = map[string]string{
-	"maxmemory-clients": "0", "slowlog-log-slower-than": "10000", "maxclients": "10000", "maxmemory-samples": "5",
+	"slowlog-log-slower-than": "10000", "maxmemory-samples": "5",
 }
 
 // DeleteInstance removes an instance: its nodes and their data.

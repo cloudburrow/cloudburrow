@@ -76,11 +76,11 @@ func checkConfigs(configs map[string]string, sizeGB int32, version string) error
 }
 
 // serverConfigs are configs as the server's own settings: all but
-// maxmemory-gb, which maxMemory reads.
+// maxmemory-gb and maxmemory, which maxMemory and maxMemoryOf read.
 func serverConfigs(configs map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range configs {
-		if k != maxmemoryGB {
+		if k != maxmemoryGB && k != "maxmemory" {
 			out[k] = v
 		}
 	}

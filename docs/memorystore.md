@@ -472,15 +472,18 @@ which a pod reaches the host's `127.0.0.1`) nor the kind node's Docker address; 
 
 `UpdateCluster` of `shard_count` adds primaries and moves slots, keys and all, to them (or moves
 them off the primaries removed), as `redis-cli --cluster reshard` does; `replica_count` adds or
-forgets replicas; `node_type` sets each node's `maxmemory` (1.4, 6.5, 13, 26, 58 or 110 GB, every
+forgets replicas; `node_type` sets each node's size (1.4, 6.5, 13, 26, 58 or 110 GB, every
 node type of Google's node specification, `REDIS_HIGHCPU_MEDIUM`, `REDIS_STANDARD_LARGE` and
-`REDIS_HIGHMEM_2XLARGE` included since #1524) and
+`REDIS_HIGHMEM_2XLARGE` included since #1524; its `maxmemory` is the node type's default writable
+keyspace, [below](#node-type-limits-and-defaults-2751)) and
 `redis_configs` are set on every running node. A `node_type` change on its own (or with
 `redis_configs`), as `gcloud redis clusters update --node-type` sends it, replaces the nodes as a
 maintenance event does, shard by shard and create-before-destroy, since Google's vertical scaling
 is "similar to what happens with a maintenance operation" with no loss of availability: the
 cluster is UPDATING with `stateInfo.updateInfo.targetNodeType` until every node runs the new size
-(#2713). A cluster cannot be scaled down to `REDIS_SHARED_CORE_NANO`, as on Google Cloud. Shards
+(#2713). A cluster cannot be scaled down to `REDIS_SHARED_CORE_NANO`, as on Google Cloud, nor to
+a node type that the data, the `redis_configs` or a key do not fit
+([below](#node-type-limits-and-defaults-2751), #2751). Shards
 and replicas change in separate updates, as Google requires. Terraform's `google_redis_cluster` works through `redis_custom_endpoint`, and
 the console has a Memorystore Redis Cluster page.
 
@@ -801,7 +804,8 @@ for the default `VALKEY_9_1`, below):
   `psc_auto_connections`; the Terraform provider reads each back as what it was configured with.
 
 `UpdateInstance` changes `shard_count` (slots and keys move), `replica_count`, `node_type` (each
-node type of Google's node specification: 1.25 to 110 GB of `maxmemory`; `CUSTOM_PICO`,
+node type of Google's node specification: 1.25 to 110 GB nodes, whose `maxmemory` is the default
+writable keyspace, [below](#node-type-limits-and-defaults-2751); `CUSTOM_PICO`,
 `CUSTOM_MICRO` and `CUSTOM_MINI` are 400 outside `CLUSTER_DISABLED` mode, as Google allows them
 only there, #1524), `engine_configs` and `persistence_config`, set on every running
 node (a `node_type` change without a shard or replica count change replaces the nodes
@@ -827,6 +831,46 @@ type's max client connections (5,000 for `shared-core-nano`, 32,000 up to `stand
 64,000 above), which Google asks to "modify ... manually so that they're valid for the new node
 type" (checked at create too). The errors' wording is UNVERIFIED (re-read 2026-12-13:
 https://docs.cloud.google.com/memorystore/docs/valkey/about-scaling-instance-capacity).
+The same refusals apply to a Redis cluster, with more since #2751, below.
+
+### Node type limits and defaults (#2751)
+
+Memorystore for Redis Cluster and Memorystore for Valkey give each node type what their node
+specifications list (re-read 2026-12-13:
+https://docs.cloud.google.com/memorystore/docs/cluster/cluster-node-specification,
+https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification). A Redis
+cluster's `REDIS_` node types have the same values as Valkey's:
+
+| Node type | Total capacity | Default `maxmemory` (writable keyspace) | Default `maxclients` | Max `maxclients` | Default `maxmemory-clients` |
+|---|---|---|---|---|---|
+| `shared-core-nano` | 1.4 GB | 1.12 GB (a hard limit) | 5,000 | 5,000 | 12% |
+| `custom-pico` | 1.25 GB | 1.08 GB | 16,000 | 32,000 | 12% |
+| `custom-micro` | 2.5 GB | 2 GB | 16,000 | 32,000 | 12% |
+| `custom-mini` | 3.75 GB | 3 GB | 16,000 | 32,000 | 12% |
+| `standard-small` | 6.5 GB | 5.2 GB | 16,000 | 32,000 | 7% |
+| `highmem-medium`, `highcpu-medium` | 13 GB | 10.4 GB | 32,000 | 64,000 | 7% |
+| `standard-large` | 26 GB | 20.8 GB | 32,000 | 64,000 | 7% |
+| `highmem-xlarge` | 58 GB | 46.4 GB | 64,000 | 64,000 | 4% |
+| `highmem-2xlarge` | 110 GB | 88 GB | 64,000 | 64,000 | 4% |
+
+- A node runs its node type's defaults for every setting the configs (`redis_configs`,
+  `engine_configs`) do not set. When the node type changes, the settings the user has not set move
+  to the new node type's defaults, as Google "modifies the default settings to those of the scaled
+  node type"; those set are kept. Removing a config puts the node type's default back.
+- `maxmemory` is a config of both (a size in `b`, `k`, `kb`, `m`, `mb`, `g` or `gb`), up to the
+  node type's total capacity (`shared-core-nano`: its 1.12 GB hard limit). `maxclients` goes up to
+  the node type's maximum, and `maxmemory-clients` takes an integer percent from `0%` to `100%`.
+  Anything else is `INVALID_ARGUMENT`, at create, on a configs update, and on a node type change
+  ("the settings aren't valid for the node type").
+- A node type change whose new `maxmemory` is below the data a primary holds (`used_memory`) is
+  `FAILED_PRECONDITION`, naming the smallest node type whose default writable keyspace holds it
+  ("a recommended node type to scale down vertically").
+- A change to a smaller node type while a primary holds a key of 128 MB or more (`MEMORY USAGE`)
+  is `FAILED_PRECONDITION`: "You can't update your cluster" until the key is "less than 128 MB".
+
+The errors' wording is UNVERIFIED (the pages give the limits, not Google's errors; re-read
+2026-12-13: https://docs.cloud.google.com/memorystore/docs/cluster/about-scaling-instance-capacity,
+https://docs.cloud.google.com/memorystore/docs/cluster/supported-instance-configurations).
 
 **Zone distribution (#1908).** A Redis cluster's and a Valkey instance's
 `zone_distribution_config` is kept and checked: `SINGLE_ZONE` needs `zone`, a zone of the

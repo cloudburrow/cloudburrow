@@ -842,6 +842,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # memorystore from 17 parts to 18: with it the fullest of 17 planned 488 s
 # (477 without it); of 18, 457 s (compat_part_items and
 # compat_part_seconds, each part checked).
+# #2751 (2026-12-13): TestMemorystoreNodeTypeLimits2751 (145 s) keeps
+# memorystore at 18 parts, each planning at most 466 s (compat_part_items
+# and compat_part_seconds, each part checked).
 # Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
 # over the merged compat-durations.tsv and the landing's own test lists:
 # gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,

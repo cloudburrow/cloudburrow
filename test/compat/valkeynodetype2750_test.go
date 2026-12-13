@@ -192,7 +192,7 @@ func TestValkeyNodeTypeReplacesNodes2750(t *testing.T) {
 	n := 0
 	_ = rc.ForEachShard(h.Context(), func(_ context.Context, cl *redis.Client) error {
 		n++
-		maxMemory("CLUSTER mode", cl, 6.5)
+		maxMemory("CLUSTER mode", cl, 5.2)
 		return nil
 	})
 	if n != 2 {
@@ -275,7 +275,7 @@ func TestValkeyNodeTypeReplacesNodes2750(t *testing.T) {
 	if now := runID(); oldRun == "" || now == "" || now == oldRun {
 		t.Errorf("the primary endpoint's run_id was %q, is %q: want a new node", oldRun, now)
 	}
-	maxMemory("CLUSTER_DISABLED mode", primary, 13)
+	maxMemory("CLUSTER_DISABLED mode", primary, 10.4)
 	if !readPrimary() {
 		t.Error("the keys are not all read on the primary endpoint after the change")
 	}
