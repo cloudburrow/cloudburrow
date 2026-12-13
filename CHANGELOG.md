@@ -28,6 +28,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
+  (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
+  `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
+  1.31.0 SDK added, over gRPC and JSON, with Google's validation (a CIDR or bare address, priority 0 to
+  65335, 100 when unset, the IP range fixed after creation). They answered 501. With no SSE gateway
+  modelled, the routes stay out of the hub's route tables, as on Google until one is active.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run

@@ -24855,8 +24855,8 @@
     "Key": "networkconnectivity",
     "Title": "Network Connectivity API (v1)",
     "counts": {
-      "Unimplemented": 17,
-      "Verified": 50
+      "Unimplemented": 12,
+      "Verified": 55
     },
     "rows": [
       {
@@ -25073,8 +25073,10 @@
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/CreateGatewayAdvertisedRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/nccgateway2771_test.go:30 TestNCCGatewayAdvertisedRoutes2771"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/CreateHub",
@@ -25096,14 +25098,17 @@
           "test/compat/ncc2425_test.go:366 TestNCCRouteQuotas2425",
           "test/compat/ncccli2400_test.go:121 TestTerraformNetworkConnectivityCenter2400",
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
+          "test/compat/nccgateway2771_test.go:30 TestNCCGatewayAdvertisedRoutes2771",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
           "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/DeleteGatewayAdvertisedRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/nccgateway2771_test.go:30 TestNCCGatewayAdvertisedRoutes2771"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/DeleteHub",
@@ -25126,8 +25131,10 @@
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetGatewayAdvertisedRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/nccgateway2771_test.go:30 TestNCCGatewayAdvertisedRoutes2771"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetGroup",
@@ -25172,8 +25179,10 @@
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListGatewayAdvertisedRoutes",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/nccgateway2771_test.go:30 TestNCCGatewayAdvertisedRoutes2771"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListGroups",
@@ -25245,8 +25254,10 @@
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/UpdateGatewayAdvertisedRoute",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/nccgateway2771_test.go:30 TestNCCGatewayAdvertisedRoutes2771"
+        ]
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/UpdateGroup",
