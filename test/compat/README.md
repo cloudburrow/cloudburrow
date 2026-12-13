@@ -577,7 +577,13 @@ the product leaves its workloads' egress as it was.
   Google address with no lookup counts as one too: the ranges Google's front ends answer from
   (142.250.0.0/15, 2607:f8b0::/32 and the like) and DirectPath's (34.126.0.0/18,
   2001:4860:8040::/42), as does a TCP connection to port 53 that carries no query, such as HTTP
-  to 8.8.8.8:53, which the sink logs as `dns-tcp` (#2390).
+  to 8.8.8.8:53, which the sink logs as `dns-tcp` (#2390). A UDP datagram counts the same way:
+  the nat table's DNAT rewrites its destination before the sink reads it (so
+  `IP_RECVORIGDSTADDR`, which reads the delivered header, sees the sink's own address), and the
+  sink asks the node's conntrack table (ctnetlink, by the flow's reply tuple) where it was going.
+  QUIC to 142.250.0.1:443 is `udp 142.250.0.1:443 from IP`, a datagram to 8.8.8.8:53 that is no
+  query `dns-udp 8.8.8.8:53 from IP`, and both are GOOGLE (#2726). A line still reads
+  `udp ? from IP` when the table has no such flow.
 - **Images.** A node pulls nothing from outside the machine. CI runs `cloudburrow prefetch`
   before `up`, which pulls every image the instance runs in a throwaway kind cluster outside
   the block, into the state directory's cache that `up` imports from; `tools/sampleimage
@@ -610,7 +616,12 @@ the product leaves its workloads' egress as it was.
 - **The cluster's own names.** A pod's AAAA lookup of an IPv4-only Service (Knative's
   `net-kourier-controller.knative-serving`) walks its search list to the bare name, which CoreDNS
   sends upstream. The sink answers the cluster's `<service>.<namespace>` names NXDOMAIN, unlogged,
-  from a list the watch refreshes in each node.
+  from a list the watch refreshes in each node. That list lags a new Service by up to a refresh,
+  and Knative's lookup came within it once a run (#2726), so the sink also asks the cluster's
+  DNS (the kubelet's `clusterDNS`) whether it knows a name it was asked as itself under
+  `svc.cluster.local` or `cluster.local`: a Service's `<service>.<namespace>` (and `.svc`), a
+  port's SRV name, a headless Service's endpoint. Such a name is the end of a search walk through
+  the cluster's own domains, and is answered NXDOMAIN, unlogged; any other is logged.
 - **The escape probe.** `TestKindNodesBlockGoogleAtTheNetworkLayer` (`kindblock_test.go`,
   run shard) runs a pod with the official Go Cloud Storage client and no endpoint override
   (`testdata/kindblock/probe`). Its lookups of `storage.googleapis.com`, `oauth2.googleapis.com`

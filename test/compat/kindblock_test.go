@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -38,6 +39,11 @@ const envKindEgress = "CLOUDBURROW_TEST_KIND_EGRESS"
 // (#2641). A second pod, on the cluster's DNS as a GKE pod is, must find
 // Application Default Credentials there, and they, like any the first pod
 // finds, must be the instance's: its project and a token it minted.
+//
+// It also sends a datagram to Google's front end (QUIC to 142.250.0.1:443)
+// and one that is no query to 8.8.8.8:53 (#2726): the node names their
+// original destinations, and `kindblock check` counts each GOOGLE, before
+// they are listed as the probe's.
 //
 // The pod asks the node's resolver itself (dnsPolicy None), as CoreDNS and
 // the node's own processes do, so the sink names the pod's address on
@@ -181,14 +187,45 @@ spec:
 	if podIP == "" {
 		t.Fatalf("the probe pod has no address")
 	}
-	// Its lines are the probe's, for `kindblock check`: written before the
-	// assertions, so a failure here does not also fail the check.
-	f, err := os.OpenFile(filepath.Join(dir, "expected"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatal(err)
+	// Its lines are the probe's, for `kindblock check`: written once
+	// `kindblock check` has counted its datagrams to Google GOOGLE, and
+	// in any case before the test ends, so a failure here does not also
+	// fail the suite's check.
+	expect := sync.OnceFunc(func() {
+		f, err := os.OpenFile(filepath.Join(dir, "expected"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Errorf("list the probe's lines as expected: %v", err)
+			return
+		}
+		fmt.Fprintf(f, "from %s %d %d\nname %s\n", podIP, since, until, unique)
+		f.Close()
+	})
+	defer expect()
+	googleUDP := []string{
+		"EGRESS udp 142.250.0.1:443 from " + podIP,
+		"EGRESS dns-udp 8.8.8.8:53 from " + podIP,
 	}
-	fmt.Fprintf(f, "from %s %d %d\nname %s\n", podIP, since, until, unique)
-	f.Close()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(500 * time.Millisecond) {
+		mine := kindBlockLines(t, dir, node, podIP, unique, since)
+		if containsPrefix(mine, googleUDP[0]) && containsPrefix(mine, googleUDP[1]) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the node did not name the probe's datagrams' destinations (%q):\n  %s", googleUDP, strings.Join(mine, "\n  "))
+		}
+	}
+	checkOut := kindBlockCheck(ctx, t, dir, cluster)
+	for _, l := range googleUDP {
+		if !hasGoogleLine(checkOut, node, l) {
+			t.Errorf("kindblock check did not count %q GOOGLE:\n%s", l, checkOut)
+		}
+	}
+	expect()
+	for _, w := range []string{"UDP 142.250.0.1:443 sent", "UDP 8.8.8.8:53 sent"} {
+		if !hasLine(logs, w) {
+			t.Errorf("the probe did not print %q", w)
+		}
+	}
 
 	// What the pod saw: every Google name is the sink's address, and the
 	// client failed.
@@ -364,6 +401,34 @@ spec:
 			t.Errorf("the node sent to the sink what it answers itself: %s", l)
 		}
 	}
+}
+
+// kindBlockCheck runs `kindblock check` on the block's directory, the
+// watch's own binary (scripts/kind-egress-block.sh builds it there) or one
+// built here, and returns what it printed. It fails while the probe's
+// lines are not yet expected: its exit status is not the test's.
+func kindBlockCheck(ctx context.Context, t *testing.T, dir, cluster string) string {
+	t.Helper()
+	bin := filepath.Join(dir, "kindblock")
+	if _, err := os.Stat(bin); err != nil {
+		bin = filepath.Join(t.TempDir(), "kindblock")
+		if out, err := exec.CommandContext(ctx, "go", "build", "-o", bin, "../tools/kindblock").CombinedOutput(); err != nil {
+			t.Fatalf("build kindblock: %v\n%s", err, out)
+		}
+	}
+	out, _ := exec.CommandContext(ctx, bin, "check", "-cluster", cluster, "-dir", dir).CombinedOutput()
+	return string(out)
+}
+
+// hasGoogleLine reports whether check's output counts line, node's, GOOGLE.
+func hasGoogleLine(out, node, line string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.SplitN(strings.TrimSpace(l), " ", 4)
+		if len(f) == 4 && f[0] == "GOOGLE" && f[2] == node && f[3] == line {
+			return true
+		}
+	}
+	return false
 }
 
 // kindBlockLines are the block's lines on node since since that are the

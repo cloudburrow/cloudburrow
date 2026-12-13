@@ -403,6 +403,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
+  destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
+  one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),
+  which it had counted only as blocked. A lookup that ends a search walk at one of the cluster's
+  own names (Knative's `net-kourier-controller.knative-serving`) is answered by asking the cluster's
+  DNS, so it no longer shows as a blocked line when the Service is only moments old (#2726).
 - Cloud Run: a Direct VPC egress or connector gateway under `ALL_TRAFFIC` now names each prefix its
   network's routes carry (an on-premises site's public-looking LAN learned over a VPN tunnel among
   them) in the nodes' routing table, beside its default route. The CI kind egress block lets a pod
