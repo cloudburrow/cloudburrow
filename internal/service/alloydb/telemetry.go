@@ -1288,20 +1288,41 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	// files before it, at once; a newer file's once the older ones are
 	// done, so they still go out as the server wrote them, file by file,
 	// oldest first.
+	// They are handed to the sinks by a goroutine of their own, in the
+	// order given, while the pass parses the next chunk (#2810: parsing
+	// and shipping, one after the other, took a burst's pass's time);
+	// the pass waits for it before its end.
 	s.telMu.Lock()
 	sink, auditSink := s.logSink, s.auditSink
 	s.telMu.Unlock()
+	type shipBatch struct {
+		lines  []LogLine
+		audits []AuditEntry
+	}
+	shipQ := make(chan shipBatch, 2)
+	shipped := make(chan time.Duration)
+	go func() {
+		var busy time.Duration
+		for b := range shipQ {
+			t := time.Now()
+			if sink != nil && len(b.lines) > 0 {
+				sink(b.lines)
+			}
+			if auditSink != nil {
+				for _, a := range b.audits {
+					auditSink(a)
+				}
+			}
+			busy += time.Since(t)
+		}
+		shipped <- busy
+	}()
 	head := 0
 	ship := func(all bool) {
 		for head < len(pass) {
 			p := pass[head]
-			if sink != nil && len(p.lines) > 0 {
-				sink(p.lines)
-			}
-			if auditSink != nil {
-				for _, a := range p.audits {
-					auditSink(a)
-				}
+			if len(p.lines) > 0 || len(p.audits) > 0 {
+				shipQ <- shipBatch{lines: p.lines, audits: p.audits}
 			}
 			p.lines, p.audits = nil, nil
 			if !p.done && !all {
@@ -1361,8 +1382,7 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			p.audits = append(p.audits, st.audits...)
 			st.audits = nil
 			st.mu.Unlock()
-			t2 := time.Now()
-			parseDur += t2.Sub(t1)
+			parseDur += time.Since(t1)
 			p.read += int64(len(b))
 			passBytes += int64(len(b))
 			if used == 0 {
@@ -1371,12 +1391,11 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 				more = true
 			}
 			ship(false)
-			shipDur += time.Since(t2)
 		}
 	}
-	t3 := time.Now()
 	ship(true)
-	shipDur += time.Since(t3)
+	close(shipQ)
+	shipDur = <-shipped
 	// The files still behind are read on until the next pass, newest
 	// first, as the pass's rounds go (#2810: the node read nothing between
 	// passes).
@@ -1414,10 +1433,11 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		}
 	}
 	st.mu.Unlock()
-	// A pass behind, or that caught up, says how fast it read (#2810), in
-	// CloudBurrow's own log, so a run's diagnostics show whether the
+	// A pass behind, or that caught up, or that read a stream chunk or more (a
+	// burst the reads ahead keep up with), says how fast it read (#2810),
+	// in CloudBurrow's own log, so a run's diagnostics show whether the
 	// collector keeps up with a burst.
-	if read := passBytes; (backlog > 0 || wasBehind) && read > 0 && s.opts.Logf != nil {
+	if read := passBytes; (backlog > 0 || wasBehind || read >= telemetryFileChunk) && read > 0 && s.opts.Logf != nil {
 		d := time.Since(began)
 		s.opts.Logf("AlloyDB: %s's server log: read %d bytes %s in %s (%.1f MB/s; reads %s, parsing %s, shipping %s), %d bytes behind",
 			st.instance.Name, read, via, d.Round(time.Millisecond), float64(read)/1e6/max(d.Seconds(), 1e-3),

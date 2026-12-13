@@ -233,8 +233,11 @@ func TestTelemetryLogFilesFallBack2810(t *testing.T) {
 		if got := shippedMessages(shipped); !slices.Equal(got, want) {
 			t.Fatalf("one failed read: shipped %d lines, want %d in the server's order", len(got), len(want))
 		}
-		if len(*logged) != 0 {
-			t.Errorf("one failed read ahead: logged %q", *logged)
+		// Nothing said but the pass's rate (it read a chunk or more).
+		for _, l := range *logged {
+			if !strings.Contains(l, "server log: read ") || strings.Contains(l, "read over SQL") {
+				t.Errorf("one failed read ahead: logged %q", l)
+			}
 		}
 	}
 	// Every read after the first fails: the source reads the rest.
