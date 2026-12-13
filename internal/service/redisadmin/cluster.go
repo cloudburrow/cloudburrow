@@ -1708,7 +1708,8 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		if nt == clusterpb.NodeType_REDIS_SHARED_CORE_NANO && r.NodeType != nt.String() {
 			// "You can't scale your cluster down to the
 			// redis-shared-core-nano node type" (About scaling instance
-			// capacity, read 2026-12-12). The wording is UNVERIFIED.
+			// capacity). The wording is UNVERIFIED (re-read 2026-12-13:
+			// https://docs.cloud.google.com/memorystore/docs/cluster/about-scaling-instance-capacity).
 			return nil, apierror.InvalidArgument("node_type of cluster %s cannot be changed to REDIS_SHARED_CORE_NANO: a cluster cannot be scaled down to the redis-shared-core-nano node type", r.Name)
 		}
 		next.NodeType = nt.String()

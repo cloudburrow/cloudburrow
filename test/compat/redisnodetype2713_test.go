@@ -82,15 +82,25 @@ func TestRedisClusterNodeTypeAlone2713(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCluster operation: %v", err)
 	}
-	ep := cl.GetDiscoveryEndpoints()[0]
-	rc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort())))}})
-	defer rc.Close()
-	clusterKeys(t, h, rc, "nt", 20, true)
+	// client is a cluster client on cl's discovery endpoint: a new one
+	// for each step, since a client's view keeps the nodes it last saw.
+	client := func(cl *clusterpb.Cluster) *redis.ClusterClient {
+		ep := cl.GetDiscoveryEndpoints()[0]
+		rc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort())))}})
+		t.Cleanup(func() { rc.Close() })
+		return rc
+	}
+	clusterKeys(t, h, client(cl), "nt", 20, true)
 
 	// change runs start, then until its operation (opName) is done reads
 	// the cluster over REST and the keys, and checks what it ends on.
 	change := func(what, want string, start func() string) {
 		t.Helper()
+		cur, err := c.GetCluster(h.Context(), &clusterpb.GetClusterRequest{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc := client(cur)
 		before := clusterNodeIDs(h, rc)
 		if len(before) != 2 {
 			t.Fatalf("%s: CLUSTER NODES before = %v", what, before)
@@ -147,9 +157,7 @@ func TestRedisClusterNodeTypeAlone2713(t *testing.T) {
 		if err != nil || got.GetState() != clusterpb.Cluster_ACTIVE || got.GetNodeType().String() != want || got.GetStateInfo().GetUpdateInfo() != nil {
 			t.Fatalf("%s: after the update %v, %v; want ACTIVE %s with no updateInfo", what, got, err, want)
 		}
-		gep := got.GetDiscoveryEndpoints()[0]
-		rc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(gep.GetAddress(), strconv.Itoa(int(gep.GetPort())))}})
-		defer rc.Close()
+		rc = client(got)
 		after := clusterNodeIDs(h, rc)
 		replaced := len(after) == 2
 		for id := range after {

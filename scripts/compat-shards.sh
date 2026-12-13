@@ -826,6 +826,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # TestRedisClusterTargetNodeType2458 (62 s) keep memorystore at 16 parts,
 # each planning at most 480 s (470 before them; compat_part_items and
 # compat_part_seconds, each part checked).
+# #2713 (2026-12-13): TestRedisClusterNodeTypeAlone2713 (160 s) takes
+# memorystore from 16 parts to 17: with it and #2458's tests on main the
+# fullest of 16 planned 500 s (490 without it); of 17, 473 s
+# (compat_part_items and compat_part_seconds, each part checked).
 # Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
 # over the merged compat-durations.tsv and the landing's own test lists:
 # gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,
@@ -934,7 +938,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # over every member's rows, each part checked: gke 30 to 32 (491 s at 30,
 # over 480 at 31, 476 at 32), sql 31 to 32 (481 s at 31, 465 at 32) and
 # managedkafka 11 to 12 (496 s at 11, 468 at 12).
-COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:32 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:17 sql:32 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
