@@ -301,6 +301,15 @@ var Catalog = []Quota{
 		Dimensions: []string{"region"}, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
 	},
 	{
+		// #2561: firewall/docs/quotas (read 2026-12-13) names the quota and
+		// its metric but gives no default; 1,000 is the per-network FQDN
+		// limit, and the quota ID is CloudBurrow's (UNVERIFIED 2026-12-13).
+		Service: "compute.googleapis.com", QuotaID: "FIREWALL-RULE-FQDNS-PER-REGION-PER-VPC-NETWORK-per-project-region",
+		Metric: "compute.googleapis.com/firewall_rule_fqdns_per_region_per_vpc_network", MetricDisplayName: "Firewall rule FQDNs per region per VPC network",
+		QuotaDisplayName: "Firewall rule FQDNs per region per VPC network", MetricUnit: "1/{project}/{region}", Default: 1000, Enforced: true,
+		Dimensions: []string{"region", "network_id"}, Source: "https://docs.cloud.google.com/firewall/docs/quotas",
+	},
+	{
 		Service: "compute.googleapis.com", QuotaID: "NETWORK-FIREWALL-POLICIES-per-project",
 		Metric: "compute.googleapis.com/network_firewall_policies", MetricDisplayName: "Global network firewall policies",
 		QuotaDisplayName: "Global network firewall policies per project", MetricUnit: "1/{project}", Default: 1000, Enforced: true,

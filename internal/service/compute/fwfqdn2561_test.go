@@ -252,3 +252,165 @@ func TestFQDNProgrammed(t *testing.T) {
 		t.Fatalf("programmed %d: %v", len(got), got)
 	}
 }
+
+// fpDimsSource is a quota source that records the dimensions each quota
+// is read with.
+type fpDimsSource struct {
+	mu   sync.Mutex
+	vals map[string]int64
+	dims map[string]map[string]string
+}
+
+func (q *fpDimsSource) Value(_, _, id string, dims map[string]string) (int64, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.dims[id] = dims
+	v, ok := q.vals[id]
+	return v, ok
+}
+
+// TestFirewallPolicyFQDNRegionNetworkQuota checks "Firewall rule FQDNs per
+// region per VPC network" (firewall/docs/quotas): the names of every
+// regional policy associated with a network in one region, counted per
+// network and region, when rules change and when a policy is associated.
+func TestFirewallPolicyFQDNRegionNetworkQuota(t *testing.T) {
+	s, call := fp2359Server(t)
+	q := &fpDimsSource{vals: map[string]int64{FPQuotaRegionNetworkFQDNs: 3}, dims: map[string]map[string]string{}}
+	quotalimit.Use(q)
+	t.Cleanup(func() { quotalimit.Use(nil) })
+	l4 := []any{obj{"ipProtocol": "tcp", "ports": []any{"443"}}}
+	names := func(prefix string, n int) []any {
+		var out []any
+		for i := 0; i < n; i++ {
+			out = append(out, fmt.Sprintf("%s%d.example.com", prefix, i))
+		}
+		return out
+	}
+	rule := func(region, pol string, prio float64, ns []any) error {
+		_, err := call("POST", "regions/"+region+"/firewallPolicies/"+pol+"/addRule", obj{"priority": prio, "direction": "EGRESS", "action": "deny",
+			"match": obj{"layer4Configs": l4, "destFqdns": ns}})
+		return err
+	}
+	const vpc = "projects/proj/global/networks/vpc"
+	for _, p := range []struct{ region, name string }{{"us-central1", "r1"}, {"us-central1", "r2"}, {"us-central1", "r4"}, {"us-east1", "r3"}} {
+		if _, err := call("POST", "regions/"+p.region+"/firewallPolicies", obj{"name": p.name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []struct{ region, name string }{{"us-central1", "r1"}, {"us-central1", "r2"}, {"us-east1", "r3"}} {
+		if _, err := call("POST", "regions/"+p.region+"/firewallPolicies/"+p.name+"/addAssociation", obj{"name": "a-" + p.name, "attachmentTarget": vpc, "priority": 10.0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rule("us-central1", "r1", 1, names("a", 2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := rule("us-central1", "r2", 1, names("b", 1)); err != nil {
+		t.Fatalf("3 names in the region: %v", err)
+	}
+	err := rule("us-central1", "r2", 2, names("c", 1))
+	if err == nil || !strings.Contains(err.Error(), "Quota 'FIREWALL_RULE_FQDNS_PER_REGION_PER_VPC_NETWORK' exceeded. Limit: 3.0 in region us-central1.") {
+		t.Errorf("4 names in the region: %v", err)
+	}
+	if d := q.dims[FPQuotaRegionNetworkFQDNs]; d["region"] != "us-central1" || d["network_id"] == "" {
+		t.Errorf("quota dimensions %v", d)
+	}
+	// Another region counts on its own.
+	if err := rule("us-east1", "r3", 1, names("d", 3)); err != nil {
+		t.Errorf("3 names in us-east1: %v", err)
+	}
+	// An unassociated policy counts nothing until it is associated.
+	if err := rule("us-central1", "r4", 1, names("e", 2)); err != nil {
+		t.Fatalf("unassociated: %v", err)
+	}
+	if _, err := call("POST", "regions/us-central1/firewallPolicies/r4/addAssociation", obj{"name": "a-r4", "attachmentTarget": vpc}); err == nil ||
+		!strings.Contains(err.Error(), "FIREWALL_RULE_FQDNS_PER_REGION_PER_VPC_NETWORK") {
+		t.Errorf("association past the region's quota: %v", err)
+	}
+	// Replacing r1 (2 names) with r4 (2 names) keeps 3 names: within.
+	replace := func(old string) error {
+		_, err := s.Call("POST", "proj", "regions/us-central1/firewallPolicies/r4/addAssociation",
+			map[string][]string{"associatedPolicyToBeReplaced": {old}}, obj{"name": "a-r4", "attachmentTarget": vpc})
+		return err
+	}
+	if err := replace("r1"); err != nil {
+		t.Errorf("replacing r1: %v", err)
+	}
+	// Now r2 and r4 hold 3 names: r4's next name is refused.
+	if err := rule("us-central1", "r4", 2, names("f", 1)); err == nil || !strings.Contains(err.Error(), "FIREWALL_RULE_FQDNS_PER_REGION_PER_VPC_NETWORK") {
+		t.Errorf("a rule past the region's quota: %v", err)
+	}
+}
+
+// TestFirewallPolicyFQDNHierarchicalAssociation checks that associating a
+// hierarchical policy with a folder or an organization counts its names
+// against the 1,000-name limit of every network under that node, with a
+// replaced association's names left out.
+func TestFirewallPolicyFQDNHierarchicalAssociation(t *testing.T) {
+	s, call := fp2359Server(t)
+	quotalimit.Use(fpQuotaSource{FPQuotaGlobalRuleAttributes: 1000000, FPQuotaOrgRuleAttributes: 1000000})
+	t.Cleanup(func() { quotalimit.Use(nil) })
+	l4 := []any{obj{"ipProtocol": "tcp", "ports": []any{"443"}}}
+	names := func(prefix string, n int) []any {
+		var out []any
+		for i := 0; i < n; i++ {
+			out = append(out, fmt.Sprintf("%s%d.example.com", prefix, i))
+		}
+		return out
+	}
+	// vpc's global policy names 990.
+	for i := 0; i < 10; i++ {
+		if _, err := call("POST", "global/firewallPolicies/pol/addRule", obj{"priority": float64(100 + i), "direction": "EGRESS", "action": "deny",
+			"match": obj{"layer4Configs": l4, "destFqdns": names(fmt.Sprintf("g%d-", i), 99)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	org := func(method, path string, q map[string][]string, body obj) (obj, error) {
+		return s.DoOrg(method, strings.Split(path, "/"), q, body)
+	}
+	hier := func(parent string, n int, prefix string) string {
+		t.Helper()
+		op, err := org("POST", "firewallPolicies", map[string][]string{"parentId": {parent}}, obj{"shortName": prefix})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := str(op, "targetId")
+		if _, err := org("POST", "firewallPolicies/"+id+"/addRule", nil, obj{"priority": 1.0, "direction": "EGRESS", "action": "deny",
+			"match": obj{"layer4Configs": l4, "destFqdns": names(prefix, n)}}); err != nil {
+			t.Fatalf("an unassociated policy's rule: %v", err)
+		}
+		return id
+	}
+	assoc := func(id, node string, replace bool) error {
+		q := map[string][]string{}
+		if replace {
+			q["replaceExistingAssociation"] = []string{"true"}
+		}
+		_, err := org("POST", "firewallPolicies/"+id+"/addAssociation", q, obj{"attachmentTarget": node})
+		return err
+	}
+	h11 := hier("folders/200", 11, "h")
+	if err := assoc(h11, "folders/200", false); err == nil || !strings.Contains(err.Error(), "'projects/proj/global/networks/vpc' would name 1001 domain names") {
+		t.Errorf("a folder association past vpc's limit: %v", err)
+	}
+	// folders/300 has no project under it.
+	if err := assoc(h11, "folders/300", false); err != nil {
+		t.Errorf("a folder with no network: %v", err)
+	}
+	h10 := hier("organizations/100000000001", 10, "o")
+	if err := assoc(h10, "organizations/100000000001", false); err != nil {
+		t.Fatalf("1,000 names: %v", err)
+	}
+	h1 := hier("folders/200", 1, "x")
+	if err := assoc(h1, "folders/200", false); err == nil || !strings.Contains(err.Error(), "at most 1000 are allowed per network") {
+		t.Errorf("an organization association then a folder's: %v", err)
+	}
+	// Replacing the organization's 10 names with 1 leaves 991.
+	if err := assoc(h1, "organizations/100000000001", true); err != nil {
+		t.Errorf("replacing the organization's association: %v", err)
+	}
+	// The organization's 1 and a folder's 10 would make 1,001.
+	if err := assoc(h10, "folders/200", false); err == nil || !strings.Contains(err.Error(), "would name 1001 domain names") {
+		t.Errorf("a folder association after the replacement: %v", err)
+	}
+}

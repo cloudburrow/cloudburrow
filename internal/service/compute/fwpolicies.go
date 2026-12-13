@@ -1551,8 +1551,12 @@ func (s *Server) addFPAssociation(c call, l fpLoc, o obj) (obj, error) {
 		replace = true
 	}
 	// The network's domain name limit (#2561, fwfqdn.go).
-	if l.kind != fpOrg && (other == nil || replace) {
-		if err := s.fpCheckAssociationFQDNsLocked(o, other, key); err != nil {
+	if other == nil || replace {
+		check := s.fpCheckAssociationFQDNsLocked
+		if l.kind == fpOrg {
+			check = s.fpCheckNodeAssociationFQDNsLocked
+		}
+		if err := check(o, other, key); err != nil {
 			return nil, err
 		}
 	}

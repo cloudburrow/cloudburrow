@@ -87,6 +87,21 @@ const (
 	FPDefaultFQDNPolicy = 1000
 )
 
+// The "Firewall rule FQDNs per region per VPC network" quota
+// (firewall/docs/quotas, "Per VPC network", read 2026-12-13): "The maximum
+// number of FQDNs from rules in all associated regional network firewall
+// policies in a VPC network's region", metric
+// compute.googleapis.com/firewall_rule_fqdns_per_region_per_vpc_network.
+// It is counted per network (Compute Engine's network_id dimension, the
+// network's numeric ID) and region. UNVERIFIED 2026-12-13: Google gives
+// no default value and no quota ID; the default here is the per-network
+// limit, 1,000, and the quota ID is CloudBurrow's. A Cloud Quotas
+// preference (quotalimit) changes it.
+const (
+	FPQuotaRegionNetworkFQDNs  = "FIREWALL-RULE-FQDNS-PER-REGION-PER-VPC-NETWORK-per-project-region"
+	FPDefaultRegionNetworkFQDN = 1000
+)
+
 // Refresh timing (UNVERIFIED, re-read 2026-12-13: see above).
 const (
 	fqdnMinTTL = 5 * time.Second
@@ -193,6 +208,11 @@ func (s *Server) fpCheckFQDNQuotaLocked(l fpLoc, o obj, rules []any) error {
 	}
 	self := str(o, "selfLink")
 	for _, network := range s.fpNetworksOfLocked(o) {
+		if l.kind == fpRegion {
+			if err := s.fpCheckRegionNetworkFQDNsLocked(network, l.region, o, nil, int64(fpPolicyFQDNs(rules))); err != nil {
+				return err
+			}
+		}
 		total := int(n)
 		for _, p := range s.fpPoliciesOfNetworkLocked(network) {
 			if str(p, "selfLink") != self {
@@ -228,7 +248,104 @@ func (s *Server) fpCheckAssociationFQDNsLocked(o, replaced obj, network string) 
 	if n > fpMaxFQDNsPerNetwork {
 		return fpNetworkFQDNLimit(network, n)
 	}
+	if r := str(o, "region"); r != "" {
+		return s.fpCheckRegionNetworkFQDNsLocked(network, lastSeg(r), o, replaced, int64(fpPolicyFQDNs(listOf(o["rules"]))))
+	}
 	return nil
+}
+
+// fpCheckRegionNetworkFQDNsLocked refuses n domain names of policy o, a
+// regional policy, in network's region past the network's "Firewall rule
+// FQDNs per region per VPC network" quota, counting with them the names
+// of every other regional policy associated with network in region except
+// replaced (nil for none).
+func (s *Server) fpCheckRegionNetworkFQDNsLocked(network, region string, o, replaced obj, n int64) error {
+	if n == 0 {
+		return nil
+	}
+	total := n
+	for k, p := range s.res {
+		if !strings.Contains(k, "/regions/"+region+"/firewallPolicies/") || strings.Count(k, "/") != 5 {
+			continue
+		}
+		if str(p, "selfLink") == str(o, "selfLink") || (replaced != nil && str(p, "selfLink") == str(replaced, "selfLink")) {
+			continue
+		}
+		if fpAssociated(p, network) {
+			total += int64(fpPolicyFQDNs(listOf(p["rules"])))
+		}
+	}
+	project := strings.Split(network, "/")[1]
+	limit := quotalimit.Limit(project, fpQuotaService, FPQuotaRegionNetworkFQDNs,
+		map[string]string{"region": region, "network_id": str(s.res[network], "id")}, FPDefaultRegionNetworkFQDN)
+	if total > limit {
+		return fpQuotaExceeded("FIREWALL_RULE_FQDNS_PER_REGION_PER_VPC_NETWORK", limit, "in region "+region)
+	}
+	return nil
+}
+
+// fpCheckNodeAssociationFQDNsLocked refuses associating hierarchical
+// policy o with node (an organization or folder) when, for any network in
+// a project under node, the domain names of every policy that would then
+// apply to it exceed the network's limit; replaced is the policy whose
+// association with node it replaces (nil for none). "Maximum number of
+// domain names (FQDNs) per network: 1,000 ... that come from hierarchical
+// firewall policies, global network firewall policies, and regional
+// network firewall policies" (firewall/docs/quotas, read 2026-12-13).
+func (s *Server) fpCheckNodeAssociationFQDNsLocked(o, replaced obj, node string) error {
+	n := fpPolicyFQDNs(listOf(o["rules"]))
+	if n == 0 || s.opts.NodeAncestry == nil {
+		return nil
+	}
+	var networks []string
+	for k := range s.res {
+		if strings.HasPrefix(k, "projects/") && strings.Contains(k, "/global/networks/") && strings.Count(k, "/") == 4 {
+			networks = append(networks, k)
+		}
+	}
+	sort.Strings(networks)
+	for _, network := range networks {
+		ancestry := s.opts.NodeAncestry("projects/" + strings.Split(network, "/")[1])
+		under := false
+		for _, a := range ancestry {
+			if a == node {
+				under = true
+			}
+		}
+		if !under {
+			continue
+		}
+		total := n
+		seen := map[string]bool{str(o, "selfLink"): true}
+		for _, p := range s.fpPoliciesOfNetworkLocked(network) {
+			self := str(p, "selfLink")
+			if seen[self] {
+				continue
+			}
+			seen[self] = true
+			if replaced != nil && self == str(replaced, "selfLink") && !fpAssociatedWithAnyOf(p, ancestry, node) {
+				// Its only association that reaches network is the one
+				// this replaces.
+				continue
+			}
+			total += fpPolicyFQDNs(listOf(p["rules"]))
+		}
+		if total > fpMaxFQDNsPerNetwork {
+			return fpNetworkFQDNLimit(network, total)
+		}
+	}
+	return nil
+}
+
+// fpAssociatedWithAnyOf is whether hierarchical policy o is associated with
+// one of nodes other than except.
+func fpAssociatedWithAnyOf(o obj, nodes []string, except string) bool {
+	for _, nd := range nodes {
+		if nd != except && fpAssociated(o, nd) {
+			return true
+		}
+	}
+	return false
 }
 
 // fpNetworksOfLocked are the networks a policy applies to: a network
