@@ -22,6 +22,7 @@ var dockerOptIns = map[string]string{
 	"internal/remotecompute/carry_resume_standin_test.go": "envRemoteImage",
 	"internal/remotecompute/carry_standin_test.go":        "envRemoteImage",
 	"internal/remotecompute/direct_standin_test.go":       "envStandInContainer",
+	"internal/remotecompute/movespeed_standin_test.go":    "envMoveSpeedImage",
 	"internal/bigqueryfront/modelexport_test.go":          "CLOUDBURROW_TFCONVERT_IMAGE",
 	"internal/bigqueryfront/modelexporttransform_test.go": "CLOUDBURROW_TFCONVERT_IMAGE",
 }
