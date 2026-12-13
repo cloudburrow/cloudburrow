@@ -634,6 +634,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI's remotehosts stand-in step no longer fails on `TestStandInMoveSpeed`, a timing test run by
+  hand (#2858) that skips without `CLOUDBURROW_TEST_MOVE_SPEED_IMAGE`: the step leaves the tests
+  in `standin_by_hand` out of its run and its every-test-passed check, and a repo test keeps that
+  list to the stand-in tests that skip on a variable the step never sets (main run 49165304090,
+  remotehosts 5/6).
 - AlloyDB's server log collector and Cloud Logging no longer run a machine out of memory in a
   log burst (#2875): `TestAlloyDBExtensions2311Postgres18` took a 16 GB CI runner from 12.8 GiB free
   to 0.1 GiB while `postgis_tiger_geocoder`'s auto_explain plans (about 9.5 GB of csvlog) were
