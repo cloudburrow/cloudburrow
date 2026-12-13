@@ -279,16 +279,21 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 	return len(names), s.restartMountUsers(ctx, names)
 }
 
-// gcsKubePoll is how often awaitGCSFuseList asks again.
-const gcsKubePoll = time.Second
+// gcsKubePoll is how long awaitGCSFuseList waits before asking again,
+// doubling up to gcsKubePollMax.
+const (
+	gcsKubePoll    = time.Second
+	gcsKubePollMax = 10 * time.Second
+)
 
 // awaitGCSFuseList waits until the mounters can be listed. RefreshGCSFuse
 // runs as the adapter starts, and when an instance starts again after a
 // stop, the kind node's API server answers only some seconds later: the
 // first lists are refused, and giving up then would leave an older
-// mounter running, dialing Google (#2620). It asks until ctx ends, and
-// then returns the last refusal.
+// mounter running, dialing Google (#2620). It asks until ctx ends, more
+// and more rarely, and then returns the last refusal.
 func (s *Server) awaitGCSFuseList(ctx context.Context, owned string) error {
+	wait := gcsKubePoll
 	for {
 		_, err := s.kn.Kube.Do(ctx, "", "get", resPod, "-l", owned, "-o", "json")
 		if err == nil {
@@ -297,8 +302,9 @@ func (s *Server) awaitGCSFuseList(ctx context.Context, owned string) error {
 		select {
 		case <-ctx.Done():
 			return apierror.Internal(err, "list Cloud Storage FUSE pods")
-		case <-time.After(gcsKubePoll):
+		case <-time.After(wait):
 		}
+		wait = min(2*wait, gcsKubePollMax)
 	}
 }
 
