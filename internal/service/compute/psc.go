@@ -205,11 +205,23 @@ func (s *Server) insertForwardingRule(project, region string, b obj) (obj, error
 		// IPAddress is a reserved regional internal address (its name, link
 		// or IP) or an unused address of the subnetwork; unset, one is
 		// chosen in the subnetwork (or the network's first in the region).
-		ip, addrRel, sub, err := s.endpointAddressLocked(project, region, nw, str(b, "IPAddress"), str(b, "subnetwork"))
+		// An IPv6 endpoint takes a /96 (pscipv6.go, #2543).
+		v6, err := s.pscIPv6Locked(project, region, b)
+		if err != nil {
+			return nil, err
+		}
+		address := s.endpointAddressLocked
+		if v6 {
+			address = s.pscV6AddressLocked
+		}
+		ip, addrRel, sub, err := address(project, region, nw, str(b, "IPAddress"), str(b, "subnetwork"))
 		if err != nil {
 			return nil, err
 		}
 		o["IPAddress"] = ip
+		if v6 {
+			o["IPAddress"], o["ipVersion"] = ip+"/96", "IPV6"
+		}
 		if sub != "" {
 			o["subnetwork"] = sub
 		}

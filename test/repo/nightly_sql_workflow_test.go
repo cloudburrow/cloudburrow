@@ -63,8 +63,10 @@ func TestNightlySQLEphemeralRunsNightlyAndByHandOnly(t *testing.T) {
 				t.Errorf("job %s: -timeout %sm is not below timeout-minutes %d", name, g[1], n)
 			}
 		}
-		if strings.Contains(j, "PART_DEADLINE=") && !strings.Contains(j, `PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))`) {
-			t.Errorf("job %s's PART_DEADLINE is not 13 minutes after its tests are chosen", name)
+		// Never past the job's JOB_DEADLINE (#2620,
+		// TestTestStepsEndBeforeTheJobTimeout2620).
+		if strings.Contains(j, "PART_DEADLINE=") && !strings.Contains(j, "d=$(( $(date +%s) + 13 * 60 ))\n            [ \"$d\" -le \"$JOB_DEADLINE\" ] || d=$JOB_DEADLINE\n            echo \"PART_DEADLINE=$d\"") {
+			t.Errorf("job %s's PART_DEADLINE is not 13 minutes after its tests are chosen, capped at JOB_DEADLINE", name)
 		}
 	}
 }

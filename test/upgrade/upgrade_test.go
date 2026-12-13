@@ -12,13 +12,21 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/statefmt"
 )
 
-// OlderRelease is the release whose state this one must load. It is the
-// latest tag; move it forward with each release (docs/install.md,
-// "Upgrading"), adding it to olderReleases. The Upgrade test workflow reads
-// it, and CLOUDBURROW_UPGRADE_OLDER picks another of olderReleases.
-const OlderRelease = "v0.2.0"
+// OlderRelease is the release whose state this one must load, the one a
+// run of the test by hand upgrades from. It is the latest tag; move it
+// forward with each release (docs/install.md, "Upgrading"), adding it to
+// olderReleases and CIReleases. CLOUDBURROW_UPGRADE_OLDER picks another of
+// olderReleases.
+const OlderRelease = "v0.15.0"
+
+// CIReleases are the releases the Upgrade test workflow upgrades from, one
+// job each (#2624): the two latest, which the upgrade promise covers. The
+// workflow reads this line.
+const CIReleases = "v0.15.0 v0.14.0"
 
 // services is every service both releases serve.
 const services = "storage,pubsub,tasks,run,secretmanager,firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms"
@@ -39,12 +47,15 @@ type olderRelease struct {
 	portBase bool
 }
 
-var olderReleases = map[string]olderRelease{
-	// The restart probes of docs/install.md's "What survives a restart":
-	// Firestore is kept now; Pub/Sub, Spanner, BigQuery, Bigtable and
-	// Logging's entries are not. The archive adds Scheduler and Pub/Sub's
-	// resources (#880).
-	"v0.2.0": {
+// sinceV02 is what v0.2.0 and every release since keep and capture: the
+// restart probes of docs/install.md's "What survives a restart" still say
+// the same of v0.14.0 and v0.15.0, whose `state save` registers the same
+// services as v0.2.0's (cmd/cloudburrow/adminapi.go). Pub/Sub, Spanner,
+// BigQuery, Bigtable and Logging's entries are held in memory, so a stop
+// loses them in the older release itself; Pub/Sub's resources come back
+// from the archive.
+func sinceV02() olderRelease {
+	return olderRelease{
 		kept: map[string]bool{
 			"storage": true, "tasks": true, "secretmanager": true, "kms": true, "scheduler": true, "projects": true,
 			"datastore": true, "firestore": true, "cloudsql": true, "cloudsql-mysql": true, "memorystore": true,
@@ -54,7 +65,19 @@ var olderReleases = map[string]olderRelease{
 			"scheduler": true, "pubsub": true,
 		},
 		portBase: true,
-	},
+	}
+}
+
+var olderReleases = map[string]olderRelease{
+	// The last releases before the state directory recorded its format
+	// (#2624): this release migrates their directories from it.
+	"v0.15.0": sinceV02(),
+	"v0.14.0": sinceV02(),
+	// The restart probes of docs/install.md's "What survives a restart":
+	// Firestore is kept now; Pub/Sub, Spanner, BigQuery, Bigtable and
+	// Logging's entries are not. The archive adds Scheduler and Pub/Sub's
+	// resources (#880).
+	"v0.2.0": sinceV02(),
 	// Pub/Sub, Firestore, Bigtable, Spanner, BigQuery and Logging ran in
 	// memory, and Cloud Storage on the volume of the server before the
 	// builtin one (#519, migrated by #1606).
@@ -107,8 +130,11 @@ func ports(base int) []string {
 
 // TestUpgradeFromOlderRelease builds OlderRelease, seeds a persistent
 // instance with it and stops it, then brings the same state directory up
-// with this release and reads everything back; then it loads the older
-// release's `state save` archive into this release and reads that back.
+// with this release and reads everything back, and checks the directory is
+// recorded in this release's state format; then it loads the older
+// release's `state save` archive into this release and reads that back;
+// last, it stops the instance and wants `up` to refuse its directory once
+// it is marked as a newer release's (#2624).
 //
 // It needs Docker and kind, and takes 4 to 6 minutes (11 for the whole CI job):
 //
@@ -185,10 +211,60 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	up(t, newBin, append([]string{"--mode", "persistent"}, moved...))
 	cur := connect(t, newBin, name, stateDir, moved)
 	report(t, "state directory", verify(ctx, t, cur, rel.dirExpected(seeded)))
+	checkStateFormat(t, filepath.Join(stateDir, name))
 
 	// The older archive, loaded into this release.
 	cli(t, newBin, append([]string{"state", "load", archive}, moved...)...)
 	report(t, "state load", verify(ctx, t, cur, expected(seeded, rel.inArchive)))
+
+	// And a directory a newer release wrote is refused, before anything
+	// is touched (#2624).
+	cli(t, newBin, "stop", "--name", name, "--state-dir", stateDir)
+	refusesNewerFormat(t, newBin, filepath.Join(stateDir, name), append([]string{"--mode", "persistent"}, moved...))
+}
+
+// checkStateFormat checks that this release recorded the directory in its
+// format, migrated from the older release's (#2624): every release up to
+// v0.15.0 wrote no record.
+func checkStateFormat(t *testing.T, dir string) {
+	t.Helper()
+	rec, err := statefmt.Read(dir)
+	if err != nil || rec == nil {
+		t.Errorf("state format record after the upgrade: %+v, %v", rec, err)
+		return
+	}
+	if rec.Format != statefmt.Current || len(rec.Migrations) == 0 || rec.Migrations[0].From != statefmt.Legacy ||
+		rec.Migrations[len(rec.Migrations)-1].To != statefmt.Current {
+		t.Errorf("state format record after the upgrade: %+v, want format %d migrated from %d", rec, statefmt.Current, statefmt.Legacy)
+	}
+}
+
+// refusesNewerFormat marks the stopped instance's directory as a newer
+// release's, wants `up` to refuse it with the downgrade message and to
+// leave the record as it was, then puts the record back.
+func refusesNewerFormat(t *testing.T, bin, dir string, flags []string) {
+	t.Helper()
+	rec, err := statefmt.Read(dir)
+	if err != nil || rec == nil {
+		t.Fatalf("state format record: %+v, %v", rec, err)
+	}
+	newer := *rec
+	newer.Format, newer.WrittenBy = statefmt.Current+1, "v99.0.0"
+	if err := statefmt.Write(dir, newer); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bin, append([]string{"up", "--detach", "--detach-timeout", "2m"}, flags...)...).CombinedOutput()
+	if err == nil {
+		t.Errorf("up of a directory in state format %d succeeded:\n%s", newer.Format, redact(out))
+	} else if !strings.Contains(string(out), "downgrading is not supported") || !strings.Contains(string(out), "v99.0.0") {
+		t.Errorf("up of a newer state format: %v, without the downgrade message:\n%s", err, redact(out))
+	}
+	if got, err := statefmt.Read(dir); err != nil || got == nil || got.Format != newer.Format {
+		t.Errorf("the refusal changed the record: %+v, %v", got, err)
+	}
+	if err := statefmt.Write(dir, *rec); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // expected is the services that were seeded and that kept their state.

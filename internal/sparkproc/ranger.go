@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/mavenflags"
 )
 
@@ -91,6 +92,12 @@ var rangerDocker = func(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, "docker", args...)
 }
 
+// rangerDockerOut runs rangerDocker and answers its output.
+func rangerDockerOut(ctx context.Context, args ...string) (string, error) {
+	out, err := rangerDocker(ctx, args...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
 // RangerImage builds the Ranger Admin image once, labelled for instance,
 // and returns its tag.
 func RangerImage(ctx context.Context, instance string) (string, error) {
@@ -110,7 +117,10 @@ func rangerImage(ctx context.Context, instance string, progress io.Writer) (stri
 	defer rangerMu.Unlock()
 	tag := RangerTag()
 	ensureBuilt(ctx, tag)
-	if err := rangerDocker(ctx, "image", "inspect", tag).Run(); err == nil {
+	// The image is shared by every instance on the machine (its tag is
+	// its content's): the instance references it, so another instance's
+	// stop keeps it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, rangerDockerOut, instance, tag); err == nil {
 		return tag, nil
 	}
 	var buf bytes.Buffer
@@ -137,6 +147,9 @@ func rangerImage(ctx context.Context, instance string, progress io.Writer) (stri
 	for n := 1; ; n++ {
 		err := rangerAttempt(ctx, args, buf.Bytes(), progress)
 		if err == nil {
+			if err := dockergc.Reference(ctx, rangerDockerOut, instance, tag); err != nil {
+				return "", err
+			}
 			return tag, nil
 		}
 		if n >= RangerAttempts || ctx.Err() != nil {

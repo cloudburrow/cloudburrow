@@ -30,6 +30,17 @@ eval "$(cloudburrow env)"
 - **Cloud Trace API v1**: `PatchTraces`, which merges into existing spans.
 - **Google's exporter** (`opentelemetry-operations-go/exporter/trace`):
   `texporter.WithTraceClientOptions` with the endpoint options above.
+- **Cloud Run's Cloud Storage volumes** (#2620): Cloud Storage FUSE's own
+  spans, with the `trace-sampling-ratio` mount option, are in the
+  workload's project, as on Google Cloud (`trace-project-id` names
+  another). gcsfuse has no endpoint setting: its exporter dials
+  `cloudtrace.googleapis.com:443` whenever it starts, so the mount's pod
+  resolves that name, and `telemetry.googleapis.com`, to Cloud Trace's
+  relay for Google's names. The relay is published to the cluster at port
+  443 as the `cloudburrow-host-trace-googleapis` Service. The pod trusts
+  only the relay's CA. That CA is kept in the instance's directory
+  (`trace-googleapis/ca.pem`) and is limited to those two names. The relay
+  hands each call to the Cloud Trace port, so nothing goes to Google.
 
 ## Reading traces
 

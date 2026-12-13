@@ -8,7 +8,16 @@
 // every volume it creates, anonymous ones included. `cloudburrow stop` and
 // `cloudburrow delete` then remove that instance's images and volumes by the
 // label (CleanInstance), unless a container or another running instance
-// still uses them. `cloudburrow gc` lists, and with --yes removes, what
+// still uses them.
+//
+// The label names only the instance that built an image first. A shared,
+// content-addressed image (the on-premises site routers', a Compute Engine
+// VM's, the builtin storage server's, ...) is reused by every other
+// instance that wants the same content, so each instance that uses one
+// records a reference to it as well: the tag
+// cloudburrow.local/ref/<instance>:<image ID> (Reference, Use). Stop and
+// delete untag their own instance's references and never remove an image
+// another instance references (#2597). `cloudburrow gc` lists, and with --yes removes, what
 // builds older than the label left: images under CloudBurrow's known
 // repository prefixes that carry no instance label (Collect). Nothing
 // without one of CloudBurrow's labels or prefixes is ever touched.
@@ -19,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -50,6 +60,80 @@ const ownedLabel = "cloudburrow.dev/owned"
 
 // kindClusterLabel is the label kind puts on a cluster's node containers.
 const kindClusterLabel = "io.x-k8s.kind.cluster"
+
+// RefRepository is the repository under which each instance's references
+// to the images it uses are tagged: RefRepository/<instance>:<image ID>.
+const RefRepository = "cloudburrow.local/ref"
+
+// RefTag is the tag recording that instance uses the image id.
+func RefTag(instance, id string) string {
+	return RefRepository + "/" + instance + ":" + strings.TrimPrefix(id, "sha256:")
+}
+
+// refInstance is the instance a reference tag names, or "".
+func refInstance(tag string) string {
+	rest, ok := strings.CutPrefix(tag, RefRepository+"/")
+	if !ok {
+		return ""
+	}
+	inst, _, ok := strings.Cut(rest, ":")
+	if !ok || strings.Contains(inst, "/") {
+		return ""
+	}
+	return inst
+}
+
+// Docker runs docker with args and returns its output; each image builder
+// has one.
+type Docker func(ctx context.Context, args ...string) (string, error)
+
+// DockerOf is r's docker.
+func DockerOf(r Runner) Docker {
+	return func(ctx context.Context, args ...string) (string, error) { return r.Run(ctx, "docker", args...) }
+}
+
+// ErrNoImage means the image to reference is not in Docker.
+var ErrNoImage = errors.New("no such image")
+
+// Reference records that instance uses the image ref, by tagging the
+// image RefTag(instance, its ID): while the tag is there, no other
+// instance's stop or delete removes the image (#2597). With no instance it
+// only checks the image is there. An error wrapping ErrNoImage means it is
+// not.
+func Reference(ctx context.Context, docker Docker, instance, ref string) error {
+	out, err := docker(ctx, "image", "inspect", "--format", "{{.Id}}", ref)
+	id := strings.TrimSpace(out)
+	if err != nil || !strings.HasPrefix(id, "sha256:") {
+		return fmt.Errorf("%w: %s", ErrNoImage, ref)
+	}
+	if instance == "" {
+		return nil
+	}
+	if out, err := docker(ctx, "tag", id, RefTag(instance, id)); err != nil {
+		// The image went between the two calls (another instance's
+		// cleanup): the caller builds it again.
+		if _, ierr := docker(ctx, "image", "inspect", "--format", "{{.Id}}", id); ierr != nil {
+			return fmt.Errorf("%w: %s", ErrNoImage, ref)
+		}
+		return fmt.Errorf("docker tag %s %s: %w: %s", ref, RefTag(instance, id), err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// Use makes sure the image ref is in Docker and referenced by instance:
+// it references the image when it is there, or runs build, which makes ref,
+// and references what it made. A cached image another instance's cleanup
+// or `cloudburrow gc` removed is built again rather than failing (#2597).
+func Use(ctx context.Context, docker Docker, instance, ref string, build func() error) error {
+	err := Reference(ctx, docker, instance, ref)
+	if err == nil || !errors.Is(err, ErrNoImage) {
+		return err
+	}
+	if err := build(); err != nil {
+		return err
+	}
+	return Reference(ctx, docker, instance, ref)
+}
 
 // Label is the label=value pair for an instance.
 func Label(instance string) string { return InstanceLabel + "=" + instance }
@@ -106,6 +190,45 @@ func (i Image) Instance() string {
 		return v
 	}
 	return i.Labels[MoveLabel]
+}
+
+// Refs is the instances whose reference tags (RefTag) the image carries.
+func (i Image) Refs() []string {
+	var out []string
+	for _, t := range i.Tags {
+		if inst := refInstance(t); inst != "" {
+			out = append(out, inst)
+		}
+	}
+	sort.Strings(out)
+	return uniq(out)
+}
+
+// otherRefs is the instances other than instance that reference the image.
+func (i Image) otherRefs(instance string) []string {
+	var out []string
+	for _, r := range i.Refs() {
+		if r != instance {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// cloudBurrows reports whether the image is one CloudBurrow made: labelled
+// for an instance or a move, or as CloudBurrow's, or tagged only under its
+// repositories. A reference alone never makes an image removable.
+func (i Image) cloudBurrows() bool {
+	if i.Instance() != "" || i.Labels[ownedLabel] == "true" {
+		return true
+	}
+	var tags []string
+	for _, t := range i.Tags {
+		if refInstance(t) == "" {
+			tags = append(tags, t)
+		}
+	}
+	return len(tags) > 0 && allKnown(tags)
 }
 
 // Short is the image's ID as docker images prints it.
@@ -187,11 +310,12 @@ func inspectImages(ctx context.Context, r Runner, ids []string) ([]Image, error)
 	return imgs, nil
 }
 
-// labelledImages is every image carrying the instance label or a move's.
-func labelledImages(ctx context.Context, r Runner) ([]Image, error) {
+// labelledImages is every image carrying the instance label or a move's,
+// and every image instance references (RefTag).
+func labelledImages(ctx context.Context, r Runner, instance string) ([]Image, error) {
 	var ids []string
-	for _, key := range []string{InstanceLabel, MoveLabel} {
-		out, err := r.Run(ctx, "docker", "image", "ls", "-q", "--no-trunc", "--filter", "label="+key)
+	for _, filter := range []string{"label=" + InstanceLabel, "label=" + MoveLabel, "reference=" + RefRepository + "/" + instance} {
+		out, err := r.Run(ctx, "docker", "image", "ls", "-q", "--no-trunc", "--filter", filter)
 		if err != nil {
 			return nil, fmt.Errorf("docker image ls: %w", err)
 		}
@@ -390,18 +514,21 @@ func instanceRunning(instance string, running map[string][]string) bool {
 
 // CleanInstance removes the images and volumes labelled for instance, once
 // its cluster is stopped or gone: every image labelled for it, and every
-// image labelled for an instance that no longer runs that this instance's
-// nodes held (used, read before they stopped; a shared, content-addressed
-// image another instance built, which that instance left because this one
-// still used it). An image any container uses, or another running
-// instance's nodes hold, stays. Volumes labelled for the instance go
-// unless a container still mounts them, which docker refuses.
+// image labelled for no instance or one that no longer runs that this
+// instance references (RefTag) or its nodes held (used, read before they
+// stopped; a shared, content-addressed image another instance built, which
+// that instance left because this one still used it). An image another
+// instance references, any container uses, or another running instance's
+// nodes hold, stays, and so does one labelled for another running
+// instance; each loses only this instance's reference (#2597). Volumes
+// labelled for the instance go unless a container still mounts them, which
+// docker refuses.
 func CleanInstance(ctx context.Context, r Runner, instance string, used map[string]bool) (Result, error) {
 	var res Result
 	if instance == "" {
 		return res, errors.New("no instance name")
 	}
-	imgs, err := labelledImages(ctx, r)
+	imgs, err := labelledImages(ctx, r, instance)
 	if err != nil {
 		return res, err
 	}
@@ -411,11 +538,19 @@ func CleanInstance(ctx context.Context, r Runner, instance string, used map[stri
 	}
 	var candidates []Image
 	for _, img := range imgs {
+		mine := slices.Contains(img.Refs(), instance)
 		switch owner := img.Instance(); {
 		case owner == instance:
 			candidates = append(candidates, img)
-		case held(used, img) && !instanceRunning(owner, running):
+		case (mine || held(used, img)) && (owner == "" || !instanceRunning(owner, running)):
 			candidates = append(candidates, img)
+		case mine:
+			// Another running instance built it, and may use it
+			// without referencing it (a CLI before #2597): it stays,
+			// less this instance's reference.
+			if err := unreference(ctx, r, instance, img); err != nil {
+				res.Errors = append(res.Errors, err)
+			}
 		}
 	}
 	if len(candidates) > 0 {
@@ -429,13 +564,38 @@ func CleanInstance(ctx context.Context, r Runner, instance string, used map[stri
 				nodeImages[c] = NodeImages(ctx, r, nodes)
 			}
 		}
+		keep := func(img Image, reason string) {
+			res.Kept = append(res.Kept, Kept{img, reason})
+			if err := unreference(ctx, r, instance, img); err != nil {
+				res.Errors = append(res.Errors, err)
+			}
+		}
 		for _, img := range candidates {
+			if others := img.otherRefs(instance); len(others) > 0 {
+				keep(img, "instance "+strings.Join(others, ", ")+" uses it")
+				continue
+			}
 			if containers.uses(img) {
-				res.Kept = append(res.Kept, Kept{img, "a container uses it"})
+				keep(img, "a container uses it")
 				continue
 			}
 			if c := otherInstanceHolder(img, instance, nodeImages); c != "" {
-				res.Kept = append(res.Kept, Kept{img, "cluster " + c + " uses it"})
+				keep(img, "cluster "+c+" uses it")
+				continue
+			}
+			if !img.cloudBurrows() {
+				keep(img, "not CloudBurrow's")
+				continue
+			}
+			// Another instance may have referenced it since it was
+			// listed: read its tags again just before removing it.
+			now, err := inspectImages(ctx, r, []string{img.ID})
+			if err != nil || len(now) != 1 {
+				continue // gone already
+			}
+			img.Tags = now[0].Tags
+			if others := img.otherRefs(instance); len(others) > 0 {
+				keep(img, "instance "+strings.Join(others, ", ")+" uses it")
 				continue
 			}
 			if err := RemoveImage(ctx, r, img); err != nil {
@@ -448,6 +608,20 @@ func CleanInstance(ctx context.Context, r Runner, instance string, used map[stri
 	vols, errs := removeVolumes(ctx, r, instance)
 	res.Volumes, res.Errors = vols, append(res.Errors, errs...)
 	return res, nil
+}
+
+// unreference removes instance's reference to img, if it has one, unless
+// the reference is the image's last tag: untagging that would remove the
+// image, which is kept.
+func unreference(ctx context.Context, r Runner, instance string, img Image) error {
+	ref := RefTag(instance, img.ID)
+	if !slices.Contains(img.Tags, ref) || len(img.Tags) < 2 {
+		return nil
+	}
+	if out, err := r.Run(ctx, "docker", "image", "rm", ref); err != nil {
+		return fmt.Errorf("docker image rm %s: %w: %s", ref, err, strings.TrimSpace(out))
+	}
+	return nil
 }
 
 // removeVolumes removes the volumes labelled for instance, by either of
@@ -572,7 +746,7 @@ func Collect(ctx context.Context, r Runner) ([]Image, error) {
 	}
 	var keep []Image
 	for _, img := range candidates {
-		if containers.uses(img) || otherInstanceHolder(img, "", nodeImages) != "" {
+		if containers.uses(img) || otherInstanceHolder(img, "", nodeImages) != "" || referencedByExisting(img, clusters) {
 			continue
 		}
 		keep = append(keep, img)
@@ -585,6 +759,18 @@ func Collect(ctx context.Context, r Runner) ([]Image, error) {
 		return a.ID < b.ID
 	})
 	return keep, nil
+}
+
+// referencedByExisting reports whether an instance whose cluster exists
+// references img: a reference of an instance that is gone protects
+// nothing.
+func referencedByExisting(img Image, clusters map[string]bool) bool {
+	for _, inst := range img.Refs() {
+		if clusters[ClusterName(inst)] {
+			return true
+		}
+	}
+	return false
 }
 
 func allKnown(tags []string) bool {

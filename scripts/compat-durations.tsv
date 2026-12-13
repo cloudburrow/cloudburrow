@@ -325,6 +325,7 @@
 # #2540 (2026-12-05): TestCloudSQLMySQLVectorLookupCost2540 (sql) twice its measured time on a Mac with the MySQL image built, 44 (22.1 s; 64.1 s on the run that built the image); until a CI run gives its own.
 # #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
 # #2513 (2026-12-05): TestValkeyPscIPVersion2505 lost its IPV6 refusals (33 s on a Mac, carried as 66) to TestValkeyPscIPv6_2513 (memorystore, c, 64 s, carried as 128).
+# #2543 (2026-12-07): TestValkeyPscEndpointsFromAVM2543 (memorystore, c, 82 s on a Mac, one run) carries twice its time, until a CI run gives its own.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -809,6 +810,8 @@ crossservice	c	TestKMSInventoryCountsCMEKResources	11
 crossservice	c	TestPubSubBigQuerySubscriptionPermissionDenied	5
 crossservice	c	TestRunCloudStorageFUSEVolumes	22
 crossservice	c	TestRunCloudStorageVolumeObjectsGoWithTheirLastWorkload	116
+crossservice	c	TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620	20
+crossservice	c	TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620	150
 crossservice	c	TestRunDirectVPCEgressReachesAnOnPremSite2417	156
 crossservice	c	TestRunH2CPortServesGRPC	38
 crossservice	c	TestRunInstanceLifecycle	12
@@ -1463,12 +1466,12 @@ gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	194
 gkeupgrade	c	TestGKEBlueGreenCompleteNodePoolUpgrade	150
 gkeupgrade	c	TestGKERollbackNodePoolUpgrade	165
-gkeupgrade	c	TestGKERollbackSafeUpgrade	360
-gkeupgrade	c	TestGKERollbackSafeUpgradeRollback	588
-gkeupgrade	c	TestGKERollbackSafeUpgradeComplete	382
+gkeupgrade	c	TestGKERollbackSafeUpgrade	140
+gkeupgrade	c	TestGKERollbackSafeUpgradeRollback	240
+gkeupgrade	c	TestGKERollbackSafeUpgradeComplete	190
 gkeupgrade	c	TestGKERotationLocationsAndUpgradeInfo	142
-gkeupgrade	c	TestGKEUpgradeMasterThenNodePool	397
-gkeupgrade	c	TestGcloudContainerClustersUpgrade	351
+gkeupgrade	c	TestGKEUpgradeMasterThenNodePool	180
+gkeupgrade	c	TestGcloudContainerClustersUpgrade	180
 gkeupgrade	c	TestGcloudContainerNodePoolsCompleteUpgrade	118
 gkeupgrade	c	TestGcloudContainerNodePoolsRollback	174
 gkeupgrade	c	TestGcloudContainerRotationLocationsAndUpgradeInfo	148
@@ -1797,6 +1800,7 @@ memorystore	c	TestValkeyV1BetaMethods2473	82
 memorystore	c	TestGcloudBetaMemorystore2473	72
 memorystore	c	TestValkeyPscIPVersion2505	66
 memorystore	c	TestValkeyPscIPv6_2513	128
+memorystore	c	TestValkeyPscEndpointsFromAVM2543	164
 memorystore	c	TestValkeyRescheduleMaintenance	54
 mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
 mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185
@@ -1805,8 +1809,8 @@ remotehosts	b	TestRemoteComputeConsole	12
 remotehosts	b	TestRemoteComputeConsoleGPUs2209	23
 remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
-remotehosts	w	TestByocFirstRunWalkThrough	529
-remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	486
+remotehosts	w	TestByocFirstRunWalkThrough	405
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	400
 remotehosts	w	TestByocWalkThroughMovesAcrossClouds	416
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	378
 remotehosts	x	standin	386
@@ -3220,6 +3224,26 @@ sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
 # added below. TestGKERollbackSafeUpgradeRollback's 490 s estimate is its
 # measured 588 (create 64 s, step one 272, the rollback 49, step one
 # again 198 in 47715140373).
+# The control plane upgrade that restarts once (#2621) brings five
+# gkeupgrade rows down, from an M-series Mac's run of the shard's client
+# tests (2026-12-06) times 1.5, the runners' ratio to the Mac for the
+# tests it left alone: TestGKERollbackSafeUpgradeRollback 240 (148 and
+# 158 s on the Mac, 511 and 591 before), TestGKERollbackSafeUpgrade 140
+# (90 s), TestGKERollbackSafeUpgradeComplete 190 (125),
+# TestGKEUpgradeMasterThenNodePool 180 (116) and
+# TestGcloudContainerClustersUpgrade 180 (117). Re-time them from the
+# first main run.
+# A warm start's fixes (#2621: Knative's stale leases released, so Cloud
+# Run reconciles at once; metrics-server restarted with Knative and its
+# probe, and the gate's, asking every 2 s; the console's Run create polled
+# every 0.5 s) bring two remotehosts rows down by the Mac's ratio, each
+# test's main-run longest time scaled: TestByocFirstRunWalkThrough 405
+# (529 x 205/268: 268 s on the Mac before, one run; 185, 239 and 195 s
+# after, the 239 under a load average of 20) and
+# TestByocWalkThroughCarriesAServiceAcrossClouds 400 (486 x 217/266: 217 s
+# after, one run; before taken as TestByocFirstRunWalkThrough's 268 scaled
+# by the two tests' 431 and 435 s in main run 47715140373). Re-time them
+# from the first main run.
 sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
 sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
@@ -3287,3 +3311,8 @@ storage	c	TestIAMServiceAccounts	2
 vpcvms	b	TestPSCEndpointGlobalAccessThroughTheBrowser2140d	2
 computevms	c	TestComputeVMResourcesSurface2623	140
 computevms	c	TestComputeManagedGroupsSurface2623	60
+# #2620 (2026-12-07, a local instance with storage, run, trace and logging behind the kind egress block):
+# TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620 took 9 s on a Mac; 20 allows for CI's runners,
+# as TestRunWorkerPoolMountsACloudStorageVolume, its pattern, took 4-9 s locally and 12 s on CI.
+# TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620 took 97 s on a Mac (two worker pools, a
+# mount pod deleted and made again twice); 150 allows for CI's runners.
