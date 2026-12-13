@@ -67,7 +67,18 @@ type Message struct {
 	// Source is what sent it: the X-CloudBurrow-Source header of the
 	// services' own messages ("monitoring", "model-monitoring"), or "smtp".
 	Source string `json:"source"`
-	Raw    []byte `json:"-"`
+	// Attachments are the message's attached files (#2771): an
+	// Observability report's rendering, or what an application attached.
+	Attachments []Attachment `json:"attachments,omitempty"`
+	Raw         []byte       `json:"-"`
+}
+
+// Attachment is one attached file of a message.
+type Attachment struct {
+	Name        string `json:"name"`
+	ContentType string `json:"contentType"`
+	Size        int    `json:"size"`
+	Data        []byte `json:"-"`
 }
 
 // Sink is the mail sink.
@@ -289,6 +300,7 @@ func (s *Sink) keep(from string, to []string, raw []byte) Message {
 			m.Source = v
 		}
 		m.Text = textOf(textproto.MIMEHeader(msg.Header), msg.Body)
+		m.Attachments = attachmentsOf(raw)
 	}
 	s.mu.Lock()
 	s.msgs = append(s.msgs, m)
@@ -338,6 +350,60 @@ func textOf(h textproto.MIMEHeader, body io.Reader) string {
 	return string(b)
 }
 
+// attachmentsOf are a multipart message's attached files: the parts with
+// a filename or an attachment disposition, their transfer encoding undone.
+func attachmentsOf(raw []byte) []Attachment {
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		return nil
+	}
+	return partsOf(textproto.MIMEHeader(msg.Header), msg.Body, 0)
+}
+
+func partsOf(h textproto.MIMEHeader, body io.Reader, depth int) []Attachment {
+	ct, params, err := mime.ParseMediaType(h.Get("Content-Type"))
+	if err != nil || !strings.HasPrefix(ct, "multipart/") || params["boundary"] == "" || depth > 4 {
+		return nil
+	}
+	var out []Attachment
+	r := multipart.NewReader(body, params["boundary"])
+	for {
+		p, err := r.NextRawPart()
+		if err != nil {
+			return out
+		}
+		if sub := partsOf(p.Header, p, depth+1); sub != nil {
+			out = append(out, sub...)
+			continue
+		}
+		disp, dp, _ := mime.ParseMediaType(p.Header.Get("Content-Disposition"))
+		name := dp["filename"]
+		if name == "" {
+			_, cp, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+			name = cp["name"]
+		}
+		if disp != "attachment" && name == "" {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(p, MaxMessageBytes))
+		switch strings.ToLower(p.Header.Get("Content-Transfer-Encoding")) {
+		case "base64":
+			if d, err := decodeBase64(b); err == nil {
+				b = d
+			}
+		case "quoted-printable":
+			if d, err := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(b))); err == nil {
+				b = d
+			}
+		}
+		pct, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+		if pct == "" {
+			pct = "application/octet-stream"
+		}
+		out = append(out, Attachment{Name: name, ContentType: pct, Size: len(b), Data: b})
+	}
+}
+
 // Messages are the kept messages, newest first.
 func (s *Sink) Messages() []Message {
 	s.mu.Lock()
@@ -385,6 +451,17 @@ var ErrNotListening = errors.New("the mail sink is not listening")
 // client would: the notifications of Cloud Monitoring and Model
 // Monitoring go this way. source is the message's X-CloudBurrow-Source.
 func (s *Sink) Send(ctx context.Context, source, from string, to []string, subject, text string) error {
+	return s.send(ctx, source, from, to, subject, text, nil)
+}
+
+// SendWithAttachment hands a message with one attached file to the sink, as
+// multipart/mixed: its text, then the file, base64-encoded. An
+// Observability report's rendering goes this way (#2771).
+func (s *Sink) SendWithAttachment(ctx context.Context, source, from string, to []string, subject, text string, att Attachment) error {
+	return s.send(ctx, source, from, to, subject, text, &att)
+}
+
+func (s *Sink) send(ctx context.Context, source, from string, to []string, subject, text string, att *Attachment) error {
 	addr := s.Addr()
 	if addr == "" {
 		return ErrNotListening
@@ -405,10 +482,33 @@ func (s *Sink) Send(ctx context.Context, source, from string, to []string, subje
 	fmt.Fprintf(w, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(w, "Message-ID: <%s@%s>\r\n", newID(), s.host)
 	fmt.Fprintf(w, "X-CloudBurrow-Source: %s\r\n", strings.NewReplacer("\r", "", "\n", "").Replace(source))
-	fmt.Fprintf(w, "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
-	qp := quotedprintable.NewWriter(w)
-	_, _ = qp.Write([]byte(strings.ReplaceAll(text, "\n", "\r\n")))
-	_ = qp.Close()
+	textPart := func() {
+		qp := quotedprintable.NewWriter(w)
+		_, _ = qp.Write([]byte(strings.ReplaceAll(text, "\n", "\r\n")))
+		_ = qp.Close()
+	}
+	if att == nil {
+		fmt.Fprintf(w, "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+		textPart()
+	} else {
+		boundary := "cloudburrow-" + newID()
+		name := strings.NewReplacer("\r", "", "\n", "", "\"", "").Replace(att.Name)
+		ct := att.ContentType
+		if ct == "" || strings.ContainsAny(ct, "\r\n") {
+			ct = "application/octet-stream"
+		}
+		fmt.Fprintf(w, "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=%q\r\n\r\n", boundary)
+		fmt.Fprintf(w, "--%s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", boundary)
+		textPart()
+		fmt.Fprintf(w, "\r\n--%s\r\nContent-Type: %s; name=%q\r\nContent-Disposition: attachment; filename=%q\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+			boundary, ct, name, name)
+		enc := base64.StdEncoding.EncodeToString(att.Data)
+		for len(enc) > 76 {
+			fmt.Fprintf(w, "%s\r\n", enc[:76])
+			enc = enc[76:]
+		}
+		fmt.Fprintf(w, "%s\r\n--%s--\r\n", enc, boundary)
+	}
 	_ = w.Flush()
 
 	d := net.Dialer{Timeout: 10 * time.Second}

@@ -1231,12 +1231,10 @@ func ObservabilityMethodStatuses() map[string]bool {
 		"buckets.datasets.links.create", "buckets.datasets.links.delete", "buckets.datasets.links.get", "buckets.datasets.links.list", "buckets.datasets.links.patch",
 		"buckets.datasets.views.get", "buckets.datasets.views.list",
 		"scopes.get", "scopes.patch",
-		"traceScopes.create", "traceScopes.delete", "traceScopes.get", "traceScopes.list", "traceScopes.patch"} {
+		"traceScopes.create", "traceScopes.delete", "traceScopes.get", "traceScopes.list", "traceScopes.patch",
+		// Reports (#2771, obsreports.go).
+		"reports.create", "reports.delete", "reports.get", "reports.list", "reports.patch", "reports.send"} {
 		out[p+m] = true
-	}
-	// Reports (#2762) are refused UNIMPLEMENTED (ServeObservability).
-	for _, m := range []string{"reports.create", "reports.delete", "reports.get", "reports.list", "reports.patch", "reports.send"} {
-		out[p+m] = false
 	}
 	return out
 }
