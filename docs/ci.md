@@ -283,10 +283,14 @@ not fit is split:
     weight goes to a part chosen by a hash of its path. They were four until `rest-4` took 13.4
     minutes on macOS in run 46314075305, too close to the 15-minute limit, and six until `rest-3`
     took 11.5 to 12.3 in four main runs in a row (#2621).
-  - `repo-1` to `repo-3` are `test/repo`, its tests split in three by the seconds in
+  - `repo-1` to `repo-4` are `test/repo`, its tests split in four by the seconds in
     `RACE_REPO_WEIGHTS` (under `-race` on an M-series Mac), a test with no weight by a hash of its
     name (`TestRaceShardsSplitTheRepoTestsOnce`). It was a package of `rest-1` until it took 708 s
-    there on macOS (main run 47374693358), and the job ran out its 15 minutes.
+    there on macOS (main run 47374693358), and the job ran out its 15 minutes. It was in three
+    parts until Landing 203 added tests past the 150 s a part may plan (454 s weighed in all).
+    A test of a script that retries (`ci-job-trend.sh`, `fetch-url.sh`) must answer every call
+    its fake makes: Landing 203's `repo-1` hit its 12-minute timeout because the trend test's
+    fake `gh` answered no artifacts listing, and each run slept through 100 s of retries.
 
   `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. The
   storage server and logging agent the CLI embeds are built once a run, by the `embedded` job, one

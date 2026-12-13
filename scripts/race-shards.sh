@@ -36,13 +36,15 @@
 # (go test -c -race, the race-binaries job) and both run it, named by
 # CLI_RACE_TEST, from cmd/cloudburrow. Without CLI_RACE_TEST they run go
 # test -race with the half's -run. test/repo, the repository's checks,
-# is in RACE_REPO_PARTS parts of its own, repo-1 to repo-3: alone it took
+# is in RACE_REPO_PARTS parts of its own, repo-1 to repo-4: alone it took
 # 708 s of rest-1's go test on macos-latest (main run 47374693358, which
 # cancelled the job at its 15 minutes, every package passed; 650 s and
 # 643 s in 47239808392 and 47303490173), up from the 302 it weighed in
 # 46314075305. Its tests are split by their measured seconds
-# (RACE_REPO_WEIGHTS, under -race on an M-series Mac, 295 s in all, about
-# 2.4 times that on macos-latest), longest first to the lightest part, and
+# (RACE_REPO_WEIGHTS, under -race on an M-series Mac, every test of 1.5 s
+# or more in Landing 203's go test -race -json run: 454 s in all, about
+# 1.25 times that on ubuntu-latest and 2.2 on macos-latest, from main run
+# 49063106371's repo parts), longest first to the lightest part, and
 # those with no weight by a hash of their name (repo-tests;
 # TestRaceShardsSplitTheRepoTestsOnce). The other packages are split over
 # RACE_REST_PARTS parts by their measured seconds (RACE_WEIGHTS, each
@@ -57,7 +59,7 @@ set -eu
 
 RACE_REST_PARTS=7
 RACE_CLI_PARTS=2
-RACE_REPO_PARTS=3
+RACE_REPO_PARTS=4
 # vertexai's wasm tests, in two parts (#2621): on an M-series Mac under
 # -race TestSpeechBatchRecognize took 75 s, TestDocumentAIBatchShards 45
 # and TestRecognize 30; the three in one part ran 471 s on macos-latest
@@ -102,38 +104,55 @@ RACE_WEIGHTS='./internal/netfwd 144
 ./internal/metadata 7
 ./internal/service/redisadmin 7
 ./internal/transport/grpc 7'
-RACE_REPO_WEIGHTS='TestDocsDoNotDenyVerifiedFeatures 34
-TestNothingAcceptsOracleInstantClientTerms 24
-TestNoFakeGCSServerReferences 22
-TestUnverifiedMarkersAreDated 21
-TestCompatPartsSplitEachShardOnce 15
-TestNothingAcceptsTheGatedModelLicences 14
-TestNothingAcceptsTheAlloyDBOmniTerms 13
-TestCIStepsServicesListEachServiceOnce 12
+RACE_REPO_WEIGHTS='TestAlloyDBVersionsCoverTheTests 29
+TestNothingAcceptsOracleInstantClientTerms 27
+TestUnverifiedMarkersAreDated 27
+TestDocsDoNotDenyVerifiedFeatures 26
+TestNoFakeGCSServerReferences 24
+TestWatchdogStopsAHungStep2620 22
+TestCompatPartsSplitEachShardOnce 19
+TestCIStepsServicesListEachServiceOnce 18
+TestNothingAcceptsTheGatedModelLicences 15
+TestNothingAcceptsTheAlloyDBOmniTerms 15
+TestRaceShardsRunEveryPackageOnce 15
 TestImageBuildsReachTheCagesRelay 12
 TestOfficialClientsGoThroughLocalclient 12
-TestRaceShardsRunEveryPackageOnce 11
-TestCompatVMShardsSplitTheServedShard 10
-TestVetWarmGroupsCoverEveryDependencyOnce 8
-TestONNXPackages 7
-TestEveryForwardAndPublishTakesItsPortFromTheRange 6
+TestFetchURLGivesUpOnAStalledServer 12
+TestCompatVMShardsSplitTheServedShard 12
+TestEveryAlloyDBPartLoadsItsTestsVersions 11
+TestVetWarmGroupsCoverEveryDependencyOnce 10
+TestFetchArtifactGivesUpOnAStalledAPI 10
+TestFetchArtifactGivesUpOnAStalledBlob 9
+TestBoundedEndsAStalledCommand 9
+TestONNXPackages 8
+TestEveryHostListenerTakesItsPortFromTheRange 7
+TestCLILicencesComplete 7
 TestEveryHTTPListenerIsGuarded 6
-TestEveryHostListenerTakesItsPortFromTheRange 6
-TestRaceWarmGroupsCoverEveryDependencyOnce 5
+TestEveryForwardAndPublishTakesItsPortFromTheRange 6
+TestNightlyRangerPartsGetTheImage 6
+TestRaceWarmGroupsCoverEveryDependencyOnce 6
+TestNoLibraryListensOnAPortOfItsOwn 6
+TestFetchArtifactStopsAtSetupDeadline 5
+TestNightlyPrebuildsAreCachedAndShared 5
+TestCompatTestsSkipWhereTheirEndpointsAreNotServed 5
 TestCompatShardsAreComplete 4
-TestCompatTestsSkipWhereTheirEndpointsAreNotServed 4
-TestNoLibraryListensOnAPortOfItsOwn 4
-TestArm64WorkflowRunsCheckUpAndACompatSubset 3
+TestFetchURLGivesUpAtItsWholeBound 4
+TestNoticeNamesMPLModules 4
+TestArm64WorkflowRunsCheckUpAndACompatSubset 4
+TestDataflowPartModulesShell 3
+TestDocsPinTheLatestRelease 3
 TestCompatBrowserTestsRunWhereTheirServicesAre 3
 TestCompatGKEShardsSplitTheKubernetesEngineTests 3
-TestCompatTerraformTestsTakeAContextPerCall 3
-TestDocsPinTheLatestRelease 3
+TestDataflowPartModulesMatchTheTests 3
 TestFunctionsWorkflowRunsTheGatedTests 3
-TestLicenceIsMIT 3
-TestNightlyPrebuildsAreCachedAndShared 3
-TestNightlyRangerPartsGetTheImage 3
-TestCompatCleanupsDoNotUseACancelledContext 2
-TestVerifyLocalInstanceNamesFit 2'
+TestCompatTerraformTestsTakeAContextPerCall 3
+TestAlloyDBImagesFailLoudly 3
+TestCompatCleanupsDoNotUseACancelledContext 3
+TestEveryAlloyDBWorkflowLoadsTheImages 2
+TestBuildJobsCompileBesideTheEmbeddedJob 2
+TestVerifyLocalInstanceNamesFit 2
+TestLinuxBinariesNeverImportPurego 2
+TestVerifyLocalRefusesBeforeStarting 2'
 
 list() {
   echo vertexai-wasm-1

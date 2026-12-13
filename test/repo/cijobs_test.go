@@ -1,7 +1,10 @@
 package repo
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -252,7 +255,7 @@ func TestRaceShardsSplitTheRepoTestsOnce(t *testing.T) {
 // is a part's (internal/service/vertexai three parts', split by test name:
 // -run of two patterns and -skip of their union), and so are cmd/cloudburrow (cli-1 and
 // cli-2, split by a hash of its tests' names) and test/repo (repo-1 to
-// repo-3, split by its tests' weights).
+// repo-4, split by its tests' weights).
 func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
@@ -358,7 +361,12 @@ func TestCIJobTrendFailsAJobOverTheLimitInEveryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	// gh api <path> [--paginate] [--jq <filter>]: the file for the path,
-	// through jq -r when a filter is given, as gh prints it.
+	// through jq -r when a filter is given, as gh prints it. A run's
+	// artifacts listing is empty unless the run has a ci-job-durations
+	// artifact (artifacts-<run>.json, its zip artifact-<run>.zip). A call it
+	// cannot answer is written to errors, and the test fails on it: the
+	// script retries a failed call five times, sleeping 100 s in all, which
+	// once took this test past 10 minutes under -race (Landing 203).
 	const fake = `#!/bin/sh
 echo "$*" >>"$FAKE_GH/calls"
 url="" jqx=""
@@ -371,11 +379,18 @@ while [ $# -gt 0 ]; do
 done
 case "$url" in
   */actions/runs/*/attempts/*/jobs*) r=${url#*/actions/runs/}; f="$FAKE_GH/jobs-${r%%/*}.json" ;;
+  */actions/runs/*/artifacts\?name=ci-job-durations) r=${url#*/actions/runs/}; f="$FAKE_GH/artifacts-${r%%/*}.json"; [ -f "$f" ] || f="$FAKE_GH/no-artifacts.json" ;;
+  */actions/artifacts/*/zip) r=${url#*/actions/artifacts/}; f="$FAKE_GH/artifact-${r%%/*}.zip" ;;
   */actions/workflows/*/runs*) f="$FAKE_GH/runs.json" ;;
   */actions/runs/*) f="$FAKE_GH/run.json" ;;
-  *) echo "fake gh: no $url" >&2; exit 1 ;;
+  *) echo "fake gh: no $url" >>"$FAKE_GH/errors"; exit 1 ;;
 esac
-if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
+[ -f "$f" ] || { echo "fake gh: no $f for $url" >>"$FAKE_GH/errors"; exit 1; }
+if [ -n "$jqx" ]; then
+  jq -r "$jqx" "$f" || { echo "fake gh: jq $jqx failed on $f" >>"$FAKE_GH/errors"; exit 1; }
+else
+  cat "$f"
+fi
 `
 	// job is a completed job that ran the given minutes.
 	job := func(name string, minutes int) string {
@@ -387,6 +402,10 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 		jobs           []string
 	}
 	var allowances string
+	// durations: a run's ci-job-durations artifact (-t lines: seconds,
+	// conclusion, name), by run id, which the script reads instead of the
+	// run's jobs' pages.
+	durations := map[int]string{}
 	exec1 := func(t *testing.T, runs ...run) (int, string, string, string) {
 		t.Helper()
 		bin, data := t.TempDir(), t.TempDir()
@@ -409,6 +428,29 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 			}
 		}
 		write("runs.json", `{"workflow_runs":[`+strings.Join(listed, ",")+`]}`)
+		write("no-artifacts.json", `{"total_count":0,"artifacts":[]}`)
+		for _, r := range runs {
+			tsv, ok := durations[r.id]
+			if !ok {
+				continue
+			}
+			write(fmt.Sprintf("artifacts-%d.json", r.id), fmt.Sprintf(`{"total_count":2,"artifacts":[`+
+				`{"name":"ci-job-durations","expired":true,"archive_download_url":"https://api.github.com/repos/cloudburrow/cloudburrow/actions/artifacts/1/zip"},`+
+				`{"name":"ci-job-durations","expired":false,"archive_download_url":"https://api.github.com/repos/cloudburrow/cloudburrow/actions/artifacts/%d/zip"}]}`, r.id))
+			var zb bytes.Buffer
+			zw := zip.NewWriter(&zb)
+			w, err := zw.Create("durations.tsv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(w, tsv); err != nil {
+				t.Fatal(err)
+			}
+			if err := zw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			write(fmt.Sprintf("artifact-%d.zip", r.id), zb.String())
+		}
 		summary := filepath.Join(data, "summary.md")
 		args := []string{script, "cloudburrow/cloudburrow", strconv.Itoa(runs[0].id), strconv.Itoa(runs[0].attempt), "12", "3"}
 		if allowances != "" {
@@ -431,6 +473,9 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 		}
 		calls, _ := os.ReadFile(filepath.Join(data, "calls"))
 		sum, _ := os.ReadFile(summary)
+		if errs, _ := os.ReadFile(filepath.Join(data, "errors")); len(errs) > 0 {
+			t.Errorf("ci-job-trend.sh made calls the fake gh cannot answer:\n%s", errs)
+		}
 		return code, string(out), string(sum), string(calls)
 	}
 	const slow, fast, other = "official SDK compatibility (sql 22/28)", "build the race test binary (macos-latest, go 1.27)", "unit tests (macos-latest, go 1.27, rest-3)"
@@ -504,6 +549,19 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 		allowances = "16\t^x$\n"
 		if code, out, _, _ := exec1(t, this, earlier1, earlier2); code != 2 {
 			t.Fatalf("exit %d, want 2: an allowance over 15 is refused:\n%s", code, out)
+		}
+	})
+	t.Run("an earlier run's durations artifact", func(t *testing.T) {
+		art := earlier1
+		art.jobs = nil // no jobs on its pages: its times must come from the artifact
+		durations[art.id] = fmt.Sprintf("%d\tsuccess\t%s\n%d\tsuccess\t%s\n", 13*60+30, slow, 9*60, fast)
+		defer delete(durations, art.id)
+		code, out, _, calls := exec1(t, this, art, earlier2)
+		if code != 1 || !strings.Contains(out, "fail   13.5  13.5  14.5  "+slow) {
+			t.Fatalf("exit %d, want 1, with run 98's times from its artifact:\n%s", code, out)
+		}
+		if !strings.Contains(calls, "actions/artifacts/98/zip") || strings.Contains(calls, "actions/runs/98/attempts/1/jobs") {
+			t.Errorf("gh did not read run 98's artifact, or read its jobs' pages as well:\n%s", calls)
 		}
 	})
 	t.Run("a job missing from a run", func(t *testing.T) {
