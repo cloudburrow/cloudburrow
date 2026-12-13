@@ -243,7 +243,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   defaults and documented rules, and the `mysql.vector_indexes` dictionary, which keeps its
   entries with the flag off. A Preview index is a vector index like a GA one: `SHOW INDEX`,
   `information_schema.innodb_vector_indexes`, its counters and `approx_distance` see it.
-  `NEAREST ... TO` and MySQL 9.7 remain open.
+  `NEAREST(column) TO (vector[, 'num_neighbors=N,num_partitions=P'])` works in a `SELECT`'s `WHERE`,
+  with Google's options and defaults (the index's `num_neighbors` and distance measure), scalar
+  predicates applied after it, and the ANN search counted in `QUERIES` (or the KNN fallback's
+  warning); other statements and subqueries with it are refused. MySQL 9.7 remains open
+  (`MYSQL_9_7` is not served yet).
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a created PostgreSQL or MySQL instance's lone
   server now swaps the server's data directory for the copy (stop, replace, start), instead of
   loading its databases from a scratch server; a restore into an existing instance now deletes its
