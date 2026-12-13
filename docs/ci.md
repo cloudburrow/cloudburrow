@@ -333,6 +333,8 @@ not fit is split:
     the shard's `COMPAT_SHARD_PART_SECONDS`): `run`'s is 360 s, since its setup (a median 171 s,
     up to 294) and `up` (2 to 4.7 minutes, Knative) are the slowest, and at 469 s planned its
     parts 4 and 10 of 22 timed out in main runs 49123174743 and 49135698956 (#2620).
+    `crossservice`'s is 360 s too, as it starts the run shard's instance again: at 480 s its
+    part 18 of 27 left its browser tests 14 s in main run 49154379545.
     `TestCompatPartsFitTheirShardsTime` (test/repo) holds every part to its budget. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
     moment the part's tools, images and models are in place and its kind nodes' egress block is up
     (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13 minutes from the
