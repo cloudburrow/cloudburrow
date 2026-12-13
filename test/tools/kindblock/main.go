@@ -1660,12 +1660,30 @@ NFT
 `
 
 // hooks puts each chain's jump first in its built-in chain, moving it there
-// when something (kube-proxy, kindnet) has put its own before it.
+// when something (kube-proxy, kindnet, CloudBurrow's metadata chains on a
+// new Kubernetes Engine node) has put its own before it.
+//
+// The move is one iptables-restore transaction (--noflush: the rest of
+// the table is left as it is), which deletes the old jumps and inserts the
+// new one together, so the chain is never without the jump (#2876). It
+// was two commands: between the delete and the insert, nat OUTPUT had no
+// CBKB, and a lookup the node made then (to the address its resolv.conf
+// names, where Docker's DOCKER_OUTPUT rule sends it to its resolver's real
+// port, 127.0.0.11:PORT) met CBKBF's refusal of an unmarked packet to
+// Docker's resolver instead of the sink: one refused-udp line to
+// 127.0.0.11, from the node's own address, whose socket was closed by the
+// time the sink looked (main run 49154379545: gke 15, while a new
+// cluster's node came up; gke 9). In filter FORWARD and OUTPUT the same
+// window let a packet by unjudged.
 const hooks = `hook() { # table chain target
-  first=$(iptables -t "$1" -S "$2" | sed -n 2p)
-  [ "$first" = "-A $2 -j $3" ] && return 0
-  while iptables -t "$1" -D "$2" -j "$3" 2>/dev/null; do :; done
-  iptables -t "$1" -I "$2" 1 -j "$3"
+  rules=$(iptables -t "$1" -S "$2")
+  [ "$(printf '%s\n' "$rules" | sed -n 2p)" = "-A $2 -j $3" ] && return 0
+  {
+    echo "*$1"
+    { printf '%s\n' "$rules" | grep -Fx -- "-A $2 -j $3" | sed 's/^-A /-D /'; } || true
+    echo "-I $2 1 -j $3"
+    echo COMMIT
+  } | iptables-restore --noflush
 }
 hook nat PREROUTING CBKB
 hook nat OUTPUT CBKB

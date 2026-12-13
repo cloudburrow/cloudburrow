@@ -42,6 +42,17 @@ import "strings"
 //     letters only). A pod's search walk ends at one, a Service asked as
 //     <service>.<namespace> (Knative's net-kourier-controller.knative-
 //     serving).
+//   - a top-level domain with an underscore: a TLD is letters only
+//     (or an IDN's xn--), so the root delegates none. systemd names the
+//     default gateway _gateway (nss-myhostname, systemd-resolved's
+//     synthetic records), and a server checking a client's reverse name
+//     asks for it: the Cloud SQL for MySQL image's nsswitch.conf is
+//     "files dns myhostname", so mysqld's reverse lookup of 10.244.0.1
+//     (the pod's gateway, where a client from the host arrives) got
+//     _gateway from myhostname and its forward check asked DNS first,
+//     which sent it off the machine (#2874: main run 49154379545, sql 20
+//     and alloydb 4, 13 and 20). Answered NXDOMAIN, as public DNS does,
+//     the image's myhostname then answers it, as it did before.
 //
 // The same names are a cluster's CoreDNS's template (internal/cluster,
 // localTemplate) and reverse block (ReverseZonesBlock), for the names it
@@ -73,6 +84,9 @@ func LocalNXDomain(name string) bool {
 	}
 	labels := strings.Split(strings.TrimSuffix(n, "."), ".")
 	tld := labels[len(labels)-1]
+	if strings.Contains(tld, "_") {
+		return true
+	}
 	return strings.Contains(tld, "-") && !(len(tld) >= 4 && tld[2:4] == "--")
 }
 
