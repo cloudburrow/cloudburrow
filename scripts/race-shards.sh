@@ -23,6 +23,11 @@
 # (TestSpeechBatchRecognize, TestDocumentAIBatchShards and TestRecognize,
 # 151 of its 226 s under -race on an M-series Mac) in two, the first
 # alone (vertexai-wasm-1 and -2, #2621), and the rest.
+# internal/bigqueryfront, 487 files over 1,035 packages, is a part of its
+# own, bigquery (#2621): its compile under -race and its 135 s of tests
+# held macOS's rest-1 at 12.5 and 12.8 minutes (main runs 47766943133 and
+# 47796761772), the part's other 41 packages compiling beside it, though
+# its weight was the 145 s of its tests alone.
 # cmd/cloudburrow, which imports every service and so takes the longest to
 # compile under -race (its part of rest-1 took 13 of that job's 14 minutes
 # on ubuntu-latest, PR #2274's first run, and 12.8 alone in its second), is
@@ -31,13 +36,15 @@
 # (go test -c -race, the race-binaries job) and both run it, named by
 # CLI_RACE_TEST, from cmd/cloudburrow. Without CLI_RACE_TEST they run go
 # test -race with the half's -run. test/repo, the repository's checks,
-# is in RACE_REPO_PARTS parts of its own, repo-1 to repo-3: alone it took
+# is in RACE_REPO_PARTS parts of its own, repo-1 to repo-4: alone it took
 # 708 s of rest-1's go test on macos-latest (main run 47374693358, which
 # cancelled the job at its 15 minutes, every package passed; 650 s and
 # 643 s in 47239808392 and 47303490173), up from the 302 it weighed in
 # 46314075305. Its tests are split by their measured seconds
-# (RACE_REPO_WEIGHTS, under -race on an M-series Mac, 295 s in all, about
-# 2.4 times that on macos-latest), longest first to the lightest part, and
+# (RACE_REPO_WEIGHTS, under -race on an M-series Mac, every test of 1.5 s
+# or more in Landing 203's go test -race -json run: 454 s in all, about
+# 1.25 times that on ubuntu-latest and 2.2 on macos-latest, from main run
+# 49063106371's repo parts), longest first to the lightest part, and
 # those with no weight by a hash of their name (repo-tests;
 # TestRaceShardsSplitTheRepoTestsOnce). The other packages are split over
 # RACE_REST_PARTS parts by their measured seconds (RACE_WEIGHTS, each
@@ -52,7 +59,7 @@ set -eu
 
 RACE_REST_PARTS=7
 RACE_CLI_PARTS=2
-RACE_REPO_PARTS=3
+RACE_REPO_PARTS=4
 # vertexai's wasm tests, in two parts (#2621): on an M-series Mac under
 # -race TestSpeechBatchRecognize took 75 s, TestDocumentAIBatchShards 45
 # and TestRecognize 30; the three in one part ran 471 s on macos-latest
@@ -60,8 +67,7 @@ RACE_REPO_PARTS=3
 VERTEXAI_WASM_1='TestSpeechBatchRecognize'
 VERTEXAI_WASM_2='TestDocumentAIBatchShards|TestRecognize'
 VERTEXAI_WASM_TESTS="^($VERTEXAI_WASM_1|$VERTEXAI_WASM_2)\$"
-RACE_WEIGHTS='./internal/bigqueryfront 145
-./internal/netfwd 144
+RACE_WEIGHTS='./internal/netfwd 144
 ./tools/coverage 103
 ./internal/ocr 92
 ./internal/modelgarden 82
@@ -98,38 +104,55 @@ RACE_WEIGHTS='./internal/bigqueryfront 145
 ./internal/metadata 7
 ./internal/service/redisadmin 7
 ./internal/transport/grpc 7'
-RACE_REPO_WEIGHTS='TestDocsDoNotDenyVerifiedFeatures 34
-TestNothingAcceptsOracleInstantClientTerms 24
-TestNoFakeGCSServerReferences 22
-TestUnverifiedMarkersAreDated 21
-TestCompatPartsSplitEachShardOnce 15
-TestNothingAcceptsTheGatedModelLicences 14
-TestNothingAcceptsTheAlloyDBOmniTerms 13
-TestCIStepsServicesListEachServiceOnce 12
+RACE_REPO_WEIGHTS='TestAlloyDBVersionsCoverTheTests 29
+TestNothingAcceptsOracleInstantClientTerms 27
+TestUnverifiedMarkersAreDated 27
+TestDocsDoNotDenyVerifiedFeatures 26
+TestNoFakeGCSServerReferences 24
+TestWatchdogStopsAHungStep2620 22
+TestCompatPartsSplitEachShardOnce 19
+TestCIStepsServicesListEachServiceOnce 18
+TestNothingAcceptsTheGatedModelLicences 15
+TestNothingAcceptsTheAlloyDBOmniTerms 15
+TestRaceShardsRunEveryPackageOnce 15
 TestImageBuildsReachTheCagesRelay 12
 TestOfficialClientsGoThroughLocalclient 12
-TestRaceShardsRunEveryPackageOnce 11
-TestCompatVMShardsSplitTheServedShard 10
-TestVetWarmGroupsCoverEveryDependencyOnce 8
-TestONNXPackages 7
-TestEveryForwardAndPublishTakesItsPortFromTheRange 6
+TestFetchURLGivesUpOnAStalledServer 12
+TestCompatVMShardsSplitTheServedShard 12
+TestEveryAlloyDBPartLoadsItsTestsVersions 11
+TestVetWarmGroupsCoverEveryDependencyOnce 10
+TestFetchArtifactGivesUpOnAStalledAPI 10
+TestFetchArtifactGivesUpOnAStalledBlob 9
+TestBoundedEndsAStalledCommand 9
+TestONNXPackages 8
+TestEveryHostListenerTakesItsPortFromTheRange 7
+TestCLILicencesComplete 7
 TestEveryHTTPListenerIsGuarded 6
-TestEveryHostListenerTakesItsPortFromTheRange 6
-TestRaceWarmGroupsCoverEveryDependencyOnce 5
+TestEveryForwardAndPublishTakesItsPortFromTheRange 6
+TestNightlyRangerPartsGetTheImage 6
+TestRaceWarmGroupsCoverEveryDependencyOnce 6
+TestNoLibraryListensOnAPortOfItsOwn 6
+TestFetchArtifactStopsAtSetupDeadline 5
+TestNightlyPrebuildsAreCachedAndShared 5
+TestCompatTestsSkipWhereTheirEndpointsAreNotServed 5
 TestCompatShardsAreComplete 4
-TestCompatTestsSkipWhereTheirEndpointsAreNotServed 4
-TestNoLibraryListensOnAPortOfItsOwn 4
-TestArm64WorkflowRunsCheckUpAndACompatSubset 3
+TestFetchURLGivesUpAtItsWholeBound 4
+TestNoticeNamesMPLModules 4
+TestArm64WorkflowRunsCheckUpAndACompatSubset 4
+TestDataflowPartModulesShell 3
+TestDocsPinTheLatestRelease 3
 TestCompatBrowserTestsRunWhereTheirServicesAre 3
 TestCompatGKEShardsSplitTheKubernetesEngineTests 3
-TestCompatTerraformTestsTakeAContextPerCall 3
-TestDocsPinTheLatestRelease 3
+TestDataflowPartModulesMatchTheTests 3
 TestFunctionsWorkflowRunsTheGatedTests 3
-TestLicenceIsMIT 3
-TestNightlyPrebuildsAreCachedAndShared 3
-TestNightlyRangerPartsGetTheImage 3
-TestCompatCleanupsDoNotUseACancelledContext 2
-TestVerifyLocalInstanceNamesFit 2'
+TestCompatTerraformTestsTakeAContextPerCall 3
+TestAlloyDBImagesFailLoudly 3
+TestCompatCleanupsDoNotUseACancelledContext 3
+TestEveryAlloyDBWorkflowLoadsTheImages 2
+TestBuildJobsCompileBesideTheEmbeddedJob 2
+TestVerifyLocalInstanceNamesFit 2
+TestLinuxBinariesNeverImportPurego 2
+TestVerifyLocalRefusesBeforeStarting 2'
 
 list() {
   echo vertexai-wasm-1
@@ -137,6 +160,7 @@ list() {
   echo vertexai-rest
   echo embedding
   echo speech
+  echo bigquery
   i=1
   while [ "$i" -le "$RACE_CLI_PARTS" ]; do
     echo "cli-$i"
@@ -158,8 +182,9 @@ list() {
 rest() {
   # Separate commands, so a go list failure fails the script (sh has no
   # pipefail) rather than leaving the wasm packages, cmd/cloudburrow
-  # (the cli parts) or test/repo (the repo parts) in a rest part.
-  wasm=$(go list "$@" ./cmd/cloudburrow/ ./test/repo/)
+  # (the cli parts), test/repo (the repo parts) or internal/bigqueryfront
+  # (the bigquery part) in a rest part.
+  wasm=$(go list "$@" ./cmd/cloudburrow/ ./test/repo/ ./internal/bigqueryfront/)
   all=$(go list ./...)
   printf '%s\n' "$all" | grep -vxF -e "$wasm" | sed 's|^github.com/cloudburrow/cloudburrow|.|' |
     RACE_WEIGHTS=$RACE_WEIGHTS LC_ALL=C awk '
@@ -190,6 +215,7 @@ pkgs() {
     vertexai-wasm-1 | vertexai-wasm-2 | vertexai-rest) echo ./internal/service/vertexai/ ;;
     embedding) echo ./internal/embedding/ ;;
     speech) echo ./internal/speech/ ;;
+    bigquery) echo ./internal/bigqueryfront/ ;;
     cli-*)
       n=${part#cli-}
       case "$n" in '' | *[!0-9]*) echo "race-shards.sh: unknown part $part" >&2; exit 2 ;; esac

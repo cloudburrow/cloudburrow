@@ -14,7 +14,16 @@ Each release archive carries the full licence and notice texts of every Go
 module the binary links and of the third_party/ code it contains, in
 LICENSES-cli.txt (written by tools/clilicences, #2625), beside
 LICENSES-bigquery-emulator.txt and LICENSES-spanner-emulator.txt for the
-emulators it embeds. None of them is under the GPL, LGPL, AGPL or SSPL.
+emulators it embeds. No code the CLI or either emulator links is under the
+GPL, LGPL, AGPL or SSPL. LICENSES-spanner-emulator.txt is collected as
+Google's own emulator build collects it: every LICENSE and COPYING file of
+every Bazel external repository of the build. It therefore also holds the
+texts of tools that only run during the build and put none of their code in
+emulator_main or gateway_main: GNU m4, GNU Make, GNU Bison, pkg-config and
+its GLib, the JDKs of Bazel's Java toolchain (GPL-2.0 with the Classpath
+Exception), setuptools' vendored packages, and the GPL-2.0 command-line
+program, tests and examples of LZ4, whose library (BSD-2-Clause) is what
+the emulator links.
 
 CloudBurrow is not affiliated with,
 endorsed by, or sponsored by Google LLC. "Google Cloud", "Cloud Storage",
@@ -55,6 +64,39 @@ LLC, under the Apache License, Version 2.0, built from source with
 CloudBurrow's patches; third_party/spanner-emulator holds the patches and
 pins and PROVENANCE.md says what each patch changes. The licences of the
 build's dependencies are each archive's LICENSES-spanner-emulator.txt.
+
+Each release also publishes the container image ghcr.io/cloudburrow/litert-lm
+(deploy/litert-lm: Google's LiteRT-LM, Apache License 2.0, built from
+source, with CloudBurrow's Apache-2.0 runner and patches). From the first
+release after v0.16.0, its base is Google's distroless
+gcr.io/distroless/cc-debian13 (Apache License 2.0, pinned by digest in
+dependencies.json as localai.litertLMRuntimeBase), which holds unmodified
+Debian 13 binary packages: the GNU C Library (LGPL), the GCC runtime
+libraries libgcc, libstdc++ and libgomp (GPL with the GCC Runtime Library
+Exception), OpenSSL, zlib, zstd, base-files, netbase, tzdata, media-types
+and ca-certificates. deploy/litert-lm/runtime-packages.tsv lists each
+package, version and source package for linux/amd64 and linux/arm64, as
+read from the base's own package metadata, with its licences, and marks the
+GPL and LGPL ones; each keeps its own licence, given in
+/usr/share/doc/<package>/copyright in the image. The LiteRT-LM programs
+link the GNU C Library and the GCC runtime dynamically; there is no shell or
+other GPL program in the image.
+
+For each such release, the complete corresponding source of every Debian
+package in the published image (all of them, not only the GPL and LGPL
+ones), at exactly the installed versions, is published beside it as
+ghcr.io/cloudburrow/litert-lm:<release tag>-source (named by the image's
+com.cloudburrow.debian-source label): the Debian source packages (.dsc
+files and tarballs, fetched from snapshot.debian.org and checked against
+their checksums) with PACKAGES.tsv, naming each binary package and its
+source, and SHA256SUMS. The release fails rather than publish an image
+whose packages differ from runtime-packages.tsv. To extract it:
+  docker create --name src ghcr.io/cloudburrow/litert-lm:<release tag>-source x
+  docker cp src:/debian-source . && docker rm src
+Images published with v0.16.0 and earlier were built on debian:trixie-slim
+with Debian packages from snapshot.debian.org at 20261120T000000Z or
+earlier; the source of each of their packages is in that archive under its
+exact version.
 
 The binary is linked with Google's license classifier,
 github.com/google/licensecheck v0.3.1, Copyright (c) 2019 The Go Authors,

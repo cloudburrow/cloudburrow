@@ -1,0 +1,43 @@
+name: Load Cloud SQL's google_ml_integration images
+description: >-
+  Downloads the cloudsql-ml-images-<major> artifacts the cloudsql-ml-images
+  job uploaded for the PostgreSQL versions this part's tests start Cloud
+  SQL servers of (the majors input, from scripts/compat-shards.sh's
+  compat_part_cloudsql_majors) and loads their images into Docker, where
+  the instance finds them (cloudsqlMLImage) and loads them into its
+  cluster rather than building them (#2556: every PostgreSQL 12+ server
+  runs its version's image; #2732: every MySQL 8.0.36+ server runs its,
+  mysql-8.0 and mysql-8.4). A missing artifact is a warning, not a
+  failure: the instance then builds that version's image on its first
+  server of it, as a developer's does.
+inputs:
+  majors:
+    description: >-
+      The PostgreSQL major versions and mysql-8.0 or mysql-8.4 to load,
+      space-separated (the cloudsqlml step's majors output); empty loads
+      nothing.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download and load the part's google_ml_integration images
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MAJORS: ${{ inputs.majors }}
+      run: |
+        dir="$RUNNER_TEMP/cloudsql-ml-images"
+        for major in $MAJORS; do
+          case "$major" in
+            12|13|14|15|16|17|18|mysql-8.0|mysql-8.4) ;;
+            *) echo "::warning title=cloudsql-ml-images::the part asked for $major, which the cloudsql-ml-images job does not build (PostgreSQL 12 to 18, mysql-8.0, mysql-8.4)"; continue ;;
+          esac
+          if ! .github/scripts/fetch-artifact.sh "$dir" "cloudsql-ml-images-$major" || [ ! -s "$dir/cloudsql-ml-$major.tar" ]; then
+            echo "::warning title=cloudsql-ml-images::no cloudsql-ml-$major.tar from the cloudsql-ml-images job; the instance builds $major's ML image on its first server of it"
+            continue
+          fi
+          docker load -q -i "$dir/cloudsql-ml-$major.tar"
+          rm "$dir/cloudsql-ml-$major.tar"
+        done
+        docker image ls dev.local/cloudburrow-cloudsql-postgres
+        docker image ls dev.local/cloudburrow-cloudsql-mysql

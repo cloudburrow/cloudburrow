@@ -84,6 +84,9 @@ func TestPinsMatchTheInventory(t *testing.T) {
 		"KindVersion":             {doctor.KindVersion, inv["cluster"]["kind"].Version},
 		"BuilderImage":            {buildpacks.BuilderImage, pinned(inv["build"]["buildpacksBuilder"])},
 		"PHPFunctionBuilderImage": {buildpacks.PHPFunctionBuilderImage, pinned(inv["build"]["buildpacksPHPFunctionBuilder"])},
+		"RunImage":                {buildpacks.RunImage, pinned(inv["build"]["buildpacksRunImage"])},
+		"PHPFunctionRunImage":     {buildpacks.PHPFunctionRunImage, pinned(inv["build"]["buildpacksPHPFunctionRunImage"])},
+		"LifecycleImage":          {buildpacks.LifecycleImage, pinned(inv["build"]["buildpacksLifecycle"])},
 		"TerminalImage":           {terminal.Image, pinned(inv["consoleTerminal"]["cloudSdkImage"])},
 		// AlloyDB Omni (#2207): the tag and the index digest.
 		"AlloyDBOmni15Image": {components.AlloyDBOmni15Image, omniPin(inv["emulatorBackends"]["alloyDBOmni15"])},
@@ -310,7 +313,13 @@ func TestDockerfilesPinTheInventory(t *testing.T) {
 	}
 	base := inv["localai"]["litertLMBase"]
 	if base.Digest == nil || strings.Count(df, "FROM "+base.Image+"@"+*base.Digest) != 2 {
-		t.Errorf("deploy/litert-lm/Dockerfile's two stages do not both build FROM localai.litertLMBase")
+		t.Errorf("deploy/litert-lm/Dockerfile's build and ldcache stages do not both build FROM localai.litertLMBase")
+	}
+	// The published image's base, whose every Debian package the release
+	// publishes the source of (#2718).
+	rt := inv["localai"]["litertLMRuntimeBase"]
+	if rt.Digest == nil || strings.Count(df, "FROM "+rt.Image+"@"+*rt.Digest+" AS runtime\n") != 1 {
+		t.Errorf("deploy/litert-lm/Dockerfile's runtime stage does not build FROM localai.litertLMRuntimeBase")
 	}
 }
 

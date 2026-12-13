@@ -149,6 +149,55 @@
         "updateFeed": "github-releases",
         "skipDiscovery": "Distribution packages in Google's repositories; re-resolve the version from https://github.com/GoogleCloudPlatform/ops-agent/releases and the repositories' Packages and primary.xml."
       },
+      "guestAgent": {
+        "$comment": "Google's guest agent (#2179), installed into the locally built VM images for its HTTPS metadata server credentials job alone, behind CloudBurrow's egress fence (usr/lib/cloudburrow/guest-agent-fence). Google's google-compute-engine-*-stable repositories list only the agent's newest version (the pin 1:20261021.00-g1 vanished from them in 2026-12 and every debian-12 build failed, #2254), so Dockerfile.debian and Dockerfile.rocky fetch each pinned file by its URL and check its SHA-256 (test/repo TestGuestAgentPinsMatchTheDockerfiles keeps these values and the Dockerfiles' ARGs the same). Ubuntu installs Ubuntu's own archive package through the archive snapshot, as Ubuntu's Compute Engine images have it. tools/depcheck (the daily Dependencies workflow) fails when a pinned file is no longer served and reports a candidate when the index lists another version.",
+        "version": "20261204.00",
+        "source": "https://github.com/GoogleCloudPlatform/guest-agent",
+        "license": "Apache-2.0 (the agent; its dependency google-compute-engine-oslogin is Apache-2.0)",
+        "googlePublished": true,
+        "redistribution": "not published: installed into the VM images `cloudburrow up` builds on the user's machine; nothing of it is in the repository or linked into the CLI",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "pinnedFiles": {
+          "debian12-amd64": {
+            "dockerfile": "internal/service/compute/guest/Dockerfile.debian",
+            "package": "google-guest-agent",
+            "version": "1:20261204.00-g1",
+            "url": "https://packages.cloud.google.com/apt/pool/google-compute-engine-bookworm-stable/google-guest-agent_1:20261204.00-g1_amd64_d0eb739b7810e772f333337cb681070f.deb",
+            "sha256": "8d4783097566a460f71f8a46ab286521b0d1b017bb3c6728fd1a3e0f0c42bd8d",
+            "index": "https://packages.cloud.google.com/apt/dists/google-compute-engine-bookworm-stable/main/binary-amd64/Packages"
+          },
+          "debian12-arm64": {
+            "dockerfile": "internal/service/compute/guest/Dockerfile.debian",
+            "package": "google-guest-agent",
+            "version": "1:20261204.00-g1",
+            "url": "https://packages.cloud.google.com/apt/pool/google-compute-engine-bookworm-stable/google-guest-agent_1:20261204.00-g1_arm64_3a8b268b926dd159fa08cf646eedd4e9.deb",
+            "sha256": "0100128ba7397e5889f2756f9ca886835eafcee80fc3bc48734bb40c5331a943",
+            "index": "https://packages.cloud.google.com/apt/dists/google-compute-engine-bookworm-stable/main/binary-arm64/Packages"
+          },
+          "rocky9-x86_64": {
+            "dockerfile": "internal/service/compute/guest/Dockerfile.rocky",
+            "package": "google-guest-agent",
+            "version": "1:20261204.00-g1.el9",
+            "url": "https://packages.cloud.google.com/yum/repos/google-compute-engine-el9-x86_64-stable/Packages/063325be69032982a1bf074aaeffdfe8893dea97edb308b7d9e7bb8a3d19ec94-google-guest-agent-20261204.00-g1.el9.x86_64.rpm",
+            "sha256": "063325be69032982a1bf074aaeffdfe8893dea97edb308b7d9e7bb8a3d19ec94",
+            "index": "https://packages.cloud.google.com/yum/repos/google-compute-engine-el9-x86_64-stable/repodata/repomd.xml"
+          },
+          "rocky9-aarch64": {
+            "dockerfile": "internal/service/compute/guest/Dockerfile.rocky",
+            "package": "google-guest-agent",
+            "version": "1:20261204.00-g1.el9",
+            "url": "https://packages.cloud.google.com/yum/repos/google-compute-engine-el9-aarch64-stable/Packages/fdd01fb9a7da9f1618edf361442005ac7e7147f246f51b2947afbaac53c3e190-google-guest-agent-20261204.00-g1.el9.aarch64.rpm",
+            "sha256": "fdd01fb9a7da9f1618edf361442005ac7e7147f246f51b2947afbaac53c3e190",
+            "index": "https://packages.cloud.google.com/yum/repos/google-compute-engine-el9-aarch64-stable/repodata/repomd.xml"
+          }
+        },
+        "provides": "A Shielded VM's HTTPS metadata server credentials (/run/google-mds-mtls), as the agent writes them on Google Cloud.",
+        "verification": "sha256",
+        "updateFeed": "google-package-index"
+      },
       "rsyslog": {
         "$comment": "The distribution's rsyslog, installed beside the Ops Agent (#2139) so its default syslog receiver (/var/log/syslog on Debian and Ubuntu, /var/log/messages on Rocky) has the system log to read.",
         "source": "the distribution's own archive (Debian, Ubuntu, Rocky Linux)",
@@ -4010,6 +4059,48 @@
         ],
         "notes": "Google's per-language PHP builder for Cloud Run functions; builds PHP functions only (#1319), because the general builder has no PHP Functions Framework buildpack. Run image gcr.io/gae-runtimes/buildpacks/stacks/google-gae-22/run."
       },
+      "buildpacksRunImage": {
+        "image": "gcr.io/buildpacks/google-22/run",
+        "version": "latest",
+        "digest": "sha256:cf8454dadfe8d8ab8a51c3ad0cb4bd6a4cd8834049df3dd6c5e78b8fb024a5e4",
+        "license": "Apache-2.0",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect` when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The general builder's run image, which its metadata names by tag only; pinned so builds are reproducible and prefetch can store it (#2696)."
+      },
+      "buildpacksPHPFunctionRunImage": {
+        "image": "gcr.io/gae-runtimes/buildpacks/stacks/google-gae-22/run",
+        "version": "latest",
+        "digest": "sha256:394aae6d7bac42627c3da60eaa56c95c332bad7b50ba4ed7598569f5bd02cd4e",
+        "license": "Apache-2.0",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect` when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The PHP functions builder's run image, which its metadata names by tag only; pinned (#2696)."
+      },
+      "buildpacksLifecycle": {
+        "image": "buildpacksio/lifecycle",
+        "version": "0.21.18",
+        "digest": "sha256:49680e3accefd6a2159b665ede7fae5d464921685f462e96a076d4d5bf66b302",
+        "license": "Apache-2.0",
+        "redistribution": "pull-only",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect` when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The lifecycle both builders carry, its linux/amd64 image; pack runs it apart from a builder it does not trust (one named by digest) and would pull it from Docker Hub by tag (#2696)."
+      },
       "packCli": {
         "version": "0.40.9",
         "source": "https://github.com/buildpacks/pack",
@@ -4105,11 +4196,11 @@
         "transitive": "Constrained decoding links upstream's own llguidance dependency (guidance-ai/llguidance, MIT), which LiteRT-LM's Bazel workspace fetches and builds; CloudBurrow adds no dependency of its own"
       },
       "litertLMBase": {
-        "$comment": "Both stages of deploy/litert-lm/Dockerfile build FROM this digest (#687). TestDockerfilesPinTheInventory fails when they disagree.",
+        "$comment": "deploy/litert-lm/Dockerfile's build and ldcache stages build FROM this digest (#687); the runtime stage is localai.litertLMRuntimeBase (#2718). TestDockerfilesPinTheInventory fails when they disagree.",
         "image": "debian:trixie-slim",
         "digest": "sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a",
         "license": "DFSG-free (per package; see /usr/share/doc/*/copyright)",
-        "redistribution": "the runtime stage is the base of the published ghcr.io/cloudburrow/litert-lm image",
+        "redistribution": "build-only since #2718: none of it is in the published ghcr.io/cloudburrow/litert-lm image, whose base is localai.litertLMRuntimeBase",
         "updateFeed": "docker-hub-tag-list",
         "verification": "image-digest",
         "platforms": [
@@ -4118,6 +4209,21 @@
         ],
         "notes": "Multi-arch OCI index, resolved 2026-09-27 (image created 2026-09-18); the same digest resolves on amd64 and arm64. Debian 13 for trixie's default clang 19; see litertLM.",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect debian:trixie-slim`."
+      },
+      "litertLMRuntimeBase": {
+        "$comment": "deploy/litert-lm/Dockerfile's runtime stage builds FROM this digest (#2718). TestDockerfilesPinTheInventory fails when they disagree.",
+        "image": "gcr.io/distroless/cc-debian13",
+        "digest": "sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a",
+        "license": "Apache-2.0 (distroless); DFSG-free Debian packages (per package; see /usr/share/doc/*/copyright)",
+        "redistribution": "the base of the published ghcr.io/cloudburrow/litert-lm image; each release publishes the Debian source of every package in it as ghcr.io/cloudburrow/litert-lm:<tag>-source (release.yml runtime-image-source, NOTICE)",
+        "updateFeed": "gcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Google's distroless, multi-arch OCI index resolved 2026-12-12. 14 Debian 13 packages from 10 source packages (base-files, ca-certificates, gcc-14, glibc, libzstd, media-types, netbase, openssl, tzdata, zlib; 174 MB of source); no shell, dpkg or ldconfig, so the Dockerfile makes ld.so.cache in a debian:trixie-slim stage.",
+        "skipDiscovery": "gcr.io tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect gcr.io/distroless/cc-debian13`."
       },
       "bazelisk": {
         "$comment": "Fetched by deploy/litert-lm/Dockerfile's build stage, which checks it against these sums and fails the build on a mismatch (#687).",

@@ -38,9 +38,38 @@ const (
 	// framework and google.php.cloudfunctions buildpacks serve
 	// vendor/google/cloud-functions-framework/router.php. Also amd64 only.
 	PHPFunctionBuilderImage = "us-docker.pkg.dev/serverless-runtimes/google-22-full/builder/php@sha256:f516aa793106906d32a8eb800f733becbc3456cefbbdaa732fda4bc273282a73"
+	// RunImage is the general builder's run image, which its metadata
+	// names by tag only (gcr.io/buildpacks/google-22/run, "latest"):
+	// pinned by digest (#2696), so a build runs on a known image and
+	// prefetch can store it, re-resolved with the builder.
+	RunImage = "gcr.io/buildpacks/google-22/run@sha256:cf8454dadfe8d8ab8a51c3ad0cb4bd6a4cd8834049df3dd6c5e78b8fb024a5e4"
+	// PHPFunctionRunImage is the PHP builder's run image, which its
+	// metadata names by tag only, pinned the same way.
+	PHPFunctionRunImage = "gcr.io/gae-runtimes/buildpacks/stacks/google-gae-22/run@sha256:394aae6d7bac42627c3da60eaa56c95c332bad7b50ba4ed7598569f5bd02cd4e"
+	// LifecycleImage is the buildpacks lifecycle both builders carry
+	// (0.21.18), its linux/amd64 image by digest: pack runs it apart from
+	// the builder when it does not trust the builder, which a builder
+	// named by digest is not, and pulls it from Docker Hub by its version
+	// tag unless told this (#2696).
+	LifecycleImage = "buildpacksio/lifecycle@sha256:49680e3accefd6a2159b665ede7fae5d464921685f462e96a076d4d5bf66b302"
 	// BuilderPlatform is the only platform the builder provides.
 	BuilderPlatform = "linux/amd64"
 )
+
+// Images are every image a build may run or build on, all pinned by
+// digest: the builders, their run images and the lifecycle. prefetch
+// stores them (#2696).
+func Images() []string {
+	return []string{BuilderImage, PHPFunctionBuilderImage, RunImage, PHPFunctionRunImage, LifecycleImage}
+}
+
+// RunImageFor is the pinned run image of the builder req builds with.
+func RunImageFor(req Request) string {
+	if builderFor(req) == PHPFunctionBuilderImage {
+		return PHPFunctionRunImage
+	}
+	return RunImage
+}
 
 // Errors callers are expected to distinguish.
 var (
@@ -86,6 +115,11 @@ type Request struct {
 	// forces the runtime, as on Google; without it the builder detects one
 	// from the source (see Detect).
 	Env map[string]string
+	// RunImage, when set, is the run image the build exports onto, in
+	// place of the builder's (by tag): RunImageFor's, copied into the
+	// registry, since a published build reads its run image from a
+	// registry (#2696).
+	RunImage string
 	// SecretEnv are build environment variables whose values are secrets
 	// (#1449): pack gets each as --env NAME and reads its value from its
 	// own environment, so no value is on its command line.
@@ -166,6 +200,14 @@ func Args(req Request) ([]string, error) {
 		"--platform", BuilderPlatform,
 		"--path", req.Source,
 		"--builder", builderFor(req),
+		// Every image is pinned by digest, so one Docker has is the one
+		// asked for: with the offline cache's loaded, nothing is pulled
+		// (#2696).
+		"--pull-policy", "if-not-present",
+		"--lifecycle-image", LifecycleImage,
+	}
+	if req.RunImage != "" {
+		args = append(args, "--run-image", req.RunImage)
 	}
 	if req.Network != "" {
 		args = append(args, "--network", req.Network)

@@ -490,6 +490,7 @@ jobs:
 
   # make test-race, in parts (scripts/race-shards.sh, make test-race-part):
   # the WebAssembly packages one a part (internal/service/vertexai in three),
+  # internal/bigqueryfront alone (12.8 minutes in rest-1 on macOS, #2621),
   # cmd/cloudburrow in two (unit-cli), the rest by their measured times in
   # seven, and test/repo's tests by theirs in three (708 s of rest-1 alone on
   # macOS, main run 47374693358, which ran out the job's 15 minutes). Every
@@ -509,7 +510,7 @@ jobs:
       matrix:
         target: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
         # cli-1 and cli-2, cmd/cloudburrow's, are unit-cli's.
-        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, repo-1, repo-2, repo-3]
+        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, bigquery, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, repo-1, repo-2, repo-3, repo-4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -572,14 +573,26 @@ jobs:
   # by side: no actions/cache, as the repository's 10 GB of caches is full
   # (2026-11-29) and a cache per group would evict the others. Each job's
   # build cache goes to race-binaries as an artifact.
+  #
+  # macOS's (os macos-latest) are built on ubuntu-latest, for darwin/arm64,
+  # as race-binaries builds macOS's binary (#2730): on macos-latest that
+  # binary's go test -c took 299 to 742 s with the same inputs (main runs
+  # 47766943133, 49052439799 and 47796761772), and a race-warm-mod job
+  # before it 3 minutes more. On macOS -race needs no cgo (Go 1.20), so
+  # the cross build is CGO_ENABLED=0, as release.yml builds the darwin CLI;
+  # unit-cli's macOS row still runs the binary on macos-latest.
   race-warm:
     name: race build cache (${{ matrix.target.os }}, go ${{ matrix.target.go }}, ${{ matrix.part }} of 3)
-    runs-on: ${{ matrix.target.os }}
+    runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 15
+    env:
+      GOOS: ${{ matrix.target.goos }}
+      GOARCH: ${{ matrix.target.goarch }}
+      CGO_ENABLED: ${{ matrix.target.cgo }}
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
+        target: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"}]' || '[{"go":"1.26","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"},{"go":"1.27","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"},{"go":"1.27","os":"macos-latest","runner":"ubuntu-latest","goos":"darwin","goarch":"arm64","cgo":"0"}]') }}
         # scripts/race-warm.sh's RACE_WARM_PARTS (test/repo checks).
         part: [1, 2, 3]
     steps:
@@ -615,91 +628,20 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # And this module's own packages that the binary needs (race-warm.sh
-  # mod-pkgs), on macOS, from race-warm's caches (#2621): there the
-  # race-binaries job ran 5.2 to 15.6 minutes (the main runs of 2026-12-06;
-  # cancelled at 15 in 47643502032), its go test -c up to 771 s. This job
-  # compiles them and uploads the files it added to the build cache, so
-  # race-binaries compiles cmd/cloudburrow alone and links. Pushes only,
-  # as macOS's row of race-binaries.
-  race-warm-mod:
-    name: race build cache (${{ matrix.os }}, go ${{ matrix.go }}, this module)
-    if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    needs: race-warm
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest]
-        go: ["1.27"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ matrix.go }}
-          check-latest: false
-          cache: false
-      # Go's module downloads, restored only: ci.yml's check job saves them on
-      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
-      - name: Restore Go's module downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod/cache/download
-          key: go-mod-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: race-warm-${{ matrix.os }}-go${{ matrix.go }}-*
-          path: ${{ runner.temp }}/race-warm
-      # As race-binaries merges them; the marker after the merge dates
-      # what this job adds (the merged files keep their older times, and
-      # Go touches a cache file it uses only when it is an hour old).
-      - name: Merge the race-warm build caches
-        run: |
-          cache=$(go env GOCACHE)
-          mkdir -p "$cache"
-          n=0
-          for f in "$RUNNER_TEMP"/race-warm/*/race-warm.tar.zst; do
-            zstd -dc -q "$f" | tar -xf - -C "$cache"
-            n=$((n + 1))
-          done
-          [ "$n" = 3 ] || { echo "merged $n race-warm caches; want 3"; exit 1; }
-          du -sh "$cache"
-          touch "$RUNNER_TEMP/race-warm-mod.marker"
-      - name: go build -race (scripts/race-warm.sh mod-pkgs)
-        run: |
-          scripts/race-warm.sh mod-pkgs > "$RUNNER_TEMP/race-warm-mod.txt"
-          wc -l < "$RUNNER_TEMP/race-warm-mod.txt"
-          xargs go build -race < "$RUNNER_TEMP/race-warm-mod.txt"
-      - name: Pack what the build added to the cache
-        run: |
-          cd "$(go env GOCACHE)"
-          find . -type f -newer "$RUNNER_TEMP/race-warm-mod.marker" > "$RUNNER_TEMP/race-warm-mod.files"
-          wc -l < "$RUNNER_TEMP/race-warm-mod.files"
-          tar -cf - -T "$RUNNER_TEMP/race-warm-mod.files" | zstd -T0 -3 -q -o "$RUNNER_TEMP/race-warm-mod.tar.zst"
-          ls -l "$RUNNER_TEMP/race-warm-mod.tar.zst"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: race-mod-${{ matrix.os }}-go${{ matrix.go }}
-          path: ${{ runner.temp }}/race-warm-mod.tar.zst
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-          overwrite: true
-
   race-binaries:
     name: build the race test binary (${{ matrix.os }}, go ${{ matrix.go }})
-    runs-on: ${{ matrix.os }}
+    # macOS's on ubuntu-latest, for darwin/arm64 (see race-warm).
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
-    needs: [race-warm, race-warm-mod]
-    # race-warm-mod is skipped on a pull request and a merge group, whose
-    # matrix has no macOS row.
-    if: ${{ !cancelled() && needs.race-warm.result == 'success' && (needs.race-warm-mod.result == 'success' || needs.race-warm-mod.result == 'skipped') }}
+    needs: race-warm
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: ${{ matrix.cgo }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
+        include: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"}]' || '[{"go":"1.26","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"},{"go":"1.27","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"},{"go":"1.27","os":"macos-latest","runner":"ubuntu-latest","goos":"darwin","goarch":"arm64","cgo":"0"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -725,25 +667,17 @@ jobs:
           done
           [ "$n" = 3 ] || { echo "merged $n race-warm caches; want 3"; exit 1; }
           du -sh "$cache"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: runner.os == 'macOS'
-        with:
-          name: race-mod-${{ matrix.os }}-go${{ matrix.go }}
-          path: ${{ runner.temp }}/race-mod
-      - name: Merge the race-warm-mod build cache (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          zstd -dc -q "$RUNNER_TEMP/race-mod/race-warm-mod.tar.zst" | tar -xf - -C "$(go env GOCACHE)"
-          du -sh "$(go env GOCACHE)"
       - name: go test -c -race ./cmd/cloudburrow/
         # Named cloudburrow.test, as go test names it: the tests find an
         # up they fake by its process's name (detach.go's isOurUp). Linked
         # without DWARF (-ldflags=-w, #2621), most of the link's time (46 s
         # of it with, 11 without, on an M-series Mac): the race detector's
         # reports, panics and runtime.Caller read the pclntab and the
-        # symbol table, which stay.
+        # symbol table, which stay. GOOS, GOARCH and CGO_ENABLED are the
+        # row's (darwin/arm64 without cgo for macOS's).
         run: |
           mkdir -p "$RUNNER_TEMP/race"
+          go env GOOS GOARCH CGO_ENABLED
           go test -c -race -ldflags=-w -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -790,20 +724,67 @@ jobs:
           chmod +x "$RUNNER_TEMP/race/cloudburrow.test"
           CLI_RACE_TEST="$RUNNER_TEMP/race/cloudburrow.test" make test-race-part RACE_PART=${{ matrix.part }} RACE_TEST_TIMEOUT=12m WASM_TEST_TIMEOUT=12m
 
+  # The storage server and logging agent the CLI embeds (make
+  # storage-binaries logging-agent-binaries), Linux binaries, one job an
+  # architecture, once a run (#2730): the build job's two rows and
+  # build-onnx each built both, 290 s of their 12 minutes (main run
+  # 47766943133), the same binaries three times. Those jobs start beside
+  # this one and compile everything else meanwhile (make cli-deps, make
+  # onnx-deps), then take these (.github/scripts/wait-artifact.sh), as
+  # build-macos does.
+  embedded:
+    name: build the embedded binaries (linux/${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - run: make storage-binaries logging-agent-binaries EMBEDDED_ARCHES=${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudburrow-embedded-${{ matrix.arch }}
+          path: |
+            internal/storageimage/bin/cloudburrow-storage-linux-${{ matrix.arch }}
+            internal/logagentimage/bin/cloudburrow-logging-agent-linux-${{ matrix.arch }}
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   # make build, on the same platforms as check. The Linux Go 1.27 build's
   # CLI is the one every compat part and the builtin storage job run
-  # (artifact cloudburrow-cli), and its embedded binaries the macOS build's.
-  # make build took 7 to 10 minutes on ubuntu-latest and 10.7 on
-  # macos-latest, where the storage server's two Linux builds were 4.6 of
-  # them: the macOS job builds its CLI around the Linux job's embedded
-  # binaries (they are Linux binaries, the same from either host), and
-  # build-embedded-macos makes them on macOS beside it, so make build's
-  # every step still runs there.
+  # (artifact cloudburrow-cli). make build took 7 to 12 minutes on
+  # ubuntu-latest (415 to 677 s cold) and 10.7 on macos-latest, the storage
+  # server's two Linux builds 4.6 of them: those come from the embedded job
+  # (Linux binaries, the same from either host, built by Go 1.27 for both
+  # rows here; check's make vet compiles their packages under Go 1.26),
+  # while make cli-deps compiles the rest (#2730). build-embedded-macos
+  # makes them on macOS beside build-macos, so make build's every step
+  # still runs there.
   build:
     name: build (${{ matrix.os }}, go ${{ matrix.go }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     needs: bigquery-emulator
+    # actions: read, for the embedded job's artifacts.
+    permissions:
+      contents: read
+      actions: read
     env:
       BQENGINE_FLAGS: -prebuilt
     strategy:
@@ -811,6 +792,9 @@ jobs:
       matrix:
         include: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"}]') }}
     steps:
+      # When this job started, for the embedded binaries' wait below.
+      - name: Note the job's start
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -873,7 +857,29 @@ jobs:
           cp spanner-emulator-*-linux-amd64.tar.gz "$GITHUB_WORKSPACE/internal/spannerimage/bin/"
           cd "$GITHUB_WORKSPACE"
           CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64 go test -count=1 -run TestEmbeddedBuilds ./internal/spannerimage/
-      - run: make build
+      # The CLI's packages but those that embed the storage server or
+      # logging agent and their importers (scripts/cli-deps.sh).
+      - run: make cli-deps
+      # The storage server and logging agent the CLI embeds, from the
+      # embedded job (#2730), which builds them while the step above
+      # compiles the rest: wait-artifact.sh waits for them until 7 minutes
+      # into this job, and past that (that job queued or failed) this job
+      # builds them itself, which still ends inside its 15.
+      - name: The embedded job's storage server and logging agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deadline=$((JOB_STARTED + 420))
+          if .github/scripts/wait-artifact.sh "$deadline" cloudburrow-embedded-amd64 cloudburrow-embedded-arm64 &&
+            .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/embedded" 'cloudburrow-embedded-*'; then
+            find "$RUNNER_TEMP/embedded" -type f
+            cp "$RUNNER_TEMP"/embedded/storageimage/bin/cloudburrow-storage-linux-* internal/storageimage/bin/
+            cp "$RUNNER_TEMP"/embedded/logagentimage/bin/cloudburrow-logging-agent-linux-* internal/logagentimage/bin/
+          else
+            echo "::warning title=embedded binaries::the embedded job's binaries were not there 7 minutes into this job; building them here"
+            make storage-binaries logging-agent-binaries
+          fi
+      - run: make -o storage-binaries -o logging-agent-binaries build
 
       - name: Verify the binary runs
         run: ./bin/cloudburrow version
@@ -887,17 +893,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: true
-      - name: Upload the embedded binaries for the macOS build
-        if: matrix.go == '1.27'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cloudburrow-embedded
-          path: |
-            internal/storageimage/bin/cloudburrow-storage-linux-*
-            internal/logagentimage/bin/cloudburrow-logging-agent-linux-*
-          retention-days: 1
-          if-no-files-found: error
-          overwrite: true
 
   # The build cache of the CLI's dependencies outside this module, compiled
   # as make build compiles them (go build -trimpath), in
@@ -908,7 +903,7 @@ jobs:
   # shared by every macOS job and saved by whichever ends first, so what
   # it holds varies from run to run; 8 to 12 minutes in the others). As
   # race-warm does for race-binaries, every run compiles these cold, the
-  # groups side by side, beside the Linux build build-macos waits for, and
+  # groups side by side, beside the embedded job build-macos waits for, and
   # each job's build cache goes to build-macos as an artifact.
   build-warm-macos:
     name: build cache (macos-latest, go 1.27, ${{ matrix.part }} of 3)
@@ -958,8 +953,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # make build on macOS, after the Linux Go 1.27 build: its CLI around that
-  # build's embedded binaries, which build-embedded-macos makes on macOS,
+  # make build on macOS: its CLI around the embedded job's binaries, which
+  # build-embedded-macos makes on macOS,
   # from build-warm-macos's build cache of its dependencies, so what is
   # left to compile is this module's packages.
   build-macos:
@@ -967,7 +962,7 @@ jobs:
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 15
-    needs: [bigquery-emulator, build, build-warm-macos]
+    needs: [bigquery-emulator, embedded, build-warm-macos]
     env:
       BQENGINE_FLAGS: -prebuilt
     steps:
@@ -1022,9 +1017,10 @@ jobs:
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cloudburrow-embedded
+          pattern: cloudburrow-embedded-*
+          merge-multiple: true
           path: ${{ runner.temp }}/embedded
-      - name: make build, with the Linux build's storage server and logging agent
+      - name: make build, with the embedded job's storage server and logging agent
         run: |
           find "$RUNNER_TEMP/embedded" -type f
           cp "$RUNNER_TEMP"/embedded/storageimage/bin/cloudburrow-storage-linux-* internal/storageimage/bin/
@@ -1231,6 +1227,31 @@ jobs:
           group: ${{ matrix.group }}
           save: ${{ github.ref == 'refs/heads/main' }}
 
+  # Cloud SQL's google_ml_integration images (#2420, #2429), one a
+  # PostgreSQL version from 12 to 18, and MySQL 8.0's and 8.4's Agent
+  # Platform integration images (#2428), built once a run (go run
+  # ./tools/cloudsqlmlimages, .github/actions/cloudsql-ml-images): every
+  # PostgreSQL 12+ Cloud SQL server runs its version's (#2556), and every
+  # MySQL 8.0.36+ server its (#2732), which an instance otherwise builds on
+  # its first server of that version, about a minute on a cold runner. The parts whose instance serves Cloud SQL load
+  # their versions' ("Load Cloud SQL's google_ml_integration images"); a
+  # failed build here costs those parts the build, not the run.
+  cloudsql-ml-images:
+    name: Cloud SQL ML image (${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["12", "13", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/cloudsql-ml-images
+        with:
+          major: ${{ matrix.major }}
+
   # Every image a shard's instance runs, prefetched once a run for all
   # the shard's parts (`cloudburrow prefetch`, in a throwaway kind cluster,
   # outside any egress block) and uploaded as instance-images-<shard>.
@@ -1314,6 +1335,40 @@ jobs:
           if-no-files-found: error
           overwrite: true
           # Image archives are compressed already.
+          compression-level: 0
+
+  # The compat tools image (test/compat/testdata/tools: the Google Cloud
+  # CLI, Terraform, OpenTofu and their providers), built once a run for the
+  # compat parts (.github/scripts/tools-image.sh, #2621): each part built
+  # it, about 300 MB of downloads from releases.hashicorp.com and GitHub a
+  # part, and one cut short failed sqlreplicas 7/21 and 17/21 in main run
+  # 49052439799. Three tries here; a part whose download or load fails
+  # builds it itself.
+  tools-image:
+    name: compat tools image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/tools-image.sh
+            test/compat/testdata/tools
+          sparse-checkout-cone-mode: false
+      - name: Build the tools image
+        run: .github/scripts/tools-image.sh build "$RUNNER_TEMP/tools-image"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-tools-image
+          path: ${{ runner.temp }}/tools-image
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          # zstd already.
           compression-level: 0
 
   # The test binaries the compat parts and the builtin storage job run
@@ -1567,9 +1622,16 @@ jobs:
     timeout-minutes: 15
     needs: [changes, bigquery-emulator]
     if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    # actions: read, for the embedded job's artifacts (as the build job).
+    permissions:
+      contents: read
+      actions: read
     env:
       BQENGINE_FLAGS: -prebuilt
     steps:
+      # When this job started, for the embedded binaries' wait below.
+      - name: Note the job's start
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1600,7 +1662,29 @@ jobs:
           echo "$SUMS  SHA256SUMS" | shasum -a 256 -c -
           shasum -a 256 -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
-      - run: make storage-binaries logging-agent-binaries bigquery-binaries onnx-binary
+      # As the build job (#2730): 677 s of make before, 290 of them the
+      # embedded binaries (main run 47766943133).
+      - run: make onnx-deps
+      # The storage server and logging agent the CLI embeds, from the
+      # embedded job (#2730), which builds them while the step above
+      # compiles the rest: wait-artifact.sh waits for them until 7 minutes
+      # into this job, and past that (that job queued or failed) this job
+      # builds them itself, which still ends inside its 15.
+      - name: The embedded job's storage server and logging agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deadline=$((JOB_STARTED + 420))
+          if .github/scripts/wait-artifact.sh "$deadline" cloudburrow-embedded-amd64 cloudburrow-embedded-arm64 &&
+            .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/embedded" 'cloudburrow-embedded-*'; then
+            find "$RUNNER_TEMP/embedded" -type f
+            cp "$RUNNER_TEMP"/embedded/storageimage/bin/cloudburrow-storage-linux-* internal/storageimage/bin/
+            cp "$RUNNER_TEMP"/embedded/logagentimage/bin/cloudburrow-logging-agent-linux-* internal/logagentimage/bin/
+          else
+            echo "::warning title=embedded binaries::the embedded job's binaries were not there 7 minutes into this job; building them here"
+            make storage-binaries logging-agent-binaries
+          fi
+      - run: make bigquery-binaries onnx-binary
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cloudburrow-onnx
@@ -2019,7 +2103,7 @@ jobs:
     # And the on-demand node images (node-images), whatever its result: a
     # part's watch downloads one only when a node asks for it, and a missing
     # artifact then fails the part's kindblock check, naming it.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
@@ -2028,6 +2112,7 @@ jobs:
       (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure') &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
       (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
+      (needs.tools-image.result == 'success' || needs.tools-image.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -2598,6 +2683,31 @@ jobs:
         with:
           majors: ${{ steps.part.outputs.alloydb_majors }}
 
+      # Cloud SQL's google_ml_integration images the cloudsql-ml-images job
+      # built (#2556), in every part whose instance serves Cloud SQL: the
+      # versions its tests start servers of (compat_part_cloudsql_majors),
+      # MySQL's (#2732) where it serves cloudsql-mysql too.
+      # The instance finds them in Docker and builds none of them; one
+      # missing is built on its first server, as a developer's instance
+      # does. Whatever that job's result: compat's condition does not name
+      # it.
+      - name: Choose this part's Cloud SQL ML image versions
+        id: cloudsqlml
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          majors=""
+          services=$(compat_shard "$SHARD" >/dev/null && printf '%s' "$SERVICES") || services=""
+          if [ "${{ steps.part.outputs.instance }}" = true ] && case ",$services," in *,cloudsql,*) true ;; *) false ;; esac; then
+            majors=$(compat_part_cloudsql_majors "$RUNNER_TEMP/part/items" "$services")
+          fi
+          echo "majors=$majors" | tee -a "$GITHUB_OUTPUT"
+      - name: Load Cloud SQL's google_ml_integration images
+        if: steps.cloudsqlml.outputs.majors != ''
+        uses: ./.github/actions/load-cloudsql-ml-images
+        with:
+          majors: ${{ steps.cloudsqlml.outputs.majors }}
+
       # The helloworld-go images the suites deploy (test/sampleimage), as
       # the archives tools/sampleimage imports into the instance's nodes
       # once it is up, so no test's pod pulls them from ghcr.io (main run
@@ -2637,6 +2747,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
+      # The compat tools image the tools-image job built once (#2621), which
+      # the suite step loads while the instance starts. Missing is not an
+      # error: that step then builds it (.github/scripts/tools-image.sh).
+      - name: Download the compat tools image
+        if: steps.part.outputs.instance == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/tools-image" compat-tools-image
 
       - name: Block the instance's kind nodes' egress
         if: steps.part.outputs.instance == 'true'
@@ -2758,15 +2877,17 @@ jobs:
           # block does not cover, as kind's containerd pulled in the
           # instance's node before.
           # The tools image (test/compat's toolsImage: its tag is the
-          # Dockerfile's hash) builds while the instance's images are
-          # fetched and it starts; compat.test then finds it built. Built by
+          # Dockerfile's hash) loads while the instance's images are
+          # fetched and it starts; compat.test then finds it. Built by
           # compat.test after `up`, it took 55 to 67 s of every part's test
-          # time (PR #2456's run 47207823942). Outside the cages either way:
-          # compat.test's build goes through gocage's docker build relay.
+          # time (PR #2456's run 47207823942); built in each part, its
+          # downloads failed two parts of main run 49052439799, so the
+          # tools-image job builds it once a run (#2621) and a part builds
+          # it only when that image does not load.
           tools_build=""
           if [ -s "$PART_DIR/c" ]; then
-            tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)
-            docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
+            tools_image=$(.github/scripts/tools-image.sh tag)
+            .github/scripts/tools-image.sh load "$RUNNER_TEMP/tools-image" > tools-build.log 2>&1 &
             tools_build=$!
           fi
           # remotehosts' flags name the stand-in (--compute): prefetch
@@ -2938,7 +3059,7 @@ jobs:
               # before the first test: main run 46636109120's gke 4/9 spent
               # 3.7 minutes there with nothing in its log.
               if [ -n "$tools_build" ] && ! wait "$tools_build"; then
-                tail -30 tools-build.log; echo "the tools image ($tools_image) did not build"; exit 1
+                cat tools-build.log; echo "the tools image ($tools_image) neither loaded nor built"; exit 1
               fi
               echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
@@ -3530,7 +3651,7 @@ jobs:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images]
     if: *compat-if
     strategy:
       fail-fast: false
@@ -3674,7 +3795,7 @@ jobs:
   # failure, so a broken main is a single thing to watch.
   report-main-failure:
     name: report main failure
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3710,7 +3831,7 @@ jobs:
   # And a green main closes that issue, so it never outlives the problem.
   report-main-recovered:
     name: report main recovered
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, node-images, instance-images, compat, compat-b, compat-coverage]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -3738,13 +3859,14 @@ jobs:
   # on a check that will not run. It also fails when any job of the run took
   # longer than 15 minutes (docs/ci.md, "No job over 15 minutes"), and on a
   # push to main when a job took longer than 12 in each of the last three
-  # main runs (#2621). 10 minutes: the second check reads three runs' jobs,
-  # about 15 pages each, side by side (3.7 minutes one after another).
+  # main runs (#2621). 10 minutes: the second check reads the two earlier
+  # runs' ci-job-durations artifacts, or their jobs' pages (about 15 of
+  # 30 each) where a run has none.
   ci-green:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, compat, compat-b, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, compat, compat-b, compat-coverage, cloudsql-ml-images]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
@@ -3768,10 +3890,24 @@ jobs:
           sparse-checkout-cone-mode: false
       # Every job of this run attempt (they all finished: ci-green needs
       # them), by its runner time; a re-run attempt is checked alone.
+      # It keeps the times it read (CI_JOB_DURATIONS_OUT) for the trend
+      # check below and, as this run's ci-job-durations artifact, for the
+      # next two main runs' (#2621: two API calls a run instead of about 16
+      # pages of jobs).
       - name: No job took longer than 15 minutes
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_JOB_DURATIONS_OUT: ${{ runner.temp }}/durations.tsv
         run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15
+      - name: Keep the job times for the next main runs' trend check
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles(format('{0}/durations.tsv', runner.temp)) != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-job-durations
+          path: ${{ runner.temp }}/durations.tsv
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
       # And no job over 12 minutes run after run (#2621): one that took
       # longer in this run and in each of the two main push runs before it
       # fails main, naming it, while it still has up to three minutes to
@@ -3780,8 +3916,11 @@ jobs:
       # most 15, in scripts/ci-job-trend-allowances.tsv. Pushes to main
       # only: a pull request runs the fast jobs alone, and the main runs'
       # times are not its own.
+      # Never fails on an API error, only on times it read: a run it cannot
+      # read is left out with a warning (scripts/ci-job-trend.sh).
       - name: No job took longer than 12 minutes in each of the last 3 main runs
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_JOB_TREND_THIS_RUN: ${{ runner.temp }}/durations.tsv
         run: sh scripts/ci-job-trend.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 12 3 scripts/ci-job-trend-allowances.tsv

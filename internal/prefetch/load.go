@@ -22,24 +22,42 @@ type Loader struct {
 	Out   io.Writer
 }
 
-// LoadHost loads each cached host image the daemon lacks.
+// LoadHost loads each cached host image the daemon lacks, less the
+// optional ones, which LoadHostOptional loads when something asks.
 func (l *Loader) LoadHost(ctx context.Context, arts []Artifact) error {
 	for _, a := range arts {
-		if a.Kind != HostImage || !l.Cache.Has(a) {
+		if a.Kind != HostImage || a.Optional || !l.Cache.Has(a) {
 			continue
 		}
-		if _, err := l.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err == nil {
-			continue
+		if err := l.loadHost(ctx, a); err != nil {
+			return err
 		}
-		l.logf("  offline cache: loading %s into docker\n", a.Ref)
-		if _, err := l.Runner.Run(ctx, "docker", "load", "--quiet", "--input", l.Cache.Path(a)); err != nil {
-			return fmt.Errorf("load %s from %s: %w", a.What, l.Cache.Path(a), err)
-		}
-		if _, err := l.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
-			return fmt.Errorf("loaded %s, but docker does not find %s: %w. The cache was written for Docker's "+
-				"containerd image store; the classic store does not keep a digest reference across save and load",
-				l.Cache.Path(a), a.Ref, err)
-		}
+	}
+	return nil
+}
+
+// LoadHostOptional loads one cached optional host image into Docker
+// unless Docker has it (#2696). It reports false, doing nothing, when the
+// image is not cached.
+func (l *Loader) LoadHostOptional(ctx context.Context, a Artifact) (bool, error) {
+	if a.Kind != HostImage || !l.Cache.Has(a) {
+		return false, nil
+	}
+	return true, l.loadHost(ctx, a)
+}
+
+func (l *Loader) loadHost(ctx context.Context, a Artifact) error {
+	if _, err := l.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err == nil {
+		return nil
+	}
+	l.logf("  offline cache: loading %s into docker\n", a.Ref)
+	if _, err := l.Runner.Run(ctx, "docker", "load", "--quiet", "--input", l.Cache.Path(a)); err != nil {
+		return fmt.Errorf("load %s from %s: %w", a.What, l.Cache.Path(a), err)
+	}
+	if _, err := l.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
+		return fmt.Errorf("loaded %s, but docker does not find %s: %w. The cache was written for Docker's "+
+			"containerd image store; the classic store does not keep a digest reference across save and load",
+			l.Cache.Path(a), a.Ref, err)
 	}
 	return nil
 }

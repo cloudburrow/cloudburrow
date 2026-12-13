@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -34,14 +35,15 @@ var nodeDockerfile []byte
 
 var nodeMu sync.Mutex
 
-// nodeTag is the node image's tag: a hash of the Spark image, the Python
-// build's path (its pinned file name) and the Dockerfile, so a changed pin
-// or Dockerfile is a new image.
-func nodeTag(sparkImage, python string) string {
+// NodeTag is the node image's tag: a hash of the Spark image, the Python
+// build's pinned file name and the Dockerfile, so a changed pin or
+// Dockerfile is a new image. The file's name, not its path: prefetch
+// builds it ahead under the same tag wherever the cache is (#2696).
+func NodeTag(sparkImage, python string) string {
 	h := sha256.New()
 	h.Write([]byte(sparkImage))
 	h.Write([]byte{0})
-	h.Write([]byte(python))
+	h.Write([]byte(filepath.Base(python)))
 	h.Write([]byte{0})
 	h.Write(nodeDockerfile)
 	return "cloudburrow/dataproc-node:" + hex.EncodeToString(h.Sum(nil))[:16]
@@ -60,7 +62,8 @@ func (d *Docker) nodeImage(ctx context.Context, sparkImage string, py *NodePytho
 	if err != nil {
 		return "", fmt.Errorf("Python %s for the cluster's nodes: %v", py.Version, err)
 	}
-	tag := nodeTag(sparkImage, path)
+	tag := NodeTag(sparkImage, path)
+	ensureBuilt(ctx, tag)
 	// The image is shared by every instance on the machine (its tag is
 	// its content's): the instance references it, so another instance's
 	// stop keeps it while this one uses it (#2597).

@@ -83,6 +83,9 @@ type Artifact struct {
 	// It is prefetched and, when cached, imported by `up` in the
 	// background rather than before anything starts.
 	Optional bool
+	// Group is an on-demand image's group (#2696): the name
+	// `cloudburrow prefetch --on-demand` chooses it by.
+	Group string
 }
 
 // ErrMissing means an artifact `up --offline` needs is not in the cache.
@@ -446,6 +449,17 @@ type Plan struct {
 	// maintenance release (#2446, #2695), which only a resource put on
 	// that version or release runs.
 	Releases []string
+	// OnDemand are the optional images a resource asks for, by group
+	// (#2696): the kind nodes' (components.OnDemandNodeImages' Cloud SQL
+	// versions, Kubernetes Engine's kubeadm images, Model Garden's
+	// engines), imported into the node that asks for one as it asks, and
+	// OnDemandHost's, which Docker runs. `cloudburrow prefetch --on-demand`
+	// chooses which groups it stores; `up` imports what the cache holds.
+	OnDemand map[string][]string
+	// OnDemandHost are the optional images Docker runs, by group (#2696):
+	// a Kubernetes Engine cluster's kind node image of the previous
+	// version, loaded into Docker when a cluster or node asks for it.
+	OnDemandHost map[string][]string
 }
 
 // ReleaseWhat is how a Memorystore version's or previous maintenance
@@ -457,6 +471,29 @@ func ReleaseArtifacts(p Plan) []Artifact {
 	var out []Artifact
 	for _, ref := range p.Releases {
 		out = append(out, Artifact{Kind: NodeImage, What: ReleaseWhat, Ref: ref, Optional: true})
+	}
+	return out
+}
+
+// OnDemandArtifacts are the plan's optional on-demand images (#2696),
+// by group name, then reference.
+func OnDemandArtifacts(p Plan) []Artifact {
+	var out []Artifact
+	for _, set := range []struct {
+		kind   Kind
+		groups map[string][]string
+	}{{NodeImage, p.OnDemand}, {HostImage, p.OnDemandHost}} {
+		names := make([]string, 0, len(set.groups))
+		for g := range set.groups {
+			names = append(names, g)
+		}
+		sort.Strings(names)
+		for _, g := range names {
+			for _, ref := range set.groups[g] {
+				out = append(out, Artifact{Kind: set.kind, Ref: ref, Optional: true, Group: g,
+					What: "on-demand image of the " + g + " group (optional; imported when a resource asks for it)"})
+			}
+		}
 	}
 	return out
 }
@@ -526,6 +563,7 @@ func (c Cache) Artifacts(p Plan) []Artifact {
 			Unpinned: !strings.Contains(ref, "@sha256:")})
 	}
 	out = append(out, ReleaseArtifacts(p)...)
+	out = append(out, OnDemandArtifacts(p)...)
 	if p.Terminal != "" {
 		out = append(out, TerminalArtifact(p.Terminal))
 	}
@@ -596,6 +634,11 @@ type Prefetcher struct {
 	// the Spanner emulator's image as its index and manifest with no
 	// config or layers, and exited 0 (measured).
 	Node func(ctx context.Context) (node string, stop func(), err error)
+	// BuildOnDemand builds an on-demand host image this CLI builds rather
+	// than pulls (a Compute Engine public image's systemd container,
+	// #2696) and reports true, or reports false for one to pull; nil
+	// pulls every one.
+	BuildOnDemand func(ctx context.Context, ref string) (bool, error)
 	// Platform is the nodes' platform, linux/<arch>.
 	Platform string
 	Out      io.Writer
@@ -654,7 +697,13 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	for _, a := range arts {
 		if a.Kind == HostImage && !p.Cache.Has(a) {
 			if err := p.storeHost(ctx, a); err != nil {
-				return nil, err
+				if !a.Optional || ctx.Err() != nil {
+					return nil, err
+				}
+				// An on-demand image is optional (#2696): one that cannot
+				// be had now (a registry's rate limit) is said and left
+				// out, and a later prefetch stores it.
+				p.logf("  not storing the on-demand %s: %v\n", a.Ref, err)
 			}
 		}
 	}
@@ -664,6 +713,9 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	var stored []Stored
 	for _, a := range arts {
 		info, err := os.Stat(p.Cache.Path(a))
+		if err != nil && a.Optional && errors.Is(err, os.ErrNotExist) {
+			continue // left out above
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -679,6 +731,7 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	if a.Ref == "" {
 		return fmt.Errorf("%s: no reference to store", a.What)
 	}
+	built := a.Built
 	if a.Built {
 		p.logf("  building %s\n", a.Ref)
 		build, name := p.BuildStorage, "storage"
@@ -698,6 +751,11 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 		if ref != a.Ref {
 			return fmt.Errorf("built %s, expected %s", ref, a.Ref)
 		}
+	} else if b, err := p.buildOnDemand(ctx, a); err != nil {
+		return fmt.Errorf("build %s: %w", a.Ref, err)
+	} else if b {
+		built = true
+		p.logf("  built %s\n", a.Ref)
 	} else if _, err := p.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
 		p.logf("  pulling %s\n", a.Ref)
 		if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", a.Ref); err != nil {
@@ -707,7 +765,8 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	p.logf("  saving %s\n", a.Ref)
 	err := p.save(ctx, a, "docker", "save", a.Ref)
 	var wrong *WrongPlatformError
-	if a.Built || !errors.As(err, &wrong) {
+	// An image built here is for Docker's own platform; none is pulled.
+	if built || !errors.As(err, &wrong) {
 		return err
 	}
 	// The daemon held the image for another platform (pulled with
@@ -718,6 +777,14 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 		return fmt.Errorf("pull %s for %s: %w", a.Ref, wrong.Want, err)
 	}
 	return p.save(ctx, a, "docker", "save", a.Ref)
+}
+
+// buildOnDemand builds an on-demand host image BuildOnDemand builds.
+func (p *Prefetcher) buildOnDemand(ctx context.Context, a Artifact) (bool, error) {
+	if a.Group == "" || p.BuildOnDemand == nil {
+		return false, nil
+	}
+	return p.BuildOnDemand(ctx, a.Ref)
 }
 
 // StoreHostImages stores each image of arts the cache lacks as a host
@@ -764,7 +831,22 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 		p.logf("  pulling %s\n", a.Ref)
 		if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "pull",
 			"--platform", p.Platform, name); err != nil {
-			return fmt.Errorf("pull %s: %w", a.Ref, err)
+			if ctx.Err() != nil {
+				return fmt.Errorf("pull %s: %w", a.Ref, err)
+			}
+			// The node pulls anonymously; Docker may be signed in to
+			// the registry (Docker Hub's anonymous rate limit, #2696):
+			// Docker pulls it by its digest and its archive is stored,
+			// which a node imports as it does an export.
+			herr := p.storeNodeFromDocker(ctx, a)
+			if herr == nil {
+				continue
+			}
+			if a.Optional {
+				p.logf("  not storing the on-demand %s: %v; with Docker: %v\n", a.Ref, err, herr)
+				continue
+			}
+			return fmt.Errorf("pull %s: %w (with Docker: %v)", a.Ref, err, herr)
 		}
 		// The pull leaves the platform's layers out of the content store:
 		// kind's containerd discards a layer once unpacked
@@ -794,6 +876,21 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 		}
 	}
 	return nil
+}
+
+// storeNodeFromDocker stores a node image Docker pulls, for the nodes'
+// platform, as `docker save` archives it.
+func (p *Prefetcher) storeNodeFromDocker(ctx context.Context, a Artifact) error {
+	if !strings.Contains(a.Ref, "@sha256:") {
+		return fmt.Errorf("%s is not pinned by digest", a.Ref)
+	}
+	if _, err := p.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
+		p.logf("  pulling %s with Docker\n", a.Ref)
+		if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", "--platform", p.Platform, a.Ref); err != nil {
+			return err
+		}
+	}
+	return p.save(ctx, a, "docker", "save", "--platform", p.Platform, a.Ref)
 }
 
 // exportTries is how many times StoreNodeImages exports and copies an
@@ -1037,15 +1134,29 @@ func nameIndex(b []byte, name string) ([]byte, error) {
 	if err := json.Unmarshal(index["manifests"], &manifests); err != nil {
 		return nil, fmt.Errorf("index.json manifests: %w", err)
 	}
-	if len(manifests) != 1 {
-		return nil, fmt.Errorf("index.json has %d images, want 1", len(manifests))
+	// An attestation manifest beside the image (`docker save --platform`
+	// of an image with provenance, #2696) names its image as its subject
+	// and is no image of its own: it is kept, unnamed.
+	image := -1
+	for i, m := range manifests {
+		ann, _ := m["annotations"].(map[string]any)
+		if _, ok := ann["io.containerd.manifest.subject"]; ok || ann["vnd.docker.reference.type"] == "attestation-manifest" {
+			continue
+		}
+		if image >= 0 {
+			return nil, fmt.Errorf("index.json has more than one image, want 1")
+		}
+		image = i
 	}
-	ann, _ := manifests[0]["annotations"].(map[string]any)
+	if image < 0 {
+		return nil, fmt.Errorf("index.json has no image, want 1")
+	}
+	ann, _ := manifests[image]["annotations"].(map[string]any)
 	if ann == nil {
 		ann = map[string]any{}
 	}
 	ann[annotationName] = name
-	manifests[0]["annotations"] = ann
+	manifests[image]["annotations"] = ann
 	m, err := json.Marshal(manifests)
 	if err != nil {
 		return nil, err

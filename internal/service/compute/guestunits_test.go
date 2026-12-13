@@ -9,7 +9,7 @@ import (
 )
 
 // googleManagerUnit is google-guest-agent-manager.service as Google's
-// package (google-guest-agent 20261021.00) installs it.
+// package (google-guest-agent 20261021.00 and 20261204.00, the same unit) installs it.
 const googleManagerUnit = `[Unit]
 Description=Google Compute Engine Guest Agent Plugin Manager
 # Start before sshd in order to regenerate SSH host keys.

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -26,6 +27,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/service/storage"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -235,12 +237,21 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 	if ok, note := buildpacks.SupportedHere(); !ok {
 		return fmt.Errorf("%s", note)
 	}
+	if upOffline.Load() {
+		return errBuildpacksOffline
+	}
 	suffix := strconv.FormatInt(time.Now().UnixNano()%1e9, 10)
 	network, name := "cb-build-"+b.cfg.Name+"-"+suffix, "cb-build-registry-"+b.cfg.Name+"-"+suffix
 	if out, err := exec.CommandContext(ctx, "docker", "network", "create", network).CombinedOutput(); err != nil {
 		return fmt.Errorf("create the build network: %v\n%s", err, out)
 	}
 	defer exec.Command("docker", "network", "rm", network).Run()
+	// Every image the build runs on, from the offline cache when it holds
+	// it (#2696): the registry, the builder, its run image, the lifecycle.
+	runImage := buildpacks.RunImageFor(buildpacks.Request{Source: filepath.Join(dir, spec.Context), FunctionTarget: spec.FunctionTarget, Env: spec.Env})
+	if err := prefetch.EnsureHostImages(ctx, append([]string{buildRegistryImage}, buildpacks.Images()...)...); err != nil {
+		return err
+	}
 	// The registry image declares a volume; it is mounted here as one
 	// labelled for the instance, so a registry this process never removed
 	// (killed mid-build) goes with the instance's stop (#2152). Its host
@@ -255,8 +266,14 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		if err != nil {
 			return fmt.Errorf("a port for the build registry: %w", err)
 		}
+		// The registry listens on the host's port inside its container
+		// too, and the build's containers share its network namespace
+		// (--network container:): 127.0.0.1:port is the registry to pack
+		// on the host, which reads the run image from it, and to the
+		// lifecycle in its container alike (#2696).
 		out, err := exec.CommandContext(ctx, "docker", append(append([]string(nil), runArgs...),
-			"-p", fmt.Sprintf("127.0.0.1:%d:5000", p), buildRegistryImage)...).CombinedOutput()
+			"-e", fmt.Sprintf("REGISTRY_HTTP_ADDR=0.0.0.0:%d", p),
+			"-p", fmt.Sprintf("127.0.0.1:%d:%d", p, p), buildRegistryImage)...).CombinedOutput()
 		if err == nil {
 			port = p
 			break
@@ -281,16 +298,21 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 			return fmt.Errorf("the build registry never answered")
 		}
 	}
+	registry := fmt.Sprintf("127.0.0.1:%d", port)
+	run, err := pushRunImage(ctx, runImage, registry+"/run-"+suffix+":pinned")
+	if err != nil {
+		return err
+	}
 	repo := "build-" + suffix + ":latest"
-	err := (&buildpacks.Builder{}).Build(ctx, buildpacks.Request{
-		Source: filepath.Join(dir, spec.Context), Image: name + ":5000/" + repo, Registry: name + ":5000", Network: network,
-		Insecure: true, FunctionTarget: spec.FunctionTarget, Env: spec.Env,
+	err = (&buildpacks.Builder{}).Build(ctx, buildpacks.Request{
+		Source: filepath.Join(dir, spec.Context), Image: registry + "/" + repo, Registry: registry, Network: "container:" + name,
+		Insecure: true, FunctionTarget: spec.FunctionTarget, Env: spec.Env, RunImage: run,
 		SecretEnv: spec.Secrets,
 	})
 	if err != nil {
 		return err
 	}
-	pulled := fmt.Sprintf("127.0.0.1:%d/%s", port, repo)
+	pulled := registry + "/" + repo
 	if out, err := exec.CommandContext(ctx, "docker", "pull", "--platform", buildpacks.BuilderPlatform, pulled).CombinedOutput(); err != nil {
 		return fmt.Errorf("pull the built image: %v\n%s", err, out)
 	}
@@ -303,6 +325,37 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		return fmt.Errorf("tag the built image: %v\n%s", err, tailLines(string(out), 10))
 	}
 	return nil
+}
+
+// errBuildpacksOffline refuses a buildpacks build under `up --offline` at
+// once (#2696). The images it runs on are pinned and prefetch's buildpacks
+// group stores them, but Google's builder installs the language runtime
+// (Go, Node.js, Python, Java, Ruby, PHP, .NET) from
+// dl.google.com/runtimes during the build (GoogleCloudPlatform/buildpacks
+// pkg/runtime/install.go), which no local cache can stand in for: the
+// build would fail there after minutes. A Dockerfile build is served
+// offline.
+var errBuildpacksOffline = errors.New("up --offline cannot build with buildpacks: Google's builder downloads the " +
+	"language runtime from dl.google.com during the build; deploy a container image, or build from a Dockerfile, " +
+	"whose base image prefetch or Docker holds")
+
+// pushRunImage copies the pinned run image into the build's registry as
+// target, which pack and the lifecycle read it from: Docker's copy, the
+// offline cache's when it holds it, or pulled for the builder's platform.
+func pushRunImage(ctx context.Context, image, target string) (string, error) {
+	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
+		if out, err := exec.CommandContext(ctx, "docker", "pull", "--quiet", "--platform", buildpacks.BuilderPlatform, image).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("pull the run image %s: %v\n%s", image, err, tailLines(string(out), 5))
+		}
+	}
+	if out, err := exec.CommandContext(ctx, "docker", "tag", image, target).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("tag the run image: %v\n%s", err, out)
+	}
+	defer exec.Command("docker", "image", "rm", target).Run()
+	if out, err := exec.CommandContext(ctx, "docker", "push", "--quiet", target).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("push the run image into the build's registry: %v\n%s", err, tailLines(string(out), 5))
+	}
+	return target, nil
 }
 
 // maxSourceBytes bounds what a source archive may unpack to.

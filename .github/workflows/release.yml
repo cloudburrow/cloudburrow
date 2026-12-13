@@ -189,13 +189,19 @@ jobs:
         run: |
           set -eu
           df -h /
+          # licenses: Google's LiteRT-LM and CloudBurrow's runner, a modified
+          # litert_lm_main, are Apache-2.0, not CloudBurrow's MIT; the Debian
+          # packages of its base keep their own, in
+          # /usr/share/doc/*/copyright (NOTICE, #2625).
           docker buildx build deploy/litert-lm \
             --platform "${PLATFORM}" \
             --provenance=false \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=${RELEASE_TAG}" \
-            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
+            --label "org.opencontainers.image.documentation=https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/NOTICE" \
+            --label "com.cloudburrow.debian-source=${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source" \
             --metadata-file metadata.json \
             --output "type=image,name=${LOCAL_AI_IMAGE},push-by-digest=true,name-canonical=true,push=true"
           df -h /
@@ -286,8 +292,10 @@ jobs:
             --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --annotation "index:org.opencontainers.image.revision=${REVISION}" \
             --annotation "index:org.opencontainers.image.version=${RELEASE_TAG}" \
-            --annotation "index:org.opencontainers.image.licenses=MIT" \
+            --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
             --annotation "index:org.opencontainers.image.description=LiteRT-LM runtime for CloudBurrow's local generation endpoint" \
+            --annotation "index:org.opencontainers.image.documentation=https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/NOTICE" \
+            --annotation "index:com.cloudburrow.debian-source=${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source" \
             "$@"
           digest="$(docker buildx imagetools inspect "${LOCAL_AI_IMAGE}:${RELEASE_TAG}" --format '{{json .Manifest}}' | jq -r .digest)"
           case "${digest}" in sha256:*) ;; *) echo "::error::could not read the index digest"; exit 1 ;; esac
@@ -324,6 +332,95 @@ jobs:
             echo "| Platforms | linux/amd64, linux/arm64 |"
             echo
             echo "Stamped into this release's CLIs as the default \`--local-ai-image\`."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  # The corresponding source of the runtime image's Debian packages (#2718).
+  # The image ships Debian's GNU C Library, GCC runtime and other GPL and
+  # LGPL binaries, and distributing them carries the duty to offer their
+  # source, so each release publishes it beside the image rather than only
+  # pointing at snapshot.debian.org: the source package of every Debian
+  # package installed on either platform, at exactly the installed version,
+  # as ${LOCAL_AI_IMAGE}:<release tag>-source, a FROM scratch image whose
+  # one layer is the .dsc files and tarballs with PACKAGES.tsv and
+  # SHA256SUMS (NOTICE says how to extract it). The package list is read
+  # from the published image's own dpkg database, so it is what shipped,
+  # whatever the Dockerfile's base. publish waits on this job: no release
+  # is published without its image's source.
+  runtime-image-source:
+    name: publish the runtime image's Debian source
+    needs: runtime-image-publish
+    runs-on: ubuntu-latest
+    # 22 s for the 10 source packages (174 MB) of the distroless base,
+    # measured from a laptop; the push is the same size again.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Read the installed Debian packages from the published image
+        env:
+          DIGEST: ${{ needs.runtime-image-publish.outputs.digest }}
+        run: |
+          set -eu
+          case "${DIGEST}" in sha256:*) ;; *) echo "::error::no runtime image digest"; exit 1 ;; esac
+          for arch in amd64 arm64; do
+            .github/scripts/bounded.sh -m 300 -t 3 "the runtime image for linux/${arch}" -- \
+              docker pull -q --platform "linux/${arch}" "${LOCAL_AI_IMAGE}@${DIGEST}"
+            # The image has no shell to run dpkg-query in, so its dpkg
+            # database is copied out and read (debian-sources.sh).
+            id="$(docker create --platform "linux/${arch}" "${LOCAL_AI_IMAGE}@${DIGEST}")"
+            mkdir -p "$RUNNER_TEMP/dpkg"
+            docker cp -q "${id}:/var/lib/dpkg" "$RUNNER_TEMP/dpkg/${arch}"
+            docker rm "${id}" >/dev/null
+          done
+
+      - name: Fetch and check the Debian source packages
+        # --expect: the image must hold exactly the packages the manifest
+        # (and so NOTICE) describes, GPL and LGPL ones marked.
+        run: .github/scripts/debian-sources.sh --expect deploy/litert-lm/runtime-packages.tsv "$RUNNER_TEMP/debian-source" "$RUNNER_TEMP/dpkg/amd64" "$RUNNER_TEMP/dpkg/arm64"
+
+      - name: Push the source beside the image
+        env:
+          DIGEST: ${{ needs.runtime-image-publish.outputs.digest }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/debian-source"
+          printf 'FROM scratch\nCOPY . /debian-source/\n' > "$RUNNER_TEMP/source.Dockerfile"
+          docker buildx build . \
+            --file "$RUNNER_TEMP/source.Dockerfile" \
+            --platform linux/amd64 \
+            --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.version=${RELEASE_TAG}" \
+            --label "org.opencontainers.image.description=Debian source packages of ${LOCAL_AI_IMAGE}@${DIGEST} (${RELEASE_TAG})" \
+            --label "org.opencontainers.image.documentation=https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/NOTICE" \
+            --label "com.cloudburrow.source-of=${LOCAL_AI_IMAGE}@${DIGEST}" \
+            --metadata-file "$RUNNER_TEMP/source-metadata.json" \
+            --output "type=image,name=${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source,push=true"
+          src="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/source-metadata.json")"
+          case "${src}" in sha256:*) ;; *) echo "::error::no digest for the source image"; exit 1 ;; esac
+          # What the tag now names is what was pushed.
+          got="$(timeout 120 docker buildx imagetools inspect "${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source" --format '{{json .Manifest}}' | jq -r .digest)"
+          [ "${got}" = "${src}" ] || { echo "::error::${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source is ${got}, not the pushed ${src}"; exit 1; }
+          {
+            echo "## Runtime image Debian source"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Tag | \`${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source\` |"
+            echo "| Digest | \`${src}\` |"
+            echo "| Source of | \`${LOCAL_AI_IMAGE}@${DIGEST}\` |"
+            echo "| Source packages | $(cut -f4,5 PACKAGES.tsv | sort -u | wc -l) ($(du -sh . | cut -f1)) |"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   # The patched BigQuery emulator every CLI embeds (#1061), built from the
@@ -363,6 +460,73 @@ jobs:
         with:
           name: bigquery-emulator
           path: ${{ runner.temp }}/bigquery-emulator
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  # The Linux storage server (#514) and Kubernetes Engine logging agent
+  # (#2100) every CLI embeds, whatever its own platform, built once for the
+  # four build jobs, as the BigQuery emulator is (#2625). Each build job
+  # built all four itself, and v0.16.0's darwin/amd64 build ran past its 15
+  # minutes (run 48291930829: Build alone took 14 minutes), so v0.16.0 was
+  # tagged and never released. The build jobs check each file against the
+  # SHA-256 sums this job reports.
+  embedded-linux:
+    name: build the embedded Linux binaries
+    needs: require-ci-green
+    runs-on: ubuntu-latest
+    # Four CGO_ENABLED=0 Linux builds, cold (the build jobs' Build step,
+    # which also ran them, took 8 to 14 minutes in v0.16.0's run).
+    timeout-minutes: 15
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          fetch-depth: 0 # the logging agent's version is derived from tags
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          # The release's Go: dependencies.json toolchain.goRelease (#695).
+          go-version: "1.27.5"
+          cache: false
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: Build the storage server and the logging agent for linux/amd64 and linux/arm64
+        run: |
+          set -eu
+          # Only vX.Y.Z tags name a version, as in the build jobs.
+          VERSION="$(git describe --tags --match 'v*' --always --dirty)"
+          for arch in amd64 arm64; do
+            # Reproducibly, as `make storage-binaries` (#2152): the image
+            # tag is the binary's content hash.
+            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+              -ldflags "-s -w -buildid=" \
+              -o "internal/storageimage/bin/cloudburrow-storage-linux-${arch}" ./cmd/cloudburrow-storage
+          done
+          # The fluentbit-gke DaemonSet's image is built from it (#2100).
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
+              -ldflags "-s -w -X 'github.com/cloudburrow/cloudburrow/internal/version.version=${VERSION}'" \
+              -o "internal/logagentimage/bin/cloudburrow-logging-agent-linux-${arch}" ./cmd/cloudburrow-logging-agent
+          done
+      - id: sums
+        name: Stage the binaries and their SHA-256 sums
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/embedded-linux"
+          cp internal/storageimage/bin/cloudburrow-storage-linux-* internal/logagentimage/bin/cloudburrow-logging-agent-linux-* "$RUNNER_TEMP/embedded-linux/"
+          cd "$RUNNER_TEMP/embedded-linux"
+          sha256sum cloudburrow-* | tee SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: embedded-linux
+          path: ${{ runner.temp }}/embedded-linux
           retention-days: 7
           if-no-files-found: error
           overwrite: true
@@ -408,20 +572,23 @@ jobs:
 
   build:
     name: build ${{ matrix.goos }}/${{ matrix.goarch }}
-    needs: [verify, runtime-image-publish, bigquery-emulator, spanner-emulator, litert-lm-macos]
+    needs: [verify, runtime-image-publish, bigquery-emulator, embedded-linux, spanner-emulator, litert-lm-macos]
     # A tag needs the runtime image's digest to stamp; a dry run, which
     # builds no image, builds the CLIs with the dev default.
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
       needs.bigquery-emulator.result == 'success' &&
+      needs.embedded-linux.result == 'success' &&
       needs.spanner-emulator.result == 'success' &&
       needs.litert-lm-macos.result == 'success' &&
       (needs.runtime-image-publish.result == 'success' ||
        (needs.runtime-image-publish.result == 'skipped' && !(startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v'))))
     runs-on: ubuntu-latest
-    # The embedded BigQuery emulator is built once, and the Spanner emulator
-    # fetched once, by the jobs above (#1087, #2029, #2332): 3.8 to 12.4
-    # minutes in the last releases, the darwin builds the longest.
+    # The embedded BigQuery emulator, storage server and logging agent are
+    # built once, and the Spanner emulator fetched once, by the jobs above
+    # (#1087, #2029, #2332, #2625). With the Linux binaries built here too,
+    # v0.16.0's builds took 9 to over 15 minutes, the darwin builds the
+    # longest; this job now builds only the CLI.
     timeout-minutes: 15
     strategy:
       matrix:
@@ -449,6 +616,25 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
+
+      # The storage server and logging agent the embedded-linux job built,
+      # each file checked against the sums it reported (#2625).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: embedded-linux
+          path: ${{ runner.temp }}/embedded-linux
+      - name: Check the embedded Linux binaries and put them in place
+        env:
+          SUMS: ${{ needs.embedded-linux.outputs.sums }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/embedded-linux"
+          echo "$SUMS  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          for arch in amd64 arm64; do
+            cp "cloudburrow-storage-linux-${arch}" "$GITHUB_WORKSPACE/internal/storageimage/bin/"
+            cp "cloudburrow-logging-agent-linux-${arch}" "$GITHUB_WORKSPACE/internal/logagentimage/bin/"
+          done
 
       # The emulator the bigquery-emulator job built, each file checked
       # against the sums it reported (#1087).
@@ -508,22 +694,8 @@ jobs:
             case "${LOCAL_AI_DIGEST}" in sha256:*) ;; *) echo "::error::no runtime image digest to stamp"; exit 1 ;; esac
             LOCAL_AI_LDFLAG="-X 'github.com/cloudburrow/cloudburrow/internal/config.releaseLocalAIImage=${LOCAL_AI_IMAGE}@${LOCAL_AI_DIGEST}'"
           fi
-          # The Linux storage server every CLI embeds, whatever its own
-          # platform: `up` builds the in-cluster image from it (#514).
-          for arch in amd64 arm64; do
-            # Reproducibly, as `make storage-binaries` (#2152): the image
-            # tag is the binary's content hash.
-            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-              -ldflags "-s -w -buildid=" \
-              -o "internal/storageimage/bin/cloudburrow-storage-linux-${arch}" ./cmd/cloudburrow-storage
-          done
-          # The Linux Kubernetes Engine logging agent every CLI embeds: the
-          # fluentbit-gke DaemonSet's image is built from it (#2100).
-          for arch in amd64 arm64; do
-            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
-              -ldflags "-s -w -X 'github.com/cloudburrow/cloudburrow/internal/version.version=${VERSION}'" \
-              -o "internal/logagentimage/bin/cloudburrow-logging-agent-linux-${arch}" ./cmd/cloudburrow-logging-agent
-          done
+          # The Linux storage server and logging agent every CLI embeds are
+          # the embedded-linux job's, put in place above (#514, #2100, #2625).
           # The patched BigQuery emulator every CLI embeds (#1061), which
           # the bigquery-emulator job built from the modules
           # third_party/bigquery-emulator pins and checks: -prebuilt fails
@@ -906,7 +1078,7 @@ jobs:
     name: publish release
     # After sign-macos, so the checksums, attestations and formula below are
     # computed over the signed darwin archives when signing is configured.
-    needs: [require-ci-green, build, sign-macos, runtime-image-publish]
+    needs: [require-ci-green, build, sign-macos, runtime-image-publish, runtime-image-source]
     # Only a tag publishes. A manual dispatch builds and uploads artifacts for
     # inspection but never creates a release, so the workflow can be exercised
     # without shipping anything.

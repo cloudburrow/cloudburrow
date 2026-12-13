@@ -672,11 +672,44 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   built on the host from it and from the connector plugins prefetch also stores, loads it into
   Docker from the cache when Docker lacks it. With `memorystore`, the server image of every Redis
   and Valkey version and of each line's previous maintenance release: optional, imported in the
-  background once the instance is ready, or first by the server that runs one. Not stored yet
-  (#2696): Cloud SQL's non-default database versions, Model Garden's engines, Kubernetes Engine's
-  other version's kubeadm images, and the images Dataproc, Dataflow, Dataform, buildpacks and
-  Compute Engine VMs pull. `TestEveryOnDemandImageIsPrefetched2695` and
-  `TestEveryRuntimeImagePinIsPrefetchedOrListed2695` keep the list.
+  background once the instance is ready, or first by the server that runs one.
+
+- **Images a resource asks for** (#2696), in groups that `--on-demand=GROUP,...` chooses. Each
+  is optional: `up --offline` starts without it, and `up` imports none of them as it starts. A
+  node image goes into the instance's nodes just before the resource that runs it is applied (a
+  Cloud SQL instance of that version, its pooler, a Model Garden deployment), so its pods never
+  ask a registry. Any other pull of a cached image, such as a Kubernetes Engine node's kube-proxy,
+  is imported into the node asked to pull it as it is asked: the pod waits in `ImagePullBackOff`
+  for a few seconds, then starts. A Docker image is loaded when what runs it is made.
+
+  | Group | Stored by default | With | What |
+  |---|---|---|---|
+  | `postgres` | yes | `cloudsql`, `alloydb` or `datamigration` | every PostgreSQL databaseVersion and maintenance release but the default's, and the managed connection pooler (PgBouncer); about 2 GB |
+  | `mysql` | yes | `cloudsql-mysql` or `datamigration` | every MySQL databaseVersion but the default's, and XtraBackup 2.4 and 8.0 for the physical sync; about 1.5 GB |
+  | `gke` | yes | `gke` | the previous Kubernetes version's kind node image (loaded into Docker when a cluster, a pool or a node is made at that version) and kubeadm's kube-proxy, CoreDNS and pause of both versions; under 1 GB |
+  | `dataflow` | yes | `dataflow` | Docker's: Beam's Flink job server and its Python, Java (11, 17, 21) and Go SDK harnesses, loaded when a job first runs one; about 5 GB |
+  | `dataform` | yes | `dataform` | Docker's: the Node.js image Dataform core compiles a repository in, loaded on the first compilation |
+  | `compute` | yes | `compute` | Docker's: each public image's VM container (Debian 12, Ubuntu 24.04, Rocky Linux 9), which prefetch builds from the pinned base with packages from the distribution's mirrors, as `up` otherwise does on the first VM; loaded when a VM first boots from it |
+  | `buildpacks` | no | `run` | Docker's: Google's buildpacks builders (general and PHP functions), their run images and the lifecycle, all pinned by digest, and the registry a source build publishes to; loaded when a source build first runs, so it pulls no image. A buildpacks build still cannot run offline: Google's builder downloads the language runtime from `dl.google.com/runtimes` during the build, so `up --offline` refuses one at once, saying so. Deploy an image, or build from a Dockerfile |
+  | `dataproc` | no | `dataproc` | Docker's: every runtime's and image version's Spark image, the optional components' (Hive, Trino, Flink, ZooKeeper, Solr, Zeppelin, the DOCKER component's daemon) and Ranger's MySQL; the images Dataproc builds (each image version's node and Jupyter images, each runtime's kernel image, the Ranger Admin image), built; and its downloads, into the state directory (the BigQuery and Cloud Storage connectors, Spark Connect servers, the image versions' Python builds, Apache Pig, IPython, every table format's jars); over 10 GB |
+  | `modelgarden` | no | always | Model Garden's engines for the nodes' architecture: Text Embeddings Inference, llama.cpp's server, vLLM's CPU build, and the Python image the PyTorch runtimes start from; several GB (the model weights are not stored: a deployment still downloads them) |
+  | `gpu` | no | always | for a node with NVIDIA GPUs (bring your own cloud): NVIDIA's device plugin and the engines' CUDA builds (Text Embeddings Inference's on amd64 only); tens of GB |
+
+  `--on-demand=all` stores every group, `--on-demand=default,modelgarden` adds one to the
+  default, and `--on-demand=none` stores none. Prefetch says which groups of the enabled services
+  it left out.
+
+  Google-provided Dataflow templates are built with Maven from DataflowTemplates' sources (GitHub)
+  and libraries (Maven Central) on a template's first launch. `prefetch
+  --dataflow-templates=MODULE,...` (or `all`) builds them ahead into the state directory, so they
+  launch offline; `up --offline` refuses a template that is not built, naming the flag, rather
+  than wait on downloads.
+
+  An on-demand image prefetch cannot get (a registry's rate limit) is reported and left out
+  rather than failing the prefetch; a node image the throwaway node cannot pull is pulled by
+  Docker, which may be signed in, and stored from its archive. Run prefetch again to fill gaps.
+  `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
+  keep the list.
 
 - **Vulnerability scanning** (#1912), only with `--vulnerability-scanning` (which needs `run`):
   Google's OSV-Scanner v2.7.1 for this machine (about 56 MB, from its GitHub release) and the OSV
@@ -764,20 +797,21 @@ What this is tested to do, and what it is not:
 
 ## Upgrading
 
-**The upgrade promise (#1605, #1807, #2624).** State written by `v0.15.0`, the latest release,
-and by `v0.14.0` before it, loads in this one. What is checked: a persistent instance's state
+**The upgrade promise (#1605, #1807, #2624).** State written by `v0.16.0`, the latest release,
+and by `v0.15.0` and `v0.14.0` before it, loads in this one. What is checked: a persistent instance's state
 directory and cluster, brought up again by the new `cloudburrow up` with the same `--name` and
 `--state-dir`, and a `cloudburrow state save` archive, loaded with the new `cloudburrow state
 load`. What that release kept is read back as it was written, with these exceptions:
 
-- **What the older release never kept.** In `v0.15.0`, `v0.14.0` and every release since
+- **What the older release never kept.** In `v0.16.0`, `v0.15.0`, `v0.14.0` and every release since
   `v0.2.0`, Pub/Sub, Spanner, BigQuery, Bigtable and Cloud Logging's entries are not kept across a
   `stop` (see [What survives a restart](#what-survives-a-restart)): those emulators hold their
   data in memory, so a `stop` loses it in the older release itself, and there is nothing of it to
   upgrade. Pub/Sub's topics and subscriptions are in a `state save` archive and come back from it;
   Spanner's, BigQuery's and Bigtable's data is not in one either. In `v0.1.0`, Firestore was not
   kept. Cloud Run services are Knative objects in the cluster, which `up` keeps; the upgrade test
-  deploys none, and none of AlloyDB, Kubernetes Engine clusters or Compute Engine VMs.
+  deploys none. AlloyDB clusters with their rows, Kubernetes Engine clusters with their workloads
+  and Compute Engine VMs with their boot disks are seeded and read back (#2624).
 - **Cloud Storage on the volume, from before the builtin server (#519)** is migrated by `up`
   (#1606, below): `v0.1.0` kept its buckets in the layout of the server it ran then, which the
   builtin server cannot read. Every bucket keeps its location and storage class and every object
@@ -801,16 +835,17 @@ load`. What that release kept is read back as it was written, with these excepti
   Cloud SQL for PostgreSQL); its manifest names the rest and why.
 
 Checked against real instances by `test/upgrade` (`go test -tags upgrade ./test/upgrade/`, which
-builds `v0.15.0`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
+builds `v0.16.0`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
 service through the official clients, stops it, and reads everything back with this release, from
 the state directory and from the archive; `CLOUDBURROW_UPGRADE_OLDER=v0.14.0` runs it from
-`v0.14.0`, and `v0.2.0` and `v0.1.0` are still listed), nightly in CI by the Upgrade test workflow,
-once from `v0.15.0` and once from `v0.14.0` ([CI](ci.md#the-upgrade-test)), and in every CI run by
+`v0.14.0`, and `v0.2.0` and `v0.1.0` are still listed; `CLOUDBURROW_UPGRADE_PART=infra` runs its
+Kubernetes Engine and Compute Engine part), nightly in CI by the Upgrade test workflow, once from
+each of `v0.16.0`, `v0.15.0` and `v0.14.0` per part ([CI](ci.md#the-upgrade-test)), and in every CI run by
 `TestStateDirFromV020Loads`, `TestStateArchiveFromV020Loads`, `TestStateDirFromV010Loads`,
 `TestStateArchiveFromV010Loads` and `TestEarlierStorageSpoolLoads` against what each release
 wrote, kept in `cmd/cloudburrow/testdata/state-v0.2.0` and `state-v0.1.0`. A release that changes a
 stored layout reads the earlier one, through a state format migration (below); each release moves
-the promise to the two latest tags.
+the promise to the latest tags.
 
 Before 1.0 the promise covers two releases back: upgrading across more goes through each, or
 through `state save` and `state load`.

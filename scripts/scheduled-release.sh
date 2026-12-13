@@ -47,6 +47,10 @@
 # a dry run shows what to write and scheduled-release.yml fails rather than
 # tag. Nothing is committed to main.
 #
+# A last tag with no published release (its run failed or was cancelled
+# after the tag was pushed) is released again first, with `retry` true; see
+# below.
+#
 # NOW (seconds since the epoch) and MAIN_REF (origin/main) can be set for a
 # test. CANDIDATES (30) is how many of main's successful push runs are tried.
 
@@ -96,6 +100,40 @@ last_time="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/${last_t
 head="$(git rev-parse "${main}")"
 out last_tag "${last_tag}"
 echo "last release: ${last_tag} at ${last_commit}, $(((now - last_time) / 3600)) hours ago; main is at ${head}"
+
+# A tag whose release was never published is released again before anything
+# newer (#2625): v0.16.0's run was cancelled after its tag was pushed, and
+# nothing published it. `retry` is true, the workflow pushes no tag, and its
+# release job runs release.yml for that tag, notes and all, as the first run
+# would have. Only once the tag is RETRY_AFTER seconds old (4 hours), so a
+# release still running is not started twice. A failure to read the release
+# other than "not found" stops the run rather than guess.
+retry_after="${RETRY_AFTER:-14400}"
+if [ $((now - last_time)) -ge "${retry_after}" ]; then
+	if ! rel="$(gh api "repos/${repo}/releases/tags/${last_tag}" --jq .tag_name 2>&1)"; then
+		case "${rel}" in
+		*"HTTP 404"* | *"Not Found"*)
+			echo "${last_tag} was tagged $(((now - last_time) / 3600)) hours ago and has no published release: releasing it again"
+			out sha "${last_commit}"
+			out tag "${last_tag}"
+			out bump retry
+			out retry true
+			if ! news="$(sh "${here}/release-notes.sh" "${last_tag}" 2>/dev/null)"; then
+				echo "scheduled-release.sh: ${last_tag} has no release notes to publish (scripts/release-notes.sh ${last_tag})" >&2
+				exit 1
+			fi
+			{ echo "${marker}"; printf '%s\n' "${news}"; } > "${notes}"
+			out release true
+			out reason "${last_tag} at ${last_commit} was tagged but never released; releasing it again"
+			exit 0
+			;;
+		*)
+			echo "scheduled-release.sh: could not read the release of ${last_tag}: ${rel}" >&2
+			exit 1
+			;;
+		esac
+	fi
+fi
 
 # The newest commit on main whose push run passed in full. Runs come newest
 # first; a commit that is not newer than the last release ends the search.

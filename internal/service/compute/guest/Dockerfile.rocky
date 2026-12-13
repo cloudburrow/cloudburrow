@@ -32,16 +32,46 @@ RUN printf '%s\n' '[google-cloud-ops-agent]' 'name=Google Cloud Ops Agent Reposi
  && groupadd -r cloudburrow-opsagent
 # A Shielded VM's vTPM and HTTPS metadata server credentials (#2179):
 # swtpm (BSD-3-Clause, the vTPM container runs it from this image) from
-# the distribution's AppStream, and Google's guest agent from
-# Google's own package repository (gpgcheck with Google's keys), for its
-# MDS mTLS job alone (etc/default/instance_configs.cfg) behind
-# CloudBurrow's egress fence (usr/lib/cloudburrow/guest-agent-fence).
+# the distribution's AppStream, and Google's guest agent, pinned, from
+# Google's own package repository (gpgcheck with Google's keys for its
+# dependency), for its MDS mTLS job alone (etc/default/instance_configs.cfg)
+# behind CloudBurrow's egress fence (usr/lib/cloudburrow/guest-agent-fence).
+#
+# The repository's primary.xml lists only the agent's newest version, as
+# Google's apt index does (Dockerfile.debian), so the pinned RPM is
+# fetched by its own URL (Packages/<SHA-256>-<name>.rpm, as primary.xml
+# names it), its SHA-256 checked against GUEST_AGENT_SHA256_<ARCH>
+# (dependencies.json, computeGuest.guestAgent; test/repo checks they
+# agree), and dnf installs that file. Only when the repository answers
+# 404 for it does the build install the version the repository lists
+# now, saying so in the build log; a mismatch or any other failure
+# fails the build.
+ARG GUEST_AGENT_RPM_VERSION=20261204.00-g1.el9
+ARG GUEST_AGENT_SHA256_X86_64=063325be69032982a1bf074aaeffdfe8893dea97edb308b7d9e7bb8a3d19ec94
+ARG GUEST_AGENT_SHA256_AARCH64=fdd01fb9a7da9f1618edf361442005ac7e7147f246f51b2947afbaac53c3e190
 RUN printf '%s\n' '[google-compute-engine]' 'name=Google Compute Engine' \
       'baseurl=https://packages.cloud.google.com/yum/repos/google-compute-engine-el9-$basearch-stable' \
       'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=0' \
       'gpgkey=https://packages.cloud.google.com/yum/doc/yum-key.gpg' \
       '       https://packages.cloud.google.com/yum/doc/rpm-package-key.gpg' > /etc/yum.repos.d/google-cloud.repo \
- && dnf -y install --setopt=install_weak_deps=False swtpm google-guest-agent \
+ && arch=$(uname -m) \
+ && case "$arch" in \
+      x86_64) sum=$GUEST_AGENT_SHA256_X86_64 ;; \
+      aarch64) sum=$GUEST_AGENT_SHA256_AARCH64 ;; \
+      *) echo "no pinned google-guest-agent for $arch" >&2; exit 1 ;; \
+    esac \
+ && rpm=/tmp/google-guest-agent.${arch}.rpm \
+ && url="https://packages.cloud.google.com/yum/repos/google-compute-engine-el9-${arch}-stable/Packages/${sum}-google-guest-agent-${GUEST_AGENT_RPM_VERSION}.${arch}.rpm" \
+ && code=$(curl -sS --retry 5 --retry-delay 5 --connect-timeout 30 --max-time 600 -o "$rpm" -w '%{http_code}' "$url" || echo failed) \
+ && if [ "$code" = 200 ]; then \
+      echo "$sum  $rpm" | sha256sum -c - || { echo "google-guest-agent ${GUEST_AGENT_RPM_VERSION} from $url: SHA-256 is not the pinned $sum" >&2; exit 1; }; \
+      agent=$rpm; \
+    elif [ "$code" = 404 ]; then \
+      echo "WARNING: Google's google-compute-engine-el9-${arch}-stable no longer serves google-guest-agent ${GUEST_AGENT_RPM_VERSION} ($url: 404); installing the version it lists now: bump GUEST_AGENT_RPM_VERSION and its checksums in internal/service/compute/guest/Dockerfile.rocky and dependencies.json" >&2; \
+      agent=google-guest-agent; \
+    else echo "google-guest-agent ${GUEST_AGENT_RPM_VERSION}: $url answered $code" >&2; exit 1; fi \
+ && dnf -y install --setopt=install_weak_deps=False swtpm "$agent" \
+ && rm -f "$rpm" \
  && dnf clean all && rm -rf /var/cache/dnf \
  && groupadd -r cloudburrow-guestagent
 COPY root/ /

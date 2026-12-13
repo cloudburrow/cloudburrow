@@ -48,7 +48,7 @@ func TestCIEmbedsThePatchedSpannerEmulator(t *testing.T) {
 	build := ci["build"]
 	fetch := strings.Index(build, `sh scripts/spanner-emulator-fetch.sh -arch amd64 -out "$RUNNER_TEMP/spanner-emulator" || status=$?`)
 	place := strings.Index(build, `cp spanner-emulator-*-linux-amd64.tar.gz "$GITHUB_WORKSPACE/internal/spannerimage/bin/"`)
-	mk := strings.Index(build, "- run: make build")
+	mk := strings.Index(build, "- run: make -o storage-binaries -o logging-agent-binaries build")
 	if fetch < 0 || place < fetch || mk < place {
 		t.Error("ci.yml's build job does not fetch the pinned Spanner emulator and put it in internal/spannerimage/bin before make build")
 	}

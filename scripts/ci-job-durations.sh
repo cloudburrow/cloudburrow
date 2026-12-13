@@ -11,7 +11,8 @@
 #
 # With -t it prints each completed job's seconds, conclusion and name, a
 # tab between them, longest first, and checks nothing
-# (scripts/ci-job-trend.sh reads several runs' that way).
+# (scripts/ci-job-trend.sh reads several runs' that way). With
+# CI_JOB_DURATIONS_OUT set it also writes those lines to that file.
 #
 # A budgets file (scripts/ci-job-budgets.tsv) holds some jobs to less than
 # the limit: each line is minutes, a tab, and an extended regular
@@ -72,6 +73,11 @@ jq -r '.jobs[]
 
 n=$(wc -l <"$tmp/durations" | tr -d ' ')
 [ "$n" -gt 0 ] || { echo "ci-job-durations.sh: run ${run} attempt ${attempt} lists no completed job" >&2; exit 1; }
+# With CI_JOB_DURATIONS_OUT set, the -t lines go to that file too: ci-green
+# keeps them as the run's ci-job-durations artifact, which
+# scripts/ci-job-trend.sh reads for this run and the later ones in place of
+# the jobs' pages (#2621).
+if [ -n "${CI_JOB_DURATIONS_OUT:-}" ]; then cp "$tmp/durations" "$CI_JOB_DURATIONS_OUT"; fi
 if [ -n "$tsv" ]; then
   cat "$tmp/durations"
   exit 0

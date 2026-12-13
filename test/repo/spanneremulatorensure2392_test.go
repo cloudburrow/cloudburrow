@@ -71,7 +71,7 @@ func TestMakeBuildEnsuresTheSpannerEmulator(t *testing.T) {
 	build := ci["build"]
 	fetch := strings.Index(build, `sh scripts/spanner-emulator-fetch.sh -arch amd64 -out "$RUNNER_TEMP/spanner-emulator"`)
 	if fetch < 0 || !strings.Contains(build, "CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64 go test") ||
-		strings.Index(build, "- run: make build") < fetch {
+		strings.Index(build, "- run: make -o storage-binaries -o logging-agent-binaries build") < fetch {
 		t.Error("ci.yml's build job no longer fetches and checks the Spanner emulator before make build")
 	}
 }

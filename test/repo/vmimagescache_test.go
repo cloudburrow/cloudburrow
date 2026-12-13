@@ -158,3 +158,50 @@ func TestVMImagesAreCachedByTheirInputs(t *testing.T) {
 		t.Errorf("vm-images' build -timeout %s leaves the last of %d attempts of %s under a minute", d, vmimages.Attempts, vmimages.AttemptTimeout)
 	}
 }
+
+// The Cloud SQL ephemeral nightly's parts load Compute Engine's VM images
+// from its own vm-images job, as ci.yml's compat parts do, rather than
+// build the debian-12 image in each part from the package repositories
+// (#2254: when Google's repository replaced the guest agent's pinned
+// version, every part's build failed and 17 sql, sqlreplicas and alloydb
+// parts failed or timed out on VMs that never started, runs 48138406548
+// to 49036253171). The job restores ci.yml's cache by ci.yml's exact key
+// and never saves; a part whose instance serves Compute Engine needs the
+// job, requires its success and points CLOUDBURROW_VM_IMAGES at the tars.
+func TestNightlySQLPartsLoadTheVMImages(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	_, nightly := workflowJobs(t, nightlySQLWorkflow)
+	job, ok := nightly["vm-images"]
+	if !ok {
+		t.Fatal("the nightly has no vm-images job")
+	}
+	keyRE := regexp.MustCompile(`key: (vm-image-[^\n]*)`)
+	ciKey, nKey := keyRE.FindStringSubmatch(ci["vm-images"]), keyRE.FindStringSubmatch(job)
+	if ciKey == nil || nKey == nil || ciKey[1] != nKey[1] {
+		t.Errorf("the nightly's vm-images cache key %v is not ci.yml's %v", nKey, ciKey)
+	}
+	if strings.Contains(job, "actions/cache/save@") {
+		t.Error("the nightly's vm-images job saves the cache; only ci.yml on main saves it")
+	}
+	for _, want := range []string{"go run ./tools/vmimages", "name: vm-image-${{ matrix.family }}", "family: [debian-12, ubuntu-2404-lts, rocky-linux-9]"} {
+		if !strings.Contains(job, want) {
+			t.Errorf("the nightly's vm-images job has no %q", want)
+		}
+	}
+	sql := nightly["sql-ephemeral"]
+	for _, want := range []string{
+		"needs: [matrix, build, test-binaries, alloydb-images, node-images, vm-images]",
+		"needs.vm-images.result == 'success' || needs.vm-images.result == 'failure'",
+		`echo "vm=$vm" | tee -a "$GITHUB_OUTPUT"`,
+		"if: steps.part.outputs.vm == 'true' && needs.vm-images.result != 'success'",
+		`fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'`,
+		`echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"`,
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("the nightly's sql-ephemeral job has no %q", want)
+		}
+	}
+	if !strings.Contains(nightly["job-durations"], "vm-images") {
+		t.Error("the nightly's job-durations does not wait for vm-images")
+	}
+}

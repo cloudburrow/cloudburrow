@@ -30,7 +30,9 @@ import (
 // automatically registered network on create. The real gcloud's
 // remove-cluster-endpoints and add-cluster-endpoints, which send the
 // automatic endpoint back, deregister and register the user's pair, and
-// Terraform's destroy deregisters them and deletes the cluster.
+// Terraform's destroy deregisters them and deletes the cluster. Over JSON
+// (google.golang.org/api/redis/v1), the user's discovery connection has
+// the discovery endpoint's port and the internal one none (#2458).
 func TestRedisClusterAutoAndUserEndpoints1578(t *testing.T) {
 	h := New(t)
 	if os.Getenv(envMemorystoreCompute) == "" {
@@ -140,6 +142,37 @@ resource "google_redis_cluster_user_created_connections" "e" {
 		t.Fatalf("after registration, cluster_endpoints = %v", cl.GetClusterEndpoints())
 	}
 	m.planClean()
+
+	// Over JSON (Google's REST client, google.golang.org/api/redis/v1), each
+	// user-registered discovery connection has the discovery endpoint's
+	// port, and the internal one none: Google sets PscConnection.port "only
+	// ... for Primary/Reader or Discovery endpoint" connections (#2458).
+	v1 := redisRESTClient(t, h)
+	rcl, err := v1.Projects.Locations.Clusters.Get(name).Context(h.Context()).Do()
+	if err != nil || len(rcl.DiscoveryEndpoints) == 0 || len(rcl.ClusterEndpoints) != 2 {
+		t.Fatalf("v1 clusters.get = %+v, %v; want a discovery endpoint and 2 cluster endpoints", rcl, err)
+	}
+	ported := 0
+	for _, cn := range rcl.ClusterEndpoints[1].Connections {
+		pc := cn.PscConnection
+		if pc == nil {
+			t.Fatalf("user endpoint connection without pscConnection: %+v", cn)
+		}
+		switch pc.ConnectionType {
+		case "CONNECTION_TYPE_DISCOVERY":
+			ported++
+			if pc.Port != rcl.DiscoveryEndpoints[0].Port {
+				t.Errorf("clusterEndpoints[1] discovery pscConnection port = %d, want the discovery endpoint's %d", pc.Port, rcl.DiscoveryEndpoints[0].Port)
+			}
+		default:
+			if pc.Port != 0 {
+				t.Errorf("clusterEndpoints[1] internal pscConnection (type %q) port = %d, want none", pc.ConnectionType, pc.Port)
+			}
+		}
+	}
+	if ported != 1 {
+		t.Errorf("clusterEndpoints[1] has %d discovery connections, want 1: %+v", ported, rcl.ClusterEndpoints[1].Connections)
+	}
 
 	// The read-modify-write gcloud's add-cluster-endpoints does, with
 	// nothing added: both endpoints stay.

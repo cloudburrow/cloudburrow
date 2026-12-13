@@ -143,8 +143,19 @@ func TestUpOfflineNeverPullsOrDownloads(t *testing.T) {
 	arts := fillCache(t, cfg)
 	// The other versions' and previous maintenance releases' images
 	// (#2446, #2695) are optional, as the terminal's is, between them.
+	// Model Garden's and the GPU node's on-demand images (#2696), served
+	// with every configuration, are optional too, after the releases.
 	rels := len(components.OnDemandNodeImages()["memorystore"])
-	if len(arts) != 3+rels || arts[len(arts)-1].Ref != terminal.Image || !arts[len(arts)-1].Optional || arts[1].Optional {
+	ondemand := 0
+	for _, a := range arts {
+		if a.Group != "" {
+			ondemand++
+			if !a.Optional {
+				t.Fatalf("on-demand artifact %+v is not optional", a)
+			}
+		}
+	}
+	if len(arts) != 3+rels+ondemand || arts[len(arts)-1].Ref != terminal.Image || !arts[len(arts)-1].Optional || arts[1].Optional {
 		t.Fatalf("artifacts = %+v, want the node image, the Memorystore image, the optional release images and the optional terminal image", arts)
 	}
 	for _, a := range arts[2 : 2+rels] {
@@ -167,7 +178,8 @@ func TestUpOfflineNeverPullsOrDownloads(t *testing.T) {
 	}
 	got := calls(t, log)
 	// The terminal's image is imported in the background once up is
-	// ready (#824), not before anything starts.
+	// ready (#824), and an on-demand one when a node asks for it (#2696),
+	// not before anything starts.
 	if n := strings.Count(got, "images import"); n != 1 {
 		t.Errorf("%d imports before anything started, want the backend image's only:\n%s", n, got)
 	}

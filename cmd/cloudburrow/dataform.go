@@ -33,6 +33,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/nbruntime"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
 	"github.com/cloudburrow/cloudburrow/internal/service/secrets"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
@@ -317,6 +318,11 @@ func (d *dataformDocker) run(ctx context.Context, network bool, mounts []datafor
 	}
 	full = append(full, dataformNodeImage)
 	full = append(full, args...)
+	// The compiler's image comes from the offline cache when Docker lacks
+	// it and the cache holds it (#2696).
+	if err := prefetch.EnsureHostImages(ctx, dataformNodeImage); err != nil {
+		return nil, nil, err
+	}
 	cmd := exec.CommandContext(ctx, "docker", full...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

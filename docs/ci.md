@@ -273,22 +273,29 @@ not fit is split:
     were one part until it took 13.9 minutes on macOS (main run 47692260063, #2621).
     `vertexai-rest` runs the rest of that package.
   - `embedding` and `speech` are one WebAssembly package each.
+  - `bigquery` is `internal/bigqueryfront` alone: its compile under `-race` and its tests held
+    `rest-1` at 12.5 and 12.8 minutes on macOS (main runs 47766943133 and 47796761772, #2621).
   - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
     them from the binary `race-binaries` compiles; see below.
-  - `rest-1` to `rest-7` hold every other package but `test/repo`. They are balanced by the
+  - `rest-1` to `rest-7` hold every other package but `test/repo` and `internal/bigqueryfront`. They are balanced by the
     seconds in `RACE_WEIGHTS` (each package's longest on macos-latest in main runs 47239808392,
     47303490173 and 47374693358, and in the runs of 2026-12-06 where more), and a package with no
     weight goes to a part chosen by a hash of its path. They were four until `rest-4` took 13.4
     minutes on macOS in run 46314075305, too close to the 15-minute limit, and six until `rest-3`
     took 11.5 to 12.3 in four main runs in a row (#2621).
-  - `repo-1` to `repo-3` are `test/repo`, its tests split in three by the seconds in
+  - `repo-1` to `repo-4` are `test/repo`, its tests split in four by the seconds in
     `RACE_REPO_WEIGHTS` (under `-race` on an M-series Mac), a test with no weight by a hash of its
     name (`TestRaceShardsSplitTheRepoTestsOnce`). It was a package of `rest-1` until it took 708 s
-    there on macOS (main run 47374693358), and the job ran out its 15 minutes.
+    there on macOS (main run 47374693358), and the job ran out its 15 minutes. It was in three
+    parts until Landing 203 added tests past the 150 s a part may plan (454 s weighed in all).
+    A test of a script that retries (`ci-job-trend.sh`, `fetch-url.sh`) must answer every call
+    its fake makes: Landing 203's `repo-1` hit its 12-minute timeout because the trend test's
+    fake `gh` answered no artifacts listing, and each run slept through 100 s of retries.
 
-  `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. On macOS,
-  `build-macos` builds the CLI around the Linux build's storage server and logging agent (Linux
-  binaries either way). `build-embedded-macos` builds those two on macOS beside it, so every step
+  `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. The
+  storage server and logging agent the CLI embeds are built once a run, by the `embedded` job, one
+  job an architecture; `build`, `build-onnx` and `build-macos` take them (see "The embedded
+  binaries, once a run" below). `build-embedded-macos` builds those two on macOS, so every step
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
@@ -358,13 +365,26 @@ not fit is split:
   push runs before it (a cancelled run is passed over), and fails, naming the job, when one took
   longer than 12 minutes in all three. A job over 12 in this run alone gets a warning only, since
   runner speed varies (the macOS race build took 5.2 to 15.6 minutes in six runs of one day). A
-  job is known by its name, so a split or renamed one starts again from its first run.
+  job is known by its name, so a split or renamed one starts again from its first run. It costs
+  few API calls: the 15-minute guard keeps the times it read (`CI_JOB_DURATIONS_OUT`) for this
+  run's check and as the run's `ci-job-durations` artifact (7 days), so each earlier run is two
+  calls (its artifact) rather than about 16 pages of jobs, which it falls back to for a run without
+  one. It never fails on GitHub's own trouble: a run it cannot read is left out with a warning, and
+  with fewer than three runs nothing can fail.
   `scripts/ci-job-trend-allowances.tsv` gives a job that no split can bring under 12 (one test
   longer than a part's share) its own minutes, never more than 15. Each line names the test and
   its issue. Today it names none: `gkeupgrade`'s first part, `TestGKERollbackSafeUpgradeRollback`
   alone (588 s: two control plane upgrades, a rollback and a create), had one until the control
   plane upgrade restarted once (#2621). Run it on any main run with
   `sh scripts/ci-job-trend.sh cloudburrow/cloudburrow <run-id> <attempt> 12 3 scripts/ci-job-trend-allowances.tsv`.
+
+**The compat tools image, built once.** The `tools-image` job builds
+`test/compat/testdata/tools` (the Google Cloud CLI, Terraform, OpenTofu and their providers) once a
+run, in up to three tries, and uploads it as `compat-tools-image`; each compat part downloads it and
+loads it while its instance starts (`.github/scripts/tools-image.sh`, #2621). Each part built it
+before, about 300 MB from releases.hashicorp.com and GitHub a part, and one download cut short
+failed two parts of main run 49052439799. A part whose download or load fails builds it itself,
+and a failed build prints its error lines (ERROR, curl, sha256sum), not only the log's tail.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
@@ -523,14 +543,29 @@ is in exactly one group, and that the workflow's part count matches the script's
 
 On macos-latest `race-binaries` still ran 5.2 to 15.6 minutes in the main runs of 2026-12-06
 (cancelled at 15 in run 47643502032), its `go test -c` up to 771 s, as fast and slow runners
-came (#2621). So it is split once more there. `race-warm-mod`, on pushes only, merges
-`race-warm`'s caches, compiles this module's packages that the binary needs
-(`scripts/race-warm.sh mod-pkgs`, about 80 of the 240 CPU seconds left on an M-series Mac), and
-uploads only the files its build added to the cache. `race-binaries`' macOS row merges those too,
-so it compiles `cmd/cloudburrow` alone and links. And every row links without DWARF
+came (#2621), and 299 to 742 s with the same inputs after a `race-warm-mod` job had compiled this
+module's packages for it (#2730). So macOS's rows of `race-warm` and `race-binaries` run on
+ubuntu-latest, cross-compiling for darwin/arm64 (`GOOS`, `GOARCH` and `CGO_ENABLED` from the
+row), where the whole of `go test -c` took 159 to 226 s from `race-warm`'s caches. On macOS
+`-race` needs no cgo (Go 1.20), so that build is `CGO_ENABLED=0`, as release.yml builds the
+darwin CLI. `unit-cli`'s macOS rows still run the binary on macos-latest.
+`TestMacOSRaceBinaryIsCrossBuiltOnLinux` keeps it so. And every row links without DWARF
 (`-ldflags=-w`): the link was 46 of those seconds with it and 11 without. The race detector's
 reports, panics and `runtime.Caller` read the pclntab and the symbol table, which stay.
-`TestRaceWarmModCompilesThisModulesPackages` keeps the list to the binary's packages.
+
+**The embedded binaries, once a run.** `make build` and `make build-onnx` each built the storage server and logging agent the CLI
+embeds, for amd64 and arm64: 290 of the `build` job's 415 to 677 s of `make`, and of
+`build-onnx`'s 677 (main run 47766943133), the same binaries in three jobs (#2730). The
+`embedded` job builds them once a run, one job an architecture (`make storage-binaries
+logging-agent-binaries EMBEDDED_ARCHES=<arch>`). `build` and `build-onnx` do not wait for it in
+`needs:`: they start beside it, compile every other package the CLI needs into Go's build cache
+(`make cli-deps` and `make onnx-deps`: `scripts/cli-deps.sh` lists all but
+`internal/storageimage`, `internal/logagentimage` and their importers), then wait for its
+artifacts (`.github/scripts/wait-artifact.sh`, until 7 minutes into the job), so what is left is
+those few packages, `cmd/cloudburrow` and the link. If the artifacts are not there by then (the
+job queued, or failed), the job builds them itself, which still ends inside its 15 minutes.
+`build-macos` needs the `embedded` job and takes them as it took the Linux build's.
+`TestBuildJobsCompileBesideTheEmbeddedJob` checks the list and the wiring.
 
 `build-macos`'s `make build` is warmed the same way. It compiled in 2.7 minutes when setup-go
 restored a build cache that held its dependencies (run 46636109120), 8 to 12 minutes when that
@@ -571,8 +606,14 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
   - Google's Dataflow templates: the `dataflow-templates` jobs build Google's DataflowTemplates with
     Maven, one job per module (`beamrun.ProvidedModules`). They are cached by the pins and Maven
     commands in `internal/beamrun/provided.go`, plus `yaml.go` for the python module. The dataflow
-    parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) unpack them into the instance's state
-    directory. A module's cold build is longer than a job may take: v1's ran past 15 minutes, and a
+    parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) fetch only the builds of the modules
+    their tests launch templates from (`scripts/compat-dataflow-modules.tsv`, generated from the
+    tests' sources and checked by `test/repo`; `compat_dataflow_modules`), with
+    `.github/scripts/dataflow-part-templates.sh`, in the background while the instance starts, into
+    its state directory, and wait for them before the tests. Every part used to download and unpack
+    all 22 modules' builds (23.7 GB) before `up`: 4 to 6 minutes of its 13 in run 49036253171,
+    where 41 of 43 dataflow parts ran out of time (#2276). A part's one to three modules are 1 to
+    3 GB. A part whose instance builds a module anyway fails with an error naming it. A module's cold build is longer than a job may take: v1's ran past 15 minutes, and a
     v2 module's took 8.7 to 15, mostly Maven's downloads, one at a time (`sourcedb-to-spanner`'s
     735 s cold build took 190 s with its libraries in place). So:
     - Maven's resolver fetches 16 at a time (`mavenParallel` in `provided.go`: the dependency graph
@@ -603,8 +644,8 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     `429 Too Many Requests` (#2254). A part whose instance fetched a jar from Maven Central anyway
     names it in a warning.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
-  A part spends about 3.5 minutes before its tests (5.5 for a dataflow part that unpacks the
-  templates' builds), so the part counts leave about 6 minutes of tests each: 40 dataflow parts of
+  A part spends about 3.5 minutes before its tests (the dataflow parts about 5, the templates'
+  builds and the tools image fetched and built while the instance starts), so the part counts leave about 6 minutes of tests each: 40 dataflow parts of
   about 358 s, each held to 12 minutes (`scripts/ci-job-budgets.tsv`). The runners' disk is not cleared: a part's images fit the 81 GB free.
 - The CLI asks Maven Central again, after `Retry-After` or a doubling wait, while it answers
   `429 Too Many Requests` (or 502, 503, 504), as it did to the parallel spark parts.
@@ -698,7 +739,7 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   the NFS server in `workloads`, about 0.7 GB) are pulled every run and not cached.
   TestNodeImagesAreCachedByTheirPins holds the action to this.
 - **The nightly saves nothing.** `nightly-sql-ephemeral.yml` restores ci.yml's caches (the
-  emulator binaries, Go's module downloads) and saves none. Its own builds, the Dataflow
+  emulator binaries, Go's module downloads, Compute Engine's VM images) and saves none. Its own builds, the Dataflow
   templates (1 to 1.8 GB a module, 22 modules), the Ranger Admin image (0.6 GB) and the Spark
   jars (0.6 GB), held 7 GB of the 10 on 2026-12-05 and evicted main's VM and node images. They
   now go from night to night as artifacts named by their pins (`dataflow-templates-<module>-<pins>`,
@@ -810,10 +851,12 @@ server that accepts a connection and never answers, and against one that trickle
 
 ### The kind nodes' egress block
 
-Every job that starts an instance (ci.yml's compat parts but remotehosts', functions.yml,
+Every job that starts an instance (ci.yml's compat parts, remotehosts' included, functions.yml,
 arm64.yml and the Cloud SQL ephemeral, spark and dataflow nightlies) runs
 `scripts/kind-egress-block.sh start` before `up` and `check` as its last step but the uploads
-(#2390, test/compat/README.md). The nodes of the instance's kind cluster and of its Kubernetes
+(#2390, test/compat/README.md). `TestEveryInstanceJobRunsTheKindEgressBlock2390` (test/repo)
+holds every workflow job with a `cloudburrow up` step to that: the block starts in a step before
+its first `up` and is checked in a step after its last. The nodes of the instance's kind cluster and of its Kubernetes
 Engine clusters then reach only the loopback, the private ranges and the host's gateway; every
 other attempt, and every outside DNS query, is logged and refused on the node, and an attempt at
 a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
@@ -856,6 +899,15 @@ itself took about three minutes of its twelve (PR #2456's run 47148810910: emula
 suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
 part whose artifact is missing prefetches what is missing itself. The prefetched images are not
 kept in the Actions cache (the budget below has no room for them).
+
+What the block costs a part, measured on main run 47766943133 (bffe38b85, 317 compat parts of
+24 shards; remotehosts' did not run in it): restoring the shard's `instance-images` copy takes a
+median of 21 s (90th percentile 35 s, longest 50 s, crossservice's), the suite's own `prefetch`
+then 1 s (longest 86 s, an sqlreplicas part that found an image missing), and starting the block
+29 s (longest 42 s, most of it building `test/tools/kindblock`). That is about 50 s of the part's
+setup, none of it in its 12 minutes, which start after the block is up. The run's 24
+`instance-images` jobs took a median of 144 s each (longest 282 s) and its 7 `node-images` jobs
+72 s (longest 116 s), once a run, in parallel with the other jobs the parts wait for.
 
 The `remotehosts` shard's instance runs on a stand-in remote host (#2209) and is behind the same
 block and check since #2641. The stand-in has no route off the machine: it is on a network made
@@ -930,17 +982,21 @@ REFUSED line naming it.
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
 `test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
 older=v0.1.0` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
-from each release the test's `CIReleases` names, today `v0.15.0` and `v0.14.0`, in one job each,
-side by side (`upgrade from v0.15.0`, `upgrade from v0.14.0`; `fail-fast` off, so one release's
-failure does not hide the other's result). The build job reads the list from the test, and each
+from each release the test's `CIReleases` names, today `v0.16.0`, `v0.15.0` and `v0.14.0`, and
+runs each part its `CIParts` names (`core`, `infra`), one job a release and part, side by side
+(`upgrade from v0.15.0 (core)`, `upgrade from v0.15.0 (infra)`, ...; `fail-fast` off, so one job's
+failure does not hide the others' results). The build job reads both lists from the test, and each
 upgrade job downloads its release from this repository's GitHub release with `gh release
 download` and the run's token, checks the archive against the release's `checksums.txt` before
 unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
-persistent instance of sixteen services is brought up with the older binary, seeded through the
-official clients (Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a backlog,
-Firestore and Datastore documents, Spanner and BigQuery tables with rows, Bigtable, Cloud SQL for
-PostgreSQL and MySQL rows, Memorystore, Cloud Tasks, Cloud Scheduler, Secret Manager, Cloud KMS,
-Resource Manager and Logging), saved with `state save` and stopped, then brought up from the same
+persistent instance is brought up with the older binary, seeded through the official clients
+(`core`, seventeen services: Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a
+backlog, Firestore and Datastore documents, Spanner and BigQuery tables with rows, Bigtable, Cloud
+SQL for PostgreSQL and MySQL rows, an AlloyDB cluster's primary and a table's row, Memorystore,
+Cloud Tasks, Cloud Scheduler, Secret Manager, Cloud KMS, Resource Manager and Logging; `infra`, the
+default services with a Kubernetes Engine cluster running a Deployment and its ConfigMap, and a
+Compute Engine VM that wrote a file to its boot disk on its first boot, which must still be there
+when it boots under the new release), saved with `state save` and stopped, then brought up from the same
 state directory with the new CLI and read back: every service the older release keeps across a
 `stop`, resource by resource and row by row. The test then checks that the directory was migrated
 to this release's state format (`state-format.json`, format 0 to 1), loads the archive and reads
@@ -952,16 +1008,16 @@ test passed, so a skip does not count.
 
 Spanner, BigQuery, Bigtable and Logging's entries are seeded but not read back: their emulators
 hold them in memory, so the older release loses them at its own `stop`
-([What survives a restart](install.md#what-survives-a-restart)). AlloyDB, Kubernetes Engine
-clusters and Compute Engine VMs are not seeded: no restart probe measures that they survive a
-`stop` within one release yet, so an upgrade test of them would measure that first.
+([What survives a restart](install.md#what-survives-a-restart)). The connectors' listeners are
+given ports of the test's own block, so a run by hand never takes 3307 or 5433 from another
+instance on the machine.
 
 Timing: from `v0.2.0` the test took 3.6 to 5.5 minutes, its job about 6 (run 47662214898), and the
 build job 8.5 with the emulator from `ci.yml`'s cache (about 8 more when the emulator must be
 built, in its own job). Every job's timeout is 12 minutes, and go test's `-timeout 10m` fires
-first. That is four runners per run (emulator, build, two upgrades), so it runs neither on pull
+first. That is eight runners per run (emulator, build, three releases times two parts), so it runs neither on pull
 requests nor on every push to main, and it is not a required check. A failed upgrade job uploads
-`upgrade-diagnostics-<release>` (the test log, the instance's `up.log` and its `cloudburrow
+`upgrade-diagnostics-<release>-<part>` (the test log, the instance's `up.log` and its `cloudburrow
 diagnose` bundle), and a red scheduled run, or one dispatched on main, opens a `workflow-red`
 issue through `report-red-runs.yml`. `test/repo/upgrade_workflow_test.go` keeps the workflow's
 triggers, its matrix, its download, its timeouts and its pass check in shape.
@@ -981,7 +1037,14 @@ its data differently in ephemeral mode: on a volume of its own that goes with th
 `TestCloudSQLExternalPostgresPrimary` and `TestCloudSQLExternalMySQLPhysical` (sqlreplicas), the
 tests that failed only in this mode, passed rather than skipped. Run as one shard, without sql's
 `-skip`, the suite passed its 60m deadline (#1813). The restart probes are not run: they measure persistent mode first, which the compat job
-already does. It never runs on a pull request, a merge group or a push, it is not a required check,
+already does. Its parts' VMs run on Compute Engine's images from its own `vm-images` job, as
+ci.yml's compat parts do (`CLOUDBURROW_VM_IMAGES`; the job restores ci.yml's cache by ci.yml's key
+and builds only on a miss): until #2254 each part built the debian-12 image itself, and when
+Google's package repository replaced the guest agent's pinned version (it lists only the newest),
+every such build failed and 17 sql, sqlreplicas and alloydb parts failed or timed out on VMs that
+never started (runs 48138406548 to 49036253171). A guest agent pin that Google's repository no
+longer lists now installs the listed version with a build-log warning naming both
+(`internal/service/compute/guest/Dockerfile.debian`). It never runs on a pull request, a merge group or a push, it is not a required check,
 and nothing in it reaches Google. A red scheduled run, or one dispatched on main, opens a
 `workflow-red` issue through `report-red-runs.yml`. `test/repo/nightly_sql_workflow_test.go` keeps it
 in shape.
@@ -1193,6 +1256,16 @@ for a run with several attempts), it reads the latest check runs of the run's ch
 or while the last release (its tag's date) is under 24 hours old. From 24 to 48 hours, the commit is
 released only if it is `main`'s head, so a release does not go out while newer work is still in CI.
 From 48 hours on, the newest fully green commit is released whatever `main`'s head is doing.
+
+**A tag that was never released is released again first.** When the last tag is at least 4 hours
+old and has no GitHub release (its run failed or was cancelled after the tag was pushed), the next
+run releases that tag again, with its own commit and notes, before anything newer: the plan
+outputs `retry=true`, the tag job is skipped, and the release job runs `release.yml` for the
+existing tag (#2625). v0.16.0 was tagged on 2026-12-09, its darwin/amd64 build ran past 15
+minutes, and nothing published it. Its retry is the first scheduled run after this landing. An API
+error other than "not found" while reading the release stops the run instead. The build jobs no
+longer build the embedded Linux storage server and logging agent: one `embedded-linux` job builds
+them for all four, as the `bigquery-emulator` job builds the BigQuery emulator.
 
 **Which version.** While CloudBurrow is before 1.0, a minor bump (`v0.3.0` to `v0.4.0`) when a
 feature branch landed since the last tag, else a patch bump (`v0.3.0` to `v0.3.1`). A feature

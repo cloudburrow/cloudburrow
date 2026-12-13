@@ -332,6 +332,7 @@
 # #2520 (2026-12-05): TestCloudSQLMySQLVectorOuterRefs2520 (sql) twice its measured time on a Mac with the MySQL image built, 67 (33.4 s); until a CI run gives its own.
 # #2540 (2026-12-05): TestCloudSQLMySQLVectorLookupCost2540 (sql) twice its measured time on a Mac with the MySQL image built, 44 (22.1 s; 64.1 s on the run that built the image); until a CI run gives its own.
 # #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
+# #2460/#2463 (2026-12-12): TestCloudSQLMySQLVectorOn84_2460 (sql) twice its measured time on a Mac with the MySQL 8.4 image built, 55 (27.3 s, an instance restart included); until a CI run gives its own.
 # #2545 (2026-12-07): each twice its measured time on a Mac with the MySQL image built, until a CI run gives its own: TestCloudSQLMySQLVectorPrivateIPFromAVM2545 (sqlreplicas, c) 104 (51.7 s, the VM included), TestCloudSQLMySQLVectorMySQLClient2545 (sql, c) 133 (66.3 s), TestCloudSQLMySQLVectorStudioThroughThePage2545 (sql, b) 53 (26.3 s), TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545 (sql, b) 35 (17.4 s).
 # #2513 (2026-12-05): TestValkeyPscIPVersion2505 lost its IPV6 refusals (33 s on a Mac, carried as 66) to TestValkeyPscIPv6_2513 (memorystore, c, 64 s, carried as 128).
 # #2543 (2026-12-07): TestValkeyPscEndpointsFromAVM2543 (memorystore, c, 82 s on a Mac, one run) carries twice its time, until a CI run gives its own.
@@ -398,6 +399,7 @@
 # Cloud VPN round 3 (#2383), measured locally 2026-12-02 against one instance (images built):
 # TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
 # TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
+# #2445 (2026-12-12): TestCloudSQLPhysicalRestoreHighAvailability2445 and TestCloudSQLPhysicalRestoreReplica2445 (sqlreplicas) carry twice their time on a Mac (152 and 88 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
 # #2412 and #2423, measured locally 2026-12-03 against one instance (images built):
 # TestInterconnectAttachmentMTUsThroughTheGoClient2423 96 s (given 200, doubled for CI's runners),
@@ -559,6 +561,12 @@
 # TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443 100 s (200), TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443
 # 67 s (140), TestRunDirectVPCEgressOverVLANAttachments2443 41 s (90), TestGKEPodsMasqueradeToAPublicSitePrefix2443 183 s (370),
 # TestGKEPodsOverVLANAttachments2443 83 s (170).
+# #2458 (2026-12-13): TestRedisEveryLineMaintenanceRelease2458 ran 34 s on a
+# Mac with its nine images already in the kind node (Docker Hub refused the
+# node's own pulls); given 120, twice that plus the five lines' current and
+# previous images a CI node pulls. TestRedisClusterTargetNodeType2458 ran
+# 31 s (one run), given twice that, 62. TestRedisClusterAutoAndUserEndpoints1578
+# ran 64 s with its new REST read, under its 90 s row.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -636,6 +644,9 @@ alloydbai	c	TestAlloyDBAIProxyRetraining2289	375
 alloydbai	c	TestAlloyDBAIRemainder2286	300
 alloydbai	c	TestAlloyDBAgentPlatformModels2287	450
 alloydbai	c	TestAlloyDBOmniModelRelay2290	230
+alloydbai	c	TestCloudSQLMySQLMLIntegration2428	120
+alloydbai	c	TestCloudSQLMySQLMLIntegration84_2454	150
+alloydbai	c	TestCloudSQLMySQLMLEveryServer2732	150
 alloydbmetrics	c	TestAlloyDBAdvancedQueryInsights2353	400
 alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
 alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
@@ -1797,10 +1808,12 @@ memorystore	c	TestRedisClusterOperationsV1Beta1	34
 memorystore	c	TestRedisClusterRescheduleMaintenance	53
 memorystore	c	TestRedisClusterServerCAModes	32
 memorystore	c	TestRedisClusterServerCertRotation	34
+memorystore	c	TestRedisClusterTargetNodeType2458	62
 memorystore	c	TestRedisClusterV1Beta1	20
 memorystore	c	TestRedisInstanceOperationsV1Beta1	40
 memorystore	c	TestRedisInstancesV1Beta1	20
 memorystore	c	TestRedisDiscoveryFields2435	26
+memorystore	c	TestRedisEveryLineMaintenanceRelease2458	120
 memorystore	c	TestRedisSecondMaintenanceRelease2458	229
 memorystore	c	TestTerraformMemorystore1557	98
 memorystore	c	TestTerraformMemorystore1563	61
@@ -2156,6 +2169,7 @@ served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	154
 served	b	TestGKEServedFeatureManagerThroughTheBrowser2357	17
+served	b	TestGKEServedRepairDelayThroughTheBrowser2538	20
 served	b	TestGKEServedRollbackThroughTheBrowser	175
 served	b	TestGKEServedSettingsThroughTheBrowser	128
 served	b	TestGKEServedUpgradeThroughTheBrowser	386
@@ -2503,6 +2517,7 @@ sql	b	TestCloudSQLStudioSQLServerThroughThePage	12
 sql	b	TestCloudSQLStudioThroughThePage	79
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestCloudSQLPSCDNSAutomationFields2348	40
+sql	b	TestCloudSQLVertexAIIntegrationField2556	20
 sql	b	TestConnectionPoliciesThroughTheBrowser	21
 sql	b	TestDataMigrationExistingDestinationThroughThePage	102
 sql	b	TestDataMigrationHeterogeneousThroughThePage	40
@@ -2545,7 +2560,6 @@ sql	c	TestCloudSQLIAMDatabaseAuthentication	40
 sql	c	TestCloudSQLIAMGroupAuthentication	54
 sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLGoogleMLIntegration2420	30
-sql	c	TestCloudSQLMySQLMLIntegration2428	120
 sql	c	TestCloudSQLGoogleMLIntegrationPostgres12_2429	150
 sql	c	TestCloudSQLMySQLVector2453	173
 sql	c	TestCloudSQLMySQLVectorIndex2460	178
@@ -2557,6 +2571,7 @@ sql	c	TestCloudSQLMySQLVectorJoins2515	103
 sql	c	TestCloudSQLMySQLVectorOuterRefs2520	95
 sql	c	TestCloudSQLMySQLVectorLookupCost2540	98
 sql	c	TestCloudSQLMySQLVectorIndexDDL2464	106
+sql	c	TestCloudSQLMySQLVectorOn84_2460	55
 sql	c	TestCloudSQLInstanceWrites	78
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	260
@@ -2661,6 +2676,8 @@ sqlreplicas	c	TestCloudSQLPasswordAuthentication	326
 sqlreplicas	c	TestCloudSQLPSCAutoConnectionStatuses2348	60
 sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	330
 sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	330
+sqlreplicas	c	TestCloudSQLPhysicalRestoreHighAvailability2445	305
+sqlreplicas	c	TestCloudSQLPhysicalRestoreReplica2445	176
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	130
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	143
@@ -3357,3 +3374,5 @@ run	c	TestMetadataRedirectAcrossRestart2687	30
 # #2550 (2026-12-12): TestCloudSQLPITRFromStoreLegacy2550 took 102 s locally (5.7 55 s,
 # 5.6 47 s, through Rosetta); planned at 120.
 sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
+# #2538 (2026-12-12, a local instance with gke): TestGKEServedRepairDelayThroughTheBrowser2538 took 6 s on a Mac
+# (its dialog's WCAG audit included, no cluster); 20 allows for CI's runners.

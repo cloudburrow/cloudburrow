@@ -417,6 +417,21 @@ up --offline uses nothing else. Run it where the network is reachable, then copy
 the state directory. See "Offline and air-gapped use" in docs/install.md.
 
 Flags of prefetch, besides up's:
+  -on-demand GROUP,...
+    	the images a resource asks for to store, which up imports only when a
+    	node or a cluster asks: postgres and mysql (Cloud SQL's other versions,
+    	about 2 and 1.5 GB), gke (Kubernetes Engine's previous version),
+    	dataflow and dataform (their Docker images, about 5 GB and 0.4 GB),
+    	compute (the public images' VM containers, built), and buildpacks,
+    	dataproc, modelgarden and gpu (source builds' builders, run images and
+    	lifecycle; Dataproc's images, downloads and built images; Model
+    	Garden's engines and CUDA builds; GBs to tens of GB); or all, none, or
+    	default (all but buildpacks, dataproc, modelgarden and gpu, the
+    	default), each for the enabled services
+  -dataflow-templates MODULE,...
+    	also build the DataflowTemplates modules (or all) whose Google-provided
+    	templates you will launch, with Maven, into the state directory: up
+    	--offline cannot build one, and refuses a template that is not built
   -tensorflow-converter
     	also build BigQuery ML's TensorFlow converter image (2.3 GB) into the
     	host's Docker, which CREATE MODEL ... MODEL_TYPE='TENSORFLOW' otherwise

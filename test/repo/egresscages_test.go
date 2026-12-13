@@ -523,14 +523,30 @@ func TestCompatPartsFetchArtifactsInRanges(t *testing.T) {
 	}
 }
 
-// TestCompatPartsBuildTheToolsImageCompatTestUses: the suite step builds
-// the tools image while the instance starts, under the tag compat.test's
-// toolsImage looks for (the first 6 bytes of the Dockerfile's SHA-256), so
-// compat.test finds it rather than build it again on the part's time.
+// TestCompatPartsBuildTheToolsImageCompatTestUses: the tools-image job
+// builds the tools image once a run and the suite step loads it (or builds
+// it, when that fails) while the instance starts, through
+// .github/scripts/tools-image.sh, under the tag compat.test's toolsImage
+// looks for (the first 6 bytes of the Dockerfile's SHA-256), so compat.test
+// finds it rather than build it again on the part's time (#2621).
 func TestCompatPartsBuildTheToolsImageCompatTestUses(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
-	if !strings.Contains(ci, "tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)") {
-		t.Error("ci.yml's suite step does not build the tools image under toolsImage's tag")
+	for _, want := range []string{
+		`run: .github/scripts/tools-image.sh build "$RUNNER_TEMP/tools-image"`,
+		`tools_image=$(.github/scripts/tools-image.sh tag)`,
+		`.github/scripts/tools-image.sh load "$RUNNER_TEMP/tools-image" > tools-build.log 2>&1 &`,
+		`.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/tools-image" compat-tools-image`,
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci.yml no longer builds the tools image once and loads it in each part: %q is gone", want)
+		}
+	}
+	sh, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "scripts", "tools-image.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sh), `tag() { echo "cloudburrow-compat-tools:$(sha256sum "$dockerfile" | cut -c1-12)"; }`) {
+		t.Error("tools-image.sh does not tag the image as toolsImage does")
 	}
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "test", "compat", "toolscontainer_test.go"))
 	if err != nil {

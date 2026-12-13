@@ -1,7 +1,10 @@
 package repo
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -252,7 +255,7 @@ func TestRaceShardsSplitTheRepoTestsOnce(t *testing.T) {
 // is a part's (internal/service/vertexai three parts', split by test name:
 // -run of two patterns and -skip of their union), and so are cmd/cloudburrow (cli-1 and
 // cli-2, split by a hash of its tests' names) and test/repo (repo-1 to
-// repo-3, split by its tests' weights).
+// repo-4, split by its tests' weights).
 func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
@@ -291,7 +294,7 @@ func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 			if !all[p] {
 				t.Errorf("part %s runs %s, which go list ./... does not list", part, p)
 			}
-			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow" || p == "./test/repo") {
+			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow" || p == "./test/repo" || p == "./internal/bigqueryfront") {
 				t.Errorf("part %s runs %s, which has parts of its own", part, p)
 			}
 			// vertexai's, cmd/cloudburrow's and test/repo's parts split
@@ -358,7 +361,12 @@ func TestCIJobTrendFailsAJobOverTheLimitInEveryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	// gh api <path> [--paginate] [--jq <filter>]: the file for the path,
-	// through jq -r when a filter is given, as gh prints it.
+	// through jq -r when a filter is given, as gh prints it. A run's
+	// artifacts listing is empty unless the run has a ci-job-durations
+	// artifact (artifacts-<run>.json, its zip artifact-<run>.zip). A call it
+	// cannot answer is written to errors, and the test fails on it: the
+	// script retries a failed call five times, sleeping 100 s in all, which
+	// once took this test past 10 minutes under -race (Landing 203).
 	const fake = `#!/bin/sh
 echo "$*" >>"$FAKE_GH/calls"
 url="" jqx=""
@@ -371,11 +379,18 @@ while [ $# -gt 0 ]; do
 done
 case "$url" in
   */actions/runs/*/attempts/*/jobs*) r=${url#*/actions/runs/}; f="$FAKE_GH/jobs-${r%%/*}.json" ;;
+  */actions/runs/*/artifacts\?name=ci-job-durations) r=${url#*/actions/runs/}; f="$FAKE_GH/artifacts-${r%%/*}.json"; [ -f "$f" ] || f="$FAKE_GH/no-artifacts.json" ;;
+  */actions/artifacts/*/zip) r=${url#*/actions/artifacts/}; f="$FAKE_GH/artifact-${r%%/*}.zip" ;;
   */actions/workflows/*/runs*) f="$FAKE_GH/runs.json" ;;
   */actions/runs/*) f="$FAKE_GH/run.json" ;;
-  *) echo "fake gh: no $url" >&2; exit 1 ;;
+  *) echo "fake gh: no $url" >>"$FAKE_GH/errors"; exit 1 ;;
 esac
-if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
+[ -f "$f" ] || { echo "fake gh: no $f for $url" >>"$FAKE_GH/errors"; exit 1; }
+if [ -n "$jqx" ]; then
+  jq -r "$jqx" "$f" || { echo "fake gh: jq $jqx failed on $f" >>"$FAKE_GH/errors"; exit 1; }
+else
+  cat "$f"
+fi
 `
 	// job is a completed job that ran the given minutes.
 	job := func(name string, minutes int) string {
@@ -387,6 +402,10 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 		jobs           []string
 	}
 	var allowances string
+	// durations: a run's ci-job-durations artifact (-t lines: seconds,
+	// conclusion, name), by run id, which the script reads instead of the
+	// run's jobs' pages.
+	durations := map[int]string{}
 	exec1 := func(t *testing.T, runs ...run) (int, string, string, string) {
 		t.Helper()
 		bin, data := t.TempDir(), t.TempDir()
@@ -409,6 +428,29 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 			}
 		}
 		write("runs.json", `{"workflow_runs":[`+strings.Join(listed, ",")+`]}`)
+		write("no-artifacts.json", `{"total_count":0,"artifacts":[]}`)
+		for _, r := range runs {
+			tsv, ok := durations[r.id]
+			if !ok {
+				continue
+			}
+			write(fmt.Sprintf("artifacts-%d.json", r.id), fmt.Sprintf(`{"total_count":2,"artifacts":[`+
+				`{"name":"ci-job-durations","expired":true,"archive_download_url":"https://api.github.com/repos/cloudburrow/cloudburrow/actions/artifacts/1/zip"},`+
+				`{"name":"ci-job-durations","expired":false,"archive_download_url":"https://api.github.com/repos/cloudburrow/cloudburrow/actions/artifacts/%d/zip"}]}`, r.id))
+			var zb bytes.Buffer
+			zw := zip.NewWriter(&zb)
+			w, err := zw.Create("durations.tsv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(w, tsv); err != nil {
+				t.Fatal(err)
+			}
+			if err := zw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			write(fmt.Sprintf("artifact-%d.zip", r.id), zb.String())
+		}
 		summary := filepath.Join(data, "summary.md")
 		args := []string{script, "cloudburrow/cloudburrow", strconv.Itoa(runs[0].id), strconv.Itoa(runs[0].attempt), "12", "3"}
 		if allowances != "" {
@@ -431,6 +473,9 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 		}
 		calls, _ := os.ReadFile(filepath.Join(data, "calls"))
 		sum, _ := os.ReadFile(summary)
+		if errs, _ := os.ReadFile(filepath.Join(data, "errors")); len(errs) > 0 {
+			t.Errorf("ci-job-trend.sh made calls the fake gh cannot answer:\n%s", errs)
+		}
 		return code, string(out), string(sum), string(calls)
 	}
 	const slow, fast, other = "official SDK compatibility (sql 22/28)", "build the race test binary (macos-latest, go 1.27)", "unit tests (macos-latest, go 1.27, rest-3)"
@@ -504,6 +549,19 @@ if [ -n "$jqx" ]; then jq -r "$jqx" "$f"; else cat "$f"; fi
 		allowances = "16\t^x$\n"
 		if code, out, _, _ := exec1(t, this, earlier1, earlier2); code != 2 {
 			t.Fatalf("exit %d, want 2: an allowance over 15 is refused:\n%s", code, out)
+		}
+	})
+	t.Run("an earlier run's durations artifact", func(t *testing.T) {
+		art := earlier1
+		art.jobs = nil // no jobs on its pages: its times must come from the artifact
+		durations[art.id] = fmt.Sprintf("%d\tsuccess\t%s\n%d\tsuccess\t%s\n", 13*60+30, slow, 9*60, fast)
+		defer delete(durations, art.id)
+		code, out, _, calls := exec1(t, this, art, earlier2)
+		if code != 1 || !strings.Contains(out, "fail   13.5  13.5  14.5  "+slow) {
+			t.Fatalf("exit %d, want 1, with run 98's times from its artifact:\n%s", code, out)
+		}
+		if !strings.Contains(calls, "actions/artifacts/98/zip") || strings.Contains(calls, "actions/runs/98/attempts/1/jobs") {
+			t.Errorf("gh did not read run 98's artifact, or read its jobs' pages as well:\n%s", calls)
 		}
 	})
 	t.Run("a job missing from a run", func(t *testing.T) {
@@ -768,61 +826,114 @@ func TestRaceWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 	checkWarmGroups(t, "pkgs", "./cmd/cloudburrow/", "race-warm")
 }
 
-// race-warm.sh mod-pkgs is every package of this module that
-// cmd/cloudburrow's race test binary needs, but cmd/cloudburrow, and
-// ci.yml's race-warm-mod job compiles them on macOS from race-warm's
-// caches, which race-binaries' macOS row merges before its go test -c
-// (#2621).
-func TestRaceWarmModCompilesThisModulesPackages(t *testing.T) {
+// macOS's cmd/cloudburrow race test binary is cross-built on
+// ubuntu-latest for darwin/arm64 without cgo (-race needs none on macOS),
+// race-warm's macOS groups with it, and unit-cli runs it on macos-latest:
+// on macos-latest its go test -c took 299 to 742 s with the same inputs,
+// after a race-warm-mod job of 3 minutes (#2730).
+func TestMacOSRaceBinaryIsCrossBuiltOnLinux(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	if _, ok := ci["race-warm-mod"]; ok {
+		t.Error("ci.yml still has the race-warm-mod job")
+	}
+	row := `{"go":"1.27","os":"macos-latest","runner":"ubuntu-latest","goos":"darwin","goarch":"arm64","cgo":"0"}`
+	for job, env := range map[string]string{
+		"race-warm":     "      GOOS: ${{ matrix.target.goos }}\n      GOARCH: ${{ matrix.target.goarch }}\n      CGO_ENABLED: ${{ matrix.target.cgo }}\n",
+		"race-binaries": "      GOOS: ${{ matrix.goos }}\n      GOARCH: ${{ matrix.goarch }}\n      CGO_ENABLED: ${{ matrix.cgo }}\n",
+	} {
+		if !strings.Contains(ci[job], row) {
+			t.Errorf("ci.yml's %s job has no macOS row built on ubuntu-latest for darwin/arm64 without cgo (%s)", job, row)
+		}
+		if !strings.Contains(ci[job], env) {
+			t.Errorf("ci.yml's %s job does not take GOOS, GOARCH and CGO_ENABLED from its row", job)
+		}
+		if strings.Contains(ci[job], `"os":"macos-latest"}`) || strings.Contains(ci[job], "runs-on: ${{ matrix.os }}") || strings.Contains(ci[job], "runs-on: ${{ matrix.target.os }}") {
+			t.Errorf("ci.yml's %s job still runs a row on the OS its tests run on", job)
+		}
+	}
+	if !strings.Contains(ci["unit-cli"], "runs-on: ${{ matrix.target.os }}") || !strings.Contains(ci["unit-cli"], `"os":"macos-latest"`) {
+		t.Error("ci.yml's unit-cli job no longer runs the race test binary on macos-latest")
+	}
+}
+
+// scripts/cli-deps.sh lists every package cmd/cloudburrow needs but
+// internal/storageimage, internal/logagentimage and their importers, and
+// ci.yml's build and build-onnx jobs compile those (make cli-deps, make
+// onnx-deps) before they wait for the embedded job's binaries, which that
+// job builds once a run, one job an architecture (#2730).
+func TestBuildJobsCompileBesideTheEmbeddedJob(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
 	}
 	dir := filepath.Join("..", "..")
 	const self = "github.com/cloudburrow/cloudburrow"
-	cmd := exec.Command("go", "list", "-deps", "-test", "-f", "{{if .Module}}{{if eq .Module.Path \""+self+"\"}}{{.ImportPath}}{{end}}{{end}}", "./cmd/cloudburrow/")
+	cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}} {{join .Deps \" \"}}", "./cmd/cloudburrow/")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list -deps: %v", err)
 	}
+	embeds := map[string]bool{self + "/internal/storageimage": true, self + "/internal/logagentimage": true}
 	want := map[string]bool{}
-	for _, p := range strings.Split(string(out), "\n") {
-		if p == "" || strings.Contains(p, " [") || strings.HasSuffix(p, ".test") || p == self+"/cmd/cloudburrow" {
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || embeds[f[0]] || slices.ContainsFunc(f[1:], func(d string) bool { return embeds[d] }) {
 			continue
 		}
-		want[p] = true
+		want[f[0]] = true
 	}
-	cmd = exec.Command("sh", filepath.Join("scripts", "race-warm.sh"), "mod-pkgs")
+	if want[self+"/cmd/cloudburrow"] || len(want) < 1000 {
+		t.Fatalf("go list gave %d packages, cmd/cloudburrow among them: %v", len(want), want[self+"/cmd/cloudburrow"])
+	}
+	cmd = exec.Command("sh", filepath.Join("scripts", "cli-deps.sh"))
 	cmd.Dir = dir
 	out, err = cmd.Output()
 	if err != nil {
-		t.Fatalf("race-warm.sh mod-pkgs: %v", err)
+		t.Fatalf("cli-deps.sh: %v", err)
 	}
 	got := map[string]bool{}
 	for _, p := range strings.Fields(string(out)) {
-		if got[p] {
-			t.Errorf("race-warm.sh mod-pkgs lists %s twice", p)
+		if got[p] || !want[p] {
+			t.Errorf("cli-deps.sh lists %s twice, or one that embeds a binary or imports one that does", p)
 		}
 		got[p] = true
-		if !want[p] {
-			t.Errorf("race-warm.sh mod-pkgs lists %s, not a package of this module that cmd/cloudburrow's tests need", p)
-		}
 	}
 	for p := range want {
 		if !got[p] {
-			t.Errorf("race-warm.sh mod-pkgs leaves out %s", p)
+			t.Errorf("cli-deps.sh leaves out %s", p)
 		}
 	}
+
 	_, ci := workflowJobs(t, "ci.yml")
-	for _, s := range []string{"needs: race-warm\n", "os: [macos-latest]", "xargs go build -race < \"$RUNNER_TEMP/race-warm-mod.txt\"", "scripts/race-warm.sh mod-pkgs", "name: race-mod-${{ matrix.os }}-go${{ matrix.go }}"} {
-		if !strings.Contains(ci["race-warm-mod"], s) {
-			t.Errorf("ci.yml's race-warm-mod job has no %q", s)
+	for _, s := range []string{"arch: [amd64, arm64]", "make storage-binaries logging-agent-binaries EMBEDDED_ARCHES=${{ matrix.arch }}", "name: cloudburrow-embedded-${{ matrix.arch }}"} {
+		if !strings.Contains(ci["embedded"], s) {
+			t.Errorf("ci.yml's embedded job has no %q", s)
 		}
 	}
-	for _, s := range []string{"needs: [race-warm, race-warm-mod]", "name: race-mod-${{ matrix.os }}-go${{ matrix.go }}", "Merge the race-warm-mod build cache (macOS)"} {
-		if !strings.Contains(ci["race-binaries"], s) {
-			t.Errorf("ci.yml's race-binaries job has no %q", s)
+	if strings.Contains(ci["embedded"], "needs:") {
+		t.Error("ci.yml's embedded job waits for another: it must start with the build jobs")
+	}
+	for job, steps := range map[string][]string{
+		"build":      {"- run: make cli-deps\n", "wait-artifact.sh \"$deadline\" cloudburrow-embedded-amd64 cloudburrow-embedded-arm64", "- run: make -o storage-binaries -o logging-agent-binaries build\n"},
+		"build-onnx": {"- run: make onnx-deps\n", "wait-artifact.sh \"$deadline\" cloudburrow-embedded-amd64 cloudburrow-embedded-arm64", "- run: make bigquery-binaries onnx-binary\n"},
+	} {
+		at := -1
+		for _, s := range steps {
+			i := strings.Index(ci[job], s)
+			if i < at {
+				t.Errorf("ci.yml's %s job has no %q after the step before it", job, s)
+			}
+			at = i
 		}
+		if strings.Contains(ci[job], "embedded") && strings.Contains(ci[job], "needs: [embedded") {
+			t.Errorf("ci.yml's %s job needs the embedded job, so it starts only after it", job)
+		}
+		if !strings.Contains(ci[job], "make storage-binaries logging-agent-binaries\n") || !strings.Contains(ci[job], "actions: read") {
+			t.Errorf("ci.yml's %s job cannot read the run's artifacts, or builds no fallback when they are not there", job)
+		}
+	}
+	if !strings.Contains(ci["build-macos"], "needs: [bigquery-emulator, embedded, build-warm-macos]") || !strings.Contains(ci["build-macos"], "pattern: cloudburrow-embedded-*") {
+		t.Error("ci.yml's build-macos job does not take the embedded job's binaries")
 	}
 }
 
