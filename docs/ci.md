@@ -770,6 +770,30 @@ as does `litert-lm-image.yml`, which builds the same image for CI's cache; `rele
 `require-ci-green` only waits for `ci.yml`'s run, and `sign-macos` waits on Apple's notary
 service. No merge waits on any of them.
 
+### Main runs finish
+
+A push to `main` never cancels `ci.yml`'s main run in progress (#2620): its concurrency group is one
+per ref, with `cancel-in-progress` true for every ref but `refs/heads/main`. A main run takes about
+90 minutes and landings merge faster, so with cancelling on every ref six of the eleven main runs
+of 2026-12-13 ended cancelled, each when the next push started (main run 49135698956's last 45
+compat parts all stopped at 18:09:36, when 49145002818 began), and none could count towards
+#2620's three first-attempt-green runs. GitHub keeps the newest pending main run, which tests
+every commit before it too, as `cli-integration.yml` does. Pull requests and merge groups still
+cancel their superseded runs. The compat parts' egress check runs only when the block's step ran,
+so a part stopped before it shows its cause, not a second "no state" failure
+(`TestMainPushRunsAreNeverCancelled2620`, `TestEgressCheckRunsOnlyAfterTheBlockStarted2620`).
+
+Setup is the other thing a slow runner takes from a part's tests: a part's tests and its
+instance's start must fit in what is left of 13 minutes from the job's first step
+(`JOB_DEADLINE`), and the run shard's setup took up to 291 s and its `up` up to 4m40s in the main
+runs of 2026-12-13. The heaviest pieces now run side by side: the Cloud SQL ML images, nine
+versions in a run part (70 s one at a time on a typical runner, up to 122 s), are fetched and
+loaded three at a time (`TestCloudSQLMLImagesLoadSideBySide2620`), and `up` loads the offline
+cache's host images and imports its node images three at a time (`offline-cache-host` and
+`offline-cache-nodes`, 1m11s and 1m45s of run 4/22's 4m40s in main run 49123174743). A part
+that setup still leaves too little time fails as "setup ran long", before its tests start or
+once the instance is up, never as a go test timeout in whichever test was running (#2842).
+
 ### The Actions cache budget
 
 A repository's Actions caches share 10 GB, and past it GitHub evicts the least recently used. On

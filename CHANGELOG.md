@@ -458,6 +458,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Developer tools
 
+- **`up` loads its offline cache three images at a time (#2620).** The host images (the kind node,
+  storage and BigQuery images) and the node images `cloudburrow prefetch` cached load side by side
+  rather than one after another, which took nearly three minutes of a 4m40s start on a slow CI
+  runner. A failed import is still `up`'s error, naming its image. In CI, a push to `main` no
+  longer cancels the main run in progress, and the compat parts load the Cloud SQL ML images three
+  at a time.
 - **The kind nodes pull through a local image mirror (#2754).** Each node's containerd, the
   instance's cluster's and every Kubernetes Engine cluster's (pool nodes added later included),
   sends its pulls from Docker Hub, registry.k8s.io, ghcr.io, gcr.io (and its regional hosts),
