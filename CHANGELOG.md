@@ -15,6 +15,15 @@ user-visible change it carries ([CONTRIBUTING.md](CONTRIBUTING.md#landings)). Be
 `vX.Y.Z` by hand, move the entries under **Unreleased** into a new `## [X.Y.Z] - YYYY-MM-DD`
 section and add its link at the bottom.
 
+The sections for scheduled releases are written here afterwards, so that **Unreleased** holds only
+what no release has shipped yet. Each one is exactly the notes its tag published: `sh
+scripts/release-notes.sh --unreleased <previous tag> <tag>` (0.8.0 to 0.16.0 were added on
+2026-12-12, #2625). An entry rewritten after it shipped appears again in the next release's
+section, as it did in that release's notes. Moving entries out of **Unreleased** does not change
+the next scheduled release's notes, which are only the entries its tag's commit added. 1.0.0 is
+released only on the maintainer's go, by scheduled-release.yml with `version: v1.0.0`; its
+`## [1.0.0]` section is written and landed first, so its notes are that section.
+
 ## [Unreleased]
 
 ### Compute and networking
@@ -76,6 +85,7 @@ section and add its link at the bottom.
   pd-extreme 1000 GB, the rest 100 GB; "Standard Persistent Disk" and so on, where each said
   100 GB and its own name). A disk made without a size takes its type's default, so a pd-extreme
   disk without `sizeGb` is no longer refused under its 500 GB minimum (#2623).
+
 - `cloudburrow prefetch` for an instance on a remote compute host (`--compute ssh://…`, or a host
   its `up` recorded) now runs against that host's Docker, as `up` does (#2641). Before, it used
   this machine's Docker and architecture. The cache is filled for the host's architecture, and
@@ -204,6 +214,7 @@ section and add its link at the bottom.
 - GKE rounds 2 and 3 (part of #2365): the automatic GKE firewall rules, private clusters with a
   private control plane on the VPC (peering or Private Service Connect, authorized networks, global
   access), Autopilot nodes on the VPC, node firewall logging, and GKE nodes in `instances.list`.
+
 
 ### Databases
 
@@ -594,6 +605,7 @@ section and add its link at the bottom.
   tested through the official v1beta1 Go clients; the API surface audit lists no v1beta1 method as
   missing (part of #2623).
 
+
 ### Developer tools
 
 - The compat tests `TestTerraformSpannerInstanceAndDatabase` and `TestGcloudAppHub` give their
@@ -619,54 +631,13 @@ section and add its link at the bottom.
 - Agent Platform v1beta1: `PredictionService.ChatCompletions` on a Model Garden llama.cpp endpoint
   is tested with the official Go SDK, and the v1beta1 Feature Store, Tensorboard, RAG Engine and
   `EmbedContent` tests now run on CI (#2623).
+
 - Upgrades: an instance's state directory now records its state format and the release that last
   brought it up (`state-format.json`, #2624). `up` migrates a directory written by v0.15.0 or
   earlier (format 0) to format 1, reading its layout as it is, and refuses a directory a newer
   release wrote (`downgrading is not supported`) or one too old to migrate, before it creates or
   changes anything. State from v0.14.0 and v0.15.0 is checked to come up intact every night, one
   job per release; see [Upgrading](docs/install.md#upgrading).
-- `kubectl port-forward` through CloudBurrow's in-process tunnel keeps carrying the pod's answer
-  after the client half-closes its side (#2537).
-- Cloud Build repositories (2nd gen): connections, linked repositories and their triggers, against
-  the instance's own git server (#2197).
-- `cloudburrow terraform` points the Certificate Manager, Network Security, Network Services,
-  Identity-Aware Proxy, Serverless VPC Access and Dataproc resources at the instance instead of
-  refusing them (part of #1578).
-- `cloudburrow node` runs Node with its auth library's hard-coded token exchange at
-  `oauth2.googleapis.com` answered by the instance, through a per-process intercept (a loopback
-  proxy and an ephemeral CA only that process trusts) that refuses every other request off the
-  machine; a Node process started outside it still sends the request (#2040).
-- `cloudburrow terraform --intercept-hardcoded` also answers hashicorp/google's hard-coded
-  `https://openidconnect.googleapis.com/v1/userinfo`, from the metadata server's new OpenID
-  Connect userinfo endpoint, so a plan under `TF_LOG=DEBUG` and the `google_client_openid_userinfo`
-  data source send nothing off the machine. Without the flag the wrapper refuses that data source
-  and warns that `TF_LOG` at `DEBUG` or `TRACE` sends the call to Google (#2279).
-- `cloudburrow terraform --intercept-hardcoded` also serves the list data sources
-  `google_storage_buckets`, `google_projects` and `google_folders` locally, whose URLs
-  hashicorp/google hard-codes at `storage.googleapis.com` and `cloudresourcemanager.googleapis.com`;
-  only those list paths are sent on, from the Storage and Resource Manager ports. Without the flag
-  they stay refused (#1578).
-- `google_iam_testable_permissions` is no longer refused when the module's lock pins hashicorp/google
-  (and google-beta) 8.11.0 or later, which build its URL from `iam_beta_custom_endpoint`; through
-  8.10.0 it posts to a literal `iam.googleapis.com`, which the wrapper still refuses unless
-  `--intercept-hardcoded` serves it from the Resource Manager port. Its lists are empty for now:
-  the instance serves no permission's launch stage, which the provider filters on (#1578).
-- Pub/Sub push subscriptions send OIDC tokens and unwrap payloads, checking the service agent and
-  the account at delivery (part of #2341).
-- The console's Cloud Storage bucket Requester pays and Edit website configuration (part of #1868).
-- Every port an instance picks for itself comes from its range (#2376): `--port-range`, or the
-  `--port-base` block (base to base+999 by default), through one allocator, `internal/portrange`;
-  tunnels, the kind API server and Docker helper ports included, released when their resource is
-  deleted, `--alloydb-connector` to place the AlloyDB connector's port, and a Port range card in the
-  console.
-- Nightly CI (#2256, #2276): Dataflow template builds run in stages of six minutes with Maven
-  fetching 16 at a time, the dataflow shard in 40 parts, per-job budgets in
-  `scripts/ci-job-budgets.tsv`, and `TestDataprocClusters` split in five tests of a cluster each.
-- Each release archive now carries `LICENSES-cli.txt`: the licence and notice texts of every Go
-  module the CLI links and of the third-party code it embeds from `third_party/` (#2625). A
-  release build fails if one of them has no licence file, or a GPL, LGPL, AGPL or SSPL licence.
-  NOTICE now also names the embedded WebAssembly decoders, the copied MP3, H.264 and JPEG
-  decoders, the Spanner emulator build and two more MPL-2.0 modules.
 
 ### Fixed
 
@@ -703,6 +674,14 @@ section and add its link at the bottom.
   node image into Docker when a cluster or node is made at that version. Before, a non-default
   Cloud SQL version or a cluster at the previous version pulled from its registry, and offline
   never started (#2696).
+- Releases: v0.16.0 was tagged but never published, because its darwin/amd64 build ran past its
+  15-minute limit. A tag with no published release is now released again by the next scheduled
+  run, before anything newer, and the release builds the embedded Linux storage server and logging
+  agent once instead of in each of the four CLI builds (#2625). The runtime image
+  `ghcr.io/cloudburrow/litert-lm` is now labelled Apache-2.0, its licence, instead of MIT;
+  NOTICE says which licences its Debian base carries, and that the Spanner emulator's licence
+  bundle also holds the texts of build-only tools, none of whose code it links. CHANGELOG.md now
+  has a section for each release from 0.8.0 to 0.16.0.
 - Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
   options are reached with the arrow keys while it is open and are never Tab stops, and the menu
   closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which
@@ -759,7 +738,6 @@ section and add its link at the bottom.
   it are then started again by their controllers on the new mount. This also fixes a mount made
   again under the name of an earlier removed pod, whose dead mount the kubelet refused
   (`CreateContainerError`).
-
 - The metadata server answers `instance/hostname`, a Compute Engine instance's internal DNS name
   (`cloudburrow-local.us-central1-a.c.PROJECT.internal`). OpenTelemetry's GCP resource detector
   reads it, and without it failed the whole resource. Cloud Storage FUSE then turned its tracing
@@ -867,13 +845,59 @@ section and add its link at the bottom.
   of the instance's kind cluster (#2641). The tar and compression helpers run from the committed
   node image, which keeps the node's kind labels, so `kind get nodes` listed them while they ran,
   and so did the move's own listing of the instance's nodes. They now run with those labels empty.
+
+## [0.16.0] - 2026-12-09
+
+### Compute and networking
+
+- Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
+  Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
+  and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.
+  Inserting or patching an INTERNAL or INTERNAL_SELF_MANAGED backend service with a security
+  policy is now refused, as `setSecurityPolicy` already was; the check had read the request,
+  which carries no scheme, and let it through (#2623).
+- Compute Engine: a security policy takes at most 8 user-defined fields, Cloud Armor's documented
+  limit; a ninth is refused with 400 (#2623).
+- Compute Engine: disk types report Google's default sizes and descriptions (pd-standard 500 GB,
+  pd-extreme 1000 GB, the rest 100 GB; "Standard Persistent Disk" and so on, where each said
+  100 GB and its own name). A disk made without a size takes its type's default, so a pd-extreme
+  disk without `sizeGb` is no longer refused under its 500 GB minimum (#2623).
+
+### Agent Platform
+
+- Agent Platform v1beta1: every TensorBoard, Feature Store and RAG Engine method, the prediction
+  methods (raw, direct, streaming, Explain, EmbedContent), `ComputeTokens` and `UpdateSchedule` are
+  tested through the official v1beta1 Go clients; the API surface audit lists no v1beta1 method as
+  missing (part of #2623).
+
+### Developer tools
+
+- README.md has an API support matrix, and `docs/surface/` a page for each service listing every
+  method of Google's surface as tested (by an official Google SDK test that runs on CI), 501 (with
+  why), licence-gated or missing. Both are generated by `go run ./tools/surface`, and CI fails when
+  they are stale. A method whose only tests never run on CI is no longer counted as tested; methods
+  of opt-ins whose licence only you may accept (SQL Server's Database Migration conversion
+  workspaces) are listed as licence-gated (#2623).
+- Every 501 answered by Compute Engine, GKE Hub, workload identity pools and Cloud SQL Admin now
+  names the method it refuses (such as `compute.instances.getScreenshot`), as the other APIs'
+  already did (#2623).
+- Agent Platform v1beta1: `PredictionService.ChatCompletions` on a Model Garden llama.cpp endpoint
+  is tested with the official Go SDK, and the v1beta1 Feature Store, Tensorboard, RAG Engine and
+  `EmbedContent` tests now run on CI (#2623).
+- Each release archive now carries `LICENSES-cli.txt`: the licence and notice texts of every Go
+  module the CLI links and of the third-party code it embeds from `third_party/` (#2625). A
+  release build fails if one of them has no licence file, or a GPL, LGPL, AGPL or SSPL licence.
+  NOTICE now also names the embedded WebAssembly decoders, the copied MP3, H.264 and JPEG
+  decoders, the Spanner emulator build and two more MPL-2.0 modules.
+
+### Fixed
+
 - AlloyDB Query insights: a query's Times called is every call the server has counted
   (`pg_stat_statements`), as Google's is the query's aggregated calls. The Queries table counted
   only the executions the collector had read from the server's log, which it reads every five
   seconds, so a query run moments before the page opened could read 1 call of 3, and calls made
   before the collector started reading the server were left out. The page now reads the log up
   to the moment it opens, and the calls the log has not given carry over to the query's row.
-
 - Filestore v1beta1: an operation a v1beta1 call starts now names v1beta1's types (its response a
   `google.cloud.filestore.v1beta1` message, its metadata's `apiVersion` `v1beta1`); it named v1's
   (#2623).
@@ -898,16 +922,418 @@ section and add its link at the bottom.
   organization Resource Manager holds; any other is PERMISSION_DENIED ("... (or it may not
   exist)"), as Google answers. Any organization was accepted (#2623).
 
+## [0.15.0] - 2026-12-07
+
+### Compute and networking
+
+- GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
+  range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
+  range in use by another cluster cannot be taken or removed.
+- Cloud Router BGP sessions to an on-premises or HA VPN peer no longer stay down for minutes
+  when both ends retry in step. gobgpd v3.37.0 closed every connection it accepted during its
+  5-second idle hold, so two peers could keep missing each other. A patch to the bundled gobgpd
+  (third_party/gobgp) now accepts such a connection (#2610).
+- External IPv6 subnets are split in halves as Google does (#2557): VM interfaces and GKE nodes' and
+  pods' /96s come from the first /65, external passthrough load balancers' and forwarding rules'
+  from the second, and a /96 given from the wrong half is refused. Internal (ULA) ranges have no
+  halves, and their first and last /96 are reserved.
+- Internal IPv6 load balancing (#2542): an internal IPv6 forwarding rule's ephemeral /96 is recorded
+  as an address IN_USE by the rule, `ipv6EndpointType` is enforced, and GKE's internal load
+  balancer holds its IPv6 address before making its rules, as ingress-gce does.
+- Encrypted (CMEK and CSEK) Compute Engine disks always release their dm-crypt mappings and loop
+  devices when a VM or its node goes away, so a stale mapping can no longer be mounted in place of
+  a disk (#2536).
+
+### Databases
+
+- Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
+  restored) stores its transaction log in Cloud Storage from the start
+  (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise
+  Plus switches a log on disk to Cloud Storage automatically, and a downgrade keeps it there. The
+  console's Edit offers Upgrade edition. Switching an instance that already stores its log in
+  Cloud Storage is refused, as on Google.
+- Cloud SQL for PostgreSQL's `google_ml_integration` is Cloud SQL's documented 1.4.x surface
+  (#2429): `embedding`, `ml_predict_row`, model management and secrets, versions 1.4.2 and 1.4.3
+  (default), and the extension can be created without the `enableGoogleMlIntegration` flag.
+- AlloyDB public IP (#2548): authorized external networks are checked on create and update and
+  enforced on direct connections to the public IP, outbound public IP gives an instance its
+  outbound addresses, and the console's Use my IP fills in your address.
+- AlloyDB Studio and Cloud SQL Studio retry a connection that drops before it reaches the database,
+  so a single dropped connection no longer fails the database list.
+
+### Data and analytics
+
+- Managed Service for Apache Kafka: the Kafka Connect worker image's plugins are now downloaded
+  by CloudBurrow, retried on a failed or wrong download, checked against their pinned sha256 and
+  cached in the state directory, and `cloudburrow prefetch` fetches them for offline use. A
+  failure names the jar, URL, HTTP status and both digests.
+- Dataform: a request the console cancelled no longer leaves a git lock file in a workspace, which
+  broke every later push, pull and ahead/behind count there. Reading ahead/behind no longer
+  rewrites the workspace's git config.
+- Maven downloads in the Ranger and Dataflow Flex Template builds stop after a stalled read
+  instead of waiting 30 minutes, and CloudBurrow's own downloads send a `cloudburrow`
+  User-Agent, which Maven Central throttles less.
+
+### Developer tools
+
+- `kubectl port-forward` through CloudBurrow's in-process tunnel keeps carrying the pod's answer
+  after the client half-closes its side (#2537).
+
+### Fixed
+
 - Filestore: an instance is READY only once its clients can reach it from their VPC addresses.
   The rules that carry a VM's or a Kubernetes Engine pod's NFS traffic to the instance's server,
   and the server's routes back, were loaded a few seconds after READY, and a connection made in
   between kept the wrong translation for as long as it lasted: it arrived from the node's address,
   which the export's `ip_ranges` refuse, or never arrived.
+
+## [0.14.0] - 2026-12-06
+
+### Databases
+
+- Spanner's statistics tables, in both dialects: `SPANNER_SYS.QUERY_STATS_*`, `READ_STATS_*`,
+  `TXN_STATS_*` and `LOCK_STATS_*` (TOP and TOTAL, a minute, 10 minutes and an hour), filled by every
+  query, DML statement, batch, read and read-write transaction the instance runs, with Google's
+  columns, intervals, retention, TOP rows and fingerprints, and `SPANNER_SYS.DISTRIBUTION_PERCENTILE`
+  and `SPANNER_SYS.DISTRIBUTION_AGG`. The console's Query insights tab draws them: the CPU graphs, the
+  TopN queries and tags table, each query's Query Details page and its sampled plans in the query
+  plan visualizer (#2388). Round 2: the patched emulator makes a read-write transaction wait for a
+  conflicting lock as Spanner's wound-wait does (patch 0008) instead of aborting it, and the waits fill
+  `LOCK_STATS_*` and a read's `AVG_LOCKING_DELAY_SECONDS`; `AVG_QUERY_PLAN_CREATION_TIME_SECS` is
+  measured; `DISTRIBUTION_PERCENTILE(DISTRIBUTION_AGG(...))` works in one SELECT; the console's
+  Query insights is the instance's, with its Databases list, time ranges and the index advisor's
+  Recommendation, and Lock insights is local (#2388). Round 3: the patched emulator locks rows and
+  key ranges, so read-write transactions on different rows no longer wait for each other (patch
+  0009, with GoogleSQL patch 0002 passing a DML statement's WHERE to its scan); a DML statement's
+  `AVG_BYTES_WRITTEN` is measured; `TXN_STATS_*` have Google's isolation columns; the percentile of an
+  aggregate works inside expressions, with unnamed columns, DISTINCT, WITH and UNION; the console
+  gains Transaction insights and Transaction details, Lock insights' View transactions and a custom
+  time range (#2388).
+
+### Data and analytics
+
+- Dataflow: Google's Kafka templates read a Managed Service for Apache Kafka cluster connected to the
+  job's network, at its bootstrap address, with `kafkaReadAuthenticationMode=APPLICATION_DEFAULT_CREDENTIALS`
+  (#2266 round 6).
+
+## [0.13.0] - 2026-12-04
+
+### Compute and networking
+
+- Terraform for Compute Engine networking and load balancing (#1578): firewalls, routes, VPC
+  peering, Cloud Router with its interfaces, BGP peers and Cloud NAT, and the global and regional
+  load balancers' health checks, backend buckets, URL maps, target proxies, SSL certificates and
+  policies, Cloud Armor policies and rules, network endpoint groups, target pools and unmanaged
+  instance groups now apply, plan clean, update, import and destroy with hashicorp/google 8.12.0.
+  Fixed along the way: a router peer added without MD5 keys no longer fails, URL map and forwarding
+  rule links to backend services and buckets come back in Google's form, NAT addresses come back as
+  full URLs, and regional TCP proxies, regional Cloud Armor policies and regional internet NEGs no
+  longer show a change on every plan.
+- Cloud DNS rounds 3 to 5 (part of #2350): DNSSEC on public zones with `dnsKeys`, routing
+  policies (weighted round robin, geolocation, failover with health checks) and ALIAS records,
+  managed reverse lookup zones and VMs' PTRs, IAM on managed zones, DNS64, outbound endpoints and the
+  v1 locations, and private zones from Cloud Run jobs; Cloud SQL's automated Private Service Connect
+  records, Certificate Manager DNS authorizations checked in public zones, the Cloud SQL connectors'
+  DNS-name mode, internal load balancers as forwarding targets and global internal DNS names, in
+  the API, gcloud, Terraform and the console. Round 5: Google's cross-project bind permissions
+  under `--iam-enforcement=on` (Shared VPC and peering across projects), inbound forwarding entry
+  points answering the network's VMs, DNS64 from an IPv6-only VM, and Cloud DNS record sets and
+  response policies in Cloud Asset Inventory.
+- Service Directory rounds 2 and 3 (part of #2357): load balancers' and Private Service Connect
+  endpoints' `serviceDirectoryRegistrations`, the console's namespace fields, forwarding rules'
+  Service Directory and Cloud DNS IAM checks under `--iam-enforcement=on`, and gRPC Locations
+  answered by Service Directory or Network Security by the call's host.
+- GKE rounds 2 and 3 (part of #2365): the automatic GKE firewall rules, private clusters with a
+  private control plane on the VPC (peering or Private Service Connect, authorized networks, global
+  access), Autopilot nodes on the VPC, node firewall logging, and GKE nodes in `instances.list`.
+
+### Databases
+
+- Spanner fine-grained access control is enforced in both dialects (#2343): a session's database
+  role (the Go client's `DatabaseRole`, go-sql-spanner's `database_role`, gcloud's
+  `--database-role`) is checked on every query, DML statement, read, mutation, batch and partition,
+  with column-level privileges, role inheritance, `public`, invoker's and definer's rights views,
+  change stream read functions, sequences, named schemas, `spanner_sys_reader` and the row-filtered
+  `INFORMATION_SCHEMA` role views; IAM checks `spanner.databases.useRoleBasedAccess` and
+  `spanner.databaseRoles.use` (with conditions on a database role) under `--iam-enforcement=on`;
+  Spanner Studio has Change database role. Needs the patched emulator release
+  `1.5.58-cb.87fe3706d951` (patch 0006).
+- Spanner geo-partitioning's limits (part of #2346): `read_lease_regions` on placements, `ALTER
+  PLACEMENT` refused, 50 placements a database, no named schemas, multi-region instance partitions
+  of at least one node and one per base configuration, partitions in use kept, no incremental
+  backups or backup copies of a geo-partitioned database, and the placement-table transaction rules
+  (an `INSERT` or `DELETE` alone in its transaction, `WHERE` on primary keys in read-write
+  transactions). The console's Instance partitions tab shows each partition's placement rows.
+- Spanner geo-partitioning, round 3 (part of #2346): the automatically-managed root placement table
+  (`auto_managed_root_placement_table_name`, both dialects) and remote indexes interleaved in it,
+  placement keys that can't be added or dropped, placement tables dropped only once empty and past
+  the version retention period, backups listing their instance partitions (which can't be deleted
+  while a backup uses them), restores that keep `read_lease_regions` and need the backup's instance
+  partitions, and the placement-table `WHERE` rule in transactions a read began. Needs the patched
+  emulator `1.5.58-cb.287c815268f4` (patch 0007).
+- Spanner's statistics tables, in both dialects: `SPANNER_SYS.QUERY_STATS_*`, `READ_STATS_*`,
+  `TXN_STATS_*` and `LOCK_STATS_*` (TOP and TOTAL, a minute, 10 minutes and an hour), filled by every
+  query, DML statement, batch, read and read-write transaction the instance runs, with Google's
+  columns, intervals, retention, TOP rows and fingerprints, and `SPANNER_SYS.DISTRIBUTION_PERCENTILE`
+  and `SPANNER_SYS.DISTRIBUTION_AGG`. The console's Query insights tab draws them: the CPU graphs, the
+  TopN queries and tags table, each query's Query Details page and its sampled plans in the query
+  plan visualizer (#2388). Round 2: the patched emulator makes a read-write transaction wait for a
+  conflicting lock as Spanner's wound-wait does (patch 0008) instead of aborting it, and the waits fill
+  `LOCK_STATS_*` and a read's `AVG_LOCKING_DELAY_SECONDS`; `AVG_QUERY_PLAN_CREATION_TIME_SECS` is
+  measured; `DISTRIBUTION_PERCENTILE(DISTRIBUTION_AGG(...))` works in one SELECT; the console's
+  Query insights is the instance's, with its Databases list, time ranges and the index advisor's
+  Recommendation, and Lock insights is local (#2388).
+- Spanner Studio's query plan visualizer gains the rest of Google's tools: Run selected, connectors as
+  thick as the rows they pass (the count on hover), a zoom control, the execution plan mini-map,
+  machine groups in the Query execution timeline that highlight their part of the plan, and
+  `PROTO:` to view a plan saved with Download JSON again. Spanner's query modes are verified through
+  Google's `database/sql` driver (go-sql-spanner) too (part of #2029).
+- AlloyDB transparent query forwarding (#2354), advanced query insights and Active queries
+  (#2353), and replication, version and connection metrics in insights (part of #2261). An IAM
+  user's sessions are never forwarded, the managed connection pooler's included; v1beta's
+  `track_client_address` records client addresses; the dashboard's Time range reaches 30 days, or a
+  custom range.
+- Cloud SQL read pools round 2 (part of #2345): `CREATE_READ_POOL` and automatic
+  `REPAIR_READ_POOL` operations, replicas and pools maintained before their primary, and the
+  autoscaler's audit log entry, with Terraform and console tests.
+- Database Migration Service round 5 (part of #2257): homogeneous SQL Server migrations from backup
+  files, an end-user licence opt-in (CloudBurrow never accepts Microsoft's licence itself).
+- AlloyDB extensions round 4 (part of #2317, #2311): `vector` 0.8.5.google-1 with
+  `evaluate_query_recall`, ScaNN inline and adaptive filtered search and `scann.enable_pca`,
+  `vector_assist` on PostgreSQL 17 and 18; only the extensions on Google's page are available,
+  `shared_preload_libraries` is system-managed, and every server preloads `pg_prewarm`.
+
+### Data and analytics
+
+- More Google-provided Dataflow templates (#2256 round 5): the classic templates CSV Files to
+  BigQuery, Cloud Storage Text to BigQuery and to Pub/Sub (Stream), Pub/Sub to Pub/Sub, Pub/Sub to
+  Avro, Datastore and Firestore to and from Text Files, their Bulk Delete, BigQuery to Datastore
+  (hidden), Bigtable to and from Avro and SequenceFile, Bigtable to Parquet and JSON, and the Spanner
+  and Bigtable vector embeddings exports; and the YAML templates Pub/Sub to Spanner, Bigtable,
+  BigQuery (subscription and topic) and Pub/Sub, Cloud Storage Text and CSV to BigQuery, Word Count,
+  Pub/Sub to Iceberg and Iceberg to Bigtable (a Hadoop catalog in Cloud Storage). Beam YAML's
+  Iceberg transforms run; a YAML field of Python type Any no longer fails the job at a grouping, and
+  Java clients that keep their own trust store (Cloud Storage's Hadoop connector) reach the instance
+  from a job.
+- Google's CDC Data Generator Dataflow template (`Cdc_Data_Generator`), which keeps inserting
+  generated rows into a Spanner database or Cloud SQL for MySQL databases (its MySQL sink options
+  are a JSON array of shards; part of #2256).
+- Managed Service for Apache Kafka rounds 3 and 4 (part of #2358): customer-managed encryption keys,
+  mTLS with CA pools and principal mapping, the BigQuery Sink, three Connect workers, the Debezium
+  Cloud SQL for PostgreSQL Source (socket factory, IAM database authentication as the service
+  agent) and the generic PostgreSQL Source, public clusters and broker disk size.
+- Cloud Asset Inventory round 3 (part of #2366): the remaining sources, update and delete history,
+  and feeds.
+
+### Agent Platform
+
+- Agent Platform Pipelines run Google Cloud Pipeline Components' Endpoint, Model, Dataset and
+  Dataproc Serverless components on the instance's own services, and `VertexNotificationEmailOp`
+  mails the local mail sink (part of #2362).
+
+### Developer tools
+
+- Every port an instance picks for itself comes from its range (#2376): `--port-range`, or the
+  `--port-base` block (base to base+999 by default), through one allocator, `internal/portrange`;
+  tunnels, the kind API server and Docker helper ports included, released when their resource is
+  deleted, `--alloydb-connector` to place the AlloyDB connector's port, and a Port range card in the
+  console.
+- Nightly CI (#2256, #2276): Dataflow template builds run in stages of six minutes with Maven
+  fetching 16 at a time, the dataflow shard in 40 parts, per-job budgets in
+  `scripts/ci-job-budgets.tsv`, and `TestDataprocClusters` split in five tests of a cluster each.
+
+### Fixed
+
 - Dataflow: a streaming pipeline's write to Spanner (Beam's SpannerIO) now writes on the local
   runner; it wrote nothing, its mutations waiting forever for the database's schema (#2396). The
   Google-provided template Kafka to Spanner (`Kafka_To_Spanner_Yaml`) is now offered: it writes a
   Kafka topic's JSON messages, from a broker on a Compute Engine VM of the job's network, to a
   Spanner table.
+- The first launch of a Google-provided Dataflow template builds its DataflowTemplates module about
+  a quarter faster: Maven fetches the module's libraries 16 at a time rather than one after
+  another (`googlecloud-to-googlecloud`'s cold build took 593 s rather than 823 s; part of #2256).
+- A streaming Dataflow job's keyed stateful step with a side input whose output no other step reads
+  (a write's last step) now runs: the local Flink runner left it out of the job, so it received
+  nothing (`Cdc_Data_Generator` wrote nothing). And `Redistribute.arbitrarily()` and
+  `Redistribute.byKey()` no longer keep state for every element, which grew a streaming job's
+  checkpoints without end (part of #2256).
+
+## [0.12.0] - 2026-12-03
+
+### Compute and networking
+
+- Compute Engine firewall policies (part of #2359): hierarchical, global and regional network
+  firewall policies with their rules and associations, enforced on VMs' traffic with the VPC
+  firewall rules in Google's order, in the API, gcloud, Terraform and the console.
+- GKE nodes and pods run on their cluster's VPC network under its firewall rules and firewall
+  policies (part of #2365).
+- Stateful managed instance groups (part of #2319): `statefulPolicy`, per-instance configs (`list`,
+  `update`, `patch`, `deletePerInstanceConfigs`) and `createInstances`, zonal and regional; a
+  recreated VM keeps its preserved disks and addresses.
+- A managed instance group's standby pool VM that is still being made is no longer counted among its
+  running VMs, and the pool's lifecycle shows in the console (#2314).
+- Cloud DNS (part of #2350): managed zones, record sets and changes served by a local DNS server
+  that VMs and GKE pods resolve private zones through, in the API, gcloud, Terraform and the
+  console.
+- Cloud DNS round 2 (part of #2350): forwarding and peering zones, DNS server policies (inbound
+  forwarding, alternative name servers, query logging) and response policies with their rules, in
+  the API, gcloud, Terraform and the console's DNS server policies and Response policies tabs; VMs,
+  GKE pods and Cloud Run services resolve in the VPC's order, and a private forwarding target is
+  reached at its own address.
+- Service Directory (part of #2357): v1 and v1beta1 namespaces, services and endpoints with IAM
+  policies and ResolveService, Cloud DNS Service Directory zones, gcloud, Terraform and the console.
+- Dataflow jobs' workers run on the job's VPC network (`network`, `subnetwork`), reached through the
+  job's gateway under the network's firewall rules (part of #2266).
+- App Hub discovers Cloud Load Balancing's resources (part of #2363).
+- Bring your own cloud (part of #2209): the least-privilege AWS IAM policy and Azure custom role
+  CloudBurrow needs ship with it.
+
+### Databases
+
+- Spanner for PostgreSQL databases: roles (`CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE`) and
+  placements (`CREATE PLACEMENT ... WITH (...)`, `DROP PLACEMENT`, `PLACEMENT KEY` columns), on
+  the patched emulator release `1.5.58-cb.b9016d8b27b1` (#2343, #2346).
+- Cloud SQL (part of #1524): `settings.connectorEnforcement` `REQUIRED`, REGIONAL read replicas and
+  their failover, switchover with a REGIONAL primary, cross-project read replicas and
+  point-in-time restore, IAM groups' database roles, and a replica of a replica of the server
+  `cloudburrow up` runs; `geminiConfig` is ignored, as all its fields are output only. The console
+  offers Allow only Cloud SQL connectors and a replica's Zonal availability.
+- Memorystore (part of #1524): token auth turned on by `UpdateCluster` and `UpdateInstance`, with
+  the console's Edit auth mode; Memorystore for Valkey migrates into a CLUSTER_DISABLED instance
+  with in-transit encryption, and a source that asks for AUTH fails at once. Memorystore for Redis
+  Cluster lists its automatic Private Service Connect connection in `cluster_endpoints` under
+  `psc_auto_connection` (part of #1578).
+- Backup and DR (part of #1524): management servers and `serviceConfig.initialize` (Google's
+  default vault and backup plans), from the API, gcloud, Terraform and the console's Overview.
+- Spanner `PROFILE` reports a seeking scan's `Seek Count` and the query's `optimizer_version`
+  (gcloud's OPTIMIZER_VERSION column, Spanner Studio's "Query optimizer version"); the
+  `optimizer_version` query option takes Google's values and refuses others with
+  `INVALID_ARGUMENT` in every mode (part of #2029).
+- Spanner's query optimizer controls, in both dialects: the `OPTIMIZER_VERSION` and
+  `OPTIMIZER_STATISTICS_PACKAGE` statement hints, the `optimizer_version` and
+  `optimizer_statistics_package` database options (in `DATABASE_OPTIONS` and the DDL), Google's
+  rows in `SPANNER_SYS.SUPPORTED_OPTIMIZER_VERSIONS`, and statistics packages (`ANALYZE`,
+  `INFORMATION_SCHEMA.SPANNER_STATISTICS`, `ALTER STATISTICS ... SET OPTIONS (allow_gc = ...)`),
+  with the hint, query option and database option taking precedence in that order (#2369).
+- Cloud SQL for SQL Server (part of #1916): Cloud SQL Studio and `executeSql`, striped and encrypted
+  BAK imports and exports, and TDE certificates. Microsoft's EULA is accepted by you at
+  provisioning.
+- Cloud SQL read pools (part of #1524, #2345): `READ_POOL_INSTANCE` with node counts, nodes and
+  autoscaling, Private Service Connect, managed connection pooling and switchover; the connectors'
+  and the Auth Proxy's Private Service Connect option and PSC names for read pool nodes and the
+  write endpoint (part of #2348).
+- Database Migration Service (part of #2257): IAM authentication, Private Service Connect, REGIONAL
+  profiles, `generateSshScript`, failback, MySQL PHYSICAL migrations from a Percona XtraBackup
+  backup, and promoting or restarting some databases into Cloud SQL.
+- AlloyDB extensions (part of #2311, #2315, #2317): PostgreSQL 14's btree_gist, pageinspect and
+  pg_stat_statements; plv8 and rdkit; alloydb_scann, google_columnar_engine, google_db_advisor,
+  bigquery_fdw, google_plan_management, parameterized secure views and external_search_fdw.
+- AlloyDB oracle_fdw as an end-user opt-in: built only once you accept Oracle Instant Client's terms
+  (part of #2316).
+- AlloyDB transparent query forwarding (part of #2354), advanced query insights and Active queries
+  (part of #2353), and replication, version and connection metrics in insights (part of #2261).
+- Spanner Studio's Explorer: search, indexes and keys, placements, named schemas' sequences, change
+  streams and models, Models and Roles (part of #2304, #2342); saved queries are the project's and
+  managed from every database Studio (part of #2347).
+- Memorystore user-registered Private Service Connect connections, with Terraform tests (part of
+  #1578).
+
+### Data and analytics
+
+- Dataform remote branches (#2299): `git_remote_settings.default_branch` is optional, as Google's is
+  (`effective_default_branch` is it or `main`); a `remote_branch` git cannot name is refused
+  `INVALID_ARGUMENT` on pull, push and ahead/behind. In the console, Edit Git connection's Default remote
+  branch name offers the remote's branches (and Another branch), a connected repository's workspace
+  reads Pull from and Push to its branch, and they are shown as Google's are: Pull only while the
+  workspace is behind its branch, Push only while it has commits to push, neither when it is in sync
+  ("Workspace is up to date"); Push is disabled with uncommitted changes, Pull with uncommitted
+  changes or unpushed commits.
+- More Google-provided Dataflow templates (part of #2266): `Sourcedb_to_Spanner_Flex` (Cloud SQL
+  for MySQL and PostgreSQL into Spanner, with its Avro files) and `Avro_to_Spanner_Data_Validator`
+  (its validation tables in BigQuery); `Spanner_to_SourceDb` (reverse replication through a Spanner
+  change stream into Cloud SQL for MySQL); `Bigtable_Change_Streams_to_HBase` (an HBase on a Compute
+  Engine VM); and `Managed_IO_to_Managed_IO` with its BIGQUERY source and sink (its KAFKA and ICEBERG
+  connectors are not on the classpath of the template's module at the release built, so they fail
+  the launch as they would on an image built from it). Flex Template launches pass the environment's
+  `machineType`, `numWorkers`, `workerZone` and `workerRegion` to the template (the migration
+  templates refuse fewer than 4 vCPUs, as Google's do). The Kafka templates' TLS and SASL_SCRAM_512
+  authentication run, their passwords read from Secret Manager at its Google host; SASL_PLAIN, and
+  Pub/Sub to Redis's `sslEnabled` against a Memorystore instance's own CA, fail as on Google (the
+  templates trust the JVM's default CAs only).
+- Dataflow's MongoDB templates (`MongoDB_to_BigQuery`, `MongoDB_to_BigQuery_CDC`,
+  `BigQuery_to_MongoDB`, `Cloud_PubSub_to_MongoDB` and `_Xlang`, `Mongodb_To_Mongodb`) run against
+  Firestore with MongoDB compatibility, which a job reaches at Google's
+  `UID.LOCATION.firestore.goog:443` host over TLS; ClickHouse's templates (`BigQuery_to_ClickHouse`,
+  `PubSub_to_ClickHouse`) write to a ClickHouse on the job's network; Pub/Sub to Redis's
+  `STREAMS_SINK` and `LOGGING_SINK` are tested. Firestore with MongoDB compatibility answers
+  `collStats` and the `$sample` stage (part of #2266).
+- Google's streaming Dataflow templates with Python UDFs: Pub/Sub to BigQuery, Pub/Sub Proto to
+  BigQuery and Cloud Storage Text to BigQuery (Stream) (`PubSub_to_BigQuery_Xlang`,
+  `PubSub_Proto_to_BigQuery_Xlang`, `Stream_GCS_Text_to_BigQuery_Xlang`) (part of #2256).
+- Google's Elasticsearch Dataflow templates (Cloud Storage, BigQuery and Pub/Sub to Elasticsearch,
+  each also with a Python UDF), against Elasticsearch on a Compute Engine VM of the job's network,
+  and the templates Google hides from its console: Kafka to BigQuery, Kafka to Cloud Storage,
+  Pub/Sub to Kafka, JDBC to Pub/Sub Auto and Pub/Sub CDC to BigQuery, launched at their paths.
+  Firestore to Firestore copies from and to the `(default)` database: its Datastore `__kind__`
+  query answers the Firestore collections and the Datastore kinds both. BigQuery's front now
+  takes a POST with `X-HTTP-Method-Override` as the method it names, as Google does: a Java
+  client's `tables.patch` that added columns changed only the table's metadata, and inserts of
+  the new columns failed (part of #2256).
+- Google's Firestore to Firestore Dataflow template (`Cloud_Firestore_to_Firestore`), and the
+  templates Google stages but hides from its console: Firestore (Datastore mode) to BigQuery, with
+  a JavaScript or a Python UDF, and Pub/Sub to BigQuery Auto. The Datastore API now answers a
+  Native mode database's `__kind__` query with its collection IDs, as Google's does, and refuses
+  its other calls as before (part of #2256).
+- BigQuery partition decorators: every documented form, and writes to a partition by name (part of
+  #1458).
+- BigQuery differential privacy queries over two privacy policy views (part of #1589).
+- BigQuery TimesFM 3.0, multivariate `AI.FORECAST` and TabFM `AI.EVALUATE` as an end-user opt-in
+  (part of #2295).
+- Dataflow templates: Firestore to Firestore, the hidden templates and the streaming cross-language
+  provided templates (part of #2256).
+- Managed Service for Apache Kafka (part of #2358): clusters, topics, consumer groups and a local
+  broker, with the console.
+- Managed Service for Apache Kafka round 2 (part of #2358): Kafka ACLs enforced by the brokers,
+  Managed Kafka Connect clusters and connectors (MirrorMaker 2, Pub/Sub source and sink, Cloud
+  Storage sink) on real workers, the cluster sizing rule, service-account-key SASL/PLAIN, sessions
+  that end with their access token, and operations kept across a restart.
+- Cloud Asset Inventory (part of #2361): list, history, search, export and feeds over the instance's
+  resources and IAM policies, with gcloud, Terraform and the console's Overview, Resource and IAM
+  Policy tabs.
+- Cloud Asset Inventory round 2 (#2366): sources for 23 more products, `QueryAssets` on BigQuery,
+  `BatchGetEffectiveIamPolicies`, `AnalyzeMove`, `AnalyzeOrgPolicies`,
+  `AnalyzeOrgPolicyGovernedContainers` and `AnalyzeOrgPolicyGovernedAssets`, `cloudasset.*`
+  permissions enforced, and the console's tabs for them.
+- Dataproc secondary workers run as `CLUSTER-sw-N`, a group of their own (part of #2351), and every
+  node keeps its address and name while stopped, HA masters included (#2296).
+
+### Agent Platform
+
+- BigQuery's `model => 'TimesFM 3.0'`, multivariate `AI.FORECAST` (`target_cols`,
+  `past_covariate_cols`, `future_covariate_cols`) and `AI.EVALUATE`'s TabFM form (`label_col`,
+  `n_ensembles`), as an end-user opt-in: their models' TimesFM and TabFM Non-Commercial Licenses
+  forbid production and commercial use, so the instance downloads `google/timesfm-3.0-pytorch` or
+  `google/tabfm-1.1.0-pytorch` (pinned by revision and hash) and serves these forms only after you
+  accept the licence with `cloudburrow up --accept-timesfm-noncommercial-terms` /
+  `--accept-tabfm-noncommercial-terms`, their `CLOUDBURROW_ACCEPT_*_NONCOMMERCIAL_TERMS=Y`, or the
+  checkbox in BigQuery Studio's Query settings; the acceptance is recorded with its time and shown by
+  `cloudburrow status`. Until then they answer 501 naming the licence and the opt-in (#2295).
+- Agent Platform Vector Search (part of #2360): indexes, index endpoints, deployments, upserts,
+  imports and queries.
+- Agent Platform Vector Search private endpoints and customer-managed keys (#2364): index
+  endpoints on a VPC network or Private Service Connect, queried from the network's VMs, indexes
+  sealed with a Cloud KMS key, and the SDK's `find_neighbors` on public endpoints.
+- Agent Platform Pipelines run Google Cloud Pipeline Components' Dataflow components on the
+  instance's Dataflow (part of #2362).
+
+### Developer tools
+
+- Pub/Sub push subscriptions send OIDC tokens and unwrap payloads, checking the service agent and
+  the account at delivery (part of #2341).
+- The console's Cloud Storage bucket Requester pays and Edit website configuration (part of #1868).
+
+### Fixed
+
 - BigQuery: a table made with no schema (`tables.insert` without `schema`, `bq mk --table` with
   none, or a Terraform `google_bigquery_table` without `schema`) can be deleted again (#2368).
   `tables.delete`, `DROP TABLE` and `datasets.delete` with its contents answered "no such table",
@@ -923,14 +1349,41 @@ section and add its link at the bottom.
 - A streaming Dataflow job whose input is bounded no longer drops the last batch of a
   `GroupIntoBatches` in the global window when it ends: the runner expires the global window, running
   the DoFn's `@OnWindowExpiration` (`Mongodb_To_Mongodb` wrote nothing; part of #2266).
-- The first launch of a Google-provided Dataflow template builds its DataflowTemplates module about
-  a quarter faster: Maven fetches the module's libraries 16 at a time rather than one after
-  another (`googlecloud-to-googlecloud`'s cold build took 593 s rather than 823 s; part of #2256).
-- A streaming Dataflow job's keyed stateful step with a side input whose output no other step reads
-  (a write's last step) now runs: the local Flink runner left it out of the job, so it received
-  nothing (`Cdc_Data_Generator` wrote nothing). And `Redistribute.arbitrarily()` and
-  `Redistribute.byKey()` no longer keep state for every element, which grew a streaming job's
-  checkpoints without end (part of #2256).
+- `cloudburrow gcloud-setup` writes an authorized_user credential, so gcloud's IAP tunnel makes no
+  Regional Access Boundary lookup (#2303).
+- Spanner `PLAN` and `PROFILE`: a `USING` join seeks on its keys like the `ON` form, and a `USING`
+  column after RIGHT and FULL joins is the merged one (#2340).
+
+## [0.11.0] - 2026-12-01
+
+### Agent Platform
+
+- Model Garden deploys Google's TimesFM 2.5 (`google/timesfm-2.5-200m-pytorch`) on a local
+  `timesfm` runtime that answers as Model Garden's TimesFM container does, and AlloyDB AI's
+  `ai.forecast` forecasts with it: point forecasts, prediction intervals and timestamps (#2288).
+- BigQuery `AI.FORECAST`, `AI.DETECT_ANOMALIES` and `AI.EVALUATE` run on the instance's own TimesFM
+  2.5, started on the cluster at the first call, with no endpoint to deploy; from the client
+  libraries, `bq` and BigQuery Studio's query editor (#2293).
+- Model Garden deploys TimesFM by its publisher model names (`publishers/google/models/timesfm`,
+  `timesfm2`) from the API and the console's **Deploy on Agent Platform** pane, serving TimesFM 2.0
+  and 1.0 from Google's PyTorch checkpoints, and every TimesFM endpoint takes the container's `freq`,
+  timestamps and covariates (#2292).
+
+### Developer tools
+
+- `cloudburrow terraform --intercept-hardcoded` also serves the list data sources
+  `google_storage_buckets`, `google_projects` and `google_folders` locally, whose URLs
+  hashicorp/google hard-codes at `storage.googleapis.com` and `cloudresourcemanager.googleapis.com`;
+  only those list paths are sent on, from the Storage and Resource Manager ports. Without the flag
+  they stay refused (#1578).
+- `google_iam_testable_permissions` is no longer refused when the module's lock pins hashicorp/google
+  (and google-beta) 8.11.0 or later, which build its URL from `iam_beta_custom_endpoint`; through
+  8.10.0 it posts to a literal `iam.googleapis.com`, which the wrapper still refuses unless
+  `--intercept-hardcoded` serves it from the Resource Manager port. Its lists are empty for now:
+  the instance serves no permission's launch stage, which the provider filters on (#1578).
+
+### Fixed
+
 - The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
   suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
   kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled
@@ -938,6 +1391,58 @@ section and add its link at the bottom.
   `com.apple.security.cs.allow-unsigned-executable-memory`
   ([docs/release-signing.md](docs/release-signing.md#entitlements)), and the release runs every
   embedded WebAssembly module on the signed binary before notarizing it.
+
+## [0.10.0] - 2026-11-30
+
+### Compute and networking
+
+- Compute Engine's VM images build more reliably: apt's and curl's fetches from the distribution
+  archives and Google's package repository time out and retry on every error, and a build that still
+  fails runs again, up to three times. `go run ./tools/vmimages` builds them ahead of an instance and
+  saves them (`-save`); an instance started with `CLOUDBURROW_VM_IMAGES` set to a directory of those
+  `<family>.tar` files loads one instead of building it.
+- Managed instance group standby pools (#2283): `targetStoppedSize` and `targetSuspendedSize` set
+  directly fill a pool of stopped and suspended VMs after `standbyPolicy.initialDelaySec`, and
+  `standbyPolicy.mode` SCALE_OUT_POOL resumes and starts them when the group (or its autoscaler)
+  scales out, then replenishes the pool, in the API, gcloud, Terraform and the console's Edit
+  standby pool.
+- Managed instance groups repair failed VMs as Google does: a VM stopped or deleted outside the
+  group is made again by its name, and `instanceLifecyclePolicy` (`defaultActionOnFailure`,
+  `onFailedHealthCheck`, `forceUpdateOnRepair`) turns repairs and autohealing off or applies the
+  latest template on repair, in the API, gcloud, Terraform and the console (#2220, #2225).
+- A regional managed instance group with `instanceLifecyclePolicy.onRepair.allowChangingZone` YES
+  repairs a VM its zone cannot make again in another of its zones, by the same name, in the API,
+  gcloud, Terraform and the console (#2275).
+- Managed instance groups' `stopInstances` and `suspendInstances` move VMs from `targetSize` to
+  `targetStoppedSize` and `targetSuspendedSize`, and `startInstances` and `resumeInstances` move
+  them back, as Google's v1 API documents; only running VMs can be stopped or suspended (#2275).
+
+### Databases
+
+- AlloyDB Omni clusters keep Omni's own preloaded libraries and get System insights and Query
+  insights, as PostgreSQL clusters do (#2207).
+
+### Data and analytics
+
+- Google's Spanner change streams Dataflow templates (to Cloud Storage, BigQuery and Pub/Sub) and
+  Text Files on Cloud Storage to BigQuery with a Python UDF (`GCS_Text_to_BigQuery_Xlang`); a
+  streaming Dataflow job whose reads have all ended finishes, and BigQuery's insertAll takes
+  `"AUTO"` for a TIMESTAMP as the insert time (part of #2256).
+
+### Developer tools
+
+- `cloudburrow node` runs Node with its auth library's hard-coded token exchange at
+  `oauth2.googleapis.com` answered by the instance, through a per-process intercept (a loopback
+  proxy and an ephemeral CA only that process trusts) that refuses every other request off the
+  machine; a Node process started outside it still sends the request (#2040).
+- `cloudburrow terraform --intercept-hardcoded` also answers hashicorp/google's hard-coded
+  `https://openidconnect.googleapis.com/v1/userinfo`, from the metadata server's new OpenID
+  Connect userinfo endpoint, so a plan under `TF_LOG=DEBUG` and the `google_client_openid_userinfo`
+  data source send nothing off the machine. Without the flag the wrapper refuses that data source
+  and warns that `TF_LOG` at `DEBUG` or `TRACE` sends the call to Google (#2279).
+
+### Fixed
+
 - The console's Cloud Run Create service no longer gives up with "did not answer within 70s" while
   the revision is still pulling its image (seen on a remote compute host, #2259): a deploy waits
   for its revision as long as the Cloud Run adapter does (`readyTimeout`, 5 minutes by default,
@@ -952,6 +1457,48 @@ section and add its link at the bottom.
   gcloud gives up on a request after 300 seconds and sends it again; the abandoned request made
   the job, so the retry was refused for its name. A request whose caller is gone now makes no job,
   and the build carries on for the retry instead of starting over.
+
+## [0.9.0] - 2026-11-28
+
+### Databases
+
+- Spanner `PLAN` and `PROFILE` now plan quantified path patterns of several edges, path modes on
+  part of a path, graph element and path functions, properties defined by expressions, and SQL
+  lambdas, subscripts, `WINDOW` clauses and `TABLESAMPLE` of a subquery (part of #2029).
+- Cloud SQL IAM group authentication: `CLOUD_IAM_GROUP` users on PostgreSQL and MySQL 8.0+, whose
+  Cloud Identity group members sign in with their own tokens and get their accounts and roles
+  from the groups (part of #1524).
+- The AlloyDB console follows Google's more closely: the Clusters list in Google's columns, the
+  Data protection tab's backup and recovery policies, database version upgrades, changing a user's
+  password, System insights and Query insights from AlloyDB's metrics in Cloud Monitoring, the
+  maintenance window, the database flags picker and backup labels (#2251).
+- AlloyDB insights from the servers' own telemetry: query latency distributions, wait events,
+  lock time, sampled query plans and tags in Query insights, the servers' logs in Cloud Logging
+  with System insights' Log errors card, and node metrics (#2253).
+- Database Migration Service: connection profiles, one-time and continuous migration jobs from
+  MySQL and PostgreSQL to Cloud SQL and AlloyDB, private connectivity, and its console pages with
+  Migrate on the Cloud SQL and AlloyDB pages (#2252); existing destination instances and
+  clusters, MySQL sources without GTIDs, verified SSL, SSH tunnels, object selection and MySQL dump
+  flags (part of #2257).
+
+### Data and analytics
+
+- More Google-provided Dataflow templates: Spanner import and export, Text Files to Spanner,
+  BigQuery to TFRecords, Parquet and Bigtable, JDBC to BigQuery and Pub/Sub, Pub/Sub to JDBC and
+  Avro, File Format Conversion, MySQL and PostgreSQL to BigQuery, Streaming Data Generator and more
+  Pub/Sub and Cloud Storage Flex Templates; job workers reach Cloud SQL private IPs on the job's
+  network, and the BigQuery Storage API v1beta1 is served (part of #2215).
+- Google's Dataflow YAML template (`gcloud dataflow yaml run`) runs with no network access off the
+  instance (#2255).
+
+### Developer tools
+
+- `cloudburrow terraform` points the Certificate Manager, Network Security, Network Services,
+  Identity-Aware Proxy, Serverless VPC Access and Dataproc resources at the instance instead of
+  refusing them (part of #1578).
+
+### Fixed
+
 - A resource page's Logs tab no longer drops a click on its own buttons (Cloud Tasks' Enable logs)
   made just as its entries finish loading: the button stays in place while the entries are drawn
   under it, so the prompt opens.
@@ -967,6 +1514,71 @@ section and add its link at the bottom.
   passwordless user takes the instance's `PGPASSWORD`, so run `eval "$(cloudburrow env)"` again.
   The nightly upgrade test signs in with that password and checks that a wrong or missing one is
   refused (#2271). See [docs/install.md](docs/install.md#upgrading).
+- VM guest images and other locally built images install packages from pinned Debian and Ubuntu
+  snapshots, so a mirror's outage or update no longer breaks a build (#2258).
+- Dataflow streaming jobs that are drained write their last windows, `GroupIntoBatches` no longer
+  drops its last batch, and `cloudburrow stop` stops running Dataflow jobs at once (part of #2215).
+- A console resource page, such as a Backup and DR data source's, shows its heading only once the
+  resource has loaded, as Google's console does; while it loads the page shows the breadcrumb and
+  a loading indicator, so a page still loading no longer looks like the loaded one.
+
+## [0.8.0] - 2026-11-26
+
+### Compute and networking
+
+- Bring your own cloud, part of #2209: run an instance's compute on a VM in your own AWS account or
+  Azure subscription, created, resized, started, stopped and deleted from the console's Compute
+  capacity page or `cloudburrow cloud`, with the console and APIs staying on this machine;
+  `cloudburrow up --compute ssh://user@host` puts the instance's Docker on any Linux host, and
+  `cloudburrow cloud move` moves a running instance between machines and clouds.
+- Compute Engine regional disks with force-attach and asynchronous replication, disk consistency
+  groups, customer-managed and customer-supplied encryption keys, `disks.update`, snapshot and
+  instance schedules, and workload policies on managed instance groups (#2206).
+- Managed instance group autohealing driven by health checks (part of #2225), retries of VM
+  creations that fail with `listErrors` (part of #2220), and load balancer connection draining
+  with the `DRAINING` health state (#2226).
+
+### Databases
+
+- Cloud SQL and AlloyDB check passwords on every sign-in and refuse a wrong one, as Google does;
+  Cloud SQL Studio and AlloyDB Studio sign in with a password or IAM database authentication, and
+  `gcloud sql connect` and the Cloud SQL Auth Proxy are tested end to end (#2208).
+- AlloyDB Omni as an opt-in engine for AlloyDB clusters, run only once you accept Google's AlloyDB
+  Omni terms at provisioning (first part of #2207).
+- Backup and DR protects AlloyDB clusters and Filestore instances (part of #1524).
+- Filestore multishare instances (v1beta1) for GKE's `enterprise-multishare-rwx`, encryption at
+  rest with a customer-managed key, enforced performance limits and export `ip_ranges` (#2194).
+- Spanner query plans for `PLAN` and `PROFILE`, including Spanner Graph's documented statements,
+  with Spanner Studio's Run options and Query execution timeline (part of #2029).
+
+### Data and analytics
+
+- BigQuery stateful continuous queries, exporting to Pub/Sub, Bigtable and Spanner (#2193).
+- Dataflow jobs, classic and Flex Templates, Google-provided templates, snapshots and the Jobs
+  console with its Job graph, running Apache Beam pipelines (Python, Java, Go and Beam YAML) on a
+  local runner (part of #2215). Beam YAML pipelines run from the Beam SDK (`apache_beam.yaml.main`);
+  Google's YAML template (`Yaml_Template`) is not served yet (#2255).
+- Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
+  Component Gateway, with Google's JupyterLab plugins (#2198).
+
+### Agent Platform
+
+- Agent Platform Pipelines run nested DAGs, `ParallelFor`, conditions, exit handlers, importers and
+  caching (#2205), Google Cloud Pipeline Components and `template_uri` (#2210), with the run's
+  runtime graph and Pipeline run analysis in the console.
+- Agent Platform hyperparameter tuning jobs, managed datasets and batch predictions, and BigQuery ML
+  `EXPORT MODEL` of TRANSFORM models to SavedModels that import back (#2210).
+- Agent Platform Model Monitoring (v1 and v2), Neural Architecture Search and data labeling, with a
+  local mail sink for email notifications (the console's Mail page) and console clocks to advance
+  scheduled runs (#2214).
+
+### Developer tools
+
+- Cloud Build repositories (2nd gen): connections, linked repositories and their triggers, against
+  the instance's own git server (#2197).
+
+### Fixed
+
 - A VM's internal load balancer and Private Service Connect addresses stay reachable after the
   guest's VPC agent restarts or one of its relays exits; the agent now restarts relays that are no
   longer running.
@@ -984,17 +1596,6 @@ section and add its link at the bottom.
   RECREATING with its last attempt, instead of sometimes dropping it or making one of a new name.
 - A Kubernetes Engine node's pods are reachable as soon as the node joins its pool, so a workload
   keeps serving while a surge upgrade drains the old node.
-- VM guest images and other locally built images install packages from pinned Debian and Ubuntu
-  snapshots, so a mirror's outage or update no longer breaks a build (#2258).
-- Dataflow streaming jobs that are drained write their last windows, `GroupIntoBatches` no longer
-  drops its last batch, and `cloudburrow stop` stops running Dataflow jobs at once (part of #2215).
-- A console resource page, such as a Backup and DR data source's, shows its heading only once the
-  resource has loaded, as Google's console does; while it loads the page shows the breadcrumb and
-  a loading indicator, so a page still loading no longer looks like the loaded one.
-- `cloudburrow gcloud-setup` writes an authorized_user credential, so gcloud's IAP tunnel makes no
-  Regional Access Boundary lookup (#2303).
-- Spanner `PLAN` and `PROFILE`: a `USING` join seeks on its keys like the `ON` form, and a `USING`
-  column after RIGHT and FULL joins is the merged one (#2340).
 
 ## [0.7.0] - 2026-11-25
 
@@ -1958,7 +2559,16 @@ operation in [docs/compatibility.md](docs/compatibility.md) and summarised in
   one `checksums.txt`, a Homebrew formula and an installer that refuses an archive it cannot
   verify (#71, #324).
 
-[Unreleased]: https://github.com/cloudburrow/cloudburrow/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/cloudburrow/cloudburrow/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.4.0...v0.5.0
