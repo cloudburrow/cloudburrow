@@ -20,6 +20,9 @@ import (
 // label); neither page says, nor AlloyDB's (re-read 2026-12-07). It
 // reports whether it truncated; an entry over the limit by its other
 // fields, or a jsonPayload one, is left as it is, for the API to refuse.
+//
+// The text kept is a copy (#2875): a cut of the line's string kept all of
+// it, up to 4 MB, alive in the store for each 256 KiB entry.
 func FitEntry(e *loggingpb.LogEntry) bool {
 	tp, ok := e.GetPayload().(*loggingpb.LogEntry_TextPayload)
 	if !ok {
@@ -29,6 +32,9 @@ func FitEntry(e *loggingpb.LogEntry) bool {
 	for {
 		over := proto.Size(e) - MaxEntryBytes
 		if over <= 0 || tp.TextPayload == "" {
+			if cut {
+				tp.TextPayload = strings.Clone(tp.TextPayload)
+			}
 			return cut
 		}
 		keep := max(len(tp.TextPayload)-over, 0)

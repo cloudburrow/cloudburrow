@@ -634,6 +634,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- AlloyDB's server log collector and Cloud Logging no longer run a machine out of memory in a
+  log burst (#2875): `TestAlloyDBExtensions2311Postgres18` took a 16 GB CI runner from 12.8 GiB free
+  to 0.1 GiB while `postgis_tiger_geocoder`'s auto_explain plans (about 9.5 GB of csvlog) were
+  read. Measured offline on a synthetic 4 GiB burst of those plans over four of the server's
+  per-minute files, through the node's streams: the collector's heap peaked at 9.1 GB (6.1 GB live),
+  as a pass held each newer file's lines (up to a gigabyte of each) until the oldest was read, with
+  six 64 MB chunks read ahead; it now reads a newer file only while 64 MB of lines wait, in 16 MB
+  chunks, at most 128 MB ahead, and peaks at 0.6 GB (0.34 GB live) at 4 or 10 GiB, at the same speed.
+  Cloud Logging kept 8.2 GB of that burst's 10,956 entries, each 256 KiB entry holding the whole
+  line it was cut from, and the line's record by its labels; a truncated entry's text, and a long
+  record's short columns, are now copies, and the store keeps at most 1 GiB of entries besides its
+  20,000 (the oldest go first, as before), so it holds 1.0 GB after any burst. No line is passed over.
 - On Docker Engine on Linux, `up` no longer looks `host.docker.internal` up inside the kind node to find
   the address pods reach this machine at. The name is not defined there, so Docker's embedded resolver
   sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is

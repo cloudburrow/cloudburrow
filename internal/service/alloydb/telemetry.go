@@ -82,6 +82,9 @@ var (
 	telemetryMaxRecord = 4 << 20
 	// telemetryLogDiskMax bounds the server's csvlog files' total.
 	telemetryLogDiskMax int64 = 1 << 30
+	// telemetryHeldMax bounds the log bytes a pass holds the lines of
+	// while an older file is read (readLogFrom).
+	telemetryHeldMax int64 = 64 << 20
 )
 
 // telemetryProcessStart is when this process started: a server started
@@ -1244,6 +1247,8 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		done   bool
 		lines  []LogLine
 		audits []AuditEntry
+		// held is the bytes of the file's lines read and not shipped.
+		held int64
 	}
 	var pass []*passFile
 	began, passBytes := time.Now(), int64(0)
@@ -1318,14 +1323,19 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		}
 		shipped <- busy
 	}()
-	head := 0
+	// held is the bytes of the lines read of files newer than the oldest
+	// not done, which wait for it: past telemetryHeldMax, those files are
+	// read no further in this pass (#2875: a burst over four files held
+	// each newer one's gigabyte of lines, 9 GB, until the oldest was read).
+	head, held := 0, int64(0)
 	ship := func(all bool) {
 		for head < len(pass) {
 			p := pass[head]
 			if len(p.lines) > 0 || len(p.audits) > 0 {
 				shipQ <- shipBatch{lines: p.lines, audits: p.audits}
 			}
-			p.lines, p.audits = nil, nil
+			held -= p.held
+			p.lines, p.audits, p.held = nil, nil, 0
 			if !p.done && !all {
 				return
 			}
@@ -1349,11 +1359,15 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 				more = false
 				break // the rest next pass
 			}
+			if i > head && held >= telemetryHeldMax {
+				continue // read once the older files are shipped
+			}
 			st.mu.Lock()
 			offset := p.lf.offset
 			st.mu.Unlock()
 			if offset >= p.f.size || p.read >= readMax {
 				p.done = true
+				ship(false)
 				continue
 			}
 			n := min(chunk, p.f.size-offset, readMax-p.read)
@@ -1370,6 +1384,7 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			readDur += t1.Sub(t0)
 			if err != nil || len(b) == 0 {
 				p.done = true
+				ship(false)
 				continue
 			}
 			st.mu.Lock()
@@ -1385,6 +1400,8 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			st.mu.Unlock()
 			parseDur += time.Since(t1)
 			p.read += int64(len(b))
+			p.held += int64(len(b))
+			held += int64(len(b))
 			passBytes += int64(len(b))
 			if used == 0 {
 				p.done = true // a resync's few bytes: more next pass
@@ -1392,6 +1409,13 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 				more = true
 			}
 			ship(false)
+		}
+		// A round that read nothing but files held back still has the
+		// oldest one to read (it became the oldest not done this round).
+		if !more && head < len(pass) && !pass[head].done {
+			if d, ok := ctx.Deadline(); !ok || time.Until(d) >= time.Second {
+				more = true
+			}
 		}
 	}
 	ship(true)
@@ -1721,6 +1745,9 @@ func parseRecord(b []byte) ([]string, bool) {
 		r.FieldsPerRecord = -1
 		r.LazyQuotes = true
 		rec, err := r.Read()
+		if err == nil && len(b) > detachRecordMin {
+			detachShort(rec)
+		}
 		return rec, err == nil
 	}
 	// Every line of b ends in a newline: the Reader skips the empty ones
@@ -1803,7 +1830,29 @@ field:
 	for i, end := range idx {
 		rec[i], prev = str[prev:end], end
 	}
+	if len(str) > detachRecordMin {
+		detachShort(rec)
+	}
 	return rec, true
+}
+
+// A record longer than detachRecordMin has its fields shorter than
+// detachFieldMax copied out of it (parseRecord).
+const (
+	detachRecordMin = 16 << 10
+	detachFieldMax  = 1 << 10
+)
+
+// detachShort makes rec's short fields copies of their own (#2875): a
+// record's fields are cuts of one string, and one kept (a Cloud Logging
+// entry's labels, a latency key's database and user) kept the whole
+// record, up to telemetryMaxRecord, alive.
+func detachShort(rec []string) {
+	for i, f := range rec {
+		if len(f) < detachFieldMax {
+			rec[i] = strings.Clone(f)
+		}
+	}
 }
 
 // parseRecordHead is a record's first part, its last field cut (quoted:

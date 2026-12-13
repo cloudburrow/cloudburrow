@@ -372,6 +372,7 @@ func (s *Store) toRest(e *loggingpb.LogEntry) {
 	for i, x := range s.entries {
 		if x == e {
 			st := stub(e)
+			s.bytes += int64(proto.Size(st) - proto.Size(e))
 			s.entries[i] = st
 			delete(s.routed, e)
 			s.routed[st] = r
