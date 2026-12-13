@@ -193,7 +193,7 @@ func (s *Server) SetAddonsConfig(_ context.Context, req *containerpb.SetAddonsCo
 	var unsupported []string
 	curR := cur.ProtoReflect()
 	in.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		if fd.Name() == "network_policy_config" || fd.Name() == "gcp_filestore_csi_driver_config" {
+		if fd.Name() == "network_policy_config" || fd.Name() == "gcp_filestore_csi_driver_config" || fd.Name() == "dns_cache_config" {
 			return true
 		}
 		if !curR.Has(fd) || !proto.Equal(curR.Get(fd).Message().Interface(), v.Message().Interface()) {
@@ -221,6 +221,15 @@ func (s *Server) SetAddonsConfig(_ context.Context, req *containerpb.SetAddonsCo
 	}
 	if fc := in.GetGcpFilestoreCsiDriverConfig(); fc != nil {
 		next.GcpFilestoreCsiDriverConfig = proto.Clone(fc).(*containerpb.GcpFilestoreCsiDriverConfig)
+	}
+	// NodeLocal DNSCache (nodelocaldns2862.go, #2862): a change re-creates
+	// the nodes. Autopilot always runs it.
+	if dcc := in.GetDnsCacheConfig(); dcc != nil {
+		cur := dnsCacheEnabled(next) || c.GetAutopilot().GetEnabled()
+		next.DnsCacheConfig = &containerpb.DnsCacheConfig{Enabled: dcc.GetEnabled()}
+		if dcc.GetEnabled() != cur {
+			return s.setDNSCacheLocked(p, e, next)
+		}
 	}
 	c.AddonsConfig = next
 	return s.doneOpLocked(p, containerpb.Operation_UPDATE_CLUSTER, c.SelfLink), nil

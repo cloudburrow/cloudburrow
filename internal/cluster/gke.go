@@ -413,6 +413,12 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 		}
 		kubelet = mergeKubelet(kubelet, machineKubelet(machine, milli, mib))
 	}
+	// A node made while the cluster has NodeLocal DNSCache runs it
+	// (gkenodelocaldns.go, #2862), labelled from its start.
+	nd, hasDNS := g.nodeDNS(kind)
+	if hasDNS && nd.NodeLocal {
+		labels += "," + NodeLocalLabel + "=true"
+	}
 	conf := joinConfig(kind, name, ip, strings.TrimSpace(token), pool+g.zoneLabels(kind, pool, name)+labels, kubelet, taints...)
 	if _, err := r.Run(ctx, "docker", "exec", name, "sh", "-c", `printf '%s' "$1" > /kind/kubeadm.conf`, "sh", conf); err != nil {
 		return fail(fmt.Errorf("write node %s's kubeadm configuration: %w", name, err))
@@ -427,8 +433,8 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	}
 	// Cloud DNS for GKE's data plane (gkeclouddns.go, #2350 round 7):
 	// the address and resolvConf file the kubelet-config ConfigMap names.
-	if d, ok := g.nodeDNS(kind); ok {
-		if err := g.configureNodeDNS(ctx, kind, name, g.nodeZone(kind, pool, name), d, false); err != nil {
+	if hasDNS {
+		if err := g.configureNodeDNS(ctx, kind, name, g.nodeZone(kind, pool, name), nd, false, nd.NodeLocal); err != nil {
 			return fail(err)
 		}
 	}

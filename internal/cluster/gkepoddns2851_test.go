@@ -41,9 +41,9 @@ func TestPodAndNodeResolvConf2851(t *testing.T) {
 	if got := nodeHostResolv(NodeDNS{Project: "p1"}, ""); got != "nameserver 169.254.169.254\nsearch c.p1.internal google.internal\n" {
 		t.Errorf("no zone: %q", got)
 	}
-	// The node DNS server listens on the metadata server's address, and on
-	// NodeLocal DNSCache's too when that is the pods' name server.
-	for addr, want := range map[string]string{"": "bind 169.254.169.254\n", "169.254.169.254": "bind 169.254.169.254\n", "169.254.20.10": "bind 169.254.20.10 169.254.169.254\n"} {
+	// The node DNS server listens on the metadata server's address only:
+	// NodeLocal DNSCache's is its own DaemonSet's (#2862).
+	for addr, want := range map[string]string{"": "bind 169.254.169.254\n", "169.254.169.254": "bind 169.254.169.254\n", "169.254.20.10": "bind 169.254.169.254\n"} {
 		cf, err := NodeDNSCorefile(NodeDNS{Addr: addr, Project: "p1", View: "gke=kind-c1", Target: "172.18.0.1:20053"}, "kind-c1-control-plane")
 		if err != nil {
 			t.Fatal(err)
@@ -81,7 +81,7 @@ func TestSetNodeDNSOnKubeDNSCluster2851(t *testing.T) {
 	if !r.ran("resolvConf: /etc/cloudburrow/resolv.conf") || r.ran("clusterDNS:\\n- 169.254") {
 		t.Errorf("kubelet-config patch: %v", r.calls)
 	}
-	want := strings.Join(nodeDNSArgs(kind, "us-central1-a", NodeDNS{Project: "p1"}), " ")
+	want := strings.Join(nodeDNSArgs(kind, "us-central1-a", NodeDNS{Project: "p1"}, false), " ")
 	if !r.ran(want) || !strings.HasSuffix(want, " 169.254.169.254") || !strings.HasPrefix(want, kind+"-control-plane ") {
 		t.Errorf("node script args %q not run: %v", want, r.calls)
 	}
@@ -119,7 +119,7 @@ func TestNodeDNSScript2851(t *testing.T) {
 	write(filepath.Join(etc, "hosts"), "127.0.0.1\tlocalhost\n", 0o644)
 	script := strings.ReplaceAll(nodeDNSScript, "/etc/", etc+"/")
 	d := NodeDNS{Project: "p1"}
-	args := nodeDNSArgs("kind-c1", "us-central1-a", d)
+	args := nodeDNSArgs("kind-c1", "us-central1-a", d, false)
 	args[2] = strings.Replace(args[2], "/etc/", etc+"/", 1)
 	args[3] = strings.Replace(args[3], "/etc/", etc+"/", 1)
 	for run := 1; run <= 2; run++ {
