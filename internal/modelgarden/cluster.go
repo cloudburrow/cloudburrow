@@ -7,11 +7,13 @@ import (
 	"hash/crc32"
 	"net"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/cloudburrow/cloudburrow/internal/doctor"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
@@ -140,8 +142,13 @@ type KubeCluster struct {
 	Meter func(ctx context.Context, node, image string) (images.PullProgress, error)
 	// HostAddress, when set, is the address pods reach the host at;
 	// otherwise it is what host.docker.internal resolves to in the node
-	// (Docker Desktop, which forwards it to the host's loopback).
+	// (Docker Desktop, which forwards it to the host's loopback), or the
+	// kind network's gateway on Docker Engine on Linux (hostAddress).
 	HostAddress func(ctx context.Context) (string, error)
+	// Docker, when set, replaces the docker CLI hostAddress runs (tests).
+	Docker images.Runner
+	// GOOS, when set, replaces runtime.GOOS in reading the engine (tests).
+	GOOS string
 	// Proxy, when set, is the HTTPS proxy the deployments' pods download
 	// through (config.LocalAI.ModelGardenProxy).
 	Proxy string
@@ -613,12 +620,34 @@ func (c *KubeCluster) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// hostAddress is the address pods reach the host at.
+// hostAddress is the address pods reach the host at. On Docker Engine on
+// this Linux host (doctor.Engine.NoHostDockerInternal) the node is never
+// asked for host.docker.internal: the name is not defined there, and
+// Docker's embedded resolver sent the lookup to the host's upstream DNS
+// server (#2871, as #2870 found for `up`); the host is the kind network's
+// gateway. Elsewhere the name is answered on the machine, as Docker
+// Desktop's host loopback.
 func (c *KubeCluster) hostAddress(ctx context.Context) (string, error) {
 	if c.HostAddress != nil {
 		return c.HostAddress(ctx)
 	}
-	out, err := images.ExecRunner{}.Run(ctx, "docker", "exec", c.ClusterName+"-control-plane", "getent", "ahostsv4", "host.docker.internal")
+	docker := c.Docker
+	if docker == nil {
+		docker = images.ExecRunner{}
+	}
+	if c.engine(ctx, docker).NoHostDockerInternal() {
+		out, err := docker.Run(ctx, "docker", "network", "inspect", "kind", "--format", "{{range .IPAM.Config}}{{.Gateway}} {{end}}")
+		if err != nil {
+			return "", fmt.Errorf("find the kind network's gateway: %w", err)
+		}
+		for _, f := range strings.Fields(out) {
+			if ip := net.ParseIP(f); ip != nil && ip.To4() != nil {
+				return f, nil
+			}
+		}
+		return "", fmt.Errorf("the kind network has no IPv4 gateway (%q)", strings.TrimSpace(out))
+	}
+	out, err := docker.Run(ctx, "docker", "exec", c.ClusterName+"-control-plane", "getent", "ahostsv4", "host.docker.internal")
 	if err != nil {
 		return "", fmt.Errorf("host.docker.internal does not resolve in the cluster's node: %w", err)
 	}
@@ -626,6 +655,24 @@ func (c *KubeCluster) hostAddress(ctx context.Context) (string, error) {
 		return f[0], nil
 	}
 	return "", fmt.Errorf("host.docker.internal does not resolve in the cluster's node (%q)", strings.TrimSpace(out))
+}
+
+// engine is the Docker engine `docker info` names; the zero Engine, which
+// asks for the name as before, when it gives no answer.
+func (c *KubeCluster) engine(ctx context.Context, docker images.Runner) doctor.Engine {
+	out, err := docker.Run(ctx, "docker", "info", "--format", "{{json .}}")
+	if err != nil {
+		return doctor.Engine{}
+	}
+	var info doctor.DockerInfo
+	if json.Unmarshal([]byte(out), &info) != nil {
+		return doctor.Engine{}
+	}
+	goos := c.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	return doctor.ClassifyEngine(info, goos)
 }
 
 // HostServiceManifests are a host server's Service, with no selector, on
