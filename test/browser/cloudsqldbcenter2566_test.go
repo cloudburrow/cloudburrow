@@ -21,7 +21,7 @@ import (
 // integration Enabled; Edit's checkbox is checked, and clearing it and
 // saving patches databaseCenterIntegrationEnabled false, which the
 // Overview then shows as Disabled. The Cloud SQL console's own label and
-// placement are UNVERIFIED (2026-12-13): Google's pages give the API field
+// placement are UNVERIFIED (re-read 2026-12-13): Google's pages give the API field
 // and gcloud's hidden flags only.
 func TestCloudSQLDatabaseCenterIntegration2566(t *testing.T) {
 	needService(t, "cloudsql-instances")
@@ -32,12 +32,13 @@ func TestCloudSQLDatabaseCenterIntegration2566(t *testing.T) {
 		Label   string
 		Type    string
 		Checked bool
-		Section string
+		Beside  bool
+		Grouped bool
 	}) {
 		p.eval(`(() => { const i = document.querySelector("`+box+`");
 			const l = document.querySelector('label[for="f-databaseCenterIntegrationEnabled"]') || i.closest("label");
-			const s = i.closest("fieldset, section, details"); const h = s && s.querySelector("legend, h2, h3, summary");
-			return { Label: l ? l.textContent.trim() : "", Type: i.type, Checked: i.checked, Section: h ? h.textContent.trim() : "" }; })()`, &f)
+			const v = document.querySelector("#f-enableGoogleMlIntegration"); const g = (e) => e && e.closest("section, fieldset, details");
+			return { Label: l ? l.textContent.trim() : "", Type: i.type, Checked: i.checked, Beside: !!v && g(v) === g(i), Grouped: !!g(i) }; })()`, &f)
 		return f
 	}
 
@@ -50,7 +51,9 @@ func TestCloudSQLDatabaseCenterIntegration2566(t *testing.T) {
 	if f.Label != "Enable Database Center integration" {
 		t.Errorf("its label = %q, want %q", f.Label, "Enable Database Center integration")
 	}
-	t.Logf("create page section: %q", f.Section)
+	if !f.Beside || !f.Grouped {
+		t.Error("it is not in Enable Vertex AI integrations' group (Flags)")
+	}
 
 	svc := sqlAdminSDK(t)
 	name := fmt.Sprintf("browser-dbc-%d", time.Now().UnixNano()%1e6)
@@ -75,8 +78,8 @@ func TestCloudSQLDatabaseCenterIntegration2566(t *testing.T) {
 
 	p.clickText("#view .page-actions button, #view .page-actions a, #view #detail-edit", "Edit")
 	p.waitFor(`document.querySelector("` + box + `") !== null`)
-	if f := read(); !f.Checked || f.Label != "Enable Database Center integration" {
-		t.Errorf("Edit's checkbox: %+v; want checked, labelled Enable Database Center integration", f)
+	if f := read(); !f.Checked || f.Label != "Enable Database Center integration" || !f.Beside {
+		t.Errorf("Edit's checkbox: %+v; want checked, labelled Enable Database Center integration, beside Vertex AI's", f)
 	}
 	p.navigate(overview)
 	p.waitFor(property + ` !== ""`)

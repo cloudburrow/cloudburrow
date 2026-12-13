@@ -43,9 +43,9 @@ func sqlDBCenterRaw(t *testing.T, h *Harness, project, name string) (enabled *bo
 // is 400 naming the field. Then gcloud's hidden
 // --no-database-center-integration-enabled,
 // --database-center-integration=enabled and
-// --clear-database-center-integration (gcloud 594; skipped on a gcloud
-// that does not have them) change what `gcloud sql instances describe`
-// answers.
+// --clear-database-center-integration (in the pinned gcloud 593.0.0;
+// skipped on a gcloud that does not have them) change what `gcloud sql
+// instances describe` answers.
 // covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.delete
 func TestCloudSQLDatabaseCenterIntegration2566(t *testing.T) {
 	h := New(t)
@@ -105,7 +105,7 @@ func TestCloudSQLDatabaseCenterIntegration2566(t *testing.T) {
 		t.Errorf("databaseCenterIntegration ON: %v; want the field named", err)
 	}
 
-	// gcloud's flags (hidden in gcloud 594.0.1's flags.py, b/531563818).
+	// gcloud's flags (hidden in gcloud 593.0.0 and 594.0.1, b/531563818).
 	g := newGcloudSession(t, h)
 	out, err := g.run(nil, "sql", "instances", "patch", name, "--project", project, "--no-database-center-integration-enabled", "--quiet")
 	if err != nil && strings.Contains(out, "unrecognized arguments") {

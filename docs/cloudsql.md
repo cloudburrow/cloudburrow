@@ -498,7 +498,7 @@ cleared box sends `false`; checked leaves the field unset, Cloud SQL's default);
 box, and the Overview's Configuration card shows **Database Center integration** Enabled or Disabled
 (the enum, when `ENABLED` or `DISABLED`, then the boolean, then the default).
 
-UNVERIFIED (2026-12-13; Google does not document these): the console's label and placement; whether
+UNVERIFIED (re-read 2026-12-13; Google does not document these): the console's label and placement; whether
 Cloud SQL answers either field on an instance never given it (here neither is); whether setting one
 changes the other, or a contradicting pair is refused (here each is kept as sent); what
 `instances.update` does with one it leaves out (here it is kept); and whether a change restarts the

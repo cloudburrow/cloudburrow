@@ -965,7 +965,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # the 8.4 one added: alloydbai plans 495 s at 4 parts, 450 at 5 (each part
 # checked by compat_part_items and compat_part_seconds); sql's parts plan
 # at most 466 s without them.
-COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:32 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# #2566 (2026-12-13): TestCloudSQLDatabaseCenterIntegration2566's compat
+# and browser rows (46 s and 26 s) take sql's fullest part to 481 s at 32;
+# at 33 it plans 468 s (each part checked by compat_part_items and
+# compat_part_seconds over the test lists).
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes

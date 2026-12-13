@@ -24,7 +24,7 @@ package sqladmin
 // Database Center, so no metadata is sent anywhere either way: they are
 // recorded and answered as set, as Cloud SQL answers them.
 //
-// UNVERIFIED (2026-12-13; the reference, gcloud's create and patch pages,
+// UNVERIFIED (re-read 2026-12-13; the reference, gcloud's create and patch pages,
 // and Database Center's overview, re-read that day, say no more): whether
 // Cloud SQL answers either field on an instance that was never given it
 // (here it is left out, as the request left it); whether setting one

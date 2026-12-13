@@ -298,7 +298,7 @@ func (p cloudSQLInstancesProvider) sqlCreateFormIn(project string) []console.Fie
 		// TestCloudSQLVertexAIIntegrationField2556 holds the label.
 		sqlVertexAIField(flagsSec, false),
 		// Database Center integration (#2566): its console label and
-		// placement are UNVERIFIED (consolecloudsqldbcenter.go).
+		// placement are UNVERIFIED (re-read 2026-12-13, consolecloudsqldbcenter.go).
 		sqlDBCenterFormField(flagsSec, true),
 		{Name: "queryInsightsEnabled", Label: "Enable Query insights", Type: "checkbox", Section: insightsSec,
 			Help: "The instance's Query insights page lists its top queries, read from the server's own statistics."},

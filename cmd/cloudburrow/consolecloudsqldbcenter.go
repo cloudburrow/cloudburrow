@@ -14,7 +14,7 @@ import (
 // databaseCenterIntegrationEnabled and databaseCenterIntegration, on the
 // Create instance page, Edit instance and the Overview's Configuration
 // card. Google's Cloud SQL and Database Center pages give no console
-// label or placement for them (UNVERIFIED, read 2026-12-13: the Admin
+// label or placement for them (UNVERIFIED, re-read 2026-12-13: the Admin
 // API reference gives the fields, gcloud's flags are hidden, and Database
 // Center's overview lists the engines only), so the checkbox is
 // "Enable Database Center integration", beside Vertex AI's, another
@@ -34,7 +34,7 @@ type sqlDBCenter struct {
 // ENABLED or DISABLED, else the boolean when set, else Cloud SQL's
 // default, enabled ("When unspecified, Database Center integration is
 // enabled by default"). The enum winning over the boolean is UNVERIFIED
-// (2026-12-13): Google does not say which wins when they disagree.
+// (re-read 2026-12-13): Google does not say which wins when they disagree.
 func (c sqlDBCenter) on() bool {
 	switch c.State {
 	case "ENABLED":

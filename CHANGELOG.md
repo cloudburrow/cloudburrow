@@ -153,7 +153,7 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   hidden `--[no-]database-center-integration-enabled`, `--database-center-integration` and
   `--clear-database-center-integration` work. The console has **Enable Database Center integration**
   on Create instance (Flags) and Edit, and **Database Center integration** on the Overview; their
-  labels are UNVERIFIED, as Google's pages give none.
+  labels are UNVERIFIED (re-read 2026-12-13), as Google's pages give none.
 - Cloud SQL (#2667): `backupRuns.insert` with `backupKind` `PHYSICAL` is served on MySQL 5.6 and 5.7
   and on SQL Server (it was 501). A MySQL 5.6 or 5.7 instance's copy is taken by Percona XtraBackup
   2.4 (the official linux/amd64 `percona/percona-xtrabackup:2.4` image, emulated on arm64) in an
