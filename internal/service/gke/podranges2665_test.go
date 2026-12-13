@@ -189,6 +189,15 @@ func TestPodRanges2665(t *testing.T) {
 	if ri := c.GetIpAllocationPolicy().GetAdditionalPodRangesConfig().GetPodRangeInfo(); len(ri) != 1 || ri[0].GetRangeName() != "more" || ri[0].GetUtilization() != 0.5 {
 		t.Errorf("podRangeInfo %v", ri)
 	}
+	// GetNodePool and ListNodePools report the pool's range and
+	// utilization as GetCluster does.
+	if np, err := s.GetNodePool(ctx, &containerpb.GetNodePoolRequest{Name: cname + "/nodePools/auto"}); err != nil ||
+		np.GetNetworkConfig().GetPodRange() != "more" || np.GetNetworkConfig().GetPodIpv4RangeUtilization() != 0.5 {
+		t.Errorf("GetNodePool: %v %v", np.GetNetworkConfig(), err)
+	}
+	if l, err := s.ListNodePools(ctx, &containerpb.ListNodePoolsRequest{Parent: cname}); err != nil || findPool(&containerpb.Cluster{NodePools: l.GetNodePools()}, "auto").GetNetworkConfig().GetPodIpv4RangeUtilization() != 0.5 {
+		t.Errorf("ListNodePools: %v %v", l, err)
+	}
 	if be.pools[kind+"/auto"] != "10.202.0.0/22" {
 		t.Errorf("backend pool range %v", be.pools)
 	}

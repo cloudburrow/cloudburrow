@@ -198,7 +198,7 @@ metadata: {name: srv}
 spec:
   terminationGracePeriodSeconds: 1
   nodeSelector: {cloud.google.com/gke-nodepool: extra-pool}
-  containers: [{name: c, image: "busybox:1.36", command: ["sh", "-c", "while true; do nc -l -p 8080 -e sh -c 'sleep 3; echo ok'; done"]}]
+  containers: [{name: c, image: "busybox:1.36", command: ["sh", "-c", "while true; do nc -l -p 8080 -e sh -c 'netstat -tn; echo ok'; done"]}]
 ---
 apiVersion: v1
 kind: Pod
@@ -220,19 +220,14 @@ spec:
 	if a, err := netip.ParseAddr(strings.TrimSpace(cliIP)); err != nil || !netip.MustParsePrefix(podRange).Contains(a) {
 		t.Fatalf("the default-pool pod's address %q is not of %s", cliIP, podRange)
 	}
-	var seen, got string
+	// The server answers with its own connection table, so the client's
+	// address as the server sees it comes back in the reply.
+	var got string
 	if !gkeEventually(2*time.Minute, func() bool {
-		done := make(chan string, 1)
-		go func() {
-			o, _ := kubectlRun(kc, "", time.Minute, "exec", "cli", "--", "sh", "-c", "nc -w 10 "+strings.TrimSpace(srvIP)+" 8080 </dev/null")
-			done <- o
-		}()
-		time.Sleep(time.Second)
-		seen, _ = kubectlRun(kc, "", time.Minute, "exec", "srv", "--", "netstat", "-tn")
-		got = <-done
-		return strings.Contains(got, "ok") && strings.Contains(seen, strings.TrimSpace(cliIP)+":")
+		got, _ = kubectlRun(kc, "", time.Minute, "exec", "cli", "--", "sh", "-c", "nc -w 10 "+strings.TrimSpace(srvIP)+" 8080 </dev/null")
+		return strings.Contains(got, "ok") && strings.Contains(got, strings.TrimSpace(cliIP)+":")
 	}) {
-		t.Errorf("the default range's pod did not reach the extra range's with its own address: reply %q, server's connections:\n%s", got, seen)
+		t.Errorf("the default range's pod did not reach the extra range's with its own address %s: the server's connections:\n%s", cliIP, got)
 	}
 
 	if out, err := run("container", "clusters", "update", n("c"), "--zone", zone, "--remove-additional-pod-ipv4-ranges=more"); err != nil {

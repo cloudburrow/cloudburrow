@@ -54,11 +54,9 @@ func (s *Server) ListNodePools(_ context.Context, req *containerpb.ListNodePools
 	if err != nil {
 		return nil, err
 	}
-	resp := &containerpb.ListNodePoolsResponse{}
-	for _, np := range e.cluster.NodePools {
-		resp.NodePools = append(resp.NodePools, proto.Clone(np).(*containerpb.NodePool))
-	}
-	return resp, nil
+	// Each pool as GetCluster returns it: its pod range and utilization
+	// (#2665).
+	return &containerpb.ListNodePoolsResponse{NodePools: view(e).GetNodePools()}, nil
 }
 
 // GetNodePool returns a node pool.
@@ -69,9 +67,16 @@ func (s *Server) GetNodePool(_ context.Context, req *containerpb.GetNodePoolRequ
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, np, err := s.poolLocked(p)
+	e, np, err := s.poolLocked(p)
 	if err != nil {
 		return nil, err
+	}
+	// The pool as GetCluster returns it: its pod range and utilization
+	// (#2665).
+	for _, v := range view(e).GetNodePools() {
+		if v.GetName() == np.GetName() {
+			return v, nil
+		}
 	}
 	return proto.Clone(np).(*containerpb.NodePool), nil
 }
