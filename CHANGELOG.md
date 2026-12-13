@@ -484,6 +484,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   builds, their connectors, Spark Connect servers and Pythons), with every optional component's
   images and downloads (#2759). The whole group needs about 70 GB of disk while it is stored; a
   machine short of space stores the versions it runs.
+- `cloudburrow prefetch --on-demand=dataproc` on an arm64 machine now stores Zeppelin 0.10.1's image
+  (the ZEPPELIN component of image versions 2.1 to 2.3), which is published for linux/amd64 only: it
+  refused the archive ("is for linux/amd64, not linux/arm64"), so an offline cluster with ZEPPELIN had
+  no image (#2759). It is kept under `images/linux-amd64/` and runs under emulation, as online.
 - Offline Dataflow YAML templates and GPU nodes: `prefetch --dataflow-templates=python` (and
   `=yaml`) now also stages every Beam expansion service a YAML pipeline's Java transforms may need
   (ReadFromBigQuery, ReadFromKafka, ...), which a launch fetched from Maven Central for its own

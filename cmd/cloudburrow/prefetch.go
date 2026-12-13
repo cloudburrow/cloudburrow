@@ -27,6 +27,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/osvscan"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/spannerimage"
+	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 	"github.com/cloudburrow/cloudburrow/internal/storageimage"
 	"github.com/cloudburrow/cloudburrow/internal/terminal"
 	"github.com/cloudburrow/cloudburrow/internal/tfconvert"
@@ -98,6 +99,9 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 	for _, ref := range append(buildpacks.Images(), buildpacks.RuntimeImageRefs()...) {
 		plan.OnDemandHostPlatform[ref] = buildpacks.BuilderPlatform
 	}
+	// Zeppelin 0.10.1 (Dataproc 2.1 to 2.3's ZEPPELIN component) is too,
+	// and runs under emulation on arm64 (#2759): kept as linux/amd64's.
+	plan.OnDemandHostPlatform[dataprocZeppelinImage] = sparkproc.ZeppelinPlatform
 	// MySQL 5.7's and 5.6's servers and XtraBackup 2.4 are linux/amd64
 	// only, and an arm64 node runs them through binfmt_misc (#2768).
 	plan.OnDemandNodePlatform = components.NodeImagePlatforms

@@ -3,9 +3,11 @@ package main
 import (
 	"io"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 )
 
@@ -85,5 +87,34 @@ func TestDataprocGroupKeepsOnlyTheVersionsAsked2759(t *testing.T) {
 	other := planFor2696(t, "arm64", "storage")
 	if keepDataprocGroup(&other, cfg, map[string]bool{"2.2": true}) {
 		t.Error("a plan without dataproc reported the group")
+	}
+}
+
+// Zeppelin 0.10.1's image is published for linux/amd64 alone: prefetch on
+// an arm64 machine refused its archive ("is for linux/amd64, not
+// linux/arm64; not caching it") until the plan named its platform, and an
+// offline 2.2 cluster with ZEPPELIN then had no image (#2759).
+func TestDataprocZeppelinIsKeptAsAMD64_2759(t *testing.T) {
+	p := planFor2696(t, "arm64", "dataproc")
+	c := prefetch.Cache{Dir: "/c", Arch: "arm64"}
+	found := false
+	for _, a := range prefetch.OnDemandArtifacts(p) {
+		switch a.Ref {
+		case dataprocZeppelinImage:
+			found = true
+			if a.Platform != sparkproc.ZeppelinPlatform || !strings.Contains(c.Path(a), "/images/linux-amd64/") {
+				t.Errorf("Zeppelin 0.10.1: platform %q, kept at %s; want linux/amd64's", a.Platform, c.Path(a))
+			}
+		case dataprocZeppelin30Image, dataprocTrinoImage:
+			if a.Platform != "" {
+				t.Errorf("%s: platform %q; want the host's", a.Ref, a.Platform)
+			}
+		}
+	}
+	if !found {
+		t.Error("the dataproc group lacks Zeppelin 0.10.1")
+	}
+	if sparkproc.ZeppelinPlatform != "linux/amd64" {
+		t.Errorf("ZeppelinPlatform %q", sparkproc.ZeppelinPlatform)
 	}
 }
