@@ -341,6 +341,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the build past every attempt; the build stops, naming the fix, if the base is another release.
   `cloudburrow prefetch` now loads a VM image saved under `CLOUDBURROW_VM_IMAGES` instead of
   building it again (part of #2620).
+- Kubernetes Engine: a node pool's node joins only once the controller manager's bootstrap signer
+  has signed `kube-public/cluster-info` with the node's bootstrap token. The signer signs only on
+  an event and does not retry a failed update, so a missed one left the token unsigned, and
+  `kubeadm join` polled for 5 minutes and failed ("could not find a JWS signature in the
+  cluster-info ConfigMap"), leaving a new 1.35 cluster in ERROR. The node now waits for the
+  signature, touches the token's Secret while it is missing, and after 90 s fails with the
+  controller manager's last log lines. The browser tests' `gkeIdle` now stops on a cluster in
+  ERROR and names its failed operation, instead of waiting out its time (part of #2620).
 - Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
   Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
   only that wagon, which only publishing to Artifact Registry uses, so the build now removes it
