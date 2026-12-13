@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -101,11 +102,11 @@ func TestParseOnDemand2696(t *testing.T) {
 		want  []string
 		err   bool
 	}{
-		{"", false, []string{"gke", "mysql", "postgres"}, false},
+		{"", false, []string{"dataflow", "dataform", "gke", "mysql", "postgres"}, false},
 		{"none", true, nil, false},
 		{"", true, nil, false},
 		{"all", true, onDemandNames(), false},
-		{"default,modelgarden", true, []string{"gke", "modelgarden", "mysql", "postgres"}, false},
+		{"default,modelgarden", true, []string{"dataflow", "dataform", "gke", "modelgarden", "mysql", "postgres"}, false},
 		{"postgres", true, []string{"postgres"}, false},
 		{" gpu , gke ", true, []string{"gke", "gpu"}, false},
 		{"postgres,nope", true, nil, true},
@@ -241,7 +242,7 @@ func TestOnDemandEnsureLoadsHostImageOnce2696(t *testing.T) {
 		}
 	}
 	r := &recordRunner{}
-	o := newOnDemandImports(c, p, "cloudburrow-plan-2696", r, io.Discard)
+	o := newOnDemandImports(c, p, "cloudburrow-plan-2696", "", r, io.Discard)
 	if o.empty() {
 		t.Fatal("the cached host image is not indexed")
 	}
@@ -285,5 +286,132 @@ func TestLoadHostSkipsOnDemand2696(t *testing.T) {
 	}
 	if len(r.cmds) != 0 {
 		t.Errorf("LoadHost ran %v for on-demand images", r.cmds)
+	}
+}
+
+// Dataflow's Beam images and Dataform's compiler's are Docker's, with
+// their services only (#2696).
+func TestOnDemandDataflowAndDataformAreHostGroups2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "dataflow", "dataform")
+	flow := p.OnDemandHost[onDemandDataflow]
+	want := map[string]bool{beamrun.JobServerImage: true, beamrun.GoImage: true}
+	for _, m := range []map[string]string{beamrun.PythonImages, beamrun.JavaImages} {
+		for _, ref := range m {
+			want[ref] = true
+		}
+	}
+	if len(flow) != len(want) {
+		t.Errorf("dataflow group %v, want %d images", flow, len(want))
+	}
+	for _, ref := range flow {
+		if !want[ref] {
+			t.Errorf("dataflow group has %s, which is not a Beam image Dataflow runs", ref)
+		}
+	}
+	if got := p.OnDemandHost[onDemandDataform]; !reflect.DeepEqual(got, []string{dataformNodeImage}) {
+		t.Errorf("dataform group %v, want [%s]", got, dataformNodeImage)
+	}
+	if _, ok := p.OnDemand[onDemandDataflow]; ok {
+		t.Error("dataflow is a node group; Docker on the host runs its images")
+	}
+	if q := planFor2696(t, "arm64", "storage"); len(q.OnDemandHost) != 0 {
+		t.Errorf("storage alone: host groups %v", q.OnDemandHost)
+	}
+}
+
+// EnsureHostImages hands the running instance's load each pinned image a
+// docker command line names, and nothing else (#2696).
+func TestEnsureHostImagesHook2696(t *testing.T) {
+	var got []string
+	prefetch.SetHostEnsure(func(_ context.Context, ref string) error { got = append(got, ref); return nil })
+	defer prefetch.SetHostEnsure(nil)
+	args := []string{"run", "-d", "--name", "x", "-v", "/a:/b", "--entrypoint", "python", beamrun.PythonImages["3.12"], "/cb/py/cblaunch.py", "--x=y@sha256:no"}
+	if err := prefetch.EnsureHostImages(context.Background(), args...); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []string{beamrun.PythonImages["3.12"]}) {
+		t.Errorf("ensured %v, want the Python SDK image only", got)
+	}
+	prefetch.SetHostEnsure(nil)
+	if err := prefetch.EnsureHostImages(context.Background(), args...); err != nil {
+		t.Errorf("with no instance: %v", err)
+	}
+}
+
+// nodeRunner is one kind node, node-1, whose runtime has an image once
+// ctr imported it.
+type nodeRunner struct {
+	mu       sync.Mutex
+	cmds     []string
+	imported bool
+	size     string
+}
+
+func (r *nodeRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cmd := name + " " + strings.Join(args, " ")
+	r.cmds = append(r.cmds, cmd)
+	switch {
+	case strings.HasPrefix(cmd, "kind get nodes"):
+		return "node-1\n", nil
+	case strings.Contains(cmd, "crictl inspecti"):
+		if !r.imported {
+			return "", errNoHost
+		}
+	case strings.Contains(cmd, " stat -c %s "):
+		return r.size + "\n", nil
+	case strings.Contains(cmd, "images import"):
+		r.imported = true
+	}
+	return "", nil
+}
+
+func (r *nodeRunner) RunStdout(ctx context.Context, _ io.Writer, name string, args ...string) error {
+	_, err := r.Run(ctx, name, args...)
+	return err
+}
+
+// Before a manifest is applied to the instance's cluster, each cached
+// on-demand image it names is imported into the nodes, once, so its pods
+// never ask a registry (#2696); another cluster's manifests, and images
+// the cache lacks, are left alone.
+func TestOnDemandImportsBeforeApply2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "cloudsql")
+	c := prefetch.Cache{Dir: t.TempDir()}
+	pg14 := components.CloudSQLVersionImages["POSTGRES_14"]
+	a := prefetch.Artifact{Kind: prefetch.NodeImage, Ref: pg14}
+	if err := os.MkdirAll(filepath.Dir(c.Path(a)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.Path(a), []byte("archive"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &nodeRunner{size: "7"}
+	o := newOnDemandImports(c, p, "cloudburrow-plan-2696", "/k/kubeconfig", r, io.Discard)
+	manifest := components.CloudSQLInstanceBackend("pg14", "POSTGRES_14", true, "pw", nil).Manifest("cloudburrow", "plan-2696")
+	if !strings.Contains(manifest, pg14) {
+		t.Fatalf("the instance's manifest does not name %s", pg14)
+	}
+	if err := o.beforeApply(context.Background(), "/k/other-cluster", manifest); err != nil || len(r.cmds) != 0 {
+		t.Fatalf("another cluster's manifest: %v, ran %v", err, r.cmds)
+	}
+	other := components.CloudSQLInstanceBackend("pg15", "POSTGRES_15", true, "pw", nil).Manifest("cloudburrow", "plan-2696")
+	if err := o.beforeApply(context.Background(), "/k/kubeconfig", other); err != nil || len(r.cmds) != 0 {
+		t.Fatalf("an image the cache lacks: %v, ran %v", err, r.cmds)
+	}
+	for i := 0; i < 2; i++ {
+		if err := o.beforeApply(context.Background(), "/k/kubeconfig", manifest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imports := 0
+	for _, cmd := range r.cmds {
+		if strings.Contains(cmd, "images import") {
+			imports++
+		}
+	}
+	if imports != 1 || !strings.Contains(strings.Join(r.cmds, "\n"), "docker cp "+c.Path(a)+" node-1:") {
+		t.Errorf("want one import of the cached archive into node-1, ran:\n%s", strings.Join(r.cmds, "\n"))
 	}
 }

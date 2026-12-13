@@ -676,22 +676,27 @@ What `prefetch` stores in `<state dir>/cache`, and how:
 
 - **Images a resource asks for** (#2696), in groups that `--on-demand=GROUP,...` chooses. Each
   is optional: `up --offline` starts without it, and `up` imports none of them as it starts. A
-  node image goes into the node whose containerd is asked to pull it, as it is asked (the pod waits
-  in `ImagePullBackOff` for a few seconds, then starts), on the instance's cluster and on every
-  Kubernetes Engine cluster's nodes; a Docker image is loaded when what runs it is made.
+  node image goes into the instance's nodes just before the resource that runs it is applied (a
+  Cloud SQL instance of that version, its pooler, a Model Garden deployment), so its pods never
+  ask a registry. Any other pull of a cached image, such as a Kubernetes Engine node's kube-proxy,
+  is imported into the node asked to pull it as it is asked: the pod waits in `ImagePullBackOff`
+  for a few seconds, then starts. A Docker image is loaded when what runs it is made.
 
   | Group | Stored by default | With | What |
   |---|---|---|---|
   | `postgres` | yes | `cloudsql`, `alloydb` or `datamigration` | every PostgreSQL databaseVersion and maintenance release but the default's, and the managed connection pooler (PgBouncer); about 2 GB |
   | `mysql` | yes | `cloudsql-mysql` or `datamigration` | every MySQL databaseVersion but the default's, and XtraBackup 2.4 and 8.0 for the physical sync; about 1.5 GB |
   | `gke` | yes | `gke` | the previous Kubernetes version's kind node image (loaded into Docker when a cluster, a pool or a node is made at that version) and kubeadm's kube-proxy, CoreDNS and pause of both versions; under 1 GB |
+  | `dataflow` | yes | `dataflow` | Docker's: Beam's Flink job server and its Python, Java (11, 17, 21) and Go SDK harnesses, loaded when a job first runs one; about 5 GB |
+  | `dataform` | yes | `dataform` | Docker's: the Node.js image Dataform core compiles a repository in, loaded on the first compilation |
   | `modelgarden` | no | always | Model Garden's engines for the nodes' architecture: Text Embeddings Inference, llama.cpp's server, vLLM's CPU build, and the Python image the PyTorch runtimes start from; several GB (the model weights are not stored: a deployment still downloads them) |
   | `gpu` | no | always | for a node with NVIDIA GPUs (bring your own cloud): NVIDIA's device plugin and the engines' CUDA builds (Text Embeddings Inference's on amd64 only); tens of GB |
 
   `--on-demand=all` stores every group, `--on-demand=default,modelgarden` adds one to the
   default, and `--on-demand=none` stores none. Prefetch says which groups of the enabled services
-  it left out. Not stored yet (#2696): the images Dataproc, Dataflow, Dataform, Cloud Build's
-  buildpacks, Cloud Run's source deploys and Compute Engine VMs pull or build from.
+  it left out. Not stored yet (#2696): the images Dataproc, Dataflow's provided templates' Maven
+  build, Cloud Build's buildpacks, Cloud Run's source deploys and Compute Engine VMs pull or build
+  from.
   `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
   keep the list.
 

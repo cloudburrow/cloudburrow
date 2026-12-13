@@ -11,10 +11,11 @@ Flags of prefetch, besides up's:
   -on-demand GROUP,...
     	the images a resource asks for to store, which up imports only when a
     	node or a cluster asks: postgres and mysql (Cloud SQL's other versions,
-    	about 2 and 1.5 GB), gke (Kubernetes Engine's previous version), and
+    	about 2 and 1.5 GB), gke (Kubernetes Engine's previous version),
+    	dataflow and dataform (their Docker images, about 5 GB and 0.4 GB), and
     	modelgarden and gpu (Model Garden's engines and CUDA builds, GBs to tens
-    	of GB); or all, none, or default (postgres,mysql,gke, the default), each
-    	for the enabled services
+    	of GB); or all, none, or default (all but modelgarden and gpu, the
+    	default), each for the enabled services
   -tensorflow-converter
     	also build BigQuery ML's TensorFlow converter image (2.3 GB) into the
     	host's Docker, which CREATE MODEL ... MODEL_TYPE='TENSORFLOW' otherwise

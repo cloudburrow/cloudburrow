@@ -61,6 +61,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
 //go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbvpc.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/CbWorkerService.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/java/CbJobJars.java assets/yaml/cb_stage_names.py
@@ -395,6 +396,13 @@ func (d *Docker) logf(format string, args ...any) {
 }
 
 func (d *Docker) docker(ctx context.Context, args ...string) (string, error) {
+	// An image a container runs, or a pull asks for, comes from the
+	// offline cache when it holds it (#2696).
+	if len(args) > 0 && (args[0] == "run" || args[0] == "create" || args[0] == "pull") {
+		if err := prefetch.EnsureHostImages(ctx, args...); err != nil {
+			return err.Error(), err
+		}
+	}
 	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -622,6 +630,9 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 		// (env.java.opts.all). Docker Engine 28 and later mount the JDK
 		// from that image; an older engine runs the job server image with
 		// the JDK copied in as a layer of its own (jobServerJDK17).
+		if err := prefetch.EnsureHostImages(ctx, JavaImages["17"]); err != nil {
+			return failed("the Java 17 SDK image for the job server, from the offline cache: " + err.Error())
+		}
 		if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", JavaImages["17"]); err != nil {
 			if out, err := d.docker(ctx, "pull", "-q", JavaImages["17"]); err != nil {
 				return failed("pull the Java 17 SDK image for the job server: " + out)
@@ -729,6 +740,9 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 		runArgs = append(runArgs, "--streaming")
 	}
 	cleanup = append(cleanup, func() { bg("rm", "-f", "-v", launch) })
+	if err := prefetch.EnsureHostImages(ctx, runArgs...); err != nil {
+		return failed("the launcher's image, from the offline cache: " + err.Error())
+	}
 	cmd := exec.Command("docker", runArgs...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -822,6 +836,11 @@ func (d *Docker) jobServerJDK17(ctx context.Context) (string, error) {
 	// stop keeps it while this one uses it (#2597).
 	if err := dockergc.Reference(ctx, d.docker, d.Instance, tag); err == nil {
 		return tag, nil
+	}
+	// Built with no network: its bases come from the offline cache when
+	// Docker lacks them and it holds them (#2696).
+	if err := prefetch.EnsureHostImages(ctx, JavaImages["17"], JobServerImage); err != nil {
+		return "", err
 	}
 	args := []string{"build", "--network", "none", "-q", "-t", tag}
 	if d.Instance != "" {

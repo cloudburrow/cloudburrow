@@ -31,11 +31,9 @@ var notYetPrefetched = map[string]string{}
 // runtime that the cache lacks yet (#2696). A pin in any other file must be
 // in the offline plan of an instance of every service.
 var runtimePinsNotPrefetched = map[string]string{
-	"cmd/cloudburrow/dataform.go":           "#2696: Dataform's compiler image",
 	"cmd/cloudburrow/dataprocecosystem.go":  "#2696: Dataproc's optional components' images",
 	"cmd/cloudburrow/runbuild.go":           "#2696: Cloud Run's source-deploy build image",
 	"cmd/cloudburrow/sparkrunner.go":        "#2696: Dataproc's Spark runner images",
-	"internal/beamrun/beamrun.go":           "#2696: Dataflow's Beam SDK harness images",
 	"internal/beamrun/provided.go":          "#2696: Dataflow's provided-template launcher image",
 	"internal/buildpacks/buildpacks.go":     "#2696: Cloud Build's and Cloud Run's buildpacks builder and run images",
 	"internal/service/compute/images.go":    "#2696: Compute Engine's VM boot images",
