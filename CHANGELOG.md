@@ -747,6 +747,13 @@ section and add its link at the bottom.
   Prefetch also stores every Memorystore Redis and Valkey version's server image (before, only the
   previous maintenance releases'). New tests fail when a runtime image is in neither the offline
   plan nor an exemption list, which names its follow-up (#2696) (#2695).
+- Kubernetes Engine: recording a Service's load balancer Event no longer waits for its write
+  (#2542). While a cluster's API server could not be reached, kubectl took up to about 20 seconds
+  to give up on each Event, and the Service watch and the load balancer loop waited for it, so
+  the Events recorded meanwhile carried late times. Events are now queued as client-go's recorder
+  queues them and written in order on their recorder's own queue, retried as before. A compat
+  test now cuts the host off a cluster's API server and checks that the Events made during the
+  outage are written once it answers, in order, each once, with the times they were made.
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

@@ -59,6 +59,9 @@ func (f *fakeServiceWatcher) CreateServiceEvent(_ context.Context, _ string, e c
 	return nil
 }
 
+// inlineEvents makes the fake an inlineEventSink: its writes never block.
+func (f *fakeServiceWatcher) inlineEvents() {}
+
 func (f *fakeServiceWatcher) recorded() []cluster.ServiceEvent {
 	f.mu.Lock()
 	defer f.mu.Unlock()

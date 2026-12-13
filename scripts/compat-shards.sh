@@ -928,6 +928,9 @@ COMPAT_SHARD_PARTS="storage:13 served:28 gke:29 gkeupgrade:8 computevms:12 vpcvm
 # from 440 s to 460 s at 9 parts (compat_part_items and
 # compat_part_seconds, each part checked). The part's five API-only tests
 # take under 2 s each and run in served with no row.
+# #2542 part 2 (2026-12-12): TestGKEEventWriteQueueOutage2542 (190 s)
+# keeps gke at 28 parts, its fullest part planning 480 s (472 without
+# it; compat_part_items and compat_part_seconds, each part checked).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
