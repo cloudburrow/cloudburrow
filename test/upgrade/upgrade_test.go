@@ -23,9 +23,13 @@ import (
 // olderReleases.
 const OlderRelease = "v0.16.0"
 
-// CIReleases are the releases the Upgrade test workflow upgrades from, one
-// job a part each (#2624): the latest, and the two before it, which the
-// upgrade promise covers. The workflow reads this line.
+// CIReleases are the releases the upgrade promise covers (#2624): the
+// latest, and the two before it. The Upgrade test workflow upgrades from
+// each, one job a part each, as well as from the newest published release.
+// The workflow reads this line through .github/scripts/upgrade-releases.sh,
+// which upgrades only from published releases: an entry newer than the
+// newest published release is left out until its release is published,
+// and any other unpublished one fails the run.
 const CIReleases = "v0.16.0 v0.15.0 v0.14.0"
 
 // CIParts are the parts of the test the workflow runs, one job each per

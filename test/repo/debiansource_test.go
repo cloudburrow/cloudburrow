@@ -96,6 +96,13 @@ func TestDebianSourcesFetchesAndChecks(t *testing.T) {
 	add("zlib", "1:1.3-1", "zlib_1.3.orig.tar.gz", "zlib source", false)
 	add("netbase", "6.5", "netbase_6.5.tar.xz", "netbase source", false)
 	add("bad", "1.0", "bad_1.0.tar.xz", "bad source", true)
+	// A tag2upload source: snapshot.debian.org also lists the git tarball
+	// the archive keeps beside it, which the .dsc does not name (#2742).
+	add("debianutils", "5.23.2", "debianutils_5.23.2.tar.xz", "debianutils source", false)
+	pkgs["debianutils/5.23.2"] = append(pkgs["debianutils/5.23.2"], file{"debianutils_5.23.2.git.tar.xz", "debianutils git"})
+	// Any other file the .dsc does not name fails.
+	add("stray", "1.0", "stray_1.0.tar.xz", "stray source", false)
+	pkgs["stray/1.0"] = append(pkgs["stray/1.0"], file{"other_2.0.tar.xz", "other source"})
 
 	blobs := map[string]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +136,7 @@ func TestDebianSourcesFetchesAndChecks(t *testing.T) {
 	amd := filepath.Join(dir, "amd64")
 	writeDebianFixture(t, filepath.Join(amd, "status"), "Package: libc6\nStatus: install ok installed\nSource: glibc\nVersion: 2.41-12\nArchitecture: amd64\n\n"+
 		"Package: gone\nStatus: deinstall ok config-files\nVersion: 9\nArchitecture: amd64\n\n"+
+		"Package: debianutils\nStatus: install ok installed\nVersion: 5.23.2\nArchitecture: amd64\n\n"+
 		"Package: netbase\nStatus: install ok installed\nVersion: 6.5\nArchitecture: all\n")
 	// arm64: distroless's status.d, one stanza a file, no blank line; a
 	// binNMU (+b1) whose source version is in its Source field.
@@ -151,21 +159,22 @@ func TestDebianSourcesFetchesAndChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantTSV := "libc6\tamd64\t2.41-12\tglibc\t2.41-12\n" +
+	wantTSV := "debianutils\tamd64\t5.23.2\tdebianutils\t5.23.2\n" +
+		"libc6\tamd64\t2.41-12\tglibc\t2.41-12\n" +
 		"libc6\tarm64\t2.41-12\tglibc\t2.41-12\n" +
 		"netbase\tall\t6.5\tnetbase\t6.5\n" +
 		"zlib1g\tarm64\t1:1.3-1+b1\tzlib\t1:1.3-1\n"
 	if string(tsv) != wantTSV {
 		t.Errorf("PACKAGES.tsv =\n%s\nwant\n%s", tsv, wantTSV)
 	}
-	for _, f := range []string{"glibc_2.41-12/glibc_2.41.orig.tar.xz", "glibc_2.41-12/glibc_2.41-12.dsc", "zlib_1.3-1/zlib_1.3.orig.tar.gz", "netbase_6.5/netbase_6.5.tar.xz"} {
+	for _, f := range []string{"debianutils_5.23.2/debianutils_5.23.2.git.tar.xz", "glibc_2.41-12/glibc_2.41.orig.tar.xz", "glibc_2.41-12/glibc_2.41-12.dsc", "zlib_1.3-1/zlib_1.3.orig.tar.gz", "netbase_6.5/netbase_6.5.tar.xz"} {
 		if _, err := os.Stat(filepath.Join(out, f)); err != nil {
 			t.Errorf("no %s: %v", f, err)
 		}
 	}
 	sums, _ := os.ReadFile(filepath.Join(out, "SHA256SUMS"))
-	if n := strings.Count(string(sums), "\n"); n != 7 { // 6 source files and PACKAGES.tsv
-		t.Errorf("SHA256SUMS has %d lines, want 7:\n%s", n, sums)
+	if n := strings.Count(string(sums), "\n"); n != 10 { // 9 source files and PACKAGES.tsv
+		t.Errorf("SHA256SUMS has %d lines, want 10:\n%s", n, sums)
 	}
 	if strings.Contains(string(sums), "srcfiles") || strings.Contains(string(sums), ".part") {
 		t.Errorf("SHA256SUMS lists a working file:\n%s", sums)
@@ -176,6 +185,13 @@ func TestDebianSourcesFetchesAndChecks(t *testing.T) {
 	writeDebianFixture(t, filepath.Join(badDpkg, "status.d", "bad"), "Package: bad\nVersion: 1.0\nArchitecture: all\n")
 	if log, err := run(filepath.Join(dir, "out-bad"), badDpkg); err == nil || !strings.Contains(log, "bad_1.0.tar.xz does not match") {
 		t.Errorf("a tarball not matching its .dsc: err %v, output\n%s", err, log)
+	}
+	// A file the .dsc does not name, other than a tag2upload git tarball,
+	// fails the run.
+	strayDpkg := filepath.Join(dir, "stray")
+	writeDebianFixture(t, filepath.Join(strayDpkg, "status.d", "stray"), "Package: stray\nVersion: 1.0\nArchitecture: all\n")
+	if log, err := run(filepath.Join(dir, "out-stray"), strayDpkg); err == nil || !strings.Contains(log, "lists other_2.0.tar.xz, which stray_1.0.dsc does not name") {
+		t.Errorf("a listed file the .dsc does not name: err %v, output\n%s", err, log)
 	}
 	// A package snapshot.debian.org does not know fails the run.
 	unknown := filepath.Join(dir, "unknown")

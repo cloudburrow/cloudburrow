@@ -74,6 +74,7 @@ func (c *clusters) watchClusters(ctx context.Context, every time.Duration) {
 	for {
 		select {
 		case <-ctx.Done():
+			c.closeAllDiscovery()
 			return
 		case name := <-done:
 			// What the checks learned is kept: a repair that did not finish
@@ -82,6 +83,7 @@ func (c *clusters) watchClusters(ctx context.Context, every time.Duration) {
 			continue
 		case <-t.C:
 		}
+		c.syncDiscovery()
 		for _, name := range c.clusterModeNames() {
 			if running[name] {
 				continue

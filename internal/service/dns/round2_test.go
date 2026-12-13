@@ -505,12 +505,18 @@ func TestUnansweredClusterQueriesCloseTheConnection(t *testing.T) {
 	mustZone(t, svc, &dnsv1.ManagedZone{Name: "z", DnsName: "corp.internal.", Visibility: "private", Description: "",
 		PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: "net-a"}}}})
 	m := new(mdns.Msg)
-	m.SetQuestion("db.corp.internal.", mdns.TypeA)
+	m.SetQuestion("db.corp.cloudburrow.dev.", mdns.TypeA)
 	m.SetEdns0(1232, false)
 	m.IsEdns0().Option = append(m.IsEdns0().Option, vm(2))
 	c := &mdns.Client{Net: "tcp", Timeout: exchangeTimeout}
 	if _, _, err := c.Exchange(m, addr); err == nil {
 		t.Fatal("a query nothing answers was answered, not closed")
+	}
+	// A .internal name no zone of the asking VM's network holds is
+	// NXDOMAIN here, not sent on (#2755, localnames.go).
+	m.Question[0].Name = "db.corp.internal."
+	if resp, _, err := c.Exchange(m, addr); err != nil || resp.Rcode != mdns.RcodeNameError {
+		t.Fatalf("another network's .internal name: %v %v", resp, err)
 	}
 	// Answered ones still are.
 	if m := query(t, addr, "db.corp.internal.", mdns.TypeA, vm(1)); m.Rcode != mdns.RcodeNameError {
@@ -521,11 +527,15 @@ func TestUnansweredClusterQueriesCloseTheConnection(t *testing.T) {
 	// closed connection there is retried against Cloud DNS, so a reload's
 	// cut connection never sends a bound zone's name to public DNS.
 	gke := new(mdns.Msg)
-	gke.SetQuestion("db.corp.internal.", mdns.TypeA)
+	gke.SetQuestion("db.corp.cloudburrow.dev.", mdns.TypeA)
 	gke.SetEdns0(1232, false)
 	gke.IsEdns0().Option = append(gke.IsEdns0().Option, &mdns.EDNS0_LOCAL{Code: ViewOption, Data: []byte(GKEView + "kind-c1")})
 	if resp, _, err := c.Exchange(gke, addr); err != nil || resp.Rcode != mdns.RcodeRefused || len(resp.Answer) != 0 {
 		t.Fatalf("a cluster's unanswered query: %v %v", resp, err)
+	}
+	gke.Question[0].Name = "db.corp.internal."
+	if resp, _, err := c.Exchange(gke, addr); err != nil || resp.Rcode != mdns.RcodeNameError {
+		t.Fatalf("a cluster's .internal name of no zone: %v %v", resp, err)
 	}
 }
 

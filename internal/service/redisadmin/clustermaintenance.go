@@ -40,10 +40,10 @@ package redisadmin
 // no policy (Google's is "10 PM to 6 AM" in the cluster's time zone,
 // which the API does not carry).
 //
-// Unlike Google's Private Service Connect endpoints, which "aren't
-// affected by maintenance", a Redis cluster's or a CLUSTER mode Valkey
-// instance's discovery endpoint is its first primary's host address here,
-// so it moves with the replaced node.
+// As Google's Private Service Connect endpoints, which "aren't affected by
+// maintenance", a Redis cluster's or a CLUSTER mode Valkey instance's
+// discovery endpoint keeps its address through the replacement
+// (clusterdiscovery.go, #2746).
 
 import (
 	"context"
@@ -320,15 +320,17 @@ func (c *clusters) maintain(name string) {
 	}()
 	ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 	defer cancel()
-	if err := c.replaceNodes(ctx, name); err != nil {
+	if err := c.replaceNodes(ctx, name, "maintenance"); err != nil {
 		log.Printf("memorystore: %s: maintenance: %v", name, err)
 	}
 }
 
 // replaceNodes replaces every node of name, shard by shard,
 // create-before-destroy, as a maintenance event does: each new node runs
-// the cluster's image as it is now (its release's, #2446).
-func (c *clusters) replaceNodes(ctx context.Context, name string) error {
+// the cluster's image as it is now (its release's, #2446), and its size
+// (its node_type's, #2713). why is what replaces them: "maintenance" is
+// recorded as a maintenance event.
+func (c *clusters) replaceNodes(ctx context.Context, name, why string) error {
 	c.mu.Lock()
 	r, ok := c.byName[name]
 	if !ok {
@@ -357,8 +359,8 @@ func (c *clusters) replaceNodes(ctx context.Context, name string) error {
 		c.keepNodes(name, &snap)
 		c.removeNodes([]*clusterNode{old})
 	}
-	log.Printf("memorystore: %s: maintenance applied: %d nodes replaced", name, len(order))
-	if c.api != nil && c.api.events != nil {
+	log.Printf("memorystore: %s: %s applied: %d nodes replaced", name, why, len(order))
+	if why == "maintenance" && c.api != nil && c.api.events != nil {
 		c.api.events("memorystore", "maintenance", name, map[string]string{"nodes": fmt.Sprint(len(order))})
 	}
 	return nil
@@ -376,7 +378,7 @@ func (c *clusters) moveRelease(r *clusterRecord, op string) (*longrunningpb.Oper
 	return c.api.launch(op, func() {
 		ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 		defer cancel()
-		err := c.replaceNodes(ctx, name)
+		err := c.replaceNodes(ctx, name, "maintenance")
 		if err != nil {
 			err = fmt.Errorf("self-service maintenance: %w", err)
 		}
@@ -385,6 +387,46 @@ func (c *clusters) moveRelease(r *clusterRecord, op string) (*longrunningpb.Oper
 		var out proto.Message
 		if r, ok := c.byName[name]; ok {
 			r.state, r.message = clusterpb.Cluster_ACTIVE, ""
+			out = c.output(r)
+		}
+		c.mu.Unlock()
+		c.finish(op, out, err)
+	})
+}
+
+// moveNodeType replaces r's nodes with nodes of its new node_type under
+// operation op (#2713). Google's "About scaling instance capacity" (read
+// 2026-12-12): changing the node type "is similar to what happens with a
+// maintenance operation", and "the availability of your cluster isn't
+// impacted": as a maintenance event, every node is replaced shard by
+// shard, create-before-destroy, its replicas first. The cluster is
+// UPDATING with stateInfo.updateInfo.targetNodeType until every node runs
+// the new size, and op is done only then. first, when not nil, runs on the
+// nodes there are before they are replaced: an ACL policy, authorization
+// mode or certificate change made in the same update, which the new nodes
+// then start with. The caller holds c.mu and has saved the new node type.
+func (c *clusters) moveNodeType(r *clusterRecord, op string, first func(ctx context.Context) error) (*longrunningpb.Operation, error) {
+	r.state, r.message = clusterpb.Cluster_UPDATING, "changing the node type"
+	r.pendingNodeType = r.NodeType
+	c.busy[r.Name] = op
+	name := r.Name
+	return c.api.launch(op, func() {
+		ctx, cancel := context.WithTimeout(c.bg, clusterWait)
+		defer cancel()
+		var err error
+		if first != nil {
+			err = first(ctx)
+		}
+		if err == nil {
+			if err = c.replaceNodes(ctx, name, "node type change"); err != nil {
+				err = fmt.Errorf("the node type of %s did not change: %w", name, err)
+			}
+		}
+		c.mu.Lock()
+		delete(c.busy, name)
+		var out proto.Message
+		if r, ok := c.byName[name]; ok {
+			r.state, r.message, r.pendingNodeType = clusterpb.Cluster_ACTIVE, "", ""
 			out = c.output(r)
 		}
 		c.mu.Unlock()

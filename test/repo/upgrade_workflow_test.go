@@ -127,11 +127,10 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 		}
 	}
 
-	// The step's own line reads the releases from the test, so moving
-	// CIReleases forward moves the workflow with it. Run it.
-	line := regexp.MustCompile(`(?m)^\s*(RELEASES=\$\(sed .+\))$`).FindStringSubmatch(all)
-	if line == nil {
-		t.Fatalf("%s does not read RELEASES from test/upgrade", upgradeWorkflow)
+	// The build job's list comes from upgrade-releases.sh, which reads the
+	// test's CIReleases and the repository's published releases (#2624).
+	if !strings.Contains(all, `JSON=$(.github/scripts/upgrade-releases.sh "${OLDER_INPUT:-}")`) {
+		t.Errorf("%s does not choose its releases with .github/scripts/upgrade-releases.sh", upgradeWorkflow)
 	}
 	src, err := os.ReadFile(filepath.Join("..", "upgrade", "upgrade_test.go"))
 	if err != nil {
@@ -152,17 +151,11 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 			t.Errorf("CIReleases names %s, which olderReleases has no expectations for", r)
 		}
 	}
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("bash not found")
-	}
-	cmd := exec.Command("bash", "-c", line[1]+`; printf %s "$RELEASES"`)
-	cmd.Dir = filepath.Join("..", "..")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("%s: %v", line[1], err)
-	}
-	if string(out) != want[1] {
-		t.Errorf("the workflow reads RELEASES=%q from test/upgrade; the test names %s", out, want[1])
+	// The upgrade promise covers v0.14.0 and v0.15.0 (#2624).
+	for _, r := range []string{"v0.15.0", "v0.14.0"} {
+		if !strings.Contains(" "+want[1]+" ", " "+r+" ") {
+			t.Errorf("CIReleases %q does not include %s, which #2624 requires", want[1], r)
+		}
 	}
 
 	// And one job per part of the test for each, the parts read from the
@@ -186,13 +179,103 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 			t.Errorf("CIParts names %s, which parts does not define", p)
 		}
 	}
-	cmd = exec.Command("bash", "-c", pline[1]+`; printf %s "$PARTS"`)
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not found")
+	}
+	cmd := exec.Command("bash", "-c", pline[1]+`; printf %s "$PARTS"`)
 	cmd.Dir = filepath.Join("..", "..")
-	if out, err = cmd.Output(); err != nil {
+	out, err := cmd.Output()
+	if err != nil {
 		t.Fatalf("%s: %v", pline[1], err)
 	}
 	if string(out) != wantParts[1] {
 		t.Errorf("the workflow reads PARTS=%q from test/upgrade; the test names %s", out, wantParts[1])
+	}
+}
+
+// upgradeReleases runs .github/scripts/upgrade-releases.sh with a gh that
+// lists published as the repository's releases, CIReleases set to ci (the
+// test's own line when empty), and args; it returns its stdout, stderr and
+// whether it succeeded.
+func upgradeReleases(t *testing.T, published, ci string, args ...string) (string, string, bool) {
+	t.Helper()
+	for _, tool := range []string{"bash", "jq", "sort"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not found", tool)
+		}
+	}
+	dir := t.TempDir()
+	// The fake gh fails unless it is asked for published releases only.
+	gh := `#!/usr/bin/env bash
+case " $* " in *" release list "*) ;; *) echo "gh $*: not a release list" >&2; exit 3 ;; esac
+for f in --exclude-drafts --exclude-pre-releases "--repo cloudburrow/cloudburrow"; do
+  case " $* " in *" $f "*) ;; *) echo "gh $*: no $f" >&2; exit 3 ;; esac
+done
+printf '%s\n' $FAKE_RELEASES
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(gh), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(),
+		"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_RELEASES="+published,
+		"GITHUB_REPOSITORY=cloudburrow/cloudburrow",
+		"TMPDIR="+dir,
+		"RUNNER_TEMP="+dir,
+	)
+	if ci != "" {
+		f := filepath.Join(dir, "upgrade_test.go")
+		if err := os.WriteFile(f, []byte("package upgrade\n\nconst CIReleases = \""+ci+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "UPGRADE_TEST_SRC="+f)
+	}
+	cmd := exec.Command("bash", append([]string{filepath.Join("..", "..", ".github", "scripts", "upgrade-releases.sh")}, args...)...)
+	cmd.Env = env
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	return strings.TrimSpace(stdout.String()), stderr.String(), err == nil
+}
+
+// The workflow upgrades only from releases this repository has published
+// (#2624): run 49055763289 asked for v0.16.0, tagged but never published,
+// and both its jobs failed downloading it. The newest published release
+// joins the list by itself; CIReleases' entries are kept to published ones.
+func TestUpgradeReleasesAreOnlyPublishedOnes(t *testing.T) {
+	// Today: v0.16.0 is tagged, and has a CHANGELOG section, but no release.
+	published := "v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
+	if out, errs, ok := upgradeReleases(t, published, ""); !ok || out != `["v0.15.0","v0.14.0"]` {
+		t.Errorf("with test/upgrade's CIReleases and %s published: %s (ok %v)\n%s", published, out, ok, errs)
+	}
+	// A CIReleases naming the next release before it is published leaves
+	// it out, with a warning, instead of failing the run.
+	out, errs, ok := upgradeReleases(t, published, "v0.16.0 v0.15.0 v0.14.0")
+	if !ok || out != `["v0.15.0","v0.14.0"]` || !strings.Contains(errs, "::warning::CIReleases names v0.16.0, which is not published yet") {
+		t.Errorf("CIReleases naming unpublished v0.16.0: %s (ok %v)\n%s", out, ok, errs)
+	}
+	// Once it is published it is the newest, and upgraded from, whether
+	// CIReleases names it yet or not; a version sorts as one (v0.16.0 after
+	// v0.9.0), and a tag that is not a release's (v1.0.0-rc.1) is ignored.
+	published = "v1.0.0-rc.1 v0.9.0 v0.16.0 v0.15.0 v0.14.0"
+	for _, ci := range []string{"v0.15.0 v0.14.0", "v0.16.0 v0.15.0 v0.14.0"} {
+		if out, errs, ok := upgradeReleases(t, published, ci); !ok || out != `["v0.16.0","v0.15.0","v0.14.0"]` {
+			t.Errorf("CIReleases %q with %s published: %s (ok %v)\n%s", ci, published, out, ok, errs)
+		}
+	}
+	// An older release CIReleases names that is not published is an error.
+	if out, errs, ok := upgradeReleases(t, "v0.16.0 v0.14.0", "v0.15.0 v0.14.0"); ok || !strings.Contains(errs, "::error::CIReleases names v0.15.0, which is not a published release") {
+		t.Errorf("CIReleases naming v0.15.0, not published but older than v0.16.0: %s (ok %v)\n%s", out, ok, errs)
+	}
+	// By hand, the `older` input must be a published release too.
+	if out, errs, ok := upgradeReleases(t, "v0.15.0 v0.14.0 v0.2.0", "", "v0.2.0"); !ok || out != `["v0.2.0"]` {
+		t.Errorf("older v0.2.0: %s (ok %v)\n%s", out, ok, errs)
+	}
+	if out, errs, ok := upgradeReleases(t, "v0.15.0 v0.14.0", "", "v0.16.0"); ok || !strings.Contains(errs, "v0.16.0 is not a published release") {
+		t.Errorf("older v0.16.0, not published: %s (ok %v)\n%s", out, ok, errs)
+	}
+	if out, errs, ok := upgradeReleases(t, "", ""); ok {
+		t.Errorf("no published release: %s (ok %v)\n%s", out, ok, errs)
 	}
 }
 

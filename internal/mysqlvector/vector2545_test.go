@@ -435,6 +435,10 @@ func (m *fakeMeta) HasIndexNamed(_ context.Context, _, tbl string) (bool, error)
 	return tbl == "books", nil
 }
 
+func (m *fakeMeta) HasVectorColumnNamed(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func (m *fakeMeta) EnsureTriggers(context.Context) error {
 	m.synced.Add(1)
 	return nil

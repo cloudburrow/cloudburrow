@@ -69,6 +69,9 @@ type Meta interface {
 	// HasIndexNamed reports whether a table of the name has a vector index
 	// (schema "": in any schema).
 	HasIndexNamed(ctx context.Context, schema, tbl string) (bool, error)
+	// HasVectorColumnNamed reports whether a table of the name has a
+	// vector embedding column (schema "": in any schema), #2716.
+	HasVectorColumnNamed(ctx context.Context, schema, tbl string) (bool, error)
 	// EnsureTriggers makes the MUTATIONS triggers follow the indexes.
 	EnsureTriggers(ctx context.Context) error
 	// DropTriggersFor drops the triggers of the tables rename q names.
@@ -428,6 +431,15 @@ func (f *Front) hooks() *hooks {
 		})
 		return ok
 	}
+	h.vecCol = func(db, tbl string) bool {
+		var ok bool
+		call("the vector columns of "+tbl, func(ctx context.Context) error {
+			var err error
+			ok, err = f.Meta.HasVectorColumnNamed(ctx, db, tbl)
+			return err
+		})
+		return ok
+	}
 	h.onIndex = func() { call("the MUTATIONS triggers", f.Meta.EnsureTriggers) }
 	h.beforeRename = func(q string) {
 		call("the MUTATIONS triggers of a rename", func(ctx context.Context) error { return f.Meta.DropTriggersFor(ctx, q) })
@@ -513,6 +525,14 @@ func (m *dbMeta) HasIndexNamed(ctx context.Context, schema, tbl string) (bool, e
 		return false, err
 	}
 	return HasIndexNamed(ctx, db, schema, tbl)
+}
+
+func (m *dbMeta) HasVectorColumnNamed(ctx context.Context, schema, tbl string) (bool, error) {
+	db, err := m.conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	return HasVectorColumnNamed(ctx, db, schema, tbl)
 }
 
 func (m *dbMeta) EnsureTriggers(ctx context.Context) error {
