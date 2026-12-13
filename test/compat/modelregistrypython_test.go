@@ -58,7 +58,11 @@ const aiplatformPyImage = "dev.local/cloudburrow-aiplatformpy:test"
 // internalNetwork makes a Docker network with no route out (--internal)
 // on which host.docker.internal is a relay to the host's port alone, and
 // returns its name. A container on it reaches that port and nothing else:
-// no other host port, no internet and no Google.
+// no other host port, no internet and no Google. On Docker Engine the
+// relay dials the kind network's gateway (hostRelayArgs), where `up`
+// relays only the services it publishes to the cluster; a port bound on
+// the host's loopback alone (Cloud Storage's, an AlloyDB private IP's)
+// takes loopbackNetwork.
 func internalNetwork(t *testing.T, ctx context.Context, relayImage, port string) string {
 	t.Helper()
 	arch, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Arch}}").Output()
