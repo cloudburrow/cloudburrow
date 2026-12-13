@@ -40,10 +40,20 @@ import (
 // DefaultLimit is how many entries the store keeps before the oldest go.
 const DefaultLimit = 20000
 
+// DefaultByteLimit is how many bytes of entries (their wire size) the
+// store keeps before the oldest go (#2875): 20,000 entries of Cloud
+// Logging's 256 KiB (an AlloyDB extension script's auto_explain plans)
+// are 5 GB, which with Go's collector's headroom ran a 16 GB CI runner out
+// of memory.
+const DefaultByteLimit = 1 << 30
+
 // Store is a bounded, ordered log store.
 type Store struct {
-	mu      sync.Mutex
-	limit   int
+	mu        sync.Mutex
+	limit     int
+	byteLimit int64
+	// bytes is the entries' wire size, proto.Size's sum.
+	bytes   int64
 	entries []*loggingpb.LogEntry
 	// routed is where sinks sent an entry beyond its own parent's _Default
 	// bucket (#1395), for the entries that went anywhere else.
@@ -87,7 +97,17 @@ func NewStore(limit int) *Store {
 	if limit <= 0 {
 		limit = DefaultLimit
 	}
-	return &Store{limit: limit}
+	return &Store{limit: limit, byteLimit: DefaultByteLimit}
+}
+
+// SetByteLimit sets how many bytes of entries the store keeps (n > 0).
+func (s *Store) SetByteLimit(n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n > 0 {
+		s.byteLimit = n
+		s.evictLocked()
+	}
 }
 
 // Observe sets who is told about each written entry.
@@ -104,7 +124,7 @@ type route struct {
 }
 
 // Reset removes every entry.
-func (s *Store) Reset() { s.mu.Lock(); s.entries, s.routed = nil, nil; s.mu.Unlock() }
+func (s *Store) Reset() { s.mu.Lock(); s.entries, s.routed, s.bytes = nil, nil, 0; s.mu.Unlock() }
 
 // ResetProject removes the entries written to a project's logs, the
 // project named by any of names (its ID and its number), for a reset or a
@@ -123,6 +143,7 @@ func (s *Store) ResetProject(names ...string) {
 		}
 		if mine {
 			delete(s.routed, e)
+			s.bytes -= int64(proto.Size(e))
 			continue
 		}
 		kept = append(kept, e)
@@ -143,23 +164,16 @@ func (s *Store) append(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntry]
 func (s *Store) appendAs(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntry]*route, notify []*loggingpb.LogEntry) {
 	s.mu.Lock()
 	s.entries = append(s.entries, es...)
+	for _, e := range es {
+		s.bytes += int64(proto.Size(e))
+	}
 	if len(routes) > 0 && s.routed == nil {
 		s.routed = map[*loggingpb.LogEntry]*route{}
 	}
 	for e, r := range routes {
 		s.routed[e] = r
 	}
-	if over := len(s.entries) - s.limit; over > 0 {
-		for _, e := range s.entries[:over] {
-			delete(s.routed, e)
-		}
-		// In place, so a full store's every write does not allocate the
-		// whole slice again (#1594): the soak's 20 entries a second each
-		// copied 20,000 pointers into a new array once the store was full.
-		n := copy(s.entries, s.entries[over:])
-		clear(s.entries[n:])
-		s.entries = s.entries[:n]
-	}
+	s.evictLocked()
 	obs := s.observe
 	tails := make([]func(*loggingpb.LogEntry), 0, len(s.tails))
 	for _, fn := range s.tails {
@@ -174,6 +188,27 @@ func (s *Store) appendAs(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntr
 			fn(e)
 		}
 	}
+}
+
+// evictLocked drops the oldest entries while the store holds more than
+// its limit of entries or of bytes. The caller holds s.mu.
+func (s *Store) evictLocked() {
+	over := 0
+	for over < len(s.entries) && (len(s.entries)-over > s.limit || s.byteLimit > 0 && s.bytes > s.byteLimit) {
+		e := s.entries[over]
+		delete(s.routed, e)
+		s.bytes -= int64(proto.Size(e))
+		over++
+	}
+	if over == 0 {
+		return
+	}
+	// In place, so a full store's every write does not allocate the
+	// whole slice again (#1594): the soak's 20 entries a second each
+	// copied 20,000 pointers into a new array once the store was full.
+	n := copy(s.entries, s.entries[over:])
+	clear(s.entries[n:])
+	s.entries = s.entries[:n]
 }
 
 func (s *Store) snapshot() []*loggingpb.LogEntry {
@@ -692,10 +727,12 @@ func (s *Server) DeleteLog(ctx context.Context, req *loggingpb.DeleteLogRequest)
 				goneRoutes[e] = r
 			}
 			delete(s.store.routed, e)
+			s.store.bytes -= int64(proto.Size(e))
 			continue
 		}
 		kept = append(kept, e)
 	}
+	clear(s.store.entries[len(kept):])
 	s.store.entries = kept
 	s.store.mu.Unlock()
 	if !removed {

@@ -43,15 +43,20 @@ type ServerFileStream interface {
 // pass ended by telemetryReadMax waited for the next tick, up to a second,
 // with the log behind), and after the stream fails, the log's reads over
 // SQL for fileReadRetry. telemetryStreams streams are open to a server,
-// and telemetryStreamAhead reads at most are asked and not yet taken by a
-// pass: they are read while the pass parses and ships, and between
-// passes, so the node never waits for the collector's ticks.
+// and telemetryStreamAhead reads at most, and telemetryStreamAheadBytes
+// bytes, are asked and not yet taken by a pass: they are read while the
+// pass parses and ships, and between passes, so the node never waits for
+// the collector's ticks. #2875: a chunk is what a pass parses and ships at
+// once, its lines taking two to three times its bytes until Cloud Logging
+// has them, so it is small: six 64 MB chunks ahead, and a 64 MB chunk's
+// lines in each of three shipping batches, held 1.3 GB of a 4 GB burst.
 var (
-	telemetryFileChunk   int64 = 64 << 20
-	telemetryFileReadMax int64 = 1 << 30
-	telemetryStreams           = 2
-	telemetryStreamAhead       = 6
-	fileReadRetry              = time.Minute
+	telemetryFileChunk        int64 = 16 << 20
+	telemetryFileReadMax      int64 = 1 << 30
+	telemetryStreams                = 2
+	telemetryStreamAhead            = 8
+	telemetryStreamAheadBytes int64 = 128 << 20
+	fileReadRetry                   = time.Minute
 )
 
 // streamRead is one read asked of a logStream.
@@ -255,21 +260,28 @@ func (l *logStream) readOnce(ctx context.Context, name string, offset, n int64) 
 }
 
 // ahead asks for name's chunks from offset on, up to end, after those
-// already asked, while fewer than telemetryStreamAhead are asked and not
-// taken. It asks nothing if the streams are not open, or fail.
+// already asked, while fewer than telemetryStreamAhead, and fewer than
+// telemetryStreamAheadBytes, are asked and not taken. It asks nothing if
+// the streams are not open, or fail.
 func (l *logStream) ahead(name string, offset, end int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.conns) == 0 {
 		return
 	}
+	asked := int64(0)
 	for _, q := range l.queue {
+		asked += q.n
 		if q.name == name {
 			offset = max(offset, q.offset+q.n)
 		}
 	}
 	for len(l.queue) < telemetryStreamAhead && offset < end {
 		n := min(telemetryFileChunk, end-offset)
+		if len(l.queue) > 0 && asked+n > telemetryStreamAheadBytes {
+			return
+		}
+		asked += n
 		r, err := l.askLocked(name, offset, n)
 		if err != nil {
 			l.closeLocked()
