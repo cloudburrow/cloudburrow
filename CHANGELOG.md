@@ -209,6 +209,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   limit, the 1 GiB bound with its WARNING line and redaction are unchanged. A pass that reads
   64 MB or more now logs its rate line even when it keeps up.
 
+- AlloyDB: the server log collector parses a burst faster and redaction costs less (#2810). The
+  record splitter jumps between quotes and newlines instead of looking at every byte, a doubled
+  quote is passed over in one step, a line's text is built in one buffer, and the server's UTC
+  `log_time` is read without `time.Parse`. On an Apple M4 Max, a pass parses 1,500-column
+  auto_explain plans at about 1.2 GB/s, up from 580 MB/s, and short statement lines at about
+  380 MB/s, up from 250 MB/s. Redaction finds its trigger words in one pass over the message,
+  about 730 MB/s instead of 190 MB/s. What is parsed, kept or redacted does not change.
+
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
   restored primary, with synchronous replication on, before the restore ends. A restore into a
