@@ -540,6 +540,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: every packet the kind nodes' egress block refuses now says what sent it (#2756). A packet from
+  the node's own address names the process holding its source port (`process kubelet[812]`, or
+  `process outside the node` for Docker's resolver), an ICMP error names the packet it answers and the
+  kernel, and a Kubernetes Engine node's IPv6 address is `the node`, not `pod ?`. The ~1,024 refused
+  port unreachables to 127.0.0.11 every 4 s in some parts (main run 49123174743) were a DNS loop: the
+  sink relayed a single-label name to Docker's resolver, which forwarded it to the host's upstream
+  server, which the block sent back to the sink. The sink now relays only queries sent to the node's
+  resolver; one sent elsewhere is logged (`dns NAME type T to ADDR:53`, GOOGLE for Google's servers)
+  and answered NXDOMAIN. The node's IPv6 subnet of the kind network is let by, as its IPv4 subnet is.
 - CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
   durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
   resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that
