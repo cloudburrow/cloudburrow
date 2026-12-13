@@ -90,7 +90,7 @@ func TestCloudBuildCreateBuild(t *testing.T) {
 	if got, err := cb.GetBuild(ctx, &cbpb.GetBuildRequest{ProjectId: h.Project(), Name: b.GetName()}); err != nil || got.GetStatus() != cbpb.Build_SUCCESS {
 		t.Errorf("GetBuild = %v, %v", got, err)
 	}
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

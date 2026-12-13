@@ -138,7 +138,7 @@ func TestEmbedContentEmbedsAudioThroughThePredictionClient(t *testing.T) {
 	}
 
 	// The same clip, and an image, in this instance's Cloud Storage.
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(), option.WithEndpoint(storageEndpoint+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageEndpoint+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

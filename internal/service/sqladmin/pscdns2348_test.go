@@ -161,6 +161,9 @@ func TestPSCConnectSettingsAndDNSNames(t *testing.T) {
 	d, err := cloudsqlconn.NewDialer(ctx,
 		cloudsqlconn.WithAdminAPIEndpoint(svc.BasePath),
 		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "unused", Expiry: time.Now().Add(time.Hour)})),
+		// Built-in metrics export to monitoring.googleapis.com by default
+		// (cloudsqlconn v1.27): never from a test.
+		cloudsqlconn.WithBuiltInMetrics(false),
 		cloudsqlconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
 			dialed = addr
 			return (&net.Dialer{}).DialContext(ctx, network, listener)

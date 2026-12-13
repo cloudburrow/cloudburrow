@@ -56,7 +56,7 @@ func grpcClients(t *testing.T) (grpcc, jsonc *gcs.Client, addr string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = grpcc.Close() })
-	jsonc, err = gcs.NewClient(ctx, option.WithEndpoint("http://"+addr+"/storage/v1/"), option.WithoutAuthentication())
+	jsonc, err = gcs.NewClient(ctx, gcs.WithDisabledClientMetrics(), option.WithEndpoint("http://"+addr+"/storage/v1/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
 	}

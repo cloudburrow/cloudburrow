@@ -114,7 +114,7 @@ func main() {
 	metadataGet(ctx, "http://169.254.169.254/computeMetadata/v1/project/project-id")
 	// The client, at its default endpoint.
 	sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
-	c, err := storage.NewClient(sctx, option.WithoutAuthentication())
+	c, err := storage.NewClient(sctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication())
 	if err == nil {
 		_, err = c.Bucket("cloudburrow-kindblock-probe").Attrs(sctx)
 		c.Close()

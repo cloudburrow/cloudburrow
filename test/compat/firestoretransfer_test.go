@@ -34,7 +34,7 @@ func firestoreStorage(t *testing.T, h *Harness) *storage.Client {
 	t.Helper()
 	endpoint := h.Endpoint(envFirestoreStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", endpoint)
-	c, err := storage.NewClient(h.Context(), option.WithoutAuthentication(), option.WithEndpoint(endpoint+"/storage/v1/"))
+	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(endpoint+"/storage/v1/"))
 	if err != nil {
 		t.Fatalf("storage.NewClient: %v", err)
 	}
