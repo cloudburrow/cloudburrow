@@ -238,13 +238,17 @@ type AlloyDBBuiltin struct {
 	// second and later are combined into its first (alloyDBCombine).
 	combine map[string]int
 	lastAt  time.Time
+	// started is when the builtin began, with the process: the model
+	// gateway's counts (#2285, #2286) start from zero then, so the first
+	// sample's ML deltas span from it (#2697).
+	started time.Time
 	prev    map[string]AlloyDBInstance
 	series  map[string]*monitoringpb.TimeSeries
 }
 
 // NewAlloyDBBuiltin returns AlloyDB's metrics, sampled from src.
 func NewAlloyDBBuiltin(src AlloyDBSource, now func() time.Time) *AlloyDBBuiltin {
-	return &AlloyDBBuiltin{src: src, now: now, minGap: 10 * time.Second, prev: map[string]AlloyDBInstance{},
+	return &AlloyDBBuiltin{src: src, now: now, minGap: 10 * time.Second, started: now(), prev: map[string]AlloyDBInstance{},
 		series: map[string]*monitoringpb.TimeSeries{}}
 }
 
@@ -464,8 +468,15 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 			b.add(AlloyDBNodeReplayLag, nil, clone(nr), at, int64Value(in.ReplayLagMs))
 		}
 		if in.HasML {
-			// AlloyDB AI's model calls (#2285).
-			b.mlLocked(in, prev, had, nr, at, span, !start.IsZero() && elapsed > 0)
+			// AlloyDB AI's model calls (#2285). The gateway's counts start
+			// at zero with this process, as the builtin does: the first
+			// sample's are the calls since then, not a baseline to count
+			// from, which lost every call made before it (#2697).
+			mlSpan, counting := span, !start.IsZero() && elapsed > 0
+			if end := at.GetEndTime().AsTime(); start.IsZero() && end.After(b.started) {
+				mlSpan, counting = &monitoringpb.TimeInterval{StartTime: timestamppb.New(b.started), EndTime: at.GetEndTime()}, true
+			}
+			b.mlLocked(in, prev, had, nr, at, mlSpan, counting)
 		}
 		if !start.IsZero() && elapsed > 0 {
 			// Transparent query forwarding (#2354).

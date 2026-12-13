@@ -156,3 +156,65 @@ func TestAlloyDBAutoEmbeddingsAndProxies2286(t *testing.T) {
 		t.Errorf("optimized_models = %v", ts)
 	}
 }
+
+// TestAlloyDBMLFirstSampleCounts2697: the model gateway's counts start at
+// zero with the process, as the builtin does, so calls made before its
+// first sample are that sample's DELTAs, over the span from the builtin's
+// start, not a baseline later samples count from. An instance whose
+// AlloyDB primary started fast (its server images already built) made
+// three ai.initialize_embeddings and two ai.refresh_embeddings calls
+// before the first 60-second sample, and TestAlloyDBAIRemainder2286 saw
+// none of them (#2697).
+func TestAlloyDBMLFirstSampleCounts2697(t *testing.T) {
+	t0 := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	now := t0
+	in := AlloyDBInstance{Project: "p1", Location: "us-central1", Cluster: "c1", Instance: "primary", VCPUs: 2, Nodes: 1, Up: true,
+		NodeID: "alloydb-x-1-2", HasML: true, ML: AlloyDBML{
+			Calls: []AlloyDBMLCount{{Provider: "google", ModelType: "text_embedding", QualifiedName: "q", Count: 7}},
+			Events: []AlloyDBMLEvent{{Kind: "incremental_bulk", Status: "success", Count: 3}, {Kind: "refresh_bulk", Status: "total", Count: 2},
+				{Kind: "refresh_bulk", Status: "success", Count: 2}}}}
+	src := &fakeAlloyDB{instances: []AlloyDBInstance{in}}
+	b := NewAlloyDBBuiltin(src, func() time.Time { return now })
+	now = t0.Add(time.Minute)
+	b.Sample()
+	// One more refresh before the second sample.
+	next := in
+	next.ML.Events = []AlloyDBMLEvent{{Kind: "incremental_bulk", Status: "success", Count: 3}, {Kind: "refresh_bulk", Status: "total", Count: 3},
+		{Kind: "refresh_bulk", Status: "success", Count: 3}}
+	src.instances = []AlloyDBInstance{next}
+	now = t0.Add(2 * time.Minute)
+	b.Sample()
+
+	sum := func(metric, status string) (n int64) {
+		t.Helper()
+		ts, err := b.Series("p1", metric, t0.Add(-time.Hour), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range ts {
+			if status != "" && s.GetMetric().GetLabels()["status"] != status {
+				continue
+			}
+			for _, p := range s.GetPoints() {
+				if !p.GetInterval().GetStartTime().AsTime().Before(p.GetInterval().GetEndTime().AsTime()) ||
+					p.GetInterval().GetStartTime().AsTime().Before(t0) {
+					t.Errorf("%s's point interval = %v", metric, p.GetInterval())
+				}
+				n += p.GetValue().GetInt64Value()
+			}
+		}
+		return n
+	}
+	if n := sum(AlloyDBMLIncrementalBulk, "success"); n != 3 {
+		t.Errorf("incremental_bulk_embedding_call_count success = %d, want 3", n)
+	}
+	if n := sum(AlloyDBMLRefreshBulk, "total"); n != 3 {
+		t.Errorf("refresh_bulk_embedding_call_count total = %d, want 3", n)
+	}
+	if n := sum(AlloyDBMLRefreshBulk, "success"); n != 3 {
+		t.Errorf("refresh_bulk_embedding_call_count success = %d, want 3", n)
+	}
+	if n := sum(AlloyDBMLModelCalls, ""); n != 7 {
+		t.Errorf("model_call_count = %d, want 7", n)
+	}
+}
