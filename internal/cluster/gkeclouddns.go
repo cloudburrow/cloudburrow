@@ -40,12 +40,37 @@ import (
 // joins later has them from its start. Pods made before a node had the
 // settings keep kube-dns's (CoreDNS's) address, as on Google pods keep
 // theirs until their node is re-created.
+//
+// Since #2851 a kube-dns cluster's nodes get the same node DNS server, on
+// the metadata server's address only (NodeDNS.Addr ""): the kubelet keeps
+// kube-dns's Service address as clusterDNS and the cluster's domain, and
+// its resolvConf is the node's metadata server and Compute Engine's
+// search path, so a ClusterFirst pod's resolv.conf is GKE's:
+//
+//	search NAMESPACE.svc.cluster.local svc.cluster.local cluster.local c.PROJECT_ID.internal google.internal
+//	nameserver KUBE_DNS_SERVICE_IP
+//	options ndots:5
+//
+// (re-read 2026-12-13: kubernetes-engine/docs/concepts/kube-dns, "Default
+// Pod DNS configuration", and troubleshooting/kube-dns, whose examples
+// have that search line). A pod with dnsPolicy Default, and a
+// hostNetwork pod not on ClusterFirstWithHostNet, gets the kubelet's
+// resolvConf: nameserver 169.254.169.254 ("Pods that are using a host
+// network should use the values in the node's /etc/resolv.conf file. The
+// name server should be 169.254.169.254", troubleshooting/kube-dns). The
+// node's own /etc/resolv.conf is a Compute Engine VM's: the metadata
+// server and zonal DNS's search path, ZONE.c.PROJECT_ID.internal
+// c.PROJECT_ID.internal google.internal (compute/docs/internal-dns: "The
+// default internal DNS type is zonal DNS").
 
-// NodeDNS is Cloud DNS for GKE's data plane of a cluster.
+// NodeDNS is the DNS of a cluster's nodes: Cloud DNS for GKE's data
+// plane, or the metadata server's DNS of a kube-dns cluster (#2851).
 type NodeDNS struct {
-	// Addr is the address pods are given as their name server.
+	// Addr is the address pods are given as their name server (the
+	// kubelet's clusterDNS); "" keeps kube-dns's Service address (a
+	// kube-dns cluster, #2851).
 	Addr string `json:"addr"`
-	// Domain is the kubelet's cluster domain.
+	// Domain is the kubelet's cluster domain, "" to keep it.
 	Domain string `json:"domain"`
 	// Project is the cluster's project, of the nodes' search path.
 	Project string `json:"project"`
@@ -71,26 +96,63 @@ func (g *GKE) nodeDNS(kind string) (NodeDNS, bool) {
 		return NodeDNS{}, false
 	}
 	var d NodeDNS
-	if json.Unmarshal(b, &d) != nil || d.Addr == "" {
+	if json.Unmarshal(b, &d) != nil || d.Project == "" && d.Addr == "" {
 		return NodeDNS{}, false
 	}
 	return d, true
 }
 
-// nodeResolvConf is the kubelet's resolvConf on a node of Cloud DNS's
-// data plane: the node's own name server and search path.
+// MetadataDNS is the metadata server's address, a Compute Engine VM's and
+// a GKE node's name server (compute/docs/internal-dns: "169.254.169.254
+// for IPv4-only and dual-stack instances"). The node DNS server listens
+// on it on every node of a cluster with a NodeDNS.
+const MetadataDNS = "169.254.169.254"
+
+// binds are the addresses the node DNS server listens on: the metadata
+// server's, and d.Addr when it is another (NodeLocal DNSCache's).
+func (d NodeDNS) binds() []string {
+	if d.Addr == "" || d.Addr == MetadataDNS {
+		return []string{MetadataDNS}
+	}
+	return []string{d.Addr, MetadataDNS}
+}
+
+// nodeResolvConf is the kubelet's resolvConf on a node with a NodeDNS:
+// the node's name server and the search path the kubelet gives pods.
 const nodeResolvConf = "/etc/cloudburrow/resolv.conf"
 
-// nodeResolv is a node's resolvConf file. The search path is a Compute
-// Engine VM's with zonal DNS (UNVERIFIED, re-read 2026-12-02: the Cloud
-// DNS for GKE pages do not give a pod's search path).
-func nodeResolv(d NodeDNS, zone string) string {
+// nodeUpstreamResolv is a copy of the resolv.conf Docker and kind gave the
+// node, saved before the node's own /etc/resolv.conf becomes a GKE
+// node's: the node DNS server's fallback (the host-resolv volume) and
+// where the kind control plane's name is looked up.
+const nodeUpstreamResolv = "/etc/cloudburrow/upstream-resolv.conf"
+
+// nodeResolv is the kubelet's resolvConf file: the metadata server, and
+// Compute Engine's global search path c.PROJECT.internal google.internal,
+// which follows the cluster's domains in every ClusterFirst pod's search
+// line on GKE (kubernetes-engine/docs/concepts/kube-dns and
+// troubleshooting/kube-dns, re-read 2026-12-13; Cloud DNS for GKE has
+// the same pod search path, #2851). UNVERIFIED (re-read 2026-12-13): Google
+// documents no kubelet resolvConf, and its pod examples carry no zonal
+// ZONE.c.PROJECT.internal domain although the node's own search path
+// (nodeHostResolv) has one; the kubelet's file is modelled to give the
+// documented pod search line.
+func nodeResolv(d NodeDNS) string {
+	return "nameserver " + MetadataDNS + "\nsearch c." + d.Project + ".internal google.internal\n"
+}
+
+// nodeHostResolv is the node's own /etc/resolv.conf, a Compute Engine
+// VM's: the metadata server, and zonal DNS's search path when the node
+// has a zone (compute/docs/internal-dns, re-read 2026-12-13: "search
+// ZONE.c.PROJECT_ID.internal. c.PROJECT_ID.internal. google.internal.",
+// global DNS's "search c.PROJECT_ID.internal google.internal").
+func nodeHostResolv(d NodeDNS, zone string) string {
 	var search []string
 	if zone != "" {
 		search = append(search, zone+".c."+d.Project+".internal")
 	}
 	search = append(search, "c."+d.Project+".internal", "google.internal")
-	return "nameserver " + d.Addr + "\nsearch " + strings.Join(search, " ") + "\n"
+	return "nameserver " + MetadataDNS + "\nsearch " + strings.Join(search, " ") + "\n"
 }
 
 // KubeletConfigWithDNS is a kubelet configuration (YAML, as kubeadm
@@ -106,7 +168,7 @@ func KubeletConfigWithDNS(conf string, d NodeDNS) string {
 		}
 		skip = false
 		switch {
-		case strings.HasPrefix(l, "clusterDNS:"):
+		case strings.HasPrefix(l, "clusterDNS:") && d.Addr != "":
 			out = append(out, "clusterDNS:", "- "+d.Addr)
 			seen["clusterDNS"], skip = true, true
 		case strings.HasPrefix(l, "clusterDomain:") && d.Domain != "":
@@ -119,7 +181,7 @@ func KubeletConfigWithDNS(conf string, d NodeDNS) string {
 			out = append(out, l)
 		}
 	}
-	if !seen["clusterDNS"] {
+	if !seen["clusterDNS"] && d.Addr != "" {
 		out = append(out, "clusterDNS:", "- "+d.Addr)
 	}
 	if !seen["clusterDomain"] && d.Domain != "" {
@@ -179,11 +241,28 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 		return err
 	}
 	for node, zone := range zones {
-		if err := g.configureNodeDNS(ctx, node, zone, d, existing); err != nil {
+		if err := g.configureNodeDNS(ctx, kind, node, zone, d, existing); err != nil {
 			return err
 		}
 	}
 	return g.applyNodeDNSServer(ctx, kind, d)
+}
+
+// reconfigureNodes puts d on every node of cluster kind again, its
+// kubelet left alone: the addresses and resolv.conf files a node loses
+// when its container restarts, and the upstream file of a node set up
+// before #2851.
+func (g *GKE) reconfigureNodes(ctx context.Context, kind string, d NodeDNS) error {
+	zones, err := g.nodeZones(ctx, kind)
+	if err != nil {
+		return err
+	}
+	for node, zone := range zones {
+		if err := g.configureNodeDNS(ctx, kind, node, zone, d, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetNodeDNSTarget is Cloud DNS's server as cluster kind's nodes reach it:
@@ -193,6 +272,9 @@ func (g *GKE) SetNodeDNSTarget(ctx context.Context, kind, target string) error {
 	d, ok := g.nodeDNS(kind)
 	if !ok {
 		return nil
+	}
+	if err := g.reconfigureNodes(ctx, kind, d); err != nil {
+		return err
 	}
 	if d.Target == target {
 		return g.applyNodeDNSServer(ctx, kind, d)
@@ -205,7 +287,8 @@ func (g *GKE) SetNodeDNSTarget(ctx context.Context, kind, target string) error {
 	return g.applyNodeDNSServer(ctx, kind, d)
 }
 
-// HasNodeDNS is whether cluster kind has Cloud DNS's data plane.
+// HasNodeDNS is whether cluster kind has a node DNS server: Cloud DNS's
+// data plane, or a kube-dns cluster's metadata server DNS (#2851).
 func (g *GKE) HasNodeDNS(kind string) bool {
 	_, ok := g.nodeDNS(kind)
 	return ok
@@ -234,15 +317,48 @@ func (g *GKE) nodeZones(ctx context.Context, kind string) (map[string]string, er
 	return zones, nil
 }
 
-// configureNodeDNS puts d on node: the address on its loopback interface,
-// its resolvConf file, and (with kubelet) its kubelet's configuration,
-// the kubelet restarted when that changed.
-func (g *GKE) configureNodeDNS(ctx context.Context, node, zone string, d NodeDNS, kubelet bool) error {
+// nodeDNSScript sets a node's DNS up; its arguments are nodeDNSArgs'.
+// The node's /etc/resolv.conf (a file Docker bind-mounts, so it is
+// rewritten in place) is saved as the upstream file while it is still
+// Docker's; one already a GKE node's is first put back from the saved
+// copy. The kind control plane's name, which the node's kubelet and
+// kubeadm reach the API server by, is then looked up through Docker's
+// resolver and pinned in /etc/hosts, so the node never needs the node
+// DNS server (a pod the kubelet starts) to reach its control plane.
+// Last come the kubelet's resolvConf and the node's own resolv.conf.
+const nodeDNSScript = `set -e
+cp="$1"; kubelet="$2"; kubeletfile="$3"; upstream="$4"; host="$5"
+shift 5
+for a in "$@"; do ip addr replace "$a/32" dev lo; done
+mkdir -p "$(dirname "$upstream")" "$(dirname "$kubeletfile")"
+if grep -q '^nameserver 169\.254\.169\.254$' /etc/resolv.conf; then
+  if [ -s "$upstream" ]; then cat "$upstream" > /etc/resolv.conf; fi
+else
+  cat /etc/resolv.conf > "$upstream"
+fi
+grep -v "[[:space:]]$cp\$" /etc/hosts > /etc/hosts.cloudburrow || true
+cat /etc/hosts.cloudburrow > /etc/hosts
+rm -f /etc/hosts.cloudburrow
+ip=$(getent hosts "$cp" | awk '{ print $1; exit }') || true
+if [ -n "$ip" ]; then printf '%s\t%s\n' "$ip" "$cp" >> /etc/hosts; fi
+printf '%s' "$kubelet" > "$kubeletfile"
+if [ -s "$upstream" ]; then printf '%s' "$host" > /etc/resolv.conf; fi
+`
+
+// nodeDNSArgs are nodeDNSScript's arguments for a node of cluster kind in
+// zone.
+func nodeDNSArgs(kind, zone string, d NodeDNS) []string {
+	return append([]string{kind + "-control-plane", nodeResolv(d), nodeResolvConf, nodeUpstreamResolv, nodeHostResolv(d, zone)}, d.binds()...)
+}
+
+// configureNodeDNS puts d on node of cluster kind: the addresses on its
+// loopback interface, the kubelet's resolvConf file, the node's own
+// /etc/resolv.conf (nodeDNSScript), and (with kubelet) its kubelet's
+// configuration, the kubelet restarted when that changed.
+func (g *GKE) configureNodeDNS(ctx context.Context, kind, node, zone string, d NodeDNS, kubelet bool) error {
 	r := g.runner()
-	if _, err := r.Run(ctx, "docker", "exec", node, "sh", "-c",
-		`ip addr replace "$1/32" dev lo && mkdir -p "$(dirname "$2")" && printf '%s' "$3" > "$2"`,
-		"sh", d.Addr, nodeResolvConf, nodeResolv(d, zone)); err != nil {
-		return fmt.Errorf("node %s's Cloud DNS address: %w", node, err)
+	if _, err := r.Run(ctx, "docker", append([]string{"exec", node, "sh", "-c", nodeDNSScript, "sh"}, nodeDNSArgs(kind, zone, d)...)...); err != nil {
+		return fmt.Errorf("node %s's DNS: %w", node, err)
 	}
 	if !kubelet {
 		return nil
@@ -286,7 +402,7 @@ const nodeDNSName = "cloud-dns-node"
 // 49089741994, the three 2350 Cloud DNS clusters). A GKE node reaches its
 // control plane by address, so no name of Google's is answered here.
 func NodeDNSCorefile(d NodeDNS, local ...string) (string, error) {
-	for _, v := range append([]string{d.Addr, d.View, d.Target}, local...) {
+	for _, v := range append(append([]string{d.View, d.Target}, d.binds()...), local...) {
 		if v == "" || strings.ContainsAny(v, " \t\n{}#\"") {
 			return "", fmt.Errorf("%q cannot be a Corefile token", v)
 		}
@@ -303,6 +419,7 @@ func NodeDNSCorefile(d NodeDNS, local ...string) (string, error) {
 	for _, l := range gkeGoogleAPIs(d.GoogleAPIs) {
 		apis.WriteString("    " + l + "\n")
 	}
+	bind := strings.Join(d.binds(), " ")
 	var b strings.Builder
 	for _, n := range local {
 		fmt.Fprintf(&b, `%s:53 {
@@ -310,7 +427,7 @@ func NodeDNSCorefile(d NodeDNS, local ...string) (string, error) {
     errors
     forward . /host/etc/resolv.conf
 }
-`, strings.TrimSuffix(n, "."), d.Addr)
+`, strings.TrimSuffix(n, "."), bind)
 	}
 	fmt.Fprintf(&b, `.:53 {
     bind %s
@@ -320,7 +437,7 @@ func NodeDNSCorefile(d NodeDNS, local ...string) (string, error) {
 %s    }
     reload 2s 1s
 }
-`, d.Addr, apis.String(), dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", ""))
+`, bind, apis.String(), dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", ""))
 	return b.String(), nil
 }
 
@@ -383,7 +500,7 @@ func nodeDNSManifest(corefile, image, digest string) string {
 					}},
 					"volumes": []any{
 						map[string]any{"name": "config", "configMap": map[string]any{"name": nodeDNSName}},
-						map[string]any{"name": "host-resolv", "hostPath": map[string]any{"path": "/etc/resolv.conf", "type": "File"}},
+						map[string]any{"name": "host-resolv", "hostPath": map[string]any{"path": nodeUpstreamResolv, "type": "File"}},
 					},
 				},
 			},

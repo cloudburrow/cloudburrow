@@ -495,7 +495,7 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		s.mu.Unlock()
 		// Cloud DNS for GKE's data plane, before the pools' nodes join
 		// (dnsconfig.go, #2350 round 7).
-		if err := s.setNodeDNS(ctx, kind, dnsCfg, autopilot, p.project, true); err != nil {
+		if err := s.setNodeDNS(ctx, kind, dnsCfg, autopilot || c.GetAddonsConfig().GetDnsCacheConfig().GetEnabled(), p.project, true); err != nil {
 			return err
 		}
 		for _, np := range pools {
