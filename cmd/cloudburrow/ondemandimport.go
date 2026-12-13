@@ -46,8 +46,8 @@ type onDemandImports struct {
 	// kubeconfig is the instance's cluster's, whose manifests beforeApply
 	// reads.
 	kubeconfig string
-	runner  prefetch.Runner
-	out     io.Writer
+	runner     prefetch.Runner
+	out        io.Writer
 
 	mu       sync.Mutex
 	followed map[string]bool
