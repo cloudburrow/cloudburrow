@@ -124,7 +124,7 @@ func TestStorageRangedReads(t *testing.T) {
 	c, bh, h := sdkBucket(t, "ranges")
 	body := []byte("0123456789abcdefghij")
 	write(t, bh.Object("r"), body, nil)
-	jsonClient, err := gcs.NewClient(context.Background(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication(), gcs.WithJSONReads())
+	jsonClient, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication(), gcs.WithJSONReads())
 	if err != nil {
 		t.Fatal(err)
 	}
