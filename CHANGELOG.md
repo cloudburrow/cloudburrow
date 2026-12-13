@@ -639,6 +639,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is
   used straight away instead. Cloud Run's VPC egress routes on the nodes now use that address too,
   rather than resolving the name on each node. Docker Desktop is unchanged. (Main run 49154379545.)
+- On Docker Engine on Linux, the remaining `host.docker.internal` lookups are gone too (#2871): a
+  Model Garden host server's Service now names the kind network's gateway without asking the node,
+  the CI egress block takes the host's address from the resolver kind's entrypoint already wrote
+  into the node, and the compat tests that find where pods reach this machine use the gateway
+  straight away. kind's own node entrypoint still looks the name up once at node start; the issue
+  records why that cannot be pre-answered without replacing Docker's `/etc/hosts` in the node.
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
