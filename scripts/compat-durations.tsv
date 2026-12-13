@@ -1149,6 +1149,7 @@ emulators	b	TestSpannerQueryPlanView	3
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	5
 emulators	b	TestSpannerStudioGraphInNamedSchema	3
 emulators	b	TestSpannerStudioDatabaseRole2343	3
+emulators	b	TestSpannerStudioFGACGaps2694	3
 emulators	b	TestSpannerPostgreSQLRolesConsole2343	4
 emulators	b	TestSpannerStudioGraphQueryPlans	3
 emulators	b	TestSpannerStudioNamedSchemaObjects	8

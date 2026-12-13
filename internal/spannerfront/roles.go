@@ -343,6 +343,23 @@ func (s *Instances) roles(database string) map[string]bool {
 	return out
 }
 
+// flattenEach is expandSchemaGrantsEach's statements, in order.
+func flattenEach(each [][]string) []string {
+	var out []string
+	for _, e := range each {
+		out = append(out, e...)
+	}
+	return out
+}
+
+// gsqlForEmulatorIf is gsqlForEmulator in a GoogleSQL database, else nil.
+func gsqlForEmulatorIf(gsql bool, stmts []string, each [][]string) []string {
+	if !gsql {
+		return nil
+	}
+	return gsqlForEmulator(stmts, each)
+}
+
 // hasPrivilegeGrant is whether stmts grant or revoke a privilege.
 func hasPrivilegeGrant(stmts []string) bool {
 	for _, st := range stmts {
@@ -469,10 +486,15 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 	// ON ALL ... IN SCHEMA is one-time, and every object a GRANT names
 	// exists (fgacgaps2694.go): the database is new, with only what its
 	// extra statements create
-	asWritten, err := expandSchemaGrants(newRoleCatalog(req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL),
-		req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL)
+	pgDB := req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL
+	each, err := expandSchemaGrantsEach(newRoleCatalog(pgDB), req.GetExtraStatements(), pgDB)
 	if err != nil {
 		return nil, err
+	}
+	asWritten := flattenEach(each)
+	if fwd := gsqlForEmulatorIf(!pgDB, req.GetExtraStatements(), each); fwd != nil {
+		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
+		req.ExtraStatements = fwd
 	}
 	if fwd := forEmulator(req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); fwd != nil {
 		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
@@ -556,11 +578,15 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 	if hasPrivilegeGrant(asWritten) {
 		// ON ALL ... IN SCHEMA is one-time, and every object a GRANT names
 		// exists (fgacgaps2694.go)
-		expanded, err := expandSchemaGrants(d.s.loadRoleCatalog(ctx, req.GetDatabase(), pg), asWritten, pg)
+		each, err := expandSchemaGrantsEach(d.s.loadRoleCatalog(ctx, req.GetDatabase(), pg), asWritten, pg)
 		if err != nil {
 			return nil, err
 		}
-		asWritten = expanded
+		asWritten = flattenEach(each)
+		if fwd := gsqlForEmulatorIf(!pg, req.GetStatements(), each); fwd != nil {
+			req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)
+			req.Statements = fwd
+		}
 	}
 	if fwd := forEmulator(req.GetStatements(), pg); fwd != nil {
 		req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)

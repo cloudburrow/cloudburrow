@@ -313,6 +313,23 @@ func quoteName(n string, pg bool) string {
 // ... IN SCHEMA as the objects it covers now: the statements kept for the
 // database's roles. A GRANT on no object is dropped ("").
 func expandSchemaGrants(c *roleCatalog, stmts []string, pg bool) ([]string, error) {
+	each, err := expandSchemaGrantsEach(c, stmts, pg)
+	if err != nil {
+		return nil, err
+	}
+	var flat []string
+	for _, e := range each {
+		if len(e) == 0 {
+			e = []string{""}
+		}
+		flat = append(flat, e...)
+	}
+	return flat, nil
+}
+
+// expandSchemaGrantsEach is expandSchemaGrants statement by statement: the
+// statements each of stmts is kept as (none for a GRANT on no object).
+func expandSchemaGrantsEach(c *roleCatalog, stmts []string, pg bool) ([][]string, error) {
 	out := append([]string(nil), stmts...)
 	for i, st := range stmts {
 		st = strings.TrimSpace(st)
@@ -367,15 +384,61 @@ func expandSchemaGrants(c *roleCatalog, stmts []string, pg bool) ([]string, erro
 		out[i] = strings.Join(parts, "\x00")
 	}
 	// a statement split per kind of object is kept as several
-	var flat []string
-	for _, st := range out {
-		if strings.Contains(st, "\x00") {
-			flat = append(flat, strings.Split(st, "\x00")...)
+	each := make([][]string, len(out))
+	for i, st := range out {
+		if st != "" {
+			each[i] = strings.Split(st, "\x00")
+		}
+	}
+	return each, nil
+}
+
+// gsqlForEmulator are a GoogleSQL batch's statements as the emulator takes
+// them: its parser refuses GRANT and REVOKE ON SCHEMA and ON ALL ... IN
+// SCHEMA ("Encountered 'SCHEMA' while parsing: target_type", measured
+// 2026-12-13 on 1.5.58-cb.57392b206887), which Google's GoogleSQL data
+// definition language documents, so the emulator is given each as the
+// statements it was expanded to (expanded, from expandSchemaGrantsEach), or,
+// for USAGE ON SCHEMA and a grant on no object, a membership in public,
+// which every role has. The emulator keeps no role statement (roles.go):
+// the front keeps them as written. nil when no statement changes.
+func gsqlForEmulator(stmts []string, expanded [][]string) []string {
+	var out []string
+	changed := false
+	for i, st := range stmts {
+		m := privilegeGrant.FindStringSubmatch(st)
+		k := []string(nil)
+		if m != nil {
+			k = objectKind.FindStringSubmatch(m[3])
+		}
+		if k == nil {
+			out = append(out, st)
 			continue
 		}
-		flat = append(flat, st)
+		kind := strings.ToUpper(spaces.ReplaceAllString(k[1], " "))
+		if kind != "SCHEMA" && !strings.HasPrefix(kind, "ALL ") {
+			out = append(out, st)
+			continue
+		}
+		changed = true
+		var repl []string
+		if kind != "SCHEMA" && i < len(expanded) {
+			repl = expanded[i]
+		}
+		if len(repl) == 0 {
+			to := grantees(m[4], false)
+			g := "public"
+			if len(to) > 0 {
+				g = to[0]
+			}
+			repl = []string{"GRANT ROLE public TO ROLE " + gsqlQuote(g)}
+		}
+		out = append(out, repl...)
 	}
-	return flat, nil
+	if !changed {
+		return nil
+	}
+	return out
 }
 
 // checkTargets refuses a GRANT or REVOKE on a change stream, sequence,

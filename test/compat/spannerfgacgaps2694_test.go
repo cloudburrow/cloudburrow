@@ -61,6 +61,8 @@ func TestSpannerFGACGaps2694(t *testing.T) {
 	f := newSpannerAdmin(t, "cb-fgac2694", "fgac2694") // skips without CLOUDBURROW_TEST_SPANNER
 	ctx := f.ctx
 	db := f.database
+	// Spanner Graph needs the Enterprise edition or higher
+	spannerEnterprisePlus(t, ctx, f.inst, f.instance)
 	if err := pgDDL2343(f, db,
 		"CREATE TABLE Employees (Id INT64 NOT NULL, Name STRING(MAX), Salary INT64) PRIMARY KEY (Id)",
 		"CREATE TABLE Secret (Id INT64 NOT NULL, V STRING(MAX)) PRIMARY KEY (Id)",

@@ -25,7 +25,7 @@ func TestSpannerStudioFGACGaps2694(t *testing.T) {
 	project := uniqueProject(t)
 	q := "?project=" + project
 	inst := fmt.Sprintf("browser-fgac2694-%d", time.Now().UnixNano()%1e8)
-	body, _ := json.Marshal(map[string]string{"displayName": "FGAC 2694", "instance": inst, "edition": "Standard",
+	body, _ := json.Marshal(map[string]string{"displayName": "FGAC 2694", "instance": inst, "edition": "Enterprise",
 		"configType": "Regional", "regionalConfig": "regional-us-central1", "unit": "Nodes", "nodes": "1",
 		"scaling": "Manual allocation"})
 	if code, out := consoleDo(t, http.MethodPost, "/api/resources/spanner"+q, string(body)); code != http.StatusOK {

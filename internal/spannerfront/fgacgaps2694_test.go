@@ -205,3 +205,23 @@ func TestGraphFallback2694(t *testing.T) {
 		}
 	}
 }
+
+// TestGSQLSchemaGrantsForTheEmulator2694: the emulator's GoogleSQL parser
+// refuses ON SCHEMA and ON ALL ... IN SCHEMA, so it is given the expanded
+// statements, or a membership in public when there are none.
+func TestGSQLSchemaGrantsForTheEmulator2694(t *testing.T) {
+	stmts := []string{"CREATE ROLE r", "GRANT USAGE ON SCHEMA sch TO ROLE r", "GRANT SELECT ON ALL TABLES IN SCHEMA sch TO ROLE r",
+		"GRANT SELECT ON ALL CHANGE STREAMS IN SCHEMA sch TO ROLE r"}
+	each, err := expandSchemaGrantsEach(testCatalog(false), stmts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := gsqlForEmulator(stmts, each)
+	want := []string{"CREATE ROLE r", "GRANT ROLE public TO ROLE r", "GRANT SELECT ON TABLE sch.Albums TO ROLE r", "GRANT ROLE public TO ROLE r"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("for the emulator:\n got %q\nwant %q", got, want)
+	}
+	if gsqlForEmulator([]string{"GRANT SELECT ON TABLE t TO ROLE r"}, nil) != nil {
+		t.Error("rewrote a statement the emulator takes")
+	}
+}
