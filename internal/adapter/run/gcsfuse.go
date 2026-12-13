@@ -13,6 +13,8 @@ import (
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
 // Cloud Storage FUSE volumes (#1474).
@@ -74,6 +76,22 @@ var gcsFuseWait = 45 * time.Second
 // is in the instance's Cloud Trace under the service's project and no
 // connection goes to Google. Without the relay (Cloud Trace not served)
 // the exporter is stdout's, which never dials anything.
+//
+// Cloud Monitoring (#2798). Cloud Run documents the stackdriver-export-interval
+// mount option; it and gcsfuse's cloud-metrics-export-interval-secs start
+// Google's Cloud Monitoring exporter, which takes its project and token
+// from the metadata server and dials monitoring.googleapis.com:443, and
+// writes gcsfuse's metrics (Cloud Storage FUSE's metrics page) as
+// custom.googleapis.com/gcsfuse/<name>. The relay answers that name too,
+// handing the calls to the instance's Cloud Monitoring, and the pod's
+// metadata server is the workload project's (metadata.ProjectHost, mapped
+// to 169.254.169.254 in its host aliases and named in GCE_METADATA_HOST),
+// so the metrics are in the service's project, as on Cloud Run. Without the
+// relay, the options that start an exporter of metrics or logs
+// (gcsFuseExportOptions) are dropped from the command line, accepted but
+// exporting nothing, and nothing dials Google; with it and no Cloud
+// Monitoring served, the relay refuses the calls. The OTLP endpoint flags,
+// which could name any host, are refused (gcsFuseRefused).
 
 // TraceRelayConfig is how a pod reaches the instance's Cloud Trace at
 // Google's names.
@@ -164,8 +182,14 @@ var gcsFuseRefused = map[string]bool{
 	"custom-endpoint": true, "anonymous-access": true, "key-file": true, "token-url": true,
 	"reuse-token-from-url": true, "foreground": true, "config-file": true, "client-protocol": true,
 	"enable-google-lib-auth": true, "impersonate-service-account": true, "billing-project": true,
-	"log-file": true,
+	"log-file": true, "experimental-otel-metrics-endpoint": true, "experimental-otel-logging-endpoint": true,
 }
+
+// gcsFuseExportOptions are the gcsfuse flags that start an exporter of
+// metrics or logs to Google (#2798): kept only when the mounter has the
+// relay.
+var gcsFuseExportOptions = []string{"stackdriver-export-interval", "cloud-metrics-export-interval-secs",
+	"experimental-enable-otel-metrics", "experimental-enable-otel-logging"}
 
 var gcsFuseOptionRE = regexp.MustCompile(`^[a-z][a-z0-9_-]*(=[^\s]*)?$`)
 
@@ -237,11 +261,12 @@ func gcsHostPath(project string, g *runpb.GCSVolumeSource) string {
 // The mounter pod's spec version (#2620): a pod without it, or with an
 // older one, is replaced (gcsfusereplace.go). Version 2 is the first whose
 // gcsfuse never reaches Google's Cloud Trace: its exporter is the relay's,
-// or stdout's. annTraceRelay is the relay's address the pod was given ("",
+// or stdout's. Version 3 (#2798) is the first whose metrics exporter reaches
+// the instance's Cloud Monitoring in the workload's project. annTraceRelay is the relay's address the pod was given ("",
 // stdout's exporter), annGCSProject the project its spans are in.
 const (
 	labelGCSFuseSpec = "cloudburrow.dev/gcsfuse-spec"
-	gcsFuseSpec      = "2"
+	gcsFuseSpec      = "3"
 	annGCSProject    = "cloudburrow.dev/gcs-project"
 	annTraceRelay    = "cloudburrow.dev/trace-relay"
 )
@@ -288,10 +313,11 @@ func gcsFuseManifest(namespace, instance, endpoint, project, name, bucket string
 	}
 	if relay == nil {
 		// gcsfuse adds up its trace-exporters flags: none of the options'
-		// may name Google's exporter.
+		// may name Google's exporter. Nor may one start an exporter of
+		// metrics or logs, which would dial Google's names (#2798).
 		kept := make([]string, 0, len(opts))
 		for _, o := range opts {
-			if !strings.HasPrefix(o, "--trace-exporters") {
+			if !strings.HasPrefix(o, "--trace-exporters") && !isExportOption(o) {
 				kept = append(kept, o)
 			}
 		}
@@ -362,9 +388,20 @@ spec:
         type: DirectoryOrCreate
 %[13]s---
 `, name, namespace, instance, bucket, GCSFuseImage, quote(args), endpoint, GCSFuseHostRoot, GCSFuseHostRoot+"/"+name,
-		traceAliases(relay), traceEnv(relay), traceMount(relay), traceVolume(relay),
+		traceAliases(relay, project), traceEnv(relay, project), traceMount(relay), traceVolume(relay),
 		labelGCSFuseSpec, gcsFuseSpec, annGCSProject, project, annTraceRelay, relayIP)
 	return b.String()
+}
+
+// isExportOption reports whether o, a gcsfuse flag from a mount option,
+// is one of gcsFuseExportOptions.
+func isExportOption(o string) bool {
+	for _, name := range gcsFuseExportOptions {
+		if o == "--"+name || strings.HasPrefix(o, "--"+name+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 // hasFlag reports whether args, gcsfuse's flags from mount options, set
@@ -379,18 +416,26 @@ func hasFlag(args []string, name string) bool {
 }
 
 // The pod spec's lines for the relay, each "" without one.
-func traceAliases(r *TraceRelayConfig) string {
+func traceAliases(r *TraceRelayConfig, project string) string {
 	if r == nil {
 		return ""
 	}
-	return fmt.Sprintf("  hostAliases:\n    - ip: %q\n      hostnames: [%s]\n", r.IP, quote(r.Names))
+	out := fmt.Sprintf("  hostAliases:\n    - ip: %q\n      hostnames: [%s]\n", r.IP, quote(r.Names))
+	if h := metadata.ProjectHost(project); h != "" {
+		out += fmt.Sprintf("    - ip: %q\n      hostnames: [%q]\n", cluster.MetadataIP, h)
+	}
+	return out
 }
 
-func traceEnv(r *TraceRelayConfig) string {
+func traceEnv(r *TraceRelayConfig, project string) string {
 	if r == nil {
 		return ""
 	}
-	return fmt.Sprintf("        - name: SSL_CERT_FILE\n          value: %q\n", gcsTraceCADir+"/ca.pem")
+	out := fmt.Sprintf("        - name: SSL_CERT_FILE\n          value: %q\n", gcsTraceCADir+"/ca.pem")
+	if h := metadata.ProjectHost(project); h != "" {
+		out += fmt.Sprintf("        - name: GCE_METADATA_HOST\n          value: %q\n", h)
+	}
+	return out
 }
 
 func traceMount(r *TraceRelayConfig) string {

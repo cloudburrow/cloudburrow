@@ -43,6 +43,9 @@ type traceService struct {
 	// dials Google's name whatever its settings (#2620,
 	// trace.GoogleRelay): Cloud Run's Cloud Storage FUSE mounters.
 	relay *trace.GoogleRelay
+	// monitoringAddr is Cloud Monitoring's port, "" when it is not served:
+	// the relay answers monitoring.googleapis.com with it (#2798).
+	monitoringAddr func() string
 }
 
 // traceRelayDir keeps the relay's CA from one `up` to the next, so a pod
@@ -134,6 +137,7 @@ func (s *traceService) Start(ctx context.Context) error {
 		_ = s.server.Stop(ctx)
 		return fmt.Errorf("the Cloud Trace relay for Google's name: %w", err)
 	}
+	relay.Route(trace.MonitoringName, s.monitoringAddr)
 	s.relay = relay
 	return nil
 }

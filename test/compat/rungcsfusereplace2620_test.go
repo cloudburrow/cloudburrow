@@ -189,8 +189,8 @@ func TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620(t *testing.T) {
 		t.Fatalf("read the replacement: %v: %s", err, got)
 	}
 	f := strings.Fields(got)
-	if len(f) < 3 || f[0] != "2" || f[1] != h.Project() || f[2] == "127.0.0.1" || !strings.Contains(got, "--trace-project-id="+h.Project()) {
-		t.Errorf("the mounter after the write = %s; want spec 2, in %s, the relay's exporter", got, h.Project())
+	if len(f) < 3 || f[0] != gcsFuseSpecCompat || f[1] != h.Project() || f[2] == "127.0.0.1" || !strings.Contains(got, "--trace-project-id="+h.Project()) {
+		t.Errorf("the mounter after the write = %s; want spec %s, in %s, the relay's exporter", got, gcsFuseSpecCompat, h.Project())
 	}
 	// The pool, started again by its controller, beats on through the new
 	// mount.

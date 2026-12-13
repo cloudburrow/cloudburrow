@@ -702,6 +702,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		defer mailSink.Close()
 	}
 	monitoringSvc := newMonitoringService(cfg)
+	if traceSvc != nil {
+		// gcsfuse's metrics, through the Google-name relay (#2798).
+		traceSvc.monitoringAddr = monitoringSvc.Addr
+	}
 	if monitoringSvc != nil {
 		monitoringSvc.logging = loggingSvc
 		monitoringSvc.mail = mailSink

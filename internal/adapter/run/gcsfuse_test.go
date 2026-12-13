@@ -84,7 +84,7 @@ func TestGCSFusePodTracesToTheInstancesCloudTrace(t *testing.T) {
 	for _, want := range []string{
 		"kind: ConfigMap\nmetadata:\n  name: " + gcsTraceCAConfigMap,
 		`ca.pem: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"`,
-		"  hostAliases:\n    - ip: \"10.96.0.42\"\n      hostnames: [\"cloudtrace.googleapis.com\", \"telemetry.googleapis.com\"]\n  containers:",
+		"  hostAliases:\n    - ip: \"10.96.0.42\"\n      hostnames: [\"cloudtrace.googleapis.com\", \"telemetry.googleapis.com\"]\n    - ip: \"169.254.169.254\"\n      hostnames: [\"cloudburrow-project-proj-a.metadata.google.internal\"]\n  containers:",
 		"- name: SSL_CERT_FILE\n          value: \"" + gcsTraceCADir + "/ca.pem\"",
 		"- name: trace-ca\n          mountPath: " + gcsTraceCADir + "\n          readOnly: true",
 		"- name: trace-ca\n      configMap:\n        name: " + gcsTraceCAConfigMap,
