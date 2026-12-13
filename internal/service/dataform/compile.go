@@ -399,6 +399,7 @@ func (s *Server) compile(ctx context.Context, parent string, c *dfpb.Compilation
 	id := newUUID()
 	var actions []*dfpb.CompilationResultAction
 	var merge map[string][]string
+	var lineage bool
 	if p := cfg.GetPipelineConfig(); p != nil && p.GetPipelineType() != dfpb.PipelineConfig_DATAFORM {
 		// A single file asset: its one file, compiled here.
 		actions, err = singleFileActions(dir, project, p, cfg)
@@ -425,6 +426,7 @@ func (s *Server) compile(ctx context.Context, parent string, c *dfpb.Compilation
 		c.CompilationErrors = g.errors(project)
 		actions = g.actions(project)
 		merge = g.mergeKeys(project)
+		lineage = g.ProjectConfig.LineageEnabled
 	}
 	if len(c.GetCompilationErrors()) == 0 {
 		md, err := s.uploadSnapshot(ctx, dir, id, cfg.GetDefaultNotebookRuntimeOptions())
@@ -438,7 +440,7 @@ func (s *Server) compile(ctx context.Context, parent string, c *dfpb.Compilation
 	c.ResolvedGitCommitSha = sha
 	c.CreateTime = s.now()
 	c.DataEncryptionState, c.InternalMetadata = nil, nil
-	rec := &compilation{C: c, Actions: actions, Merge: merge}
+	rec := &compilation{C: c, Actions: actions, Merge: merge, Lineage: lineage}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.repos[parent]; !ok {
@@ -683,6 +685,17 @@ type dfGraph struct {
 		} `json:"compilationErrors"`
 	} `json:"graphErrors"`
 	DataformCoreVersion string `json:"dataformCoreVersion"`
+	// ProjectConfig is workflow_settings.yaml as Dataform core compiled
+	// it; lineageEnabled is its lineage.enabled (lineage.go).
+	ProjectConfig struct {
+		LineageEnabled bool `json:"lineageEnabled"`
+	} `json:"projectConfig"`
+	// PropertyGraphs are BigQuery property graph actions (Dataform core's
+	// CompiledGraph.property_graphs), which errors refuses.
+	PropertyGraphs []struct {
+		Target   *dfTarget `json:"target"`
+		FileName string    `json:"fileName"`
+	} `json:"propertyGraphs"`
 }
 
 func parseGraph(b []byte) (*dfGraph, error) {
@@ -746,6 +759,18 @@ func (g *dfGraph) errors(project string) []*dfpb.CompilationResult_CompilationEr
 	var out []*dfpb.CompilationResult_CompilationError
 	for _, e := range g.GraphErrors.CompilationErrors {
 		out = append(out, &dfpb.CompilationResult_CompilationError{Message: e.Message, Stack: e.Stack, Path: e.FileName, ActionTarget: e.ActionTarget.proto(project)})
+	}
+	// A property graph (CompilationResultAction.property_graph, v1beta1
+	// only, a CREATE PROPERTY GRAPH statement) cannot run: CloudBurrow's
+	// BigQuery has no property graphs. Each is a compilation error naming
+	// it, so a compilation result never holds an action that its
+	// invocation could not run, nor drops one silently (#2762).
+	for _, pg := range g.PropertyGraphs {
+		out = append(out, &dfpb.CompilationResult_CompilationError{
+			Message:      "property graph actions (CREATE PROPERTY GRAPH) are not supported by this instance's BigQuery",
+			Path:         pg.FileName,
+			ActionTarget: pg.Target.proto(project),
+		})
 	}
 	return out
 }
