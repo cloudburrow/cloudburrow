@@ -35768,7 +35768,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gkerollback_test.go:261 TestGKEAutoUpgradePausesPastItsWindow",
-          "test/compat/gkeupgrade_test.go:172 TestGKEUpgradeMasterThenNodePool"
+          "test/compat/gkeupgrade_test.go:248 TestGKEUpgradeMasterThenNodePool"
         ]
       },
       {
@@ -35845,7 +35845,7 @@
         "method": "google.container.v1.ClusterManager/UpdateMaster",
         "status": "Verified",
         "tests": [
-          "test/compat/gkeupgrade_test.go:172 TestGKEUpgradeMasterThenNodePool"
+          "test/compat/gkeupgrade_test.go:248 TestGKEUpgradeMasterThenNodePool"
         ]
       },
       {
