@@ -119,6 +119,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   signature"). Its control plane now gets the same controller manager and scheduler settings as a
   1.36 cluster's (node IPAM off, no leader election) and its private endpoint's certificate
   addresses (#2794).
+- Kubernetes Engine: a cluster that uses Cloud DNS is made again. Its nodes' DNS server sent the
+  control plane's local name to Cloud DNS, which now answers such a name NXDOMAIN, so a new node's
+  kube-proxy and network plugin never reached the API server and the node stayed NotReady. The
+  name now goes to the node's own resolver (#2794).
 
 ### Databases
 
