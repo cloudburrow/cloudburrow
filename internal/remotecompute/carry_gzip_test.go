@@ -60,10 +60,10 @@ func TestQuiesceScriptStopsKubeletThenPods(t *testing.T) {
 	}
 }
 
-// A helper container logs nothing (#2852): its stdout is a volume's tar
+// A helper container logs nothing (#2858): its stdout is a volume's tar
 // stream or an image, which Docker's default json-file driver would also
 // encode into a log file on the host as it went, the move's bottleneck.
-func TestHelpersLogNothing2852(t *testing.T) {
+func TestHelpersLogNothing2858(t *testing.T) {
 	got := strings.Join(helperRun("-i", "img", "tar"), " ")
 	if !strings.HasPrefix(got, "run --rm --log-driver none ") {
 		t.Errorf("a helper runs as %q, not with --log-driver none", got)
@@ -73,8 +73,8 @@ func TestHelpersLogNothing2852(t *testing.T) {
 // A direct copy sends an image from a Docker with containerd's image store
 // as docker save writes it (its layers are compressed already), and
 // compresses a classic store's; the answer is asked once per endpoint
-// (#2852).
-func TestImagesFromTheContainerdStoreGoUncompressed2852(t *testing.T) {
+// (#2858).
+func TestImagesFromTheContainerdStoreGoUncompressed2858(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake docker is a shell script")
 	}

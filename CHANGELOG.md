@@ -551,7 +551,7 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
-- `cloudburrow cloud move` copies two to three times faster (#2852). The helper containers that
+- `cloudburrow cloud move` copies two to three times faster (#2858). The helper containers that
   read and write a moved volume, and the one that compresses an image on a direct copy, also
   wrote everything they streamed into Docker's json-file log, line by line: that was the move's
   bottleneck (about 14 MiB/s on CI's runners, which timed out both remotehosts walk-throughs in

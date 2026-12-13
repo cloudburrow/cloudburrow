@@ -917,7 +917,7 @@ type helperTools struct {
 // is a volume's tar stream or an image, which `docker run` hands on
 // attached, and which Docker's default json-file driver would also encode
 // as JSON, line by line, into a log file on that host as it went. That
-// copy was the move's bottleneck (#2852): a helper's tar read a volume at
+// copy was the move's bottleneck (#2858): a helper's tar read a volume at
 // 94 MiB/s logged and 305 MiB/s not, on an M-series Mac, and a CI runner's
 // four vCPUs, shared with both Dockers, ssh and pigz, copied at 14 MiB/s.
 // The attached stream is the same either way.
@@ -990,7 +990,7 @@ func volumeTarArgs(codec tarCodec) (read, write []string) {
 // `cloudburrow cloud create` makes runs, uses that store by default. Its
 // save gains nothing from gzip (a kind node image: 351.7 MB saved, 349.9 MB
 // gzipped), so a direct copy sends it as it is rather than spend the two
-// hosts' CPUs compressing it again (#2852). The classic store's save writes
+// hosts' CPUs compressing it again (#2858). The classic store's save writes
 // each layer uncompressed, and is compressed as before.
 func (c *Carry) savesCompressed(ctx context.Context, side DockerEndpoint) bool {
 	c.mu.Lock()

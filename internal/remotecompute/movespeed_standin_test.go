@@ -15,7 +15,7 @@ import (
 // stand-in step leaves it out, and it is run by hand to time a move.
 const envMoveSpeedImage = "CLOUDBURROW_TEST_MOVE_SPEED_IMAGE"
 
-// TestStandInMoveSpeed times a move as the walk-throughs make one (#2852):
+// TestStandInMoveSpeed times a move as the walk-throughs make one (#2858):
 // a container from a kind node image, with a volume holding about what a
 // kind node's /var holds (binaries that compress, and blobs that do not),
 // carried from this machine's Docker to stand-in a (through this machine),
