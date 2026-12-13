@@ -1,7 +1,6 @@
-package sqladmin
+package mysqlvector
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 )
@@ -71,43 +70,5 @@ func TestRewriteVectorIndex2460(t *testing.T) {
 		if err != nil || !strings.Contains(got, "CONSTRAINT "+c.name+" CHECK") {
 			t.Errorf("RewriteVectorSQL(%q) = %q, %v; want constraint %s", c.in, got, err, c.name)
 		}
-	}
-}
-
-func TestVectorFlags2460(t *testing.T) {
-	for _, c := range []struct {
-		name, value string
-		flags       []Flag
-		ok          bool
-	}{
-		{"cloudsql_vector_max_mem_size", "1073741824", nil, true},
-		{"cloudsql_vector_max_mem_size", "1073741823", nil, false},
-		{"cloudsql_vector_max_mem_size", "2147483648", []Flag{{Name: "innodb_buffer_pool_size", Value: "4294967296"}}, true},
-		{"cloudsql_vector_max_mem_size", "2147483649", []Flag{{Name: "innodb_buffer_pool_size", Value: "4294967296"}}, false},
-		{"cloudsql_vector_max_mem_size", "1GB", nil, false},
-		{"cloudsql_vector_iterative_filtering", "on", nil, true},
-		{"cloudsql_vector_iterative_filtering", "Off", nil, true},
-		{"cloudsql_vector_iterative_filtering", "1", nil, false},
-		{"cloudsql_vector_iterative_filtering_max_neighbors", "10", nil, true},
-		{"cloudsql_vector_iterative_filtering_max_neighbors", "1000", nil, true},
-		{"cloudsql_vector_iterative_filtering_max_neighbors", "9", nil, false},
-		{"cloudsql_vector_iterative_filtering_max_neighbors", "1001", nil, false},
-	} {
-		err := vectorFlagValue(c.name, c.value, c.flags)
-		if (err == nil) != c.ok || (err != nil && statusOf(err) != http.StatusBadRequest) {
-			t.Errorf("%s=%s: %v", c.name, c.value, err)
-		}
-	}
-	for _, name := range []string{"cloudsql_vector_max_mem_size", "cloudsql_vector_iterative_filtering", "cloudsql_vector_iterative_filtering_max_neighbors"} {
-		if !IsVectorFlag(name) {
-			t.Errorf("IsVectorFlag(%s) = false", name)
-		}
-		// Each is MySQL 8.0.36 and later's.
-		if err := vectorRefusal(Spec{DatabaseVersion: "MYSQL_5_7", Flags: []Flag{{Name: name, Value: "500"}}}); err == nil || !strings.Contains(err.Error(), "8.0.36") {
-			t.Errorf("%s on MYSQL_5_7: %v", name, err)
-		}
-	}
-	if IsVectorFlag("cloudsql_vector_other") {
-		t.Error("IsVectorFlag(cloudsql_vector_other)")
 	}
 }

@@ -1,10 +1,8 @@
-package sqladmin
+package mysqlvector
 
 import (
-	"bufio"
 	"fmt"
 	"io"
-	"net"
 	"regexp"
 	"strconv"
 	"strings"
@@ -165,13 +163,6 @@ func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
 	return b.String(), true, nil
 }
 
-// myClientConn is a MySQL client's connection after its handshake
-// response, with the capabilities it asked for.
-type myClientConn struct {
-	net.Conn
-	caps uint32
-}
-
 // copyVectorCommands copies a MySQL client's packets from client to up,
 // rewriting its COM_QUERY and COM_STMT_PREPARE statements with
 // RewriteVectorSQL; a statement it refuses is answered on toClient with
@@ -200,66 +191,5 @@ func copyVectorCommandsHooked(up io.Writer, client io.Reader, toClient io.Writer
 // server's mysql.cloudsql_vector_alter call, which refuses the DDL Cloud
 // SQL refuses on such a table (#2464).
 func copyVectorCommandsGuarded(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed, always *atomic.Bool, beforeRename func(string), has func(db, tbl string) bool) error {
-	if caps&myCompress != 0 {
-		_, err := io.Copy(up, client)
-		return err
-	}
-	r := bufio.NewReader(client)
-	var hdr [4]byte
-	continued := false
-	for {
-		if _, err := io.ReadFull(r, hdr[:]); err != nil {
-			return err
-		}
-		n := int(hdr[0]) | int(hdr[1])<<8 | int(hdr[2])<<16
-		seq := hdr[3]
-		body := make([]byte, n)
-		if _, err := io.ReadFull(r, body); err != nil {
-			return err
-		}
-		big := n == myMaxPayload
-		if !continued && !big && seq == 0 && n > 0 && (body[0] == myComQuery || body[0] == myComStmtPrepare) {
-			off := 1
-			if body[0] == myComQuery && caps&myQueryAttributes != 0 {
-				// parameter_count 0 and parameter_set_count 1: a query
-				// with attributes is copied unchanged.
-				if n >= 3 && body[1] == 0 && body[2] == 1 {
-					off = 3
-				} else {
-					off = -1
-				}
-			}
-			if off > 0 {
-				out, changed, verr := RewriteVectorSQL(string(body[off:]))
-				if verr != nil {
-					if _, err := toClient.Write(myPacket(1, verr.packet())); err != nil {
-						return err
-					}
-					continue
-				}
-				orig := ""
-				if !changed && has != nil && body[0] == myComQuery {
-					if g, ok := guardVectorDDL(out, has); ok {
-						orig, out, changed = out, g, true
-					}
-				}
-				if changed && len(out)+off < myMaxPayload {
-					body = append(append([]byte{}, body[:off]...), out...)
-				}
-				if armed != nil && body[0] == myComQuery && (armsVectorTriggers(string(body[off:])) || (orig != "" && armsVectorTriggers(orig))) {
-					armed.Store(true)
-					if always != nil && isVectorRename(string(body[off:])) {
-						if beforeRename != nil {
-							beforeRename(string(body[off:]))
-						}
-						always.Store(true)
-					}
-				}
-			}
-		}
-		continued = big
-		if _, err := up.Write(myPacket(seq, body)); err != nil {
-			return err
-		}
-	}
+	return copyCommands(up, client, toClient, caps, &hooks{armed: armed, always: always, beforeRename: beforeRename, has: has})
 }
