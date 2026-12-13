@@ -1243,9 +1243,17 @@ channel of its own (`cloudsqlpitr`), and the clone's applier runs them from the 
 (`START REPLICA SQL_THREAD UNTIL RELAY_LOG_FILE=..., RELAY_LOG_POS=...`); a copy keeps the
 source's positions, and the channel is reset afterwards. A recovery into a range the server has
 purged from its disk therefore works from the store alone. On MySQL 5.7 the clone's replication
-repositories are put in tables first, as a channel needs; MySQL 5.6 has no channels and replays
-from the source's disk as before (5.7's and 5.6's store replay is not yet run by a test, 2026-12-05:
-their images are linux/amd64 only). A clone to `binLogCoordinates` reads the coordinates' file
+repositories are put in tables first, as a channel needs. MySQL 5.6 has no channels, so its
+clone's default channel takes the store's files as its relay log instead (#2550): its replication
+is reset, the files are named and indexed as its own relay log (`relay_log_basename`,
+`relay_log_index`), and 5.6's `CHANGE MASTER TO RELAY_LOG_FILE=..., RELAY_LOG_POS=...` and `START
+SLAVE SQL_THREAD UNTIL RELAY_LOG_FILE=..., RELAY_LOG_POS=...` apply them. A stop at a file's first
+transaction, with only the file's header events before it, is moved to the previous file's
+closing Rotate event, the same point: 5.6's applier checks the stop only once past the header of a
+file it opens, and applied one transaction too many there. Google's switch leaves
+out no MySQL version (configure-pitr's refusals are SQL Server, a replica, no log, and already
+switching or switched; read 2026-12-12), so 5.7 and 5.6 switch as 8.0 does;
+`TestCloudSQLPITRFromStoreLegacy2550` runs both where the node runs linux/amd64 images. A clone to `binLogCoordinates` reads the coordinates' file
 from the store too. Prune drops the store's files with the bases they served. Refused, with
 Google's messages: SQL Server ("Switching the storage location of the transaction logs used for
 PITR is not supported for instances with database type %s."), a replica, an instance without the

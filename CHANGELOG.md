@@ -141,6 +141,12 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Cloud SQL for MySQL 5.6: once its transaction log is switched to Cloud Storage, a point-in-time
+  clone now replays the backup store's binary logs through the clone's default replication
+  channel, as 5.7 and later already did through a channel of their own. A recovery no longer fails
+  after the server purges its own copies. Store replay on MySQL 5.7 and 5.6 is now tested
+  (`TestCloudSQLPITRFromStoreLegacy2550`) (#2550).
+
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start
   (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise

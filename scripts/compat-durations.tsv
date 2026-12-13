@@ -3287,3 +3287,6 @@ storage	c	TestIAMServiceAccounts	2
 vpcvms	b	TestPSCEndpointGlobalAccessThroughTheBrowser2140d	2
 computevms	c	TestComputeVMResourcesSurface2623	140
 computevms	c	TestComputeManagedGroupsSurface2623	60
+# #2550 (2026-12-12): TestCloudSQLPITRFromStoreLegacy2550 took 102 s locally (5.7 55 s,
+# 5.6 47 s, through Rosetta); planned at 120.
+sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
