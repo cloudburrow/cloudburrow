@@ -117,7 +117,7 @@ jobs:
       sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           check-latest: false
@@ -168,7 +168,7 @@ jobs:
       BQENGINE_FLAGS: -prebuilt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           check-latest: false
@@ -207,7 +207,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           check-latest: false
@@ -305,7 +305,7 @@ jobs:
       - name: Go on from the earlier stages
         if: steps.built.outputs.found != 'true'
         run: sh .github/scripts/dataflow-stage.sh unpack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stages"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.built.outputs.found != 'true'
         with:
           go-version: "1.27"
@@ -368,7 +368,7 @@ jobs:
       - name: Go on from the earlier stages
         if: steps.built.outputs.found != 'true'
         run: sh .github/scripts/dataflow-stage.sh unpack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stages"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.built.outputs.found != 'true'
         with:
           go-version: "1.27"
@@ -436,7 +436,7 @@ jobs:
       - name: Go on from the earlier stages
         if: steps.cache.outputs.cache-hit != 'true'
         run: sh .github/scripts/dataflow-stage.sh unpack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stages"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           go-version: "1.27"
@@ -496,7 +496,7 @@ jobs:
           elif [ $? -ne 3 ]; then
             echo "::warning title=ranger-image::$KEY: the earlier night's artifact did not download; building it"
           fi
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           go-version: "1.27"
@@ -723,7 +723,7 @@ jobs:
         group: [postgres, mysql]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           check-latest: false
@@ -764,7 +764,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/vm-images/${{ matrix.family }}.tar
           key: vm-image-${{ matrix.family }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/service/compute/images.go', 'internal/service/compute/guest/**', 'internal/vmimages/**', 'tools/vmimages/**') }}
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.vm-cache.outputs.cache-hit != 'true'
         with:
           go-version: "1.27"
@@ -855,7 +855,7 @@ jobs:
           echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -1151,7 +1151,7 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -1520,7 +1520,7 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           cache: false

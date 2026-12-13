@@ -279,6 +279,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Dependencies (#2625): `golang.org/x/sys` 0.51.0, `golang.org/x/image` 0.49.0,
+  `github.com/jackc/pgx/v5` 5.13.0 and `github.com/apache/arrow-go/v18` 18.9.0 (with their
+  indirect updates), and `actions/setup-go` 7.1.0 in every workflow and composite action, the
+  updates Dependabot had open. No module was added; the CLI's linked modules all still carry a
+  permissive licence (`go run ./tools/clilicences -check`). The README's coverage total now
+  matches the coverage pages (3,708 of 4,009 methods Verified across 80 API surfaces; it had
+  kept v0.6.0's numbers), and a test keeps it so.
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which
