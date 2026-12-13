@@ -4059,6 +4059,48 @@
         ],
         "notes": "Google's per-language PHP builder for Cloud Run functions; builds PHP functions only (#1319), because the general builder has no PHP Functions Framework buildpack. Run image gcr.io/gae-runtimes/buildpacks/stacks/google-gae-22/run."
       },
+      "buildpacksRunImage": {
+        "image": "gcr.io/buildpacks/google-22/run",
+        "version": "latest",
+        "digest": "sha256:cf8454dadfe8d8ab8a51c3ad0cb4bd6a4cd8834049df3dd6c5e78b8fb024a5e4",
+        "license": "Apache-2.0",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect` when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The general builder's run image, which its metadata names by tag only; pinned so builds are reproducible and prefetch can store it (#2696)."
+      },
+      "buildpacksPHPFunctionRunImage": {
+        "image": "gcr.io/gae-runtimes/buildpacks/stacks/google-gae-22/run",
+        "version": "latest",
+        "digest": "sha256:394aae6d7bac42627c3da60eaa56c95c332bad7b50ba4ed7598569f5bd02cd4e",
+        "license": "Apache-2.0",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect` when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The PHP functions builder's run image, which its metadata names by tag only; pinned (#2696)."
+      },
+      "buildpacksLifecycle": {
+        "image": "buildpacksio/lifecycle",
+        "version": "0.21.18",
+        "digest": "sha256:49680e3accefd6a2159b665ede7fae5d464921685f462e96a076d4d5bf66b302",
+        "license": "Apache-2.0",
+        "redistribution": "pull-only",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect` when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The lifecycle both builders carry, its linux/amd64 image; pack runs it apart from a builder it does not trust (one named by digest) and would pull it from Docker Hub by tag (#2696)."
+      },
       "packCli": {
         "version": "0.40.9",
         "source": "https://github.com/buildpacks/pack",

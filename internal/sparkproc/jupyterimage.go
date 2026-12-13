@@ -42,6 +42,7 @@ func JupyterImage(ctx context.Context, sparkImage, instance string) (string, err
 	jupyterMu.Lock()
 	defer jupyterMu.Unlock()
 	tag := JupyterTag(sparkImage)
+	ensureBuilt(ctx, tag)
 	// The image is shared by every instance on the machine (its tag is
 	// its content's): the instance references it, so another instance's
 	// stop keeps it while this one uses it (#2597).

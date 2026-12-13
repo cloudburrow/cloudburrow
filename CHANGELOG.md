@@ -672,7 +672,14 @@ section and add its link at the bottom.
   default is every group but `dataproc`, `modelgarden` and `gpu`, for the enabled services.
   Compute Engine's public images are stored built, as a VM boots from them. `prefetch
   --dataflow-templates=MODULE,...|all` builds Google-provided Dataflow templates into the state
-  directory; offline, a launch of one not built is refused at once, naming the flag. `up` imports none of them as it starts: a node
+  directory; offline, a launch of one not built is refused at once, naming the flag.
+  The opt-in `buildpacks` group stores Google's builders, their run images and the buildpacks
+  lifecycle, now pinned by digest (the run image is copied into the build's registry, whose
+  network namespace the build's containers share), and the build registry. Google's builder
+  still downloads language runtimes from dl.google.com during a build, so `up --offline`
+  refuses a buildpacks build at once with that reason instead of failing minutes in. The `dataproc` group also stores Dataproc's
+  downloads and the node, kernel, Jupyter and Ranger images it builds. An optional image that
+  cannot be had is reported and left out instead of failing the prefetch. `up` imports none of them as it starts: a node
   image goes into the nodes just before the resource that runs it is applied (or, for any other
   pull, into the node whose containerd asks for it, as it asks), and the previous version's
   node image into Docker when a cluster or node is made at that version. Before, a non-default

@@ -201,6 +201,17 @@ func newSparkRunner(cfg config.Config, out io.Writer, live func() map[string]str
 	if !sparkRunnerEnabled(cfg) {
 		return nil
 	}
+	d := newSparkDocker(cfg, out, live, mint, keyCheck, registryToken)
+	if cfg.Mode != config.ModePersistent {
+		d.RemoveDisks("")
+	}
+	return &sparkRunnerService{docker: d, addr: net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.Spark)), h: sparkproc.NewServer(d)}
+}
+
+// newSparkDocker is the runner's engine, its downloads cached in the
+// state directory's models/spark; prefetch fills them (#2696).
+func newSparkDocker(cfg config.Config, out io.Writer, live func() map[string]string, mint func(email string) (string, error),
+	keyCheck func(ctx context.Context, project, agent, key string) error, registryToken func() string) *sparkproc.Docker {
 	cache := filepath.Join(cfg.StateDir, "models", "spark")
 	var mu sync.Mutex
 	addr := func(name string) func() string {
@@ -271,10 +282,7 @@ func newSparkRunner(cfg config.Config, out io.Writer, live func() map[string]str
 		Logf:          func(format string, args ...any) { fmt.Fprintf(out, "cloudburrow: "+format+"\n", args...) },
 		Log:           sparkLogger(func() string { return live()["logging"] }),
 	}
-	if cfg.Mode != config.ModePersistent {
-		d.RemoveDisks("")
-	}
-	return &sparkRunnerService{docker: d, addr: net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.Spark)), h: sparkproc.NewServer(d)}
+	return d
 }
 
 // fetchSparkConnector is rt's connector jar in dir, fetched from Maven

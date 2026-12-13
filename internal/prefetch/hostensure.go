@@ -42,3 +42,16 @@ func EnsureHostImages(ctx context.Context, args ...string) error {
 	}
 	return nil
 }
+
+// EnsureHostImage loads ref, any reference, from the offline cache when
+// it holds it as an on-demand host image (#2696): an image this CLI
+// builds under a tag of its own (Dataproc's node, kernel, Jupyter and
+// Ranger images) as much as a pinned one. Without a running instance's
+// cache it does nothing.
+func EnsureHostImage(ctx context.Context, ref string) error {
+	f := hostEnsure.Load()
+	if f == nil {
+		return nil
+	}
+	return (*f)(ctx, ref)
+}

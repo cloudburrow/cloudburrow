@@ -216,12 +216,10 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		BuildSpanner: func(ctx context.Context) (string, error) {
 			return spannerimage.Build(ctx, images.ExecRunner{}, plan.Arch, cfg.Name)
 		},
-		BuildOnDemand: func(ctx context.Context, ref string) (bool, error) {
-			return buildOnDemand(ctx, ref, stdout)
-		},
-		Node:     throwawayNode(cfg.Cluster.NodeImage),
-		Platform: "linux/" + plan.Arch,
-		Out:      stdout,
+		BuildOnDemand: newOnDemandBuilder(cfg, plan.Arch, stdout).build,
+		Node:          throwawayNode(cfg.Cluster.NodeImage),
+		Platform:      "linux/" + plan.Arch,
+		Out:           stdout,
 	}
 	stored, err := p.Run(ctx, plan)
 	if err != nil {

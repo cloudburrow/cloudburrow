@@ -31,9 +31,7 @@ var notYetPrefetched = map[string]string{}
 // runtime that the cache lacks yet (#2696). A pin in any other file must be
 // in the offline plan of an instance of every service.
 var runtimePinsNotPrefetched = map[string]string{
-	"cmd/cloudburrow/runbuild.go":           "#2696: Cloud Run's source-deploy build image",
 	"internal/beamrun/provided.go":          "Maven runs only in the templates' build, which needs Maven Central: `prefetch --dataflow-templates` builds ahead, and up --offline refuses it (#2696)",
-	"internal/buildpacks/buildpacks.go":     "#2696: Cloud Build's and Cloud Run's buildpacks builder and run images",
 	"internal/service/compute/images.go":    "built by this CLI from these bases: prefetch stores the built images (the compute group, #2696)",
 	"internal/storageimage/storageimage.go": "built by this CLI: prefetch stores the built image (Plan.StorageImage), not its base",
 	"internal/spannerimage/spannerimage.go": "built by this CLI: prefetch stores the built image (Plan.SpannerImage), not its base",

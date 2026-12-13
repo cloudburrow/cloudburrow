@@ -74,6 +74,7 @@ func KernelImage(ctx context.Context, sparkImage string, k KernelRuntime, instan
 	kernelMu.Lock()
 	defer kernelMu.Unlock()
 	tag := KernelTag(sparkImage, k)
+	ensureBuilt(ctx, tag)
 	// The image is shared by every instance on the machine (its tag is
 	// its content's): the instance references it, so another instance's
 	// stop keeps it while this one uses it (#2597).
