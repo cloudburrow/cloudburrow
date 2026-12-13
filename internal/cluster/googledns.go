@@ -30,9 +30,43 @@ import (
 //     it (CorefileWithDNS), is a server block of its own and answers
 //     first: the template is the main block's, reached only without it.
 //
-// The google.internal block sits between two marker lines and the
-// main block's template lines end with googleTag, so each rewrite replaces
-// them whole and leaves the Cloud DNS blocks (CorefileWithDNS) alone.
+// And the names Google's resolver answers inside the VPC, or that public
+// DNS answers NXDOMAIN without any outside server's help (#2755), which
+// the node's resolver would otherwise send off the machine:
+//
+//   - the reverse zones of the cluster's own pod and service ranges
+//     (kind's 10.244.0.0/16 and 10.96.0.0/16): a block of their own whose
+//     kubernetes plugin, without fallthrough, answers a Service's or an
+//     endpoint's PTR record and every other address NXDOMAIN. They are
+//     RFC 1918 addresses, whose PTR queries "are answered by the more
+//     specific 10.in-addr.arpa. internal DNS zone"
+//     (dns/docs/zones/zones-overview), never by public DNS: the pods'
+//     addresses are a GKE cluster's alias IP ranges, which no VM's PTR
+//     record holds. A database server's reverse lookup of the address a
+//     client came from (10.244.0.1, the node's) was the most frequent
+//     lookup that left the cluster (main run 49052439799: sql 125,
+//     sqlreplicas 117);
+//   - in the main block (localTemplate), names no zone answers, NXDOMAIN
+//     (internal/service/dns, LocalNXDomain, says which and why): those
+//     under .internal (Compute Engine's internal DNS and the VPC's
+//     networks' names, and a TLD ICANN reserved for private use), RFC
+//     6761's .invalid, .test and .example, .onion and home.arpa, Google's
+//     sql.goog and sql-psc.goog (a Cloud SQL instance's names, whose
+//     records exist only in its networks' private zones), every name
+//     under RFC 2606's example.com, example.net and example.org but the
+//     domain and its www, and a name whose top-level domain has a hyphen
+//     (not an IDN's xn--): the root zone delegates none, and a pod's
+//     search walk ends at one (Knative's net-kourier-controller.knative-
+//     serving). Every zone Cloud DNS serves the cluster is a server block
+//     of its own (CorefileWithDNS), more specific than the main block, so
+//     it answers first. With Root (a server policy's alternative name
+//     servers take every query) the template is left out: Cloud DNS then
+//     sees every name first and answers these itself.
+//
+// The google.internal and reverse blocks sit between two marker lines and
+// the main block's template lines end with googleTag or localTag, so each
+// rewrite replaces them whole and leaves the Cloud DNS blocks
+// (CorefileWithDNS) alone.
 
 const (
 	googleBlockBegin = "# cloudburrow google.internal: begin"
@@ -40,6 +74,8 @@ const (
 	// googleTag ends each line CorefileWithGoogle adds to the main
 	// server block.
 	googleTag = "# cloudburrow-google"
+	// localTag ends each line of the main server block's localTemplate.
+	localTag = "# cloudburrow-local"
 	// MetadataIP is the metadata server's address on Google.
 	MetadataIP = "169.254.169.254"
 )
@@ -65,7 +101,27 @@ google.internal:53 {
         rcode NXDOMAIN
     }
 }
-` + googleBlockEnd + "\n"
+` + ReverseZonesBlock + googleBlockEnd + "\n"
+
+// ClusterReverseZones are the reverse zones of the instance cluster's own
+// pod and service ranges, kind's 10.244.0.0/16 and 10.96.0.0/16, whose PTR
+// records the cluster answers itself (cmd/cloudburrow's internalZones
+// forwards none of them to Cloud DNS).
+var ClusterReverseZones = []string{"244.10.in-addr.arpa.", "96.10.in-addr.arpa."}
+
+// ReverseZonesBlock answers ClusterReverseZones: the kubernetes plugin,
+// without fallthrough, answers a Service's or an endpoint's PTR record
+// and every other name NXDOMAIN. cluster.local comes first so that its
+// PTR records name it, as the main block's do.
+const ReverseZonesBlock = `244.10.in-addr.arpa:53 96.10.in-addr.arpa:53 {
+    errors
+    kubernetes cluster.local 244.10.in-addr.arpa 96.10.in-addr.arpa {
+       pods insecure
+       ttl 30
+    }
+    cache 30
+}
+`
 
 // googleTemplate are the main block's lines, before the tag.
 var googleTemplate = []string{
@@ -75,6 +131,53 @@ var googleTemplate = []string{
 	`    rcode NXDOMAIN`,
 	`    fallthrough`,
 	`}`,
+}
+
+// localTemplate are the main block's lines that answer LocalNXDomain's
+// names NXDOMAIN (internal/service/dns), before the tag: the zones a
+// template answers whole, then example.com, example.net and example.org
+// but each domain and its www, then a top-level domain with a hyphen whose
+// third and fourth characters are not "--" (an IDN's xn--).
+var localTemplate = []string{
+	`template ANY ANY internal invalid test example onion home.arpa sql.goog sql-psc.goog {`,
+	`    rcode NXDOMAIN`,
+	`}`,
+	`template ANY ANY example.com example.net example.org {`,
+	`    match "(?i)^([a-z0-9_-]+\.){2,}example\.(com|net|org)\.$"`,
+	`    match "(?i)^([a-vx-z0-9_-][a-z0-9_-]*|w[a-vx-z0-9_-][a-z0-9_-]*|ww[a-vx-z0-9_-][a-z0-9_-]*|www[a-z0-9_-]+|w|ww)\.example\.(com|net|org)\.$"`,
+	`    rcode NXDOMAIN`,
+	`    fallthrough`,
+	`}`,
+	`template ANY ANY . {`,
+	`    match "(?i)^([a-z0-9_-]+\.)*([a-z0-9]?-[a-z0-9-]*|[a-z0-9]{2}-[a-z0-9][a-z0-9-]*|[a-z0-9]{3,}-[a-z0-9-]*)\.$"`,
+	`    rcode NXDOMAIN`,
+	`    fallthrough`,
+	`}`,
+}
+
+// withLocalNames is corefile without the main block's localTemplate lines
+// and, when on, with them again, after its google template lines.
+func withLocalNames(corefile string, on bool) string {
+	var b strings.Builder
+	done := !on
+	pending := false
+	for _, l := range strings.SplitAfter(corefile, "\n") {
+		trim := strings.TrimRight(l, "\n")
+		if strings.HasSuffix(trim, localTag) {
+			continue
+		}
+		if pending && !strings.HasSuffix(trim, googleTag) {
+			for _, t := range localTemplate {
+				b.WriteString("    " + t + " " + localTag + "\n")
+			}
+			pending, done = false, true
+		}
+		b.WriteString(l)
+		if !done && mainBlock.MatchString(trim) {
+			pending = true
+		}
+	}
+	return b.String()
 }
 
 // CorefileWithGoogle is corefile with the google.internal block and the
@@ -115,10 +218,13 @@ func CorefileWithGoogle(corefile string) (string, error) {
 	if !done {
 		return "", fmt.Errorf("the Corefile has no main server block (.:53)")
 	}
+	// Without Root's lines (CorefileWithDNS), the main block answers the
+	// local names itself.
+	out = withLocalNames(b.String(), !strings.Contains(b.String(), rootTag))
 	if placed {
-		return strings.TrimRight(b.String(), "\n") + "\n", nil
+		return strings.TrimRight(out, "\n") + "\n", nil
 	}
-	return strings.TrimRight(b.String(), "\n") + "\n" + googleBlock, nil
+	return strings.TrimRight(out, "\n") + "\n" + googleBlock, nil
 }
 
 // SetGoogleDNS gives the CoreDNS of kubeconfig's cluster the google.internal

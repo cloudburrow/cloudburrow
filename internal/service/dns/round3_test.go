@@ -712,7 +712,7 @@ func TestDNS64(t *testing.T) {
 	if err != nil || p.Dns64Config.Kind != "dns#policyDns64Config" || !p.Dns64Config.Scope.AllQueries {
 		t.Fatalf("policy: %+v %v", p, err)
 	}
-	addr := resolver3(t, s, nil, staticUpstream(t, map[string]string{"ext.example.net.": "198.51.100.9"}), nil)
+	addr := resolver3(t, s, nil, staticUpstream(t, map[string]string{"ext.cloudburrow.dev.": "198.51.100.9"}), nil)
 	aaaa := func(n int, name string) string {
 		m := query(t, addr, name, mdns.TypeAAAA, vm(n))
 		if v := rrsOf[*mdns.AAAA](m.Answer); len(v) > 0 {
@@ -726,7 +726,7 @@ func TestDNS64(t *testing.T) {
 	if got := aaaa(3, "v6.corp.internal."); got != "2001:db8::1" {
 		t.Errorf("IPv6-only VM, AAAA exists: %q", got)
 	}
-	if got := aaaa(3, "ext.example.net."); got != "64:ff9b::c633:6409" {
+	if got := aaaa(3, "ext.cloudburrow.dev."); got != "64:ff9b::c633:6409" {
 		t.Errorf("IPv6-only VM, public name: %q", got)
 	}
 	if got := aaaa(1, "v4.corp.internal."); got != "" {

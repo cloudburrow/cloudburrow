@@ -49,8 +49,9 @@ func TestKubernetesEnginePagesWorkloadsBulkDeleteThroughTheBrowser(t *testing.T)
 			_ = exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "delete", "deployment", n, "-n", "default", "--ignore-not-found").Run()
 		}
 	})
+	expectUnpullableLookup(t)
 	for _, n := range names {
-		gkeKubectl(t, kubeconfig, "create", "deployment", n, "--image=example.invalid/web:1", "--replicas=1", "-n", "default")
+		gkeKubectl(t, kubeconfig, "create", "deployment", n, "--image="+unpullableImage+":1", "--replicas=1", "-n", "default")
 	}
 
 	p := open(t)
