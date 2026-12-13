@@ -116,6 +116,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Databases
 
+- Cloud SQL (#2667): `backupRuns.insert` with `backupKind` `PHYSICAL` is served on MySQL 5.6 and 5.7
+  and on SQL Server (it was 501). A MySQL 5.6 or 5.7 instance's copy is taken by Percona XtraBackup
+  2.4 (the official linux/amd64 `percona/percona-xtrabackup:2.4` image, emulated on arm64) in an
+  ephemeral container in the server's pod, prepared, and restored like MySQL 8.0's clone: by a swap
+  of the target's data directory, into the instance or to a new instance of the same
+  `databaseVersion`. A SQL Server instance's physical backup is SQL Server's own, `BACKUP DATABASE` of
+  each user database with its logins, and restores only into the same `databaseVersion`.
+
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
   restored primary, with synchronous replication on, before the restore ends. A restore into a

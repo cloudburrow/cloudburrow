@@ -124,6 +124,7 @@ method they alone claim is not tested.
 | `TestCloudSQLServerHAUpgradeAndSQLImport` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerInstance` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerPITR` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
+| `TestCloudSQLServerPhysicalBackup2667` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadPool` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadReplica` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestDataMigrationSQLServerMigration` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |

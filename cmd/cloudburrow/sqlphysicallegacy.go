@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -16,13 +17,16 @@ import (
 // the image the physical external sync of a MYSQL_5_7 replica runs, #1524,
 // linux/amd64 only, as the servers' own images are) takes it, in an
 // ephemeral container added to the server's pod with the server's volume
-// mounted read-only where the server has it (/var/lib/mysql), so the paths
-// the server reports hold. XtraBackup connects over the pod's loopback as
+// mounted where the server has it (/var/lib/mysql), so the paths the
+// server reports hold. XtraBackup connects over the pod's loopback as
 // CloudBurrow's administrative account, copies the data directory while
-// the server runs, and prepares the copy (applies its redo log), which
-// is then a data directory the same server version starts on. It is
-// tarred to stdout, into the backup's physical.tar, as MySQL 8.0's clone
-// is (sqlphysicalbackup.go), and restored the same way: by a swap of the
+// the server runs into a folder beside it on the volume, and prepares the
+// copy (applies its redo log), which is then a data directory the same
+// server version starts on. The server's own container then tars it to
+// stdout, into the backup's physical.tar, and removes it, as MySQL 8.0's
+// clone is (sqlphysicalbackup.go): XtraBackup 2.4's image has no tar
+// (measured 2026-12-13: "tar: command not found"). It is restored the
+// same way as the clone: by a swap of the
 // target's data directory (sqlphysicalswap.go) or, where no swap is made,
 // started as a scratch server (mysqlPhysicalStart, in 5.6's and 5.7's
 // options and statements).
@@ -32,9 +36,9 @@ import (
 // ended ephemeral containers until it goes.
 
 const (
-	// legacyPhysicalWork is where the copy is taken and prepared, in the
-	// ephemeral container's own filesystem.
-	legacyPhysicalWork = "/tmp/cloudsql-physical-xb"
+	// legacyPhysicalWork is where the copy is taken and prepared: beside
+	// the data directory on the server's volume, as a clone is.
+	legacyPhysicalWork = mysqlPhysicalClone
 	// legacyPhysicalDone ends the ephemeral container.
 	legacyPhysicalDone = "/tmp/cloudsql-physical-done"
 )
@@ -43,19 +47,26 @@ const (
 // most two hours, for legacyPhysicalDone.
 var legacyPhysicalIdle = []string{"sh", "-c", `i=0; while [ ! -e ` + legacyPhysicalDone + ` ] && [ $i -lt 7200 ]; do sleep 1; i=$((i+1)); done`}
 
-// legacyPhysicalBackup takes and prepares the copy and tars it to stdout;
-// $1 and $2 are the account and its password. XtraBackup's own output goes
-// to stderr.
+// legacyPhysicalBackup takes and prepares the copy in legacyPhysicalWork,
+// which it removes if it fails; $1 and $2 are the account and its
+// password.
 const legacyPhysicalBackup = `set -euo pipefail
 B=` + legacyPhysicalWork + `
-trap 'rm -rf "$B"; touch ` + legacyPhysicalDone + `' EXIT
+trap 'rc=$?; [ $rc = 0 ] || rm -rf "$B"; touch ` + legacyPhysicalDone + `' EXIT
 rm -rf "$B"; mkdir -p "$B"
 xtrabackup --backup --datadir=/var/lib/mysql/data --target-dir="$B" \
-  --host=127.0.0.1 --port=3306 --user="$1" --password="$2" >&2
-xtrabackup --prepare --target-dir="$B" >&2
+  --host=127.0.0.1 --port=3306 --user="$1" --password="$2" 2>&1
+xtrabackup --prepare --target-dir="$B" 2>&1
 [ -d "$B/mysql" ] || { echo "the prepared copy has no mysql schema" >&2; exit 1; }
-tar -C "$B" -cf - .
 `
+
+// legacyPhysicalTar, in the server's container, tars the prepared copy
+// to stdout and removes it.
+const legacyPhysicalTar = `set -e
+B=` + legacyPhysicalWork + `
+trap 'rm -rf "$B"' EXIT
+[ -d "$B/mysql" ] || { echo "no prepared copy" >&2; exit 1; }
+tar -C "$B" -cf - .`
 
 // legacyPhysical is whether t's server is MySQL 5.6 or 5.7's.
 func legacyPhysical(t sqladmin.DumpTarget) bool {
@@ -99,12 +110,16 @@ func (d *sqlDumper) legacyPhysicalDump(ctx context.Context, t sqladmin.DumpTarge
 	}
 	name := fmt.Sprintf("xtrabackup-backup-%d", time.Now().UnixNano())
 	if err := p.addDebugContainerOf(ctx, pod, debugContainer{name: name, image: components.XtraBackupBackupImage(t.Version),
-		mount: mysqlVolume, readOnly: true, command: legacyPhysicalIdle}); err != nil {
+		mount: mysqlVolume, command: legacyPhysicalIdle}); err != nil {
 		return err
 	}
 	defer func() {
 		_ = p.execContainer(context.WithoutCancel(ctx), pod, name, nil, io.Discard, "touch", legacyPhysicalDone)
 	}()
-	return p.execContainer(ctx, pod, name, nil, w, "bash", "-c", legacyPhysicalBackup, "bash",
-		sqladmin.MySQLAdminUser, postgresAdminPassword(d.cfg))
+	var out bytes.Buffer
+	if err := p.execContainer(ctx, pod, name, nil, &out, "bash", "-c", legacyPhysicalBackup, "bash",
+		sqladmin.MySQLAdminUser, postgresAdminPassword(d.cfg)); err != nil {
+		return fmt.Errorf("%w %s", err, strings.TrimSpace(tail(out.String(), 2000)))
+	}
+	return nodeExec(d.cfg, deploy)(ctx, nil, w, "sh", "-c", legacyPhysicalTar)
 }

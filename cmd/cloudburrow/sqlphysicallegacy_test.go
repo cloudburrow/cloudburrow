@@ -12,16 +12,30 @@ import (
 // TestLegacyPhysicalBackupScript2667: MySQL 5.6 and 5.7's physical copy is
 // taken by XtraBackup 2.4 with the server's data directory where the
 // server reports it, prepared, checked and tarred to stdout, XtraBackup's
-// own output going to stderr; the script parses in bash, and always ends
-// its container (the done file) and drops its work folder.
+// prepared beside the data directory on the server's volume, and checked;
+// the script parses in bash, always ends its container (the done file)
+// and drops its work folder when it fails.
 func TestLegacyPhysicalBackupScript2667(t *testing.T) {
 	if out, err := exec.Command("bash", "-n", "-c", legacyPhysicalBackup).CombinedOutput(); err != nil {
 		t.Fatalf("bash -n: %v %s", err, out)
 	}
-	for _, w := range []string{"xtrabackup --backup --datadir=/var/lib/mysql/data", "--host=127.0.0.1 --port=3306 --user=\"$1\" --password=\"$2\" >&2",
-		"xtrabackup --prepare --target-dir=\"$B\" >&2", "tar -C \"$B\" -cf - .", "trap", legacyPhysicalDone, "$B/mysql"} {
+	for _, w := range []string{"xtrabackup --backup --datadir=/var/lib/mysql/data", "--host=127.0.0.1 --port=3306 --user=\"$1\" --password=\"$2\"",
+		"xtrabackup --prepare --target-dir=\"$B\"", "trap", legacyPhysicalDone, "$B/mysql", "B=" + mysqlVolume + "/"} {
 		if !strings.Contains(legacyPhysicalBackup, w) {
 			t.Errorf("the backup script lacks %q", w)
+		}
+	}
+	// XtraBackup 2.4's image has no tar: the server's container tars the
+	// copy, and removes it whatever happens.
+	if strings.Contains(legacyPhysicalBackup, "tar ") {
+		t.Error("the XtraBackup container runs tar")
+	}
+	if out, err := exec.Command("sh", "-n", "-c", legacyPhysicalTar).CombinedOutput(); err != nil {
+		t.Errorf("the tar script: sh -n: %v %s", err, out)
+	}
+	for _, w := range []string{"tar -C \"$B\" -cf - .", "trap 'rm -rf \"$B\"' EXIT", "B=" + legacyPhysicalWork} {
+		if !strings.Contains(legacyPhysicalTar, w) {
+			t.Errorf("the tar script lacks %q", w)
 		}
 	}
 	if out, err := exec.Command("sh", "-n", "-c", legacyPhysicalIdle[2]).CombinedOutput(); err != nil {
