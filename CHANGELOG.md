@@ -179,6 +179,15 @@ section and add its link at the bottom.
   remote host: Connection refused." The first server of a version on an instance builds that
   version's image (12 to 30 s on an M-series Mac); `go run ./tools/cloudsqlmlimages` builds them
   ahead, and CI builds them once a run (cloudsql-ml-images) for the parts that serve Cloud SQL.
+- Cloud SQL for MySQL: `mysql.ml_embedding` and `mysql.ml_predict_row` are on every MySQL 8.0.36 or
+  later server, as on Google's, including one that never had `settings.enableGoogleMlIntegration`
+  (#2732). Before, such a server had them only once the instance had built its version's image
+  for a server with the setting. Without the setting a call fails "Failed to connect to remote
+  host: Connection refused.". The image's start SQL now stays out of the binary log and lifts
+  `super_read_only` while it runs, so read replicas and standbys, which run it too, hold no GTID
+  of their own and restart cleanly. `go run ./tools/cloudsqlmlimages` builds MySQL 8.0's and 8.4's
+  images too, and CI's cloudsql-ml-images job builds them once a run for the parts that serve
+  `cloudsql-mysql`.
 - Cloud SQL for MySQL's Agent Platform integration matches more of Google's documented behaviour
   (#2454). `mysql.ml_embedding` and `mysql.ml_predict_row` stay on a MySQL 8.0.36 or later
   server after `settings.enableGoogleMlIntegration` is turned off. A call then fails "Failed to

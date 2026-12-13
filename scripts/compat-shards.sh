@@ -1064,8 +1064,10 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # And Cloud SQL for MySQL's Vertex AI integration (#2428) on MySQL 8.0 and
 # 8.4 (#2454): mysql.ml_embedding's vector checked against the official
 # PredictionClient's on the same local endpoint, which the sql shard has
-# not (there it only reached the gateway), about 120 s each.
-COMPAT_ALLOYDB_AI_TESTS='^Test(AlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)|CloudSQLMySQLMLIntegration(2428|84_2454))$'
+# not (there it only reached the gateway), about 120 s each. And a fresh
+# MySQL 8.0 server without the setting, and its read replica, which have
+# both functions too (#2732).
+COMPAT_ALLOYDB_AI_TESTS='^Test(AlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)|CloudSQLMySQLML(Integration(2428|84_2454)|EveryServer2732))$'
 # And bqforecast (#2293): BigQuery's AI.FORECAST, AI.DETECT_ANOMALIES and
 # AI.EVALUATE on the instance's own TimesFM 2.5, which the first call
 # starts on its cluster (PyTorch's CPU build, timesfm and the 925 MB
@@ -2284,30 +2286,46 @@ compat_part_seconds() {
 # it for every job too; scripts/compat-env.sh prints it).
 export SPANNER_DISABLE_BUILTIN_METRICS=true
 
-# compat_part_cloudsql_majors <items>: the PostgreSQL major versions (12 to
-# 18) whose google_ml_integration image a part whose instance serves Cloud
-# SQL loads (#2556: every PostgreSQL 12+ server runs its version's image,
-# which the cloudsql-ml-images job builds once a run): 17, the version the
-# suites' helpers start, and every POSTGRES_<major> the part's compat and
-# browser tests' own functions name (compat_part_items' "<kind>\t<name>"
-# lines), ascending and space-separated. A version a test reaches through
-# a helper alone is built by the instance on its first server, about a
-# minute on a runner, not missed.
+# compat_part_cloudsql_majors <items> [services]: the versions whose Cloud
+# SQL ML image a part whose instance serves Cloud SQL loads, which the
+# cloudsql-ml-images job builds once a run. PostgreSQL's majors (12 to 18;
+# #2556: every PostgreSQL 12+ server runs its version's google_ml_integration
+# image): 17, the version the suites' helpers start, and every
+# POSTGRES_<major> the part's compat and browser tests' own functions name
+# (compat_part_items' "<kind>\t<name>" lines). Then, when services (the
+# shard's SERVICES, comma-separated) has cloudsql-mysql, MySQL's (#2732:
+# every MySQL 8.0.36+ server runs its version's Agent Platform integration
+# image): mysql-8.4, the version the suites' MySQL helpers start, and
+# mysql-8.0 when those functions name MYSQL_8_0 or MYSQL_8_0_36 and later.
+# Ascending, space-separated. A version a test reaches through a helper
+# alone is built by the instance on its first server, about a minute on a
+# runner, not missed.
 compat_part_cloudsql_majors() {
-  local items=$1 root
+  local items=$1 services=${2-} root mysql=0
+  case ",$services," in *,cloudsql-mysql,*) mysql=1 ;; esac
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-  LC_ALL=C awk -F '\t' '
+  LC_ALL=C awk -F '\t' -v mysql="$mysql" '
     FNR == NR { if (($1 == "c" || $1 == "b") && NF >= 2) want["func " $2 "("] = 1; next }
     /^func Test/ { name = $0; sub(/\(.*/, "(", name); in_ = (name in want); next }
     /^}/ { in_ = 0 }
     in_ {
       s = $0
       while (match(s, /POSTGRES_1[2-8]/)) { m[substr(s, RSTART + 9, 2)] = 1; s = substr(s, RSTART + RLENGTH) }
+      s = $0
+      while (match(s, /MYSQL_8_0(_[0-9]+)?/)) {
+        v = substr(s, RSTART, RLENGTH)
+        if (v == "MYSQL_8_0" || substr(v, 11) + 0 >= 36) my80 = 1
+        s = substr(s, RSTART + RLENGTH)
+      }
     }
     END {
       m["17"] = 1
       out = ""
       for (x = 12; x <= 18; x++) if (m[x ""]) out = out (out == "" ? "" : " ") x
+      if (mysql) {
+        if (my80) out = out " mysql-8.0"
+        out = out " mysql-8.4"
+      }
       print out
     }' "$items" "$root"/test/compat/*_test.go "$root"/test/browser/*_test.go
 }

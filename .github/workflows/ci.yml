@@ -1232,15 +1232,16 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
 
   # Cloud SQL's google_ml_integration images (#2420, #2429), one a
-  # PostgreSQL version from 12 to 18, built once a run (go run
+  # PostgreSQL version from 12 to 18, and MySQL 8.0's and 8.4's Agent
+  # Platform integration images (#2428), built once a run (go run
   # ./tools/cloudsqlmlimages, .github/actions/cloudsql-ml-images): every
-  # PostgreSQL 12+ Cloud SQL server runs its version's (#2556), which an
-  # instance otherwise builds on its first server of that version, about a
-  # minute on a cold runner. The parts whose instance serves Cloud SQL load
+  # PostgreSQL 12+ Cloud SQL server runs its version's (#2556), and every
+  # MySQL 8.0.36+ server its (#2732), which an instance otherwise builds on
+  # its first server of that version, about a minute on a cold runner. The parts whose instance serves Cloud SQL load
   # their versions' ("Load Cloud SQL's google_ml_integration images"); a
   # failed build here costs those parts the build, not the run.
   cloudsql-ml-images:
-    name: Cloud SQL google_ml_integration image (PostgreSQL ${{ matrix.major }})
+    name: Cloud SQL ML image (${{ matrix.major }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
@@ -1248,7 +1249,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        major: ["12", "13", "14", "15", "16", "17", "18"]
+        major: ["12", "13", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/cloudsql-ml-images
@@ -2612,19 +2613,21 @@ jobs:
 
       # Cloud SQL's google_ml_integration images the cloudsql-ml-images job
       # built (#2556), in every part whose instance serves Cloud SQL: the
-      # versions its tests start servers of (compat_part_cloudsql_majors).
+      # versions its tests start servers of (compat_part_cloudsql_majors),
+      # MySQL's (#2732) where it serves cloudsql-mysql too.
       # The instance finds them in Docker and builds none of them; one
       # missing is built on its first server, as a developer's instance
       # does. Whatever that job's result: compat's condition does not name
       # it.
-      - name: Choose this part's Cloud SQL PostgreSQL versions
+      - name: Choose this part's Cloud SQL ML image versions
         id: cloudsqlml
         run: |
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           majors=""
-          if [ "${{ steps.part.outputs.instance }}" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,cloudsql,*) true ;; *) false ;; esac); then
-            majors=$(compat_part_cloudsql_majors "$RUNNER_TEMP/part/items")
+          services=$(compat_shard "$SHARD" >/dev/null && printf '%s' "$SERVICES") || services=""
+          if [ "${{ steps.part.outputs.instance }}" = true ] && case ",$services," in *,cloudsql,*) true ;; *) false ;; esac; then
+            majors=$(compat_part_cloudsql_majors "$RUNNER_TEMP/part/items" "$services")
           fi
           echo "majors=$majors" | tee -a "$GITHUB_OUTPUT"
       - name: Load Cloud SQL's google_ml_integration images

@@ -164,9 +164,10 @@ func (g *cloudSQLML) known(server string) bool {
 }
 
 // ensure builds and loads spec's image when spec runs it (wants), once
-// per version: every PostgreSQL 12+ server, with the setting or without
-// (#2556), whose image is used already built when the instance finds it
-// in Docker (a CI part loads the cloudsql-ml-images job's). A build that
+// per version: every PostgreSQL 12+ server (#2556) and every MySQL
+// 8.0.36+ server (#2732), with the setting or without, whose image is
+// used already built when the instance finds it in Docker (a CI part
+// loads the cloudsql-ml-images job's). A build that
 // fails leaves the server on its image without the extension, and says
 // why: the instance works, and CREATE EXTENSION google_ml_integration
 // answers that it is not available.
@@ -311,7 +312,8 @@ func (g *cloudSQLML) wants(spec sqladmin.Spec) bool {
 // refused." (re-read 2026-12-12), so mysql.ml_embedding and
 // mysql.ml_predict_row are there without the setting, and stay once it
 // is turned off. Such a server runs the image, without the gateway,
-// whenever this instance has built its version's, as pgOff's does.
+// built for it when this instance has not built its version's yet
+// (#2732), as pgOff's does.
 func (g *cloudSQLML) mysqlOff(spec sqladmin.Spec) bool {
 	return spec.MySQLMLVersion() && !spec.GoogleMLIntegration() && !spec.VectorOn()
 }

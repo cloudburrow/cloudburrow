@@ -93,3 +93,35 @@ func TestCloudSQLMySQLMLWithoutTheSetting2454(t *testing.T) {
 		t.Error("cloudsql_vector on is mysqlOff")
 	}
 }
+
+// TestCloudSQLMySQLMLEveryServer2732: every MySQL 8.0.36+ server that
+// never had settings.enableGoogleMlIntegration (MYSQL_8_0, MYSQL_8_0_36,
+// MYSQL_8_4) runs its version's image on an instance that has built none,
+// as Google's has mysql.ml_embedding and mysql.ml_predict_row on every
+// such server; the image is built once a version, the server has no
+// gateway, and MySQL before 8.0.36 keeps its own image.
+func TestCloudSQLMySQLMLEveryServer2732(t *testing.T) {
+	builds := map[string]int{}
+	g := &cloudSQLML{servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{}, url: "http://gw/tok",
+		build: func(_ context.Context, v string) (string, error) { builds[v]++; return "dev.local/myml:" + v, nil }}
+	for _, v := range []string{"MYSQL_8_0", "MYSQL_8_0_36", "MYSQL_8_4"} {
+		spec := sqladmin.Spec{Name: "fresh-" + strings.ToLower(v), Project: "p", DatabaseVersion: v, Tier: "db-custom-2-7680"}
+		b := components.Backend{Image: "mysql:" + v, Env: map[string]string{}}
+		g.ensure(context.Background(), spec)
+		g.ensure(context.Background(), spec)
+		got := g.with(b, spec)
+		if builds[v] != 1 || got.Image != "dev.local/myml:"+v || got.PullPolicy != "Never" || got.Env["CLOUDSQL_ML_GATEWAY"] != "" || got.Env["CLOUDSQL_VECTOR"] != "off" {
+			t.Errorf("%s without the setting: built %d, %s %s %v", v, builds[v], got.Image, got.PullPolicy, got.Env)
+		}
+		if g.known(spec.ServerName()) {
+			t.Errorf("%s: the gateway answers a server without the setting", v)
+		}
+	}
+	for _, v := range []string{"MYSQL_8_0_35", "MYSQL_5_7"} {
+		spec := sqladmin.Spec{Name: "old", Project: "p", DatabaseVersion: v, Tier: "db-custom-2-7680"}
+		g.ensure(context.Background(), spec)
+		if got := g.with(components.Backend{Image: "mysql:old"}, spec); builds[v] != 0 || got.Image != "mysql:old" {
+			t.Errorf("%s: built %d, %s", v, builds[v], got.Image)
+		}
+	}
+}
