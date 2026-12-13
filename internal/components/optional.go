@@ -157,6 +157,19 @@ const CloudSQLMySQL57Image = "mysql:5.7@sha256:dab0a802b44617303694fb17d166501de
 // (docker buildx imagetools inspect mysql:5.6, 2026-11-18).
 const CloudSQLMySQL56Image = "mysql:5.6@sha256:897086d07d1efa876224b147397ea8d3147e61dd84dce963aace1d5e9dc2802d" // 5.6.51
 
+// NodeImagePlatforms are the node images published for one platform
+// only, by reference, with that platform (#2768): MySQL 5.7's and 5.6's
+// servers and XtraBackup 2.4, each a single linux/amd64 manifest, which
+// an arm64 node runs through binfmt_misc (LegacyUnrunnable checks it).
+// `cloudburrow prefetch` stores each for that platform, on any host, and
+// `up` imports it into a node for that platform: the nodes' own platform
+// would find no image in it.
+var NodeImagePlatforms = map[string]string{
+	CloudSQLMySQL57Image: "linux/amd64",
+	CloudSQLMySQL56Image: "linux/amd64",
+	XtraBackup24Image:    "linux/amd64",
+}
+
 // cloudSQLMySQL57Command starts MySQL 5.7's and 5.6's entrypoint with a
 // lower open-files limit: mysqld 5.7 sizes its tables from RLIMIT_NOFILE, and
 // containerd's default of 2^30 made the server OOMKilled at its first
