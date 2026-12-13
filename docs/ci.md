@@ -359,6 +359,11 @@ not fit is split:
   it is still under its timeout. An optional budgets file (`scripts/ci-job-budgets.tsv`, which the
   nightly passes) holds named jobs to fewer minutes. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt> [15 scripts/ci-job-budgets.tsv]`.
+  It lists the run's jobs once, a page of 30 at a time, through `.github/scripts/gh-api.sh`: a
+  page GitHub's rate limit refused is asked again alone once the limit resets, within
+  `CI_JOB_DURATIONS_SECONDS` (240; `ci-green` sets 360 of its 10 minutes). When that runs out it
+  fails with `::error title=15-minute check not run::`, never a pass (#2816; Landing 206's run
+  49104290315 failed on five refusals in 100 s with every job green). Re-run the job.
 - **No job over 12 minutes, run after run.** A job at 12 to 15 minutes passes that guard, but has
   three minutes or less to spare on a slower runner. So on a push to main `ci-green` also runs
   `scripts/ci-job-trend.sh` (#2621). It times every job of this run and of the two completed main
@@ -881,9 +886,11 @@ images", in a `fetch-artifact.sh` API `curl` that retried but had no `--max-time
   at `-m` seconds (120), says it is still running every 30 s, and is tried `-t` times (1; only a
   read, pull or fetch is given more). With `-q` a failure that is an answer (`gh release view` of
   a release that does not exist) gets no `::error`; running out of time still does.
-- A job with no checkout, where the scripts are not on disk (the report jobs, `promote`, `tap`,
-  the scheduled release's `tag`), runs each `gh` and `git` call under `timeout <seconds>`, with an
-  `::error` naming it if it fails.
+- A job with no checkout, where the scripts are not on disk (report-red-runs.yml's jobs, which
+  use no action, `promote`, `tap`, the scheduled release's `tag`), runs each `gh` and `git` call
+  under `timeout <seconds>`, with an `::error` naming it if it fails. ci.yml's
+  `report-main-failure` and `report-main-recovered` check out `bounded.sh` and `gh-api.sh` alone,
+  for the rate limit below.
 - `actions/cache/restore` abandons a 128 MB segment that has not finished in 4 minutes
   (`SEGMENT_DOWNLOAD_TIMEOUT_MINS` in ci.yml's `env`, default 10) as a cache miss.
 
@@ -897,6 +904,42 @@ outlive setup. `test/repo/networkbounds_test.go` fails on a `curl` without `--ma
 `fetch-url.sh`), and on a `gh`, `docker pull`, `git fetch`/`clone`/`push`/`ls-remote` or `wget`
 outside `bounded.sh` or `timeout`; `test/repo/fetchstall_test.go` runs the three scripts against a
 server that accepts a connection and never answers, and against one that trickles.
+
+### GitHub's rate limit
+
+A refusal by GitHub's rate limit is not an answer, and a fixed few retries seconds apart do not
+outlast it: Landing 206's `ci-green` (run 49104290315) failed its 15-minute check on "API rate
+limit exceeded for installation" five times in 100 s, every job it checks having passed, and main
+run 49089741994's compat parts failed setup on four 403s in 12 to 15 s (#2805, #2816). So every
+script and workflow step that calls the GitHub API waits it out, within a bound that fits its job:
+
+- `.github/scripts/gh-api.sh` (POSIX sh, sourced) holds the handling. `gh_api_init <who>
+  <seconds> [<deadline> <its name>]` sets the bound; `gh_api_curl <what> <curl args>` and
+  `gh_api_gh <what> <gh args>` make one call, tried `GH_API_TRIES` (4) times on an error. A
+  refusal that is the rate limit (a 403 or 429 with `Retry-After`, `X-RateLimit-Remaining: 0` or
+  "rate limit" in the answer; for `gh`, whose headers are not seen, "rate limit" or "HTTP 429" in
+  its message) is tried up to 10 times, after `Retry-After`, else until `X-RateLimit-Reset` (for
+  `gh`, the earliest reset of a spent resource in `gh api rate_limit`, which costs nothing), else
+  `GH_API_RATE_WAIT` (15) s, doubling twice, plus up to 5 s of jitter. A wait that would end past
+  the bound is not begun: the call fails at once with an `::error` naming the call, the limit's
+  headers and when the next try was due.
+- Its callers: `fetch-artifact.sh` (480 s, or setup's deadline), `scripts/ci-job-durations.sh`
+  (240 s, `CI_JOB_DURATIONS_SECONDS`; a failure is `::error title=15-minute check not run::`),
+  `scripts/ci-job-trend.sh` (150 s, `CI_JOB_TREND_SECONDS`; a run it cannot read is still left
+  out with a warning), and the release scripts `scripts/require-ci-green.sh` (600 s,
+  `CI_GREEN_API_SECONDS`) and `scripts/scheduled-release.sh` (600 s,
+  `SCHEDULED_RELEASE_API_SECONDS`), whose other failures keep their one try each.
+- `bounded.sh` reads a `gh` command's message (printed once its try ends): a rate-limit refusal is
+  tried again after the same wait, up to 10 tries whatever `-t` says and with `-q` too (a
+  `gh release view` refused is no "not found"), within `BOUNDED_RATE_SECONDS` (300) or setup's
+  deadline. ci.yml's report jobs set 180 of their 5 minutes.
+
+The durations jobs' sparse checkouts take `.github/scripts/gh-api.sh` with
+`scripts/ci-job-durations.sh`. `test/repo/ghratelimit_test.go` runs `ci-job-durations.sh`,
+`bounded.sh` and `gh-api.sh` against a `gh` that refuses with the rate limit and a `rate_limit`
+whose reset is 2 s or an hour away, and `fetch-artifact.sh` against a server answering 403 with
+`X-RateLimit-Reset`: the first pass after the reset, asking a refused page alone again; the second
+fail at once with the `::error` and pass nothing.
 
 ### The kind nodes' egress block
 

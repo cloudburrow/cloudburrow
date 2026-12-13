@@ -378,6 +378,8 @@ jobs:
           # Bash helpers the workflows source (#675), and the compat
           # environment generator (#711), checked as bash.
           shellcheck -s bash .github/scripts/*.sh scripts/compat-env.sh
+          # The GitHub API helper the sh scripts source too (#2816), as sh.
+          shellcheck -s sh .github/scripts/gh-api.sh
           # The BigQuery engine soak that reproduces #989, the localai shard's model fetch (#1985) and
           # the iam shard's registry clients (#2111) and the stand-in remote
           # compute host (#2209), the remotehosts shard's hosts and tests
@@ -3868,29 +3870,38 @@ jobs:
       contents: read
       issues: write
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        # Each gh call is bounded (timeout, exit 124), and names itself in
-        # an ::error if it fails: no checkout here, so no bounded.sh
-        # (docs/ci.md, "Bounded network calls").
+          BOUNDED_RATE_SECONDS: 180
+        # Each gh call is bounded, waits out GitHub's rate limit within
+        # 180 s, and names itself in an ::error if it fails (bounded.sh;
+        # docs/ci.md, "Bounded network calls").
         run: |
-          timeout 60 gh label create main-broken --repo "$REPO" --color b60205 \
+          .github/scripts/bounded.sh -q -m 60 "the main-broken label" -- gh label create main-broken --repo "$REPO" --color b60205 \
             --description "CI is failing on main" 2>/dev/null || true
-          n=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty') ||
-            { echo "::error title=gh failed::listing the open main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
+          n=$(.github/scripts/bounded.sh -m 60 -t 3 "the open main-broken issue" -- gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty') ||
+            { echo "::error title=gh failed::listing the open main-broken issue failed (exit $?)"; exit 1; }
           body="CI failed on \`main\` at $SHA: $RUN_URL"
           if [ -n "$n" ]; then
-            timeout 60 gh issue comment "$n" --repo "$REPO" --body "$body" ||
-              { echo "::error title=gh failed::commenting on issue #$n failed or took over 60 s (exit $?)"; exit 1; }
+            .github/scripts/bounded.sh -m 60 "a comment on issue #$n" -- gh issue comment "$n" --repo "$REPO" --body "$body" ||
+              { echo "::error title=gh failed::commenting on issue #$n failed (exit $?)"; exit 1; }
           else
-            timeout 60 gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
+            .github/scripts/bounded.sh -m 60 "a new issue" -- gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
               --body "$body
 
           Opened automatically by the CI workflow. It closes itself when main passes again." ||
-              { echo "::error title=gh failed::opening the main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
+              { echo "::error title=gh failed::opening the main-broken issue failed (exit $?)"; exit 1; }
           fi
 
   # And a green main closes that issue, so it never outlives the problem.
@@ -3904,17 +3915,26 @@ jobs:
       contents: read
       issues: write
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BOUNDED_RATE_SECONDS: 180
         run: |
-          open=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number') ||
-            { echo "::error title=gh failed::listing the open main-broken issues failed or took over 60 s (exit $?)"; exit 1; }
+          open=$(.github/scripts/bounded.sh -m 60 -t 3 "the open main-broken issue" -- gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number') ||
+            { echo "::error title=gh failed::listing the open main-broken issues failed (exit $?)"; exit 1; }
           for n in $open; do
-            timeout 60 gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL" ||
-              { echo "::error title=gh failed::closing issue #$n failed or took over 60 s (exit $?)"; exit 1; }
+            .github/scripts/bounded.sh -m 60 "closing issue #$n" -- gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL" ||
+              { echo "::error title=gh failed::closing issue #$n failed (exit $?)"; exit 1; }
           done
 
   # ci-green is the single required check: it fails when any job failed or was
@@ -3952,6 +3972,7 @@ jobs:
             scripts/ci-job-durations.sh
             scripts/ci-job-trend.sh
             scripts/ci-job-trend-allowances.tsv
+            .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
       # Every job of this run attempt (they all finished: ci-green needs
       # them), by its runner time; a re-run attempt is checked alone.
@@ -3963,6 +3984,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CI_JOB_DURATIONS_OUT: ${{ runner.temp }}/durations.tsv
+          # Its wait for GitHub's rate limit (.github/scripts/gh-api.sh),
+          # within the job's 10 minutes with the trend check's 150 s.
+          CI_JOB_DURATIONS_SECONDS: 360
         run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15
       - name: Keep the job times for the next main runs' trend check
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles(format('{0}/durations.tsv', runner.temp)) != ''

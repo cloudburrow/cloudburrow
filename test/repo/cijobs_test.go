@@ -610,8 +610,8 @@ cat "$FAKE_GH/jobs.json"
 		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		// Two pages, as gh api --paginate prints them.
-		body := `{"total_count":2,"jobs":[` + jobs[0] + `]}` + "\n" + `{"total_count":2,"jobs":[` + strings.Join(jobs[1:], ",") + `]}`
+		// One page (TestCIJobDurationsListsEachPageOnce has more).
+		body := fmt.Sprintf(`{"total_count":%d,"jobs":[%s]}`, len(jobs), strings.Join(jobs, ","))
 		if err := os.WriteFile(filepath.Join(data, "jobs.json"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

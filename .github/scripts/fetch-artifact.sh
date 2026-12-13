@@ -75,102 +75,31 @@ api=${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY
 api_secs=${FETCH_API_SECONDS:-30}
 stall=${FETCH_STALL_SECONDS:-60}
 hedge=${FETCH_HEDGE_SECONDS:-20}
-began=$(date +%s)
-deadline=$((began + ${FETCH_ARTIFACT_SECONDS:-480}))
-bound="its ${FETCH_ARTIFACT_SECONDS:-480} s bound (FETCH_ARTIFACT_SECONDS)"
-if [ -n "${SETUP_DEADLINE:-}" ] && [ "$SETUP_DEADLINE" -lt "$deadline" ]; then
-  deadline=$SETUP_DEADLINE
-  bound="setup's deadline (SETUP_DEADLINE, $((deadline - began)) s after it started)"
-fi
-errs=$(mktemp "${RUNNER_TEMP:-/tmp}/fetch-artifact-err.XXXXXX")
+# The API calls, and the waits for GitHub's rate limit, are gh-api.sh's.
+# shellcheck source=.github/scripts/gh-api.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gh-api.sh"
+gh_api_init fetch-artifact.sh "${FETCH_ARTIFACT_SECONDS:-480}" "${SETUP_DEADLINE:-}" "setup's deadline (SETUP_DEADLINE)"
+[ -n "${SETUP_DEADLINE:-}" ] && [ "$SETUP_DEADLINE" -le "$GH_API_DEADLINE" ] ||
+  GH_API_BOUND="its ${FETCH_ARTIFACT_SECONDS:-480} s bound (FETCH_ARTIFACT_SECONDS)"
+GH_API_SECONDS=$api_secs
+GH_API_RATE_WAIT=${FETCH_RATE_WAIT:-15}
+bound=$GH_API_BOUND
 # works: every work directory, removed on exit whatever the exit (one in
 # /dev/shm holds memory until it is).
 works=""
-trap 'rm -f "$errs" "$errs.h"; for w in $works; do [ ! -d "$w" ] || { stop "$w"; clean "$w"; }; done' EXIT
+trap 'for w in $works; do [ ! -d "$w" ] || { stop "$w"; clean "$w"; }; done' EXIT
 
 # left: the seconds left of the invocation's bound.
-left() { echo $((deadline - $(date +%s))); }
+left() { gh_api_left; }
 
-# why <curl status> [<stderr file>]: what a curl's exit status means, and
-# its last message.
-why() {
-  local w
-  case $1 in
-  28) w="timed out" ;;
-  6) w="could not resolve the host" ;;
-  7) w="could not connect" ;;
-  22) w="HTTP error" ;;
-  *) w="curl exit status $1" ;;
-  esac
-  echo "$w$(grep . "${2:-$errs}" 2>/dev/null | tail -n 1 | sed 's/^/ (/; s/$/)/')"
-}
-
-# call <what> <curl args>...: one bounded API call's output, tried 4 times;
-# on giving up, an ::error naming what it asked for and why.
-#
-# A 403 or 429 that is GitHub's rate limit (a Retry-After header,
-# X-RateLimit-Remaining 0, or "rate limit" in the answer) is tried up to
-# 10 times, each after the wait the answer asks for (Retry-After, else
-# until X-RateLimit-Reset, else FETCH_RATE_WAIT (15) s, twice that, then
-# four times that), plus up to 5 s of
-# jitter so a run's parts do not all come back at once, and never past
-# the invocation's bound. Main run 49089741994's gkeupgrade 2/8,
-# computevms 9/12, vpcvms 9/19 and 16/19 and run 15/22 failed setup on
-# "HTTP error 403" four times in 12 to 15 s, with about 340 parts listing
-# the run's artifacts at once.
-call() {
-  local what=$1 try=0 out rc=0 secs w="" hdrs status wait limited=0 max=4 ra reset rem
-  shift
-  hdrs=$errs.h
-  while [ "$try" -lt "$max" ]; do
-    try=$((try + 1))
-    secs=$(left)
-    [ "$secs" -le "$api_secs" ] || secs=$api_secs
-    if [ "$secs" -le 0 ]; then
-      w="${w:+$w, then }no time was left before $bound"
-      break
-    fi
-    rc=0
-    out=$(curl -sS --fail-with-body --connect-timeout 10 --max-time "$secs" -D "$hdrs" -H "Authorization: Bearer $GH_TOKEN" "$@" 2>"$errs") || rc=$?
-    if [ "$rc" = 0 ]; then
-      rm -f "$hdrs"
-      printf '%s\n' "$out"
-      return 0
-    fi
-    w=$(why "$rc")
-    status=$(awk 'toupper($1) ~ /^HTTP\// { s = $2 } END { print s }' "$hdrs" 2>/dev/null)
-    wait=$((try * 2))
-    if [ "$status" = 403 ] || [ "$status" = 429 ]; then
-      ra=$(awk -F': *' 'tolower($1) == "retry-after" { v = $2 } END { print v + 0 }' "$hdrs" 2>/dev/null | tr -d '\r')
-      rem=$(awk -F': *' 'tolower($1) == "x-ratelimit-remaining" { v = $2 } END { print v }' "$hdrs" 2>/dev/null | tr -d '\r')
-      reset=$(awk -F': *' 'tolower($1) == "x-ratelimit-reset" { v = $2 } END { print v + 0 }' "$hdrs" 2>/dev/null | tr -d '\r')
-      if [ "${ra:-0}" -gt 0 ] || [ "$rem" = 0 ] || grep -qi "rate limit" <<<"$out"; then
-        limited=$((limited + 1))
-        max=10
-        if [ "${ra:-0}" -gt 0 ]; then
-          wait=$ra
-        elif [ "$rem" = 0 ] && [ "${reset:-0}" -gt "$(date +%s)" ]; then
-          wait=$((reset - $(date +%s) + 1))
-        else
-          wait=$((${FETCH_RATE_WAIT:-15} << (limited > 3 ? 2 : limited - 1)))
-        fi
-        wait=$((wait + RANDOM % 6))
-        w="$w, GitHub's rate limit (Retry-After ${ra:-none}, X-RateLimit-Remaining ${rem:-none})"
-      fi
-    fi
-    echo "fetch-artifact.sh: $what: try $try of $max failed: $w" >&2
-    [ "$try" -lt "$max" ] || break
-    secs=$(left)
-    if [ "$wait" -ge "$secs" ]; then
-      w="$w, then no time was left before $bound (the next try was due in $wait s)"
-      break
-    fi
-    sleep "$wait"
-  done
-  rm -f "$hdrs"
-  echo "::error title=fetch-artifact.sh::$what: the GitHub API call failed: $w; gave up after $try tries in $(( $(date +%s) - began )) s" >&2
-  return 1
-}
+# call <what> <curl args>...: one bounded API call's output, tried 4 times,
+# and up to 10 when it is GitHub's rate limit, each after the wait the
+# answer asks for, never past the invocation's bound (gh-api.sh's
+# gh_api_curl); on giving up, an ::error naming what it asked for and why.
+# Main run 49089741994's gkeupgrade 2/8, computevms 9/12, vpcvms 9/19 and
+# 16/19 and run 15/22 failed setup on "HTTP error 403" four times in 12 to
+# 15 s, with about 340 parts listing the run's artifacts at once.
+call() { gh_api_curl "$@"; }
 
 # get <url>: the API's JSON answer, or a failure (never an empty answer
 # taken for an empty list).
@@ -293,7 +222,7 @@ range() {
     if [ "$rc" = 0 ]; then
       rc="$(wc -c <"$part" | tr -d ' ') of $want bytes"
     else
-      rc=$(why "$rc" "$err")
+      rc=$(gh_api_why "$rc" "$err")
     fi
     echo "fetch-artifact.sh: $name: range $first-$last: try $i of $tries failed: $rc" >&2
     secs=$(left)
