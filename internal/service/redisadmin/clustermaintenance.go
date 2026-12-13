@@ -40,10 +40,10 @@ package redisadmin
 // no policy (Google's is "10 PM to 6 AM" in the cluster's time zone,
 // which the API does not carry).
 //
-// Unlike Google's Private Service Connect endpoints, which "aren't
-// affected by maintenance", a Redis cluster's or a CLUSTER mode Valkey
-// instance's discovery endpoint is its first primary's host address here,
-// so it moves with the replaced node.
+// As Google's Private Service Connect endpoints, which "aren't affected by
+// maintenance", a Redis cluster's or a CLUSTER mode Valkey instance's
+// discovery endpoint keeps its address through the replacement
+// (clusterdiscovery.go, #2746).
 
 import (
 	"context"

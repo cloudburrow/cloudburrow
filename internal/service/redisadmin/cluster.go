@@ -43,7 +43,9 @@ import (
 // client on the host follows CLUSTER SLOTS and MOVED to the right node; a
 // runtime that is ClientAddrsByFamily gives in-cluster clients addresses of
 // their own (#1614).
-// discovery_endpoints is the first primary's address.
+// discovery_endpoints is an address of the cluster's own, fixed for its
+// life, which carries each connection to a node that serves
+// (clusterdiscovery.go, #2746).
 //
 // The slots are spread evenly over the primaries at create; a change of
 // shard_count adds or removes primaries and moves slots, keys and all, with
@@ -193,6 +195,9 @@ type clusterRecord struct {
 	Release            string `json:"release,omitempty"`
 	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
 	AllowFewerZones    bool   `json:"allowFewerZonesDeployment,omitempty"`
+	// DiscoveryPort is the discovery endpoint's port, kept for the
+	// cluster's life (clusterdiscovery.go, #2746); 0 until it opens.
+	DiscoveryPort int `json:"discoveryPort,omitempty"`
 	// AutoBackup is the automated_backup_config, protojson; LastAutoBackup
 	// the time of the last automated backup (backups.go).
 	AutoBackup     string    `json:"autoBackup,omitempty"`
@@ -258,6 +263,12 @@ type clusters struct {
 	// eps are the CLUSTER_DISABLED instances' endpoints, by name
 	// (valkeyfailover.go).
 	eps map[string]*roleEndpoints
+	// disc are the cluster-mode clusters' discovery endpoints, by name
+	// (clusterdiscovery.go).
+	disc map[string]*endpoint
+	// discFailed are the clusters whose discovery endpoint did not open,
+	// logged once.
+	discFailed map[string]bool
 	// autoSynced is what each Valkey instance last asked service
 	// connectivity automation for (pscauto.go, #2543), by name.
 	autoSynced map[string]string
@@ -664,10 +675,14 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 	}
 	m := clusterRE.FindStringSubmatch(r.Name)
 	var autoEndpoints []*clusterpb.ClusterEndpoint
+	disc := ""
+	if first := r.firstPrimary(); first != nil && first.addr != "" {
+		disc = c.discoveryAddr(r)
+	}
 	for i, net := range r.PscConfigs {
 		out.PscConfigs = append(out.PscConfigs, &clusterpb.PscConfig{Network: net})
-		if first := r.firstPrimary(); first != nil && first.addr != "" {
-			host, _ := splitAddr(first.addr, "", 0)
+		if disc != "" {
+			host, _ := splitAddr(disc, "", 0)
 			pc := &clusterpb.PscConnection{
 				PscConnectionId:     fmt.Sprintf("%s-psc-%d", r.UID[:8], i),
 				Address:             host,
@@ -681,8 +696,8 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 			autoEndpoints = append(autoEndpoints, clusterAutoEndpoint(pc, attachmentsOf(r)))
 		}
 	}
-	if first := r.firstPrimary(); first != nil && first.addr != "" && r.state != clusterpb.Cluster_CREATING {
-		host, port := splitAddr(first.addr, "", 0)
+	if disc != "" {
+		host, port := splitAddr(disc, "", 0)
 		ep := &clusterpb.DiscoveryEndpoint{Address: host, Port: port}
 		if len(r.PscConfigs) > 0 {
 			ep.PscConfig = &clusterpb.PscConfig{Network: r.PscConfigs[0]}
@@ -1068,6 +1083,7 @@ func (c *clusters) create(name, op string) {
 	if err != nil {
 		if op != "" {
 			delete(c.byName, name)
+			c.closeDiscovery(name)
 			if c.db != nil {
 				_ = c.db.Delete(c.prefix() + clusterKey(name))
 			}
@@ -2213,6 +2229,7 @@ func (s *ClusterServer) DeleteCluster(ctx context.Context, req *clusterpb.Delete
 		c.mu.Lock()
 		delete(c.busy, name)
 		delete(c.byName, name)
+		c.closeDiscovery(name)
 		c.api.dropAttachments(name)
 		var err error
 		if c.db != nil {

@@ -233,10 +233,10 @@ maintenance window** sets `maintenance_policy`.
 
 UNVERIFIED (re-read 2026-11-18, the pages above, which give none): the error codes and wording, the
 operations' verbs (`rescheduleClusterMaintenance`, `rescheduleMaintenance`), the state during the
-update, and the default window with no policy. Unlike Google's Private Service Connect endpoints,
+update, and the default window with no policy. As Google's Private Service Connect endpoints,
 which "aren't affected by maintenance", a Redis cluster's or CLUSTER mode Valkey instance's
-discovery endpoint is its first primary's host address here, so it moves with the replaced node;
-cluster clients follow the topology. Tests: `TestRedisClusterRescheduleMaintenance`,
+discovery endpoint keeps its address through the replacement (#2746, below), so a cluster client
+opened before it reads the keys after it. Tests: `TestRedisClusterRescheduleMaintenance`,
 `TestValkeyRescheduleMaintenance` (official Go clients and gcloud),
 `TestMemorystoreClusterAndValkeyMaintenanceThroughThePage` (browser), unit
 `TestValkeyMaintenanceRules`, all in the memorystore shard.
@@ -424,6 +424,26 @@ Start a cluster client (go-redis `ClusterClient`, redis-py `RedisCluster`, Lettu
 Each node serves clients on one port that is the same in the cluster and on the host; the nodes
 gossip on their pod addresses (bus port 16379).
 
+The discovery endpoint is the cluster's own address, not a node's (#2746). Google's node
+specification says it "remains unchanged throughout the lifecycle of the cluster instance, even
+during maintenance, or by any other action you take such as scaling in or out or changing replica
+counts" ([Redis Cluster](https://docs.cloud.google.com/memorystore/docs/cluster/cluster-node-specification),
+[Valkey](https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification)). It is
+"the primary network address that your application uses to connect to your cluster"
+([networking](https://docs.cloud.google.com/memorystore/docs/cluster/networking)). Here it is a
+listener on the host (and `[::1]` on `127.0.0.1`) that passes each new connection to a node that
+serves at that moment: a primary, in turn, skipping one that does not answer, then the replicas.
+Any node answers `CLUSTER SLOTS`, `CLUSTER SHARDS` and `CLUSTER NODES` with the nodes as they are,
+so a client started before a node type change, a maintenance event or a failover finds the new nodes
+through the same seed. The PSC connection (and a CLUSTER mode Valkey instance's
+`CONNECTION_TYPE_DISCOVERY` connection) names the same address. Its port is kept with the cluster
+and bound again when CloudBurrow restarts. If that port is taken by then, the endpoint gets a new
+port and logs it. Tests: unit `TestClusterDiscoveryEndpointFixed2746` and
+`TestValkeyDiscoveryEndpointFixed2746`; compat `TestRedisClusterDiscoveryEndpointFixed2746` (a
+go-redis client opened before a node type change replaces the only node reads the keys after it),
+`TestRedisClusterRescheduleMaintenance` and `TestMemorystoreRedisClusterNodeTypes1524`, each with
+one client throughout.
+
 Host clients and clients inside the Kubernetes cluster are each given addresses they reach
 (#1614), with no address on any network. On an instance bound to `127.0.0.1` (the default), each
 node binds its pod's address and `::1` only, not `127.0.0.1`; its host tunnel listens on
@@ -433,8 +453,7 @@ connections reach the node over IPv6. Valkey announces one client address per ad
 each node announces `::1` to IPv6 clients (`cluster-announce-client-ipv6`): the host's clients, which
 `CLUSTER SLOTS` and MOVED send to `[::1]:PORT`, through the tunnels; and its Service's cluster IP to
 IPv4 clients (`cluster-announce-client-ipv4`): the pods', which reach the node through its Service
-(`redis-c<cluster>-<hash>-<n>.<namespace>.svc.cluster.local`, at the node's own port; the first
-node's is the discovery endpoint's). Start
+(`redis-c<cluster>-<hash>-<n>.<namespace>.svc.cluster.local`, at the node's own port). Start
 an in-cluster client from any node's Service. With in-transit encryption, a node's certificate
 names `::1` and its Service's cluster IP too. `TestMemorystoreRedisClusterHostAndPodClients`
 proves both end to end: a go-redis `ClusterClient` on the host and `valkey-cli -c` in a pod write
@@ -553,8 +572,7 @@ every second, `CLUSTER MYID` and `ROLE` through its tunnel. A primary that has n
 checks in a row, or answers with another node ID (its pod started again, empty: a node's cluster
 configuration is not kept), has failed: unless a replica of its shard already serves as the
 primary, the replica with the greatest replication offset is promoted (`CLUSTER FAILOVER
-TAKEOVER`, which needs no votes), and `discovery_endpoints` moves to it when it is the first
-shard's. A node that started again rejoins: its settings are set again, its old identity is
+TAKEOVER`, which needs no votes); `discovery_endpoints` stays the same address (#2746). A node that started again rejoins: its settings are set again, its old identity is
 forgotten on every other node, it `MEET`s the cluster and replicates its shard's primary (emptied
 first), so the shard keeps its replica count; a shard with no replica takes the node back as its
 primary, with the slots its old identity had and what it loaded from its persistence. The cluster
@@ -729,9 +747,9 @@ for the default `VALKEY_9_1`, below):
 
 - **`CLUSTER` mode** (the default): `shard_count` primaries (1 to 250) with `replica_count`
   replicas each (0 to 5), the slots spread over the primaries. `endpoints` asked with a
-  `psc_auto_connection` come back with a `CONNECTION_TYPE_DISCOVERY` connection, the first
-  primary's host address and port, which `discovery_endpoints[0]` repeats; start a cluster client
-  there.
+  `psc_auto_connection` come back with a `CONNECTION_TYPE_DISCOVERY` connection, the instance's
+  discovery endpoint (fixed for its life, #2746), which `discovery_endpoints[0]` repeats; start a
+  cluster client there.
 - **`CLUSTER_DISABLED` mode**: one primary (`shard_count` 1) and `replica_count` replicas, plain
   Valkey servers kept in step by `REPLICAOF`. The connections are `CONNECTION_TYPE_PRIMARY` and
   `CONNECTION_TYPE_READER`, two host addresses that outlive any one node (#1614): the primary

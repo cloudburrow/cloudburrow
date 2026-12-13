@@ -362,11 +362,14 @@ func (s *MemorystoreServer) find(name string) (*clusters, *clusterRecord, error)
 // renderValkeyBase is r as Google shapes an instance, its PSC
 // auto-created endpoints with no endpoint automation made. Call with mu
 // held.
-func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance { return renderValkeyMade(r, nil) }
+func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance { return renderValkeyMade(r, nil, "") }
 
 // renderValkeyMade is r as Google shapes an instance, with the endpoints
 // automation made (pscauto.go, #2543). Call with mu held.
-func renderValkeyMade(r *clusterRecord, made map[string]AutoEndpoint) *memorystorepb.Instance {
+//
+// disc is a CLUSTER mode instance's discovery endpoint (clusterdiscovery.go,
+// #2746), "" for none.
+func renderValkeyMade(r *clusterRecord, made map[string]AutoEndpoint, disc string) *memorystorepb.Instance {
 	v := r.Valkey
 	m := nodesOwnerRE.FindStringSubmatch(r.Name)
 	mode := memorystorepb.Instance_CLUSTER
@@ -482,8 +485,11 @@ func renderValkeyMade(r *clusterRecord, made map[string]AutoEndpoint) *memorysto
 		return n.addr
 	}
 	var conns []conn
+	if mode != memorystorepb.Instance_CLUSTER || addrOf(r.firstPrimary()) == "" {
+		disc = ""
+	}
 	if mode == memorystorepb.Instance_CLUSTER {
-		conns = append(conns, conn{memorystorepb.ConnectionType_CONNECTION_TYPE_DISCOVERY, addrOf(r.firstPrimary())})
+		conns = append(conns, conn{memorystorepb.ConnectionType_CONNECTION_TYPE_DISCOVERY, disc})
 	} else {
 		// The primary and reader endpoints (valkeyfailover.go), which
 		// outlive a node; a node's own address until they are open; none
@@ -504,8 +510,8 @@ func renderValkeyMade(r *clusterRecord, made map[string]AutoEndpoint) *memorysto
 			}
 		}
 	}
-	if first := r.firstPrimary(); mode == memorystorepb.Instance_CLUSTER && first != nil && first.addr != "" {
-		host, port := splitAddr(first.addr, "", 0)
+	if disc != "" {
+		host, port := splitAddr(disc, "", 0)
 		ep := &memorystorepb.DiscoveryEndpoint{Address: host, Port: port}
 		if len(v.Networks) > 0 {
 			ep.Network = v.Networks[0].Network
@@ -1395,6 +1401,7 @@ func (s *MemorystoreServer) DeleteInstance(ctx context.Context, req *memorystore
 		c.mu.Lock()
 		delete(c.busy, name)
 		delete(c.byName, name)
+		c.closeDiscovery(name)
 		c.api.dropAttachments(name)
 		c.dropAutoEndpoints(name)
 		var err error
