@@ -18,9 +18,10 @@ import (
 // ErrFirewallAltNameServer is the answer for a network whose server
 // policy has alternative name servers: "To use FQDN objects, the Virtual
 // Private Cloud (VPC) network can't use an outbound server policy with an
-// alternative name server". Its FQDN objects are ignored (UNVERIFIED,
-// 2026-12-13: the page does not say what Cloud NGFW does then; ignoring a
-// name it cannot resolve is what it does otherwise).
+// alternative name server". Its FQDN objects are ignored
+// (UNVERIFIED, re-read 2026-12-13 fqdn-objects-overview: the page does not
+// say what Cloud NGFW does then; ignoring a name it cannot resolve is what
+// it does otherwise).
 var ErrFirewallAltNameServer = errors.New("the network's server policy has alternative name servers, which FQDN objects cannot use")
 
 // ErrFirewallNoAnswer is a name that answered NXDOMAIN, SERVFAIL (an

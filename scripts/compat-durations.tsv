@@ -278,10 +278,10 @@
 # networks and an internal Application Load Balancer);
 # TestFirewallPolicyRuleFieldsThroughTheGoClient2359 0.1 s and
 # TestIAMEnforcementFirewallPolicies2359 0.3 s are left out.
-# #2561 (2026-12-13): TestFirewallPolicyFQDNObjectsOnVMs2561 (three VMs, a private
-# zone, a record change waited out past its 30 s TTL) and
-# TestFirewallPolicyFQDNsThroughTheBrowser2561 are estimates, 260 and 20, from
-# TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359's; re-time them from the first run.
+# #2561 (2026-12-13, a Mac, twice carried): TestFirewallPolicyFQDNObjectsOnVMs2561
+# 86 s (three VMs, a private zone, a record change waited out past its 30 s TTL),
+# carries 180; TestFirewallPolicyFQDNsThroughTheBrowser2561 carries 20. Re-time
+# them from the first run.
 # TestGKEFirewallPoliciesOnNodesAndPods2365 (#2365, gke) took 61 s on a Mac
 # (2026-12-01, the VM image loaded); it carries 160, about the 2.5 times the
 # VM tests carry. Re-time it from the first run.
@@ -3280,7 +3280,7 @@ served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 # was the run's first test, paying the AlloyDB start); their rows stay:
 vpcvms	c	TestServiceNetworkingProducerDNSZoneFromVM2502	94
 vpcvms	c	TestExternalIPv6SubnetHalves2557	225
-vpcvms	c	TestFirewallPolicyFQDNObjectsOnVMs2561	260
+vpcvms	c	TestFirewallPolicyFQDNObjectsOnVMs2561	180
 sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 # #2500, #2501 (2026-12-03, a local instance with backupdr, compute, filestore, gke, cloudsql, cloudsql-mysql, kms, logging):

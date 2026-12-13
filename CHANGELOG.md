@@ -36,7 +36,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   to the network included) from the target's region, programmed as their first 32 IPv4 and 32 IPv6
   addresses, and refreshed when their TTL ends; a name with no answer is ignored. They are enforced on
   VMs and GKE nodes like the other matchers, logged as `source_fqdn`/`destination_fqdn`, and the
-  console's rule form has Source FQDNs and Destination FQDNs.
+  console's rule form has Source FQDNs and Destination FQDNs. A console detail address with fewer
+  segments than its page needs (a network firewall policy's scope alone) answers that it has no such
+  level instead of dropping the connection.
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity

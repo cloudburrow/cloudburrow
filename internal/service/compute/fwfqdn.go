@@ -57,7 +57,7 @@ import (
 // which read them at their next refresh: an address the name no longer
 // returns leaves the rule then.
 //
-// UNVERIFIED (2026-12-13): Google gives no refresh interval ("periodically")
+// UNVERIFIED (re-read 2026-12-13): Google gives no refresh interval ("periodically")
 // beyond the advice to "Avoid using FQDN objects with DNS A records that
 // have a time to live (TTL) of less than 90 seconds"; here a name is
 // resolved again when its shortest record TTL ends, at least fqdnMinTTL
@@ -78,7 +78,7 @@ const (
 
 // The per-policy FQDN quotas (firewall/docs/quotas, "Per firewall
 // policy"): their default values are not documented, so the default here
-// is CloudBurrow's (UNVERIFIED, 2026-12-13), and a Cloud Quotas preference
+// is CloudBurrow's (UNVERIFIED, re-read 2026-12-13), and a Cloud Quotas preference
 // (quotalimit) changes it.
 const (
 	FPQuotaOrgFQDNs     = "FQDNS-PER-HIERARCHICAL-FIREWALL-POLICY-per-organization"
@@ -87,7 +87,7 @@ const (
 	FPDefaultFQDNPolicy = 1000
 )
 
-// Refresh timing (UNVERIFIED, 2026-12-13: see above).
+// Refresh timing (UNVERIFIED, re-read 2026-12-13: see above).
 const (
 	fqdnMinTTL = 5 * time.Second
 	fqdnRetry  = 30 * time.Second
@@ -207,7 +207,7 @@ func (s *Server) fpCheckFQDNQuotaLocked(l fpLoc, o obj, rules []any) error {
 }
 
 // fpNetworkFQDNLimit is the refusal of a change that takes a network past
-// its domain name limit (message UNVERIFIED, 2026-12-13: not documented).
+// its domain name limit (message UNVERIFIED, re-read 2026-12-13: not documented).
 func fpNetworkFQDNLimit(network string, total int) error {
 	return invalid("The firewall policies that apply to the network '%s' would name %d domain names (FQDNs); at most %d are allowed per network.", network, total, fpMaxFQDNsPerNetwork)
 }

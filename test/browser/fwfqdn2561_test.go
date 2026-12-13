@@ -54,9 +54,9 @@ func TestFirewallPolicyFQDNsThroughTheBrowser2561(t *testing.T) {
 	if !containsAll(body, "db.corp.internal", "tcp:5432", "blocked.example.com", "tcp:443") {
 		t.Errorf("the policy's Firewall rules = %q", body)
 	}
-	code, got := consoleDo(t, http.MethodGet, "/api/detail/vpc-network-firewall-policies"+q+"&name="+url.QueryEscape("global/"+name), "")
-	if code == http.StatusOK && !strings.Contains(got, "blocked.example.com") {
-		t.Errorf("the policy's detail does not hold the destination name: %s", got)
+	code, got := consoleDo(t, http.MethodGet, "/api/detail/vpc-network-firewall-policies"+q+"&name=global&name="+url.QueryEscape(name), "")
+	if code != http.StatusOK || !strings.Contains(got, "blocked.example.com") || !strings.Contains(got, "cache.corp.internal") {
+		t.Errorf("the policy's detail does not hold the rules' names: %d %s", code, got)
 	}
 
 	// A wildcard is refused on the form.

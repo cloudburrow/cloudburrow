@@ -26,7 +26,8 @@ import (
 
 const fpNote = "Firewall policies are enforced on VMs' traffic with the VPC firewall rules, in Google's order: " +
 	"hierarchical policies (organization, then folders), then the VPC firewall rules and the network firewall policies in the network's enforcement order. " +
-	"FQDN, geolocation and threat-intelligence objects, security profile groups and packet mirroring rules are not served."
+	"FQDN objects are resolved through the network's Cloud DNS. " +
+	"Geolocation and threat-intelligence objects, security profile groups and packet mirroring rules are not served."
 
 // --- Network firewall policies -----------------------------------------------
 

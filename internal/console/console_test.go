@@ -2044,3 +2044,14 @@ func TestActionResultsReachTheResponseAndNotTheLedger(t *testing.T) {
 		t.Error("the action's result reached the ledger or the logs")
 	}
 }
+
+// TestDeeperThanAShorterPath checks a path shorter than the level a
+// provider asks for (the network firewall policies' detail given only its
+// scope, #2561) is refused, not a panic.
+func TestDeeperThanAShorterPath(t *testing.T) {
+	t.Parallel()
+	d := DeeperThan(2, []string{"global"})
+	if !strings.Contains(d.Unavailable, "global") {
+		t.Errorf("a shorter path: %q", d.Unavailable)
+	}
+}
