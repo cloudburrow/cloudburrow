@@ -72,6 +72,7 @@ jobs:
       release: ${{ steps.plan.outputs.release }}
       tag: ${{ steps.plan.outputs.tag }}
       sha: ${{ steps.plan.outputs.sha }}
+      retry: ${{ steps.plan.outputs.retry }}
       notes: ${{ steps.notes.outputs.notes }}
     steps:
       # The scripts come from the ref the run is on (main, for the
@@ -96,6 +97,7 @@ jobs:
           TAG: ${{ steps.plan.outputs.tag }}
           SHA: ${{ steps.plan.outputs.sha }}
           REASON: ${{ steps.plan.outputs.reason }}
+          RETRY: ${{ steps.plan.outputs.retry }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           set -eu
@@ -107,7 +109,11 @@ jobs:
             elif [ "${RELEASE}" != true ]; then
               echo "Nothing to release: ${REASON}."
             else
-              if [ "${DRY_RUN}" = true ]; then
+              if [ "${RETRY}" = true ] && [ "${DRY_RUN}" = true ]; then
+                echo "**Dry run**: would release the existing tag **${TAG}** at \`${SHA}\` again (${REASON})."
+              elif [ "${RETRY}" = true ]; then
+                echo "Releasing the existing tag **${TAG}** at \`${SHA}\` again (${REASON})."
+              elif [ "${DRY_RUN}" = true ]; then
                 echo "**Dry run**: would tag and release **${TAG}** at \`${SHA}\` (${REASON})."
               else
                 echo "Tagging and releasing **${TAG}** at \`${SHA}\` (${REASON})."
@@ -133,7 +139,8 @@ jobs:
   tag:
     name: push the annotated tag
     needs: plan
-    if: needs.plan.outputs.release == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    # Not for a retry: the tag is already there (scripts/scheduled-release.sh).
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.retry != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -160,10 +167,16 @@ jobs:
             { echo "::error title=gh failed::creating the ref refs/tags/${TAG} failed or took over 60 s (exit $?)"; exit 1; }
           echo "Tagged ${TAG} at ${SHA}"
 
-  # The real release, exactly as a pushed tag runs it.
+  # The real release, exactly as a pushed tag runs it: after the tag job
+  # pushed the tag, or, for a tag whose release was never published (a
+  # retry, #2625), with no tag job.
   release:
     name: release
     needs: [plan, tag]
+    if: >-
+      !cancelled() && needs.plan.outputs.release == 'true' &&
+      !(github.event_name == 'workflow_dispatch' && inputs.dry_run) &&
+      (needs.tag.result == 'success' || (needs.tag.result == 'skipped' && needs.plan.outputs.retry == 'true'))
     permissions:
       contents: write
       packages: write

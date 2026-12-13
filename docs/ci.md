@@ -1181,6 +1181,16 @@ or while the last release (its tag's date) is under 24 hours old. From 24 to 48 
 released only if it is `main`'s head, so a release does not go out while newer work is still in CI.
 From 48 hours on, the newest fully green commit is released whatever `main`'s head is doing.
 
+**A tag that was never released is released again first.** When the last tag is at least 4 hours
+old and has no GitHub release (its run failed or was cancelled after the tag was pushed), the next
+run releases that tag again, with its own commit and notes, before anything newer: the plan
+outputs `retry=true`, the tag job is skipped, and the release job runs `release.yml` for the
+existing tag (#2625). v0.16.0 was tagged on 2026-12-09, its darwin/amd64 build ran past 15
+minutes, and nothing published it. Its retry is the first scheduled run after this landing. An API
+error other than "not found" while reading the release stops the run instead. The build jobs no
+longer build the embedded Linux storage server and logging agent: one `embedded-linux` job builds
+them for all four, as the `bigquery-emulator` job builds the BigQuery emulator.
+
 **Which version.** While CloudBurrow is before 1.0, a minor bump (`v0.3.0` to `v0.4.0`) when a
 feature branch landed since the last tag, else a patch bump (`v0.3.0` to `v0.3.1`). A feature
 branch landed when any merge commit in `<last tag>..<commit>` merged a branch named `feat/...`: a

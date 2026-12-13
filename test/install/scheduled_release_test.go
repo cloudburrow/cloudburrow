@@ -129,7 +129,9 @@ func TestScheduledReleaseWorkflow(t *testing.T) {
 // fakeGHMain answers the API calls of --main-push and scheduled-release.sh
 // from files in its directory: main.json for main's successful push runs,
 // push-<sha>.json for one commit's push runs, jobs-<id>.json for a run's
-// jobs, and empty.json for anything it has no file for.
+// jobs, and empty.json for anything it has no file for. A tag's release is
+// published unless unreleased-<tag> exists (gh's 404) or release-error-<tag>
+// does (another failure).
 const fakeGHMain = `#!/bin/sh
 dir="$(dirname "$0")"
 echo "$*" >> "$dir/calls"
@@ -145,6 +147,11 @@ case "$path" in
 */actions/workflows/ci.yml/runs\?head_sha=*) sha="${path#*head_sha=}"; f="$dir/push-${sha%%&*}.json" ;;
 */actions/workflows/ci.yml/runs\?*) f="$dir/main.json" ;;
 */actions/runs/*/jobs\?*) id="${path#*/actions/runs/}"; f="$dir/jobs-${id%%/*}.json" ;;
+*/releases/tags/*)
+	tag="${path##*/}"
+	[ ! -f "$dir/unreleased-$tag" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+	[ ! -f "$dir/release-error-$tag" ] || { echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; }
+	echo "$tag"; exit 0 ;;
 *) echo "fake gh: unexpected path $path" >&2; exit 2 ;;
 esac
 [ -f "$f" ] || f="$dir/empty.json"
@@ -711,5 +718,82 @@ func TestReleaseNotesFromAGeneratedTag(t *testing.T) {
 	}
 	if out, err := run("v0.3.0"); err != nil || out != "- old\n" {
 		t.Errorf("the CHANGELOG.md section no longer wins: %v\n%s", err, out)
+	}
+}
+
+// TestScheduledReleaseRetriesAnUnpublishedTag: v0.16.0's run was cancelled
+// after its tag was pushed, and no later run published it (#2625). A last
+// tag with no release, once it is four hours old, is released again: the
+// same tag and commit, its own notes, and no new tag.
+func TestScheduledReleaseRetriesAnUnpublishedTag(t *testing.T) {
+	r := newSchedRepo(t)
+	files := green(r.head)
+	files["unreleased-v0.3.0"] = ""
+	got, notes := r.plan(t, 5, files)
+	if got["release"] != "true" || got["retry"] != "true" || got["tag"] != "v0.3.0" || got["sha"] != r.base {
+		t.Fatalf("want a retry of v0.3.0 at %s, got %v", r.base, got)
+	}
+	if first, _, _ := strings.Cut(notes, "\n"); first != "<!-- cloudburrow-release-notes: generated -->" {
+		t.Errorf("the notes do not start with the marker:\n%s", notes)
+	}
+
+	// Under four hours old, the release may still be running: no retry, and
+	// the usual rules apply (here, under 24 hours: nothing).
+	got, _ = r.plan(t, 3, files)
+	if got["retry"] == "true" || got["release"] != "false" {
+		t.Errorf("a 3-hour-old tag with no release: want no retry and no release, got %v", got)
+	}
+
+	// Published: the usual rules.
+	got, _ = r.plan(t, 30, green(r.head))
+	if got["retry"] == "true" || got["tag"] != "v0.4.0" {
+		t.Errorf("a published v0.3.0: want v0.4.0 and no retry, got %v", got)
+	}
+}
+
+// TestScheduledReleaseStopsWhenTheReleaseCannotBeRead: an API failure other
+// than "not found" is not taken to mean the release is missing.
+func TestScheduledReleaseStopsWhenTheReleaseCannotBeRead(t *testing.T) {
+	r := newSchedRepo(t)
+	files := green(r.head)
+	files["release-error-v0.3.0"] = ""
+	api := fakeAPI(t, files)
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "scheduled-release.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", script, filepath.Join(t.TempDir(), "notes.md"))
+	cmd.Dir = r.dir
+	cmd.Env = []string{
+		"PATH=" + api + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"HOME=" + t.TempDir(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GITHUB_REPOSITORY=o/r", "MAIN_REF=main",
+		"NOW=" + strconv.FormatInt(r.t0+30*3600, 10),
+	}
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "could not read the release of v0.3.0") {
+		t.Fatalf("want a failure naming the release it could not read, got err=%v:\n%s", err, out)
+	}
+}
+
+// TestScheduledReleaseWorkflowRetries: a retry pushes no tag, and the
+// release job still runs release.yml for it; a dry run releases nothing.
+func TestScheduledReleaseWorkflowRetries(t *testing.T) {
+	jobs := workflowJobs(t, filepath.Join("..", "..", ".github", "workflows", "scheduled-release.yml"))
+	if !strings.Contains(job(t, jobs, "plan"), "retry: ${{ steps.plan.outputs.retry }}") {
+		t.Error("plan does not pass retry on")
+	}
+	if !strings.Contains(job(t, jobs, "tag"), "needs.plan.outputs.retry != 'true'") {
+		t.Error("tag runs for a retry; the tag is already there")
+	}
+	rel := job(t, jobs, "release")
+	for _, want := range []string{
+		"!(github.event_name == 'workflow_dispatch' && inputs.dry_run)",
+		"needs.tag.result == 'success'",
+		"(needs.tag.result == 'skipped' && needs.plan.outputs.retry == 'true')",
+	} {
+		if !strings.Contains(rel, want) {
+			t.Errorf("release job lacks %q", want)
+		}
 	}
 }
