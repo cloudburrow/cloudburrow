@@ -79,10 +79,14 @@ func TestGKEUserErrorSkippedUntilEnqueue2587(t *testing.T) {
 		if l.skipSync(key, tc.ctrl, t2496.Add(12*time.Minute)) {
 			t.Fatalf("%s: not synced after an update", tc.name)
 		}
-		// The fix: the sync succeeds, and the queue forgets the failure.
+		// The fix: the sync succeeds, and the queue forgets the failure;
+		// the Service is synced again only when enqueued (#2683).
 		l.ensured(ctx, f, nn, upd, tc.mode)
-		if l.skipSync(key, tc.ctrl, t2496.Add(13*time.Minute)) || len(l.retries) != 0 {
-			t.Fatalf("%s: skipped after a successful sync (%d retries kept)", tc.name, len(l.retries))
+		if r := l.retries[key+tc.ctrl]; r == nil || r.failures != 0 || !r.due.IsZero() || r.enqueued {
+			t.Fatalf("%s: the queue after a successful sync %+v, want the failure forgotten", tc.name, r)
+		}
+		if !l.skipSync(key, tc.ctrl, t2496.Add(13*time.Minute)) {
+			t.Fatalf("%s: a Service whose sync succeeded is synced again without an enqueue", tc.name)
 		}
 	}
 }
