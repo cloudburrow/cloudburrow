@@ -22,9 +22,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// appHubMultiRegional is Scope.Type MULTI_REGIONAL, which googleapis
-// defines (3) and cloud.google.com/go/apphub v1.4.1 does not name yet.
-const appHubMultiRegional = apphubpb.Scope_Type(3)
+// appHubMultiRegional is Scope.Type MULTI_REGIONAL (3), which
+// cloud.google.com/go/apphub names from v1.5.0.
+const appHubMultiRegional = apphubpb.Scope_MULTI_REGIONAL
 
 // TestAppHubMultiRegional (#2110), with the official client over gRPC and
 // over REST: as global-regional-applications documents it, a
@@ -65,14 +65,9 @@ func TestAppHubMultiRegional(t *testing.T) {
 				}
 			}
 			us, eu := fmt.Sprintf("mr-us-%s-%d", via, suffix), fmt.Sprintf("mr-eu-%s-%d", via, suffix)
-			// The JSON API names the scope MULTI_REGIONAL, as Google's does;
-			// the v1.4.1 REST client, which has no such name, discards it
-			// (protojson's DiscardUnknown), so over REST the scope reads
-			// back unset, and the gRPC client reads it.
+			// The JSON API names the scope MULTI_REGIONAL, as Google's does,
+			// and both transports of the v1.5.0 client read it back.
 			want := appHubMultiRegional
-			if via == "rest" {
-				want = apphubpb.Scope_TYPE_UNSPECIFIED
-			}
 			for loc, id := range map[string]string{"us": us, "eu": eu} {
 				a, err := mk(loc, id)
 				if err != nil || a.GetScope().GetType() != want {

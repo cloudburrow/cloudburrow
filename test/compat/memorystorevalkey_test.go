@@ -193,6 +193,18 @@ func TestMemorystoreValkeyInstance(t *testing.T) {
 		inst.GetPersistenceConfig().GetMode() != memorystorepb.PersistenceConfig_AOF {
 		t.Fatalf("UpdateInstance node_type operation = %v, %v", inst, err)
 	}
+	// A node type change replaces every node (#2750), as on Google, whose
+	// client guidance is to rediscover the topology from the discovery
+	// endpoint: rc's view still names the old nodes, and ForEachShard walks
+	// that cached view (ReloadState only schedules a reload). So start a
+	// new client from the discovery endpoint the operation returns, which
+	// stays the same address (#2746), as TestMemorystoreRedisCluster does
+	// (#2803).
+	if got := valkeyEndpoint(t, inst, memorystorepb.ConnectionType_CONNECTION_TYPE_DISCOVERY); got != addr {
+		t.Errorf("after node_type the discovery endpoint is %s, want %s", got, addr)
+	}
+	rc = redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}})
+	defer rc.Close()
 	err = rc.ForEachShard(h.Context(), func(ctx2 context.Context, m *redis.Client) error {
 		cfg, err := m.ConfigGet(ctx2, "*").Result()
 		if err != nil {

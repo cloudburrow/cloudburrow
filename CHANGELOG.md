@@ -569,6 +569,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   a 4m40s `up`). The BYOC walk-through keeps 60 s, not 90, for its checks and cleanup (they take
   about 24 s): `TestByocWalkThroughMovesAcrossClouds`' move to the Azure VM, which ran normally,
   finished 4 s past its deadline; its planned time is 440 s (416).
+- Kubernetes Engine: a new Standard cluster is RUNNING only once kube-dns (CoreDNS) and kind's
+  local-path provisioner have left its control plane node for its nodes. Since #2575 the control
+  plane node takes a pod range outside the cluster's, as GKE's control plane takes none, and its
+  old kube-dns pods kept serving, with an address of that range (10.111.255.2), while the new ones
+  started on the nodes; on GKE a RUNNING cluster's kube-dns pods all have addresses of its pod range
+  (TestGKEServicesAndPodRanges2546, main run 49123174743). The wait is bounded at three minutes, for
+  a cluster whose nodes cannot take them, whose kube-dns then stays Pending as on GKE.
+- Compat: TestAppHubMultiRegional reads a MULTI_REGIONAL scope back over REST too: since the App Hub
+  client bump to v1.5.0 (#2711), which names `Scope_MULTI_REGIONAL`, the REST client no longer
+  discards it. TestMemorystoreValkeyInstance starts a new cluster client from the discovery endpoint
+  after a node type change, which replaces every node (#2750), and checks that endpoint stays the
+  same, as #2803 did for TestMemorystoreRedisCluster.
 - CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
   durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
   resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that

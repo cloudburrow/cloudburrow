@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Maximum pods per node (#2575). GKE gives each node of a VPC-native
@@ -84,6 +85,55 @@ func (g *GKE) AssignsPodRanges(kind string) bool {
 // which a Standard cluster's nodes run instead: CoreDNS (GKE's kube-dns
 // runs on the nodes) and kind's local-path provisioner.
 var systemPodsOff = [][2]string{{"kube-system", "coredns"}, {"local-path-storage", "local-path-provisioner"}}
+
+// systemPodsOffSelectors are the label selectors of systemPodsOff's pods.
+var systemPodsOffSelectors = map[string]string{"coredns": "k8s-app=kube-dns", "local-path-provisioner": "app=local-path-provisioner"}
+
+// settlePoll is how often SettleSystemPods looks at the control plane's
+// pods.
+var settlePoll = 2 * time.Second
+
+// SettleSystemPods waits, once a Standard cluster's nodes have joined,
+// until the pods systemPodsOffControlPlane moved (kube-dns's, and kind's
+// local-path provisioner's) have left its control plane node, Terminating
+// ones included: on GKE a RUNNING cluster's kube-dns pods run on its
+// nodes, with addresses of its pod range, and the control plane's range
+// is none of the cluster's (#2575). A cluster whose control plane took a
+// range of the cluster's (no SetControlPlanePodRange) keeps them there.
+// When they cannot move within timeout (no node takes them, as when every
+// node is tainted), it stops waiting: they stay Pending, as on GKE.
+func (g *GKE) SettleSystemPods(ctx context.Context, kind string, timeout time.Duration) error {
+	if !strings.HasPrefix(kind, OwnerPrefix) {
+		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
+	}
+	g.podMu.Lock()
+	cp4 := g.controlPlanePods[kind]
+	g.podMu.Unlock()
+	if cp4 == "" || !g.AssignsPodRanges(kind) {
+		return nil
+	}
+	r, cp := g.runner(), kind+"-control-plane"
+	deadline := time.Now().Add(timeout)
+	for {
+		left := ""
+		for _, d := range systemPodsOff {
+			out, err := r.Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "-n", d[0], "get", "pods", "-l", systemPodsOffSelectors[d[1]],
+				"--field-selector", "spec.nodeName="+cp, "-o", "name")
+			if err != nil {
+				return fmt.Errorf("list %s/%s's pods on the control plane: %w", d[0], d[1], err)
+			}
+			left += strings.TrimSpace(out)
+		}
+		if left == "" || !time.Now().Before(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(settlePoll):
+		}
+	}
+}
 
 // systemPodsOffControlPlane moves kind's own pods off a Standard cluster's
 // control plane node: their Deployments no longer tolerate its taint, so
