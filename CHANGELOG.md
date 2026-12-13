@@ -240,6 +240,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   for `unit-cli` is cross-compiled on ubuntu-latest for darwin/arm64 (on macOS `-race` needs no
   cgo): on macos-latest its compile took 299 to 742 s with the same inputs, after a 3-minute
   `race-warm-mod` job, which is gone.
+- The nightly upgrade test upgrades only from releases this repository has published (#2624): the
+  newest published release and the test's `CIReleases` (`v0.16.0`, `v0.15.0`, `v0.14.0`), listed by
+  `.github/scripts/upgrade-releases.sh` from `gh release list` with drafts and prereleases left
+  out. A run asked for `v0.16.0`, tagged but never published, and failed in every job downloading
+  it; a `CIReleases` entry not yet published is now left out with a warning, and a newly published
+  release is upgraded from without a change to the workflow.
 - The compat tests `TestTerraformSpannerInstanceAndDatabase` and `TestGcloudAppHub` give their
   whole run three minutes rather than the harness's one-minute context: each holds one context
   across many Terraform or gcloud commands and reads back through it at the end, so a slow or

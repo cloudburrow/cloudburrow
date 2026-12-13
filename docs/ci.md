@@ -982,10 +982,20 @@ REFUSED line naming it.
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
 `test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
 older=v0.1.0` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
-from each release the test's `CIReleases` names, today `v0.16.0`, `v0.15.0` and `v0.14.0`, and
-runs each part its `CIParts` names (`core`, `infra`), one job a release and part, side by side
-(`upgrade from v0.15.0 (core)`, `upgrade from v0.15.0 (infra)`, ...; `fail-fast` off, so one job's
-failure does not hide the others' results). The build job reads both lists from the test, and each
+from the newest published release and each release the test's `CIReleases` names (the releases
+the upgrade promise covers, today `v0.16.0`, `v0.15.0` and `v0.14.0`), and runs each part its
+`CIParts` names (`core`, `infra`), one job a release and part, side by side (`upgrade from v0.15.0
+(core)`, `upgrade from v0.15.0 (infra)`, ...; `fail-fast` off, so one job's failure does not hide
+the others' results). The build job reads the parts from the test and makes the release list with
+`.github/scripts/upgrade-releases.sh`, from the test's `CIReleases` and the repository's published
+releases (`gh release list`, drafts and prereleases left out), so it only ever names a release
+whose archive exists (#2624): a tag, a CHANGELOG section or a prerelease is not one. Run
+49055763289 failed in every job downloading `v0.16.0`, tagged but never published. A `CIReleases`
+entry newer than the newest published release (`v0.16.0` until it is published) is left out with a
+warning until it is published; an older unpublished one, or an `older` input that is not
+published, fails the run. A newly published release is upgraded from the next night without a
+change here, and its job fails with "add it to olderReleases" until the test has its
+expectations. Each
 upgrade job downloads its release from this repository's GitHub release with `gh release
 download` and the run's token, checks the archive against the release's `checksums.txt` before
 unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
