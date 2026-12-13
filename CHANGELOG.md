@@ -42,6 +42,10 @@ section and add its link at the bottom.
 - The console's Cloud Run deploy page shows a new service as soon as it is ready. It polls the
   create operation every 0.5 s instead of with the client library's backoff, which waited up to a
   minute between polls (#2621).
+- Compute Engine: the Debian VM images install Google's guest agent 1:20261204.00-g1. Google's
+  package repository lists only the agent's newest version, and the old pin (1:20261021.00-g1)
+  was no longer found, so building a Debian VM image failed; a pin the repository no longer lists
+  now installs the listed version, with a warning in the build log, instead of failing (#2254).
 - Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
   Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
   and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.

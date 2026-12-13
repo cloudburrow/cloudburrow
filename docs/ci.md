@@ -685,7 +685,7 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   the NFS server in `workloads`, about 0.7 GB) are pulled every run and not cached.
   TestNodeImagesAreCachedByTheirPins holds the action to this.
 - **The nightly saves nothing.** `nightly-sql-ephemeral.yml` restores ci.yml's caches (the
-  emulator binaries, Go's module downloads) and saves none. Its own builds, the Dataflow
+  emulator binaries, Go's module downloads, Compute Engine's VM images) and saves none. Its own builds, the Dataflow
   templates (1 to 1.8 GB a module, 22 modules), the Ranger Admin image (0.6 GB) and the Spark
   jars (0.6 GB), held 7 GB of the 10 on 2026-12-05 and evicted main's VM and node images. They
   now go from night to night as artifacts named by their pins (`dataflow-templates-<module>-<pins>`,
@@ -968,7 +968,14 @@ its data differently in ephemeral mode: on a volume of its own that goes with th
 `TestCloudSQLExternalPostgresPrimary` and `TestCloudSQLExternalMySQLPhysical` (sqlreplicas), the
 tests that failed only in this mode, passed rather than skipped. Run as one shard, without sql's
 `-skip`, the suite passed its 60m deadline (#1813). The restart probes are not run: they measure persistent mode first, which the compat job
-already does. It never runs on a pull request, a merge group or a push, it is not a required check,
+already does. Its parts' VMs run on Compute Engine's images from its own `vm-images` job, as
+ci.yml's compat parts do (`CLOUDBURROW_VM_IMAGES`; the job restores ci.yml's cache by ci.yml's key
+and builds only on a miss): until #2254 each part built the debian-12 image itself, and when
+Google's package repository replaced the guest agent's pinned version (it lists only the newest),
+every such build failed and 17 sql, sqlreplicas and alloydb parts failed or timed out on VMs that
+never started (runs 48138406548 to 49036253171). A guest agent pin that Google's repository no
+longer lists now installs the listed version with a build-log warning naming both
+(`internal/service/compute/guest/Dockerfile.debian`). It never runs on a pull request, a merge group or a push, it is not a required check,
 and nothing in it reaches Google. A red scheduled run, or one dispatched on main, opens a
 `workflow-red` issue through `report-red-runs.yml`. `test/repo/nightly_sql_workflow_test.go` keeps it
 in shape.
