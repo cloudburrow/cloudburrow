@@ -34,7 +34,7 @@ func sdk(t *testing.T) (*gcs.Client, *httptest.Server) {
 	t.Cleanup(h.Close)
 	lastServer, lastHTTP = s, h
 	t.Setenv("STORAGE_EMULATOR_HOST", "")
-	c, err := gcs.NewClient(context.Background(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
 	}

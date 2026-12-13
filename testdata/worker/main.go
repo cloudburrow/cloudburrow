@@ -58,7 +58,7 @@ func main() {
 		log.Printf("received push for object %q", object)
 
 		ctx := r.Context()
-		client, err := storage.NewClient(ctx,
+		client, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
 			option.WithoutAuthentication(),
 			option.WithEndpoint(endpoint+"/storage/v1/"))
 		if err != nil {

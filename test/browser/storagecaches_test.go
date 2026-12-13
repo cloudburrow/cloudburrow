@@ -36,7 +36,7 @@ func storageSDK(t *testing.T) (*storage.Client, *storagev1.Service) {
 	}
 	ctx := context.Background()
 	t.Setenv("STORAGE_EMULATOR_HOST", ep)
-	c, err := storage.NewClient(ctx, option.WithoutAuthentication(), option.WithEndpoint(ep+"/storage/v1/"))
+	c, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(ep+"/storage/v1/"))
 	if err != nil {
 		t.Fatalf("storage.NewClient: %v", err)
 	}

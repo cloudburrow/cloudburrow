@@ -374,7 +374,7 @@ func TestIAMEnforcementVertexAIRunIdentity(t *testing.T) {
 	_, err = nb.StopNotebookRuntime(ctx, &aiplatformpb.StopNotebookRuntimeRequest{Name: stop})
 	wantDenied(t, "StopNotebookRuntime without a role", err, newerDenied("aiplatform.notebookRuntimes.update", stop), "aiplatform.notebookRuntimes.update", true)
 
-	gcs, err := storage.NewClient(ctx, option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorage))+"/storage/v1/"), option.WithoutAuthentication())
+	gcs, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorage))+"/storage/v1/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
 	}
