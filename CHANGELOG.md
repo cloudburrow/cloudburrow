@@ -616,6 +616,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- On Docker Engine on Linux, `up` no longer fails "publish SERVICE to the cluster: relay
+  GATEWAY:PORT -> 127.0.0.1:PORT: ... bind: address already in use". Another relay on the kind
+  network's gateway (the metadata server's, whose port the OS chooses) could already hold the port a
+  loopback service was bound to; the service's relay now takes another port of the instance's range
+  there, which its EndpointSlice names, while the Service keeps the port pods dial. Two services on one
+  listener share one relay, and a listener on `0.0.0.0` gets none. (Main run 49165304090.)
 - On Docker Engine on Linux, `up` no longer looks `host.docker.internal` up inside the kind node to find
   the address pods reach this machine at. The name is not defined there, so Docker's embedded resolver
   sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is

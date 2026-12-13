@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"net"
-
-	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
 // Reach is the address at which a pod reaches the listener at loopback
@@ -13,8 +11,9 @@ import (
 // are carried to (#2140, internal/service/compute/vpcservices.go). Docker
 // Desktop forwards host.docker.internal to the loopback, so the address is
 // that one's with the same port; on Docker Engine a relay is started on
-// the kind network's gateway at the same port, once per listener, and
-// closed with the others at Stop.
+// the kind network's gateway, once per listener (a published service's
+// relay is used for its listener), at the same port where that port of the
+// gateway is free (gatewayRelay), and closed with the others at Stop.
 func (h *clusterHost) Reach(loopback string) string {
 	if h == nil {
 		return ""
@@ -28,20 +27,22 @@ func (h *clusterHost) Reach(loopback string) string {
 	if h.address == "" {
 		return ""
 	}
-	to := net.JoinHostPort(h.address, port)
 	if h.mode == "host.docker.internal" {
-		return to
+		return net.JoinHostPort(h.address, port)
 	}
-	if h.reached == nil {
-		h.reached = map[string]bool{}
+	if at, ok := h.relayed[loopback]; ok {
+		return at
 	}
-	if !h.reached[loopback] {
-		r := &hostrelay.Relay{Listen: to, Target: loopback}
-		if err := r.Start(context.Background()); err != nil {
-			return ""
-		}
+	r, at, err := gatewayRelay(context.Background(), h.address, loopback)
+	if err != nil {
+		return ""
+	}
+	if r != nil {
 		h.relays = append(h.relays, r)
-		h.reached[loopback] = true
 	}
-	return to
+	if h.relayed == nil {
+		h.relayed = map[string]string{}
+	}
+	h.relayed[loopback] = at
+	return at
 }
