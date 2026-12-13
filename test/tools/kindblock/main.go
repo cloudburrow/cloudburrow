@@ -986,7 +986,7 @@ type node_ struct {
 	addr      netip.Prefix      // the node's address on the kind network
 	net6      []netip.Prefix    // the node's global IPv6 addresses on the kind network, if it has any
 	resolver  string            // the node's resolver, Docker's, as its resolv.conf names it
-	hosts     []string          // the host's gateway: the resolver's address and host.docker.internal's
+	hosts     []string          // the host's gateway: the resolver's address, which kind's entrypoint chose (hostGateways)
 	search    []string          // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
 	cluster   []string          // the cluster's pod and service ranges
 	attached  map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
@@ -1010,6 +1010,9 @@ type node_ struct {
 	// finds the image there.
 	importingMu sync.Mutex
 	importing   map[string]*sync.Mutex
+
+	// run, when set, replaces `docker exec` for exec (tests).
+	run func(ctx context.Context, script string, args ...string) (string, error)
 }
 
 // importLock is ref's import lock in the node.
@@ -1030,6 +1033,9 @@ func (n *node_) importLock(ref string) *sync.Mutex {
 // exec runs a shell script on the node. Its error names the node and the
 // script's output, not the script.
 func (n *node_) exec(ctx context.Context, script string, args ...string) (string, error) {
+	if n.run != nil {
+		return n.run(ctx, script, args...)
+	}
 	cmd := exec.CommandContext(ctx, "docker", append([]string{"exec", n.name, "sh", "-c", script, "kindblock"}, args...)...)
 	out, err := cmd.Output()
 	if err != nil {
@@ -1108,9 +1114,10 @@ func noSuchContainer(err error) bool {
 	return strings.Contains(e, "No such object") || strings.Contains(e, "No such container")
 }
 
-// apply waits for the node's entrypoint, learns its addresses and the
-// cluster's ranges, starts the sink and installs the rules.
-func (n *node_) apply(ctx context.Context) error {
+// learn waits for the node's entrypoint and reads, from the node alone,
+// its resolver, addresses, the host's gateway and its search domains. It
+// asks no name of any resolver (#2871).
+func (n *node_) learn(ctx context.Context) error {
 	// kind's entrypoint rewrites the nat table whole (iptables-restore) to
 	// move Docker's resolver to an address pods reach, and writes
 	// resolv.conf: rules added before then would be lost. It is done once
@@ -1142,18 +1149,39 @@ func (n *node_) apply(ctx context.Context) error {
 	if out, err := n.exec(ctx, `ip -6 -o addr show dev eth0 scope global 2>/dev/null | awk '{print $4}'`); err == nil {
 		n.net6 = globalPrefixes6(out)
 	}
-	n.hosts = []string{n.resolver}
-	if out, err := n.exec(ctx, `getent ahostsv4 host.docker.internal | awk '{print $1; exit}'`); err == nil && out != "" && out != n.resolver {
-		n.hosts = append(n.hosts, out)
-	}
-	if err := n.ranges(ctx); err != nil {
-		return err
-	}
+	n.hosts = hostGateways(n.resolver)
 	// The node's search domains, which kubelet gives every pod after the
 	// cluster's own: a lookup walking them must get NXDOMAIN from the
 	// sink, not its 198.18.0.1, or the walk ends there (searchDomains).
 	if out, err := n.exec(ctx, `awk '$1=="search"{for(i=2;i<=NF;i++)print $i}' /etc/resolv.conf`); err == nil {
 		n.search = searchDomains(out)
+	}
+	return nil
+}
+
+// hostGateways is the host's gateway as the node reaches it: the resolver
+// kind's entrypoint wrote into resolv.conf. The entrypoint chose that
+// address itself, as host.docker.internal's (Docker Desktop and the other
+// VM engines) or, where the name has no answer or a loopback one, the
+// default route's gateway (Docker Engine), and moved Docker's resolver
+// there. So the address host.docker.internal resolves to in the node is
+// the resolver already, and kindblock never looks the name up: on Docker
+// Engine on Linux the name is not defined, and the lookup went through
+// Docker's embedded resolver to the runner's upstream DNS server, before
+// the block was installed and so never logged (#2871, as #2870 found for
+// `up`).
+func hostGateways(resolver string) []string {
+	return []string{resolver}
+}
+
+// apply waits for the node's entrypoint, learns its addresses and the
+// cluster's ranges, starts the sink and installs the rules.
+func (n *node_) apply(ctx context.Context) error {
+	if err := n.learn(ctx); err != nil {
+		return err
+	}
+	if err := n.ranges(ctx); err != nil {
+		return err
 	}
 	if err := n.waitSystemd(ctx); err != nil {
 		return err
