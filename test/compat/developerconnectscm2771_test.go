@@ -232,4 +232,3 @@ func TestDeveloperConnectLinkSCM2771(t *testing.T) {
 		t.Errorf("REST fetchPullRequestList DECLINED: %v; want 400", err)
 	}
 }
-
