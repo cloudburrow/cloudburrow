@@ -869,10 +869,11 @@ images", in a `fetch-artifact.sh` API `curl` that retried but had no `--max-time
   at `-m` seconds (120), says it is still running every 30 s, and is tried `-t` times (1; only a
   read, pull or fetch is given more). With `-q` a failure that is an answer (`gh release view` of
   a release that does not exist) gets no `::error`; running out of time still does.
-- A job with no checkout, where the scripts are not on disk (`promote`, `tap`, the scheduled
-  release's `tag`), runs each `gh` and `git` call under `timeout <seconds>`, with an `::error`
-  naming it if it fails. The report jobs (`report-main-failure`, `report-main-recovered` and
-  report-red-runs.yml's) check out `bounded.sh` and `gh-api.sh` alone, for the rate limit below.
+- A job with no checkout, where the scripts are not on disk (report-red-runs.yml's jobs, which
+  use no action, `promote`, `tap`, the scheduled release's `tag`), runs each `gh` and `git` call
+  under `timeout <seconds>`, with an `::error` naming it if it fails. ci.yml's
+  `report-main-failure` and `report-main-recovered` check out `bounded.sh` and `gh-api.sh` alone,
+  for the rate limit below.
 - `actions/cache/restore` abandons a 128 MB segment that has not finished in 4 minutes
   (`SEGMENT_DOWNLOAD_TIMEOUT_MINS` in ci.yml's `env`, default 10) as a cache miss.
 
@@ -914,7 +915,7 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
 - `bounded.sh` reads a `gh` command's message (printed once its try ends): a rate-limit refusal is
   tried again after the same wait, up to 10 tries whatever `-t` says and with `-q` too (a
   `gh release view` refused is no "not found"), within `BOUNDED_RATE_SECONDS` (300) or setup's
-  deadline. The report jobs set 180 of their 5 minutes.
+  deadline. ci.yml's report jobs set 180 of their 5 minutes.
 
 The durations jobs' sparse checkouts take `.github/scripts/gh-api.sh` with
 `scripts/ci-job-durations.sh`. `test/repo/ghratelimit_test.go` runs `ci-job-durations.sh`,

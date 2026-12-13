@@ -427,7 +427,7 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that
   runs out fails with "15-minute check not run" rather than pass unchecked. The trend check, the
   release scripts' API calls (`require-ci-green.sh`, `scheduled-release.sh`), `bounded.sh`'s `gh`
-  calls (release view and download, the main-broken and workflow-red issues) and
+  calls (release view and download, the main-broken issue) and
   `fetch-artifact.sh` share the same handling, `.github/scripts/gh-api.sh` (#2816).
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
