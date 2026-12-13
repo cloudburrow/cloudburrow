@@ -181,7 +181,13 @@ func TestTerraformSpannerInstanceAndDatabase(t *testing.T) {
 		t.Skipf("%s and %s must both be set", EnvSpanner, EnvSpannerREST)
 	}
 	addr := h.Endpoint(EnvSpanner)
-	ctx := h.Context()
+	// The admin clients read back after each apply, so this deadline
+	// bounds the whole test (init, three applies, three plans and a
+	// destroy), not one call: main CI took 17 to 24 s, but a loaded Mac
+	// took 63 s and 105 s against Context's minute (44 s quiet), failing
+	// whichever read came next (#2620). Three minutes still fails a hang
+	// well inside the emulators part's planned 480 s.
+	ctx := h.ContextWithin(3 * time.Minute)
 	ic, err := instance.NewInstanceAdminClient(ctx, spannerOpts(addr)...)
 	if err != nil {
 		t.Fatalf("NewInstanceAdminClient: %v", err)

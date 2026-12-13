@@ -28,9 +28,12 @@ func TestGcloudAppHub(t *testing.T) {
 	detachAppHubProject(t, h, c, g.project)
 	suffix := time.Now().UnixNano() % 1e6
 	svcName, _ := deployAppHubResources(t, h, g.project, fmt.Sprintf("gc-ah-%d", suffix))
-	// The client's 60 seconds start once gcloud is ready: the first test
-	// of a shard to run it waits for the tools container to start.
-	ctx := h.Context()
+	// The client's deadline starts once gcloud is ready: the first test of
+	// a shard to run it waits for the tools container to start. It bounds
+	// the whole test, its last GetApplication coming after some 25 gcloud
+	// commands, so it is not Context's minute: main CI runs 47394528797 to
+	// 47796761772 took 28 to 47 s, already 78% of that minute (#2620).
+	ctx := h.ContextWithin(3 * time.Minute)
 	run := func(a ...string) string {
 		t.Helper()
 		out, err := g.run(nil, append(append([]string{"apphub"}, a...), "--project", g.project, "--quiet")...)
