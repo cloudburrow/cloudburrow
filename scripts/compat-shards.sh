@@ -971,7 +971,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and compat_part_seconds, each part checked); and
 # TestGKEServedPodRanges2665 (295 s, a browser test) takes served's
 # fullest part to 481 s at 28: served to 29, at most 465 s.
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:33 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:32 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# Landing 207 (2026-12-13): with #2683's TestGKEL4SyncOnlyWhenEnqueued2683
+# (185 s, Landing 206) beside them, gke's fullest part plans 482 s at 33
+# parts: gke to 34, at most 475 s (compat_part_items and
+# compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:34 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:32 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
