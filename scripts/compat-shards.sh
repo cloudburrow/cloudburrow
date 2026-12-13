@@ -315,7 +315,8 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   HAVPNCarriesVMTrafficThroughTheGoClient2383 ClassicVPNThroughTheGoClient2383
   NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400
   NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425
-  ServiceNetworkingProducerDNSZoneFromVM2502 ExternalIPv6SubnetHalves2557"
+  ServiceNetworkingProducerDNSZoneFromVM2502 ExternalIPv6SubnetHalves2557 PacketMirroringToACollectorVM2562
+  PacketMirroringGKENodes2562"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -1392,6 +1393,7 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   NetworkSecurityRound4MeetsWCAG2160 RoutingRuleMapsThroughTheBrowser2160
   SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160
   FirewallPoliciesThroughTheBrowser2359 FirewallPolicyFQDNsThroughTheBrowser2561
+  PacketMirroringThroughTheBrowser2562
   VPNAndInterconnectThroughTheBrowser2383 VPNAndInterconnectMeetWCAG2383 OnPremSitesThroughTheBrowser2383
   BGPSessionRoutesThroughTheBrowser2412 BGPSessionRoutesMeetWCAG2412
   InterconnectSiteThroughTheBrowser2383

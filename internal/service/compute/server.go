@@ -748,7 +748,9 @@ var linkKeys = map[string]bool{"selfLink": true, "network": true, "subnetwork": 
 	// A Cloud NAT gateway's addresses: "A list of URLs of the IP resources"
 	// (the API reference's Router.nats[].natIps), which hashicorp/google's
 	// google_compute_router_nat_address compares as given (#1578).
-	"natIps": true, "drainNatIps": true}
+	"natIps": true, "drainNatIps": true,
+	// Packet Mirroring's references (#2562): {url, canonicalUrl}.
+	"url": true, "canonicalUrl": true}
 
 // renderNested makes the link fields of objects inside lists and objects
 // absolute (an instance's disks and network interfaces).

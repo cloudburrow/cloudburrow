@@ -544,6 +544,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			onPremSitesProvider{screen},
 			computeInterconnectsProvider{screen}, computeAttachmentsProvider{screen},
 			computePSCEndpointsProvider{screen}, computePSCPublishedProvider{screen}, computeNetworkAttachmentsProvider{screen},
+			// VPC network's Packet mirroring (#2562, consolepacketmirroring2562.go).
+			computePacketMirroringProvider{screen},
 			// Private Service Connect's Connection Policies tab (#2141).
 			ncPoliciesProvider{screen},
 			// Network Connectivity Center, internal ranges and policy-based

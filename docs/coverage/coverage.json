@@ -19444,7 +19444,7 @@
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
       "Unimplemented": 70,
-      "Verified": 638
+      "Verified": 645
     },
     "rows": [
       {
@@ -22206,6 +22206,56 @@
         "status": "Verified",
         "tests": [
           "test/compat/terraform_vpc1578_test.go:77 TestTerraformComputeFirewallRouteAndPeering"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562",
+          "test/compat/packetmirroringgke2562_test.go:31 TestPacketMirroringGKENodes2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
         ]
       },
       {

@@ -3124,6 +3124,7 @@ vpcvms	b	TestHAVPNOverInterconnectWizardThroughTheBrowser2465	110
 vpcvms	b	TestInterconnectSiteThroughTheBrowser2383	60
 vpcvms	b	TestNCCMeetsWCAG2400	30
 vpcvms	b	TestNCCThroughTheBrowser2400	30
+vpcvms	b	TestPacketMirroringThroughTheBrowser2562	2
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
 vpcvms	b	TestServiceDirectoryQuotasThroughTheBrowser2357	4
@@ -3195,6 +3196,8 @@ vpcvms	c	TestInterconnectAttachmentMTUsThroughTheGoClient2423	200
 vpcvms	c	TestHAVPNOverInterconnectThroughTheGoClient2419	178
 vpcvms	c	TestGcloudHAVPNOverInterconnect2419	60
 vpcvms	c	TestHAVPNOverPartnerInterconnectThroughTheGoClient2451	178
+vpcvms	c	TestPacketMirroringToACollectorVM2562	58
+vpcvms	c	TestPacketMirroringGKENodes2562	70
 vpcvms	c	TestTerraformHAVPNOverInterconnect2451	94
 vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
