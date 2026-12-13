@@ -324,6 +324,11 @@ func (r *Relay) proxy(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "the Google API relay answers a request only for the name its connection was made for", http.StatusMisdirectedRequest)
 		return
 	}
+	// The relay serves a client library's calls, never a page's.
+	if req.Header.Get("Origin") != "" {
+		http.Error(w, "the Google API relay serves no browser request", http.StatusForbidden)
+		return
+	}
 	addr := r.Backend(host, req.URL.Path)
 	if addr == "" {
 		r.refuse(w, req)

@@ -156,6 +156,16 @@ func TestRelayRefusesTheRest2689(t *testing.T) {
 	if resp.StatusCode != 403 {
 		t.Errorf("www's unserved path: %d", resp.StatusCode)
 	}
+	breq, _ := http.NewRequest("GET", "https://storage.googleapis.com/storage/v1/b", nil)
+	breq.Header.Set("Origin", "https://example.com")
+	resp, err = client(t, r, false).Do(breq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Errorf("a browser's request: %d", resp.StatusCode)
+	}
 	if r.Refused("zz-unlisted-8f3a1c.googleapis.com") != 1 || r.Refused("secretmanager.googleapis.com") != 1 || r.Refused("www.googleapis.com") != 1 {
 		t.Errorf("refusals not counted")
 	}
