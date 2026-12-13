@@ -230,6 +230,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Developer tools
 
+- CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
+  are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
+  two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI
+  meanwhile (`make cli-deps`, `make onnx-deps`), then take the binaries as soon as they are
+  uploaded, or build them themselves if they are not there 7 minutes in. macOS's race test binary
+  for `unit-cli` is cross-compiled on ubuntu-latest for darwin/arm64 (on macOS `-race` needs no
+  cgo): on macos-latest its compile took 299 to 742 s with the same inputs, after a 3-minute
+  `race-warm-mod` job, which is gone.
 - The compat tests `TestTerraformSpannerInstanceAndDatabase` and `TestGcloudAppHub` give their
   whole run three minutes rather than the harness's one-minute context: each holds one context
   across many Terraform or gcloud commands and reads back through it at the end, so a slow or
