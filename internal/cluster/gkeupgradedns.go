@@ -24,8 +24,10 @@ import (
 //
 // So kubeadm's two steps that read the Corefile, its preflight and its
 // addon phase, see the cluster's Corefile with the gkeGoogleAPIs lines
-// held: replaced by heldGoogleAPIs, rewrite rules kubeadm can migrate,
-// which keep every Google name off the node's resolver meanwhile. After
+// held: replaced by heldGoogleAPIs, rewrite rules and a hosts block that
+// kubeadm can migrate and that answer every name as the template lines
+// do (the relay's names, the metadata server's, NXDOMAIN for the rest),
+// so no Google name reaches the node's resolver meanwhile. After
 // each step the lines come back as they were (on the Corefile kubeadm
 // migrated, after the addon phase), and CoreDNS's pods are marked so
 // that they load it at once (patchCorefile).
@@ -38,18 +40,50 @@ const heldNXDomain = "nxdomain.cloudburrow-held.svc.cluster.local"
 // heldGoogleAPIsName is every googleapis.com and google.internal name.
 const heldGoogleAPIsName = `(?i)^(.+\.)?(googleapis\.com|google\.internal)\.?$`
 
+// heldMetadataName is the metadata server's name, any case, absolute or
+// not: the name gkeGoogleAPIs answers with MetadataIP.
+const heldMetadataName = `(?i)^metadata\.google\.internal\.?$`
+
+// heldHostsLine starts the held hosts block, which answers the metadata
+// server's name alone (its zone; /etc/hosts's own names are outside it).
+const heldHostsLine = `hosts /etc/hosts metadata.google.internal {`
+
 // heldGoogleAPIs are the lines that stand for gkeGoogleAPIs(ip) while
-// kubeadm reads the Corefile: the names the relay answers (ip set) go to
-// the relay's Service by name, as the instance's own Corefile does
-// (GoogleAPIsRule), and every other Google name, metadata.google.internal
-// among them for these few seconds, is NXDOMAIN.
+// kubeadm reads the Corefile, with the same answers for A and AAAA
+// queries:
+//   - the names the relay answers go to the relay's Service by name, as
+//     the instance's own Corefile does (GoogleAPIsRule): its cluster IP,
+//     ip, and no AAAA records;
+//   - metadata.google.internal is answered by a hosts block for its zone
+//     alone, MetadataIP with gkeGoogleAPIs's 30 s TTL, no AAAA records
+//     (the hosts plugin answers NODATA for a name it has another type
+//     of). A Service cannot carry the address: the API refuses a
+//     link-local address in an EndpointSlice, and an ExternalName takes
+//     a DNS name. The rewrite rule before the catch-all keeps the name
+//     as it is, so the catch-all leaves it to the hosts block;
+//   - every other googleapis.com and google.internal name is NXDOMAIN.
+//
+// Without ip (the relay's Service has no address yet) gkeGoogleAPIs
+// answers every googleapis.com name NXDOMAIN and leaves google.internal
+// to the rest of the Corefile, and so do these lines.
 func heldGoogleAPIs(ip string) []string {
-	var out []string
-	if ip != "" {
-		out = append(out, GoogleAPIsRule(GKEGoogleAPIsService+".kube-system.svc.cluster.local"))
+	if ip == "" {
+		return []string{`rewrite stop name regex ` + googleAPIsNXName + ` ` + heldNXDomain + ` answer auto`}
 	}
-	return append(out, `rewrite stop name regex `+heldGoogleAPIsName+` `+heldNXDomain+` answer auto`)
+	return []string{
+		GoogleAPIsRule(GKEGoogleAPIsService + ".kube-system.svc.cluster.local"),
+		`rewrite stop name regex ` + heldMetadataName + ` metadata.google.internal answer auto`,
+		`rewrite stop name regex ` + heldGoogleAPIsName + ` ` + heldNXDomain + ` answer auto`,
+		heldHostsLine,
+		`    ` + MetadataIP + ` metadata.google.internal`,
+		`    ttl 30`,
+		`}`,
+	}
 }
+
+// googleAPIsNXName is every googleapis.com name: what gkeGoogleAPIs("")
+// answers NXDOMAIN.
+const googleAPIsNXName = `(?i)^(.+\.)?googleapis\.com\.?$`
 
 // isGoogleAPIsLine reports whether l is one of the lines withGoogleAPIs
 // replaces: tagged, or a held rule whose tag a migration dropped.
@@ -59,16 +93,27 @@ func isGoogleAPIsLine(l string) bool {
 		return true
 	}
 	return strings.HasPrefix(t, "rewrite stop name regex ") &&
-		(strings.Contains(t, " "+heldNXDomain+" ") || strings.Contains(t, " "+GKEGoogleAPIsService+".kube-system.svc.cluster.local "))
+		(strings.Contains(t, " "+heldNXDomain+" ") || strings.Contains(t, " "+GKEGoogleAPIsService+".kube-system.svc.cluster.local ") ||
+			strings.HasPrefix(t, "rewrite stop name regex "+heldMetadataName+" "))
 }
 
 // withGoogleAPIs is corefile with lines, each tagged, at the top of its
-// main block, in place of the ones isGoogleAPIsLine finds.
+// main block, in place of the ones isGoogleAPIsLine finds and of the held
+// hosts block (heldHostsLine to its closing brace), tagged or not.
 func withGoogleAPIs(corefile string, lines []string) string {
 	var b strings.Builder
-	done := false
+	done, inHosts := false, false
 	for _, l := range strings.SplitAfter(corefile, "\n") {
 		trim := strings.TrimRight(l, "\n")
+		t := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(trim), googleAPIsTag))
+		if inHosts {
+			inHosts = t != "}"
+			continue
+		}
+		if t == heldHostsLine {
+			inHosts = true
+			continue
+		}
 		if isGoogleAPIsLine(trim) {
 			continue
 		}

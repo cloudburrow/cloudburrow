@@ -3,6 +3,8 @@ package cluster
 import (
 	"context"
 	"encoding/json"
+	"net"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -70,11 +72,15 @@ var migratablePlugins = map[string]bool{
 	"loadbalance": true, "hosts": true, "rewrite": true, "transfer": true,
 }
 
+// hostsOptions are the hosts plugin's named options corefile-migration
+// knows (migration/plugins.go).
+var hostsOptions = map[string]bool{"ttl": true, "no_reverse": true, "reload": true, "fallthrough": true}
+
 // unmigratable is the plugins of corefile's server blocks kubeadm cannot
 // migrate.
 func unmigratable(corefile string) []string {
 	var bad []string
-	depth := 0
+	depth, plugin := 0, ""
 	for _, l := range strings.Split(corefile, "\n") {
 		t := strings.TrimSpace(l)
 		if i := strings.Index(t, "#"); i >= 0 {
@@ -84,8 +90,17 @@ func unmigratable(corefile string) []string {
 			continue
 		}
 		if depth == 1 && t != "}" {
-			if name := strings.Fields(t)[0]; !migratablePlugins[name] {
-				bad = append(bad, name)
+			plugin = strings.Fields(t)[0]
+			if !migratablePlugins[plugin] {
+				bad = append(bad, plugin)
+			}
+		}
+		// The hosts plugin's options corefile-migration knows: its named
+		// ones and an address's line.
+		if depth == 2 && plugin == "hosts" && t != "}" {
+			o := strings.Fields(t)[0]
+			if !hostsOptions[o] && net.ParseIP(o) == nil {
+				bad = append(bad, "hosts "+o)
 			}
 		}
 		depth += strings.Count(t, "{") - strings.Count(t, "}")
@@ -109,7 +124,7 @@ func TestHeldGoogleAPIsAreMigratable(t *testing.T) {
 		if bad := unmigratable(held); len(bad) != 0 {
 			t.Errorf("ip %q: the held Corefile has %q, which kubeadm cannot migrate:\n%s", ip, bad, held)
 		}
-		if !strings.Contains(held, "    rewrite stop name regex "+heldGoogleAPIsName+" "+heldNXDomain+" answer auto "+googleAPIsTag+"\n") {
+		if !strings.Contains(held, " "+heldNXDomain+" answer auto "+googleAPIsTag+"\n") {
 			t.Errorf("ip %q: no NXDOMAIN rule for the other Google names:\n%s", ip, held)
 		}
 		relay := GoogleAPIsRule(GKEGoogleAPIsService + ".kube-system.svc.cluster.local")
@@ -213,5 +228,151 @@ func TestUpgradePutsGoogleAPIsBackAfterAFailedPreflight(t *testing.T) {
 		if i := indexOf(calls, "patch configmap coredns"); i >= 0 {
 			t.Errorf("wrote a Corefile with no relay lines: %q", calls[i])
 		}
+	}
+}
+
+// dnsAnswer is how CoreDNS answers a query: "A <address>", "NODATA"
+// (NOERROR, no records), "NXDOMAIN", or "next" (the Corefile's later
+// plugins: kubernetes, then forward).
+type dnsAnswer string
+
+// templateAnswer is how the gkeGoogleAPIs lines' template plugins answer
+// name (absolute) for qtype: each template in turn whose zone, class and
+// type take the query and whose match expressions (none: every name)
+// take the name answers it, with its answer or its rcode.
+func templateAnswer(t *testing.T, lines []string, name, qtype string) dnsAnswer {
+	t.Helper()
+	type tmpl struct {
+		typ, zone, answer, rcode string
+		match                    []*regexp.Regexp
+	}
+	var all []*tmpl
+	for _, l := range lines {
+		f := strings.Fields(l)
+		switch {
+		case len(f) > 0 && f[0] == "template":
+			all = append(all, &tmpl{typ: f[2], zone: f[3]})
+		case len(f) > 1 && f[0] == "match":
+			all[len(all)-1].match = append(all[len(all)-1].match, regexp.MustCompile(strings.Trim(f[1], `"`)))
+		case len(f) > 0 && f[0] == "answer":
+			all[len(all)-1].answer = f[len(f)-1]
+		case len(f) > 1 && f[0] == "rcode":
+			all[len(all)-1].rcode = f[1]
+		}
+	}
+	// CoreDNS matches the zones and the expressions on the name in lower
+	// case (request.Request.Name).
+	name = strings.ToLower(name)
+	for _, tp := range all {
+		z := tp.zone + "."
+		if (name != z && !strings.HasSuffix(name, "."+z)) || (tp.typ != "ANY" && tp.typ != qtype) {
+			continue
+		}
+		ok := len(tp.match) == 0
+		for _, re := range tp.match {
+			ok = ok || re.MatchString(name)
+		}
+		if !ok {
+			continue
+		}
+		switch {
+		case tp.answer != "":
+			return dnsAnswer("A " + strings.TrimSuffix(tp.answer, `"`))
+		case tp.rcode == "NXDOMAIN":
+			return "NXDOMAIN"
+		default:
+			return "NODATA"
+		}
+	}
+	return "next"
+}
+
+// heldAnswer is how the heldGoogleAPIs lines answer name (absolute) for
+// qtype, A or AAAA: the first rewrite rule whose regexp takes the name
+// renames it (stop); then the hosts block, for a name of its zone (an
+// address for its name's A, NODATA for its other types, NXDOMAIN for
+// another name of the zone); then the kubernetes plugin, for the relay's
+// Service (its cluster IP, relayIP, for A; NODATA for AAAA) and for
+// heldNXDomain (NXDOMAIN).
+func heldAnswer(t *testing.T, lines []string, name, qtype, relayIP string) dnsAnswer {
+	t.Helper()
+	cur := name
+	for _, l := range lines {
+		f := strings.Fields(l)
+		if len(f) >= 6 && f[0] == "rewrite" && f[3] == "regex" {
+			if regexp.MustCompile(f[4]).MatchString(cur) {
+				cur = strings.ToLower(strings.TrimSuffix(f[5], ".")) + "."
+				break
+			}
+		}
+	}
+	zone, hosts := "", map[string]string{}
+	for i, l := range lines {
+		f := strings.Fields(l)
+		if len(f) > 0 && f[0] == "hosts" {
+			zone = f[2] + "."
+			for _, o := range lines[i+1:] {
+				g := strings.Fields(o)
+				if g[0] == "}" {
+					break
+				}
+				if net.ParseIP(g[0]) != nil {
+					hosts[g[1]+"."] = g[0]
+				}
+			}
+		}
+	}
+	lc := strings.ToLower(cur)
+	if zone != "" && (lc == zone || strings.HasSuffix(lc, "."+zone)) {
+		ip, ok := hosts[lc]
+		switch {
+		case !ok:
+			return "NXDOMAIN"
+		case qtype == "A":
+			return dnsAnswer("A " + ip)
+		default:
+			return "NODATA"
+		}
+	}
+	switch lc {
+	case GKEGoogleAPIsService + ".kube-system.svc.cluster.local.":
+		if qtype == "A" {
+			return dnsAnswer("A " + relayIP)
+		}
+		return "NODATA"
+	case heldNXDomain + ".":
+		return "NXDOMAIN"
+	}
+	return "next"
+}
+
+// TestHeldGoogleAPIsAnswerAsTheTemplates: while kubeadm reads the
+// Corefile, every name the template lines answer, metadata.google.internal
+// among them, is answered the same for A and AAAA, and every other name
+// goes on to the rest of the Corefile as before.
+func TestHeldGoogleAPIsAnswerAsTheTemplates(t *testing.T) {
+	t.Parallel()
+	names := []string{
+		"storage.googleapis.com.", "STORAGE.GoogleAPIs.com.", "a.b-c.googleapis.com.", "_grpclb._tcp.storage.googleapis.com.",
+		"p.googleapis.com.", "x.p.googleapis.com.", "googleapis.com.",
+		"metadata.google.internal.", "METADATA.Google.Internal.", "x.metadata.google.internal.",
+		"foo.google.internal.", "google.internal.", "computemetadata.google.internal.",
+		"example.com.", "kubernetes.default.svc.cluster.local.", "googleapis.com.evil.example.",
+	}
+	for _, ip := range []string{"10.96.44.7", ""} {
+		tl, hl := gkeGoogleAPIs(ip), heldGoogleAPIs(ip)
+		for _, n := range names {
+			for _, q := range []string{"A", "AAAA"} {
+				want, got := templateAnswer(t, tl, n, q), heldAnswer(t, hl, n, q, ip)
+				if got != want {
+					t.Errorf("relay %q: %s %s: held %q, the templates %q", ip, n, q, got, want)
+				}
+			}
+		}
+	}
+	// The model reads the lines as written: the metadata server's name is
+	// answered with its address, by both.
+	if a := heldAnswer(t, heldGoogleAPIs("10.96.44.7"), "metadata.google.internal.", "A", "10.96.44.7"); a != dnsAnswer("A "+MetadataIP) {
+		t.Errorf("metadata.google.internal held: %q", a)
 	}
 }
