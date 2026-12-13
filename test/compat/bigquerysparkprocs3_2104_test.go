@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -149,12 +151,29 @@ func TestBigQuerySparkProcedureRuntimesAndTypes(t *testing.T) {
 // containers guide has it, built on the pinned python:3.12-slim (Debian)
 // with no Spark and no Java: the spark user and group 1099, a Python
 // package of its own under PYTHONPATH, and PYSPARK_PYTHON.
+//
+// The base is pulled by the local Docker (unless the host has it) and read
+// with `docker save`, as TestDataflowFlexTemplate reads the Beam SDK's
+// image: the test binary runs behind gocage's block (#2389), which lets
+// its own sockets reach nothing outside the machine, so a registry pull
+// from here fails (nightly run 47539155241, spark 6: Docker Hub's "EOF").
 func sparkCustomImage(t *testing.T) v1.Image {
 	t.Helper()
-	base, err := crane.Pull("python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b",
-		crane.WithPlatform(&v1.Platform{OS: "linux", Architecture: runtime.GOARCH}))
+	const ref = "python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if exec.CommandContext(ctx, "docker", "image", "inspect", ref).Run() != nil {
+		if out, err := exec.CommandContext(ctx, "docker", "pull", "--quiet", "--platform", "linux/"+runtime.GOARCH, ref).CombinedOutput(); err != nil {
+			t.Fatalf("docker pull python:3.12-slim: %v\n%s", err, out)
+		}
+	}
+	saved := filepath.Join(t.TempDir(), "python.tar")
+	if out, err := exec.CommandContext(ctx, "docker", "save", "-o", saved, ref).CombinedOutput(); err != nil {
+		t.Fatalf("docker save python:3.12-slim: %v\n%s", err, out)
+	}
+	base, err := tarball.ImageFromPath(saved, nil)
 	if err != nil {
-		t.Fatalf("pull python:3.12-slim: %v", err)
+		t.Fatalf("read the saved python:3.12-slim: %v", err)
 	}
 	// World-readable, as a Dockerfile's COPY makes them: the container
 	// runs as UID 1099.

@@ -42,8 +42,10 @@ func TestMavenScriptsBoundReads(t *testing.T) {
 }
 
 // TestMavenPreludeRetries (#2555): mvnr runs mvn again while it fails, up
-// to mavenAttempts times in all, each under timeout; a failed mvnr fails
-// the script (set -e). mvn, timeout and sleep are fakes on PATH.
+// to mavenAttempts times in all, each under timeout, and every attempt
+// after the first with -U, so a miss Maven recorded in /m2 is asked for
+// again; a failed mvnr fails the script (set -e). mvn, timeout and sleep
+// are fakes on PATH.
 func TestMavenPreludeRetries(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
@@ -82,8 +84,12 @@ func TestMavenPreludeRetries(t *testing.T) {
 			for _, l := range lines {
 				if strings.HasPrefix(l, "mvn ") {
 					runs++
-					if !strings.HasPrefix(l, "mvn -B -Dmaven.repo.local=/m2"+mavenflags.Flags+" -pl v1 install") {
-						t.Errorf("mvn ran as %q", l)
+					want := "mvn -B -Dmaven.repo.local=/m2" + mavenflags.Flags + " -pl v1 install"
+					if runs > 1 {
+						want = "mvn -B -Dmaven.repo.local=/m2" + mavenflags.Flags + " -U -pl v1 install"
+					}
+					if l != want {
+						t.Errorf("mvn run %d ran as %q, want %q", runs, l, want)
 					}
 				} else if l != "timeout 900" {
 					t.Errorf("log line %q, want timeout 900", l)

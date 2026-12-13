@@ -292,6 +292,22 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
+  Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
+  only that wagon, which only publishing to Artifact Registry uses, so the build now removes it
+  before Maven runs. A Maven attempt that follows a failed one now adds `-U`, so a miss Maven
+  recorded in its local repository is asked for again.
+- CI: the Cloud SQL ephemeral nightly's parts no longer run out of time behind the egress block
+  (#2254, #2276). A new `instance-images` job prefetches each shard's images once a run (as in
+  `ci.yml`), and every sql, spark and dataflow part restores its shard's copy. The tools image
+  now builds while the instance starts. The sql parts get the shard's `UP_FLAGS`, so
+  `TestAlloyDBCMEK`'s cluster restarts within the part. Every spark part prefetches before any
+  `up`, including one with only browser tests. A spark part keeps its instance running for the
+  browser step. The Spark 3.5 image reaches a Kubernetes Engine node through a new
+  `dataprocgke` on-demand image group, for the Dataproc on GKE tests. `TestBigQuerySparkProcedureContainerImage`
+  now pulls its base image through the local Docker, and `TestAlloyDBCMEK`'s mount check has its
+  own deadline. The spark shard now has 31 parts, timed by the branch nightly's durations.
+
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which
