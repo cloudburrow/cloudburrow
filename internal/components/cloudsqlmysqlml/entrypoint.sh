@@ -1,7 +1,9 @@
 #!/bin/bash
 # Cloud SQL for MySQL's Vertex AI integration (#2428) and vector search
 # (#2453): the image's entrypoint. It writes the start's SQL: the ML
-# functions when the integration is on (CLOUDSQL_ML_GATEWAY set), and the
+# functions, always (#2454: with the integration off, CLOUDSQL_ML_GATEWAY
+# unset, they stay and a call fails "Failed to connect to remote host:
+# Connection refused.", as Google's troubleshooting table gives it), and the
 # vector functions made or dropped as cloudsql_vector (CLOUDSQL_VECTOR) is
 # on or off. mysqld refuses loadable functions while it initialises a data
 # directory (--initialize runs with the grant tables skipped), so a new
@@ -11,9 +13,7 @@
 set -e
 start=/etc/cloudsql-ml/start.sql
 : >"$start"
-if [ -n "${CLOUDSQL_ML_GATEWAY:-}" ]; then
-	cat /etc/cloudsql-ml/init.sql >>"$start"
-fi
+cat /etc/cloudsql-ml/init.sql >>"$start"
 mem=${CLOUDSQL_VECTOR_MAX_MEM_SIZE:-1073741824}
 case "$mem" in
 '' | *[!0-9]*) mem=1073741824 ;;
