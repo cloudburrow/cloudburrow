@@ -960,7 +960,9 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
   `gh_api_gh <what> <gh args>` make one call, tried `GH_API_TRIES` (4) times on an error. A
   refusal that is the rate limit (a 403 or 429 with `Retry-After`, `X-RateLimit-Remaining: 0` or
   "rate limit" in the answer; for `gh`, whose headers are not seen, "rate limit" or "HTTP 429" in
-  its message) is tried up to 10 times, after `Retry-After`, else until `X-RateLimit-Reset` (for
+  its message, or "not found" or "HTTP 404" while `gh api rate_limit` gives a resource as spent:
+  main run 49109352314's build jobs failed when `gh release download` said "release not found"
+  of a release that was there) is tried up to 10 times, after `Retry-After`, else until `X-RateLimit-Reset` (for
   `gh`, the earliest reset of a spent resource in `gh api rate_limit`, which costs nothing), else
   `GH_API_RATE_WAIT` (15) s, doubling twice, plus up to 5 s of jitter. A wait that would end past
   the bound is not begun: the call fails at once with an `::error` naming the call, the limit's
@@ -975,9 +977,40 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
   tried again after the same wait, up to 10 tries whatever `-t` says and with `-q` too (a
   `gh release view` refused is no "not found"), within `BOUNDED_RATE_SECONDS` (300) or setup's
   deadline. ci.yml's report jobs set 180 of their 5 minutes.
+- Every other `gh` call that can fail a run goes through `bounded.sh`, not a bare `timeout`, which
+  bounds a call but takes a refusal by the limit for a failure. The jobs that had no checkout check
+  out `bounded.sh` and `gh-api.sh` alone (`sparse-checkout`, pinned, `persist-credentials:
+  false`): report-red-runs.yml's two jobs (from the default branch, never the watched run's
+  commit; 180 s for the limit, `contents: read` their one added scope), action-selftest.yml's
+  `verify-cleanup` (its job listing and log reads), and release.yml's `runtime-image-publish`
+  (`gh attestation verify`), `promote` (`gh release edit`) and `tap` (`gh release download`),
+  which take the tag's own copies (`ref: ${{ env.RELEASE_REF }}`, as every release.yml checkout:
+  a release never runs main's scripts; `verify` already runs the tag's `bounded.sh`, so a tag
+  without it fails there, before anything is published). scheduled-release.yml's `tag` is the one
+  exception: it holds `contents: write`, so it checks out nothing and runs nothing from the source
+  tree, and its two `gh api` writes wait out the limit inline in the step (each try `timeout 60`,
+  tried once but for a refusal by the limit, which created nothing, then after the reset `gh api
+  rate_limit` gives, else 15 s doubling, up to 10 tries and no wait past 220 s;
+  `TestTagJobWaitsOutTheRateLimitInline`). `scripts/spanner-emulator-fetch.sh` (ci.yml's build job,
+  release.yml) downloads the pinned archive through it (300 s a try, `SPANNER_FETCH_SECONDS`), and
+  `scripts/osv-mirror.sh` makes each of its `gh` calls through it: reads and the `--clobber`
+  upload 3 tries, a pull request, issue or comment one.
+- `compat-coverage` (ci.yml) and `nightly-coverage` (nightly-sql-ephemeral.yml) keep
+  `actions/download-artifact` for the parts' `compat-log-*`, with no permissions beyond the
+  workflow's: fetching them through `fetch-artifact.sh` would add about 340 API calls a run
+  against the same installation rate limit.
+- `tools/depcheck` (the Dependencies nightly) waits a refusal of `releases/latest` out the same
+  way, within `-rate-wait` (5 minutes) for the whole run; past it the component is reported
+  unreachable, saying it was the rate limit.
+- `.github/scripts/wait-artifact.sh` is left as it is: a failed poll is no answer there, it asks
+  again 10 s later, and at its deadline the job builds what it waited for.
 
 The durations jobs' sparse checkouts take `.github/scripts/gh-api.sh` with
-`scripts/ci-job-durations.sh`. `test/repo/ghratelimit_test.go` runs `ci-job-durations.sh`,
+`scripts/ci-job-durations.sh`. `test/repo/ghratelimitrest_test.go` fails on a `gh` call in CI's
+workflows and scripts outside `bounded.sh` (or `gh-api.sh`'s helpers), checks the sparse
+checkouts and that the coverage jobs keep `actions/download-artifact`, and runs
+`osv-mirror.sh upload` against a `gh` refused once; `TestReportRedRunsJobsAreBoundedAndLeastPrivilege` allows its jobs that one checkout and no
+other action, and `actions: read`, `contents: read` and `issues: write` alone. `test/repo/ghratelimit_test.go` runs `ci-job-durations.sh`,
 `bounded.sh` and `gh-api.sh` against a `gh` that refuses with the rate limit and a `rate_limit`
 whose reset is 2 s or an hour away, and `fetch-artifact.sh` against a server answering 403 with
 `X-RateLimit-Reset`: the first pass after the reset, asking a refused page alone again; the second

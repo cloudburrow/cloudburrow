@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	"github.com/cloudburrow/cloudburrow/internal/workloadca"
 )
 
 // Image is the terminal pod's image: Google's Cloud SDK image at the gcloud
@@ -189,7 +190,7 @@ func (m *Manager) podSpec() object {
 	for _, k := range names {
 		vars = append(vars, object{"name": k, "value": env[k]})
 	}
-	return object{
+	spec := object{
 		"serviceAccountName":            ServiceAccount,
 		"terminationGracePeriodSeconds": 1,
 		"enableServiceLinks":            false,
@@ -206,6 +207,15 @@ func (m *Manager) podSpec() object {
 			"env":        vars,
 		}},
 	}
+	// The Google API relay's CA (#2689, internal/workloadca), mounted where
+	// the environment's trust variables name it.
+	if workloadca.IsEnv("SSL_CERT_FILE", env["SSL_CERT_FILE"]) {
+		spec["volumes"] = []object{{"name": workloadca.VolumeName,
+			"configMap": object{"name": workloadca.ConfigMapName, "optional": true}}}
+		spec["containers"].([]object)[0]["volumeMounts"] = []object{{"name": workloadca.VolumeName,
+			"mountPath": workloadca.MountPath, "readOnly": true}}
+	}
+	return spec
 }
 
 func specHash(spec object) string {

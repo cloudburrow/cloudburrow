@@ -7,30 +7,37 @@
 //
 // What each library does, in the versions go.mod names:
 //
-//   - cloud.google.com/go/spanner v1.96.1: built-in metrics are on unless
+//   - cloud.google.com/go/spanner v1.96.2: built-in metrics are on unless
 //     ClientConfig.DisableNativeMetrics, SPANNER_DISABLE_BUILTIN_METRICS=true
 //     or SPANNER_EMULATOR_HOST is set (client.go, newClientWithConfig). They
 //     export to Cloud Monitoring every minute through createExporterOptions,
 //     which overwrites the endpoint with monitoring.googleapis.com:443
 //     (metrics.go). A test that dials its endpoint with option.WithEndpoint,
 //     without SPANNER_EMULATOR_HOST, exported to Google.
-//   - cloud.google.com/go/bigtable v1.58.0: built-in metrics are on unless
+//   - cloud.google.com/go/bigtable v1.59.0: built-in metrics are on unless
 //     ClientConfig.MetricsProvider is NoopMetricsProvider or
 //     BIGTABLE_EMULATOR_HOST is set (client.go, NewClientWithConfig); there
 //     is no other switch. DisableDirectAccess keeps the client from probing
 //     the GCE metadata server for Direct Access.
-//   - cloud.google.com/go/storage v1.70.0: a gRPC client enables its client
+//   - cloud.google.com/go/storage v1.71.0: a gRPC client enables its client
 //     metrics, exported to Cloud Monitoring, unless WithDisabledClientMetrics
 //     is passed or STORAGE_EMULATOR_HOST_GRPC is set (grpc_client.go,
-//     newGRPCStorageClient). The JSON client has none unless
-//     GCP_STORAGE_GO_ENABLE_OTEL_METRICS asks for them.
+//     newGRPCStorageClient). The JSON client exports them too when the
+//     shell sets GCP_STORAGE_GO_ENABLE_OTEL_METRICS (http_client.go,
+//     isOtelMetricsEnabled), so every storage.NewClient call passes
+//     WithDisabledClientMetrics itself (test/repo checks that as well).
+//   - cloud.google.com/go/cloudsqlconn v1.27.2 and alloydbconn v1.20.0, the
+//     database connectors, are not made here: each dialer's options carry
+//     cloudsqlconn.WithBuiltInMetrics(false), or
+//     alloydbconn.WithOptOutOfBuiltInTelemetry() with an HTTP client, and
+//     test/repo's TestSQLConnectorsOptOutOfTelemetry fails on one without.
 //   - github.com/googleapis/go-sql-spanner v1.28.0, the database/sql
 //     driver: each connector makes one cloud.google.com/go/spanner client
 //     with spanner.NewClientWithConfig (driver.go, increaseConnCount), so
 //     the metrics above, unless usePlainText or a DSN's
 //     disableNativeMetrics turns them off; ConnectorConfig.Configurator is
 //     applied last (driver.go, createConnector), which SpannerSQL uses.
-//   - cloud.google.com/go/pubsub/v2 v2.7.0 has no exporter of its own: its
+//   - cloud.google.com/go/pubsub/v2 v2.9.0 has no exporter of its own: its
 //     tracing (ClientConfig.EnableOpenTelemetryTracing, off by default) uses
 //     the process's global OpenTelemetry provider, so it needs nothing here.
 package localclient

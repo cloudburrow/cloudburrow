@@ -243,7 +243,17 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      contents: read
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # A job cannot watch its own post step, which runs after its last
       # step. This reads each finished job's log and requires the line the
       # post step prints only after `kind get clusters` no longer lists the
@@ -257,12 +267,13 @@ jobs:
           ACTION: ${{ needs.changes.outputs.action }}
         run: |
           set -euo pipefail
-          # Each gh call is bounded (timeout, exit 124) and names itself in
-          # an ::error if it fails: no checkout here, so no bounded.sh
-          # (docs/ci.md, "Bounded network calls").
-          jobs=$(timeout 60 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+          # Each gh call is bounded, waits out GitHub's rate limit (within
+          # BOUNDED_RATE_SECONDS, 300), and names itself in an ::error if it
+          # fails (bounded.sh; docs/ci.md, "Bounded network calls").
+          jobs=$(.github/scripts/bounded.sh -m 60 -t 3 "this run's jobs" -- \
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | test("(^|/ )action[ ,]")) | select(.conclusion != "skipped") | "\(.id) \(.name)"') ||
-            { echo "::error title=gh failed::listing this run's jobs failed or took over 60 s (exit $?)"; exit 1; }
+            { echo "::error title=gh failed::listing this run's jobs failed (exit $?)"; exit 1; }
           echo "$jobs"
           # All three, or a renamed job would drop out of the check unseen;
           # only selftest when a pull request changes the CLI alone. The API
@@ -277,8 +288,9 @@ jobs:
           while read -r id name; do
             # Job logs carry terminal escape sequences, which gh refuses to
             # print without being told; they are stripped before matching.
-            log=$(timeout 120 gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${id}/logs" | sed 's/\x1b\[[0-9;]*m//g') ||
-              { echo "::error title=gh failed::fetching job '${name}''s log failed or took over 120 s (exit $?)"; exit 1; }
+            log=$(.github/scripts/bounded.sh -m 120 -t 3 "job '${name}''s log" -- \
+              gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${id}/logs" | sed 's/\x1b\[[0-9;]*m//g') ||
+              { echo "::error title=gh failed::fetching job '${name}''s log failed (exit $?)"; exit 1; }
             if ! grep -q 'setup-cloudburrow: cluster cloudburrow-ci-[0-9a-z-]* deleted' <<<"$log"; then
               echo "::error::job '${name}' did not report its cluster deleted"
               grep -n 'setup-cloudburrow' <<<"$log" | tail -20 || true
@@ -292,7 +304,8 @@ jobs:
           # The log is read whole before matching: piped into grep -q under
           # pipefail, grep's early exit could fail gh with SIGPIPE and fail
           # this check although the line was there (run 38988381388).
-          flog=$(timeout 120 gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${fid}/logs") ||
-            { echo "::error title=gh failed::fetching the failing job's log failed or took over 120 s (exit $?)"; exit 1; }
+          flog=$(.github/scripts/bounded.sh -m 120 -t 3 "the failing job's log" -- \
+            gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${fid}/logs") ||
+            { echo "::error title=gh failed::fetching the failing job's log failed (exit $?)"; exit 1; }
           grep -q 'failing on purpose' <<<"$flog" ||
             { echo "::error::the failing job never ran its failing step"; exit 1; }

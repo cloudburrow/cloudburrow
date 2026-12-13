@@ -5,6 +5,8 @@ import (
 	"net"
 
 	runpb "cloud.google.com/go/run/apiv2/runpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/workloadca"
 )
 
 // InjectedEnvAnnotation is the revision template annotation recording what
@@ -145,4 +147,17 @@ func ReadPodConfig(ann map[string]string, containers int) *runpb.RevisionTemplat
 	}
 	readPodConfig(ann, t)
 	return t
+}
+
+// trustsRelayCA reports whether the runtime's environment names the Google
+// API relay's CA (#2689): the CLI adds workloadca.Env to the injected
+// environment once the CA's ConfigMap is in the workload namespace, and
+// every container then mounts it, whichever of the variables it set itself.
+func (o containerRender) trustsRelayCA() bool {
+	for _, e := range o.injected {
+		if e.fieldPath == "" && workloadca.IsEnv(e.name, e.value) {
+			return true
+		}
+	}
+	return false
 }

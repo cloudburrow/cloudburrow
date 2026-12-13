@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -95,7 +96,9 @@ var githubAPI = "https://api.github.com"
 func main() {
 	path := flag.String("inventory", "dependencies.json", "path to the component inventory")
 	timeout := flag.Duration("timeout", 60*time.Second, "overall network timeout")
+	rateWait := flag.Duration("rate-wait", 5*time.Minute, "how long the run may wait, in all, for GitHub's rate limit")
 	flag.Parse()
+	rate.deadline = rate.now().Add(*rateWait)
 
 	raw, err := os.ReadFile(*path)
 	if err != nil {
@@ -238,13 +241,76 @@ func describeSource(c component) string {
 	return strings.Join(parts, ", ")
 }
 
+// rate bounds the waits for GitHub's rate limit (#2816; docs/ci.md,
+// "GitHub's rate limit"), as .github/scripts/gh-api.sh does for the
+// scripts: a refusal by the limit (a 403 or 429 with a Retry-After header,
+// X-RateLimit-Remaining 0 or "rate limit" in its body) is no answer, so
+// the call is tried again, up to 10 times, after the wait GitHub asks for
+// (Retry-After, else until X-RateLimit-Reset, else 15 s, doubling). A wait
+// that would end past the deadline (-rate-wait, 5 minutes from the start,
+// for the whole run) is not begun: the component is reported unreachable,
+// saying why. The Dependencies workflow's nightly run went red on such a
+// refusal, which is GitHub's state and not the component's.
+var rate = &rateLimiter{now: time.Now, sleep: time.Sleep, base: 15 * time.Second}
+
+type rateLimiter struct {
+	now      func() time.Time
+	sleep    func(time.Duration)
+	deadline time.Time // no waits when zero
+	base     time.Duration
+}
+
+// rateLimitTries is how many times a call refused by the rate limit is made.
+const rateLimitTries = 10
+
+// rateLimitWait says whether the response is GitHub's rate limit and, if
+// so, how long it asks to be left before the next try, the n-th.
+func (r *rateLimiter) rateLimitWait(resp *http.Response, body string, n int) (time.Duration, bool) {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return 0, false
+	}
+	after := resp.Header.Get("Retry-After")
+	if after == "" && resp.Header.Get("X-RateLimit-Remaining") != "0" && !strings.Contains(strings.ToLower(body), "rate limit") {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(after); err == nil && secs >= 0 {
+		return time.Duration(secs) * time.Second, true
+	}
+	if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		if d := time.Unix(reset, 0).Sub(r.now()) + time.Second; d > 0 {
+			return d, true
+		}
+		return time.Second, true
+	}
+	return r.base << min(n-1, 2), true
+}
+
 // latestRelease returns the latest release tag of a GitHub owner/repo, or ""
 // when the repository publishes no releases.
 func latestRelease(client *http.Client, api, repo string) (string, error) {
+	for n := 1; ; n++ {
+		tag, wait, err := latestReleaseOnce(client, api, repo, n)
+		if wait == 0 {
+			return tag, err
+		}
+		if n >= rateLimitTries {
+			return "", fmt.Errorf("%v (GitHub's rate limit, %d tries)", err, n)
+		}
+		if rate.deadline.IsZero() || rate.now().Add(wait).After(rate.deadline) {
+			return "", fmt.Errorf("%v (GitHub's rate limit; the next try was due in %s, past -rate-wait)", err, wait.Round(time.Second))
+		}
+		fmt.Fprintf(os.Stderr, "depcheck: %s: GitHub's rate limit (try %d); waiting %s\n", repo, n, wait.Round(time.Second))
+		rate.sleep(wait)
+	}
+}
+
+// latestReleaseOnce is one try of latestRelease; a non-zero wait means
+// GitHub's rate limit refused it, and err says how.
+func latestReleaseOnce(client *http.Client, api, repo string, n int) (string, time.Duration, error) {
 	req, err := http.NewRequest(http.MethodGet,
 		strings.TrimSuffix(api, "/")+"/repos/"+repo+"/releases/latest", nil)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
@@ -253,24 +319,29 @@ func latestRelease(client *http.Client, api, repo string) (string, error) {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		// No releases is a legitimate state, not an error.
-		return "", nil
+		return "", 0, nil
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
-		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		err := fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		wait, limited := rate.rateLimitWait(resp, string(body), n)
+		if limited && wait <= 0 {
+			wait = time.Second
+		}
+		return "", wait, err
 	}
 	var rel struct {
 		TagName string `json:"tag_name"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return rel.TagName, nil
+	return rel.TagName, 0, nil
 }
 
 // normalize strips a leading "v" so version strings compare by value.

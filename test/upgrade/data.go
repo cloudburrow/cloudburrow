@@ -98,7 +98,7 @@ func (in instance) check(ctx context.Context, results *[]result, service string,
 }
 
 func (in instance) storage(ctx context.Context, t *testing.T) *storage.Client {
-	c, err := storage.NewClient(ctx, httpOpts(t, in.env.need(t, "STORAGE_EMULATOR_HOST")+"/storage/v1/")...)
+	c, err := storage.NewClient(ctx, append(httpOpts(t, in.env.need(t, "STORAGE_EMULATOR_HOST")+"/storage/v1/"), storage.WithDisabledClientMetrics())...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -69,7 +69,7 @@ func copyClients(t *testing.T, h *Harness) ([]option.ClientOption, *storage.Clie
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	se := shardEndpoint(h, envSinkStorage, EnvStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", se)
-	sc, err := storage.NewClient(h.Context(), option.WithoutAuthentication(), option.WithEndpoint(se+"/storage/v1/"))
+	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(se+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

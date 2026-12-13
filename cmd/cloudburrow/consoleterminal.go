@@ -82,7 +82,9 @@ func terminalEnv(inCluster map[string]string) map[string]string {
 // are known only once cloudburrow-host has started.
 // warm is the background import of the image from the offline cache, which
 // the terminal waits for rather than racing it with a pull.
-func newConsoleTerminal(cfg config.Config, addrs func() map[string]string, warm *terminalWarm) console.Terminal {
+// trust is the environment that makes the pod trust the Google API relay's
+// CA (#2689), nil while it is not applied.
+func newConsoleTerminal(cfg config.Config, addrs func() map[string]string, trust func() map[string]string, warm *terminalWarm) console.Terminal {
 	kubeconfig := cfg.KubeconfigPath()
 	return consoleTerminal{terminal.New(terminal.Config{
 		Before:       warm.wait,
@@ -93,7 +95,15 @@ func newConsoleTerminal(cfg config.Config, addrs func() map[string]string, warm 
 		// kubectl in the pod reads the instance's backends and the Cloud
 		// Run workloads, and writes nothing.
 		ViewNamespaces: []string{cfg.Cluster.Namespace, runadapter.WorkloadNamespace},
-		Env:            func() map[string]string { return terminalEnv(addrs()) },
+		Env: func() map[string]string {
+			env := terminalEnv(addrs())
+			if trust != nil {
+				for k, v := range trust() {
+					env[k] = v
+				}
+			}
+			return env
+		},
 	})}
 }
 

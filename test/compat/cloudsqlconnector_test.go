@@ -39,6 +39,9 @@ func connectorOptions(h *Harness) []cloudsqlconn.Option {
 func connectorDialOptions(h *Harness, tokens ...cloudsqlconn.Option) []cloudsqlconn.Option {
 	opts := append([]cloudsqlconn.Option{
 		cloudsqlconn.WithAdminAPIEndpoint("http://" + h.Endpoint(EnvSQLAdmin) + "/"),
+		// The connector exports built-in metrics to monitoring.googleapis.com
+		// by default (cloudsqlconn v1.27); every dialer here has them off.
+		cloudsqlconn.WithBuiltInMetrics(false),
 	}, tokens...)
 	listener := os.Getenv(EnvCloudSQLConnector)
 	host, port, err := net.SplitHostPort(listener)

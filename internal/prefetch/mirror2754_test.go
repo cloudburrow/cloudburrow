@@ -191,7 +191,7 @@ func TestMirrorFindsArchivesAddedLater2754(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("after the archive was added: %d", resp.StatusCode)
 	}
-	// Another platform's directory is never read (#2641).
+	// Another platform's directory answers no tag (#2641, #2696).
 	other := Cache{Dir: cache.Dir, Arch: "arm64"}
 	if held := (&Mirror{Cache: other}).Held(); len(held) != 0 {
 		t.Fatalf("arm64 mirror holds amd64's %v", held)

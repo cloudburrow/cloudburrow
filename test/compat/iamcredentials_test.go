@@ -73,7 +73,7 @@ func TestImpersonatedTokenUsedWithACloudBurrowClient(t *testing.T) {
 
 	// The impersonated token on an official Storage client, through the
 	// same guard.
-	sc, err := storage.NewClient(ctx, option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"),
 		option.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: ts, Base: guard}}))
 	if err != nil {
 		t.Fatal(err)

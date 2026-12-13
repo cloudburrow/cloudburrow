@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The patched Spanner emulator CI embeds (#2263, #2336): ci.yml's build job
@@ -114,7 +115,8 @@ func TestSpannerEmulatorFetch(t *testing.T) {
 
 	// A copy of the repository's parts the scripts read.
 	root := t.TempDir()
-	for _, p := range []string{"scripts/spanner-emulator-fetch.sh", "scripts/spanner-emulator-binaries.sh", "third_party/spanner-emulator/sources.json"} {
+	for _, p := range []string{"scripts/spanner-emulator-fetch.sh", "scripts/spanner-emulator-binaries.sh", "third_party/spanner-emulator/sources.json",
+		".github/scripts/bounded.sh", ".github/scripts/gh-api.sh"} {
 		copyFile(t, filepath.Join(repoRoot, p), filepath.Join(root, p))
 	}
 	patches := filepath.Join(repoRoot, "third_party", "spanner-emulator", "patches")
@@ -165,9 +167,29 @@ func TestSpannerEmulatorFetch(t *testing.T) {
 		}
 	}
 	bin := t.TempDir()
+	// With $FAKE_RELEASES/.limited, the next download says "release not
+	// found", as gh did of a release that was there when the rate limit
+	// refused its lookup (main run 49109352314), and rate_limit gives the
+	// core resource spent until 2 s from then; otherwise none is spent.
 	gh := `#!/bin/sh
+if [ "$1 $2" = "api rate_limit" ]; then
+  if [ -f "$FAKE_RELEASES/.reset" ]; then
+    printf '{"resources":{"core":{"remaining":0,"reset":%s}}}' "$(cat "$FAKE_RELEASES/.reset")" | jq -r "$4"
+  else
+    printf '{"resources":{"core":{"remaining":10,"reset":0}}}' | jq -r "$4"
+  fi
+  exit 0
+fi
 # gh release download <tag> --repo <repo> --pattern <file>
 [ "$1 $2" = "release download" ] || { echo "fake gh: $*" >&2; exit 2; }
+echo "$*" >>"$FAKE_RELEASES/.calls"
+if [ -f "$FAKE_RELEASES/.limited" ]; then
+  rm -f "$FAKE_RELEASES/.limited"
+  echo $(($(date +%s) + 2)) >"$FAKE_RELEASES/.reset"
+  echo "release not found" >&2
+  exit 1
+fi
+rm -f "$FAKE_RELEASES/.reset"
 [ "$4 $5" = "--repo cloudburrow/cloudburrow" ] || { echo "fake gh: repo $5" >&2; exit 2; }
 f="$FAKE_RELEASES/$3/$7"
 [ -f "$f" ] || { echo "release not found or no asset $7" >&2; exit 1; }
@@ -232,6 +254,22 @@ cp "$f" .
 	if b, err := os.ReadFile(filepath.Join(dir, "spanner-emulator-"+version+"-linux-amd64.tar.gz")); err != nil || !bytes.Equal(b, good) {
 		t.Errorf("the fetched archive is not the release's (%v)", err)
 	}
+	// A "release not found" while the rate limit is spent is no answer:
+	// the download is asked again after the reset, and the archive comes.
+	if err := os.WriteFile(filepath.Join(releases, ".limited"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(releases, ".calls"))
+	start := time.Now()
+	_, limitedOut, _ := run("amd64")
+	expect("the pinned archive after a rate-limited lookup", "amd64", 0, "OK")
+	if calls, _ := os.ReadFile(filepath.Join(releases, ".calls")); strings.Count(string(calls), "release download") != 3 {
+		t.Errorf("a rate-limited lookup then a plain fetch made %d downloads, want 2 then 1:\n%s\n%s", strings.Count(string(calls), "release download"), calls, limitedOut)
+	}
+	if took := time.Since(start); took < 2*time.Second || !strings.Contains(limitedOut, "waiting ") || !strings.Contains(limitedOut, "GitHub's rate limit") {
+		t.Errorf("a rate-limited \"release not found\" was not waited out (%s):\n%s", took, limitedOut)
+	}
+
 	expect("an archive with more than the build", "arm64", 1, "holds emulator_main gateway_main licenses.txt.gz other, want emulator_main gateway_main licenses.txt.gz")
 
 	pin(version, map[string]string{"amd64": strings.Repeat("0", 64), "arm64": sum(extra)})

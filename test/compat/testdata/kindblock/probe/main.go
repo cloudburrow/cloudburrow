@@ -21,6 +21,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
@@ -54,9 +55,9 @@ func main() {
 	for _, name := range []string{"storage.googleapis.com", "oauth2.googleapis.com", "metadata.google.internal"} {
 		lookup(ctx, net.DefaultResolver, name)
 	}
-	// The cluster's DNS (CoreDNS, which forwards an outside name to the
-	// node's resolver), with a name of the test's own, so its line on the
-	// node is the probe's.
+	// The cluster's DNS (CoreDNS), with a googleapis.com name of the
+	// test's own, which it answers with the shared Google API relay
+	// (#2689) rather than forwarding it to the node's resolver.
 	if dns, name := os.Getenv("PROBE_CLUSTER_DNS"), os.Getenv("PROBE_UNIQUE_NAME"); dns != "" && name != "" {
 		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, dns)
@@ -75,6 +76,17 @@ func main() {
 			fmt.Println("CLUSTER _grpclb._tcp.pubsub.googleapis.com", len(srvs), "records")
 		}
 		scancel()
+		// An unlisted Google API name of the test's own and a Private
+		// Google Access address (#2689): the cluster's DNS answers the
+		// name with the shared relay, and the relay, at the name and at
+		// the address, refuses it. The relay's certificate is printed,
+		// not verified: this pod is not a workload CloudBurrow gives the
+		// relay's CA.
+		if relay := os.Getenv("PROBE_RELAY_NAME"); relay != "" {
+			lookupAs(ctx, r, "CLUSTER", relay)
+			relayGet(ctx, "RELAY", r, relay, "")
+			relayGet(ctx, "PGA", r, relay, "199.36.153.8")
+		}
 	}
 
 	// Datagrams to Google's addresses, by address (#2726): QUIC to a
@@ -102,7 +114,7 @@ func main() {
 	metadataGet(ctx, "http://169.254.169.254/computeMetadata/v1/project/project-id")
 	// The client, at its default endpoint.
 	sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
-	c, err := storage.NewClient(sctx, option.WithoutAuthentication())
+	c, err := storage.NewClient(sctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication())
 	if err == nil {
 		_, err = c.Bucket("cloudburrow-kindblock-probe").Attrs(sctx)
 		c.Close()
@@ -209,3 +221,35 @@ func metadataGet(ctx context.Context, u string) {
 }
 
 func oneLine(err error) string { return strings.ReplaceAll(err.Error(), "\n", " ") }
+
+// relayGet prints "<what> <status> <issuer> <body>" or "<what> <error>":
+// an HTTPS GET of name's root, dialled through r, or at addr with name as
+// the server name.
+func relayGet(ctx context.Context, what string, r *net.Resolver, name, addr string) {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, Resolver: r}
+	tr := &http.Transport{
+		// The relay's certificate is checked by the test from its issuer.
+		TLSClientConfig: &tls.Config{ServerName: name, InsecureSkipVerify: true}, //nolint:gosec
+		DialContext: func(ctx context.Context, network, a string) (net.Conn, error) {
+			if addr != "" {
+				_, port, _ := net.SplitHostPort(a)
+				a = net.JoinHostPort(addr, port)
+			}
+			return dialer.DialContext(ctx, network, a)
+		},
+	}
+	defer tr.CloseIdleConnections()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+name+"/", nil)
+	resp, err := (&http.Client{Transport: tr, Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		fmt.Println(what, oneLine(err))
+		return
+	}
+	defer resp.Body.Close()
+	issuer := "none"
+	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
+		issuer = strings.ReplaceAll(resp.TLS.PeerCertificates[0].Issuer.CommonName, " ", "_")
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	fmt.Println(what, resp.StatusCode, issuer, strings.Join(strings.Fields(string(body)), " "))
+}

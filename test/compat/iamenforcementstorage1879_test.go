@@ -37,10 +37,10 @@ func newStorageAs(t *testing.T, h *Harness, token string) storageAs {
 	t.Cleanup(hc.CloseIdleConnections)
 	var out storageAs
 	var err error
-	if out.json, err = storage.NewClient(ctx, option.WithEndpoint(endpoint+"/storage/v1/"), option.WithHTTPClient(hc), storage.WithJSONReads()); err != nil {
+	if out.json, err = storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithEndpoint(endpoint+"/storage/v1/"), option.WithHTTPClient(hc), storage.WithJSONReads()); err != nil {
 		t.Fatal(err)
 	}
-	if out.xml, err = storage.NewClient(ctx, option.WithEndpoint(endpoint+"/storage/v1/"), option.WithHTTPClient(hc)); err != nil {
+	if out.xml, err = storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithEndpoint(endpoint+"/storage/v1/"), option.WithHTTPClient(hc)); err != nil {
 		t.Fatal(err)
 	}
 	if out.grpc, err = localclient.StorageGRPC(ctx, option.WithEndpoint(stripScheme(endpoint)), option.WithoutAuthentication(),

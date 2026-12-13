@@ -386,7 +386,7 @@ func renderContainers(b *strings.Builder, containers []*runpb.Container, o conta
 		if err := renderEnv(b, c.GetEnv(), o); err != nil {
 			return err
 		}
-		renderVolumeMounts(b, c.GetVolumeMounts(), o.volumes)
+		renderVolumeMounts(b, c.GetVolumeMounts(), o.volumes, o.trustsRelayCA())
 		if r := c.GetResources(); r != nil && len(r.GetLimits()) > 0 {
 			b.WriteString("          resources:\n            limits:\n")
 			for _, k := range sortedKeys(r.GetLimits()) {

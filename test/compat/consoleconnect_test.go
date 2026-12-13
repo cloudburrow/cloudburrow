@@ -100,7 +100,7 @@ func TestConsoleConnectIsTheInstancesEnv(t *testing.T) {
 		t.Fatal("the page gives no STORAGE_EMULATOR_HOST against an instance serving Cloud Storage")
 	}
 	b := bucket(t, h, storageClient(t, h))
-	fromPage, err := storage.NewClient(h.Context(), option.WithoutAuthentication(),
+	fromPage, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
 		option.WithEndpoint(endpoint+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

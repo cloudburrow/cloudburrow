@@ -227,6 +227,7 @@ func (p cloudSQLInstancesProvider) Create(ctx context.Context, project string, v
 	in := &sqladminapi.DatabaseInstance{
 		Name: name, DatabaseVersion: v["databaseVersion"], RootPassword: v["rootPassword"], Region: regionOr(v["region"]), Settings: st,
 	}
+	sqlDBCenterCreate(in, v)
 	withServerCAMode(st, nil, v)
 	sqlZonesConfig(st, v)
 	if err := sqlCreateConnections(st, v); err != nil {
@@ -391,6 +392,8 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		}
 	}
 	d := console.Detail{Title: name}
+	// Database Center integration (#2566, consolecloudsqldbcenter.go).
+	dbCenter := p.dbCenterOf(ctx, project, name).on()
 	// A setting the instance does not have is left out, not shown blank.
 	for _, pr := range []console.Property{
 		{Label: "State", Value: sqlStateLabel(in)}, {Label: "Connection name", Value: in.ConnectionName},
@@ -413,6 +416,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		{Label: "DNS name", Value: in.DnsName},
 		{Label: "Blue-green deployment", Value: blueGreenRole(in)},
 		{Label: "Blue-green deployment state", Value: blueGreenState(ctx, svc, project, in)},
+		{Label: "Database Center integration", Value: sqlDBCenterLabel(dbCenter)},
 	} {
 		if pr.Value != "" {
 			d.Summary = append(d.Summary, pr)
@@ -552,6 +556,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 				Help: "name=value pairs, separated by commas, passed to the server, which restarts with them."},
 			{Name: "deletionProtection", Label: "Deletion protection", Type: "checkbox", Default: strconv.FormatBool(st.DeletionProtectionEnabled)},
 			sqlVertexAIField("", st.EnableGoogleMlIntegration),
+			sqlDBCenterFormField("", dbCenter),
 			// Connector enforcement (#1524), settings.connectorEnforcement.
 			{Name: "connectorEnforcement", Label: "Allow only Cloud SQL connectors", Type: "checkbox",
 				Default: strconv.FormatBool(st.ConnectorEnforcement == "REQUIRED"),
@@ -672,7 +677,9 @@ func (p cloudSQLInstancesProvider) Edit(ctx context.Context, project string, pat
 	if err := retentionConfig(st.BackupConfiguration, v["retainedBackups"], v["logRetentionDays"]); err != nil {
 		return err
 	}
-	if _, err := svc.Instances.Patch(project, path[0], &sqladminapi.DatabaseInstance{Settings: st}).Context(ctx).Do(); err != nil {
+	patch := &sqladminapi.DatabaseInstance{Settings: st}
+	sqlDBCenterEdit(patch, p.dbCenterOf(ctx, project, path[0]), v)
+	if _, err := svc.Instances.Patch(project, path[0], patch).Context(ctx).Do(); err != nil {
 		return sqlAPIError(err)
 	}
 	return nil

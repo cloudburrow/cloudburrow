@@ -37,7 +37,7 @@ func TestTheExportedEnvironmentReachesStorageAndPubSub(t *testing.T) {
 	project := os.Getenv("GOOGLE_CLOUD_PROJECT")
 	suffix := fmt.Sprint(time.Now().UnixNano() % 1e9)
 
-	sc, err := storage.NewClient(ctx)
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics())
 	if err != nil {
 		t.Fatalf("storage.NewClient: %v", err)
 	}

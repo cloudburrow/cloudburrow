@@ -52,6 +52,41 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   secondary CIDR range; Details show the additional ranges, with Edit additional Cluster Pod IPv4 ranges,
   and the default range's utilization; Add node pool's Networking gives a pool an existing secondary range
   or one GKE creates, and the Node pools tab shows each pool's Pod IPv4 address range and its utilization.
+- Egress (#2689): every `*.googleapis.com` name a pod of the instance's cluster asks its DNS is now
+  answered with a local relay, `cloudburrow-host-googleapis`, rather than sent to the node's resolver:
+  the relay serves each API the instance serves (HTTP/2 to the API's port as it is, HTTP/1.1 proxied)
+  and refuses every other name with `PERMISSION_DENIED`, so a client that dials one of Google's API
+  names, whatever its settings, never reaches Google, on a machine without an egress block too.
+  gRPC's `_grpclb._tcp` lookups and `p.googleapis.com` names stay NXDOMAIN, and a pod's host aliases
+  (Managed Kafka Connect's, Cloud Trace's and AlloyDB Omni's relays) still answer first. Kubernetes
+  Engine clusters' pods reach the same relay: each running cluster gets a `kube-system/cloudburrow-googleapis`
+  Service to it, and its CoreDNS and node DNS server answer every `*.googleapis.com` name with that
+  Service's address (NXDOMAIN until it has one) instead of asking Cloud DNS (which asked public DNS)
+  or the node's resolver; a zone Cloud DNS binds for a cluster still answers first. The Private Google
+  Access addresses, `private.googleapis.com`'s 199.36.153.8/30 and `restricted.googleapis.com`'s
+  199.36.153.4/30, which a private `googleapis.com` zone answers with, reach the relay too, at ports
+  443 and 80, in the instance's cluster and in every Kubernetes Engine cluster.
+- Egress (#2689): the instance's own workloads now trust the Google API relay's CA, so a served API's
+  `*.googleapis.com` name works through the relay from an official client with no emulator setting.
+  Cloud Run services, jobs and worker pools, Cloud Functions and the console terminal mount the
+  `cloudburrow-googleapis-ca` ConfigMap and get `SSL_CERT_FILE` (a bundle of Mozilla's roots plus the CA,
+  with `SSL_CERT_DIR` still naming the image's own directories), `NODE_EXTRA_CA_CERTS`,
+  `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`, a PKCS#12 trust store through
+  `JAVA_TOOL_OPTIONS` and `JDK_JAVA_OPTIONS`, `PHP_INI_SCAN_DIR` and `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`,
+  never over a variable the workload sets. A Compute Engine guest gets the CA in its own system store at
+  each boot (the distribution's anchors directory, its bundle, a oneshot unit running
+  `update-ca-certificates` or `update-ca-trust`, and `/etc/environment`). The ConfigMap is applied
+  server-side: a client-side apply copied it into its annotation, past Kubernetes' 256 KiB limit, so
+  no workload got the CA. Kubernetes Engine clusters' pods get the same: a MutatingAdmissionPolicy
+  (`cloudburrow-googleapis-ca`, Kubernetes 1.36) adds the volume, mount and variables to every pod
+  outside the `kube-*` namespaces, and the ConfigMap is copied into each namespace as it appears. A
+  cluster on the 1.35 node image has no MutatingAdmissionPolicy v1: it gets the ConfigMap in each
+  namespace, and a pod trusts the relay only if it mounts the ConfigMap and sets the variables itself.
+- Kubernetes Engine (#2689): a cluster's pods now reach the instance's metadata server as on a GKE
+  node: each node serves it at 169.254.169.254:80 (held on the node, as the instance's own nodes are,
+  #2641), and the cluster's DNS answers `metadata.google.internal` with that address and the rest of
+  `google.internal` NXDOMAIN. Before, a pod's official client found no credentials, and its lookup of
+  `metadata.google.internal` and its dial of 169.254.169.254 left the node.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
@@ -156,6 +191,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Databases
 
+- Cloud SQL: `databaseCenterIntegrationEnabled` and `databaseCenterIntegration` are served (#2566). They
+  answered 501 (`DISABLED` and `UNSPECIFIED` were taken and dropped). `instances.insert`, `patch` and
+  `update` take them on every engine and edition, and `get` answers them as set, `false` included; a
+  patch changes them at once with no restart, `null` clears the enum, and a value outside the enum is
+  400 naming the field. CloudBurrow serves no Database Center, so nothing is sent anywhere. gcloud's
+  hidden `--[no-]database-center-integration-enabled`, `--database-center-integration` and
+  `--clear-database-center-integration` work. The console has **Enable Database Center integration**
+  on Create instance (Flags) and Edit, and **Database Center integration** on the Overview; their
+  labels are UNVERIFIED (re-read 2026-12-13), as Google's pages give none.
 - Cloud SQL (#2667): `backupRuns.insert` with `backupKind` `PHYSICAL` is served on MySQL 5.6 and 5.7
   and on SQL Server (it was 501). A MySQL 5.6 or 5.7 instance's copy is taken by Percona XtraBackup
   2.4 (the official linux/amd64 `percona/percona-xtrabackup:2.4` image, emulated on arm64) in an
@@ -354,6 +398,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the linked Secure Source Manager repository: its pull requests and comments are the ones the link
   opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
   through link.
+- Offline runs of each on-demand group, listed: docs/install.md has a table that names, for
+  every `prefetch --on-demand` group, the compat tests that passed under `up --offline` behind
+  the kind egress block, from a cache `prefetch` wrote. XtraBackup 8.0 and 2.4 now run offline
+  too, for the mysql group's physical syncs and MySQL 5.7's physical backups. Dataproc (#2759),
+  Model Garden and the GPU images (#2760) have not been run offline yet.
+  `TestEveryOnDemandGroupHasAnOfflineRun2696` fails when a group has no row, or when a row names
+  a test that does not exist (#2696).
+- The instance's image mirror now serves an image the cache keeps for another platform, by its
+  pinned digest: XtraBackup 2.4 and MySQL 5.7's and 5.6's servers, which are published for
+  linux/amd64 only. On an arm64 host, a node's first pull of XtraBackup 2.4 under `up --offline`
+  failed `UNPREFETCHED` before `up`'s import on the pull took over (#2696).
 - Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
   deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
   Google's builder installs the language runtime during the build, from dl.google.com; offline it
@@ -453,6 +508,30 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   release scripts' API calls (`require-ci-green.sh`, `scheduled-release.sh`), `bounded.sh`'s `gh`
   calls (release view and download, the main-broken issue) and
   `fetch-artifact.sh` share the same handling, `.github/scripts/gh-api.sh` (#2816).
+- The rest of CI's GitHub API calls that could fail a run on GitHub's rate limit wait it out
+  too, through `bounded.sh` (#2816): the Report red runs jobs' issue calls, the action
+  self-test's job and log reads, the release's attestation check, promotion and tap download,
+  the scheduled release's tag, `scripts/spanner-emulator-fetch.sh` (every CI build) and
+  `scripts/osv-mirror.sh`; and `tools/depcheck`, the Dependencies nightly, waits a refusal out
+  within `-rate-wait` (5 minutes). The coverage jobs keep `actions/download-artifact` for the
+  parts' logs, which spends none of the API limit. A `gh` "release
+  not found" (or other "not found") while `gh api rate_limit` gives a resource as spent is taken
+  for the rate limit, not an answer: main run 49109352314's build jobs failed in
+  `spanner-emulator-fetch.sh` on a release that was there.
+- No Cloud SQL or AlloyDB Go connector dialer in the repository exports built-in telemetry to
+  Google any more. Since cloudsqlconn v1.27.2 (#2711) a dialer sends its built-in metrics to
+  `monitoring.googleapis.com` unless told not to, and a host run of `internal/service/sqladmin`'s
+  unit tests sent one `CreateServiceTimeSeries` call there (with the tests' placeholder token, no
+  credentials; Google refused it). Every `cloudsqlconn` dialer, through `NewDialer` or a driver's
+  `RegisterDriver`, now passes `cloudsqlconn.WithBuiltInMetrics(false)` (the compat suite's
+  `connectorOptions` helpers carry it), and every `alloydbconn` dialer keeps
+  `WithOptOutOfBuiltInTelemetry()` with its HTTP client. Every Cloud Storage JSON client
+  (`storage.NewClient`) passes `storage.WithDisabledClientMetrics()` too, so a shell's
+  `GCP_STORAGE_GO_ENABLE_OTEL_METRICS` cannot turn its export on. test/repo's
+  `TestSQLConnectorsOptOutOfTelemetry` fails on a connector dialer without its opt-out, following
+  options through helpers, local variables and pass-through wrappers, and
+  `TestOfficialClientsGoThroughLocalclient` now covers `storage.NewClient` and files not yet
+  committed.
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
   one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),

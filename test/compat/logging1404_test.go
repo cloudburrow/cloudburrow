@@ -64,7 +64,7 @@ func sinkClients(t *testing.T, h *Harness) (*vlogging.Client, *vlogging.ConfigCl
 	t.Cleanup(func() { _ = ps.Close() })
 	se := runShardEndpoint(h, envSinkStorage, EnvStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", se)
-	sc, err := storage.NewClient(h.Context(), option.WithoutAuthentication(), option.WithEndpoint(se+"/storage/v1/"))
+	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(se+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

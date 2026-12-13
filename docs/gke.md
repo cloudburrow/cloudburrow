@@ -106,6 +106,14 @@ kubectl annotate service web networking.gke.io/load-balancer-type=Internal
 gcloud compute forwarding-rules list --filter="name~^k8s2-"
 ```
 
+## Google API names from pods
+
+A pod's `*.googleapis.com` names resolve, through the cluster's DNS, to the cluster's own `kube-system/cloudburrow-googleapis` Service, which leads to the instance's shared Google API relay (#2689): an API the instance serves is answered locally, any other is refused with `PERMISSION_DENIED`, and nothing goes to Google. The relay presents certificates from its own CA, so pods must trust it, as a GKE pod on Google Cloud trusts Google's public CAs with no setting of its own. The instance copies the `cloudburrow-googleapis-ca` ConfigMap (the CA, Mozilla's roots plus the CA, a PKCS#12 trust store and a PHP ini) into every namespace but the `kube-*` ones as it appears, and on a 1.36 cluster a MutatingAdmissionPolicy of the same name mounts it at `/etc/cloudburrow/googleapis-ca` into every container of each new pod there, with `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `JAVA_TOOL_OPTIONS` and the other variables each runtime reads, never over one the pod sets. A pod already running when the ConfigMap or policy arrived is not changed: recreate it.
+
+A cluster on the 1.35 node image (the previous version, which an upgrade starts from) has no MutatingAdmissionPolicy v1, so nothing mounts the CA for its pods: the ConfigMap is in each namespace, and a pod that should reach a served API by its Google name mounts it (a `configMap` volume, `cloudburrow-googleapis-ca`, at `/etc/cloudburrow/googleapis-ca`) and sets the variables itself; otherwise its TLS handshake with the relay fails, and still nothing reaches Google.
+
+A pod's metadata server is the instance's, as on a GKE node: each node serves it at `169.254.169.254:80` and the cluster's DNS answers `metadata.google.internal` with that address, so an official client with no credentials of its own finds the instance's project and a token it minted.
+
 ## Terraform
 
 `cloudburrow terraform` gives the provider `container_custom_endpoint`, and `compute_custom_endpoint` at the same port: the provider reads a node pool's size from its Compute Engine instance group managers, which this port answers for its own pools (every other Compute Engine call is 501). Google's recommended layout, a `google_container_cluster` with `remove_default_node_pool = true` and a separately managed `google_container_node_pool`, applies, plans clean and updates labels and `node_count` in place (`TestTerraformContainerClusterAndNodePool`). Set `deletion_protection = false` to destroy, as on Google.
