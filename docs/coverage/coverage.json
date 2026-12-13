@@ -487,7 +487,8 @@
         "tests": [
           "test/compat/functionsfields_test.go:62 TestFunctionsFields",
           "test/compat/runbuilds_test.go:138 TestRunSubmitBuildDockerDeploys",
-          "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks"
+          "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks",
+          "test/compat/runbuildsruntimes2696_test.go:74 TestFunctionsSubmitBuildRuntimes2696"
         ]
       },
       {

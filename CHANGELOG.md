@@ -232,6 +232,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Developer tools
 
+- Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
+  deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
+  Google's builder installs the language runtime during the build, from dl.google.com; offline it
+  installs it from the build's own registry, through the builder's own setting for another
+  registry (`GOOGLE_TPC_HOSTNAME`), and the build resolves no outside name. `prefetch
+  --on-demand=buildpacks` now also stores the runtime of each language at the version the builder
+  picks by default: Node.js 22, Python 3.13, PHP 8.4, Ruby 3.4, Java 21, .NET 8 and Go 1.27 (built
+  from Docker's official golang image, pinned), about 2.5 GB. A source that asks for another version, or downloads
+  dependencies (npm, PyPI, Maven, Go modules, NuGet), still needs the network; vendor them to
+  build offline (#2696).
 - CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
   are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
   two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI
@@ -390,9 +400,8 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   directory; offline, a launch of one not built is refused at once, naming the flag.
   The opt-in `buildpacks` group stores Google's builders, their run images and the buildpacks
   lifecycle, now pinned by digest (the run image is copied into the build's registry, whose
-  network namespace the build's containers share), and the build registry. Google's builder
-  still downloads language runtimes from dl.google.com during a build, so `up --offline`
-  refuses a buildpacks build at once with that reason instead of failing minutes in. The `dataproc` group also stores Dataproc's
+  network namespace the build's containers share), the build registry, and the language
+  runtimes the builder installs during a build (see the buildpacks entry under Developer tools). The `dataproc` group also stores Dataproc's
   downloads and the node, kernel, Jupyter and Ranger images it builds. An optional image that
   cannot be had is reported and left out instead of failing the prefetch. `up` imports none of them as it starts: a node
   image goes into the nodes just before the resource that runs it is applied (or, for any other
