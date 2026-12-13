@@ -22,11 +22,11 @@ func TestServiceGCSVolumeIsTheMountedHostPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rw, ro := gcsHostPath(s.Template.Volumes[0].GetGcs()), gcsHostPath(s.Template.Volumes[1].GetGcs())
+	rw, ro := gcsHostPath("my-project", s.Template.Volumes[0].GetGcs()), gcsHostPath("my-project", s.Template.Volumes[1].GetGcs())
 	if rw == ro {
 		t.Fatalf("a read-only and a read-write mount share %s", rw)
 	}
-	rwc, roc := gcsMountName(s.Template.Volumes[0].GetGcs()), gcsMountName(s.Template.Volumes[1].GetGcs())
+	rwc, roc := gcsMountName("my-project", s.Template.Volumes[0].GetGcs()), gcsMountName("my-project", s.Template.Volumes[1].GetGcs())
 	for _, want := range []string{
 		"kind: PersistentVolume\nmetadata:\n  name: " + rwc,
 		"hostPath:\n    path: " + rw + "\n    type: Directory",
@@ -55,11 +55,11 @@ func TestGCSFusePodPointsAtTheInstance(t *testing.T) {
 	for _, want := range []string{
 		`"--custom-endpoint=http://storage.cb.svc.cluster.local:4443/storage/v1/"`,
 		`"--anonymous-access"`, `"--foreground"`, `"-o", "ro"`, `"--only-dir=sub"`, `"--uid=1000"`, `"-o", "noexec"`,
-		`"data", "/mnt/gcsfuse/` + gcsMountName(g) + `"`,
+		`"data", "/mnt/gcsfuse/` + gcsMountName("p", g) + `"`,
 		"image: " + GCSFuseImage,
 		"privileged: true",
 		"mountPropagation: Bidirectional",
-		"path: " + gcsHostPath(g) + "\n        type: DirectoryOrCreate",
+		"path: " + gcsHostPath("p", g) + "\n        type: DirectoryOrCreate",
 	} {
 		if !strings.Contains(m, want) {
 			t.Errorf("pod lacks %s:\n%s", want, m)

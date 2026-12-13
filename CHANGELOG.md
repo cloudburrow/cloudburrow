@@ -321,6 +321,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud Run Cloud Storage volumes: workloads in different projects that mount the same bucket with
+  the same options no longer share one Cloud Storage FUSE mounter. The shared mounter filed every
+  gcsfuse span under whichever project created it. Each project now gets its own mounter, node
+  directory and service claim, as each Cloud Run instance runs its own gcsfuse on Google Cloud, so
+  each service's gcsfuse spans land in that service's own project. A mounter an earlier version
+  shared stays in place for the workloads that use it, until they are updated or deleted (#2677).
 - Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
   `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
   that release's server again, so its `databaseInstalledVersion` is the release's minor version

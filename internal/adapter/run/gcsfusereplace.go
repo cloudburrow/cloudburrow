@@ -135,8 +135,8 @@ func (s *Server) getGCSFuse(ctx context.Context, name string) (*gcsFuseState, er
 
 // ensureGCSFusePod makes the mounter's pod name the manifest's, of the
 // current spec. A pod of the current spec is kept as it is, made for
-// another workload that mounts the same bucket with the same options
-// (another project's: its spans are in that project). An older one, or one
+// another workload of the project that mounts the same bucket with the
+// same options (another project's has a pod of its own, #2677). An older one, or one
 // being deleted, is replaced. Where there is none, a dead mount an earlier
 // pod left on the node goes first.
 //

@@ -275,7 +275,7 @@ metadata:
 	renderTraffic(&b, svc.GetTraffic(), func(rev string) string { return kRevisionName(svc.GetName(), kname, rev) })
 	// The claims its NFS (#1448) and Cloud Storage (#1474) volumes mount,
 	// applied first.
-	return nfsClaims(namespace, instance, tmpl.GetVolumes()) + gcsClaims(namespace, instance, tmpl.GetVolumes()) + b.String(), nil
+	return nfsClaims(namespace, instance, tmpl.GetVolumes()) + gcsClaims(namespace, instance, projectOf(svc.GetName()), tmpl.GetVolumes()) + b.String(), nil
 }
 
 // containerRender is what differs between rendering a Knative revision's
