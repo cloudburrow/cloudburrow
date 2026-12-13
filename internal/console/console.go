@@ -1144,6 +1144,12 @@ type Driller interface {
 // and says what it cannot show, which is the same distinction Listing.Prompt
 // draws between a precondition and a failure.
 func DeeperThan(level int, path []string) Detail {
+	// A path shorter than level (a provider that asks for exactly level
+	// segments) names what there is: slicing past it panicked the
+	// handler (#2561).
+	if level > len(path) {
+		level = len(path)
+	}
 	return Detail{Unavailable: fmt.Sprintf(
 		"this resource has no level below %s", strings.Join(path[:level], "/"))}
 }

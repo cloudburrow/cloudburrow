@@ -114,7 +114,10 @@ func TestNetworkFirewallPoliciesThroughTheGoClient(t *testing.T) {
 	}
 	fq := fpRule(3, "EGRESS", "deny", "10.0.0.0/8", "80")
 	fq.Match.DestFqdns = []string{"example.com"}
-	if _, err := fps.AddRule(ctx, &computepb.AddRuleNetworkFirewallPolicyRequest{Project: p, FirewallPolicy: "pol", FirewallPolicyRuleResource: fq}); code(err) != 501 {
+	// FQDN objects are served (#2561, fwfqdn2561_test.go); a malformed
+	// name is refused.
+	fq.Match.DestFqdns = []string{"*.example.com"}
+	if _, err := fps.AddRule(ctx, &computepb.AddRuleNetworkFirewallPolicyRequest{Project: p, FirewallPolicy: "pol", FirewallPolicyRuleResource: fq}); code(err) != 400 {
 		t.Fatalf("FQDN: %v", err)
 	}
 	gn := fpRule(4, "INGRESS", "goto_next", "10.0.0.0/8", "80")
