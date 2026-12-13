@@ -2781,6 +2781,9 @@ jobs:
           # asks for one.
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci "$RUNNER_TEMP/sample-image"
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+          # Behind the block, every node pulls from the instance's image mirror
+          # alone, never a registry outside the machine (#2754).
+          echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
 
       # The part's 12 minutes start here, after its tools, images, models,
       # instance images and egress block are in place, so a slow download

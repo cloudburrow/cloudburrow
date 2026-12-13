@@ -232,6 +232,20 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Developer tools
 
+- **The kind nodes pull through a local image mirror (#2754).** Each node's containerd, the
+  instance's cluster's and every Kubernetes Engine cluster's (pool nodes added later included),
+  sends its pulls from Docker Hub, registry.k8s.io, ghcr.io, gcr.io (and its regional hosts),
+  quay.io and mcr.microsoft.com, and from Artifact Registry's `*-docker.pkg.dev` while the
+  instance serves no Artifact Registry, to a registry the instance runs on the machine
+  (`/etc/containerd/certs.d/<registry>/hosts.toml`). It answers from the offline cache
+  `cloudburrow prefetch` filled, reading each image's archive in place for the Docker's
+  architecture (#2641), and finds an on-demand group prefetched while the instance runs. With
+  `up --offline`, or the new `--local-image-pulls` (`CLOUDBURROW_LOCAL_IMAGE_PULLS`), it is the
+  nodes' only registry: a pull of an image the cache lacks fails at once, and the instance logs
+  it `UNPREFETCHED`, naming the image and `cloudburrow prefetch`. Otherwise a miss goes on to the
+  registry as before. CI sets it behind its egress block, so no node asks a
+  registry outside the machine; the block's sink also answers `example.invalid`, the console tests'
+  deliberately unpullable registry, NXDOMAIN, as public DNS does.
 - Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
   deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
   Google's builder installs the language runtime during the build, from dl.google.com; offline it

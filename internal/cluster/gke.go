@@ -196,6 +196,11 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	if err := c.WaitReady(ctx, 2*time.Minute); err != nil {
 		return GKEAccess{}, err
 	}
+	// Its pulls from Docker Hub, registry.k8s.io and the others go to
+	// the instance's image mirror (#2754), as its nodes' do.
+	if err := g.writeRegistryHosts(ctx, kind+"-control-plane"); err != nil {
+		return GKEAccess{}, err
+	}
 	if assign {
 		// A Standard cluster's control plane, no node of GKE's, takes no
 		// range of the cluster's (gkemaxpods.go); an Autopilot cluster's,
@@ -379,6 +384,11 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 			return fail(ctx.Err())
 		case <-time.After(500 * time.Millisecond):
 		}
+	}
+	// Before the kubelet runs: kube-proxy and CoreDNS of the other
+	// version are pulled from the image mirror (#2754).
+	if err := g.writeRegistryHosts(ctx, name); err != nil {
+		return fail(err)
 	}
 	token, err := r.Run(ctx, "docker", "exec", kind+"-control-plane", "kubeadm", "token", "create", "--ttl", "15m")
 	if err != nil {

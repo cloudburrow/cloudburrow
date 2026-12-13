@@ -725,6 +725,45 @@ func pulledRef(line string) string {
 	return m[1]
 }
 
+// failedRef is the reference a containerd log line reports a failed pull
+// of, or "".
+func failedRef(line string) string {
+	m := pullRequest.FindStringSubmatch(line)
+	if m == nil || !(strings.Contains(line, `" failed`) || strings.Contains(line, `\" failed`)) {
+		return ""
+	}
+	return m[1]
+}
+
+// pullHost is the registry a reference is pulled from, as containerd
+// names its hosts.toml directory: docker.io for Docker Hub's.
+func pullHost(ref string) string {
+	if h := registryHost(ref); h != "" {
+		return h
+	}
+	return "docker.io"
+}
+
+// unpullableRegistry is the registry of the images the console's
+// Kubernetes Engine workload tests deploy to see their pulls fail
+// (test/browser's gke1857 and gke2070): the sink answers it NXDOMAIN,
+// unlogged, as public DNS answers every name under RFC 6761's .invalid
+// (#2754: storage's and served's parts named its lookups BLOCKED). Not
+// all of .invalid: the harness's controls ask egress-check.invalid to
+// count the sink's answer (undelegatedTLDs).
+const unpullableRegistry = "example.invalid"
+
+// unpullable reports whether a registry host is under RFC 6761's .invalid,
+// which never resolves: a test deploys such an image to see its pull fail
+// (unpullableRegistry), which no cache is to hold.
+func unpullable(host string) bool {
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+	}
+	return strings.HasSuffix(strings.ToLower(h), ".invalid")
+}
+
 // localRegistry reports whether a reference is one a node pulls from the
 // machine itself: the instance's Artifact Registry on the host's gateway,
 // a registry on the kind network, or a locally loaded image's prefix.
@@ -812,9 +851,18 @@ func (n *node_) followPulls(ctx context.Context) {
 	}
 	l := &images.Loader{Runner: prefetch.ExecRunner{}}
 	seen := map[string]bool{}
+	// pending are the pulls no cache here holds from a registry the
+	// instance's image mirror answers (#2754), which may hold them: named
+	// UNPREFETCHED only once their pull fails.
+	pending := map[string]bool{}
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
+		if ref := failedRef(sc.Text()); ref != "" && pending[ref] {
+			delete(pending, ref)
+			n.w.logf("UNPREFETCHED node %s asked for %s, which no cache (-images) holds and the instance's image mirror did not serve: a node behind the block cannot pull it", n.name, ref)
+			continue
+		}
 		ref := pulledRef(sc.Text())
 		if ref == "" || seen[ref] {
 			continue
@@ -823,7 +871,16 @@ func (n *node_) followPulls(ctx context.Context) {
 		c := n.w.cached[prefetch.CanonicalName(ref)]
 		group := onDemandGroup[prefetch.CanonicalName(ref)]
 		if c.archive() == "" && (n.w.fetcher == nil || group == "") {
-			if !localRegistry(ref) && !n.mirroredLocally(ctx, registryHost(ref)) {
+			host := pullHost(ref)
+			switch {
+			case localRegistry(ref) || unpullable(host):
+			case n.mirroredLocally(ctx, host):
+				// Artifact Registry's repositories are the tests' own;
+				// any other registry's pull is the mirror's to serve.
+				if !strings.HasSuffix(host, "-docker.pkg.dev") {
+					pending[ref] = true
+				}
+			default:
 				n.w.logf("UNPREFETCHED node %s asked for %s, which no cache (-images) holds: a node behind the block cannot pull it", n.name, ref)
 			}
 			continue
@@ -1706,9 +1763,11 @@ func kindNetwork() string {
 // that ends at such a name (an AAAA for an IPv4-only Service) gets
 // NXDOMAIN rather than reaching the sink as an outside name (the sink's
 // package comment). The kubelet's own credentials, which every node has
-// and which may list Services.
+// and which may list Services. And unpullableRegistry, as public DNS
+// answers it.
 const clusterNames = `if timeout 5 kubectl --kubeconfig /etc/kubernetes/kubelet.conf get services -A \
   -o jsonpath='{range .items[*]}{.metadata.name}.{.metadata.namespace}{"\n"}{end}' > "$1/cluster-names.new" 2>/dev/null; then
+  echo ` + unpullableRegistry + ` >> "$1/cluster-names.new"
   [ "$(cat "$1/cluster-names.new")" = "$(cat "$1/cluster-names" 2>/dev/null)" ] || mv "$1/cluster-names.new" "$1/cluster-names"
 fi
 rm -f "$1/cluster-names.new"
