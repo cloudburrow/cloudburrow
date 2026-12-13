@@ -31,6 +31,22 @@ package components
 // them. A server without the extensions image (Omni's, #2207) keeps
 // Query insights on auto_explain itself.
 //
+// Query insights' copy logs nothing while a CREATE or ALTER EXTENSION
+// runs its script (PostgreSQL's creating_extension, #2810). The script's
+// statements run at auto_explain's nesting level 0 (CREATE EXTENSION is a
+// utility statement, which auto_explain does not count), so the copy
+// logged each of them, with the whole script as its Query Text: hundreds
+// of MB of csvlog a minute for PostGIS's spatial_ref_sys inserts, which
+// left the collector minutes behind. They are not client queries: Query
+// insights groups pg_stat_statements' top-level statements, and
+// pg_stat_statements (pg_stat_statements.track = top) counts a script's
+// statements as nested, so they appear on no Query insights page. Google's
+// Query insights page (docs.cloud.google.com/alloydb/docs/
+// using-query-insights, read 2026-12-13) names no other exclusion. The
+// user's own auto_explain keeps PostgreSQL's behaviour, which logs them:
+// the flags page gives every auto_explain.* flag PostgreSQL's
+// ("Standard default").
+//
 // PostgreSQL's source is under the PostgreSQL licence; the one file is
 // downloaded, pinned by sha256, and built into the local image, never
 // vendored.
@@ -70,12 +86,17 @@ func alloyDBInsightsExplainArgs(version string) []string {
 // file is checked against its hash, every "auto_explain name (the
 // settings, MarkGUCPrefixReserved's or 14's EmitWarningsOnPlaceholders'
 // prefix, and 18's module magic) becomes alloydb_insights_explain's, and
-// the plan line says "insights plan:"; each edit is checked.
+// the plan line says "insights plan:", and it logs nothing while
+// creating_extension is set (#2810, above); each edit is checked.
 const alloyDBInsightsExplainRun = `    u="${ALLOYDB_INSIGHTS_EXPLAIN%@*}"; h="${ALLOYDB_INSIGHTS_EXPLAIN##*@}"; d=/tmp/` + AlloyDBInsightsExplain + `; mkdir "$d"; \
     for i in 1 2 3; do wget -q -T 60 -O "$d/auto_explain.c" "$u" && break; rm -f "$d/auto_explain.c"; sleep $((i * 10)); done; echo "$h  $d/auto_explain.c" | sha256sum -c -; \
-    sed -e 's/"auto_explain/"` + AlloyDBInsightsExplain + `/g' -e 's/ms  plan:\\n/ms  insights plan:\\n/' "$d/auto_explain.c" > "$d/` + AlloyDBInsightsExplain + `.c"; \
+    sed -e 's/"auto_explain/"` + AlloyDBInsightsExplain + `/g' -e 's/ms  plan:\\n/ms  insights plan:\\n/' \
+        -e 's|^#include "commands/explain.h"$|&\n#include "commands/extension.h"|' \
+        -e 's/^\t(auto_explain_log_min_duration >= 0 /\t(!creating_extension \&\& auto_explain_log_min_duration >= 0 /' \
+        "$d/auto_explain.c" > "$d/` + AlloyDBInsightsExplain + `.c"; \
     f="$d/` + AlloyDBInsightsExplain + `.c"; test "$(grep -c '"auto_explain' "$f")" = 0; grep -q '"` + AlloyDBInsightsExplain + `.log_min_duration"' "$f"; \
     grep -q '("` + AlloyDBInsightsExplain + `")' "$f"; grep -q 'ms  insights plan:' "$f"; \
+    grep -q '^#include "commands/extension.h"$' "$f"; test "$(grep -c '(!creating_extension && auto_explain_log_min_duration >= 0 && ' "$f")" = 1; \
     printf 'MODULES = ` + AlloyDBInsightsExplain + `\nPG_CONFIG = pg_config\nPGXS := $(shell $(PG_CONFIG) --pgxs)\ninclude $(PGXS)\n' > "$d/Makefile"; \
     make -C "$d" with_llvm=no install; rm -rf /tmp/` + AlloyDBInsightsExplain + `; \
 `

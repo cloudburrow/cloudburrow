@@ -66,20 +66,19 @@ const (
 	telemetryLogFile = "postgresql-%M.log"
 )
 
-// The bounds on reading the log and on its disk (readLogFrom, #2659):
-// variables so a test can scale them down.
+// The bounds on reading the log and on its disk (readLogFrom, #2659,
+// #2810): variables so a test can scale them down.
 var (
-	// telemetryReadMax bounds one file's read in one pass.
-	telemetryReadMax int64 = 32 << 20
+	// telemetryReadMax bounds one file's read in one pass, which the
+	// pass's time bounds too; a collector behind reads the log again at
+	// its next tick, not logReadEvery ticks later (collect).
+	telemetryReadMax int64 = 256 << 20
 	// telemetryChunk is one pg_read_binary_file call's length.
 	telemetryChunk int64 = 4 << 20
 	// telemetryMaxRecord is the most of one csvlog record kept: a longer
 	// one is taken as its first telemetryMaxRecord bytes. Well over Cloud
 	// Logging's 256 KiB entry, which its line is truncated to anyway.
 	telemetryMaxRecord = 4 << 20
-	// telemetryMaxBacklog is the most of one file left unread: past it,
-	// the collector reads on from the file's last telemetryReadMax bytes.
-	telemetryMaxBacklog int64 = 256 << 20
 	// telemetryLogDiskMax bounds the server's csvlog files' total.
 	telemetryLogDiskMax int64 = 1 << 30
 )
@@ -473,13 +472,15 @@ type telemetryState struct {
 	// last read (#2278).
 	audits                                 []AuditEntry
 	auditBytes, auditEntries, auditBacklog int64
-	// logSkipped are the bytes of the log passed over unread (a backlog
-	// past telemetryMaxBacklog, or unread bytes over the disk bound),
-	// logFreed the bytes freed to keep the log to telemetryLogDiskMax,
-	// and diskWarned whether some could not be (#2659).
+	// logSkipped are the bytes of the log passed over unread (unread
+	// bytes over the disk bound, each pass over announced in postgres.log
+	// by a line of its own, #2810), logFreed the bytes freed to keep the
+	// log to telemetryLogDiskMax, and diskWarned whether some could not
+	// be (#2659).
 	logSkipped, logFreed int64
 	diskWarned           bool
-	skipLogged           time.Time
+	// behind is whether the last read left bytes of the log unread.
+	behind bool
 }
 
 type latKey struct {
@@ -753,7 +754,13 @@ func (s *Server) collect(st *telemetryState) {
 		}
 	}
 	fail(s.sampleActivity(ctx, conn, st))
-	if tick%logReadEvery == 1 || logReadEvery == 1 {
+	st.mu.Lock()
+	behind := st.behind
+	st.mu.Unlock()
+	// A collector behind (a burst, #2810) reads the log at every tick
+	// until it has caught up, not every logReadEvery: the server is read
+	// in order, its lines never passed over to catch up.
+	if tick%logReadEvery == 1 || logReadEvery == 1 || behind {
 		fail(s.readLog(ctx, conn, st))
 		// The texts of the queries just seen, so their per-query series
 		// carry their querystring from the start (#2261).
@@ -1068,16 +1075,21 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 //     the rest passed over: Cloud Logging is given its line truncated
 //     (alloyDBLogWriter, logging.FitEntry), and no record, however long,
 //     stops the read;
-//   - a pass reads up to telemetryReadMax of each file, and a file whose
-//     unread part is over telemetryMaxBacklog is read on from its last
-//     telemetryReadMax bytes, the lines between passed over: the lines
-//     after a burst reach Cloud Logging within a few passes, not hours;
+//   - every file is read in order, as the server wrote it, however far
+//     behind: no line is passed over because a burst followed it, as
+//     Cloud Logging loses none (#2810: the collector used to read on from
+//     a file's last 32 MB once it was 256 MB behind, and so dropped an
+//     auto_explain plan logged just before an extension script's flood).
+//     A pass reads up to telemetryReadMax of each file in the time it
+//     has, and a collector behind reads again at its next tick (collect);
 //   - a pass reads a chunk of each file behind a round, newest file
 //     first, so one far behind, however slow its reads, never keeps the
 //     newer ones from being read; their lines are still shipped oldest
 //     file first;
 //   - the disk the csvlog files take is kept to telemetryLogDiskMax:
-//     past it, the bytes read are freed (boundLogDisk).
+//     past it, the bytes read are freed (boundLogDisk), and only if the
+//     unread bytes alone are over it are some passed over, announced by a
+//     line of their own in postgres.log (logGapLine).
 func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetryState) error {
 	files, err := src.list(ctx)
 	if err != nil {
@@ -1135,17 +1147,6 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			lf.freed = 0
 		}
 		lf.head = head
-		if backlog := f.size - lf.offset; backlog > telemetryMaxBacklog {
-			// Too far behind to catch up in time: read on from the last
-			// telemetryReadMax bytes, from the first whole record there.
-			st.logSkipped += f.size - telemetryReadMax - lf.offset
-			lf.restart(f.size - telemetryReadMax)
-			if now := time.Now(); s.opts.Logf != nil && now.Sub(st.skipLogged) >= time.Minute {
-				st.skipLogged = now
-				s.opts.Logf("AlloyDB: %s's server log: %d bytes behind in %s; the collector reads on from its last %d bytes",
-					st.instance.Name, backlog, f.name, telemetryReadMax)
-			}
-		}
 		st.mu.Unlock()
 		pass = append(pass, &passFile{f: f, lf: lf})
 	}
@@ -1228,6 +1229,7 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		}
 	}
 	st.auditBacklog = backlog
+	st.behind = backlog > 0
 	// Forget the files the server removed.
 	for name := range st.files {
 		found := false
@@ -1274,6 +1276,22 @@ func (s *Server) boundLog(ctx context.Context, src logSource, st *telemetryState
 // a server's log takes no more than about telemetryLogDiskMax plus what
 // it writes in a second or two (boundLog runs every second).
 func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryState, files []logEntry) {
+	// The bytes passed over unread, each announced in postgres.log once
+	// the pass is done (logGapLine, #2810).
+	var gaps []LogLine
+	defer func() {
+		s.telMu.Lock()
+		sink := s.logSink
+		s.telMu.Unlock()
+		for _, l := range gaps {
+			if s.opts.Logf != nil {
+				s.opts.Logf("AlloyDB: %s's server log: %s", st.instance.Name, l.Text)
+			}
+			if sink != nil {
+				sink(l)
+			}
+		}
+	}()
 	st.mu.Lock()
 	total := int64(0)
 	for _, f := range files {
@@ -1301,6 +1319,7 @@ func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryS
 				// first whole one, its start found from the last one's
 				// end, two bytes before).
 				st.logSkipped += f.size - lf.offset
+				gaps = append(gaps, st.logGapLine(f.name, lf.offset, f.size))
 				lf.restart(max(f.size-2, 0))
 			}
 			upTo := lf.offset &^ (logBlock - 1)
@@ -1344,6 +1363,23 @@ func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryS
 			return
 		}
 	}
+}
+
+// logGapLine is the line postgres.log is given for the bytes from to to
+// of file name, passed over unread: a reader of the log sees that lines
+// are missing there, and why, rather than a silent gap (#2810).
+// UNVERIFIED: its text and severity; Google documents no
+// AlloyDB or Cloud SQL notice for a server log's lines not ingested
+// (docs.cloud.google.com/alloydb/docs/using-query-insights and
+// docs.cloud.google.com/sql/docs/postgres/logging, read 2026-12-13). The
+// caller holds st.mu.
+func (st *telemetryState) logGapLine(name string, from, to int64) LogLine {
+	mi := st.instance
+	now := time.Now().UTC()
+	text := fmt.Sprintf("%s [0]: [0-1] db=,user= WARNING:  %d bytes of the server log were not read (%s, bytes %d to %d): its csvlog files held more than %d bytes not yet read, so these lines are missing from this log",
+		now.Format("2006-01-02 15:04:05.000")+" UTC", to-from, name, from, to, telemetryLogDiskMax)
+	return LogLine{Instance: mi.Name, Project: mi.Project, Location: mi.Location, Cluster: mi.Cluster, InstanceID: mi.Instance,
+		At: now, Severity: "WARNING", Text: text, Fields: map[string]string{}}
 }
 
 // logBlock is the unit freed: a file system block.
