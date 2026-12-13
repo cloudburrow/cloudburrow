@@ -17,17 +17,13 @@ import (
 )
 
 // notYetPrefetched are the OnDemandNodeImages groups whose images
-// `cloudburrow prefetch` does not store yet, each with its follow-up:
+// `cloudburrow prefetch` does not store yet, each with its follow-up
+// (none since #2696):
 // `up --offline` (or an instance behind an egress block without the
 // harness's on-demand cache) cannot run a resource that asks for one.
 // A group leaves this list when offlinePlan covers it; the test fails
 // while a listed group is covered, so the list never goes stale.
-var notYetPrefetched = map[string]string{
-	"postgres":    "#2696: Cloud SQL for PostgreSQL's other databaseVersion servers and the managed connection pooler",
-	"mysql":       "#2696: Cloud SQL for MySQL's other databaseVersion servers and the physical sync's XtraBackup",
-	"modelgarden": "#2696: Model Garden's engines (Text Embeddings Inference, llama.cpp, the PyTorch runtimes' Python)",
-	"gke":         "#2696: the kubeadm images a Kubernetes Engine node of the other served version needs",
-}
+var notYetPrefetched = map[string]string{}
 
 // runtimePinsNotPrefetched are the source files outside internal/components
 // that pin images `cloudburrow prefetch` does not store, each with why: an
@@ -35,25 +31,17 @@ var notYetPrefetched = map[string]string{
 // runtime that the cache lacks yet (#2696). A pin in any other file must be
 // in the offline plan of an instance of every service.
 var runtimePinsNotPrefetched = map[string]string{
-	"cmd/cloudburrow/dataform.go":           "#2696: Dataform's compiler image",
-	"cmd/cloudburrow/dataprocecosystem.go":  "#2696: Dataproc's optional components' images",
-	"cmd/cloudburrow/runbuild.go":           "#2696: Cloud Run's source-deploy build image",
-	"cmd/cloudburrow/sparkrunner.go":        "#2696: Dataproc's Spark runner images",
-	"internal/beamrun/beamrun.go":           "#2696: Dataflow's Beam SDK harness images",
-	"internal/beamrun/provided.go":          "#2696: Dataflow's provided-template launcher image",
-	"internal/buildpacks/buildpacks.go":     "#2696: Cloud Build's and Cloud Run's buildpacks builder and run images",
-	"internal/cluster/gpu.go":               "#2696: the GPU device plugin image",
-	"internal/modelgarden/cuda.go":          "#2696: Model Garden's CUDA engine builds",
-	"internal/modelgarden/engines.go":       "#2696: Model Garden's engines (also OnDemandNodeImages' modelgarden group)",
-	"internal/modelgarden/runtimes.go":      "#2696: Model Garden's runtime images",
-	"internal/service/compute/images.go":    "#2696: Compute Engine's VM boot images",
+	"internal/beamrun/provided.go":          "Maven runs only in the templates' build, which needs Maven Central: `prefetch --dataflow-templates` builds ahead, and up --offline refuses it (#2696)",
+	"internal/service/compute/images.go":    "built by this CLI from these bases: prefetch stores the built images (the compute group, #2696)",
 	"internal/storageimage/storageimage.go": "built by this CLI: prefetch stores the built image (Plan.StorageImage), not its base",
 	"internal/spannerimage/spannerimage.go": "built by this CLI: prefetch stores the built image (Plan.SpannerImage), not its base",
-	"internal/config/config.go":             "#2696: Kubernetes Engine's previous version's kind node image (the default is Plan.NodeImage)",
 }
 
 // allServicesPlan is the offline plan of an instance of every service,
-// the console's terminal with it.
+// the console's terminal with it, on a node of either architecture (an
+// image one architecture alone runs, Text Embeddings Inference's CPU and
+// CUDA builds, is in that one's plan only), with every on-demand group
+// `prefetch --on-demand=all` stores (#2696).
 func allServicesPlan(t *testing.T) map[string]bool {
 	t.Helper()
 	cfg, err := config.Load(config.Options{Args: []string{"--state-dir", t.TempDir(), "--name", "plan-2695",
@@ -61,13 +49,23 @@ func allServicesPlan(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := offlinePlan(context.Background(), cfg, fixedArchRunner("arm64"))
-	in := map[string]bool{plan.NodeImage: true, plan.Terminal: true}
-	for ref := range plan.Images {
-		in[ref] = true
-	}
-	for _, ref := range plan.Releases {
-		in[ref] = true
+	in := map[string]bool{}
+	for _, arch := range []string{"amd64", "arm64"} {
+		plan := offlinePlan(context.Background(), cfg, fixedArchRunner(arch))
+		in[plan.NodeImage], in[plan.Terminal] = true, true
+		for ref := range plan.Images {
+			in[ref] = true
+		}
+		for _, ref := range plan.Releases {
+			in[ref] = true
+		}
+		for _, groups := range []map[string][]string{plan.OnDemand, plan.OnDemandHost} {
+			for _, refs := range groups {
+				for _, ref := range refs {
+					in[ref] = true
+				}
+			}
+		}
 	}
 	return in
 }
@@ -182,7 +180,14 @@ func TestEveryRuntimeImagePinIsPrefetchedOrListed2695(t *testing.T) {
 	}
 	sort.Strings(names)
 	for _, f := range names {
-		if _, listed := runtimePinsNotPrefetched[f]; listed {
+		if why, listed := runtimePinsNotPrefetched[f]; listed {
+			covered := true
+			for _, ref := range files[f] {
+				covered = covered && in[ref]
+			}
+			if covered {
+				t.Errorf("runtimePinsNotPrefetched[%s] (%s): the offline plan has every image it pins; remove it from the list", f, why)
+			}
 			continue
 		}
 		for _, ref := range files[f] {

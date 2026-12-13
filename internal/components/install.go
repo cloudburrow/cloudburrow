@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
@@ -76,8 +77,30 @@ func (i *Installer) logf(format string, a ...any) {
 	}
 }
 
+// beforeApply is the running instance's step before a manifest is
+// applied (SetBeforeApply); nil until `up` sets it.
+var beforeApply atomic.Pointer[func(ctx context.Context, kubeconfig, manifest string) error]
+
+// SetBeforeApply makes f run before every Installer applies a manifest,
+// with the Installer's kubeconfig: `up` sets it to import the images the
+// manifest names that its offline cache holds as on-demand images
+// (#2696) into the cluster's nodes, so a resource's pods never ask a
+// registry for them. nil removes it.
+func SetBeforeApply(f func(ctx context.Context, kubeconfig, manifest string) error) {
+	if f == nil {
+		beforeApply.Store(nil)
+		return
+	}
+	beforeApply.Store(&f)
+}
+
 // Apply applies a manifest from stdin.
 func (i *Installer) Apply(ctx context.Context, manifest string) error {
+	if f := beforeApply.Load(); f != nil {
+		if err := (*f)(ctx, i.Kubeconfig, manifest); err != nil {
+			return fmt.Errorf("%w: %w", ErrInstallFailed, err)
+		}
+	}
 	if _, err := i.kubectl(ctx, manifest, "apply", "-f", "-"); err != nil {
 		return fmt.Errorf("%w: %w", ErrInstallFailed, err)
 	}

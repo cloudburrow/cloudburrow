@@ -61,9 +61,6 @@ type cloudSQLML struct {
 	failed  map[string]bool
 	// build makes a version's image (cloudSQLMLImage); tests replace it.
 	build func(ctx context.Context, version string) (string, error)
-	// present, when set, stands in for looking up a version's image
-	// that is already built (tests): "" when it is not.
-	present func(ctx context.Context, version string) string
 
 	srv  *http.Server
 	addr string
@@ -166,10 +163,14 @@ func (g *cloudSQLML) known(server string) bool {
 	return g.servers[server]
 }
 
-// ensure builds and loads spec's image when spec has the integration,
-// once per version. A build that fails leaves the server on its image
-// without the extension, and says why: the instance works, and CREATE
-// EXTENSION google_ml_integration answers that it is not available.
+// ensure builds and loads spec's image when spec runs it (wants), once
+// per version: every PostgreSQL 12+ server (#2556) and every MySQL
+// 8.0.36+ server (#2732), with the setting or without, whose image is
+// used already built when the instance finds it in Docker (a CI part
+// loads the cloudsql-ml-images job's). A build that
+// fails leaves the server on its image without the extension, and says
+// why: the instance works, and CREATE EXTENSION google_ml_integration
+// answers that it is not available.
 func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 	if g == nil || !g.wants(spec) {
 		return
@@ -186,26 +187,8 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 	build := g.build
 	if build == nil {
 		build = func(ctx context.Context, version string) (string, error) {
-			return cloudSQLMLImage(ctx, g.cfg, version, true)
+			return cloudSQLMLImage(ctx, g.cfg, version)
 		}
-	}
-	if g.pgOff(spec) {
-		// Without the setting (#2429) the image is used only once this
-		// instance has built it, for a server of this version that had
-		// the setting: never built for this server alone.
-		present := g.present
-		if present == nil {
-			present = func(ctx context.Context, version string) string {
-				img, _ := cloudSQLMLImage(ctx, g.cfg, version, false)
-				return img
-			}
-		}
-		if img := present(ctx, v); img != "" {
-			g.mu.Lock()
-			g.images[v] = img
-			g.mu.Unlock()
-		}
-		return
 	}
 	img, err := build(ctx, v)
 	if err != nil {
@@ -248,10 +231,12 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		return components.WithCloudSQLMLOff(b, img)
 	}
 	if !spec.GoogleMLIntegration() {
-		// Vector search alone (#2453): the image, with its vector
+		// Vector search alone (#2453), or neither (#2454): the image,
+		// with its vector functions as cloudsql_vector says and the ML
 		// functions, and no model gateway.
 		g.mu.Lock()
 		img := g.images[spec.DatabaseVersion]
+		g.servers[spec.ServerName()] = false
 		g.mu.Unlock()
 		if img == "" {
 			return b
@@ -278,8 +263,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 // cloudSQLMLImage builds version's image for the cluster's nodes'
 // architecture, labelled for the instance (whose stop or delete removes
 // it, #2152), unless it is built, and loads it.
-// Without build, a version whose image is not built is "", nil.
-func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string, build bool) (string, error) {
+func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (string, error) {
 	tag, args, ok := components.CloudSQLMLBuild(version)
 	buildContext := components.CloudSQLMLContext
 	if !ok {
@@ -294,9 +278,6 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string, bui
 	// The instance references the image, built or not, so another
 	// instance's stop keeps it while this one uses it (#2597).
 	if err := dockergc.Reference(ctx, vmDocker, cfg.Name, tag); err != nil {
-		if !build {
-			return "", nil
-		}
 		arch, err := loader.NodeArchitecture(ctx, cfg.KubeconfigPath())
 		if err != nil {
 			return "", fmt.Errorf("the cluster's node architecture: %w", err)
@@ -328,14 +309,27 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string, bui
 // settings.enableGoogleMlIntegration, or, on MySQL, with cloudsql_vector
 // on (#2453), whose functions the same image has.
 func (g *cloudSQLML) wants(spec sqladmin.Spec) bool {
-	return spec.GoogleMLIntegration() || spec.VectorOn() || g.pgOff(spec)
+	return spec.GoogleMLIntegration() || spec.VectorOn() || g.pgOff(spec) || g.mysqlOff(spec)
+}
+
+// mysqlOff reports whether spec is a MySQL 8.0.36+ server without
+// settings.enableGoogleMlIntegration (#2454): Google's troubleshooting
+// table answers its calls "Failed to connect to remote host: Connection
+// refused." (re-read 2026-12-12), so mysql.ml_embedding and
+// mysql.ml_predict_row are there without the setting, and stay once it
+// is turned off. Such a server runs the image, without the gateway,
+// built for it when this instance has not built its version's yet
+// (#2732), as pgOff's does.
+func (g *cloudSQLML) mysqlOff(spec sqladmin.Spec) bool {
+	return spec.MySQLMLVersion() && !spec.GoogleMLIntegration() && !spec.VectorOn()
 }
 
 // pgOff reports whether spec is a PostgreSQL server of a version with
 // google_ml_integration (12 and later) without
 // settings.enableGoogleMlIntegration (#2429): Google's extensions page
 // lists the extension there with no condition (re-read 2026-12-05), so
-// such a server runs the image whenever this instance has built it.
+// such a server runs the image too (#2556), built for it when this
+// instance has not built its version's yet.
 func (g *cloudSQLML) pgOff(spec sqladmin.Spec) bool {
 	if spec.GoogleMLIntegration() || spec.MySQL() {
 		return false

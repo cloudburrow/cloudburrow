@@ -408,6 +408,23 @@ double approx_distance(UDF_INIT *i, UDF_ARGS *a, unsigned char *is_null, unsigne
  *   kind ('q' ANN queries, 'm' mutations, 'f' KNN fallbacks; 'r' resets
  *   key's) of key (db.table) and returns it.
  *
+ * #2463: which indexes are "opened in the memory after restart"
+ * (create-manage-vector-indexes, read 2026-12-12: innodb_vector_indexes
+ * "lists all the vector indexes that are opened in the memory after
+ * restart", innodb_all_vector_indexes those that exist "even if they
+ * aren't opened in the memory yet", and "inactive indexes are unloaded to
+ * make room for other requests"):
+ *
+ *   'l' with delta 0 returns 1 when key's index is open, 0 otherwise;
+ *   'l' with delta > 0 opens it, delta being its TREE_MEMORY, and then
+ *   unloads the least recently used other open indexes while the open
+ *   indexes' memory is above cloudsql_vector_max_mem_size;
+ *   'l' with delta < 0 closes it (a renamed index that was not open);
+ *   'x' sets that limit (delta) and returns the previous one.
+ *
+ * An index opens when it is built, searched (ANN) or changed (a
+ * mutation), and every open index closes when mysqld stops.
+ *
  * The KNN fallbacks are also the status variable
  * Cloudsql_vector_knn_fallback ("SHOW global status LIKE
  * '%cloudsql_vector_knn_fallback%'"), which the library serves as a
@@ -424,11 +441,38 @@ double approx_distance(UDF_INIT *i, UDF_ARGS *a, unsigned char *is_null, unsigne
 struct vec_counter {
 	char key[VEC_KEYLEN];
 	long long queries, mutations;
+	int loaded;
+	long long tree_mem;
+	unsigned long long used;
 };
 
 static pthread_mutex_t vec_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct vec_counter vec_counters[VEC_KEYS];
 static long long vec_knn_fallback;
+static long long vec_max_mem;
+static unsigned long long vec_tick;
+
+/* vec_evict unloads the least recently used open indexes other than keep
+ * while the open indexes' memory is above vec_max_mem. vec_mu is held. */
+static void vec_evict(struct vec_counter *keep) {
+	if (vec_max_mem <= 0)
+		return;
+	for (;;) {
+		long long total = 0;
+		struct vec_counter *lru = NULL;
+		for (int i = 0; i < VEC_KEYS; i++) {
+			struct vec_counter *c = &vec_counters[i];
+			if (c->key[0] == 0 || !c->loaded)
+				continue;
+			total += c->tree_mem;
+			if (c != keep && (!lru || c->used < lru->used))
+				lru = c;
+		}
+		if (total <= vec_max_mem || !lru)
+			return;
+		lru->loaded = 0;
+	}
+}
 
 static long long vec_count(char kind, const char *key, unsigned long n, long long delta) {
 	long long v = 0;
@@ -436,6 +480,12 @@ static long long vec_count(char kind, const char *key, unsigned long n, long lon
 	if (kind == 'f') {
 		vec_knn_fallback += delta;
 		v = vec_knn_fallback;
+		pthread_mutex_unlock(&vec_mu);
+		return v;
+	}
+	if (kind == 'x') {
+		v = vec_max_mem;
+		vec_max_mem = delta;
 		pthread_mutex_unlock(&vec_mu);
 		return v;
 	}
@@ -462,13 +512,33 @@ static long long vec_count(char kind, const char *key, unsigned long n, long lon
 		switch (kind) {
 		case 'q':
 			v = c->queries += delta;
+			if (delta > 0)
+				c->used = ++vec_tick;
 			break;
 		case 'm':
 			v = c->mutations += delta;
+			if (delta > 0 && !c->loaded) {
+				c->loaded = 1;
+				c->used = ++vec_tick;
+				vec_evict(c);
+			}
+			break;
+		case 'l':
+			if (delta > 0) {
+				c->loaded = 1;
+				c->tree_mem = delta;
+				c->used = ++vec_tick;
+				vec_evict(c);
+			} else if (delta < 0)
+				c->loaded = 0;
+			v = c->loaded;
 			break;
 		case 'r':
 			c->key[0] = 0;
 			c->queries = c->mutations = 0;
+			c->loaded = 0;
+			c->tree_mem = 0;
+			c->used = 0;
 			break;
 		}
 	}

@@ -1767,9 +1767,24 @@ var googleSuffixes = []string{
 }
 
 // googleAddrs are Google's addresses a client dials without a lookup: the
-// metadata server's, the public resolvers', and the private and restricted
-// Google API ranges.
-var googleAddrs = []string{"169.254.169.254/32", "8.8.8.8/32", "8.8.4.4/32", "199.36.153.4/30", "199.36.153.8/30"}
+// metadata server's, the public resolvers', the private and restricted
+// Google API ranges, DirectPath's (34.126.0.0/18 and 2001:4860:8040::/42,
+// which Google's DirectPath docs have a VPC allow), and the ranges Google's
+// own front ends (*.googleapis.com among them) answer from, IPv4 and IPv6,
+// so that a client that dials an address it cached or was built with, past
+// the sink's DNS, is a Google attempt too, not only a BLOCKED one (#2390:
+// a pod's HTTPS to 142.250.0.1 was counted as BLOCKED, and check passed).
+// None is a range the instance or the tests use as a destination.
+var googleAddrs = []string{
+	"169.254.169.254/32", "8.8.8.8/32", "8.8.4.4/32", "199.36.153.4/30", "199.36.153.8/30",
+	"34.126.0.0/18", "2001:4860:8040::/42",
+	"8.8.4.0/24", "8.8.8.0/24", "64.233.160.0/19", "66.102.0.0/20", "66.249.64.0/19",
+	"72.14.192.0/18", "74.125.0.0/16", "108.177.0.0/17", "142.250.0.0/15", "172.217.0.0/16",
+	"172.253.0.0/16", "173.194.0.0/16", "192.178.0.0/15", "209.85.128.0/17", "216.58.192.0/19",
+	"216.239.32.0/19",
+	"2001:4860::/32", "2404:6800::/32", "2607:f8b0::/32", "2800:3f0::/32", "2a00:1450::/32",
+	"2c0f:fb50::/32",
+}
 
 // isGoogle reports whether a sink line names a Google host.
 func isGoogle(line string) bool {
@@ -1786,11 +1801,13 @@ func isGoogle(line string) bool {
 			}
 		}
 	case "tcp", "dns-tcp":
-		host, _, _ := strings.Cut(f[2], ":")
-		a, err := netip.ParseAddr(host)
-		if err != nil {
+		var a netip.Addr
+		if ap, err := netip.ParseAddrPort(f[2]); err == nil {
+			a = ap.Addr()
+		} else if a, err = netip.ParseAddr(f[2]); err != nil {
 			return false
 		}
+		a = a.Unmap()
 		for _, p := range googleAddrs {
 			if netip.MustParsePrefix(p).Contains(a) {
 				return true

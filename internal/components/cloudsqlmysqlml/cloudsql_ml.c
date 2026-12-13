@@ -125,7 +125,9 @@ static void fail(const char *msg, unsigned char *error) {
 static int post(const char *path, const char *query, const char *body, size_t blen, int *status, sbuf *reply, char *err, size_t errlen) {
 	const char *gw = env("CLOUDSQL_ML_GATEWAY");
 	if (strncmp(gw, "http://", 7) != 0) {
-		snprintf(err, errlen, "Failed to connect to remote host: the instance's Vertex AI integration is not configured.");
+		/* No gateway: the instance's settings.enableGoogleMlIntegration
+		 * is off. Google's troubleshooting table's answer (#2454). */
+		snprintf(err, errlen, "Failed to connect to remote host: Connection refused.");
 		return -1;
 	}
 	const char *hostport = gw + 7;

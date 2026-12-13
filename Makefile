@@ -38,9 +38,13 @@ help:
 # them every `make build` gave `up` a new 113 MB image to build. The storage
 # server does not link internal/version, so it loses no version string.
 STORAGE_LDFLAGS := -s -w -buildid=
+# EMBEDDED_ARCHES: the architectures storage-binaries and
+# logging-agent-binaries build, both by default; ci.yml's embedded job
+# builds one a job (#2730).
+EMBEDDED_ARCHES ?= amd64 arm64
 .PHONY: storage-binaries
 storage-binaries:
-	for arch in amd64 arm64; do \
+	for arch in $(EMBEDDED_ARCHES); do \
 		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -buildvcs=false -ldflags "$(STORAGE_LDFLAGS)" \
 			-o internal/storageimage/bin/cloudburrow-storage-linux-$$arch ./cmd/cloudburrow-storage || exit 1; \
 	done
@@ -48,7 +52,7 @@ storage-binaries:
 ## logging-agent-binaries: Cross-build the Linux Kubernetes Engine logging agent the CLI embeds (#2100)
 .PHONY: logging-agent-binaries
 logging-agent-binaries:
-	for arch in amd64 arm64; do \
+	for arch in $(EMBEDDED_ARCHES); do \
 		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" \
 			-o internal/logagentimage/bin/cloudburrow-logging-agent-linux-$$arch ./cmd/cloudburrow-logging-agent || exit 1; \
 	done
@@ -128,6 +132,17 @@ build: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulato
 	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY) ./cmd/$(BINARY)
 	@echo "built $(BIN_DIR)/$(BINARY) ($(VERSION))"
 
+## cli-deps: Compile the CLI's packages into Go's build cache, but those that embed the storage server or logging agent and their importers (ci.yml's build job, #2730)
+# As make build compiles them (go build -trimpath; -ldflags is the link's
+# alone), so make build then compiles only scripts/cli-deps.sh's leftovers
+# and links. ci.yml's build job runs this while the embedded job builds
+# those binaries.
+.PHONY: cli-deps
+cli-deps:
+	@mkdir -p $(BIN_DIR)
+	sh scripts/cli-deps.sh > $(BIN_DIR)/cli-deps.txt
+	go build -trimpath $$(cat $(BIN_DIR)/cli-deps.txt)
+
 ## cross: Build and vet every package for all four release targets (#713)
 # `make build` compiles only the host target, so a GOOS- or GOARCH-specific
 # break would otherwise surface only when release.yml builds a tag.
@@ -190,6 +205,14 @@ onnx-binary: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
 		go build -tags onnx -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-onnx ./cmd/$(BINARY)
+
+## onnx-deps: cli-deps for the onnx-tagged CLI (ci.yml's build-onnx job, #2730)
+.PHONY: onnx-deps
+onnx-deps: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
+	@mkdir -p $(BIN_DIR)
+	CGO_ENABLED=1 sh scripts/cli-deps.sh -tags onnx > $(BIN_DIR)/onnx-deps.txt
+	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
+		go build -tags onnx -trimpath $$(cat $(BIN_DIR)/onnx-deps.txt)
 
 ## onnx-test: Run the unit tests of ONNX_PKGS with -tags onnx (CI's onnx job); needs ONNXRUNTIME_LIB (scripts/localai-models.sh --onnx-runtime-only on Linux amd64, Homebrew's onnxruntime on macOS)
 .PHONY: onnx-test

@@ -84,6 +84,17 @@ type instance struct {
 	project string
 	// pgAddr and mysqlDSN are found from the instance's log and env.
 	pgAddr string
+	// served are the services the test part brought up, nil for all of
+	// them: seed skips the others.
+	served map[string]bool
+}
+
+// check is the package's check, for a service this instance serves.
+func (in instance) check(ctx context.Context, results *[]result, service string, f func(ctx context.Context) error) {
+	if in.served != nil && !in.served[service] {
+		return
+	}
+	check(ctx, results, service, f)
 }
 
 func (in instance) storage(ctx context.Context, t *testing.T) *storage.Client {
@@ -99,7 +110,7 @@ func (in instance) storage(ctx context.Context, t *testing.T) *storage.Client {
 func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 	var rs []result
 	p := in.project
-	check(ctx, &rs, "storage", func(ctx context.Context) error {
+	in.check(ctx, &rs, "storage", func(ctx context.Context) error {
 		c := in.storage(ctx, t)
 		defer c.Close()
 		if err := c.Bucket(bucketName).Create(ctx, p, &storage.BucketAttrs{Labels: map[string]string{"from": "upgrade"}}); err != nil {
@@ -118,7 +129,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		}
 		return nil
 	})
-	check(ctx, &rs, "pubsub", func(ctx context.Context) error {
+	in.check(ctx, &rs, "pubsub", func(ctx context.Context) error {
 		c, err := pubsub.NewClient(ctx, p, grpcOpts(t, in.env.need(t, "PUBSUB_EMULATOR_HOST"))...)
 		if err != nil {
 			return err
@@ -141,7 +152,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		}
 		return nil
 	})
-	check(ctx, &rs, "tasks", func(ctx context.Context) error {
+	in.check(ctx, &rs, "tasks", func(ctx context.Context) error {
 		c, err := tasks.NewClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_TASKS_ENDPOINT"))...)
 		if err != nil {
 			return err
@@ -163,7 +174,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 				Url: "http://upgrade.invalid/work", HttpMethod: taskspb.HttpMethod_POST, Body: []byte("payload")}}}})
 		return err
 	})
-	check(ctx, &rs, "secretmanager", func(ctx context.Context) error {
+	in.check(ctx, &rs, "secretmanager", func(ctx context.Context) error {
 		c, err := secretmanager.NewClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_SECRETMANAGER_ENDPOINT"))...)
 		if err != nil {
 			return err
@@ -188,7 +199,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		_, err = c.DestroySecretVersion(ctx, &secretmanagerpb.DestroySecretVersionRequest{Name: s.Name + "/versions/2"})
 		return err
 	})
-	check(ctx, &rs, "kms", func(ctx context.Context) error {
+	in.check(ctx, &rs, "kms", func(ctx context.Context) error {
 		c, err := kms.NewKeyManagementClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_KMS_ENDPOINT"))...)
 		if err != nil {
 			return err
@@ -219,7 +230,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		}
 		return w.Close()
 	})
-	check(ctx, &rs, "scheduler", func(ctx context.Context) error {
+	in.check(ctx, &rs, "scheduler", func(ctx context.Context) error {
 		c, err := scheduler.NewCloudSchedulerClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_SCHEDULER_ENDPOINT"))...)
 		if err != nil {
 			return err
@@ -235,7 +246,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		_, err = c.PauseJob(ctx, &schedulerpb.PauseJobRequest{Name: j.Name})
 		return err
 	})
-	check(ctx, &rs, "projects", func(ctx context.Context) error {
+	in.check(ctx, &rs, "projects", func(ctx context.Context) error {
 		c, err := rm.NewProjectsRESTClient(ctx, httpOpts(t, "http://"+in.env.need(t, "CLOUDBURROW_RESOURCEMANAGER_ENDPOINT"))...)
 		if err != nil {
 			return err
@@ -248,7 +259,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		_, err = op.Wait(ctx)
 		return err
 	})
-	check(ctx, &rs, "logging", func(ctx context.Context) error {
+	in.check(ctx, &rs, "logging", func(ctx context.Context) error {
 		c, err := logging.NewClient(ctx, "projects/"+p, grpcOpts(t, in.env.need(t, "CLOUDBURROW_LOGGING_ENDPOINT"))...)
 		if err != nil {
 			return err
@@ -262,7 +273,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		}
 		return nil
 	})
-	check(ctx, &rs, "bigquery", func(ctx context.Context) error {
+	in.check(ctx, &rs, "bigquery", func(ctx context.Context) error {
 		c, err := bigquery.NewClient(ctx, p, httpOpts(t, in.env.need(t, "CLOUDBURROW_BIGQUERY_ENDPOINT"))...)
 		if err != nil {
 			return err
@@ -277,7 +288,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		}
 		return runQuery(ctx, c, fmt.Sprintf("INSERT INTO `%s.%s.%s` (name, n) VALUES ('a', 1), ('b', 2)", p, datasetID, tableID))
 	})
-	check(ctx, &rs, "firestore", func(ctx context.Context) error {
+	in.check(ctx, &rs, "firestore", func(ctx context.Context) error {
 		in.env.need(t, "FIRESTORE_EMULATOR_HOST")
 		t.Setenv("FIRESTORE_EMULATOR_HOST", in.env["FIRESTORE_EMULATOR_HOST"])
 		c, err := firestore.NewClient(ctx, p)
@@ -288,7 +299,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		_, err = c.Collection("upgrade").Doc("one").Set(ctx, map[string]any{"n": 1, "s": "older"})
 		return err
 	})
-	check(ctx, &rs, "datastore", func(ctx context.Context) error {
+	in.check(ctx, &rs, "datastore", func(ctx context.Context) error {
 		in.env.need(t, "DATASTORE_EMULATOR_HOST")
 		t.Setenv("DATASTORE_EMULATOR_HOST", in.env["DATASTORE_EMULATOR_HOST"])
 		c, err := datastore.NewClient(ctx, p)
@@ -299,8 +310,8 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		_, err = c.Put(ctx, datastore.NameKey("Upgrade", "one", nil), &dsEntity{N: 1, S: "older"})
 		return err
 	})
-	check(ctx, &rs, "spanner", func(ctx context.Context) error { return seedSpanner(ctx, t, in) })
-	check(ctx, &rs, "bigtable", func(ctx context.Context) error {
+	in.check(ctx, &rs, "spanner", func(ctx context.Context) error { return seedSpanner(ctx, t, in) })
+	in.check(ctx, &rs, "bigtable", func(ctx context.Context) error {
 		in.env.need(t, "BIGTABLE_EMULATOR_HOST")
 		t.Setenv("BIGTABLE_EMULATOR_HOST", in.env["BIGTABLE_EMULATOR_HOST"])
 		ac, err := bigtable.NewAdminClient(ctx, p, "upgrade")
@@ -323,7 +334,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		m.Set("f", "c", bigtable.Now(), []byte("older"))
 		return c.Open(bigtableTable).Apply(ctx, "r1", m)
 	})
-	check(ctx, &rs, "cloudsql", func(ctx context.Context) error {
+	in.check(ctx, &rs, "cloudsql", func(ctx context.Context) error {
 		if in.pgAddr == "" {
 			return errors.New("no PostgreSQL address in the instance's log")
 		}
@@ -335,7 +346,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		_, err = conn.Exec(ctx, "CREATE TABLE "+sqlTable+" (id int PRIMARY KEY, v text); INSERT INTO "+sqlTable+" VALUES (1, 'one'), (2, 'two')")
 		return err
 	})
-	check(ctx, &rs, "cloudsql-mysql", func(ctx context.Context) error {
+	in.check(ctx, &rs, "cloudsql-mysql", func(ctx context.Context) error {
 		db, err := sql.Open("mysql", in.mysqlDSN(t))
 		if err != nil {
 			return err
@@ -347,11 +358,14 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		_, err = db.ExecContext(ctx, "INSERT INTO "+sqlTable+" VALUES (1, 'one'), (2, 'two')")
 		return err
 	})
-	check(ctx, &rs, "memorystore", func(ctx context.Context) error {
+	in.check(ctx, &rs, "memorystore", func(ctx context.Context) error {
 		c := redis.NewClient(&redis.Options{Addr: in.env.need(t, "REDIS_HOST") + ":" + in.env.need(t, "REDIS_PORT")})
 		defer c.Close()
 		return c.Set(ctx, redisKey, "older", 0).Err()
 	})
+	in.check(ctx, &rs, "alloydb", func(ctx context.Context) error { return seedAlloyDB(ctx, t, in) })
+	in.check(ctx, &rs, "gke", func(ctx context.Context) error { return seedGKE(ctx, t, in) })
+	in.check(ctx, &rs, "compute", func(ctx context.Context) error { return seedVM(ctx, t, in) })
 	out := map[string]error{}
 	for _, r := range rs {
 		t.Logf("seed %s", r)
@@ -772,6 +786,9 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		}
 		return nil
 	})
+	run("alloydb", func(ctx context.Context) error { return verifyAlloyDB(ctx, t, in) })
+	run("gke", func(ctx context.Context) error { return verifyGKE(ctx, t, in) })
+	run("compute", func(ctx context.Context) error { return verifyVM(ctx, t, in) })
 	out := map[string]error{}
 	for _, r := range rs {
 		t.Logf("verify %s", r)

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/bigqueryimage"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
@@ -74,6 +75,10 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 		plan.Images[runadapter.GCSFuseImage] = append(plan.Images[runadapter.GCSFuseImage], "gcsfuse")
 	}
 	plan.Arch = daemonArch(ctx, r)
+	// The images a resource asks for (#2696): optional, stored as
+	// `prefetch --on-demand` chooses, and imported by `up` into the node
+	// (or Docker) that asks for one, as it asks (onDemandImports).
+	plan.OnDemand, plan.OnDemandHost = onDemandGroups(cfg, plan.Arch)
 	if needsStorageImage(cfg) {
 		plan.Storage = true
 		if bin, err := storageimage.Binary(plan.Arch); err == nil {
@@ -143,6 +148,22 @@ func daemonArch(ctx context.Context, r prefetch.Runner) string {
 func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	args, tensorflow := takeFlag(args, "tensorflow-converter")
 	args, scanning, ecosystems := takeScanningFlag(args)
+	onDemand, onDemandSet, args, err := splitFlag(args, "on-demand", false)
+	if err != nil {
+		return err
+	}
+	wantOnDemand, err := parseOnDemand(onDemand, onDemandSet)
+	if err != nil {
+		return err
+	}
+	templates, templatesSet, args, err := splitFlag(args, "dataflow-templates", false)
+	if err != nil {
+		return err
+	}
+	modules, err := parseTemplateModules(templates, templatesSet)
+	if err != nil {
+		return err
+	}
 	cfg, err := config.Load(config.Options{Args: args, Output: stderr})
 	if err != nil {
 		return err
@@ -175,6 +196,10 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		_, why := spannerimage.TagFor(plan.Arch)
 		fmt.Fprint(stderr, spannerFallbackWarning(plan.Arch, why))
 	}
+	if skipped := chooseOnDemand(&plan, wantOnDemand); len(skipped) > 0 {
+		fmt.Fprintf(stdout, "not storing the on-demand images of %s (add --on-demand=%s to store them)\n",
+			strings.Join(skipped, ", "), strings.Join(append([]string{"default"}, skipped...), ","))
+	}
 	// Keyed by the Docker's architecture (#2641): the images are for it.
 	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
 	fmt.Fprintf(stdout, "prefetching into %s for services %s\n", cache.Dir, servicesList(cfg))
@@ -191,9 +216,10 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		BuildSpanner: func(ctx context.Context) (string, error) {
 			return spannerimage.Build(ctx, images.ExecRunner{}, plan.Arch, cfg.Name)
 		},
-		Node:     throwawayNode(cfg.Cluster.NodeImage),
-		Platform: "linux/" + plan.Arch,
-		Out:      stdout,
+		BuildOnDemand: newOnDemandBuilder(cfg, plan.Arch, stdout).build,
+		Node:          throwawayNode(cfg.Cluster.NodeImage),
+		Platform:      "linux/" + plan.Arch,
+		Out:           stdout,
 	}
 	stored, err := p.Run(ctx, plan)
 	if err != nil {
@@ -236,6 +262,23 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		}
 		fmt.Fprintf(stdout, "OSV-Scanner %s and the OSV database of %s are in %s (%d bytes downloaded); Artifact Registry's scanning needs no network.\n",
 			osvscan.Version, osvscan.SnapshotDate, osvscan.Dir(cache.Dir).DBDir(), n)
+	}
+	if len(modules) > 0 {
+		if !serviceEnabled(cfg, config.ServiceDataflow) || !serviceEnabled(cfg, config.ServiceStorage) {
+			return errors.New("--dataflow-templates: Google-provided templates are served with dataflow and storage, which this configuration does not enable both of")
+		}
+		// Asked for only: each module's Maven build takes minutes to an
+		// hour and hundreds of MB. Built where a launch looks, the state
+		// directory, so `up --offline` launches it with no network
+		// (#2696).
+		p := &beamrun.Provided{D: &beamrun.Docker{Logf: func(f string, a ...any) { fmt.Fprintf(stdout, f+"\n", a...) }},
+			Cache: cfg.StateDir}
+		for _, m := range modules {
+			if err := p.BuildModule(ctx, m); err != nil {
+				return fmt.Errorf("--dataflow-templates: %w", err)
+			}
+			fmt.Fprintf(stdout, "Google-provided templates of DataflowTemplates %s are built in %s\n", m, p.Dir(m))
+		}
 	}
 	if tensorflow {
 		// Asked for only: the converter image is 2.3 GB, which `up`

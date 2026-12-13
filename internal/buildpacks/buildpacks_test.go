@@ -171,3 +171,25 @@ func TestPHPFunctionUsesThePHPFunctionsBuilder(t *testing.T) {
 		t.Error("the PHP functions builder must be pinned by digest, not a tag")
 	}
 }
+
+// Every image a build runs on is pinned and given to pack, which pulls
+// none that Docker has (#2696).
+func TestArgsPinRunAndLifecycle2696(t *testing.T) {
+	args, err := Args(Request{Source: t.TempDir(), Image: "127.0.0.1:5/x:latest", Registry: "127.0.0.1:5", RunImage: "127.0.0.1:5/run:pinned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range [][2]string{{"--pull-policy", "if-not-present"}, {"--lifecycle-image", LifecycleImage}, {"--run-image", "127.0.0.1:5/run:pinned"}} {
+		if !hasFlag(args, f[0], f[1]) {
+			t.Errorf("args lack %s %s: %v", f[0], f[1], args)
+		}
+	}
+	for _, ref := range Images() {
+		if !strings.Contains(ref, "@sha256:") {
+			t.Errorf("%s is not pinned by digest", ref)
+		}
+	}
+	if RunImageFor(Request{}) != RunImage {
+		t.Errorf("RunImageFor = %s", RunImageFor(Request{}))
+	}
+}

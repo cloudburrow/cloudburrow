@@ -154,3 +154,81 @@ func TestGKEServedRollbackThroughTheBrowser(t *testing.T) {
 		t.Errorf("the clock moved %s, want an hour", d)
 	}
 }
+
+// TestGKEServedRepairDelayThroughTheBrowser2538 (#2538), in the served
+// shard: the clusters list's Set auto-repair delay (CloudBurrow extension)
+// (#2499; Google has no such setting: GKE repairs a node NotReady for
+// "approximately 10 minutes", kubernetes-engine/docs/how-to/
+// node-auto-repair). Its dialog says it is CloudBurrow's and offers 0s;
+// confirmed with 45s it answers a result row of 45s and the API's GET of
+// /cloudburrow/v1/autoRepair:setDelay reads 45s; set to 0s it answers
+// GKE's ten minutes, and the API reads 600s again. The dialog is audited
+// for WCAG.
+func TestGKEServedRepairDelayThroughTheBrowser2538(t *testing.T) {
+	needService(t, "gkeclusters")
+	gkeAddr := endpoint(t, envGKE)
+	project := uniqueProject(t)
+	delayURL := "http://" + gkeAddr + "/cloudburrow/v1/autoRepair:setDelay"
+	read := func() (string, string) {
+		t.Helper()
+		code, body := do(t, http.MethodGet, delayURL, "", "")
+		var d struct{ RepairAfter, Default string }
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &d) != nil {
+			t.Fatalf("read the repair delay: %d %s", code, body)
+		}
+		return d.RepairAfter, d.Default
+	}
+	if now, def := read(); now != "600s" || def != "600s" {
+		t.Fatalf("the instance's repair delay is %s (default %s), want GKE's 600s", now, def)
+	}
+	t.Cleanup(func() {
+		if code, body := do(t, http.MethodPost, delayURL, `{"delay": "0s"}`, ""); code != http.StatusOK {
+			t.Errorf("put the repair delay back: %d %s", code, body)
+		}
+	})
+
+	list := "/kubernetes/clusters?project=" + project
+	const btn = `document.querySelector("#list-action-set-gke-repair-delay")`
+	auditScreens(t, []a11yPage{{"Set auto-repair delay dialog", list, btn + ` !== null`, btn + `.click()`}})
+
+	p := open(t)
+	p.navigate(list)
+	p.waitFor(btn + ` !== null && ` + btn + `.textContent.trim() === "Set auto-repair delay (CloudBurrow extension)"`)
+	p.eval(btn+`.click()`, nil)
+	p.waitFor(`document.querySelector(".modal.is-open form #f-delay") !== null`)
+	var form struct {
+		Value, Text string
+		Required    bool
+	}
+	p.eval(`(() => { const m = document.querySelector(".modal.is-open"); const f = m.querySelector("#f-delay");
+		return { Value: f.value, Text: m.textContent, Required: f.required }; })()`, &form)
+	if form.Value != "0s" || !form.Required {
+		t.Errorf("the dialog's delay field is %q (required %v), want 0s, required", form.Value, form.Required)
+	}
+	for _, want := range []string{"Set auto-repair delay (CloudBurrow extension)", "Repair after NotReady for", "0s is GKE's ten minutes",
+		"Google's Kubernetes Engine has no such call"} {
+		if !strings.Contains(form.Text, want) {
+			t.Errorf("the dialog does not say %q: %s", want, form.Text)
+		}
+	}
+	p.clickText(".modal.is-open .modal-actions button", "Cancel")
+	p.waitFor(`document.querySelector(".modal") === null`)
+	if now, _ := read(); now != "600s" {
+		t.Errorf("after Cancel the API reads a repair delay of %s, want 600s", now)
+	}
+
+	rows := p.listAction("set-gke-repair-delay", map[string]string{"delay": "45s"})
+	if !strings.Contains(rows, "Auto-repair delay") || !strings.Contains(rows, "45s") {
+		t.Errorf("Set auto-repair delay 45s answered %q", rows)
+	}
+	if now, _ := read(); now != "45s" {
+		t.Errorf("after 45s the API reads a repair delay of %s", now)
+	}
+	rows = p.listAction("set-gke-repair-delay", map[string]string{"delay": "0s"})
+	if !strings.Contains(rows, "Auto-repair delay") || !strings.Contains(rows, "10m") || strings.Contains(rows, "45s") {
+		t.Errorf("Set auto-repair delay 0s answered %q, want GKE's ten minutes", rows)
+	}
+	if now, def := read(); now != "600s" || def != "600s" {
+		t.Errorf("after 0s the API reads a repair delay of %s (default %s), want GKE's 600s", now, def)
+	}
+}

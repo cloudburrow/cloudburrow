@@ -569,7 +569,11 @@ the product leaves its workloads' egress as it was.
   attempt and fails the job on any attempt at a Google host (`*.googleapis.com`, `*.google.com`,
   `gcr.io`, `*.pkg.dev`, `metadata.google.internal`, 169.254.169.254, Google's DNS and the
   private access ranges, among others), on a node whose block failed or is gone, or if the
-  watch died. The escape probe's own attempts are listed as EXPECTED.
+  watch died. The escape probe's own attempts are listed as EXPECTED. A connection made to a
+  Google address with no lookup counts as one too: the ranges Google's front ends answer from
+  (142.250.0.0/15, 2607:f8b0::/32 and the like) and DirectPath's (34.126.0.0/18,
+  2001:4860:8040::/42), as does a TCP connection to port 53 that carries no query, such as HTTP
+  to 8.8.8.8:53, which the sink logs as `dns-tcp` (#2390).
 - **Images.** A node pulls nothing from outside the machine. CI runs `cloudburrow prefetch`
   before `up`, which pulls every image the instance runs in a throwaway kind cluster outside
   the block, into the state directory's cache that `up` imports from; `tools/sampleimage

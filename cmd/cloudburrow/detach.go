@@ -112,6 +112,12 @@ type instanceSettings struct {
 	AcceptTabFMTerms   bool `json:"acceptTabfmNoncommercialTerms,omitempty"`
 	// AcceptOracleInstantClientTerms is #2316's.
 	AcceptOracleInstantClientTerms bool `json:"acceptOracleInstantClientTerms"`
+	// The local AI endpoint's model and embeddings (#2454): whether it is
+	// served (localAIServed), which gcloud-setup's aiplatform override
+	// follows, so `gcloud-setup --name x` without up's --local-ai-* flags
+	// names the endpoint the instance runs, not a refusal.
+	LocalAIModelPath  string `json:"localAIModelPath,omitempty"`
+	LocalAIEmbeddings bool   `json:"localAIEmbeddings,omitempty"`
 }
 
 // settingsOf is what a runtime file records of cfg's settings.
@@ -126,6 +132,8 @@ func settingsOf(cfg config.Config) *instanceSettings {
 		AcceptTimesFMTerms:             cfg.AcceptTimesFMTerms,
 		AcceptTabFMTerms:               cfg.AcceptTabFMTerms,
 		AcceptOracleInstantClientTerms: cfg.AlloyDB.AcceptOracleInstantClientTerms,
+		LocalAIModelPath:               cfg.LocalAI.ModelPath,
+		LocalAIEmbeddings:              cfg.LocalAI.Embeddings,
 	}
 }
 

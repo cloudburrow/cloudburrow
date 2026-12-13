@@ -822,6 +822,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2543: TestValkeyPscEndpointsFromAVM2543 (164 s) keeps memorystore at
 # 16 parts, the fullest planning 479 s (470 before it; compat_part_items
 # and compat_part_seconds, each part checked, 2026-12-07).
+# #2458 (2026-12-13): TestRedisEveryLineMaintenanceRelease2458 (120 s) and
+# TestRedisClusterTargetNodeType2458 (62 s) keep memorystore at 16 parts,
+# each planning at most 480 s (470 before them; compat_part_items and
+# compat_part_seconds, each part checked).
 # Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
 # over the merged compat-durations.tsv and the landing's own test lists:
 # gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,
@@ -930,7 +934,19 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # over every member's rows, each part checked: gke 30 to 32 (491 s at 30,
 # over 480 at 31, 476 at 32), sql 31 to 32 (481 s at 31, 465 at 32) and
 # managedkafka 11 to 12 (496 s at 11, 468 at 12).
-COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:32 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# alloydb 21 to 22 (#2621, 2026-12-12): its parts 20 and 21 took 13.1 and
+# 12.2 minutes in main runs 47766943133 and 47796761772 at 450 s planned
+# at most; at 22 the fullest plans 440 s, the others 430 at most
+# (compat_part_items and compat_part_seconds, each part checked).
+# Landing 203 (2026-12-13), by compat_part_items and compat_part_seconds
+# over every member's rows and test lists, each part checked: memorystore
+# 16 to 17 (#2458's and #2543's tests together: 490 s at 16, 464 at 17);
+# alloydb keeps #2731's 22 parts, every other shard at most 480 s.
+# #2454 (2026-12-12): MySQL's ML tests move from sql to alloydbai, with
+# the 8.4 one added: alloydbai plans 495 s at 4 parts, 450 at 5 (each part
+# checked by compat_part_items and compat_part_seconds); sql's parts plan
+# at most 466 s without them.
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:17 sql:32 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
@@ -941,7 +957,13 @@ COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvm
 # keeps gke at 28 parts, its fullest part planning 480 s (472 without
 # it; compat_part_items and compat_part_seconds, each part checked).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
+# #2276 (2026-12-12): at 43 parts every dataflow part planned 421 to 480 s
+# (19,444 s in all), but a part's instance and tools take about 5.5
+# minutes of its 13 before its tests, even with the templates' builds
+# fetched alongside: at 50 every part but the two that hold
+# TestGcloudDataflowYAMLRun or TestGcloudDataflowYAMLRunJavaProvider (480
+# s each, alone) plans at most 420 s.
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:50"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -950,6 +972,40 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
+
+# The DataflowTemplates modules each test COMPAT_DATAFLOW_TEMPLATE_TESTS
+# selects launches templates from (#2276), which a nightly dataflow part
+# fetches the builds of, rather than all 22 modules' (23.7 GB, 4 to 6
+# minutes of the part's 13 in run 49036253171). test/repo holds the file
+# to the tests' sources.
+COMPAT_DATAFLOW_MODULES=${COMPAT_DATAFLOW_MODULES:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compat-dataflow-modules.tsv}
+
+# compat_dataflow_modules <c-file>: the slugs (the module with / as -) of
+# the modules the tests in <c-file> (one a line) need, sorted, once each;
+# nothing when none launches a provided template. It fails on a template
+# test with no row, which a part would otherwise build with Maven for
+# longer than it may run.
+compat_dataflow_modules() {
+  [ -r "$COMPAT_DATAFLOW_MODULES" ] || { echo "compat_dataflow_modules: no $COMPAT_DATAFLOW_MODULES" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v tmpl="$COMPAT_DATAFLOW_TEMPLATE_TESTS" -v modfile="$COMPAT_DATAFLOW_MODULES" '
+    BEGIN {
+      while ((getline line < modfile) > 0) {
+        if (line ~ /^#/ || line == "") continue
+        split(line, f, "\t")
+        row[f[1]] = f[2]
+      }
+    }
+    $1 ~ tmpl {
+      if (!($1 in row)) { print "compat_dataflow_modules: " $1 " launches provided templates but has no row in " modfile > "/dev/stderr"; bad = 1; next }
+      n = split(row[$1], m, " ")
+      for (i = 1; i <= n; i++) { s = m[i]; gsub("/", "-", s); want[s] = 1 }
+    }
+    END {
+      if (bad) exit 1
+      for (s in want) print s
+    }' "$1" | LC_ALL=C sort
+  return "${PIPESTATUS[0]}"
+}
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
@@ -1094,7 +1150,13 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # standing in for Omni's ML agent (no test runs Omni) on the same local
 # models: a cluster, its primary, a few calls and their series, 228 s
 # measured 2026-12-02 on Docker Desktop arm64; alloydbai went from 3 parts to 4 with it.
-COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)$'
+# And Cloud SQL for MySQL's Vertex AI integration (#2428) on MySQL 8.0 and
+# 8.4 (#2454): mysql.ml_embedding's vector checked against the official
+# PredictionClient's on the same local endpoint, which the sql shard has
+# not (there it only reached the gateway), about 120 s each. And a fresh
+# MySQL 8.0 server without the setting, and its read replica, which have
+# both functions too (#2732).
+COMPAT_ALLOYDB_AI_TESTS='^Test(AlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)|CloudSQLMySQLML(Integration(2428|84_2454)|EveryServer2732))$'
 # And bqforecast (#2293): BigQuery's AI.FORECAST, AI.DETECT_ANOMALIES and
 # AI.EVALUATE on the instance's own TimesFM 2.5, which the first call
 # starts on its cluster (PyTorch's CPU build, timesfm and the 925 MB
@@ -1890,9 +1952,14 @@ compat_shard() {
       # gateway answers a Vertex AI URL from the local endpoint, the
       # localai shard's local models on that endpoint (an onnx build, as
       # in localai), and Cloud Monitoring as SQL_MONITORING for the
-      # node/mlintegration series.
-      SERVICES=alloydb,monitoring
-      TEST_VARS+=,LOCALAI,EMBEDDINGS,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,ALLOYDB_OMNI_RELAY,ALLOYDB_OMNI_KEYS,SQL_MONITORING
+      # node/mlintegration series. And Cloud SQL for PostgreSQL and MySQL
+      # (#2454), their Admin API and connector, for MySQL's mysql.ml_embedding
+      # against the same local endpoint; PREDICTION, the same endpoint, so
+      # gcloud-setup's aiplatform override is checked against the harness's
+      # (#2454: it names the local endpoint whenever it is served). The
+      # connector listens at the default 3307, as in the sql shard.
+      SERVICES=alloydb,monitoring,cloudsql,cloudsql-mysql
+      TEST_VARS+=,LOCALAI,EMBEDDINGS,PREDICTION,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,ALLOYDB_OMNI_RELAY,ALLOYDB_OMNI_KEYS,SQL_MONITORING,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN
       UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
       COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
       COMPAT_TIMEOUT=30m ;;
@@ -2077,7 +2144,8 @@ compat_shard() {
       elif [ "$1" = alloydbmetrics ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
-        COMPAT_SKIP="$COMPAT_SQL_REPLICA_TESTS|$COMPAT_SQL_ALLOYDB_TESTS"
+        # MySQL's ML tests run in alloydbai, with the local endpoint (#2454).
+        COMPAT_SKIP="$COMPAT_SQL_REPLICA_TESTS|$COMPAT_SQL_ALLOYDB_TESTS|$COMPAT_ALLOYDB_AI_TESTS"
         # Cloud SQL for PostgreSQL (#701): a table with a row.
         SETUP_TESTS="TestCloudSQLRestartSetup"
         PROBE_TESTS="TestCloudSQLMySQLAcrossRestart TestCloudSQLAcrossRestart"
@@ -2094,7 +2162,7 @@ compat_shard() {
   # bq's (#696) run in the emulators shard, with BigQuery, and in
   # bqforecast (#2293), and gcloud sql's in the sql shard.
   case "$1" in
-    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics|bqforecast|managedkafka) TEST_VARS+=,GCLOUD ;;
+    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics|alloydbai|bqforecast|managedkafka) TEST_VARS+=,GCLOUD ;;
   esac
 }
 
@@ -2360,3 +2428,47 @@ compat_part_alloydb_majors() {
 # Monitoring whatever endpoint they dial unless this is "true" (ci.yml sets
 # it for every job too; scripts/compat-env.sh prints it).
 export SPANNER_DISABLE_BUILTIN_METRICS=true
+
+# compat_part_cloudsql_majors <items> [services]: the versions whose Cloud
+# SQL ML image a part whose instance serves Cloud SQL loads, which the
+# cloudsql-ml-images job builds once a run. PostgreSQL's majors (12 to 18;
+# #2556: every PostgreSQL 12+ server runs its version's google_ml_integration
+# image): 17, the version the suites' helpers start, and every
+# POSTGRES_<major> the part's compat and browser tests' own functions name
+# (compat_part_items' "<kind>\t<name>" lines). Then, when services (the
+# shard's SERVICES, comma-separated) has cloudsql-mysql, MySQL's (#2732:
+# every MySQL 8.0.36+ server runs its version's Agent Platform integration
+# image): mysql-8.4, the version the suites' MySQL helpers start, and
+# mysql-8.0 when those functions name MYSQL_8_0 or MYSQL_8_0_36 and later.
+# Ascending, space-separated. A version a test reaches through a helper
+# alone is built by the instance on its first server, about a minute on a
+# runner, not missed.
+compat_part_cloudsql_majors() {
+  local items=$1 services=${2-} root mysql=0
+  case ",$services," in *,cloudsql-mysql,*) mysql=1 ;; esac
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  LC_ALL=C awk -F '\t' -v mysql="$mysql" '
+    FNR == NR { if (($1 == "c" || $1 == "b") && NF >= 2) want["func " $2 "("] = 1; next }
+    /^func Test/ { name = $0; sub(/\(.*/, "(", name); in_ = (name in want); next }
+    /^}/ { in_ = 0 }
+    in_ {
+      s = $0
+      while (match(s, /POSTGRES_1[2-8]/)) { m[substr(s, RSTART + 9, 2)] = 1; s = substr(s, RSTART + RLENGTH) }
+      s = $0
+      while (match(s, /MYSQL_8_0(_[0-9]+)?/)) {
+        v = substr(s, RSTART, RLENGTH)
+        if (v == "MYSQL_8_0" || substr(v, 11) + 0 >= 36) my80 = 1
+        s = substr(s, RSTART + RLENGTH)
+      }
+    }
+    END {
+      m["17"] = 1
+      out = ""
+      for (x = 12; x <= 18; x++) if (m[x ""]) out = out (out == "" ? "" : " ") x
+      if (mysql) {
+        if (my80) out = out " mysql-8.0"
+        out = out " mysql-8.4"
+      }
+      print out
+    }' "$items" "$root"/test/compat/*_test.go "$root"/test/browser/*_test.go
+}

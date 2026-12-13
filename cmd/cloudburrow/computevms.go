@@ -114,6 +114,10 @@ func (b *computeVMs) ensureImage(ctx context.Context, img compute.PublicImage) (
 	if b.built[ref] && hostHasImage(ctx, ref) {
 		return ref, nil
 	}
+	// One stored by prefetch (#2696) is loaded from the offline cache.
+	if err := onDemandNow().ensure(ctx, ref); err != nil {
+		b.logf("the %s image from the offline cache: %v; building it", img.Family, err)
+	}
 	// One built ahead (tools/vmimages) is used as is, or loaded from
 	// CLOUDBURROW_VM_IMAGES (CI's vm-images job's artifacts).
 	if !vmimages.Built(ctx, img) {

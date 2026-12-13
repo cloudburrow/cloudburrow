@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
@@ -89,5 +90,53 @@ func TestMySQLMLHandler2428(t *testing.T) {
 	}
 	if code, _ := do("server=on&function=ml_predict_row&model=x", "not json"); code != http.StatusBadRequest {
 		t.Errorf("a request that is not JSON: %d", code)
+	}
+}
+
+// TestMySQLMLRegionAndQuota2454: a model in another region than the
+// instance's is refused with Google's troubleshooting message and never
+// called, and the 1,501st call of a base model in a minute, per project,
+// region and model, is refused with Vertex AI's quota message; an
+// endpoint has no base model quota, and the next minute starts again.
+func TestMySQLMLRegionAndQuota2454(t *testing.T) {
+	calls := 0
+	gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": 200, "body": `{"predictions":[{"embeddings":{"values":[1]}}]}`})
+	})
+	now := time.Unix(6000, 0)
+	saved := mysqlModelQuota
+	mysqlModelQuota = &mysqlQuota{limit: 3, now: func() time.Time { return now }}
+	t.Cleanup(func() { mysqlModelQuota = saved })
+	h := mysqlMLHandler("/tok", gw, func(string) bool { return true })
+	do := func(model string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/tok/mysql?server=s&project=p&region=us-central1&function=ml_embedding&model="+model, strings.NewReader("x")))
+		return rec.Code, rec.Body.String()
+	}
+	want := "Cloud SQL attempts to send a request to Vertex AI. However, the instance is in the us-central1 region, but the Vertex AI endpoint is in the europe-west4 region. Make sure the instance and endpoint are in the same region."
+	if code, msg := do("projects/p/locations/europe-west4/publishers/google/models/text-embedding-005"); code != http.StatusBadRequest || msg != want || calls != 0 {
+		t.Errorf("another region: %d %q, %d calls", code, msg, calls)
+	}
+	for i := 0; i < 3; i++ {
+		if code, msg := do("text-embedding-005@002"); code != http.StatusOK {
+			t.Fatalf("call %d: %d %q", i, code, msg)
+		}
+	}
+	if code, msg := do("text-embedding-005"); code != http.StatusTooManyRequests ||
+		msg != "Quota exceeded for aiplatform.googleapis.com/online_prediction_requests_per_base_model with base model: text-embedding-005." {
+		t.Errorf("past the quota: %d %q", code, msg)
+	}
+	if code, _ := do("gemini-embedding-001"); code != http.StatusOK {
+		t.Errorf("another model past the first's quota: %d", code)
+	}
+	for i := 0; i < 5; i++ {
+		if code, _ := do("endpoints/123"); code != http.StatusOK {
+			t.Errorf("an endpoint, call %d: %d", i, code)
+		}
+	}
+	now = now.Add(time.Minute)
+	if code, _ := do("text-embedding-005"); code != http.StatusOK {
+		t.Errorf("the next minute: %d", code)
 	}
 }

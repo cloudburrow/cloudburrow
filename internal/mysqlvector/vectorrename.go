@@ -94,6 +94,9 @@ func vectorRenamePlan(rows, live []vectorKeyed) (moves []vectorMove, ids []vecto
 type vectorCarried struct {
 	key                string
 	queries, mutations int64
+	// treeMemory is the index's TREE_MEMORY when it was open in memory
+	// (#2463), 0 when it was not.
+	treeMemory int64
 }
 
 // followVectorRenames moves the metadata of every vector index mysqld
@@ -144,6 +147,7 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 		dim, leaves       int64
 		config            sql.NullString
 		queries, mutation int64
+		loaded            int64
 	}
 	got := make([]moving, len(moves))
 	for i, mv := range moves {
@@ -154,8 +158,8 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 			return nil, err
 		}
 		key := sqlString(mv.from.db + "." + mv.from.tbl)
-		if err := tx.QueryRowContext(ctx, "SELECT cloudsql_vector_counter('q', "+key+", 0), cloudsql_vector_counter('m', "+key+", 0)").
-			Scan(&g.queries, &g.mutation); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT cloudsql_vector_counter('q', "+key+", 0), cloudsql_vector_counter('m', "+key+", 0), cloudsql_vector_counter('l', "+key+", 0)").
+			Scan(&g.queries, &g.mutation, &g.loaded); err != nil {
 			return nil, err
 		}
 	}
@@ -171,7 +175,11 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 				return nil, err
 			}
 		}
-		carried = append(carried, vectorCarried{mv.to.db + "." + mv.to.tbl, got[i].queries, got[i].mutation})
+		var mem int64
+		if got[i].loaded != 0 {
+			mem = got[i].leaves * got[i].dim * 8
+		}
+		carried = append(carried, vectorCarried{mv.to.db + "." + mv.to.tbl, got[i].queries, got[i].mutation, mem})
 	}
 	for i, mv := range moves {
 		g, to := got[i], mv.to
@@ -207,6 +215,15 @@ func carryVectorCounters(ctx context.Context, db *sql.DB, carried []vectorCarrie
 	for _, c := range carried {
 		key := sqlString(c.key)
 		if _, err := db.ExecContext(ctx, "DO cloudsql_vector_counter('q', "+key+", "+strconv.FormatInt(c.queries, 10)+"), cloudsql_vector_counter('m', "+key+", "+strconv.FormatInt(c.mutations, 10)+")"); err != nil {
+			return err
+		}
+		// The mutations above open the index; it stays open only if it
+		// was (delta < 0 closes it).
+		mem := c.treeMemory
+		if mem <= 0 {
+			mem = -1
+		}
+		if _, err := db.ExecContext(ctx, "DO cloudsql_vector_counter('l', "+key+", "+strconv.FormatInt(mem, 10)+")"); err != nil {
 			return err
 		}
 	}

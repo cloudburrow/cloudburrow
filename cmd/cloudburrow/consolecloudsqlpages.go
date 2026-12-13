@@ -291,8 +291,11 @@ func (p cloudSQLInstancesProvider) sqlCreateFormIn(project string) []console.Fie
 			Help: "name=value pairs, separated by commas, passed to the server."},
 		// Vertex AI integration (#2429), settings.enableGoogleMlIntegration;
 		// the console's own label is not in Google's pages (UNVERIFIED,
-		// re-read 2026-12-05: integrate-cloud-sql-with-vertex-ai gives
-		// gcloud's --enable-google-ml-integration only).
+		// re-read 2026-12-12, #2556: integrate-cloud-sql-with-vertex-ai for
+		// PostgreSQL, MySQL and SQL Server, create-instance and
+		// edit-instance give gcloud's --enable-google-ml-integration and the
+		// API's field only; their console steps only enable APIs).
+		// TestCloudSQLVertexAIIntegrationField2556 holds the label.
 		sqlVertexAIField(flagsSec, false),
 		{Name: "queryInsightsEnabled", Label: "Enable Query insights", Type: "checkbox", Section: insightsSec,
 			Help: "The instance's Query insights page lists its top queries, read from the server's own statistics."},

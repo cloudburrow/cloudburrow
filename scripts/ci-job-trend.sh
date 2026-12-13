@@ -31,7 +31,19 @@
 # with GITHUB_STEP_SUMMARY set lists the failing ones there. With fewer
 # earlier runs than that (a new workflow or branch), no job can be over the
 # limit in all of them and the check passes. Needs gh, authenticated with
-# actions: read, and jq.
+# actions: read, jq and unzip.
+#
+# Few API calls, and never failing on GitHub's own trouble (#2621): this
+# run's jobs come from CI_JOB_TREND_THIS_RUN when it names a file of
+# scripts/ci-job-durations.sh's -t lines (ci-green's 15-minute check wrote
+# them, CI_JOB_DURATIONS_OUT, from the pages it read anyway), and each
+# earlier run's from its ci-job-durations artifact (that same file, which
+# ci-green keeps for 7 days): two calls a run, where its jobs take about 16
+# pages of 30. A run without the artifact (older, or expired) is timed from
+# its jobs' pages as before. A run whose times cannot be read, after the
+# retries, is left out with a warning, and with fewer runs than <runs> no
+# job can fail: the check fails only on times it read, never on an API
+# error (the 15-minute check still holds every job of this run).
 set -eu
 
 usage="usage: ci-job-trend.sh <owner/repo> <run-id> <attempt> [<max-minutes> [<runs> [<allowances>]]]"
@@ -66,7 +78,25 @@ api() {
   done
 }
 
-api "repos/${repo}/actions/runs/${run}" --jq '[.workflow_id, .head_branch, .created_at] | @tsv' >"$tmp/run"
+# skip <why>: GitHub could not be read; the check passes, saying why.
+skip() {
+  echo "::warning title=Job trend not checked::$1; no job is held to ${max} minutes over the last ${runs} runs this time"
+  exit 0
+}
+
+# run_times <run> <attempt> <out>: the run's -t lines, from its
+# ci-job-durations artifact when it has one, else from its jobs' pages.
+run_times() {
+  url=$(api "repos/${repo}/actions/runs/$1/artifacts?name=ci-job-durations" \
+    --jq '[.artifacts[] | select(.expired | not)][0].archive_download_url // empty') || url=""
+  if [ -n "$url" ] && api "$url" >"$3.zip" && unzip -p "$3.zip" durations.tsv >"$3" && [ -s "$3" ]; then
+    return 0
+  fi
+  sh "$here/ci-job-durations.sh" -t "$repo" "$1" "$2" </dev/null >"$3"
+}
+
+api "repos/${repo}/actions/runs/${run}" --jq '[.workflow_id, .head_branch, .created_at] | @tsv' >"$tmp/run" ||
+  skip "could not read run ${run}"
 IFS='	' read -r workflow branch created <"$tmp/run"
 [ -n "$workflow" ] && [ -n "$branch" ] || { echo "ci-job-trend.sh: run ${run} has no workflow or branch" >&2; exit 1; }
 
@@ -75,25 +105,41 @@ echo "$run $attempt" >"$tmp/runs"
 want=$((runs - 1))
 if [ "$want" -gt 0 ]; then
   api "repos/${repo}/actions/workflows/${workflow}/runs?branch=${branch}&event=push&status=completed&per_page=30" \
-    --jq ".workflow_runs[] | select(.id != ${run} and .created_at < \"${created}\" and .conclusion != \"cancelled\") | \"\(.id) \(.run_attempt)\"" >"$tmp/earlier"
+    --jq ".workflow_runs[] | select(.id != ${run} and .created_at < \"${created}\" and .conclusion != \"cancelled\") | \"\(.id) \(.run_attempt)\"" >"$tmp/earlier" ||
+    skip "could not list the earlier runs of workflow ${workflow} on ${branch}"
   head -n "$want" "$tmp/earlier" >>"$tmp/runs"
 fi
-have=$(wc -l <"$tmp/runs" | tr -d ' ')
 
-# Each run's jobs, fetched side by side (about 15 pages of 30 a run): run
-# index (1 is this one), seconds, name.
+# Each run's times, read side by side; this run's from
+# CI_JOB_TREND_THIS_RUN when it names a file.
 i=0
 while read -r r a; do
   i=$((i + 1))
-  sh "$here/ci-job-durations.sh" -t "$repo" "$r" "$a" </dev/null >"$tmp/run-$i.tsv" &
+  if [ "$i" = 1 ] && [ -s "${CI_JOB_TREND_THIS_RUN:-}" ]; then
+    cp "$CI_JOB_TREND_THIS_RUN" "$tmp/run-1.tsv"
+    echo "" >"$tmp/pid-1"
+    continue
+  fi
+  run_times "$r" "$a" "$tmp/run-$i.tsv" &
   echo "$!" >"$tmp/pid-$i"
 done <"$tmp/runs"
-i=1
-while [ "$i" -le "$have" ]; do
-  wait "$(cat "$tmp/pid-$i")" || { echo "ci-job-trend.sh: could not time the jobs of run $(sed -n "${i}p" "$tmp/runs")" >&2; exit 1; }
-  awk -F '\t' -v i="$i" '{ print i "\t" $1 "\t" $3 }' "$tmp/run-$i.tsv" >>"$tmp/jobs"
+# Run index (1 is this one, the runs read numbered in order), seconds,
+# name; a run that could not be read is left out, with a warning.
+i=1 have=0
+while read -r r a; do
+  pid=$(cat "$tmp/pid-$i")
+  if [ -n "$pid" ] && ! wait "$pid"; then
+    [ "$i" -gt 1 ] || skip "could not time the jobs of this run (${r})"
+    echo "::warning title=Run left out of the job trend::could not time the jobs of run ${r}"
+    i=$((i + 1))
+    continue
+  fi
+  have=$((have + 1))
+  awk -F '\t' -v i="$have" '{ print i "\t" $1 "\t" $3 }' "$tmp/run-$i.tsv" >>"$tmp/jobs"
+  echo "$r $a" >>"$tmp/read"
   i=$((i + 1))
-done
+done <"$tmp/runs"
+mv "$tmp/read" "$tmp/runs"
 
 echo "== jobs over ${max} minutes in run ${run} (attempt ${attempt}), and in the $((have - 1)) earlier run(s): $(sed 1d "$tmp/runs" | cut -d' ' -f1 | paste -sd' ' -)"
 # For each job over the limit in this run: its minutes in every run, "-"

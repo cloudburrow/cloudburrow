@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -147,8 +149,11 @@ func TestTheChangelogHasAnUnreleasedSectionAndV010(t *testing.T) {
 }
 
 // TestTheChangelogHasV070AfterUnreleased: v0.7.0's generated notes were
-// rewritten by hand into a ## [0.7.0] section, and Unreleased, which holds
-// the next release's entries (Landing 169's since), comes right before it.
+// rewritten by hand into a ## [0.7.0] section. The scheduled releases after
+// it (0.8.0 to 0.16.0) have sections written from their tags' notes
+// (#2625), so Unreleased holds only what no release has shipped. Unreleased
+// comes first, then every version newest first, each with its link
+// reference in the same order.
 func TestTheChangelogHasV070AfterUnreleased(t *testing.T) {
 	p, err := filepath.Abs(filepath.Join("..", "..", "CHANGELOG.md"))
 	if err != nil {
@@ -168,16 +173,53 @@ func TestTheChangelogHasV070AfterUnreleased(t *testing.T) {
 			t.Errorf("the v0.7.0 section holds %q", banned)
 		}
 	}
+	for _, v := range []string{"v0.8.0", "v0.12.0", "v0.16.0"} {
+		if _, stderr, err := notes(t, nil, v, p); err != nil {
+			t.Errorf("no %s section: %v\n%s", v, err, stderr)
+		}
+	}
 	b, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := strings.Index(string(b), "\n## [Unreleased]\n")
-	r := strings.Index(string(b), "\n## [0.7.0] - ")
-	if u < 0 || r < u || strings.Contains(string(b)[u+1:r], "\n## [") {
-		t.Error("CHANGELOG.md's Unreleased section is not followed by 0.7.0")
+	heading := regexp.MustCompile(`(?m)^## \[([^]]+)\]`)
+	link := regexp.MustCompile(`(?m)^\[([^]]+)\]: https://github\.com/cloudburrow/cloudburrow/`)
+	var heads, links []string
+	for _, m := range heading.FindAllStringSubmatch(string(b), -1) {
+		heads = append(heads, m[1])
 	}
-	if !strings.Contains(string(b), "\n[Unreleased]: https://github.com/cloudburrow/cloudburrow/compare/v0.7.0...HEAD\n[0.7.0]: ") {
-		t.Error("CHANGELOG.md's link references do not start at v0.7.0")
+	for _, m := range link.FindAllStringSubmatch(string(b), -1) {
+		links = append(links, m[1])
 	}
+	if len(heads) < 2 || heads[0] != "Unreleased" {
+		t.Fatalf("CHANGELOG.md's sections start %v, want Unreleased first", heads)
+	}
+	for i := 2; i < len(heads); i++ {
+		if !newerVersion(heads[i-1], heads[i]) {
+			t.Errorf("CHANGELOG.md: section %s comes before %s; want newest first", heads[i-1], heads[i])
+		}
+	}
+	if strings.Join(links, " ") != strings.Join(heads, " ") {
+		t.Errorf("CHANGELOG.md's link references %v do not match its sections %v", links, heads)
+	}
+	if !strings.Contains(string(b), "\n[0.7.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.6.0...v0.7.0\n") {
+		t.Error("CHANGELOG.md has no 0.7.0 link reference")
+	}
+	last := heads[1]
+	if !strings.Contains(string(b), "\n[Unreleased]: https://github.com/cloudburrow/cloudburrow/compare/v"+last+"...HEAD\n") {
+		t.Errorf("CHANGELOG.md's Unreleased link does not compare from v%s", last)
+	}
+}
+
+// newerVersion reports whether X.Y.Z a is newer than b.
+func newerVersion(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < 3 && i < len(pa) && i < len(pb); i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return false
 }

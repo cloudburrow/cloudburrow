@@ -78,6 +78,10 @@ func (s Spec) MLIntegrationOn() bool {
 	return false
 }
 
+// MySQLMLVersion reports whether spec is a MySQL server of a version with
+// mysql.ml_embedding and mysql.ml_predict_row: 8.0.36 and later (#2454).
+func (s Spec) MySQLMLVersion() bool { return s.MySQL() && mysql8036(s.DatabaseVersion) }
+
 // MLRegion is the region the server's google_ml_integration names in
 // Vertex AI's URLs: the instance's ("both the instance and endpoint must
 // be in the same region").

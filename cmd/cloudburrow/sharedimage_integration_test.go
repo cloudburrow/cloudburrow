@@ -30,7 +30,11 @@ import (
 // CLOUDBURROW_TEST_NAME_PREFIX names the instances (<prefix>-a and
 // <prefix>-b), so a shared machine can reserve them first;
 // CLOUDBURROW_TEST_PORT_BASE pins the first's port base (the second's is
-// 100 above).
+// 100 above). The routers' image is built from Compute Engine's debian-12
+// VM image and GoBGP's: on a machine with neither, the first site builds
+// both, and the VM image's build alone can take over ten minutes, so CI
+// loads it ahead (cli-integration.yml's vm-image job, CLOUDBURROW_VM_IMAGES,
+// #2727).
 func TestStopKeepsSharedImageAnotherInstanceUses(t *testing.T) {
 	bin := integrationCLI(t)
 	prefix := os.Getenv("CLOUDBURROW_TEST_NAME_PREFIX")
@@ -76,8 +80,25 @@ func TestStopKeepsSharedImageAnotherInstanceUses(t *testing.T) {
 		out, err := exec.Command("docker", args...).Output()
 		return strings.TrimSpace(string(out)), err
 	}
+	// upLog is the tail of an instance's up.log: where its Compute Engine
+	// says which image it is loading or building (#2727).
+	upLog := func(in instance) string {
+		raw, err := os.ReadFile(filepath.Join(in.stateDir, in.name, "up.log"))
+		if err != nil {
+			return err.Error()
+		}
+		l := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		if len(l) > 40 {
+			l = l[len(l)-40:]
+		}
+		return strings.Join(l, "\n")
+	}
 	// site applies a site and waits for its router to run, answering the
-	// router container's image ID.
+	// router container's image ID. The wait ends a minute and a half
+	// before the test binary's own -test.timeout, so a site that never
+	// runs fails here with its last status and the instance's log rather
+	// than in the binary's panic, which shows neither (main run
+	// 49052439730, #2727).
 	site := func(in instance, name, network string) string {
 		t.Helper()
 		f := filepath.Join(t.TempDir(), name+".json")
@@ -86,8 +107,13 @@ func TestStopKeepsSharedImageAnotherInstanceUses(t *testing.T) {
 			t.Fatal(err)
 		}
 		must(in, "onprem", "apply", "-f", f)
-		deadline := time.Now().Add(20 * time.Minute)
+		start := time.Now()
+		deadline := start.Add(20 * time.Minute)
+		if d, ok := t.Deadline(); ok && d.Add(-90*time.Second).Before(deadline) {
+			deadline = d.Add(-90 * time.Second)
+		}
 		var st OnPremSiteStatus
+		last := ""
 		for time.Now().Before(deadline) {
 			out, err := cb(in, "onprem", "get", name)
 			if err == nil && json.Unmarshal([]byte(out), &st) == nil && st.State == "RUNNING" && st.Container != "" {
@@ -95,14 +121,19 @@ func TestStopKeepsSharedImageAnotherInstanceUses(t *testing.T) {
 				if err != nil {
 					t.Fatalf("site %s of %s: its router %s: %v", name, in.name, st.Container, err)
 				}
+				t.Logf("site %s of %s ran in %s", name, in.name, time.Since(start).Round(time.Second))
 				return id
 			}
 			if st.State == "ERROR" && strings.Contains(st.Error, "Unable to find image") {
 				t.Fatalf("site %s of %s: %s", name, in.name, st.Error)
 			}
+			if now := st.State + " " + st.Error; now != last {
+				t.Logf("site %s of %s after %s: %s", name, in.name, time.Since(start).Round(time.Second), now)
+				last = now
+			}
 			time.Sleep(5 * time.Second)
 		}
-		t.Fatalf("site %s of %s never ran: %+v", name, in.name, st)
+		t.Fatalf("site %s of %s never ran in %s: %+v\n%s's up.log:\n%s", name, in.name, time.Since(start).Round(time.Second), st, in.name, upLog(in))
 		return ""
 	}
 	gone := func(in instance, name string) {

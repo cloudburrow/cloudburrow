@@ -3,8 +3,9 @@
 # running before it is (TestUpDoesNotClaimServicesAreRunning), two
 # instances run side by side with a port base (#584,
 # TestTwoInstancesRunSideBySideWithAPortBase), and an instance listens only
-# in its port range (#2376, TestEveryListenerIsInThePortRange). Each
-# creates kind clusters.
+# in its port range (#2376, TestEveryListenerIsInThePortRange), and one
+# instance's stop keeps a shared image another uses (#2597,
+# TestStopKeepsSharedImageAnotherInstanceUses). Each creates kind clusters.
 #
 # On pushes to main only, never on a pull request or a merge group: runners are
 # what the merge queue waits on, and this is its own workflow, not a job in
@@ -19,8 +20,9 @@
 # jobs do: the embedded binaries are built once (storage-server,
 # bigquery-emulator), the integration test binary (test-binary) and the CLI
 # the tests run as a separate process (cli) are compiled once each from
-# them, and the shard jobs run their share of the tests from those
-# binaries, with no Go build of their own. Each test is in exactly one
+# them, Compute Engine's debian-12 VM image is restored from ci.yml's
+# cache (vm-image), and the shard jobs run their share of the tests from
+# those, with no Go build of their own. Each test is in exactly one
 # shard (test/repo's TestCLIIntegrationShardsRunEveryTestOnce), and
 # durations fails the run when any job took longer than 15 minutes.
 name: CLI integration
@@ -54,7 +56,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -86,7 +88,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -116,7 +118,7 @@ jobs:
     needs: [storage-server, bigquery-emulator]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -162,7 +164,7 @@ jobs:
     needs: [storage-server, bigquery-emulator]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -195,6 +197,56 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Compute Engine's debian-12 VM image, which
+  # TestStopKeepsSharedImageAnotherInstanceUses's on-premises routers are
+  # built from (#2727). Built from nothing it took longer than the test's
+  # shard has: in main run 49052439730 its docker build was still running
+  # when the shard's -test.timeout 12m ran out, and ci.yml's vm-images job,
+  # which builds it alone, allows 12m30s. So, as ci.yml's compat parts do,
+  # the shard loads it (CLOUDBURROW_VM_IMAGES): restored from the tar
+  # ci.yml's vm-images job saves on main, by the same exact key (28 s in
+  # main run 49052439799), and built here only when that key has none yet.
+  # Restored only, never saved: ci.yml's job is the one that keeps it
+  # (docs/ci.md, "The Actions cache budget").
+  vm-image:
+    name: cmd/cloudburrow integration (debian-12 VM image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore the saved image
+        id: vm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vm-images/debian-12.tar
+          key: vm-image-debian-12-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/service/compute/images.go', 'internal/service/compute/guest/**', 'internal/vmimages/**', 'tools/vmimages/**') }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.vm-cache.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        if: steps.vm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: Build the image
+        if: steps.vm-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/vm-images"
+          time go run ./tools/vmimages -timeout 12m30s -families debian-12 -save "$RUNNER_TEMP/vm-images/debian-12.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-integration-vm-image
+          path: ${{ runner.temp }}/vm-images/debian-12.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   # Every test in cmd/cloudburrow's integration-tagged files, except the
   # offline and egress ones, which start every service (or download
   # gigabytes) and are nightly, in offline.yml, is in exactly one shard
@@ -210,15 +262,22 @@ jobs:
   # TestStopByNameWithoutStateDir (#2576): two Secret Manager-only
   # instances up, one stopped and the other deleted by --name alone; 66 s
   # on a Mac (main's last five runs of this shard: 242 to 303 s). The
-  # second, which had the most headroom (169 to 241 s in main's last five
-  # runs), also runs TestStopKeepsSharedImageAnotherInstanceUses (#2597):
+  # third runs TestStopKeepsSharedImageAnotherInstanceUses (#2597) alone:
   # two Compute Engine instances, an on-premises site each from one shared
-  # routers' image, the image removed and built again; 108 s on a Mac.
+  # routers' image, the image removed and built again; 108 s on a Mac that
+  # had the debian-12 VM and GoBGP images already. A runner has neither: in
+  # the second shard, beside its three tests, the VM image's build from
+  # nothing outlasted the shard's 12 minutes (main run 49052439730, #2727),
+  # so the third loads it from the vm-image job (vm: true) and builds only
+  # GoBGP's and the routers' images.
   shard:
     name: cmd/cloudburrow integration (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [test-binary, cli]
+    needs: [test-binary, cli, vm-image]
+    # The first two shards need no VM image: a failed vm-image job fails
+    # the third alone (its "The debian-12 VM image" step).
+    if: ${{ !cancelled() && needs.test-binary.result == 'success' && needs.cli.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -226,7 +285,10 @@ jobs:
           - shard: 1
             tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange TestStopByNameWithoutStateDir
           - shard: 2
-            tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning TestStopKeepsSharedImageAnotherInstanceUses
+            tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning
+          - shard: 3
+            tests: TestStopKeepsSharedImageAnotherInstanceUses
+            vm: true
     steps:
       # The tests run from cmd/cloudburrow, as go test runs them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -250,6 +312,28 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
+
+      # The vm-image job's debian-12 tar, which the instances' Compute
+      # Engine loads (CLOUDBURROW_VM_IMAGES) instead of building it: this
+      # shard does not build it itself (#2727).
+      - name: The debian-12 VM image
+        if: matrix.vm && needs.vm-image.result != 'success'
+        env:
+          RESULT: ${{ needs.vm-image.result }}
+        run: |
+          echo "::error title=vm-image::the vm-image job ($RESULT) gave no debian-12 VM image, which this shard loads instead of building it; re-run vm-image (debian-12 VM image) and this shard"
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.vm
+        with:
+          name: cli-integration-vm-image
+          path: ${{ runner.temp }}/vm-images
+      - name: Use the debian-12 VM image
+        if: matrix.vm
+        run: |
+          ls -l "$RUNNER_TEMP/vm-images"
+          test -s "$RUNNER_TEMP/vm-images/debian-12.tar"
+          echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
 
       - name: Integration tests (shard ${{ matrix.shard }})
         env:
@@ -310,7 +394,7 @@ jobs:
     name: cmd/cloudburrow integration (no job over 15 minutes)
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [storage-server, bigquery-emulator, test-binary, cli, shard]
+    needs: [storage-server, bigquery-emulator, test-binary, cli, vm-image, shard]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

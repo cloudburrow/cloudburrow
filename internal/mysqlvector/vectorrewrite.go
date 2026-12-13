@@ -120,6 +120,9 @@ func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
 		return q, false, nil
 	}
 	code := codeMask(q)
+	if verr := vectorConstraintChange(q, code); verr != nil {
+		return q, false, verr
+	}
 	for _, loc := range vectorIndex.FindAllStringIndex(q, -1) {
 		if code[loc[0]] {
 			return rewriteVectorIndex(q)
@@ -154,7 +157,14 @@ func RewriteVectorSQL(q string) (out string, changed bool, err *VectorError) {
 		}
 		b.WriteString(q[last:m[0]])
 		fmt.Fprintf(&b, "%s%sVARBINARY(%d) %sCHECK (octet_length(%s) = %d)", name, q[m[4]:m[5]], 4*dims, vectorConstraint(table), name, 4*dims)
-		last = m[1]
+		// The COMMENT goes last in the column's definition: mysqld keeps
+		// a column's last COMMENT, so a COMMENT of the user's cannot
+		// replace it ("You can't modify or delete the comment or
+		// constraint", vector-search, read 2026-12-12).
+		end := columnDefinitionEnd(q, code, m[1])
+		b.WriteString(q[m[1]:end])
+		fmt.Fprintf(&b, " COMMENT '%s'", vectorComment(dims))
+		last = end
 	}
 	if n == 0 {
 		return q, false, nil
@@ -192,4 +202,72 @@ func copyVectorCommandsHooked(up io.Writer, client io.Reader, toClient io.Writer
 // SQL refuses on such a table (#2464).
 func copyVectorCommandsGuarded(up io.Writer, client io.Reader, toClient io.Writer, caps uint32, armed, always *atomic.Bool, beforeRename func(string), has func(db, tbl string) bool) error {
 	return copyCommands(up, client, toClient, caps, &hooks{armed: armed, always: always, beforeRename: beforeRename, has: has})
+}
+
+// vectorComment is the COMMENT a vector column carries: Cloud SQL "adds a
+// special COMMENT annotation and CONSTRAINT rule to the column", and "the
+// vector embedding column annotation is visible as a comment"
+// (vector-search, work-with-vectors-preview, read 2026-12-12), so SHOW
+// CREATE TABLE shows it. Its text is CloudBurrow's (UNVERIFIED, re-read 2026-12-12:
+// Google gives none).
+func vectorComment(dims int) string {
+	return fmt.Sprintf("cloudsql_vector VECTOR(%d) USING VARBINARY", dims)
+}
+
+// columnDefinitionEnd is the end of the column definition that continues
+// at from: the first comma or closing parenthesis outside parentheses,
+// strings and comments, or the statement's end (trailing spaces and a
+// semicolon excluded).
+func columnDefinitionEnd(q string, code []bool, from int) int {
+	depth := 0
+	for i := from; i < len(q); i++ {
+		if !code[i] {
+			continue
+		}
+		switch q[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				return trimDefinitionEnd(q, from, i)
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				return trimDefinitionEnd(q, from, i)
+			}
+		case ';':
+			if depth == 0 {
+				return trimDefinitionEnd(q, from, i)
+			}
+		}
+	}
+	return trimDefinitionEnd(q, from, len(q))
+}
+
+func trimDefinitionEnd(q string, from, end int) int {
+	for end > from && (q[end-1] == ' ' || q[end-1] == '\t' || q[end-1] == '\n' || q[end-1] == '\r') {
+		end--
+	}
+	return end
+}
+
+var vectorConstraintDDL = regexp.MustCompile("(?i)\\b(DROP\\s+(?:CHECK|CONSTRAINT)|ALTER\\s+(?:CHECK|CONSTRAINT))\\s+(`(?:[^`]|``)+`|[A-Za-z0-9_$]+)")
+
+// vectorConstraintChange refuses an ALTER TABLE that drops or alters a
+// vector column's CONSTRAINT (vectorConstraint names it): "You can't
+// modify or delete the comment or constraint" (vector-search, read
+// 2026-12-12; the error's code and wording are CloudBurrow's, UNVERIFIED, re-read 2026-12-12).
+func vectorConstraintChange(q string, code []bool) *VectorError {
+	for _, m := range vectorConstraintDDL.FindAllStringSubmatchIndex(q, -1) {
+		if !code[m[2]] {
+			continue
+		}
+		name := unquoteIdent(q[m[4]:m[5]])
+		if strings.HasSuffix(strings.ToLower(name), "_cloudsql_vector") {
+			return &VectorError{Code: 1235, SQLState: "42000",
+				Message: "This version of MySQL doesn't yet support 'modifying or dropping the constraint of a vector embedding column'"}
+		}
+	}
+	return nil
 }

@@ -38,6 +38,10 @@ type DumpTarget struct {
 	// log once switched there (#2422), "" while it is on the server's
 	// volume.
 	LogStore string
+	// HA is whether the instance is a high-availability (REGIONAL) one,
+	// whose standby replicates its primary server's data directory: a
+	// physical restore's swap (#2445) rebuilds the standby from the copy.
+	HA bool
 }
 
 // Dumper takes and loads backups.
@@ -196,6 +200,9 @@ func (s *Server) target(e Engine) DumpTarget {
 		Version: e.DatabaseVersion()}
 	if created && s.backups != nil && s.writes.byName[e.Instance()].spec.LogStorage != "" {
 		t.LogStore = s.logStoreDir(e.Instance())
+	}
+	if created {
+		t.HA = s.writes.byName[e.Instance()].spec.Regional()
 	}
 	return t
 }
@@ -651,16 +658,9 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 		if _, _, _, _, err := s.msOf(e.Instance()); err != nil {
 			return nil, err
 		}
-		// "You can't restore ... a primary instance while it has read
-		// replicas" (SQL Server's replication). UNVERIFIED: the wording.
-		// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/replication
-		s.emu.RLock()
-		rs := s.replicaNamesLocked(project, e.Instance())
-		s.emu.RUnlock()
-		if len(rs) > 0 {
-			return nil, Errorf(http.StatusBadRequest, "Invalid request: %s has read replicas (%s); a backup can't be restored into a "+
-				"primary instance with read replicas. Delete or promote the replicas first.", e.Instance(), strings.Join(rs, ", "))
-		}
+	}
+	if err := s.restoreReplicaRefusal(project, e.Instance()); err != nil {
+		return nil, err
 	}
 	if err := s.busy(e.Instance()); err != nil {
 		return nil, err
@@ -684,6 +684,9 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 			s.dropMSChain(t.Instance)
 			s.mslog.mu.Unlock()
 			err = s.takePITRBase(t.Instance)
+		} else if err == nil {
+			// PostgreSQL's and MySQL's archived logs go too (#2445).
+			err = s.resetPITR(ctx, t)
 		}
 		if prev != "" {
 			s.setState(e.Instance(), prev)
@@ -691,6 +694,31 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 		s.finish(id, err)
 	})
 	return op, nil
+}
+
+// restoreReplicaRefusal refuses a restore into a primary that has read
+// replicas, on every engine (#2445): "If you are restoring to an instance
+// with read replicas, then you must delete all replicas and recreate them
+// after the restore operation completes" (backup-recovery/restore, MySQL
+// and PostgreSQL, re-read 2026-12-12), and "You cannot restore the primary
+// instance of a replica while the replica exists" (mysql/replication). A
+// restore into a read replica itself is refused too: "Read replicas are
+// read-only; you cannot write to them" (same page); Google documents no
+// restore into one. UNVERIFIED: both messages' wording.
+func (s *Server) restoreReplicaRefusal(project, instance string) error {
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	if s.writes != nil {
+		if c := s.writes.byName[instance]; c != nil && c.spec.MasterInstanceName != "" {
+			return Errorf(http.StatusBadRequest, "Invalid request: %s is a read replica of %s; read replicas are read-only, and a "+
+				"backup can't be restored into one.", instance, c.spec.MasterInstanceName)
+		}
+	}
+	if rs := s.replicaNamesLocked(project, instance); len(rs) > 0 {
+		return Errorf(http.StatusBadRequest, "Invalid request: %s has read replicas (%s); a backup can't be restored into a "+
+			"primary instance with read replicas. Delete or promote the replicas first.", instance, strings.Join(rs, ", "))
+	}
+	return nil
 }
 
 func engineOf(version string) string { return strings.SplitN(version, "_", 2)[0] }
