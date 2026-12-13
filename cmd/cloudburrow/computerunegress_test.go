@@ -40,7 +40,7 @@ func TestRunEgressPodsAndGateways(t *testing.T) {
 	}
 	script := runEgressScript(pods, map[string]string{"10.244.0.20": g.Key, "10.244.0.21": d.Key},
 		[]compute.GatewayState{{Gateway: g, Pod: "10.244.0.30"}, {Gateway: d, Pod: "10.244.0.31"}},
-		func(key string) []string { return []string{"10.128.0.0/20"} })
+		func(key string) []string { return []string{"10.128.0.0/20"} }, "192.168.65.254")
 	tg, td := runEgressTableOf(g.Key), runEgressTableOf(d.Key)
 	for _, want := range []string{
 		"ip route replace 10.128.0.0/20 via 10.244.0.30 dev $d table " + strconv.Itoa(tg) + " onlink",
@@ -62,11 +62,24 @@ func TestRunEgressPodsAndGateways(t *testing.T) {
 	for _, tab := range []int{tg, td} {
 		for _, want := range []string{
 			"ip -4 -o route show dev eth0 scope link proto kernel | awk '{print $1}'); do ip route replace throw $c table " + strconv.Itoa(tab) + "; done",
-			"ip route replace throw $h/32 table " + strconv.Itoa(tab),
+			"ip route replace throw 192.168.65.254/32 table " + strconv.Itoa(tab),
 		} {
 			if !strings.Contains(script, want) {
 				t.Errorf("script lacks %q:\n%s", want, script)
 			}
 		}
+	}
+	// This machine's address is the cluster host's, never looked up on the
+	// node: on Docker Engine host.docker.internal went to the host's
+	// upstream DNS server (main run 49154379545).
+	if strings.Contains(script, "host.docker.internal") || strings.Contains(script, "getent") {
+		t.Errorf("the script looks a name up on the node:\n%s", script)
+	}
+	// Before the cluster host has started there is no address to keep
+	// direct, and no lookup in its place.
+	none := runEgressScript(pods, map[string]string{"10.244.0.20": g.Key}, []compute.GatewayState{{Gateway: g, Pod: "10.244.0.30"}},
+		func(key string) []string { return []string{"10.128.0.0/20"} }, "")
+	if strings.Contains(none, "/32 table") || strings.Contains(none, "getent") {
+		t.Errorf("with no host address the script still routes one:\n%s", none)
 	}
 }

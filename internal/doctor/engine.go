@@ -104,6 +104,19 @@ func (e Engine) Supported(goos string) bool {
 	return false
 }
 
+// NoHostDockerInternal reports whether e is a Docker daemon on this Linux
+// host (rootful or rootless), which never defines host.docker.internal for
+// a container that was not started with --add-host, as kind's nodes are
+// not: Docker's embedded resolver then forwards the name to the host's
+// upstream DNS server, a lookup of a Docker-only name that leaves the
+// machine (main run 49154379545: 168.63.129.16, Azure's, from every
+// instance's node). The host is the kind network's gateway there, so no
+// lookup is needed. Docker Desktop, OrbStack and the other VM engines
+// answer it inside the VM; Podman writes it into /etc/hosts.
+func (e Engine) NoHostDockerInternal() bool {
+	return !e.InVM && (e.Kind == EngineDockerEngine || e.Kind == EngineRootlessDocker)
+}
+
 // HostRelayRemedy is what to do when pods cannot reach this machine on e:
 // host.docker.internal did not resolve in the kind node, so `up` would
 // relay on the kind network's gateway, and on e that gateway is not an

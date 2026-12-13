@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os/exec"
 	"sort"
 	"strings"
@@ -166,7 +167,11 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 	}
 	// The nodes' routes.
 	cur := api.Gateways()
-	script := runEgressScript(pods, podGW, cur, api.GatewayRanges)
+	host := ""
+	if e.svc.hostAddress != nil {
+		host = e.svc.hostAddress()
+	}
+	script := runEgressScript(pods, podGW, cur, api.GatewayRanges, host)
 	if script == e.last {
 		return nil
 	}
@@ -317,8 +322,10 @@ func runEgressTableOf(key string) int {
 // them) through the gateway pod, every address but the cluster's and
 // private ones too for ALL_TRAFFIC; and a rule per Cloud Run pod sending
 // its traffic to its gateway's table. Earlier rules and tables are
-// flushed first, so the script states the whole set.
-func runEgressScript(pods []runPod, podGW map[string]string, gws []compute.GatewayState, ranges func(key string) []string) string {
+// flushed first, so the script states the whole set. host is the address
+// pods reach this machine at ("" before the cluster host starts), kept
+// out of every gateway's table.
+func runEgressScript(pods []runPod, podGW map[string]string, gws []compute.GatewayState, ranges func(key string) []string, host string) string {
 	var b strings.Builder
 	b.WriteString("set -e\n")
 	fmt.Fprintf(&b, "while ip rule del pref %d 2>/dev/null; do :; done\n", runEgressRulePref)
@@ -346,7 +353,14 @@ func runEgressScript(pods []runPod, podGW map[string]string, gws []compute.Gatew
 		// under PRIVATE_RANGES_ONLY RFC 1918's ranges (#2443), would take
 		// them to the gateway.
 		b.WriteString("for c in $(ip -4 -o route show dev eth0 scope link proto kernel | awk '{print $1}'); do ip route replace throw $c table " + fmt.Sprint(t) + "; done\n")
-		b.WriteString("h=$(getent ahostsv4 host.docker.internal | awk 'NR==1{print $1}'); [ -n \"$h\" ] && ip route replace throw $h/32 table " + fmt.Sprint(t) + " || true\n")
+		// The address pods reach this machine at (clusterHost.Address):
+		// Docker Desktop's host.docker.internal, or the kind gateway,
+		// which the loop above covers. Not looked up on the node, where on
+		// Docker Engine the name went to the host's upstream DNS server
+		// (main run 49154379545).
+		if ip := net.ParseIP(host); ip != nil && ip.To4() != nil {
+			fmt.Fprintf(&b, "ip route replace throw %s/32 table %d\n", ip, t)
+		}
 	}
 	for _, p := range pods {
 		if t, ok := tables[podGW[p.ip]]; ok {

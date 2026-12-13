@@ -219,3 +219,48 @@ func TestClusterHostOnDockerDesktopDoesNotProbeTheGateway(t *testing.T) {
 	}
 	defer h.Stop(context.Background())
 }
+
+// On Docker Engine on this Linux host host.docker.internal is not defined in
+// the kind node, and asking for it there sent the lookup through Docker's
+// embedded resolver to the host's upstream DNS server, off the machine
+// (main run 49154379545: three LOCALNAME lines to 168.63.129.16 from the
+// node, in every instance's part). The node is never asked: the relay on
+// the kind gateway is used straight away. 127.0.0.2 stands in for the
+// gateway, as in TestClusterHostOnDockerEngineRelays.
+func TestClusterHostOnDockerEngineNeverLooksUpHostDockerInternal(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "doctor", "testdata", "dockerinfo", "docker-engine-linux.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// desktopIP is set so that a lookup, were it made, would win.
+	f := &fakeRuntime{gateway: "127.0.0.2", desktopIP: "192.168.65.254", info: string(b)}
+	h := newClusterHost(hostCfg(), io.Discard, func() map[string]string { return map[string]string{"tasks": "127.0.0.1:9003"} })
+	f.use(h)
+	h.goos = "linux"
+	h.listen = func(string, string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	address, relay, err := h.discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if address != "127.0.0.2" || !relay {
+		t.Errorf("discover = %q, relay %v; want the gateway 127.0.0.2 with a relay", address, relay)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "host.docker.internal") {
+			t.Errorf("the node was asked for host.docker.internal on Docker Engine: %s", c)
+		}
+	}
+
+	// Docker Desktop still asks, and uses the answer (#553).
+	b, err = os.ReadFile(filepath.Join("..", "..", "internal", "doctor", "testdata", "dockerinfo", "docker-desktop-macos.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f = &fakeRuntime{gateway: "172.18.0.1", desktopIP: "192.168.65.254", info: string(b)}
+	h = newClusterHost(hostCfg(), io.Discard, nil)
+	f.use(h)
+	h.goos = "darwin"
+	if address, relay, err = h.discover(context.Background()); err != nil || address != "192.168.65.254" || relay {
+		t.Errorf("discover on Docker Desktop = %q, relay %v, %v; want host.docker.internal's 192.168.65.254", address, relay, err)
+	}
+}
