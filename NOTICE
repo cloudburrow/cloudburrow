@@ -56,6 +56,26 @@ CloudBurrow's patches; third_party/spanner-emulator holds the patches and
 pins and PROVENANCE.md says what each patch changes. The licences of the
 build's dependencies are each archive's LICENSES-spanner-emulator.txt.
 
+Each release also publishes the container image ghcr.io/cloudburrow/litert-lm
+(deploy/litert-lm: Google's LiteRT-LM, Apache License 2.0, built from
+source, with CloudBurrow's Apache-2.0 runner and patches). Its base is
+Google's distroless gcr.io/distroless/cc-debian13 (Apache License 2.0,
+pinned by digest in dependencies.json as localai.litertLMRuntimeBase), which
+holds unmodified Debian 13 binary packages: the GNU C Library (LGPL), the
+GCC runtime libraries libgcc, libstdc++ and libgomp (GPL with the GCC
+Runtime Library Exception), OpenSSL, zlib, zstd, base-files, netbase,
+tzdata, media-types and ca-certificates. Each keeps its own licence, given
+in /usr/share/doc/<package>/copyright in the image. The LiteRT-LM programs
+link the GNU C Library and the GCC runtime dynamically; there is no shell or
+other GPL program in the image. The complete corresponding source of every
+Debian package in each published image, at exactly the installed versions,
+is published beside it as ghcr.io/cloudburrow/litert-lm:<release tag>-source
+(labelled com.cloudburrow.debian-source on the image): the Debian source
+packages (.dsc files and tarballs) with PACKAGES.tsv, naming each binary
+package and its source, and SHA256SUMS. To extract it:
+  docker create --name src ghcr.io/cloudburrow/litert-lm:<release tag>-source x
+  docker cp src:/debian-source . && docker rm src
+
 The binary is linked with Google's license classifier,
 github.com/google/licensecheck v0.3.1, Copyright (c) 2019 The Go Authors,
 under the BSD 3-Clause License.

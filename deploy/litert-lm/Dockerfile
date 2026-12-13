@@ -113,31 +113,41 @@ RUN case "${TARGETARCH}" in \
     && cp "prebuilt/${prebuilt}"/*.so /usr/local/lib/litert/ \
     && bazel clean --expunge
 
-# The runtime image carries the binary and nothing that built it.
-FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
-# The Debian archive at one fixed time through snapshot.debian.org (#2258), so
-# a rebuild installs the same package versions and no build depends on a live
-# mirror's health; the snapshot's Release files are past their Valid-Until,
-# their signatures still checked against the base's keyring. Retried.
-RUN printf '%s\n' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
- && printf '%s\n' \
-      'Types: deb' 'URIs: http://snapshot.debian.org/archive/debian/20261120T000000Z' \
-      'Suites: trixie trixie-updates' 'Components: main' \
-      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' '' \
-      'Types: deb' 'URIs: http://snapshot.debian.org/archive/debian-security/20261120T000000Z' \
-      'Suites: trixie-security' 'Components: main' \
-      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
-      > /etc/apt/sources.list.d/debian.sources \
- && rm -f /etc/apt/sources.list
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates libstdc++6 \
-    && rm -rf /var/lib/apt/lists/*
+# The runtime image carries the binaries and nothing that built them, on
+# Google's distroless cc-debian13 (#2718): Debian 13's glibc, libgcc,
+# libstdc++, libgomp, OpenSSL, zlib, zstd, CA certificates, tzdata and
+# netbase, and no shell, package manager or coreutils. The programs need
+# nothing else: they and upstream's prebuilt libraries link only the GNU C
+# Library and the GCC runtime, and the CLI runs them as entrypoints, never
+# through a shell. That is 14 Debian packages rather than debian:trixie-slim's 80,
+# so far fewer GPL and LGPL binaries ship, and the release publishes the
+# Debian source of every package that remains (release.yml's
+# runtime-image-source job, NOTICE). Pinned by its multi-arch index digest,
+# as dependencies.json's localai.litertLMRuntimeBase records; re-resolve with
+# `docker buildx imagetools inspect gcr.io/distroless/cc-debian13`.
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS runtime
+
+# The loader finds upstream's prebuilt libraries through ldconfig's cache
+# rather than LD_LIBRARY_PATH: the variable is inherited by every child
+# process and by anything the user runs in this image, and the loader
+# consults the cache without it. The runtime base has no ldconfig, so the
+# cache is made here, by Debian 13's ldconfig (the same glibc) over a copy of
+# the runtime's own root with the libraries in place.
+FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS ldcache
+COPY --from=runtime / /rt/
+COPY --from=build /usr/local/lib/litert/ /rt/usr/local/lib/litert/
+RUN mkdir -p /rt/etc/ld.so.conf.d \
+ && echo /usr/local/lib/litert > /rt/etc/ld.so.conf.d/litert.conf \
+ && echo 'include /etc/ld.so.conf.d/*.conf' > /rt/etc/ld.so.conf \
+ && ldconfig -r /rt \
+ && test -s /rt/etc/ld.so.cache
+
+FROM runtime
 COPY --from=build /usr/local/bin/litert_lm_main /usr/local/bin/litert_lm_main
 COPY --from=build /usr/local/bin/embedding_litert_lm_main /usr/local/bin/embedding_litert_lm_main
 COPY --from=build /usr/local/bin/cloudburrow_generate /usr/local/bin/cloudburrow_generate
 COPY --from=build /usr/local/lib/litert/ /usr/local/lib/litert/
-# ldconfig rather than LD_LIBRARY_PATH: the variable is inherited by every
-# child process and by anything the user runs in this image, and the loader
-# consults the cache without it.
-RUN echo /usr/local/lib/litert > /etc/ld.so.conf.d/litert.conf && ldconfig
+COPY --from=ldcache /rt/etc/ld.so.conf /etc/ld.so.conf
+COPY --from=ldcache /rt/etc/ld.so.conf.d/litert.conf /etc/ld.so.conf.d/litert.conf
+COPY --from=ldcache /rt/etc/ld.so.cache /etc/ld.so.cache
 ENTRYPOINT ["/usr/local/bin/litert_lm_main"]
