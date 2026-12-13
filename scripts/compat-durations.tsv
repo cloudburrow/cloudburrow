@@ -659,6 +659,7 @@ alloydbmetrics	c	TestAlloyDBReplicationMetrics2261	340
 alloydbmetrics	c	TestAlloyDBTrackClientAddress2353	300
 bqforecast	c	TestBigQueryAIForecast2293	180
 bqforecast	c	TestBigQueryGatedModels2295	90
+computepublicimages2759	c	TestComputeVMFromEachPublicImage2759	200
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140
 computevms	c	TestComputeConcurrentVMBootsAnswerSSH2250	163
 computevms	c	TestComputeCryptReleasesLoops2536	240
