@@ -213,10 +213,16 @@ func (h *clusterHost) InClusterAll() map[string]string {
 func (h *clusterHost) discover(ctx context.Context) (address string, relay bool, err error) {
 	node := h.cfg.ClusterName() + "-control-plane"
 	// On a compute host (#2209) host.docker.internal, where it resolves at
-	// all, is that host, not this machine, so the gateway is always used.
-	if out, err := h.docker.Run(ctx, "docker", "exec", node, "getent", "ahostsv4", "host.docker.internal"); err == nil && hostrelay.Remote() == nil {
-		if f := strings.Fields(out); len(f) > 0 && net.ParseIP(f[0]) != nil {
-			return f[0], false, nil
+	// all, is that host, not this machine, so the gateway is always used
+	// and the name is never looked up. On Docker Engine on this Linux host
+	// the name is not defined, and asking for it sent the lookup to the
+	// host's upstream DNS server (main run 49154379545), so it is not
+	// asked there either.
+	if hostrelay.Remote() == nil && !h.engine(ctx).NoHostDockerInternal() {
+		if out, err := h.docker.Run(ctx, "docker", "exec", node, "getent", "ahostsv4", "host.docker.internal"); err == nil {
+			if f := strings.Fields(out); len(f) > 0 && net.ParseIP(f[0]) != nil {
+				return f[0], false, nil
+			}
 		}
 	}
 	out, err := h.docker.Run(ctx, "docker", "network", "inspect", "kind",
@@ -240,6 +246,20 @@ func (h *clusterHost) discover(ctx context.Context) (address string, relay bool,
 	return "", false, fmt.Errorf("the kind network has no IPv4 gateway (%q)", strings.TrimSpace(out))
 }
 
+// engine is the Docker engine as `docker info` and the client's OS name it,
+// or the zero Engine when `docker info` gives no answer.
+func (h *clusterHost) engine(ctx context.Context) doctor.Engine {
+	out, err := h.docker.Run(ctx, "docker", "info", "--format", "{{json .}}")
+	if err != nil {
+		return doctor.Engine{}
+	}
+	var info doctor.DockerInfo
+	if json.Unmarshal([]byte(out), &info) != nil {
+		return doctor.Engine{}
+	}
+	return doctor.ClassifyEngine(info, h.goos)
+}
+
 // gatewayBindable checks that the relay can listen on the kind gateway
 // before anything is bound or applied (#712). On a rootless daemon or a VM
 // engine other than Docker Desktop the gateway is an address in a namespace
@@ -252,12 +272,8 @@ func (h *clusterHost) gatewayBindable(ctx context.Context, gateway string) error
 	}
 	engine := "not identified (`docker info` gave no answer)"
 	remedy := doctor.HostRelayRemedy(doctor.Engine{})
-	if out, ierr := h.docker.Run(ctx, "docker", "info", "--format", "{{json .}}"); ierr == nil {
-		var info doctor.DockerInfo
-		if json.Unmarshal([]byte(out), &info) == nil {
-			e := doctor.ClassifyEngine(info, h.goos)
-			engine, remedy = e.String(), doctor.HostRelayRemedy(e)
-		}
+	if e := h.engine(ctx); e.Kind != "" {
+		engine, remedy = e.String(), doctor.HostRelayRemedy(e)
 	}
 	return fmt.Errorf("pods cannot reach this machine: host.docker.internal does not resolve in the kind node, "+
 		"and the kind network's gateway %s is not an address on this host (%v). The Docker engine is %s: %s "+

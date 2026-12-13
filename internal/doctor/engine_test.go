@@ -166,3 +166,34 @@ func TestDiskWithoutDockerInfoOnLinuxIsLabelledAsAStandIn(t *testing.T) {
 		t.Errorf("disk detail %q", got.Detail)
 	}
 }
+
+// Only a Docker daemon on this Linux host leaves host.docker.internal
+// undefined in kind's nodes, so only there is the name never asked: Docker's
+// embedded resolver sent it to the host's upstream DNS server (main run
+// 49154379545). Every VM engine, and Podman, answers it on the machine.
+func TestNoHostDockerInternalOnlyForADaemonOnThisLinuxHost(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		fixture, goos string
+		want          bool
+	}{
+		{"docker-engine-linux.json", "linux", true},
+		{"rootless-docker-linux.json", "linux", true},
+		{"docker-desktop-macos.json", "darwin", false},
+		{"docker-desktop-linux.json", "linux", false},
+		{"orbstack-macos.json", "darwin", false},
+		{"colima-macos.json", "darwin", false},
+		{"podman-machine-macos.json", "darwin", false},
+	} {
+		var info DockerInfo
+		if err := json.Unmarshal([]byte(fixture(t, c.fixture)), &info); err != nil {
+			t.Fatal(err)
+		}
+		if got := ClassifyEngine(info, c.goos).NoHostDockerInternal(); got != c.want {
+			t.Errorf("%s on %s: NoHostDockerInternal = %v, want %v", c.fixture, c.goos, got, c.want)
+		}
+	}
+	if (Engine{}).NoHostDockerInternal() {
+		t.Error("an engine `docker info` did not name skips the lookup")
+	}
+}
