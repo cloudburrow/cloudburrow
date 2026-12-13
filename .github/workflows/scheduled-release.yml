@@ -146,6 +146,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816), and no token left in
+      # the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Create the tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,14 +167,14 @@ jobs:
           printf '%s\n' "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::bad tag '${TAG}'"; exit 1; }
           printf '%s\n' "${SHA}" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::bad SHA '${SHA}'"; exit 1; }
           message="$(printf 'CloudBurrow %s\n\n%s\n' "${TAG}" "${NOTES}")"
-          # Each call bounded (no checkout here, so timeout, not
-          # bounded.sh), and named if it fails (docs/ci.md, "Bounded
-          # network calls").
-          object="$(timeout 60 gh api "repos/${GITHUB_REPOSITORY}/git/tags" \
+          # Each call bounded, named if it fails, and tried once but for a
+          # refusal by GitHub's rate limit, which created nothing and is
+          # waited out (bounded.sh; docs/ci.md, "Bounded network calls").
+          object="$(.github/scripts/bounded.sh -m 60 "the tag object ${TAG}" -- gh api "repos/${GITHUB_REPOSITORY}/git/tags" \
             -f tag="${TAG}" -f message="${message}" -f object="${SHA}" -f type=commit --jq .sha)" ||
-            { echo "::error title=gh failed::creating the tag object ${TAG} failed or took over 60 s (exit $?)"; exit 1; }
-          timeout 60 gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${object}" --jq .ref ||
-            { echo "::error title=gh failed::creating the ref refs/tags/${TAG} failed or took over 60 s (exit $?)"; exit 1; }
+            { echo "::error title=gh failed::creating the tag object ${TAG} failed (exit $?)"; exit 1; }
+          .github/scripts/bounded.sh -m 60 "the ref refs/tags/${TAG}" -- gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${object}" --jq .ref ||
+            { echo "::error title=gh failed::creating the ref refs/tags/${TAG} failed (exit $?)"; exit 1; }
           echo "Tagged ${TAG} at ${SHA}"
 
   # The real release, exactly as a pushed tag runs it: after the tag job

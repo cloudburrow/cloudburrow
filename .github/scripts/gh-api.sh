@@ -14,7 +14,9 @@
 #
 # A failure that is GitHub's rate limit (a 403 or 429 with a Retry-After
 # header, X-RateLimit-Remaining 0 or "rate limit" in the answer; for gh,
-# whose headers are not seen, "rate limit" or "HTTP 429" in its message)
+# whose headers are not seen, "rate limit" or "HTTP 429" in its message,
+# or "not found" or "HTTP 404" while `gh api rate_limit` gives a resource
+# as spent)
 # is tried up to 10 times, each after the wait GitHub asks for:
 # Retry-After, else until X-RateLimit-Reset (for gh, the earliest reset of
 # a resource `gh api rate_limit`, which costs none, gives as exhausted),
@@ -78,10 +80,24 @@ gh_api_rate() {
   _gar_ra="" _gar_rem="" _gar_reset="" _gar_wait=""
   _gar_status=$(awk 'toupper($1) ~ /^HTTP\// { s = $2 } END { print s }' "$2" 2>/dev/null)
   if [ "$5" = 1 ]; then
-    grep -qiE 'rate limit|HTTP 429' "$4" "$3" 2>/dev/null || return 0
+    _gar_nf=""
+    if ! grep -qiE 'rate limit|HTTP 429' "$4" "$3" 2>/dev/null; then
+      # gh can say "release not found" of a release that is there when the
+      # rate limit refused its lookup (main run 49109352314's build jobs,
+      # spanner-emulator-1.5.58-cb.57392b206887): a "not found" is an
+      # answer only while no resource is spent.
+      grep -qiE 'not found|HTTP 404' "$4" 2>/dev/null || return 0
+      _gar_nf=1
+    fi
     # gh shows no headers: the resources rate_limit (free) says are spent.
     _gar_reset=$(gh_api_bounded 20 gh api rate_limit --jq '[.resources[] | select(.remaining == 0) | .reset] | min // empty' 2>/dev/null) || _gar_reset=""
-    case $_gar_reset in '' | *[!0-9]*) _gar_reset="" ;; *) _gar_rem=0 ;; esac
+    case $_gar_reset in
+    '' | *[!0-9]*)
+      _gar_reset=""
+      [ -z "$_gar_nf" ] || return 0
+      ;;
+    *) _gar_rem=0 ;;
+    esac
   else
     [ "$_gar_status" = 403 ] || [ "$_gar_status" = 429 ] || return 0
     _gar_ra=$(gh_api_header retry-after "$2")

@@ -26,7 +26,9 @@ import (
 // with the core resource spent until $FAKE_GH/reset-in seconds from now
 // (none spent when that file is missing: a secondary limit), refuses a
 // call matching a line of $FAKE_GH/refuse with GitHub's rate-limit message
-// (each line once; the line "always" refuses every other call), and
+// (each line once; the line "always" refuses every other call), answers
+// a call matching a line of $FAKE_GH/notfound "release not found" (each
+// line once), and
 // otherwise answers `api <path>` with $FAKE_GH/page-<n>.json for the
 // path's page=<n>, or $FAKE_GH/answer, and any other command with
 // $FAKE_GH/answer. Every call is appended to $FAKE_GH/calls.
@@ -56,6 +58,17 @@ if [ -f "$FAKE_GH/refuse" ]; then
       ;;
     esac
   done <"$FAKE_GH/refuse"
+fi
+if [ -f "$FAKE_GH/notfound" ]; then
+  while read -r pat; do
+    case "$*" in *"$pat"*)
+      grep -vxF -- "$pat" "$FAKE_GH/notfound" >"$FAKE_GH/notfound.new" || true
+      mv "$FAKE_GH/notfound.new" "$FAKE_GH/notfound"
+      echo "release not found" >&2
+      exit 1
+      ;;
+    esac
+  done <"$FAKE_GH/notfound"
 fi
 case "$*" in
   *page=*) a="$*" p=${a##*page=}; cat "$FAKE_GH/page-${p%% *}.json" ;;
