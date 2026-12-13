@@ -174,3 +174,27 @@ func TestGPUPinsMatchDependencies2209(t *testing.T) {
 		t.Errorf("dependencies.json byoc.nvidiaContainerToolkit = %+v; the node installs %s with key %s", tk, NVIDIAToolkitVersion, NVIDIAKeyFingerprint)
 	}
 }
+
+// TestSetupGPUOffline2696: under `up --offline` the node's script refuses
+// before apt when NVIDIA's container toolkit is missing (it cannot be
+// downloaded), and SetupGPUOffline reports that, applying no device
+// plugin; SetupGPU's script has no such refusal.
+func TestSetupGPUOffline2696(t *testing.T) {
+	r := newRunner().
+		script("kind get nodes", "cloudburrow-lab-control-plane\n", nil).
+		script("docker inspect", "/var/lib/containerd\n"+GPUDevicesMount+"\n", nil).
+		script("docker exec", "", errors.New("exit status 3: NVIDIA's container toolkit is not installed in the node, and up --offline cannot download it"))
+	c := newTestCluster(t, r, "cloudburrow-lab")
+	if _, err := c.SetupGPUOffline(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "up --offline") {
+		t.Fatalf("SetupGPUOffline = %v", err)
+	}
+	if !r.ran("up --offline cannot download it from NVIDIA's apt repository") {
+		t.Errorf("the node's script has no offline refusal:\n%s", strings.Join(r.calls, "\n"))
+	}
+	if r.ran(" apply -f ") {
+		t.Error("SetupGPUOffline applied the device plugin after the node's setup failed")
+	}
+	if strings.Contains(GPUNodeScript(false), "up --offline") {
+		t.Error("SetupGPU's script refuses offline")
+	}
+}

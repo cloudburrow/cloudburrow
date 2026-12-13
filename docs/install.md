@@ -620,7 +620,7 @@ Without `--offline`, `up` still prefers what is cached and downloads only what i
 
 The nodes pull through a mirror the instance runs on the machine (#2754). Each kind node's
 containerd, the instance's cluster's and every Kubernetes Engine cluster's, sends its pulls from
-Docker Hub, registry.k8s.io, ghcr.io, gcr.io, quay.io and mcr.microsoft.com there
+Docker Hub, registry.k8s.io, ghcr.io, gcr.io (gke.gcr.io too), quay.io, mcr.microsoft.com and nvcr.io there
 (`/etc/containerd/certs.d/<registry>/hosts.toml`), and the mirror answers from the cache's image
 archives, read in place. So an image a resource asks for later, such as a Cloud SQL version's
 server stored with `prefetch --on-demand`, comes from the cache, and one prefetched while the
@@ -719,7 +719,9 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   and libraries (Maven Central) on a template's first launch. `prefetch
   --dataflow-templates=MODULE,...` (or `all`) builds them ahead into the state directory, so they
   launch offline; `up --offline` refuses a template that is not built, naming the flag, rather
-  than wait on downloads.
+  than wait on downloads. For the YAML templates' modules (`python`, Yaml_Template's, and `yaml`)
+  it also builds their launchers and stages every Beam expansion service a pipeline's Java
+  transforms may need, from Maven Central.
 
   An on-demand image prefetch cannot get (a registry's rate limit) is reported and left out
   rather than failing the prefetch; a node image the throwaway node cannot pull is pulled by

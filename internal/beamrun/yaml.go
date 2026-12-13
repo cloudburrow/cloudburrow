@@ -48,6 +48,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
 // PyPackage is one pinned Python distribution file: a wheel from PyPI,
@@ -173,6 +174,13 @@ func (p *Provided) BuildYAMLLauncher(ctx context.Context) (YAMLLauncher, error) 
 			return *p.yamlBuilt, nil
 		}
 	}
+	// The image's JDK is the Java SDK container's (yamlDockerfile), its
+	// base and job_builder_util_transforms' build the launcher's Python
+	// SDK container's: from the offline cache when it holds them
+	// (prefetch's dataflow group, #2696), not a registry.
+	if err := prefetch.EnsureHostImages(ctx, JavaImages[providedJava], PythonImages[LauncherImage]); err != nil {
+		return YAMLLauncher{}, err
+	}
 	t, ok, err := p.Template(ctx, YAMLTemplateName)
 	if err != nil {
 		return YAMLLauncher{}, err
@@ -188,12 +196,11 @@ func (p *Provided) BuildYAMLLauncher(ctx context.Context) (YAMLLauncher, error) 
 	var out YAMLLauncher
 	for _, pk := range yamlPackages {
 		path := filepath.Join(pkgDir, pk.File)
-		if err := fetchPinned(ctx, pk, path); err != nil {
+		if err := p.fetchStaged(ctx, pk, path, t.Module); err != nil {
 			return YAMLLauncher{}, err
 		}
 		out.Packages = append(out.Packages, path)
 	}
-	// The image's JDK is the Java SDK container's (yamlDockerfile).
 	if _, err := p.D.docker(ctx, "image", "inspect", JavaImages[providedJava]); err != nil {
 		if out, err := p.D.docker(ctx, "pull", "-q", JavaImages[providedJava]); err != nil {
 			return YAMLLauncher{}, fmt.Errorf("pull %s: %s", JavaImages[providedJava], out)
@@ -212,6 +219,37 @@ func (p *Provided) BuildYAMLLauncher(ctx context.Context) (YAMLLauncher, error) 
 	out.Image = img
 	p.yamlBuilt = &out
 	return out, nil
+}
+
+// fetchStaged is fetchPinned for what a Google-provided template of
+// module stages beside its build (the YAML launcher's packages, Beam's
+// expansion services): offline, a file not staged yet is refused at once,
+// naming the prefetch flag that stages it, rather than downloaded (#2696).
+func (p *Provided) fetchStaged(ctx context.Context, pk PyPackage, path, module string) error {
+	if p.Offline {
+		if ok, _ := httpfetch.FileHasSHA256(path, pk.SHA256); !ok {
+			return fmt.Errorf("%w: %s %s (%s) is not staged in %s, and up --offline cannot download it: run `cloudburrow prefetch "+
+				"--dataflow-templates=%s` with the same flags where the network is reachable, and copy the state directory",
+				ErrOfflineBuild, pk.Name, pk.Version, pk.File, filepath.Dir(path), module)
+		}
+	}
+	return fetchPinned(ctx, pk, path)
+}
+
+// StageModuleJars stages, after module's build (BuildModule, which builds
+// its YAML launcher), every Beam expansion service a YAML template of
+// module may need for its pipeline's Java transforms (YAMLJavaJars),
+// which a launch otherwise fetches from Maven Central for its own
+// pipeline (YAMLJars): for Yaml_Template's python module and the yaml
+// module; other modules need none. `cloudburrow prefetch
+// --dataflow-templates` runs it, so `up --offline` launches any YAML
+// pipeline with no network (#2696).
+func (p *Provided) StageModuleJars(ctx context.Context, module string) error {
+	if module != providedModule(YAMLTemplateName) && module != PipelineYAMLModule {
+		return nil
+	}
+	_, err := p.stageYAMLJars(ctx, yamlJars, module)
+	return err
 }
 
 // pinnedFetch is how fetchPinned and fetchSources download
@@ -549,15 +587,22 @@ func YAMLJarsFor(pipeline string) []JavaJar {
 // downloads one, as Beam's own error advises a launcher without internet
 // access ("stage the jar at ...").
 func (p *Provided) YAMLJars(ctx context.Context, pipeline string) ([]string, error) {
+	return p.stageYAMLJars(ctx, YAMLJarsFor(pipeline), providedModule(YAMLTemplateName))
+}
+
+// stageYAMLJars fetches jars into the state directory's jar cache, once
+// each; offline, one not staged is refused (fetchStaged), naming module's
+// prefetch.
+func (p *Provided) stageYAMLJars(ctx context.Context, jars []JavaJar, module string) ([]string, error) {
 	dir := filepath.Join(p.Cache, "dataflow-templates", "beam-"+BeamVersion+"-jars")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, j := range YAMLJarsFor(pipeline) {
+	for _, j := range jars {
 		path := filepath.Join(dir, j.File)
 		p.D.logf("dataflow: staging Beam's expansion service %s for Yaml_Template", j.File)
-		if err := fetchPinned(ctx, PyPackage{Name: j.Target, Version: BeamVersion, File: j.File, URL: j.URL, SHA256: j.SHA256}, path); err != nil {
+		if err := p.fetchStaged(ctx, PyPackage{Name: j.Target, Version: BeamVersion, File: j.File, URL: j.URL, SHA256: j.SHA256}, path, module); err != nil {
 			return nil, err
 		}
 		out = append(out, path)
