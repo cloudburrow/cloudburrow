@@ -105,11 +105,7 @@ func TestMemorystoreValkeyNodeTypes1524(t *testing.T) {
 // (110 GB), two of the node types Google's node specification lists beyond
 // the first four: a 1-shard cluster of redis-highcpu-medium is 13 GB with
 // that maxmemory on its node; UpdateCluster to redis-highmem-2xlarge makes
-// it 110 GB, the keys kept. The update replaces the node (#2713), so the
-// keys and size are read through a client of the discovery endpoint the
-// cluster has after it, which moves with the nodes here (#2746), as
-// TestRedisClusterRescheduleMaintenance reads them after a maintenance
-// event.
+// it 110 GB, the keys kept.
 func TestMemorystoreRedisClusterNodeTypes1524(t *testing.T) {
 	ops, cancelOps := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancelOps()
@@ -140,7 +136,7 @@ func TestMemorystoreRedisClusterNodeTypes1524(t *testing.T) {
 	}
 	ep := cl.GetDiscoveryEndpoints()[0]
 	rc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort())))}})
-	t.Cleanup(func() { rc.Close() })
+	defer rc.Close()
 	maxmemory := func(gb float64) {
 		t.Helper()
 		var last error
@@ -172,9 +168,6 @@ func TestMemorystoreRedisClusterNodeTypes1524(t *testing.T) {
 	if cl, err = waitLRO(ops, uop); err != nil || cl.GetNodeType() != clusterpb.NodeType_REDIS_HIGHMEM_2XLARGE || cl.GetSizeGb() != 110 {
 		t.Fatalf("UpdateCluster node_type operation = %v, %v", cl, err)
 	}
-	ep = cl.GetDiscoveryEndpoints()[0]
-	rc = redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort())))}})
-	t.Cleanup(func() { rc.Close() })
 	maxmemory(110)
 	clusterKeys(t, h, rc, "nt", 20, false)
 }

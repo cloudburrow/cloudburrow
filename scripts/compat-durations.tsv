@@ -569,6 +569,8 @@
 # ran 64 s with its new REST read, under its 90 s row.
 # #2713 (2026-12-13): TestRedisClusterNodeTypeAlone2713 ran 79 s on a Mac
 # (two node type changes, each replacing both nodes); given twice that, 160.
+# #2746 (2026-12-13): TestRedisClusterDiscoveryEndpointFixed2746 ran 28 s on
+# a Mac (one node type change of a one-node cluster); given twice that, 60.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1806,6 +1808,7 @@ memorystore	c	TestPinnedToolsGainNoUnmappedEndpoint	6
 memorystore	c	TestRedisClusterAutoAndUserEndpoints1578	90
 memorystore	c	TestRedisClusterAutomaticFailover	33
 memorystore	c	TestRedisClusterCrossClusterReplication	92
+memorystore	c	TestRedisClusterDiscoveryEndpointFixed2746	60
 memorystore	c	TestRedisClusterNodeTypeAlone2713	160
 memorystore	c	TestRedisClusterOperationsV1Beta1	34
 memorystore	c	TestRedisClusterRescheduleMaintenance	53

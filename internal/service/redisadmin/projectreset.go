@@ -70,6 +70,7 @@ func (c *clusters) resetProject(ctx context.Context, project string) error {
 		}
 		gone = append(gone, r)
 		delete(c.byName, name)
+		c.closeDiscovery(name)
 		c.api.dropAttachments(name)
 		c.dropAutoEndpoints(name)
 		if e := c.eps[name]; e != nil {

@@ -70,7 +70,10 @@ func clusterNodeIDs(h *Harness, rc *redis.ClusterClient) map[string]bool {
 // it ten days on, and the client again a day on. IMMEDIATE then applies
 // it: every node is replaced (CLUSTER NODES names none of the old IDs),
 // the keys are kept, and the cluster is ACTIVE with no
-// maintenance_schedule.
+// maintenance_schedule. One cluster client, opened on the discovery
+// endpoint before the maintenance, reads all of it after: the discovery
+// endpoint is the same address, as Google's "remains unchanged throughout
+// the lifecycle of the cluster instance, even during maintenance" (#2746).
 func TestRedisClusterRescheduleMaintenance(t *testing.T) {
 	h := New(t)
 	c, project := redisClusterAdminClient(t, h)
@@ -150,13 +153,7 @@ func TestRedisClusterRescheduleMaintenance(t *testing.T) {
 		if after, err = c.GetCluster(h.Context(), &clusterpb.GetClusterRequest{Name: name}); err != nil {
 			t.Fatal(err)
 		}
-		ep := after.GetDiscoveryEndpoints()
-		if len(ep) == 0 {
-			continue
-		}
-		rc2 := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(ep[0].GetAddress(), strconv.Itoa(int(ep[0].GetPort())))}})
-		now := clusterNodeIDs(h, rc2)
-		_ = rc2.Close()
+		now := clusterNodeIDs(h, rc)
 		replaced = len(now) == 2
 		for id := range now {
 			replaced = replaced && !before[id]
@@ -165,12 +162,12 @@ func TestRedisClusterRescheduleMaintenance(t *testing.T) {
 	if !replaced || after.GetState() != clusterpb.Cluster_ACTIVE || after.GetMaintenanceSchedule() != nil {
 		t.Fatalf("after IMMEDIATE: nodes replaced %v; cluster %v", replaced, after)
 	}
-	ep = after.GetDiscoveryEndpoints()[0]
-	rc3 := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort())))}})
-	defer rc3.Close()
+	if got := after.GetDiscoveryEndpoints(); len(got) != 1 || got[0].GetAddress() != ep.GetAddress() || got[0].GetPort() != ep.GetPort() {
+		t.Errorf("after the maintenance discovery_endpoints = %v; want %s:%d, as before it", got, ep.GetAddress(), ep.GetPort())
+	}
 	eventuallyTrue(t, "the keys are kept through the maintenance", func() bool {
 		for i := 0; i < 20; i++ {
-			if v, err := rc3.Get(h.Context(), fmt.Sprintf("m-%d", i)).Result(); err != nil || v != strconv.Itoa(i) {
+			if v, err := rc.Get(h.Context(), fmt.Sprintf("m-%d", i)).Result(); err != nil || v != strconv.Itoa(i) {
 				return false
 			}
 		}

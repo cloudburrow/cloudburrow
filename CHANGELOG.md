@@ -505,6 +505,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   Before, the running nodes were given the new `maxmemory` and the operation finished at once. A
   change to `REDIS_SHARED_CORE_NANO` is now refused, as Google refuses scaling a cluster down to
   that node type (#2713).
+- Memorystore for Redis Cluster and Memorystore for Valkey (`CLUSTER` mode): the discovery endpoint
+  now keeps its address and port for the cluster's whole life, as Google's does ("remains unchanged
+  throughout the lifecycle of the cluster instance, even during maintenance"). It used to be the
+  first primary's own address, so it moved whenever the nodes were replaced (a maintenance event,
+  a node type or maintenance version change, a failover). A client started on the old address,
+  such as a one-shard cluster with no replica, lost the cluster. It is now a listener of the
+  cluster's own that passes each connection to a node serving at that moment. `CLUSTER SLOTS` and
+  `CLUSTER SHARDS` through it name the current nodes, so a cluster client opened before the
+  replacement still works after it. The PSC connection and the Valkey discovery connection share
+  the same address. The port is kept with the cluster and bound again after CloudBurrow restarts
+  (#2746).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
