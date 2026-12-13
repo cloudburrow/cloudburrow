@@ -545,6 +545,10 @@
 # 2 s (left out); TestAgentPlatformRAGEngineV1Beta1_2623 and
 # TestEmbedContentThroughTheV1Beta1PredictionClient2623 need the localai
 # shard's embedding model and are given their v1 twins' 10 and 2.
+# #2443, measured locally 2026-12-12 against one instance (images built), each given about twice for CI's runners:
+# TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443 100 s (200), TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443
+# 67 s (140), TestRunDirectVPCEgressOverVLANAttachments2443 41 s (90), TestGKEPodsMasqueradeToAPublicSitePrefix2443 183 s (370),
+# TestGKEPodsOverVLANAttachments2443 83 s (170).
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -3210,6 +3214,8 @@ sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
+gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370
+gke	c	TestGKEPodsOverVLANAttachments2443	170
 served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
 sql	c	TestCloudSQLLogsEnterprisePlus2550	110
 sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
@@ -3223,6 +3229,9 @@ sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
 sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
 sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
+crossservice	c	TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443	200
+crossservice	c	TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443	140
+crossservice	c	TestRunDirectVPCEgressOverVLANAttachments2443	90
 emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
 emulators	b	TestSpannerEmulatorBuildOnTheInstancePage2392	2

@@ -24,7 +24,8 @@ section and add its link at the bottom.
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
   node. Kubernetes Engine pods' masquerade toward an on-premises site's public LAN, and Cloud Run's
   `ALL_TRAFFIC` egress through Direct VPC egress and a Serverless VPC Access connector to it over HA
-  VPN, are tested end to end (#2443).
+  VPN, and Kubernetes Engine pods and Cloud Run reaching a site over Dedicated and Partner
+  Interconnect VLAN attachments, are tested end to end (#2443, #2668).
 - Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
   Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
   and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.

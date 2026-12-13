@@ -225,6 +225,15 @@ func (a *attachLab) counters(i int) (uint64, uint64) {
 	return st.Attachments[i].In, st.Attachments[i].Out
 }
 
+// carried waits until the site's attachment i's counters, which its
+// status refreshes every few seconds, pass in0 and out0.
+func (a *attachLab) carried(what string, i int, in0, out0 uint64) {
+	a.t.Helper()
+	a.waitAttachments(what+"'s link carries the packets", 90*time.Second, func(s siteAttachments) bool {
+		return len(s.Attachments) == 2 && s.Attachments[i].In > in0 && s.Attachments[i].Out > out0
+	})
+}
+
 // covers: compute.interconnectAttachments.insert, compute.interconnectAttachments.patch, google.cloud.run.v2.Services/CreateService
 //
 // TestRunDirectVPCEgressOverVLANAttachments2443 (#2443), the official
@@ -277,9 +286,7 @@ func TestRunDirectVPCEgressOverVLANAttachments2443(t *testing.T) {
 			}
 			time.Sleep(3 * time.Second)
 		}
-		if in1, out1 := a.counters(x.i); in1 <= in0 || out1 <= out0 {
-			t.Errorf("%s's link carried nothing: in %d -> %d, out %d -> %d", x.what, in0, in1, out0, out1)
-		}
+		a.carried(x.what, x.i, in0, out0)
 	}
 }
 
@@ -385,8 +392,6 @@ spec:
 			time.Sleep(3 * time.Second)
 		}
 		a.hostEventually(a.st, "the site's host reaches the pod over "+x.what, "web", "curl -s -m 5 http://"+podIP+":8080/", "POD-srv")
-		if in1, out1 := a.counters(x.i); in1 <= in0 || out1 <= out0 {
-			t.Errorf("%s's link carried nothing: in %d -> %d, out %d -> %d", x.what, in0, in1, out0, out1)
-		}
+		a.carried(x.what, x.i, in0, out0)
 	}
 }
