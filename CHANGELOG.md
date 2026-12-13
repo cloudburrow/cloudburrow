@@ -315,6 +315,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   now pulls its base image through the local Docker, and `TestAlloyDBCMEK`'s mount check has its
   own deadline. The spark shard now has 31 parts, timed by the branch nightly's durations.
 
+- CI: the egress check now names every packet the kind nodes' filter table refuses (#2756). It
+  printed only `EGRESS refused N packets (the filter table: no sink saw them)`, in 25 jobs of main
+  run 49052439799, with no destination or sender. An NFLOG rule before each refusal now copies
+  the packet's headers to the node's sink, which logs its protocol and destination; the watch adds
+  the pod, namespace and container that sent it, and the name the sink's DNS relay answered for
+  the address, if any: `BLOCKED ... EGRESS refused-tcp 44.208.254.194:443 packets 2 pod
+  default/p container c from 10.244.0.5`. A refusal of a Google address, or of a Google name's,
+  is a GOOGLE line and fails the job. The rules' counters still report any refusal no line named.
 - Pods no longer look up `metadata.google.internal` while `up` starts a new cluster (#2641). `up`
   rewrites CoreDNS's Corefile so that name resolves to the instance's metadata server, then
   restarts CoreDNS. It went on to install the components at once. CoreDNS's Deployment was still
