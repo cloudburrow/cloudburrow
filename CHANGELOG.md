@@ -19,6 +19,12 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
+  RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
+  does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
+  node. Kubernetes Engine pods' masquerade toward an on-premises site's public LAN, and Cloud Run's
+  `ALL_TRAFFIC` egress through Direct VPC egress and a Serverless VPC Access connector to it over HA
+  VPN, are tested end to end (#2443).
 - Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
   Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
   and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.
