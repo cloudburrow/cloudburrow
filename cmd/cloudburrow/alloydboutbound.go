@@ -154,7 +154,8 @@ func kindIPv4(out string) (network, gateway string) {
 }
 
 // PublishedPorts are the ports this machine publishes to the cluster
-// (its services' bound ports, cloudburrow-host's endpoints' ports), from
+// (its services' bound ports, cloudburrow-host's endpoints' ports, which
+// differ where a relay could not take the bound port on the gateway), from
 // its services' addresses whether or not Start has published them yet.
 func (h *clusterHost) PublishedPorts() []int {
 	if h == nil {
@@ -163,6 +164,10 @@ func (h *clusterHost) PublishedPorts() []int {
 	seen := map[int]bool{}
 	h.mu.Lock()
 	for _, p := range h.ports {
+		seen[p] = true
+	}
+	// A relay's port where it is not the bound one (gatewayRelay).
+	for _, p := range h.targets {
 		seen[p] = true
 	}
 	h.mu.Unlock()

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
@@ -68,10 +70,17 @@ type clusterHost struct {
 	mu      sync.Mutex
 	address string
 	mode    string
+	// ports are each published service's bound port, its Service port
+	// (servicePort); targets are the ports its EndpointSlice names, where
+	// the cluster reaches it on address: the bound port, or the relay's
+	// when that port of the gateway was another socket's (gatewayRelay).
 	ports   map[string]int
+	targets map[string]int
 	relays  []*hostrelay.Relay
-	// reached are the loopback listeners Reach relays (clusterhostreach.go).
-	reached map[string]bool
+	// relayed are the loopback listeners a relay of Start's or Reach's
+	// carries, by the address the cluster reaches each at
+	// (clusterhostreach.go): one relay per listener.
+	relayed map[string]string
 	// clusterIP is the Service's, which a Cloud SQL Auth Proxy dials (#1346).
 	clusterIP string
 	// serviceIPs are the dedicated services' Services' cluster IPs (#2290).
@@ -175,15 +184,16 @@ func (h *clusterHost) Address() string {
 
 // HostAddr is the address, IP:port, at which a container on the host's
 // Docker reaches a published service (#1854): the address pods reach this
-// machine at, and the service's bound port, which a relay listens on too.
-// It is "" before Start or for a service not published.
+// machine at, and the port its EndpointSlice names there (the service's
+// bound port, or its relay's when that was taken on the gateway). It is ""
+// before Start or for a service not published.
 func (h *clusterHost) HostAddr(service string) string {
 	if h == nil {
 		return ""
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	port, ok := h.ports[service]
+	port, ok := h.targets[service]
 	if !ok || h.address == "" {
 		return ""
 	}
@@ -285,14 +295,23 @@ func (h *clusterHost) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ports := map[string]int{}
+	ports, targets, relayed := map[string]int{}, map[string]int{}, map[string]string{}
 	var relays []*hostrelay.Relay
 	stop := func() {
 		for _, r := range relays {
 			_ = r.Close()
 		}
 	}
-	for name, addr := range h.services() {
+	services := h.services()
+	names := make([]string, 0, len(services))
+	for name := range services {
+		names = append(names, name)
+	}
+	// In order, so which of two services sharing a listener starts its
+	// relay is not left to the map.
+	sort.Strings(names)
+	for _, name := range names {
+		addr := services[name]
 		if addr == "" {
 			continue
 		}
@@ -304,18 +323,30 @@ func (h *clusterHost) Start(ctx context.Context) error {
 		if port == 0 {
 			continue
 		}
+		target := port
 		if relay {
-			r := &hostrelay.Relay{Listen: net.JoinHostPort(address, p), Target: addr}
-			if err := r.Start(ctx); err != nil {
-				stop()
-				return fmt.Errorf("publish %s to the cluster: %w", name, err)
+			// One relay per listener: a second service on the same
+			// address uses the first one's, where binding the same
+			// gateway port again failed.
+			at, ok := relayed[addr]
+			if !ok {
+				r, a, err := gatewayRelay(ctx, address, addr)
+				if err != nil {
+					stop()
+					return fmt.Errorf("publish %s to the cluster: %w", name, err)
+				}
+				if r != nil {
+					relays = append(relays, r)
+				}
+				relayed[addr], at = a, a
 			}
-			relays = append(relays, r)
+			_, tp, _ := net.SplitHostPort(at)
+			target, _ = strconv.Atoi(tp)
 		}
-		ports[name] = port
+		ports[name], targets[name] = port, target
 	}
 	kube := k8s.NewWith(h.kube, h.cfg.KubeconfigPath(), "", "")
-	if err := kube.Apply(ctx, clusterHostManifest(h.cfg.Cluster.Namespace, h.cfg.Name, address, ports), k8s.ApplyOptions{}); err != nil {
+	if err := kube.Apply(ctx, clusterHostManifest(h.cfg.Cluster.Namespace, h.cfg.Name, address, ports, targets), k8s.ApplyOptions{}); err != nil {
 		stop()
 		return fmt.Errorf("apply the %s Service: %w", ClusterHostService, err)
 	}
@@ -360,9 +391,10 @@ func (h *clusterHost) Start(ctx context.Context) error {
 		}
 	}
 	h.mu.Lock()
-	h.address, h.mode, h.ports, h.relays, h.clusterIP, h.serviceIPs = address, mode, ports, relays, clusterIP, serviceIPs
+	h.address, h.mode, h.ports, h.targets, h.relays, h.relayed, h.clusterIP, h.serviceIPs =
+		address, mode, ports, targets, relays, relayed, clusterIP, serviceIPs
 	h.mu.Unlock()
-	names := make([]string, 0, len(ports))
+	names = names[:0]
 	for n := range ports {
 		names = append(names, n)
 	}
@@ -376,7 +408,7 @@ func (h *clusterHost) Start(ctx context.Context) error {
 func (h *clusterHost) Stop(context.Context) error {
 	h.mu.Lock()
 	relays := h.relays
-	h.relays, h.reached = nil, nil
+	h.relays, h.relayed = nil, nil
 	h.mu.Unlock()
 	for _, r := range relays {
 		_ = r.Close()
@@ -384,9 +416,54 @@ func (h *clusterHost) Stop(context.Context) error {
 	return nil
 }
 
+// gatewayRelay starts the relay that publishes the listener at target on
+// the kind gateway address, and returns it with the address it listens on.
+//
+// It listens at target's own port where it can, as it always has. Where
+// that port of the gateway is another socket's already, it takes a port
+// of the instance's range instead: a relay listening on the gateway at a
+// port the OS or the range chose (the metadata server's, the image
+// mirror's) is free to hold any port, the same as some loopback listener
+// of this process's, since the two addresses differ, and the relay at the
+// listener's port then failed `up` with "address already in use" (main
+// run 49165304090: the metadata server's relay held 172.18.0.1:41533, the
+// TimesFM broker 127.0.0.1:41533). The caller names the relay's port in
+// the EndpointSlice, with the bound one as the Service's port, so a pod
+// dials what it did.
+//
+// A listener on the unspecified address already listens on the gateway:
+// no relay is started (nil) and its own port is returned, since binding
+// the gateway at that port could only fail.
+func gatewayRelay(ctx context.Context, address, target string) (*hostrelay.Relay, string, error) {
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return nil, "", err
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() && hostrelay.Remote() == nil {
+		return nil, net.JoinHostPort(address, port), nil
+	}
+	r := &hostrelay.Relay{Listen: net.JoinHostPort(address, port), Target: target}
+	err = r.Start(ctx)
+	if err != nil && hostrelay.Remote() == nil && errors.Is(err, syscall.EADDRINUSE) {
+		r = &hostrelay.Relay{Listen: net.JoinHostPort(address, "0"), Target: target}
+		err = r.Start(ctx)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	at := r.Addr()
+	if _, p, perr := net.SplitHostPort(at); perr == nil {
+		at = net.JoinHostPort(address, p)
+	}
+	return r, at, nil
+}
+
 // clusterHostManifest is the selector-less Service and its EndpointSlice,
-// and each dedicated service's (dedicatedHostServices).
-func clusterHostManifest(namespace, instance, address string, ports map[string]int) string {
+// and each dedicated service's (dedicatedHostServices). ports are the
+// services' bound ports, targets the ports their EndpointSlices name
+// (clusterHost.targets); a service missing from targets is at its bound
+// port.
+func clusterHostManifest(namespace, instance, address string, ports, targets map[string]int) string {
 	names := make([]string, 0, len(ports))
 	var dedicated []string
 	for n := range ports {
@@ -400,29 +477,33 @@ func clusterHostManifest(namespace, instance, address string, ports map[string]i
 	sort.Strings(dedicated)
 	var out []string
 	if len(names) > 0 {
-		out = append(out, hostServiceManifest(ClusterHostService, namespace, instance, address, names, ports))
+		out = append(out, hostServiceManifest(ClusterHostService, namespace, instance, address, names, ports, targets))
 	}
 	for _, n := range dedicated {
-		out = append(out, hostServiceManifest(dedicatedServiceName(n), namespace, instance, address, []string{n}, ports))
+		out = append(out, hostServiceManifest(dedicatedServiceName(n), namespace, instance, address, []string{n}, ports, targets))
 	}
 	return strings.Join(out, "---\n")
 }
 
 // hostServiceManifest is one selector-less Service of names, and its
 // EndpointSlice.
-func hostServiceManifest(service, namespace, instance, address string, names []string, ports map[string]int) string {
+func hostServiceManifest(service, namespace, instance, address string, names []string, ports, targets map[string]int) string {
 	var svc, eps strings.Builder
 	extra := ""
 	for _, n := range names {
-		fmt.Fprintf(&svc, "    - name: %s\n      port: %d\n      targetPort: %d\n      protocol: TCP\n", n, servicePort(n, ports[n]), ports[n])
-		fmt.Fprintf(&eps, "  - name: %s\n    port: %d\n    protocol: TCP\n", n, ports[n])
+		target, ok := targets[n]
+		if !ok {
+			target = ports[n]
+		}
+		fmt.Fprintf(&svc, "    - name: %s\n      port: %d\n      targetPort: %d\n      protocol: TCP\n", n, servicePort(n, ports[n]), target)
+		fmt.Fprintf(&eps, "  - name: %s\n    port: %d\n    protocol: TCP\n", n, target)
 		if n == googleAPIsRelayService {
 			// The Private Google Access addresses, which a private zone
 			// for googleapis.com answers with, reach the relay as on
 			// Google they reach Google's front ends, at HTTPS's port
 			// and HTTP's (#2689, cluster.PrivateGoogleAccessIPs).
-			fmt.Fprintf(&svc, "    - name: %s-http\n      port: 80\n      targetPort: %d\n      protocol: TCP\n", n, ports[n])
-			fmt.Fprintf(&eps, "  - name: %s-http\n    port: %d\n    protocol: TCP\n", n, ports[n])
+			fmt.Fprintf(&svc, "    - name: %s-http\n      port: 80\n      targetPort: %d\n      protocol: TCP\n", n, target)
+			fmt.Fprintf(&eps, "  - name: %s-http\n    port: %d\n    protocol: TCP\n", n, target)
 			q := make([]string, len(cluster.PrivateGoogleAccessIPs))
 			for i, ip := range cluster.PrivateGoogleAccessIPs {
 				q[i] = strconv.Quote(ip)
