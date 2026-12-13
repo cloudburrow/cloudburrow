@@ -318,6 +318,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   release wrote (`downgrading is not supported`) or one too old to migrate, before it creates or
   changes anything. State from v0.14.0 and v0.15.0 is checked to come up intact every night, one
   job per release; see [Upgrading](docs/install.md#upgrading).
+- Every release's notes now state its upgrade policy under "Upgrading" (#2624): the releases whose
+  state upgrades in place (test/upgrade's `CIReleases`, the ones the nightly upgrade test checks),
+  the state format the release writes, and that a directory in a newer format is refused
+  (`downgrading is not supported`). `scripts/upgrade-policy.sh` renders it from the tag's own tree,
+  and the release's verify job fails on a tree it cannot read. docs/architecture.md no longer says
+  only the latest release's state loads.
 
 ### Fixed
 
