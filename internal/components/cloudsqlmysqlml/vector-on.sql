@@ -105,7 +105,10 @@ BEGIN
 	DECLARE v_db VARCHAR(64) DEFAULT COALESCE(in_db, cur_db);
 	DECLARE v_measure VARCHAR(16);
 	DECLARE v_want VARCHAR(64);
-	DECLARE v_why VARCHAR(128);
+	DECLARE v_why VARCHAR(200);
+	DECLARE v_index VARCHAR(64);
+	DECLARE v_mem BIGINT;
+	DECLARE v_rows BIGINT;
 	SET v_measure = (SELECT DIST_MEASURE FROM mysql.cloudsql_vector_index_list WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
 	SET v_index = (SELECT INDEX_NAME FROM mysql.cloudsql_vector_index_list WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
 	SET v_mem = (SELECT TREE_MEMORY FROM mysql.cloudsql_vector_index_list WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
