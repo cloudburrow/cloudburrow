@@ -161,7 +161,7 @@ func collect(t *testing.T, s *Server) int {
 func TestCollectVolumesKeepsAMountUntilItsLastService(t *testing.T) {
 	t.Parallel()
 	f := newVolumeKube()
-	mount := gcsMountName(gcsVol("data").GetGcs())
+	mount := gcsMountName("p", gcsVol("data").GetGcs())
 	f.mountObjects(mount)
 	f.ksvcWithClaims("a", mount)
 	f.ksvcWithClaims("b", mount)
@@ -190,7 +190,7 @@ func TestCollectVolumesKeepsAMountUntilItsLastService(t *testing.T) {
 func TestCollectVolumesCountsJobsAndSharedNFS(t *testing.T) {
 	t.Parallel()
 	f := newVolumeKube()
-	jobMount := gcsMountName(gcsVol("jobdata").GetGcs())
+	jobMount := gcsMountName("p", gcsVol("jobdata").GetGcs())
 	f.add(resPod, map[string]any{"metadata": meta(jobMount, ownedLabels(labelGCSFuse, jobMount))})
 	f.storedJob(t, "nightly", gcsVol("jobdata"))
 	claim := nfsClaimName(nfsVol("10.0.0.2", "/share").GetNfs())
@@ -226,8 +226,8 @@ func TestCollectVolumesCountsHostPathMounts(t *testing.T) {
 	t.Parallel()
 	f := newVolumeKube()
 	g := gcsVol("pool").GetGcs()
-	f.mountObjects(gcsMountName(g))
-	hostVol := []any{map[string]any{"name": "v", "hostPath": map[string]any{"path": gcsHostPath(g)}}}
+	f.mountObjects(gcsMountName("p", g))
+	hostVol := []any{map[string]any{"name": "v", "hostPath": map[string]any{"path": gcsHostPath("p", g)}}}
 	f.add(resDeployments, map[string]any{"metadata": meta("worker-pool-p", nil),
 		"spec": map[string]any{"template": map[string]any{"spec": map[string]any{"volumes": hostVol}}}})
 	if n := collect(t, volumeServer(f)); n != 2 {

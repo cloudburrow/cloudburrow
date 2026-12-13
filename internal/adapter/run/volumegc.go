@@ -17,7 +17,7 @@ import (
 // A Cloud Storage FUSE volume's gcsfuse pod (gcsfuse.go), and a service's
 // NFS or Cloud Storage PersistentVolume and claim (nfsClaims, gcsClaims),
 // are shared by every workload that mounts the same bucket or export with
-// the same options. Each is removed once no workload uses it: no service,
+// the same options (a bucket's, by every workload of one project, #2677). Each is removed once no workload uses it: no service,
 // none of a live service's revisions, no job, worker pool or instance, no
 // Deployment and no running execution.
 //
@@ -130,6 +130,12 @@ func specVolumeRefs(raw string, into map[string]bool) {
 	if json.Unmarshal([]byte(raw), &doc) != nil {
 		return
 	}
+	// The spec's project, which names its mounts (#2677).
+	project := ""
+	if m, ok := doc.(map[string]any); ok {
+		name, _ := m["name"].(string)
+		project = projectOf(name)
+	}
 	var walk func(any)
 	walk = func(n any) {
 		switch n := n.(type) {
@@ -142,7 +148,7 @@ func specVolumeRefs(raw string, into map[string]bool) {
 					}
 					var v runpb.Volume
 					if (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, &v) == nil && v.GetGcs() != nil {
-						into[refMount+gcsMountName(v.GetGcs())] = true
+						into[refMount+gcsMountName(project, v.GetGcs())] = true
 					}
 				}
 			}

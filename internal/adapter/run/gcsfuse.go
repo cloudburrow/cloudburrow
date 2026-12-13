@@ -20,7 +20,7 @@ import (
 // Cloud Run mounts a `volumes[].gcs` bucket into the container with
 // Cloud Storage FUSE, read-write unless readOnly, passing mountOptions to
 // gcsfuse. Here the bucket is the instance's Cloud Storage, never Google's:
-// a gcsfuse pod per distinct mount (bucket, read-only, options) runs
+// a gcsfuse pod per distinct mount (project, bucket, read-only, options) runs
 // Google's own gcsfuse, pointed at the instance's storage server with
 // --custom-endpoint and --anonymous-access, and mounts the bucket on the
 // kind node under GCSFuseHostRoot, with Bidirectional propagation so the
@@ -35,8 +35,8 @@ import (
 // The mount pod is applied, and the bucket seen mounted, before the
 // workload that mounts it: otherwise the workload could write into the bare
 // host directory, under the mount that then hides it. The pod, and a
-// service's claim, are shared by every workload that mounts the same bucket
-// with the same options, and removed once the last of them is deleted
+// service's claim, are shared by every workload of the project that mounts
+// the same bucket with the same options (#2677), and removed once the last of them is deleted
 // (volumegc.go); the data is the bucket's.
 
 // GCSFuseImage is the Cloud Storage FUSE CSI driver's sidecar mounter
@@ -212,18 +212,26 @@ func gcsFuseArgs(g *runpb.GCSVolumeSource) ([]string, error) {
 	return args, nil
 }
 
-// gcsMountName names the gcsfuse pod of one mount, and its node directory.
-// Every workload that mounts the same bucket with the same options shares
-// them.
-func gcsMountName(g *runpb.GCSVolumeSource) string {
-	h := sha256.Sum256([]byte(g.GetBucket() + "\x00" + fmt.Sprint(g.GetReadOnly()) + "\x00" +
+// gcsMountName names the gcsfuse pod of one mount, and its node directory,
+// for workloads of project. Every workload of the project that mounts the
+// same bucket with the same options shares them; another project's never
+// does (#2677). On Google Cloud each instance runs its own gcsfuse, and what
+// it emits (its spans, with trace-sampling-ratio above 0, its log) is the
+// service's, in the service's project; gcsfuse cannot tell which mount user
+// an operation is for, so a pod shared across projects would file every one
+// under whichever project made it. A mount's name of a version before #2677
+// (no project) stays as it is for the workloads that name it, until they are
+// written again or deleted (volumegc.go).
+func gcsMountName(project string, g *runpb.GCSVolumeSource) string {
+	h := sha256.Sum256([]byte(project + "\x00" + g.GetBucket() + "\x00" + fmt.Sprint(g.GetReadOnly()) + "\x00" +
 		strings.Join(g.GetMountOptions(), "\x00")))
 	return "run-gcsfuse-" + hex.EncodeToString(h[:6])
 }
 
-// gcsHostPath is the node directory a volume's bucket is mounted on.
-func gcsHostPath(g *runpb.GCSVolumeSource) string {
-	return GCSFuseHostRoot + "/" + gcsMountName(g)
+// gcsHostPath is the node directory a volume's bucket is mounted on for
+// workloads of project.
+func gcsHostPath(project string, g *runpb.GCSVolumeSource) string {
+	return GCSFuseHostRoot + "/" + gcsMountName(project, g)
 }
 
 // The mounter pod's spec version (#2620): a pod without it, or with an
@@ -267,7 +275,7 @@ func gcsFusePod(namespace, instance, endpoint, project string, g *runpb.GCSVolum
 	if err != nil {
 		return "", err
 	}
-	return gcsFuseManifest(namespace, instance, endpoint, project, gcsMountName(g), g.GetBucket(), opts, relay), nil
+	return gcsFuseManifest(namespace, instance, endpoint, project, gcsMountName(project, g), g.GetBucket(), opts, relay), nil
 }
 
 // gcsFuseManifest renders the pod of the mount name, of bucket, with opts,
@@ -406,8 +414,8 @@ func (s *Server) ensureGCSFuse(ctx context.Context, project string, volumes []*r
 	var mounts []*runpb.GCSVolumeSource
 	seen := map[string]bool{}
 	for _, v := range volumes {
-		if g := v.GetGcs(); g != nil && !seen[gcsMountName(g)] {
-			seen[gcsMountName(g)] = true
+		if g := v.GetGcs(); g != nil && !seen[gcsMountName(project, g)] {
+			seen[gcsMountName(project, g)] = true
 			mounts = append(mounts, g)
 		}
 	}
@@ -425,16 +433,16 @@ func (s *Server) ensureGCSFuse(ctx context.Context, project string, volumes []*r
 		if err != nil {
 			return apierror.InvalidArgument("%v", err)
 		}
-		replaced, err := s.ensureGCSFusePod(ctx, gcsMountName(g), manifest, relay)
+		replaced, err := s.ensureGCSFusePod(ctx, gcsMountName(project, g), manifest, relay)
 		if err != nil {
 			return err
 		}
 		if replaced {
-			restart = append(restart, gcsMountName(g))
+			restart = append(restart, gcsMountName(project, g))
 		}
 	}
 	for _, g := range mounts {
-		if err := s.awaitGCSMount(ctx, gcsMountName(g), g.GetBucket()); err != nil {
+		if err := s.awaitGCSMount(ctx, gcsMountName(project, g), g.GetBucket()); err != nil {
 			return err
 		}
 	}
@@ -475,15 +483,15 @@ func (s *Server) awaitGCSMount(ctx context.Context, name, bucket string) error {
 // (kubernetes.podspec-persistent-volume-write). Like an NFS volume's, they
 // are pre-bound, with a nominal size, and removed once no service uses them
 // (volumegc.go).
-func gcsClaims(namespace, instance string, volumes []*runpb.Volume) string {
+func gcsClaims(namespace, instance, project string, volumes []*runpb.Volume) string {
 	var b strings.Builder
 	seen := map[string]bool{}
 	for _, v := range volumes {
 		g := v.GetGcs()
-		if g == nil || seen[gcsMountName(g)] {
+		if g == nil || seen[gcsMountName(project, g)] {
 			continue
 		}
-		name := gcsMountName(g)
+		name := gcsMountName(project, g)
 		seen[name] = true
 		mode := "ReadWriteMany"
 		if g.GetReadOnly() {
@@ -525,7 +533,7 @@ spec:
     requests:
       storage: 1Gi
 ---
-`, name, instance, mode, namespace, gcsHostPath(g))
+`, name, instance, mode, namespace, gcsHostPath(project, g))
 	}
 	return b.String()
 }
