@@ -30,14 +30,17 @@ func TestKubeletConfigWithDNS(t *testing.T) {
 
 func TestNodeResolvAndCorefile(t *testing.T) {
 	d := NodeDNS{Addr: "169.254.20.10", Project: "p1", View: "gke=kind-c1", Target: "172.18.0.1:20053"}
-	if got := nodeResolv(d, "us-central1-a"); got != "nameserver 169.254.20.10\nsearch us-central1-a.c.p1.internal c.p1.internal google.internal\n" {
-		t.Fatalf("resolv.conf %q", got)
+	if got := nodeResolv(d); got != "nameserver 169.254.169.254\nsearch c.p1.internal google.internal\n" {
+		t.Fatalf("the kubelet's resolv.conf %q", got)
+	}
+	if got := nodeHostResolv(d, "us-central1-a"); got != "nameserver 169.254.169.254\nsearch us-central1-a.c.p1.internal c.p1.internal google.internal\n" {
+		t.Fatalf("the node's resolv.conf %q", got)
 	}
 	cf, err := NodeDNSCorefile(d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range []string{"bind 169.254.20.10", "edns0 local set " + dnsViewOption + " gke=kind-c1", "forward . 172.18.0.1:20053 {\n        force_tcp\n        max_fails 0\n        next REFUSED\n    }\n    forward . /host/etc/resolv.conf {\n        max_fails 0\n    }"} {
+	for _, l := range []string{"bind 169.254.20.10 169.254.169.254\n", "edns0 local set " + dnsViewOption + " gke=kind-c1", "forward . 172.18.0.1:20053 {\n        force_tcp\n        max_fails 0\n        next REFUSED\n    }\n    forward . /host/etc/resolv.conf {\n        max_fails 0\n    }"} {
 		if !strings.Contains(cf, l) {
 			t.Errorf("Corefile lacks %q:\n%s", l, cf)
 		}

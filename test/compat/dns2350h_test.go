@@ -254,10 +254,12 @@ spec:
 		t.Errorf("%s A = %v; want %s", svcName, recs[svcName+"/A"], clusterIP)
 	}
 
-	// The pods' resolver: the metadata server and the search path.
+	// The pods' resolver: the metadata server and GKE's search path, the
+	// cluster's domains then c.PROJECT.internal google.internal (#2851,
+	// kubernetes-engine/docs/concepts/kube-dns; no zonal domain).
 	rc := proxy("/resolvconf")
 	if !strings.Contains(rc, "nameserver 169.254.169.254") ||
-		!strings.Contains(rc, "upgrade.svc.cluster.local svc.cluster.local cluster.local "+zone+".c."+p+".internal c."+p+".internal google.internal") {
+		!strings.Contains(rc, "search upgrade.svc.cluster.local svc.cluster.local cluster.local c."+p+".internal google.internal\n") {
 		t.Errorf("a pod's resolv.conf:\n%s", rc)
 	}
 	if !dnsEventually(90*time.Second, func() bool { return lookup(url.Values{"name": {hName}}) == strings.Join(sortedCopy(podIPs), " ") }) {
