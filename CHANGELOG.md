@@ -104,6 +104,37 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Databases
 
+- Cloud SQL for PostgreSQL: google_ml_integration (1.4.2 and 1.4.3, 1.4.3 by default) is
+  available on every PostgreSQL 12 and later server, as Google's extensions page lists it, with
+  or without `settings.enableGoogleMlIntegration` (#2556). Before, a server without the setting
+  had it only once the instance had built its version's image for a server with it. Without the
+  setting the extension installs and stays, and a model call fails with "Failed to connect to
+  remote host: Connection refused." The first server of a version on an instance builds that
+  version's image (12 to 30 s on an M-series Mac); `go run ./tools/cloudsqlmlimages` builds them
+  ahead, and CI builds them once a run (cloudsql-ml-images) for the parts that serve Cloud SQL.
+- Cloud SQL for MySQL: `mysql.ml_embedding` and `mysql.ml_predict_row` are on every MySQL 8.0.36 or
+  later server, as on Google's, including one that never had `settings.enableGoogleMlIntegration`
+  (#2732). Before, such a server had them only once the instance had built its version's image
+  for a server with the setting. Without the setting a call fails "Failed to connect to remote
+  host: Connection refused.". The image's start SQL now stays out of the binary log and lifts
+  `super_read_only` while it runs, so read replicas and standbys, which run it too, hold no GTID
+  of their own and restart cleanly. `go run ./tools/cloudsqlmlimages` builds MySQL 8.0's and 8.4's
+  images too, and CI's cloudsql-ml-images job builds them once a run for the parts that serve
+  `cloudsql-mysql`.
+- Cloud SQL for MySQL's Agent Platform integration matches more of Google's documented behaviour
+  (#2454). `mysql.ml_embedding` and `mysql.ml_predict_row` stay on a MySQL 8.0.36 or later
+  server after `settings.enableGoogleMlIntegration` is turned off. A call then fails "Failed to
+  connect to remote host: Connection refused.", as Google's troubleshooting table gives it. A
+  model in another region than the instance's is refused with Google's region-mismatch message.
+  A Google base model's 1,501st call in a minute, per project, region and model, is refused
+  with Vertex AI's `online_prediction_requests_per_base_model` quota message. MySQL 8.4 is
+  tested as well as 8.0. CI now checks `mysql.ml_embedding`'s vector against the official
+  PredictionClient's in the alloydbai shard, which serves Cloud SQL and the local embedding
+  model; that shard goes from 4 parts to 5.
+- `cloudburrow gcloud-setup --name x` (and `env`, `status`) now see a running instance's local AI
+  endpoint even without `up`'s `--local-ai-model`/`--local-ai-embeddings` flags (#2454). Before,
+  gcloud's `aiplatform` override was written as unserved for an instance started with
+  `--local-ai-embeddings` and without Cloud Run. The runtime file now records both settings.
 - Cloud SQL for MySQL vector search (#2545): the `VECTOR(n) USING VARBINARY` syntax, `CREATE VECTOR
   INDEX`, the index's counters and the DDL a vector index refuses now work on every path to the
   server, not only through the connectors: Cloud SQL Studio, Run SQL (Data API) and the console

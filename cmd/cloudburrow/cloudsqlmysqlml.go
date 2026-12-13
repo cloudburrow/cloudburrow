@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
@@ -51,6 +53,59 @@ func mysqlModelPath(model, project, region string) string {
 		p += ":predict"
 	}
 	return p
+}
+
+// mysqlRegionMismatch is Cloud SQL's refusal of a model in another region
+// than the instance's (integrate-cloud-sql-with-vertex-ai's troubleshooting
+// table, re-read 2026-12-12, #2454): "both the instance and endpoint must
+// be in the same region".
+func mysqlRegionMismatch(instance, endpoint string) string {
+	return fmt.Sprintf("Cloud SQL attempts to send a request to Vertex AI. However, the instance is in the %s region, "+
+		"but the Vertex AI endpoint is in the %s region. Make sure the instance and endpoint are in the same region.", instance, endpoint)
+}
+
+// mysqlBaseModelQuota is Vertex AI's online prediction quota Cloud SQL's
+// troubleshooting table names (re-read 2026-12-12, #2454): "the limit of
+// 1,500 requests per minute per region per model per project", for a
+// Google base model, refused "Quota exceeded for
+// aiplatform.googleapis.com/online_prediction_requests_per_base_model
+// with base model: textembedding-gecko.".
+const mysqlBaseModelQuota = 1500
+
+// mysqlQuota counts each minute's calls of a base model, by project,
+// region and model.
+type mysqlQuota struct {
+	mu     sync.Mutex
+	limit  int
+	now    func() time.Time
+	minute int64
+	counts map[string]int
+}
+
+// mysqlModelQuota is the instance's.
+var mysqlModelQuota = &mysqlQuota{limit: mysqlBaseModelQuota, now: time.Now}
+
+// take counts a call of path's model and reports the base model whose
+// quota it exceeds, "" when it is within it or path names no Google
+// base model (an endpoint's quota is not this one).
+func (q *mysqlQuota) take(path string) string {
+	parts := strings.Split(path, "/")
+	if len(parts) < 8 || parts[0] != "projects" || parts[2] != "locations" || parts[4] != "publishers" || parts[6] != "models" {
+		return ""
+	}
+	base, _, _ := strings.Cut(parts[7], ":")
+	base, _, _ = strings.Cut(base, "@")
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if m := q.now().Unix() / 60; m != q.minute || q.counts == nil {
+		q.minute, q.counts = m, map[string]int{}
+	}
+	key := parts[1] + "/" + parts[3] + "/" + base
+	if q.counts[key] >= q.limit {
+		return base
+	}
+	q.counts[key]++
+	return ""
 }
 
 // mysqlModelURL is the Vertex AI URL of path: its location's regional
@@ -95,7 +150,16 @@ func mysqlMLHandler(prefix string, gw http.Handler, known func(server string) bo
 			fail(http.StatusBadRequest, "Invalid model: the model ID is empty.")
 			return
 		}
-		path := mysqlModelPath(model, q.Get("project"), q.Get("region"))
+		region := q.Get("region")
+		path := mysqlModelPath(model, q.Get("project"), region)
+		if parts := strings.Split(path, "/"); len(parts) > 3 && parts[2] == "locations" && region != "" && parts[3] != region {
+			fail(http.StatusBadRequest, mysqlRegionMismatch(region, parts[3]))
+			return
+		}
+		if base := mysqlModelQuota.take(path); base != "" {
+			fail(http.StatusTooManyRequests, "Quota exceeded for aiplatform.googleapis.com/online_prediction_requests_per_base_model with base model: "+base+".")
+			return
+		}
 		call := alloydb.MLCall{Server: server, Function: function, CountFunction: true, ModelID: model, Provider: "google",
 			QualifiedName: model, URL: mysqlModelURL(path)}
 		if function == "ml_embedding" {
