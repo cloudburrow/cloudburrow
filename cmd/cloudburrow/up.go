@@ -2328,6 +2328,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return out
 		})
 		coord.Register(hostComp)
+		if gkeSvc != nil {
+			// Kubernetes Engine clusters' pods reach the relay too (#2689).
+			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, out: stdout})
+		}
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }
 			// A cluster's endpoints in its subnets and their Cloud DNS

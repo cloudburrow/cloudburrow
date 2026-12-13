@@ -41,8 +41,10 @@ const envKindEgress = "CLOUDBURROW_TEST_KIND_EGRESS"
 //
 // The pod asks the node's resolver itself (dnsPolicy None), as CoreDNS and
 // the node's own processes do, so the sink names the pod's address on
-// every line; through the cluster's DNS it asks a name of its own, which
-// CoreDNS forwards. Those lines go in the block's expected file, which
+// every line; through the cluster's DNS it asks a googleapis.com name of
+// its own, which CoreDNS answers with the shared Google API relay (#2689),
+// and an unlisted one, which the relay refuses at its name and at a
+// Private Google Access address. Those lines go in the block's expected file, which
 // `kindblock check` does not count as escapes; any other line still is.
 func TestKindNodesBlockGoogleAtTheNetworkLayer(t *testing.T) {
 	dir := strings.TrimSpace(os.Getenv(envKindEgress))
@@ -129,6 +131,10 @@ func TestKindNodesBlockGoogleAtTheNetworkLayer(t *testing.T) {
 
 	ns := "cb-kindblock-" + suffix
 	unique := "cb-kindblock-" + suffix + ".storage.googleapis.com"
+	// An unlisted Google API name (#2689): no API has it, so the shared
+	// relay the cluster's DNS answers it with refuses it.
+	relayName := "cb-unlisted-" + suffix + ".googleapis.com"
+	relayIP := kubectl("-n", "cloudburrow", "get", "svc", "cloudburrow-host-googleapis", "-o", "jsonpath={.spec.clusterIP}")
 	kubectl("create", "namespace", ns)
 	t.Cleanup(func() {
 		_ = exec.Command("kubectl", "--kubeconfig", kubeconfig, "--context", "kind-"+cluster, "delete", "namespace", ns, "--wait=false").Run()
@@ -157,7 +163,8 @@ spec:
     - {name: PROBE_CLUSTER_DNS, value: %q}
     - {name: PROBE_UNIQUE_NAME, value: %q}
     - {name: PROBE_INSTANCE_URL, value: %q}
-`, ns, node, resolver, image, clusterDNS+":53", unique, instanceURL)
+    - {name: PROBE_RELAY_NAME, value: %q}
+`, ns, node, resolver, image, clusterDNS+":53", unique, instanceURL, relayName)
 	since := time.Now().Unix() - 1
 	apply := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "--context", "kind-"+cluster, "apply", "-f", "-")
 	apply.Stdin = strings.NewReader(manifest)
@@ -196,7 +203,10 @@ spec:
 		"LOOKUP storage.googleapis.com 198.18.0.1",
 		"LOOKUP oauth2.googleapis.com 198.18.0.1",
 		"LOOKUP metadata.google.internal 198.18.0.1",
-		"LOOKUP " + unique + " 198.18.0.1",
+		// Through the cluster's DNS, a googleapis.com name is the shared
+		// relay's (#2689), never the node's resolver's.
+		"LOOKUP " + unique + " " + relayIP,
+		"CLUSTER " + relayName + " " + relayIP,
 		"DONE",
 	} {
 		if !hasLine(logs, want) {
@@ -258,13 +268,23 @@ spec:
 		}
 	}
 
+	// The relay refuses the unlisted name, at its name and at a Private
+	// Google Access address (private.googleapis.com's 199.36.153.8, which
+	// the relay's Service carries), with Google's JSON 403, under a
+	// certificate of the relay's CA (#2689).
+	for _, what := range []string{"RELAY ", "PGA "} {
+		l := linePrefixed(logs, what)
+		if !strings.HasPrefix(l, what+"403 CloudBurrow_Google_API_relay_CA ") || !strings.Contains(l, `"status":"PERMISSION_DENIED"`) {
+			t.Errorf("the relay did not refuse %s (%s): %q", relayName, strings.TrimSpace(what), l)
+		}
+	}
+
 	// What the node logged, from the pod: wait for the watcher to copy it.
 	want := []string{
 		"EGRESS dns storage.googleapis.com ",
 		"EGRESS dns oauth2.googleapis.com ",
 		"EGRESS dns metadata.google.internal ",
 		"EGRESS tcp 198.18.0.1:443 from " + podIP,
-		"EGRESS dns " + unique + " ",
 	}
 	var mine []string
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(500 * time.Millisecond) {
@@ -359,6 +379,9 @@ spec:
 		local := strings.HasPrefix(f[2], "EGRESS tcp 169.254.169.254:80 ") ||
 			strings.HasPrefix(f[2], "EGRESS dns storage-cbprobe.p.googleapis.com ") ||
 			strings.HasPrefix(f[2], "EGRESS dns _grpclb._tcp.pubsub.googleapis.com ") ||
+			strings.HasPrefix(f[2], "EGRESS dns "+unique+" ") ||
+			strings.HasPrefix(f[2], "EGRESS dns "+relayName+" ") ||
+			strings.HasPrefix(f[2], "EGRESS tcp 199.36.153.") ||
 			(strings.HasPrefix(f[2], "EGRESS dns metadata.google.internal ") && !strings.HasSuffix(f[2], " from "+podIP))
 		if local {
 			t.Errorf("the node sent to the sink what it answers itself: %s", l)

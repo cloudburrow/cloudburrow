@@ -3,8 +3,13 @@ package cluster
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -434,22 +439,74 @@ func CorefileWithGoogleAPIs(corefile, target string) (string, error) {
 	return b.String(), nil
 }
 
-// gkeGoogleAPIs are the lines a Kubernetes Engine cluster's CoreDNS (and
-// its node DNS server, NodeDNSCorefile) answers every googleapis.com name
-// with, NXDOMAIN, before the tag (#2689). The instance's relay is the
-// instance cluster's Service, which these clusters' pods cannot reach at
-// port 443, so here the name is refused rather than served: either way
-// it never reaches Google's DNS, nor Google. A zone Cloud DNS binds for
-// the cluster is a server block of its own and answers first.
-var gkeGoogleAPIs = []string{
-	`template ANY ANY googleapis.com {`,
-	`    rcode NXDOMAIN`,
-	`}`,
+// PrivateGoogleAccessIPs are the addresses of private.googleapis.com
+// (199.36.153.8/30) and restricted.googleapis.com (199.36.153.4/30), which
+// a Private Google Access private zone for googleapis.com answers with
+// ("private.googleapis.com ... 199.36.153.8/30", "restricted.googleapis.com
+// ... 199.36.153.4/30", re-read 2026-12-13:
+// https://docs.cloud.google.com/vpc/docs/configure-private-google-access#domain-options).
+// On Google a VM or pod that dials them reaches Google's front ends; here
+// the relay's Service carries them as external IPs (kube-proxy sends a
+// pod's or node's connection to one to the Service's endpoint), so they
+// reach the shared relay (#2689) and never Google.
+var PrivateGoogleAccessIPs = []string{
+	"199.36.153.4", "199.36.153.5", "199.36.153.6", "199.36.153.7",
+	"199.36.153.8", "199.36.153.9", "199.36.153.10", "199.36.153.11",
 }
 
-// withGKEGoogleAPIs is corefile with gkeGoogleAPIs at the top of its main
-// block, replacing the ones it has; corefile unchanged without one.
-func withGKEGoogleAPIs(corefile string) string {
+// gkeGoogleAPIs are the lines a Kubernetes Engine cluster's CoreDNS (and
+// its node DNS server, NodeDNSCorefile) answers every googleapis.com name
+// with, before the tag (#2689). The instance's relay is the instance
+// cluster's Service, which these clusters' pods cannot reach; each
+// cluster has a Service of its own for it (GKEGoogleAPIsManifest), whose
+// cluster IP, ip, every name the rule's regexp takes is answered with
+// (an A record; AAAA has no records, as the instance's Service's name has
+// none). Every other googleapis.com name, gRPC's _grpclb._tcp lookups and
+// the names under p.googleapis.com among them, and every name before the
+// Service has its address (ip ""), is answered NXDOMAIN: never by Cloud
+// DNS, which would ask public DNS, nor by the node's resolver. A zone
+// Cloud DNS binds for the cluster is a server block of its own and
+// answers first.
+func gkeGoogleAPIs(ip string) []string {
+	var out []string
+	if ip != "" {
+		out = append(out,
+			`template IN A googleapis.com {`,
+			`    match `+googleAPIsName,
+			`    answer "{{ .Name }} 30 IN A `+ip+`"`,
+			`    fallthrough`,
+			`}`,
+			`template IN AAAA googleapis.com {`,
+			`    match `+googleAPIsName,
+			`    rcode NOERROR`,
+			`    fallthrough`,
+			`}`)
+	}
+	return append(out,
+		`template ANY ANY googleapis.com {`,
+		`    rcode NXDOMAIN`,
+		`}`)
+}
+
+// gkeGoogleAPIsIP is the relay's address in the gkeGoogleAPIs lines of
+// corefile, "" when it has none.
+func gkeGoogleAPIsIP(corefile string) string {
+	for _, l := range strings.Split(corefile, "\n") {
+		t := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(l), googleAPIsTag))
+		if rest, ok := strings.CutPrefix(t, `answer "{{ .Name }} 30 IN A `); ok {
+			return strings.TrimSuffix(strings.TrimSpace(rest), `"`)
+		}
+	}
+	return ""
+}
+
+// withGKEGoogleAPIs is corefile with gkeGoogleAPIs(ip) at the top of its
+// main block, replacing the ones it has; corefile unchanged without one.
+// An ip of "" keeps the address the lines it replaces had.
+func withGKEGoogleAPIs(corefile, ip string) string {
+	if ip == "" {
+		ip = gkeGoogleAPIsIP(corefile)
+	}
 	var b strings.Builder
 	done := false
 	for _, l := range strings.SplitAfter(corefile, "\n") {
@@ -459,11 +516,133 @@ func withGKEGoogleAPIs(corefile string) string {
 		}
 		b.WriteString(l)
 		if !done && mainBlock.MatchString(trim) {
-			for _, t := range gkeGoogleAPIs {
+			for _, t := range gkeGoogleAPIs(ip) {
 				b.WriteString("    " + t + " " + googleAPIsTag + "\n")
 			}
 			done = true
 		}
 	}
 	return b.String()
+}
+
+// CorefileWithGKEGoogleAPIs is a Kubernetes Engine cluster's corefile
+// answering every googleapis.com name with ip, the cluster's own Service
+// for the relay (GKEGoogleAPIsManifest).
+func CorefileWithGKEGoogleAPIs(corefile, ip string) (string, error) {
+	if net.ParseIP(ip) == nil {
+		return "", fmt.Errorf("%q is not an address", ip)
+	}
+	if strings.Contains(corefile, googleTag) {
+		return "", fmt.Errorf("the instance's Corefile, not a Kubernetes Engine cluster's")
+	}
+	out := withGKEGoogleAPIs(corefile, ip)
+	if !strings.Contains(out, googleAPIsTag) {
+		return "", fmt.Errorf("the Corefile has no main server block (.:53)")
+	}
+	return out, nil
+}
+
+// GKEGoogleAPIsService is the Service, in kube-system, that a Kubernetes
+// Engine cluster's pods reach the shared relay at (#2689).
+const GKEGoogleAPIsService = "cloudburrow-googleapis"
+
+// GoogleAPIsServicePorts are the relay's Service's ports: HTTPS's, which
+// every client of a Google API name dials, and HTTP's, which a Private
+// Google Access address also answers on Google (here the relay, which
+// speaks TLS only, so a plain-HTTP request fails locally).
+var GoogleAPIsServicePorts = []int{443, 80}
+
+// GKEGoogleAPIsManifest is a Kubernetes Engine cluster's selector-less
+// Service for the relay and its EndpointSlice: ports 443 and 80, and the
+// Private Google Access addresses as external IPs, all to address:port,
+// the relay as the cluster's nodes reach this machine.
+func GKEGoogleAPIsManifest(address string, port int) string {
+	var svc, eps strings.Builder
+	for _, p := range GoogleAPIsServicePorts {
+		fmt.Fprintf(&svc, "    - name: p%d\n      port: %d\n      targetPort: %d\n      protocol: TCP\n", p, p, port)
+		fmt.Fprintf(&eps, "  - name: p%d\n    port: %d\n    protocol: TCP\n", p, port)
+	}
+	return fmt.Sprintf(`apiVersion: v1
+kind: Service
+metadata:
+  name: %[1]s
+  namespace: kube-system
+  labels:
+    cloudburrow.dev/owned: "true"
+spec:
+  externalIPs: [%[2]s]
+  ports:
+%[3]s---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: %[1]s
+  namespace: kube-system
+  labels:
+    kubernetes.io/service-name: %[1]s
+    endpointslice.kubernetes.io/managed-by: cloudburrow.dev
+    cloudburrow.dev/owned: "true"
+addressType: IPv4
+endpoints:
+  - addresses: [%[4]q]
+ports:
+%[5]s`, GKEGoogleAPIsService, quotedList(PrivateGoogleAccessIPs), svc.String(), address, eps.String())
+}
+
+// quotedList is ss as a YAML flow sequence's items.
+func quotedList(ss []string) string {
+	q := make([]string, len(ss))
+	for i, s := range ss {
+		q[i] = strconv.Quote(s)
+	}
+	return strings.Join(q, ", ")
+}
+
+// SetGoogleAPIs gives Kubernetes Engine cluster kind's pods the shared
+// relay (#2689), which its nodes reach at address:port: the cluster's
+// Service for it (GKEGoogleAPIsManifest), and its CoreDNS's and its node
+// DNS server's answer for every googleapis.com name, the Service's
+// cluster IP. It returns that IP.
+func (g *GKE) SetGoogleAPIs(ctx context.Context, kind, address string, port int) (string, error) {
+	if !strings.HasPrefix(kind, OwnerPrefix) {
+		return "", fmt.Errorf("%w: %q", ErrNotOwned, kind)
+	}
+	if net.ParseIP(address) == nil || port <= 0 {
+		return "", fmt.Errorf("the relay's address %q:%d", address, port)
+	}
+	r := g.runner()
+	kc := g.kubeconfig(kind)
+	file := filepath.Join(g.Dir, kind, GKEGoogleAPIsService+".yaml")
+	if err := os.WriteFile(file, []byte(GKEGoogleAPIsManifest(address, port)), 0o600); err != nil {
+		return "", err
+	}
+	kcs := []string{"--kubeconfig", kc, "-n", "kube-system"}
+	if _, err := r.Run(ctx, "kubectl", append(kcs, "apply", "-f", file)...); err != nil {
+		return "", fmt.Errorf("apply the relay's Service: %w", err)
+	}
+	out, err := r.Run(ctx, "kubectl", append(kcs, "get", "service", GKEGoogleAPIsService, "-o", "jsonpath={.spec.clusterIP}")...)
+	ip := strings.TrimSpace(out)
+	if err != nil || net.ParseIP(ip) == nil {
+		return "", errors.Join(fmt.Errorf("read the relay's Service's cluster IP %q", ip), err)
+	}
+	slow, err := patchCorefile(ctx, r, kc, func(cur string) (string, error) { return CorefileWithGKEGoogleAPIs(cur, ip) })
+	if err != nil {
+		return "", err
+	}
+	if slow {
+		if err := restartCoreDNS(ctx, r, kc); err != nil {
+			return "", err
+		}
+	}
+	if d, ok := g.nodeDNS(kind); ok && d.GoogleAPIs != ip {
+		d.GoogleAPIs = ip
+		b, _ := json.Marshal(d)
+		if err := os.WriteFile(g.nodeDNSFile(kind), b, 0o600); err != nil {
+			return "", err
+		}
+		if err := g.applyNodeDNSServer(ctx, kind, d); err != nil {
+			return "", err
+		}
+	}
+	return ip, nil
 }

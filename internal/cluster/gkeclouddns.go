@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,9 @@ type NodeDNS struct {
 	// nodes reach it, host:port, "" before it is known.
 	View   string `json:"view"`
 	Target string `json:"target,omitempty"`
+	// GoogleAPIs is the cluster's Service for the shared Google API relay
+	// (#2689, SetGoogleAPIs): its cluster IP, "" before it has one.
+	GoogleAPIs string `json:"googleapis,omitempty"`
 }
 
 // nodeDNSFile is where a cluster's NodeDNS is kept, beside its kubeconfig.
@@ -135,8 +139,13 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
-	if prev, ok := g.nodeDNS(kind); ok && d.Target == "" {
-		d.Target = prev.Target
+	if prev, ok := g.nodeDNS(kind); ok {
+		if d.Target == "" {
+			d.Target = prev.Target
+		}
+		if d.GoogleAPIs == "" {
+			d.GoogleAPIs = prev.GoogleAPIs
+		}
 	}
 	b, _ := json.Marshal(d)
 	if err := os.MkdirAll(filepath.Dir(g.nodeDNSFile(kind)), 0o700); err != nil {
@@ -258,29 +267,34 @@ func (g *GKE) configureNodeDNS(ctx context.Context, node, zone string, d NodeDNS
 const nodeDNSName = "cloud-dns-node"
 
 // NodeDNSCorefile is the node DNS server's Corefile: every googleapis.com
-// name NXDOMAIN (#2689), every other query to Cloud DNS first, marked with the cluster and the asking pod, over TCP; then
-// the node's resolver, when Cloud DNS answers REFUSED (forwardViewTo).
+// name answered as the cluster's CoreDNS answers it (gkeGoogleAPIs,
+// #2689), the relay's Service's address or NXDOMAIN, never by Cloud DNS,
+// which would ask public DNS, nor by the node's resolver; every other
+// query to Cloud DNS, marked with the cluster and the asking pod, over
+// TCP; then the node's resolver, when Cloud DNS answers REFUSED
+// (forwardViewTo).
 func NodeDNSCorefile(d NodeDNS) (string, error) {
 	for _, v := range []string{d.Addr, d.View, d.Target} {
 		if v == "" || strings.ContainsAny(v, " \t\n{}#\"") {
 			return "", fmt.Errorf("%q cannot be a Corefile token", v)
 		}
 	}
-	// Every googleapis.com name NXDOMAIN, as the cluster's CoreDNS
-	// answers it (gkeGoogleAPIs, #2689): never to Cloud DNS, which would
-	// ask public DNS, nor to the node's resolver.
+	if d.GoogleAPIs != "" && net.ParseIP(d.GoogleAPIs) == nil {
+		return "", fmt.Errorf("%q is not an address", d.GoogleAPIs)
+	}
+	var apis strings.Builder
+	for _, l := range gkeGoogleAPIs(d.GoogleAPIs) {
+		apis.WriteString("    " + l + "\n")
+	}
 	return fmt.Sprintf(`.:53 {
     bind %s
     errors
-    template ANY ANY googleapis.com {
-        rcode NXDOMAIN
-    }
-    rewrite continue edns0 local set %s %s
+%s    rewrite continue edns0 local set %s %s
     rewrite edns0 subnet set 32 128
 %s    }
     reload 2s 1s
 }
-`, d.Addr, dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", "")), nil
+`, d.Addr, apis.String(), dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", "")), nil
 }
 
 // applyNodeDNSServer applies the DaemonSet and its ConfigMap, once d has

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"strconv"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
@@ -72,4 +74,62 @@ func (g *googleAPIsRelay) Stop(context.Context) error {
 	err := g.relay.Close()
 	g.relay = nil
 	return err
+}
+
+// gkeGoogleAPIs gives each running Kubernetes Engine cluster's pods the
+// shared relay (#2689), as the instance's pods have it: a Service of the
+// cluster's own (cluster.GKEGoogleAPIsManifest) to the relay as the
+// cluster's nodes reach this machine, and the cluster's CoreDNS and node
+// DNS server answering every googleapis.com name with its cluster IP. A
+// cluster is set again when the relay's address changes (each up binds a
+// new port).
+type gkeGoogleAPIs struct {
+	gke  *gkeService
+	host *clusterHost
+	out  io.Writer
+	// applied is the relay's address last given to each kind cluster.
+	applied map[string]string
+}
+
+func (w *gkeGoogleAPIs) Name() string { return "gke-googleapis" }
+
+func (w *gkeGoogleAPIs) Run(ctx context.Context) error {
+	w.applied = map[string]string{}
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		w.reconcile(ctx)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+	}
+}
+
+func (w *gkeGoogleAPIs) reconcile(ctx context.Context) {
+	api := w.gke.API()
+	if api == nil || w.gke.kind == nil {
+		return
+	}
+	addr := w.host.HostAddr(googleAPIsRelayService)
+	host, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return
+	}
+	port, _ := strconv.Atoi(p)
+	for _, cl := range api.DNSClusters() {
+		if !cl.Running || w.applied[cl.Kind] == addr {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		ip, err := w.gke.kind.SetGoogleAPIs(cctx, cl.Kind, host, port)
+		cancel()
+		if err != nil {
+			fmt.Fprintf(w.out, "  warning: %s's pods cannot reach the Google API relay yet: %v\n", cl.Name, err)
+			continue
+		}
+		w.applied[cl.Kind] = addr
+		fmt.Fprintf(w.out, "  %s's pods reach the Google API relay at %s (%s)\n", cl.Name, ip, addr)
+	}
 }

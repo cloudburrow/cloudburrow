@@ -170,7 +170,7 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 	// its pods never send a googleapis.com name to Cloud DNS, which would
 	// ask public DNS, or to the node's resolver (#2689, gkeGoogleAPIs).
 	if !strings.Contains(out, googleTag) {
-		out = withGKEGoogleAPIs(out)
+		out = withGKEGoogleAPIs(out, "")
 	}
 	// The main block answers the local names (CorefileWithGoogle) only
 	// without Root, and only where the google rewrite put its lines: a
@@ -269,6 +269,14 @@ func SetDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForwa
 // 30 seconds with up to 15 seconds' jitter, so each pod takes up to 45
 // seconds, each on its own, to load f's blocks.
 func setDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForward) (bool, error) {
+	return patchCorefile(ctx, r, kubeconfig, func(cur string) (string, error) { return CorefileWithDNS(cur, f) })
+}
+
+// patchCorefile writes edit's Corefile for the cluster of kubeconfig's
+// CoreDNS, when it differs, and marks CoreDNS's pods with its digest. It
+// returns whether the Corefile it replaced still had kind's plain reload
+// line (setDNSForwards).
+func patchCorefile(ctx context.Context, r Runner, kubeconfig string, edit func(string) (string, error)) (bool, error) {
 	if r == nil {
 		r = execRunner{}
 	}
@@ -287,7 +295,7 @@ func setDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForwa
 	if !ok {
 		return false, fmt.Errorf("CoreDNS's ConfigMap has no Corefile")
 	}
-	next, err := CorefileWithDNS(cur, f)
+	next, err := edit(cur)
 	if err != nil {
 		return false, err
 	}
@@ -326,7 +334,13 @@ func (g *GKE) SetDNSForwards(ctx context.Context, kind string, f DNSForward) err
 	// "the cluster's own zone after the rebinding: 198.18.0.1", while
 	// the other pod had loaded the zone's block). Restarted, they load
 	// the new Corefile, which checks every 2 seconds, at once.
-	kcs := []string{"--kubeconfig", kc, "-n", "kube-system"}
+	return restartCoreDNS(ctx, r, kc)
+}
+
+// restartCoreDNS restarts the CoreDNS of the cluster of kubeconfig and
+// waits for it.
+func restartCoreDNS(ctx context.Context, r Runner, kubeconfig string) error {
+	kcs := []string{"--kubeconfig", kubeconfig, "-n", "kube-system"}
 	if _, err := r.Run(ctx, "kubectl", append(kcs, "rollout", "restart", "deployment", "coredns")...); err != nil {
 		return fmt.Errorf("restart CoreDNS: %w", err)
 	}

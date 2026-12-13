@@ -35,9 +35,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   names, whatever its settings, never reaches Google, on a machine without an egress block too.
   gRPC's `_grpclb._tcp` lookups and `p.googleapis.com` names stay NXDOMAIN, and a pod's host aliases
   (Managed Kafka Connect's, Cloud Trace's and AlloyDB Omni's relays) still answer first. Kubernetes
-  Engine clusters' CoreDNS and their node DNS servers answer every `*.googleapis.com` name NXDOMAIN
-  instead of asking Cloud DNS (which asked public DNS) or the node's resolver; a zone Cloud DNS binds
-  for a cluster still answers first.
+  Engine clusters' pods reach the same relay: each running cluster gets a `kube-system/cloudburrow-googleapis`
+  Service to it, and its CoreDNS and node DNS server answer every `*.googleapis.com` name with that
+  Service's address (NXDOMAIN until it has one) instead of asking Cloud DNS (which asked public DNS)
+  or the node's resolver; a zone Cloud DNS binds for a cluster still answers first. The Private Google
+  Access addresses, `private.googleapis.com`'s 199.36.153.8/30 and `restricted.googleapis.com`'s
+  199.36.153.4/30, which a private `googleapis.com` zone answers with, reach the relay too, at ports
+  443 and 80, in the instance's cluster and in every Kubernetes Engine cluster.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
