@@ -14,7 +14,8 @@
 // step: "LOOKUP <name> <addresses|error>", "CLUSTER <name> <addresses|error>"
 // (the cluster's DNS), "CREDENTIALS <error|found project=ID>", "TOKEN
 // <error|ok type prefix>" when found, "METADATA <status body|error>",
-// "STORAGE <error|ok>", "INSTANCE <status body|error>" and "DONE"; with
+// "STORAGE <error|ok>", "INSTANCE <status body|error>", "UDP <address>
+// <sent|error>" and "DONE"; with
 // PROBE_MODE=credentials, only the CREDENTIALS and TOKEN lines and "DONE".
 package main
 
@@ -75,6 +76,13 @@ func main() {
 		}
 		scancel()
 	}
+
+	// Datagrams to Google's addresses, by address (#2726): QUIC to a
+	// front end of Google's, as HTTP/3 to a cached address goes, and a
+	// datagram that is not a query to Google's public resolver. The node
+	// refuses both at the network layer, and names their destinations.
+	udp("142.250.0.1:443", []byte{0xc3, 0, 0, 0, 1, 8, 0xcb, 0x27, 0x26, 0, 0, 0, 0, 0})
+	udp("8.8.8.8:53", []byte("cloudburrow kindblock probe: not a DNS query"))
 
 	// Application Default Credentials, as a client without any finds them:
 	// the metadata server, by address and by name. Through this pod's
@@ -150,6 +158,21 @@ func credentials(ctx context.Context, token bool) {
 		prefix = prefix[:5]
 	}
 	fmt.Println("TOKEN ok", t.Type(), prefix)
+}
+
+// udp sends one datagram to addr and prints "UDP <addr> sent" or the
+// error.
+func udp(addr string, payload []byte) {
+	c, err := net.DialTimeout("udp", addr, 5*time.Second)
+	if err == nil {
+		_, err = c.Write(payload)
+		c.Close()
+	}
+	if err != nil {
+		fmt.Println("UDP", addr, oneLine(err))
+		return
+	}
+	fmt.Println("UDP", addr, "sent")
 }
 
 func lookup(ctx context.Context, r *net.Resolver, name string) { lookupAs(ctx, r, "LOOKUP", name) }

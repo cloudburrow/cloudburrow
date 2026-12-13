@@ -78,6 +78,19 @@
 // answered NXDOMAIN, unlogged, as a search domain's name is. Only a name
 // two labels long that is an existing Service's is: a public name is not
 // one.
+// -dns-cluster-from names the kubelet's configuration file, whose
+// clusterDNS is the cluster's DNS: a name asked as itself that the
+// cluster's DNS knows under svc.cluster.local or cluster.local (a
+// Service's <service>.<namespace>, <service>.<namespace>.svc, a port's SRV
+// name, a headless Service's endpoint) is the end of such a search walk,
+// and is answered NXDOMAIN, unlogged, as the file's names are. The cluster
+// is asked when the name is: a Service created a moment before a pod asks
+// for it is one, whatever the file holds yet (#2726: Knative's
+// net-kourier-controller.knative-serving, asked within the watch's
+// refresh of the file, was a BLOCKED line in every check). A name the
+// cluster's DNS does not know is logged as any other. The file is read
+// when a name is asked, until it names the cluster's DNS: a node's
+// kubelet is configured after its block is in place.
 // -dns-nxdomain-tlds names top-level domains the root zone never delegates
 // (RFC 2606's example): a name under one is answered NXDOMAIN, unlogged,
 // as public DNS answers it, so a workload that asks for a name no zone of
@@ -108,6 +121,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -144,6 +158,13 @@ var (
 	nxNamesMu   sync.Mutex
 	nxNamesMod  time.Time
 	nxNames     map[string]bool
+
+	// -dns-cluster-from: the kubelet's configuration file, the cluster's
+	// DNS it names once read, and the names it knew lately.
+	clusterFrom   string
+	clusterMu     sync.Mutex
+	clusterServer string
+	clusterKnown  map[string]time.Time
 
 	// -log-from: each line names the address the attempt came from.
 	logFrom bool
@@ -210,6 +231,7 @@ func main() {
 	dnsUpstreamSuffixes := flag.String("dns-upstream-suffixes", "", "comma-separated suffixes -dns-upstream also relays")
 	dnsNXUnder := flag.String("dns-nxdomain-under", "", "comma-separated search domains: a name under one is answered NXDOMAIN, unlogged")
 	dnsNXTLDs := flag.String("dns-nxdomain-tlds", "", "comma-separated top-level domains the root never delegates (example): a name under one is answered NXDOMAIN, unlogged, as public DNS does")
+	flag.StringVar(&clusterFrom, "dns-cluster-from", "", "the kubelet's configuration file: a name its clusterDNS knows under svc.cluster.local or cluster.local is answered NXDOMAIN, unlogged")
 	flag.StringVar(&nxNamesFile, "dns-nxdomain-names-file", "", "a file of names, one a line, answered NXDOMAIN, unlogged (the cluster's <service>.<namespace>); re-read when it changes")
 	tcpListen := flag.String("tcp-listen", ":9999", "where redirected TCP connections arrive")
 	udpListen := flag.String("udp-listen", ":9998", "where redirected UDP datagrams arrive")
@@ -427,18 +449,38 @@ func catchUDP(pc net.PacketConn) {
 	}
 }
 
-// catchUDPOrig is catchUDP under -log-from. A DNATed datagram's original
-// destination is in the node's conntrack table, not the socket's, so the
-// line names only where it came from.
+// catchUDPOrig is catchUDP under -log-from: each datagram's line names its
+// original destination, as catchTCP's does a connection's ("udp
+// 142.250.0.1:443 from 10.244.0.5"), from the node's conntrack table
+// (conntrack_linux.go, #2726), or "?" when the table has none.
 func catchUDPOrig(c *net.UDPConn) {
 	buf := make([]byte, 65536)
 	for {
-		n, from, err := c.ReadFrom(buf)
+		_, from, err := c.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			continue
 		}
-		egress("udp %d bytes%s", n, fromSuffix(from))
+		egress("udp %s%s", udpOrigDst(c.LocalAddr(), from), fromSuffix(net.UDPAddrFromAddrPort(from)))
 	}
+}
+
+// udpOrigDst is the original destination, ADDR:PORT, of a datagram from
+// from that the nat table redirected to the socket at local, or "?".
+func udpOrigDst(local net.Addr, from netip.AddrPort) string {
+	l, ok := local.(*net.UDPAddr)
+	if !ok {
+		return "?"
+	}
+	la := l.AddrPort()
+	la = netip.AddrPortFrom(la.Addr().Unmap(), la.Port())
+	if !la.Addr().IsValid() || la.Addr().IsUnspecified() {
+		return "?" // the reply tuple's source is the sink's own address
+	}
+	d, err := origDstUDP(la, netip.AddrPortFrom(from.Addr().Unmap(), from.Port()))
+	if err != nil {
+		return "?"
+	}
+	return d.String()
 }
 
 // originalDst reads SO_ORIGINAL_DST, the address a redirected connection
@@ -472,27 +514,36 @@ func originalDst(c net.Conn) string {
 
 // serveDNS logs every question and answers A with 198.18.0.1, anything
 // else with no records; a localhost name is answered 127.0.0.1, unlogged.
-// A name -dns-forward or -dns-upstream relays is relayed instead.
+// A name -dns-forward or -dns-upstream relays is relayed instead. Each
+// datagram is answered on its own goroutine: -dns-cluster-from asks the
+// cluster's DNS first. Under -log-from a datagram that is not a query
+// (QUIC, or any other protocol, to 8.8.8.8:53) is logged as a dns-udp
+// line by its original destination, as serveDNSTCP logs a connection
+// that carried none (#2726).
 func serveDNS(pc net.PacketConn) {
-	buf := make([]byte, 1500)
 	for {
+		buf := make([]byte, 1500)
 		n, from, err := pc.ReadFrom(buf)
 		if err != nil {
 			continue
 		}
-		q := append([]byte(nil), buf[:n]...)
-		resp, server := answerDNS(q, from)
-		switch {
-		case server != "":
-			go func() {
+		q := buf[:n]
+		go func() {
+			resp, server := answerDNS(q, from)
+			switch {
+			case server != "":
 				if a := relayDNS("udp", server, q); a != nil {
 					noteRelayed(a)
 					_, _ = pc.WriteTo(a, from)
 				}
-			}()
-		case resp != nil:
-			_, _ = pc.WriteTo(resp, from)
-		}
+			case resp != nil:
+				_, _ = pc.WriteTo(resp, from)
+			case logFrom:
+				if u, ok := from.(*net.UDPAddr); ok {
+					egress("dns-udp %s%s", udpOrigDst(pc.LocalAddr(), u.AddrPort()), fromSuffix(from))
+				}
+			}
+		}()
 	}
 }
 
@@ -589,7 +640,7 @@ func answerDNS(q []byte, from net.Addr) (resp []byte, relay string) {
 				return nxdomain(q, end), ""
 			}
 		}
-		if clusterName(lower) || reservedTLD(lower) {
+		if clusterName(lower) || reservedTLD(lower) || clusterKnows(lower) {
 			return nxdomain(q, end), ""
 		}
 		egress("dns %s type %d%s", name, qtype, fromSuffix(from))
@@ -662,10 +713,123 @@ func clusterName(name string) bool {
 	return nxNames[name]
 }
 
+// clusterKnows reports whether the cluster's DNS (-dns-cluster-from)
+// knows name, a name of two labels or more asked as itself, under
+// svc.cluster.local or cluster.local: the end of a search walk through
+// the cluster's own domains, which public DNS would not answer either
+// (<service>.<namespace> is no public name: the walk asked the cluster
+// for it first). It asks for the name's A record there, and takes any
+// answer but NXDOMAIN (an IPv4-only Service has no AAAA, but is known).
+// A name it knew is remembered for a minute. The cluster's DNS answers
+// in a moment; one that does not answer within clusterWait (no CoreDNS
+// yet, early in a node's start) knows nothing.
+func clusterKnows(name string) bool {
+	if clusterFrom == "" || !strings.Contains(name, ".") || len(name) > 200 {
+		return false
+	}
+	for _, l := range strings.Split(name, ".") {
+		if l == "" || len(l) > 63 {
+			return false
+		}
+	}
+	server := clusterDNS()
+	if server == "" {
+		return false
+	}
+	clusterMu.Lock()
+	at, ok := clusterKnown[name]
+	clusterMu.Unlock()
+	if ok && time.Since(at) < time.Minute {
+		return true
+	}
+	suffixes := []string{"svc.cluster.local", "cluster.local"}
+	known := make(chan bool, len(suffixes))
+	for _, suffix := range suffixes {
+		go func() {
+			a := relayDNSWithin("udp", server, aQuery(name+"."+suffix), clusterWait)
+			known <- len(a) >= 4 && a[2]&0x80 != 0 && a[3]&0x0f == 0
+		}()
+	}
+	for range suffixes {
+		if <-known {
+			clusterMu.Lock()
+			if clusterKnown == nil {
+				clusterKnown = map[string]time.Time{}
+			}
+			clusterKnown[name] = time.Now()
+			clusterMu.Unlock()
+			return true
+		}
+	}
+	return false
+}
+
+// clusterWait is how long clusterKnows waits for the cluster's DNS.
+const clusterWait = 750 * time.Millisecond
+
+// clusterDNS is the address of the cluster's DNS, IP:53, the first
+// clusterDNS address -dns-cluster-from names, or "" until it names one.
+func clusterDNS() string {
+	clusterMu.Lock()
+	defer clusterMu.Unlock()
+	if clusterServer == "" {
+		if b, err := os.ReadFile(clusterFrom); err == nil {
+			if ip := kubeletClusterDNS(string(b)); ip.IsValid() {
+				clusterServer = net.JoinHostPort(ip.String(), "53")
+			}
+		}
+	}
+	return clusterServer
+}
+
+// kubeletClusterDNS is the first address of a kubelet configuration's
+// clusterDNS list ("clusterDNS:" and "- IP" lines, as kubeadm writes it,
+// or "clusterDNS: [IP]").
+func kubeletClusterDNS(config string) netip.Addr {
+	in := false
+	for _, l := range strings.Split(config, "\n") {
+		t := strings.TrimSpace(l)
+		if v, ok := strings.CutPrefix(t, "clusterDNS:"); ok {
+			v = strings.Trim(strings.TrimSpace(v), "[]")
+			if a, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(strings.Split(v, ",")[0]), `"'`)); err == nil {
+				return a
+			}
+			in = true
+			continue
+		}
+		if !in {
+			continue
+		}
+		v, ok := strings.CutPrefix(t, "- ")
+		if !ok {
+			return netip.Addr{}
+		}
+		if a, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(v), `"'`)); err == nil {
+			return a
+		}
+	}
+	return netip.Addr{}
+}
+
+// aQuery is a recursive query for name's A record.
+func aQuery(name string) []byte {
+	q := []byte{0xcb, 0x27, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0}
+	for _, l := range strings.Split(strings.Trim(name, "."), ".") {
+		q = append(q, byte(len(l)))
+		q = append(q, l...)
+	}
+	return append(q, 0, 0, 1, 0, 1)
+}
+
 // relayDNS relays one query to server over network (udp or tcp), on a
 // socket with -mark, and returns its answer, or nil.
 func relayDNS(network, server string, q []byte) []byte {
-	d := net.Dialer{Timeout: 3 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
+	return relayDNSWithin(network, server, q, 3*time.Second)
+}
+
+// relayDNSWithin is relayDNS, waiting at most wait.
+func relayDNSWithin(network, server string, q []byte, wait time.Duration) []byte {
+	d := net.Dialer{Timeout: wait, Control: func(_, _ string, c syscall.RawConn) error {
 		var serr error
 		if err := c.Control(func(fd uintptr) {
 			if fwdMark != 0 {
@@ -682,7 +846,7 @@ func relayDNS(network, server string, q []byte) []byte {
 		return nil
 	}
 	defer u.Close()
-	_ = u.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = u.SetDeadline(time.Now().Add(wait))
 	if network == "tcp" {
 		msg := binary.BigEndian.AppendUint16(nil, uint16(len(q)))
 		if _, err := u.Write(append(msg, q...)); err != nil {
