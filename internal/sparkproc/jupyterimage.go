@@ -40,6 +40,7 @@ func JupyterImage(ctx context.Context, sparkImage, instance string) (string, err
 	jupyterMu.Lock()
 	defer jupyterMu.Unlock()
 	tag := JupyterTag(sparkImage)
+	ensureBuilt(ctx, tag)
 	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
 		return tag, nil
 	}

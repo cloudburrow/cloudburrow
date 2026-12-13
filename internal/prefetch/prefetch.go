@@ -439,7 +439,13 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	for _, a := range arts {
 		if a.Kind == HostImage && !p.Cache.Has(a) {
 			if err := p.storeHost(ctx, a); err != nil {
-				return nil, err
+				if !a.Optional || ctx.Err() != nil {
+					return nil, err
+				}
+				// An on-demand image is optional (#2696): one that cannot
+				// be had now (a registry's rate limit) is said and left
+				// out, and a later prefetch stores it.
+				p.logf("  not storing the on-demand %s: %v\n", a.Ref, err)
 			}
 		}
 	}
@@ -449,6 +455,9 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	var stored []Stored
 	for _, a := range arts {
 		info, err := os.Stat(p.Cache.Path(a))
+		if err != nil && a.Optional && errors.Is(err, os.ErrNotExist) {
+			continue // left out above
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -533,7 +542,22 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 		p.logf("  pulling %s\n", a.Ref)
 		if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "pull",
 			"--platform", p.Platform, name); err != nil {
-			return fmt.Errorf("pull %s: %w", a.Ref, err)
+			if ctx.Err() != nil {
+				return fmt.Errorf("pull %s: %w", a.Ref, err)
+			}
+			// The node pulls anonymously; Docker may be signed in to
+			// the registry (Docker Hub's anonymous rate limit, #2696):
+			// Docker pulls it by its digest and its archive is stored,
+			// which a node imports as it does an export.
+			herr := p.storeNodeFromDocker(ctx, a)
+			if herr == nil {
+				continue
+			}
+			if a.Optional {
+				p.logf("  not storing the on-demand %s: %v; with Docker: %v\n", a.Ref, err, herr)
+				continue
+			}
+			return fmt.Errorf("pull %s: %w (with Docker: %v)", a.Ref, err, herr)
 		}
 		// The pull leaves the platform's layers out of the content store:
 		// kind's containerd discards a layer once unpacked
@@ -563,6 +587,21 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 		}
 	}
 	return nil
+}
+
+// storeNodeFromDocker stores a node image Docker pulls, for the nodes'
+// platform, as `docker save` archives it.
+func (p *Prefetcher) storeNodeFromDocker(ctx context.Context, a Artifact) error {
+	if !strings.Contains(a.Ref, "@sha256:") {
+		return fmt.Errorf("%s is not pinned by digest", a.Ref)
+	}
+	if _, err := p.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
+		p.logf("  pulling %s with Docker\n", a.Ref)
+		if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", "--platform", p.Platform, a.Ref); err != nil {
+			return err
+		}
+	}
+	return p.save(ctx, a, "docker", "save", "--platform", p.Platform, a.Ref)
 }
 
 // exportTries is how many times StoreNodeImages exports and copies an

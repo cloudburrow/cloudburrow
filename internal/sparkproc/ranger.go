@@ -109,6 +109,7 @@ func rangerImage(ctx context.Context, instance string, progress io.Writer) (stri
 	rangerMu.Lock()
 	defer rangerMu.Unlock()
 	tag := RangerTag()
+	ensureBuilt(ctx, tag)
 	if err := rangerDocker(ctx, "image", "inspect", tag).Run(); err == nil {
 		return tag, nil
 	}

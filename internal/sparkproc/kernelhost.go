@@ -72,6 +72,7 @@ func KernelImage(ctx context.Context, sparkImage string, k KernelRuntime, instan
 	kernelMu.Lock()
 	defer kernelMu.Unlock()
 	tag := KernelTag(sparkImage, k)
+	ensureBuilt(ctx, tag)
 	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
 		return tag, nil
 	}

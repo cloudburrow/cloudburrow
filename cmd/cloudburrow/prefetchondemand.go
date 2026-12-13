@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
@@ -16,6 +18,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 	"github.com/cloudburrow/cloudburrow/internal/vmimages"
 )
 
@@ -106,7 +109,7 @@ func onDemandGroups(cfg config.Config, arch string) (nodes, host map[string][]st
 	// version's Spark image, the optional components' images and the
 	// DOCKER component's daemon, and Ranger's MySQL.
 	if enabled(config.ServiceDataproc) {
-		host[onDemandDataproc] = dataprocImages()
+		host[onDemandDataproc] = append(dataprocImages(), dataprocBuiltImages(cfg, arch)...)
 	}
 	// The engines' images for the nodes' architecture: Text Embeddings
 	// Inference's CPU build is amd64's only, and arm64 has its own.
@@ -151,6 +154,82 @@ func dataprocImages() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// dataprocBuiltImages are the images Dataproc's runner builds on the
+// first use (sparkproc.BuiltImages): each image version's node image
+// (its Python) and Jupyter image, each runtime's kernel image and the
+// Ranger Admin image, which prefetch builds and stores (#2696).
+func dataprocBuiltImages(cfg config.Config, arch string) []string {
+	return dataprocDocker(cfg).BuiltImages(func(version, arch string) string {
+		if rt, ok := sparkClusters[version]; ok && rt.python != nil {
+			return rt.python.files[arch]
+		}
+		return ""
+	}, arch)
+}
+
+// dataprocDocker is the Spark runner's engine for prefetch: its caches
+// the instance's, no instance's addresses.
+func dataprocDocker(cfg config.Config) *sparkproc.Docker {
+	return newSparkDocker(cfg, io.Discard, func() map[string]string { return nil }, nil, nil, nil)
+}
+
+// prefetchDataproc downloads what Dataproc's runner fetches on the first
+// use into the state directory (the BigQuery connectors, Spark Connect
+// servers, Python builds, the Cloud Storage connector, Apache Pig,
+// IPython and every table format's jars) and builds the images it builds
+// (#2696).
+func prefetchDataproc(ctx context.Context, cfg config.Config, out io.Writer) error {
+	d := newSparkDocker(cfg, out, func() map[string]string { return nil }, nil, nil, nil)
+	if err := d.Prefetch(ctx); err != nil {
+		return fmt.Errorf("dataproc: %w", err)
+	}
+	cache := filepath.Join(cfg.StateDir, "models", "spark", "dataproc", "lake")
+	keys := make([]string, 0, len(lakeJars))
+	for k := range lakeJars {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		for _, j := range lakeJars[k] {
+			if _, err := fetchPinned(ctx, filepath.Join(cache, j.file()), mavenCentral+j.path, j.sha256, j.file(), out); err != nil {
+				return fmt.Errorf("dataproc: %s's %s: %w", k, j.file(), err)
+			}
+		}
+	}
+	return nil
+}
+
+// onDemandBuilder builds, for prefetch, the on-demand host images this
+// CLI builds rather than pulls (#2696): Compute Engine's public images'
+// containers, and Dataproc's built images, which prefetchDataproc builds
+// all at once with its downloads.
+type onDemandBuilder struct {
+	cfg      config.Config
+	out      io.Writer
+	dataproc map[string]bool
+	once     sync.Once
+	err      error
+}
+
+func newOnDemandBuilder(cfg config.Config, arch string, out io.Writer) *onDemandBuilder {
+	b := &onDemandBuilder{cfg: cfg, out: out, dataproc: map[string]bool{}}
+	if serviceEnabled(cfg, config.ServiceDataproc) {
+		for _, t := range dataprocBuiltImages(cfg, arch) {
+			b.dataproc[t] = true
+		}
+	}
+	return b
+}
+
+// build builds ref and reports true, or reports false for one to pull.
+func (b *onDemandBuilder) build(ctx context.Context, ref string) (bool, error) {
+	if b.dataproc[ref] {
+		b.once.Do(func() { b.err = prefetchDataproc(ctx, b.cfg, b.out) })
+		return true, b.err
+	}
+	return buildOnDemand(ctx, ref, b.out)
 }
 
 // buildOnDemand builds a Compute Engine public image's container for
