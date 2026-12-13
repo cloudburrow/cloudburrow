@@ -32,7 +32,7 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   hierarchical, global and regional network policies) are served (#2561); they answered 501. Names
   are checked as Google's FQDN objects page states (two or more labels, no wildcard, 255 bytes, IDNs
   to Punycode, no equivalent names in a rule; 100 a rule, 64 rule attributes each, 1,000 a network),
-  resolved by this instance's Cloud DNS in the target network's resolution order (private zones bound
+  the "Firewall rule FQDNs per region per VPC network" quota of regional policies is enforced, and associating a hierarchical policy with a folder or organization checks every network under it; names are resolved by this instance's Cloud DNS in the target network's resolution order (private zones bound
   to the network included) from the target's region, programmed as their first 32 IPv4 and 32 IPv6
   addresses, and refreshed when their TTL ends; a name with no answer is ignored. They are enforced on
   VMs and GKE nodes like the other matchers, logged as `source_fqdn`/`destination_fqdn`, and the

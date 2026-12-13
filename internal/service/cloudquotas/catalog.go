@@ -303,7 +303,7 @@ var Catalog = []Quota{
 	{
 		// #2561: firewall/docs/quotas (read 2026-12-13) names the quota and
 		// its metric but gives no default; 1,000 is the per-network FQDN
-		// limit, and the quota ID is CloudBurrow's (UNVERIFIED 2026-12-13).
+		// limit, and the quota ID is CloudBurrow's (UNVERIFIED, re-read 2026-12-13).
 		Service: "compute.googleapis.com", QuotaID: "FIREWALL-RULE-FQDNS-PER-REGION-PER-VPC-NETWORK-per-project-region",
 		Metric: "compute.googleapis.com/firewall_rule_fqdns_per_region_per_vpc_network", MetricDisplayName: "Firewall rule FQDNs per region per VPC network",
 		QuotaDisplayName: "Firewall rule FQDNs per region per VPC network", MetricUnit: "1/{project}/{region}", Default: 1000, Enforced: true,

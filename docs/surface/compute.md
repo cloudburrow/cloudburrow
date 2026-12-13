@@ -369,7 +369,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `compute.networkEndpointGroups.listNetworkEndpoints` | call | TestTerraformComputeRegionalProxiesAndGroups |
 | `compute.networkEndpointGroups.testIamPermissions` | call | TestComputeBackendsAndSecurityPoliciesSurface2623 |
 | `compute.networkFirewallPolicies.addAssociation` | call | TestFirewallPoliciesThroughTheGoClient2359, TestGKEPrivateControlPlaneOnTheVPC2365, TestIAMEnforcementFirewallPolicies2359, TestNCCTrafficAcrossSpokes2400 |
-| `compute.networkFirewallPolicies.addRule` | call | TestFirewallPoliciesThroughTheGoClient2359, TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359, TestFirewallPolicyRuleFieldsThroughTheGoClient2359, TestGKEPrivateControlPlaneOnTheVPC2365, TestNCCTrafficAcrossSpokes2400 |
+| `compute.networkFirewallPolicies.addRule` | call | TestFirewallPoliciesThroughTheGoClient2359, TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359, TestFirewallPolicyRuleFieldsThroughTheGoClient2359, TestGKEFirewallPolicyFQDNObjects2561, TestGKEPrivateControlPlaneOnTheVPC2365, TestNCCTrafficAcrossSpokes2400 |
 | `compute.networkFirewallPolicies.aggregatedList` | call | TestFirewallPoliciesThroughTheGoClient2359 |
 | `compute.networkFirewallPolicies.cloneRules` | call | TestFirewallPoliciesThroughTheGoClient2359 |
 | `compute.networkFirewallPolicies.delete` | call | TestFirewallPoliciesThroughTheGoClient2359 |

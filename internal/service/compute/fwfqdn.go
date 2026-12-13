@@ -93,7 +93,7 @@ const (
 // policies in a VPC network's region", metric
 // compute.googleapis.com/firewall_rule_fqdns_per_region_per_vpc_network.
 // It is counted per network (Compute Engine's network_id dimension, the
-// network's numeric ID) and region. UNVERIFIED 2026-12-13: Google gives
+// network's numeric ID) and region. UNVERIFIED, re-read 2026-12-13: Google gives
 // no default value and no quota ID; the default here is the per-network
 // limit, 1,000, and the quota ID is CloudBurrow's. A Cloud Quotas
 // preference (quotalimit) changes it.

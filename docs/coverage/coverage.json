@@ -21948,6 +21948,7 @@
           "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359",
           "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
+          "test/compat/gkefwfqdn2561_test.go:42 TestGKEFirewallPolicyFQDNObjects2561",
           "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
       },
@@ -28151,7 +28152,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
-          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
+          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
+          "test/compat/gkefwfqdn2561_test.go:42 TestGKEFirewallPolicyFQDNObjects2561"
         ]
       },
       {
@@ -35536,6 +35538,7 @@
           "test/compat/gkeeventqueue2542_test.go:40 TestGKEEventWriteQueueOutage2542",
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/gkefwfqdn2561_test.go:42 TestGKEFirewallPolicyFQDNObjects2561",
           "test/compat/gkeipmasq2444_test.go:38 TestGKEIPMasqAgentAndPodSecondaryRange2444",
           "test/compat/gkel4queue2683_test.go:42 TestGKEL4SyncOnlyWhenEnqueued2683",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
