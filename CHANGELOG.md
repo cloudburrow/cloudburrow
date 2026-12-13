@@ -113,6 +113,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `net-kourier-controller.knative-serving`). Cloud DNS's private zones, response policies, public
   zones and server policies still answer first. The test harness's egress check now counts every
   name under Google's `.goog` domain as a Google name.
+- The cluster DNS of the instance and of each Kubernetes Engine cluster no longer sends root
+  `NS` queries off the machine (#2765). These were CoreDNS's health checks of the node's
+  resolver. After any failed exchange, CoreDNS sent one every half second until an answer came
+  back. Each forward to the node's resolver now sets `max_fails 0`, which turns the check off.
+  That resolver is the forward's only upstream, so the check never changed which server was
+  asked. A failed lookup still fails over within its deadline and is still logged.
 
 ### Databases
 
