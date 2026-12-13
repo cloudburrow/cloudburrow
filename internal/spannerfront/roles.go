@@ -46,7 +46,7 @@ var (
 	membershipGrant = regexp.MustCompile(`(?is)^\s*(GRANT|REVOKE)\s+(.*)\s+(?:TO|FROM)\s+(.*?)\s*;?\s*$`)
 	// objectKind is the kind of object a privilege is on, which the
 	// object list starts with.
-	objectKind = regexp.MustCompile(`(?is)^\s*(ALL\s+(?:TABLES|SEQUENCES|FUNCTIONS|ROUTINES|CHANGE\s+STREAMS)\s+IN\s+SCHEMA|TABLE\s+FUNCTION|CHANGE\s+STREAM|TABLE|VIEW|SEQUENCE|SCHEMA|FUNCTION|ROUTINE|MODEL)\s+`)
+	objectKind = regexp.MustCompile(`(?is)^\s*(ALL\s+(?:TABLES|VIEWS|SEQUENCES|FUNCTIONS|ROUTINES|CHANGE\s+STREAMS)\s+IN\s+SCHEMA|TABLE\s+FUNCTION|CHANGE\s+STREAM|TABLE|VIEW|SEQUENCE|SCHEMA|FUNCTION|ROUTINE|MODEL)\s+`)
 	spaces     = regexp.MustCompile(`\s+`)
 )
 
@@ -343,6 +343,33 @@ func (s *Instances) roles(database string) map[string]bool {
 	return out
 }
 
+// flattenEach is expandSchemaGrantsEach's statements, in order.
+func flattenEach(each [][]string) []string {
+	var out []string
+	for _, e := range each {
+		out = append(out, e...)
+	}
+	return out
+}
+
+// gsqlForEmulatorIf is gsqlForEmulator in a GoogleSQL database, else nil.
+func gsqlForEmulatorIf(gsql bool, stmts []string, each [][]string) []string {
+	if !gsql {
+		return nil
+	}
+	return gsqlForEmulator(stmts, each)
+}
+
+// hasPrivilegeGrant is whether stmts grant or revoke a privilege.
+func hasPrivilegeGrant(stmts []string) bool {
+	for _, st := range stmts {
+		if privilegeGrant.MatchString(st) {
+			return true
+		}
+	}
+	return false
+}
+
 // createDatabaseRe is a CREATE DATABASE statement, and the database's ID.
 var createDatabaseRe = regexp.MustCompile("(?is)^\\s*CREATE\\s+DATABASE\\s+[`\"]?([^`\"\\s]+)")
 
@@ -456,7 +483,19 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 	if err := checkRoleObjects(nil, req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); err != nil {
 		return nil, err
 	}
-	asWritten := req.GetExtraStatements()
+	// ON ALL ... IN SCHEMA is one-time, and every object a GRANT names
+	// exists (fgacgaps2694.go): the database is new, with only what its
+	// extra statements create
+	pgDB := req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL
+	each, err := expandSchemaGrantsEach(newRoleCatalog(pgDB), req.GetExtraStatements(), pgDB)
+	if err != nil {
+		return nil, err
+	}
+	asWritten := flattenEach(each)
+	if fwd := gsqlForEmulatorIf(!pgDB, req.GetExtraStatements(), each); fwd != nil {
+		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
+		req.ExtraStatements = fwd
+	}
 	if fwd := forEmulator(req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL); fwd != nil {
 		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
 		req.ExtraStatements = fwd
@@ -536,6 +575,19 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 		return nil, err
 	}
 	asWritten := req.GetStatements()
+	if hasPrivilegeGrant(asWritten) {
+		// ON ALL ... IN SCHEMA is one-time, and every object a GRANT names
+		// exists (fgacgaps2694.go)
+		each, err := expandSchemaGrantsEach(d.s.loadRoleCatalog(ctx, req.GetDatabase(), pg), asWritten, pg)
+		if err != nil {
+			return nil, err
+		}
+		asWritten = flattenEach(each)
+		if fwd := gsqlForEmulatorIf(!pg, req.GetStatements(), each); fwd != nil {
+			req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)
+			req.Statements = fwd
+		}
+	}
 	if fwd := forEmulator(req.GetStatements(), pg); fwd != nil {
 		req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)
 		req.Statements = fwd
@@ -569,9 +621,18 @@ func (d databases) GetDatabaseDdl(ctx context.Context, req *databasepb.GetDataba
 	}
 	resp.Statements = d.s.withLeases(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), resp.Statements)
 	roles := d.s.roleDDL(req.GetDatabase())
-	if len(roles) > 0 && d.s.isPGDatabase(ctx, req.GetDatabase()) {
-		// the privileges as they are, in PostgreSQL's form (pgroles2343.go)
-		roles = pgRoleDDL(roles)
+	if len(roles) > 0 {
+		// the privileges as they are, in the database's dialect
+		// (pgroles2343.go; GoogleSQL's since #2694)
+		if d.s.isPGDatabase(ctx, req.GetDatabase()) {
+			roles = pgRoleDDL(roles)
+		} else {
+			var views map[string]string
+			if sc := d.s.schemaOf(ctx, req.GetDatabase()); sc != nil {
+				views = sc.views
+			}
+			roles = roleDDLAsItStands(roles, false, func(o string) bool { _, ok := views[strings.ToLower(o)]; return ok })
+		}
 	}
 	resp.Statements = append(resp.Statements, roles...)
 	return resp, nil

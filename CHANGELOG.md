@@ -200,6 +200,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `--clear-database-center-integration` work. The console has **Enable Database Center integration**
   on Create instance (Flags) and Edit, and **Database Center integration** on the Overview; their
   labels are UNVERIFIED (re-read 2026-12-13), as Google's pages give none.
+- Spanner fine-grained access control closes its gaps after #2343 (#2694), in both dialects. A graph
+  query (`GRAPH`, `GRAPH_TABLE`) as a database role runs with the privileges on the columns of the
+  element tables it reads, instead of being refused `UNIMPLEMENTED`. `INFORMATION_SCHEMA`'s tables,
+  columns, indexes, views, change streams, routines, property graphs and sequences list only what a
+  role's privileges reach, unless it is a `spanner_info_reader` member. `ROLE_COLUMN_GRANTS` lists the
+  privileges a column inherits from its table. `GRANT ... ON ALL TABLES IN SCHEMA` is a one-time
+  grant, a `GRANT` on a missing change stream, sequence, read function, schema or model is refused
+  `NOT_FOUND`, and a GoogleSQL database's `GetDatabaseDdl` prints the privileges as they stand.
 - Cloud SQL (#2667): `backupRuns.insert` with `backupKind` `PHYSICAL` is served on MySQL 5.6 and 5.7
   and on SQL Server (it was 501). A MySQL 5.6 or 5.7 instance's copy is taken by Percona XtraBackup
   2.4 (the official linux/amd64 `percona/percona-xtrabackup:2.4` image, emulated on arm64) in an
