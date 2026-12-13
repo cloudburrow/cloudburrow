@@ -35,9 +35,12 @@ import (
 //     groups, which are not served: 501; a regional policy refuses it, as
 //     Google's does); its direction is required; its match needs at least
 //     one layer 4 config and, for ingress, a source (srcIpRanges,
-//     srcAddressGroups or srcSecureTags) or, for egress, a destination
-//     (destIpRanges or destAddressGroups); a goto_next rule cannot log;
-//   - FQDN objects, geolocation objects (region codes), Google Threat
+//     srcAddressGroups, srcFqdns or srcSecureTags) or, for egress, a
+//     destination (destIpRanges, destAddressGroups or destFqdns); a
+//     goto_next rule cannot log;
+//   - FQDN objects are resolved through the network's Cloud DNS
+//     (fwfqdn.go, #2561);
+//   - geolocation objects (region codes), Google Threat
 //     Intelligence lists and network contexts (srcNetworkType,
 //     srcNetworkContext, srcNetworks, destNetworkType, destNetworkContext)
 //     answer 501: their sources are Google's DNS answers, its geolocation
@@ -660,11 +663,6 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 			return nil, invalid("Invalid value for field 'rule.match.%s': ''. The field cannot be set in a rule of direction %s.", k, dir)
 		}
 	}
-	for _, k := range []string{"srcFqdns", "destFqdns"} {
-		if set(k) {
-			return nil, unimplemented("match.%s: FQDN objects resolve through Cloud DNS's answers for the network, which the firewall here does not follow (#2359)", k)
-		}
-	}
 	for _, k := range []string{"srcRegionCodes", "destRegionCodes"} {
 		if set(k) {
 			return nil, unimplemented("match.%s: geolocation objects need Google's IP geolocation data, which has no local equivalent (#2359)", k)
@@ -676,6 +674,16 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 		}
 	}
 	mo := obj{"layer4Configs": l4out}
+	// FQDN objects (#2561, fwfqdn.go), kept as given.
+	for _, k := range []string{"srcFqdns", "destFqdns"} {
+		names, err := fpCheckFQDNs(k, m)
+		if err != nil {
+			return nil, err
+		}
+		if len(names) > 0 {
+			mo[k] = anyList(names)
+		}
+	}
 	// Network contexts (firewall/docs/understand-network-contexts):
 	// srcNetworkScope (the beta API's name, gcloud's deprecated
 	// --src-network-scope), srcNetworkType and srcNetworkContext name the
@@ -762,7 +770,7 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 	if len(srcTags) > 0 {
 		mo["srcSecureTags"] = srcTags
 	}
-	otherSrc := mo["srcIpRanges"] != nil || mo["srcAddressGroups"] != nil || mo["srcSecureTags"] != nil
+	otherSrc := mo["srcIpRanges"] != nil || mo["srcAddressGroups"] != nil || mo["srcSecureTags"] != nil || mo["srcFqdns"] != nil
 	switch {
 	case srcCtx == "INTERNET" && mo["srcSecureTags"] != nil:
 		return nil, invalid("Invalid value for field 'rule.match.srcSecureTags': the internet network context cannot be used with source secure tags.")
@@ -774,7 +782,7 @@ func (s *Server) fpRuleFrom(l fpLoc, b obj) (obj, error) {
 	if dir == "INGRESS" && !otherSrc && srcCtx == "" {
 		return nil, invalid("Must specify at least one source on Firewall policy rule.")
 	}
-	if dir == "EGRESS" && mo["destIpRanges"] == nil && mo["destAddressGroups"] == nil && dstCtx == "" {
+	if dir == "EGRESS" && mo["destIpRanges"] == nil && mo["destAddressGroups"] == nil && mo["destFqdns"] == nil && dstCtx == "" {
 		return nil, invalid("Must specify at least one destination on Firewall policy rule.")
 	}
 	if lbTarget {
@@ -1020,6 +1028,8 @@ func (s *Server) fpRuleTuples(r obj) int {
 	for _, k := range []string{"srcIpRanges", "destIpRanges", "srcSecureTags"} {
 		n += len(listOf(m[k]))
 	}
+	// "64 attribute counts for each FQDN object".
+	n += fpFQDNAttributes * (len(listOf(m["srcFqdns"])) + len(listOf(m["destFqdns"])))
 	caps, _ := s.opts.NetSec.(FirewallAddressGroupCapacities)
 	for _, k := range []string{"srcAddressGroups", "destAddressGroups"} {
 		for _, g := range strsAny(m[k]) {
@@ -1100,6 +1110,9 @@ func (s *Server) fpSetRulesLocked(l fpLoc, o obj, rules []any) error {
 		if int64(n) > limit {
 			return fpQuotaExceeded("RULE_ATTRIBUTES_PER_REGIONAL_NETWORK_FIREWALL_POLICY", limit, "in region "+l.region)
 		}
+	}
+	if err := s.fpCheckFQDNQuotaLocked(l, o, rules); err != nil {
+		return err
 	}
 	o["rules"] = norm(obj{"r": rules})["r"]
 	fpTally(o)
@@ -1536,6 +1549,12 @@ func (s *Server) addFPAssociation(c call, l fpLoc, o obj) (obj, error) {
 		}
 		other = x
 		replace = true
+	}
+	// The network's domain name limit (#2561, fwfqdn.go).
+	if l.kind != fpOrg && (other == nil || replace) {
+		if err := s.fpCheckAssociationFQDNsLocked(o, other, key); err != nil {
+			return nil, err
+		}
 	}
 	if other != nil {
 		if !replace {

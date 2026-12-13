@@ -368,10 +368,19 @@ func (s *Server) fpResolveRuleLocked(policy, r obj, network, region, dir string,
 	srcIP, dstIP := strsAny(m["srcIpRanges"]), strsAny(m["destIpRanges"])
 	srcAG, dstAG := strsAny(m["srcAddressGroups"]), strsAny(m["destAddressGroups"])
 	srcTags := fpTagNames(m, "srcSecureTags")
-	x.anySrc = len(srcIP) == 0 && len(srcAG) == 0 && len(listOf(m["srcSecureTags"])) == 0
-	x.anyDst = len(dstIP) == 0 && len(dstAG) == 0
+	// FQDN objects (#2561, fwfqdn.go): the addresses their names last
+	// resolved to through the network's Cloud DNS in the target's region;
+	// a name that resolves to none is ignored, the rest of the rule kept.
+	srcFQ, dstFQ := strsAny(m["srcFqdns"]), strsAny(m["destFqdns"])
+	x.anySrc = len(srcIP) == 0 && len(srcAG) == 0 && len(listOf(m["srcSecureTags"])) == 0 && len(srcFQ) == 0
+	x.anyDst = len(dstIP) == 0 && len(dstAG) == 0 && len(dstFQ) == 0
 	x.srcs = append(x.srcs, srcIP...)
 	x.srcs = append(x.srcs, s.addressGroupItemsLocked(srcAG)...)
+	if dir == "INGRESS" {
+		x.srcs = append(x.srcs, s.fqdnAddrsLocked(network, region, srcFQ)...)
+	} else {
+		x.dsts = append(x.dsts, s.fqdnAddrsLocked(network, region, dstFQ)...)
+	}
 	if len(srcTags) > 0 {
 		x.srcs = append(x.srcs, s.fpTaggedSourcesLocked(policy, srcTags, network, members)...)
 	}

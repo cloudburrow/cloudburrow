@@ -191,6 +191,12 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 			}
 			return addr
 		})
+		// Firewall policy rules' FQDN objects resolve through the
+		// network's Cloud DNS (#2561).
+		api.UseFQDNResolver(func(ctx context.Context, network, region, name string) (compute.FQDNAnswer, error) {
+			a, err := res.FirewallLookup(ctx, network, region, name)
+			return compute.FQDNAnswer{V4: a.V4, V6: a.V6, TTL: a.TTL}, err
+		})
 		go c.loop(ctx)
 		go c.health.loop(ctx)
 		go c.autoLoop(ctx)

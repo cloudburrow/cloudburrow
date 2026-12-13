@@ -397,7 +397,10 @@ func (s *Server) fpRuleDetailsLocked(policy, r obj, network string) map[string]a
 		"priority":  r["priority"], "action": strings.ToUpper(str(r, "action")), "direction": str(r, "direction"),
 	}
 	for k, f := range map[string]string{"source_range": "srcIpRanges", "destination_range": "destIpRanges",
-		"source_address_groups": "srcAddressGroups", "destination_address_groups": "destAddressGroups", "source_networks": "srcNetworks"} {
+		"source_address_groups": "srcAddressGroups", "destination_address_groups": "destAddressGroups", "source_networks": "srcNetworks",
+		// "List of all the source (destination) domain names that the
+		// firewall rule applies to" (firewall-rules-logging, #2561).
+		"source_fqdn": "srcFqdns", "destination_fqdn": "destFqdns"} {
 		if l := strsAny(m[f]); len(l) > 0 {
 			d[k] = anyList(l)
 		}

@@ -373,6 +373,12 @@ type Server struct {
 	// fwLogSeen are the 5-tuples the guests' firewall policy log sets
 	// noted, by VM, set and tuple (fwlog.go).
 	fwLogSeen map[string]fwLogSeen
+	// fqdnResolve resolves firewall rules' FQDN objects (UseFQDNResolver),
+	// fqdn are their last resolutions and fqdnKick wakes fqdnLoop
+	// (fwfqdn.go, #2561).
+	fqdnResolve FQDNResolver
+	fqdn        map[fqdnKey]*fqdnEntry
+	fqdnKick    chan struct{}
 	// ca issues the vTPMs' EK and AK certificates (vtpm.go).
 	ca *vtpmCA
 	// gaRate is each instance's guest attribute writes (guestmetadata.go).
@@ -389,7 +395,7 @@ func New(opts Options) (*Server, error) {
 	}
 	s := &Server{opts: opts, res: map[string]obj{}, ops: map[string]obj{},
 		defaultDeleted: map[string]bool{}, seeded: map[string]bool{}, automated: map[string]bool{}, waiters: map[string]chan struct{}{},
-		queue: map[string]chan struct{}{}, queued: map[string]int{}, lb: newLBPlane()}
+		queue: map[string]chan struct{}{}, queued: map[string]int{}, lb: newLBPlane(), fqdnKick: make(chan struct{}, 1)}
 	if err := s.restore(); err != nil {
 		return nil, err
 	}
@@ -404,8 +410,9 @@ func (s *Server) Start(context.Context) error {
 	if s.opts.VMs != nil && s.stopLoop == nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		s.stopLoop = cancel
-		s.loops.Add(4)
+		s.loops.Add(5)
 		go func() { defer s.loops.Done(); s.fwLogLoop(ctx) }()
+		go func() { defer s.loops.Done(); s.fqdnLoop(ctx) }()
 		go func() { defer s.loops.Done(); s.RunSnapshotSchedules(ctx) }()
 		go func() { defer s.loops.Done(); s.autoscaleLoop(ctx) }()
 		go func() { defer s.loops.Done(); s.rollLoop(ctx) }()

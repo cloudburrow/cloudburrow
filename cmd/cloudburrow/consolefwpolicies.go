@@ -179,10 +179,12 @@ func fpSections(o map[string]any, network bool) []console.Section {
 			l4 = append(l4, pr)
 		}
 		src := append(vpcStrs(m, "srcIpRanges"), vpcStrs(m, "srcAddressGroups")...)
+		src = append(src, vpcStrs(m, "srcFqdns")...)
 		for _, t := range fpList(m["srcSecureTags"]) {
 			src = append(src, vpcStr(t, "name"))
 		}
 		dst := append(vpcStrs(m, "destIpRanges"), vpcStrs(m, "destAddressGroups")...)
+		dst = append(dst, vpcStrs(m, "destFqdns")...)
 		if c := fpContextLabel(m, "src"); c != "" {
 			c = "Network context: " + c
 			if nets := vpcStrs(m, "srcNetworks"); len(nets) > 0 {
@@ -275,6 +277,10 @@ func fpRuleFields(hierarchical bool, networks []string) []console.Field {
 			Help: "Comma-separated, all IPv4 or all IPv6; for example 10.0.0.0/8."},
 		{Name: "dst", Label: "Destination IP ranges", Type: "text", VisibleWhen: map[string]string{"direction": "Egress"},
 			Help: "Comma-separated, all IPv4 or all IPv6."},
+		{Name: "srcFqdns", Label: "Source FQDNs", Type: "text", VisibleWhen: map[string]string{"direction": "Ingress"},
+			Help: "Optional, comma-separated domain names (at most 100), resolved through the network's Cloud DNS; for example db.example.internal."},
+		{Name: "destFqdns", Label: "Destination FQDNs", Type: "text", VisibleWhen: map[string]string{"direction": "Egress"},
+			Help: "Optional, comma-separated domain names (at most 100), resolved through the network's Cloud DNS."},
 		{Name: "l4", Label: "Protocols and ports", Type: "text", Default: "all",
 			Help: "all, or comma-separated protocol[:port[-port]] entries, for example tcp:80,tcp:443,udp:53."},
 		{Name: "srcNetworkContext", Label: "Source network context", Type: "select", Default: "None",
@@ -344,8 +350,16 @@ func fpRuleBody(v map[string]string) (map[string]any, error) {
 		if r := vpcList(v["dst"]); len(r) > 0 {
 			m["destIpRanges"] = r
 		}
-	} else if r := vpcList(v["src"]); len(r) > 0 {
-		m["srcIpRanges"] = r
+		if f := vpcList(v["destFqdns"]); len(f) > 0 {
+			m["destFqdns"] = f
+		}
+	} else {
+		if r := vpcList(v["src"]); len(r) > 0 {
+			m["srcIpRanges"] = r
+		}
+		if f := vpcList(v["srcFqdns"]); len(f) > 0 {
+			m["srcFqdns"] = f
+		}
 	}
 	b := map[string]any{"priority": float64(prio), "direction": dir, "action": action, "match": m, "enableLogging": v["logs"] == "On"}
 	if d := strings.TrimSpace(v["description"]); d != "" {
