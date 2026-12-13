@@ -29,6 +29,7 @@ package sqladmin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -128,4 +129,67 @@ func (s *Server) physicalDump(ctx context.Context, t DumpTarget, dir string) err
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, physicalMarker), []byte(t.Version+"\n"), 0o600)
+}
+
+// PhysicalSwapper is a PhysicalDumper that restores a physical copy as
+// Cloud SQL restores a backup into an instance (#2445): the target's
+// server stops, its data directory is replaced by the copy, and it starts
+// again on it, with its own configuration and its own server identity.
+// Everything the copy holds (its databases, its users and their passwords)
+// is then the instance's, as "Restoring from a backup ... overwrites all
+// of the current data on the instance" (backup-recovery/restore).
+type PhysicalSwapper interface {
+	PhysicalSwap(ctx context.Context, t DumpTarget, dir string) error
+}
+
+// swappable is whether t's server takes a physical copy by a swap of its
+// data directory: a created instance's lone server. A high-availability
+// instance's standby and a primary's read replicas replicate its server's
+// own data directory, which a swap would replace under them, and a
+// replica's data is its primary's; those, and the server `up` runs, load
+// the copy's databases instead (PhysicalLoad), which the standby and the
+// replicas then replicate.
+func (s *Server) swappable(t DumpTarget) bool {
+	if !t.Created {
+		return false
+	}
+	spec, ok := s.specOfInstance(t.Instance)
+	if !ok || spec.Regional() || spec.MasterInstanceName != "" || spec.PoolServer != "" || IsSQLServer(spec.DatabaseVersion) {
+		return false
+	}
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	return len(s.replicaNamesLocked(spec.Project, t.Instance)) == 0
+}
+
+// PITRResetter is a PITRDumper that can drop a server's transaction log
+// and recovery bases, which a restore into the instance deletes.
+type PITRResetter interface {
+	ResetPITR(ctx context.Context, t DumpTarget) error
+}
+
+// resetPITR starts instance's recovery window again after a backup was
+// restored into it: "When you restore an existing instance using a backup,
+// these archive logs are deleted and won't be available to perform a PITR.
+// Only new logs generated after the restore is complete can be used for
+// PITR" (docs.cloud.google.com/sql/docs/postgres/backup-recovery/restore,
+// re-read 2026-12-12). Its bases and log, on its volume and in the backup
+// store, are dropped, and a new base is taken. A no-op for an instance
+// that keeps no log, and for SQL Server, whose restore does its own.
+func (s *Server) resetPITR(ctx context.Context, t DumpTarget) error {
+	spec, ok := s.pitrSpec(t.Instance)
+	if !ok || IsSQLServer(spec.DatabaseVersion) {
+		return nil
+	}
+	r, ok := s.pitr().(PITRResetter)
+	if !ok {
+		return nil
+	}
+	if err := r.ResetPITR(ctx, s.pitrTarget(t.Instance, spec)); err != nil {
+		return fmt.Errorf("drop the transaction log the restore replaced: %w", err)
+	}
+	if err := os.RemoveAll(s.logStoreDir(t.Instance)); err != nil {
+		return err
+	}
+	return s.takePITRBase(t.Instance)
 }

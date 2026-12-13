@@ -16,7 +16,9 @@ import (
 
 // TestCloudSQLPhysicalBackups2418 (#2418): through the official Go client
 // and the official connector, on the PostgreSQL and MySQL servers `up`
-// runs and on a created MySQL instance (whose accounts the copy carries),
+// runs and on created PostgreSQL and MySQL instances (whose accounts the
+// copy carries; their restore swaps the data directory, #2445, and a
+// restore to a new instance loads the copy),
 // backupRuns.insert with backupKind PHYSICAL takes a physical copy of
 // the server's data directory (pg_basebackup, MySQL's clone plugin);
 // backupRuns.get and the Backups API's backups.get say PHYSICAL; the rows
@@ -35,7 +37,13 @@ func TestCloudSQLPhysicalBackups2418(t *testing.T) {
 		cases = append(cases, sqlBackupCase{name: "up-postgres", version: "POSTGRES_17", instance: "postgres", table: "phys_rows",
 			dsn: func(_, conn string) string {
 				return fmt.Sprintf("host=%s user=cloudburrow password=%s dbname=cloudburrow sslmode=disable", conn, upPGPassword())
-			}, register: pgRegister})
+			}, register: pgRegister},
+			// A created instance's lone server: the restore swaps its data
+			// directory for the copy (#2445).
+			sqlBackupCase{name: "created-postgres", version: "POSTGRES_17", instance: "phys-pg-" + suffix, created: true, table: "phys_rows",
+				dsn: func(_, conn string) string {
+					return fmt.Sprintf("host=%s user=postgres password=%s dbname=postgres sslmode=disable", conn, pgRootPassword)
+				}, register: pgRegister})
 	}
 	if os.Getenv(EnvMySQL) != "" {
 		cases = append(cases, sqlBackupCase{name: "up-mysql", version: "MYSQL_8_4", instance: "mysql", table: "phys_rows",
@@ -52,8 +60,12 @@ func TestCloudSQLPhysicalBackups2418(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			h := h.For(t)
 			if c.created {
+				root := "Root-pass1"
+				if strings.HasPrefix(c.version, "POSTGRES") {
+					root = pgRootPassword
+				}
 				op, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: c.instance, DatabaseVersion: c.version,
-					RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840"}}).Do()
+					RootPassword: root, Settings: &sqladmin.Settings{Tier: "db-custom-1-3840"}}).Do()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -125,6 +137,23 @@ func TestCloudSQLPhysicalBackups2418(t *testing.T) {
 				}
 				if !slices.Contains(names, "root") {
 					t.Errorf("users after the restore: %v %v", err, names)
+				}
+				// Restored to a new instance (the Backups API's backup): the
+				// copy is loaded into its server, and so are its rows (#2445).
+				target := c.instance + "-new"
+				op, err = svc.Instances.RestoreBackup(project, target, &sqladmin.InstancesRestoreBackupRequest{
+					Backup: fmt.Sprintf("projects/%s/backups/%d", project, id)}).Do()
+				if err != nil {
+					t.Fatalf("restore to a new instance: %v", err)
+				}
+				defer func() {
+					if d, err := svc.Instances.Delete(project, target).Do(); err == nil {
+						waitSQLOp(t, svc, project, d)
+					}
+				}()
+				waitSQLOp(t, svc, project, op)
+				if got := sqlBackupRows(t, h, c, project+":us-central1:"+target); !reflect.DeepEqual(got, want) {
+					t.Errorf("rows in the new instance restored from the physical backup: %v, want %v", got, want)
 				}
 				// A physical backup restores only into the same version.
 				_, err = svc.Instances.RestoreBackup(project, "postgres", &sqladmin.InstancesRestoreBackupRequest{

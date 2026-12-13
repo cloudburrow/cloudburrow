@@ -225,6 +225,10 @@ func (s *Server) loadFrom(ctx context.Context, t DumpTarget, dir string) error {
 		if !ok {
 			return unimplemented("restoring a PHYSICAL backup", "this server's backup store takes logical dumps only")
 		}
+		if sw, ok := p.(PhysicalSwapper); ok && s.swappable(t) {
+			// The target's data directory is replaced by the copy (#2445).
+			return sw.PhysicalSwap(ctx, t, dir)
+		}
 		return p.PhysicalLoad(ctx, t, dir)
 	}
 	return s.backups.dumper.Load(ctx, t, dir)

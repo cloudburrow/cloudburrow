@@ -141,6 +141,12 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Cloud SQL (#2445): a `PHYSICAL` backup restored into a created PostgreSQL or MySQL instance's lone
+  server now swaps the server's data directory for the copy (stop, replace, start), instead of
+  loading its databases from a scratch server; a restore into an existing instance now deletes its
+  archived transaction logs and starts point-in-time recovery again from the restore, as Cloud SQL
+  documents.
+
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start
   (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise
