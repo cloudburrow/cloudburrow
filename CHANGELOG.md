@@ -28,6 +28,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- Kubernetes Engine: additional pod ranges (discontiguous multi-Pod CIDR) and shared pod ranges are served
+  (#2665): `additionalPodRangesConfig` at creation and through `UpdateCluster` (gcloud's
+  `--additional-pod-ipv4-ranges` and `--remove-additional-pod-ipv4-ranges`), node pools on a named range
+  (`--pod-ipv4-range`) or one GKE makes (`--create-pod-ipv4-range`), whose nodes take their ranges of it,
+  utilization reporting, the `-all` firewall rule over every pod range, and a user-managed pod range
+  shared by several clusters (`IN_USE_SHAREABLE_POD`).
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
