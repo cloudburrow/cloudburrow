@@ -28,6 +28,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- GKE: enabling or disabling NodeLocal DNSCache on a running Standard cluster (`gcloud container
+  clusters update --update-addons=NodeLocalDNS=ENABLED|DISABLED`) now re-creates its nodes as GKE
+  does (#2862): an `UPDATE_CLUSTER` operation records the add-on, then each node pool is re-created
+  with surge upgrades in an `UPGRADE_NODES` operation once its maintenance window and exclusions
+  allow, or at once by `gcloud container clusters upgrade --cluster-version` with the pool's own
+  version. The re-created nodes run the `kube-system/node-local-dns` DaemonSet (labelled
+  `addon.gke.io/node-local-dns-ds-ready=true`), which answers pods' queries on their own node; a
+  Cloud DNS cluster's pods move to 169.254.20.10 and back. Before, the update changed the API field
+  only.
+
 - GKE: pods and nodes get GKE's DNS settings (#2851). A `ClusterFirst` pod's `/etc/resolv.conf` is
   `search NAMESPACE.svc.cluster.local svc.cluster.local cluster.local c.PROJECT_ID.internal
   google.internal` with `options ndots:5`, its name server the kube-dns Service (kube-dns clusters),

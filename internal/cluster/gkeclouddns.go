@@ -258,9 +258,14 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 		// update's reach the nodes only as they are re-created (#2862).
 		local := n.local
 		if existing {
-			local = d.NodeLocal && node != kind+"-control-plane"
+			local = d.NodeLocal && n.takesPods()
 		}
-		if err := g.configureNodeDNS(ctx, kind, node, n.zone, d, existing, local); err != nil {
+		// A node without the cache gives its pods the metadata server.
+		nd := d
+		if !local && nd.Addr == NodeLocalAddr {
+			nd.Addr = MetadataDNS
+		}
+		if err := g.configureNodeDNS(ctx, kind, node, n.zone, nd, existing, local); err != nil {
 			return err
 		}
 		if local && !n.local {
@@ -331,18 +336,26 @@ func (g *GKE) HasNodeDNS(kind string) bool {
 	return ok
 }
 
-// nodeInfo is a node's zone label ("" for none) and whether it runs
-// NodeLocal DNSCache (NodeLocalLabel, #2862).
+// nodeInfo is a node's zone label ("" for none), whether it runs
+// NodeLocal DNSCache (NodeLocalLabel, #2862), and whether it keeps
+// workloads off (the control-plane taint: a Standard cluster's kind
+// control plane, which is no GKE node; Autopilot's takes workloads).
 type nodeInfo struct {
-	zone  string
-	local bool
+	zone   string
+	local  bool
+	noPods bool
 }
+
+// takesPods is whether a node runs workloads, and so NodeLocal DNSCache
+// when its cluster does: every pool node, and an Autopilot cluster's
+// untainted control plane.
+func (n nodeInfo) takesPods() bool { return !n.noPods }
 
 // nodeZones are the cluster's nodes (their containers' names), each
 // one's zone and NodeLocal DNSCache.
 func (g *GKE) nodeZones(ctx context.Context, kind string) (map[string]nodeInfo, error) {
 	out, err := g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "nodes", "-o",
-		`jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.labels.topology\.kubernetes\.io/zone}{"\t"}{.metadata.labels.addon\.gke\.io/node-local-dns-ds-ready}{"\n"}{end}`)
+		`jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.labels.topology\.kubernetes\.io/zone}{"\t"}{.metadata.labels.addon\.gke\.io/node-local-dns-ds-ready}{"\t"}{.spec.taints[*].key}{"\n"}{end}`)
 	if err != nil {
 		return nil, fmt.Errorf("list the nodes: %w", err)
 	}
@@ -358,6 +371,9 @@ func (g *GKE) nodeZones(ctx context.Context, kind string) (map[string]nodeInfo, 
 		}
 		if len(f) >= 3 {
 			n.local = strings.TrimSpace(f[2]) == "true"
+		}
+		if len(f) >= 4 {
+			n.noPods = strings.Contains(" "+f[3]+" ", " node-role.kubernetes.io/control-plane ")
 		}
 		nodes[f[0]] = n
 	}

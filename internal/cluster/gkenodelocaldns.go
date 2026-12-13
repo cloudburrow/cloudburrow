@@ -268,7 +268,7 @@ func (g *GKE) migrateNodeLocal(ctx context.Context, kind string, d *NodeDNS) err
 			return err
 		}
 		for node, n := range nodes {
-			if node == kind+"-control-plane" || n.local {
+			if !n.takesPods() || n.local {
 				continue
 			}
 			if err := g.labelNodeLocal(ctx, kind, node); err != nil {

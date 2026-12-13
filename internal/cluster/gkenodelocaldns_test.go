@@ -80,7 +80,7 @@ func TestSetNodeDNSNodeLocal2862(t *testing.T) {
 	r.script(kc+" -n kube-system get service kube-dns", "10.96.0.10", nil)
 	r.script(kc+" -n kube-system get service kube-dns-upstream", "10.96.0.20", nil)
 	r.script(kc+" -n kube-system get deployment coredns", "registry.k8s.io/coredns/coredns:v1.12.0", nil)
-	r.script(kc+" get nodes", cp+"\tus-central1-a\t\n"+kind+"-default-pool-1\tus-central1-a\t\n", nil)
+	r.script(kc+" get nodes", cp+"\tus-central1-a\t\tnode-role.kubernetes.io/control-plane\n"+kind+"-default-pool-1\tus-central1-a\t\t\n", nil)
 	r.script("docker exec "+kind, "clusterDNS:\n- 10.96.0.10\n", nil)
 	d := NodeDNS{Project: "p1", View: "gke=" + kind, Target: "172.18.0.1:20053", NodeLocal: true}
 	if err := g.SetNodeDNS(context.Background(), kind, d, true); err != nil {
@@ -118,6 +118,18 @@ func TestSetNodeDNSNodeLocal2862(t *testing.T) {
 	}
 	if !r.ran(kc + " -n kube-system delete daemonset/node-local-dns configmap/node-local-dns service/kube-dns-upstream --ignore-not-found") {
 		t.Errorf("DaemonSet not deleted: %v", r.calls)
+	}
+
+	// Autopilot's node is the kind control plane, untainted: it runs the
+	// cache, and its pods get 169.254.20.10.
+	r.calls = nil
+	r.script(kc+" get nodes", cp+"\tus-central1\t\t\n", nil)
+	ap := NodeDNS{Addr: NodeLocalAddr, Domain: "cluster.local", Project: "p1", View: "gke=" + kind, Target: "172.18.0.1:20053", NodeLocal: true}
+	if err := g.SetNodeDNS(context.Background(), kind, ap, true); err != nil {
+		t.Fatal(err)
+	}
+	if !r.ran(kc + " label node " + cp + " " + NodeLocalLabel + "=true") {
+		t.Errorf("Autopilot's node not labelled: %v", r.calls)
 	}
 }
 
