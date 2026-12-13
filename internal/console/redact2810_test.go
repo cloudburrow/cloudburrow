@@ -82,3 +82,51 @@ func BenchmarkRedactPlan2810(b *testing.B) {
 		_ = Redact(s)
 	}
 }
+
+// TestCredentialHitsMatchContains2810: credentialHits, one pass over a
+// message's pairs of bytes, finds the patterns whose words
+// strings.Contains finds in the message (lowered for a folding pattern),
+// and a message's first byte outside ASCII, for random messages of the
+// words' pieces in any case, cut anywhere.
+func TestCredentialHitsMatchContains2810(t *testing.T) {
+	var pieces []string
+	for _, words := range credentialKeys {
+		for _, w := range words {
+			pieces = append(pieces, w, strings.ToUpper(w), w[:len(w)-1], w[1:], strings.ToUpper(w[:1])+w[1:])
+		}
+	}
+	pieces = append(pieces, "a", "p", "-", "--", " ", "é", "ſ", "x", "e", "y")
+	r := rand.New(rand.NewPCG(2810, 3))
+	for i := 0; i < 100000; i++ {
+		var b strings.Builder
+		for n := r.IntN(6); n >= 0; n-- {
+			b.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		m := b.String()
+		hits, ascii := credentialHits(m)
+		wantASCII := true
+		for k := 0; k < len(m); k++ {
+			wantASCII = wantASCII && m[k] < 0x80
+		}
+		if ascii != wantASCII {
+			t.Fatalf("%q: ascii %v", m, ascii)
+		}
+		if !ascii {
+			continue
+		}
+		lower := strings.ToLower(m)
+		for k, words := range credentialKeys {
+			in := m
+			if credentialFolds[k] {
+				in = lower
+			}
+			want := false
+			for _, w := range words {
+				want = want || strings.Contains(in, w)
+			}
+			if got := hits&(1<<k) != 0; got != want {
+				t.Fatalf("%q: pattern %d hit %v, want %v", m, k, got, want)
+			}
+		}
+	}
+}

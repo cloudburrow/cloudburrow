@@ -148,6 +148,73 @@ var credentialKeys = [][]string{
 // credentialFolds are the patterns that ignore case.
 var credentialFolds = []bool{true, true, true, true, true, true, false, false}
 
+// credentialWord is one of credentialKeys' words, and the patterns
+// (bits of a mask, by index) that hold it.
+type credentialWord struct {
+	word string
+	fold bool
+	mask uint16
+}
+
+var (
+	// credentialPairs are, by the two first bytes of a word (lowered,
+	// ASCII), the words that start so.
+	credentialPairs = map[uint16][]credentialWord{}
+	// credentialPairSeen is whether credentialPairs has a pair: a table
+	// the message's every pair of bytes is looked up in.
+	credentialPairSeen [1 << 16]bool
+)
+
+func init() {
+	for k, words := range credentialKeys {
+		for _, w := range words {
+			pair := uint16(lowerASCII(w[0]))<<8 | uint16(lowerASCII(w[1]))
+			credentialPairs[pair] = append(credentialPairs[pair], credentialWord{word: w, fold: credentialFolds[k], mask: 1 << k})
+			credentialPairSeen[pair] = true
+		}
+	}
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
+// credentialHits is, as a mask of credentialPatterns' indexes, the
+// patterns one of whose words message holds (a folding pattern's word in
+// any case), and whether message is all ASCII (when it is not, the
+// mask is no use). One pass over message's bytes, each pair of them
+// looked up in a table (#2810: lowering the message and looking for each
+// word in it held Redact to about 190 MB/s).
+func credentialHits(message string) (uint16, bool) {
+	var hits uint16
+	for i := 0; i < len(message); i++ {
+		c := message[i]
+		if c >= 0x80 {
+			return 0, false
+		}
+		if i+1 >= len(message) {
+			break
+		}
+		pair := uint16(lowerASCII(c))<<8 | uint16(lowerASCII(message[i+1]))
+		if !credentialPairSeen[pair] {
+			continue
+		}
+		for _, w := range credentialPairs[pair] {
+			if hits&w.mask != 0 || len(message)-i < len(w.word) {
+				continue
+			}
+			at := message[i : i+len(w.word)]
+			if w.fold && strings.EqualFold(at, w.word) || !w.fold && at == w.word {
+				hits |= w.mask
+			}
+		}
+	}
+	return hits, true
+}
+
 // Redact removes credentials from a message.
 //
 // A pattern runs only on a message holding one of its words (#2810: the
@@ -159,30 +226,10 @@ var credentialFolds = []bool{true, true, true, true, true, true, false, false}
 // (U+017F to s, U+212A to k).
 func Redact(message string) string {
 	out := message
-	ascii := true
-	for i := 0; i < len(message) && ascii; i++ {
-		ascii = message[i] < 0x80
-	}
-	lower := ""
-	if ascii {
-		lower = strings.ToLower(message)
-	}
+	hits, ascii := credentialHits(message)
 	for k, re := range credentialPatterns {
-		if ascii {
-			in := message
-			if credentialFolds[k] {
-				in = lower
-			}
-			found := false
-			for _, w := range credentialKeys[k] {
-				if strings.Contains(in, w) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				continue
-			}
+		if ascii && hits&(1<<k) == 0 {
+			continue
 		}
 		out = re.ReplaceAllStringFunc(out, func(match string) string {
 			// The prefix is kept so the line still says what kind of thing

@@ -1637,7 +1637,14 @@ func (lf *logFile) scan(b []byte) ([][]string, int) {
 	}
 	var out [][]string
 	start := i
-	for ; i < len(b); i++ {
+	// The bytes between quotes and newlines are passed over with
+	// IndexByte, not looked at one by one (#2810: the loop over every
+	// byte was half a burst's parse): nextQ is b's next quote from i on
+	// (len(b) for none), and nextNL its next newline before nextQ (nextQ
+	// for none: a newline inside quotes is not looked for), each found
+	// again once i is past it.
+	nextQ, nextNL := -1, -1
+	for i < len(b) {
 		if !lf.skip && len(lf.partial)+i-start >= telemetryMaxRecord {
 			head := append(lf.partial, b[start:i]...)
 			if rec, ok := parseRecordHead(head, lf.quoted); ok {
@@ -1645,13 +1652,34 @@ func (lf *logFile) scan(b []byte) ([][]string, int) {
 			}
 			lf.partial, lf.skip = nil, true
 		}
+		if nextQ < i {
+			nextQ = indexFrom(b, i, '"')
+		}
+		j := nextQ
+		if !lf.quoted {
+			if nextNL < i {
+				nextNL = nextQ
+				if k := bytes.IndexByte(b[i:nextQ], '\n'); k >= 0 {
+					nextNL = i + k
+				}
+			}
+			j = min(j, nextNL)
+		}
+		if c := start + telemetryMaxRecord - len(lf.partial); !lf.skip && c <= j {
+			i = c // the record reaches the cap first
+			continue
+		}
+		if i = j; i >= len(b) {
+			break
+		}
 		switch b[i] {
 		case '"':
-			lf.quoted = !lf.quoted
-		case '\n':
-			if lf.quoted {
-				continue
+			if lf.quoted && i+1 < len(b) && b[i+1] == '"' && (lf.skip || start+telemetryMaxRecord-len(lf.partial) > i+1) {
+				i++ // a quote doubled inside quotes: still inside them
+				break
 			}
+			lf.quoted = !lf.quoted
+		case '\n': // outside quotes: j is a quote inside them
 			if !lf.skip {
 				whole := b[start : i+1]
 				if len(lf.partial) > 0 {
@@ -1663,11 +1691,20 @@ func (lf *logFile) scan(b []byte) ([][]string, int) {
 			}
 			lf.partial, lf.skip, start = nil, false, i+1
 		}
+		i++
 	}
 	if !lf.skip && start < len(b) {
 		lf.partial = append(lf.partial, b[start:]...)
 	}
 	return out, len(b)
+}
+
+// indexFrom is the index in b of the first c from i on, len(b) for none.
+func indexFrom(b []byte, i int, c byte) int {
+	if k := bytes.IndexByte(b[i:], c); k >= 0 {
+		return i + k
+	}
+	return len(b)
 }
 
 // parseRecord is one whole csvlog record: the first record
@@ -1958,7 +1995,7 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 	if admin != "" && rec[csvUser] == admin || rec[csvApplication] == insightsMarker {
 		return LogLine{}, false
 	}
-	at, err := time.Parse("2006-01-02 15:04:05.000 MST", rec[csvTime])
+	at, err := parseLogTime(rec[csvTime])
 	if err != nil {
 		at = time.Now()
 	}
@@ -2039,6 +2076,39 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 	return st.logLine(rec, at), true
 }
 
+// logTimeLayout is csvlog's log_time.
+const logTimeLayout = "2006-01-02 15:04:05.000 MST"
+
+// parseLogTime is time.Parse(logTimeLayout, s). The server's own form,
+// in UTC (log_timezone, TelemetryArgs), is read here by hand (#2810:
+// time.Parse was a seventh of a flood of short lines' parse); any other
+// goes to time.Parse.
+func parseLogTime(s string) (time.Time, error) {
+	// "2006-01-02 15:04:05.000 UTC"
+	if len(s) != 27 || s[4] != '-' || s[7] != '-' || s[10] != ' ' || s[13] != ':' || s[16] != ':' || s[19] != '.' || s[23:] != " UTC" {
+		return time.Parse(logTimeLayout, s)
+	}
+	num := func(i, n int) int {
+		v := 0
+		for _, c := range []byte(s[i : i+n]) {
+			if c < '0' || c > '9' {
+				return -1
+			}
+			v = v*10 + int(c-'0')
+		}
+		return v
+	}
+	y, mo, d, h, mi, sec, ms := num(0, 4), num(5, 2), num(8, 2), num(11, 2), num(14, 2), num(17, 2), num(20, 3)
+	if y < 0 || mo < 1 || mo > 12 || d < 1 || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59 || ms < 0 {
+		return time.Parse(logTimeLayout, s)
+	}
+	t := time.Date(y, time.Month(mo), d, h, mi, sec, ms*int(time.Millisecond), time.UTC)
+	if t.Day() != d {
+		return time.Parse(logTimeLayout, s) // a day past the month's end
+	}
+	return t, nil
+}
+
 // userLogsDuration is whether the instance's log_min_duration_statement
 // flag logs a statement of ms (-1, the default, logs none).
 func userLogsDuration(flags map[string]string, ms float64) bool {
@@ -2063,13 +2133,31 @@ func clientHost(from string) string {
 
 func (st *telemetryState) logLine(rec []string, at time.Time) LogLine {
 	mi := st.instance
-	text := fmt.Sprintf("%s [%s]: [%s-1] db=%s,user=%s %s:  %s", rec[csvTime], rec[csvPID], rec[csvLine], rec[csvDatabase], rec[csvUser],
-		rec[csvSeverity], rec[csvMessage])
-	for _, extra := range [][2]string{{"DETAIL", rec[csvDetail]}, {"HINT", rec[csvHint]}, {"CONTEXT", rec[csvContext]}, {"STATEMENT", rec[csvQuery]}} {
+	// "<time> [<pid>]: [<line>-1] db=<db>,user=<user> <severity>:  <message>",
+	// then a line for each of the record's extra fields, written once
+	// into a buffer of their size (#2810: Sprintf and a concatenation an
+	// extra copied a burst's 100 KB lines three times).
+	extras := [...][2]string{{"DETAIL", rec[csvDetail]}, {"HINT", rec[csvHint]}, {"CONTEXT", rec[csvContext]}, {"STATEMENT", rec[csvQuery]}}
+	n := 40 + len(rec[csvTime]) + len(rec[csvPID]) + len(rec[csvLine]) + len(rec[csvDatabase]) + len(rec[csvUser]) +
+		len(rec[csvSeverity]) + len(rec[csvMessage])
+	for _, extra := range extras {
+		n += 4 + len(extra[0]) + len(extra[1])
+	}
+	var b strings.Builder
+	b.Grow(n)
+	for _, part := range [...]string{rec[csvTime], " [", rec[csvPID], "]: [", rec[csvLine], "-1] db=", rec[csvDatabase], ",user=", rec[csvUser],
+		" ", rec[csvSeverity], ":  ", rec[csvMessage]} {
+		b.WriteString(part)
+	}
+	for _, extra := range extras {
 		if extra[1] != "" {
-			text += "\n" + extra[0] + ":  " + extra[1]
+			b.WriteString("\n")
+			b.WriteString(extra[0])
+			b.WriteString(":  ")
+			b.WriteString(extra[1])
 		}
 	}
+	text := b.String()
 	fields := map[string]string{}
 	for i, name := range csvNames {
 		if i < len(rec) && rec[i] != "" {
