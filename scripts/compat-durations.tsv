@@ -3181,6 +3181,7 @@ vpcvms	c	TestHAVPNOverInterconnectThroughTheGoClient2419	178
 vpcvms	c	TestGcloudHAVPNOverInterconnect2419	60
 vpcvms	c	TestHAVPNOverPartnerInterconnectThroughTheGoClient2451	178
 vpcvms	c	TestPacketMirroringToACollectorVM2562	58
+vpcvms	c	TestPacketMirroringGKENodes2562	70
 vpcvms	c	TestTerraformHAVPNOverInterconnect2451	94
 vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164

@@ -22225,7 +22225,8 @@
         "method": "compute.packetMirrorings.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562",
+          "test/compat/packetmirroringgke2562_test.go:31 TestPacketMirroringGKENodes2562"
         ]
       },
       {

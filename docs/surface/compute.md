@@ -400,7 +400,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `compute.packetMirrorings.get` | call | TestPacketMirroringToACollectorVM2562 |
 | `compute.packetMirrorings.insert` | call | TestPacketMirroringToACollectorVM2562 |
 | `compute.packetMirrorings.list` | call | TestPacketMirroringToACollectorVM2562 |
-| `compute.packetMirrorings.patch` | call | TestPacketMirroringToACollectorVM2562 |
+| `compute.packetMirrorings.patch` | call | TestPacketMirroringGKENodes2562, TestPacketMirroringToACollectorVM2562 |
 | `compute.packetMirrorings.testIamPermissions` | call | TestPacketMirroringToACollectorVM2562 |
 | `compute.projects.disableXpnHost` | call | TestSharedVPCThroughTheGoClient2140 |
 | `compute.projects.disableXpnResource` | call | TestSharedVPCThroughTheGoClient2140 |

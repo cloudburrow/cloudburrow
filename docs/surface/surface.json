@@ -2319,7 +2319,7 @@
 {"service":"compute","method":"compute.packetMirrorings.get","status":"tested","evidence":"call","tests":["TestPacketMirroringToACollectorVM2562"]},
 {"service":"compute","method":"compute.packetMirrorings.insert","status":"tested","evidence":"call","tests":["TestPacketMirroringToACollectorVM2562"]},
 {"service":"compute","method":"compute.packetMirrorings.list","status":"tested","evidence":"call","tests":["TestPacketMirroringToACollectorVM2562"]},
-{"service":"compute","method":"compute.packetMirrorings.patch","status":"tested","evidence":"call","tests":["TestPacketMirroringToACollectorVM2562"]},
+{"service":"compute","method":"compute.packetMirrorings.patch","status":"tested","evidence":"call","tests":["TestPacketMirroringGKENodes2562","TestPacketMirroringToACollectorVM2562"]},
 {"service":"compute","method":"compute.packetMirrorings.testIamPermissions","status":"tested","evidence":"call","tests":["TestPacketMirroringToACollectorVM2562"]},
 {"service":"compute","method":"compute.projects.disableXpnHost","status":"tested","evidence":"call","tests":["TestSharedVPCThroughTheGoClient2140"]},
 {"service":"compute","method":"compute.projects.disableXpnResource","status":"tested","evidence":"call","tests":["TestSharedVPCThroughTheGoClient2140"]},
