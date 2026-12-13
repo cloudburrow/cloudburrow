@@ -1072,6 +1072,10 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 //     unread part is over telemetryMaxBacklog is read on from its last
 //     telemetryReadMax bytes, the lines between passed over: the lines
 //     after a burst reach Cloud Logging within a few passes, not hours;
+//   - a pass reads a chunk of each file behind a round, newest file
+//     first, so one far behind, however slow its reads, never keeps the
+//     newer ones from being read; their lines are still shipped oldest
+//     file first;
 //   - the disk the csvlog files take is kept to telemetryLogDiskMax:
 //     past it, the bytes read are freed (boundLogDisk).
 func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetryState) error {
@@ -1097,22 +1101,17 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	// The server writes csvlog: its log is read from here on.
 	st.logsRead = st.logsRead || len(files) > 0
 	st.mu.Unlock()
-	for i, f := range files {
-		// This file's share of the pass's time left, among the files with
-		// lines unread: one far behind does not keep the newer ones,
-		// which hold the latest lines, from being read.
-		var until time.Time
-		if d, ok := ctx.Deadline(); ok {
-			behind := 0
-			st.mu.Lock()
-			for _, g := range files[i:] {
-				if lf := st.files[g.name]; lf == nil || g.size != lf.offset {
-					behind++
-				}
-			}
-			st.mu.Unlock()
-			until = time.Now().Add((time.Until(d) - time.Second) / time.Duration(max(behind, 1)))
-		}
+	// The files with lines unread, set up for the pass oldest first.
+	type passFile struct {
+		f      logEntry
+		lf     *logFile
+		read   int64
+		done   bool
+		lines  []LogLine
+		audits []AuditEntry
+	}
+	var pass []*passFile
+	for _, f := range files {
 		head, err := src.read(ctx, f.name, 0, 64)
 		if err != nil {
 			continue
@@ -1148,50 +1147,70 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			}
 		}
 		st.mu.Unlock()
-		var lines []LogLine
-		for read := int64(0); read < telemetryReadMax; {
-			st.mu.Lock()
-			offset := lf.offset
-			st.mu.Unlock()
-			if offset >= f.size {
-				break
+		pass = append(pass, &passFile{f: f, lf: lf})
+	}
+	// The reads go in rounds, a chunk of each file with lines unread a
+	// round, newest file first: one far behind, however slow its reads
+	// (a slow connection, a loaded host's parse), never keeps the newer
+	// ones, which hold the latest lines, from being read, and the pass's
+	// time is shared among the files behind. Each file's offset is its
+	// own, so the order of the reads moves none.
+	for more := true; more; {
+		more = false
+		for i := len(pass) - 1; i >= 0; i-- {
+			p := pass[i]
+			if p.done {
+				continue
 			}
-			if d, ok := ctx.Deadline(); ok && time.Until(d) < time.Second || read > 0 && !until.IsZero() && time.Now().After(until) {
+			if d, ok := ctx.Deadline(); ok && time.Until(d) < time.Second {
+				more = false
 				break // the rest next pass
 			}
-			n := min(telemetryChunk, f.size-offset, telemetryReadMax-read)
-			b, err := src.read(ctx, f.name, offset, n)
+			st.mu.Lock()
+			offset := p.lf.offset
+			st.mu.Unlock()
+			if offset >= p.f.size || p.read >= telemetryReadMax {
+				p.done = true
+				continue
+			}
+			n := min(telemetryChunk, p.f.size-offset, telemetryReadMax-p.read)
+			b, err := src.read(ctx, p.f.name, offset, n)
 			if err != nil || len(b) == 0 {
-				break
+				p.done = true
+				continue
 			}
 			st.mu.Lock()
-			recs, used := lf.scan(b)
-			lf.offset += int64(used)
+			recs, used := p.lf.scan(b)
+			p.lf.offset += int64(used)
 			for _, rec := range recs {
 				if l, ok := st.observeRecord(rec, s.opts.AdminUser); ok {
-					lines = append(lines, l)
+					p.lines = append(p.lines, l)
 				}
 			}
+			p.audits = append(p.audits, st.audits...)
+			st.audits = nil
 			st.mu.Unlock()
-			read += int64(len(b))
+			p.read += int64(len(b))
 			if used == 0 {
-				break // a resync's few bytes: more next pass
+				p.done = true // a resync's few bytes: more next pass
+				continue
 			}
+			more = true
 		}
-		st.mu.Lock()
-		audits := st.audits
-		st.audits = nil
-		st.mu.Unlock()
-		s.telMu.Lock()
-		sink, auditSink := s.logSink, s.auditSink
-		s.telMu.Unlock()
+	}
+	// The lines read are shipped as the server wrote them: file by file,
+	// oldest first.
+	s.telMu.Lock()
+	sink, auditSink := s.logSink, s.auditSink
+	s.telMu.Unlock()
+	for _, p := range pass {
 		if sink != nil {
-			for _, l := range lines {
+			for _, l := range p.lines {
 				sink(l)
 			}
 		}
 		if auditSink != nil {
-			for _, a := range audits {
+			for _, a := range p.audits {
 				auditSink(a)
 			}
 		}

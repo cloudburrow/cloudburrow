@@ -793,6 +793,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   reads up to 32 MiB of each file every 5 seconds and, more than 256 MiB behind on one, reads on
   from its last 32 MiB; and the disk a server's csvlog files take is kept to about 1 GiB, by
   freeing the bytes the collector has read, oldest first, checked every second, so no unread line is lost to it.
+- AlloyDB: when one `postgres.log` file is far behind on a slow or busy host, the newer files, which
+  hold the latest lines, are still read in the same 5-second pass (#2659). Each pass now reads a
+  chunk of every file behind in turn, newest file first, instead of giving the oldest file its share
+  first, where one slow read could take the whole pass. Lines are still sent to Cloud Logging in the
+  order the server wrote them.
 - Compute Engine: a VM that was running or suspended with a disk encrypted with a Cloud KMS key or a
   customer-supplied key now comes back with its disks after `cloudburrow stop` and `up`, or after a
   crash. Before, nothing opened its encrypted disks again, so the guest found an empty directory where

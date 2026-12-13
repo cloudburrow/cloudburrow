@@ -20,11 +20,14 @@ import (
 // memLog is a server's log directory in memory, written by the test as
 // the server would and read by readLogFrom.
 type memLog struct {
-	mu        sync.Mutex
-	files     map[string][]byte
-	modified  map[string]time.Time
-	punched   map[string]int64 // bytes punched out of each file's start
-	delay     time.Duration    // each read's, as a slow connection's
+	mu       sync.Mutex
+	files    map[string][]byte
+	modified map[string]time.Time
+	punched  map[string]int64 // bytes punched out of each file's start
+	delay    time.Duration    // each read's, as a slow connection's
+	// slow, when set, is called before each read, as a loaded runner's
+	// slow read or parse of one file (CI 49056471495).
+	slow      func(ctx context.Context, name string, offset int64)
 	truncated int
 	freed     int64
 }
@@ -76,8 +79,11 @@ func (m *memLog) list(context.Context) ([]logEntry, error) {
 
 func (m *memLog) started(context.Context) (time.Time, error) { return time.Time{}, nil }
 
-func (m *memLog) read(_ context.Context, name string, offset, n int64) ([]byte, error) {
+func (m *memLog) read(ctx context.Context, name string, offset, n int64) ([]byte, error) {
 	time.Sleep(m.delay)
+	if m.slow != nil {
+		m.slow(ctx, name, offset)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b := m.files[name]
@@ -366,6 +372,96 @@ func TestTelemetryLogNewerFileRead2659(t *testing.T) {
 		}
 	}
 	t.Fatalf("the newer file's line was not read in the pass (%d lines shipped)", len(*shipped))
+}
+
+// TestTelemetryLogNewerFileReadUnderLoad2659: one read of the older
+// file far behind that takes nearly the whole pass (Landing 202's CI,
+// run 49056471495: a runner under -race and load took 10.86 s for
+// TestTelemetryLogNewerFileRead2659) still leaves the newer file, which
+// holds the latest line, read in that pass; the older file's lines are
+// all read in the passes after, each once.
+func TestTelemetryLogNewerFileReadUnderLoad2659(t *testing.T) {
+	scaleLogBounds(t, 64<<20, 256<<10, 2<<20, 256<<20, 1<<30)
+	s, st, shipped := burstServer(t)
+	log := newMemLog()
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	const old = 8
+	for i := 0; i < old; i++ {
+		log.write("postgresql-00.csv", at, csvRecord(at, 7, i+1, autoExplainPlan(1<<20)))
+	}
+	const marker = "the line in the newer file"
+	log.write("postgresql-01.csv", at.Add(time.Minute), csvRecord(at.Add(time.Minute), 8, 1, marker))
+	// The older file's first read past its head takes the pass's time
+	// but half a second: whatever the runner's speed, no time is left
+	// after it for another read.
+	slowed := false
+	log.slow = func(ctx context.Context, name string, offset int64) {
+		if name != "postgresql-00.csv" || offset == 0 || slowed {
+			return
+		}
+		slowed = true
+		if d, ok := ctx.Deadline(); ok {
+			time.Sleep(time.Until(d) - 500*time.Millisecond)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.readLogFrom(ctx, log, st); err != nil {
+		t.Fatal(err)
+	}
+	count := func(sub string) int {
+		n := 0
+		for _, l := range *shipped {
+			if strings.Contains(l.Text, sub) {
+				n++
+			}
+		}
+		return n
+	}
+	if count(marker) != 1 {
+		t.Fatalf("the newer file's line was not read in the pass (%d lines shipped)", len(*shipped))
+	}
+	log.slow = nil
+	for pass := 0; pass < 5; pass++ {
+		if err := s.readLogFrom(context.Background(), log, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, m := count(" [7]: "), count(marker); n != old || m != 1 {
+		t.Fatalf("shipped %d of the older file's %d lines and the newer one's %d times, want each once", n, old, m)
+	}
+}
+
+// TestTelemetryLogPassOrder2659: the files of a pass are read newest
+// first, but their lines are shipped as the server wrote them: the older
+// file's, then the newer one's.
+func TestTelemetryLogPassOrder2659(t *testing.T) {
+	scaleLogBounds(t, 64<<20, 256<<10, 2<<20, 256<<20, 1<<30)
+	s, st, shipped := burstServer(t)
+	log := newMemLog()
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	var want []string
+	for f := 0; f < 3; f++ {
+		name := fmt.Sprintf("postgresql-%02d.csv", f)
+		ft := at.Add(time.Duration(f) * time.Minute)
+		for i := 0; i < 3; i++ {
+			msg := fmt.Sprintf("connection authorized: user=app database=shop (%d.%d)", f, i)
+			want = append(want, msg)
+			log.write(name, ft, csvRecord(ft, 7, f*3+i+1, msg))
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.readLogFrom(ctx, log, st); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range *shipped {
+		got = append(got, l.Fields["message"])
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("shipped %q, want %q", got, want)
+	}
 }
 
 // TestTelemetryLogBoundBetweenReads2659: the bound the collector keeps
