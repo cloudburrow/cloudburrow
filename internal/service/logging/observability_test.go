@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
 
@@ -88,12 +89,16 @@ func TestObservabilityScopes(t *testing.T) {
 func TestObservabilityReportsAreUnimplemented(t *testing.T) {
 	a := NewAdmin(store.NewMemory())
 	const base = "/v1/projects/proj-1/locations/global/reports"
-	for _, c := range []struct{ method, path string }{
-		{http.MethodPost, base + "?reportId=r"}, {http.MethodGet, base}, {http.MethodGet, base + "/r"},
-		{http.MethodPatch, base + "/r"}, {http.MethodDelete, base + "/r"}, {http.MethodPost, base + "/r:send"},
+	for _, c := range []struct{ method, path, id string }{
+		{http.MethodPost, base + "?reportId=r", "create"}, {http.MethodGet, base, "list"}, {http.MethodGet, base + "/r", "get"},
+		{http.MethodPatch, base + "/r", "patch"}, {http.MethodDelete, base + "/r", "delete"}, {http.MethodPost, base + "/r:send", "send"},
 	} {
-		if code, body := a.CallObservability(c.method, c.path, []byte(`{}`)); code != http.StatusNotImplemented {
+		code, body := a.CallObservability(c.method, c.path, []byte(`{}`))
+		if code != http.StatusNotImplemented {
 			t.Errorf("%s %s = %d %s; want 501", c.method, c.path, code, body)
+		}
+		if m := "observability.projects.locations.reports." + c.id; !apierror.NamesMethod(string(body), m) {
+			t.Errorf("%s %s: %s does not name %s", c.method, c.path, body, m)
 		}
 	}
 	st := ObservabilityMethodStatuses()
