@@ -58,3 +58,19 @@ jobs:
         with:
           path: ${{ runner.temp }}/litert-lm.tar
           key: litert-lm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('deploy/litert-lm/**') }}
+      # The image holds exactly the Debian packages runtime-packages.tsv
+      # lists for this platform (#2718): the manifest marks the GPL and LGPL
+      # ones whose source each release publishes, and NOTICE describes it,
+      # so a base that moved without it fails here, long before a release.
+      # Distroless has no shell to run dpkg-query in: the dpkg database is
+      # copied out. After the save, so ci.yml's parts still get the image.
+      - name: Check the image's Debian packages against the manifest
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          arch="$(docker image inspect cloudburrow/litert-lm:local --format '{{.Architecture}}')"
+          id="$(docker create cloudburrow/litert-lm:local)"
+          docker cp -q "${id}:/var/lib/dpkg" "$RUNNER_TEMP/dpkg"
+          docker rm "${id}" >/dev/null
+          awk -F '\t' -v a="${arch}" '/^#/ || $2 == a || $2 == "all"' deploy/litert-lm/runtime-packages.tsv > "$RUNNER_TEMP/runtime-packages.tsv"
+          .github/scripts/debian-sources.sh --list-only --expect "$RUNNER_TEMP/runtime-packages.tsv" "$RUNNER_TEMP/debian-packages" "$RUNNER_TEMP/dpkg"

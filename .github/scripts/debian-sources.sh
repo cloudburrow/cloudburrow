@@ -7,7 +7,7 @@
 # GCC runtime and other GPL and LGPL binaries, and distributing them carries
 # the duty to offer their source (NOTICE).
 #
-#   debian-sources.sh <out-dir> <dpkg-dir>...
+#   debian-sources.sh [--list-only] [--expect <manifest>] <out-dir> <dpkg-dir>...
 #
 # Each <dpkg-dir> is a copy of one platform's /var/lib/dpkg from the image:
 # its status file (a Debian base) or its status.d/ (distroless), whichever
@@ -23,9 +23,29 @@
 # fails the script with an ::error naming it: nothing is published with a
 # source missing. Downloads go through fetch-url.sh (docs/ci.md, "Bounded
 # network calls").
+#
+# With --expect, the installed packages must be exactly the manifest's
+# (deploy/litert-lm/runtime-packages.tsv: its first five columns, as
+# PACKAGES.tsv's), or the script fails before fetching anything: the
+# manifest records which packages are GPL or LGPL, and NOTICE describes it,
+# so an image holding anything it does not list must not publish.
+# --list-only stops after PACKAGES.tsv and that check, fetching nothing
+# (litert-lm-image.yml checks each image it builds against the manifest).
 set -euo pipefail
 
-usage="usage: debian-sources.sh <out-dir> <dpkg-dir>..."
+usage="usage: debian-sources.sh [--list-only] [--expect <manifest>] <out-dir> <dpkg-dir>..."
+listonly=
+if [ "${1:-}" = --list-only ]; then
+  listonly=1
+  shift
+fi
+expect=
+if [ "${1:-}" = --expect ]; then
+  [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+  expect=$2
+  shift 2
+  [ -f "$expect" ] || { echo "debian-sources.sh: no manifest $expect" >&2; exit 2; }
+fi
 [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
 out=$1
 shift
@@ -77,6 +97,15 @@ for d in "$@"; do
 done
 [ -s "$list" ] || fail "no installed package found in $*"
 sort -u "$list" >"$out/PACKAGES.tsv"
+if [ -n "$expect" ]; then
+  want=$(grep -v '^#' "$expect" | grep . | cut -f1-5 | sort -u)
+  if [ "$want" != "$(cat "$out/PACKAGES.tsv")" ]; then
+    diff <(printf '%s\n' "$want") "$out/PACKAGES.tsv" >&2 || true
+    fail "the image's Debian packages are not $expect's (< manifest, > image): regenerate the manifest and check NOTICE"
+  fi
+  echo "== the installed packages are exactly $expect's"
+fi
+[ -z "$listonly" ] || exit 0
 echo "== $(wc -l <"$out/PACKAGES.tsv" | tr -d ' ') installed packages (all platforms), $(cut -f4,5 "$out/PACKAGES.tsv" | sort -u | wc -l | tr -d ' ') source packages"
 
 # snapshot.debian.org's API takes the version URL-encoded (an epoch's ':',

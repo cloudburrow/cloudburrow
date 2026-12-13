@@ -67,23 +67,36 @@ build's dependencies are each archive's LICENSES-spanner-emulator.txt.
 
 Each release also publishes the container image ghcr.io/cloudburrow/litert-lm
 (deploy/litert-lm: Google's LiteRT-LM, Apache License 2.0, built from
-source, with CloudBurrow's Apache-2.0 runner and patches). Its base is
-Google's distroless gcr.io/distroless/cc-debian13 (Apache License 2.0,
-pinned by digest in dependencies.json as localai.litertLMRuntimeBase), which
-holds unmodified Debian 13 binary packages: the GNU C Library (LGPL), the
-GCC runtime libraries libgcc, libstdc++ and libgomp (GPL with the GCC
-Runtime Library Exception), OpenSSL, zlib, zstd, base-files, netbase,
-tzdata, media-types and ca-certificates. Each keeps its own licence, given
-in /usr/share/doc/<package>/copyright in the image. The LiteRT-LM programs
+source, with CloudBurrow's Apache-2.0 runner and patches). From the first
+release after v0.16.0, its base is Google's distroless
+gcr.io/distroless/cc-debian13 (Apache License 2.0, pinned by digest in
+dependencies.json as localai.litertLMRuntimeBase), which holds unmodified
+Debian 13 binary packages: the GNU C Library (LGPL), the GCC runtime
+libraries libgcc, libstdc++ and libgomp (GPL with the GCC Runtime Library
+Exception), OpenSSL, zlib, zstd, base-files, netbase, tzdata, media-types
+and ca-certificates. deploy/litert-lm/runtime-packages.tsv lists each
+package, version and source package for linux/amd64 and linux/arm64, as
+read from the base's own package metadata, with its licences, and marks the
+GPL and LGPL ones; each keeps its own licence, given in
+/usr/share/doc/<package>/copyright in the image. The LiteRT-LM programs
 link the GNU C Library and the GCC runtime dynamically; there is no shell or
-other GPL program in the image. The complete corresponding source of every
-Debian package in each published image, at exactly the installed versions,
-is published beside it as ghcr.io/cloudburrow/litert-lm:<release tag>-source
-(labelled com.cloudburrow.debian-source on the image): the Debian source
-packages (.dsc files and tarballs) with PACKAGES.tsv, naming each binary
-package and its source, and SHA256SUMS. To extract it:
+other GPL program in the image.
+
+For each such release, the complete corresponding source of every Debian
+package in the published image (all of them, not only the GPL and LGPL
+ones), at exactly the installed versions, is published beside it as
+ghcr.io/cloudburrow/litert-lm:<release tag>-source (named by the image's
+com.cloudburrow.debian-source label): the Debian source packages (.dsc
+files and tarballs, fetched from snapshot.debian.org and checked against
+their checksums) with PACKAGES.tsv, naming each binary package and its
+source, and SHA256SUMS. The release fails rather than publish an image
+whose packages differ from runtime-packages.tsv. To extract it:
   docker create --name src ghcr.io/cloudburrow/litert-lm:<release tag>-source x
   docker cp src:/debian-source . && docker rm src
+Images published with v0.16.0 and earlier were built on debian:trixie-slim
+with Debian packages from snapshot.debian.org at 20261120T000000Z or
+earlier; the source of each of their packages is in that archive under its
+exact version.
 
 The binary is linked with Google's license classifier,
 github.com/google/licensecheck v0.3.1, Copyright (c) 2019 The Go Authors,

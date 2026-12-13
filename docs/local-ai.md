@@ -297,8 +297,12 @@ published image's base is Google's distroless `gcr.io/distroless/cc-debian13`, a
 digest: 14 Debian packages (glibc, the GCC runtime, OpenSSL, zlib, zstd, CA certificates, tzdata
 and a few data packages) and no shell, so far fewer GPL and LGPL binaries ship than on
 `debian:trixie-slim` (#2718). `dependencies.json` records all three pins and a test fails when
-the Dockerfile disagrees (#687). Each release publishes the Debian source of every package in
-the image beside it, as `ghcr.io/cloudburrow/litert-lm:<release tag>-source` (NOTICE).
+the Dockerfile disagrees (#687). `deploy/litert-lm/runtime-packages.tsv` lists the base's
+packages for both platforms, read from its own dpkg metadata, and marks the GPL and LGPL ones.
+Each release publishes the Debian source of every package in the image beside it, as
+`ghcr.io/cloudburrow/litert-lm:<release tag>-source`, and fails if the image holds a package the
+list does not (NOTICE). The image has no shell, so run its programs as entrypoints
+(`docker run --entrypoint /usr/local/bin/cloudburrow_generate …`), as the CLI does.
 
 ### What would still change things
 

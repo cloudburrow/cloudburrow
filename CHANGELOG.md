@@ -227,6 +227,8 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   release also publishes the Debian source of every package in the image, at the exact
   versions, as `ghcr.io/cloudburrow/litert-lm:<release tag>-source`. NOTICE says how to extract
   it, and the image's `com.cloudburrow.debian-source` label names it.
+  `deploy/litert-lm/runtime-packages.tsv` lists the image's Debian packages and marks the GPL and
+  LGPL ones; the image build and the release fail when the image holds any other package.
 
 ### Developer tools
 
