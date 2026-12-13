@@ -291,7 +291,7 @@ func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 			if !all[p] {
 				t.Errorf("part %s runs %s, which go list ./... does not list", part, p)
 			}
-			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow" || p == "./test/repo") {
+			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow" || p == "./test/repo" || p == "./internal/bigqueryfront") {
 				t.Errorf("part %s runs %s, which has parts of its own", part, p)
 			}
 			// vertexai's, cmd/cloudburrow's and test/repo's parts split

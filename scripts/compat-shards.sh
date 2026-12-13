@@ -899,7 +899,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # gkeupgrade frees go to computevms, 9 to 10 (490 s at 9 with main's rows
 # on 2026-12-07, 437 at 10), and served, 27 to 28 (482 s at 27, 465 at
 # 28): no compat part plans past 480 s.
-COMPAT_SHARD_PARTS="storage:13 served:28 gke:28 gkeupgrade:6 computevms:10 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# alloydb 21 to 22 (#2621, 2026-12-12): its parts 20 and 21 took 13.1 and
+# 12.2 minutes in main runs 47766943133 and 47796761772 at 450 s planned
+# at most; at 22 the fullest plans 440 s, the others 430 at most
+# (compat_part_items and compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:28 gkeupgrade:6 computevms:10 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
