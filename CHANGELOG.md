@@ -113,6 +113,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `net-kourier-controller.knative-serving`). Cloud DNS's private zones, response policies, public
   zones and server policies still answer first. The test harness's egress check now counts every
   name under Google's `.goog` domain as a Google name.
+- Kubernetes Engine: a cluster of the previous minor version (1.35) is made again. Its controller
+  manager had kept node IPAM on, refused the control plane's pod range (outside the cluster's) and
+  ran no controllers, so cluster-info was never signed and no node joined ("could not find a JWS
+  signature"). Its control plane now gets the same controller manager and scheduler settings as a
+  1.36 cluster's (node IPAM off, no leader election) and its private endpoint's certificate
+  addresses (#2794).
 
 ### Databases
 
