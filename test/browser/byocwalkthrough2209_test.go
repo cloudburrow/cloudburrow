@@ -213,13 +213,34 @@ func (w *walk) create(conn, name string) {
 
 // moveStatus is the instance's move.json, as the console reads it.
 type walkMove struct {
-	To          string `json:"to"`
-	Done        bool   `json:"done"`
-	Error       string `json:"error"`
-	Interrupted bool   `json:"interrupted"`
+	To          string    `json:"to"`
+	Done        bool      `json:"done"`
+	Error       string    `json:"error"`
+	Interrupted bool      `json:"interrupted"`
+	Started     time.Time `json:"started"`
 	Steps       []struct {
-		Step string `json:"step"`
+		Time    time.Time `json:"time"`
+		Step    string    `json:"step"`
+		Message string    `json:"message"`
 	} `json:"steps"`
+}
+
+// logSteps logs the steps of the move to "to" that st has and the log has
+// not yet shown (from shown), each with how long into the move it came, so
+// a part's log says where a move's time went as it goes, even when the
+// job is stopped mid-move (main run 49089741994's remotehosts 2/6 to 4/6:
+// the first move took 6 to 8 minutes and the log said only when it
+// ended). It returns how many it has shown.
+func (w *walk) logSteps(to string, st walkMove, shown int) int {
+	if st.To != to {
+		return shown
+	}
+	for ; shown < len(st.Steps); shown++ {
+		s := st.Steps[shown]
+		w.t.Logf("walk-through move to %s: %s at %s of the move (%s into the test): %s",
+			to, s.Step, s.Time.Sub(st.Started).Round(time.Second), s.Time.Sub(w.start).Round(time.Second), s.Message)
+	}
+	return shown
 }
 
 func (w *walk) moveFile() walkMove {
@@ -248,8 +269,17 @@ func (w *walk) awaitMove(to, cardSteps string) {
 		deadline = d.Add(-time.Minute)
 	}
 	var st walkMove
+	shown := 0
+	var started time.Time
 	for time.Now().Before(deadline) {
-		if st = w.moveFile(); st.To == to && st.Done {
+		st = w.moveFile()
+		if !st.Started.Equal(started) {
+			// Another move's file (an earlier one's, until this move
+			// writes its own), or this one's first.
+			started, shown = st.Started, 0
+		}
+		shown = w.logSteps(to, st, shown)
+		if st.To == to && st.Done {
 			break
 		}
 		time.Sleep(5 * time.Second)

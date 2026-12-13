@@ -3574,9 +3574,13 @@ jobs:
           # kind nodes watched on this machine's Docker and each stand-in's;
           # the phase fails on its egress check, whose log
           # (walkthrough-egress-<test>.log) is kept with the walk-through's.
+          # The test's -timeout is taken once its instance is up, from the
+          # part's deadline (WALK_DEADLINE), less 90 s for the phase's
+          # checks and cleanup: taken here, before prefetch and up, it ran
+          # the test past the step's deadline (main run 49089741994).
           : > walk.log
           while read -r walk; do
-            BROWSER_TEST=$BROWSER_TEST BYOCFAKES=$RUNNER_TEMP/test-binaries/byocfakes WALK_TIMEOUT=$(left) \
+            BROWSER_TEST=$BROWSER_TEST BYOCFAKES=$RUNNER_TEMP/test-binaries/byocfakes WALK_DEADLINE=${PART_DEADLINE:-$JOB_DEADLINE} \
               WALK_CACHE=$RUNNER_TEMP/cb/cache SAMPLE_CACHE=$RUNNER_TEMP/sample-image \
               scripts/remote-compute-shard.sh walkthrough "$RUNNER_TEMP/remotecompute" "$PWD/bin/cloudburrow" "walk-$walk.log" "$walk" || rc=1
             cat "walk-$walk.log" >> walk.log
