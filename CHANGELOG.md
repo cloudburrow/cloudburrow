@@ -235,6 +235,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   run. A search in a transaction whose snapshot was taken before the vector index was built falls
   back to KNN with the warning "the vector index is invisible to the current transaction" and
   counts in `Cloudsql_vector_knn_fallback`.
+- Cloud SQL for MySQL vector search (#2666): Google's Preview procedures are served with
+  `cloudsql_vector` on: `CALL mysql.create_vector_index('INDEX_NAME', 'DB_NAME.TABLE_NAME',
+  'COLUMN_NAME', 'PARAMETERS')`, `mysql.alter_vector_index` (a rebuild with new parameters, or with
+  those it was created with) and `mysql.drop_vector_index`, with Google's parameters (`index_type`
+  `BRUTE_FORCE`, `TREE_SQ` or `TREE_AH`, `distance_measure`, `num_neighbors`, `num_partitions`),
+  defaults and documented rules, and the `mysql.vector_indexes` dictionary, which keeps its
+  entries with the flag off. A Preview index is a vector index like a GA one: `SHOW INDEX`,
+  `information_schema.innodb_vector_indexes`, its counters and `approx_distance` see it.
+  `NEAREST ... TO` and MySQL 9.7 remain open.
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a created PostgreSQL or MySQL instance's lone
   server now swaps the server's data directory for the copy (stop, replace, start), instead of
   loading its databases from a scratch server; a restore into an existing instance now deletes its

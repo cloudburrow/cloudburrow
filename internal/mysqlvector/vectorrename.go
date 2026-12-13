@@ -3,6 +3,7 @@ package mysqlvector
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strconv"
 	"strings"
 )
@@ -177,7 +178,7 @@ func followVectorRenames(ctx context.Context, db *sql.DB) ([]vectorCarried, erro
 		}
 		var mem int64
 		if got[i].loaded != 0 {
-			mem = got[i].leaves * got[i].dim * 8
+			mem = vectorTreeMemory(got[i].leaves, got[i].dim, got[i].config)
 		}
 		carried = append(carried, vectorCarried{mv.to.db + "." + mv.to.tbl, got[i].queries, got[i].mutation, mem})
 	}
@@ -375,4 +376,22 @@ func DropTriggersFor(ctx context.Context, db *sql.DB, q string) error {
 		}
 	}
 	return nil
+}
+
+// vectorTreeMemory is an index's TREE_MEMORY, as the server's
+// mysql.cloudsql_vector_index_list gives it: a Preview index's
+// (mysql.create_vector_index, #2666) is the memory its type takes, kept
+// in its config, and a GA index's num_leaves * dimensions * 8.
+func vectorTreeMemory(leaves, dim int64, config sql.NullString) int64 {
+	if config.Valid {
+		var c struct {
+			Preview *struct {
+				IndexMemory int64 `json:"index_memory"`
+			} `json:"cloudsql_preview"`
+		}
+		if json.Unmarshal([]byte(config.String), &c) == nil && c.Preview != nil && c.Preview.IndexMemory > 0 {
+			return c.Preview.IndexMemory
+		}
+	}
+	return leaves * dim * 8
 }
