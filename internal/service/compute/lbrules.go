@@ -379,6 +379,15 @@ func (s *Server) insertLBRule(x lbCtx, b obj) (obj, error) {
 		}
 		o["allowGlobalAccess"] = true
 	}
+	if v, ok := b["isMirroringCollector"].(bool); ok && v {
+		// Packet Mirroring's collector (#2562): "an internal forwarding
+		// rule (loadBalancingScheme=INTERNAL)" of a backend service; it
+		// takes mirrored traffic only.
+		if scheme != "INTERNAL" || bs == "" {
+			return nil, invalid("Invalid value for field 'resource.isMirroringCollector': 'true'. Only an internal passthrough load balancer's forwarding rule (loadBalancingScheme INTERNAL, with a backend service) can be a packet mirroring collector.")
+		}
+		o["isMirroringCollector"] = true
+	}
 	copyFields(o, b, "sourceIpRanges", "description", "metadataFilters")
 	if l, ok := b["labels"].(map[string]any); ok && len(l) > 0 {
 		o["labels"] = l
@@ -623,6 +632,10 @@ func portsOverlap(o obj, ports []int) bool {
 
 func (s *Server) deleteLBRule(x lbCtx, o obj) (obj, error) {
 	if users := s.lbUsersLocked(x.rel); len(users) > 0 {
+		return nil, inUse("forwardingRule", x.rel, users[0])
+	}
+	if users := s.pmUsersLocked(x.rel); len(users) > 0 {
+		// A packet mirroring policy's collector (#2562).
 		return nil, inUse("forwardingRule", x.rel, users[0])
 	}
 	if a, ok := s.res[str(o, "_address")]; ok {

@@ -4,7 +4,7 @@ package compute
 // resources this package serves, by discovery ID, and whether it is
 // implemented: the coverage page's table (tools/coverage). The rest of
 // those resources' methods (images' IAM, move, per-instance configs,
-// packet mirroring rules) answer 501, as every other Compute resource does.
+// firewall policies' packet mirroring rules) answer 501, as every other Compute resource does.
 type Method struct {
 	ID          string
 	Implemented bool
@@ -486,6 +486,14 @@ var Methods = []Method{
 	{"compute.networkAttachments.patch", true},
 	{"compute.networkAttachments.setIamPolicy", false},
 	{"compute.networkAttachments.testIamPermissions", false},
+	// Packet Mirroring (#2562, packetmirroring.go).
+	{"compute.packetMirrorings.aggregatedList", true},
+	{"compute.packetMirrorings.delete", true},
+	{"compute.packetMirrorings.get", true},
+	{"compute.packetMirrorings.insert", true},
+	{"compute.packetMirrorings.list", true},
+	{"compute.packetMirrorings.patch", true},
+	{"compute.packetMirrorings.testIamPermissions", true},
 }
 
 // MethodStatuses is Methods by ID.

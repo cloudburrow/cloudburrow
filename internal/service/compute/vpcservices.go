@@ -77,7 +77,7 @@ func (s *Server) vpcServicesLocked(self vmNet, reach map[string]bool) []vpcServi
 		local := rregion == region
 		if o["_lb"] == true {
 			sch := str(o, "loadBalancingScheme")
-			if (sch != "INTERNAL" && sch != "INTERNAL_MANAGED") || !reach[str(o, "network")] {
+			if (sch != "INTERNAL" && sch != "INTERNAL_MANAGED") || !reach[str(o, "network")] || o["isMirroringCollector"] == true {
 				continue
 			}
 			if !local && o["allowGlobalAccess"] != true {

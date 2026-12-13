@@ -418,6 +418,11 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	if relayChain != "" && hook == "output" {
 		table = strings.TrimSuffix(table, "}\n") + relayChain + "}\n"
 	}
+	if !self.gateway && !self.speaker && !isNAT {
+		// Packet Mirroring (#2562, packetmirroring.go): its own table,
+		// after the firewall's, which the guest replaces with it.
+		table += s.mirrorNFTLocked(self, inst)
+	}
 	b.WriteString(table)
 	return b.String(), true
 }
