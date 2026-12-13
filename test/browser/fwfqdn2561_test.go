@@ -59,7 +59,9 @@ func TestFirewallPolicyFQDNsThroughTheBrowser2561(t *testing.T) {
 		t.Errorf("the policy's detail does not hold the rules' names: %d %s", code, got)
 	}
 
-	// A wildcard is refused on the form.
+	// A wildcard is refused on the form, its 400 the one error the page
+	// reports.
+	p.expected = append(p.expected, "status of 400 (Bad Request) http://"+endpoint(t, envConsole)+"/api/actions/vpc-network-firewall-policies?project="+project)
 	openForm()
 	p.submitForm(map[string]string{"priority": "102", "direction": "Ingress", "action": "Allow",
 		"srcFqdns": "*.corp.internal", "l4": "tcp:80"}, "priority")
