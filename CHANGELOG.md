@@ -58,6 +58,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   outside the `kube-*` namespaces, and the ConfigMap is copied into each namespace as it appears. A
   cluster on the 1.35 node image has no MutatingAdmissionPolicy v1: it gets the ConfigMap in each
   namespace, and a pod trusts the relay only if it mounts the ConfigMap and sets the variables itself.
+- Kubernetes Engine (#2689): a cluster's pods now reach the instance's metadata server as on a GKE
+  node: each node serves it at 169.254.169.254:80 (held on the node, as the instance's own nodes are,
+  #2641), and the cluster's DNS answers `metadata.google.internal` with that address and the rest of
+  `google.internal` NXDOMAIN. Before, a pod's official client found no credentials, and its lookup of
+  `metadata.google.internal` and its dial of 169.254.169.254 left the node.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run

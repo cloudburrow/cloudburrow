@@ -116,3 +116,61 @@ func TestSetGoogleAPIsCA2689(t *testing.T) {
 		t.Error("a cluster not ours was set")
 	}
 }
+
+// metaNodesRunner answers `kind get nodes` with its nodes.
+type metaNodesRunner struct {
+	calls []string
+	nodes string
+}
+
+func (r *metaNodesRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+	r.calls = append(r.calls, name+" "+strings.Join(args, " "))
+	if name == "kind" {
+		return r.nodes, nil
+	}
+	return "", nil
+}
+
+// ServeMetadata (#2689): each node of a GKE cluster runs MetadataNodeScript
+// once with the instance's metadata address, a node added since gets it
+// too, and a cluster not ours is refused. The cluster's DNS then answers
+// metadata.google.internal with 169.254.169.254 beside the relay's names,
+// and the rest of google.internal NXDOMAIN.
+func TestGKEServeMetadata2689(t *testing.T) {
+	t.Parallel()
+	r := &metaNodesRunner{nodes: "cloudburrow-x-gke-a-control-plane\n"}
+	g := &GKE{Dir: t.TempDir(), Runner: r}
+	done := map[string]bool{}
+	if err := g.ServeMetadata(context.Background(), "cloudburrow-x-gke-a", "192.168.65.254:24555", done); err != nil {
+		t.Fatal(err)
+	}
+	r.nodes = "cloudburrow-x-gke-a-control-plane cloudburrow-x-gke-a-worker\n"
+	if err := g.ServeMetadata(context.Background(), "cloudburrow-x-gke-a", "192.168.65.254:24555", done); err != nil {
+		t.Fatal(err)
+	}
+	var execs []string
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "docker exec ") {
+			if !strings.HasSuffix(c, " sh 192.168.65.254:24555") || !strings.Contains(c, "CLOUDBURROW-METADATA") {
+				t.Errorf("not the metadata script to the address: %.120s", c)
+			}
+			execs = append(execs, strings.Fields(c)[2])
+		}
+	}
+	if strings.Join(execs, ",") != "cloudburrow-x-gke-a-control-plane,cloudburrow-x-gke-a-worker" {
+		t.Errorf("the script ran on %v; want each node once", execs)
+	}
+	if err := g.ServeMetadata(context.Background(), "other", "192.168.65.254:24555", done); err == nil {
+		t.Error("a cluster not ours was set")
+	}
+	lines := strings.Join(gkeGoogleAPIs("10.96.44.7"), "\n")
+	for _, want := range []string{`match "(?i)^metadata\.google\.internal\.$"`, `answer "{{ .Name }} 30 IN A 169.254.169.254"`,
+		"template ANY ANY google.internal {\n    rcode NXDOMAIN\n}"} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("the GKE templates lack %q:\n%s", want, lines)
+		}
+	}
+	if strings.Contains(strings.Join(gkeGoogleAPIs(""), "\n"), "169.254.169.254") {
+		t.Error("metadata.google.internal is answered before the relay's Service exists")
+	}
+}

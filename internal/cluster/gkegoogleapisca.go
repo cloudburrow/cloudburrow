@@ -92,3 +92,31 @@ func (g *GKE) SetGoogleAPIsCA(ctx context.Context, kind string, caPEM []byte, st
 	st.Policy = true
 	return nil
 }
+
+// ServeMetadata makes each node of Kubernetes Engine cluster kind not in
+// done serve the metadata server at 169.254.169.254:80, as a GKE node
+// does for its pods (MetadataNodeScript, #2641's for the instance's own
+// nodes): the address held on the node and its port 80 sent to dest, the
+// instance's metadata server as the cluster's nodes reach this machine.
+// The cluster's DNS answers metadata.google.internal with the address
+// (gkeGoogleAPIs) only once its nodes serve it. done gains each node set.
+func (g *GKE) ServeMetadata(ctx context.Context, kind, dest string, done map[string]bool) error {
+	if !strings.HasPrefix(kind, OwnerPrefix) {
+		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
+	}
+	r := g.runner()
+	out, err := r.Run(ctx, "kind", "get", "nodes", "--name", kind)
+	if err != nil {
+		return fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	for _, n := range strings.Fields(out) {
+		if done[n] {
+			continue
+		}
+		if out, err := r.Run(ctx, "docker", "exec", n, "sh", "-c", MetadataNodeScript, "sh", dest); err != nil {
+			return fmt.Errorf("serve the metadata server at %s on node %s: %w %s", MetadataIP, n, err, strings.TrimSpace(out))
+		}
+		done[n] = true
+	}
+	return nil
+}

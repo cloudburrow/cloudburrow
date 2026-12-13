@@ -526,6 +526,23 @@ func gkeGoogleAPIs(ip string) []string {
 			`    match `+googleAPIsName,
 			`    rcode NOERROR`,
 			`    fallthrough`,
+			`}`,
+			// The metadata server's name, as a GKE node's DNS answers it
+			// (#2689; the nodes serve the address, GKE.ServeMetadata,
+			// before these lines are written), and the rest of its zone
+			// NXDOMAIN, as the instance's google.internal block does.
+			`template IN A google.internal {`,
+			`    match "(?i)^metadata\.google\.internal\.$"`,
+			`    answer "{{ .Name }} 30 IN A `+MetadataIP+`"`,
+			`    fallthrough`,
+			`}`,
+			`template ANY ANY google.internal {`,
+			`    match "(?i)^metadata\.google\.internal\.$"`,
+			`    rcode NOERROR`,
+			`    fallthrough`,
+			`}`,
+			`template ANY ANY google.internal {`,
+			`    rcode NXDOMAIN`,
 			`}`)
 	}
 	return append(out,

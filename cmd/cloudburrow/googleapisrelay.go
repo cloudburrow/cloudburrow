@@ -198,6 +198,15 @@ type gkeGoogleAPIs struct {
 	// (cluster.GKE.SetGoogleAPIsCA): its ConfigMap in each namespace, and
 	// the admission policy that mounts it.
 	ca map[string]*cluster.GoogleAPIsCA
+	// metadata is, for each kind cluster, the metadata server's address
+	// its nodes were given and the nodes that serve it.
+	metadata map[string]*gkeMetadata
+}
+
+// gkeMetadata is a cluster's nodes serving the metadata server at dest.
+type gkeMetadata struct {
+	dest  string
+	nodes map[string]bool
 }
 
 func (w *gkeGoogleAPIs) Name() string { return "gke-googleapis" }
@@ -205,6 +214,7 @@ func (w *gkeGoogleAPIs) Name() string { return "gke-googleapis" }
 func (w *gkeGoogleAPIs) Run(ctx context.Context) error {
 	w.applied = map[string]string{}
 	w.ca = map[string]*cluster.GoogleAPIsCA{}
+	w.metadata = map[string]*gkeMetadata{}
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {
@@ -228,8 +238,31 @@ func (w *gkeGoogleAPIs) reconcile(ctx context.Context) {
 		return
 	}
 	port, _ := strconv.Atoi(p)
+	// The metadata server, as the clusters' nodes reach this machine: a
+	// GKE node serves it to its pods at 169.254.169.254, and the cluster's
+	// DNS names it there (#2641's, for the instance's own nodes), so a
+	// pod's official client finds its credentials as on Google Cloud.
+	meta := w.host.HostAddr("metadata")
+	if meta == "" {
+		return
+	}
 	for _, cl := range api.DNSClusters() {
-		if !cl.Running || w.applied[cl.Kind] == addr {
+		if !cl.Running {
+			continue
+		}
+		m := w.metadata[cl.Kind]
+		if m == nil || m.dest != meta {
+			m = &gkeMetadata{dest: meta, nodes: map[string]bool{}}
+			w.metadata[cl.Kind] = m
+		}
+		mctx, mcancel := context.WithTimeout(ctx, 60*time.Second)
+		err := w.gke.kind.ServeMetadata(mctx, cl.Kind, meta, m.nodes)
+		mcancel()
+		if err != nil {
+			fmt.Fprintf(w.out, "  warning: %s's pods cannot reach the metadata server yet: %v\n", cl.Name, err)
+			continue
+		}
+		if w.applied[cl.Kind] == addr {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -240,7 +273,7 @@ func (w *gkeGoogleAPIs) reconcile(ctx context.Context) {
 			continue
 		}
 		w.applied[cl.Kind] = addr
-		fmt.Fprintf(w.out, "  %s's pods reach the Google API relay at %s (%s)\n", cl.Name, ip, addr)
+		fmt.Fprintf(w.out, "  %s's pods reach the Google API relay at %s (%s) and the metadata server at %s (%s)\n", cl.Name, ip, addr, cluster.MetadataIP, meta)
 	}
 	w.reconcileCA(ctx, api.DNSClusters())
 }

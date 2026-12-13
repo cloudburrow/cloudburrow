@@ -112,6 +112,8 @@ A pod's `*.googleapis.com` names resolve, through the cluster's DNS, to the clus
 
 A cluster on the 1.35 node image (the previous version, which an upgrade starts from) has no MutatingAdmissionPolicy v1, so nothing mounts the CA for its pods: the ConfigMap is in each namespace, and a pod that should reach a served API by its Google name mounts it (a `configMap` volume, `cloudburrow-googleapis-ca`, at `/etc/cloudburrow/googleapis-ca`) and sets the variables itself; otherwise its TLS handshake with the relay fails, and still nothing reaches Google.
 
+A pod's metadata server is the instance's, as on a GKE node: each node serves it at `169.254.169.254:80` and the cluster's DNS answers `metadata.google.internal` with that address, so an official client with no credentials of its own finds the instance's project and a token it minted.
+
 ## Terraform
 
 `cloudburrow terraform` gives the provider `container_custom_endpoint`, and `compute_custom_endpoint` at the same port: the provider reads a node pool's size from its Compute Engine instance group managers, which this port answers for its own pools (every other Compute Engine call is 501). Google's recommended layout, a `google_container_cluster` with `remove_default_node_pool = true` and a separately managed `google_container_node_pool`, applies, plans clean and updates labels and `node_count` in place (`TestTerraformContainerClusterAndNodePool`). Set `deletion_protection = false` to destroy, as on Google.
