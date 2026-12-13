@@ -23,6 +23,7 @@
   "overrides": {
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.5"
-    }
+    },
+    "@firebase/app": "0.16.7"
   }
 }
