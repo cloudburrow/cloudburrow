@@ -210,6 +210,14 @@ section and add its link at the bottom.
   the session's own database. A front in the server's pod does it, in front of mysqld and the
   thread pool. A MySQL server's image whose build an operation's deadline cut off is built again
   for the next server, rather than left unbuilt until CloudBurrow restarts.
+- Spanner database roles follow Google's documented rules in both dialects (#2343). A role name
+  must start with a letter and use only letters, numbers and underscores, up to 128 characters.
+  `public` and `spanner_` names are reserved, and a database holds up to 100 roles. A second role
+  whose name differs only in case is refused. System roles can't be dropped, and `DROP ROLE` of
+  a role that does not exist is refused. `GRANT` and `REVOKE` must name roles, tables and columns
+  that exist, in the case they were created with. Before, the emulator accepted all of these.
+  A PostgreSQL database's `GetDatabaseDdl` now prints its privileges as they stand, in Google's
+  form: `ON TABLE`, the `GRANT` of whatever a partial `REVOKE` left, and no `REVOKE` statements.
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start
   (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise
