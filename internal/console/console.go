@@ -2518,6 +2518,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/communication", s.handleCommunication)
 	mux.HandleFunc("POST /api/communication", s.handleCommunicationSet)
 	mux.HandleFunc("GET /api/mail/{id}", s.handleMailMessage)
+	mux.HandleFunc("GET /api/mail/{id}/attachments/{n}", s.handleMailAttachment)
 	mux.HandleFunc("DELETE /api/mail", s.handleMailDelete)
 	mux.HandleFunc("GET /api/clocks", s.handleClocks)
 	mux.HandleFunc("GET /api/myip", s.handleMyIP)

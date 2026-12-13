@@ -30,7 +30,7 @@ var actionsCacheBudget = map[string]int{
 	"localai-models-":              2250, // the generation model
 	"node-images-v1-mysql-":        1300, // MySQL 5.6 to 8.0 and XtraBackup
 	"vm-image-":                    970,  // three families: rocky-linux-9 400, debian-12 340, ubuntu-2404-lts 230
-	"node-images-v1-postgres-":     850,  // PostgreSQL 9.6 to 18 and PgBouncer
+	"node-images-v1-postgres-":     850,  // PostgreSQL 9.6 to 18
 	"localai-instance-models-":     800,
 	"bigquery-emulator-tests-":     800, // the patch tests' Go caches
 	"go-mod-":                      600,

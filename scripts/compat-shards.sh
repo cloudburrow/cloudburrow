@@ -225,7 +225,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
 # TestTerraformContainerAsset2395 (#2395): Cloud Asset Inventory's view of
 # a cluster's Kubernetes objects, through Terraform.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350|CloudDNSClusterScope2350|DualStackService2481|MaxPodsPerNode2575))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350|CloudDNSClusterScope2350|DualStackService2481|MaxPodsPerNode2575|AdditionalPodRanges2665))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -842,6 +842,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # memorystore from 17 parts to 18: with it the fullest of 17 planned 488 s
 # (477 without it); of 18, 457 s (compat_part_items and
 # compat_part_seconds, each part checked).
+# #2751 (2026-12-13): TestMemorystoreNodeTypeLimits2751 (145 s) keeps
+# memorystore at 18 parts, each planning at most 466 s (compat_part_items
+# and compat_part_seconds, each part checked).
 # Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
 # over the merged compat-durations.tsv and the landing's own test lists:
 # gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,
@@ -962,7 +965,17 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # the 8.4 one added: alloydbai plans 495 s at 4 parts, 450 at 5 (each part
 # checked by compat_part_items and compat_part_seconds); sql's parts plan
 # at most 466 s without them.
-COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:32 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# #2665 (2026-12-13): TestGKEAdditionalPodRanges2665 (180 s) and
+# TestTerraformContainerAdditionalPodRanges2665 (450 s) take gke's fullest
+# part to 485 s at 32 parts: gke to 33, at most 480 s (compat_part_items
+# and compat_part_seconds, each part checked); and
+# TestGKEServedPodRanges2665 (295 s, a browser test) takes served's
+# fullest part to 481 s at 28: served to 29, at most 465 s.
+# Landing 207 (2026-12-13): with #2683's TestGKEL4SyncOnlyWhenEnqueued2683
+# (185 s, Landing 206) beside them, gke's fullest part plans 482 s at 33
+# parts: gke to 34, at most 475 s (compat_part_items and
+# compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:34 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:32 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
@@ -998,6 +1011,34 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # and sqlreplicas 1/21 then prefetched everything itself for 10 minutes and
 # had 9 s left for its tests.
 CI_PREFETCH_ON_DEMAND=--on-demand=gke,dataflow,dataform
+# The shards whose instance serves Compute Engine for its networks (the
+# networks and ranges Memorystore, Cloud SQL and AlloyDB
+# check against it), not for its VMs: a part of one of them downloads
+# Compute Engine's VM images (the three vm-image-* artifacts, about 940 MB)
+# only when one of its tests boots a VM, that is matches
+# COMPAT_VM_IMAGE_TESTS (compat_part_vm). Main run 49089741994 downloaded
+# them in all 17 memorystore and 21 sqlreplicas parts, and memorystore
+# 13/17 and sqlreplicas 1/21 ran out of setup's 10 minutes on a slow disk.
+# test/repo's TestEveryPartThatBootsAVMLoadsTheVMImages holds the list to
+# the tests' code (an image project, an instance create or template,
+# transitively through the helpers they call).
+COMPAT_VM_SIDE_SHARDS="memorystore sql sqlreplicas alloydb alloydbmetrics"
+COMPAT_VM_IMAGE_TESTS='^Test(AlloyDBPrivateIPReachableFromAVM|BackupDRComputeCMEKVaultRoundTrip|BackupDRComputeRestoresThroughThePages|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRRestoreEncryptionKeys1524|BackupDRVMRestoreHyperdiskPerf2491|CloudSQLConnectorEnforcementAndReplica1524|CloudSQLConnectorsPSCJavaPythonNodeMySQL2348|CloudSQLConnectorsPSCJavaPythonNodePostgres2348|CloudSQLMySQLVectorPrivateIPFromAVM2545|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLReadPoolConnectorPSCMySQL|CloudSQLReadPoolConnectorPSCPostgres|CloudSQLReadPoolPrivateServiceConnect|DataMigrationGenerateSshScriptRuns|GcloudBackupDRRestoreCompute|TerraformBackupDRCompute|ValkeyPscEndpointsFromAVM2543|VectorSearchPrivateEndpointsFromAVM)$'
+# The compat tests' own images (test/compat/testdata/<name>, built from
+# their Dockerfiles with Maven, pip and npm installs), which ci.yml's and
+# nightly-sql-ephemeral.yml's test-images job builds once a run
+# (.github/scripts/test-image.sh, #2806) and a part that runs one of the
+# tests in its COMPAT_TEST_IMAGE_TESTS_<name> loads (compat_part_test_images);
+# no test builds one in CI (CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES). Each
+# part built them inside the test before, 34 s to 3 minutes of its 480 s, and
+# main run 49089741994's sqlreplicas 2/21 stalled in one for 6 minutes.
+# test/repo's TestTestImagesArePrebuiltAndLoaded holds each list to the tests
+# that call the image's helper (prebuiltTestImage's callers), transitively.
+COMPAT_TEST_IMAGES="sqlpscconnectors alloydbconnectors egress envdns"
+COMPAT_TEST_IMAGE_TESTS_sqlpscconnectors='^TestCloudSQLConnectorsPSCJavaPythonNode(MySQL|Postgres)2348$'
+COMPAT_TEST_IMAGE_TESTS_alloydbconnectors='^TestAlloyDBConnectorsSendRealSQL$'
+COMPAT_TEST_IMAGE_TESTS_egress='^(TestEnvResolvesNoGoogleName|TestServedClientsSendNothingOffTheMachine)$'
+COMPAT_TEST_IMAGE_TESTS_envdns='^TestEnvResolvesNoGoogleName$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
@@ -2416,6 +2457,32 @@ compat_part_seconds() {
     }
     NF >= 2 { s += w[$1 "\t" $2] }
     END { printf "%d\n", s + 0.5 }' "$items"
+}
+
+# compat_part_vm <shard> <items>: true when a part of shard with those
+# items (compat_part_items' list) loads Compute Engine's VM images: in a
+# shard of COMPAT_VM_SIDE_SHARDS when one of its tests matches
+# COMPAT_VM_IMAGE_TESTS, in any other shard always (the part step adds
+# that its instance serves Compute Engine).
+compat_part_vm() {
+  case " $COMPAT_VM_SIDE_SHARDS " in
+  *" $1 "*)
+    if cut -f2 "$2" | grep -Eq "$COMPAT_VM_IMAGE_TESTS"; then echo true; else echo false; fi ;;
+  *) echo true ;;
+  esac
+}
+
+# compat_part_test_images <items>: the test images (COMPAT_TEST_IMAGES) a
+# part with those items (compat_part_items' list) loads, space-separated, in
+# COMPAT_TEST_IMAGES' order: each whose COMPAT_TEST_IMAGE_TESTS_<name>
+# matches one of its tests. Empty when it runs none.
+compat_part_test_images() {
+  local n v out=""
+  for n in $COMPAT_TEST_IMAGES; do
+    v=COMPAT_TEST_IMAGE_TESTS_$n
+    if cut -f2 "$1" | grep -Eq "${!v}"; then out="$out${out:+ }$n"; fi
+  done
+  echo "$out"
 }
 
 # compat_part_alloydb_majors <items>: the PostgreSQL major versions of the

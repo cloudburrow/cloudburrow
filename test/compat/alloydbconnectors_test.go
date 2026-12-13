@@ -4,7 +4,6 @@ package compat
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"net"
 	"os"
@@ -197,27 +196,13 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 }
 
 // alloyDBConnectorsImage builds the connectors' image
-// (testdata/alloydbconnectors, tagged by its Dockerfile's and pom's hash)
+// (testdata/alloydbconnectors, tagged by its files' hash, prebuiltTestImage)
 // and a directory holding the sink, built for the daemon's architecture,
 // and the probes, to mount at /egress.
 func alloyDBConnectorsImage(ctx context.Context, t *testing.T) (string, string) {
 	t.Helper()
-	src, err := filepath.Abs(filepath.Join("testdata", "alloydbconnectors"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.New()
-	for _, f := range []string{"Dockerfile", "pom.xml"} {
-		b, err := os.ReadFile(filepath.Join(src, f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum.Write(b)
-	}
-	image := fmt.Sprintf("cloudburrow-compat-alloydbconnectors:%x", sum.Sum(nil))[:len("cloudburrow-compat-alloydbconnectors:")+12]
-	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		buildTestImage(ctx, t, image, src)
-	}
+	// Built once a CI run, by the test-images job (#2806).
+	image, src := prebuiltTestImage(ctx, t, "alloydbconnectors")
 	arch, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Arch}}").Output()
 	if err != nil {
 		t.Fatalf("docker version: %v", err)

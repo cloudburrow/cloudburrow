@@ -166,8 +166,9 @@ func TestRedisClusterNodeTypeAlone2713(t *testing.T) {
 		if !replaced {
 			t.Errorf("%s: CLUSTER NODES before %v, after %v; want every node replaced", what, before, after)
 		}
-		// Google's node sizes: REDIS_STANDARD_SMALL 6.5 GB, REDIS_HIGHMEM_MEDIUM 13 GB.
-		gb := map[string]float64{"REDIS_STANDARD_SMALL": 6.5, "REDIS_HIGHMEM_MEDIUM": 13}[want]
+		// Google's default writable keyspace (the default maxmemory,
+		// #2751): REDIS_STANDARD_SMALL 5.2 GB, REDIS_HIGHMEM_MEDIUM 10.4 GB.
+		gb := map[string]float64{"REDIS_STANDARD_SMALL": 5.2, "REDIS_HIGHMEM_MEDIUM": 10.4}[want]
 		wantMax := strconv.FormatInt(int64(gb*(1<<30)), 10)
 		mm := clusterMaxMemory(h, rc)
 		if len(mm) != 2 {

@@ -294,6 +294,7 @@
 # #2510/#2511 (2026-12-03, a Mac): TestGKEServiceLoadBalancerIPAndQuota2510 43 s, about 30 of them the cluster's create; it carries about 2.5 times that (110). Re-time it from the first run.
 # #2518 (2026-12-05, a Mac): TestGKEServiceIPv6AddressAndTierChange2518 44 s (a 1.36 dual-stack cluster, five Services, a tier change and its resync); it carries about 2.5 times that (110). Re-time it from the first run.
 # #2587 (2026-12-08, a Mac): TestGKEServiceUserErrorQueue2587 91 s, about 32 of them the cluster's create and 33 its fixed waits for passes that must not sync; it carries about 2.5 times that (230). Re-time it from the first run.
+# #2683 (2026-12-13, a Mac): TestGKEL4SyncOnlyWhenEnqueued2683 73 s, about 32 of them the cluster's create and 24 its fixed waits for passes that must not sync; it carries about 2.5 times that (185). Re-time it from the first run.
 # #2516/#2517 (2026-12-03, a Mac): TestGKEServiceStaticIPAndTier2516 71 s, about 35 of them the cluster's create and about 20 the service controller's backoff; it carries about 2.5 times that (180). Re-time it from the first run.
 # #2426 (2026-12-03, a Mac): TestGKEDualStackLoadBalancerServices2426 38 s (a 1.36 dual-stack cluster, two Services); it carries about 2.5 times that (100). Re-time it from the first run.
 # #2481 (2026-12-03, a Mac, the VM image loaded): TestGcloudContainerDualStackIPv6FromAVM2481 146 s (gcloud's dual-stack cluster, a dual-stack VM), TestTerraformContainerDualStackService2481 91 s; each carries about 2.5 times that (365, 230). Re-time them from the first run.
@@ -306,6 +307,7 @@
 # #2542 (2026-12-05, a Mac): TestGKEILBIPv6HoldAndEndpointType2542 38 s (two endpoint type refusals, a 1.36 dual-stack cluster, a dual-stack internal Service, its resync and a promotion); about 2.5 times that (95). Re-time it from the first run.
 # #2546 (2026-12-05, a Mac): TestGKEServicesAndPodRanges2546 40 s (two clusters made side by side, about 36 s); about 2.5 times that (100). TestGKEServedPodAndServiceRanges2546 45 s (served); about 2.5 times that (110). Re-time them from the first run.
 # #2575 (2026-12-07, a Mac): TestGKEMaxPodsPerNode2575 83 s (a cluster and two pools, made one after the other), TestTerraformContainerMaxPodsPerNode2575 101 s; about 2.5 times that (210, 255). TestGKEServedMaxPodsPerNode2575 (served) 61 s; about 2.5 times that (150). Re-time them from the first run.
+# #2665 (2026-12-13, a Mac): TestGKEAdditionalPodRanges2665 71 s (a cluster, an additional range, a pool on its own range, a pod of each range reaching the other), TestTerraformContainerAdditionalPodRanges2665 179 s (a cluster, 50 s, and two pools made one after the other, 60 s and 20 s, the first rolling kindnet and kube-proxy out with every range; plan and destroy); about 2.5 times that (180, 450). TestGKEServedPodRanges2665 (served) 117 s (a cluster, two pools added on the page, a range removed); about 2.5 times that (295). Re-time them from the first run.
 # #2542 part 2 (2026-12-12, a Mac): TestGKEEventWriteQueueOutage2542 75 s (a cluster, about 32 s its create, a 25 s cut of the host off its API server and up to 10 s for the queued Events' next try); about 2.5 times that (190). Re-time it from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
@@ -364,9 +366,12 @@
 # 78 s in all; both given 10 more).
 # #2348's PSC tests, measured on an M-series Mac beside other instances 2026-12-02:
 # TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348 50 s and ...MySQL2348 54 s with
-# the connectors' image built (155 s with its probe layers rebuilt; its build from
-# nothing, Maven, npm and pip installs and jlink, is not measured, and each part
-# that runs one builds it), given 330 each for CI's runners; TestCloudSQLPSCAutoConnectionStatuses2348 28 s (given 60)
+# the connectors' image built (155 s with its probe layers rebuilt), given 330 each
+# while each part that ran one built the image (Maven, npm and pip installs and
+# jlink) inside the test. Since #2806 the test-images job builds it once a run
+# and the part loads it before its clock starts, so each is given 180, the test
+# alone (its VM, the root filesystem's export and copy, three connectors) at
+# about three times the Mac's; TestCloudSQLPSCAutoConnectionStatuses2348 28 s (given 60)
 # and TestCloudSQLPSCDNSAutomationFields2348 (sql, browser) 17 s (given 40).
 # The Service Directory tests (#2357)
 # likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
@@ -400,6 +405,7 @@
 # Cloud VPN round 3 (#2383), measured locally 2026-12-02 against one instance (images built):
 # TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
 # TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
+# #2667 (2026-12-13): TestCloudSQLPhysicalBackupsMySQL56_2667 and TestCloudSQLPhysicalBackupsMySQL57_2667 (sql) carry twice their time on a Mac (74 and 90 s, one run, emulated amd64), until a CI run gives theirs.
 # #2445 (2026-12-12): TestCloudSQLPhysicalRestoreHighAvailability2445 and TestCloudSQLPhysicalRestoreReplica2445 (sqlreplicas) carry twice their time on a Mac (152 and 88 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
 # #2412 and #2423, measured locally 2026-12-03 against one instance (images built):
@@ -444,8 +450,14 @@
 # Round 7 (#2350), measured locally 2026-12-02: TestGKECloudDNSClusterScope2350 84 and 91 s (given 220),
 # TestTerraformContainerCloudDNSClusterScope2350 69 s (given 180), TestGcloudContainerCloudDNS2350 now 67 s
 # (still given 150), TestZonalCloudDNS2350 under 1 s (given 5, served).
-# TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
+# TestAlloyDBConnectorsSendRealSQL (alloydb) was 210: 195 s in main run 46863935392's
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
+# Since #2806 the test-images job builds its connectors' image once a run and the part
+# loads it before its clock starts: main run 49063106371's alloydb 16/21 took 204.5 s,
+# 1m44s of it the image's build, so the test alone is about 100 s, given 120.
+# Likewise TestServedClientsSendNothingOffTheMachine (served 9/28 there: 79.6 s, 34 s
+# of it the egress image's build) is given 65, and TestEnvResolvesNoGoogleName
+# (storage 2/13: 136.1 s, 34 s for the egress image and 46 s for envdns's) 100.
 # iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
 # Bigtable-only instance with --iam-enforcement=on and runs one test on each (under 1 s each,
 # and 12 to 44 s to start on a Mac), against spark's dockeroff step's 90 s for one start,
@@ -574,6 +586,8 @@
 # a Mac (one node type change of a one-node cluster); given twice that, 60.
 # #2750 (2026-12-13): TestValkeyNodeTypeReplacesNodes2750 ran 96 s on a Mac
 # (two Valkey instances of two nodes, each node type change replacing both); given twice that, 190.
+# #2751 (2026-12-13): TestMemorystoreNodeTypeLimits2751 ran 71 s on a Mac (a Redis cluster of one
+# node replaced twice, a Valkey instance holding 1.2 GB); given twice that, 145.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -591,7 +605,7 @@ alloydb	c	TestAlloyDBCMEK	116
 alloydb	c	TestAlloyDBCMEKReleasesLoops2519	150
 alloydb	c	TestAlloyDBCMEKVolumeGrows	187
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	105
-alloydb	c	TestAlloyDBConnectorsSendRealSQL	210
+alloydb	c	TestAlloyDBConnectorsSendRealSQL	120
 alloydb	c	TestAlloyDBPrivateIPReachableFromAVM	391
 alloydb	c	TestAlloyDBDefaultVersion2291	48
 alloydb	c	TestAlloyDBExportAndImport	54
@@ -1490,6 +1504,7 @@ gke	c	TestGKEServiceLoadBalancerIPAndQuota2510	110
 gke	c	TestGKEServiceStaticIPAndTier2516	180
 gke	c	TestGKEServiceIPv6AddressAndTierChange2518	110
 gke	c	TestGKEServiceUserErrorQueue2587	230
+gke	c	TestGKEL4SyncOnlyWhenEnqueued2683	185
 gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230
@@ -1502,6 +1517,8 @@ gke	c	TestGKEEventWriteQueueOutage2542	190
 gke	c	TestGKEServicesAndPodRanges2546	100
 gke	c	TestGKEMaxPodsPerNode2575	210
 gke	c	TestTerraformContainerMaxPodsPerNode2575	255
+gke	c	TestGKEAdditionalPodRanges2665	180
+gke	c	TestTerraformContainerAdditionalPodRanges2665	450
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
@@ -2175,6 +2192,7 @@ served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedPodAndServiceRanges2546	110
 served	b	TestGKEServedMaxPodsPerNode2575	150
+served	b	TestGKEServedPodRanges2665	295
 served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	154
@@ -2343,7 +2361,7 @@ served	c	TestPinnedToolsGainNoUnmappedEndpoint	9
 served	c	TestPrivateCAKMSKeysCMEKAndIssuanceRules	10
 served	c	TestProxylessGRPCClientTLSOverXDSOverTLS	6
 served	c	TestSecureWebProxyThroughTheGoClients	20
-served	c	TestServedClientsSendNothingOffTheMachine	99
+served	c	TestServedClientsSendNothingOffTheMachine	65
 served	c	TestServiceDirectoryQuotas2357	5
 served	c	TestTerraformCertificateManager	40
 served	c	TestTerraformComputeConnectionDraining2226	17
@@ -2685,8 +2703,8 @@ sqlreplicas	c	TestCloudSQLMySQLRootDeletedReplica	53
 sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	326
 sqlreplicas	c	TestCloudSQLPSCAutoConnectionStatuses2348	60
-sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	330
-sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	330
+sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	180
+sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	180
 sqlreplicas	c	TestCloudSQLPhysicalRestoreHighAvailability2445	305
 sqlreplicas	c	TestCloudSQLPhysicalRestoreReplica2445	176
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
@@ -2878,7 +2896,7 @@ storage	c	TestConsoleReadsHoldNoCredentials	8
 storage	c	TestConsoleStateSaveResetLoadRestores	2
 storage	c	TestConsoleTerminalReachesThisInstanceAndNotGoogle	46
 storage	c	TestDiagnoseBundleHoldsNoCredentials	9
-storage	c	TestEnvResolvesNoGoogleName	182
+storage	c	TestEnvResolvesNoGoogleName	100
 storage	c	TestFaultInjectionAgainstTheSDKRetry	10
 storage	c	TestGcloudAppEngineTargets	51
 storage	c	TestGcloudAsset2361	20
@@ -3233,6 +3251,8 @@ storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	9
 served	c	TestZonalCloudDNS2350	5
 sql	c	TestCloudSQLPhysicalBackups2418	117
+sql	c	TestCloudSQLPhysicalBackupsMySQL56_2667	150
+sql	c	TestCloudSQLPhysicalBackupsMySQL57_2667	180
 sql	c	TestGcloudSQLPhysicalBackups2418	40
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
 sql	c	TestBackupDRRestoreHyperdiskPerf2424	139
@@ -3268,6 +3288,7 @@ served	c	TestBackupDRProjectLien	80
 sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 memorystore	c	TestValkeyNodeTypeReplacesNodes2750	190
+memorystore	c	TestMemorystoreNodeTypeLimits2751	145
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370

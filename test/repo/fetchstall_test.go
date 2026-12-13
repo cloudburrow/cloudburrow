@@ -1,6 +1,11 @@
 package repo
 
 import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -239,5 +244,123 @@ func TestBoundedPassesThrough(t *testing.T) {
 	err, outs, _ := runCIScript(t, "bounded.sh", nil, "-m", "10", "a failure", "--", "bash", "-c", "exit 3")
 	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || !strings.Contains(outs, "::error title=network call failed::a failure: exit status 3") {
 		t.Errorf("bounded.sh 'exit 3' = %v:\n%s", err, outs)
+	}
+}
+
+// One range of the blob crawls (main run 49089741994's
+// instance-images-memorystore had 1482 of its 1836 MB at 96 s and took
+// 423 s): the stream that finds no chunk left requests the crawling chunk
+// again, the faster copy wins, and the artifact is whole, its digest
+// checked, long before the crawl would end.
+func TestFetchArtifactRerequestsACrawlingRange(t *testing.T) {
+	requireTools(t, "bash", "curl", "jq", "unzip", "sha256sum")
+	f := fakeRunArtifacts(t)
+	// A 9 MB artifact in 1 MB chunks: the first request for bytes from
+	// 4 MiB on sends one byte a second; later ones are served at once.
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	zf, err := zw.CreateHeader(&zip.FileHeader{Name: "big.tar", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, 9<<20)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	zf.Write(data)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	big := &fakeArtifact{id: 5000, name: "instance-images-crawl", zip: buf.Bytes(), digest: "sha256:" + hex.EncodeToString(sum[:])}
+	f.arts = append([]*fakeArtifact{big}, f.arts...)
+	var mu sync.Mutex
+	crawled := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/blob/5000" && strings.HasPrefix(r.Header.Get("Range"), "bytes=4194304-") {
+			mu.Lock()
+			crawled++
+			first := crawled == 1
+			mu.Unlock()
+			if first {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 4194304-5242879/%d", len(big.zip)))
+				w.Header().Set("Content-Length", "1048576")
+				w.WriteHeader(http.StatusPartialContent)
+				for i := 0; i < 1<<20; i++ {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(time.Second):
+					}
+					w.Write(big.zip[4194304+i : 4194304+i+1])
+					w.(http.Flusher).Flush()
+				}
+				return
+			}
+		}
+		f.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	dest := t.TempDir()
+	err, out, took := runCIScript(t, "fetch-artifact.sh", []string{
+		"GH_TOKEN=fake", "GITHUB_REPOSITORY=o/r", "GITHUB_RUN_ID=7", "GITHUB_API_URL=" + srv.URL,
+		"FETCH_CHUNK_MB=1", "FETCH_STREAMS=4", "FETCH_HEDGE_SECONDS=3", "FETCH_STALL_SECONDS=60",
+	}, dest, "instance-images-crawl")
+	if err != nil {
+		t.Fatalf("fetch-artifact.sh: %v\n%s", err, out)
+	}
+	if took > 30*time.Second {
+		t.Errorf("took %s: the crawling range was not requested again\n%s", took, out)
+	}
+	for _, want := range []string{"range 4194304-5242879: on its way for", "requesting it again", "instance-images-crawl: 9 MB in", "10 chunks, 4 streams"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	got, err := os.ReadFile(filepath.Join(dest, "big.tar"))
+	if err != nil || !bytes.Equal(got, data) {
+		t.Errorf("big.tar: %d bytes, %v; want the artifact's %d", len(got), err, len(data))
+	}
+}
+
+// GitHub's secondary rate limit (main run 49089741994: 12 parts failed
+// setup on "HTTP error 403" four times in 12 to 15 s): a 403 or 429 with
+// Retry-After, or with "rate limit" in its answer, is tried again after
+// the wait it asks for, beyond the four tries an error gets.
+func TestFetchArtifactWaitsOutTheRateLimit(t *testing.T) {
+	requireTools(t, "bash", "curl", "jq", "unzip", "sha256sum")
+	f := fakeRunArtifacts(t)
+	var mu sync.Mutex
+	refused := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		n := refused
+		if n < 5 && r.URL.Path == "/repos/o/r/actions/runs/7/artifacts" {
+			refused++
+			mu.Unlock()
+			if n%2 == 0 {
+				w.Header().Set("Retry-After", "1")
+				w.WriteHeader(http.StatusTooManyRequests)
+			} else {
+				w.WriteHeader(http.StatusForbidden)
+			}
+			fmt.Fprint(w, `{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`)
+			return
+		}
+		mu.Unlock()
+		f.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	err, out, _ := runCIScript(t, "fetch-artifact.sh", []string{
+		"GH_TOKEN=fake", "GITHUB_REPOSITORY=o/r", "GITHUB_RUN_ID=7", "GITHUB_API_URL=" + srv.URL,
+		"FETCH_ARTIFACT_SECONDS=200", "FETCH_RATE_WAIT=1",
+	}, t.TempDir(), "test-binaries")
+	if err != nil {
+		t.Fatalf("fetch-artifact.sh: %v\n%s", err, out)
+	}
+	for _, want := range []string{"try 1 of 10 failed: HTTP error", "GitHub's rate limit (Retry-After 1", "try 5 of 10 failed", "test-binaries: 0 MB in"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
 	}
 }

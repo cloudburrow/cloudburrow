@@ -17,7 +17,7 @@ Do not edit these files by hand.
 | [Cloud Build](cloudbuild.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Build repositories (2nd gen)](cloudbuildv2.md) | 14 | 14 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Secure Source Manager](securesourcemanager.md) | 53 | 53 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Developer Connect](developerconnect.md) | 36 | 25 | 0 | 11 | 0 | 0 | 0 | 0 |
+| [Developer Connect](developerconnect.md) | 36 | 35 | 0 | 1 | 0 | 0 | 0 | 0 |
 | [Eventarc](eventarc.md) | 42 | 42 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Container Analysis](containeranalysis.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Functions v2](functions.md) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -53,7 +53,7 @@ Do not edit these files by hand.
 | [API Keys API (v2)](apikeys.md) | 9 | 9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](firebaserules.md) | 11 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Compute Engine API (v1): VPC networking](compute.md) | 708 | 638 | 0 | 70 | 0 | 0 | 0 | 0 |
-| [Network Connectivity API (v1)](networkconnectivity.md) | 67 | 50 | 0 | 17 | 0 | 0 | 0 | 0 |
+| [Network Connectivity API (v1)](networkconnectivity.md) | 67 | 55 | 0 | 12 | 0 | 0 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](backupdr.md) | 61 | 55 | 0 | 6 | 0 | 0 | 0 | 0 |
 | [Cloud Identity API (v1)](cloudidentity.md) | 70 | 70 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -61,7 +61,7 @@ Do not edit these files by hand.
 | [Cloud Quotas API (v1)](cloudquotas.md) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Observability API (v1)](observability.md) | 51 | 45 | 0 | 6 | 0 | 0 | 0 | 0 |
+| [Observability API (v1)](observability.md) | 51 | 51 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud DNS API (v1)](dns.md) | 51 | 51 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [GKE Hub API (v1)](gkehub.md) | 73 | 11 | 0 | 62 | 0 | 0 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 0 | 25 | 0 | 0 | 0 | 0 |

@@ -36,12 +36,7 @@ func TestRound12SourceTables(t *testing.T) {
 	unchecked := map[string]bool{SSMTestIamPermissionsRepo: true}
 	for _, m := range []string{"CreateAccountConnector", "DeleteAccountConnector", "GetAccountConnector", "ListAccountConnectors",
 		"UpdateAccountConnector", "DeleteSelf", "DeleteUser", "FetchAccessToken", "FetchSelf", "FinishOAuth", "ListUsers",
-		"StartOAuth", "FetchGitHubInstallations",
-		// developerconnect v1.4.0's pull request, commit and blame methods (#2762).
-		"OpenGitRepositoryLinkPullRequest", "DiffGitRepositoryLinkCommit", "FetchGitRepositoryLinkCommit",
-		"FetchGitRepositoryLinkCommitList", "FetchGitRepositoryLinkFileBlame", "FetchGitRepositoryLinkPullRequest",
-		"AddGitRepositoryLinkPullRequestComment", "AddGitRepositoryLinkPullRequestReviewComment",
-		"ModifyGitRepositoryLinkPullRequest", "FetchGitRepositoryLinkPullRequestList"} {
+		"StartOAuth", "FetchGitHubInstallations"} {
 		unchecked["/google.cloud.developerconnect.v1.DeveloperConnect/"+m] = true // not served (UNIMPLEMENTED)
 	}
 	tables := []*Service{SecureSourceManager, SecureSourceManagerJSON, DeveloperConnect, ContainerAnalysis}

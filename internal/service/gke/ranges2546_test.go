@@ -146,7 +146,12 @@ func TestServicesAndPodRanges2546(t *testing.T) {
 	}
 	refused("a Services range in use", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ServicesSecondaryRangeName: "svc"})
 	refused("a Services range that is a cluster's pods'", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ServicesSecondaryRangeName: "pods"})
-	refused("a shared pod range", codes.Unimplemented, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "pods"})
+	// A user-managed pod range is shareable (#2665): the second cluster
+	// takes its nodes' ranges of it too.
+	if sh := create("shared", &containerpb.IPAllocationPolicy{UseIpAliases: true, ClusterSecondaryRangeName: "pods"}); sh.GetClusterIpv4Cidr() != "10.200.0.0/16" {
+		t.Errorf("a shared pod range: %q", sh.GetClusterIpv4Cidr())
+	}
+	del("shared")
 	refused("a missing range", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ClusterSecondaryRangeName: "nope"})
 	refused("a /15 Services range by name", codes.InvalidArgument, &containerpb.IPAllocationPolicy{ServicesSecondaryRangeName: "huge"})
 	// Since #2575 a node takes a range of its pool's size (a /24 for 110

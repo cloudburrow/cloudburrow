@@ -64,6 +64,10 @@ type GKENode struct {
 	// packets are sent; PodRange the node's pod range (an address range
 	// of the cluster's cluster_ipv4_cidr), ClusterPodRange the cluster's.
 	Underlay, PodRange, ClusterPodRange string
+	// ExtraPodRanges are the cluster's other pod ranges, its additional
+	// ranges and its node pools' own (#2665), which its pods keep their
+	// addresses to and reach as its pods.
+	ExtraPodRanges []string
 	// NonMasquerade are the IPv4 destinations the node's pods keep their
 	// addresses to, from the cluster's ip-masq-agent ConfigMap (#2444,
 	// gke/ipmasq.go), when MasqCustom; GKENonMasqueradeCIDRs otherwise.
@@ -329,6 +333,9 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	// from the node's address.
 	if n.ClusterPodRange != "" {
 		fmt.Fprintf(&b, "podrange %s\n", n.ClusterPodRange)
+		for _, r := range n.ExtraPodRanges {
+			fmt.Fprintf(&b, "podrange %s\n", r)
+		}
 		dests := GKENonMasqueradeCIDRs
 		if n.MasqCustom {
 			// The cluster's ip-masq-agent ConfigMap (#2444).
@@ -385,7 +392,7 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	b.WriteString(relayText)
 	b.WriteString("nft\n")
 	in, eg := gkeLogged(s.fwStagesLocked(self, "INGRESS", members)), gkeLogged(s.fwStagesLocked(self, "EGRESS", members))
-	b.WriteString(strings.TrimSuffix(gkeNodeNFT(self, members, in, eg, n.PodRange, n.ClusterPodRange, x), "}\n") + relayNFT + "}\n")
+	b.WriteString(strings.TrimSuffix(gkeNodeNFT(self, members, in, eg, n.PodRange, podRangesNFT(append([]string{n.ClusterPodRange}, n.ExtraPodRanges...)), x), "}\n") + relayNFT + "}\n")
 	return b.String(), true
 }
 
@@ -690,4 +697,22 @@ func (s *Server) GKEPodZone(cluster string, ip net.IP) string {
 		}
 	}
 	return ""
+}
+
+// podRangesNFT is ranges as one nft match: the range, or an anonymous set of
+// them (a cluster's pod ranges, #2665); "" for none.
+func podRangesNFT(ranges []string) string {
+	var l []string
+	for _, r := range ranges {
+		if r != "" {
+			l = append(l, r)
+		}
+	}
+	switch len(l) {
+	case 0:
+		return ""
+	case 1:
+		return l[0]
+	}
+	return "{ " + strings.Join(l, ", ") + " }"
 }

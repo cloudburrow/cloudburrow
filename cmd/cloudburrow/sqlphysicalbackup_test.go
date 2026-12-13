@@ -63,14 +63,22 @@ func TestFilterTarDropsCloudBurrowsFolders2418(t *testing.T) {
 	}
 }
 
-// TestPhysicalUnsupported2418: MySQL 5.6 and 5.7 have no clone plugin.
+// TestPhysicalUnsupported2418: every created instance's server takes a
+// physical copy, MySQL 5.6 and 5.7's through XtraBackup 2.4 since #2667
+// (they have no clone plugin), and a MySQL 5.6 or 5.7 server that is not
+// a created instance's (there is none) does not.
 func TestPhysicalUnsupported2418(t *testing.T) {
 	d := &sqlDumper{}
 	for v, ok := range map[string]bool{"POSTGRES_9_6": true, "POSTGRES_17": true, "MYSQL_8_0": true, "MYSQL_8_4": true,
-		"MYSQL_5_7": false, "MYSQL_5_6": false} {
-		why := d.PhysicalUnsupported(sqladmin.DumpTarget{MySQL: v[:5] == "MYSQL", Version: v})
+		"MYSQL_5_7": true, "MYSQL_5_6": true} {
+		why := d.PhysicalUnsupported(sqladmin.DumpTarget{MySQL: v[:5] == "MYSQL", Version: v, Created: true})
 		if (why == "") != ok {
 			t.Errorf("%s: %q", v, why)
+		}
+	}
+	for _, v := range []string{"MYSQL_5_7", "MYSQL_5_6"} {
+		if why := d.PhysicalUnsupported(sqladmin.DumpTarget{MySQL: true, Version: v}); why == "" {
+			t.Errorf("%s not a created instance's: supported", v)
 		}
 	}
 }

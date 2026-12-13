@@ -378,6 +378,8 @@ jobs:
           # Bash helpers the workflows source (#675), and the compat
           # environment generator (#711), checked as bash.
           shellcheck -s bash .github/scripts/*.sh scripts/compat-env.sh
+          # The GitHub API helper the sh scripts source too (#2816), as sh.
+          shellcheck -s sh .github/scripts/gh-api.sh
           # The BigQuery engine soak that reproduces #989, the localai shard's model fetch (#1985) and
           # the iam shard's registry clients (#2111) and the stand-in remote
           # compute host (#2209), the remotehosts shard's hosts and tests
@@ -1333,7 +1335,12 @@ jobs:
               esac ;;
           esac
           if [ -z "$want" ]; then echo "the $SHARD shard's prefetch stores no Compute Engine VM image"; exit 0; fi
-          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+          # By name, not the glob 'vm-image-*': a glob pages through the
+          # run's whole artifact list twice (about 10 API calls at 500
+          # artifacts), and with about 340 parts at once that met GitHub's
+          # rate limit (main run 49089741994). The vm-images job's
+          # matrix.family.
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
           ls -l "$RUNNER_TEMP/vm-images"
           echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
       - name: Prefetch the shard's instance images
@@ -1405,6 +1412,51 @@ jobs:
         with:
           name: compat-tools-image
           path: ${{ runner.temp }}/tools-image
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          # zstd already.
+          compression-level: 0
+
+  # The compat tests' own images (test/compat/testdata/<name>: the Cloud SQL
+  # PSC connectors (#2348), the AlloyDB connectors, the no-egress container's
+  # clients and envdns's gcloud and Java), built once a run, one an entry,
+  # for the compat parts that run a test of one (.github/scripts/
+  # test-image.sh, compat_part_test_images, #2806). Each such part built
+  # them inside its tests, Maven, pip and npm installs, 34 s to 3 minutes,
+  # and main run 49089741994's sqlreplicas 2/21 stalled after pip's
+  # downloads until the build's 6 minutes. Three tries here, and no
+  # fallback: a failed build fails this job and so ci-green, and the parts
+  # that need the image fail in "Load the compat test images", naming it;
+  # the other parts run. TestTestImagesArePrebuiltAndLoaded holds
+  # matrix.image to test-image.sh's names.
+  test-images:
+    name: compat test image (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [sqlpscconnectors, alloydbconnectors, egress, envdns]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/test-image.sh
+            test/compat/testdata/${{ matrix.image }}
+          sparse-checkout-cone-mode: false
+      - name: Build the image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: .github/scripts/test-image.sh build "$IMAGE" "$RUNNER_TEMP/test-images"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-test-image-${{ matrix.image }}
+          path: ${{ runner.temp }}/test-images
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -2143,7 +2195,10 @@ jobs:
     # And the on-demand node images (node-images), whatever its result: a
     # part's watch downloads one only when a node asks for it, and a missing
     # artifact then fails the part's kindblock check, naming it.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images]
+    # And the compat tests' own images (test-images), whatever its result:
+    # only the parts that run a test of one load it, and without it they
+    # fail ("Load the compat test images"); ci-green needs it.
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images, test-images]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
@@ -2153,6 +2208,7 @@ jobs:
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
       (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
       (needs.tools-image.result == 'success' || needs.tools-image.result == 'failure') &&
+      (needs.test-images.result == 'success' || needs.test-images.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -2173,6 +2229,9 @@ jobs:
       # The build job's CLI embeds the patched Spanner emulator, so the test
       # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
+      # The compat tests' own images come from the test-images job: a test
+      # fails without its image rather than build it (#2806).
+      CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES: "1"
     steps: &compat-steps
       # The job's deadlines, from its first step (#2620,
       # .github/scripts/watchdog.sh): STEP_DEADLINE, 90 s before the job's
@@ -2322,9 +2381,15 @@ jobs:
           if [ "$first" = true ] || [ -s "$d/c" ] || [ -s "$d/b" ] || [ "$SHARD" = acceptance ]; then instance=true; fi
           browser=false; { [ -s "$d/b" ] || [ -s "$d/w" ]; } && browser=true
           # The parts whose instance serves Compute Engine load its VM
-          # images from the vm-images job (CLOUDBURROW_VM_IMAGES).
+          # images from the vm-images job (CLOUDBURROW_VM_IMAGES); in the
+          # shards that serve it for its networks only
+          # (COMPAT_VM_SIDE_SHARDS: memorystore, sql, sqlreplicas, alloydb,
+          # alloydbmetrics), only the parts with a test that boots a VM
+          # (compat_part_vm): main run 49089741994 downloaded their 940 MB
+          # in every memorystore and sqlreplicas part.
           vm=false
-          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac); then vm=true; fi
+          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac) &&
+            [ "$(compat_part_vm "$SHARD" "$d/items")" = true ]; then vm=true; fi
           # And those whose instance serves AlloyDB load its server images
           # from the alloydb-images job: the sql shard's AlloyDB browser
           # tests built PostgreSQL 18's (about 7.5 minutes on a runner) in
@@ -2349,6 +2414,7 @@ jobs:
             echo "vm=$vm"
             echo "alloydb=$alloydb"
             echo "alloydb_majors=$alloydb_majors"
+            echo "test_images=$(compat_part_test_images "$d/items")"
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
@@ -2423,7 +2489,12 @@ jobs:
         if: steps.part.outputs.vm == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+        # By name, not the glob 'vm-image-*', whose paging through the
+        # run's whole artifact list met GitHub's rate limit with about 340
+        # parts at once (main run 49089741994's gkeupgrade 2/8, computevms
+        # 9/12, vpcvms 9/19 and 16/19, run 15/22: "HTTP error 403"). The
+        # vm-images job's matrix.family.
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
       - name: Point the instance at Compute Engine's VM images
         if: steps.part.outputs.vm == 'true'
         run: |
@@ -2796,6 +2867,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/tools-image" compat-tools-image
+      # The compat tests' own images the test-images job built once (#2806),
+      # those the part's tests run (compat_part_test_images). No fallback:
+      # without one the part fails here, naming it, and the test never
+      # builds it (CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES).
+      - name: Load the compat test images
+        if: steps.part.outputs.test_images != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGES: ${{ steps.part.outputs.test_images }}
+          RESULT: ${{ needs.test-images.result }}
+        run: |
+          read -ra images <<<"$IMAGES"
+          if [ "$RESULT" != success ]; then
+            echo "::warning title=test-images::the test-images job's result is $RESULT: an image it did not build fails this part below; re-run test-images (compat test image (NAME)) and this part"
+          fi
+          artifacts=()
+          for n in "${images[@]}"; do artifacts+=("compat-test-image-$n"); done
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-images" "${artifacts[@]}"
+          for n in "${images[@]}"; do .github/scripts/test-image.sh load "$n" "$RUNNER_TEMP/test-images"; done
 
       - name: Block the instance's kind nodes' egress
         if: steps.part.outputs.instance == 'true'
@@ -3558,9 +3648,13 @@ jobs:
           # kind nodes watched on this machine's Docker and each stand-in's;
           # the phase fails on its egress check, whose log
           # (walkthrough-egress-<test>.log) is kept with the walk-through's.
+          # The test's -timeout is taken once its instance is up, from the
+          # part's deadline (WALK_DEADLINE), less 90 s for the phase's
+          # checks and cleanup: taken here, before prefetch and up, it ran
+          # the test past the step's deadline (main run 49089741994).
           : > walk.log
           while read -r walk; do
-            BROWSER_TEST=$BROWSER_TEST BYOCFAKES=$RUNNER_TEMP/test-binaries/byocfakes WALK_TIMEOUT=$(left) \
+            BROWSER_TEST=$BROWSER_TEST BYOCFAKES=$RUNNER_TEMP/test-binaries/byocfakes WALK_DEADLINE=${PART_DEADLINE:-$JOB_DEADLINE} \
               WALK_CACHE=$RUNNER_TEMP/cb/cache SAMPLE_CACHE=$RUNNER_TEMP/sample-image \
               scripts/remote-compute-shard.sh walkthrough "$RUNNER_TEMP/remotecompute" "$PWD/bin/cloudburrow" "walk-$walk.log" "$walk" || rc=1
             cat "walk-$walk.log" >> walk.log
@@ -3696,7 +3790,7 @@ jobs:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images, test-images]
     if: *compat-if
     strategy:
       fail-fast: false
@@ -3848,29 +3942,38 @@ jobs:
       contents: read
       issues: write
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        # Each gh call is bounded (timeout, exit 124), and names itself in
-        # an ::error if it fails: no checkout here, so no bounded.sh
-        # (docs/ci.md, "Bounded network calls").
+          BOUNDED_RATE_SECONDS: 180
+        # Each gh call is bounded, waits out GitHub's rate limit within
+        # 180 s, and names itself in an ::error if it fails (bounded.sh;
+        # docs/ci.md, "Bounded network calls").
         run: |
-          timeout 60 gh label create main-broken --repo "$REPO" --color b60205 \
+          .github/scripts/bounded.sh -q -m 60 "the main-broken label" -- gh label create main-broken --repo "$REPO" --color b60205 \
             --description "CI is failing on main" 2>/dev/null || true
-          n=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty') ||
-            { echo "::error title=gh failed::listing the open main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
+          n=$(.github/scripts/bounded.sh -m 60 -t 3 "the open main-broken issue" -- gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[0].number // empty') ||
+            { echo "::error title=gh failed::listing the open main-broken issue failed (exit $?)"; exit 1; }
           body="CI failed on \`main\` at $SHA: $RUN_URL"
           if [ -n "$n" ]; then
-            timeout 60 gh issue comment "$n" --repo "$REPO" --body "$body" ||
-              { echo "::error title=gh failed::commenting on issue #$n failed or took over 60 s (exit $?)"; exit 1; }
+            .github/scripts/bounded.sh -m 60 "a comment on issue #$n" -- gh issue comment "$n" --repo "$REPO" --body "$body" ||
+              { echo "::error title=gh failed::commenting on issue #$n failed (exit $?)"; exit 1; }
           else
-            timeout 60 gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
+            .github/scripts/bounded.sh -m 60 "a new issue" -- gh issue create --repo "$REPO" --title "CI is failing on main" --label main-broken --assignee identity-wael \
               --body "$body
 
           Opened automatically by the CI workflow. It closes itself when main passes again." ||
-              { echo "::error title=gh failed::opening the main-broken issue failed or took over 60 s (exit $?)"; exit 1; }
+              { echo "::error title=gh failed::opening the main-broken issue failed (exit $?)"; exit 1; }
           fi
 
   # And a green main closes that issue, so it never outlives the problem.
@@ -3884,17 +3987,26 @@ jobs:
       contents: read
       issues: write
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BOUNDED_RATE_SECONDS: 180
         run: |
-          open=$(timeout 60 gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number') ||
-            { echo "::error title=gh failed::listing the open main-broken issues failed or took over 60 s (exit $?)"; exit 1; }
+          open=$(.github/scripts/bounded.sh -m 60 -t 3 "the open main-broken issue" -- gh issue list --repo "$REPO" --label main-broken --state open --json number --jq '.[].number') ||
+            { echo "::error title=gh failed::listing the open main-broken issues failed (exit $?)"; exit 1; }
           for n in $open; do
-            timeout 60 gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL" ||
-              { echo "::error title=gh failed::closing issue #$n failed or took over 60 s (exit $?)"; exit 1; }
+            .github/scripts/bounded.sh -m 60 "closing issue #$n" -- gh issue close "$n" --repo "$REPO" --comment "main is green again at $SHA: $RUN_URL" ||
+              { echo "::error title=gh failed::closing issue #$n failed (exit $?)"; exit 1; }
           done
 
   # ci-green is the single required check: it fails when any job failed or was
@@ -3911,7 +4023,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, compat, compat-b, compat-coverage, cloudsql-ml-images]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, compat, compat-b, compat-coverage, cloudsql-ml-images]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
@@ -3932,6 +4044,7 @@ jobs:
             scripts/ci-job-durations.sh
             scripts/ci-job-trend.sh
             scripts/ci-job-trend-allowances.tsv
+            .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
       # Every job of this run attempt (they all finished: ci-green needs
       # them), by its runner time; a re-run attempt is checked alone.
@@ -3943,6 +4056,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CI_JOB_DURATIONS_OUT: ${{ runner.temp }}/durations.tsv
+          # Its wait for GitHub's rate limit (.github/scripts/gh-api.sh),
+          # within the job's 10 minutes with the trend check's 150 s.
+          CI_JOB_DURATIONS_SECONDS: 360
         run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15
       - name: Keep the job times for the next main runs' trend check
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles(format('{0}/durations.tsv', runner.temp)) != ''

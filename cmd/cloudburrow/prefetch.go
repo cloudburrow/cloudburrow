@@ -54,6 +54,18 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 	if serviceEnabled(cfg, config.ServiceRun) && sqlAdminEnabled(cfg) {
 		plan.Images[runadapter.CloudSQLProxyImage] = append(plan.Images[runadapter.CloudSQLProxyImage], "cloud-sql-proxy")
 	}
+	// The managed connection pooler (#2141, #2386): PgBouncer beside a
+	// pooled Cloud SQL for PostgreSQL or AlloyDB instance, of any version,
+	// the default's too. Stored with the backends and imported before
+	// anything starts, as the Auth Proxy is: as an on-demand image of the
+	// postgres group, a pooled instance's node waited for it, and behind
+	// CI's egress block it came only from the run's node-images-postgres
+	// artifact, which main run 49089741994's sqlreplicas 8/21 could not
+	// download (HTTP 403 from the API): TestCloudSQLManagedConnectionPooling's
+	// instance never served (ImagePullBackOff).
+	if serviceEnabled(cfg, config.ServiceCloudSQL) || serviceEnabled(cfg, config.ServiceAlloyDB) {
+		plan.Images[components.PgBouncerImage] = append(plan.Images[components.PgBouncerImage], "pooler")
+	}
 	// Every Memorystore server image a resource can ask for (#2695): each
 	// Redis and Valkey version's, and each line's previous maintenance
 	// release (#2446), which a self-service maintenance moves from.

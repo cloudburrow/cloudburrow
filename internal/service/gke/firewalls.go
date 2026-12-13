@@ -38,6 +38,9 @@ type FirewallSpec struct {
 	// for a private cluster reached over VPC Network Peering ("" for
 	// none); IPv6Range a dual-stack cluster's subnetIpv6CidrBlock.
 	PodRange, MasterRange, IPv6Range string
+	// ExtraPodRanges are the cluster's other pod ranges: its additional
+	// ranges and its node pools' own (#2665).
+	ExtraPodRanges []string
 }
 
 // firewallSpec is c's FirewallSpec.

@@ -3,13 +3,16 @@ package main
 // Developer Connect on Secure Source Manager's pages (#1546): an instance's
 // page lists the connections to it, with Connect to Developer Connect and
 // Delete connection; a repository's page lists the git repository links to
-// it, with Link repository and Delete link. Every change goes through the
+// it, with Link repository and Delete link, and the pull request actions a
+// link carries (#2771): Open, Modify and Comment on pull request through
+// link. Every change goes through the
 // official Developer Connect client on the Run port, as an SDK's would.
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	developerconnect "cloud.google.com/go/developerconnect/apiv1"
@@ -122,6 +125,25 @@ func (p sourceManagerProvider) linkActions(project string, in *ssmpb.Instance, r
 		links = append(links, item.Name)
 	}
 	if len(links) > 0 {
+		// The link's pull request methods (#2771): what Developer
+		// Connect's openPullRequest, modifyPullRequest and
+		// addPullRequestComment do on the repository.
+		linkField := console.Field{Name: "link", Label: "Link", Type: "select", Required: true, Options: links, Default: links[0]}
+		prField := console.Field{Name: "pr", Label: "Pull request ID", Type: "text", Required: true, Pattern: "^[1-9][0-9]*$"}
+		out = append(out, console.Action{ID: "link-open-pr", Label: "Open pull request through link", Fields: []console.Field{linkField,
+			{Name: "title", Label: "Title", Type: "text", Required: true},
+			{Name: "head", Label: "Head branch", Type: "text", Required: true, Help: "the branch to merge"},
+			{Name: "base", Label: "Base branch", Type: "text", Required: true, Help: "the branch to merge into"},
+			{Name: "body", Label: "Description", Type: "textarea"}}},
+			console.Action{ID: "link-modify-pr", Label: "Modify pull request through link", Fields: []console.Field{linkField, prField,
+				{Name: "title", Label: "Title", Type: "text", Help: "left empty, unchanged"},
+				{Name: "base", Label: "Base branch", Type: "text", Help: "left empty, unchanged"},
+				{Name: "body", Label: "Description", Type: "textarea", Help: "left empty, unchanged"},
+				{Name: "state", Label: "State", Type: "select", Options: []string{"Unchanged", "Open", "Closed"}, Default: "Unchanged"}}},
+			console.Action{ID: "link-comment-pr", Label: "Comment on pull request through link", Fields: []console.Field{linkField, prField,
+				{Name: "body", Label: "Comment", Type: "textarea", Required: true},
+				{Name: "path", Label: "File", Type: "text", Help: "a file the pull request changes, for a review comment on its lines; empty for a general comment"},
+				{Name: "line", Label: "Line", Type: "text", Pattern: "^[0-9]*$", Help: "the last line commented on, for a review comment"}}})
 		out = append(out, console.Action{ID: "delete-link", Label: "Delete link", Destructive: true,
 			Confirm: "the link; triggers naming it stop running", Fields: []console.Field{
 				{Name: "link", Label: "Link", Type: "select", Required: true, Options: links, Default: links[0]}}})
@@ -163,6 +185,37 @@ func (p sourceManagerProvider) devConnectAct(ctx context.Context, path []string,
 				return err
 			}
 			_, err = op.Wait(ctx)
+			return err
+		})
+	case len(path) == 2 && action == "link-open-pr":
+		return wait(func(c *developerconnect.Client) error {
+			_, err := c.OpenGitRepositoryLinkPullRequest(ctx, &dcpb.OpenGitRepositoryLinkPullRequestRequest{Name: v["link"], PullRequest: &dcpb.PullRequest{
+				Title: v["title"], Body: v["body"], HeadRef: strings.TrimSpace(v["head"]), BaseRef: strings.TrimSpace(v["base"])}})
+			return err
+		})
+	case len(path) == 2 && action == "link-modify-pr":
+		return wait(func(c *developerconnect.Client) error {
+			req := &dcpb.ModifyGitRepositoryLinkPullRequestRequest{Name: v["link"], PullRequestId: strings.TrimSpace(v["pr"]),
+				Title: v["title"], Body: v["body"], BaseRef: strings.TrimSpace(v["base"])}
+			switch v["state"] {
+			case "Open":
+				req.State = dcpb.ModifyGitRepositoryLinkPullRequestRequest_OPEN
+			case "Closed":
+				req.State = dcpb.ModifyGitRepositoryLinkPullRequestRequest_CLOSED
+			}
+			_, err := c.ModifyGitRepositoryLinkPullRequest(ctx, req)
+			return err
+		})
+	case len(path) == 2 && action == "link-comment-pr":
+		return wait(func(c *developerconnect.Client) error {
+			if p := strings.TrimSpace(v["path"]); p != "" {
+				line, _ := strconv.Atoi(strings.TrimSpace(v["line"]))
+				_, err := c.AddGitRepositoryLinkPullRequestReviewComment(ctx, &dcpb.AddGitRepositoryLinkPullRequestReviewCommentRequest{Name: v["link"],
+					PullRequestId: strings.TrimSpace(v["pr"]), Comment: &dcpb.PullRequestReviewComment{Body: v["body"], Path: p, LastLine: int32(line)}})
+				return err
+			}
+			_, err := c.AddGitRepositoryLinkPullRequestComment(ctx, &dcpb.AddGitRepositoryLinkPullRequestCommentRequest{Name: v["link"],
+				PullRequestId: strings.TrimSpace(v["pr"]), Comment: &dcpb.PullRequestComment{Body: v["body"]}})
 			return err
 		})
 	case len(path) == 2 && action == "delete-link":

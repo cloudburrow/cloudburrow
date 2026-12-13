@@ -130,7 +130,12 @@
 // refreshes from the cluster): an AAAA lookup of an IPv4-only Service
 // walks its search list to the bare name, which CoreDNS sends upstream
 // (PR #2456's run 47148810910: Knative's net-kourier-controller.knative-serving,
-// about 110 a part). And it answers a name under a top-level domain the
+// about 110 a part). And it asks the cluster's DNS (the kubelet's
+// clusterDNS, -dns-cluster-from) whether it knows a name it was asked
+// under svc.cluster.local or cluster.local, so a Service created a moment
+// before a pod looks it up is the cluster's too, whatever keep's last
+// refresh of the list held (#2726: one such line in every check).
+// It answers a name under a top-level domain the
 // root never delegates (undelegatedTLDs: .example) NXDOMAIN, as public DNS
 // does, so a name no zone of the instance serves gets no answer.
 package main
@@ -1254,7 +1259,7 @@ grep -qx "$2" "$1/cluster-names" 2>/dev/null || echo "$2" >> "$1/cluster-names"`
 	if _, err := docker(ctx, "exec", "-d", n.name, "sh", "-c",
 		`echo $$ > "$0/pid"; exec "$0/sink" -log "$0/egress-$1.log" -ready "$0/ready" -log-from -dns-listen "$2:$3" -dns-tcp `+
 			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" `+
-			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" -dns-nxdomain-tlds "$9" -nflog-group "${10}" > "$0/sink.out" 2>&1`,
+			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" -dns-cluster-from /var/lib/kubelet/config.yaml -dns-nxdomain-tlds "$9" -nflog-group "${10}" > "$0/sink.out" 2>&1`,
 		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark),
 		strings.Join(n.search, ","), undelegatedTLDs, strconv.Itoa(nflogGroup)); err != nil {
 		return err
@@ -2241,7 +2246,10 @@ func isGoogle(line string) bool {
 	switch kind {
 	case "dns":
 		return googleName(f[2])
-	case "tcp", "dns-tcp":
+	case "tcp", "dns-tcp", "udp", "dns-udp":
+		// A datagram's line names its original destination as a
+		// connection's does (#2726): QUIC to 142.250.0.1:443, or any
+		// datagram to 8.8.8.8:53 that is not a query (dns-udp).
 		var a netip.Addr
 		if ap, err := netip.ParseAddrPort(f[2]); err == nil {
 			a = ap.Addr()

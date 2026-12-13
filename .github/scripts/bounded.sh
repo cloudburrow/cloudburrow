@@ -17,6 +17,14 @@
 # 124 when the last try ran out of time. With -q a command that fails (not
 # one that runs out of time) is not retried and gets no ::error: for a
 # check such as `gh release view`, whose failure is an answer.
+#
+# A gh command that GitHub's rate limit refused ("rate limit" or "HTTP
+# 429" in its message) is no answer, with -q too: it is tried again, up to
+# 10 tries whatever -t says, after the wait gh-api.sh's gh_api_rate gives
+# (the reset `gh api rate_limit` gives, else 15 s, doubling), and gives up
+# with an ::error when that wait would end past SETUP_DEADLINE or past
+# BOUNDED_RATE_SECONDS (300) from the start (#2816). A gh command's stderr
+# is printed once its try ends, so that it can be read for this.
 set -uo pipefail
 
 usage="usage: bounded.sh [-m seconds] [-t tries] [-q] <what> -- <command>..."
@@ -38,7 +46,17 @@ shift 2
 
 start=$(date +%s)
 flag=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/bounded.XXXXXX") || exit 1
-trap 'rm -f "$flag"' EXIT
+errf=$flag.err
+trap 'rm -f "$flag" "$errf"' EXIT
+# shellcheck source=.github/scripts/gh-api.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gh-api.sh"
+rate_end=$((start + ${BOUNDED_RATE_SECONDS:-300}))
+rate_bound="its ${BOUNDED_RATE_SECONDS:-300} s for GitHub's rate limit (BOUNDED_RATE_SECONDS)"
+if [ -n "${SETUP_DEADLINE:-}" ] && [ "$SETUP_DEADLINE" -lt "$rate_end" ]; then
+  rate_end=$SETUP_DEADLINE
+  rate_bound="setup's deadline (SETUP_DEADLINE)"
+fi
+limited=0
 # The command's stdin, which a background job would otherwise lose.
 exec 3<&0
 
@@ -56,7 +74,11 @@ while [ "$try" -lt "$tries" ]; do
     break
   fi
   : >"$flag"
-  "$@" <&3 3<&- &
+  if [ "$1" = gh ]; then
+    "$@" <&3 3<&- 2>"$errf" &
+  else
+    "$@" <&3 3<&- &
+  fi
   pid=$!
   (
     s=0
@@ -78,7 +100,26 @@ while [ "$try" -lt "$tries" ]; do
   rc=$?
   kill "$dog" 2>/dev/null
   wait "$dog" 2>/dev/null
-  if [ -s "$flag" ]; then
+  [ "$1" != gh ] || { cat "$errf" >&2; }
+  rate=""
+  if [ "$1" = gh ] && [ ! -s "$flag" ] && [ "$rc" -ne 0 ]; then
+    rate=$(gh_api_rate $((limited + 1)) /dev/null /dev/null "$errf" 1)
+  fi
+  if [ -n "$rate" ]; then
+    limited=$((limited + 1))
+    [ "$tries" -ge 10 ] || tries=10
+    due=$(sed -n 1p <<<"$rate")
+    reason="exit status $rc, $(sed -n 2p <<<"$rate")"
+    echo "bounded.sh: $what: try $try of $tries failed: $reason" >&2
+    [ "$try" -lt "$tries" ] || break
+    if [ $(($(date +%s) + due)) -ge "$rate_end" ]; then
+      reason="$reason, then no time was left before $rate_bound (the next try was due in $due s)"
+      break
+    fi
+    echo "bounded.sh: $what: waiting $due s for GitHub's rate limit" >&2
+    sleep "$due"
+    continue
+  elif [ -s "$flag" ]; then
     rc=124
     reason="no result in $bound s (killed)"
   elif [ "$rc" -eq 0 ]; then

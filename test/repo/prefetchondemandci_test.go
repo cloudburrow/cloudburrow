@@ -44,7 +44,7 @@ func TestCIPrefetchesStoreOnlyTheOnDemandGroupsNoArtifactBrings(t *testing.T) {
 		t.Fatal("ci.yml has no instance-images job; update this test")
 	}
 	job := ci[i : i+1+j]
-	for _, want := range []string{"needs: [changes, build, build-onnx, vm-images]", `'vm-image-*'`, "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images"} {
+	for _, want := range []string{"needs: [changes, build, build-onnx, vm-images]", "vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9", "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images"} {
 		if !strings.Contains(job, want) {
 			t.Errorf("ci.yml's instance-images job has no %q: its prefetch builds VM images from the mirrors", want)
 		}

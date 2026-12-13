@@ -359,6 +359,11 @@ not fit is split:
   it is still under its timeout. An optional budgets file (`scripts/ci-job-budgets.tsv`, which the
   nightly passes) holds named jobs to fewer minutes. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt> [15 scripts/ci-job-budgets.tsv]`.
+  It lists the run's jobs once, a page of 30 at a time, through `.github/scripts/gh-api.sh`: a
+  page GitHub's rate limit refused is asked again alone once the limit resets, within
+  `CI_JOB_DURATIONS_SECONDS` (240; `ci-green` sets 360 of its 10 minutes). When that runs out it
+  fails with `::error title=15-minute check not run::`, never a pass (#2816; Landing 206's run
+  49104290315 failed on five refusals in 100 s with every job green). Re-run the job.
 - **No job over 12 minutes, run after run.** A job at 12 to 15 minutes passes that guard, but has
   three minutes or less to spare on a slower runner. So on a push to main `ci-green` also runs
   `scripts/ci-job-trend.sh` (#2621). It times every job of this run and of the two completed main
@@ -385,6 +390,48 @@ loads it while its instance starts (`.github/scripts/tools-image.sh`, #2621). Ea
 before, about 300 MB from releases.hashicorp.com and GitHub a part, and one download cut short
 failed two parts of main run 49052439799. A part whose download or load fails builds it itself,
 and a failed build prints its error lines (ERROR, curl, sha256sum), not only the log's tail.
+
+**The compat tests' own images, built once.** The `test-images` job of `ci.yml` and of
+`nightly-sql-ephemeral.yml` builds each image a compat test builds from its own Dockerfile, one
+matrix entry an image, once a run, in up to three tries of 220 s, and uploads it as
+`compat-test-image-<name>` (`.github/scripts/test-image.sh`, #2806):
+
+| Image (`test/compat/testdata/<name>`) | What it holds | Tests |
+|---|---|---|
+| `sqlpscconnectors` | Google's Java, Python and Node.js Cloud SQL connectors, run on a VM in a chroot of it | `TestCloudSQLConnectorsPSCJavaPythonNode{Postgres,MySQL}2348` |
+| `alloydbconnectors` | the AlloyDB Java and Python connectors and the Auth Proxy | `TestAlloyDBConnectorsSendRealSQL` |
+| `egress` | the no-egress container's Python and Node.js clients | `TestServedClientsSendNothingOffTheMachine`, `TestEnvResolvesNoGoogleName` |
+| `envdns` | gcloud and Java beside egress's clients | `TestEnvResolvesNoGoogleName` |
+
+Each part that ran one of those tests built its image inside the test, with Maven, pip and npm
+installs: 34 s to 1m44s in main run 49063106371, and main run 49089741994's sqlreplicas 2/21
+stalled after pip's downloads until the build's 6 minutes. Only the parts that run one of those
+tests (`COMPAT_TEST_IMAGE_TESTS_<name>`, `compat_part_test_images`) download and load the images
+they need, in "Load the compat test images", before the part's clock starts. Unlike the tools
+image, nothing falls back: a failed build fails the job and `ci-green`, a part that needs a missing
+image fails in that step, naming it, and the test itself fails rather than build it
+(`CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES`, checked in `prebuiltTestImage`, the only caller of
+`buildTestImage`). An image's tag is the hash of its directory's regular files, which the test and
+the script compute alike, so a change to a Dockerfile, a lockfile or a probe is built by the job of
+the same run. Every package the images install from a registry is locked with its hash:
+
+- Python: `requirements.txt`, compiled from `requirements.in` (the command is in its header), under
+  `pip install --require-hashes --no-deps --only-binary=:all:`, in all four;
+- Node.js: `package-lock.json` under `npm ci`, in `sqlpscconnectors`, `egress` and `envdns`
+  (`egress` and `envdns` share their lockfiles byte for byte, and so their first layers);
+- Java: Apache Maven 3.9 (checked against Apache's SHA-512), whose resolver checks every jar and
+  POM it fetches, the dependency plugin's own included, against `maven-checksums.sha256`;
+  `maven.config` turns the trusted-checksums post-processor on and makes it fail on any artifact
+  the list lacks. Bookworm's Maven 3.8 cannot. After a change to a `pom.xml`, run
+  `.github/scripts/test-image.sh maven-lock <name>`, which resolves the pom from nothing with the
+  images' own Maven and JDK and records each artifact's SHA-256 (then remove the tools image it
+  names);
+- Debian packages come from the snapshot.debian.org pin (#2258), Go modules are checked against
+  `go.sum`, and the downloaded binaries (the Auth Proxy, gcloud, Maven) against published checksums.
+
+`TestTestImagesArePrebuiltAndLoaded` (test/repo) holds the jobs, the loads, the tags, the lockfiles
+and the lists of tests to each other.
+Each test's planned time (`scripts/compat-durations.tsv`) is the test alone.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
@@ -519,9 +566,26 @@ walkthrough <dir> <cli> <log> <test>`), each with two moves of the instance betw
 - The third moves it onto the Azure VM and back.
 
 Moving across clouds needs the instance on one VM first, so no test can make fewer than two moves.
-Each test logs a line at each step (`walk-through <step> at <time>`), shown in the job's log as it
-runs, so even a cancelled part shows the step it reached. `byocfakes` is built once, in
-`test-binaries`.
+Each test logs a line at each step (`walk-through <step> at <time>`), and one at each step of a
+move as the move's `move.json` records it (`walk-through move to <VM>: <step> at <time> of the
+move`), shown in the job's log as it runs, so even a cancelled part shows the step it reached and
+where a move's time went. `byocfakes` is built once, in `test-binaries`.
+
+A phase's test timeout is taken once its instance is up: ci.yml passes the part's deadline
+(`WALK_DEADLINE`), and the script gives the test what is left of it then, less 90 s for the
+phase's egress checks and cleanup (`walk_timeout`). Taken before the phase's prefetch, `up` and
+sample images (2 to 3 minutes), as `WALK_TIMEOUT=$(left)` was, the test's own failure, which
+names the move's steps, came after the step's deadline, and the watchdog stopped the phase
+instead (main run 49089741994, remotehosts 2/6 to 4/6).
+
+The walk-through instance's offline cache is the shard's `instance-images` copy less the console
+terminal's image (`walk_cache`, hard links to the rest). `up` imports that image, about 1 GB
+compressed and 4 GB in the node, in the background whenever its cache has it, and every move
+then carried it with the node's `/var`: with it the first move took 4.5 to 7.5 minutes against 3
+before #2641 put the phases on the shared cache, and remotehosts 2/6 to 4/6 ran out of their
+parts' time in every main run from 49052439799 to 49089741994. The walk-through never opens the
+terminal, and without the image cached `up` does not pull it, as for a user who never prefetched
+it.
 
 `cmd/cloudburrow` is also split for `-race`. It imports every service, so compiling it under
 `-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per
@@ -762,7 +826,7 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
 | `localai-models-` | ci.yml `localai-models` (the generation model) | 2250 |
 | `node-images-v1-mysql-` | `.github/actions/node-images` (MySQL 5.6 to 8.0, XtraBackup) | 1300 |
 | `vm-image-` | ci.yml `vm-images` (rocky-linux-9 400, debian-12 340, ubuntu-2404-lts 230) | 970 |
-| `node-images-v1-postgres-` | `.github/actions/node-images` (PostgreSQL 9.6 to 18, PgBouncer) | 850 |
+| `node-images-v1-postgres-` | `.github/actions/node-images` (PostgreSQL 9.6 to 18) | 850 |
 | `localai-instance-models-` | ci.yml `compat` (localai 1) | 800 |
 | `bigquery-emulator-tests-` | ci.yml `bigquery-emulator-patches` (Go's caches) | 800 |
 | `go-mod-` | ci.yml `check` (Go's module downloads) | 600 |
@@ -783,7 +847,7 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
 A compat part downloads its artifacts (the CLI, the test binaries, the VM images, the shard's
 instance images, the generation model, the stand-in binaries, and kindblock's on-demand
 `node-images-<group>`) with `.github/scripts/fetch-artifact.sh`, not `actions/download-artifact`.
-The script asks the API for each artifact's signed blob URL and fetches it in 16 HTTP ranges at
+The script asks the API for each artifact's signed blob URL and fetches it in HTTP ranges, 16 at
 once, then checks the zip against the API's digest and extracts it. The artifact store's rate is
 per stream: with 60 jobs at once (PR #2456's run 47197909045), `download-artifact`'s one stream ran
 at 3 to 16 MB/s, and a 2 GB `instance-images-storage` took 146 to 619 s. In the same jobs,
@@ -802,6 +866,38 @@ back over the boundary is missed. Main's run 47749768980 lost `vm-image-debian-1
 9/27). The script now keeps only a pass over the pages whose `total_count` held still, that saw that
 many distinct artifacts, and that saw the same artifacts as the pass before it (it pages again, up
 to 8 times, otherwise), and fails unless every match was fetched (`test/repo/fetchartifact_test.go`).
+
+Since main run 49089741994 the ranges are chunks of `FETCH_CHUNK_MB` (32) MB that `FETCH_STREAMS`
+(16) streams take in turn, each the next chunk no stream has taken. In that run 104 of the 106
+compat parts that had finished set up in 49 to 188 s (median 101 s), but memorystore 13/17 and
+sqlreplicas 1/21 took 671 and 705 s and did not start their tests: `instance-images-memorystore`
+had 1482 of its 1836 MB at 96 s and the last 350 MB took 327 s more, and sqlreplicas' two Cloud
+SQL image loads of 122 and 239 MB took 150 and 99 s. That points at the runner's disk as much as
+at the network, so:
+
+- A stream that finds no chunk left requests again the chunk that has been on its way longest, once
+  it is past `FETCH_HEDGE_SECONDS` (20), as one try; the first whole copy wins and the other
+  request is stopped. A crawling connection holds back one chunk, never the artifact
+  (`TestFetchArtifactRerequestsACrawlingRange`). The stall bound, the invocation's bound and the
+  zip's digest check are unchanged.
+- The chunks and the zip they are joined into go to `/dev/shm` when it and the memory have room for
+  twice the artifact and 1 GiB more (else `FETCH_WORK_DIR` or `RUNNER_TEMP`), so the disk takes the
+  unzipped files only, not three copies of each artifact.
+- The API calls wait out GitHub's rate limit: a 403 or 429 with `Retry-After`,
+  `X-RateLimit-Remaining: 0` or "rate limit" in its answer is tried up to 10 times, after the wait
+  it asks for (else 15, 30, then 60 s) plus up to 5 s of jitter, within the invocation's bound. In
+  the same run about 340 parts listing the artifacts at once met the secondary limit, and 12 parts
+  (gke, gkeupgrade, computevms, vpcvms, run) failed setup on four 403s in 12 to 15 s. The compat
+  parts, the nightly's and instance-images now fetch the VM images by name, three calls, rather
+  than with the glob `vm-image-*`, which paged through the run's 500 artifacts at least twice.
+- A part of a shard that serves Compute Engine only for its networks (`COMPAT_VM_SIDE_SHARDS`:
+  memorystore, sql, sqlreplicas, alloydb, alloydbmetrics) downloads the three `vm-image-*`
+  artifacts (about 940 MB) only when one of its tests boots a VM (`COMPAT_VM_IMAGE_TESTS`,
+  `compat_part_vm`): 29 of those shards' 100 parts, against every part with an instance before.
+  `TestEveryPartThatBootsAVMLoadsTheVMImages` holds the list to the tests' code: a compat test
+  that names an image project or creates a Compute Engine instance or template, itself or through
+  a helper it calls, and reaches Compute Engine through the shard's `MEMORYSTORE_COMPUTE` or
+  `SQL_COMPUTE`, or a browser test that does either.
 
 Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
 left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for
@@ -832,9 +928,11 @@ images", in a `fetch-artifact.sh` API `curl` that retried but had no `--max-time
   at `-m` seconds (120), says it is still running every 30 s, and is tried `-t` times (1; only a
   read, pull or fetch is given more). With `-q` a failure that is an answer (`gh release view` of
   a release that does not exist) gets no `::error`; running out of time still does.
-- A job with no checkout, where the scripts are not on disk (the report jobs, `promote`, `tap`,
-  the scheduled release's `tag`), runs each `gh` and `git` call under `timeout <seconds>`, with an
-  `::error` naming it if it fails.
+- A job with no checkout, where the scripts are not on disk (report-red-runs.yml's jobs, which
+  use no action, `promote`, `tap`, the scheduled release's `tag`), runs each `gh` and `git` call
+  under `timeout <seconds>`, with an `::error` naming it if it fails. ci.yml's
+  `report-main-failure` and `report-main-recovered` check out `bounded.sh` and `gh-api.sh` alone,
+  for the rate limit below.
 - `actions/cache/restore` abandons a 128 MB segment that has not finished in 4 minutes
   (`SEGMENT_DOWNLOAD_TIMEOUT_MINS` in ci.yml's `env`, default 10) as a cache miss.
 
@@ -848,6 +946,42 @@ outlive setup. `test/repo/networkbounds_test.go` fails on a `curl` without `--ma
 `fetch-url.sh`), and on a `gh`, `docker pull`, `git fetch`/`clone`/`push`/`ls-remote` or `wget`
 outside `bounded.sh` or `timeout`; `test/repo/fetchstall_test.go` runs the three scripts against a
 server that accepts a connection and never answers, and against one that trickles.
+
+### GitHub's rate limit
+
+A refusal by GitHub's rate limit is not an answer, and a fixed few retries seconds apart do not
+outlast it: Landing 206's `ci-green` (run 49104290315) failed its 15-minute check on "API rate
+limit exceeded for installation" five times in 100 s, every job it checks having passed, and main
+run 49089741994's compat parts failed setup on four 403s in 12 to 15 s (#2805, #2816). So every
+script and workflow step that calls the GitHub API waits it out, within a bound that fits its job:
+
+- `.github/scripts/gh-api.sh` (POSIX sh, sourced) holds the handling. `gh_api_init <who>
+  <seconds> [<deadline> <its name>]` sets the bound; `gh_api_curl <what> <curl args>` and
+  `gh_api_gh <what> <gh args>` make one call, tried `GH_API_TRIES` (4) times on an error. A
+  refusal that is the rate limit (a 403 or 429 with `Retry-After`, `X-RateLimit-Remaining: 0` or
+  "rate limit" in the answer; for `gh`, whose headers are not seen, "rate limit" or "HTTP 429" in
+  its message) is tried up to 10 times, after `Retry-After`, else until `X-RateLimit-Reset` (for
+  `gh`, the earliest reset of a spent resource in `gh api rate_limit`, which costs nothing), else
+  `GH_API_RATE_WAIT` (15) s, doubling twice, plus up to 5 s of jitter. A wait that would end past
+  the bound is not begun: the call fails at once with an `::error` naming the call, the limit's
+  headers and when the next try was due.
+- Its callers: `fetch-artifact.sh` (480 s, or setup's deadline), `scripts/ci-job-durations.sh`
+  (240 s, `CI_JOB_DURATIONS_SECONDS`; a failure is `::error title=15-minute check not run::`),
+  `scripts/ci-job-trend.sh` (150 s, `CI_JOB_TREND_SECONDS`; a run it cannot read is still left
+  out with a warning), and the release scripts `scripts/require-ci-green.sh` (600 s,
+  `CI_GREEN_API_SECONDS`) and `scripts/scheduled-release.sh` (600 s,
+  `SCHEDULED_RELEASE_API_SECONDS`), whose other failures keep their one try each.
+- `bounded.sh` reads a `gh` command's message (printed once its try ends): a rate-limit refusal is
+  tried again after the same wait, up to 10 tries whatever `-t` says and with `-q` too (a
+  `gh release view` refused is no "not found"), within `BOUNDED_RATE_SECONDS` (300) or setup's
+  deadline. ci.yml's report jobs set 180 of their 5 minutes.
+
+The durations jobs' sparse checkouts take `.github/scripts/gh-api.sh` with
+`scripts/ci-job-durations.sh`. `test/repo/ghratelimit_test.go` runs `ci-job-durations.sh`,
+`bounded.sh` and `gh-api.sh` against a `gh` that refuses with the rate limit and a `rate_limit`
+whose reset is 2 s or an hour away, and `fetch-artifact.sh` against a server answering 403 with
+`X-RateLimit-Reset`: the first pass after the reset, asking a refused page alone again; the second
+fail at once with the `::error` and pass nothing.
 
 ### The kind nodes' egress block
 

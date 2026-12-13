@@ -4,7 +4,6 @@ package compat
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"net"
 	"os"
@@ -324,25 +323,12 @@ func isGoogleName(name string) bool {
 }
 
 // envDNSImage builds testdata/envdns's image (egressImage's layers plus
-// gcloud and Java), tagged by the hash of its files so a change rebuilds it.
+// gcloud and Java), tagged by the hash of its files so a change rebuilds it
+// (prebuiltTestImage).
 func envDNSImage(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	src, err := filepath.Abs(filepath.Join("testdata", "envdns"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.New()
-	for _, f := range []string{"Dockerfile", "pom.xml", "Probe.java"} {
-		b, err := os.ReadFile(filepath.Join(src, f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum.Write(b)
-	}
-	image := fmt.Sprintf("cloudburrow-compat-envdns:%x", sum.Sum(nil))[:len("cloudburrow-compat-envdns:")+12]
-	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		buildTestImage(ctx, t, image, src)
-	}
+	// Built once a CI run, by the test-images job (#2806).
+	image, _ := prebuiltTestImage(ctx, t, "envdns")
 	return image
 }
 

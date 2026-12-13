@@ -22,7 +22,7 @@ fails when these pages or README.md's support matrix are stale, when a method is
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4032 methods: 3708 tested, 322 501, 2 licence-gated, 0 missing.**
+**4032 methods: 3729 tested, 301 501, 2 licence-gated, 0 missing.**
 
 | Service | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -33,7 +33,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Cloud Build](cloudbuild.md) | 19 | 19 | 0 | 0 | 0 |
 | [Cloud Build repositories (2nd gen)](cloudbuildv2.md) | 14 | 14 | 0 | 0 | 0 |
 | [Secure Source Manager](securesourcemanager.md) | 53 | 53 | 0 | 0 | 0 |
-| [Developer Connect](developerconnect.md) | 36 | 25 | 11 | 0 | 0 |
+| [Developer Connect](developerconnect.md) | 36 | 35 | 1 | 0 | 0 |
 | [Eventarc](eventarc.md) | 42 | 42 | 0 | 0 | 0 |
 | [Container Analysis](containeranalysis.md) | 18 | 18 | 0 | 0 | 0 |
 | [Cloud Functions v2](functions.md) | 8 | 8 | 0 | 0 | 0 |
@@ -69,7 +69,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [API Keys API (v2)](apikeys.md) | 9 | 9 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](firebaserules.md) | 11 | 11 | 0 | 0 | 0 |
 | [Compute Engine API (v1): VPC networking](compute.md) | 708 | 638 | 70 | 0 | 0 |
-| [Network Connectivity API (v1)](networkconnectivity.md) | 67 | 50 | 17 | 0 | 0 |
+| [Network Connectivity API (v1)](networkconnectivity.md) | 67 | 55 | 12 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](backupdr.md) | 61 | 55 | 6 | 0 | 0 |
 | [Cloud Identity API (v1)](cloudidentity.md) | 70 | 70 | 0 | 0 | 0 |
@@ -77,7 +77,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Cloud Quotas API (v1)](cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 |
-| [Observability API (v1)](observability.md) | 51 | 45 | 6 | 0 | 0 |
+| [Observability API (v1)](observability.md) | 51 | 51 | 0 | 0 | 0 |
 | [Cloud DNS API (v1)](dns.md) | 51 | 51 | 0 | 0 | 0 |
 | [GKE Hub API (v1)](gkehub.md) | 73 | 11 | 62 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 25 | 0 | 0 |
@@ -124,6 +124,7 @@ method they alone claim is not tested.
 | `TestCloudSQLServerHAUpgradeAndSQLImport` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerInstance` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerPITR` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
+| `TestCloudSQLServerPhysicalBackup2667` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadPool` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadReplica` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestDataMigrationSQLServerMigration` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |

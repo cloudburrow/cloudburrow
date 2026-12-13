@@ -46,10 +46,9 @@ import (
 // ranges sized by their pools' maximum pods per node (maxpods2575.go);
 // the control plane takes none of it.
 //
-// CloudBurrow's limits, refused 501: a pod range that overlaps the
-// instance's own cluster's ranges, and one user-managed pod range shared
-// by two clusters (each kind cluster gives its nodes their ranges itself,
-// so two would collide), and additional pod ranges (#2665).
+// CloudBurrow's limit, refused 501: a pod range that overlaps the
+// instance's own cluster's ranges. A user-managed pod range shared by
+// clusters and additional pod ranges are podranges2665.go's (#2665).
 
 // smallestPodRange is the smallest pod range: "The smallest IP address
 // range you can create without using discontiguous multi-Pod CIDR is
@@ -316,10 +315,19 @@ func (s *Server) chooseRangesLocked(c *containerpb.Cluster, project, self string
 		if err != nil {
 			return status.Errorf(codes.InvalidArgument, "Secondary range %q of subnetwork %q is not an IPv4 range.", podName, subnet)
 		}
-		if users, svc := s.rangeUsersLocked(subnet, podName, self); svc {
-			return status.Errorf(codes.InvalidArgument, "Secondary range %q is already in use by cluster %q for its Services.", podName, users[0])
-		} else if len(users) > 0 {
-			return status.Errorf(codes.Unimplemented, "Secondary range %q is already the pod range of cluster %q: sharing a pod range between clusters is not served by CloudBurrow.", podName, users[0])
+		// A user-managed pod range may be shared: "To share a secondary
+		// IP address range, pass it on the command line with
+		// --cluster-secondary-range"; "both the GKE-managed and additional
+		// Pod ranges are not shareable across clusters" (#2665).
+		switch use, by := s.rangeUseLocked(subnet, podName, self); use {
+		case "services":
+			return status.Errorf(codes.InvalidArgument, "Secondary range %q is already in use by cluster %q for its Services.", podName, by)
+		case "additional", "pool":
+			return status.Errorf(codes.InvalidArgument, "Secondary range %q is an additional or node pool pod range of cluster %q; additional Pod ranges are not shareable across clusters.", podName, by)
+		case "default":
+			if isManagedRangeName(podName) {
+				return status.Errorf(codes.InvalidArgument, "Secondary range %q is the GKE-managed pod range of cluster %q; GKE-managed Pod ranges are not shareable across clusters.", podName, by)
+			}
 		}
 		if err := checkPods(p, "ip_allocation_policy.cluster_secondary_range_name"); err != nil {
 			return err

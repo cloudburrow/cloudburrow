@@ -87,6 +87,10 @@ type Admin struct {
 	// copies.mu (analytics.go logNow, #1602).
 	clock func() time.Time
 	ops   int // operations answered, for unique names (#1292)
+	// reports connect the Observability API's reports to dashboards and
+	// the mail sink (obsreports.go, #2771), under reportsMu.
+	reportsMu sync.Mutex
+	reports   ReportHooks
 	// copies are the CopyLogEntries operations (copy.go, #1394).
 	copies copies
 	// linked makes and fills links' BigQuery datasets (analytics.go,

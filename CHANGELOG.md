@@ -28,6 +28,30 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
+  (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
+  `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
+  1.31.0 SDK added, over gRPC and JSON, with Google's validation (a CIDR or bare address, priority 0 to
+  65335, 100 when unset, the IP range fixed after creation). They answered 501. With no SSE gateway
+  modelled, the routes stay out of the hub's route tables, as on Google until one is active.
+- GKE: the L4 load balancers (GKE subsetting's internal and the backend service based external
+  ones) now sync a Service only when it is enqueued, as ingress-gce's work queue does: when an
+  update their handlers take, the informer's 10-minute resync or a controller restart adds it, or
+  when a failed sync's backoff retry is due. Before, every Service whose last sync succeeded was
+  synced again every 3 s, so a forwarding rule deleted by hand came back at once; on GKE it comes
+  back at the Service's next enqueue, as it now does here. Its NEGs and instance groups still follow
+  the nodes (#2683).
+- Kubernetes Engine: additional pod ranges (discontiguous multi-Pod CIDR) and shared pod ranges are served
+  (#2665): `additionalPodRangesConfig` at creation and through `UpdateCluster` (gcloud's
+  `--additional-pod-ipv4-ranges` and `--remove-additional-pod-ipv4-ranges`), node pools on a named range
+  (`--pod-ipv4-range`) or one GKE makes (`--create-pod-ipv4-range`), whose nodes take their ranges of it,
+  utilization reporting, the `-all` firewall rule over every pod range, and a user-managed pod range
+  shared by several clusters (`IN_USE_SHAREABLE_POD`). Terraform's `ip_allocation_policy.additional_pod_ranges_config`
+  and `google_container_node_pool`'s `network_config.pod_range` / `create_pod_range` apply. On the console,
+  Create cluster's Networking takes Cluster Pod IPv4 ranges (additional) and each further pool a Pod
+  secondary CIDR range; Details show the additional ranges, with Edit additional Cluster Pod IPv4 ranges,
+  and the default range's utilization; Add node pool's Networking gives a pool an existing secondary range
+  or one GKE creates, and the Node pools tab shows each pool's Pod IPv4 address range and its utilization.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
@@ -119,8 +143,26 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   back. Each forward to the node's resolver now sets `max_fails 0`, which turns the check off.
   That resolver is the forward's only upstream, so the check never changed which server was
   asked. A failed lookup still fails over within its deadline and is still logged.
+- Kubernetes Engine: a cluster of the previous minor version (1.35) is made again. Its controller
+  manager had kept node IPAM on, refused the control plane's pod range (outside the cluster's) and
+  ran no controllers, so cluster-info was never signed and no node joined ("could not find a JWS
+  signature"). Its control plane now gets the same controller manager and scheduler settings as a
+  1.36 cluster's (node IPAM off, no leader election) and its private endpoint's certificate
+  addresses (#2794).
+- Kubernetes Engine: a cluster that uses Cloud DNS is made again. Its nodes' DNS server sent the
+  control plane's local name to Cloud DNS, which now answers such a name NXDOMAIN, so a new node's
+  kube-proxy and network plugin never reached the API server and the node stayed NotReady. The
+  name now goes to the node's own resolver (#2794).
 
 ### Databases
+
+- Cloud SQL (#2667): `backupRuns.insert` with `backupKind` `PHYSICAL` is served on MySQL 5.6 and 5.7
+  and on SQL Server (it was 501). A MySQL 5.6 or 5.7 instance's copy is taken by Percona XtraBackup
+  2.4 (the official linux/amd64 `percona/percona-xtrabackup:2.4` image, emulated on arm64) in an
+  ephemeral container in the server's pod, prepared, and restored like MySQL 8.0's clone: by a swap
+  of the target's data directory, into the instance or to a new instance of the same
+  `databaseVersion`. A SQL Server instance's physical backup is SQL Server's own, `BACKUP DATABASE` of
+  each user database with its logins, and restores only into the same `databaseVersion`.
 
 - AlloyDB: the server log collector reads each csvlog file in order, however far behind, and no
   longer drops the lines written before a burst (#2810). It used to read on from a file's last
@@ -308,6 +350,21 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   registry as before. CI sets it behind its egress block, so no node asks a
   registry outside the machine; the block's sink also answers `example.invalid`, the console tests'
   deliberately unpullable registry, NXDOMAIN, as public DNS does.
+- Observability API reports (#2771): `projects.locations.reports` create, get, list, patch, delete
+  and send are served on the Logging port; they answered 501. A report snapshots a Cloud Monitoring
+  dashboard; send renders it as PDF, PNG or HTML and emails it, attached, to its recipients through
+  the local mail sink. The console's Mail page now lists and downloads attachments, and Monitoring's
+  Dashboards gains a Reports tab.
+- Developer Connect: a git repository link's pull request, commit and blame methods are served
+  (#2771), which the developerconnect 1.4.0 SDK added and which answered 501:
+  `OpenGitRepositoryLinkPullRequest`, `FetchGitRepositoryLinkPullRequest`,
+  `FetchGitRepositoryLinkPullRequestList`, `ModifyGitRepositoryLinkPullRequest`,
+  `AddGitRepositoryLinkPullRequestComment`, `AddGitRepositoryLinkPullRequestReviewComment`,
+  `FetchGitRepositoryLinkCommit`, `FetchGitRepositoryLinkCommitList`, `DiffGitRepositoryLinkCommit`
+  and `FetchGitRepositoryLinkFileBlame`, over gRPC and JSON, each with its IAM permission. They act on
+  the linked Secure Source Manager repository: its pull requests and comments are the ones the link
+  opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
+  through link.
 - Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
   deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
   Google's builder installs the language runtime during the build, from dl.google.com; offline it
@@ -400,6 +457,33 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
+  durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
+  resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that
+  runs out fails with "15-minute check not run" rather than pass unchecked. The trend check, the
+  release scripts' API calls (`require-ci-green.sh`, `scheduled-release.sh`), `bounded.sh`'s `gh`
+  calls (release view and download, the main-broken issue) and
+  `fetch-artifact.sh` share the same handling, `.github/scripts/gh-api.sh` (#2816).
+- The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
+  destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
+  one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),
+  which it had counted only as blocked. A lookup that ends a search walk at one of the cluster's
+  own names (Knative's `net-kourier-controller.knative-serving`) is answered by asking the cluster's
+  DNS, so it no longer shows as a blocked line when the Service is only moments old (#2726).
+- CI: remotehosts' walk-through parts (2/6 to 4/6) ran out of time in every main run since their
+  phases took their images from the shared offline cache (#2641): the cache holds the console
+  terminal's image, which `up` imports into the instance's node in the background, so each move
+  carried about 4 GB more and the first took 4.5 to 7.5 minutes instead of 3. The walk-through
+  instance's cache now leaves that image out (the walk-through never opens the terminal), as for a
+  user who never prefetched it. Each phase's test timeout is now taken once its instance is up, so a
+  move still running fails the test with the steps it reached before the job's deadline, and the
+  test logs each move step with its time as it happens.
+- `cloudburrow prefetch` stores Cloud SQL's and AlloyDB's managed connection pooler (PgBouncer) with the
+  instance's own images, and `up` imports it into the nodes before anything starts, rather than as an
+  on-demand image of the `postgres` group: a pooled instance of the default version runs it too. Behind
+  CI's egress block a pooled instance's node otherwise had to wait for the run's node-images-postgres
+  artifact (every other PostgreSQL version's server), whose download the GitHub API refused (403) in main run 49089741994,
+  so TestCloudSQLManagedConnectionPooling's instance never started (ImagePullBackOff).
 - Cloud Run: a Direct VPC egress or connector gateway under `ALL_TRAFFIC` now names each prefix its
   network's routes carry (an on-premises site's public-looking LAN learned over a VPN tunnel among
   them) in the nodes' routing table, beside its default route. The CI kind egress block lets a pod
@@ -407,6 +491,38 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   metadata server), and a test lists its own site host (`to ADDR FROM UNTIL` in the block's
   expected file), so the #2443 hybrid tests' probes of 11.0.73.10 and 11.0.74.10 show as EXPECTED,
   not BLOCKED (#2787).
+- CI: the compat tests' own images (`test/compat/testdata/` `sqlpscconnectors`, Google's Java,
+  Python and Node.js Cloud SQL connectors; `alloydbconnectors`; `egress`; `envdns`) are built once
+  a run by a `test-images` job, in `ci.yml` and in `nightly-sql-ephemeral.yml`, and loaded by the
+  compat parts that run a test of one, rather than built inside each of those tests: 34 s to 1m44s
+  of a part, and in main run 49089741994's sqlreplicas 2/21 a stall after pip's downloads until the
+  build's 6 minutes. A failed build fails the run, a part without its image fails naming it, and in
+  CI a test never builds one. Every image's packages install from lockfiles with hashes:
+  `requirements.txt` with `pip --require-hashes`, `package-lock.json` with `npm ci`, and Maven's jars
+  and POMs checked by Maven 3.9's trusted checksums against `maven-checksums.sha256`
+  (`test-image.sh maven-lock` regenerates it). The tests' planned times are the tests alone (#2806).
+- CI: a compat part's setup no longer runs out of its 10 minutes on one slow download (main run
+  49089741994's memorystore 13/17 and sqlreplicas 1/21). `fetch-artifact.sh` fetches 32 MB chunks
+  that its 16 streams take in turn, requests a chunk again once it has been on its way 20 s with
+  nothing left to take, and puts the chunks and zip together in memory when there is room, so the
+  disk writes each artifact once, not three times. The memorystore, sql, sqlreplicas, alloydb and
+  alloydbmetrics parts download Compute Engine's VM images (about 940 MB) only when one of their
+  tests boots a VM. Its GitHub API calls wait out the rate limit (`Retry-After`,
+  `X-RateLimit-Reset`) instead of failing after four tries in 15 s, and the parts fetch the VM
+  images by name rather than paging through the run's whole artifact list.
+- Cloud Run Cloud Storage volumes: workloads in different projects that mount the same bucket with
+  the same options no longer share one Cloud Storage FUSE mounter. The shared mounter filed every
+  gcsfuse span under whichever project created it. Each project now gets its own mounter, node
+  directory and service claim, as each Cloud Run instance runs its own gcsfuse on Google Cloud, so
+  each service's gcsfuse spans land in that service's own project. A mounter an earlier version
+  shared stays in place for the workloads that use it, until they are updated or deleted (#2677).
+- Cloud Run Cloud Storage volumes: the `stackdriver-export-interval` mount option (and gcsfuse's
+  `cloud-metrics-export-interval-secs`) now writes gcsfuse's metrics, such as
+  `custom.googleapis.com/gcsfuse/fs/ops_count`, to the instance's Cloud Monitoring, in the
+  workload's own project. Before, gcsfuse's exporter could dial Google's Cloud Monitoring. Without
+  Cloud Trace's relay the option is accepted but exports nothing, and the OTLP endpoint options
+  (`experimental-otel-metrics-endpoint`, `experimental-otel-logging-endpoint`), which could name
+  any host, are refused. Existing mounters are replaced (#2798).
 
 - Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
   `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
@@ -724,6 +840,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   change to `SHARED_CORE_NANO`, a smaller node type that cannot hold the data (naming a recommended
   node type), and a `maxclients` engine config above the node type's max client connections (also
   at create) (#2750).
+- Memorystore for Redis Cluster and Memorystore for Valkey: each node type now has the defaults
+  and limits of Google's node specification. A node's `maxmemory` is its node type's default
+  writable keyspace (for example 5.2 GB of a 6.5 GB `standard-small` node; it was the whole 6.5
+  GB), and `maxclients` and `maxmemory-clients` default to the node type's (16,000 and 7% for
+  `standard-small`; they were Valkey's 10,000 and 0). A node type change moves the settings the
+  user has not set to the new node type's defaults, as Google's does. `maxmemory` is now a config
+  of both (up to the node type's total capacity), `maxclients` is limited to the node type's
+  maximum and `maxmemory-clients` to a percentage, at create, on a configs update and on a node
+  type change. A Redis cluster now refuses what a Valkey instance does: a node type that cannot
+  hold the data (`FAILED_PRECONDITION`, naming a recommended node type) or does not accept the
+  configs (`INVALID_ARGUMENT`); and both refuse a scale-down while a key is 128 MB or more.
+  Removing `maxclients` from a Redis cluster's `redis_configs` no longer fails (#2751).
 - Memorystore for Redis Cluster and Memorystore for Valkey (`CLUSTER` mode): the discovery endpoint
   now keeps its address and port for the cluster's whole life, as Google's does ("remains unchanged
   throughout the lifecycle of the cluster instance, even during maintenance"). It used to be the

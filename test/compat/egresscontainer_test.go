@@ -4,7 +4,6 @@ package compat
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -267,24 +266,14 @@ func hostForwarder(t *testing.T, ip, target string) string {
 }
 
 // egressImage builds the no-egress container's image (testdata/egress's
-// Dockerfile, tagged by its hash so a change rebuilds it) and a directory
+// Dockerfile, tagged by its files' hash so a change rebuilds it,
+// prebuiltTestImage) and a directory
 // holding the sink, the Go probe built for the daemon's architecture, and
 // the scripts, to mount at /egress.
 func egressImage(ctx context.Context, t *testing.T) (string, string) {
 	t.Helper()
-	src, err := filepath.Abs(filepath.Join("testdata", "egress"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dockerfile, err := os.ReadFile(filepath.Join(src, "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	image := fmt.Sprintf("cloudburrow-compat-egress:%x", sha256.Sum256(dockerfile))[:len("cloudburrow-compat-egress:")+12]
-	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		buildTestImage(ctx, t, image, src)
-	}
-
+	// Built once a CI run, by the test-images job (#2806).
+	image, src := prebuiltTestImage(ctx, t, "egress")
 	arch, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Arch}}").Output()
 	if err != nil {
 		t.Fatalf("docker version: %v", err)

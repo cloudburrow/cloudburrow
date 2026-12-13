@@ -24,8 +24,9 @@ import (
 // TestMemorystoreValkeyNodeTypes1524, with cloud.google.com/go/memorystore/
 // apiv1: the node types beyond the first four, as Google's node
 // specification lists them. A CLUSTER_DISABLED instance of custom-mini
-// (3.75 GB) runs a primary whose maxmemory is 3.75 GB and serves SET/GET;
-// UpdateInstance to standard-large gives the primary 26 GB, the key
+// (3.75 GB) runs a primary whose maxmemory is its default writable keyspace,
+// 3 GB (#2751), and serves SET/GET; UpdateInstance to standard-large gives
+// the primary 20.8 GB, the key
 // kept (the node replaced by one of 26 GB since #2750, through the same
 // primary endpoint). custom-pico in CLUSTER mode is 400, as Google takes
 // the custom types for Cluster Mode Disabled instances only.
@@ -75,7 +76,7 @@ func TestMemorystoreValkeyNodeTypes1524(t *testing.T) {
 		}
 		t.Errorf("maxmemory = %v, %v; want %v GB", cfg, err, gb)
 	}
-	maxmemory(3.75)
+	maxmemory(3)
 	if err := primary.Set(h.Context(), "greeting", "hello", 0).Err(); err != nil {
 		t.Fatalf("SET: %v", err)
 	}
@@ -93,7 +94,7 @@ func TestMemorystoreValkeyNodeTypes1524(t *testing.T) {
 	if inst, err = waitValkeyOp(t, h, uop); err != nil || inst.GetNodeType() != memorystorepb.Instance_STANDARD_LARGE || inst.GetNodeConfig().GetSizeGb() != 26 {
 		t.Fatalf("UpdateInstance node_type operation = %v, %v", inst, err)
 	}
-	maxmemory(26)
+	maxmemory(20.8)
 	if v, err := primary.Get(h.Context(), "greeting").Result(); v != "hello" {
 		t.Errorf("GET after the node type change = %q, %v", v, err)
 	}
@@ -105,8 +106,9 @@ func TestMemorystoreValkeyNodeTypes1524(t *testing.T) {
 // cluster/apiv1: redis-highcpu-medium (13 GB) and redis-highmem-2xlarge
 // (110 GB), two of the node types Google's node specification lists beyond
 // the first four: a 1-shard cluster of redis-highcpu-medium is 13 GB with
-// that maxmemory on its node; UpdateCluster to redis-highmem-2xlarge makes
-// it 110 GB, the keys kept.
+// its default writable keyspace, 10.4 GB, as maxmemory on its node
+// (#2751); UpdateCluster to redis-highmem-2xlarge makes it 110 GB (88 GB
+// maxmemory), the keys kept.
 func TestMemorystoreRedisClusterNodeTypes1524(t *testing.T) {
 	ops, cancelOps := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancelOps()
@@ -158,7 +160,7 @@ func TestMemorystoreRedisClusterNodeTypes1524(t *testing.T) {
 		}
 		t.Error(last)
 	}
-	maxmemory(13)
+	maxmemory(10.4)
 	clusterKeys(t, h, rc, "nt", 20, true)
 
 	uop, err := c.UpdateCluster(h.Context(), &clusterpb.UpdateClusterRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"node_type"}},
@@ -169,6 +171,6 @@ func TestMemorystoreRedisClusterNodeTypes1524(t *testing.T) {
 	if cl, err = waitLRO(ops, uop); err != nil || cl.GetNodeType() != clusterpb.NodeType_REDIS_HIGHMEM_2XLARGE || cl.GetSizeGb() != 110 {
 		t.Fatalf("UpdateCluster node_type operation = %v, %v", cl, err)
 	}
-	maxmemory(110)
+	maxmemory(88)
 	clusterKeys(t, h, rc, "nt", 20, false)
 }

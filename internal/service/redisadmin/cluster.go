@@ -738,17 +738,15 @@ func (r *clusterRecord) standalone() bool {
 	return r.Valkey != nil && r.Valkey.Mode == "CLUSTER_DISABLED"
 }
 
-// maxMemory is a node's maxmemory, in bytes.
+// maxMemory is a node's maxmemory, in bytes: the maxmemory config, else
+// its node type's default writable keyspace (nodetypelimits.go, #2751).
 func (r *clusterRecord) maxMemory() int64 {
-	if r.Valkey != nil {
-		return int64(r.Valkey.nodeGB() * (1 << 30))
-	}
-	gb := nodeSizes[clusterpb.NodeType(clusterpb.NodeType_value[r.NodeType])]
-	return int64(gb * (1 << 30))
+	return maxMemoryOf(r.limitType(), r.RedisConfigs)
 }
 
 func (r *clusterRecord) spec(server string) Spec {
-	cfg := serverConfigs(r.RedisConfigs)
+	// The node type's defaults under the configs set (#2751).
+	cfg := nodeSettings(r.limitType(), r.RedisConfigs)
 	tls := func(s Spec) Spec {
 		s.TransitCA, s.TransitCAKey, s.TransitTrust = r.TransitCA, r.TransitCAKey, r.TransitCA
 		s.ServerCAPool = r.ServerCAPool
@@ -814,7 +812,7 @@ func (r *clusterRecord) engineVersion() string {
 var clusterConfigs = map[string]bool{
 	"maxmemory-policy": true, "maxmemory-clients": true, "notify-keyspace-events": true,
 	"slowlog-log-slower-than": true, "maxclients": true, "lfu-log-factor": true, "lfu-decay-time": true,
-	"maxmemory-samples": true,
+	"maxmemory-samples": true, "maxmemory": true,
 }
 
 func checkClusterConfigs(cfg map[string]string) error {
@@ -899,6 +897,10 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 		return nil, err
 	}
 	if err := checkClusterConfigs(in.GetRedisConfigs()); err != nil {
+		return nil, err
+	}
+	// What the node type supports (nodetypelimits.go, #2751).
+	if err := checkNodeConfigs("redis_configs", nt.String(), clusterLimitType(nt.String()), in.GetRedisConfigs()); err != nil {
 		return nil, err
 	}
 	name := req.GetParent() + "/clusters/" + id
@@ -1740,6 +1742,17 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		}
 		next.RedisConfigs = copyMap(in.GetRedisConfigs())
 	}
+	if next.NodeType != r.NodeType {
+		// What the new node type does not support, data or a key it
+		// cannot hold (nodetypelimits.go, #2751).
+		if err := c.checkNodeTypeMove(ctx, r, clusterLimitType(next.NodeType), next.RedisConfigs); err != nil {
+			return nil, err
+		}
+	} else if set["redis_configs"] {
+		if err := r.checkConfigsOn(r.limitType(), next.RedisConfigs); err != nil {
+			return nil, err
+		}
+	}
 	if set["deletion_protection_enabled"] {
 		next.DeletionProtect = in.GetDeletionProtectionEnabled()
 	}
@@ -1841,7 +1854,14 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 	}
 	var propagate map[string]string
 	if set["node_type"] || set["redis_configs"] || set["persistence_config"] {
-		settings := serverConfigs(next.RedisConfigs)
+		// The node type's defaults under the configs set (#2751): on a
+		// node type move, the nodes there are keep their own node
+		// type's, and the new nodes start with the new one's.
+		base := &next
+		if nodeTypeMove {
+			base = r
+		}
+		settings := nodeSettings(base.limitType(), next.RedisConfigs)
 		for k := range serverConfigs(r.RedisConfigs) {
 			if _, kept := settings[k]; !kept {
 				settings[k] = configDefaults[k]

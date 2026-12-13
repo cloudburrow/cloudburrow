@@ -32,8 +32,11 @@
 # a single stream's bytes in the same 15 s.
 #
 # Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY and GITHUB_RUN_ID, and
-# curl, jq, unzip and sha256sum. FETCH_STREAMS (16) is the ranges an
-# artifact is fetched in at once. With FETCH_ARTIFACT_LOG, a line
+# curl, jq, unzip and sha256sum. An artifact comes in chunks of
+# FETCH_CHUNK_MB (32) MB, FETCH_STREAMS (16) at once; a chunk on its way
+# over FETCH_HEDGE_SECONDS (20) when no stream has another to take is
+# requested again, and the first whole copy wins (fetch, worker). With
+# FETCH_ARTIFACT_LOG, a line
 # "<artifact>\t<seconds>" is appended there for each artifact, which the
 # compat job's setup check names when setup ran long.
 #
@@ -71,58 +74,32 @@ streams=${FETCH_STREAMS:-16}
 api=${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY
 api_secs=${FETCH_API_SECONDS:-30}
 stall=${FETCH_STALL_SECONDS:-60}
-began=$(date +%s)
-deadline=$((began + ${FETCH_ARTIFACT_SECONDS:-480}))
-bound="its ${FETCH_ARTIFACT_SECONDS:-480} s bound (FETCH_ARTIFACT_SECONDS)"
-if [ -n "${SETUP_DEADLINE:-}" ] && [ "$SETUP_DEADLINE" -lt "$deadline" ]; then
-  deadline=$SETUP_DEADLINE
-  bound="setup's deadline (SETUP_DEADLINE, $((deadline - began)) s after it started)"
-fi
-errs=$(mktemp "${RUNNER_TEMP:-/tmp}/fetch-artifact-err.XXXXXX")
-trap 'rm -f "$errs"' EXIT
+hedge=${FETCH_HEDGE_SECONDS:-20}
+# The API calls, and the waits for GitHub's rate limit, are gh-api.sh's.
+# shellcheck source=.github/scripts/gh-api.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gh-api.sh"
+gh_api_init fetch-artifact.sh "${FETCH_ARTIFACT_SECONDS:-480}" "${SETUP_DEADLINE:-}" "setup's deadline (SETUP_DEADLINE)"
+[ -n "${SETUP_DEADLINE:-}" ] && [ "$SETUP_DEADLINE" -le "$GH_API_DEADLINE" ] ||
+  GH_API_BOUND="its ${FETCH_ARTIFACT_SECONDS:-480} s bound (FETCH_ARTIFACT_SECONDS)"
+GH_API_SECONDS=$api_secs
+GH_API_RATE_WAIT=${FETCH_RATE_WAIT:-15}
+bound=$GH_API_BOUND
+# works: every work directory, removed on exit whatever the exit (one in
+# /dev/shm holds memory until it is).
+works=""
+trap 'for w in $works; do [ ! -d "$w" ] || { stop "$w"; clean "$w"; }; done' EXIT
 
 # left: the seconds left of the invocation's bound.
-left() { echo $((deadline - $(date +%s))); }
+left() { gh_api_left; }
 
-# why <curl status> [<stderr file>]: what a curl's exit status means, and
-# its last message.
-why() {
-  local w
-  case $1 in
-  28) w="timed out" ;;
-  6) w="could not resolve the host" ;;
-  7) w="could not connect" ;;
-  22) w="HTTP error" ;;
-  *) w="curl exit status $1" ;;
-  esac
-  echo "$w$(grep . "${2:-$errs}" 2>/dev/null | tail -n 1 | sed 's/^/ (/; s/$/)/')"
-}
-
-# call <what> <curl args>...: one bounded API call's output, tried 4 times;
-# on giving up, an ::error naming what it asked for and why.
-call() {
-  local what=$1 try out rc=0 secs w=""
-  shift
-  for try in 1 2 3 4; do
-    secs=$(left)
-    [ "$secs" -le "$api_secs" ] || secs=$api_secs
-    if [ "$secs" -le 0 ]; then
-      w="${w:+$w, then }no time was left before $bound"
-      break
-    fi
-    if out=$(curl -fsS --connect-timeout 10 --max-time "$secs" -H "Authorization: Bearer $GH_TOKEN" "$@" 2>"$errs"); then
-      printf '%s\n' "$out"
-      return 0
-    else
-      rc=$?
-    fi
-    w=$(why "$rc")
-    echo "fetch-artifact.sh: $what: try $try of 4 failed: $w" >&2
-    [ "$try" = 4 ] || sleep $((try * 2))
-  done
-  echo "::error title=fetch-artifact.sh::$what: the GitHub API call failed: $w; gave up after $try tries in $(( $(date +%s) - began )) s" >&2
-  return 1
-}
+# call <what> <curl args>...: one bounded API call's output, tried 4 times,
+# and up to 10 when it is GitHub's rate limit, each after the wait the
+# answer asks for, never past the invocation's bound (gh-api.sh's
+# gh_api_curl); on giving up, an ::error naming what it asked for and why.
+# Main run 49089741994's gkeupgrade 2/8, computevms 9/12, vpcvms 9/19 and
+# 16/19 and run 15/22 failed setup on "HTTP error 403" four times in 12 to
+# 15 s, with about 340 parts listing the run's artifacts at once.
+call() { gh_api_curl "$@"; }
 
 # get <url>: the API's JSON answer, or a failure (never an empty answer
 # taken for an empty list).
@@ -208,14 +185,19 @@ previous() {
     | [.id, .name, .size_in_bytes, (.digest // "")] | @tsv' <<<"$out"
 }
 
-# range <url> <first> <last> <file> <name>: one range, to its own file,
-# tried again from its start until it has every byte, at most 6 times and
-# never past the invocation's bound. A try fails when under 1 KB/s came for
-# FETCH_STALL_SECONDS.
+# range <url> <first> <last> <file> <name> [<tries> <tag>]: one chunk, to
+# <file>.<tag>.part and then, whole, renamed to <file>, tried again from
+# its start until it has every byte, at most <tries> (6) times and never
+# past the invocation's bound. A try fails when under 1 KB/s came for
+# FETCH_STALL_SECONDS. Its curl's pid is in <file>.<tag>.curl while it
+# runs, so fetch can stop it once another copy of the chunk is whole or
+# a chunk has failed (the work directory's file "failed").
 range() {
-  local url=$1 first=$2 last=$3 file=$4 name=$5 want=$(($3 - $2 + 1)) i secs rc err
-  err=$file.err
-  for i in 1 2 3 4 5 6; do
+  local url=$1 first=$2 last=$3 file=$4 name=$5 tries=${6:-6} tag=${7:-p} want=$(($3 - $2 + 1)) i secs rc err part pidf c
+  part=$file.$tag.part
+  pidf=$file.$tag.curl
+  err=$file.$tag.err
+  for ((i = 1; i <= tries; i++)); do
     secs=$(left)
     if [ "$secs" -le 0 ]; then
       echo "fetch-artifact.sh: $name: range $first-$last: no time was left before $bound after $((i - 1)) tries" >&2
@@ -223,38 +205,50 @@ range() {
     fi
     rc=0
     curl -fsS --connect-timeout 20 --speed-limit 1024 --speed-time "$stall" --max-time "$secs" \
-      -r "$first-$last" -o "$file" "$url" 2>"$err" || rc=$?
-    if [ "$rc" = 0 ] && [ "$(wc -c <"$file" | tr -d ' ')" -eq "$want" ]; then
+      -r "$first-$last" -o "$part" "$url" 2>"$err" &
+    c=$!
+    echo "$c" >"$pidf"
+    wait "$c" || rc=$?
+    rm -f "$pidf"
+    if [ "$rc" = 0 ] && [ "$(wc -c <"$part" | tr -d ' ')" -eq "$want" ]; then
+      mv -f "$part" "$file"
       rm -f "$err"
       return 0
     fi
+    # Another copy of the chunk is whole (a re-request of it): done.
+    [ ! -f "$file" ] || { rm -f "$err" "$part"; return 0; }
+    # Another chunk failed: the artifact has.
+    [ ! -e "${file%/*}/failed" ] || break
     if [ "$rc" = 0 ]; then
-      rc="$(wc -c <"$file" | tr -d ' ') of $want bytes"
+      rc="$(wc -c <"$part" | tr -d ' ') of $want bytes"
     else
-      rc=$(why "$rc" "$err")
+      rc=$(gh_api_why "$rc" "$err")
     fi
-    echo "fetch-artifact.sh: $name: range $first-$last: try $i of 6 failed: $rc" >&2
+    echo "fetch-artifact.sh: $name: range $first-$last: try $i of $tries failed: $rc" >&2
     secs=$(left)
-    [ "$secs" -le $((i * 2)) ] || sleep $((i * 2))
+    [ "$i" -ge "$tries" ] || [ "$secs" -le $((i * 2)) ] || sleep $((i * 2))
   done
-  rm -f "$err"
+  rm -f "$err" "$part"
   return 1
 }
 
 # mb <bytes>: megabytes, to a tenth.
 mb() { echo "$(($1 / 1000000)).$(($1 / 100000 % 10))"; }
 
-# held <work>: the bytes the work directory's ranges hold so far.
+# held <work>: the bytes the work directory's chunks hold so far (not a
+# re-requested chunk's second copy).
 held() {
   local f n=0
-  for f in "$1"/[0-9][0-9][0-9][0-9][0-9]; do
-    [ -f "$f" ] && n=$((n + $(wc -c <"$f")))
+  for f in "$1"/c[0-9]*; do
+    case $f in *.h.part | *.err | *.curl) continue ;; esac
+    [ -f "$f" ] || continue
+    n=$((n + $(wc -c <"$f" 2>/dev/null || echo 0)))
   done
   echo "$n"
 }
 
 # progress <work> <name> <size> <start>: a line every 30 s with the bytes
-# the ranges hold so far, until it is killed. Its sleep holds none of the
+# the chunks hold so far, until it is killed. Its sleep holds none of the
 # script's output open, which would keep a reader waiting after the script
 # exits.
 progress() {
@@ -263,43 +257,142 @@ progress() {
   done
 }
 
+# workroot <bytes>: where an artifact's chunks and zip are put together:
+# /dev/shm when it and the memory have room for twice the artifact and
+# 1 GiB more, else FETCH_WORK_DIR or RUNNER_TEMP. Main run 49089741994's
+# memorystore 13/17 and sqlreplicas 1/21 ran out of setup's 10 minutes on
+# the runner's disk, not the network: the chunks, then the zip joined from
+# them, then the files unzipped from it wrote each artifact three times
+# (5.8 GB for the 1.9 GB instance-images-sqlreplicas), and with the VM
+# images and the instance images on top, its last 350 MB came at 1 MB/s,
+# and two Cloud SQL image loads of 122 and 239 MB took 150 and 99 s. In
+# memory the disk sees the unzipped files alone.
+workroot() {
+  local need=$((2 * $1 + (1 << 30))) shm mem
+  if [ -z "${FETCH_WORK_DIR:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ] && [ -r /proc/meminfo ]; then
+    shm=$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { print $4 * 1024 }')
+    mem=$(awk '/^MemAvailable:/ { print $2 * 1024 }' /proc/meminfo)
+    if [ "${shm:-0}" -ge "$need" ] && [ "${mem:-0}" -ge "$need" ]; then
+      echo /dev/shm
+      return
+    fi
+  fi
+  echo "${FETCH_WORK_DIR:-${RUNNER_TEMP:-/tmp}}"
+}
+
 # clean <work>: the work directory's files, then the directory.
 clean() {
-  rm -f -- "$1"/0* "$1/a.zip"
-  rmdir -- "$1"
+  rm -f -- "$1"/c* "$1"/k*/t "$1/a.zip" "$1/failed"
+  rmdir -- "$1"/k* 2>/dev/null || true
+  rmdir -- "$1" 2>/dev/null || true
+}
+
+# stop <work>: every curl a chunk's try still runs, then its workers.
+stop() {
+  local f p
+  for f in "$1"/*.curl; do
+    [ -f "$f" ] || continue
+    p=$(cat "$f" 2>/dev/null) || continue
+    [ -z "$p" ] || kill "$p" 2>/dev/null || true
+  done
+}
+
+# worker <work> <url> <size> <chunk> <n> <name>: takes the next chunk no
+# other worker has taken (an atomic mkdir claims it) until none is left,
+# then re-requests the chunk that has been on its way longest, when that
+# is over FETCH_HEDGE_SECONDS (20): one copy of each chunk is enough, so a
+# chunk whose connection crawls ends with the faster copy (main run
+# 49089741994's instance-images-memorystore had 1482 of its 1836 MB at
+# 96 s, and the last 350 MB took 327 s more). A re-request is one try, and
+# its failure fails nothing while the first copy goes on.
+worker() {
+  local work=$1 url=$2 size=$3 chunk=$4 n=$5 name=$6 i first last f t now pick age best due
+  for ((i = 0; i < n; i++)); do
+    [ ! -e "$work/failed" ] || return 1
+    mkdir "$work/k$i" 2>/dev/null || continue
+    date +%s >"$work/k$i/t"
+    first=$((i * chunk))
+    last=$((first + chunk - 1))
+    [ "$last" -lt "$size" ] || last=$((size - 1))
+    range "$url" "$first" "$last" "$work/c$i" "$name" || { : >"$work/failed"; return 1; }
+  done
+  while [ ! -e "$work/failed" ]; do
+    now=$(date +%s) pick="" best=-1 due=0
+    for ((i = 0; i < n; i++)); do
+      f=$work/c$i
+      [ ! -f "$f" ] && [ ! -d "$work/kh$i" ] || continue
+      t=""
+      [ ! -f "$work/k$i/t" ] || read -r t <"$work/k$i/t" || true
+      [ -n "$t" ] || continue
+      due=1
+      age=$((now - t))
+      if [ "$age" -ge "$hedge" ] && [ "$age" -gt "$best" ]; then pick=$i best=$age; fi
+    done
+    [ "$due" = 1 ] || return 0
+    if [ -n "$pick" ] && mkdir "$work/kh$pick" 2>/dev/null; then
+      first=$((pick * chunk))
+      last=$((first + chunk - 1))
+      [ "$last" -lt "$size" ] || last=$((size - 1))
+      echo "fetch-artifact.sh: $name: range $first-$last: on its way for $best s; requesting it again" >&2
+      range "$url" "$first" "$last" "$work/c$pick" "$name" 1 h || true
+      continue
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 # fetch <id> <name> <size> <digest>
 fetch() {
-  local id=$1 name=$2 size=$3 digest=$4 start url work part n first last pids=() p ok=1 got ticker
+  local id=$1 name=$2 size=$3 digest=$4 start url work chunk n w pids=() p ok=1 got ticker i root
   start=$(date +%s)
   # The API answers with a redirect to the blob's short-lived signed URL.
   url=$(call "the download URL of $name" -o /dev/null -w '%{redirect_url}' "$api/actions/artifacts/$id/zip") || return 1
   [ -n "$url" ] || { echo "::error title=fetch-artifact.sh::$name: the GitHub API gave no download URL" >&2; return 1; }
-  work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/fetch-artifact.XXXXXX") || return 1
-  part=$(( (size + streams - 1) / streams ))
-  [ "$part" -ge $((8 << 20)) ] || part=$((8 << 20))
-  n=0
-  for ((first = 0; first < size; first += part)); do
-    last=$((first + part - 1))
-    [ "$last" -lt "$size" ] || last=$((size - 1))
-    range "$url" "$first" "$last" "$work/$(printf %05d "$n")" "$name" &
+  root=$(workroot "$size")
+  work=$(mktemp -d "$root/fetch-artifact.XXXXXX") || return 1
+  works="$works $work"
+  # Chunks of FETCH_CHUNK_MB (32) MB, FETCH_STREAMS of them at once, each
+  # stream taking the next when it is done: a slow connection holds back
+  # one chunk, not a sixteenth of the artifact.
+  chunk=$(( ${FETCH_CHUNK_MB:-32} << 20 ))
+  [ "$chunk" -gt 0 ] || chunk=$((32 << 20))
+  n=$(( (size + chunk - 1) / chunk ))
+  [ "$n" -ge 1 ] || n=1
+  w=$streams
+  [ "$w" -le "$n" ] || w=$n
+  for ((i = 0; i < w; i++)); do
+    worker "$work" "$url" "$size" "$chunk" "$n" "$name" &
     pids+=($!)
-    n=$((n + 1))
   done
   progress "$work" "$name" "$size" "$start" &
   ticker=$!
-  for p in "${pids[@]}"; do wait "$p" || ok=0; done
+  # Every chunk whole, or one failed: then no try still running is needed.
+  while :; do
+    got=0
+    for ((i = 0; i < n; i++)); do [ ! -f "$work/c$i" ] || got=$((got + 1)); done
+    [ "$got" -lt "$n" ] && [ ! -e "$work/failed" ] || break
+    p=0
+    for i in "${pids[@]}"; do ! kill -0 "$i" 2>/dev/null || p=1; done
+    [ "$p" = 1 ] || break
+    sleep 1
+  done
+  stop "$work"
+  for p in "${pids[@]}"; do wait "$p" 2>/dev/null || true; done
+  stop "$work"
   kill "$ticker" 2>/dev/null || true
   wait "$ticker" 2>/dev/null || true
+  for ((i = 0; i < n; i++)); do [ -f "$work/c$i" ] || ok=0; done
   if [ "$ok" != 1 ]; then
     echo "::error title=fetch-artifact.sh::$name ($(mb "$size") MB): $(mb "$(held "$work")") MB came, and a range of it failed (under 1 KB/s for $stall s, an error, or $bound; the lines above say which) after $(( $(date +%s) - start )) s" >&2
     clean "$work"
     [ -z "${FETCH_ARTIFACT_LOG:-}" ] || printf '%s\t%s\n' "$name" "$(( $(date +%s) - start ))" >>"$FETCH_ARTIFACT_LOG"
     return 1
   fi
-  # The parts, in order, into the zip, each deleted as it is copied.
-  for p in "$work"/0*; do
+  rm -f -- "$work"/c*.part "$work"/c*.err "$work"/c*.curl
+  # The chunks, in order, into the zip, each deleted as it is copied.
+  for ((i = 0; i < n; i++)); do
+    p=$work/c$i
     cat "$p" >>"$work/a.zip" || { echo "fetch-artifact.sh: $name: could not join its ranges" >&2; clean "$work"; return 1; }
     rm -- "$p"
   done
@@ -312,7 +405,7 @@ fetch() {
   clean "$work"
   local secs=$(( $(date +%s) - start ))
   [ "$secs" -gt 0 ] || secs=1
-  echo "fetch-artifact.sh: $name: $((size / 1000000)) MB in $secs s ($((size / 1000000 / secs)) MB/s, $n ranges)"
+  echo "fetch-artifact.sh: $name: $((size / 1000000)) MB in $secs s ($((size / 1000000 / secs)) MB/s, $n chunks, $w streams$([ "$root" != /dev/shm ] || echo ", in memory"))"
   [ -z "${FETCH_ARTIFACT_LOG:-}" ] || printf '%s\t%s\n' "$name" "$secs" >>"$FETCH_ARTIFACT_LOG"
 }
 

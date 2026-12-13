@@ -46,7 +46,7 @@ const (
 // defaultOnDemand are the groups `prefetch` stores without --on-demand:
 // what an offline user of the enabled services needs to make any resource
 // they serve (every Cloud SQL databaseVersion and maintenance release with
-// the managed connection pooler and XtraBackup, about 2 GB for PostgreSQL
+// XtraBackup, about 2 GB for PostgreSQL
 // and 1.5 GB for MySQL; Kubernetes Engine's previous version, under 1 GB;
 // Dataflow's Beam job server and SDK harnesses, about 5 GB; Dataform's
 // compiler's Node.js image).

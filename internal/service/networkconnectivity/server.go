@@ -126,8 +126,10 @@ type Server struct {
 	spokes      map[string]*ncpb.Spoke
 	ranges      map[string]*ncpb.InternalRange
 	pbrs        map[string]*ncpb.PolicyBasedRoute
-	routeMeta   map[string]routeMeta
-	left        map[string]left
+	// gatewayRoutes are gateway spokes' advertised routes (#2771).
+	gatewayRoutes map[string]*ncpb.GatewayAdvertisedRoute
+	routeMeta     map[string]routeMeta
+	left          map[string]left
 }
 
 // Options configure a Server.
@@ -168,6 +170,7 @@ func (s *Server) clear() {
 	s.spokes = map[string]*ncpb.Spoke{}
 	s.ranges = map[string]*ncpb.InternalRange{}
 	s.pbrs = map[string]*ncpb.PolicyBasedRoute{}
+	s.gatewayRoutes = map[string]*ncpb.GatewayAdvertisedRoute{}
 	s.routeMeta = map[string]routeMeta{}
 	s.left = map[string]left{}
 }
@@ -196,8 +199,10 @@ type disk struct {
 	Spokes      map[string]json.RawMessage `json:"spokes,omitempty"`
 	Ranges      map[string]json.RawMessage `json:"internalRanges,omitempty"`
 	PBRs        map[string]json.RawMessage `json:"policyBasedRoutes,omitempty"`
-	RouteMeta   map[string]routeMeta       `json:"routeMeta,omitempty"`
-	Left        map[string]left            `json:"left,omitempty"`
+	// GatewayRoutes are gateway advertised routes (#2771).
+	GatewayRoutes map[string]json.RawMessage `json:"gatewayAdvertisedRoutes,omitempty"`
+	RouteMeta     map[string]routeMeta       `json:"routeMeta,omitempty"`
+	Left          map[string]left            `json:"left,omitempty"`
 }
 
 func encodeAll[T proto.Message](m map[string]T) (map[string]json.RawMessage, error) {
@@ -250,6 +255,7 @@ func (s *Server) restore() error {
 		decodeAll(d.Spokes, func() *ncpb.Spoke { return &ncpb.Spoke{} }, s.spokes),
 		decodeAll(d.Ranges, func() *ncpb.InternalRange { return &ncpb.InternalRange{} }, s.ranges),
 		decodeAll(d.PBRs, func() *ncpb.PolicyBasedRoute { return &ncpb.PolicyBasedRoute{} }, s.pbrs),
+		decodeAll(d.GatewayRoutes, func() *ncpb.GatewayAdvertisedRoute { return &ncpb.GatewayAdvertisedRoute{} }, s.gatewayRoutes),
 	} {
 		if step != nil {
 			return fmt.Errorf("networkconnectivity: %s: %w", s.state, step)
@@ -299,6 +305,7 @@ func (s *Server) saveLocked() error {
 		{&d.Spokes, func() (map[string]json.RawMessage, error) { return encodeAll(s.spokes) }},
 		{&d.Ranges, func() (map[string]json.RawMessage, error) { return encodeAll(s.ranges) }},
 		{&d.PBRs, func() (map[string]json.RawMessage, error) { return encodeAll(s.pbrs) }},
+		{&d.GatewayRoutes, func() (map[string]json.RawMessage, error) { return encodeAll(s.gatewayRoutes) }},
 	} {
 		if *step.out, err = step.f(); err != nil {
 			return err
@@ -364,6 +371,7 @@ func (s *Server) ResetProject(project string) error {
 	deleteIn(s.spokes, in)
 	deleteIn(s.ranges, in)
 	deleteIn(s.pbrs, in)
+	deleteIn(s.gatewayRoutes, in)
 	deleteIn(s.routeMeta, in)
 	for k, l := range s.left {
 		if project == "" || strings.HasPrefix(k, prefix) || strings.HasPrefix(l.Hub, prefix) {

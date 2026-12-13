@@ -369,8 +369,17 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	// Each node's range of it, by its pool's maximum pods per node
 	// (maxpods2575.go, #2575), and a Standard control plane node's,
 	// outside it.
-	if err := additionalPodRangesErr(c, c.NodePools...); err != nil {
+	// Its additional pod ranges and its pools' own (podranges2665.go,
+	// #2665).
+	if err := s.setAdditionalPodRangesLocked(c, name); err != nil {
 		return nil, err
+	}
+	for i, np := range c.NodePools {
+		cp := &containerpb.Cluster{Name: c.Name, Id: c.Id, ClusterIpv4Cidr: c.ClusterIpv4Cidr, Autopilot: c.Autopilot, IpAllocationPolicy: c.IpAllocationPolicy,
+			NetworkConfig: c.NetworkConfig, PrivateClusterConfig: c.PrivateClusterConfig, NodePools: c.NodePools[:i]}
+		if err := s.setPoolPodRangeLocked(cp, np, p.project, name); err != nil {
+			return nil, err
+		}
 	}
 	if err := podSpaceErr(c, nil); err != nil {
 		return nil, err
@@ -404,6 +413,9 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	enforce, abac := enforcesNetworkPolicy(c), c.GetLegacyAbac().GetEnabled()
 	podRange := c.GetClusterIpv4Cidr()
 	fwSpec := firewallSpec(c)
+	if r := s.clusterPodRangesLocked(c); len(r) > 1 {
+		fwSpec.ExtraPodRanges = r[1:]
+	}
 	masterRange := fwSpec.MasterRange
 	if c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
 		setPrivateEndpoints(c, masterRange)
@@ -435,6 +447,10 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 			if err := sr.AddPodRange(podSubnet, svcRangeName, svcRange); err != nil {
 				return status.Errorf(codes.Internal, "Adding the Services' secondary range to the subnetwork failed: %v", err)
 			}
+		}
+		// The ranges GKE makes for its pools (podranges2665.go).
+		if err := s.addPoolPodRanges(relName(podSubnet), pools...); err != nil {
+			return err
 		}
 		if sr, ok := s.backend.(ServiceRangeSetter); ok {
 			sr.SetServiceRange(kind, svcRange)
@@ -533,7 +549,9 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 
 // view is the cluster as the API returns it.
 func view(e *entry) *containerpb.Cluster {
-	return proto.Clone(e.cluster).(*containerpb.Cluster)
+	c := proto.Clone(e.cluster).(*containerpb.Cluster)
+	withPodRangeView(c)
+	return c
 }
 
 // GetCluster returns a cluster.
@@ -609,6 +627,10 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 	psc := pscSubnet(e.cluster)
 	podSubnet, podRangeName := relName(e.cluster.GetNetworkConfig().GetSubnetwork()), managedPodRange(e.cluster)
 	svcRangeName := managedServicesRangeOf(e.cluster)
+	delPools := make([]*containerpb.NodePool, 0, len(e.cluster.NodePools))
+	for _, np := range e.cluster.NodePools {
+		delPools = append(delPools, proto.Clone(np).(*containerpb.NodePool))
+	}
 	return s.startOpLocked(p, containerpb.Operation_DELETE_CLUSTER, e.cluster.SelfLink, e, func(ctx context.Context) error {
 		if err := s.backend.Delete(context.WithoutCancel(ctx), kind); err != nil {
 			return status.Errorf(codes.Internal, "Deleting the local cluster failed: %v", err)
@@ -632,6 +654,10 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 			if err := sr.RemovePodRange(podSubnet, podRangeName); err != nil {
 				return status.Errorf(codes.Internal, "Removing the pods' secondary range from the subnetwork failed: %v", err)
 			}
+		}
+		// And the ranges GKE made for its pools (podranges2665.go).
+		if err := s.removePoolPodRanges(podSubnet, delPools...); err != nil {
+			return err
 		}
 		// And its GKE-managed Services range (ranges2546.go).
 		if sr := s.subnetRanges(); sr != nil && svcRangeName != "" {
@@ -703,6 +729,9 @@ var supportedUpdates = map[string]bool{
 	"desired_fleet":                             true,
 	// Cloud DNS for GKE (dnsconfig.go, #2350 round 6).
 	"desired_dns_config": true,
+	// Additional pod ranges (podranges2665.go, #2665).
+	"additional_pod_ranges_config":         true,
+	"removed_additional_pod_ranges_config": true,
 }
 
 // UpdateCluster applies a ClusterUpdate: versions (to one served), the
@@ -753,6 +782,18 @@ func (s *Server) UpdateCluster(ctx context.Context, req *containerpb.UpdateClust
 			return nil, status.Error(codes.InvalidArgument, "desired_dns_config must be the only change of its update.")
 		}
 		return s.updateDNSConfig(p, dc)
+	}
+	// Additional pod ranges, as gcloud's --additional-pod-ipv4-ranges and
+	// --remove-additional-pod-ipv4-ranges send them (#2665): their own
+	// change.
+	if add, rm := u.GetAdditionalPodRangesConfig(), u.GetRemovedAdditionalPodRangesConfig(); add != nil || rm != nil {
+		if len(set) != btoi(add != nil)+btoi(rm != nil) {
+			return nil, status.Error(codes.InvalidArgument, "additional_pod_ranges_config and removed_additional_pod_ranges_config must be the only changes of their update.")
+		}
+		if len(add.GetPodRangeNames())+len(rm.GetPodRangeNames()) == 0 {
+			return nil, status.Error(codes.InvalidArgument, "additional_pod_ranges_config.pod_range_names: name at least one pod range.")
+		}
+		return s.updateAdditionalPodRanges(p, add.GetPodRangeNames(), rm.GetPodRangeNames())
 	}
 	// The zones, as gcloud's --node-locations sends them (#2100).
 	if len(u.GetDesiredLocations()) > 0 {

@@ -65,6 +65,15 @@ force="${FORCE:-false}"
 want_version="${VERSION:-}"
 candidates="${CANDIDATES:-30}"
 here="$(dirname "$0")"
+# The gh api calls go through .github/scripts/gh-api.sh: GitHub's rate
+# limit is waited out (the reset `gh api rate_limit` gives) within
+# SCHEDULED_RELEASE_API_SECONDS (600) of the start, not taken for an
+# answer (#2816); any other failure is one try, as before.
+# shellcheck source=/dev/null # checked on its own (ci.yml's check)
+. "${here}/../.github/scripts/gh-api.sh"
+gh_api_init scheduled-release.sh "${SCHEDULED_RELEASE_API_SECONDS:-600}"
+# shellcheck disable=SC2034 # gh-api.sh's settings
+GH_API_TRIES=1
 marker='<!-- cloudburrow-release-notes: generated -->'
 feature_merge="^Merge (pull request #[0-9]+ from [^ /]+/|branch '|remote-tracking branch '[^' ]+/)?feat/"
 
@@ -110,7 +119,7 @@ echo "last release: ${last_tag} at ${last_commit}, $(((now - last_time) / 3600))
 # other than "not found" stops the run rather than guess.
 retry_after="${RETRY_AFTER:-14400}"
 if [ $((now - last_time)) -ge "${retry_after}" ]; then
-	if ! rel="$(gh api "repos/${repo}/releases/tags/${last_tag}" --jq .tag_name 2>&1)"; then
+	if ! rel="$(gh_api_gh "the release of ${last_tag}" api "repos/${repo}/releases/tags/${last_tag}" --jq .tag_name 2>&1)"; then
 		case "${rel}" in
 		*"HTTP 404"* | *"Not Found"*)
 			echo "${last_tag} was tagged $(((now - last_time) / 3600)) hours ago and has no published release: releasing it again"
@@ -138,7 +147,7 @@ fi
 # The newest commit on main whose push run passed in full. Runs come newest
 # first; a commit that is not newer than the last release ends the search.
 sha=""
-for c in $(gh api "repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=${candidates}" \
+for c in $(gh_api_gh "main's passing CI runs" api "repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=${candidates}" \
 	--jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .head_branch == "main") | .head_sha' | awk '!seen[$0]++'); do
 	if ! git merge-base --is-ancestor "${c}" "${head}" 2>/dev/null; then
 		echo "skipping ${c}: not on ${main}"

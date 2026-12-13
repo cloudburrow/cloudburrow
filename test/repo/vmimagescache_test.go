@@ -190,11 +190,11 @@ func TestNightlySQLPartsLoadTheVMImages(t *testing.T) {
 	}
 	sql := nightly["sql-ephemeral"]
 	for _, want := range []string{
-		"needs: [matrix, build, test-binaries, alloydb-images, node-images, vm-images, instance-images]",
+		"needs: [matrix, build, test-binaries, alloydb-images, node-images, vm-images, instance-images, test-images]",
 		"needs.vm-images.result == 'success' || needs.vm-images.result == 'failure'",
 		`echo "vm=$vm" | tee -a "$GITHUB_OUTPUT"`,
 		"if: steps.part.outputs.vm == 'true' && needs.vm-images.result != 'success'",
-		`fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'`,
+		`fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9`,
 		`echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"`,
 	} {
 		if !strings.Contains(sql, want) {
@@ -242,7 +242,7 @@ func TestInstanceImagesLoadTheVMImages(t *testing.T) {
 				"*,compute,*)",
 				`if [ "$SHARD" = remotehosts ]; then want=1; fi`,
 				`*,compute,*|*,default,*|*,all,*) want=1 ;;`,
-				`.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'`,
+				`.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9`,
 				`echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"`,
 			} {
 				if !strings.Contains(st, want) {

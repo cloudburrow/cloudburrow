@@ -73,6 +73,9 @@ type loggingService struct {
 	// in persistent mode; set by Start.
 	admin *logging.Admin
 	db    store.Store
+	// reports connect the Observability API's reports to Cloud
+	// Monitoring's dashboards and the local mail sink (#2771).
+	reports logging.ReportHooks
 	// storage is the Cloud Storage tunnel CopyLogEntries writes through
 	// (#1394), or nil; without Cloud Storage on the instance, the copy says
 	// so.
@@ -296,6 +299,7 @@ func (s *loggingService) Start(ctx context.Context) error {
 	}
 	s.db = db
 	s.admin = logging.NewAdmin(db)
+	s.admin.SetReportHooks(s.reports)
 	if s.hierarchy != nil {
 		s.admin.UseHierarchy(loggingHierarchy{s.hierarchy})
 		// A new project or folder takes its parents' default resource

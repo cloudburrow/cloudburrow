@@ -197,13 +197,13 @@ func renderVolumes(b *strings.Builder, volumes []*runpb.Volume, o containerRende
 			// the directory with a claim bound to it (gcsClaims).
 			g := v.GetGcs()
 			if !o.batch {
-				fmt.Fprintf(b, "          persistentVolumeClaim:\n            claimName: %s\n", gcsMountName(g))
+				fmt.Fprintf(b, "          persistentVolumeClaim:\n            claimName: %s\n", gcsMountName(o.project, g))
 				if g.GetReadOnly() {
 					b.WriteString("            readOnly: true\n")
 				}
 				continue
 			}
-			fmt.Fprintf(b, "          hostPath:\n            path: %s\n            type: Directory\n", gcsHostPath(g))
+			fmt.Fprintf(b, "          hostPath:\n            path: %s\n            type: Directory\n", gcsHostPath(o.project, g))
 		case v.GetEmptyDir() != nil:
 			e := v.GetEmptyDir()
 			if e.GetMedium() != runpb.EmptyDirVolumeSource_MEMORY && e.GetSizeLimit() == "" {

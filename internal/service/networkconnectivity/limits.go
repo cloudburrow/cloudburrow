@@ -231,6 +231,15 @@ func (s *Server) checkNewSpokeQuotasLocked(sp *ncpb.Spoke, project, location str
 		}
 		return nil
 	}
+	if sp.GetGateway() != nil {
+		n := 0
+		for _, o := range s.spokes {
+			if o.GetGateway() != nil && o.GetHub() == sp.GetHub() && spokeLocation(o) == location {
+				n++
+			}
+		}
+		return checkQuota(QuotaGatewaySpokes, project, location, n)
+	}
 	if err := s.checkRoutingVPCsLocked(sp); err != nil {
 		return err
 	}

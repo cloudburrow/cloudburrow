@@ -94,7 +94,9 @@ func pinnedConstsIn(t *testing.T, dir, prefix string) map[string]string {
 // egress block refuses (#2390).
 func TestEveryPinnedNodeImageIsPrefetchedOrOnDemand(t *testing.T) {
 	c := NewLifecycleComponent("", config.Config{Services: config.KnownServices()}, io.Discard)
-	started := map[string]bool{MetricsServerImage: true} // Cloud Run's, with Knative's (offlinePlan)
+	// Cloud Run's, with Knative's, and the managed connection pooler, which
+	// offlinePlan stores with the backends.
+	started := map[string]bool{MetricsServerImage: true, PgBouncerImage: true}
 	for _, b := range c.Backends() {
 		started[b.Image] = true
 	}

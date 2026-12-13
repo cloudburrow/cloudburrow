@@ -28,7 +28,8 @@
 # job with no timed steps. Jobs not
 # yet completed (ci-green itself) are left out. Prints every job's minutes,
 # longest first, and with GITHUB_STEP_SUMMARY set the ones over the limit
-# there too. Needs gh, authenticated with actions: read, and jq.
+# there too. Needs gh, authenticated with actions: read, jq, and
+# .github/scripts/gh-api.sh beside scripts/ (a sparse checkout takes both).
 set -eu
 
 usage="usage: ci-job-durations.sh [-t] <owner/repo> <run-id> <attempt> [<max-minutes> [<budgets>]]"
@@ -52,15 +53,40 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# --paginate prints one JSON object a page; jq reads them in turn. Pages of
-# 30: GitHub answers 502 for pages of 100 of this run's ~250 jobs (run
-# 46370230558's ci-green failed on attempts 2 and 3 that way). A failed
-# fetch is tried again, up to 5 times, before the check fails.
-n=0
-until gh api --paginate "repos/${repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=30" >"$tmp/jobs.json"; do
-  n=$((n + 1))
-  [ "$n" -lt 5 ] || { echo "ci-job-durations.sh: could not list the run's jobs after $n tries" >&2; exit 1; }
-  sleep $((n * 10))
+# One listing of the run's jobs, a page at a time. Pages of 30: GitHub
+# answers 502 for pages of 100 of this run's ~250 jobs (run 46370230558's
+# ci-green failed on attempts 2 and 3 that way). A page that fails is asked
+# again, alone, through .github/scripts/gh-api.sh: GitHub's rate limit is
+# waited out (Retry-After, or the reset `gh api rate_limit` gives), other
+# failures tried 5 times, all within CI_JOB_DURATIONS_SECONDS (240) of the
+# start, which fits the 5 minutes of the workflows' durations jobs.
+# Landing 206's ci-green (run 49104290315) failed here on "API rate limit
+# exceeded for installation" five times in 100 s, every job it checks
+# having passed (#2816). When the bound runs out the check fails, saying
+# it could not run: it never passes unchecked.
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=/dev/null # checked on its own (ci.yml's check)
+. "$here/../.github/scripts/gh-api.sh"
+gh_api_init ci-job-durations.sh "${CI_JOB_DURATIONS_SECONDS:-240}"
+# shellcheck disable=SC2034 # gh-api.sh's settings
+GH_API_TRIES=5
+# shellcheck disable=SC2034
+GH_API_BACKOFF=10
+: >"$tmp/jobs.json"
+page=1
+while :; do
+  if ! gh_api_gh "page $page of the jobs of run ${run} (attempt ${attempt})" api \
+    "repos/${repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=30&page=${page}" >"$tmp/page.json"; then
+    why="could not list the jobs of run ${run} (attempt ${attempt}) within ${CI_JOB_DURATIONS_SECONDS:-240} s (the lines above say why)"
+    [ -z "$tsv" ] || { echo "ci-job-durations.sh: $why" >&2; exit 1; }
+    echo "::error title=15-minute check not run::$why, so no job was checked against its limit; re-run this job once GitHub's API answers"
+    exit 1
+  fi
+  cat "$tmp/page.json" >>"$tmp/jobs.json"
+  got=$(jq '.jobs | length' "$tmp/page.json")
+  total=$(jq '.total_count // 0' "$tmp/page.json")
+  [ "$got" -eq 30 ] && [ $((page * 30)) -lt "$total" ] || break
+  page=$((page + 1))
 done
 jq -r '.jobs[]
   | select(.status == "completed" and .started_at != null and .completed_at != null)
