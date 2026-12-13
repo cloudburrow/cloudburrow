@@ -57,7 +57,9 @@
 #       Everything it runs is behind the egress block (#2641): the two VMs'
 #       stand-ins share one --internal network; the instance's images are
 #       prefetched before up (`cloudburrow prefetch`, into WALK_CACHE,
-#       <dir>/walk-cache unless given, which every phase shares) and the
+#       <dir>/walk-cache unless given, which every phase shares; the
+#       instance's own cache is all of it but the console terminal's image,
+#       walk_cache) and the
 #       sample images the walk-through deploys are imported into its node
 #       (tools/sampleimage, from SAMPLE_CACHE, <dir>/sample-image unless
 #       given), whence the moves carry them; and scripts/kind-egress-block.sh
@@ -78,8 +80,12 @@
 #       The browser suite's variables (CLOUDBURROW_TEST_CHROME and the
 #       rest) come from the caller's environment. The test's output goes to
 #       stdout too, as it runs, so a job cancelled mid-phase still shows
-#       how far it got; WALK_TIMEOUT is its go test -timeout (120m unless
-#       given), BYOCFAKES a prebuilt byocfakes (built here unless given).
+#       how far it got, each move's steps with their times among it. Its
+#       go test -timeout is, with WALK_DEADLINE (epoch seconds, by when the
+#       phase, its checks and cleanup included, is to end), what is left of
+#       it once the instance is up, less WALK_AFTER (90 s) (walk_timeout);
+#       else WALK_TIMEOUT, 120m unless given. BYOCFAKES is a prebuilt
+#       byocfakes (built here unless given).
 #   remote-compute-shard.sh cleanup <dir>
 #       Removes every stand-in this script started, by container ID (and
 #       an internal stand-in's network, by name), and ends byocfakes,
@@ -249,6 +255,64 @@ standin_check() {
   [ -z "$bad" ]
 }
 
+# walk_cache <full cache> <instance cache>: the walk-through instance's
+# offline cache, <instance cache> (its state directory's cache/), made
+# afresh as hard links (symbolic ones across file systems) to every file of
+# <full cache> but the console terminal's image (internal/terminal's
+# Image, cached under its reference as prefetch names it). up imports that
+# image, about 1 GB compressed and 4 GB in the node, into the instance's
+# node in the background whenever its cache has it (cmd/cloudburrow's
+# terminalWarm), and does not pull it when the cache lacks it; the walk-
+# through never opens the terminal, but each of its moves carried the
+# node's /var with that image in it, or imported it again on the VM: the
+# first move took 4.5 to 7.5 minutes against 3 before the phases took
+# their images from the shared cache (#2641), and remotehosts 2/6 to 4/6
+# ran out of their parts' time (main runs 49052439799 to 49089741994).
+# Without it the instance is as one a user starts without having
+# prefetched the terminal, the walk-through's case before #2641.
+walk_cache() {
+  local src=$1 dst=$2 ref skip f rel
+  ref=$(sed -n 's/^const Image = "\(.*\)"$/\1/p' "$root/internal/terminal/terminal.go")
+  [ -n "$ref" ] || { echo "remote-compute-shard.sh: no const Image in internal/terminal/terminal.go" >&2; return 1; }
+  # prefetch's fileName: each run of other characters is one _, trimmed.
+  skip=$(printf '%s' "$ref" | sed -E 's/[^A-Za-z0-9._-]+/_/g; s/^_+//; s/_+$//').tar
+  if [ -L "$dst" ]; then
+    rm -f "$dst"
+  elif [ -d "$dst" ]; then
+    # An earlier run's links (a phase run again in the same directory).
+    find "$dst" \( -type f -o -type l \) -exec rm -f {} +
+    find "$dst" -depth -type d -exec rmdir {} +
+  fi
+  mkdir -p "$dst"
+  (cd "$src" && find . -type f) | while read -r rel; do
+    rel=${rel#./}
+    [ "$(basename "$rel")" != "$skip" ] || { echo "the walk-through instance's cache leaves out the console terminal image ($rel)"; continue; }
+    mkdir -p "$dst/$(dirname "$rel")"
+    f=$src/$rel
+    ln "$f" "$dst/$rel" 2>/dev/null || ln -s "$f" "$dst/$rel"
+  done
+}
+
+# walk_timeout <deadline>: the walk-through test's go test -timeout ("<n>s"),
+# what is left until <deadline> (epoch seconds, by when the phase is to
+# have ended, its checks and cleanup too) less WALK_AFTER (90 s unless
+# given) for them, taken as the test starts, after prefetch, up and the
+# sample images: a timeout taken before them (WALK_TIMEOUT=$(left), as
+# ci.yml gave it) ran the test past the step's deadline by their 2 to 3
+# minutes, so the watchdog stopped a move still under way and the test
+# never failed on its own with the steps the move had reached
+# (test/browser's awaitMove; main run 49089741994, remotehosts 2/6 to
+# 4/6). Fails with under 60 s left.
+walk_timeout() {
+  local s
+  s=$(( $1 - $(date +%s) - ${WALK_AFTER:-90} ))
+  if [ "$s" -lt 60 ]; then
+    echo "remote-compute-shard.sh: $s s left for the walk-through test once its instance is up (deadline $(date -u -d "@$1" +%T 2>/dev/null || echo "$1"), ${WALK_AFTER:-90} s kept for its checks and cleanup)" >&2
+    return 1
+  fi
+  echo "${s}s"
+}
+
 # pkg_test <binary or empty> <package> <timeout> <pattern>: the package's
 # tests that the pattern selects, -v, from its compiled test binary when
 # one is given (in the package's directory, as go test runs it), else
@@ -368,11 +432,17 @@ case "$cmd" in
     # The instance's images, prefetched outside the block into the cache
     # every phase shares (in CI the instance-images job's), so up loads
     # them and its nodes pull nothing (#2641).
+    # Prefetch stores into that cache (through a state directory of its
+    # own whose cache/ is it), and the instance gets all of it but the
+    # console terminal's image (walk_cache).
     walkcache=${WALK_CACHE:-$dir/walk-cache}
-    mkdir -p "$wstate" "$walkcache"
-    ln -sfn "$walkcache" "$wstate/cache"
-    "$cli" prefetch "${WALK[@]}" > "$dir/walk-prefetch.log" 2>&1 ||
+    pstate=$dir/walk-prefetch-state
+    mkdir -p "$wstate" "$walkcache" "$pstate"
+    ln -sfn "$walkcache" "$pstate/cache"
+    "$cli" prefetch --name "$name" --state-dir "$pstate" --port-base "$pbase" > "$dir/walk-prefetch.log" 2>&1 ||
       { tail -n 20 "$dir/walk-prefetch.log" >&2; exit 1; }
+    walk_cache "$walkcache" "$wstate/cache" >> "$dir/walk-prefetch.log"
+    tail -n 1 "$dir/walk-prefetch.log"
     # The egress block round the instance's kind nodes, wherever a move
     # takes them: this machine's Docker and each VM's stand-in's, whose
     # socket an ssh of this script's forwards (docker_socket). Each watch
@@ -400,8 +470,18 @@ case "$cmd" in
     # outside the block (#2339).
     (cd "$root" && go run ./tools/sampleimage -pull-in-throwaway -cache "$sample" -cluster "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 ||
       { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
+    # The test's -timeout: WALK_DEADLINE's time left (walk_timeout), else
+    # WALK_TIMEOUT, else 120m.
+    timeout=${WALK_TIMEOUT:-120m}
+    if [ -n "${WALK_DEADLINE:-}" ]; then
+      timeout=$(walk_timeout "$WALK_DEADLINE") || timeout=
+    fi
     rc=0
     artifacts="$(cd "$(dirname "$log")" && pwd)/walkthrough-artifacts"
+    if [ -z "$timeout" ]; then
+      echo "--- FAIL: $test (0.00s): not started, no time left in the part once its instance was up" > "$log"
+      rc=1
+    else
     (
       eval "$("$root/scripts/compat-env.sh" --only CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER --cli "$cli" -- "${WALK[@]}" 2>/dev/null)"
       export CLOUDBURROW_TEST_BYOC_ARTIFACTS=$artifacts
@@ -410,11 +490,12 @@ case "$cmd" in
       # Behind test/tools/gocage's block when GOCAGE names it (ci.yml,
       # -mode require; #2389), as test_bin runs every other test binary.
       if [ -n "${BROWSER_TEST:-}" ]; then
-        cd "$root/test/browser" && ${GOCAGE:+"$GOCAGE" -mode require --} "$BROWSER_TEST" -test.count=1 -test.timeout "${WALK_TIMEOUT:-120m}" -test.v -test.run "^$test\$"
+        cd "$root/test/browser" && ${GOCAGE:+"$GOCAGE" -mode require --} "$BROWSER_TEST" -test.count=1 -test.timeout "$timeout" -test.v -test.run "^$test\$"
       else
-        cd "$root" && go test -tags=browser ${GOCAGE:+-exec "$GOCAGE"} -count=1 -timeout "${WALK_TIMEOUT:-120m}" -v -run "^$test\$" ./test/browser/
+        cd "$root" && go test -tags=browser ${GOCAGE:+-exec "$GOCAGE"} -count=1 -timeout "$timeout" -v -run "^$test\$" ./test/browser/
       fi
     ) 2>&1 | tee "$log" || rc=1
+    fi
     grep -q -- "^--- PASS: $test (" "$log" || rc=1
     # The block's verdict for every place the instance's nodes ran, and the
     # stand-ins' own, beside the test's log and in it: any failure fails

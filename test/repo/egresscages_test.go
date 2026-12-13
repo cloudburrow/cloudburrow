@@ -462,7 +462,8 @@ func TestRemotehostsStandInsAndWalkThroughBehindTheBlock2641(t *testing.T) {
 		}
 	}
 	up := `"$cli" up --detach`
-	before("walkthrough", walk, `"$cli" prefetch "${WALK[@]}"`, up)
+	before("walkthrough", walk, `"$cli" prefetch --name "$name" --state-dir "$pstate" --port-base "$pbase"`, up)
+	before("walkthrough", walk, `walk_cache "$walkcache" "$wstate/cache"`, up)
 	before("walkthrough", walk, `scripts/kind-egress-block.sh start "$kb-local"`, up)
 	before("walkthrough", walk, `scripts/kind-egress-block.sh start "$kb-$pb"`, up)
 	before("walkthrough", walk, up, "go run ./tools/sampleimage")

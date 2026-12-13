@@ -376,6 +376,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: remotehosts' walk-through parts (2/6 to 4/6) ran out of time in every main run since their
+  phases took their images from the shared offline cache (#2641): the cache holds the console
+  terminal's image, which `up` imports into the instance's node in the background, so each move
+  carried about 4 GB more and the first took 4.5 to 7.5 minutes instead of 3. The walk-through
+  instance's cache now leaves that image out (the walk-through never opens the terminal), as for a
+  user who never prefetched it. Each phase's test timeout is now taken once its instance is up, so a
+  move still running fails the test with the steps it reached before the job's deadline, and the
+  test logs each move step with its time as it happens.
 - Cloud Run: a Direct VPC egress or connector gateway under `ALL_TRAFFIC` now names each prefix its
   network's routes carry (an on-premises site's public-looking LAN learned over a VPN tunnel among
   them) in the nodes' routing table, beside its default route. The CI kind egress block lets a pod

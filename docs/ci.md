@@ -519,9 +519,26 @@ walkthrough <dir> <cli> <log> <test>`), each with two moves of the instance betw
 - The third moves it onto the Azure VM and back.
 
 Moving across clouds needs the instance on one VM first, so no test can make fewer than two moves.
-Each test logs a line at each step (`walk-through <step> at <time>`), shown in the job's log as it
-runs, so even a cancelled part shows the step it reached. `byocfakes` is built once, in
-`test-binaries`.
+Each test logs a line at each step (`walk-through <step> at <time>`), and one at each step of a
+move as the move's `move.json` records it (`walk-through move to <VM>: <step> at <time> of the
+move`), shown in the job's log as it runs, so even a cancelled part shows the step it reached and
+where a move's time went. `byocfakes` is built once, in `test-binaries`.
+
+A phase's test timeout is taken once its instance is up: ci.yml passes the part's deadline
+(`WALK_DEADLINE`), and the script gives the test what is left of it then, less 90 s for the
+phase's egress checks and cleanup (`walk_timeout`). Taken before the phase's prefetch, `up` and
+sample images (2 to 3 minutes), as `WALK_TIMEOUT=$(left)` was, the test's own failure, which
+names the move's steps, came after the step's deadline, and the watchdog stopped the phase
+instead (main run 49089741994, remotehosts 2/6 to 4/6).
+
+The walk-through instance's offline cache is the shard's `instance-images` copy less the console
+terminal's image (`walk_cache`, hard links to the rest). `up` imports that image, about 1 GB
+compressed and 4 GB in the node, in the background whenever its cache has it, and every move
+then carried it with the node's `/var`: with it the first move took 4.5 to 7.5 minutes against 3
+before #2641 put the phases on the shared cache, and remotehosts 2/6 to 4/6 ran out of their
+parts' time in every main run from 49052439799 to 49089741994. The walk-through never opens the
+terminal, and without the image cached `up` does not pull it, as for a user who never prefetched
+it.
 
 `cmd/cloudburrow` is also split for `-race`. It imports every service, so compiling it under
 `-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per
