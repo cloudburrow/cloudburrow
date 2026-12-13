@@ -47,6 +47,9 @@ type clusterExtra struct {
 	// FleetRegistered is when an update registered the cluster to a fleet
 	// (fleet.go); empty for one registered when it was made.
 	FleetRegistered string `json:"fleetRegistered,omitempty"`
+	// NodeLocalPending are the pools due a re-creation for a NodeLocal
+	// DNSCache change (nodelocaldns2862.go), in order.
+	NodeLocalPending []string `json:"nodeLocalPending,omitempty"`
 }
 
 // upgradeRecord is one upgrade of the control plane (Pool "") or a pool.

@@ -163,8 +163,14 @@ func (b gkeBackend) Create(ctx context.Context, kind, image string, standard boo
 // (#2350, round 7): their DNS server forwards to Cloud DNS's server as
 // they reach it, once Cloud DNS has started.
 func (b gkeBackend) SetNodeDNS(ctx context.Context, kind string, d gke.NodeDNS, existing bool) error {
-	return b.g.SetNodeDNS(ctx, kind, cluster.NodeDNS{Addr: d.Addr, Domain: d.Domain, Project: d.Project,
+	return b.g.SetNodeDNS(ctx, kind, cluster.NodeDNS{Addr: d.Addr, Domain: d.Domain, Project: d.Project, NodeLocal: d.NodeLocal,
 		View: dns.GKEView + kind, Target: cloudDNSNodeTarget()}, existing)
+}
+
+// SyncNodeLocalDNS applies or removes a cluster's NodeLocal DNSCache for
+// the nodes it has now (#2862).
+func (b gkeBackend) SyncNodeLocalDNS(ctx context.Context, kind string) error {
+	return b.g.SyncNodeLocalDNS(ctx, kind)
 }
 
 // SetPodRange is the pod range a cluster is made with (#2365).

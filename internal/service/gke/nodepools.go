@@ -380,6 +380,15 @@ func (s *Server) UpdateNodePool(_ context.Context, req *containerpb.UpdateNodePo
 		np.Config.ImageType = imageType
 		return s.startPoolUpgradeLocked(p, e, np, sv, up, false), nil
 	}
+	if nodeLocalDueLocked(e, np) && req.GetNodeVersion() != "" && imageType == np.GetConfig().GetImageType() {
+		// The same version re-creates a pool due a NodeLocal DNSCache
+		// change at once (nodelocaldns2862.go).
+		up, err := s.upgrader()
+		if err != nil {
+			return nil, err
+		}
+		return s.startNodeLocalRecreateLocked(p, e, np, up, false)
+	}
 	np.Config.ImageType = imageType
 	if rl := req.GetResourceLabels(); rl != nil {
 		np.Config.ResourceLabels = rl.GetLabels()

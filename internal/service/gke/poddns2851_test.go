@@ -22,9 +22,9 @@ func TestNodeDNSOf2851(t *testing.T) {
 	}{
 		{nil, false, NodeDNS{Project: "p1"}},
 		{kube, false, NodeDNS{Project: "p1"}},
-		{kube, true, NodeDNS{Project: "p1"}},
+		{kube, true, NodeDNS{Project: "p1", NodeLocal: true}},
 		{cloud, false, NodeDNS{Addr: "169.254.169.254", Domain: "cluster.local", Project: "p1"}},
-		{cloud, true, NodeDNS{Addr: "169.254.20.10", Domain: "cluster.local", Project: "p1"}},
+		{cloud, true, NodeDNS{Addr: "169.254.20.10", Domain: "cluster.local", Project: "p1", NodeLocal: true}},
 	} {
 		got, ok := nodeDNSOf(tc.dc, tc.nodeLocal, "p1")
 		if !ok || got != tc.want {

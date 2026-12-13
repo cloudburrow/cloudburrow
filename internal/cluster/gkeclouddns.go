@@ -78,6 +78,16 @@ type NodeDNS struct {
 	// nodes reach it, host:port, "" before it is known.
 	View   string `json:"view"`
 	Target string `json:"target,omitempty"`
+	// NodeLocal is whether the nodes made from now on run NodeLocal
+	// DNSCache (gkenodelocaldns.go, #2862); the nodes already there keep
+	// what they were made with until they are re-created.
+	NodeLocal bool `json:"nodeLocal,omitempty"`
+	// KubeDNS is the kube-dns Service's address on a kube-dns cluster
+	// whose nodes run NodeLocal DNSCache: the cache listens on it too.
+	KubeDNS string `json:"kubeDNS,omitempty"`
+	// V is the record's version: 2 since #2862, when NodeLocal DNSCache
+	// moved from the node DNS server to its own DaemonSet.
+	V int `json:"v,omitempty"`
 }
 
 // nodeDNSFile is where a cluster's NodeDNS is kept, beside its kubeconfig.
@@ -105,12 +115,10 @@ func (g *GKE) nodeDNS(kind string) (NodeDNS, bool) {
 const MetadataDNS = "169.254.169.254"
 
 // binds are the addresses the node DNS server listens on: the metadata
-// server's, and d.Addr when it is another (NodeLocal DNSCache's).
+// server's. NodeLocal DNSCache's 169.254.20.10 is its own DaemonSet's
+// since #2862 (gkenodelocaldns.go).
 func (d NodeDNS) binds() []string {
-	if d.Addr == "" || d.Addr == MetadataDNS {
-		return []string{MetadataDNS}
-	}
-	return []string{d.Addr, MetadataDNS}
+	return []string{MetadataDNS}
 }
 
 // nodeResolvConf is the kubelet's resolvConf on a node with a NodeDNS:
@@ -197,8 +205,24 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
-	if prev, ok := g.nodeDNS(kind); ok && d.Target == "" {
+	prev, _ := g.nodeDNS(kind)
+	if d.Target == "" {
 		d.Target = prev.Target
+	}
+	d.V = 2
+	r := g.runner()
+	kc := []string{"--kubeconfig", g.kubeconfig(kind), "-n", "kube-system"}
+	if d.Addr == "" {
+		// A kube-dns cluster's cache listens on the kube-dns Service's
+		// address too, which its pods keep (gkenodelocaldns.go).
+		d.KubeDNS = prev.KubeDNS
+		if d.KubeDNS == "" && d.NodeLocal {
+			ip, err := r.Run(ctx, "kubectl", append(kc, "get", "service", "kube-dns", "-o", "jsonpath={.spec.clusterIP}")...)
+			if err != nil || strings.TrimSpace(ip) == "" {
+				return errors.Join(fmt.Errorf("read the kube-dns Service's address"), err)
+			}
+			d.KubeDNS = strings.TrimSpace(ip)
+		}
 	}
 	b, _ := json.Marshal(d)
 	if err := os.MkdirAll(filepath.Dir(g.nodeDNSFile(kind)), 0o700); err != nil {
@@ -207,8 +231,6 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 	if err := os.WriteFile(g.nodeDNSFile(kind), b, 0o600); err != nil {
 		return err
 	}
-	r := g.runner()
-	kc := []string{"--kubeconfig", g.kubeconfig(kind), "-n", "kube-system"}
 	out, err := r.Run(ctx, "kubectl", append(kc, "get", "configmap", "kubelet-config", "-o", "json")...)
 	if err != nil {
 		return fmt.Errorf("read the kubelet-config ConfigMap: %w", err)
@@ -227,16 +249,30 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 			}
 		}
 	}
-	zones, err := g.nodeZones(ctx, kind)
+	nodes, err := g.nodeZones(ctx, kind)
 	if err != nil {
 		return err
 	}
-	for node, zone := range zones {
-		if err := g.configureNodeDNS(ctx, kind, node, zone, d, existing); err != nil {
+	for node, n := range nodes {
+		// A new cluster's nodes run NodeLocal DNSCache as it does; an
+		// update's reach the nodes only as they are re-created (#2862).
+		local := n.local
+		if existing {
+			local = d.NodeLocal && node != kind+"-control-plane"
+		}
+		if err := g.configureNodeDNS(ctx, kind, node, n.zone, d, existing, local); err != nil {
 			return err
 		}
+		if local && !n.local {
+			if err := g.labelNodeLocal(ctx, kind, node); err != nil {
+				return err
+			}
+		}
 	}
-	return g.applyNodeDNSServer(ctx, kind, d)
+	if err := g.applyNodeDNSServer(ctx, kind, d); err != nil {
+		return err
+	}
+	return g.applyNodeLocalDNS(ctx, kind, d)
 }
 
 // reconfigureNodes puts d on every node of cluster kind again, its
@@ -244,12 +280,12 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 // when its container restarts, and the upstream file of a node set up
 // before #2851.
 func (g *GKE) reconfigureNodes(ctx context.Context, kind string, d NodeDNS) error {
-	zones, err := g.nodeZones(ctx, kind)
+	nodes, err := g.nodeZones(ctx, kind)
 	if err != nil {
 		return err
 	}
-	for node, zone := range zones {
-		if err := g.configureNodeDNS(ctx, kind, node, zone, d, false); err != nil {
+	for node, n := range nodes {
+		if err := g.configureNodeDNS(ctx, kind, node, n.zone, d, false, n.local); err != nil {
 			return err
 		}
 	}
@@ -264,18 +300,28 @@ func (g *GKE) SetNodeDNSTarget(ctx context.Context, kind, target string) error {
 	if !ok {
 		return nil
 	}
+	if d.V < 2 {
+		// Made before #2862, when the node DNS server itself listened on
+		// NodeLocal DNSCache's address: its nodes run the cache's
+		// DaemonSet now.
+		if err := g.migrateNodeLocal(ctx, kind, &d); err != nil {
+			return err
+		}
+	}
 	if err := g.reconfigureNodes(ctx, kind, d); err != nil {
 		return err
 	}
-	if d.Target == target {
-		return g.applyNodeDNSServer(ctx, kind, d)
+	if d.Target != target {
+		d.Target = target
+		b, _ := json.Marshal(d)
+		if err := os.WriteFile(g.nodeDNSFile(kind), b, 0o600); err != nil {
+			return err
+		}
 	}
-	d.Target = target
-	b, _ := json.Marshal(d)
-	if err := os.WriteFile(g.nodeDNSFile(kind), b, 0o600); err != nil {
+	if err := g.applyNodeDNSServer(ctx, kind, d); err != nil {
 		return err
 	}
-	return g.applyNodeDNSServer(ctx, kind, d)
+	return g.applyNodeLocalDNS(ctx, kind, d)
 }
 
 // HasNodeDNS is whether cluster kind has a node DNS server: Cloud DNS's
@@ -285,27 +331,37 @@ func (g *GKE) HasNodeDNS(kind string) bool {
 	return ok
 }
 
-// nodeZones are the cluster's nodes (their containers' names) and each
-// one's zone label, "" for none.
-func (g *GKE) nodeZones(ctx context.Context, kind string) (map[string]string, error) {
+// nodeInfo is a node's zone label ("" for none) and whether it runs
+// NodeLocal DNSCache (NodeLocalLabel, #2862).
+type nodeInfo struct {
+	zone  string
+	local bool
+}
+
+// nodeZones are the cluster's nodes (their containers' names), each
+// one's zone and NodeLocal DNSCache.
+func (g *GKE) nodeZones(ctx context.Context, kind string) (map[string]nodeInfo, error) {
 	out, err := g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "nodes", "-o",
-		`jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.labels.topology\.kubernetes\.io/zone}{"\n"}{end}`)
+		`jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.labels.topology\.kubernetes\.io/zone}{"\t"}{.metadata.labels.addon\.gke\.io/node-local-dns-ds-ready}{"\n"}{end}`)
 	if err != nil {
 		return nil, fmt.Errorf("list the nodes: %w", err)
 	}
-	zones := map[string]string{}
+	nodes := map[string]nodeInfo{}
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-		f := strings.SplitN(l, "\t", 2)
+		f := strings.Split(l, "\t")
 		if f[0] == "" {
 			continue
 		}
-		z := ""
-		if len(f) == 2 {
-			z = strings.TrimSpace(f[1])
+		var n nodeInfo
+		if len(f) >= 2 {
+			n.zone = strings.TrimSpace(f[1])
 		}
-		zones[f[0]] = z
+		if len(f) >= 3 {
+			n.local = strings.TrimSpace(f[2]) == "true"
+		}
+		nodes[f[0]] = n
 	}
-	return zones, nil
+	return nodes, nil
 }
 
 // nodeDNSScript sets a node's DNS up; its arguments are nodeDNSArgs'.
@@ -318,9 +374,18 @@ func (g *GKE) nodeZones(ctx context.Context, kind string) (map[string]string, er
 // DNS server (a pod the kubelet starts) to reach its control plane.
 // Last come the kubelet's resolvConf and the node's own resolv.conf.
 const nodeDNSScript = `set -e
-cp="$1"; kubelet="$2"; kubeletfile="$3"; upstream="$4"; host="$5"
-shift 5
-for a in "$@"; do ip addr replace "$a/32" dev lo; done
+cp="$1"; kubelet="$2"; kubeletfile="$3"; upstream="$4"; host="$5"; intercept="$6"
+shift 6
+for a in "$@" $intercept; do ip addr replace "$a/32" dev lo; done
+for a in $intercept; do
+  for p in udp tcp; do
+    iptables -t raw -C PREROUTING -d "$a/32" -p $p --dport 53 -j NOTRACK 2>/dev/null || iptables -t raw -I PREROUTING 1 -d "$a/32" -p $p --dport 53 -j NOTRACK
+    iptables -t raw -C OUTPUT -d "$a/32" -p $p --dport 53 -j NOTRACK 2>/dev/null || iptables -t raw -I OUTPUT 1 -d "$a/32" -p $p --dport 53 -j NOTRACK
+    iptables -t raw -C OUTPUT -s "$a/32" -p $p --sport 53 -j NOTRACK 2>/dev/null || iptables -t raw -I OUTPUT 1 -s "$a/32" -p $p --sport 53 -j NOTRACK
+    iptables -t filter -C INPUT -d "$a/32" -p $p --dport 53 -j ACCEPT 2>/dev/null || iptables -t filter -I INPUT 1 -d "$a/32" -p $p --dport 53 -j ACCEPT
+    iptables -t filter -C OUTPUT -s "$a/32" -p $p --sport 53 -j ACCEPT 2>/dev/null || iptables -t filter -I OUTPUT 1 -s "$a/32" -p $p --sport 53 -j ACCEPT
+  done
+done
 mkdir -p "$(dirname "$upstream")" "$(dirname "$kubeletfile")"
 if grep -q '^nameserver 169\.254\.169\.254$' /etc/resolv.conf; then
   if [ -s "$upstream" ]; then cat "$upstream" > /etc/resolv.conf; fi
@@ -337,18 +402,22 @@ if [ -s "$upstream" ]; then printf '%s' "$host" > /etc/resolv.conf; fi
 `
 
 // nodeDNSArgs are nodeDNSScript's arguments for a node of cluster kind in
-// zone.
-func nodeDNSArgs(kind, zone string, d NodeDNS) []string {
-	return append([]string{kind + "-control-plane", nodeResolv(d), nodeResolvConf, nodeUpstreamResolv, nodeHostResolv(d, zone)}, d.binds()...)
+// zone; local is whether it runs NodeLocal DNSCache, whose addresses it
+// then has, their DNS traffic kept out of connection tracking and away
+// from kube-proxy (gkenodelocaldns.go).
+func nodeDNSArgs(kind, zone string, d NodeDNS, local bool) []string {
+	return append([]string{kind + "-control-plane", nodeResolv(d), nodeResolvConf, nodeUpstreamResolv, nodeHostResolv(d, zone),
+		strings.Join(nodeLocalAddrs(d, local), " ")}, d.binds()...)
 }
 
 // configureNodeDNS puts d on node of cluster kind: the addresses on its
 // loopback interface, the kubelet's resolvConf file, the node's own
 // /etc/resolv.conf (nodeDNSScript), and (with kubelet) its kubelet's
-// configuration, the kubelet restarted when that changed.
-func (g *GKE) configureNodeDNS(ctx context.Context, kind, node, zone string, d NodeDNS, kubelet bool) error {
+// configuration, the kubelet restarted when that changed. local is
+// whether the node runs NodeLocal DNSCache.
+func (g *GKE) configureNodeDNS(ctx context.Context, kind, node, zone string, d NodeDNS, kubelet, local bool) error {
 	r := g.runner()
-	if _, err := r.Run(ctx, "docker", append([]string{"exec", node, "sh", "-c", nodeDNSScript, "sh"}, nodeDNSArgs(kind, zone, d)...)...); err != nil {
+	if _, err := r.Run(ctx, "docker", append([]string{"exec", node, "sh", "-c", nodeDNSScript, "sh"}, nodeDNSArgs(kind, zone, d, local)...)...); err != nil {
 		return fmt.Errorf("node %s's DNS: %w", node, err)
 	}
 	if !kubelet {

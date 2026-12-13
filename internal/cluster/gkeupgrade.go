@@ -75,6 +75,13 @@ func (g *GKE) AddNode(ctx context.Context, kind, image, pool string) (string, er
 	if err := g.join(ctx, kind, image, pool, name); err != nil {
 		return "", err
 	}
+	// A node that runs NodeLocal DNSCache takes pods once its cache
+	// answers (#2862).
+	if d, ok := g.nodeDNS(kind); ok && d.NodeLocal {
+		if err := g.waitNodeLocal(ctx, kind, name); err != nil {
+			return name, err
+		}
+	}
 	if len(have) > 0 {
 		if err := g.carryImages(ctx, kind, have[0], name); err != nil {
 			return name, err

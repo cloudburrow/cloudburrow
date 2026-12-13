@@ -908,6 +908,15 @@ func (s *Server) UpdateCluster(ctx context.Context, req *containerpb.UpdateClust
 			pp.pool = np.Name
 			return s.startPoolUpgradeLocked(pp, e, np, sv, up, false), nil
 		}
+		// The same version re-creates a pool due a NodeLocal DNSCache
+		// change at once (nodelocaldns2862.go).
+		if nodeLocalDueLocked(e, np) {
+			up, err := s.upgrader()
+			if err != nil {
+				return nil, err
+			}
+			return s.startNodeLocalRecreateLocked(p, e, np, up, false)
+		}
 	}
 	if t := u.GetDesiredImageType(); t != "" {
 		if !validImageType(t) {
