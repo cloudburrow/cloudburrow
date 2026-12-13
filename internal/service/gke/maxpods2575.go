@@ -160,30 +160,38 @@ func poolRangeBits(np *containerpb.NodePool) int {
 	return 24
 }
 
-// podSpaceErr refuses node ranges that do not fit c's pod range: each
+// podSpaceErr refuses node ranges that do not fit their pod ranges: each
 // node of c's pools (with a node count of nodes[pool] when given) and an
-// Autopilot cluster's node, ranges of their pools' sizes. GKE packs them
-// in order of size, so they fit when their sizes add up to the range's at
-// most and none is larger than it.
+// Autopilot cluster's node, ranges of their pools' sizes, of their pools'
+// ranges (c's own, or a pool's own, #2665). GKE packs them in order of
+// size, so they fit when their sizes add up to the range's at most and
+// none is larger than it.
 func podSpaceErr(c *containerpb.Cluster, nodes map[string]int) error {
-	p, err := netip.ParsePrefix(c.GetClusterIpv4Cidr())
-	if err != nil || !p.Addr().Is4() {
-		return nil
+	type space struct {
+		p    netip.Prefix
+		need uint64
 	}
-	room := uint64(1) << (32 - p.Bits())
-	var need uint64
-	add := func(pool string, n, bits int) error {
-		if n <= 0 {
+	ranges := map[string]*space{}
+	var order []string
+	add := func(cidr, pool string, n, bits int) error {
+		p, err := netip.ParsePrefix(cidr)
+		if err != nil || !p.Addr().Is4() || n <= 0 {
 			return nil
+		}
+		sp, ok := ranges[cidr]
+		if !ok {
+			sp = &space{p: p}
+			ranges[cidr] = sp
+			order = append(order, cidr)
 		}
 		if bits < p.Bits() {
 			return status.Errorf(codes.ResourceExhausted, "Instance creation failed: IP space of %s is exhausted: node pool %q's nodes each need a /%d.", p, pool, bits)
 		}
-		need += uint64(n) << (32 - bits)
+		sp.need += uint64(n) << (32 - bits)
 		return nil
 	}
 	if c.GetAutopilot().GetEnabled() {
-		if err := add("", 1, 24); err != nil {
+		if err := add(c.GetClusterIpv4Cidr(), "", 1, 24); err != nil {
 			return err
 		}
 	}
@@ -192,12 +200,15 @@ func podSpaceErr(c *containerpb.Cluster, nodes map[string]int) error {
 		if !ok {
 			n = poolNodes(np, len(np.GetLocations()))
 		}
-		if err := add(np.GetName(), n, poolRangeBits(np)); err != nil {
+		if err := add(poolPodCIDR(c, np), np.GetName(), n, poolRangeBits(np)); err != nil {
 			return err
 		}
 	}
-	if need > room {
-		return status.Errorf(codes.ResourceExhausted, "Instance creation failed: IP space of %s is exhausted: the cluster's nodes need %d of its %d addresses (each node takes a range of its node pool's maximum pods per node).", p, need, room)
+	for _, cidr := range order {
+		sp := ranges[cidr]
+		if room := uint64(1) << (32 - sp.p.Bits()); sp.need > room {
+			return status.Errorf(codes.ResourceExhausted, "Instance creation failed: IP space of %s is exhausted: the cluster's nodes need %d of its %d addresses (each node takes a range of its node pool's maximum pods per node).", sp.p, sp.need, room)
+		}
 	}
 	return nil
 }
@@ -248,25 +259,4 @@ func (s *Server) checkPoolOnOldCluster(kind string, np *containerpb.NodePool) er
 	}
 	return status.Errorf(codes.Unimplemented, "Node pool %q: this cluster was made before CloudBurrow served maximum pods per node, and its nodes each take a /24; make the cluster again to use %d pods per node.",
 		np.GetName(), np.GetMaxPodsConstraint().GetMaxPodsPerNode())
-}
-
-// additionalPodRangesErr refuses additional pod ranges (discontiguous
-// multi-Pod CIDR, kubernetes-engine/docs/how-to/multi-pod-cidr): a
-// cluster's additionalPodRangesConfig, and a node pool's own pod range
-// (networkConfig's podRange, createPodRange or podIpv4CidrBlock other than
-// the cluster's), whose nodes CloudBurrow does not give ranges of it yet
-// (#2665).
-func additionalPodRangesErr(c *containerpb.Cluster, pools ...*containerpb.NodePool) error {
-	if len(c.GetIpAllocationPolicy().GetAdditionalPodRangesConfig().GetPodRangeNames()) > 0 {
-		return status.Error(codes.Unimplemented, "Additional pod ranges (ip_allocation_policy.additional_pod_ranges_config, discontiguous multi-Pod CIDR) are not served by CloudBurrow yet (#2665).")
-	}
-	own := c.GetIpAllocationPolicy().GetClusterSecondaryRangeName()
-	for _, np := range pools {
-		nc := np.GetNetworkConfig()
-		r, b := nc.GetPodRange(), nc.GetPodIpv4CidrBlock()
-		if nc.GetCreatePodRange() || (r != "" && r != own) || (b != "" && b != c.GetClusterIpv4Cidr()) {
-			return status.Errorf(codes.Unimplemented, "Node pool %q: a node pool's own pod range (network_config.pod_range, create_pod_range, pod_ipv4_cidr_block; discontiguous multi-Pod CIDR) is not served by CloudBurrow yet (#2665).", np.GetName())
-		}
-	}
-	return nil
 }

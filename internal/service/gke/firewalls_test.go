@@ -26,7 +26,7 @@ func (n fwNetworks) UsableSubnetworks(project string) []UsableSubnet {
 
 func (n fwNetworks) SetClusterFirewalls(f FirewallSpec) error {
 	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: f.Network, Subnetwork: f.Subnetwork, Prefix: f.Prefix,
-		NodeTag: f.NodeTag, PodRange: f.PodRange, MasterRange: f.MasterRange, IPv6Range: f.IPv6Range})
+		NodeTag: f.NodeTag, PodRange: f.PodRange, ExtraPodRanges: f.ExtraPodRanges, MasterRange: f.MasterRange, IPv6Range: f.IPv6Range})
 	return err
 }
 

@@ -211,13 +211,14 @@ func TestMaxPodsPerNode2575(t *testing.T) {
 	op, err = s.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: "projects/p/locations/us-central1", Cluster: &containerpb.Cluster{
 		Name: "r", Autopilot: &containerpb.Autopilot{Enabled: true}, DefaultMaxPodsConstraint: &containerpb.MaxPodsConstraint{MaxPodsPerNode: 64}}})
 	refused("an Autopilot cluster's default", codes.InvalidArgument, err)
-	// Additional pod ranges stay 501 (#2665).
+	// Additional pod ranges and a pool's own (#2665, podranges2665_test.go)
+	// need ranges of the cluster's subnet, which this test's has none of.
 	_, err = try(&containerpb.Cluster{Name: "r", InitialNodeCount: 1, IpAllocationPolicy: &containerpb.IPAllocationPolicy{UseIpAliases: true,
 		AdditionalPodRangesConfig: &containerpb.AdditionalPodRangesConfig{PodRangeNames: []string{"more-pods"}}}})
-	refused("additional pod ranges", codes.Unimplemented, err)
+	refused("additional pod ranges of no subnet", codes.InvalidArgument, err)
 	np := pool("own", 1, 0)
 	np.NetworkConfig = &containerpb.NodeNetworkConfig{CreatePodRange: true, PodIpv4CidrBlock: "10.64.0.0/20"}
-	refused("a node pool's own pod range", codes.Unimplemented, addPool(np))
+	refused("a node pool's own pod range of no subnet", codes.InvalidArgument, addPool(np))
 
 	// A cluster made before #2575 gives every node a /24: a pool of
 	// another size is not served there.
