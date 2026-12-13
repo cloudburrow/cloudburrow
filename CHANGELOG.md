@@ -389,9 +389,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   compat parts that run a test of one, rather than built inside each of those tests: 34 s to 1m44s
   of a part, and in main run 49089741994's sqlreplicas 2/21 a stall after pip's downloads until the
   build's 6 minutes. A failed build fails the run, a part without its image fails naming it, and in
-  CI a test never builds one. The PSC connectors' Python and Node.js packages install from lockfiles
-  with hashes (`requirements.txt` with `pip --require-hashes`, `package-lock.json` with `npm ci`),
-  and the tests' planned times are the tests alone (#2806).
+  CI a test never builds one. Every image's Python and Node.js packages install from lockfiles with
+  hashes (`requirements.txt` with `pip --require-hashes`, `package-lock.json` with `npm ci`), and
+  the tests' planned times are the tests alone (#2806).
 - CI: a compat part's setup no longer runs out of its 10 minutes on one slow download (main run
   49089741994's memorystore 13/17 and sqlreplicas 1/21). `fetch-artifact.sh` fetches 32 MB chunks
   that its 16 streams take in turn, requests a chunk again once it has been on its way 20 s with

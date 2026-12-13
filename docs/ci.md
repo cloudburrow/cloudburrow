@@ -408,10 +408,19 @@ image fails in that step, naming it, and the test itself fails rather than build
 (`CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES`, checked in `prebuiltTestImage`, the only caller of
 `buildTestImage`). An image's tag is the hash of its directory's regular files, which the test and
 the script compute alike, so a change to a Dockerfile, a lockfile or a probe is built by the job of
-the same run. The PSC connectors' Python and Node.js packages install from lockfiles with every
-package's hash: `requirements.txt` (compiled from `requirements.in`) under pip's
-`--require-hashes`, and `package-lock.json` under `npm ci`. `TestTestImagesArePrebuiltAndLoaded`
-(test/repo) holds the jobs, the loads, the tags, the lockfiles and the lists of tests to each other.
+the same run. The images' Python and Node.js packages install from lockfiles with every package's
+hash:
+
+- Python: `requirements.txt`, compiled from `requirements.in` (the command is in its header), under
+  `pip install --require-hashes --no-deps --only-binary=:all:`, in all four;
+- Node.js: `package-lock.json` under `npm ci`, in `sqlpscconnectors`, `egress` and `envdns`
+  (`egress` and `envdns` share their lockfiles byte for byte, and so their first layers);
+- Debian packages come from the snapshot.debian.org pin (#2258), Go modules are checked against
+  `go.sum`, and the downloaded binaries (the Auth Proxy, gcloud) against published checksums. The
+  Maven jars are pinned by version in each `pom.xml` but not yet checked against hashes.
+
+`TestTestImagesArePrebuiltAndLoaded` (test/repo) holds the jobs, the loads, the tags, the lockfiles
+and the lists of tests to each other.
 Each test's planned time (`scripts/compat-durations.tsv`) is the test alone.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
