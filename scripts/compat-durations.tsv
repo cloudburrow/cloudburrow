@@ -3401,3 +3401,6 @@ sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	160
 run	c	TestRelayServesOfficialClientsByName2689	240
 run	c	TestRelayServesOfficialClientsByNameOnGKE2689	150
 storage	c	TestConsoleTerminalGcloudByNameThroughTheRelay2689	60
+# TestComputeVMGuestCurlsGoogleAPIsByName2689 took 23 s (a debian-12 VM booting and answering SSH) with compute,
+# storage, logging and monitoring behind the block; 90 allows for a slower runner booting the VM.
+computevms	c	TestComputeVMGuestCurlsGoogleAPIsByName2689	90

@@ -21280,6 +21280,7 @@
           "test/compat/gkelbipv6hold_2542_test.go:37 TestGKEILBIPv6HoldAndEndpointType2542",
           "test/compat/ipv6halves_2557_test.go:35 TestExternalIPv6SubnetHalves2557",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
+          "test/compat/relayvmguest2689_test.go:31 TestComputeVMGuestCurlsGoogleAPIsByName2689",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"

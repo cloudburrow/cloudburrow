@@ -275,6 +275,8 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # IPsec tunnels to an on-premises site, a router container and hosts on
 # a Docker network of the instance's. Round 3's (#2383) carry them over
 # Cloud Interconnect VLAN attachments to such a site.
+# A VM guest's curl of storage.googleapis.com by name through the shared
+# Google API relay (#2689) boots a VM too.
 COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
@@ -287,7 +289,8 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536
   ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623
   ComputeReopenRestartSetup2572 ComputeReopenAcrossRestart2572
-  ComputeTunnelsRestartSetup2679 ComputeTunnelsAcrossRestart2679"
+  ComputeTunnelsRestartSetup2679 ComputeTunnelsAcrossRestart2679
+  ComputeVMGuestCurlsGoogleAPIsByName2689"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
