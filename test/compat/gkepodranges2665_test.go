@@ -246,3 +246,167 @@ spec:
 		t.Errorf("additional ranges after the removal %v", got)
 	}
 }
+
+// TestTerraformContainerAdditionalPodRanges2665 (#2665): through
+// `cloudburrow terraform`, a google_container_cluster on its subnet's
+// "pods" range with ip_allocation_policy.additional_pod_ranges_config
+// naming "more", a google_container_node_pool on the subnet's "extra"
+// (network_config.pod_range) and one on a range GKE creates
+// (network_config.create_pod_range with pod_range and
+// pod_ipv4_cidr_block): the API reports each, the created range is a
+// secondary range of the subnet until the pool goes, each pool's node takes
+// its range of its pool's range; the plan stays clean and destroy removes
+// all. The network is made with the compute client, outside the module, as
+// the created range would otherwise show as drift on a Terraform subnet.
+//
+// covers: google.container.v1.ClusterManager/CreateCluster, google.container.v1.ClusterManager/CreateNodePool, google.container.v1.ClusterManager/GetCluster, google.container.v1.ClusterManager/GetNodePool, google.container.v1.ClusterManager/DeleteNodePool, google.container.v1.ClusterManager/DeleteCluster
+func TestTerraformContainerAdditionalPodRanges2665(t *testing.T) {
+	h := New(t)
+	_ = h.Endpoint(EnvCompute) // skips without it
+	c, _ := gkeClients(t, h)
+	if _, err := exec.LookPath("kubectl"); err != nil {
+		t.Skip("kubectl is required")
+	}
+	opts := computeOpts(t, h)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	t.Cleanup(cancel)
+	m := newTFModule(t)
+	sfx := time.Now().UnixNano() % 1e6
+	name, net, sub := fmt.Sprintf("tfpr-%d", sfx), fmt.Sprintf("tfpr-net-%d", sfx), fmt.Sprintf("tfpr-sub-%d", sfx)
+	const zone, region = "us-central1-a", "us-central1"
+	const podRange, moreRange, extraRange, madeRange = "10.82.0.0/22", "10.83.0.0/22", "10.84.0.0/22", "10.86.0.0/22"
+	p := m.project
+	nets, _ := computeapi.NewNetworksRESTClient(ctx, opts...)
+	t.Cleanup(func() { _ = nets.Close() })
+	subs, _ := computeapi.NewSubnetworksRESTClient(ctx, opts...)
+	t.Cleanup(func() { _ = subs.Close() })
+	wait := func(what string, op *computeapi.Operation, err error) {
+		t.Helper()
+		if err == nil {
+			err = op.Wait(ctx)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	op, err := nets.Insert(ctx, &computepb.InsertNetworkRequest{Project: p, NetworkResource: &computepb.Network{
+		Name: proto.String(net), AutoCreateSubnetworks: proto.Bool(false)}})
+	wait("the network", op, err)
+	later(t, func(c context.Context) (*computeapi.Operation, error) {
+		return nets.Delete(c, &computepb.DeleteNetworkRequest{Project: p, Network: net})
+	})
+	op, err = subs.Insert(ctx, &computepb.InsertSubnetworkRequest{Project: p, Region: region, SubnetworkResource: &computepb.Subnetwork{
+		Name: proto.String(sub), IpCidrRange: proto.String("10.85.0.0/24"), Network: proto.String("projects/" + p + "/global/networks/" + net),
+		SecondaryIpRanges: []*computepb.SubnetworkSecondaryRange{
+			{RangeName: proto.String("pods"), IpCidrRange: proto.String(podRange)},
+			{RangeName: proto.String("more"), IpCidrRange: proto.String(moreRange)},
+			{RangeName: proto.String("extra"), IpCidrRange: proto.String(extraRange)}}}})
+	wait("the subnetwork", op, err)
+	later(t, func(c context.Context) (*computeapi.Operation, error) {
+		return subs.Delete(c, &computepb.DeleteSubnetworkRequest{Project: p, Region: region, Subnetwork: sub})
+	})
+	clusterName := "projects/" + p + "/locations/" + zone + "/clusters/" + name
+	t.Cleanup(func() {
+		if _, err := c.GetCluster(context.Background(), &containerpb.GetClusterRequest{Name: clusterName}); err == nil {
+			if op, err := c.DeleteCluster(context.Background(), &containerpb.DeleteClusterRequest{Name: clusterName}); err == nil {
+				gkeWait(t, c, p, zone, op)
+			}
+		}
+	})
+	m.write(fmt.Sprintf(`
+resource "google_container_cluster" "c" {
+  project                  = %[1]q
+  name                     = %[2]q
+  location                 = %[3]q
+  network                  = %[4]q
+  subnetwork               = %[5]q
+  remove_default_node_pool = true
+  initial_node_count       = 1
+  deletion_protection      = false
+  ip_allocation_policy {
+    cluster_secondary_range_name = "pods"
+    additional_pod_ranges_config {
+      pod_range_names = ["more"]
+    }
+  }
+  master_auth {
+    client_certificate_config {
+      issue_client_certificate = true
+    }
+  }
+}
+resource "google_container_node_pool" "own" {
+  project    = %[1]q
+  name       = "own"
+  location   = %[3]q
+  cluster    = google_container_cluster.c.name
+  node_count = 1
+  network_config {
+    pod_range = "extra"
+  }
+}
+resource "google_container_node_pool" "made" {
+  project    = %[1]q
+  name       = "made"
+  location   = %[3]q
+  cluster    = google_container_cluster.c.name
+  node_count = 1
+  network_config {
+    create_pod_range    = true
+    pod_range           = "made-pods"
+    pod_ipv4_cidr_block = %[6]q
+  }
+  depends_on = [google_container_node_pool.own]
+}
+`, p, name, zone, net, sub, madeRange))
+	m.must("init", "-input=false", "-no-color")
+	m.apply()
+
+	got, err := c.GetCluster(ctx, &containerpb.GetClusterRequest{Name: clusterName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := got.GetIpAllocationPolicy().GetAdditionalPodRangesConfig().GetPodRangeNames(); len(r) != 1 || r[0] != "more" {
+		t.Errorf("additionalPodRangesConfig %v, want [more]", r)
+	}
+	ranges := func() map[string]string {
+		s, err := subs.Get(ctx, &computepb.GetSubnetworkRequest{Project: p, Region: region, Subnetwork: sub})
+		if err != nil {
+			t.Fatalf("the subnetwork: %v", err)
+		}
+		out := map[string]string{}
+		for _, r := range s.GetSecondaryIpRanges() {
+			out[r.GetRangeName()] = r.GetIpCidrRange()
+		}
+		return out
+	}
+	if r := ranges(); r["made-pods"] != madeRange {
+		t.Errorf("the subnet's secondary ranges %v, want made-pods %s", r, madeRange)
+	}
+	kc := gkeKubeconfig(t, got)
+	for _, pool := range []struct{ name, rng, cidr string }{{"own", "extra", extraRange}, {"made", "made-pods", madeRange}} {
+		np, err := c.GetNodePool(ctx, &containerpb.GetNodePoolRequest{Name: clusterName + "/nodePools/" + pool.name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nc := np.GetNetworkConfig(); nc.GetPodRange() != pool.rng || nc.GetPodIpv4CidrBlock() != pool.cidr {
+			t.Errorf("pool %s's networkConfig %v, want %s %s", pool.name, nc, pool.rng, pool.cidr)
+		}
+		nodes := gkeNodes(t, kc, pool.name)
+		if len(nodes) != 1 {
+			t.Fatalf("pool %s's nodes %v, want 1", pool.name, nodes)
+		}
+		out, _ := kubectlRun(kc, "", time.Minute, "get", "node", nodes[0], "-o", "jsonpath={.spec.podCIDR}")
+		if r, err := netip.ParsePrefix(strings.TrimSpace(out)); err != nil || !netip.MustParsePrefix(pool.cidr).Contains(r.Addr()) {
+			t.Errorf("pool %s's node's podCIDR %q, want a range of %s", pool.name, out, pool.cidr)
+		}
+	}
+	gkePlanClean(t, m)
+	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
+	if _, err := c.GetCluster(ctx, &containerpb.GetClusterRequest{Name: clusterName}); err == nil {
+		t.Errorf("the cluster survived destroy")
+	}
+	if r := ranges(); r["made-pods"] != "" {
+		t.Errorf("the range GKE made for the pool survived it: %v", r)
+	}
+}

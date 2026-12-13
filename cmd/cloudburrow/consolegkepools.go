@@ -46,10 +46,12 @@ func gkePoolNodes(np *containerpb.NodePool) int {
 // poolListing is the Node pools tab: each pool, with its actions.
 func (p gkeClustersProvider) poolListing(ctx context.Context, project string, c *containerpb.Cluster) console.Listing {
 	versions := p.servedVersions(ctx, project, c)
-	l := console.Listing{Columns: []string{"Number of nodes", "Machine type", "Image type", "Maximum pods per node", "Version", "Labels"}, NameColumn: "Name",
+	l := console.Listing{Columns: []string{"Number of nodes", "Machine type", "Image type", "Maximum pods per node", gkePoolRangeColumn, gkePoolUtilColumn, "Version", "Labels"}, NameColumn: "Name",
 		Noun: "node pools", AlwaysStatus: true}
 	for _, np := range c.GetNodePools() {
+		podRange, podUtil := gkePoolRangeText(np)
 		r := console.Resource{Name: np.GetName(), Status: gkeTitle(np.GetStatus().String()), Fields: map[string]string{
+			gkePoolRangeColumn: podRange, gkePoolUtilColumn: podUtil,
 			"Number of nodes": strconv.Itoa(gkePoolNodes(np)),
 			"Machine type":    np.GetConfig().GetMachineType(), "Image type": np.GetConfig().GetImageType(), "Version": np.GetVersion(),
 			"Maximum pods per node": gkeMaxPodsText(np.GetMaxPodsConstraint()),
@@ -73,7 +75,7 @@ func (p gkeClustersProvider) addPoolAction(c *containerpb.Cluster) console.Actio
 	if c.GetAutopilot().GetEnabled() {
 		return console.Action{ID: "addpool", Label: "Add node pool", Unavailable: gkeAutopilotPools}
 	}
-	return console.Action{ID: "addpool", Label: "Add node pool", Submit: "Create", Fields: []console.Field{
+	return console.Action{ID: "addpool", Label: "Add node pool", Submit: "Create", Fields: append([]console.Field{
 		{Name: "name", Label: "Name", Type: "text", Default: fmt.Sprintf("pool-%d", len(c.GetNodePools())+1), Pattern: `^[a-z]([a-z0-9\-]{0,38}[a-z0-9])?$`,
 			Section: "Node pool details"},
 		{Name: "nodes", Label: "Number of nodes (per zone)", Type: "text", Default: "1", Pattern: `^[0-9]+$`, Section: "Node pool details",
@@ -84,7 +86,8 @@ func (p gkeClustersProvider) addPoolAction(c *containerpb.Cluster) console.Actio
 		// Google's Networking: Maximum pods per node (#2575).
 		{Name: "maxPods", Label: "Maximum pods per node", Type: "text", Pattern: `^[0-9]*$`, Section: "Networking",
 			Default: strings.TrimPrefix(gkeMaxPodsText(c.GetDefaultMaxPodsConstraint()), "—"), Help: gkeMaxPodsHelp},
-	}}
+		// The pool's own Pod address range (#2665).
+	}, gkePoolRangeFields(c)...)}
 }
 
 // gkeMaxPodsHelp explains Maximum pods per node.
@@ -535,7 +538,8 @@ func (p gkeClustersProvider) addPool(ctx context.Context, cluster string, c *con
 		return err
 	}
 	np := &containerpb.NodePool{Name: strings.TrimSpace(v["name"]), InitialNodeCount: int32(n), MaxPodsConstraint: q,
-		Config: &containerpb.NodeConfig{MachineType: strings.TrimSpace(v["machine"]), ImageType: v["image"]}}
+		Config:        &containerpb.NodeConfig{MachineType: strings.TrimSpace(v["machine"]), ImageType: v["image"]},
+		NetworkConfig: gkePoolNetworkConfig(v)}
 	_, err = p.gkeAPI().CreateNodePool(ctx, &containerpb.CreateNodePoolRequest{Parent: cluster, NodePool: np})
 	return gkeStatusErr(err)
 }

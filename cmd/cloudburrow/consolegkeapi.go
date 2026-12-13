@@ -151,10 +151,14 @@ func (p gkeClustersProvider) servedDetail(ctx context.Context, project string, c
 		{Label: "Network", Value: c.GetNetwork()}, {Label: "Subnet", Value: c.GetSubnetwork()},
 		{Label: "Cluster pod IPv4 range", Value: c.GetClusterIpv4Cidr()}, {Label: "Service IPv4 range", Value: c.GetServicesIpv4Cidr()},
 		{Label: "Default maximum pods per node", Value: gkeMaxPodsText(c.GetDefaultMaxPodsConstraint())},
+	}}
+	// The additional pod ranges and the ranges' utilization (#2665).
+	networking.Properties = append(networking.Properties, gkePodRangeProperties(c)...)
+	networking.Properties = append(networking.Properties, []console.Property{
 		{Label: "Network policy", Value: gkeEnabledText(enforcesNetworkPolicy(c)), Action: "netpolicy", ActionText: "Edit network policy"},
 		{Label: "Private cluster", Value: gkeEnabledText(c.GetPrivateClusterConfig().GetEnablePrivateNodes())},
 		{Label: "DNS provider", Value: gkeDNSProviderText(c.GetNetworkConfig().GetDnsConfig())},
-	}}
+	}...)
 	if dc := c.GetNetworkConfig().GetDnsConfig(); dc.GetClusterDns() == containerpb.DNSConfig_CLOUD_DNS {
 		networking.Properties = append(networking.Properties, console.Property{Label: "Cloud DNS scope", Value: gkeDNSScopeText(dc)})
 	}
@@ -330,6 +334,7 @@ func (p gkeClustersProvider) servedActions(ctx context.Context, project string, 
 		upgrade,
 		gkeMaintenanceAction(c),
 		gkeNetworkPolicyAction(c),
+		gkeAdditionalRangesAction(c),
 		gkeAuthorizedNetworksAction(c),
 		gkeLegacyAbacAction(c),
 		gkeZonesAction(c),
@@ -394,6 +399,8 @@ func (p gkeClustersProvider) servedAct(ctx context.Context, project string, c *c
 		return p.moreSettingsAct(ctx, name, action, v)
 	case "netpolicy", "abac":
 		return p.settingsAct(ctx, name, c, action, v)
+	case "podranges":
+		return p.podRangesAct(ctx, name, c, v)
 	case "authnets":
 		u := &containerpb.ClusterUpdate{DesiredMasterAuthorizedNetworksConfig: gkeAuthorizedNetworks(v["enabled"] == "true" || v["enabled"] == "on", v["cidrs"])}
 		if c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
@@ -472,6 +479,13 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 	if ip := gkeRangesPolicy(v); ip != nil {
 		c.IpAllocationPolicy = ip
 	}
+	// The additional pod ranges (#2665).
+	if names := gkeRangeNames(v["additionalRanges"]); len(names) > 0 {
+		if c.IpAllocationPolicy == nil {
+			c.IpAllocationPolicy = &containerpb.IPAllocationPolicy{UseIpAliases: true}
+		}
+		c.IpAllocationPolicy.AdditionalPodRangesConfig = &containerpb.AdditionalPodRangesConfig{PodRangeNames: names}
+	}
 	if v["access"] == "Private cluster" {
 		c.PrivateClusterConfig = &containerpb.PrivateClusterConfig{EnablePrivateNodes: true,
 			EnablePrivateEndpoint: v["externalCP"] != "true" && v["externalCP"] != "on",
@@ -518,8 +532,12 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 			if err != nil {
 				return "", fmt.Errorf("node pool %s: %w", pool, err)
 			}
-			c.NodePools = append(c.NodePools, &containerpb.NodePool{Name: pool, InitialNodeCount: int32(n), MaxPodsConstraint: q,
-				Config: &containerpb.NodeConfig{MachineType: strings.TrimSpace(row["machine"]), ImageType: row["image"]}})
+			np := &containerpb.NodePool{Name: pool, InitialNodeCount: int32(n), MaxPodsConstraint: q,
+				Config: &containerpb.NodeConfig{MachineType: strings.TrimSpace(row["machine"]), ImageType: row["image"]}}
+			if r := strings.TrimSpace(row["podRange"]); r != "" {
+				np.NetworkConfig = &containerpb.NodeNetworkConfig{PodRange: r}
+			}
+			c.NodePools = append(c.NodePools, np)
 		}
 		if v["dns"] == "Cloud DNS" {
 			dc := &containerpb.DNSConfig{ClusterDns: containerpb.DNSConfig_CLOUD_DNS, ClusterDnsScope: containerpb.DNSConfig_CLUSTER_SCOPE}
