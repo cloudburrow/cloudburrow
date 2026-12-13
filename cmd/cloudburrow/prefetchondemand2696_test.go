@@ -540,9 +540,11 @@ func TestBuildpacksGroupIsAMD64Only2696(t *testing.T) {
 	for _, a := range prefetch.OnDemandArtifacts(p) {
 		switch a.Group {
 		case onDemandBuildpacks:
-			if a.Ref == buildRegistryImage {
+			// The build registry and the download mirror (#2775) run
+			// beside the build, on the host's platform.
+			if a.Ref == buildRegistryImage || a.Ref == buildpacks.MirrorImage() {
 				if a.Platform != "" {
-					t.Errorf("the build registry is kept for %s, not the host's", a.Platform)
+					t.Errorf("%s is kept for %s, not the host's", a.Ref, a.Platform)
 				}
 				continue
 			}

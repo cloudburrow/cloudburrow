@@ -4255,6 +4255,27 @@
         ],
         "notes": "Docker's official golang image, whose /usr/local/go is the Go release Google's builder installs (from dl.google.com/go, its version from go.dev): prefetch's buildpacks group builds it into a one-layer runtime image (cloudburrow-buildpacks-go), which an offline build installs with GOOGLE_GO_VERSION pinned (internal/buildpacks/offline.go, #2696)."
       },
+      "buildpacksMirrorNginx": {
+        "image": "nginx",
+        "version": "1.30.1-alpine",
+        "digest": "sha256:c819f83c54b0361f5557601bf5eb4943d09360e7a7fdf426afc466570f45874d",
+        "license": "BSD-2-Clause (nginx), on the Alpine Linux base",
+        "redistribution": "pull-only: the base of the mirror image prefetch builds locally; never copied into the repository",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-pin to a current stable nginx Alpine tag by index digest.",
+        "verification": "image-digest",
+        "notes": "The offline buildpacks download mirror's server (internal/buildpacks/mirror.go, #2775, #2776): prefetch's buildpacks group builds cloudburrow-buildpacks-mirror from it with buildpacksMirrorFiles, and an offline Ruby or PHP build runs it in the build registry's network namespace on 443, with a certificate the build's own CA signs."
+      },
+      "buildpacksMirrorFiles": {
+        "$comment": "The files Google's Ruby and PHP buildpacks download past their runtimes, which the offline mirror serves at their own URLs (internal/buildpacks/mirror.go, #2775, #2776). Each is added to the mirror image with `ADD --checksum=sha256:...` at prefetch, so Docker refuses one whose content changed.",
+        "version": "RubyGems 3.3.15, Bundler 2.6.9, Rack 3.2.8, Composer 2.2.24, the Composer installer at composer/getcomposer.org@3f9479eece0e10bdbb1c173a6376cbda79b56d15, and the 7 packages of the PHP Functions Framework 1.1.0 lockfile (google.php.functions-framework 0.9.6, converter/composer.lock)",
+        "source": "https://rubygems.org, https://getcomposer.org, https://github.com/composer/getcomposer.org, and api.github.com zipballs of GoogleCloudPlatform/functions-framework-php, cloudevents/sdk-php, guzzle/psr7, php-fig/http-factory, php-fig/http-message, ralouphie/getallheaders, symfony/polyfill-php80",
+        "license": "RubyGems: Ruby or MIT; Bundler, Rack, Composer, guzzle/psr7, php-fig, getallheaders, symfony/polyfill-php80: MIT; functions-framework-php, cloudevents/sdk-php: Apache-2.0",
+        "redistribution": "not published: downloaded into the locally built mirror image at prefetch; no file is in the repository or linked into the CLI",
+        "updateFeed": "none",
+        "verification": "checksum",
+        "skipDiscovery": "Pinned to the exact versions the pinned builders fetch (google.ruby.rubygems, google.php.composer-install, the functions builder's converter lockfile); re-pin with the builders."
+      },
       "packCli": {
         "version": "0.40.9",
         "source": "https://github.com/buildpacks/pack",
