@@ -28,6 +28,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- GKE: the L4 load balancers (GKE subsetting's internal and the backend service based external
+  ones) now sync a Service only when it is enqueued, as ingress-gce's work queue does: when an
+  update their handlers take, the informer's 10-minute resync or a controller restart adds it, or
+  when a failed sync's backoff retry is due. Before, every Service whose last sync succeeded was
+  synced again every 3 s, so a forwarding rule deleted by hand came back at once; on GKE it comes
+  back at the Service's next enqueue, as it now does here. Its NEGs and instance groups still follow
+  the nodes (#2683).
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
