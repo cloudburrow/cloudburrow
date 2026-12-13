@@ -262,6 +262,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Databases
 
+- AlloyDB: `TestAlloyDBInsightsExecutions2261` now waits for the Ultra Fast Cache hit rates
+  (`instance/` and `node/postgres/ultrafastcache_hitrate`) for up to Google's documented 60 s
+  sampling period plus its 180 s visibility delay. The hit rate is a rate between two samples, but
+  a new instance's tagged rows can appear after its first sample (#2723). Main run 49165304090 read
+  the hit rates after a single sample and found no series. The emulator's emission is unchanged.
+  A unit test now covers the gap between the first and second reading.
+
 - Cloud SQL: `databaseCenterIntegrationEnabled` and `databaseCenterIntegration` are served (#2566). They
   answered 501 (`DISABLED` and `UNSPECIFIED` were taken and dropped). `instances.insert`, `patch` and
   `update` take them on every engine and edition, and `get` answers them as set, `false` included; a
