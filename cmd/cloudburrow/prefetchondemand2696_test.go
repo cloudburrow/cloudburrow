@@ -242,7 +242,7 @@ func TestOnDemandEnsureLoadsHostImageOnce2696(t *testing.T) {
 		}
 	}
 	r := &recordRunner{}
-	o := newOnDemandImports(c, p, "cloudburrow-plan-2696", r, io.Discard)
+	o := newOnDemandImports(c, p, "cloudburrow-plan-2696", "", r, io.Discard)
 	if o.empty() {
 		t.Fatal("the cached host image is not indexed")
 	}
@@ -335,5 +335,83 @@ func TestEnsureHostImagesHook2696(t *testing.T) {
 	prefetch.SetHostEnsure(nil)
 	if err := prefetch.EnsureHostImages(context.Background(), args...); err != nil {
 		t.Errorf("with no instance: %v", err)
+	}
+}
+
+// nodeRunner is one kind node, node-1, whose runtime has an image once
+// ctr imported it.
+type nodeRunner struct {
+	mu       sync.Mutex
+	cmds     []string
+	imported bool
+	size     string
+}
+
+func (r *nodeRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cmd := name + " " + strings.Join(args, " ")
+	r.cmds = append(r.cmds, cmd)
+	switch {
+	case strings.HasPrefix(cmd, "kind get nodes"):
+		return "node-1\n", nil
+	case strings.Contains(cmd, "crictl inspecti"):
+		if !r.imported {
+			return "", errNoHost
+		}
+	case strings.Contains(cmd, " stat -c %s "):
+		return r.size + "\n", nil
+	case strings.Contains(cmd, "images import"):
+		r.imported = true
+	}
+	return "", nil
+}
+
+func (r *nodeRunner) RunStdout(ctx context.Context, _ io.Writer, name string, args ...string) error {
+	_, err := r.Run(ctx, name, args...)
+	return err
+}
+
+// Before a manifest is applied to the instance's cluster, each cached
+// on-demand image it names is imported into the nodes, once, so its pods
+// never ask a registry (#2696); another cluster's manifests, and images
+// the cache lacks, are left alone.
+func TestOnDemandImportsBeforeApply2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "cloudsql")
+	c := prefetch.Cache{Dir: t.TempDir()}
+	pg14 := components.CloudSQLVersionImages["POSTGRES_14"]
+	a := prefetch.Artifact{Kind: prefetch.NodeImage, Ref: pg14}
+	if err := os.MkdirAll(filepath.Dir(c.Path(a)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.Path(a), []byte("archive"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &nodeRunner{size: "7"}
+	o := newOnDemandImports(c, p, "cloudburrow-plan-2696", "/k/kubeconfig", r, io.Discard)
+	manifest := components.CloudSQLInstanceBackend("pg14", "POSTGRES_14", true, "pw", nil).Manifest("cloudburrow", "plan-2696")
+	if !strings.Contains(manifest, pg14) {
+		t.Fatalf("the instance's manifest does not name %s", pg14)
+	}
+	if err := o.beforeApply(context.Background(), "/k/other-cluster", manifest); err != nil || len(r.cmds) != 0 {
+		t.Fatalf("another cluster's manifest: %v, ran %v", err, r.cmds)
+	}
+	other := components.CloudSQLInstanceBackend("pg15", "POSTGRES_15", true, "pw", nil).Manifest("cloudburrow", "plan-2696")
+	if err := o.beforeApply(context.Background(), "/k/kubeconfig", other); err != nil || len(r.cmds) != 0 {
+		t.Fatalf("an image the cache lacks: %v, ran %v", err, r.cmds)
+	}
+	for i := 0; i < 2; i++ {
+		if err := o.beforeApply(context.Background(), "/k/kubeconfig", manifest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imports := 0
+	for _, cmd := range r.cmds {
+		if strings.Contains(cmd, "images import") {
+			imports++
+		}
+	}
+	if imports != 1 || !strings.Contains(strings.Join(r.cmds, "\n"), "docker cp "+c.Path(a)+" node-1:") {
+		t.Errorf("want one import of the cached archive into node-1, ran:\n%s", strings.Join(r.cmds, "\n"))
 	}
 }

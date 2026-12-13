@@ -662,9 +662,11 @@ What `prefetch` stores in `<state dir>/cache`, and how:
 
 - **Images a resource asks for** (#2696), in groups that `--on-demand=GROUP,...` chooses. Each
   is optional: `up --offline` starts without it, and `up` imports none of them as it starts. A
-  node image goes into the node whose containerd is asked to pull it, as it is asked (the pod waits
-  in `ImagePullBackOff` for a few seconds, then starts), on the instance's cluster and on every
-  Kubernetes Engine cluster's nodes; a Docker image is loaded when what runs it is made.
+  node image goes into the instance's nodes just before the resource that runs it is applied (a
+  Cloud SQL instance of that version, its pooler, a Model Garden deployment), so its pods never
+  ask a registry. Any other pull of a cached image, such as a Kubernetes Engine node's kube-proxy,
+  is imported into the node asked to pull it as it is asked: the pod waits in `ImagePullBackOff`
+  for a few seconds, then starts. A Docker image is loaded when what runs it is made.
 
   | Group | Stored by default | With | What |
   |---|---|---|---|

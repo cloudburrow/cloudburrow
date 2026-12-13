@@ -43,12 +43,16 @@ type onDemandImports struct {
 	// host are the cached host images by reference.
 	host    map[string]prefetch.Artifact
 	cluster string
+	// kubeconfig is the instance's cluster's, whose manifests beforeApply
+	// reads.
+	kubeconfig string
 	runner  prefetch.Runner
 	out     io.Writer
 
 	mu       sync.Mutex
 	followed map[string]bool
 	hostDone map[string]*sync.Mutex
+	applied  map[string]*onDemandApply
 }
 
 // onDemandNow is the running instance's (set by `up`), or one that does
@@ -63,9 +67,10 @@ func onDemandNow() *onDemandImports {
 var onDemandCurrent atomic.Pointer[onDemandImports]
 
 // newOnDemandImports indexes the plan's cached on-demand images.
-func newOnDemandImports(cache prefetch.Cache, plan prefetch.Plan, cluster string, r prefetch.Runner, out io.Writer) *onDemandImports {
+func newOnDemandImports(cache prefetch.Cache, plan prefetch.Plan, cluster, kubeconfig string, r prefetch.Runner, out io.Writer) *onDemandImports {
 	o := &onDemandImports{cache: cache, nodes: map[string]prefetch.Artifact{}, host: map[string]prefetch.Artifact{},
-		cluster: cluster, runner: r, out: out, followed: map[string]bool{}, hostDone: map[string]*sync.Mutex{}}
+		cluster: cluster, kubeconfig: kubeconfig, runner: r, out: out, followed: map[string]bool{},
+		hostDone: map[string]*sync.Mutex{}, applied: map[string]*onDemandApply{}}
 	for _, a := range prefetch.OnDemandArtifacts(plan) {
 		if !cache.Has(a) {
 			continue
@@ -81,6 +86,50 @@ func newOnDemandImports(cache prefetch.Cache, plan prefetch.Plan, cluster string
 		}
 	}
 	return o
+}
+
+// beforeApply imports into the instance's cluster's nodes each cached
+// on-demand image a manifest about to be applied to it names, once, so
+// the pods it makes find their images and ask no registry (a Cloud SQL
+// instance of another databaseVersion, its pooler, a Model Garden
+// deployment). A manifest for another cluster (a Kubernetes Engine
+// cluster's) is left to follow.
+func (o *onDemandImports) beforeApply(ctx context.Context, kubeconfig, manifest string) error {
+	if kubeconfig != o.kubeconfig || len(o.nodes) == 0 {
+		return nil
+	}
+	for _, ref := range prefetch.ImagesIn([]byte(manifest)) {
+		a, ok := o.nodes[prefetch.CanonicalName(ref)]
+		if !ok {
+			continue
+		}
+		o.mu.Lock()
+		one := o.applied[a.Ref]
+		if one == nil {
+			one = &onDemandApply{}
+			o.applied[a.Ref] = one
+		}
+		o.mu.Unlock()
+		one.mu.Lock()
+		if !one.done {
+			l := &images.Loader{ClusterName: o.cluster, Runner: o.runner}
+			if err := l.ImportArchive(ctx, o.cache.Path(a), a.Ref); err != nil {
+				one.mu.Unlock()
+				return fmt.Errorf("import %s from the offline cache: %w", a.Ref, err)
+			}
+			fmt.Fprintf(o.out, "offline cache: imported %s into the nodes before it runs\n", a.Ref)
+			one.done = true
+		}
+		one.mu.Unlock()
+	}
+	return nil
+}
+
+// onDemandApply is one image's import before an apply: mu is held while
+// it runs, and done is set once it succeeded.
+type onDemandApply struct {
+	mu   sync.Mutex
+	done bool
 }
 
 // empty reports whether the cache holds no on-demand image.

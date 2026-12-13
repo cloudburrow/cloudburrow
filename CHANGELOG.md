@@ -529,7 +529,8 @@ section and add its link at the bottom.
   first runs one. `--on-demand=GROUP,...` chooses them (`postgres`, `mysql`, `gke`, `dataflow`,
   `dataform`, `modelgarden`, `gpu`, or `all`, `default`, `none`); the default is every group but
   `modelgarden` and `gpu`, for the enabled services. `up` imports none of them as it starts: a node
-  image goes into the node whose containerd asks for it, as it asks, and the previous version's
+  image goes into the nodes just before the resource that runs it is applied (or, for any other
+  pull, into the node whose containerd asks for it, as it asks), and the previous version's
   node image into Docker when a cluster or node is made at that version. Before, a non-default
   Cloud SQL version or a cluster at the previous version pulled from its registry, and offline
   never started (#2696).
