@@ -28,6 +28,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- GKE: pods and nodes get GKE's DNS settings (#2851). A `ClusterFirst` pod's `/etc/resolv.conf` is
+  `search NAMESPACE.svc.cluster.local svc.cluster.local cluster.local c.PROJECT_ID.internal
+  google.internal` with `options ndots:5`, its name server the kube-dns Service (kube-dns clusters),
+  169.254.169.254 (Cloud DNS) or 169.254.20.10 (Cloud DNS with NodeLocal DNSCache); `dnsPolicy:
+  Default` and `hostNetwork` pods get `nameserver 169.254.169.254` and `search c.PROJECT_ID.internal
+  google.internal`; and each node's own `/etc/resolv.conf` is a Compute Engine VM's with zonal DNS.
+  Pods of kube-dns clusters had the kind node's search path, so a VM's short name did not resolve,
+  and Cloud DNS clusters' pods had the zonal domain GKE's documented examples do not show.
+
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
