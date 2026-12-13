@@ -18,22 +18,36 @@ import (
 // CloudSQLServiceClass is Cloud SQL's service class.
 const CloudSQLServiceClass = "google-cloud-sql"
 
+// MemorystoreServiceClass is Memorystore for Valkey's (#2543): "The
+// service connection policy must exist for your project, network,
+// region, and gcp-memorystore service class"
+// (https://docs.cloud.google.com/memorystore/docs/valkey/networking,
+// read 2026-12-07).
+const MemorystoreServiceClass = "gcp-memorystore"
+
 // Consumer is one requested automatic endpoint: a consumer network
 // (projects/P/global/networks/N) and the project the endpoint is made in
 // ("" is the network's).
 // With CreatePolicy (Cloud SQL's pscAutoConnectionPolicyEnabled, #2348)
 // a network without a policy for the class is given one (autopolicy.go).
+// IPVersion is the endpoint's, IPV4 ("" too) or IPV6 (Memorystore for
+// Valkey's PscAutoConnection.ip_version, #2543): an IPv6 endpoint takes
+// its address from a dual-stack or IPv6-only subnetwork of the policy.
 type Consumer struct {
 	Network, Project string
 	CreatePolicy     bool
+	IPVersion        string
 }
 
 // AutoConnection is one automatic endpoint's state, as Cloud SQL answers
 // it: the endpoint's address, its connection state (status: ACTIVE,
 // FAILED, ...) and the consumer network's policy state
 // (consumerNetworkStatus: VALID, CONNECTION_POLICY_MISSING, ...).
+// PSCConnectionID is the endpoint's pscConnectionId, and Error why it
+// failed ("" when it did not).
 type AutoConnection struct {
 	Network, Project, IP, Status, NetworkStatus, ForwardingRule string
+	PSCConnectionID, Error                                      string
 }
 
 // producerMap is the map of a service attachment
@@ -89,8 +103,12 @@ func (s *Server) SetProducer(class, attachment, instanceProject, instance string
 		if project == "" {
 			project = strings.Split(net, "/")[1]
 		}
-		m.ConsumerPscConfigs = append(m.ConsumerPscConfigs, &ncpb.ServiceConnectionMap_ConsumerPscConfig{Project: project, Network: net,
-			ConsumerInstanceProject: "projects/" + instanceProject, ProducerInstanceMetadata: map[string]string{"instance": instance}})
+		cfg := &ncpb.ServiceConnectionMap_ConsumerPscConfig{Project: project, Network: net,
+			ConsumerInstanceProject: "projects/" + instanceProject, ProducerInstanceMetadata: map[string]string{"instance": instance}}
+		if v, ok := ncpb.IPVersion_value[c.IPVersion]; ok && v != 0 {
+			cfg.IpVersion = ncpb.IPVersion(v).Enum()
+		}
+		m.ConsumerPscConfigs = append(m.ConsumerPscConfigs, cfg)
 	}
 	s.reconcileLocked()
 	return s.saveLocked()
@@ -114,10 +132,26 @@ func (s *Server) Producer(attachment string) []AutoConnection {
 		a := AutoConnection{Network: cfg.GetNetwork(), Project: cfg.GetProject(), NetworkStatus: cfg.GetState().String()}
 		if cn := findConnection(m, cfg, attachment); cn != nil {
 			a.IP, a.Status, a.ForwardingRule = cn.GetIp(), cn.GetState().String(), cn.GetForwardingRule()
+			a.PSCConnectionID = cn.GetPscConnectionId()
+			if ei := cn.GetErrorInfo(); ei != nil {
+				a.Error = ei.GetMetadata()["detail"]
+			}
 		}
 		out = append(out, a)
 	}
 	return out
+}
+
+// PolicySubnetworks are the subnetworks of network's policy for class in
+// region, and false when it has none (#2543).
+func (s *Server) PolicySubnetworks(network, region, class string) ([]string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pol := s.policyForLocked(network, region, class)
+	if pol == nil {
+		return nil, false
+	}
+	return append([]string(nil), pol.GetPscConfig().GetSubnetworks()...), true
 }
 
 // HasPolicy is whether network (projects/P/global/networks/N) has

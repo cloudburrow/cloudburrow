@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
 //go:embed jupyter/Dockerfile jupyter/jupyter.sh jupyter/pyspark-startup.py jupyter/requirements.txt
@@ -40,7 +42,10 @@ func JupyterImage(ctx context.Context, sparkImage, instance string) (string, err
 	jupyterMu.Lock()
 	defer jupyterMu.Unlock()
 	tag := JupyterTag(sparkImage)
-	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
+	// The image is shared by every instance on the machine (its tag is
+	// its content's): the instance references it, so another instance's
+	// stop keeps it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, hostDocker, instance, tag); err == nil {
 		return tag, nil
 	}
 	var buf bytes.Buffer
@@ -70,6 +75,9 @@ func JupyterImage(ctx context.Context, sparkImage, instance string) (string, err
 			lines = lines[len(lines)-15:]
 		}
 		return "", fmt.Errorf("docker build: %v: %s", err, strings.Join(lines, "\n"))
+	}
+	if err := dockergc.Reference(ctx, hostDocker, instance, tag); err != nil {
+		return "", err
 	}
 	return tag, nil
 }

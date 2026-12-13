@@ -109,8 +109,7 @@ type Docker struct {
 	// none keeps Docker's resolver.
 	Resolvers func(ctx context.Context) ([]string, error)
 
-	mu    sync.Mutex
-	built string
+	mu sync.Mutex
 	// locks serialise the work on one instance's server.
 	locks map[string]*sync.Mutex
 
@@ -173,16 +172,16 @@ func Tag() string {
 	return "cloudburrow.local/filestore-nfs:" + hex.EncodeToString(h.Sum(nil))[:12]
 }
 
-// image builds the server image once.
+// image builds the server image unless Docker has it. The image is shared
+// by every instance on the machine (its tag is its recipe's), so the
+// instance references it: another instance's stop keeps it while this one
+// uses it. It is checked each time, not remembered, so one gone from Docker
+// since is built again (#2597).
 func (d *Docker) image(ctx context.Context) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	tag := Tag()
-	if d.built == tag {
-		return tag, nil
-	}
-	if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", tag); err == nil {
-		d.built = tag
+	if err := dockergc.Reference(ctx, d.docker, d.Instance, tag); err == nil {
 		return tag, nil
 	}
 	dir, err := os.MkdirTemp("", "cloudburrow-filestore-image-")
@@ -201,7 +200,9 @@ func (d *Docker) image(ctx context.Context) (string, error) {
 	if _, err := d.docker(ctx, append(args, dir)...); err != nil {
 		return "", fmt.Errorf("build the NFS server image: %w", err)
 	}
-	d.built = tag
+	if err := dockergc.Reference(ctx, d.docker, d.Instance, tag); err != nil {
+		return "", err
+	}
 	return tag, nil
 }
 

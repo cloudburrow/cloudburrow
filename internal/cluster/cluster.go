@@ -202,6 +202,34 @@ func (c *Cluster) nodes(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// UnmountNodePath unmounts whatever is mounted at path on each of the
+// cluster's nodes, lazily (a process with a file open there does not hold
+// it), every layer of it, and does nothing where nothing is: a Cloud
+// Storage FUSE mount whose gcsfuse is gone, say, which only the node can
+// unmount (#2620).
+func (c *Cluster) UnmountNodePath(ctx context.Context, path string) error {
+	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, " \t\n\\") {
+		return fmt.Errorf("unmount %q: not a plain absolute path", path)
+	}
+	nodes, err := c.nodes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range nodes {
+		if out, err := c.runner.Run(ctx, "docker", "exec", n, "sh", "-c", unmountScript, "sh", path); err != nil {
+			return fmt.Errorf("unmount %s on %s: %w: %s", path, n, err, strings.TrimSpace(out))
+		}
+	}
+	return nil
+}
+
+// unmountScript unmounts $1 while /proc/self/mountinfo has a mount there.
+const unmountScript = `for i in 1 2 3 4 5 6 7 8; do
+  cut -d' ' -f5 /proc/self/mountinfo | grep -qxF "$1" || exit 0
+  umount -l "$1" || exit 1
+done
+exit 1`
+
 // Status reports whether the cluster is absent, stopped or running.
 func (c *Cluster) Status(ctx context.Context) (Status, error) {
 	exists, err := c.Exists(ctx)

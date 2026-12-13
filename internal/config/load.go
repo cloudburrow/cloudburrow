@@ -171,6 +171,8 @@ func Load(opts Options) (Config, error) {
 		return ok && explicit
 	}
 	cfg.Source.HooksDirNamed = set["hooks-dir"] || opts.getenv(EnvPrefix+"HOOKS_DIR") != "" || namedInFile("hooksDir")
+	_, stateDirInFile := fileKeys["stateDir"]
+	cfg.Source.StateDirSet = set["state-dir"] || opts.getenv(EnvPrefix+"STATE_DIR") != "" || stateDirInFile
 	if set["state-dir"] || opts.getenv(EnvPrefix+"STATE_DIR") != "" || namedInFile("stateDir") {
 		cfg.Source.TrustDir = cfg.StateDir
 	} else if d := defaultStateDir(); filepath.IsAbs(d) {

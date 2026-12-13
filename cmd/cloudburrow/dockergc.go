@@ -54,6 +54,22 @@ func cleanInstanceDocker(instance string, used map[string]bool, stdout io.Writer
 	}
 }
 
+// removeNodeVolumes removes the deleted nodes' own volumes that kind's
+// delete left (dockergc.RemoveNodeVolumes, #2641). Like
+// cleanInstanceDocker it never fails the delete.
+func removeNodeVolumes(ctx context.Context, instance string, names []string, stdout io.Writer) {
+	if len(names) == 0 {
+		return
+	}
+	removed, errs := dockergc.RemoveNodeVolumes(ctx, dockerGCRunner, instance, names)
+	if len(removed) > 0 {
+		fmt.Fprintf(stdout, "removed %d volume(s) of the cluster's nodes that kind's delete left\n", len(removed))
+	}
+	for _, e := range errs {
+		fmt.Fprintf(stdout, "warning: %v\n", e)
+	}
+}
+
 // dockerSize is n as docker images prints a size.
 func dockerSize(n int64) string {
 	const unit = 1000
@@ -75,8 +91,9 @@ dev.local/<Artifact Registry or Container Registry host>/... images Cloud Run
 source builds and Cloud Build make) that carry no io.cloudburrow.instance
 label, as builds before the label left them; images with the cloudburrow.dev/owned
 label; and images and volumes labelled for an instance whose cluster no longer
-exists. An image a container uses, or a running instance's nodes hold, is
-never listed, nor is any image or volume without CloudBurrow's labels or
+exists. An image a container uses, a running instance's nodes hold, or an
+existing instance references (cloudburrow.local/ref/<name>:<ID>), is never
+listed, nor is any image or volume without CloudBurrow's labels or
 repositories. stop and delete remove an instance's own labelled images
 themselves. See "Docker images and volumes" in docs/configuration.md.
 

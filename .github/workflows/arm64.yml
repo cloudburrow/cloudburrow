@@ -255,6 +255,17 @@ jobs:
     # start took 52 s in run 46453118238 and the subset seconds.
     timeout-minutes: 15
     steps:
+      # The job's deadlines (#2620, .github/scripts/watchdog.sh), as in
+      # ci.yml's compat job: STEP_DEADLINE, 90 s before timeout-minutes,
+      # when the test step's watchdog stops it, and JOB_DEADLINE, 30 s
+      # earlier, past which its go test -timeout never runs.
+      - name: Note the job's deadline
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -286,8 +297,8 @@ jobs:
       # installed here in case the arm64 image lacks it.
       - name: Install kubectl
         run: |
-          command -v jq >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq jq; }
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/arm64/kubectl"
+          command -v jq >/dev/null || { .github/scripts/bounded.sh -m 180 -t 2 "apt-get update" -- sudo apt-get update -q && .github/scripts/bounded.sh -m 180 -t 2 "apt-get install jq" -- sudo apt-get install -yq jq; }
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/arm64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       # The action picks the kind binary for the runner's architecture.
@@ -314,6 +325,10 @@ jobs:
           # image from (#514). On this runner the arm64 one is used.
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
+          # The step's watchdog and go test's timeout (left), #2620.
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start compat.log
           COMPAT_TEST="$RUNNER_TEMP/compat/compat.test"
 
           # A cut-down copy of ci.yml's compat job, storage shard: the same
@@ -350,9 +365,9 @@ jobs:
           # Pub/Sub emulator's publish, pull and streaming pull.
           TESTS='^(TestStorage(BucketLifecycle|ObjectRoundTrip|ListWithPrefix|GenerationPreconditions|ResumableUploadAndRangedRead|Compose|Copy|Checksums)|TestPubSub(TopicLifecycle|PublishAndPull|StreamingPull|OrderingKeys))$'
           # The compat-binary job's compat.test, run as
-          # go test -tags=compat -count=1 -timeout 10m -v -run "$TESTS" ./test/compat/
-          # would run it.
-          test_bin "$COMPAT_TEST" test/compat -count=1 -timeout 10m -v -run "$TESTS" | tee compat.log
+          # go test -tags=compat -count=1 -timeout "$(left)" -v -run "$TESTS" ./test/compat/
+          # would run it: what is left before JOB_DEADLINE.
+          test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run "$TESTS" | tee compat.log
           # go test exits 0 when a test skips, and each of these skips on a
           # missing variable, so every selected test must have passed: the
           # acceptance shard's all_passed in ci.yml, over this -run (what

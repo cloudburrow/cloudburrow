@@ -90,6 +90,10 @@ func (s *Server) endpointAddressLocked(project, region, network, ref, sub string
 		return "", "", "", invalid("Invalid value for field 'resource.subnetwork': '%s'. The subnetwork is not in network '%s'.", sub, network)
 	}
 	n, _ := ParseCIDR(str(so, "ipCidrRange"))
+	if n == nil {
+		// An IPv6-only subnetwork gives IPv6 endpoints only (#2543).
+		return "", "", "", invalid("Invalid value for field 'resource.subnetwork': '%s'. The subnetwork has no IPv4 range: an IPv4 endpoint needs an IPv4-only or dual-stack subnetwork.", sub)
+	}
 	used := s.usedInSubnetLocked(sub)
 	if ref != "" {
 		v := net.ParseIP(ref).To4()
@@ -175,7 +179,8 @@ func (s *Server) pscEndpointsLocked(network, region string) []PrivateService {
 				continue
 			}
 		}
-		t.Name, t.IP = "psc "+lastSeg(k), str(o, "IPAddress")
+		// An IPv6 endpoint's /96 is reached at its first address (#2543).
+		t.Name, t.IP = "psc "+lastSeg(k), strings.TrimSuffix(str(o, "IPAddress"), "/96")
 		// DNS automation records its names for the producer's own
 		// automatic endpoints only; a customer's endpoint is reached by
 		// the record the customer makes (#2348).

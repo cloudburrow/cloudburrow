@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -34,6 +35,16 @@ func hermeticMain(m *testing.M) int {
 		return m.Run()
 	}
 	kindClusters = func(context.Context) ([]string, error) { return nil, nil }
+	// Running instances are recorded in a directory of the run's own, not
+	// this user's (#2576); the `up` processes the tests start inherit it.
+	registry, err := os.MkdirTemp("", "cloudburrow-registry-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(registry)
+	os.Setenv(instanceRegistryEnv, registry)
+	// Nor are this machine's processes read for an instance's up.
+	listProcesses = func() ([]process, error) { return nil, nil }
 	clusterRunner = noClusterRunner{}
 	diagnoseDoctorEnv = func() doctor.Env {
 		env := doctor.RealEnv()

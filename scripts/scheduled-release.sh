@@ -177,7 +177,7 @@ rm -f "${changelog_at}"
 
 {
 	echo "${marker}"
-	echo "Built from [\`$(git rev-parse --short "${sha}")\`](${url}/commit/${sha}) on main after its full CI run passed, compatibility shards included. Changes since [${last_tag}](${url}/releases/tag/${last_tag}): [full diff](${url}/compare/${last_tag}...${next}). Only a row marked Verified in [docs/compatibility.md](docs/compatibility.md) is a support claim."
+	echo "Built from [\`$(git rev-parse --short "${sha}")\`](${url}/commit/${sha}) on main after its full CI run passed, compatibility shards included. Changes since [${last_tag}](${url}/releases/tag/${last_tag}): [full diff](${url}/compare/${last_tag}...${next}). Only a row marked Verified in [docs/compatibility.md](docs/compatibility.md) is a support claim. Upgrading: state from the two releases before this one comes up on it, and downgrading is not supported ([docs/install.md](docs/install.md#upgrading))."
 	echo
 	printf '%s\n' "${news}"
 } | sh "${here}/unwrap-markdown.sh" > "${notes}"

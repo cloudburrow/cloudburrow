@@ -82,6 +82,15 @@ which serves as its pidfile. `stop` sends that process SIGTERM, waits for its bo
 removes the file, then stops the cluster. Before signalling, it checks that the pid is still a
 CloudBurrow process, so a stale file cannot lead it to signal a pid the system has since reused.
 
+Each running `up` also records its state directory in a per-user registry,
+`~/.cloudburrow/.running/<name>.json`, whatever `--state-dir` it was given (#2576). So `stop
+--name <name>` and `delete --name <name>` find an instance's `up` without its `--state-dir`: they
+say `instance <name> runs with state directory <dir>` and act on that directory. When
+`--state-dir` (or `CLOUDBURROW_STATE_DIR`, or a config file's `stateDir`) names another directory
+than the running `up`'s, they refuse, naming the `up`'s, and stop nothing; so they do for an `up`
+of the instance that a CloudBurrow before #2576 started with another state directory, which they
+find by its command line. Neither ever stops the cluster under an `up` it did not stop.
+
 `wait [--timeout 5m]` polls `/readyz`. It finds the control port in `up.json`, so an OS-assigned
 one works, and prints the per-component breakdown. `up --detach` exits with the same codes:
 
@@ -622,19 +631,34 @@ and every `up` built a new 113 MB storage image.
   lists an instance's images. A `cloud move`'s images carry `io.cloudburrow.move-instance=<name>`
   instead (the containers made from them must not read as the instance's workloads), and stop,
   delete and gc treat them as the instance's too.
+- **Referenced by every instance that uses it.** A content-addressed image is shared: the
+  label names only the instance that built it first, and every other instance that wants the
+  same content reuses it. So each instance that builds or reuses one (the storage, BigQuery and
+  Spanner images, Compute Engine VM images, the on-premises sites' routers'
+  `cloudburrow-onprem:<hash>`, Filestore's NFS server, the AlloyDB and Cloud SQL extension
+  images, Dataflow's launcher and Flex Template images, and Dataproc's node, kernel, Jupyter,
+  Ranger and custom container images) also tags it
+  `cloudburrow.local/ref/<instance>:<image ID>` (#2597). `docker image ls cloudburrow.local/ref/<name>`
+  lists what an instance uses. A running instance checks each cached image is still there when
+  it needs it, and builds one that is gone again rather than failing with "Unable to find
+  image".
 - **Removed on `stop` and `delete`.** Once the cluster is stopped or deleted, the instance's
-  labelled images and volumes are removed: the cluster's nodes keep what was loaded into them,
-  and the next `up` rebuilds the rest. An image stays while any container uses it, or while
-  another running instance's nodes hold it (a shared storage image); that instance's own `stop`
-  removes it later. Removal is never forced, and nothing without CloudBurrow's labels is
-  touched. What could not be removed is printed, and `stop` and `delete` still succeed.
+  references are untagged and its images and volumes removed: those labelled for it, and the
+  shared ones it referenced that no running instance built. The cluster's nodes keep what was
+  loaded into them, and the next `up` rebuilds the rest. An image stays while another instance
+  references it, while any container uses it, while another running instance's nodes hold it
+  (a shared storage image), or while the running instance that built it may use it; the last
+  instance's own `stop` removes it later. Removal is never forced, and nothing without
+  CloudBurrow's labels or repositories is removed. What could not be removed is printed, and
+  `stop` and `delete` still succeed.
 - **`cloudburrow gc`** lists what older builds left: images with no instance label under
   CloudBurrow's own repositories (`dev.local/cloudburrow-*`, `cloudburrow.local/*`,
   `cloudburrow-vm-*`, and `dev.local/` followed by an Artifact Registry
   (`*-docker.pkg.dev`) or Container Registry (`[region.]gcr.io`) host), images labelled
   `cloudburrow.dev/owned=true`, and images and volumes labelled for an instance whose cluster no
   longer exists. `cloudburrow gc --yes` removes them. It skips any image a container uses
-  (running or not) or a running instance's nodes hold, every image with any other tag (your own
+  (running or not), a running instance's nodes hold, or an instance whose cluster exists
+  references, every image with any other tag (your own
   `dev.local/myapp:1` among them), and untagged images without a CloudBurrow label.
 
 Not removed: images pulled rather than built (the kind node image, the distroless base, Cloud
