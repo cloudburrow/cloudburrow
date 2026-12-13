@@ -36,6 +36,7 @@ c	TestAlloyDBAIRemainder2286	18
 c	TestAlloyDBAdvancedQueryInsights2353	16
 c	TestAlloyDBAgentPlatformModels2287	18
 c	TestAlloyDBAssetInventory2366	16
+c	TestAlloyDBAutoExplainBurst2659	16
 c	TestAlloyDBCMEK	18
 c	TestAlloyDBCMEKReleasesLoops2519	18
 c	TestAlloyDBCMEKVolumeGrows	18
@@ -61,11 +62,13 @@ c	TestAlloyDBMLIntegration2285	16
 c	TestAlloyDBOmniModelRelay2290	18
 c	TestAlloyDBOmniRefusedWithoutAcceptance	16
 c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	16
+c	TestAlloyDBOutboundPublicIP2573	18
 c	TestAlloyDBPasswordAuthentication	18
 c	TestAlloyDBPgAudit18Default2291	18
 c	TestAlloyDBPgAudit2278	16
 c	TestAlloyDBPoolMetrics2261	18
 c	TestAlloyDBPoolerStatsConsole2386	18
+c	TestAlloyDBPoolingNotOverPublicIP2574	18
 c	TestAlloyDBPrivateIPReachableFromAVM	18
 c	TestAlloyDBPublicIPAuthorizedNetworks2548	18
 c	TestAlloyDBQueryForwarding2354	17
