@@ -673,6 +673,22 @@ type Prefetcher struct {
 	// Platform is the nodes' platform, linux/<arch>.
 	Platform string
 	Out      io.Writer
+	// DropImages removes from Docker each image this run pulled or built
+	// into it, by its ID, once the image's archive is in the cache
+	// (#2759): `up` loads it from there, so the machine does not hold it
+	// twice (unpacked in Docker's image store, and archived). An image
+	// whose ID Docker held when the run started, a pull or build that
+	// came to an image already there included, is never removed.
+	DropImages bool
+	// DropLast are references whose removal waits for the end of the
+	// run, with DropImages: the images this run's builds start from
+	// (Dataproc's Spark images), which would be pulled again otherwise.
+	DropLast map[string]bool
+	// before is the image IDs Docker held when the run started, with
+	// DropImages; nil when no image is to be removed.
+	before map[string]bool
+	// last are the references DropLast held back.
+	last []string
 }
 
 // Stored is one artifact in the cache after a prefetch.
@@ -698,6 +714,17 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	// what is for another does not.
 	if err := p.Cache.Migrate(p.Out); err != nil {
 		return nil, fmt.Errorf("the offline cache's images: %w", err)
+	}
+	p.before, p.last = nil, nil
+	if p.DropImages {
+		// Recorded before anything is pulled or built, so what was there
+		// is told from what this run added.
+		before, err := p.imageIDs(ctx)
+		if err != nil {
+			p.logf("  keeping every image in Docker: cannot list its images: %v\n", err)
+		} else {
+			p.before = before
+		}
 	}
 	had := map[string]bool{}
 	for _, m := range plan.Knative {
@@ -741,6 +768,10 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	if err := p.StoreNodeImages(ctx, arts); err != nil {
 		return nil, err
 	}
+	for _, ref := range p.last {
+		p.drop(ctx, ref)
+	}
+	p.last = nil
 	var stored []Stored
 	for _, a := range arts {
 		info, err := os.Stat(p.Cache.Path(a))
@@ -802,6 +833,9 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	var wrong *WrongPlatformError
 	// An image built here is for Docker's own platform; none is pulled.
 	if built || !errors.As(err, &wrong) {
+		if err == nil {
+			p.dropImage(ctx, a.Ref)
+		}
 		return err
 	}
 	// The daemon held the image for another platform (pulled with
@@ -811,7 +845,60 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", "--platform", wrong.Want, a.Ref); err != nil {
 		return fmt.Errorf("pull %s for %s: %w", a.Ref, wrong.Want, err)
 	}
-	return p.save(ctx, a, "docker", "save", a.Ref)
+	if err := p.save(ctx, a, "docker", "save", a.Ref); err != nil {
+		return err
+	}
+	p.dropImage(ctx, a.Ref)
+	return nil
+}
+
+// imageIDs are the IDs of every image Docker holds.
+func (p *Prefetcher) imageIDs(ctx context.Context) (map[string]bool, error) {
+	out, err := p.Runner.Run(ctx, "docker", "image", "ls", "--all", "--quiet", "--no-trunc")
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string]bool{}
+	for _, id := range strings.Fields(out) {
+		ids[id] = true
+	}
+	return ids, nil
+}
+
+// dropImage removes ref's image from Docker, with DropImages, once its
+// archive is cached: at once, or at the end of the run for DropLast's.
+func (p *Prefetcher) dropImage(ctx context.Context, ref string) {
+	if p.before == nil {
+		return
+	}
+	if p.DropLast[ref] {
+		p.last = append(p.last, ref)
+		return
+	}
+	p.drop(ctx, ref)
+}
+
+// drop removes ref's image from Docker by its ID, never by a name, unless
+// Docker held that ID when the run started. Docker refuses to remove an
+// image a container uses, or one another name also points at; it is then
+// kept, and said.
+func (p *Prefetcher) drop(ctx context.Context, ref string) {
+	if p.before == nil {
+		return
+	}
+	out, err := p.Runner.Run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref)
+	id := strings.TrimSpace(out)
+	if err != nil || !strings.HasPrefix(id, "sha256:") || strings.ContainsAny(id, " \n") {
+		return
+	}
+	if p.before[id] {
+		return
+	}
+	if _, err := p.Runner.Run(ctx, "docker", "image", "rm", id); err != nil {
+		p.logf("  keeping %s in Docker: %v\n", ref, err)
+		return
+	}
+	p.logf("  removed %s from Docker (%s); up loads it from the cache\n", ref, strings.TrimPrefix(id, "sha256:")[:12])
 }
 
 // buildOnDemand builds an on-demand host image BuildOnDemand builds.
@@ -941,7 +1028,11 @@ func (p *Prefetcher) storeNodeFromDocker(ctx context.Context, a Artifact, platfo
 			return err
 		}
 	}
-	return p.save(ctx, a, "docker", "save", "--platform", platform, a.Ref)
+	if err := p.save(ctx, a, "docker", "save", "--platform", platform, a.Ref); err != nil {
+		return err
+	}
+	p.dropImage(ctx, a.Ref)
+	return nil
 }
 
 // exportTries is how many times StoreNodeImages exports and copies an

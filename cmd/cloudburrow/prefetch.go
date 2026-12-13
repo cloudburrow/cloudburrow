@@ -173,6 +173,7 @@ func daemonArch(ctx context.Context, r prefetch.Runner) string {
 // directory everything `up` with the same flags would download.
 func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	args, tensorflow := takeFlag(args, "tensorflow-converter")
+	args, keepImages := takeFlag(args, "keep-images")
 	args, scanning, ecosystems := takeScanningFlag(args)
 	onDemand, onDemandSet, args, err := splitFlag(args, "on-demand", false)
 	if err != nil {
@@ -259,6 +260,12 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		Node:          throwawayNode(cfg.Cluster.NodeImage),
 		Platform:      "linux/" + plan.Arch,
 		Out:           stdout,
+		// Each image this run pulls or builds into Docker leaves it once
+		// archived (#2759), unless --keep-images: up loads it from the
+		// cache, so the machine holds it once. A compute host keeps
+		// them: they are loaded back into its Docker below.
+		DropImages: !keepImages && compute == nil,
+		DropLast:   dataprocBaseImages(keepVersions),
 	}
 	stored, err := p.Run(ctx, plan)
 	if err != nil {

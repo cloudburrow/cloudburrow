@@ -437,6 +437,10 @@ Flags of prefetch, besides up's:
     	also build the DataflowTemplates modules (or all) whose Google-provided
     	templates you will launch, with Maven, into the state directory: up
     	--offline cannot build one, and refuses a template that is not built
+  -keep-images
+    	keep in Docker the images prefetch pulls or builds; by default each one
+    	is removed from Docker, by its ID, once its archive is in the cache, and
+    	up loads it from there (an image Docker held before is always kept)
   -tensorflow-converter
     	also build BigQuery ML's TensorFlow converter image (2.3 GB) into the
     	host's Docker, which CREATE MODEL ... MODEL_TYPE='TENSORFLOW' otherwise

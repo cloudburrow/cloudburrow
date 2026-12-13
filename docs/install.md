@@ -726,6 +726,14 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   An on-demand image prefetch cannot get (a registry's rate limit) is reported and left out
   rather than failing the prefetch; a node image the throwaway node cannot pull is pulled by
   Docker, which may be signed in, and stored from its archive. Run prefetch again to fill gaps.
+
+  Each image prefetch pulls or builds into Docker is removed from Docker, by its image ID, once its
+  archive is in the cache (#2759), so the machine holds it once rather than unpacked in Docker's
+  image store as well: `up` loads it from the cache when it needs it (the node and storage images as
+  it starts, an on-demand one when a resource asks). An image whose ID Docker held before prefetch
+  started is never removed, even when a pull comes back to it, and nor is one a container uses or
+  that another name points at. `--keep-images` keeps them all, as does a prefetch for a remote
+  compute host (`--compute`), whose Docker is meant to hold them.
   `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
   keep the list.
 

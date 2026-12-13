@@ -479,6 +479,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the linked Secure Source Manager repository: its pull requests and comments are the ones the link
   opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
   through link.
+- `cloudburrow prefetch` no longer leaves what it stores in Docker as well (#2759): each image it pulls
+  or builds is removed from Docker by its image ID once its archive is in the cache, and `up` loads it
+  from there, so a prefetch needs about half the disk (Dataproc's group fell from about 70 GB while it
+  was stored). An image Docker held before the prefetch started is never removed; `--keep-images`
+  keeps them all, and a prefetch for a remote compute host keeps them in its Docker.
 - `cloudburrow prefetch --on-demand=dataproc --dataproc-versions=2.2,...` stores only the Dataproc
   runtime and image versions named (their Spark images, the node, Jupyter and kernel images Dataproc
   builds, their connectors, Spark Connect servers and Pythons), with every optional component's

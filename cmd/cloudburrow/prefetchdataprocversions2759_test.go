@@ -118,3 +118,22 @@ func TestDataprocZeppelinIsKeptAsAMD64_2759(t *testing.T) {
 		t.Errorf("ZeppelinPlatform %q", sparkproc.ZeppelinPlatform)
 	}
 }
+
+// The images Dataproc's built images start from wait for the builds
+// before prefetch removes them from Docker (#2759): the Spark images of
+// the versions kept, and no component's.
+func TestDataprocBaseImagesWaitForTheBuilds2759(t *testing.T) {
+	all := dataprocBaseImages(nil)
+	for _, ref := range []string{spark35Runtime.image, spark35Runtime.rImage, spark33Cluster.rImage, spark42Runtime.image} {
+		if !all[ref] {
+			t.Errorf("dataprocBaseImages(nil) lacks %s", ref)
+		}
+	}
+	if all[dataprocZeppelinImage] || all[dataprocTrinoImage] {
+		t.Error("a component's image waits for the builds")
+	}
+	kept := dataprocBaseImages(map[string]bool{"2.2": true})
+	if !kept[spark35Runtime.rImage] || kept[spark33Cluster.rImage] {
+		t.Errorf("2.2's base images %v", kept)
+	}
+}

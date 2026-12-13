@@ -223,6 +223,28 @@ func keepDataprocVersions(d *sparkproc.Docker, keep map[string]bool) *sparkproc.
 	return d
 }
 
+// dataprocBaseImages are the Spark images of the versions keep names
+// (nil: all), which Dataproc's built images (node, kernel, Jupyter) start
+// from: prefetch removes them from Docker only once those are built
+// (prefetch.Prefetcher.DropLast, #2759), or the builds would pull them
+// again.
+func dataprocBaseImages(keep map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for _, rts := range []map[string]sparkRuntime{sparkRuntimes, sparkClusters} {
+		for v, rt := range rts {
+			if keep != nil && !keep[v] {
+				continue
+			}
+			for _, ref := range []string{rt.image, rt.rImage} {
+				if ref != "" {
+					out[ref] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
 // dataprocVersions are the runtime and image versions Dataproc serves
 // (sparkRuntimes' and sparkClusters'), sorted, which --dataproc-versions
 // chooses from.
