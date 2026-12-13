@@ -1,0 +1,89 @@
+package main
+
+import (
+	"io"
+	"slices"
+	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
+)
+
+// --dataproc-versions reads the served runtime and image versions, or all
+// (#2759).
+func TestParseDataprocVersions2759(t *testing.T) {
+	if m, err := parseDataprocVersions("", false); m != nil || err != nil {
+		t.Errorf("unset: %v %v", m, err)
+	}
+	if m, err := parseDataprocVersions("all", true); m != nil || err != nil {
+		t.Errorf("all: %v %v", m, err)
+	}
+	m, err := parseDataprocVersions(" 2.2 ,3.0", true)
+	if err != nil || len(m) != 2 || !m["2.2"] || !m["3.0"] {
+		t.Errorf("2.2,3.0: %v %v", m, err)
+	}
+	for _, bad := range []string{"", "9.9", "2.2,nope"} {
+		if _, err := parseDataprocVersions(bad, true); err == nil {
+			t.Errorf("parseDataprocVersions(%q) accepted", bad)
+		}
+	}
+	for _, v := range []string{"1.2", "2.1", "2.2", "2.3", "3.0", "4.0"} {
+		if !slices.Contains(dataprocVersions(), v) {
+			t.Errorf("dataprocVersions() lacks %s", v)
+		}
+	}
+}
+
+// A dataproc group narrowed to some versions keeps their Spark images,
+// built images and the optional components', and leaves out the other
+// versions' (#2759): the whole group needs about 70 GB while it is
+// stored, more than a shared machine has free.
+func TestDataprocGroupKeepsOnlyTheVersionsAsked2759(t *testing.T) {
+	p := planFor2696(t, "arm64", "dataproc")
+	whole := slices.Clone(p.OnDemandHost[onDemandDataproc])
+	cfg, err := config.Load(config.Options{Args: []string{"--state-dir", t.TempDir(), "--name", "plan-2759",
+		"--services", "dataproc"}, Output: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keepDataprocGroup(&p, cfg, nil) || !slices.Equal(p.OnDemandHost[onDemandDataproc], whole) {
+		t.Fatal("nil versions changed the group")
+	}
+	if !keepDataprocGroup(&p, cfg, map[string]bool{"2.2": true}) {
+		t.Fatal("the plan has no dataproc group")
+	}
+	got := p.OnDemandHost[onDemandDataproc]
+	node22 := sparkproc.NodeTag(spark35Runtime.rImage, nodePython311.files["arm64"])
+	for _, ref := range []string{spark35Runtime.image, spark35Runtime.rImage, node22, sparkproc.JupyterTag(node22),
+		sparkproc.RangerTag(), dataprocTrinoImage, dataprocHiveImage, dataprocDocker28Image} {
+		if !slices.Contains(got, ref) {
+			t.Errorf("2.2's group lacks %s", ref)
+		}
+	}
+	node21 := sparkproc.NodeTag(spark33Cluster.rImage, nodePython310.files["arm64"])
+	for _, ref := range []string{spark33Cluster.rImage, node21, sparkproc.JupyterTag(node21),
+		spark40Runtime.image, spark41Cluster.rImage, spark42Runtime.image} {
+		if !slices.Contains(whole, ref) {
+			t.Errorf("the whole group lacks %s", ref)
+		}
+		if slices.Contains(got, ref) {
+			t.Errorf("2.2's group has %s, another version's", ref)
+		}
+	}
+	if len(got) >= len(whole) {
+		t.Errorf("2.2's group has %d images, the whole %d", len(got), len(whole))
+	}
+	// The builder builds only the kept versions' images.
+	b := newOnDemandBuilder(cfg, "arm64", map[string]bool{"2.2": true}, io.Discard)
+	if !b.dataproc[node22] || b.dataproc[node21] {
+		t.Errorf("builder's dataproc images %v: want 2.2's node image only", b.dataproc)
+	}
+	d := dataprocDocker(cfg, map[string]bool{"3.0": true})
+	if _, ok := d.Clusters["3.0"]; !ok || len(d.Clusters) != 1 || len(d.Runtimes) != 1 {
+		t.Errorf("3.0's engine: clusters %d, runtimes %d", len(d.Clusters), len(d.Runtimes))
+	}
+	other := planFor2696(t, "arm64", "storage")
+	if keepDataprocGroup(&other, cfg, map[string]bool{"2.2": true}) {
+		t.Error("a plan without dataproc reported the group")
+	}
+}

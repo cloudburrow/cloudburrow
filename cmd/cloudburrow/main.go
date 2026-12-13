@@ -428,6 +428,11 @@ Flags of prefetch, besides up's:
     	Garden's engines and CUDA builds; GBs to tens of GB); or all, none, or
     	default (all but buildpacks, dataproc, modelgarden and gpu, the
     	default), each for the enabled services
+  -dataproc-versions VERSION,...
+    	with --on-demand's dataproc, store only these Dataproc runtime and image
+    	versions' Spark images, built images and downloads (or all, the
+    	default), with every optional component's: the whole group needs about
+    	70 GB while it is stored
   -dataflow-templates MODULE,...
     	also build the DataflowTemplates modules (or all) whose Google-provided
     	templates you will launch, with Maven, into the state directory: up

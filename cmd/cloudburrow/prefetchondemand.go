@@ -126,7 +126,7 @@ func onDemandGroups(cfg config.Config, arch string) (nodes, host map[string][]st
 	// version's Spark image, the optional components' images and the
 	// DOCKER component's daemon, and Ranger's MySQL.
 	if enabled(config.ServiceDataproc) {
-		host[onDemandDataproc] = append(dataprocImages(), dataprocBuiltImages(cfg, arch)...)
+		host[onDemandDataproc] = dataprocGroup(cfg, arch, nil)
 	}
 	// The engines' images for the nodes' architecture: Text Embeddings
 	// Inference's CPU build is amd64's only, and arm64 has its own.
@@ -150,14 +150,27 @@ func onDemandNames() []string {
 		onDemandModelGarden, onDemandMySQL, onDemandPostgres}
 }
 
-// dataprocImages are the images Dataproc's runner runs in Docker, sorted.
-func dataprocImages() []string {
+// dataprocGroup is the dataproc group's images: those of the runtime and
+// image versions keep names (nil: every one, as up's plan has them; see
+// parseDataprocVersions) and the optional components', which every
+// version's clusters run.
+func dataprocGroup(cfg config.Config, arch string, keep map[string]bool) []string {
+	return append(dataprocImages(keep), dataprocBuiltImages(cfg, arch, keep)...)
+}
+
+// dataprocImages are the images Dataproc's runner runs in Docker, sorted:
+// the optional components', and the Spark images of the runtime and image
+// versions keep names (nil: all).
+func dataprocImages(keep map[string]bool) []string {
 	set := map[string]bool{dataprocHiveImage: true, dataprocTrinoImage: true, dataprocFlinkImage: true,
 		dataprocZookeeperImage: true, dataprocSolrImage: true, dataprocZeppelinImage: true, dataprocZeppelin30Image: true,
 		dataprocMetastore42Image: true, dataprocDocker24Image: true, dataprocDocker28Image: true,
 		components.CloudSQLMySQL80Image: true}
 	for _, rts := range []map[string]sparkRuntime{sparkRuntimes, sparkClusters} {
-		for _, rt := range rts {
+		for v, rt := range rts {
+			if keep != nil && !keep[v] {
+				continue
+			}
 			for _, ref := range []string{rt.image, rt.rImage} {
 				if ref != "" {
 					set[ref] = true
@@ -176,9 +189,10 @@ func dataprocImages() []string {
 // dataprocBuiltImages are the images Dataproc's runner builds on the
 // first use (sparkproc.BuiltImages): each image version's node image
 // (its Python) and Jupyter image, each runtime's kernel image and the
-// Ranger Admin image, which prefetch builds and stores (#2696).
-func dataprocBuiltImages(cfg config.Config, arch string) []string {
-	return dataprocDocker(cfg).BuiltImages(func(version, arch string) string {
+// Ranger Admin image, which prefetch builds and stores (#2696): of the
+// versions keep names (nil: all), and Ranger's.
+func dataprocBuiltImages(cfg config.Config, arch string, keep map[string]bool) []string {
+	return dataprocDocker(cfg, keep).BuiltImages(func(version, arch string) string {
 		if rt, ok := sparkClusters[version]; ok && rt.python != nil {
 			return rt.python.files[arch]
 		}
@@ -187,18 +201,96 @@ func dataprocBuiltImages(cfg config.Config, arch string) []string {
 }
 
 // dataprocDocker is the Spark runner's engine for prefetch: its caches
-// the instance's, no instance's addresses.
-func dataprocDocker(cfg config.Config) *sparkproc.Docker {
-	return newSparkDocker(cfg, io.Discard, func() map[string]string { return nil }, nil, nil, nil)
+// the instance's, no instance's addresses, its runtime and image versions
+// those keep names (nil: all).
+func dataprocDocker(cfg config.Config, keep map[string]bool) *sparkproc.Docker {
+	return keepDataprocVersions(newSparkDocker(cfg, io.Discard, func() map[string]string { return nil }, nil, nil, nil), keep)
+}
+
+// keepDataprocVersions drops from d the runtime and image versions keep
+// does not name (nil keeps all), and returns d.
+func keepDataprocVersions(d *sparkproc.Docker, keep map[string]bool) *sparkproc.Docker {
+	if keep == nil {
+		return d
+	}
+	for _, m := range []map[string]sparkproc.Runtime{d.Runtimes, d.Clusters} {
+		for v := range m {
+			if !keep[v] {
+				delete(m, v)
+			}
+		}
+	}
+	return d
+}
+
+// dataprocVersions are the runtime and image versions Dataproc serves
+// (sparkRuntimes' and sparkClusters'), sorted, which --dataproc-versions
+// chooses from.
+func dataprocVersions() []string {
+	set := map[string]bool{}
+	for _, m := range []map[string]sparkRuntime{sparkRuntimes, sparkClusters} {
+		for v := range m {
+			set[v] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for v := range set {
+		out = append(out, v)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// parseDataprocVersions reads --dataproc-versions' value (#2759): the
+// runtime and image versions (MAJOR.MINOR) whose Spark images, built
+// images and downloads the dataproc group stores, comma-separated, or
+// all. Unset, or all, is nil: every version. The whole group is over
+// 10 GB compressed and about 70 GB while it is stored, so a machine
+// short of disk stores the versions it runs.
+func parseDataprocVersions(v string, found bool) (map[string]bool, error) {
+	if !found {
+		return nil, nil
+	}
+	known := dataprocVersions()
+	out := map[string]bool{}
+	for _, s := range strings.Split(v, ",") {
+		switch s = strings.TrimSpace(s); {
+		case s == "":
+		case s == "all":
+			return nil, nil
+		case slices.Contains(known, s):
+			out[s] = true
+		default:
+			return nil, fmt.Errorf("--dataproc-versions: %q is not a Dataproc runtime or image version; they are %s, or all",
+				s, strings.Join(known, ", "))
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("--dataproc-versions: name a version, or all")
+	}
+	return out, nil
+}
+
+// keepDataprocGroup narrows the plan's dataproc group to the versions
+// keep names (nil keeps it whole), and reports whether the plan has the
+// group to narrow.
+func keepDataprocGroup(plan *prefetch.Plan, cfg config.Config, keep map[string]bool) bool {
+	if _, ok := plan.OnDemandHost[onDemandDataproc]; !ok {
+		return false
+	}
+	if keep != nil {
+		plan.OnDemandHost[onDemandDataproc] = dataprocGroup(cfg, plan.Arch, keep)
+	}
+	return true
 }
 
 // prefetchDataproc downloads what Dataproc's runner fetches on the first
 // use into the state directory (the BigQuery connectors, Spark Connect
 // servers, Python builds, the Cloud Storage connector, Apache Pig,
 // IPython and every table format's jars) and builds the images it builds
-// (#2696).
-func prefetchDataproc(ctx context.Context, cfg config.Config, out io.Writer) error {
-	d := newSparkDocker(cfg, out, func() map[string]string { return nil }, nil, nil, nil)
+// (#2696), of the runtime and image versions keep names (nil: all).
+func prefetchDataproc(ctx context.Context, cfg config.Config, keep map[string]bool, out io.Writer) error {
+	d := keepDataprocVersions(newSparkDocker(cfg, out, func() map[string]string { return nil }, nil, nil, nil), keep)
 	if err := d.Prefetch(ctx); err != nil {
 		return fmt.Errorf("dataproc: %w", err)
 	}
@@ -226,14 +318,17 @@ type onDemandBuilder struct {
 	cfg      config.Config
 	out      io.Writer
 	dataproc map[string]bool
+	// versions are the Dataproc versions --dataproc-versions keeps (nil:
+	// all).
+	versions map[string]bool
 	once     sync.Once
 	err      error
 }
 
-func newOnDemandBuilder(cfg config.Config, arch string, out io.Writer) *onDemandBuilder {
-	b := &onDemandBuilder{cfg: cfg, out: out, dataproc: map[string]bool{}}
+func newOnDemandBuilder(cfg config.Config, arch string, versions map[string]bool, out io.Writer) *onDemandBuilder {
+	b := &onDemandBuilder{cfg: cfg, out: out, dataproc: map[string]bool{}, versions: versions}
 	if serviceEnabled(cfg, config.ServiceDataproc) {
-		for _, t := range dataprocBuiltImages(cfg, arch) {
+		for _, t := range dataprocBuiltImages(cfg, arch, versions) {
 			b.dataproc[t] = true
 		}
 	}
@@ -249,7 +344,7 @@ func (b *onDemandBuilder) build(ctx context.Context, ref string) (bool, error) {
 		return true, buildMirrorImage(ctx, b.out)
 	}
 	if b.dataproc[ref] {
-		b.once.Do(func() { b.err = prefetchDataproc(ctx, b.cfg, b.out) })
+		b.once.Do(func() { b.err = prefetchDataproc(ctx, b.cfg, b.versions, b.out) })
 		return true, b.err
 	}
 	return buildOnDemand(ctx, ref, b.out)

@@ -178,6 +178,14 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if err != nil {
 		return err
 	}
+	dpVersions, dpVersionsSet, args, err := splitFlag(args, "dataproc-versions", false)
+	if err != nil {
+		return err
+	}
+	keepVersions, err := parseDataprocVersions(dpVersions, dpVersionsSet)
+	if err != nil {
+		return err
+	}
 	templates, templatesSet, args, err := splitFlag(args, "dataflow-templates", false)
 	if err != nil {
 		return err
@@ -222,6 +230,11 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		fmt.Fprintf(stdout, "not storing the on-demand images of %s (add --on-demand=%s to store them)\n",
 			strings.Join(skipped, ", "), strings.Join(append([]string{"default"}, skipped...), ","))
 	}
+	// Only the Dataproc versions asked for (#2759): the whole group needs
+	// about 70 GB while it is stored.
+	if !keepDataprocGroup(&plan, cfg, keepVersions) && dpVersionsSet {
+		return errors.New("--dataproc-versions: the dataproc group is not stored: enable dataproc and add --on-demand=dataproc")
+	}
 	// Keyed by the Docker's architecture (#2641): the images are for it.
 	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir), Arch: plan.Arch}
 	fmt.Fprintf(stdout, "prefetching into %s for services %s\n", cache.Dir, servicesList(cfg))
@@ -238,7 +251,7 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		BuildSpanner: func(ctx context.Context) (string, error) {
 			return spannerimage.Build(ctx, images.ExecRunner{}, plan.Arch, cfg.Name)
 		},
-		BuildOnDemand: newOnDemandBuilder(cfg, plan.Arch, stdout).build,
+		BuildOnDemand: newOnDemandBuilder(cfg, plan.Arch, keepVersions, stdout).build,
 		Node:          throwawayNode(cfg.Cluster.NodeImage),
 		Platform:      "linux/" + plan.Arch,
 		Out:           stdout,
