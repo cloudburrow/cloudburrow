@@ -189,6 +189,16 @@ func (b gkeBackend) SetControlPlanePodRange(kind, cidr string) {
 	b.g.SetControlPlanePodRange(kind, cidr)
 }
 
+// SettleSystemPods waits until kube-dns has left a new Standard cluster's
+// control plane node for its nodes, so a RUNNING cluster's kube-dns pods
+// have addresses of its pod range (#2575, #2546). Without it the
+// service's SystemPodsSettler check found nothing and a cluster went
+// RUNNING with kube-dns still on the control plane's range (main run
+// 49165304090).
+func (b gkeBackend) SettleSystemPods(ctx context.Context, kind string, timeout time.Duration) error {
+	return b.g.SettleSystemPods(ctx, kind, timeout)
+}
+
 // ConfigurePodsPerNode is a pool's maximum pods per node and its nodes'
 // pod range size (#2575).
 func (b gkeBackend) ConfigurePodsPerNode(ctx context.Context, kind, pool string, maxPods, bits int) error {
