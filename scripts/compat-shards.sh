@@ -998,6 +998,19 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # and sqlreplicas 1/21 then prefetched everything itself for 10 minutes and
 # had 9 s left for its tests.
 CI_PREFETCH_ON_DEMAND=--on-demand=gke,dataflow,dataform
+# The shards whose instance serves Compute Engine for its networks (the
+# networks and ranges Memorystore, Cloud SQL and AlloyDB
+# check against it), not for its VMs: a part of one of them downloads
+# Compute Engine's VM images (the three vm-image-* artifacts, about 940 MB)
+# only when one of its tests boots a VM, that is matches
+# COMPAT_VM_IMAGE_TESTS (compat_part_vm). Main run 49089741994 downloaded
+# them in all 17 memorystore and 21 sqlreplicas parts, and memorystore
+# 13/17 and sqlreplicas 1/21 ran out of setup's 10 minutes on a slow disk.
+# test/repo's TestEveryPartThatBootsAVMLoadsTheVMImages holds the list to
+# the tests' code (an image project, an instance create or template,
+# transitively through the helpers they call).
+COMPAT_VM_SIDE_SHARDS="memorystore sql sqlreplicas alloydb alloydbmetrics"
+COMPAT_VM_IMAGE_TESTS='^Test(AlloyDBPrivateIPReachableFromAVM|BackupDRComputeCMEKVaultRoundTrip|BackupDRComputeRestoresThroughThePages|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRRestoreEncryptionKeys1524|BackupDRVMRestoreHyperdiskPerf2491|CloudSQLConnectorEnforcementAndReplica1524|CloudSQLConnectorsPSCJavaPythonNodeMySQL2348|CloudSQLConnectorsPSCJavaPythonNodePostgres2348|CloudSQLMySQLVectorPrivateIPFromAVM2545|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLReadPoolConnectorPSCMySQL|CloudSQLReadPoolConnectorPSCPostgres|CloudSQLReadPoolPrivateServiceConnect|DataMigrationGenerateSshScriptRuns|GcloudBackupDRRestoreCompute|TerraformBackupDRCompute|ValkeyPscEndpointsFromAVM2543|VectorSearchPrivateEndpointsFromAVM)$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
@@ -2416,6 +2429,19 @@ compat_part_seconds() {
     }
     NF >= 2 { s += w[$1 "\t" $2] }
     END { printf "%d\n", s + 0.5 }' "$items"
+}
+
+# compat_part_vm <shard> <items>: true when a part of shard with those
+# items (compat_part_items' list) loads Compute Engine's VM images: in a
+# shard of COMPAT_VM_SIDE_SHARDS when one of its tests matches
+# COMPAT_VM_IMAGE_TESTS, in any other shard always (the part step adds
+# that its instance serves Compute Engine).
+compat_part_vm() {
+  case " $COMPAT_VM_SIDE_SHARDS " in
+  *" $1 "*)
+    if cut -f2 "$2" | grep -Eq "$COMPAT_VM_IMAGE_TESTS"; then echo true; else echo false; fi ;;
+  *) echo true ;;
+  esac
 }
 
 # compat_part_alloydb_majors <items>: the PostgreSQL major versions of the

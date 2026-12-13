@@ -383,7 +383,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   metadata server), and a test lists its own site host (`to ADDR FROM UNTIL` in the block's
   expected file), so the #2443 hybrid tests' probes of 11.0.73.10 and 11.0.74.10 show as EXPECTED,
   not BLOCKED (#2787).
-
+- CI: a compat part's setup no longer runs out of its 10 minutes on one slow download (main run
+  49089741994's memorystore 13/17 and sqlreplicas 1/21). `fetch-artifact.sh` fetches 32 MB chunks
+  that its 16 streams take in turn, requests a chunk again once it has been on its way 20 s with
+  nothing left to take, and puts the chunks and zip together in memory when there is room, so the
+  disk writes each artifact once, not three times. The memorystore, sql, sqlreplicas, alloydb and
+  alloydbmetrics parts download Compute Engine's VM images (about 940 MB) only when one of their
+  tests boots a VM. Its GitHub API calls wait out the rate limit (`Retry-After`,
+  `X-RateLimit-Reset`) instead of failing after four tries in 15 s, and the parts fetch the VM
+  images by name rather than paging through the run's whole artifact list.
 - Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
   `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
   that release's server again, so its `databaseInstalledVersion` is the release's minor version
