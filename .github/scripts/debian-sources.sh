@@ -142,5 +142,7 @@ cut -f4,5 "$out/PACKAGES.tsv" | sort -u | while IFS=$'\t' read -r src ver; do
   echo "== $src $ver: $n files, $(du -sk "$dir" | cut -f1) KB"
 done
 
-(cd "$out" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do shasum -a 256 "$f"; done >SHA256SUMS)
+# Hash first, then write: the list must not include SHA256SUMS itself.
+sums=$(cd "$out" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do shasum -a 256 "$f"; done)
+printf '%s\n' "$sums" >"$out/SHA256SUMS"
 echo "== $(du -sh "$out" | cut -f1) of Debian source in $out"
