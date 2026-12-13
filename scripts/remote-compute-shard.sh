@@ -83,7 +83,7 @@
 #       how far it got, each move's steps with their times among it. Its
 #       go test -timeout is, with WALK_DEADLINE (epoch seconds, by when the
 #       phase, its checks and cleanup included, is to end), what is left of
-#       it once the instance is up, less WALK_AFTER (90 s) (walk_timeout);
+#       it once the instance is up, less WALK_AFTER (60 s) (walk_timeout);
 #       else WALK_TIMEOUT, 120m unless given. BYOCFAKES is a prebuilt
 #       byocfakes (built here unless given).
 #   remote-compute-shard.sh cleanup <dir>
@@ -295,8 +295,11 @@ walk_cache() {
 
 # walk_timeout <deadline>: the walk-through test's go test -timeout ("<n>s"),
 # what is left until <deadline> (epoch seconds, by when the phase is to
-# have ended, its checks and cleanup too) less WALK_AFTER (90 s unless
-# given) for them, taken as the test starts, after prefetch, up and the
+# have ended, its checks and cleanup too) less WALK_AFTER (60 s unless
+# given) for them (24 s in main run 49123174743's remotehosts 2/6, a
+# failure's artifacts included; 90 s kept the move to the Azure VM from
+# its last 4 s, which ended 4 s past the test's deadline with 66 s of it
+# unused, while the part's deadline still leaves the step's 50 s after), taken as the test starts, after prefetch, up and the
 # sample images: a timeout taken before them (WALK_TIMEOUT=$(left), as
 # ci.yml gave it) ran the test past the step's deadline by their 2 to 3
 # minutes, so the watchdog stopped a move still under way and the test
@@ -305,9 +308,9 @@ walk_cache() {
 # 4/6). Fails with under 60 s left.
 walk_timeout() {
   local s
-  s=$(( $1 - $(date +%s) - ${WALK_AFTER:-90} ))
+  s=$(( $1 - $(date +%s) - ${WALK_AFTER:-60} ))
   if [ "$s" -lt 60 ]; then
-    echo "remote-compute-shard.sh: $s s left for the walk-through test once its instance is up (deadline $(date -u -d "@$1" +%T 2>/dev/null || echo "$1"), ${WALK_AFTER:-90} s kept for its checks and cleanup)" >&2
+    echo "remote-compute-shard.sh: $s s left for the walk-through test once its instance is up (deadline $(date -u -d "@$1" +%T 2>/dev/null || echo "$1"), ${WALK_AFTER:-60} s kept for its checks and cleanup)" >&2
     return 1
   fi
   echo "${s}s"

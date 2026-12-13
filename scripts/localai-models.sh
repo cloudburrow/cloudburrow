@@ -9,12 +9,14 @@
 #     e.g. Homebrew's onnxruntime on macOS).
 # A file already in <dir> that matches its pin is not fetched again, so
 # ci.yml restores <dir> from a cache keyed by the pins and calls this to
-# check it. The embedding models, whisper.cpp's, Tesseract's and MediaPipe's
-# are fetched by the instance itself into <state-dir>/models, each by its
-# pin in internal/localai.
+# check it. And whisper.cpp's model, localai.whisperModel, for ci.yml to
+# copy into the instance's <state-dir>/models. The embedding models,
+# Tesseract's and MediaPipe's are fetched by the instance itself into
+# <state-dir>/models, each by its pin in internal/localai.
 #
 # Usage: scripts/localai-models.sh [--onnx-runtime-only] <dir>
-# Prints CLOUDBURROW_LOCALAI_MODEL=<path> and, on Linux amd64,
+# Prints CLOUDBURROW_LOCALAI_MODEL=<path>, CLOUDBURROW_LOCALAI_WHISPER=<path>
+# and, on Linux amd64,
 # ONNXRUNTIME_LIB=<path>, for $GITHUB_ENV or eval. --onnx-runtime-only
 # fetches ONNX Runtime alone, without the generation model (onnx.yml's
 # `make onnx-test`). Requires curl, jq, unzip on Linux, and sha256sum or
@@ -65,6 +67,16 @@ if [ -z "$runtime_only" ]; then
   model="$dir/$artifact"
   fetch "https://huggingface.co/$repo/resolve/$rev/$artifact" "$model" "$(pin generationModel.sha256)" "$(pin generationModel.sizeBytes)"
   echo "CLOUDBURROW_LOCALAI_MODEL=$model"
+  # whisper.cpp's model, localai.whisperModel (internal/localai's Whisper
+  # pin), which ML.TRANSCRIBE and Speech-to-Text fetch on demand: fetched
+  # here, once, with the generation model, so the parts copy it into their
+  # instance's models directory and none asks Hugging Face for it (main
+  # run 49123174743's localaispeech 9/13: 429 Too Many Requests).
+  wrepo=$(pin whisperModel.repo)
+  wartifact=$(pin whisperModel.artifact)
+  wrev=$(pin whisperModel.revision)
+  fetch "https://huggingface.co/$wrepo/resolve/$wrev/$wartifact" "$dir/$wartifact" "$(pin whisperModel.sha256)" "$(pin whisperModel.sizeBytes)"
+  echo "CLOUDBURROW_LOCALAI_WHISPER=$dir/$wartifact"
 fi
 
 if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ]; then
