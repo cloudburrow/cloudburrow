@@ -29604,8 +29604,7 @@
     "Key": "dataform",
     "Title": "Dataform (v1)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 74
+      "Verified": 75
     },
     "rows": [
       {
@@ -29733,8 +29732,10 @@
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/CreateWorkspaceLongRunning",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataform2762_test.go:25 TestDataformCreateWorkspaceLongRunning2762"
+        ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteFolder",
@@ -30251,8 +30252,7 @@
     "Key": "dataformv1beta1",
     "Title": "Dataform (v1beta1)",
     "counts": {
-      "Implemented": 1,
-      "Verified": 81
+      "Verified": 82
     },
     "rows": [
       {
@@ -30355,8 +30355,10 @@
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/CreateWorkspaceLongRunning",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataform2762_test.go:25 TestDataformCreateWorkspaceLongRunning2762"
+        ]
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/DeleteBranch",

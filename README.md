@@ -91,7 +91,7 @@ merged test drives it through an official Google Cloud client library or tool, a
 implemented-but-undriven operations are listed as such. [docs/status.md](docs/status.md) is the
 one-page version, [docs/gaps.md](docs/gaps.md) lists every remaining gap, and
 [docs/coverage](docs/coverage/README.md) lists every RPC of every served API with its status,
-generated from the proto surface: 3,708 of 4,032 methods Verified across 80 API surfaces.
+generated from the proto surface: 3,710 of 4,032 methods Verified across 80 API surfaces.
 
 ## Using gcloud with no Google login
 
@@ -182,7 +182,7 @@ Every RPC and REST method of Google's surface for each API CloudBurrow serves, f
 opt-in whose licence only you may accept, so its tests never run on CI). Each service's page lists its
 501 methods and why.
 
-**4009 methods: 3706 tested, 301 501, 2 licence-gated, 0 missing.**
+**4032 methods: 3708 tested, 322 501, 2 licence-gated, 0 missing.**
 
 | API | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -193,7 +193,7 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [Cloud Build](docs/surface/cloudbuild.md) | 19 | 19 | 0 | 0 | 0 |
 | [Cloud Build repositories (2nd gen)](docs/surface/cloudbuildv2.md) | 14 | 14 | 0 | 0 | 0 |
 | [Secure Source Manager](docs/surface/securesourcemanager.md) | 53 | 53 | 0 | 0 | 0 |
-| [Developer Connect](docs/surface/developerconnect.md) | 26 | 25 | 1 | 0 | 0 |
+| [Developer Connect](docs/surface/developerconnect.md) | 36 | 25 | 11 | 0 | 0 |
 | [Eventarc](docs/surface/eventarc.md) | 42 | 42 | 0 | 0 | 0 |
 | [Container Analysis](docs/surface/containeranalysis.md) | 18 | 18 | 0 | 0 | 0 |
 | [Cloud Functions v2](docs/surface/functions.md) | 8 | 8 | 0 | 0 | 0 |
@@ -229,7 +229,7 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [API Keys API (v2)](docs/surface/apikeys.md) | 9 | 9 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](docs/surface/firebaserules.md) | 11 | 11 | 0 | 0 | 0 |
 | [Compute Engine API (v1): VPC networking](docs/surface/compute.md) | 708 | 638 | 70 | 0 | 0 |
-| [Network Connectivity API (v1)](docs/surface/networkconnectivity.md) | 62 | 50 | 12 | 0 | 0 |
+| [Network Connectivity API (v1)](docs/surface/networkconnectivity.md) | 67 | 50 | 17 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](docs/surface/storagejobs.md) | 50 | 50 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](docs/surface/backupdr.md) | 61 | 55 | 6 | 0 | 0 |
 | [Cloud Identity API (v1)](docs/surface/cloudidentity.md) | 70 | 70 | 0 | 0 | 0 |
@@ -237,14 +237,14 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [Cloud Quotas API (v1)](docs/surface/cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](docs/surface/billing.md) | 18 | 18 | 0 | 0 | 0 |
 | [Site Verification API (v1)](docs/surface/siteverification.md) | 7 | 7 | 0 | 0 | 0 |
-| [Observability API (v1)](docs/surface/observability.md) | 45 | 45 | 0 | 0 | 0 |
+| [Observability API (v1)](docs/surface/observability.md) | 51 | 45 | 6 | 0 | 0 |
 | [Cloud DNS API (v1)](docs/surface/dns.md) | 51 | 51 | 0 | 0 | 0 |
 | [GKE Hub API (v1)](docs/surface/gkehub.md) | 73 | 11 | 62 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](docs/surface/workloadidentity.md) | 88 | 63 | 25 | 0 | 0 |
 | [Certificate Authority Service (v1)](docs/surface/privateca.md) | 29 | 29 | 0 | 0 | 0 |
 | [Parameter Manager (v1)](docs/surface/parametermanager.md) | 22 | 22 | 0 | 0 | 0 |
-| [Dataform (v1)](docs/surface/dataform.md) | 74 | 74 | 0 | 0 | 0 |
-| [Dataform (v1beta1)](docs/surface/dataformv1beta1.md) | 81 | 81 | 0 | 0 | 0 |
+| [Dataform (v1)](docs/surface/dataform.md) | 75 | 75 | 0 | 0 | 0 |
+| [Dataform (v1beta1)](docs/surface/dataformv1beta1.md) | 82 | 82 | 0 | 0 | 0 |
 | [Dataproc (v1): clusters, jobs, workflow templates, autoscaling policies and Serverless for Apache Spark](docs/surface/dataproc.md) | 44 | 44 | 0 | 0 | 0 |
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](docs/surface/dataflow.md) | 18 | 18 | 0 | 0 | 0 |
 | [Database Migration Service (v1)](docs/surface/datamigration.md) | 41 | 38 | 1 | 2 | 0 |
