@@ -19,9 +19,9 @@ import (
 //
 //   - the AlloyDB Auth Proxy: --disable-built-in-telemetry (v1.18.0's
 //     cmd/root.go). Its v1.18.0 release binary still dials Cloud Monitoring
-//     with the flag, through alloydbconn v1.20.0, so the harness builds
-//     v1.18.0's source with alloydbconn v1.21.0
-//     (test/compat/testdata/alloydbconnectors/Dockerfile).
+//     with the flag, through alloydbconn v1.20.0, so the harness builds a
+//     pinned commit of its main branch, which requires alloydbconn v1.21.0
+//     (test/compat/testdata/alloydbconnectors/Dockerfile, #2855).
 //   - the Cloud SQL Auth Proxy: --enable-builtin-metrics=false, from v2.27.0
 //     (its changelog: "add built-in client metrics flags and upgrade
 //     cloudsqlconn to v1.26.0"). v2.19.0, the pin, has neither the metrics

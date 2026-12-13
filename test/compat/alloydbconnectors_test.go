@@ -33,10 +33,11 @@ const (
 //     and the Java connector (alloydb-jdbc-connector 1.4.1, PostgreSQL
 //     JDBC), through the admin API over TLS, and the connectors' listener
 //     at port 5433 of the public IP GetConnectionInfo reports;
-//   - the AlloyDB Auth Proxy (v1.18.0's source, alloydbconn raised to
-//     v1.21.0 so --disable-built-in-telemetry leaves no Cloud Monitoring
-//     client; testdata/alloydbconnectors/Dockerfile, --public-ip), through
-//     the plaintext admin API, with pg8000 at its local port.
+//   - the AlloyDB Auth Proxy (a pinned commit of its main branch after
+//     v1.18.0, with alloydbconn v1.21.0, so --disable-built-in-telemetry
+//     leaves no Cloud Monitoring client; testdata/alloydbconnectors/
+//     Dockerfile, --public-ip), through the plaintext admin API, with
+//     pg8000 at its local port.
 //
 // Any attempt at Google's telemetry (monitoring.googleapis.com, or
 // cloudtrace) fails the client that made it, as every other attempt does:

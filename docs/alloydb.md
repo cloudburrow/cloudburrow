@@ -1288,10 +1288,12 @@ and reading rows, and counts every attempt to leave:
   release binary still tries `monitoring.googleapis.com` once with that flag: it is built with
   alloydbconn v1.20.0, whose `NewDialer` creates the Cloud Monitoring client above whatever its
   options. alloydbconn v1.21.0 creates it only when built-in telemetry is on, and the proxy's main
-  branch requires v1.21.0, but no proxy release does yet. So the test builds the proxy from the
-  v1.18.0 release's source (checked against the Go checksum database) with alloydbconn raised to
-  v1.21.0, and fails on any attempt at Google's telemetry (main run 49135698956 had the release
-  binary's). v1.18.0's `--disable-metrics` and `--disable-traces` apply only with
+  branch requires v1.21.0, but no proxy release does yet. So the test builds the proxy from a
+  pinned commit of its main branch (b6febc47bb98, 2026-12-12, checked against the Go checksum
+  database), and fails on any attempt at Google's telemetry (main run 49135698956 had the release
+  binary's). v1.18.0's source with only alloydbconn raised does not start: v1.21.0 needs
+  `WithDNSAllowedTargets` once its DNS resolver is on, which main passes only with
+  `--allowed-dns-targets`. v1.18.0's `--disable-metrics` and `--disable-traces` apply only with
   `--telemetry-project` (which is not passed, so the proxy's own Cloud Monitoring and Cloud Trace
   exporters stay off; re-read 2026-11-24 in the v1.18.0 `cmd/root.go`). With the release binary,
   run it where nothing leaves the machine, as the tests do, in a container on an `--internal`

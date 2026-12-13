@@ -575,9 +575,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `monitoring.googleapis.com`. Its v1.18.0 release binary does even with
   `--disable-built-in-telemetry` (main run 49135698956, stopped in the no-egress container): its
   alloydbconn v1.20.0 opens a Cloud Monitoring gRPC client whatever its options. The test image
-  now builds the proxy from the v1.18.0 release's source, checked against the Go checksum
-  database, with alloydbconn raised to v1.21.0, which creates that client only when telemetry is
-  on, and the test fails on any attempt at Google's telemetry instead of logging it. The Java
+  now builds the proxy from a pinned commit of its main branch (b6febc47bb98, checked against the
+  Go checksum database), which requires alloydbconn v1.21.0, which creates that client only when
+  telemetry is on, until a proxy release ships it (#2855); and the test fails on any attempt at Google's telemetry instead of logging it. The Java
   probe sets `alloydbEnableBuiltinTelemetry=false`. test/repo's
   `TestAuthProxiesAndConnectorsOptOutOfTelemetry` fails on an AlloyDB Auth Proxy run without
   `--disable-built-in-telemetry`, and on a pin bump that turns built-in telemetry on (the Cloud SQL
