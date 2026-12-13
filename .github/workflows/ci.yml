@@ -378,6 +378,8 @@ jobs:
           # Bash helpers the workflows source (#675), and the compat
           # environment generator (#711), checked as bash.
           shellcheck -s bash .github/scripts/*.sh scripts/compat-env.sh
+          # The GitHub API helper the sh scripts source too (#2816), as sh.
+          shellcheck -s sh .github/scripts/gh-api.sh
           # The BigQuery engine soak that reproduces #989, the localai shard's model fetch (#1985) and
           # the iam shard's registry clients (#2111) and the stand-in remote
           # compute host (#2209), the remotehosts shard's hosts and tests
@@ -3948,6 +3950,7 @@ jobs:
             scripts/ci-job-durations.sh
             scripts/ci-job-trend.sh
             scripts/ci-job-trend-allowances.tsv
+            .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
       # Every job of this run attempt (they all finished: ci-green needs
       # them), by its runner time; a re-run attempt is checked alone.
@@ -3959,6 +3962,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CI_JOB_DURATIONS_OUT: ${{ runner.temp }}/durations.tsv
+          # Its wait for GitHub's rate limit (.github/scripts/gh-api.sh),
+          # within the job's 10 minutes with the trend check's 150 s.
+          CI_JOB_DURATIONS_SECONDS: 360
         run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15
       - name: Keep the job times for the next main runs' trend check
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles(format('{0}/durations.tsv', runner.temp)) != ''

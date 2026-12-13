@@ -2031,6 +2031,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-job-durations.sh
             scripts/ci-job-budgets.tsv
+            .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
       - name: No job took longer than 15 minutes, or its budget
         env:
