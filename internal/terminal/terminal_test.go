@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	"github.com/cloudburrow/cloudburrow/internal/workloadca"
 )
 
 // fakeKube answers the kubectl calls Prepare, Open and SetProject make,
@@ -546,5 +547,22 @@ func TestOpenWithNoProject(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(kube.term, " "), "CLOUDSDK_CORE_PROJECT") {
 		t.Errorf("a shell with no project sets one: %v", kube.term)
+	}
+}
+
+// The pod mounts the Google API relay's CA where its trust variables name
+// it, and only when they do (#2689).
+func TestPodMountsTheRelayCA2689(t *testing.T) {
+	with := New(Config{Env: func() map[string]string { return workloadca.Env(workloadca.MountPath) }}).podSpec()
+	b, _ := json.Marshal(with)
+	for _, want := range []string{`"configMap":{"name":"cloudburrow-googleapis-ca","optional":true}`,
+		`"volumeMounts":[{"mountPath":"` + workloadca.MountPath + `","name":"cloudburrow-googleapis-ca","readOnly":true}]`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %s in %s", want, b)
+		}
+	}
+	without := New(Config{Env: func() map[string]string { return map[string]string{"SSL_CERT_FILE": "/mine.pem"} }}).podSpec()
+	if b, _ := json.Marshal(without); strings.Contains(string(b), "cloudburrow-googleapis-ca") {
+		t.Errorf("mounted without the trust variables: %s", b)
 	}
 }

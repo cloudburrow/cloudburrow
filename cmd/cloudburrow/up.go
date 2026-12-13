@@ -43,6 +43,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/version"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -2072,9 +2073,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// hostComp publishes the CLI-hosted services to the cluster (#575); nil
 	// without Cloud Run or BigQuery.
 	var hostComp *clusterHost
+	// The shared Google API relay, which the cluster's DNS answers every
+	// *.googleapis.com name with (#2689), while cloudburrow-host runs.
+	var googleAPIs *googleAPIsRelay
 	// Every bound address, as the runtime file records it and the hooks see it.
 	liveEndpoints = func() map[string]string {
 		live := map[string]string{"control": control.Addr(), "metadata": metaSrv.Addr()}
+		if a := googleAPIs.Addr(); a != "" {
+			live[googleAPIsRelayService] = a
+		}
 		if consoleSrv != nil && consoleSrv.Addr() != "" {
 			live["console"] = consoleSrv.Addr()
 		}
@@ -2322,6 +2329,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// round 4).
 			published["sqladmin"], published["cloudsql-connector"] = true, true
 		}
+		// Every pod resolves Google's API names to the shared relay, which
+		// serves the instance's APIs and refuses the rest (#2689).
+		published[googleAPIsRelayService] = true
+		googleAPIs = &googleAPIsRelay{cfg: cfg, out: stdout}
+		coord.Register(googleAPIs)
+		// The instance's workloads trust its CA (internal/workloadca).
+		coord.RegisterWorker(&googleAPIsCA{relay: googleAPIs, cfg: cfg, out: stdout})
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}
 			for k, v := range liveEndpoints() {
@@ -2332,6 +2346,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return out
 		})
 		coord.Register(hostComp)
+		if gkeSvc != nil {
+			// Kubernetes Engine clusters' pods reach the relay too (#2689).
+			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, relay: googleAPIs, out: stdout})
+		}
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }
 			// A cluster's endpoints in its subnets and their Cloud DNS
@@ -2377,6 +2395,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return ""
 		}
 		computeSvc.relayAt = func() string { return hostComp.InCluster("compute-relay") }
+		computeSvc.relayCA = googleAPIs.TrustsCA
 		computeSvc.nodeRelayAt = func() string { return hostComp.HostAddr("compute-relay") }
 		computeSvc.opsAgentHosts = func() (string, string) {
 			return hostComp.InCluster("logging"), hostComp.InCluster("monitoring")
@@ -2399,7 +2418,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		runSvc.stepMetadata = func() string { return hostComp.HostAddr("metadata") }
 	}
 	runSvc.useEnvironment(func() map[string]string {
-		return podEnvMap(podAddresses(forwarders, hostComp))
+		env := podEnvMap(podAddresses(forwarders, hostComp))
+		// The relay's CA beside the image's roots (#2689), once applied.
+		maps.Copy(env, googleAPIs.TrustEnv())
+		return env
 	})
 	if runSvc != nil && runSvc.events != nil {
 		// The Pub/Sub emulator pushes a trigger's events to the Run port
@@ -2467,7 +2489,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if consoleSrv != nil {
 		consoleSrv.SetTerminal(newConsoleTerminal(cfg, func() map[string]string {
 			return podAddresses(forwarders, hostComp)
-		}, termWarm))
+		}, googleAPIs.TrustEnv, termWarm))
 		// The Instance page (#801): state save and load, reset and seed,
 		// through the admin API in process with the token the page sends,
 		// never one the console holds (#553).

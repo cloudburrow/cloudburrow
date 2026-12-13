@@ -169,6 +169,14 @@ func TestRulesPassTheInstanceAndSinkTheRest(t *testing.T) {
 		{"the node DNS server on the metadata address", engine, packet{dst: "169.254.169.254:53", proto: "udp", local: true}, "RETURN", ""},
 		{"the node DNS server over TCP", engine, packet{dst: "169.254.169.254:53", proto: "tcp", local: true}, "RETURN", ""},
 		{"NodeLocal DNSCache's address on the node", engine, packet{dst: "169.254.20.10:53", proto: "udp", local: true}, "RETURN", ""},
+		// Private Google Access addresses at 443 and 80 are left to
+		// kube-proxy, which sends them to the Google API relay's Service
+		// (#2689); not DNATed there, the filter refuses them. Any other
+		// port goes to the sink.
+		{"private.googleapis.com at 443", engine, packet{"199.36.153.8:443", "tcp", false, false}, "RETURN", "REJECT"},
+		{"restricted.googleapis.com at 80", engine, packet{"199.36.153.6:80", "tcp", false, false}, "RETURN", "REJECT"},
+		{"private.googleapis.com at another port", engine, packet{"199.36.153.9:8443", "tcp", false, false}, sinkTCP, "REJECT"},
+		{"private.googleapis.com over QUIC", engine, packet{"199.36.153.8:443", "udp", false, false}, sinkUDP, "REJECT"},
 		{"Docker Desktop's host gateway", desktop, packet{"192.168.65.254:8080", "tcp", false, false}, "RETURN", "RETURN"},
 		{"Docker Desktop's HTTP proxy", desktop, packet{"192.168.65.5:3128", "tcp", false, false}, sinkTCP, "REJECT"},
 	} {

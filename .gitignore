@@ -85,3 +85,6 @@ __pycache__/
 /internal/spannerimage/bin/spanner-emulator-*
 # scripts/spanner-emulator-fetch.sh's sum file, beside the archive make build fetches (#2392).
 /internal/spannerimage/bin/SHA256SUMS-*
+
+# The relay clients fixture's Go reader, compiled by TestRelayServesOfficialClientsByName2689 (#2689).
+/testdata/relayclients/goreader

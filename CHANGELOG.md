@@ -52,6 +52,41 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   secondary CIDR range; Details show the additional ranges, with Edit additional Cluster Pod IPv4 ranges,
   and the default range's utilization; Add node pool's Networking gives a pool an existing secondary range
   or one GKE creates, and the Node pools tab shows each pool's Pod IPv4 address range and its utilization.
+- Egress (#2689): every `*.googleapis.com` name a pod of the instance's cluster asks its DNS is now
+  answered with a local relay, `cloudburrow-host-googleapis`, rather than sent to the node's resolver:
+  the relay serves each API the instance serves (HTTP/2 to the API's port as it is, HTTP/1.1 proxied)
+  and refuses every other name with `PERMISSION_DENIED`, so a client that dials one of Google's API
+  names, whatever its settings, never reaches Google, on a machine without an egress block too.
+  gRPC's `_grpclb._tcp` lookups and `p.googleapis.com` names stay NXDOMAIN, and a pod's host aliases
+  (Managed Kafka Connect's, Cloud Trace's and AlloyDB Omni's relays) still answer first. Kubernetes
+  Engine clusters' pods reach the same relay: each running cluster gets a `kube-system/cloudburrow-googleapis`
+  Service to it, and its CoreDNS and node DNS server answer every `*.googleapis.com` name with that
+  Service's address (NXDOMAIN until it has one) instead of asking Cloud DNS (which asked public DNS)
+  or the node's resolver; a zone Cloud DNS binds for a cluster still answers first. The Private Google
+  Access addresses, `private.googleapis.com`'s 199.36.153.8/30 and `restricted.googleapis.com`'s
+  199.36.153.4/30, which a private `googleapis.com` zone answers with, reach the relay too, at ports
+  443 and 80, in the instance's cluster and in every Kubernetes Engine cluster.
+- Egress (#2689): the instance's own workloads now trust the Google API relay's CA, so a served API's
+  `*.googleapis.com` name works through the relay from an official client with no emulator setting.
+  Cloud Run services, jobs and worker pools, Cloud Functions and the console terminal mount the
+  `cloudburrow-googleapis-ca` ConfigMap and get `SSL_CERT_FILE` (a bundle of Mozilla's roots plus the CA,
+  with `SSL_CERT_DIR` still naming the image's own directories), `NODE_EXTRA_CA_CERTS`,
+  `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`, a PKCS#12 trust store through
+  `JAVA_TOOL_OPTIONS` and `JDK_JAVA_OPTIONS`, `PHP_INI_SCAN_DIR` and `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`,
+  never over a variable the workload sets. A Compute Engine guest gets the CA in its own system store at
+  each boot (the distribution's anchors directory, its bundle, a oneshot unit running
+  `update-ca-certificates` or `update-ca-trust`, and `/etc/environment`). The ConfigMap is applied
+  server-side: a client-side apply copied it into its annotation, past Kubernetes' 256 KiB limit, so
+  no workload got the CA. Kubernetes Engine clusters' pods get the same: a MutatingAdmissionPolicy
+  (`cloudburrow-googleapis-ca`, Kubernetes 1.36) adds the volume, mount and variables to every pod
+  outside the `kube-*` namespaces, and the ConfigMap is copied into each namespace as it appears. A
+  cluster on the 1.35 node image has no MutatingAdmissionPolicy v1: it gets the ConfigMap in each
+  namespace, and a pod trusts the relay only if it mounts the ConfigMap and sets the variables itself.
+- Kubernetes Engine (#2689): a cluster's pods now reach the instance's metadata server as on a GKE
+  node: each node serves it at 169.254.169.254:80 (held on the node, as the instance's own nodes are,
+  #2641), and the cluster's DNS answers `metadata.google.internal` with that address and the rest of
+  `google.internal` NXDOMAIN. Before, a pod's official client found no credentials, and its lookup of
+  `metadata.google.internal` and its dial of 169.254.169.254 left the node.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
