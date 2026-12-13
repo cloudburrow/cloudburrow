@@ -66,6 +66,10 @@ func onDemandNow() *onDemandImports {
 
 var onDemandCurrent atomic.Pointer[onDemandImports]
 
+// upOffline is whether the running up was started with --offline: what
+// would download instead refuses, saying why (#2696).
+var upOffline atomic.Bool
+
 // newOnDemandImports indexes the plan's cached on-demand images.
 func newOnDemandImports(cache prefetch.Cache, plan prefetch.Plan, cluster, kubeconfig string, r prefetch.Runner, out io.Writer) *onDemandImports {
 	o := &onDemandImports{cache: cache, nodes: map[string]prefetch.Artifact{}, host: map[string]prefetch.Artifact{},
@@ -164,7 +168,12 @@ func (o *onDemandImports) run(ctx context.Context) {
 			o.followed[node] = true
 			o.mu.Unlock()
 			if !seen {
-				go o.follow(ctx, node)
+				go func() {
+					if strings.Contains(node, o.cluster+"-gke-") {
+						o.importGKE(ctx, node)
+					}
+					o.follow(ctx, node)
+				}()
 			}
 		}
 		select {
@@ -245,6 +254,39 @@ func (o *onDemandImports) follow(ctx context.Context, node string) {
 		fmt.Fprintf(o.out, "offline cache: imported %s into node %s on its pull\n", a.Ref, node)
 	}
 	_ = cmd.Wait()
+}
+
+// importGKE imports the cached gke group (kubeadm's kube-proxy, CoreDNS
+// and pause of each served version) into a Kubernetes Engine node as soon
+// as its runtime answers, before its kubelet asks a registry for them:
+// a pool node's kube-proxy, or the upgrade's health check Job, would
+// otherwise try registry.k8s.io first (#2696). An image the node holds
+// is left as it is.
+func (o *onDemandImports) importGKE(ctx context.Context, node string) {
+	l := &images.Loader{Runner: o.runner}
+	done := map[string]bool{}
+	deadline := time.Now().Add(2 * time.Minute)
+	for _, a := range o.nodes {
+		if a.Group != onDemandGKE || done[a.Ref] {
+			continue
+		}
+		done[a.Ref] = true
+		for {
+			// Its own version's, which the node image holds by tag.
+			if t := tagName(a.Ref); t != "" && l.NodeHas(ctx, node, t) {
+				break
+			}
+			err := o.importInto(ctx, l, node, a)
+			if err == nil {
+				break
+			}
+			if ctx.Err() != nil || time.Now().After(deadline) {
+				fmt.Fprintf(o.out, "offline cache: node %s: %s: %v\n", node, a.Ref, err)
+				break
+			}
+			time.Sleep(3 * time.Second) // its containerd is not up yet
+		}
+	}
 }
 
 // importInto imports a cached image into a node, and names it by its tag

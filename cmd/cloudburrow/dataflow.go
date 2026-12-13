@@ -140,7 +140,7 @@ func (s *dataflowService) Start(ctx context.Context) error {
 		st := &dataprocStorage{live: s.live}
 		opts.Storage = st
 		// Google-provided templates, built once per state directory.
-		launcher.provided = &beamrun.Provided{D: s.docker, Cache: s.cfg.StateDir}
+		launcher.provided = &beamrun.Provided{D: s.docker, Cache: s.cfg.StateDir, Offline: upOffline.Load()}
 		pt := &providedTemplates{p: launcher.provided, storage: st,
 			project: func() string { return s.cfg.DefaultProject() }, runAddr: func() string { return s.liveAddrs()["run"] }}
 		opts.Provided = pt

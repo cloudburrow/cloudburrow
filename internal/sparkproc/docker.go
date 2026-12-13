@@ -28,6 +28,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
 //go:embed assets/relay.py assets/procedure.py assets/run.sh assets/node.sh assets/eco.sh assets/hivenode.sh assets/nodemanager.sh assets/hdfs.sh
@@ -194,6 +195,9 @@ func (d *Docker) Run(ctx context.Context, job Job) (Result, error) {
 	}
 	defer p.close()
 	d.logf("spark: running %s (%s) on runtime %s in %s", job.Procedure, job.SparkJobID, p.version, p.image)
+	if err := prefetch.EnsureHostImages(ctx, p.run...); err != nil {
+		return Result{}, &Unavailable{Msg: err.Error()}
+	}
 	cmd := exec.CommandContext(ctx, "docker", p.run...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -596,6 +600,13 @@ func (d *Docker) probeDesktop() error {
 }
 
 func (d *Docker) docker(ctx context.Context, args ...string) (string, error) {
+	// An image a container runs, or a pull asks for, comes from the
+	// offline cache when it holds it (#2696).
+	if len(args) > 0 && (args[0] == "run" || args[0] == "create" || args[0] == "pull") {
+		if err := prefetch.EnsureHostImages(ctx, args...); err != nil {
+			return err.Error(), err
+		}
+	}
 	args, err := d.remoteArgs(ctx, args)
 	if err != nil {
 		return err.Error(), err

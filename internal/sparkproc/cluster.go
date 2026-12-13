@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
+	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
 // A Dataproc cluster (#2162) is a Spark standalone cluster in Docker: a
@@ -838,6 +839,9 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 	run = append(run, submit...)
 	defer func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", driver) }()
 	d.logf("spark: running %s (%s) on cluster %s", job.Procedure, job.SparkJobID, c.spec.Name)
+	if err := prefetch.EnsureHostImages(ctx, run...); err != nil {
+		return Result{}, &Unavailable{Msg: err.Error()}
+	}
 	if run, err = d.remoteArgs(ctx, run); err != nil {
 		return Result{}, &Unavailable{Msg: err.Error()}
 	}

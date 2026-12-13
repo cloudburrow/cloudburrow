@@ -15,6 +15,7 @@ import (
 	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/bigqueryimage"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
@@ -155,6 +156,14 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if err != nil {
 		return err
 	}
+	templates, templatesSet, args, err := splitFlag(args, "dataflow-templates", false)
+	if err != nil {
+		return err
+	}
+	modules, err := parseTemplateModules(templates, templatesSet)
+	if err != nil {
+		return err
+	}
 	cfg, err := config.Load(config.Options{Args: args, Output: stderr})
 	if err != nil {
 		return err
@@ -207,6 +216,9 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		BuildSpanner: func(ctx context.Context) (string, error) {
 			return spannerimage.Build(ctx, images.ExecRunner{}, plan.Arch, cfg.Name)
 		},
+		BuildOnDemand: func(ctx context.Context, ref string) (bool, error) {
+			return buildOnDemand(ctx, ref, stdout)
+		},
 		Node:     throwawayNode(cfg.Cluster.NodeImage),
 		Platform: "linux/" + plan.Arch,
 		Out:      stdout,
@@ -252,6 +264,23 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		}
 		fmt.Fprintf(stdout, "OSV-Scanner %s and the OSV database of %s are in %s (%d bytes downloaded); Artifact Registry's scanning needs no network.\n",
 			osvscan.Version, osvscan.SnapshotDate, osvscan.Dir(cache.Dir).DBDir(), n)
+	}
+	if len(modules) > 0 {
+		if !serviceEnabled(cfg, config.ServiceDataflow) || !serviceEnabled(cfg, config.ServiceStorage) {
+			return errors.New("--dataflow-templates: Google-provided templates are served with dataflow and storage, which this configuration does not enable both of")
+		}
+		// Asked for only: each module's Maven build takes minutes to an
+		// hour and hundreds of MB. Built where a launch looks, the state
+		// directory, so `up --offline` launches it with no network
+		// (#2696).
+		p := &beamrun.Provided{D: &beamrun.Docker{Logf: func(f string, a ...any) { fmt.Fprintf(stdout, f+"\n", a...) }},
+			Cache: cfg.StateDir}
+		for _, m := range modules {
+			if err := p.BuildModule(ctx, m); err != nil {
+				return fmt.Errorf("--dataflow-templates: %w", err)
+			}
+			fmt.Fprintf(stdout, "Google-provided templates of DataflowTemplates %s are built in %s\n", m, p.Dir(m))
+		}
 	}
 	if tensorflow {
 		// Asked for only: the converter image is 2.3 GB, which `up`

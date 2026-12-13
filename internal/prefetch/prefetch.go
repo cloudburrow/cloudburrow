@@ -634,6 +634,11 @@ type Prefetcher struct {
 	// the Spanner emulator's image as its index and manifest with no
 	// config or layers, and exited 0 (measured).
 	Node func(ctx context.Context) (node string, stop func(), err error)
+	// BuildOnDemand builds an on-demand host image this CLI builds rather
+	// than pulls (a Compute Engine public image's systemd container,
+	// #2696) and reports true, or reports false for one to pull; nil
+	// pulls every one.
+	BuildOnDemand func(ctx context.Context, ref string) (bool, error)
 	// Platform is the nodes' platform, linux/<arch>.
 	Platform string
 	Out      io.Writer
@@ -717,6 +722,7 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	if a.Ref == "" {
 		return fmt.Errorf("%s: no reference to store", a.What)
 	}
+	built := a.Built
 	if a.Built {
 		p.logf("  building %s\n", a.Ref)
 		build, name := p.BuildStorage, "storage"
@@ -736,6 +742,11 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 		if ref != a.Ref {
 			return fmt.Errorf("built %s, expected %s", ref, a.Ref)
 		}
+	} else if b, err := p.buildOnDemand(ctx, a); err != nil {
+		return fmt.Errorf("build %s: %w", a.Ref, err)
+	} else if b {
+		built = true
+		p.logf("  built %s\n", a.Ref)
 	} else if _, err := p.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
 		p.logf("  pulling %s\n", a.Ref)
 		if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", a.Ref); err != nil {
@@ -745,7 +756,8 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	p.logf("  saving %s\n", a.Ref)
 	err := p.save(ctx, a, "docker", "save", a.Ref)
 	var wrong *WrongPlatformError
-	if a.Built || !errors.As(err, &wrong) {
+	// An image built here is for Docker's own platform; none is pulled.
+	if built || !errors.As(err, &wrong) {
 		return err
 	}
 	// The daemon held the image for another platform (pulled with
@@ -756,6 +768,14 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 		return fmt.Errorf("pull %s for %s: %w", a.Ref, wrong.Want, err)
 	}
 	return p.save(ctx, a, "docker", "save", a.Ref)
+}
+
+// buildOnDemand builds an on-demand host image BuildOnDemand builds.
+func (p *Prefetcher) buildOnDemand(ctx context.Context, a Artifact) (bool, error) {
+	if a.Group == "" || p.BuildOnDemand == nil {
+		return false, nil
+	}
+	return p.BuildOnDemand(ctx, a.Ref)
 }
 
 // StoreHostImages stores each image of arts the cache lacks as a host

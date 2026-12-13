@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
 func planFor2696(t *testing.T, arch string, services ...string) prefetch.Plan {
@@ -102,11 +104,11 @@ func TestParseOnDemand2696(t *testing.T) {
 		want  []string
 		err   bool
 	}{
-		{"", false, []string{"dataflow", "dataform", "gke", "mysql", "postgres"}, false},
+		{"", false, []string{"compute", "dataflow", "dataform", "gke", "mysql", "postgres"}, false},
 		{"none", true, nil, false},
 		{"", true, nil, false},
 		{"all", true, onDemandNames(), false},
-		{"default,modelgarden", true, []string{"dataflow", "dataform", "gke", "modelgarden", "mysql", "postgres"}, false},
+		{"default,modelgarden", true, []string{"compute", "dataflow", "dataform", "gke", "modelgarden", "mysql", "postgres"}, false},
 		{"postgres", true, []string{"postgres"}, false},
 		{" gpu , gke ", true, []string{"gke", "gpu"}, false},
 		{"postgres,nope", true, nil, true},
@@ -413,5 +415,46 @@ func TestOnDemandImportsBeforeApply2696(t *testing.T) {
 	}
 	if imports != 1 || !strings.Contains(strings.Join(r.cmds, "\n"), "docker cp "+c.Path(a)+" node-1:") {
 		t.Errorf("want one import of the cached archive into node-1, ran:\n%s", strings.Join(r.cmds, "\n"))
+	}
+}
+
+// Compute Engine's public images are stored built, and Dataproc's images
+// with Dataproc (#2696).
+func TestOnDemandComputeAndDataproc2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "compute", "dataproc")
+	if got := len(p.OnDemandHost[onDemandCompute]); got != len(compute.PublicImages) {
+		t.Errorf("compute group has %d images, want %d", got, len(compute.PublicImages))
+	}
+	for i, img := range compute.PublicImages {
+		if p.OnDemandHost[onDemandCompute][i] != img.ImageRef() {
+			t.Errorf("compute group %v, want the built ImageRefs", p.OnDemandHost[onDemandCompute])
+		}
+	}
+	dp := p.OnDemandHost[onDemandDataproc]
+	for _, ref := range []string{dataprocTrinoImage, dataprocDocker28Image, spark35Runtime.image, spark33Cluster.rImage} {
+		if !slices.Contains(dp, ref) {
+			t.Errorf("dataproc group lacks %s", ref)
+		}
+	}
+	if built, err := buildOnDemand(context.Background(), dataprocTrinoImage, io.Discard); built || err != nil {
+		t.Errorf("buildOnDemand(%s) = %v, %v; want a pull", dataprocTrinoImage, built, err)
+	}
+}
+
+func TestParseTemplateModules2696(t *testing.T) {
+	if m, err := parseTemplateModules("", false); m != nil || err != nil {
+		t.Errorf("unset: %v %v", m, err)
+	}
+	if m, err := parseTemplateModules("all", true); err != nil || !reflect.DeepEqual(m, beamrun.ProvidedModules()) {
+		t.Errorf("all: %v %v", m, err)
+	}
+	first := beamrun.ProvidedModules()[0]
+	if m, err := parseTemplateModules(" "+first+" ", true); err != nil || !reflect.DeepEqual(m, []string{first}) {
+		t.Errorf("%s: %v %v", first, m, err)
+	}
+	for _, bad := range []string{"", "nope"} {
+		if _, err := parseTemplateModules(bad, true); err == nil {
+			t.Errorf("parseTemplateModules(%q) accepted", bad)
+		}
 	}
 }
