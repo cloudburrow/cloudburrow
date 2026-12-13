@@ -254,7 +254,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -350,7 +350,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2

@@ -534,8 +534,9 @@ accident — see [docs/prediction.md](../../docs/prediction.md).
 
 The workloads the tests deploy into the instance's kind cluster (Cloud Run revisions, Functions,
 Kubernetes Engine pods, the AI model servers) and the nodes themselves (containerd, kubelet) are
-behind a block of their own in every CI run that starts an instance, but the remotehosts
-shard's. It is the harness's opt-in, `scripts/kind-egress-block.sh` around `test/tools/kindblock`;
+behind a block of their own in every CI run that starts an instance, the remotehosts shard's
+included (#2641: there the block reaches the stand-in host's Docker, and the stand-in itself has
+no route off the machine; see docs/ci.md). It is the harness's opt-in, `scripts/kind-egress-block.sh` around `test/tools/kindblock`;
 the product leaves its workloads' egress as it was.
 
 - **Where.** In each kind node's network namespace: the instance's nodes and those of every

@@ -1,17 +1,21 @@
 name: Upgrade test
 
-# The end-to-end upgrade test (#1605, #1714): test/upgrade brings up a
-# persistent instance with the older release's published linux/amd64 binary,
+# The end-to-end upgrade test (#1605, #1714, #2624): test/upgrade brings up a
+# persistent instance with an older release's published linux/amd64 binary,
 # seeds every service through the official clients, takes a `state save`
 # archive and stops it, then brings the same state directory up with this
-# commit's CLI and reads everything back, and loads the archive into it and
-# reads that back. Two instances of sixteen services, one after the other:
-# the first run (44094936759) took 11 minutes, 4.5 of them make build with a
-# cached emulator and 5.5 the test, and a run that has to build the emulator
-# takes about 8 more. The emulator, the CLI and the test are three jobs, so
-# none runs over 15 minutes (docs/ci.md). That is a runner per landing on main, and runners are
-# what landings wait on, so it runs nightly and by hand only: never on a pull
-# request (PR CI runs fast jobs only) and not on every push to main. A red scheduled run, or one dispatched on main, is reported by
+# commit's CLI and reads everything back, checks the directory was migrated
+# to this release's state format, loads the archive into it and reads that
+# back, and wants a directory marked as a newer release's refused. It
+# upgrades from each release test/upgrade's CIReleases names (the two
+# latest, v0.15.0 and v0.14.0), one job each, side by side. Two instances of
+# sixteen services per job, one after the other: the test took 3.6 to 5.5
+# minutes from v0.2.0, and a job about 6 (run 47662214898). The emulator,
+# the CLI and the tests are separate jobs, so none runs over 12 minutes
+# (docs/ci.md). That is three runners per run, and runners are what
+# landings wait on, so it runs nightly and by hand only: never on a pull
+# request (PR CI runs fast jobs only) and not on every push to main. A red
+# scheduled run, or one dispatched on main, is reported by
 # report-red-runs.yml.
 on:
   schedule:
@@ -20,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       older:
-        description: "The release to upgrade from, one test/upgrade's olderReleases lists (empty: OlderRelease)"
+        description: "The release to upgrade from, one test/upgrade's olderReleases lists (empty: each of CIReleases)"
         required: false
         default: ""
 
@@ -46,7 +50,7 @@ jobs:
     name: build the BigQuery emulator
     runs-on: ubuntu-latest
     # 8.5 minutes cold, nothing on a cache hit.
-    timeout-minutes: 15
+    timeout-minutes: 12
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps:
@@ -96,12 +100,36 @@ jobs:
   build:
     name: build the CLI
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 8.5 minutes (run 47662214898), the emulator coming from the job above.
+    timeout-minutes: 12
     needs: bigquery-emulator
     env:
       BQENGINE_FLAGS: -prebuilt
+    outputs:
+      releases: ${{ steps.releases.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The releases to upgrade from, the upgrade job's matrix: test/upgrade's
+      # CIReleases, so moving it forward moves the workflow with it, or by
+      # hand the one the `older` input names, through the environment and
+      # only when it is a release tag.
+      - id: releases
+        name: Choose the releases to upgrade from
+        env:
+          OLDER_INPUT: ${{ inputs.older }}
+        run: |
+          set -euo pipefail
+          RELEASES=$(sed -n 's/^const CIReleases = "\(v[0-9][^"]*\)"$/\1/p' test/upgrade/upgrade_test.go)
+          [ -n "$RELEASES" ] || { echo "test/upgrade names no CIReleases"; exit 1; }
+          if [ -n "${OLDER_INPUT:-}" ]; then
+            [[ "$OLDER_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "older must be a release tag, such as v0.1.0"; exit 1; }
+            RELEASES="$OLDER_INPUT"
+          fi
+          for r in $RELEASES; do
+            [[ "$r" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "CIReleases names $r, not a release tag"; exit 1; }
+          done
+          JSON=$(printf '%s\n' $RELEASES | jq -R . | jq -cs .)
+          echo "releases=$JSON" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
@@ -141,14 +169,19 @@ jobs:
           overwrite: true
 
   upgrade:
-    name: upgrade from the latest release
+    name: upgrade from ${{ matrix.older }}
     runs-on: ubuntu-latest
-    # 15, as every job: the test took 3.6 to 5.5 minutes, and go test's
-    # -timeout 10m fires first, so a hung test ends with its stack, not a
-    # cancelled job. The test package is compiled in a step of its own
-    # first, so the timeout counts the test alone.
-    timeout-minutes: 15
+    # 12: the test took 3.6 to 5.5 minutes, and go test's -timeout 10m
+    # fires first, so a hung test ends with its stack, not a cancelled job.
+    # The test package is compiled in a step of its own first, so the
+    # timeout counts the test alone.
+    timeout-minutes: 12
     needs: build
+    strategy:
+      # One release's failure does not hide whether the other upgrades.
+      fail-fast: false
+      matrix:
+        older: ${{ fromJSON(needs.build.outputs.releases) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -174,7 +207,7 @@ jobs:
 
       - name: Install kubectl
         run: |
-          curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -182,29 +215,24 @@ jobs:
           install_only: true
           version: v0.33.0
 
-      # The older release is the one test/upgrade names (OlderRelease), or
-      # by hand another its olderReleases lists (the `older` input, such as
-      # v0.1.0), as this repository published it: its linux/amd64 archive
-      # from the GitHub release, with the run's own token, checked against
-      # the release's checksums.txt before it is unpacked. The test then
-      # checks that the binary says it is that release.
+      # The older release is this job's, from the build job's list (one of
+      # test/upgrade's CIReleases, or the `older` input), as this repository
+      # published it: its linux/amd64 archive from the GitHub release, with
+      # the run's own token, checked against the release's checksums.txt
+      # before it is unpacked. The test then checks that the binary says it
+      # is that release.
       - name: Download the older release
         env:
           GH_TOKEN: ${{ github.token }}
-          OLDER_INPUT: ${{ inputs.older }}
+          OLDER: ${{ matrix.older }}
         run: |
           set -euo pipefail
-          OLDER=$(sed -n 's/^const OlderRelease = "\(v[0-9][^"]*\)"$/\1/p' test/upgrade/upgrade_test.go)
-          [ -n "$OLDER" ] || { echo "test/upgrade names no OlderRelease"; exit 1; }
-          if [ -n "${OLDER_INPUT:-}" ]; then
-            [[ "$OLDER_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "older must be a release tag, such as v0.1.0"; exit 1; }
-            OLDER="$OLDER_INPUT"
-            echo "CLOUDBURROW_UPGRADE_OLDER=$OLDER" >> "$GITHUB_ENV"
-          fi
+          [[ "$OLDER" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the matrix names $OLDER, not a release tag"; exit 1; }
+          echo "CLOUDBURROW_UPGRADE_OLDER=$OLDER" >> "$GITHUB_ENV"
           ARCHIVE="cloudburrow_${OLDER}_linux_amd64.tar.gz"
           mkdir -p "$RUNNER_TEMP/older"
           cd "$RUNNER_TEMP/older"
-          gh release download "$OLDER" --repo "$GITHUB_REPOSITORY" --pattern "$ARCHIVE" --pattern checksums.txt
+          "$GITHUB_WORKSPACE/.github/scripts/bounded.sh" -m 180 -t 3 "$OLDER's $ARCHIVE" -- gh release download "$OLDER" --repo "$GITHUB_REPOSITORY" --pattern "$ARCHIVE" --pattern checksums.txt --clobber
           grep -E "  $ARCHIVE\$" checksums.txt | sha256sum -c -
           tar -xzf "$ARCHIVE"
           echo "CLOUDBURROW_UPGRADE_OLD_BIN=$RUNNER_TEMP/older/${ARCHIVE%.tar.gz}/cloudburrow" >> "$GITHUB_ENV"
@@ -249,7 +277,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: upgrade-diagnostics
+          name: upgrade-diagnostics-${{ matrix.older }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore

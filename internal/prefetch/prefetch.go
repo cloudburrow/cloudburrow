@@ -91,6 +91,19 @@ var ErrMissing = errors.New("not in the offline cache")
 // Cache is the artifact store under the state directory.
 type Cache struct {
 	Dir string
+	// Arch is the architecture of the Docker daemon whose images the
+	// cache is read and written for (a kind node's: linux/<Arch>), as
+	// `docker version` reports it. With it set, images are kept per
+	// platform, under images/linux-<Arch>/, an archive is checked for
+	// that platform before it is stored, and an archive of another
+	// platform is never used for it (#2641): before, the cache was keyed
+	// by reference alone, so a cache prefetched where Docker was arm64
+	// gave an amd64 host arm64 images (a BYOC host of the other
+	// architecture, a state directory copied between machines). Migrate
+	// moves an older cache's archives where they belong. Empty: images/
+	// itself, unchecked, as tools/sampleimage's and test/tools/kindblock's
+	// caches are, which CI keys by the runner's architecture.
+	Arch string
 }
 
 // CacheDir is where an instance's state directory keeps the cache. It is
@@ -98,12 +111,32 @@ type Cache struct {
 // CLI's, not an instance's.
 func CacheDir(stateDir string) string { return filepath.Join(stateDir, "cache") }
 
-// Path is where an artifact is kept.
+// Path is where an artifact is kept: an image under its platform's
+// directory when the cache has an Arch. A manifest is the same on every
+// platform.
 func (c Cache) Path(a Artifact) string {
 	if a.Kind == Manifest {
 		return filepath.Join(c.Dir, "manifests", a.SHA256[:12]+"-"+a.Name)
 	}
-	return filepath.Join(c.Dir, "images", fileName(a.Ref)+".tar")
+	return filepath.Join(c.imagesDir(), fileName(a.Ref)+".tar")
+}
+
+// imagesDir is where the cache's images are: images/linux-<Arch>/, or
+// images/ itself without an Arch.
+func (c Cache) imagesDir() string {
+	if c.Arch == "" {
+		return filepath.Join(c.Dir, "images")
+	}
+	return filepath.Join(c.Dir, "images", platformDir(c.platform()))
+}
+
+// platform is the platform the cache's images are for: linux/<Arch>.
+func (c Cache) platform() string { return "linux/" + c.Arch }
+
+// platformDir is a platform as a directory name: linux/arm64 is
+// linux-arm64.
+func platformDir(platform string) string {
+	return strings.Trim(unsafeChars.ReplaceAllString(platform, "-"), "-")
 }
 
 var unsafeChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -151,15 +184,234 @@ func (c Cache) FirstMissing(arts []Artifact) (Artifact, bool) {
 	return Artifact{}, false
 }
 
-// MissingError is the refusal `up --offline` prints.
+// MissingError is the refusal `up --offline` prints. An image the cache
+// holds for another platform only is named as such: it was prefetched
+// where Docker is of another architecture (#2641).
 func (c Cache) MissingError(a Artifact) error {
 	ref := a.Ref
 	if ref == "" {
 		ref = "(reference unknown)"
 	}
-	return fmt.Errorf("%w: %s %s (expected at %s). Run `cloudburrow prefetch` with the same flags "+
-		"on a machine that can reach the network, and copy its state directory here; see "+
-		"\"Offline and air-gapped use\" in docs/install.md", ErrMissing, a.What, ref, c.Path(a))
+	other := ""
+	if others := c.otherPlatforms(a); len(others) > 0 {
+		other = fmt.Sprintf(" The cache holds it for %s only, not for %s: it was prefetched where Docker is of "+
+			"another architecture, and an image of another architecture does not run here.",
+			strings.Join(others, " and "), c.platform())
+	}
+	return fmt.Errorf("%w: %s %s (expected at %s).%s Run `cloudburrow prefetch` with the same flags "+
+		"on a machine that can reach the network, against a Docker of this architecture, and copy its state "+
+		"directory here; see \"Offline and air-gapped use\" in docs/install.md", ErrMissing, a.What, ref, c.Path(a), other)
+}
+
+// otherPlatforms are the platforms other than the cache's that it holds
+// an image's archive for, as their directories name them (linux-arm64).
+func (c Cache) otherPlatforms(a Artifact) []string {
+	if a.Kind == Manifest || c.Arch == "" || a.Ref == "" {
+		return nil
+	}
+	dirs, err := os.ReadDir(filepath.Join(c.Dir, "images"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, d := range dirs {
+		if !d.IsDir() || d.Name() == platformDir(c.platform()) {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(c.Dir, "images", d.Name(), fileName(a.Ref)+".tar")); err == nil && info.Mode().IsRegular() {
+			out = append(out, d.Name())
+		}
+	}
+	return out
+}
+
+// Migrate files the archives a cache written before #2641 keeps in images/
+// itself, for no stated platform, under the directory of the platform each
+// was saved for, read from its image's config: an archive of this cache's
+// platform is used again, one of another platform is kept for a Docker of
+// that platform and never used for this one, and the image is stored again
+// for this platform by the next prefetch. Each archive is moved, never
+// rewritten or deleted, but for one whose platform's directory already
+// holds the same image, which is a duplicate. An archive whose platform
+// cannot be read is left where it is and not used. Each move to another
+// platform's directory is said on out. Without an Arch it does nothing.
+func (c Cache) Migrate(out io.Writer) error {
+	if c.Arch == "" {
+		return nil
+	}
+	legacy := filepath.Join(c.Dir, "images")
+	entries, err := os.ReadDir(legacy)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	say := func(format string, a ...any) {
+		if out != nil {
+			fmt.Fprintf(out, format, a...)
+		}
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".tar") {
+			continue
+		}
+		src := filepath.Join(legacy, e.Name())
+		platform, err := ArchivePlatform(src)
+		if err != nil {
+			say("  offline cache: %s: %v; it is left where it is and not used, and prefetch stores the image again\n", src, err)
+			continue
+		}
+		dir := filepath.Join(legacy, platformDir(platform))
+		dst := filepath.Join(dir, e.Name())
+		if _, err := os.Stat(dst); err == nil {
+			if err := os.Remove(src); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		if err := os.Rename(src, dst); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue // another process moved it first
+			}
+			return err
+		}
+		if platform != c.platform() {
+			say("  offline cache: %s is for %s, not this Docker's %s: moved to %s, for a Docker of its own architecture; "+
+				"prefetch stores the %s image beside it\n", e.Name(), platform, c.platform(), dir, c.platform())
+		}
+	}
+	return nil
+}
+
+// WrongPlatformError is an image archive of another platform than the
+// cache's (#2641).
+type WrongPlatformError struct {
+	Ref, Got, Want string
+}
+
+func (e *WrongPlatformError) Error() string {
+	return fmt.Sprintf("the archive of %s is for %s, not %s; not caching it", e.Ref, e.Got, e.Want)
+}
+
+// ArchivePlatform is the platform of the image an archive in the cache
+// holds, os/architecture as its config gives them ("linux/arm64"), read
+// from the archive's manifest.json and the config it lists. An archive
+// with no such config, or with images of more than one platform, is an
+// error. A variant (arm64's v8) is not part of it: the cache is keyed by
+// Docker's architecture, which names none.
+func ArchivePlatform(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	var legacy []byte
+	if err := eachEntry(f, func(name string, r io.Reader) (bool, error) {
+		if name != "manifest.json" {
+			return false, nil
+		}
+		legacy, err = io.ReadAll(io.LimitReader(r, 1<<20))
+		return true, err
+	}); err != nil {
+		return "", fmt.Errorf("read the archive: %w", err)
+	}
+	if legacy == nil {
+		return "", errors.New("the archive has no manifest.json to read its platform from")
+	}
+	var images []struct{ Config string }
+	if err := json.Unmarshal(legacy, &images); err != nil {
+		return "", fmt.Errorf("manifest.json: %w", err)
+	}
+	configs := map[string]bool{}
+	for _, img := range images {
+		if img.Config != "" {
+			configs[img.Config] = true
+		}
+	}
+	if len(configs) == 0 {
+		return "", errors.New("the archive's manifest.json lists no image config")
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	platforms := map[string]bool{}
+	read := 0
+	if err := eachEntry(f, func(name string, r io.Reader) (bool, error) {
+		if !configs[name] {
+			return false, nil
+		}
+		var cfg struct {
+			OS           string `json:"os"`
+			Architecture string `json:"architecture"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r, 4<<20)).Decode(&cfg); err != nil {
+			return true, fmt.Errorf("the image config %s: %w", name, err)
+		}
+		if cfg.OS == "" || cfg.Architecture == "" {
+			return true, fmt.Errorf("the image config %s names no os and architecture", name)
+		}
+		platforms[cfg.OS+"/"+cfg.Architecture] = true
+		read++
+		return read == len(configs), nil
+	}); err != nil {
+		return "", err
+	}
+	if read < len(configs) {
+		return "", errors.New("the archive lacks the image config its manifest.json lists")
+	}
+	if len(platforms) != 1 {
+		var all []string
+		for p := range platforms {
+			all = append(all, p)
+		}
+		sort.Strings(all)
+		return "", fmt.Errorf("the archive holds images of %s", strings.Join(all, " and "))
+	}
+	for p := range platforms {
+		return p, nil
+	}
+	return "", nil
+}
+
+// eachEntry calls fn with each entry of a tar until fn reports it is
+// done. A file's entries it does not read are skipped by seeking.
+func eachEntry(r io.Reader, fn func(name string, r io.Reader) (bool, error)) error {
+	tr := tar.NewReader(r)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		done, err := fn(h.Name, tr)
+		if err != nil || done {
+			return err
+		}
+	}
+}
+
+// platformCheck checks an archive written for a, before it counts as
+// cached, against the cache's platform: nil without an Arch.
+func (c Cache) platformCheck(a Artifact) func(path string) error {
+	if c.Arch == "" {
+		return nil
+	}
+	return func(path string) error {
+		got, err := ArchivePlatform(path)
+		if err != nil {
+			return fmt.Errorf("archive %s: %w", a.Ref, err)
+		}
+		if got != c.platform() {
+			return &WrongPlatformError{Ref: a.Ref, Got: got, Want: c.platform()}
+		}
+		return nil
+	}
 }
 
 // Plan is what an instance needs, before the cache is consulted.
@@ -365,6 +617,12 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	// start time: a filesystem's mtime can be coarser than, or behind, the
 	// clock time.Now reads, so a file written just now could read as older
 	// than the run and be reported as already cached (#668).
+	// An older cache's images go under their platforms' directories first
+	// (#2641), so what is there for this platform counts as cached and
+	// what is for another does not.
+	if err := p.Cache.Migrate(p.Out); err != nil {
+		return nil, fmt.Errorf("the offline cache's images: %w", err)
+	}
 	had := map[string]bool{}
 	for _, m := range plan.Knative {
 		a := Artifact{Kind: Manifest, What: "Knative " + m.Name, Ref: m.URL, SHA256: m.SHA256, Name: m.Name}
@@ -445,7 +703,35 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 		}
 	}
 	p.logf("  saving %s\n", a.Ref)
+	err := p.save(ctx, a, "docker", "save", a.Ref)
+	var wrong *WrongPlatformError
+	if a.Built || !errors.As(err, &wrong) {
+		return err
+	}
+	// The daemon held the image for another platform (pulled with
+	// --platform before, or loaded from another machine): it is pulled
+	// for the cache's and saved again (#2641).
+	p.logf("  %s: Docker holds it for %s; pulling it for %s\n", a.Ref, wrong.Got, wrong.Want)
+	if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", "--platform", wrong.Want, a.Ref); err != nil {
+		return fmt.Errorf("pull %s for %s: %w", a.Ref, wrong.Want, err)
+	}
 	return p.save(ctx, a, "docker", "save", a.Ref)
+}
+
+// StoreHostImages stores each image of arts the cache lacks as a host
+// image is stored: pulled into the Docker daemon when it lacks it, then
+// saved from there, named and checked. scripts/remote-compute-shard.sh's
+// stand-in images go into a cache this way (test/tools/standinimages,
+// #2641).
+func (p *Prefetcher) StoreHostImages(ctx context.Context, arts []Artifact) error {
+	for _, a := range arts {
+		if !p.Cache.Has(a) {
+			if err := p.storeHost(ctx, a); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // StoreNodeImages pulls each node image of arts the cache lacks in the
@@ -553,7 +839,7 @@ const nodeExport = "/var/cloudburrow-prefetch-export.tar"
 // saveCopied is save for `docker cp CONTAINER:FILE -`, which writes a tar
 // holding the one file, of size bytes: its entry is the archive.
 func (p *Prefetcher) saveCopied(ctx context.Context, a Artifact, size int64, name string, args ...string) error {
-	return writeAtomic(p.Cache.Path(a), func(w io.Writer) error {
+	return writeChecked(p.Cache.Path(a), p.Cache.platformCheck(a), func(w io.Writer) error {
 		pr, pw := io.Pipe()
 		done := make(chan error, 1)
 		go func() {
@@ -594,7 +880,7 @@ func unwrapCopy(r io.Reader, w io.Writer, name string, size int64) error {
 
 // save streams an archive from a command into the cache, named and checked.
 func (p *Prefetcher) save(ctx context.Context, a Artifact, name string, args ...string) error {
-	return writeAtomic(p.Cache.Path(a), func(w io.Writer) error {
+	return writeChecked(p.Cache.Path(a), p.Cache.platformCheck(a), func(w io.Writer) error {
 		pr, pw := io.Pipe()
 		done := make(chan error, 1)
 		go func() {
@@ -776,6 +1062,13 @@ func nameIndex(b []byte, name string) ([]byte, error) {
 // interrupted prefetch never leaves a partial artifact that counts as
 // cached.
 func writeAtomic(path string, write func(io.Writer) error) error {
+	return writeChecked(path, nil, write)
+}
+
+// writeChecked is writeAtomic with check, when not nil, run on the
+// temporary file once it is written: the file counts as cached only if
+// check passes.
+func writeChecked(path string, check func(path string) error, write func(io.Writer) error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -795,6 +1088,11 @@ func writeAtomic(path string, write func(io.Writer) error) error {
 	}
 	if err := f.Close(); err != nil {
 		return err
+	}
+	if check != nil {
+		if err := check(tmp); err != nil {
+			return err
+		}
 	}
 	return os.Rename(tmp, path)
 }

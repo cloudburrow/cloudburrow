@@ -88,10 +88,14 @@ type recordingRunner struct {
 
 func (r *recordingRunner) Run(_ context.Context, name string, args ...string) (string, error) {
 	r.calls = append(r.calls, name+" "+strings.Join(args, " "))
-	if len(args) > 1 && args[0] == "image" && args[1] == "inspect" && !r.exists {
-		return "", errors.New("no such image")
+	if len(args) > 1 && args[0] == "image" && args[1] == "inspect" {
+		if !r.exists {
+			return "", errors.New("no such image")
+		}
+		return "sha256:0123", nil
 	}
 	if len(args) > 0 && args[0] == "build" {
+		r.exists = true
 		b, err := os.ReadFile(args[len(args)-1] + "/bigquery-emulator")
 		if err != nil {
 			return "", err
@@ -110,7 +114,8 @@ func TestBuild(t *testing.T) {
 	bigqueryimagetest.Present(t)
 	r := &recordingRunner{}
 	tag, err := bigqueryimage.Build(context.Background(), r, "arm64", "w1")
-	if err != nil || len(r.calls) != 2 || !strings.Contains(r.calls[1], "docker build --platform linux/arm64 --label io.cloudburrow.instance=w1 -t "+tag) {
+	if err != nil || len(r.calls) != 4 || !strings.Contains(r.calls[1], "docker build --platform linux/arm64 --label io.cloudburrow.instance=w1 -t "+tag) ||
+		r.calls[3] != "docker tag sha256:0123 cloudburrow.local/ref/w1:0123" {
 		t.Fatalf("Build = %s, %v; calls %v", tag, err, r.calls)
 	}
 	if want := bigqueryimage.Tag(storageimagetest.ELF("arm64"), []byte("licences\n")); tag != want || string(r.binary) != string(storageimagetest.ELF("arm64")) {
@@ -120,7 +125,9 @@ func TestBuild(t *testing.T) {
 		t.Errorf("TagFor = %s, %v; Build tagged %s", got, err, tag)
 	}
 	again := &recordingRunner{exists: true}
-	if _, err := bigqueryimage.Build(context.Background(), again, "arm64", "w2"); err != nil || len(again.calls) != 1 {
+	// It references the image it reuses, so w1's stop keeps it (#2597).
+	if _, err := bigqueryimage.Build(context.Background(), again, "arm64", "w2"); err != nil || len(again.calls) != 2 ||
+		again.calls[1] != "docker tag sha256:0123 cloudburrow.local/ref/w2:0123" {
 		t.Errorf("a second Build rebuilt: %v %v", again.calls, err)
 	}
 }

@@ -265,9 +265,15 @@ type restartTarget struct {
 // up then took up to 58 s. Its readiness probe waits 10 s before its first
 // try, so it starts as soon as what it needs is there, not after the
 // activator.
+//
+// metrics-server, installed beside Knative (#1789), goes in the first
+// stage too (#2621): started with the node, it panics on its first read of
+// the API ("dial tcp 10.96.0.1:443: i/o timeout") and the kubelet's restart
+// backoff held it unready, so up, which waits for it, was ready 20 to 30 s
+// after Knative was (measured on an M-series Mac, 2026-12-06).
 var (
 	warmRestarts = [][]restartTarget{
-		{{namespace: "kube-system", name: "coredns"}, {namespace: "knative-serving"}},
+		{{namespace: "kube-system", name: "coredns"}, metricsServer, {namespace: "knative-serving"}},
 		{{namespace: "kourier-system"}},
 	}
 	warmGate = []restartTarget{
@@ -347,6 +353,7 @@ func (i *Installer) RestartKnative(ctx context.Context, timeout time.Duration) e
 	deadline := time.Now().Add(timeout)
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	want := map[restartTarget]int{}
+	i.releaseStaleLeases(ctx)
 	for n, stage := range warmRestarts {
 		if n > 0 {
 			if err := i.waitRestarted(ctx, warmGate, want, stamp, deadline, timeout); err != nil {
@@ -374,28 +381,117 @@ func (i *Installer) RestartKnative(ctx context.Context, timeout time.Duration) e
 	return i.waitRestarted(ctx, all, want, stamp, deadline, timeout)
 }
 
+// promptProbes are the containers on a warm start's critical path whose
+// readiness probes ask late or seldom (#2621): CoreDNS and
+// net-kourier-controller every 10 s, so the gateway, which waits for both
+// (warmGate), started up to 10 s after they were ready; and the gateway
+// itself first 10 s after it starts. restartTargets has each ask from its
+// start, every 2 s, as it restarts them; the probes themselves (the
+// endpoint, its timeout and failure threshold) are unchanged, so up still
+// waits until each says it is ready. Measured on an M-series Mac
+// (2026-12-06), the gate took 12 s and the gateway 11 s more; with
+// prompt probes about 3 s and 10 s less in all.
+var promptProbes = map[restartTarget]string{
+	{namespace: "kube-system", name: "coredns"}:                    "coredns",
+	{namespace: "knative-serving", name: "net-kourier-controller"}: "controller",
+	{namespace: "kourier-system", name: "3scale-kourier-gateway"}:  "kourier-gateway",
+}
+
+// leaseNamespaces are where Knative Serving's controllers, autoscaler,
+// webhook and net-kourier-controller keep their leader election leases.
+var leaseNamespaces = []string{"knative-serving", "kourier-system"}
+
+// releaseStaleLeases deletes the leader election leases that a process
+// from before the node restarted holds (#2621).
+//
+// Each of Knative's leases names a process that renewed it before the
+// stop, and client-go lets another take a lease only once it has watched
+// it go unrenewed for the whole lease duration, Knative's 60 s, counted
+// from when it first saw it. So after a warm start Knative's new pods,
+// Ready, reconciled nothing for 60 s: a Cloud Run service created at
+// once waited that long for its Configuration (measured on an M-series
+// Mac, 2026-12-06: the controller's "Successfully acquired lease" 60.0 s
+// after its "Attempting to acquire leader lease"). No lease renewed before
+// this boot's kube-apiserver started can be held by a live process, since
+// a renewal goes through it; both times are the node's clock. Those leases
+// go, and the new pods take them at once. Any doubt (no start time, a
+// time that does not parse) leaves the leases as they are.
+func (i *Installer) releaseStaleLeases(ctx context.Context) {
+	out, err := i.kubectl(ctx, "", "-n", "kube-system", "get", "pods", "-l", "component=kube-apiserver",
+		"-o", `jsonpath={range .items[*]}{.status.containerStatuses[0].state.running.startedAt}{"\n"}{end}`)
+	if err != nil {
+		return
+	}
+	var boot time.Time
+	for _, f := range strings.Fields(out) {
+		t, err := time.Parse(time.RFC3339, f)
+		if err != nil {
+			return
+		}
+		if boot.IsZero() || t.Before(boot) {
+			boot = t
+		}
+	}
+	if boot.IsZero() {
+		return
+	}
+	released := 0
+	for _, ns := range leaseNamespaces {
+		out, err := i.kubectl(ctx, "", "-n", ns, "get", "lease",
+			"-o", `jsonpath={range .items[*]}{.metadata.name}|{.spec.renewTime}{"\n"}{end}`)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			name, renewed, ok := strings.Cut(line, "|")
+			if !ok || name == "" {
+				continue
+			}
+			t, err := time.Parse(time.RFC3339Nano, renewed)
+			if err != nil || !t.Before(boot) {
+				continue
+			}
+			if _, err := i.kubectl(ctx, "", "-n", ns, "delete", "lease", name, "--ignore-not-found"); err == nil {
+				released++
+			}
+		}
+	}
+	if released > 0 {
+		i.logf("  released %d leader election leases held from before the node restarted\n", released)
+	}
+}
+
 // restartTargets stamps the pod template of t's Deployments with stamp,
 // records in want how many replicas each asks for, and returns their
-// namespace/name.
+// namespace/name. A container of promptProbes, where the Deployment has
+// it, gets its prompt readiness probe in the same patch.
 func (i *Installer) restartTargets(ctx context.Context, t restartTarget, stamp string, want map[restartTarget]int) ([]string, error) {
-	patch := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`, RestartedAtAnnotation, stamp)
+	annotations := fmt.Sprintf(`"metadata":{"annotations":{%q:%q}}`, RestartedAtAnnotation, stamp)
 	out, err := i.kubectl(ctx, "", "-n", t.namespace, "get", "deployment",
-		"-o", `jsonpath={range .items[*]}{.metadata.name}={.spec.replicas}{"\n"}{end}`)
+		"-o", `jsonpath={range .items[*]}{.metadata.name}={.spec.replicas}={.spec.template.spec.containers[*].name}{"\n"}{end}`)
 	if err != nil {
 		return nil, fmt.Errorf("%w: list %s's deployments: %w", ErrInstallFailed, t.namespace, err)
 	}
 	var names []string
 	for _, line := range strings.Split(out, "\n") {
-		name, replicas, ok := strings.Cut(strings.TrimSpace(line), "=")
+		name, rest, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok || name == "" || (t.name != "" && name != t.name) {
 			continue
 		}
+		replicas, containers, _ := strings.Cut(rest, "=")
 		n, err := strconv.Atoi(replicas)
 		if err != nil {
 			n = 1
 		}
+		patch := `{"spec":{"template":{` + annotations + `}}}`
+		// A strategic merge patch merges the containers by name: one the
+		// Deployment does not have would be added, so only one it has is
+		// named.
+		if c := promptProbes[restartTarget{namespace: t.namespace, name: name}]; c != "" && slices.Contains(strings.Fields(containers), c) {
+			patch = fmt.Sprintf(`{"spec":{"template":{%s,"spec":{"containers":[{"name":%q,"readinessProbe":{"initialDelaySeconds":0,"periodSeconds":2}}]}}}}`, annotations, c)
+		}
 		if _, err := i.kubectl(ctx, "", "-n", t.namespace, "patch", "deployment", name,
-			"--type", "merge", "-p", patch); err != nil {
+			"--type", "strategic", "-p", patch); err != nil {
 			return nil, fmt.Errorf("%w: restart %s/%s: %w", ErrInstallFailed, t.namespace, name, err)
 		}
 		want[restartTarget{namespace: t.namespace, name: name}] = n

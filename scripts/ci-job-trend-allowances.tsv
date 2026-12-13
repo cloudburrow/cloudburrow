@@ -5,10 +5,4 @@
 # allowance, never more than 15. Only a job that no split or rebalance can
 # bring under 12 belongs here: one test alone past a part's share.
 #
-# gkeupgrade's first part is TestGKERollbackSafeUpgradeRollback alone, 588 s
-# measured (create 64 s, step one 272, the rollback 49, step one again 198 in
-# main run 47715140373): a job of 12.4 to 13.1 minutes. Each of its two
-# step ones is a control plane upgrade in kind, so no split of the test
-# gets under 480 s without one of them faster (#2621).
 # minutes	job name
-14	^official SDK compatibility \(gkeupgrade 1/[0-9]+\)$
