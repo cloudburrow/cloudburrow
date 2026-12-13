@@ -54,6 +54,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   IPv6 traffic is mirrored for a filter's IPv6 ranges, and Kubernetes Engine nodes (and their pods'
   traffic) are selected by tag, subnet or instance. Console: VPC network > Packet mirroring.
   Firewall policies' packet mirroring rules remain 501 (#2832); second interfaces are not mirrored (#2838).
+- Compute Engine: an operation's outcome is written to the state file before the operation is
+  reported done, so `zoneOperations.wait` (or `cloudburrow stop`) no longer returns while the state
+  file is still being written (#2843).
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
