@@ -25,7 +25,7 @@ func TestCarryHelpersDropTheKindLabels2641(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.TrimSpace(string(b))
-	if !strings.Contains(got, " run --rm --label io.x-k8s.kind.cluster= --label io.x-k8s.kind.role= --network none --entrypoint sh "+helper) {
+	if !strings.Contains(got, " run --rm --log-driver none --label io.x-k8s.kind.cluster= --label io.x-k8s.kind.role= --network none --entrypoint sh "+helper) {
 		t.Errorf("the helper probe ran with the image's kind labels:\n%s", got)
 	}
 
