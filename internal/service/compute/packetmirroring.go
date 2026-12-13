@@ -84,7 +84,7 @@ func (s *Server) packetMirrorings(c call, region string) (obj, error) {
 
 // pmLink is a {url, canonicalUrl} reference to rel: canonicalUrl names
 // the resource by its project and ID, which stay when it is renamed
-// (the form is CloudBurrow's: UNVERIFIED, 2026-12-13).
+// (the form is CloudBurrow's: UNVERIFIED, re-read 2026-12-13: https://docs.cloud.google.com/vpc/docs/packet-mirroring).
 func (s *Server) pmLink(rel string) obj {
 	o := obj{"url": rel}
 	if r, ok := s.res[rel]; ok {
@@ -232,7 +232,7 @@ func (s *Server) checkPacketMirroring(project, region string, b, o obj, create b
 		}
 		if len(out) == 0 {
 			// "you must specify at least one" source (using-packet-mirroring;
-			// wording UNVERIFIED, 2026-12-13).
+			// wording UNVERIFIED, re-read 2026-12-13: https://docs.cloud.google.com/vpc/docs/packet-mirroring).
 			return invalid("Invalid value for field 'resource.mirroredResources': a packet mirroring policy needs at least one mirrored subnetwork, instance or tag.")
 		}
 		o["mirroredResources"] = out
@@ -336,7 +336,7 @@ func (s *Server) patchPacketMirroring(project, region, rel string, b obj) (obj, 
 
 // pmIdenticalLocked refuses a policy identical to another ("Identical
 // policies are not supported"): the same network, mirrored resources and
-// filter. The wording is CloudBurrow's (UNVERIFIED, 2026-12-13).
+// filter. The wording is CloudBurrow's (UNVERIFIED, re-read 2026-12-13: https://docs.cloud.google.com/vpc/docs/packet-mirroring).
 func (s *Server) pmIdenticalLocked(rel string, o obj) error {
 	key := func(p obj) string {
 		return fmt.Sprint(norm(obj{"n": objOf(p["network"])["url"], "m": p["mirroredResources"], "f": p["filter"]}))
@@ -469,7 +469,7 @@ func (s *Server) mirrorNFTLocked(self vmNet, inst obj) string {
 		}
 		if len(strsAny(f["cidrRanges"])) > 0 && len(ranges) == 0 {
 			// IPv6 ranges only: no IPv4 traffic matches (UNVERIFIED
-			// for IPv6, 2026-12-13: IPv6 mirroring is not built).
+			// for IPv6, re-read 2026-12-13, vpc/docs/packet-mirroring: IPv6 mirroring is not built).
 			continue
 		}
 		var protos []string

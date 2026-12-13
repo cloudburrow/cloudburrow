@@ -19,7 +19,8 @@ import (
 // mirrored traffic (all, or filtered by protocols, IP ranges and
 // direction). A policy's page shows them, Edit changes the enforcement,
 // the sources, the collector and the filter, and Delete removes it. The
-// list's columns are not named in the docs (UNVERIFIED, 2026-12-13).
+// list's columns are not named in the docs (UNVERIFIED, re-read 2026-12-13:
+// https://docs.cloud.google.com/vpc/docs/using-packet-mirroring).
 type computePacketMirroringProvider struct{ computeScreen }
 
 func (computePacketMirroringProvider) ID() string    { return "vpc-packet-mirroring" }
