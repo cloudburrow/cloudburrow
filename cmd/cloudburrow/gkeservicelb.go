@@ -438,6 +438,14 @@ type gkeServiceLBs struct {
 	// overall bucket (by cluster, then the controller) (#2496).
 	retries     map[string]*syncRetry
 	queueLimits map[string]*rate.Limiter
+	// held are the resources each Service's last sync kept (by
+	// cluster/namespace/name), which a pass that skips it keeps (#2587).
+	held map[string][]string
+	// enqueueSeq numbers the watch's deliveries, and listed is its value
+	// when each cluster's pass read its Services (#2587): a resync
+	// delivered after the list is still owed a sync.
+	enqueueSeq uint64
+	listed     map[string]uint64
 	// eventRetrySleep is recordToSink's sleep between tries of a failed
 	// Event write (#2504); 0 is client-go's 10 s.
 	eventRetrySleep time.Duration
@@ -447,7 +455,8 @@ func newGKEServiceLBs(svc *computeService, routes *gkeLBRoutes, file string) *gk
 	l := &gkeServiceLBs{svc: svc, routes: routes, file: file, made: map[string][]string{}, uids: map[string]string{}, errs: map[string]string{},
 		events: map[string]string{}, seen: map[string]k8sService{}, clusters: map[string]gkelb.Cluster{}, watches: map[string]*svcWatch{},
 		added: map[string]string{}, pending: map[string]bool{}, correlators: map[string]*eventCorrelator{}, recorders: map[string]*recorderEvents{}, retries: map[string]*syncRetry{},
-		queueLimits: map[string]*rate.Limiter{}}
+		queueLimits: map[string]*rate.Limiter{}, held: map[string][]string{},
+		listed: map[string]uint64{}}
 	if file != "" {
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l.made)
@@ -542,6 +551,10 @@ func lbServiceOf(k k8sService) gkelb.Service {
 	}
 	// The network tier annotation (#2516), of an external Service.
 	s.NetworkTier, s.NetworkTierSet = a["cloud.google.com/network-tier"]
+	// The source ranges' annotation, which the L4 controllers parse when
+	// the spec has none (#2587).
+	s.SourceRangesFromSpec = len(s.SourceRanges) > 0
+	s.SourceRangesAnnotation, s.SourceRangesAnnotationSet = a["service.beta.kubernetes.io/load-balancer-source-ranges"]
 	if c := k.Spec.LoadBalancerClass; c != nil {
 		s.Internal = *c == gkeClassInternal
 		s.RBS = *c == gkeClassExternal
@@ -680,6 +693,12 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	if err != nil {
 		return // the cluster's API is not up: its load balancers stay
 	}
+	// The pass's time and enqueue number are its list's: a resync after
+	// it is still owed a sync (#2587).
+	now := time.Now()
+	l.mu.Lock()
+	seq := l.enqueueSeq
+	l.mu.Unlock()
 	raw, err := kind.Get(ctx, nn.Kind, "/api/v1/services")
 	if err != nil {
 		return
@@ -688,6 +707,9 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return
 	}
+	l.mu.Lock()
+	l.listed[nn.Cluster] = max(seq, 1)
+	l.mu.Unlock()
 	c := gkelbClusterOf(nn, uid)
 	var nodes []gkelb.Node
 	for _, st := range states {
@@ -728,6 +750,14 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 				continue
 			}
 		}
+		// A Service its controller's work queue does not sync now keeps
+		// its load balancer as it is (#2587).
+		if l.skipSync(nn.Cluster+"/"+k.key(), l4Controller(gkelb.ModeOf(c, s)), now) {
+			s.Skip = true
+			l.mu.Lock()
+			s.Held = l.held[nn.Cluster+"/"+k.key()]
+			l.mu.Unlock()
+		}
 		svcs = append(svcs, s)
 		m := ruleRoute{tcp: map[int]int{}, udp: map[int]int{}}
 		for _, p := range s.Ports {
@@ -767,6 +797,12 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	}
 	for key, res := range results {
 		k := byKey[key]
+		if res.Skipped {
+			continue
+		}
+		l.mu.Lock()
+		l.held[nn.Cluster+"/"+key] = res.Held
+		l.mu.Unlock()
 		// The sync's own Events, as IPv4ToUse's MixedStaticIP (#2516),
 		// by the L4 controllers' recorder.
 		for _, e := range res.Events {
@@ -775,7 +811,7 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		if res.Err != nil {
 			l.logf(nn.Cluster+"/"+key, "%v", res.Err)
 			// Each controller's work queue retries it (#2496, #2504).
-			l.failedSync(ctx, kind, nn, k, res.Mode, res.Err, time.Now())
+			l.failedSync(ctx, kind, nn, k, res.Mode, res.Err, now)
 			continue
 		}
 		l.mu.Lock()
@@ -805,6 +841,10 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		l.mu.Lock()
 		delete(l.pending, nn.Cluster+"/"+k.key()+"|ilb")
 		delete(l.pending, nn.Cluster+"/"+k.key()+"|netlb")
+		// Its work queues forget it (#2587).
+		delete(l.retries, nn.Cluster+"/"+k.key()+"|ilb")
+		delete(l.retries, nn.Cluster+"/"+k.key()+"|netlb")
+		delete(l.held, nn.Cluster+"/"+k.key())
 		l.mu.Unlock()
 		if p, ok := annotationsPatch(k, nil); ok {
 			if err := kind.PatchService(ctx, nn.Kind, k.Metadata.Namespace, k.Metadata.Name, false, p); err != nil {
@@ -897,12 +937,28 @@ func (l *gkeServiceLBs) emit(ctx context.Context, kc serviceEvents, nn gke.NodeN
 // queue of its own (#2511), as each broadcaster's watcher goroutine does:
 // an Event whose write must be retried keeps the later Events of its
 // recorder waiting behind it, on a goroutine, and never the other
-// recorders' or the caller. A recorder with nothing waiting writes at
-// once, in the caller.
+// recorders' or the caller. The caller only queues the Event, made at
+// now, as client-go's recorder hands it to its broadcaster's channel
+// (#2542): a write to an API server that cannot be reached, which kubectl
+// may take seconds to give up, never holds back the Service watch or the
+// loop, nor the times of the Events they record meanwhile. A sink whose
+// writes cannot block (inlineEventSink, an in-memory one) is written at
+// once, in the caller, when its recorder has nothing waiting.
 func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.NodeNetwork, k k8sService, e gkeEvent, now time.Time) {
 	q := l.recorderQueue(nn.Cluster, e.component, k.Metadata.Namespace)
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if _, inline := kc.(inlineEventSink); !inline && !q.retrying {
+		q.retrying = true
+		q.backlog = append(q.backlog, func() {
+			if cont := l.writeEvent(ctx, kc, nn, k, e, now, false); cont != nil {
+				cont()
+			}
+		})
+		l.eventWG.Add(1)
+		go l.drainRecorder(q)
+		return
+	}
 	if q.retrying {
 		q.backlog = append(q.backlog, func() {
 			if cont := l.writeEvent(ctx, kc, nn, k, e, now, false); cont != nil {
@@ -919,8 +975,17 @@ func (l *gkeServiceLBs) emitAt(ctx context.Context, kc serviceEvents, nn gke.Nod
 	}
 }
 
+// inlineEventSink is a serviceEvents whose writes return at once (an
+// in-memory sink): emitAt writes its Events in the caller while their
+// recorder has nothing waiting.
+type inlineEventSink interface {
+	serviceEvents
+	inlineEvents()
+}
+
 // recorderEvents is one recorder's write queue: backlog are the writes
-// waiting while retrying, which one goroutine runs in order.
+// waiting while one goroutine runs them in order (retrying: that
+// goroutine is running).
 type recorderEvents struct {
 	mu       sync.Mutex
 	retrying bool

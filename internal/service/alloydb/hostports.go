@@ -37,11 +37,52 @@ var errNoInstancePort = errors.New("every port of CLOUDBURROW_ALLOYDB_INSTANCE_P
 // HostPorts are the address of instance name's 5432 and 6432 (host:port):
 // its own address's, or, for an instance with none of its own, its ports
 // at the shared address; "" for an instance that is not served here.
+//
+// An instance with public IP is reached at those addresses at its public
+// IP, where its pooler takes no connections (#2574: "Managed connection
+// pooling isn't supported for public IP connections", publicip.go), so
+// pooler is then its private IP's 6432 (privateip.go), where this machine
+// serves the pooler as the instance's network reaches it, or "" without
+// one (a Private Service Connect cluster's). PublicPooler is the public
+// IP's.
 func (s *Server) HostPorts(name string) (direct, pooler string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	in, ok := s.instances[name]
-	if !ok || s.conn == nil {
+	if !ok {
+		return "", ""
+	}
+	direct, pooler = s.addressPortsLocked(name, in)
+	if direct != "" && in.GetPublicIpAddress() != "" && in.GetPublicIpAddress() != in.GetIpAddress() {
+		pooler = ""
+		if s.isPrivateIP(in.GetIpAddress()) {
+			if a := s.conn.privateAddrs(in.GetIpAddress()); len(a) == 3 {
+				pooler = a[2]
+			}
+		}
+	}
+	return direct, pooler
+}
+
+// PublicPooler is where this machine serves the 6432 of instance name's
+// public IP (host:port), which refuses every connection (#2574); "" for
+// an instance without public IP, or one whose public IP is its only
+// address here (publicConn).
+func (s *Server) PublicPooler(name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	in, ok := s.instances[name]
+	if !ok || in.GetPublicIpAddress() == "" || in.GetPublicIpAddress() == in.GetIpAddress() {
+		return ""
+	}
+	_, pooler := s.addressPortsLocked(name, in)
+	return pooler
+}
+
+// addressPortsLocked are the host addresses of the 5432 and 6432 of
+// instance name's address (HostPorts before #2574); the caller holds mu.
+func (s *Server) addressPortsLocked(name string, in *alloydbpb.Instance) (direct, pooler string) {
+	if s.conn == nil {
 		return "", ""
 	}
 	if ip := s.hostAddrLocked(name, in); ip != "" && ip != s.connectorHost() {

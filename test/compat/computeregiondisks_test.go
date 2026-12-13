@@ -31,7 +31,15 @@ type vmShell struct {
 
 func newVMShell(t *testing.T, computeAddr, project string) vmShell {
 	t.Helper()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	return newVMShellWithKey(t, computeAddr, project, priv)
+}
+
+// newVMShellWithKey is newVMShell with a key of the caller's: a restart
+// probe's, which its setup made before the instance's stop (#2572).
+func newVMShellWithKey(t *testing.T, computeAddr, project string, priv ed25519.PrivateKey) vmShell {
+	t.Helper()
+	pub := priv.Public().(ed25519.PublicKey)
 	sshPub, _ := ssh.NewPublicKey(pub)
 	signer, _ := ssh.NewSignerFromKey(priv)
 	sh := vmShell{keyLine: "tester:" + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))) + " tester"}

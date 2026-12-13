@@ -42,6 +42,13 @@ section and add its link at the bottom.
 - The console's Cloud Run deploy page shows a new service as soon as it is ready. It polls the
   create operation every 0.5 s instead of with the client library's backoff, which waited up to a
   minute between polls (#2621).
+- Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
+  RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
+  does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
+  node. Kubernetes Engine pods' masquerade toward an on-premises site's public LAN, and Cloud Run's
+  `ALL_TRAFFIC` egress through Direct VPC egress and a Serverless VPC Access connector to it over HA
+  VPN, and Kubernetes Engine pods and Cloud Run reaching a site over Dedicated and Partner
+  Interconnect VLAN attachments, are tested end to end (#2443, #2668).
 - Compute Engine: a regional EXTERNAL backend service (a regional external passthrough Network
   Load Balancer's) takes a network edge security policy (`CLOUD_ARMOR_NETWORK`) as Google's does,
   and refuses a backend (`CLOUD_ARMOR`) one; other backend services still take `CLOUD_ARMOR` only.
@@ -69,9 +76,23 @@ section and add its link at the bottom.
   instance's project instead of looking for Google's server. gRPC's `_grpclb._tcp.*.googleapis.com`
   lookups, and `p.googleapis.com` names that no Private Service Connect zone serves, get
   NXDOMAIN from the cluster's DNS, as they do from public DNS, without being forwarded upstream.
+- A pod that dials 169.254.169.254 as an instance's kind node restarts (`stop` and `up` with the
+  cluster kept, Docker restarting, the host rebooting) no longer reaches for Google's metadata
+  server (#2687). The kubelet starts a restarted node's pods at once, seconds before `up` pointed
+  the address at the instance's metadata server again, so a pod reading the metadata server as it
+  started (Cloud Storage FUSE's mounter, gcloud) sent packets to the real 169.254.169.254: on a
+  Linux host running on Compute Engine, Google's own metadata server. A systemd unit in each node,
+  required by containerd and the kubelet and started before them, now puts the address on the
+  node and refuses it there until `up` redirects it.
 - GKE: a cluster's Services take GKE's managed range 34.118.224.0/20 by default, or the size or
   range given, or the subnet's named secondary range, and the pods the given pod range (#2546). A
   range in use by another cluster cannot be taken or removed.
+- GKE: maximum pods per node. A Standard cluster's `defaultMaxPodsConstraint` and a node pool's
+  `maxPodsConstraint` (8 to 512, 110 by default) size each node's pod range from /28 to /22, as
+  GKE's do, and set the kubelet's pod capacity; pod ranges down to /28 are accepted, and nodes
+  that do not fit the pod range are refused with GKE's "IP space ... is exhausted". The control
+  plane no longer takes part of the cluster's pod range. Create cluster and Add node pool have
+  Maximum pods per node (#2575).
 - Cloud Router BGP sessions to an on-premises or HA VPN peer no longer stay down for minutes
   when both ends retry in step. gobgpd v3.37.0 closed every connection it accepted during its
   5-second idle hold, so two peers could keep missing each other. A patch to the bundled gobgpd
@@ -186,6 +207,29 @@ section and add its link at the bottom.
   network without a policy still gets the host address. Compute Engine's `forwardingRules.insert`
   now creates IPv6 Private Service Connect endpoints (`ipVersion` `IPV6`, or a reserved IPv6
   address). The instance page's Connections tab lists each connection with its forwarding rule.
+- Cloud SQL for MySQL vector search (#2545): the `VECTOR(n) USING VARBINARY` syntax, `CREATE VECTOR
+  INDEX`, the index's counters and the DDL a vector index refuses now work on every path to the
+  server, not only through the connectors: Cloud SQL Studio, Run SQL (Data API) and the console
+  terminal's `gcloud sql instances execute-sql`, direct connections to the public and
+  private IP, Private Service Connect, the compressed protocol (zlib and zstd), query attributes,
+  prepared statements (`COM_STMT_PREPARE`, and SQL's `PREPARE ... FROM` and `EXECUTE`), and an
+  `ALTER TABLE` that also renames the table, which is checked without its rename and lands in
+  the session's own database. A front in the server's pod does it, in front of mysqld and the
+  thread pool. A MySQL server's image whose build an operation's deadline cut off is built again
+  for the next server, rather than left unbuilt until CloudBurrow restarts.
+- Spanner database roles follow Google's documented rules in both dialects (#2343). A role name
+  must start with a letter and use only letters, numbers and underscores, up to 128 characters.
+  `public` and `spanner_` names are reserved, and a database holds up to 100 roles. A second role
+  whose name differs only in case is refused. System roles can't be dropped, and `DROP ROLE` of
+  a role that does not exist is refused. `GRANT` and `REVOKE` must name roles, tables and columns
+  that exist, in the case they were created with. Before, the emulator accepted all of these.
+  A PostgreSQL database's `GetDatabaseDdl` now prints its privileges as they stand, in Google's
+  form: `ON TABLE`, the `GRANT` of whatever a partial `REVOKE` left, and no `REVOKE` statements.
+- Cloud SQL for MySQL 5.6: once its transaction log is switched to Cloud Storage, a point-in-time
+  clone now replays the backup store's binary logs through the clone's default replication
+  channel, as 5.7 and later already did through a channel of their own. A recovery no longer fails
+  after the server purges its own copies. Store replay on MySQL 5.7 and 5.6 is now tested
+  (`TestCloudSQLPITRFromStoreLegacy2550`) (#2550).
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start
   (`transactionalLogStorageState` CLOUD_STORAGE). Upgrading an Enterprise instance to Enterprise
@@ -198,6 +242,15 @@ section and add its link at the bottom.
 - AlloyDB public IP (#2548): authorized external networks are checked on create and update and
   enforced on direct connections to the public IP, outbound public IP gives an instance its
   outbound addresses, and the console's Use my IP fills in your address.
+- AlloyDB managed connection pooling is refused at an instance's public IP, as Google's
+  "Managed connection pooling isn't supported for public IP connections" says (#2574): port 6432
+  there resets every connection, from an authorized network too. The pooler is reached at the
+  private IP's 6432, which the console's Port 6432 (connection pooling) now shows, and through
+  the connectors.
+- AlloyDB outbound public IP is the instance's way out (#2573): without it, a server's own
+  connections (`dblink`, `postgres_fdw`, a subscription) reach only its network and Google's
+  services as this machine serves them, and a connection to anywhere else times out; with it they
+  reach any address. Turning it on or off changes the running servers without a restart.
 - AlloyDB Studio and Cloud SQL Studio retry a connection that drops before it reaches the database,
   so a single dropped connection no longer fails the database list.
 - Spanner fine-grained access control is enforced in both dialects (#2343): a session's database
@@ -337,6 +390,22 @@ section and add its link at the bottom.
 
 ### Data and analytics
 
+- Managed Kafka Connect: connectors can no longer reach Google hosts that the instance does not
+  serve (#2680). The workers' Google API relay now also serves the BigQuery Storage API (the
+  BigQuery sink's `useStorageWriteApi`), every region's locational and regional Pub/Sub
+  endpoints (`REGION-pubsub.googleapis.com` and `pubsub.REGION.rep.googleapis.com`, the Pub/Sub
+  connectors' `cps.endpoint`) and Managed Kafka's own API (a converter's schema registry). It
+  answers the other Google hosts the connectors' libraries can dial only to refuse them with
+  `PERMISSION_DENIED`: the token endpoints (`oauth2`, `accounts.google.com`, `iamcredentials`,
+  `sts`), the mTLS endpoints, Cloud Storage's metrics exporter and DirectPath. A connector or
+  Connect cluster configuration that names any other Google host is refused with
+  `INVALID_ARGUMENT`.
+- BigQuery Storage Write API: a table's default stream named as Google's Java client names it
+  (`projects/P/datasets/D/tables/T/_default`) is the same stream as `.../streams/_default`, and
+  every `WriteStream` now gives its dataset's `location`, without which the Java `StreamWriter`
+  refuses to write (#2680, the BigQuery sink's `useStorageWriteApi=true`). The Kafka Connect
+  workers no longer load gRPC's glibc OpenSSL library, which crashed their JVM on the first TLS
+  connection the Storage Write API opened.
 - Managed Service for Apache Kafka: the Kafka Connect worker image's plugins are now downloaded
   by CloudBurrow, retried on a failed or wrong download, checked against their pinned sha256 and
   cached in the state directory, and `cloudburrow prefetch` fetches them for offline use. A
@@ -500,6 +569,11 @@ section and add its link at the bottom.
 
 ### Developer tools
 
+- The compat tests `TestTerraformSpannerInstanceAndDatabase` and `TestGcloudAppHub` give their
+  whole run three minutes rather than the harness's one-minute context: each holds one context
+  across many Terraform or gcloud commands and reads back through it at the end, so a slow or
+  loaded machine (63 s and 105 s against 44 s quiet for the first; up to 47 s on CI for the
+  second) failed the next read on the deadline rather than on a fault (#2620).
 - README.md has an API support matrix, and `docs/surface/` a page for each service listing every
   method of Google's surface as tested (by an official Google SDK test that runs on CI), 501 (with
   why), licence-gated or missing. Both are generated by `go run ./tools/surface`, and CI fails when
@@ -629,6 +703,69 @@ section and add its link at the bottom.
   (`net/http`, HTTP/2, `mime/multipart`, `encoding/json`), and CloudBurrow now uses
   `golang.org/x/net` v0.64.0 (GO-2026-7052, -7051) and `github.com/beevik/etree` v1.7.1, the SAML
   exchange's XML tree (GO-2026-6817). Builds with Go 1.26 should use 1.26.12 or later (#2620).
+- AlloyDB: a server logging far more than usual (`alloydb.enable_auto_explain` with
+  `auto_explain.log_min_duration` 0 logs a 1 MB plan for each INSERT of `CREATE EXTENSION
+  postgis_tiger_geocoder`, 13 GB a minute) no longer holds its later log lines back for hours or
+  fails to write them (#2659). A `postgres.log` line over Cloud Logging's 256 KiB entry limit is
+  truncated to fit, as Google's agents truncate an over-limit text entry, instead of being refused
+  with InvalidArgument; a record of any length no longer stops the log's reading; the collector
+  reads up to 32 MiB of each file every 5 seconds and, more than 256 MiB behind on one, reads on
+  from its last 32 MiB; and the disk a server's csvlog files take is kept to about 1 GiB, by
+  freeing the bytes the collector has read, oldest first, checked every second, so no unread line is lost to it.
+- Compute Engine: a VM that was running or suspended with a disk encrypted with a Cloud KMS key or a
+  customer-supplied key now comes back with its disks after `cloudburrow stop` and `up`, or after a
+  crash. Before, nothing opened its encrypted disks again, so the guest found an empty directory where
+  each disk should be. `up` now handles the restart as Compute Engine handles a host event. A VM whose
+  guest still runs with its disks open, because only the CloudBurrow process was killed, is left
+  running. Any other VM is restarted with its disks opened again, recorded as a
+  `compute.instances.automaticRestart` operation. The keys come from Cloud KMS, or, for a
+  customer-supplied key, from the wrapped copy kept while a VM with automatic restart runs, as
+  Google keeps one. When a key is not available, the VM is left `TERMINATED` with its disks sealed,
+  recorded as a `compute.instances.hostError` operation: a Cloud KMS key version that is disabled or
+  scheduled for destruction, Cloud KMS not served, or a customer-supplied key on a VM whose
+  `scheduling.automaticRestart` is off. Starting it then needs the key again, through
+  `instances.startWithEncryptionKey` or an enabled key version (#2572).
+- Compute Engine: a running VM is reachable again after `cloudburrow stop` and `up`, or after a
+  crash, whatever its disks. Before, only a VM whose encrypted disks `up` reopened got its SSH tunnel
+  back (#2572); any other running VM had no `cloudburrowSshAddress`, so `gcloud compute ssh` and the
+  console's SSH button could not reach it until it was stopped and started. `up` now takes back every
+  running or suspended VM whose guest still runs, waiting for its node to start again, and starts its
+  SSH tunnel, as a running VM stays reachable on Google after a host event. A suspended VM is frozen
+  again, and its tunnel starts when it is resumed. A load balancer's or forwarding rule's route to a
+  VM's port starts again on its first connection. A VM whose guest is gone is restarted as a
+  `compute.instances.automaticRestart` operation, or, with `scheduling.automaticRestart` off, left
+  `TERMINATED` as a `compute.instances.hostError` operation (#2679).
+- Kubernetes Engine: a LoadBalancer Service whose load balancer sync failed with a user error
+  (such as an address no longer reserved after a network tier change) is left alone until its
+  next enqueue, as ingress-gce's L4 controllers forget it (`skipUserError`): an update their
+  handlers take, or the informer's 10-minute resync. It was synced again every 3 s, so a tier
+  change, for one, was made at the next pass. A sync that fails with another error is retried
+  only when its work queue's backoff (5 ms doubled, at most 1000 s) is due; a skipped Service's
+  resources stay as its last sync left them, its network endpoint groups still following the
+  nodes. An empty or invalid `service.beta.kubernetes.io/load-balancer-source-ranges`
+  annotation, or an invalid `loadBalancerSourceRanges` entry, is now the user's error, as
+  ingress-gce parses them; it was taken as no ranges (#2587).
+- AlloyDB: an AlloyDB Omni server (the end-user opt-in) is no longer started without CloudBurrow's
+  model relay. When the relay's Service was not published yet, Omni started with no relay, so its
+  `google_ml_integration` model calls failed, with nothing pinning Google's names to a local
+  address. Its start now waits for the relay (at most two minutes, picking up a relay published or
+  started again meanwhile) and otherwise fails with an error naming the relay; the key file's other
+  Google hosts are pinned to the relay too (#2681).
+- `cloudburrow prefetch` now stores Managed Service for Apache Kafka's broker image (the pinned
+  `apache/kafka`), so `up --offline --services managedkafka`, or an instance whose nodes cannot
+  reach a registry, starts a cluster's brokers. Before, every cluster's nodes pulled the image
+  from Docker Hub and the cluster never became ready offline. The first Managed Kafka Connect
+  cluster's image build loads the same image into Docker from the cache instead of pulling it.
+  Prefetch also stores every Memorystore Redis and Valkey version's server image (before, only the
+  previous maintenance releases'). New tests fail when a runtime image is in neither the offline
+  plan nor an exemption list, which names its follow-up (#2696) (#2695).
+- Kubernetes Engine: recording a Service's load balancer Event no longer waits for its write
+  (#2542). While a cluster's API server could not be reached, kubectl took up to about 20 seconds
+  to give up on each Event, and the Service watch and the load balancer loop waited for it, so
+  the Events recorded meanwhile carried late times. Events are now queued as client-go's recorder
+  queues them and written in order on their recorder's own queue, retried as before. A compat
+  test now cuts the host off a cluster's API server and checks that the Events made during the
+  outage are written once it answers, in order, each once, with the times they were made.
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

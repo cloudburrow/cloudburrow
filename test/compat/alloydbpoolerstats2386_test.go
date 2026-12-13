@@ -44,9 +44,9 @@ import (
 //   - a role with the REPLICATION attribute is refused by the pooler
 //     (Google: "aren't supported"; PgBouncer's "no such user") and signs
 //     in on 5432;
-//   - on port 6432, at the instance's own address or, where it has none
-//     (macOS without lo0 aliases), at the port of its own the console's
-//     Instances list shows, the user reads alloydb_mcp_stats_1 with pgx and
+//   - on port 6432, at the host port of the instance's private IP that
+//     the console's Instances list shows (its public IP's 6432 pools
+//     nothing, #2574), the user reads alloydb_mcp_stats_1 with pgx and
 //     psql, its own SHOW CLIENTS row at its own address; the Auth Proxy
 //     pooler's database is no console there.
 //
@@ -214,13 +214,28 @@ func TestAlloyDBPoolerStatsConsole2386(t *testing.T) {
 }
 
 // alloyDBInstancePorts are where the instance in of cluster serves 5432
-// and 6432 (host:port): its own address's, or, with none of its own, the
-// ports of its own that the console's Instances list shows (#2386).
+// and 6432 (host:port): its own address's 5432, or, with none of its own,
+// the port of its own that the console's Instances list shows (#2386);
+// and the pooler's 6432 the list shows, which for an instance with
+// public IP is its private IP's: managed connection pooling isn't
+// supported for public IP connections (#2574).
 func alloyDBInstancePorts(t *testing.T, h *Harness, cluster string, in *alloydbpb.Instance) (direct, pooler string) {
 	t.Helper()
+	fields := alloyDBInstanceFields(t, h, cluster, in)
+	direct, pooler = fields["Port 5432 (direct)"], fields["Port 6432 (connection pooling)"]
 	if alloyDBOwnAddress(in) {
-		return net.JoinHostPort(in.GetPublicIpAddress(), "5432"), net.JoinHostPort(in.GetPublicIpAddress(), "6432")
+		direct = net.JoinHostPort(in.GetPublicIpAddress(), "5432")
 	}
+	if !strings.Contains(direct, ":") || !strings.Contains(pooler, ":") {
+		t.Fatalf("the console's Instances list shows no ports for %s (5432 %q, 6432 %q)", in.GetName(), direct, pooler)
+	}
+	return direct, pooler
+}
+
+// alloyDBInstanceFields are the fields of in's row in the console's
+// Instances list of cluster, its hidden columns among them.
+func alloyDBInstanceFields(t *testing.T, h *Harness, cluster string, in *alloydbpb.Instance) map[string]string {
+	t.Helper()
 	var page struct {
 		Sections []struct {
 			Listing struct {
@@ -237,14 +252,12 @@ func alloyDBInstancePorts(t *testing.T, h *Harness, cluster string, in *alloydbp
 	for _, s := range page.Sections {
 		for _, it := range s.Listing.Items {
 			if it.Name == id {
-				direct, pooler = it.Fields["Port 5432 (direct)"], it.Fields["Port 6432 (connection pooling)"]
+				return it.Fields
 			}
 		}
 	}
-	if !strings.Contains(direct, ":") || !strings.Contains(pooler, ":") {
-		t.Fatalf("the console's Instances list shows no ports for %s (5432 %q, 6432 %q)", in.GetName(), direct, pooler)
-	}
-	return direct, pooler
+	t.Fatalf("the console's Instances list has no row for %s", in.GetName())
+	return nil
 }
 
 // alloyDBPsql runs psql (the official postgres image's) with each command

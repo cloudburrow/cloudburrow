@@ -232,6 +232,34 @@ type BuildOptions struct {
 	Cache string
 	// Fetch tunes the downloads.
 	Fetch FetchOptions
+	// BaseArchive is the offline cache's archive of the brokers' image
+	// (components.ManagedKafkaImage), which `cloudburrow prefetch` stores
+	// (#2695); "" none. When Docker lacks the image, Build loads it from
+	// there before building, so the build pulls nothing: offline, or
+	// behind an egress block, Docker could not pull it.
+	BaseArchive string
+}
+
+// loadBase loads the brokers' image into Docker from archive when Docker
+// lacks it and archive exists; otherwise the build pulls it, as before.
+func loadBase(ctx context.Context, r Runner, archive string) error {
+	base := components.ManagedKafkaImage
+	if archive == "" {
+		return nil
+	}
+	if _, err := r.Run(ctx, "docker", "image", "inspect", base); err == nil {
+		return nil
+	}
+	if info, err := os.Stat(archive); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil
+	}
+	if out, err := r.Run(ctx, "docker", "load", "--quiet", "--input", archive); err != nil {
+		return fmt.Errorf("load %s from the offline cache (%s): %w\n%s", base, archive, err, out)
+	}
+	if _, err := r.Run(ctx, "docker", "image", "inspect", base); err != nil {
+		return fmt.Errorf("loaded %s, but Docker does not find %s: %w", archive, base, err)
+	}
+	return nil
 }
 
 // Build makes the image for arch (a node architecture) unless it exists,
@@ -246,6 +274,9 @@ func Build(ctx context.Context, r Runner, arch string, o BuildOptions) (string, 
 		return "", err
 	}
 	defer os.RemoveAll(dir)
+	if err := loadBase(ctx, r, o.BaseArchive); err != nil {
+		return "", err
+	}
 	cache := o.Cache
 	if cache == "" {
 		cache = filepath.Join(dir, "cache")

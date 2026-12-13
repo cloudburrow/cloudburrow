@@ -560,6 +560,14 @@ func (c *Connector) serveDirect(raw net.Conn, ip, name string, pooled bool) {
 	if !ok {
 		return
 	}
+	if pooled && publicConn(in, ip) {
+		// "Managed connection pooling isn't supported for public IP
+		// connections" (#2574, publicip.go): reset at once, as a port
+		// nothing serves.
+		c.s.logf("alloydb: refused a connection from %s to port 6432 of the public IP of %s: managed connection pooling isn't supported for public IP connections", raw.RemoteAddr(), in.GetName())
+		resetConn(raw)
+		return
+	}
 	if publicConn(in, ip) && !authorizedSource(in, raw.RemoteAddr()) {
 		// Not from one of the instance's authorized external networks
 		// (publicip.go, #2548).

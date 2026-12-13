@@ -42,13 +42,19 @@ import (
 // Error texts are UNVERIFIED (re-read 2026-12-05: Google documents the
 // rules, not their messages).
 //
-// CloudBurrow's limits, refused 501: a pod range smaller than /24 (each
-// node takes a /24, as GKE's default of 110 pods per node does; max pods
-// per node is not served), one with fewer /24s than the cluster has
-// nodes plus its control plane's node (a kind control plane node takes
-// one too), a pod range that overlaps the instance's own cluster's
-// ranges, and one user-managed pod range shared by two clusters (each
-// kind cluster gives its nodes their /24s itself, so two would collide).
+// Since #2575 a pod range may be as small as /28, and its nodes take
+// ranges sized by their pools' maximum pods per node (maxpods2575.go);
+// the control plane takes none of it.
+//
+// CloudBurrow's limits, refused 501: a pod range that overlaps the
+// instance's own cluster's ranges, and one user-managed pod range shared
+// by two clusters (each kind cluster gives its nodes their ranges itself,
+// so two would collide), and additional pod ranges (#2665).
+
+// smallestPodRange is the smallest pod range: "The smallest IP address
+// range you can create without using discontiguous multi-Pod CIDR is
+// /28" (kubernetes-engine/docs/concepts/alias-ips, read 2026-12-07).
+const smallestPodRange = 28
 
 // managedServicesRange is GKE's managed Services range.
 const managedServicesRange = "34.118.224.0/20"
@@ -284,19 +290,14 @@ func (s *Server) chooseRangesLocked(c *containerpb.Cluster, project, self string
 	for _, r := range instanceRanges {
 		inst = append(inst, netip.MustParsePrefix(r))
 	}
-	nodes := 1
-	if !c.GetAutopilot().GetEnabled() {
-		nodes += clusterNodes(c)
-	}
+	// Whether the range holds the cluster's nodes' ranges, each sized by
+	// its pool's maximum pods per node, is podSpaceErr's (#2575).
 	checkPods := func(p netip.Prefix, field string) error {
 		if p.Bits() < 9 {
 			return status.Errorf(codes.InvalidArgument, "Invalid value for %s: %s is larger than /9, the largest pod range.", field, p)
 		}
-		if p.Bits() > 24 {
-			return status.Errorf(codes.Unimplemented, "A pod range smaller than /24 (%s) is not served by CloudBurrow: each node takes a /24, as with GKE's default of 110 pods per node, and max pods per node is not served.", p)
-		}
-		if have := 1 << (24 - p.Bits()); have < nodes {
-			return status.Errorf(codes.Unimplemented, "The pod range %s holds %d node ranges (/24s), and this cluster needs %d: its nodes and, in CloudBurrow, its control plane's node. Use a larger range.", p, have, nodes)
+		if p.Bits() > smallestPodRange {
+			return status.Errorf(codes.InvalidArgument, "Invalid value for %s: %s is smaller than /%d, the smallest pod range.", field, p, smallestPodRange)
 		}
 		if u, ok := overlapsAny(p, inst); ok {
 			return status.Errorf(codes.Unimplemented, "The pod range %s overlaps %s, which the CloudBurrow instance's own cluster uses.", p, u)
@@ -339,8 +340,8 @@ func (s *Server) chooseRangesLocked(c *containerpb.Cluster, project, self string
 			if bits < 9 {
 				return status.Errorf(codes.InvalidArgument, "Invalid value for ip_allocation_policy.cluster_ipv4_cidr_block: /%d is larger than /9, the largest pod range.", bits)
 			}
-			if bits > 24 {
-				return status.Errorf(codes.Unimplemented, "A pod range smaller than /24 (/%d) is not served by CloudBurrow: each node takes a /24, as with GKE's default of 110 pods per node, and max pods per node is not served.", bits)
+			if bits > smallestPodRange {
+				return status.Errorf(codes.InvalidArgument, "Invalid value for ip_allocation_policy.cluster_ipv4_cidr_block: /%d is smaller than /%d, the smallest pod range.", bits, smallestPodRange)
 			}
 			// Picked as pickPodRangeLocked picks: clear of every network.
 			all := s.usedRangesLocked(project, c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(), "")

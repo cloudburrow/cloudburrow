@@ -33,6 +33,7 @@ var listensOutsideTheRange = map[string]string{
 	"internal/storageserver/storageserver.go": "cloudburrow-storage's in-pod Cloud Storage server (--listen, a fixed pod port)",
 	"internal/bigtablefront/run.go":           "in-pod Bigtable front (--listen, a fixed pod port)",
 	"internal/mysqlpool/front.go":             "in-pod MySQL thread pool (--listen and --status, fixed pod ports)",
+	"internal/mysqlvector/front.go":           "in-pod Cloud SQL for MySQL vector front (--listen, a fixed pod port)",
 	"internal/pubsubfront/run.go":             "in-pod Pub/Sub front (--listen and --relay, fixed pod ports)",
 	"internal/callfront/callfront.go":         "in-pod call front (--listen and --mongo-listen, fixed pod ports)",
 	"internal/bigqueryfront/run.go":           "in-pod BigQuery front (--listen and --read-listen, fixed pod ports)",
@@ -180,6 +181,8 @@ var librariesThatListen = map[string]struct {
 	"k8s.io/utils/net": {
 		reason:  "linked through apimachinery's and client-go's address helpers; its listeners are MultiListen's and LocalPort's, which nothing calls",
 		imports: []string{"k8s.io/utils/net"},
+		// ParseIPNets only: ingress-gce's parse of a Service's source ranges (#2587).
+		importedBy: []string{"internal/gkelb/usererror.go"},
 	},
 }
 

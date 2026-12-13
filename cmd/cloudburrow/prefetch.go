@@ -52,12 +52,22 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 	if serviceEnabled(cfg, config.ServiceRun) && sqlAdminEnabled(cfg) {
 		plan.Images[runadapter.CloudSQLProxyImage] = append(plan.Images[runadapter.CloudSQLProxyImage], "cloud-sql-proxy")
 	}
-	// Each Memorystore line's previous maintenance release (#2446), which
-	// a self-service maintenance moves from: optional, as up starts
-	// nothing of it, and imported in the background, so the node pulls
-	// nothing.
+	// Every Memorystore server image a resource can ask for (#2695): each
+	// Redis and Valkey version's, and each line's previous maintenance
+	// release (#2446), which a self-service maintenance moves from.
+	// Optional, as up starts nothing of them, and imported in the
+	// background, or by the server that runs one first
+	// (memorystoreReleases), so the node pulls nothing.
 	if serviceEnabled(cfg, config.ServiceMemorystore) {
-		plan.Releases = append(plan.Releases, components.MemorystorePreviousImages...)
+		plan.Releases = append(plan.Releases, components.OnDemandNodeImages()["memorystore"]...)
+	}
+	// Managed Service for Apache Kafka's brokers (#2695): every cluster's
+	// run the pinned apache/kafka, and Managed Kafka Connect's workers'
+	// image is built from it. Not optional: up imports it into the nodes
+	// before anything starts, as a backend's, and a Connect build loads
+	// it into Docker from the cache (connectBaseArchive).
+	if serviceEnabled(cfg, config.ServiceManagedKafka) {
+		plan.Images[components.ManagedKafkaImage] = append(plan.Images[components.ManagedKafkaImage], "managedkafka")
 	}
 	// gcsfuse, which mounts a Cloud Storage volume's bucket (#1474).
 	if serviceEnabled(cfg, config.ServiceRun) && serviceEnabled(cfg, config.ServiceStorage) {
@@ -98,6 +108,21 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 		plan.Terminal = terminal.Image
 	}
 	return plan
+}
+
+// connectBaseArchive is the offline cache's archive of the brokers' image
+// for a node of arch, which a Managed Kafka Connect build loads into
+// Docker (#2695), or "" when the cache has none. The cache keeps an
+// image under its platform's directory (images/linux-<arch>/, #2641) or,
+// written before that, in images/ itself: the platform's is taken first.
+func connectBaseArchive(stateDir, arch string) string {
+	flat := prefetch.Cache{Dir: prefetch.CacheDir(stateDir)}.Path(prefetch.Artifact{Kind: prefetch.NodeImage, Ref: components.ManagedKafkaImage})
+	for _, p := range []string{filepath.Join(filepath.Dir(flat), "linux-"+arch, filepath.Base(flat)), flat} {
+		if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			return p
+		}
+	}
+	return ""
 }
 
 // daemonArch is the Docker daemon's architecture, which is a kind node's.

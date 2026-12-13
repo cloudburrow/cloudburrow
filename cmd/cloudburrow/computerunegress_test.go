@@ -56,4 +56,17 @@ func TestRunEgressPodsAndGateways(t *testing.T) {
 	if strings.Contains(script, "default via 10.244.0.30") {
 		t.Errorf("PRIVATE_RANGES_ONLY routes everything:\n%s", script)
 	}
+	// The node's own network and this machine stay direct for both
+	// (#2443): PRIVATE_RANGES_ONLY's RFC 1918 routes would take them to
+	// the gateway, as ALL_TRAFFIC's default route would.
+	for _, tab := range []int{tg, td} {
+		for _, want := range []string{
+			"ip -4 -o route show dev eth0 scope link proto kernel | awk '{print $1}'); do ip route replace throw $c table " + strconv.Itoa(tab) + "; done",
+			"ip route replace throw $h/32 table " + strconv.Itoa(tab),
+		} {
+			if !strings.Contains(script, want) {
+				t.Errorf("script lacks %q:\n%s", want, script)
+			}
+		}
+	}
 }

@@ -385,6 +385,25 @@ func (s *computeService) Start(ctx context.Context) error {
 	if s.kms != nil {
 		api.UseKMS(sqlAdminKMS{svc: s.kms})
 	}
+	// The running and suspended instances, whatever their disks, as
+	// Compute Engine has them after a host event (#2572, #2679, compute's
+	// hostevent.go): a guest that still runs (its node kept running, or
+	// started again with it) is taken back, with its SSH tunnel, which
+	// died with the last run; one whose encrypted disks the sweep above
+	// closed is restarted with them opened again, or terminated when
+	// their keys are not at hand. Once Cloud KMS is in use, to unwrap the
+	// customer-managed keys, and once the cluster answers: Cloud KMS keeps
+	// its keys there, and the guests run there (a node that was stopped
+	// is still starting).
+	go func() {
+		if !s.vms.waitCluster(s.vms.bg, 10*time.Minute) {
+			s.vms.logf("the cluster did not answer: the running instances are not taken back, and have no SSH tunnel")
+			return
+		}
+		for _, l := range api.RecoverInstances(s.vms.bg) {
+			s.vms.logf("%s", l)
+		}
+	}()
 	api.UseRelayAddress(func() string {
 		if s.relayAt == nil {
 			return ""

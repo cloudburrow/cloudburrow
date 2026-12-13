@@ -153,13 +153,3 @@ func vectorRefusal(spec Spec) error {
 	}
 	return nil
 }
-
-// vectorOn reports whether e, a connector's target, is a MySQL server
-// with cloudsql_vector on.
-func (s *Server) vectorOn(e Engine) bool {
-	if e == nil || !isMySQLEngine(e) {
-		return false
-	}
-	spec, ok := s.specOfInstance(e.Instance())
-	return ok && spec.VectorOn()
-}
