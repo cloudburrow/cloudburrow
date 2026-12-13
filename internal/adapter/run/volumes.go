@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/workloadca"
 )
 
 // Volumes, volume mounts and the service account (#1297).
@@ -90,10 +91,15 @@ func checkVolumes(tmpl podTemplate) error {
 
 // renderVolumes writes a pod spec's volumes list at the pod-spec indent.
 func renderVolumes(b *strings.Builder, volumes []*runpb.Volume, o containerRender) error {
-	if len(volumes) == 0 {
+	ca := o.trustsRelayCA()
+	if len(volumes) == 0 && !ca {
 		return nil
 	}
 	b.WriteString("      volumes:\n")
+	if ca {
+		// The Google API relay's CA (#2689, internal/workloadca).
+		b.WriteString(workloadca.PodVolume("        "))
+	}
 	for i, v := range volumes {
 		fmt.Fprintf(b, "        - name: %s\n", v.GetName())
 		switch {
@@ -225,8 +231,8 @@ func renderVolumes(b *strings.Builder, volumes []*runpb.Volume, o containerRende
 // renderVolumeMounts writes one container's volumeMounts. Knative requires
 // a secret mount to be read-only, as Cloud Run's is, and a read-only NFS
 // volume's claim is mounted read-only too.
-func renderVolumeMounts(b *strings.Builder, mounts []*runpb.VolumeMount, volumes []*runpb.Volume) {
-	if len(mounts) == 0 {
+func renderVolumeMounts(b *strings.Builder, mounts []*runpb.VolumeMount, volumes []*runpb.Volume, ca bool) {
+	if len(mounts) == 0 && !ca {
 		return
 	}
 	secret, gcs := map[string]bool{}, map[string]bool{}
@@ -235,6 +241,9 @@ func renderVolumeMounts(b *strings.Builder, mounts []*runpb.VolumeMount, volumes
 		gcs[v.GetName()] = v.GetGcs() != nil
 	}
 	b.WriteString("          volumeMounts:\n")
+	if ca {
+		b.WriteString(workloadca.PodVolumeMount("            "))
+	}
 	for _, m := range mounts {
 		fmt.Fprintf(b, "            - name: %s\n              mountPath: %q\n", m.GetName(), m.GetMountPath())
 		if sp := m.GetSubPath(); sp != "" {

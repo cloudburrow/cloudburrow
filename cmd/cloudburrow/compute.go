@@ -140,6 +140,9 @@ type computeService struct {
 	tokens    compute.GuestTokens
 	// relayAt is the VM relay's in-cluster address (#2160), set by up.
 	relayAt func() string
+	// relayCA reports whether the Google API relay's CA is applied (#2689),
+	// set by up.
+	relayCA func() bool
 	// nodeRelayAt is the relay's address as a Kubernetes Engine node
 	// reaches it (clusterHost.HostAddr, #2365 round 5), set by up.
 	nodeRelayAt func() string
@@ -327,6 +330,7 @@ func (s *computeService) Start(ctx context.Context) error {
 	}
 	s.netSvc = nsv
 	s.vms.opsAgentHosts = s.telemetryHosts
+	s.vms.relayCA = func() bool { return s.relayCA != nil && s.relayCA() }
 	s.gkeLB, s.gkeLBFile = newGKELBRoutes(), dir("gke-service-lbs.json")
 	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, SecondaryRangeUsers: s.secondaryRangeUsers, VMs: s.vms,
 		PrivateServices: s.privateServices, ServiceAttachment: s.serviceAttachment,

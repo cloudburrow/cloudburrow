@@ -43,6 +43,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/version"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -2326,6 +2327,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		published[googleAPIsRelayService] = true
 		googleAPIs = &googleAPIsRelay{cfg: cfg, out: stdout}
 		coord.Register(googleAPIs)
+		// The instance's workloads trust its CA (internal/workloadca).
+		coord.RegisterWorker(&googleAPIsCA{relay: googleAPIs, cfg: cfg, out: stdout})
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}
 			for k, v := range liveEndpoints() {
@@ -2385,6 +2388,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return ""
 		}
 		computeSvc.relayAt = func() string { return hostComp.InCluster("compute-relay") }
+		computeSvc.relayCA = googleAPIs.TrustsCA
 		computeSvc.nodeRelayAt = func() string { return hostComp.HostAddr("compute-relay") }
 		computeSvc.opsAgentHosts = func() (string, string) {
 			return hostComp.InCluster("logging"), hostComp.InCluster("monitoring")
@@ -2407,7 +2411,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		runSvc.stepMetadata = func() string { return hostComp.HostAddr("metadata") }
 	}
 	runSvc.useEnvironment(func() map[string]string {
-		return podEnvMap(podAddresses(forwarders, hostComp))
+		env := podEnvMap(podAddresses(forwarders, hostComp))
+		// The relay's CA beside the image's roots (#2689), once applied.
+		maps.Copy(env, googleAPIs.TrustEnv())
+		return env
 	})
 	if runSvc != nil && runSvc.events != nil {
 		// The Pub/Sub emulator pushes a trigger's events to the Run port
@@ -2475,7 +2482,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if consoleSrv != nil {
 		consoleSrv.SetTerminal(newConsoleTerminal(cfg, func() map[string]string {
 			return podAddresses(forwarders, hostComp)
-		}, termWarm))
+		}, googleAPIs.TrustEnv, termWarm))
 		// The Instance page (#801): state save and load, reset and seed,
 		// through the admin API in process with the token the page sends,
 		// never one the console holds (#553).

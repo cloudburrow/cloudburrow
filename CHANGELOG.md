@@ -42,6 +42,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   Access addresses, `private.googleapis.com`'s 199.36.153.8/30 and `restricted.googleapis.com`'s
   199.36.153.4/30, which a private `googleapis.com` zone answers with, reach the relay too, at ports
   443 and 80, in the instance's cluster and in every Kubernetes Engine cluster.
+- Egress (#2689): the instance's own workloads now trust the Google API relay's CA, so a served API's
+  `*.googleapis.com` name works through the relay from an official client with no emulator setting.
+  Cloud Run services, jobs and worker pools, Cloud Functions and the console terminal mount the
+  `cloudburrow-googleapis-ca` ConfigMap and get `SSL_CERT_FILE` (a bundle of Mozilla's roots plus the CA,
+  with `SSL_CERT_DIR` still naming the image's own directories), `NODE_EXTRA_CA_CERTS`,
+  `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`, a PKCS#12 trust store through
+  `JAVA_TOOL_OPTIONS` and `JDK_JAVA_OPTIONS`, `PHP_INI_SCAN_DIR` and `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`,
+  never over a variable the workload sets. A Compute Engine guest gets the CA in its own system store at
+  each boot (the distribution's anchors directory, its bundle, a oneshot unit running
+  `update-ca-certificates` or `update-ca-trust`, and `/etc/environment`).
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
