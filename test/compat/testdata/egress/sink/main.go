@@ -485,6 +485,10 @@ func serveDNS(pc net.PacketConn) {
 
 // serveDNSTCP is serveDNS over TCP (-dns-tcp): each message is preceded by
 // its two-byte length (RFC 1035 4.2.2), and a connection may carry several.
+// A connection that ends before it carried a query (any other protocol to
+// port 53, such as HTTP to 8.8.8.8:53, or none at all) is logged as
+// catchTCP logs one, by its original destination: answerDNS logs only the
+// queries it reads, so such a connection was refused unlogged (#2390).
 func serveDNSTCP(ln net.Listener) {
 	for {
 		c, err := ln.Accept()
@@ -493,6 +497,12 @@ func serveDNSTCP(ln net.Listener) {
 		}
 		go func() {
 			defer c.Close()
+			queried := false
+			defer func() {
+				if !queried {
+					egress("dns-tcp %s%s", originalDst(c), fromSuffix(c.RemoteAddr()))
+				}
+			}()
 			for {
 				_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 				var l [2]byte
@@ -504,6 +514,7 @@ func serveDNSTCP(ln net.Listener) {
 					return
 				}
 				resp, server := answerDNS(q, c.RemoteAddr())
+				queried = queried || resp != nil || server != ""
 				if server != "" {
 					resp = relayDNS("tcp", server, q)
 				}
