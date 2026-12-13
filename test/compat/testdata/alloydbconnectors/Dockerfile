@@ -3,6 +3,28 @@
 # connector, Java connector and Auth Proxy, each pinned, on the base of
 # testdata/egress (Node, Python, iptables), plus a JDK and Maven to fetch the
 # Java connector's jars. The sink and the probes are mounted at /egress.
+#
+# The Auth Proxy is built from its v1.18.0 release's source, fetched through
+# the Go module proxy and checked against the Go checksum database and the
+# h1: sum below, with one change: cloud.google.com/go/alloydbconn raised from
+# v1.20.0 to v1.21.0. v1.20.0's NewDialer opens a Cloud Monitoring gRPC
+# client even when --disable-built-in-telemetry is given, and that client
+# dials monitoring.googleapis.com at once (main run 49135698956: a DNS query
+# and a TCP connection from the no-egress container). v1.21.0 creates the
+# client only when built-in telemetry is on (alloydb-go-connector#873; its
+# dialer.go "Only create the metric client when the caller has not opted
+# out"), and the proxy's main branch already requires it. Go back to the
+# release binary when a proxy release ships alloydbconn v1.21.0 or later.
+FROM golang:1.27-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS authproxy
+ENV GOTOOLCHAIN=auto CGO_ENABLED=0
+RUN go mod download -json github.com/GoogleCloudPlatform/alloydb-auth-proxy@v1.18.0 > /tmp/mod.json \
+ && grep -q '"Sum": "h1:XzBY69+bFUopeVx/IPo6tleayigOlthIF453OTO6yTA="' /tmp/mod.json \
+ && cp -R "$(go env GOMODCACHE)/github.com/!google!cloud!platform/alloydb-auth-proxy@v1.18.0" /src \
+ && chmod -R u+w /src && cd /src \
+ && go get cloud.google.com/go/alloydbconn@v1.21.0 \
+ && go build -trimpath -o /alloydb-auth-proxy . \
+ && /alloydb-auth-proxy --version
+
 FROM node:24.11.1-bookworm-slim@sha256:48abc13a19400ca3985071e287bd405a1d99306770eb81d61202fb6b65cf0b57
 # The Debian archive at one fixed time through snapshot.debian.org (#2258), so
 # a rebuild installs the same package versions and no build depends on a live
@@ -60,15 +82,5 @@ RUN cd /java && for i in 1 2 3; do \
         org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory=/java/lib && break; \
       [ "$i" = 3 ] && exit 1; sleep 5; \
     done && rm -rf /root/.m2 /java/.mvn /java/trusted
-# The Auth Proxy, checked against the SHA-256 its release page lists
-# (github.com/GoogleCloudPlatform/alloydb-auth-proxy/releases/tag/v1.18.0).
-ARG TARGETARCH
-RUN case "$TARGETARCH" in \
-      amd64) sum=2c6f0e36d41929f28c6fda7a78ae3b2ee98b490598b03c0a0bbf7b0ea03bcf75 ;; \
-      arm64) sum=eaec142da7592086c09e4c4e775bef137af878386d03c283fc9bb536c1f01ff6 ;; \
-      *) echo "no pinned Auth Proxy for $TARGETARCH" >&2; exit 1 ;; \
-    esac \
- && curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSL -o /usr/local/bin/alloydb-auth-proxy \
-      "https://storage.googleapis.com/alloydb-auth-proxy/v1.18.0/alloydb-auth-proxy.linux.$TARGETARCH" \
- && echo "$sum  /usr/local/bin/alloydb-auth-proxy" | sha256sum -c - \
- && chmod 755 /usr/local/bin/alloydb-auth-proxy
+# The Auth Proxy, built above.
+COPY --from=authproxy /alloydb-auth-proxy /usr/local/bin/alloydb-auth-proxy

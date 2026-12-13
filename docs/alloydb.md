@@ -1284,13 +1284,28 @@ and reading rows, and counts every attempt to leave:
   `withAdminServiceEndpoint(CLOUDBURROW_ALLOYDB_TLS_ENDPOINT)` and credentials, registered by name
   (`alloydbNamedConnector`), and a JVM trust store holding the CA.
 - The AlloyDB Auth Proxy (v1.18.0): `--alloydbadmin-api-endpoint http://` +
-  `CLOUDBURROW_ALLOYDB_ENDPOINT`, `--token` and `--disable-built-in-telemetry`. Its connector
-  still opens the Cloud Monitoring client above, which tries `monitoring.googleapis.com` once, and
-  the proxy has no option that stops it: alloydbconn v1.20.0's `NewDialer` creates that client
-  whatever its options, and v1.18.0's `--disable-metrics` and `--disable-traces` apply only with
+  `CLOUDBURROW_ALLOYDB_ENDPOINT`, `--token` and `--disable-built-in-telemetry`. The v1.18.0
+  release binary still tries `monitoring.googleapis.com` once with that flag: it is built with
+  alloydbconn v1.20.0, whose `NewDialer` creates the Cloud Monitoring client above whatever its
+  options. alloydbconn v1.21.0 creates it only when built-in telemetry is on, and the proxy's main
+  branch requires v1.21.0, but no proxy release does yet. So the test builds the proxy from the
+  v1.18.0 release's source (checked against the Go checksum database) with alloydbconn raised to
+  v1.21.0, and fails on any attempt at Google's telemetry (main run 49135698956 had the release
+  binary's). v1.18.0's `--disable-metrics` and `--disable-traces` apply only with
   `--telemetry-project` (which is not passed, so the proxy's own Cloud Monitoring and Cloud Trace
-  exporters stay off; re-read 2026-11-24 in the v1.18.0 `cmd/root.go`). Run it where nothing
-  leaves the machine, as the tests do, in a container on an `--internal` Docker network.
+  exporters stay off; re-read 2026-11-24 in the v1.18.0 `cmd/root.go`). With the release binary,
+  run it where nothing leaves the machine, as the tests do, in a container on an `--internal`
+  Docker network.
+
+Built-in telemetry of the other clients, at the pinned releases (checked 2026-12-13 against each
+release's source and changelog; `TestAuthProxiesAndConnectorsOptOutOfTelemetry` in `test/repo`
+fails when a run lacks the opt-out, or a bump reaches the release that turns telemetry on):
+the Python connector exports it by default from 1.16.0 (`enable_builtin_telemetry=False` turns it
+off; 1.15.0 has neither), the Java connector from 1.5.0 (the `alloydbEnableBuiltinTelemetry`
+property, which the probe already sets to `false`, and `withEnableBuiltinTelemetry(false)`; 1.4.1
+keeps it off), and the Cloud SQL Auth Proxy from v2.27.0 (`--enable-builtin-metrics=false`;
+v2.19.0, the pin, has no built-in metrics). The Cloud SQL Python connector 1.24.1, the Java
+socket factories 1.31.1 and the Node.js connector 1.13.1 have none.
 
 ### Public IP (#2462, #2548)
 

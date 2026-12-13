@@ -4865,7 +4865,7 @@
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect google/cloud-sdk:<version>-slim` when the gcloud pin moves."
       },
       "alloydbAuthProxy": {
-        "$comment": "Google's AlloyDB Auth Proxy, downloaded by test/compat/testdata/alloydbconnectors/Dockerfile and checked against the SHA-256 its release lists, for the daemon's architecture.",
+        "$comment": "Google's AlloyDB Auth Proxy, built by test/compat/testdata/alloydbconnectors/Dockerfile from the v1.18.0 release's source (the Go module github.com/GoogleCloudPlatform/alloydb-auth-proxy@v1.18.0, h1:XzBY69+bFUopeVx/IPo6tleayigOlthIF453OTO6yTA=, fetched through the Go module proxy and checked against the Go checksum database) with cloud.google.com/go/alloydbconn raised from v1.20.0 to v1.21.0, for the daemon's architecture: the release binary's alloydbconn v1.20.0 dials monitoring.googleapis.com even with --disable-built-in-telemetry (main run 49135698956), v1.21.0 does not.",
         "version": "v1.18.0",
         "source": "https://github.com/GoogleCloudPlatform/alloydb-auth-proxy",
         "platforms": [
@@ -4873,16 +4873,17 @@
           "linux/arm64"
         ],
         "license": "Apache-2.0",
-        "redistribution": "not published: downloaded into the locally built test image; nothing of it is in the CLI or the repository",
+        "redistribution": "not published: built into the locally built test image; nothing of it is in the CLI or the repository",
         "scope": "test-only",
         "usedBy": "test/compat/alloydbconnectors_test.go (#2191): TestAlloyDBConnectorsSendRealSQL builds test/compat/testdata/alloydbconnectors/Dockerfile locally and runs it on an internal Docker network whose one route is a relay to the instance",
         "updateFeed": "github-releases",
-        "verification": "release-checksum",
+        "verification": "go-checksum-database",
         "checksums": {
+          "github.com/GoogleCloudPlatform/alloydb-auth-proxy@v1.18.0": "h1:XzBY69+bFUopeVx/IPo6tleayigOlthIF453OTO6yTA=",
           "alloydb-auth-proxy.linux.amd64": "sha256:2c6f0e36d41929f28c6fda7a78ae3b2ee98b490598b03c0a0bbf7b0ea03bcf75",
           "alloydb-auth-proxy.linux.arm64": "sha256:eaec142da7592086c09e4c4e775bef137af878386d03c283fc9bb536c1f01ff6"
         },
-        "checksumsNote": "Copied from the v1.18.0 release notes' table on 2026-11-23; the arm64 binary built into the image matched it."
+        "checksumsNote": "The module sum is the one `go mod download -json` reported on 2026-12-13 and the Dockerfile checks. The two release binaries' SHA-256s (from the v1.18.0 release notes, 2026-11-23) are kept for the return to the release binary once a proxy release ships alloydbconn v1.21.0 or later."
       },
       "alloydbPythonConnector": {
         "$comment": "pip install in test/compat/testdata/alloydbconnectors/Dockerfile: Google's google-cloud-alloydb-connector[pg8000] 1.15.0 (Apache-2.0), with pg8000 (BSD-3-Clause) and their dependencies, installed from requirements.txt (locked from requirements.in, every distribution pinned with its sha256 hash, under pip --require-hashes; #2806).",
