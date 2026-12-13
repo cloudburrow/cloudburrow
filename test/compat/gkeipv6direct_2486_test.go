@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,14 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/proto"
 )
+
+// kubeName matches a Kubernetes object name (a DNS-1123 subdomain, at most
+// 253 characters).
+var kubeName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+
+// isKubeName is whether s is a Kubernetes object's name, not kubectl's
+// error text or nothing.
+func isKubeName(s string) bool { return len(s) <= 253 && kubeName.MatchString(s) }
 
 // gkeHostEcho2486 is a hostNetwork netexec on each pool node: it answers
 // /hostname with the node's name at the node's own addresses.
@@ -66,11 +75,19 @@ func gkeDualStackDirectIPv6_2486(t *testing.T, ctx context.Context, h *Harness, 
 			t.Fatalf("kubectl apply hostecho: %v\n%s", err, out)
 		}
 	}
+	// The pod's name only once kubectl names one: kubectlRun returns its
+	// error text as output, and before the DaemonSet's pod exists that is
+	// jsonpath's "array index out of bounds", which this took for the name
+	// (main run 49154379545, gke 14/35: the dial below then asked for a pod
+	// named by that error for its 2 minutes).
 	hostPod := lb5Eventually(t, "cluster b's hostNetwork pod", func() string {
-		out, _ := kubectlRun(kcs["b"], "", time.Minute, "get", "pods", "-l", "app=hostecho", "--field-selector", "spec.nodeName="+nodeName["b"],
+		out, err := kubectlRun(kcs["b"], "", time.Minute, "get", "pods", "-l", "app=hostecho", "--field-selector", "spec.nodeName="+nodeName["b"],
 			"-o", `jsonpath={.items[0].metadata.name}`)
+		if err != nil {
+			return ""
+		}
 		return strings.TrimSpace(out)
-	}, func(s string) bool { return s != "" })
+	}, isKubeName)
 
 	// Node to node: cluster b's node dials cluster a's node's IPv6 address.
 	q := url.Values{"request": {"hostname"}, "protocol": {"http"}, "host": {node6["a"].String()}, "port": {"18090"}, "tries": {"1"}}
