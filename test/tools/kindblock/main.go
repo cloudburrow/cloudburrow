@@ -981,6 +981,7 @@ type node_ struct {
 	name, kind string
 
 	addr      netip.Prefix      // the node's address on the kind network
+	net6      []netip.Prefix    // the node's global IPv6 addresses on the kind network, if it has any
 	resolver  string            // the node's resolver, Docker's, as its resolv.conf names it
 	hosts     []string          // the host's gateway: the resolver's address and host.docker.internal's
 	search    []string          // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
@@ -1133,6 +1134,10 @@ func (n *node_) apply(ctx context.Context) error {
 	}
 	if n.addr, err = netip.ParsePrefix(out); err != nil {
 		return fmt.Errorf("its address %q: %v", out, err)
+	}
+	n.net6 = nil
+	if out, err := n.exec(ctx, `ip -6 -o addr show dev eth0 scope global 2>/dev/null | awk '{print $4}'`); err == nil {
+		n.net6 = globalPrefixes6(out)
 	}
 	n.hosts = []string{n.resolver}
 	if out, err := n.exec(ctx, `getent ahostsv4 host.docker.internal | awk '{print $1; exit}'`); err == nil && out != "" && out != n.resolver {
@@ -1382,19 +1387,7 @@ func (n *node_) dockerNet() string {
 func (n *node_) rules(ctx context.Context) error {
 	script := "set -e\n" + docRangesScript + strings.Join(n.ruleLines(), "\n") + "\n" + hooks + `
 if [ -e /proc/net/if_inet6 ]; then
-  ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6
-  ip6tables -A CBKBF6 -o lo -j RETURN
-  ip6tables -A CBKBF6 -o vpc0 -j RETURN
-  ip6tables -A CBKBF6 -i vpc0 ! -o eth0 -j RETURN
-  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j RETURN
-  ip6tables -A CBKBF6 -d fe80::/10 -j RETURN
-  ip6tables -A CBKBF6 -d ff00::/8 -j RETURN
-  for t in router-solicitation router-advertisement neighbour-solicitation neighbour-advertisement; do
-    ip6tables -A CBKBF6 -p ipv6-icmp --icmpv6-type $t -m hl --hl-eq 255 -j RETURN
-  done
-  ` + nflogRule("ip6tables", "CBKBF6", "") + `
-  ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
-  ip6tables -A CBKBF6 -j REJECT
+` + strings.Join(n.ruleLines6(), "\n") + `
   for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
 fi`
 	if out, err := n.exec(ctx, script); err != nil {
@@ -1424,6 +1417,37 @@ fi`
 		}
 	}
 	return fmt.Errorf("the block is not first in the node's chains: %v %s", err, out)
+}
+
+// ruleLines6 are the IPv6 filter chain's (CBKBF6) commands, in order. The
+// node's own subnets of the kind network (net6) are let by, as ruleLines
+// lets its IPv4 subnet by: Docker's bridge, on this machine, which Docker's
+// resolver answers a node's name on with both of its addresses. A
+// Kubernetes Engine node's kubelet and kube-proxy dialled their control
+// plane by name at its IPv6 address, which the chain refused: 138 BLOCKED
+// lines a part in gke and gkeupgrade (#2756: main run 49123174743,
+// refused-tcp [fc00:f853:ccd:e793::3]:6443).
+func (n *node_) ruleLines6() []string {
+	r := []string{
+		"  ip6tables -N CBKBF6 2>/dev/null || ip6tables -F CBKBF6",
+		"  ip6tables -A CBKBF6 -o lo -j RETURN",
+		"  ip6tables -A CBKBF6 -o vpc0 -j RETURN",
+		"  ip6tables -A CBKBF6 -i vpc0 ! -o eth0 -j RETURN",
+		"  ip6tables -A CBKBF6 -m conntrack --ctdir REPLY -j RETURN",
+		"  ip6tables -A CBKBF6 -d fe80::/10 -j RETURN",
+		"  ip6tables -A CBKBF6 -d ff00::/8 -j RETURN",
+	}
+	for _, p := range n.net6 {
+		r = append(r, fmt.Sprintf("  ip6tables -A CBKBF6 -d %s -o eth0 -j RETURN", p.Masked()))
+	}
+	return append(r,
+		"  for t in router-solicitation router-advertisement neighbour-solicitation neighbour-advertisement; do",
+		"    ip6tables -A CBKBF6 -p ipv6-icmp --icmpv6-type $t -m hl --hl-eq 255 -j RETURN",
+		"  done",
+		"  "+nflogRule("ip6tables", "CBKBF6", ""),
+		"  ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset",
+		"  ip6tables -A CBKBF6 -j REJECT",
+	)
 }
 
 // ruleLines are the IPv4 chains' commands, in order: CBKB (nat), CBKBF
@@ -2245,6 +2269,14 @@ func isGoogle(line string) bool {
 	}
 	switch kind {
 	case "dns":
+		// "dns NAME type T to ADDR:PORT": a query Docker's resolver
+		// forwarded to the host's upstream server (#2756), which is
+		// Google's when that is 8.8.8.8.
+		for i := 3; i+1 < len(f); i++ {
+			if f[i] == "to" && googleAddr(f[i+1]) {
+				return true
+			}
+		}
 		return googleName(f[2])
 	case "tcp", "dns-tcp", "udp", "dns-udp":
 		// A datagram's line names its original destination as a
@@ -2261,6 +2293,23 @@ func isGoogle(line string) bool {
 			if netip.MustParsePrefix(p).Contains(a) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// googleAddr reports whether ADDR:PORT (or ADDR) is a Google address.
+func googleAddr(s string) bool {
+	var a netip.Addr
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		a = ap.Addr()
+	} else if a, err = netip.ParseAddr(s); err != nil {
+		return false
+	}
+	a = a.Unmap()
+	for _, p := range googleAddrs {
+		if netip.MustParsePrefix(p).Contains(a) {
+			return true
 		}
 	}
 	return false

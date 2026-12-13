@@ -22,6 +22,12 @@ import (
 //	EGRESS refused-udp 1.1.1.1:123 packets 1 from 172.18.0.2
 //	EGRESS refused-icmp 8.8.8.8 type 8 packets 4 from 10.244.0.7
 //	EGRESS refused-proto-47 203.0.113.9 packets 1 from 10.244.0.3
+//	EGRESS refused-udp 168.63.129.16:53 packets 2 process outside the node from 172.18.0.2
+//	EGRESS refused-icmp 127.0.0.11 type 3 code 3 answering udp 127.0.0.11:46322 packets 1007 the kernel from 172.18.0.2
+//
+// A packet from the node's own address names the process that sent it
+// (ownerOf, owner_linux.go); an ICMP error names the packet it answers,
+// as its payload quotes it, and is the kernel's (#2756).
 //
 // " dns NAME" is added before " from" when the destination is an address
 // the sink's relay answered for NAME (relayedNames): the only way a client
@@ -32,8 +38,9 @@ import (
 type refusal struct {
 	proto string // tcp, udp, icmp, icmpv6, or proto-N
 	dst   string // ip:port for tcp and udp, ip otherwise
-	extra string // " type N" for ICMP
+	extra string // " type N" for ICMP, " code C answering PROTO ADDR:PORT" for an ICMP error
 	src   string
+	by    string // the node's process that sent it (ownerOf), "the kernel" for an ICMP error, or "" for a pod's
 }
 
 var (
@@ -45,10 +52,11 @@ var (
 )
 
 // parseRefused reads an IPv4 or IPv6 packet's headers (NFLOG's payload) as
-// a refusal. ok is false for a packet too short to name its destination.
-func parseRefused(p []byte) (r refusal, ok bool) {
+// a refusal, and its TCP or UDP source port (0 for any other protocol). ok
+// is false for a packet too short to name its destination.
+func parseRefused(p []byte) (r refusal, sport uint16, ok bool) {
 	if len(p) < 1 {
-		return r, false
+		return r, 0, false
 	}
 	var src, dst netip.Addr
 	var proto byte
@@ -57,7 +65,7 @@ func parseRefused(p []byte) (r refusal, ok bool) {
 	case 4:
 		ihl := int(p[0]&0x0f) * 4
 		if len(p) < 20 || ihl < 20 {
-			return r, false
+			return r, 0, false
 		}
 		src, _ = netip.AddrFromSlice(p[12:16])
 		dst, _ = netip.AddrFromSlice(p[16:20])
@@ -67,7 +75,7 @@ func parseRefused(p []byte) (r refusal, ok bool) {
 		}
 	case 6:
 		if len(p) < 40 {
-			return r, false
+			return r, 0, false
 		}
 		src, _ = netip.AddrFromSlice(p[8:24])
 		dst, _ = netip.AddrFromSlice(p[24:40])
@@ -83,7 +91,7 @@ func parseRefused(p []byte) (r refusal, ok bool) {
 			proto, l4 = l4[0], l4[n:]
 		}
 	default:
-		return r, false
+		return r, 0, false
 	}
 	r.src = src.String()
 	switch proto {
@@ -92,6 +100,7 @@ func parseRefused(p []byte) (r refusal, ok bool) {
 		r.dst = dst.String()
 		if len(l4) >= 4 {
 			r.dst = netip.AddrPortFrom(dst, binary.BigEndian.Uint16(l4[2:4])).String()
+			sport = binary.BigEndian.Uint16(l4[0:2])
 		}
 	case 1, 58:
 		r.proto = map[byte]string{1: "icmp", 58: "icmpv6"}[proto]
@@ -99,11 +108,41 @@ func parseRefused(p []byte) (r refusal, ok bool) {
 		if len(l4) >= 1 {
 			r.extra = fmt.Sprintf(" type %d", l4[0])
 		}
+		if icmpError(proto, l4) {
+			// The kernel's answer to a packet it could not deliver (a
+			// late DNS answer to a socket already closed): the quoted
+			// packet, after the ICMP header, says which.
+			r.extra += fmt.Sprintf(" code %d", l4[1])
+			if q, qs, ok := parseRefused(l4[8:]); ok {
+				// The quoted packet came here: its source is the
+				// other end, its destination this node's port.
+				from := q.src
+				if qs != 0 {
+					from = netip.AddrPortFrom(netip.MustParseAddr(q.src), qs).String()
+				}
+				r.extra += " answering " + q.proto + " " + from
+			}
+			r.by = "the kernel"
+		}
 	default:
 		r.proto = fmt.Sprintf("proto-%d", proto)
 		r.dst = dst.String()
 	}
-	return r, true
+	return r, sport, true
+}
+
+// icmpError reports whether an ICMP (proto 1) or ICMPv6 (58) message is an
+// error, which quotes the packet it answers after its 8-byte header:
+// destination unreachable, time exceeded, parameter problem (and ICMPv6's
+// packet too big).
+func icmpError(proto byte, l4 []byte) bool {
+	if len(l4) < 8 {
+		return false
+	}
+	if proto == 1 {
+		return l4[0] == 3 || l4[0] == 11 || l4[0] == 12
+	}
+	return l4[0] >= 1 && l4[0] <= 4
 }
 
 // noteRefused counts one refused packet, for the next flush.
@@ -145,11 +184,15 @@ func refusedLine(k refusal, packets int) string {
 		}
 		relayedMu.Unlock()
 	}
+	by := ""
+	if k.by != "" {
+		by = " " + k.by
+	}
 	from := ""
 	if k.src != "" {
 		from = " from " + k.src
 	}
-	return fmt.Sprintf("refused-%s %s%s packets %d%s%s", k.proto, k.dst, k.extra, packets, dns, from)
+	return fmt.Sprintf("refused-%s %s%s packets %d%s%s%s", k.proto, k.dst, k.extra, packets, dns, by, from)
 }
 
 // flushRefusedEvery flushes every d, for as long as the sink runs.

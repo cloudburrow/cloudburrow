@@ -1003,8 +1003,25 @@ logs once a second for each flow: `EGRESS refused-tcp 142.250.80.10:443 packets 
 default/probe container probe from 10.244.0.5`. The pod, its namespace and container (all of
 them, for a pod of several, which share its address) come from the node's containerd as the
 watch copies the line; the node's own address is `the node`, and `pod ?` an address no sandbox
-holds any more. When the sink's relay answered the address for a name (the only way a client
-learns an outside address from the block's DNS), `dns NAME` follows the packet count. check
+holds any more. A packet from the node's own address (IPv4 or IPv6) also names the process that
+holds its source port, which the sink reads from the node's socket tables and its processes' open
+files: `process kubelet[812]`, `process outside the node` for a socket in the node's network
+namespace that no process of the node holds (Docker's embedded resolver, forwarding from inside
+the node), or `process ? (socket closed)`. An ICMP error is the kernel's, and names the packet it
+answers: `refused-icmp 127.0.0.11 type 3 code 3 answering udp 127.0.0.11:46322 packets 1007 the
+kernel the node`. When the sink's relay answered the address for a name (the only way a client
+learns an outside address from the block's DNS), `dns NAME` follows the packet count.
+
+The sink relays a single-label name to the node's resolver, Docker's, which forwards a name it does
+not know to the host's upstream server from inside the node; the nat table sends that query back to
+the sink. The sink relays only a query sent to the node's resolver: one sent to another server is
+the name leaving the machine, logged as `dns NAME type T to ADDR:53` (GOOGLE when ADDR is Google's)
+and answered NXDOMAIN, as the internet's DNS answers a name of one label. Relayed back, the name
+looped through Docker's resolver up to its 1,024 concurrent forwards, each answered after its 4 s
+timeout to a closed socket: about 1,024 refused port unreachables every 4 s to 127.0.0.11 from `up`
+to the end of the suite (#2756, main run 49123174743). The node's own IPv6 subnet of the kind
+network is let by, as its IPv4 subnet is: a Kubernetes Engine node dialled its control plane by
+name at its IPv6 address. check
 prints these as it prints the sink's other lines, BLOCKED or GOOGLE, and a refusal of a Google
 address, or of a Google name's, fails the job. The rules' counters are still read: refusals that no
 line named within two reads (a lost NFLOG message) are reported as `EGRESS refused N packets

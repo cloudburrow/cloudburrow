@@ -41,7 +41,7 @@ func TestParseRefusedNamesDestinationProtocolAndSource2756(t *testing.T) {
 		{"gre", v4(47, "10.244.0.3", "203.0.113.9", nil), "refused-proto-47 203.0.113.9 packets 3 from 10.244.0.3"},
 		{"tcp, IPv6", v6, "refused-tcp [2607:f8b0::1]:443 packets 3 from fd00::5"},
 	} {
-		r, ok := parseRefused(c.pkt)
+		r, _, ok := parseRefused(c.pkt)
 		if !ok {
 			t.Errorf("%s: not parsed", c.name)
 			continue
@@ -50,7 +50,7 @@ func TestParseRefusedNamesDestinationProtocolAndSource2756(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if _, ok := parseRefused([]byte{0x45, 0}); ok {
+	if _, _, ok := parseRefused([]byte{0x45, 0}); ok {
 		t.Error("a truncated packet was parsed")
 	}
 }
