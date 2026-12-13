@@ -3,6 +3,32 @@
 # connector, Java connector and Auth Proxy, each pinned, on the base of
 # testdata/egress (Node, Python, iptables), plus a JDK and Maven to fetch the
 # Java connector's jars. The sink and the probes are mounted at /egress.
+#
+# The Auth Proxy is built from a pinned commit of its main branch,
+# b6febc47bb98 (2026-12-12; the Go module pseudo-version v1.18.1-0.20261212232307-b6febc47bb98),
+# fetched through the Go module proxy and checked against the Go checksum
+# database and the h1: sum below, with its own go.mod and go.sum. The v1.18.0
+# release binary is built with cloud.google.com/go/alloydbconn v1.20.0, whose
+# NewDialer opens a Cloud Monitoring gRPC client even with
+# --disable-built-in-telemetry, and that client dials monitoring.googleapis.com
+# at once (main run 49135698956: a DNS query and a TCP connection from the
+# no-egress container). Main requires alloydbconn v1.21.0, which creates the
+# client only when built-in telemetry is on (alloydb-go-connector#873), and
+# passes WithDNSAllowedTargets only with --allowed-dns-targets (#1047), which
+# v1.21.0 needs once its DNS resolver is on: v1.18.0's source with only
+# alloydbconn raised refuses to start ("DNS resolution requires at least one
+# target in WithDNSAllowedTargets"). Go back to a release binary once a proxy
+# release (v1.19.0 or later) ships alloydbconn v1.21.0 (#2855).
+FROM golang:1.27-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS authproxy
+ENV GOTOOLCHAIN=auto CGO_ENABLED=0
+RUN go mod download -json github.com/GoogleCloudPlatform/alloydb-auth-proxy@v1.18.1-0.20261212232307-b6febc47bb98 > /tmp/mod.json \
+ && grep -q '"Sum": "h1:stDQeEMiNSjFBJTm9yxFw38HkJBAXbIMc9tNtfQRN9k="' /tmp/mod.json \
+ && cp -R "$(go env GOMODCACHE)/github.com/!google!cloud!platform/alloydb-auth-proxy@v1.18.1-0.20261212232307-b6febc47bb98" /src \
+ && chmod -R u+w /src && cd /src \
+ && grep -q 'cloud.google.com/go/alloydbconn v1.21.0' go.mod \
+ && go build -trimpath -o /alloydb-auth-proxy . \
+ && /alloydb-auth-proxy --version
+
 FROM node:24.11.1-bookworm-slim@sha256:48abc13a19400ca3985071e287bd405a1d99306770eb81d61202fb6b65cf0b57
 # The Debian archive at one fixed time through snapshot.debian.org (#2258), so
 # a rebuild installs the same package versions and no build depends on a live
@@ -60,15 +86,5 @@ RUN cd /java && for i in 1 2 3; do \
         org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory=/java/lib && break; \
       [ "$i" = 3 ] && exit 1; sleep 5; \
     done && rm -rf /root/.m2 /java/.mvn /java/trusted
-# The Auth Proxy, checked against the SHA-256 its release page lists
-# (github.com/GoogleCloudPlatform/alloydb-auth-proxy/releases/tag/v1.18.0).
-ARG TARGETARCH
-RUN case "$TARGETARCH" in \
-      amd64) sum=2c6f0e36d41929f28c6fda7a78ae3b2ee98b490598b03c0a0bbf7b0ea03bcf75 ;; \
-      arm64) sum=eaec142da7592086c09e4c4e775bef137af878386d03c283fc9bb536c1f01ff6 ;; \
-      *) echo "no pinned Auth Proxy for $TARGETARCH" >&2; exit 1 ;; \
-    esac \
- && curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSL -o /usr/local/bin/alloydb-auth-proxy \
-      "https://storage.googleapis.com/alloydb-auth-proxy/v1.18.0/alloydb-auth-proxy.linux.$TARGETARCH" \
- && echo "$sum  /usr/local/bin/alloydb-auth-proxy" | sha256sum -c - \
- && chmod 755 /usr/local/bin/alloydb-auth-proxy
+# The Auth Proxy, built above.
+COPY --from=authproxy /alloydb-auth-proxy /usr/local/bin/alloydb-auth-proxy

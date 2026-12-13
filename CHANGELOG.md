@@ -674,6 +674,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   options through helpers, local variables and pass-through wrappers, and
   `TestOfficialClientsGoThroughLocalclient` now covers `storage.NewClient` and files not yet
   committed.
+- The AlloyDB Auth Proxy in `TestAlloyDBConnectorsSendRealSQL` no longer tries
+  `monitoring.googleapis.com`. Its v1.18.0 release binary does even with
+  `--disable-built-in-telemetry` (main run 49135698956, stopped in the no-egress container): its
+  alloydbconn v1.20.0 opens a Cloud Monitoring gRPC client whatever its options. The test image
+  now builds the proxy from a pinned commit of its main branch (b6febc47bb98, checked against the
+  Go checksum database), which requires alloydbconn v1.21.0, which creates that client only when
+  telemetry is on, until a proxy release ships it (#2855); and the test fails on any attempt at Google's telemetry instead of logging it. The Java
+  probe sets `alloydbEnableBuiltinTelemetry=false`. test/repo's
+  `TestAuthProxiesAndConnectorsOptOutOfTelemetry` fails on an AlloyDB Auth Proxy run without
+  `--disable-built-in-telemetry`, and on a pin bump that turns built-in telemetry on (the Cloud SQL
+  Auth Proxy from v2.27.0, the AlloyDB Python connector from 1.16.0, the Java connector from
+  1.5.0) until each run carries its opt-out. The Cloud SQL Auth Proxy v2.19.0 that Cloud Run's
+  Cloud SQL volumes and the tests run has no built-in metrics.
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
   one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),

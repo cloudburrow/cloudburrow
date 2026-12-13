@@ -33,8 +33,15 @@ const (
 //     and the Java connector (alloydb-jdbc-connector 1.4.1, PostgreSQL
 //     JDBC), through the admin API over TLS, and the connectors' listener
 //     at port 5433 of the public IP GetConnectionInfo reports;
-//   - the AlloyDB Auth Proxy (v1.18.0, its SHA-256 checked, --public-ip),
-//     through the plaintext admin API, with pg8000 at its local port.
+//   - the AlloyDB Auth Proxy (a pinned commit of its main branch after
+//     v1.18.0, with alloydbconn v1.21.0, so --disable-built-in-telemetry
+//     leaves no Cloud Monitoring client; testdata/alloydbconnectors/
+//     Dockerfile, --public-ip), through the plaintext admin API, with
+//     pg8000 at its local port.
+//
+// Any attempt at Google's telemetry (monitoring.googleapis.com, or
+// cloudtrace) fails the client that made it, as every other attempt does:
+// each client is run with its built-in telemetry off.
 //
 // Each asks for the public IP, as an application outside the cluster's
 // VPC network must on Google (#2462): the network has private services
@@ -163,21 +170,13 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 			if !ok {
 				t.Errorf("the %s client did not write and read its row", client)
 			}
-			var monitoring []string
 			for _, a := range attempts {
-				switch {
-				case client == "proxy" && (strings.HasPrefix(a, "dns monitoring.googleapis.com ") || a == "tcp 198.18.0.1:443"):
-					// The Auth Proxy's alloydbconn opens a Cloud Monitoring
-					// gRPC client even with --disable-built-in-telemetry,
-					// and the proxy has no option that stops it
-					// (docs/alloydb.md).
-					monitoring = append(monitoring, a)
-				default:
-					t.Errorf("the %s client tried to leave the machine (stopped in the container): %s", client, a)
+				if telemetryAttempt(a) {
+					t.Errorf("the %s client tried Google's telemetry (stopped in the container): %s; "+
+						"its built-in telemetry must be off (docs/alloydb.md)", client, a)
+					continue
 				}
-			}
-			if len(monitoring) > 0 {
-				t.Logf("the Auth Proxy's Cloud Monitoring client tried monitoring.googleapis.com, stopped in the container: %v", monitoring)
+				t.Errorf("the %s client tried to leave the machine (stopped in the container): %s", client, a)
 			}
 			if t.Failed() {
 				t.Logf("the container's output:\n%s", out)
@@ -225,4 +224,16 @@ func alloyDBConnectorsImage(ctx context.Context, t *testing.T) (string, string) 
 		}
 	}
 	return image, dir
+}
+
+// telemetryAttempt reports whether a sink EGRESS line is a lookup of
+// Google's telemetry APIs (Cloud Monitoring, Cloud Trace). The connection
+// that follows such a lookup fails the client too, as an attempt to leave.
+func telemetryAttempt(a string) bool {
+	for _, host := range []string{"monitoring.googleapis.com", "cloudtrace.googleapis.com"} {
+		if strings.HasPrefix(a, "dns "+host+" ") {
+			return true
+		}
+	}
+	return false
 }
