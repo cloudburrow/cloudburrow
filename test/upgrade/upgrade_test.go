@@ -23,9 +23,13 @@ import (
 // olderReleases.
 const OlderRelease = "v0.15.0"
 
-// CIReleases are the releases the Upgrade test workflow upgrades from, one
-// job each (#2624): the two latest, which the upgrade promise covers. The
-// workflow reads this line.
+// CIReleases are the releases the upgrade promise covers (#2624), which
+// the Upgrade test workflow upgrades from, one job each, as well as from
+// the newest published release. The workflow reads this line through
+// .github/scripts/upgrade-releases.sh, which upgrades only from published
+// releases: an entry newer than the newest published release is left out
+// until its release is published, and any other unpublished one fails the
+// run.
 const CIReleases = "v0.15.0 v0.14.0"
 
 // services is every service both releases serve.
@@ -125,7 +129,10 @@ func ports(base int) []string {
 		"bigquery", "bigquery-storage", "memorystore", "cloudsql-mysql", "kms"} {
 		out = append(out, "--port-"+p, fmt.Sprint(base+i))
 	}
-	return out
+	// The connectors' listeners too: their defaults (3307, 5433) are any
+	// other instance's on this machine, such as one a developer keeps.
+	return append(out, "--cloudsql-connector", fmt.Sprintf("127.0.0.1:%d", base+50),
+		"--alloydb-connector", fmt.Sprintf("127.0.0.1:%d", base+51))
 }
 
 // TestUpgradeFromOlderRelease builds OlderRelease, seeds a persistent

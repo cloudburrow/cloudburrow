@@ -7,10 +7,12 @@ name: Upgrade test
 # commit's CLI and reads everything back, checks the directory was migrated
 # to this release's state format, loads the archive into it and reads that
 # back, and wants a directory marked as a newer release's refused. It
-# upgrades from each release test/upgrade's CIReleases names (the two
-# latest, v0.15.0 and v0.14.0), one job each, side by side. Two instances of
-# sixteen services per job, one after the other: the test took 3.6 to 5.5
-# minutes from v0.2.0, and a job about 6 (run 47662214898). The emulator,
+# upgrades from the newest published release and each release
+# test/upgrade's CIReleases names (v0.15.0 and v0.14.0), only ever ones
+# this repository has published (.github/scripts/upgrade-releases.sh), one
+# job each, side by side. Two instances of sixteen services per job, one
+# after the other: the test took 3.6 to 5.5 minutes from v0.2.0, and a job
+# about 6 (run 47662214898). The emulator,
 # the CLI and the tests are separate jobs, so none runs over 12 minutes
 # (docs/ci.md). That is three runners per run, and runners are what
 # landings wait on, so it runs nightly and by hand only: never on a pull
@@ -24,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       older:
-        description: "The release to upgrade from, one test/upgrade's olderReleases lists (empty: each of CIReleases)"
+        description: "The published release to upgrade from, one test/upgrade's olderReleases lists (empty: the newest published and each of CIReleases)"
         required: false
         default: ""
 
@@ -109,26 +111,23 @@ jobs:
       releases: ${{ steps.releases.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The releases to upgrade from, the upgrade job's matrix: test/upgrade's
-      # CIReleases, so moving it forward moves the workflow with it, or by
-      # hand the one the `older` input names, through the environment and
-      # only when it is a release tag.
+      # The releases to upgrade from, the upgrade job's matrix: the newest
+      # published release and test/upgrade's CIReleases, or by hand the one
+      # the `older` input names, through the environment. Only published
+      # releases (#2624): a tag, a CHANGELOG section or a prerelease is not
+      # one, and run 49055763289 failed downloading v0.16.0, tagged but
+      # never published. upgrade-releases.sh says how the list is made.
       - id: releases
         name: Choose the releases to upgrade from
         env:
+          GH_TOKEN: ${{ github.token }}
           OLDER_INPUT: ${{ inputs.older }}
         run: |
           set -euo pipefail
-          RELEASES=$(sed -n 's/^const CIReleases = "\(v[0-9][^"]*\)"$/\1/p' test/upgrade/upgrade_test.go)
-          [ -n "$RELEASES" ] || { echo "test/upgrade names no CIReleases"; exit 1; }
           if [ -n "${OLDER_INPUT:-}" ]; then
             [[ "$OLDER_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "older must be a release tag, such as v0.1.0"; exit 1; }
-            RELEASES="$OLDER_INPUT"
           fi
-          for r in $RELEASES; do
-            [[ "$r" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "CIReleases names $r, not a release tag"; exit 1; }
-          done
-          JSON=$(printf '%s\n' $RELEASES | jq -R . | jq -cs .)
+          JSON=$(.github/scripts/upgrade-releases.sh "${OLDER_INPUT:-}")
           echo "releases=$JSON" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -215,11 +214,11 @@ jobs:
           install_only: true
           version: v0.33.0
 
-      # The older release is this job's, from the build job's list (one of
-      # test/upgrade's CIReleases, or the `older` input), as this repository
-      # published it: its linux/amd64 archive from the GitHub release, with
-      # the run's own token, checked against the release's checksums.txt
-      # before it is unpacked. The test then checks that the binary says it
+      # The older release is this job's, from the build job's list (the
+      # newest published release or one of test/upgrade's CIReleases, or the
+      # `older` input), as this repository published it: its linux/amd64
+      # archive from the GitHub release, with the run's own token, checked
+      # against the release's checksums.txt before it is unpacked. The test then checks that the binary says it
       # is that release.
       - name: Download the older release
         env:
