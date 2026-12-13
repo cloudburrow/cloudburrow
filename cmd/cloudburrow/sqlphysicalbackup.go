@@ -26,8 +26,9 @@ import (
 //   - MySQL 8.0 and later: the clone plugin's CLONE LOCAL DATA DIRECTORY,
 //     beside the data directory on the server's volume, tarred out and
 //     removed. The plugin is installed for the clone and uninstalled after
-//     when the server did not have it. MySQL 5.6 and 5.7 have no clone
-//     plugin.
+//     when the server did not have it.
+//   - MySQL 5.6 and 5.7, which have no clone plugin: Percona XtraBackup
+//     2.4, prepared (#2667, sqlphysicallegacy.go).
 //
 // A restore unpacks the copy beside the target's data directory, starts it
 // as a scratch server (socket only) with the target's own binaries, which
@@ -56,8 +57,8 @@ const (
 var pgPhysicalSkip = []string{path.Base(pgPITRDir), path.Base(pgPhysicalDir)}
 
 func (d *sqlDumper) PhysicalUnsupported(t sqladmin.DumpTarget) string {
-	if t.MySQL && sqladmin.IsLegacyMySQL(t.Version) {
-		return "MySQL 5.6 and 5.7 have no clone plugin, which takes a MySQL physical copy here (MySQL 8.0.17 and later)"
+	if legacyPhysical(t) {
+		return legacyPhysicalUnsupported(t)
 	}
 	return ""
 }
@@ -99,9 +100,12 @@ func (d *sqlDumper) PhysicalDump(ctx context.Context, t sqladmin.DumpTarget, dir
 	if err != nil {
 		return err
 	}
-	if t.MySQL {
+	switch {
+	case legacyPhysical(t):
+		err = d.legacyPhysicalDump(ctx, t, f)
+	case t.MySQL:
 		err = d.exec(d.deployment(t))(ctx, nil, f, "sh", "-c", mysqlPhysicalBackup)
-	} else {
+	default:
 		pr, pw := io.Pipe()
 		done := make(chan error, 1)
 		go func() {
@@ -201,21 +205,32 @@ const pgPhysicalStop = pgPITRPrelude + `W=` + pgPhysicalDir + `; [ -d "$W" ] && 
 // copy's too (same database version, same flags). It is ready when that
 // account runs a query: mysqladmin ping exits 0 even on "Access denied",
 // so it does not say the server took the --init-file and accepts the
-// account; a server that stopped fails at once, with its log.
+// account; a server that stopped fails at once, with its log. $3, when "legacy",
+// starts MySQL 5.6 or 5.7's mysqld (#2667): without --mysqlx, which they
+// do not have, and with GRANT ... IDENTIFIED BY, which creates the account
+// on both (5.6 has no CREATE USER IF NOT EXISTS).
 const mysqlPhysicalStart = mysqlRootEnv + `set -e
 W=` + mysqlPhysicalDir + `
 if [ -f "$W/mysqld.pid" ]; then kill "$(cat "$W/mysqld.pid")" 2>/dev/null || true; sleep 2; fi
 lc=$(mysql $MYSQL_LOCAL -N -B -e 'SELECT @@lower_case_table_names')
 rm -rf "$W"; mkdir -p "$W/data"; tar -x -C "$W/data" -f -
 rm -f "$W/data/auto.cnf" "$W/data/mysqld-auto.cnf"
+x=--mysqlx=OFF
+if [ "${3:-}" = legacy ]; then
+x=
+cat > "$W/init.sql" <<EOF
+GRANT ALL PRIVILEGES ON *.* TO '$1'@'localhost' IDENTIFIED BY '$2' WITH GRANT OPTION;
+EOF
+else
 cat > "$W/init.sql" <<EOF
 CREATE USER IF NOT EXISTS '$1'@'localhost' IDENTIFIED BY '$2';
 ALTER USER '$1'@'localhost' IDENTIFIED BY '$2';
 GRANT ALL PRIVILEGES ON *.* TO '$1'@'localhost' WITH GRANT OPTION;
 EOF
+fi
 chown -R mysql:mysql "$W" 2>/dev/null || chown -R 999:999 "$W"
 nohup mysqld --no-defaults --user=mysql --datadir="$W/data" --socket="$W/mysqld.sock" --pid-file="$W/mysqld.pid" \
-  --port=0 --skip-networking --mysqlx=OFF --skip-log-bin --server-id=1 --innodb-buffer-pool-size=67108864 \
+  --port=0 --skip-networking $x --skip-log-bin --server-id=1 --innodb-buffer-pool-size=67108864 \
   --lower-case-table-names="$lc" --init-file="$W/init.sql" --log-error="$W/error.log" >/dev/null 2>&1 &
 i=0
 until MYSQL_PWD="$2" mysql -u"$1" -S "$W/mysqld.sock" --protocol=SOCKET --connect-timeout=2 -N -B -e 'SELECT 1' >/dev/null 2>&1; do
@@ -260,7 +275,11 @@ func (d *sqlDumper) physicalExport(ctx context.Context, t sqladmin.DumpTarget, t
 		defer func() {
 			_ = exec(context.WithoutCancel(ctx), nil, io.Discard, "sh", "-c", mysqlPhysicalStop, "sh", user, pw)
 		}()
-		if err := exec(ctx, f, io.Discard, "sh", "-c", mysqlPhysicalStart, "sh", user, pw); err != nil {
+		legacy := ""
+		if legacyPhysical(t) {
+			legacy = "legacy"
+		}
+		if err := exec(ctx, f, io.Discard, "sh", "-c", mysqlPhysicalStart, "sh", user, pw, legacy); err != nil {
 			return fmt.Errorf("start the physical copy: %w", err)
 		}
 		m := &mysqlArchiver{exec: exec, bare: t.Created, env: `export MYSQL_PWD='` + pw + `'; MYSQL_LOCAL_USER=` + user +

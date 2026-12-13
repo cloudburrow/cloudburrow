@@ -422,13 +422,31 @@ func (p *sqlProvisioner) podOf(ctx context.Context, app, volume string) (pod, co
 // container whose processes it sees; dataMount mounts the pod's data
 // volume at /replica.
 func (p *sqlProvisioner) addDebugContainer(ctx context.Context, pod, name, image, target string, dataMount bool) error {
-	c := map[string]any{"name": name, "image": image, "command": []string{"sleep", "86400"},
-		"securityContext": map[string]any{"runAsUser": 0, "capabilities": map[string]any{"add": []string{"SYS_PTRACE", "DAC_READ_SEARCH"}}}}
-	if target != "" {
-		c["targetContainerName"] = target
-	}
+	d := debugContainer{name: name, image: image, target: target, command: []string{"sleep", "86400"}}
 	if dataMount {
-		c["volumeMounts"] = []map[string]any{{"name": "data", "mountPath": "/replica"}}
+		d.mount = "/replica"
+	}
+	return p.addDebugContainerOf(ctx, pod, d)
+}
+
+// debugContainer is an ephemeral container addDebugContainerOf adds:
+// mount, when set, is where the pod's data volume is mounted, read-only
+// when readOnly is.
+type debugContainer struct {
+	name, image, target, mount string
+	readOnly                   bool
+	command                    []string
+}
+
+func (p *sqlProvisioner) addDebugContainerOf(ctx context.Context, pod string, d debugContainer) error {
+	name := d.name
+	c := map[string]any{"name": name, "image": d.image, "command": d.command,
+		"securityContext": map[string]any{"runAsUser": 0, "capabilities": map[string]any{"add": []string{"SYS_PTRACE", "DAC_READ_SEARCH"}}}}
+	if d.target != "" {
+		c["targetContainerName"] = d.target
+	}
+	if d.mount != "" {
+		c["volumeMounts"] = []map[string]any{{"name": "data", "mountPath": d.mount, "readOnly": d.readOnly}}
 	}
 	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"ephemeralContainers": []any{c}}})
 	if err != nil {

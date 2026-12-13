@@ -15,8 +15,12 @@ package sqladmin
 //     taken by the engine's own tool: pg_basebackup (tar format, with the
 //     WAL it needs) for PostgreSQL, MySQL's clone plugin (CLONE LOCAL DATA
 //     DIRECTORY, MySQL 8.0.17 and later) for MySQL;
-//   - MySQL 5.6 and 5.7 have no clone plugin, and SQL Server's backups are
-//     BACKUP DATABASE's files already: PHYSICAL is 501 there;
+//   - MySQL 5.6 and 5.7 have no clone plugin: their copy is taken by
+//     Percona XtraBackup 2.4, which backs up both, and prepared (#2667);
+//   - a SQL Server instance's physical backup is SQL Server's own
+//     page-level one, BACKUP DATABASE of each user database with its
+//     logins, the same files its SNAPSHOT backup holds, kept as a PHYSICAL
+//     run and restored only into the same databaseVersion (#2667);
 //   - a physical backup restores only into an instance of the same
 //     databaseVersion, as Cloud SQL's restore documents for every backup
 //     ("You can only restore from a backup to an instance with the same
@@ -97,8 +101,8 @@ var backupKindField = fieldRule{how: fieldRefused, refuse: func(f string, v any)
 // physicalRefusal is why e cannot take a PHYSICAL backup, or nil.
 func (s *Server) physicalRefusal(e Engine) error {
 	if IsSQLServer(e.DatabaseVersion()) {
-		return unimplemented("backupRuns.insert with backupKind PHYSICAL",
-			"a SQL Server backup here is BACKUP DATABASE's files of each database; a physical copy of the instance is not built (#2418)")
+		// SQL Server's BACKUP DATABASE is its physical backup (#2667).
+		return nil
 	}
 	p, ok := s.backups.dumper.(PhysicalDumper)
 	if !ok {
@@ -121,13 +125,23 @@ func physicalVersionRefusal(r BackupRun, target string) error {
 }
 
 // physicalDump takes t's physical copy into dir, and marks it one.
+//
+// On SQL Server the copy is the instance's BACKUP DATABASE files (msDump),
+// SQL Server's own physical backup of each database's pages and log, which
+// its restore (loadFrom, msLoad) reads back (#2667).
 func (s *Server) physicalDump(ctx context.Context, t DumpTarget, dir string) error {
-	p, ok := s.backups.dumper.(PhysicalDumper)
-	if !ok {
-		return unimplemented("a PHYSICAL backup", "this server's backup store takes logical dumps only")
-	}
-	if err := p.PhysicalDump(ctx, t, dir); err != nil {
-		return err
+	if IsSQLServer(t.Version) {
+		if err := s.msDump(ctx, t.Instance, dir, nil); err != nil {
+			return err
+		}
+	} else {
+		p, ok := s.backups.dumper.(PhysicalDumper)
+		if !ok {
+			return unimplemented("a PHYSICAL backup", "this server's backup store takes logical dumps only")
+		}
+		if err := p.PhysicalDump(ctx, t, dir); err != nil {
+			return err
+		}
 	}
 	return os.WriteFile(filepath.Join(dir, physicalMarker), []byte(t.Version+"\n"), 0o600)
 }

@@ -472,7 +472,7 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `connectionName`, `ipAddresses`, `state`, `gceZone`, `serverCaCert`, `selfLink` and the other output fields | Ignored, as Cloud SQL ignores them. |
 | `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users take them the same way: `TestCloudSQLIAMDatabaseRoles1524` inserts a `CLOUD_IAM_SERVICE_ACCOUNT` user with a custom role on PostgreSQL 17 and MySQL 8.4, which signs in with `WithIAMAuthN` and reads only what the role may; `users.update` gives a role-less one the role and `revokeExistingRoles` takes it away. IAM groups take them too: a `CLOUD_IAM_GROUP` user's roles, by `users.insert`, `users.update` and `gcloud sql users assign-roles --type=CLOUD_IAM_GROUP`, are what its members sign in with (`TestCloudSQLIAMGroupDatabaseRoles1524`). Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
 | `databases`: `sqlserverDatabaseDetails` | 400 (SQL Server). |
-| `backupRuns.insert`: `backupKind` | `SNAPSHOT` (the default) and, since #2418, `PHYSICAL`: a physical copy of the server's data directory (see [Physical backups](#physical-backups-2418)); any other value is 400. `PHYSICAL` is 501 on MySQL 5.6 and 5.7 (no clone plugin) and on SQL Server. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
+| `backupRuns.insert`: `backupKind` | `SNAPSHOT` (the default) and, since #2418, `PHYSICAL`: a physical copy of the server's data directory (see [Physical backups](#physical-backups-2418)); any other value is 400. `PHYSICAL` is served on every engine and version since #2667 (MySQL 5.6 and 5.7 through XtraBackup 2.4; SQL Server's `BACKUP DATABASE`). `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
 
 ### Customer-managed encryption keys (#1538)
 
@@ -1177,8 +1177,36 @@ re-read 2026-12-03: the `SqlBackupKind`, `backupRuns` and backups pages):
   beside the data directory on the server's volume, tarred out and removed.
   The plugin is installed for the clone and uninstalled after when the
   server did not have it. The clone plugin copies InnoDB data only, as
-  MySQL documents. MySQL 5.6 and 5.7 have no clone plugin: `PHYSICAL` is
-  501 there, and on SQL Server, whose backups are `BACKUP DATABASE` files.
+  MySQL documents.
+- **MySQL 5.6 and 5.7** (#2667), which have no clone plugin: Percona
+  XtraBackup 2.4 ("It can back up data from InnoDB, XtraDB, and MyISAM
+  tables on MySQL 5.1, 5.5, 5.6 and 5.7 servers"), the official
+  `percona/percona-xtrabackup:2.4` image the physical external sync of a
+  `MYSQL_5_7` replica runs (linux/amd64 only, as the servers' images are,
+  so emulated on an arm64 node). It runs in an ephemeral container added
+  to the server's pod, with the server's volume mounted read-only where the
+  server has it, connects over the pod's loopback as CloudBurrow's
+  administrative account, copies the data directory while the server
+  runs, and prepares the copy (`xtrabackup --prepare`), which is tarred
+  out as MySQL 8.0's clone is and restored the same ways (a swap of the
+  data directory; a scratch server in 5.6's and 5.7's options where no
+  swap is made). The container ends when the backup does.
+- **SQL Server** (#2667): Google documents nothing of what a SQL Server
+  physical backup holds; SQL Server's own physical backup is `BACKUP
+  DATABASE`, which copies a database's pages and the log it needs. A
+  `PHYSICAL` run is that: a copy-only `BACKUP DATABASE` of each user
+  database with the server's logins, the files a `SNAPSHOT` run of SQL
+  Server holds too (see SQL Server's backups), marked physical, and
+  restored by `RESTORE DATABASE`, into the instance or another one. Unlike
+  a `SNAPSHOT` of SQL Server, which restores into another edition of the
+  same release, a `PHYSICAL` one restores only into the same
+  `databaseVersion` (400 otherwise), as on the other engines.
+- **The console** has no choice of backup kind: Google's **Create backup**
+  page takes a description only ("On the Create backup page, add a
+  description, if needed, and click Create",
+  backup-recovery/backing-up, read 2026-12-13), and gcloud has no flag, so
+  a physical backup is taken through the API; the console's backups list
+  and restore take one like any other.
 - **Restore into a created primary instance** (#2445: `restoreBackup`,
   a restore to a new instance): the target's data
   directory is swapped for the copy, as a physical restore does. The copy
@@ -1233,6 +1261,14 @@ re-read 2026-12-03: the `SqlBackupKind`, `backupRuns` and backups pages):
 Tested by `TestCloudSQLPhysicalBackups2418` (official Go client and
 connector: the servers `up` runs, both engines, created PostgreSQL and
 MySQL instances restored in place by the swap, and to a new instance),
+`TestCloudSQLPhysicalBackupsMySQL57_2667` and
+`TestCloudSQLPhysicalBackupsMySQL56_2667` (#2667: a created `MYSQL_5_7`
+and `MYSQL_5_6` instance's XtraBackup copy, restored in place by the swap
+and to a new instance, the rows, version and users checked, and the 400
+into another version), `TestCloudSQLServerPhysicalBackup2667` (SQL
+Server; it runs only for a person who accepts Microsoft's licence, and
+no CloudBurrow run does; unit `TestSQLServerPhysicalBackup2667` checks it
+against the stand-in server),
 `TestCloudSQLPhysicalRestoreHighAvailability2445` (a `REGIONAL` PostgreSQL 17
 and MySQL 8.4 instance restored by the swap: the backup's rows, a row
 committed after the restore, and both read back after `instances.failover`
