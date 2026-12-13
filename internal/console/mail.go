@@ -90,7 +90,39 @@ func (s *Server) handleMailMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": m.ID, "time": m.Time, "from": m.From, "to": m.To, "subject": m.Subject,
-		"source": m.Source, "size": m.Size, "text": m.Text, "envelope": m.Envelope, "raw": string(m.Raw)})
+		"source": m.Source, "size": m.Size, "text": m.Text, "envelope": m.Envelope, "raw": string(m.Raw), "attachments": mailAttachments(m)})
+}
+
+// mailAttachments are a message's attached files as the page lists them,
+// each with the path that downloads it (#2771).
+func mailAttachments(m mailsink.Message) []map[string]any {
+	out := make([]map[string]any, 0, len(m.Attachments))
+	for i, a := range m.Attachments {
+		out = append(out, map[string]any{"name": a.Name, "contentType": a.ContentType, "size": a.Size,
+			"href": "/api/mail/" + m.ID + "/attachments/" + strconv.Itoa(i)})
+	}
+	return out
+}
+
+// handleMailAttachment is GET /api/mail/{id}/attachments/{n}: one attached
+// file, as a download.
+func (s *Server) handleMailAttachment(w http.ResponseWriter, r *http.Request) {
+	if !s.mailWired(w) {
+		return
+	}
+	m, ok := s.mail.Get(r.PathValue("id"))
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if !ok || err != nil || n < 0 || n >= len(m.Attachments) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such attachment"})
+		return
+	}
+	a := m.Attachments[n]
+	name := strings.NewReplacer("\"", "", "\r", "", "\n", "").Replace(a.Name)
+	w.Header().Set("Content-Type", a.ContentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	_, _ = w.Write(a.Data)
 }
 
 // handleMailDelete is DELETE /api/mail?id=, or ?all=true for every

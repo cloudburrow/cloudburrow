@@ -207,6 +207,20 @@ func XtraBackupImage(version string) string {
 	return ""
 }
 
+// XtraBackupBackupImage is the XtraBackup image that takes a physical
+// backup of a server of a MySQL databaseVersion without the clone plugin
+// (#2667): XtraBackup 2.4 backs up MySQL 5.6 and 5.7 ("It can back up
+// data from InnoDB, XtraDB, and MyISAM tables on MySQL 5.1, 5.5, 5.6 and
+// 5.7 servers", docs.percona.com/percona-xtrabackup/2.4, read 2026-12-13).
+// "" for any other version.
+func XtraBackupBackupImage(version string) string {
+	switch version {
+	case "MYSQL_5_6", "MYSQL_5_7":
+		return XtraBackup24Image
+	}
+	return ""
+}
+
 // CloudSQLVersionImages are the images of the Cloud SQL databaseVersion
 // values a created instance can have, by that value.
 var CloudSQLVersionImages = map[string]string{

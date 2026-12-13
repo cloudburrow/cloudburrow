@@ -63,6 +63,61 @@ func AccountHostLabel(email string) string {
 	return AccountHostPrefix + hex.EncodeToString(sum[:])[:16]
 }
 
+// ProjectHostPrefix begins the first label of a project's metadata host
+// (#2798): ProjectHost(project), which a pod maps to the metadata server's
+// address (169.254.169.254) in its host aliases and names in
+// GCE_METADATA_HOST, is answered as that project's metadata server, its
+// project/project-id, numeric-project-id and instance/hostname the
+// project's, as a Cloud Run instance's metadata server answers with the
+// service's project. Cloud Run's Cloud Storage FUSE mounters use it: Google's
+// Cloud Monitoring exporter in gcsfuse takes its project from the metadata
+// server, with no flag to set it. The name is under metadata.google.internal,
+// in a top-level domain no attacker can register (#676).
+const ProjectHostPrefix = "cloudburrow-project-"
+
+// projectHostSuffix is what follows a project host's first label.
+const projectHostSuffix = ".metadata.google.internal"
+
+// projectIDRE is a project ID as Resource Manager allows one.
+var projectIDRE = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+
+// ProjectHost is project's metadata host, "" for a string that is not a
+// project ID.
+func ProjectHost(project string) string {
+	if !projectIDRE.MatchString(project) {
+		return ""
+	}
+	return ProjectHostPrefix + project + projectHostSuffix
+}
+
+// hostProject is the project a request's Host names, when it is a project
+// host (ProjectHost).
+func hostProject(r *http.Request) (string, bool) {
+	host := strings.ToLower(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(host, ".")
+	label, ok := strings.CutSuffix(host, projectHostSuffix)
+	if !ok {
+		return "", false
+	}
+	p, ok := strings.CutPrefix(label, ProjectHostPrefix)
+	if !ok || !projectIDRE.MatchString(p) {
+		return "", false
+	}
+	return p, true
+}
+
+// projectOf is the project a request is answered for: the one its project
+// host names, or the instance's.
+func (s *Server) projectOf(r *http.Request) string {
+	if p, ok := hostProject(r); ok {
+		return p
+	}
+	return s.project
+}
+
 // AccountResolver names the service account a workload host's first label
 // stands for, or reports false for a label it never issued.
 type AccountResolver func(label string) (email string, ok bool)
@@ -159,9 +214,10 @@ func (s *Server) Addr() string {
 	return s.ln.Addr().String()
 }
 
-// projectNumber is the served project's number, as every service reports it.
-func (s *Server) projectNumber() string {
-	return strconv.FormatInt(resource.ProjectNumber(s.project), 10)
+// projectNumber is the number of the project r is answered for, as every
+// service reports it.
+func (s *Server) projectNumber(r *http.Request) string {
+	return strconv.FormatInt(resource.ProjectNumber(s.projectOf(r)), 10)
 }
 
 // Handler builds the route table.
@@ -223,13 +279,13 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/computeMetadata/v1/project/project-id", func(w http.ResponseWriter, r *http.Request) {
-		s.text(w, s.project)
+		s.text(w, s.projectOf(r))
 	})
 	// The project number is resource.ProjectNumber, the one Resource Manager
 	// v1 and v3 report and the service agents' emails carry (#1211): a client
 	// that reads it here and compares it with any of those finds it equal.
 	mux.HandleFunc("/computeMetadata/v1/project/numeric-project-id", func(w http.ResponseWriter, r *http.Request) {
-		s.text(w, s.projectNumber())
+		s.text(w, s.projectNumber(r))
 	})
 
 	mux.HandleFunc("/computeMetadata/v1/instance/id", func(w http.ResponseWriter, r *http.Request) {
@@ -245,15 +301,15 @@ func (s *Server) Handler() http.Handler {
 	// resource without it: Cloud Storage FUSE then gave up its tracing
 	// (#2620).
 	mux.HandleFunc("/computeMetadata/v1/instance/hostname", func(w http.ResponseWriter, r *http.Request) {
-		s.text(w, InstanceHostname(s.project))
+		s.text(w, InstanceHostname(s.projectOf(r)))
 	})
 	// Zone is returned in its fully qualified form, because clients parse the
 	// last path segment out of it and a bare zone name breaks that.
 	mux.HandleFunc("/computeMetadata/v1/instance/zone", func(w http.ResponseWriter, r *http.Request) {
-		s.text(w, fmt.Sprintf("projects/%s/zones/%s", s.projectNumber(), DefaultZone))
+		s.text(w, fmt.Sprintf("projects/%s/zones/%s", s.projectNumber(r), DefaultZone))
 	})
 	mux.HandleFunc("/computeMetadata/v1/instance/machine-type", func(w http.ResponseWriter, r *http.Request) {
-		s.text(w, "projects/"+s.projectNumber()+"/machineTypes/cloudburrow-local")
+		s.text(w, "projects/"+s.projectNumber(r)+"/machineTypes/cloudburrow-local")
 	})
 
 	mux.HandleFunc("/computeMetadata/v1/instance/service-accounts/", s.serviceAccounts)
@@ -292,6 +348,10 @@ func (s *Server) Handler() http.Handler {
 	guarded := hostguard.Wrap(inner, "metadata.google.internal")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.workloadAccount(r); ok {
+			inner.ServeHTTP(w, r)
+			return
+		}
+		if _, ok := hostProject(r); ok {
 			inner.ServeHTTP(w, r)
 			return
 		}

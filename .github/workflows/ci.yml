@@ -1333,7 +1333,12 @@ jobs:
               esac ;;
           esac
           if [ -z "$want" ]; then echo "the $SHARD shard's prefetch stores no Compute Engine VM image"; exit 0; fi
-          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+          # By name, not the glob 'vm-image-*': a glob pages through the
+          # run's whole artifact list twice (about 10 API calls at 500
+          # artifacts), and with about 340 parts at once that met GitHub's
+          # rate limit (main run 49089741994). The vm-images job's
+          # matrix.family.
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
           ls -l "$RUNNER_TEMP/vm-images"
           echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
       - name: Prefetch the shard's instance images
@@ -2322,9 +2327,15 @@ jobs:
           if [ "$first" = true ] || [ -s "$d/c" ] || [ -s "$d/b" ] || [ "$SHARD" = acceptance ]; then instance=true; fi
           browser=false; { [ -s "$d/b" ] || [ -s "$d/w" ]; } && browser=true
           # The parts whose instance serves Compute Engine load its VM
-          # images from the vm-images job (CLOUDBURROW_VM_IMAGES).
+          # images from the vm-images job (CLOUDBURROW_VM_IMAGES); in the
+          # shards that serve it for its networks only
+          # (COMPAT_VM_SIDE_SHARDS: memorystore, sql, sqlreplicas, alloydb,
+          # alloydbmetrics), only the parts with a test that boots a VM
+          # (compat_part_vm): main run 49089741994 downloaded their 940 MB
+          # in every memorystore and sqlreplicas part.
           vm=false
-          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac); then vm=true; fi
+          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac) &&
+            [ "$(compat_part_vm "$SHARD" "$d/items")" = true ]; then vm=true; fi
           # And those whose instance serves AlloyDB load its server images
           # from the alloydb-images job: the sql shard's AlloyDB browser
           # tests built PostgreSQL 18's (about 7.5 minutes on a runner) in
@@ -2423,7 +2434,12 @@ jobs:
         if: steps.part.outputs.vm == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+        # By name, not the glob 'vm-image-*', whose paging through the
+        # run's whole artifact list met GitHub's rate limit with about 340
+        # parts at once (main run 49089741994's gkeupgrade 2/8, computevms
+        # 9/12, vpcvms 9/19 and 16/19, run 15/22: "HTTP error 403"). The
+        # vm-images job's matrix.family.
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
       - name: Point the instance at Compute Engine's VM images
         if: steps.part.outputs.vm == 'true'
         run: |

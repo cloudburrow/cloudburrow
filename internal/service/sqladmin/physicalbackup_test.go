@@ -145,15 +145,16 @@ func TestPhysicalVersionRefusal2418(t *testing.T) {
 	}
 }
 
-// A SQL Server instance's PHYSICAL backup is 501: its backups are BACKUP
-// DATABASE's files.
+// A SQL Server instance takes a PHYSICAL backup (#2667, was 501 under
+// #2418), whatever the backup store's dumper: it is BACKUP DATABASE's
+// files. A logical-only dumper still refuses one on the other engines.
 func TestPhysicalRefusalSQLServer2418(t *testing.T) {
 	srv := NewServer("", newFake())
 	if err := srv.EnableBackups(&physicalFake{fakeDumper: &fakeDumper{data: map[string]string{}}}, t.TempDir(), false); err != nil {
 		t.Fatal(err)
 	}
-	err := srv.physicalRefusal(&namedFake{fake: newFake(), name: "ms", version: "SQLSERVER_2022_STANDARD"})
-	if err == nil || !strings.Contains(err.Error(), "BACKUP DATABASE") {
+	ms := &namedFake{fake: newFake(), name: "ms", version: "SQLSERVER_2022_STANDARD"}
+	if err := srv.physicalRefusal(ms); err != nil {
 		t.Errorf("SQL Server: %v", err)
 	}
 	if err := srv.physicalRefusal(newFake()); err != nil {
@@ -165,5 +166,8 @@ func TestPhysicalRefusalSQLServer2418(t *testing.T) {
 	}
 	if err := srv2.physicalRefusal(newFake()); err == nil {
 		t.Error("a logical-only dumper took PHYSICAL")
+	}
+	if err := srv2.physicalRefusal(ms); err != nil {
+		t.Errorf("SQL Server with a logical-only dumper: %v", err)
 	}
 }

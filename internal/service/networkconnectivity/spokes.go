@@ -157,14 +157,14 @@ func (s *Server) checkSpokeLocked(sp *ncpb.Spoke, project, location string) erro
 	hubProject := strings.Split(sp.Hub, "/")[1]
 	links := 0
 	for _, set := range []bool{sp.GetLinkedVpcNetwork() != nil, sp.GetLinkedProducerVpcNetwork() != nil, sp.GetLinkedVpnTunnels() != nil,
-		sp.GetLinkedInterconnectAttachments() != nil, sp.GetLinkedRouterApplianceInstances() != nil} {
+		sp.GetLinkedInterconnectAttachments() != nil, sp.GetLinkedRouterApplianceInstances() != nil, sp.GetGateway() != nil} {
 		if set {
 			links++
 		}
 	}
 	if links != 1 {
 		return apierror.InvalidArgument("a spoke links exactly one of linked_vpc_network, linked_producer_vpc_network, linked_vpn_tunnels, " +
-			"linked_interconnect_attachments or linked_router_appliance_instances")
+			"linked_interconnect_attachments, linked_router_appliance_instances or gateway")
 	}
 	// The group.
 	if sp.GetGroup() == "" {
@@ -271,6 +271,14 @@ func (s *Server) checkSpokeLocked(sp *ncpb.Spoke, project, location string) erro
 			}
 		}
 		l.ProposedIncludeExportRanges, l.ProposedExcludeExportRanges = nil, nil
+	case sp.GetGateway() != nil:
+		// An NCC Gateway spoke (#2771): regional, of the hub's project.
+		if project != hubProject {
+			return apierror.InvalidArgument("gateway spokes must be in the hub's project, %s", hubProject)
+		}
+		if err := checkGatewaySpoke(sp, location); err != nil {
+			return err
+		}
 	default:
 		if project != hubProject {
 			return apierror.InvalidArgument("hybrid spokes must be in the hub's project, %s: their routing VPC network and resources are in it", hubProject)
@@ -502,7 +510,16 @@ func (s *Server) UpdateSpoke(_ context.Context, req *ncpb.UpdateSpokeRequest) (*
 			if err := checkRangeListMax("include_import_ranges", inc, maxHybridFilterRanges, kw...); err != nil {
 				return nil, err
 			}
-		case "hub", "group", "linked_vpc_network", "linkedVpcNetwork", "linked_vpc_network.uri", "linkedVpcNetwork.uri",
+		case "gateway.capacity":
+			// "Spoke capacity can be updated after creation" (ncc-gateway/setup-overview).
+			if next.GetGateway() == nil {
+				return nil, apierror.InvalidArgument("%s: the spoke is not a gateway spoke", p)
+			}
+			if in.GetGateway().GetCapacity() == ncpb.Gateway_GATEWAY_CAPACITY_UNSPECIFIED {
+				return nil, apierror.InvalidArgument("gateway.capacity is required")
+			}
+			next.Gateway.Capacity = in.GetGateway().GetCapacity()
+		case "hub", "group", "gateway", "gateway.ip_range_reservations", "gateway.ipRangeReservations", "linked_vpc_network", "linkedVpcNetwork", "linked_vpc_network.uri", "linkedVpcNetwork.uri",
 			"linked_vpn_tunnels", "linkedVpnTunnels", "linked_interconnect_attachments", "linkedInterconnectAttachments",
 			"linked_router_appliance_instances", "linkedRouterApplianceInstances", "linked_producer_vpc_network", "linkedProducerVpcNetwork":
 			return nil, apierror.InvalidArgument("%s cannot be updated: delete the spoke and create a new one", p)
@@ -573,6 +590,7 @@ func (s *Server) DeleteSpoke(_ context.Context, req *ncpb.DeleteSpokeRequest) (*
 		s.left[spokeNetwork(sp)] = left{Hub: sp.GetHub(), When: s.now()}
 	}
 	delete(s.spokes, req.GetName())
+	s.dropGatewayRoutesLocked(req.GetName())
 	s.syncLocked()
 	return s.opLocked(parentName, req.GetName(), "delete", nil)
 }

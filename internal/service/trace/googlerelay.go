@@ -55,10 +55,22 @@ import (
 // never printed, so a pod made before a restart still trusts the relay
 // after it; it is name-constrained to GoogleRelayNames, so trusting it
 // vouches for nothing else.
+//
+// Cloud Monitoring (#2798): gcsfuse's metrics exporter
+// (stackdriver-export-interval, cloud-metrics-export-interval-secs) is
+// Google's (opentelemetry-operations-go/exporter/metric), which dials
+// monitoring.googleapis.com:443 with no endpoint setting either. The relay
+// answers that name too, handing its requests to the instance's Cloud
+// Monitoring port (Route); without one (Cloud Monitoring not served) it
+// closes the connection, and nothing leaves the machine.
 
 // GoogleRelayNames are the names the relay answers for: Cloud Trace's API
-// and the Telemetry API's, which ingests OTLP into Cloud Trace.
-var GoogleRelayNames = []string{"cloudtrace.googleapis.com", "telemetry.googleapis.com"}
+// and the Telemetry API's, which ingests OTLP into Cloud Trace, and Cloud
+// Monitoring's API (#2798), which Route sends to its own port.
+var GoogleRelayNames = []string{"cloudtrace.googleapis.com", "telemetry.googleapis.com", MonitoringName}
+
+// MonitoringName is Cloud Monitoring's API name.
+const MonitoringName = "monitoring.googleapis.com"
 
 // Where the relay's CA is kept, in its directory.
 const (
@@ -75,6 +87,43 @@ type GoogleRelay struct {
 	caPEM   []byte
 	cert    *tls.Certificate
 	wg      sync.WaitGroup
+	mu      sync.Mutex
+	// routes are the names whose requests go to another port than
+	// backend's: each func is that port's address, "" while it has none.
+	routes map[string]func() string
+}
+
+// Route hands the requests for name, one of GoogleRelayNames, to the
+// address backend returns at each connection, instead of Cloud Trace's
+// port; while it returns "" the relay closes the connection.
+func (r *GoogleRelay) Route(name string, backend func() string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.routes == nil {
+		r.routes = map[string]func() string{}
+	}
+	r.routes[strings.ToLower(name)] = backend
+}
+
+// backendFor is the address the requests for host go to, "" when none.
+func (r *GoogleRelay) backendFor(host string) string {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	r.mu.Lock()
+	f, ok := r.routes[host]
+	r.mu.Unlock()
+	if !ok {
+		return r.backend
+	}
+	if f == nil {
+		return ""
+	}
+	if a := f(); a != "" {
+		return dialable(a)
+	}
+	return ""
 }
 
 // ServeGoogleRelay starts the relay on addr (port 0 takes one of the
@@ -98,16 +147,16 @@ func ServeGoogleRelay(addr, dir, backend string) (*GoogleRelay, error) {
 		return nil, err
 	}
 	r := &GoogleRelay{backend: dialable(backend), ln: ln, caPEM: caPEM, cert: cert}
-	target := &url.URL{Scheme: "http", Host: r.backend}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(target)
-			pr.Out.Host = r.backend
+			backend := r.backendFor(pr.In.TLS.ServerName)
+			pr.SetURL(&url.URL{Scheme: "http", Host: backend})
+			pr.Out.Host = backend
 		},
 		Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 8, IdleConnTimeout: time.Minute},
 		ErrorLog:  log.New(io.Discard, "", 0),
 	}
-	r.srv = &http.Server{Handler: relayGuard(proxy), ReadHeaderTimeout: 30 * time.Second,
+	r.srv = &http.Server{Handler: relayGuard(r.served(proxy)), ReadHeaderTimeout: 30 * time.Second,
 		// HTTP/2 is carried raw (pipe), never served here.
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 		ErrorLog:     log.New(io.Discard, "", 0)}
@@ -170,6 +219,17 @@ func relayGuard(next http.Handler) http.Handler {
 	})
 }
 
+// served refuses a request for a name whose port is not serving (503).
+func (r *GoogleRelay) served(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if r.backendFor(req.TLS.ServerName) == "" {
+			http.Error(w, req.TLS.ServerName+" is not served by this instance", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, req)
+	})
+}
+
 func relayName(host string) bool {
 	return slices.Contains(GoogleRelayNames, strings.ToLower(strings.TrimSuffix(host, ".")))
 }
@@ -197,7 +257,7 @@ func (r *GoogleRelay) serve() {
 			}
 			_ = c.SetDeadline(time.Time{})
 			if c.ConnectionState().NegotiatedProtocol == "h2" {
-				r.pipe(c)
+				r.pipe(c, r.backendFor(c.ConnectionState().ServerName))
 				return
 			}
 			select {
@@ -209,12 +269,16 @@ func (r *GoogleRelay) serve() {
 	}
 }
 
-// pipe carries an HTTP/2 connection to the Cloud Trace port as it is: the
-// port speaks prior-knowledge HTTP/2 without TLS (h2c), which is what is
-// left once the relay has taken the TLS off.
-func (r *GoogleRelay) pipe(c net.Conn) {
+// pipe carries an HTTP/2 connection to backend, the Cloud Trace port or a
+// routed name's, as it is: the port speaks prior-knowledge HTTP/2 without
+// TLS (h2c), which is what is left once the relay has taken the TLS off.
+// Without a backend the connection is closed.
+func (r *GoogleRelay) pipe(c net.Conn, backend string) {
 	defer c.Close()
-	up, err := net.DialTimeout("tcp", r.backend, 10*time.Second)
+	if backend == "" {
+		return
+	}
+	up, err := net.DialTimeout("tcp", backend, 10*time.Second)
 	if err != nil {
 		return
 	}
@@ -281,7 +345,11 @@ func relayCA(dir string, now time.Time) (*x509.Certificate, *ecdsa.PrivateKey, [
 			if !ok {
 				return nil, nil, nil, fmt.Errorf("%s is not an ECDSA key", relayCAKeyFile)
 			}
-			return ca, ek, cp, nil
+			// A CA made before a name was added (#2798) cannot vouch for it:
+			// a new one is made, and the pods given it (run/gcsfuse.go's spec).
+			if coversNames(ca) {
+				return ca, ek, cp, nil
+			}
 		}
 	}
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -348,6 +416,17 @@ func relayCert(ca *x509.Certificate, caKey *ecdsa.PrivateKey, now time.Time) (*t
 		return nil, err
 	}
 	return &tls.Certificate{Certificate: [][]byte{der, ca.Raw}, PrivateKey: k}, nil
+}
+
+// coversNames reports whether ca's name constraints permit every one of
+// GoogleRelayNames.
+func coversNames(ca *x509.Certificate) bool {
+	for _, n := range GoogleRelayNames {
+		if !slices.Contains(ca.PermittedDNSDomains, n) {
+			return false
+		}
+	}
+	return true
 }
 
 func relaySerial() *big.Int {

@@ -317,6 +317,10 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	// described (docs re-read 2026-11-19:
 	// https://docs.cloud.google.com/stackdriver/docs/solutions/slo-monitoring/ui/svc-overview).
 	"monitoring-services": unverified,
+	// UNVERIFIED: Observability API reports (#2771) have no console
+	// delete flow described in Google's docs (docs re-read 2026-12-13:
+	// https://observability.googleapis.com/$discovery/rest?version=v1).
+	"monitoring-reports": unverified,
 	// VPC network (#1936): "In the message that appears, click Delete to
 	// confirm."
 	"vpc-networks": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/vpc/docs/create-modify-vpc-networks", Verified: true},

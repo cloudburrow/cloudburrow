@@ -56,6 +56,17 @@ const ConfigFileName = "kind.yaml"
 // before the stop, about 20 s in which no Deployment made a pod and no pod
 // was scheduled. The controller manager's list is the whole list, since
 // kind replaces it: enable-hostpath-provisioner is the one kind sets.
+//
+// The ClusterConfiguration is patched twice, once per kubeadm API version
+// kind may generate: kind v0.33 writes v1beta4 for Kubernetes 1.36 and
+// later and v1beta3 (whose extraArgs are a map, merged into kind's own)
+// for 1.23 to 1.35, and applies only the patch whose apiVersion and kind
+// match its document. A v1beta4 patch alone left a 1.35 Kubernetes Engine
+// cluster (GKEPreviousNodeImage) with none of these arguments, nor the
+// controller manager's node IPAM off (#2794): its node-ipam controller
+// then refused the control plane's pod range, outside the cluster's
+// (gkemaxpods.go), the controller manager ran no controllers, the
+// bootstrap signer never signed cluster-info, and no node joined.
 const kubeadmPatches = `kubeadmConfigPatches:
   - |
     apiVersion: kubeadm.k8s.io/v1beta4
@@ -71,10 +82,35 @@ const kubeadmPatches = `kubeadmConfigPatches:
         - name: leader-elect
           value: "false"
   - |
+    apiVersion: kubeadm.k8s.io/v1beta3
+    kind: ClusterConfiguration
+    controllerManager:
+      extraArgs:
+        enable-hostpath-provisioner: "true"
+        leader-elect: "false"
+    scheduler:
+      extraArgs:
+        leader-elect: "false"
+  - |
     apiVersion: kubelet.config.k8s.io/v1beta1
     kind: KubeletConfiguration
     imagePullCredentialsVerificationPolicy: NeverVerify
 `
+
+// controllerManagerV4 and controllerManagerV3 start the controller
+// manager's arguments in kubeadmPatches' v1beta4 and v1beta3 patches.
+const (
+	controllerManagerV4 = "    apiVersion: kubeadm.k8s.io/v1beta4\n    kind: ClusterConfiguration\n    controllerManager:\n      extraArgs:\n"
+	controllerManagerV3 = "    apiVersion: kubeadm.k8s.io/v1beta3\n    kind: ClusterConfiguration\n    controllerManager:\n      extraArgs:\n"
+)
+
+// withControllerManagerArg is cfg with the controller manager's argument
+// name=value in both of its ClusterConfiguration patches (kubeadmPatches),
+// so a cluster of every Kubernetes version kind makes gets it (#2794).
+func withControllerManagerArg(cfg, name, value string) string {
+	cfg = strings.Replace(cfg, controllerManagerV4, controllerManagerV4+"        - name: "+name+"\n          value: "+strconv.Quote(value)+"\n", 1)
+	return strings.Replace(cfg, controllerManagerV3, controllerManagerV3+"        "+name+": "+strconv.Quote(value)+"\n", 1)
+}
 
 // RenderConfig produces a kind cluster configuration.
 //
@@ -210,19 +246,18 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 			svc := v4s + "," + v6s
 			networking += "  ipFamily: dual\n  serviceSubnet: \"" + svc + "\"\n"
 			if o.NodePodRanges {
-				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n", "    controllerManager:\n      extraArgs:\n"+nodePodRangesArg, 1)
+				cfg = withControllerManagerArg(cfg, "allocate-node-cidrs", "false")
 			} else if m := nodeMaskIPv6(v6); m != 0 {
 				// A /96 of the subnet's range (#2481): each node a /112
 				// of it, as GKE gives each node's pods a /112.
-				cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n",
-					fmt.Sprintf("    controllerManager:\n      extraArgs:\n        - name: node-cidr-mask-size-ipv6\n          value: \"%d\"\n", m), 1)
+				cfg = withControllerManagerArg(cfg, "node-cidr-mask-size-ipv6", strconv.Itoa(m))
 			}
 		}
 	}
 	if _, _, dual := strings.Cut(podSubnet, ","); o.NodePodRanges && podSubnet != "" && !dual && !strings.Contains(podSubnet, ":") {
 		// An IPv4 cluster whose nodes CloudBurrow gives their ranges
 		// (#2575).
-		cfg = strings.Replace(cfg, "    controllerManager:\n      extraArgs:\n", "    controllerManager:\n      extraArgs:\n"+nodePodRangesArg, 1)
+		cfg = withControllerManagerArg(cfg, "allocate-node-cidrs", "false")
 	}
 	if o.ServiceSubnet != "" && !strings.Contains(networking, "serviceSubnet:") {
 		// A single-stack cluster's Services' range (#2546).
@@ -251,7 +286,8 @@ func addCertSANs(path string, sans []string) error {
 	for _, s := range sans {
 		l = append(l, fmt.Sprintf("%q", s))
 	}
-	cfg := strings.Replace(string(b), "    kind: ClusterConfiguration\n", "    kind: ClusterConfiguration\n    apiServer:\n      certSANs: ["+strings.Join(l, ", ")+"]\n", 1)
+	// Both ClusterConfiguration patches (kubeadmPatches, #2794).
+	cfg := strings.ReplaceAll(string(b), "    kind: ClusterConfiguration\n", "    kind: ClusterConfiguration\n    apiServer:\n      certSANs: ["+strings.Join(l, ", ")+"]\n")
 	return os.WriteFile(path, []byte(cfg), 0o644)
 }
 

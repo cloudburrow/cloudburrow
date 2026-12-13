@@ -294,6 +294,7 @@
 # #2510/#2511 (2026-12-03, a Mac): TestGKEServiceLoadBalancerIPAndQuota2510 43 s, about 30 of them the cluster's create; it carries about 2.5 times that (110). Re-time it from the first run.
 # #2518 (2026-12-05, a Mac): TestGKEServiceIPv6AddressAndTierChange2518 44 s (a 1.36 dual-stack cluster, five Services, a tier change and its resync); it carries about 2.5 times that (110). Re-time it from the first run.
 # #2587 (2026-12-08, a Mac): TestGKEServiceUserErrorQueue2587 91 s, about 32 of them the cluster's create and 33 its fixed waits for passes that must not sync; it carries about 2.5 times that (230). Re-time it from the first run.
+# #2683 (2026-12-13, a Mac): TestGKEL4SyncOnlyWhenEnqueued2683 73 s, about 32 of them the cluster's create and 24 its fixed waits for passes that must not sync; it carries about 2.5 times that (185). Re-time it from the first run.
 # #2516/#2517 (2026-12-03, a Mac): TestGKEServiceStaticIPAndTier2516 71 s, about 35 of them the cluster's create and about 20 the service controller's backoff; it carries about 2.5 times that (180). Re-time it from the first run.
 # #2426 (2026-12-03, a Mac): TestGKEDualStackLoadBalancerServices2426 38 s (a 1.36 dual-stack cluster, two Services); it carries about 2.5 times that (100). Re-time it from the first run.
 # #2481 (2026-12-03, a Mac, the VM image loaded): TestGcloudContainerDualStackIPv6FromAVM2481 146 s (gcloud's dual-stack cluster, a dual-stack VM), TestTerraformContainerDualStackService2481 91 s; each carries about 2.5 times that (365, 230). Re-time them from the first run.
@@ -400,6 +401,7 @@
 # Cloud VPN round 3 (#2383), measured locally 2026-12-02 against one instance (images built):
 # TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
 # TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
+# #2667 (2026-12-13): TestCloudSQLPhysicalBackupsMySQL56_2667 and TestCloudSQLPhysicalBackupsMySQL57_2667 (sql) carry twice their time on a Mac (74 and 90 s, one run, emulated amd64), until a CI run gives theirs.
 # #2445 (2026-12-12): TestCloudSQLPhysicalRestoreHighAvailability2445 and TestCloudSQLPhysicalRestoreReplica2445 (sqlreplicas) carry twice their time on a Mac (152 and 88 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
 # #2412 and #2423, measured locally 2026-12-03 against one instance (images built):
@@ -574,6 +576,8 @@
 # a Mac (one node type change of a one-node cluster); given twice that, 60.
 # #2750 (2026-12-13): TestValkeyNodeTypeReplacesNodes2750 ran 96 s on a Mac
 # (two Valkey instances of two nodes, each node type change replacing both); given twice that, 190.
+# #2751 (2026-12-13): TestMemorystoreNodeTypeLimits2751 ran 71 s on a Mac (a Redis cluster of one
+# node replaced twice, a Valkey instance holding 1.2 GB); given twice that, 145.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1490,6 +1494,7 @@ gke	c	TestGKEServiceLoadBalancerIPAndQuota2510	110
 gke	c	TestGKEServiceStaticIPAndTier2516	180
 gke	c	TestGKEServiceIPv6AddressAndTierChange2518	110
 gke	c	TestGKEServiceUserErrorQueue2587	230
+gke	c	TestGKEL4SyncOnlyWhenEnqueued2683	185
 gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230
@@ -3233,6 +3238,8 @@ storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	9
 served	c	TestZonalCloudDNS2350	5
 sql	c	TestCloudSQLPhysicalBackups2418	117
+sql	c	TestCloudSQLPhysicalBackupsMySQL56_2667	150
+sql	c	TestCloudSQLPhysicalBackupsMySQL57_2667	180
 sql	c	TestGcloudSQLPhysicalBackups2418	40
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
 sql	c	TestBackupDRRestoreHyperdiskPerf2424	139
@@ -3268,6 +3275,7 @@ served	c	TestBackupDRProjectLien	80
 sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 memorystore	c	TestValkeyNodeTypeReplacesNodes2750	190
+memorystore	c	TestMemorystoreNodeTypeLimits2751	145
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370

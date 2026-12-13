@@ -206,9 +206,11 @@ func TestConsoleSourceManagerInstancesAndRepositories(t *testing.T) {
 	if !linked {
 		t.Error("the repository's page does not list the link")
 	}
-	if acts := p.DetailActions(ctx, "", []string{"inst", "app"}); len(acts) != 10 || acts[9].ID != "delete-link" {
+	if acts := p.DetailActions(ctx, "", []string{"inst", "app"}); len(acts) != 13 || acts[9].ID != "link-open-pr" || acts[10].ID != "link-modify-pr" ||
+		acts[11].ID != "link-comment-pr" || acts[12].ID != "delete-link" {
 		t.Errorf("the linked repository's actions = %+v", acts)
 	}
+	testConsoleLinkPullRequests2771(t, ctx, p, git, link)
 	if err := p.ActAt(ctx, "", []string{"inst", "app"}, "delete-link", map[string]string{"link": link}); err != nil {
 		t.Fatalf("delete-link: %v", err)
 	}

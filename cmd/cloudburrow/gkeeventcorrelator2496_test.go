@@ -200,11 +200,18 @@ func TestGKEServiceFailedSyncRetries2496(t *testing.T) {
 	if len(got) != 12 || got[11].Reason != "SyncLoadBalancerSuccessful" {
 		t.Fatalf("events %+v", got[11:])
 	}
+	// The queue keeps no failure (#2683: the record says only that it
+	// forgot the Service, which is synced again when enqueued).
 	l.mu.Lock()
-	left := len(l.retries)
+	var left []syncRetry
+	for _, r := range l.retries {
+		if !r.forgotten || r.failures != 0 || !r.due.IsZero() {
+			left = append(left, *r)
+		}
+	}
 	l.mu.Unlock()
-	if left != 0 {
-		t.Fatalf("%d retries kept after success", left)
+	if len(left) != 0 {
+		t.Fatalf("retries kept after success: %+v", left)
 	}
 	t1 := t2496.Add(time.Hour)
 	l.failedSync(ctx, f, nn, k, gkelb.ModeNetLBRBS, boom, t1)

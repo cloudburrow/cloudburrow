@@ -230,12 +230,21 @@ func TestMemorystoreRedisCluster(t *testing.T) {
 	if cl, err = waitLRO(ops, uop); err != nil || cl.GetNodeType() != clusterpb.NodeType_REDIS_STANDARD_SMALL || cl.GetSizeGb() != 26 {
 		t.Fatalf("UpdateCluster node_type operation = %v, %v", cl, err)
 	}
+	// A node type change replaces every node (#2713), as on Google, whose
+	// client guidance is to rediscover the topology from the discovery
+	// endpoint: rc's view still names the old nodes, and ForEachShard walks
+	// that cached view (ReloadState only schedules a reload). So start a
+	// new client from the discovery endpoint, as
+	// TestRedisClusterNodeTypeAlone2713 does after each change.
+	ep = cl.GetDiscoveryEndpoints()[0]
+	rc = redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort())))}})
+	defer rc.Close()
 	err = rc.ForEachShard(h.Context(), func(ctx2 context.Context, m *redis.Client) error {
 		cfg, err := m.ConfigGet(ctx2, "maxmemory*").Result()
 		if err != nil {
 			return err
 		}
-		if cfg["maxmemory-policy"] != "allkeys-lru" || cfg["maxmemory"] != strconv.FormatInt(int64(6.5*(1<<30)), 10) {
+		if cfg["maxmemory-policy"] != "allkeys-lru" || cfg["maxmemory"] != "5583457484" /* REDIS_STANDARD_SMALL default writable keyspace, 5.2 GB (#2751) */ {
 			return fmt.Errorf("node %s: maxmemory %s, policy %s", m.Options().Addr, cfg["maxmemory"], cfg["maxmemory-policy"])
 		}
 		return nil
