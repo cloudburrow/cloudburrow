@@ -2209,6 +2209,7 @@ served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedPodAndServiceRanges2546	110
 served	b	TestGKEServedMaxPodsPerNode2575	150
+served	b	TestGKEServedNodeLocalDNSCacheThroughTheBrowser2866	150
 served	b	TestGKEServedPodRanges2665	295
 served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120

@@ -65,6 +65,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `rewrite` rules and a `hosts` block it can migrate, which answer the same (the relay's names, the
   metadata server's address for metadata.google.internal, NXDOMAIN for other Google names, never
   upstream), and they come back afterwards on the migrated Corefile, so CoreDNS moves to the new version as on GKE.
+- Console: Kubernetes Engine's Create cluster has Google's **Enable NodeLocal DNSCache** checkbox
+  (Standard only, under Networking's Advanced networking options), which sends
+  `addonsConfig.dnsCacheConfig.enabled` (#2866). A cluster's Details show **NodeLocal DNSCache**,
+  and the DNS provider row's **Edit DNS provider** changes the DNS provider, its Cloud DNS scope
+  and NodeLocal DNSCache, as Google's console steps do; Autopilot's is shown enabled, with the edit
+  disabled and its reason.
+
 - GKE: enabling or disabling NodeLocal DNSCache on a running Standard cluster (`gcloud container
   clusters update --update-addons=NodeLocalDNS=ENABLED|DISABLED`) now re-creates its nodes as GKE
   does (#2862): an `UPDATE_CLUSTER` operation records the add-on, then each node pool is re-created
