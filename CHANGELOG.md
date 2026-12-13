@@ -432,6 +432,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   tests boots a VM. Its GitHub API calls wait out the rate limit (`Retry-After`,
   `X-RateLimit-Reset`) instead of failing after four tries in 15 s, and the parts fetch the VM
   images by name rather than paging through the run's whole artifact list.
+- Cloud Run Cloud Storage volumes: workloads in different projects that mount the same bucket with
+  the same options no longer share one Cloud Storage FUSE mounter. The shared mounter filed every
+  gcsfuse span under whichever project created it. Each project now gets its own mounter, node
+  directory and service claim, as each Cloud Run instance runs its own gcsfuse on Google Cloud, so
+  each service's gcsfuse spans land in that service's own project. A mounter an earlier version
+  shared stays in place for the workloads that use it, until they are updated or deleted (#2677).
 
 - Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
   `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs

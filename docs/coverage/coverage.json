@@ -750,6 +750,7 @@
           "test/compat/runcpuscaling_test.go:100 TestRunServiceCPUUtilizationScaling",
           "test/compat/rungcsfuse_test.go:215 TestTerraformRunCloudStorageVolume",
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
+          "test/compat/rungcsfuseprojects2677_test.go:45 TestRunCloudStorageFUSETelemetryStaysInEachProject2677",
           "test/compat/runh2c_test.go:32 TestRunH2CPortServesGRPC",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
           "test/compat/runnfsenv_test.go:118 TestRunNFSVolumesAndCloudRunEnv",
@@ -6735,6 +6736,7 @@
           "test/compat/loggingviews_test.go:83 TestLoggingViewFiltersAndRetention",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
+          "test/compat/rungcsfuseprojects2677_test.go:45 TestRunCloudStorageFUSETelemetryStaysInEachProject2677",
           "test/compat/runlogs_test.go:189 TestGcloudRunLogsRead",
           "test/compat/storage_audit_test.go:116 TestStorageDataAccessAuditLogs",
           "test/compat/storage_audit_test.go:198 TestStorageDataAccessAuditLogsOffByDefault",
@@ -33609,6 +33611,7 @@
         "method": "google.devtools.cloudtrace.v1.TraceService/ListTraces",
         "status": "Verified",
         "tests": [
+          "test/compat/rungcsfuseprojects2677_test.go:45 TestRunCloudStorageFUSETelemetryStaysInEachProject2677",
           "test/compat/rungcsfusetrace2620_test.go:35 TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620",
           "test/compat/trace2118_test.go:124 TestCloudTraceWriteV2ReadV1"
         ]
@@ -36281,6 +36284,7 @@
           "test/compat/monitoring_test.go:242 TestMonitoringLogBasedMetrics",
           "test/compat/monitoring_test.go:324 TestMonitoringRequestCounts",
           "test/compat/monitoring_test.go:88 TestMonitoringCustomMetrics",
+          "test/compat/rungcsfuseprojects2677_test.go:45 TestRunCloudStorageFUSETelemetryStaysInEachProject2677",
           "test/compat/tasksmetrics_test.go:30 TestTasksQueueMetricsInCloudMonitoring"
         ]
       },
