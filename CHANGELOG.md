@@ -279,6 +279,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Pods no longer look up `metadata.google.internal` while `up` starts a new cluster (#2641). `up`
+  rewrites CoreDNS's Corefile so that name resolves to the instance's metadata server, then
+  restarts CoreDNS. It went on to install the components at once. CoreDNS's Deployment was still
+  Available, but its old pods were still answering, and they forward the name upstream. On main
+  run 49052439799, managedkafka 7/11, a component's first pod asked one of them, and the egress
+  block refused 2 lookups of Google's name. `up` now waits for the restart to roll out
+  (`kubectl rollout status`, at most 3 minutes) before it installs anything.
+- CI: a nightly spark part with only console tests now prefetches its instance's images (#2641).
+  The compat step prefetched only for parts with compat tests or steps. The browser step starts
+  the instance itself and prefetches nothing. On nightly run 49036253171, spark 28/30's node pulled
+  gcloud's image from gcr.io behind the egress block: 798 Google lookups, and Pub/Sub never became
+  ready. `test/repo` now runs every workflow's egress-check step with a check that fails, and
+  requires the step to fail too, so a `| tee` without `pipefail` cannot hide an attempt again.
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which

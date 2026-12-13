@@ -1322,8 +1322,11 @@ jobs:
           # among them: a part that started only that one prefetched nothing, and
           # its node pulled gcloud's image from gcr.io, which the block refused
           # (nightly run 47670177092, spark 3 and 28: 1672 attempts, pubsub never
-          # ready, #2641). The services are the same, so is the cache.
-          if [ -s "$PART_DIR/c" ] || grep -qx -e hdfsrestart -e dockeroff "$PART_DIR/x"; then
+          # ready, #2641). The services are the same, so is the cache. A part
+          # of browser tests alone starts the instance only in the browser
+          # step, which prefetches nothing itself: its cache is filled here
+          # too (nightly run 49036253171, spark 28: 798 gcr.io lookups, #2641).
+          if [ -s "$PART_DIR/c" ] || [ -s "$PART_DIR/b" ] || grep -qx -e hdfsrestart -e dockeroff "$PART_DIR/x"; then
             ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           fi
           if [ -s "$PART_DIR/c" ] || grep -qx hdfsrestart "$PART_DIR/x"; then
