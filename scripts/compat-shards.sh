@@ -1011,6 +1011,14 @@ CI_PREFETCH_ON_DEMAND=--on-demand=gke,dataflow,dataform
 # transitively through the helpers they call).
 COMPAT_VM_SIDE_SHARDS="memorystore sql sqlreplicas alloydb alloydbmetrics"
 COMPAT_VM_IMAGE_TESTS='^Test(AlloyDBPrivateIPReachableFromAVM|BackupDRComputeCMEKVaultRoundTrip|BackupDRComputeRestoresThroughThePages|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRRestoreEncryptionKeys1524|BackupDRVMRestoreHyperdiskPerf2491|CloudSQLConnectorEnforcementAndReplica1524|CloudSQLConnectorsPSCJavaPythonNodeMySQL2348|CloudSQLConnectorsPSCJavaPythonNodePostgres2348|CloudSQLMySQLVectorPrivateIPFromAVM2545|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLReadPoolConnectorPSCMySQL|CloudSQLReadPoolConnectorPSCPostgres|CloudSQLReadPoolPrivateServiceConnect|DataMigrationGenerateSshScriptRuns|GcloudBackupDRRestoreCompute|TerraformBackupDRCompute|ValkeyPscEndpointsFromAVM2543|VectorSearchPrivateEndpointsFromAVM)$'
+# The compat tests that run Google's Java, Python and Node.js Cloud SQL
+# connectors on a VM in a chroot of the PSC connectors image
+# (test/compat/testdata/sqlpscconnectors, sqlPSCConnectorsRootFS), which
+# ci.yml's sqlpsc-image job builds once a run and a part that runs one of
+# them loads (compat_part_sqlpsc, #2806); the test never builds it in CI.
+# test/repo's TestSQLPSCImageIsPrebuiltAndLoaded holds the list to the
+# tests that call sqlPSCConnectorsRootFS.
+COMPAT_SQLPSC_IMAGE_TESTS='^TestCloudSQLConnectorsPSCJavaPythonNode(MySQL|Postgres)2348$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
@@ -2442,6 +2450,13 @@ compat_part_vm() {
     if cut -f2 "$2" | grep -Eq "$COMPAT_VM_IMAGE_TESTS"; then echo true; else echo false; fi ;;
   *) echo true ;;
   esac
+}
+
+# compat_part_sqlpsc <items>: true when a part with those items
+# (compat_part_items' list) runs a test of COMPAT_SQLPSC_IMAGE_TESTS, and so
+# loads the sqlpsc-image job's Cloud SQL PSC connectors image.
+compat_part_sqlpsc() {
+  if cut -f2 "$1" | grep -Eq "$COMPAT_SQLPSC_IMAGE_TESTS"; then echo true; else echo false; fi
 }
 
 # compat_part_alloydb_majors <items>: the PostgreSQL major versions of the

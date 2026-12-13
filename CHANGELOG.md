@@ -383,6 +383,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   metadata server), and a test lists its own site host (`to ADDR FROM UNTIL` in the block's
   expected file), so the #2443 hybrid tests' probes of 11.0.73.10 and 11.0.74.10 show as EXPECTED,
   not BLOCKED (#2787).
+- CI: the Cloud SQL PSC connectors' test image (`test/compat/testdata/sqlpscconnectors`, Google's
+  Java, Python and Node.js connectors) is built once a run by a `sqlpsc-image` job and loaded by the
+  compat parts that run `TestCloudSQLConnectorsPSCJavaPythonNode{Postgres,MySQL}2348`, rather than
+  built inside each of those tests, which in main run 49089741994's sqlreplicas 2/21 stalled after
+  pip's downloads until the build's 6 minutes. A failed build fails the run, a part without the
+  image fails naming the job, and in CI the test never builds it; each test's planned time is now
+  the test alone (#2806).
 - CI: a compat part's setup no longer runs out of its 10 minutes on one slow download (main run
   49089741994's memorystore 13/17 and sqlreplicas 1/21). `fetch-artifact.sh` fetches 32 MB chunks
   that its 16 streams take in turn, requests a chunk again once it has been on its way 20 s with
