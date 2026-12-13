@@ -119,6 +119,7 @@ method they alone claim is not tested.
 
 | Test | Why |
 |---|---|
+| `TestAlloyDBLogBurst2810` | skips on every CI shard that selects it |
 | `TestAlloyDBOmniEngine` | CLOUDBURROW_ACCEPT_ALLOYDB_OMNI_TERMS is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerBackupsAndBAK` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerHAUpgradeAndSQLImport` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |

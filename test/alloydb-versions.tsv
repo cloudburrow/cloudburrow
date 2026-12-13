@@ -58,6 +58,7 @@ c	TestAlloyDBInsightsExecutions2261	18
 c	TestAlloyDBOmniEngine	-	14,16,17
 c	TestAlloyDBInstanceOperations	15,16
 c	TestAlloyDBInstancesConnectorAndBackups	18
+c	TestAlloyDBLogBurst2810	17
 c	TestAlloyDBMLIntegration2285	16
 c	TestAlloyDBOmniModelRelay2290	18
 c	TestAlloyDBOmniRefusedWithoutAcceptance	16
