@@ -98,10 +98,14 @@ func (r *recordingRunner) Run(_ context.Context, name string, args ...string) (s
 	r.calls = append(r.calls, name+" "+strings.Join(args, " "))
 	if args[0] == "image" {
 		if r.exists {
-			return "[]", nil
+			return "sha256:0123", nil
 		}
 		return "", errors.New("No such image")
 	}
+	if args[0] == "tag" {
+		return "", nil
+	}
+	r.exists = true
 	dir := args[len(args)-1]
 	r.files = map[string]string{}
 	for _, f := range append([]string{"Dockerfile"}, Files...) {
@@ -120,7 +124,8 @@ func TestBuild(t *testing.T) {
 	use(t, map[string][]byte{ArchiveName("arm64"): archive(t, whole("arm64"))})
 	r := &recordingRunner{}
 	tag, err := Build(context.Background(), r, "arm64", "w1")
-	if err != nil || len(r.calls) != 2 || !strings.Contains(r.calls[1], "docker build --platform linux/arm64 --label io.cloudburrow.instance=w1 -t "+tag) {
+	if err != nil || len(r.calls) != 4 || !strings.Contains(r.calls[1], "docker build --platform linux/arm64 --label io.cloudburrow.instance=w1 -t "+tag) ||
+		r.calls[3] != "docker tag sha256:0123 cloudburrow.local/ref/w1:0123" {
 		t.Fatalf("Build = %s, %v; calls %v", tag, err, r.calls)
 	}
 	if !strings.HasPrefix(tag, Repository+":"+Version+"-") {
@@ -135,7 +140,9 @@ func TestBuild(t *testing.T) {
 		t.Error("the build context does not hold the archive's files")
 	}
 	again := &recordingRunner{exists: true}
-	if got, err := Build(context.Background(), again, "arm64", "w2"); err != nil || got != tag || len(again.calls) != 1 {
+	// It references the image it reuses, so w1's stop keeps it (#2597).
+	if got, err := Build(context.Background(), again, "arm64", "w2"); err != nil || got != tag || len(again.calls) != 2 ||
+		again.calls[1] != "docker tag sha256:0123 cloudburrow.local/ref/w2:0123" {
 		t.Errorf("a second Build = %s, %v; calls %v", got, err, again.calls)
 	}
 	// another archive, another tag

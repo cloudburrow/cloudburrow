@@ -12,14 +12,23 @@ import (
 // flags that make it so: drop any of them and a release that failed its smoke
 // test reaches install.sh, the action's `version: latest` or `brew upgrade`.
 
+// networkBound is the bound a network call may be wrapped in (docs/ci.md,
+// "Bounded network calls"): .github/scripts/bounded.sh with its options and
+// <what> up to its "--", or `timeout <seconds>` in a job with no checkout.
+// ghCommand reads the gh invocation after it, so the flags checked here are
+// still the call's own.
+var networkBound = regexp.MustCompile(`^(?:"?[^\s"]*\.github/scripts/bounded\.sh"?(?:\s+(?:-[mt]\s+\S+|-q))*\s+(?:"[^"]*"|\S+)\s+--\s+|timeout\s+[0-9]+\s+)`)
+
 // ghCommand returns the gh invocation in j that starts with prefix (such as
 // "gh release create"), its shell line continuations joined, or "" if there
-// is none.
+// is none. A call wrapped in a network bound (networkBound) counts, from its
+// gh on.
 func ghCommand(j, prefix string) string {
 	joined := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(j, "")
 	for _, line := range strings.Split(joined, "\n") {
 		line = strings.TrimSpace(line)
 		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "- "), "run:"))
+		line = networkBound.ReplaceAllString(line, "")
 		if strings.HasPrefix(line, prefix+" ") {
 			return line
 		}
@@ -106,5 +115,23 @@ func TestGhCommand(t *testing.T) {
 	}
 	if got := ghCommand(j, "gh release delete"); got != "" {
 		t.Errorf("delete: got %q, want none", got)
+	}
+	// Wrapped in a network bound, the call is still found, from its gh on.
+	wrapped := "    steps:\n      - run: |\n          .github/scripts/bounded.sh -m 600 \"gh release create ${VERSION}\" -- gh release create \"v1\" \\\n            --prerelease \\\n            dist/*\n" +
+		"      - run: |\n          timeout 120 gh release edit v1 --prerelease=false --latest ||\n            { echo \"::error::x\"; exit 1; }\n" +
+		"      - run: \"$GITHUB_WORKSPACE/.github/scripts/bounded.sh\" -m 60 -t 3 -q \"view\" -- gh release view v1\n"
+	if got, want := ghCommand(wrapped, "gh release create"), `gh release create "v1" --prerelease dist/*`; got != want {
+		t.Errorf("bounded.sh create: got %q, want %q", got, want)
+	}
+	if got, want := ghCommand(wrapped, "gh release edit"), "gh release edit v1 --prerelease=false --latest ||"; got != want {
+		t.Errorf("timeout edit: got %q, want %q", got, want)
+	}
+	if got, want := ghCommand(wrapped, "gh release view"), "gh release view v1"; got != want {
+		t.Errorf("quoted bounded.sh view: got %q, want %q", got, want)
+	}
+	// Only a bound is stripped: a gh after some other command is not the
+	// call's start.
+	if got := ghCommand("      - run: echo gh release create v1 --prerelease\n", "gh release create"); got != "" {
+		t.Errorf("echo: got %q, want none", got)
 	}
 }

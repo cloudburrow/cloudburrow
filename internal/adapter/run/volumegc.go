@@ -91,7 +91,7 @@ func (p podVolumes) addRefs(into map[string]bool) {
 			into[refMount+c.ClaimName] = true
 		}
 		if h := v.HostPath; h != nil {
-			if name, ok := strings.CutPrefix(h.Path, gcsFuseHostRoot+"/"); ok && volumeObject(name) {
+			if name, ok := strings.CutPrefix(h.Path, GCSFuseHostRoot+"/"); ok && volumeObject(name) {
 				into[refMount+name] = true
 			}
 		}

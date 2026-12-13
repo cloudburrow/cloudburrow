@@ -668,7 +668,9 @@ func alloyDBPgAuditImage(ctx context.Context, cfg config.Config, version, base s
 		return "", fmt.Errorf("no pgAudit release for %s", version)
 	}
 	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
-	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err != nil {
+	// The instance references the image, built or not, so another
+	// instance's stop keeps it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, vmDocker, cfg.Name, tag); err != nil {
 		arch, err := loader.NodeArchitecture(ctx, cfg.KubeconfigPath())
 		if err != nil {
 			return "", fmt.Errorf("the cluster's node architecture: %w", err)
@@ -681,6 +683,9 @@ func alloyDBPgAuditImage(ctx context.Context, cfg config.Config, version, base s
 		cmd.Stdin = strings.NewReader(components.PgAuditDockerfile)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("docker build: %v\n%s", err, tailLines(string(out), 25))
+		}
+		if err := dockergc.Reference(ctx, vmDocker, cfg.Name, tag); err != nil {
+			return "", err
 		}
 	}
 	if err := loader.Load(ctx, tag, cfg.KubeconfigPath()); err != nil {

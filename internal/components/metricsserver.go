@@ -35,7 +35,21 @@ const (
 	metricsServerTagImage = "registry.k8s.io/metrics-server/metrics-server:" + MetricsServerVersion
 	metricsServerCertArg  = "- --cert-dir=/tmp"
 	metricsServerTLSArg   = "- --kubelet-insecure-tls"
+
+	// The release's readiness probe first asks 20 s after the container
+	// starts, then every 10 s, and up waits for it: a metrics-server ready
+	// within a second or two of starting was ready for up 20 to 30 s
+	// later. It asks every 2 s from the start instead (#2621); its /readyz
+	// is unchanged, so up still waits until metrics-server says it is
+	// ready. metricsServerProbeMark is how an installed one is told from
+	// the release's.
+	metricsServerReleaseProbe = "          initialDelaySeconds: 20\n          periodSeconds: 10\n"
+	metricsServerProbe        = "          periodSeconds: 2\n"
+	metricsServerProbeMark    = "2"
 )
+
+// metricsServer is metrics-server's Deployment.
+var metricsServer = restartTarget{namespace: "kube-system", name: "metrics-server"}
 
 // MetricsServerManifest is metrics-server's release components.yaml.
 func MetricsServerManifest() Manifest {
@@ -44,14 +58,16 @@ func MetricsServerManifest() Manifest {
 		"3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1"}
 }
 
-// metricsServerYAML is the verified release manifest with the pinned image
-// and the kind kubelet flag.
+// metricsServerYAML is the verified release manifest with the pinned image,
+// the kind kubelet flag and the readiness probe that asks from the start.
 func metricsServerYAML(body []byte) (string, error) {
 	y := string(body)
-	if strings.Count(y, "image: "+metricsServerTagImage+"\n") != 1 || strings.Count(y, metricsServerCertArg+"\n") != 1 {
-		return "", fmt.Errorf("%w: metrics-server's manifest does not have the image and arguments its pin was made for", ErrInstallFailed)
+	if strings.Count(y, "image: "+metricsServerTagImage+"\n") != 1 || strings.Count(y, metricsServerCertArg+"\n") != 1 ||
+		strings.Count(y, metricsServerReleaseProbe) != 1 {
+		return "", fmt.Errorf("%w: metrics-server's manifest does not have the image, arguments and readiness probe its pin was made for", ErrInstallFailed)
 	}
 	y = strings.Replace(y, "image: "+metricsServerTagImage+"\n", "image: "+MetricsServerImage+"\n", 1)
+	y = strings.Replace(y, metricsServerReleaseProbe, metricsServerProbe, 1)
 	i := strings.Index(y, metricsServerCertArg+"\n")
 	indent := y[strings.LastIndex(y[:i], "\n")+1 : i]
 	y = y[:i] + metricsServerCertArg + "\n" + indent + metricsServerTLSArg + "\n" + y[i+len(metricsServerCertArg)+1:]
@@ -59,10 +75,11 @@ func metricsServerYAML(body []byte) (string, error) {
 }
 
 // InstallMetricsServer applies metrics-server, unless the pinned image
-// already runs, and waits for it to roll out.
+// already runs with this readiness probe, and waits for it to roll out.
 func (i *Installer) InstallMetricsServer(ctx context.Context, timeout time.Duration) error {
 	if cur, err := i.kubectl(ctx, "", "-n", "kube-system", "get", "deployment/metrics-server",
-		"-o", "jsonpath={.spec.template.spec.containers[0].image}"); err == nil && strings.TrimSpace(cur) == MetricsServerImage {
+		"-o", "jsonpath={.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].readinessProbe.periodSeconds}"); err == nil &&
+		strings.TrimSpace(cur) == MetricsServerImage+" "+metricsServerProbeMark {
 		return i.waitDeployment(ctx, "kube-system", "metrics-server", timeout)
 	}
 	m := MetricsServerManifest()

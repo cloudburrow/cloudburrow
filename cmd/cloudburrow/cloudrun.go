@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"sync/atomic"
@@ -77,6 +78,12 @@ type runService struct {
 	// vpc checks VPC access against Compute Engine and Serverless VPC
 	// Access (#2140); nil without compute.
 	vpc runadapter.VPC
+	// traceRelay is where Cloud Storage FUSE mounters reach Cloud Trace at
+	// Google's names (#2620); nil without Cloud Trace.
+	traceRelay runadapter.TraceRelay
+	// nodeUnmount clears a replaced Cloud Storage FUSE mounter's dead
+	// mount from the kind node (#2620).
+	nodeUnmount runadapter.NodeUnmount
 	// events serves functions' event triggers (#1414); nil without
 	// Pub/Sub, which refuses them.
 	events *eventsConfig
@@ -110,6 +117,24 @@ func (r *runService) useVPC(v runadapter.VPC) {
 		return
 	}
 	r.vpc = v
+}
+
+// useTraceRelay gives Cloud Storage FUSE mounters Cloud Trace's relay for
+// Google's names (#2620).
+func (r *runService) useTraceRelay(f runadapter.TraceRelay) {
+	if r == nil {
+		return
+	}
+	r.traceRelay = f
+}
+
+// useNodeUnmount lets a Cloud Storage FUSE mounter's pod be replaced, its
+// dead mount cleared from the node (#2620).
+func (r *runService) useNodeUnmount(f runadapter.NodeUnmount) {
+	if r == nil {
+		return
+	}
+	r.nodeUnmount = f
 }
 
 // useCloudSQL enables Cloud SQL volumes.
@@ -188,6 +213,12 @@ func (r *runService) Start(ctx context.Context) error {
 	}
 	if r.vpc != nil {
 		adapter = adapter.WithVPC(r.vpc)
+	}
+	if r.traceRelay != nil {
+		adapter = adapter.WithTraceRelay(r.traceRelay)
+	}
+	if r.nodeUnmount != nil {
+		adapter = adapter.WithNodeUnmount(r.nodeUnmount)
 	}
 	r.adapter.Store(adapter)
 	// Artifact Registry's Docker registry (#1383): content-addressed in
@@ -393,15 +424,52 @@ func (r *runService) Start(ctx context.Context) error {
 	}
 	// The gcsfuse pods, PersistentVolumes and claims no workload uses,
 	// counted from the cluster: whatever was deleted while the instance was
-	// down, or before they were collected at all (#1476).
+	// down, or before they were collected at all (#1476). Then the Cloud
+	// Storage FUSE mounters an older version made, whose gcsfuse would
+	// reach Google's Cloud Trace (#2620). Never on the start's path.
+	startVolumeUpkeep(r.cfg.KubeconfigPath(), adapter)
+	return r.server.Start(ctx)
+}
+
+// volumeUpkeeper is the adapter's start-time volume work.
+type volumeUpkeeper interface {
+	CollectVolumes(ctx context.Context) (int, error)
+	RefreshGCSFuse(ctx context.Context) (int, error)
+}
+
+// volumeUpkeepKubeconfigWait bounds how long startVolumeUpkeep waits for
+// the cluster's kubeconfig, which a first up writes only once kind has
+// made the cluster, after the adapter starts.
+var volumeUpkeepKubeconfigWait = 10 * time.Minute
+
+// startVolumeUpkeep runs the adapter's start-time volume work in the
+// background and returns at once: neither the collection nor the
+// replacement of older Cloud Storage FUSE mounters (which can wait minutes
+// for the cluster's API and Cloud Trace's relay) may delay the instance's
+// readiness (#2620). It waits for the kubeconfig by its file, without a
+// kubectl per second while kind makes the cluster.
+func startVolumeUpkeep(kubeconfig string, u volumeUpkeeper) {
 	go func() {
+		deadline := time.Now().Add(volumeUpkeepKubeconfigWait)
+		for {
+			if _, err := os.Stat(kubeconfig); err == nil || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(time.Second)
+		}
 		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if _, err := adapter.CollectVolumes(cctx); err != nil {
+		if _, err := u.CollectVolumes(cctx); err != nil {
 			slog.Warn("Cloud Run could not remove unused volume objects", "err", err)
 		}
+		rctx, rcancel := context.WithTimeout(context.Background(), 8*time.Minute)
+		defer rcancel()
+		if n, err := u.RefreshGCSFuse(rctx); err != nil {
+			slog.Warn("Cloud Run could not replace Cloud Storage FUSE pods of an older spec", "err", err)
+		} else if n > 0 {
+			slog.Info("Cloud Run replaced Cloud Storage FUSE pods of an older spec", "pods", n)
+		}
 	}()
-	return r.server.Start(ctx)
 }
 
 // runVolumesResetter is Cloud Run's part of a reset (#1476): every gcsfuse

@@ -436,6 +436,22 @@ func TestWorkflowToolPinsMatchTheInventory(t *testing.T) {
 				t.Errorf("%s installs govulncheck@%s; dependencies.json toolchain.govulncheck is %s", name, m[1], vuln)
 			}
 		}
+		if name == "ci.yml" {
+			// The modules job's govulncheck judges the standard library of
+			// the Go it runs on, so it runs on the release's exact patch
+			// (#2620), not the runner image's cached 1.27.x.
+			_, job, ok := strings.Cut(body, "name: modules and vulnerabilities\n")
+			if !ok {
+				t.Fatal("ci.yml has no modules and vulnerabilities job")
+			}
+			got := ""
+			if m := goVersion.FindStringSubmatch(job); m != nil {
+				got = strings.Trim(m[1], `"'`)
+			}
+			if got != goRelease {
+				t.Errorf("ci.yml's modules job sets up Go %q; want go-version: %q (dependencies.json toolchain.goRelease)", got, goRelease)
+			}
+		}
 		if name != "release.yml" {
 			continue
 		}

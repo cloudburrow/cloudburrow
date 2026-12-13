@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
 // KernelPort is the kernel server's port in the session's container.
@@ -72,7 +74,10 @@ func KernelImage(ctx context.Context, sparkImage string, k KernelRuntime, instan
 	kernelMu.Lock()
 	defer kernelMu.Unlock()
 	tag := KernelTag(sparkImage, k)
-	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
+	// The image is shared by every instance on the machine (its tag is
+	// its content's): the instance references it, so another instance's
+	// stop keeps it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, hostDocker, instance, tag); err == nil {
 		return tag, nil
 	}
 	var buf bytes.Buffer
@@ -103,6 +108,9 @@ func KernelImage(ctx context.Context, sparkImage string, k KernelRuntime, instan
 			lines = lines[len(lines)-15:]
 		}
 		return "", fmt.Errorf("docker build: %v: %s", err, strings.Join(lines, "\n"))
+	}
+	if err := dockergc.Reference(ctx, hostDocker, instance, tag); err != nil {
+		return "", err
 	}
 	return tag, nil
 }

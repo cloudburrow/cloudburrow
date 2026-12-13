@@ -310,9 +310,22 @@ not fit is split:
     percentile of its shard's overhead past them in recent main runs (44 to 278 s a part, more in
     a first part; #2621). The exception is a shard's longest single test where that alone is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
     moment the part's tools, images and models are in place and its kind nodes' egress block is up
-    (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13.5 minutes from the
+    (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13 minutes from the
     job's first step (`JOB_DEADLINE`), so a slow download or the block's start takes nothing from
     the tests and the job still ends inside 15.
+  - **No hang is silent** (#2620). Every step that starts an instance and runs a suite on it starts
+    `.github/scripts/watchdog.sh`'s watchdog. At `STEP_DEADLINE`, 90 seconds before the job's
+    `timeout-minutes` (13.5 minutes in a 15-minute job), it prints an `::error` naming the step's
+    running tests (or, with none, that the hang is outside them), the step's process tree, sends
+    `SIGQUIT` to its Go test binaries (each prints every goroutine's stack) and then stops the
+    step, so the log, the egress block's logs and the diagnostics always upload. `JOB_DEADLINE` is
+    30 seconds earlier, so `go test`'s own `-timeout` names the hung test first; `left`, the
+    timeout every step gives `go test`, never runs past `STEP_DEADLINE` less 20 seconds. The 90
+    seconds cover the watchdog's own stop (at most 20 s) and the failure path's steps, which took
+    at most 33 s together in the failed compat jobs of main's last 40 runs. Main run 47796761772's
+    `memorystore 5/16` hung until the job's own timeout and uploaded nothing.
+    `TestTestStepsEndBeforeTheJobTimeout2620` checks every such job's deadlines against its
+    `timeout-minutes`, and that each such step starts the watchdog.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
@@ -335,8 +348,9 @@ not fit is split:
   job is known by its name, so a split or renamed one starts again from its first run.
   `scripts/ci-job-trend-allowances.tsv` gives a job that no split can bring under 12 (one test
   longer than a part's share) its own minutes, never more than 15. Each line names the test and
-  its issue. Today that is only `gkeupgrade`'s first part, `TestGKERollbackSafeUpgradeRollback`
-  alone (588 s: two control plane upgrades, a rollback and a create). Run it on any main run with
+  its issue. Today it names none: `gkeupgrade`'s first part, `TestGKERollbackSafeUpgradeRollback`
+  alone (588 s: two control plane upgrades, a rollback and a create), had one until the control
+  plane upgrade restarted once (#2621). Run it on any main run with
   `sh scripts/ci-job-trend.sh cloudburrow/cloudburrow <run-id> <attempt> 12 3 scripts/ci-job-trend-allowances.tsv`.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
@@ -727,15 +741,59 @@ A plain name is asked of the API by name. A glob (`vm-image-*`, `alloydb-images-
 run's whole artifact list, which the API pages by offset, newest first, while the run's other jobs
 add and delete artifacts: a row deleted ahead of a page boundary moves the next page's first row
 onto the page already read. Main's run 47571039571 lost `alloydb-images-16` that way, and the glob
-fetched four of five and exited 0. The script now keeps only a pass over the pages whose
-`total_count` held still and that saw that many distinct artifacts (it pages again, up to 8 times,
-otherwise), and fails unless every match was fetched (`test/repo/fetchartifact_test.go`).
+fetched four of five and exited 0. A pass can also look whole when a row moved: the list is ordered
+by id, and an artifact's id does not follow its upload, so an `overwrite: true` upload deletes a row
+already read and adds its new copy to a page not yet read; the count holds and the row that moved
+back over the boundary is missed. Main's run 47749768980 lost `vm-image-debian-12` that way (served
+9/27). The script now keeps only a pass over the pages whose `total_count` held still, that saw that
+many distinct artifacts, and that saw the same artifacts as the pass before it (it pages again, up
+to 8 times, otherwise), and fails unless every match was fetched (`test/repo/fetchartifact_test.go`).
 
 Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
 left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for
 its tests (`compat_part_seconds`). When setup has left less, the part fails there, naming setup's
 total and every download over 60 s, rather than start its tests with a `-timeout` too short for
 them.
+
+### Bounded network calls
+
+Every network call in CI's scripts (`.github/scripts/`), composite actions (`.github/actions/`),
+workflow `run:` blocks and the compat parts' setup scripts (`scripts/localai-models.sh`,
+`scripts/oci-tools.sh`) has a bound on a stall and on its whole time, a bounded number of tries,
+and gives up with an `::error` naming what it was fetching and why. None waits silently: main's
+run 47796761772's crossservice 13/27 printed nothing for 8 minutes in "Restore the shard's instance
+images", in a `fetch-artifact.sh` API `curl` that retried but had no `--max-time`, until the job's
+15 minutes cancelled it (#2620).
+
+- `.github/scripts/fetch-url.sh [-m seconds] [-t tries] <what> <url> <file>` downloads one file:
+  a try fails when no byte came for 60 s (`FETCH_URL_STALL_SECONDS`), the whole download has
+  `-m` seconds (300), tries and waits included, and a line with the bytes so far is printed every
+  30 s. kubectl, Chrome for Testing, pack, the tests' media, the Spark jars, the OCI clients and
+  the generation model come through it.
+- `.github/scripts/fetch-artifact.sh` gives each API call 30 s (`FETCH_API_SECONDS`) and 4 tries,
+  fails a range's try when under 1 KB/s came for 60 s (`FETCH_STALL_SECONDS`), has 480 s for the
+  whole invocation (`FETCH_ARTIFACT_SECONDS`), and prints each artifact's bytes so far every 30 s.
+- `.github/scripts/bounded.sh [-m seconds] [-t tries] [-q] <what> -- <command>...` bounds a
+  command with no timeout of its own (`gh`, `docker pull`, `git fetch`, `apt-get`): it is killed
+  at `-m` seconds (120), says it is still running every 30 s, and is tried `-t` times (1; only a
+  read, pull or fetch is given more). With `-q` a failure that is an answer (`gh release view` of
+  a release that does not exist) gets no `::error`; running out of time still does.
+- A job with no checkout, where the scripts are not on disk (the report jobs, `promote`, `tap`,
+  the scheduled release's `tag`), runs each `gh` and `git` call under `timeout <seconds>`, with an
+  `::error` naming it if it fails.
+- `actions/cache/restore` abandons a 128 MB segment that has not finished in 4 minutes
+  (`SEGMENT_DOWNLOAD_TIMEOUT_MINS` in ci.yml's `env`, default 10) as a cache miss.
+
+The bounds fit the compat parts' budget: "Note the job's deadline" sets `SETUP_DEADLINE` 10 minutes
+after the job's first step, and `fetch-url.sh`, `fetch-artifact.sh` and `bounded.sh` cut every
+bound to it, so a stalled setup download fails, named, with 3.5 minutes to the part's
+`JOB_DEADLINE`; "Check the time setup left" then names every slow download (`fetch-url.sh` and
+`fetch-artifact.sh` both write to `$FETCH_ARTIFACT_LOG`). "Start the part's clock" clears
+`SETUP_DEADLINE`, and the egress block's step unsets it for its watch, whose on-demand fetches
+outlive setup. `test/repo/networkbounds_test.go` fails on a `curl` without `--max-time` (or
+`fetch-url.sh`), and on a `gh`, `docker pull`, `git fetch`/`clone`/`push`/`ls-remote` or `wget`
+outside `bounded.sh` or `timeout`; `test/repo/fetchstall_test.go` runs the three scripts against a
+server that accepts a connection and never answers, and against one that trickles.
 
 ### The kind nodes' egress block
 
@@ -778,13 +836,41 @@ and the workload images the tests run in a pod (`busybox:1.36`) are pulled the s
 (`tools/sampleimage -pull-in-throwaway`) on a cache miss, now also in the parts whose instance
 serves Kubernetes Engine, and the watch imports the workload images into each Kubernetes
 Engine node as it starts. The instance's images are prefetched once a run for every part of a
-shard by the `instance-images` job (one matrix entry a shard but `remotehosts`), which uploads
+shard by the `instance-images` job (one matrix entry a shard), which uploads
 the cache as `instance-images-<shard>`; a part restores it into `$RUNNER_TEMP/cb/cache`, and its
 own `prefetch` then finds every image there and starts no cluster. Each part prefetching for
 itself took about three minutes of its twelve (PR #2456's run 47148810910: emulators 12/13's
 suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
 part whose artifact is missing prefetches what is missing itself. The prefetched images are not
 kept in the Actions cache (the budget below has no room for them).
+
+The `remotehosts` shard's instance runs on a stand-in remote host (#2209) and is behind the same
+block and check since #2641. The stand-in has no route off the machine: it is on a network made
+with `docker network create --internal`, and a relay container publishes its sshd
+(`REMOTEHOST_INTERNAL=1`, `scripts/remote-compute-standin.sh`). Its Docker uses the containerd
+image store, as a provisioned VM's Docker 29 does. The part's `prefetch` runs with the shard's
+`--compute`, so it loads the node image and the storage image from the cache into the stand-in's
+Docker. `up` then imports the cluster's images into its nodes, also from the cache, and nothing
+is pulled on the host. The watch and the check reach the stand-in's Docker through a socket the
+harness forwards with an ssh of its own (`remote-compute-shard.sh docker-socket`,
+`REMOTEHOST_DOCKER`). They cannot use the socket `up` forwards, because that socket goes away
+whenever the instance stops. That shard runs no Model Garden, so it runs no relay. A sample
+image the Actions cache lacks is stored from the runner's Docker before it is imported.
+
+The rest of the shard is behind the block too (#2641). The stand-in tests' two stand-ins share
+one internal network (`REMOTEHOST_NETWORK`), since a move between them copies directly from
+host to host. They get busybox, which the tests run on them, from a stand-in image cache: it is
+stored from the runner's Docker and loaded into theirs (`test/tools/standinimages`, built by the
+`remotehosts-binaries` job), so they pull nothing. Each walk-through phase does the same for its
+two VM stand-ins. It also prefetches its own instance's images before `up`, from the shard's
+`instance-images` copy (that job prefetches the walk-through instance's flags too, as
+`WALK_CACHE`), and imports the sample images it deploys into the instance's node before the
+first move carries them. Its kind nodes are watched from before `up` on the runner's Docker and
+on each stand-in's, through sockets the harness forwards. A stand-in has no kind nodes of its
+own to watch, so its check is that it sat on one `--internal` network alone and that its
+Docker's log shows no attempt to pull an image (`standin_check`). The stand-in tests' step and
+each walk-through phase fail on their check, as on a failed test. A phase's verdict is
+`walkthrough-egress-<test>.log`, kept with the block's logs.
 
 The images a node pulls only when a test creates an instance of another version or a Model
 Garden deployment (Cloud SQL's, Memorystore's, Managed Kafka's and the Model Garden engines',
@@ -828,25 +914,44 @@ REFUSED line naming it.
 
 ### The upgrade test
 
-`.github/workflows/upgrade.yml` ("Upgrade test", #1714) runs the end-to-end upgrade test,
+`.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
 `test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
-older=v0.1.0` upgrades from another release the test lists in `olderReleases`). It downloads the
-release the test names (`OlderRelease`, today `v0.2.0`) from this repository's GitHub release with
-`gh release download` and the run's token, checks the archive against the release's
-`checksums.txt`, builds this commit's CLI with `make build`, and runs
-`TestUpgradeFromOlderRelease`: a persistent instance of sixteen services is brought up with the
-older binary, seeded through the official clients, saved with `state save` and stopped, then
-brought up from the same state directory with the new CLI and read back, and the archive is
-loaded into it and read back. The run fails unless the test passed, so a skip does not count.
+older=v0.1.0` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
+from each release the test's `CIReleases` names, today `v0.15.0` and `v0.14.0`, in one job each,
+side by side (`upgrade from v0.15.0`, `upgrade from v0.14.0`; `fail-fast` off, so one release's
+failure does not hide the other's result). The build job reads the list from the test, and each
+upgrade job downloads its release from this repository's GitHub release with `gh release
+download` and the run's token, checks the archive against the release's `checksums.txt` before
+unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
+persistent instance of sixteen services is brought up with the older binary, seeded through the
+official clients (Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a backlog,
+Firestore and Datastore documents, Spanner and BigQuery tables with rows, Bigtable, Cloud SQL for
+PostgreSQL and MySQL rows, Memorystore, Cloud Tasks, Cloud Scheduler, Secret Manager, Cloud KMS,
+Resource Manager and Logging), saved with `state save` and stopped, then brought up from the same
+state directory with the new CLI and read back: every service the older release keeps across a
+`stop`, resource by resource and row by row. The test then checks that the directory was migrated
+to this release's state format (`state-format.json`, format 0 to 1), loads the archive and reads
+that back (Pub/Sub's resources among it), and last stops the instance, marks its directory as a
+newer release's and wants `up` refused with the downgrade message and the record left as it was.
+The official clients run only on the runner, which reaches nothing of Google's: every client is
+built from an endpoint `cloudburrow env` printed and refuses an empty one. The run fails unless the
+test passed, so a skip does not count.
 
-The first run (44094936759) took 11 minutes: 4.5 for `make build` with the emulator from `ci.yml`'s
-cache, 5.5 for the test (about 8 more when the emulator must be built). That is a runner on every
-landing, so it runs neither on pull requests nor on every push to main, and it is not a required
-check. A failed run uploads `upgrade-diagnostics` (the test log,
-the instance's `up.log` and its `cloudburrow diagnose` bundle), and a red scheduled run, or one
-dispatched on main, opens a `workflow-red` issue through `report-red-runs.yml`.
-`test/repo/upgrade_workflow_test.go` keeps the workflow's triggers, its download and its pass
-check in shape.
+Spanner, BigQuery, Bigtable and Logging's entries are seeded but not read back: their emulators
+hold them in memory, so the older release loses them at its own `stop`
+([What survives a restart](install.md#what-survives-a-restart)). AlloyDB, Kubernetes Engine
+clusters and Compute Engine VMs are not seeded: no restart probe measures that they survive a
+`stop` within one release yet, so an upgrade test of them would measure that first.
+
+Timing: from `v0.2.0` the test took 3.6 to 5.5 minutes, its job about 6 (run 47662214898), and the
+build job 8.5 with the emulator from `ci.yml`'s cache (about 8 more when the emulator must be
+built, in its own job). Every job's timeout is 12 minutes, and go test's `-timeout 10m` fires
+first. That is four runners per run (emulator, build, two upgrades), so it runs neither on pull
+requests nor on every push to main, and it is not a required check. A failed upgrade job uploads
+`upgrade-diagnostics-<release>` (the test log, the instance's `up.log` and its `cloudburrow
+diagnose` bundle), and a red scheduled run, or one dispatched on main, opens a `workflow-red`
+issue through `report-red-runs.yml`. `test/repo/upgrade_workflow_test.go` keeps the workflow's
+triggers, its matrix, its download, its timeouts and its pass check in shape.
 
 ### The Cloud SQL ephemeral nightly
 

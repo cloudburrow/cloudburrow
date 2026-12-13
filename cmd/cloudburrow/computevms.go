@@ -80,6 +80,12 @@ func (b *computeVMs) kubectl(ctx context.Context, args ...string) (string, error
 	return b.installer.Kubectl(ctx, append([]string{"-n", b.ns()}, args...)...)
 }
 
+// hostHasImage reports whether this machine's Docker has ref.
+func hostHasImage(ctx context.Context, ref string) bool {
+	_, err := vmDocker(ctx, "image", "inspect", "--format", "{{.Id}}", ref)
+	return err == nil
+}
+
 func vmDocker(ctx context.Context, args ...string) (string, error) {
 	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
@@ -102,7 +108,10 @@ func (b *computeVMs) ensureImage(ctx context.Context, img compute.PublicImage) (
 	ref := img.ImageRef()
 	b.build.Lock()
 	defer b.build.Unlock()
-	if b.built[ref] {
+	// The cluster holds the image once loaded, but the on-premises sites'
+	// routers are built from this machine's copy, which `cloudburrow gc`
+	// may have removed since: it is built again then (#2597).
+	if b.built[ref] && hostHasImage(ctx, ref) {
 		return ref, nil
 	}
 	// One built ahead (tools/vmimages) is used as is, or loaded from
@@ -123,6 +132,12 @@ func (b *computeVMs) ensureImage(ctx context.Context, img compute.PublicImage) (
 			return "", err
 		}
 		b.logf("built the %s image in %s", img.Family, time.Since(start).Round(time.Second))
+	}
+	// The image is shared by every instance on the machine: this one
+	// references it, so another's stop keeps it while this one uses it
+	// (#2597).
+	if err := dockergc.Reference(ctx, vmDocker, b.cfg.Name, ref); err != nil {
+		return "", err
 	}
 	if out, err := exec.CommandContext(ctx, "kind", "load", "docker-image", ref, "--name", b.cfg.ClusterName()).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("load the %s image into the cluster: %w: %s", img.Family, err, vmTail(string(out), 3))

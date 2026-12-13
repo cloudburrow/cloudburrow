@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -38,6 +39,16 @@ type traceService struct {
 	// logging is the instance's Cloud Logging, or nil: the Observability
 	// API's _Trace bucket, whose linked datasets take the spans (#2117).
 	logging *loggingService
+	// relay answers cloudtrace.googleapis.com for the pods whose exporter
+	// dials Google's name whatever its settings (#2620,
+	// trace.GoogleRelay): Cloud Run's Cloud Storage FUSE mounters.
+	relay *trace.GoogleRelay
+}
+
+// traceRelayDir keeps the relay's CA from one `up` to the next, so a pod
+// made before a restart still trusts it.
+func traceRelayDir(cfg config.Config) string {
+	return filepath.Join(cfg.InstanceDir(), "trace-googleapis")
 }
 
 func newTraceService(cfg config.Config) *traceService {
@@ -113,10 +124,43 @@ func (s *traceService) Start(ctx context.Context) error {
 	if err := s.server.Register(func(g *grpc.Server) { api.Register(g) }); err != nil {
 		return err
 	}
-	return s.server.Start(ctx)
+	if err := s.server.Start(ctx); err != nil {
+		return err
+	}
+	// The relay hands its requests to the port just bound, so every call
+	// is observed, gated and logged as one made to the port itself.
+	relay, err := trace.ServeGoogleRelay(net.JoinHostPort(s.cfg.BindAddress, "0"), traceRelayDir(s.cfg), s.server.Addr())
+	if err != nil {
+		_ = s.server.Stop(ctx)
+		return fmt.Errorf("the Cloud Trace relay for Google's name: %w", err)
+	}
+	s.relay = relay
+	return nil
+}
+
+// RelayAddr is the Google-name relay's bound address, "" when it is not
+// serving.
+func (s *traceService) RelayAddr() string {
+	if s == nil || s.relay == nil {
+		return ""
+	}
+	return s.relay.Addr()
+}
+
+// RelayCAPEM is the CA a pod trusts the relay by, nil when it is not
+// serving.
+func (s *traceService) RelayCAPEM() []byte {
+	if s == nil || s.relay == nil {
+		return nil
+	}
+	return s.relay.CAPEM()
 }
 
 func (s *traceService) Stop(ctx context.Context) error {
+	if s.relay != nil {
+		_ = s.relay.Close()
+		s.relay = nil
+	}
 	if s.server == nil {
 		return nil
 	}
@@ -193,3 +237,6 @@ func spanRow(sp *trace.Span) map[string]any {
 	}
 	return row
 }
+
+// traceRelayNames are the names the relay answers for (#2620).
+func traceRelayNames() []string { return trace.GoogleRelayNames }

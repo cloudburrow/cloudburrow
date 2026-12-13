@@ -256,6 +256,9 @@ type clusters struct {
 	// eps are the CLUSTER_DISABLED instances' endpoints, by name
 	// (valkeyfailover.go).
 	eps map[string]*roleEndpoints
+	// autoSynced is what each Valkey instance last asked service
+	// connectivity automation for (pscauto.go, #2543), by name.
+	autoSynced map[string]string
 	// iam is IAM auth's token source and bookkeeping (iamauth.go); nil
 	// until UseIAM.
 	iam *iamState
@@ -317,6 +320,7 @@ func (c *clusters) prefix() string {
 func (c *clusters) output(r *clusterRecord) proto.Message {
 	c.api.publishAttachments(r.Name, attachmentsOf(r))
 	if c.valkey {
+		c.syncAutoEndpoints(r)
 		c.openEndpoints(r)
 		return c.renderValkey(r)
 	}

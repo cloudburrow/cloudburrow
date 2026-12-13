@@ -11,6 +11,12 @@ import (
 // images: io.cloudburrow.instance=<name>.
 const InstanceLabel = "io.cloudburrow.instance"
 
+// hostDocker runs docker on this machine and answers its output.
+func hostDocker(ctx context.Context, args ...string) (string, error) {
+	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
 // instanceLabel is the label=value pair of d's instance.
 func (d *Docker) instanceLabel() string { return InstanceLabel + "=" + d.Instance }
 
