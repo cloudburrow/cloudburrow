@@ -17,6 +17,7 @@ import (
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/bigqueryimage"
+	"github.com/cloudburrow/cloudburrow/internal/buildpacks"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -79,6 +80,12 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 	// `prefetch --on-demand` chooses, and imported by `up` into the node
 	// (or Docker) that asks for one, as it asks (onDemandImports).
 	plan.OnDemand, plan.OnDemandHost = onDemandGroups(cfg, plan.Arch)
+	// Google's builders, what they run and the runtimes they install are
+	// linux/amd64 only (#2696); the build registry is the host's own.
+	plan.OnDemandHostPlatform = map[string]string{}
+	for _, ref := range append(buildpacks.Images(), buildpacks.RuntimeImageRefs()...) {
+		plan.OnDemandHostPlatform[ref] = buildpacks.BuilderPlatform
+	}
 	if needsStorageImage(cfg) {
 		plan.Storage = true
 		if bin, err := storageimage.Binary(plan.Arch); err == nil {

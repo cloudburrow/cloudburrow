@@ -4101,6 +4101,118 @@
         ],
         "notes": "The lifecycle both builders carry, its linux/amd64 image; pack runs it apart from a builder it does not trust (one named by digest) and would pull it from Docker Hub by tag (#2696)."
       },
+      "buildpacksRuntimeNodejs": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/nodejs",
+        "version": "22.24.0",
+        "digest": "sha256:502629ab06ef40e31d75c4d695211abfd4f6ac8703f042ca3b63cd4cab956607",
+        "license": "MIT",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag of the builder's default version when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Node.js 22, the version the builder picks with no constraint (22.*.*): the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
+      },
+      "buildpacksRuntimePython": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/python",
+        "version": "3.13.18",
+        "digest": "sha256:8e141e130355f061b7c0235ef5a9ac94deb68a75a2d579d54ea7f3ff8c499195",
+        "license": "PSF-2.0",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag of the builder's default version when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Python 3.13, the builder's default (3.13.*): the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
+      },
+      "buildpacksRuntimePHP": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/php",
+        "version": "8.4.28",
+        "digest": "sha256:5b00a5c09520cef77a499d4d06f2a6cfa06b8d281ae674702513ff998167ca03",
+        "license": "PHP-3.01",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag of the builder's default version when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "PHP 8.4, the builder's default (8.4.x): the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
+      },
+      "buildpacksRuntimeRuby": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/ruby",
+        "version": "3.4.13",
+        "digest": "sha256:b35fcb6548855339c07fb144088ebaba342dde1d94010f49e7e1084f78d584ba",
+        "license": "Ruby OR BSD-2-Clause",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag of the builder's default version when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Ruby 3.4, the builder's default (3.4.*): the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
+      },
+      "buildpacksRuntimeJava": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/canonicaljdk",
+        "version": "21.0.13_1.2-1-22.04.1-Ubuntu",
+        "digest": "sha256:e83368b508a3c613f393d1d4b0a242522bd95b5d07a3fc969fdb77d379d7b9c8",
+        "license": "GPL-2.0-only WITH Classpath-exception-2.0",
+        "redistribution": "not-redistributed",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag of the builder's default version when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Canonical's OpenJDK 21, the builder's default Java (21); pulled and run in the build only, never copied into the repository or linked: the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
+      },
+      "buildpacksRuntimeDotnetSDK": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/dotnetsdk",
+        "version": "8.0.428",
+        "digest": "sha256:1e0cc6995c9c4e70eabc0337d34c6986ff0f89323116030422472bf4e32f6fa6",
+        "license": "MIT",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag of the builder's default version when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The .NET 8 SDK, the builder's default (8.*.*): the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
+      },
+      "buildpacksRuntimeAspNetCore": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/aspnetcore",
+        "version": "8.0.34",
+        "digest": "sha256:12b7364e941c37cb1689465f5df627fa828f14ce2665df4219c230a09f483e84",
+        "license": "MIT",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag of the builder's default version when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The ASP.NET Core 8 runtime a .NET build installs: the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
+      },
+      "buildpacksRuntimeGo": {
+        "image": "golang",
+        "version": "1.27.5",
+        "digest": "sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb",
+        "license": "BSD-3-Clause",
+        "redistribution": "pull-only",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Registry tag list; depcheck only discovers GitHub-sourced components. Re-pin to the newest release of the builder's default Go (1.27.*) when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Docker's official golang image, whose /usr/local/go is the Go release Google's builder installs (from dl.google.com/go, its version from go.dev): prefetch's buildpacks group builds it into a one-layer runtime image (cloudburrow-buildpacks-go), which an offline build installs with GOOGLE_GO_VERSION pinned (internal/buildpacks/offline.go, #2696)."
+      },
       "packCli": {
         "version": "0.40.9",
         "source": "https://github.com/buildpacks/pack",

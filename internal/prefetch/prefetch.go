@@ -86,6 +86,11 @@ type Artifact struct {
 	// Group is an on-demand image's group (#2696): the name
 	// `cloudburrow prefetch --on-demand` chooses it by.
 	Group string
+	// Platform, when set, is the one platform the image is published
+	// for, which the cache stores and checks it for instead of its own:
+	// Google's buildpacks builder and what it runs are linux/amd64 only,
+	// and run under emulation on an arm64 Docker (#2696).
+	Platform string
 }
 
 // ErrMissing means an artifact `up --offline` needs is not in the cache.
@@ -121,7 +126,19 @@ func (c Cache) Path(a Artifact) string {
 	if a.Kind == Manifest {
 		return filepath.Join(c.Dir, "manifests", a.SHA256[:12]+"-"+a.Name)
 	}
+	if a.Platform != "" && c.Arch != "" {
+		return filepath.Join(c.Dir, "images", platformDir(a.Platform), fileName(a.Ref)+".tar")
+	}
 	return filepath.Join(c.imagesDir(), fileName(a.Ref)+".tar")
+}
+
+// platformOf is the platform the cache keeps a's image for: its own
+// Platform, or the cache's.
+func (c Cache) platformOf(a Artifact) string {
+	if a.Platform != "" {
+		return a.Platform
+	}
+	return c.platform()
 }
 
 // imagesDir is where the cache's images are: images/linux-<Arch>/, or
@@ -410,8 +427,8 @@ func (c Cache) platformCheck(a Artifact) func(path string) error {
 		if err != nil {
 			return fmt.Errorf("archive %s: %w", a.Ref, err)
 		}
-		if got != c.platform() {
-			return &WrongPlatformError{Ref: a.Ref, Got: got, Want: c.platform()}
+		if want := c.platformOf(a); got != want {
+			return &WrongPlatformError{Ref: a.Ref, Got: got, Want: want}
 		}
 		return nil
 	}
@@ -460,6 +477,10 @@ type Plan struct {
 	// a Kubernetes Engine cluster's kind node image of the previous
 	// version, loaded into Docker when a cluster or node asks for it.
 	OnDemandHost map[string][]string
+	// OnDemandHostPlatform is, by reference, the one platform an
+	// on-demand host image is published for, when it is not the node's
+	// (#2696): Artifact.Platform.
+	OnDemandHostPlatform map[string]string
 }
 
 // ReleaseWhat is how a Memorystore version's or previous maintenance
@@ -490,8 +511,12 @@ func OnDemandArtifacts(p Plan) []Artifact {
 		sort.Strings(names)
 		for _, g := range names {
 			for _, ref := range set.groups[g] {
-				out = append(out, Artifact{Kind: set.kind, Ref: ref, Optional: true, Group: g,
-					What: "on-demand image of the " + g + " group (optional; imported when a resource asks for it)"})
+				a := Artifact{Kind: set.kind, Ref: ref, Optional: true, Group: g,
+					What: "on-demand image of the " + g + " group (optional; imported when a resource asks for it)"}
+				if set.kind == HostImage {
+					a.Platform = p.OnDemandHostPlatform[ref]
+				}
+				out = append(out, a)
 			}
 		}
 	}
@@ -758,7 +783,11 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 		p.logf("  built %s\n", a.Ref)
 	} else if _, err := p.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
 		p.logf("  pulling %s\n", a.Ref)
-		if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", a.Ref); err != nil {
+		args := []string{"pull", "--quiet"}
+		if a.Platform != "" {
+			args = append(args, "--platform", a.Platform)
+		}
+		if _, err := p.Runner.Run(ctx, "docker", append(args, a.Ref)...); err != nil {
 			return fmt.Errorf("pull %s: %w", a.Ref, err)
 		}
 	}
