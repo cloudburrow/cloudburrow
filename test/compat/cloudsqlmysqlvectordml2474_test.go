@@ -202,12 +202,16 @@ func TestCloudSQLMySQLVectorDataChangesAndTriggers2474(t *testing.T) {
 	if got := triggers(); strings.Join(got, "\n") != strings.Join(made, "\n") {
 		t.Errorf("triggers after the restart = %q, want %q", got, made)
 	}
-	if m := mutations(); m != 0 {
-		t.Errorf("MUTATIONS after the restart = %d, want 0", m)
+	// #2463: a restart closes the index, so innodb_vector_indexes ("opened
+	// in the memory after restart") lists it again only once a change
+	// opens it, with MUTATIONS counted from the restart.
+	var listed int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.innodb_vector_indexes WHERE INDEX_NAME = 'books_idx'").Scan(&listed); err != nil || listed != 0 {
+		t.Errorf("innodb_vector_indexes after the restart: %d rows, %v; want none", listed, err)
 	}
 	exec("INSERT INTO books VALUES (2001, string_to_vector('[1,1,1]'))")
 	if m := mutations(); m != 1 {
-		t.Errorf("MUTATIONS after an insert = %d, want 1", m)
+		t.Errorf("MUTATIONS after the restart and an insert = %d, want 1", m)
 	}
 
 	// ALTER TABLE ... DROP INDEX: the triggers go with the index, and the

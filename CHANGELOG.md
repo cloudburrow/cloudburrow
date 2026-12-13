@@ -222,6 +222,13 @@ section and add its link at the bottom.
   network without a policy still gets the host address. Compute Engine's `forwardingRules.insert`
   now creates IPv6 Private Service Connect endpoints (`ipVersion` `IPV6`, or a reserved IPv6
   address). The instance page's Connections tab lists each connection with its forwarding rule.
+- Cloud SQL for MySQL vector search (#2460, #2463): a vector column carries Cloud SQL's `COMMENT`
+  beside its `CONSTRAINT`, so `SHOW CREATE TABLE` shows both, and dropping or altering the
+  constraint is refused; `information_schema.innodb_vector_indexes` lists only the indexes opened
+  in memory since the server started (built, searched or changed), as Google's does, and
+  `innodb_vector_indexes_memory` follows them; an invisible vector index and a table the optimizer
+  estimates at no more rows than the `LIMIT` fall back to KNN with a warning; the vector tests now
+  run on `MYSQL_8_4` too.
 - Cloud SQL for MySQL vector search (#2545): the `VECTOR(n) USING VARBINARY` syntax, `CREATE VECTOR
   INDEX`, the index's counters and the DDL a vector index refuses now work on every path to the
   server, not only through the connectors: Cloud SQL Studio, Run SQL (Data API) and the console
