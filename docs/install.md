@@ -675,14 +675,23 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   | `gke` | yes | `gke` | the previous Kubernetes version's kind node image (loaded into Docker when a cluster, a pool or a node is made at that version) and kubeadm's kube-proxy, CoreDNS and pause of both versions; under 1 GB |
   | `dataflow` | yes | `dataflow` | Docker's: Beam's Flink job server and its Python, Java (11, 17, 21) and Go SDK harnesses, loaded when a job first runs one; about 5 GB |
   | `dataform` | yes | `dataform` | Docker's: the Node.js image Dataform core compiles a repository in, loaded on the first compilation |
+  | `compute` | yes | `compute` | Docker's: each public image's VM container (Debian 12, Ubuntu 24.04, Rocky Linux 9), which prefetch builds from the pinned base with packages from the distribution's mirrors, as `up` otherwise does on the first VM; loaded when a VM first boots from it |
+  | `dataproc` | no | `dataproc` | Docker's: every runtime's and image version's Spark image, the optional components' (Hive, Trino, Flink, ZooKeeper, Solr, Zeppelin, the DOCKER component's daemon) and Ranger's MySQL; over 10 GB |
   | `modelgarden` | no | always | Model Garden's engines for the nodes' architecture: Text Embeddings Inference, llama.cpp's server, vLLM's CPU build, and the Python image the PyTorch runtimes start from; several GB (the model weights are not stored: a deployment still downloads them) |
   | `gpu` | no | always | for a node with NVIDIA GPUs (bring your own cloud): NVIDIA's device plugin and the engines' CUDA builds (Text Embeddings Inference's on amd64 only); tens of GB |
 
   `--on-demand=all` stores every group, `--on-demand=default,modelgarden` adds one to the
   default, and `--on-demand=none` stores none. Prefetch says which groups of the enabled services
-  it left out. Not stored yet (#2696): the images Dataproc, Dataflow's provided templates' Maven
-  build, Cloud Build's buildpacks, Cloud Run's source deploys and Compute Engine VMs pull or build
-  from.
+  it left out.
+
+  Google-provided Dataflow templates are built with Maven from DataflowTemplates' sources (GitHub)
+  and libraries (Maven Central) on a template's first launch. `prefetch
+  --dataflow-templates=MODULE,...` (or `all`) builds them ahead into the state directory, so they
+  launch offline; `up --offline` refuses a template that is not built, naming the flag, rather
+  than wait on downloads. Not stored yet (#2696): Cloud Build's buildpacks builder and the run and
+  lifecycle images it names by tag, Cloud Run source deploys' registry, Dataproc's downloads (the
+  Cloud Storage connector, Python builds, connector jars) and the images it builds (node, kernel,
+  Jupyter, Ranger).
   `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
   keep the list.
 

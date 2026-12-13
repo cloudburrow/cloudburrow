@@ -66,6 +66,10 @@ func onDemandNow() *onDemandImports {
 
 var onDemandCurrent atomic.Pointer[onDemandImports]
 
+// upOffline is whether the running up was started with --offline: what
+// would download instead refuses, saying why (#2696).
+var upOffline atomic.Bool
+
 // newOnDemandImports indexes the plan's cached on-demand images.
 func newOnDemandImports(cache prefetch.Cache, plan prefetch.Plan, cluster, kubeconfig string, r prefetch.Runner, out io.Writer) *onDemandImports {
 	o := &onDemandImports{cache: cache, nodes: map[string]prefetch.Artifact{}, host: map[string]prefetch.Artifact{},

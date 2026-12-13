@@ -527,8 +527,11 @@ section and add its link at the bottom.
   NVIDIA GPU node's device plugin and CUDA builds. Dataflow's Beam job server and SDK harnesses
   and Dataform's compiler image are stored too, and loaded into Docker when a job or a compilation
   first runs one. `--on-demand=GROUP,...` chooses them (`postgres`, `mysql`, `gke`, `dataflow`,
-  `dataform`, `modelgarden`, `gpu`, or `all`, `default`, `none`); the default is every group but
-  `modelgarden` and `gpu`, for the enabled services. `up` imports none of them as it starts: a node
+  `dataform`, `compute`, `dataproc`, `modelgarden`, `gpu`, or `all`, `default`, `none`); the
+  default is every group but `dataproc`, `modelgarden` and `gpu`, for the enabled services.
+  Compute Engine's public images are stored built, as a VM boots from them. `prefetch
+  --dataflow-templates=MODULE,...|all` builds Google-provided Dataflow templates into the state
+  directory; offline, a launch of one not built is refused at once, naming the flag. `up` imports none of them as it starts: a node
   image goes into the nodes just before the resource that runs it is applied (or, for any other
   pull, into the node whose containerd asks for it, as it asks), and the previous version's
   node image into Docker when a cluster or node is made at that version. Before, a non-default

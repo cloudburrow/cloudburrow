@@ -744,3 +744,27 @@ func TestStoreNodeImagesRefusesAnArchiveIncompleteEveryTime(t *testing.T) {
 		}
 	}
 }
+
+// An on-demand host image BuildOnDemand builds is built, not pulled, and
+// saved (#2696).
+func TestStoreHostBuildsOnDemand2696(t *testing.T) {
+	r := &fakeRunner{present: map[string]bool{}, archive: []byte("archive")}
+	var built []string
+	p := &Prefetcher{Cache: Cache{Dir: t.TempDir()}, Runner: r,
+		BuildOnDemand: func(_ context.Context, ref string) (bool, error) { built = append(built, ref); return true, nil }}
+	a := Artifact{Kind: HostImage, Ref: "cloudburrow-vm-debian-12:abc", Optional: true, Group: "compute"}
+	_ = p.storeHost(context.Background(), a)
+	if len(built) != 1 {
+		t.Fatalf("built %v", built)
+	}
+	saved := false
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "docker pull") {
+			t.Errorf("pulled a built image: %s", c)
+		}
+		saved = saved || strings.HasPrefix(c, "docker save")
+	}
+	if !saved {
+		t.Errorf("did not save it: %v", r.calls)
+	}
+}

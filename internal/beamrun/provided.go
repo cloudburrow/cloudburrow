@@ -361,6 +361,13 @@ type ProvidedTemplate struct {
 type Provided struct {
 	D     *Docker
 	Cache string
+	// Offline refuses a build that is not in Cache, at once and saying
+	// why, rather than letting it fail on its downloads (#2696): `up
+	// --offline` sets it. The build reads DataflowTemplates' sources from
+	// GitHub and its libraries from Maven Central; `cloudburrow prefetch
+	// --dataflow-templates` builds the modules ahead, into the state
+	// directory, which is copied with it.
+	Offline bool
 
 	// mu guards modules; each module's own lock is held while it builds,
 	// so one module's build does not hold up another's templates.
@@ -539,6 +546,10 @@ var mavenPrelude = fmt.Sprintf("mvnr() { i=1; while :; do"+
 	" echo \"cloudburrow: Maven attempt $i of %d failed, retrying\" >&2; i=$((i+1)); sleep 5; done; }",
 	int(mavenAttemptTimeout/time.Second), mavenflags.Flags, mavenAttempts, mavenAttempts)
 
+// ErrOfflineBuild is a Google-provided template's build refused offline
+// (Provided.Offline).
+var ErrOfflineBuild = errors.New("up --offline cannot build a Google-provided template")
+
 // build builds DataflowTemplates' module (v1, or a v2 module) into Dir,
 // unless a build is there: the release's sources (checked against
 // templatesSHA256), Maven's install of the module, Google's
@@ -618,6 +629,12 @@ func prefetchScript(module string) string {
 // (/out), which it answers: it is the caller's to keep or remove, beside
 // Dir(module).
 func (p *Provided) maven(ctx context.Context, module, script string) (string, error) {
+	if p.Offline {
+		return "", fmt.Errorf("%w: DataflowTemplates %s %s is not built in %s, and its Maven build downloads the "+
+			"release's sources from GitHub and its libraries from Maven Central: run `cloudburrow prefetch "+
+			"--dataflow-templates=%s` with the same flags where the network is reachable, and copy the state directory",
+			ErrOfflineBuild, TemplatesRelease, module, p.Cache, module)
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		return "", errors.New("docker is not on PATH: Google-provided templates are built with Maven in Docker")
 	}
