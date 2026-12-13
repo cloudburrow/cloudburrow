@@ -122,8 +122,8 @@ func TestWalkThroughInstanceCacheLeavesOutTheTerminalImage(t *testing.T) {
 
 // TestWalkThroughTimeoutIsTakenOnceItsInstanceIsUp: each walk-through
 // phase's go test -timeout is what is left of the part's deadline
-// (WALK_DEADLINE) once its instance is up, less 90 s for its checks and
-// cleanup. ci.yml took it (WALK_TIMEOUT=$(left)) before the phase's
+// (WALK_DEADLINE) once its instance is up, less 60 s for its checks and
+// cleanup (24 s in main run 49123174743; 90 s cut its move short). ci.yml took it (WALK_TIMEOUT=$(left)) before the phase's
 // prefetch, up and sample images, 2 to 3 minutes, so the test's own end,
 // which names the move's steps, came after the step's deadline and the
 // watchdog stopped the phase instead (main run 49089741994, remotehosts
@@ -135,11 +135,11 @@ func TestWalkThroughTimeoutIsTakenOnceItsInstanceIsUp(t *testing.T) {
 		t.Fatalf("walk_timeout: %v\n%s", err, out)
 	}
 	s, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(out), "s"))
-	if err != nil || s < 300 || s > 310 {
-		t.Errorf("walk_timeout 400 s before the deadline = %q, want about 310s", out)
+	if err != nil || s < 330 || s > 340 {
+		t.Errorf("walk_timeout 400 s before the deadline = %q, want about 340s", out)
 	}
-	if out, err := runShardFunc(t, "walk_timeout", fmt.Sprintf("walk_timeout %d", now+140)); err == nil {
-		t.Errorf("walk_timeout 140 s before the deadline = %q, want a failure (under 60 s for the test)", out)
+	if out, err := runShardFunc(t, "walk_timeout", fmt.Sprintf("walk_timeout %d", now+110)); err == nil {
+		t.Errorf("walk_timeout 110 s before the deadline = %q, want a failure (under 60 s for the test)", out)
 	}
 
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "remote-compute-shard.sh"))

@@ -572,8 +572,9 @@ move`), shown in the job's log as it runs, so even a cancelled part shows the st
 where a move's time went. `byocfakes` is built once, in `test-binaries`.
 
 A phase's test timeout is taken once its instance is up: ci.yml passes the part's deadline
-(`WALK_DEADLINE`), and the script gives the test what is left of it then, less 90 s for the
-phase's egress checks and cleanup (`walk_timeout`). Taken before the phase's prefetch, `up` and
+(`WALK_DEADLINE`), and the script gives the test what is left of it then, less 60 s for the
+phase's egress checks and cleanup (`walk_timeout`; they took 24 s in main run 49123174743, a
+failure's artifacts included, where 90 s left the move to the Azure VM 4 s short). Taken before the phase's prefetch, `up` and
 sample images (2 to 3 minutes), as `WALK_TIMEOUT=$(left)` was, the test's own failure, which
 names the move's steps, came after the step's deadline, and the watchdog stopped the phase
 instead (main run 49089741994, remotehosts 2/6 to 4/6).

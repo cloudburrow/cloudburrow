@@ -446,6 +446,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI (main run 49123174743): the localai, localaispeech and alloydbai parts no longer fetch
+  whisper.cpp's model from Hugging Face, whose 429 failed `TestSpeechV1Channels2131LongRunning` and
+  `TestBigQueryMLTranscribeLongMP3`: it is pinned in dependencies.json (`localai.whisperModel`, held
+  to internal/localai's pin by `TestWhisperPinMatchesDependencies`), fetched once with the
+  generation model by `scripts/localai-models.sh`, cached keyed by both pins, and copied into the
+  instance's models directory, where the instance verifies it and fetches nothing. A compat part
+  whose instance's start leaves its compat tests less than their planned time now fails before
+  them as "setup ran long", naming setup and `up`, instead of a timeout that blamed the test it
+  stopped (run 4/22's `TestWorkbenchJupyterLab`, 54 s into its planned 196, after a 291 s setup and
+  a 4m40s `up`). The BYOC walk-through keeps 60 s, not 90, for its checks and cleanup (they take
+  about 24 s): `TestByocWalkThroughMovesAcrossClouds`' move to the Azure VM, which ran normally,
+  finished 4 s past its deadline; its planned time is 440 s (416).
 - CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
   durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
   resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that

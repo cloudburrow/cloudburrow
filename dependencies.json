@@ -4430,6 +4430,20 @@
         "fetched": "2026-11-20",
         "skipDiscovery": "Documentation data files, not a release: re-fetch and re-convert when the pages change."
       },
+      "whisperModel": {
+        "$comment": "whisper.cpp's ggml base model (q8_0) that ML.TRANSCRIBE and Speech-to-Text transcribe with: the same pin as internal/localai's Whisper (TestWhisperPinMatchesDependencies holds them equal). The instance fetches it on demand into <state-dir>/models; CI fetches it once, with the generation model, so no compat part depends on Hugging Face's rate limits (main run 49123174743's localaispeech 9/13: 429 Too Many Requests).",
+        "repo": "ggerganov/whisper.cpp",
+        "artifact": "ggml-base-q8_0.bin",
+        "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "sha256": "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
+        "sizeBytes": 81768585,
+        "ci": "ci.yml's localai-models job fetches artifact at revision with scripts/localai-models.sh, checks sizeBytes and sha256, and caches it with the generation model keyed by both pins; the localai, localaispeech and alloydbai parts copy it into the instance's models directory before up. No Hugging Face sign-in.",
+        "publisher": "ggerganov (whisper.cpp's authors; OpenAI's Whisper base weights)",
+        "gated": false,
+        "license": "mit",
+        "redistribution": "downloaded by the developer; not redistributed",
+        "skipDiscovery": "Hugging Face repository, not a GitHub release; re-pinned with internal/localai's Whisper."
+      },
       "runtimeImage": {
         "$comment": "The litertLM runtime above, built from deploy/litert-lm and published by CloudBurrow's own release workflow (#602).",
         "image": "ghcr.io/cloudburrow/litert-lm",

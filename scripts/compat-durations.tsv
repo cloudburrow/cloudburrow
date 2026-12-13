@@ -1877,7 +1877,11 @@ remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
 remotehosts	w	TestByocFirstRunWalkThrough	405
 remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	400
-remotehosts	w	TestByocWalkThroughMovesAcrossClouds	416
+# TestByocWalkThroughMovesAcrossClouds 440 (416): main run 49123174743's
+# remotehosts 2/6 moved 2.3 GiB twice, to the AWS VM in 3m27s and on to the
+# Azure VM in 3m23s, done 7m9s into the test (its post-move checks about 5 s
+# more); its part plans it alone, within 480 s.
+remotehosts	w	TestByocWalkThroughMovesAcrossClouds	440
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	378
 remotehosts	x	standin	386
 run	b	TestAgentPlatformMonitoringThroughThePages	23
