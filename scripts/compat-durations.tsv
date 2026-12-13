@@ -545,6 +545,12 @@
 # 2 s (left out); TestAgentPlatformRAGEngineV1Beta1_2623 and
 # TestEmbedContentThroughTheV1Beta1PredictionClient2623 need the localai
 # shard's embedding model and are given their v1 twins' 10 and 2.
+# #2458 (2026-12-13): TestRedisEveryLineMaintenanceRelease2458 ran 34 s on a
+# Mac with its nine images already in the kind node (Docker Hub refused the
+# node's own pulls); given 120, twice that plus the five lines' current and
+# previous images a CI node pulls. TestRedisClusterTargetNodeType2458 ran
+# 31 s (one run), given twice that, 62. TestRedisClusterAutoAndUserEndpoints1578
+# ran 64 s with its new REST read, under its 90 s row.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1768,10 +1774,12 @@ memorystore	c	TestRedisClusterOperationsV1Beta1	34
 memorystore	c	TestRedisClusterRescheduleMaintenance	53
 memorystore	c	TestRedisClusterServerCAModes	32
 memorystore	c	TestRedisClusterServerCertRotation	34
+memorystore	c	TestRedisClusterTargetNodeType2458	62
 memorystore	c	TestRedisClusterV1Beta1	20
 memorystore	c	TestRedisInstanceOperationsV1Beta1	40
 memorystore	c	TestRedisInstancesV1Beta1	20
 memorystore	c	TestRedisDiscoveryFields2435	26
+memorystore	c	TestRedisEveryLineMaintenanceRelease2458	120
 memorystore	c	TestRedisSecondMaintenanceRelease2458	229
 memorystore	c	TestTerraformMemorystore1557	98
 memorystore	c	TestTerraformMemorystore1563	61
