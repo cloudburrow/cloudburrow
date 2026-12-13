@@ -286,6 +286,10 @@ func nccSpokeResources(sp *ncpb.Spoke) string {
 		for _, i := range sp.GetLinkedRouterApplianceInstances().GetInstances() {
 			l = append(l, i.GetVirtualMachine())
 		}
+	case sp.GetGateway() != nil:
+		for _, r := range sp.GetGateway().GetIpRangeReservations() {
+			l = append(l, r.GetIpRange())
+		}
 	}
 	out := make([]string, 0, len(l))
 	for _, v := range l {
@@ -338,20 +342,23 @@ func (p nccSpokesProvider) List(ctx context.Context, project string) (console.Li
 	return listing, nil
 }
 
-var nccSpokeTypes = []string{"vpc", "vpn", "vlan", "appliance"}
+var nccSpokeTypes = []string{"vpc", "vpn", "vlan", "appliance", "gateway"}
 
 func nccSpokeFields(nets, hubs []string) []console.Field {
 	if len(nets) == 0 {
 		nets = []string{"default"}
 	}
 	hybrid := map[string]string{"type": "vpn|vlan|appliance"}
+	regional := map[string]string{"type": "vpn|vlan|appliance|gateway"}
+	gateway := map[string]string{"type": "gateway"}
 	return []console.Field{
 		{Name: "hub", Label: "Hub name", Type: "text", Required: true, Section: "Select hub", Options: hubs,
 			Help: "A hub of this project, or projects/PROJECT_ID/locations/global/hubs/HUB for a hub of another project: its administrator then reviews the spoke."},
 		{Name: "name", Label: "Spoke name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp, Section: "Spoke"},
 		{Name: "description", Label: "Description", Type: "text", Section: "Spoke"},
 		{Name: "type", Label: "Spoke type", Type: "select", Required: true, Default: "vpc", Options: nccSpokeTypes, Section: "Spoke",
-			OptionLabels: map[string]string{"vpc": "VPC network", "vpn": "VPN tunnel", "vlan": "VLAN attachment", "appliance": "Router appliance"}},
+			OptionLabels: map[string]string{"vpc": "VPC network", "vpn": "VPN tunnel", "vlan": "VLAN attachment", "appliance": "Router appliance",
+				"gateway": "NCC Gateway"}},
 		{Name: "group", Label: "Spoke group", Type: "select", Default: "", Options: []string{"", "default", "center", "edge"}, Section: "Spoke",
 			OptionLabels: map[string]string{"": "The hub's default", "default": "Default", "center": "Center", "edge": "Edge"},
 			Help:         "A star hub's spokes are in Center or Edge; a mesh hub's in Default."},
@@ -361,7 +368,13 @@ func nccSpokeFields(nets, hubs []string) []console.Field {
 			Help: "CIDR ranges, separated by commas, or ALL_PRIVATE_IPV4_RANGES (the default), ALL_IPV4_RANGES or ALL_IPV6_RANGES."},
 		{Name: "exclude", Label: "Exclude export ranges", Type: "text", Section: "VPC spoke filter", VisibleWhen: map[string]string{"type": "vpc"},
 			Help: "CIDR ranges, separated by commas, within the include ranges, that the spoke does not export."},
-		{Name: "region", Label: "Region", Type: "select", Default: "us-central1", Options: locations.Regions, Section: "Spoke", VisibleWhen: hybrid},
+		{Name: "region", Label: "Region", Type: "select", Default: "us-central1", Options: locations.Regions, Section: "Spoke", VisibleWhen: regional},
+		// An NCC Gateway spoke (#2771; gcloud beta network-connectivity spokes
+		// gateways create: --capacity, --ip-range-reservations).
+		{Name: "capacity", Label: "Capacity", Type: "select", Default: "10g", Options: []string{"1g", "10g"}, Section: "Spoke", VisibleWhen: gateway,
+			OptionLabels: map[string]string{"1g": "1 Gbps", "10g": "10 Gbps"}},
+		{Name: "reservations", Label: "IP range reservations", Type: "text", Section: "Spoke", VisibleWhen: gateway,
+			Help: "CIDR ranges, separated by commas, reserved for the gateway's internal infrastructure."},
 		{Name: "resources", Label: "Resources", Type: "text", Section: "Spoke", VisibleWhen: hybrid,
 			Help: "The HA VPN tunnels, VLAN attachments, or router appliance instances as NAME=IP_ADDRESS, of the region, separated by commas."},
 		{Name: "s2s", Label: "Site-to-site data transfer", Type: "checkbox", Section: "Spoke", VisibleWhen: hybrid},
@@ -441,6 +454,16 @@ func (p nccSpokesProvider) Create(ctx context.Context, project string, v map[str
 			l.Instances = append(l.Instances, &ncpb.RouterApplianceInstance{VirtualMachine: vm, IpAddress: ip})
 		}
 		sp.LinkedRouterApplianceInstances = l
+	case "gateway":
+		loc = region
+		g := &ncpb.Gateway{Capacity: ncpb.Gateway_CAPACITY_10_GBPS}
+		if v["capacity"] == "1g" {
+			g.Capacity = ncpb.Gateway_CAPACITY_1_GBPS
+		}
+		for _, r := range nccList(v["reservations"]) {
+			g.IpRangeReservations = append(g.IpRangeReservations, &ncpb.Gateway_IpRangeReservation{IpRange: r})
+		}
+		sp.Gateway = g
 	default:
 		return "", fmt.Errorf("unknown spoke type %q", v["type"])
 	}
@@ -509,11 +532,64 @@ func (p nccSpokesProvider) Detail(ctx context.Context, project string, path []st
 	} else if imp, _ := nccImports(sp); imp != "" {
 		edit = append(edit, console.Field{Name: "importRanges", Label: "Include import ranges", Type: "text", Default: strings.Join(nccImportsOf(sp), ", ")})
 	}
+	sections := []console.Section{{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Heading: "Spoke", Properties: props}}}}
+	if g := sp.GetGateway(); g != nil {
+		props = append(props, console.Property{Label: "Capacity", Value: map[string]string{"1g": "1 Gbps", "10g": "10 Gbps"}[nccCapacity(g.GetCapacity())]})
+		sections[0].Groups[0].Properties = props
+		edit = append(edit, console.Field{Name: "capacity", Label: "Capacity", Type: "select", Default: nccCapacity(g.GetCapacity()), Options: []string{"1g", "10g"},
+			OptionLabels: map[string]string{"1g": "1 Gbps", "10g": "10 Gbps"}})
+		routes, err := p.advertisedRoutes(ctx, name)
+		if err != nil {
+			return console.Detail{}, err
+		}
+		sections = append(sections, console.Section{ID: "advertisedRoutes", Label: "Advertised routes", Listing: *routes})
+	}
 	return console.Detail{
 		Summary:  []console.Property{{Label: "Spoke name", Value: vpcLast(sp.GetName())}, {Label: "Location", Value: strings.Split(sp.GetName(), "/")[3]}},
-		Sections: []console.Section{{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Heading: "Spoke", Properties: props}}}},
+		Sections: sections,
 		Edit:     &console.EditForm{Label: "Edit", Title: "Edit spoke", Submit: "Save", Fields: edit},
 	}, nil
+}
+
+// nccCapacity is a gateway capacity as the form's option.
+func nccCapacity(c ncpb.Gateway_GatewayCapacity) string {
+	if c == ncpb.Gateway_CAPACITY_1_GBPS {
+		return "1g"
+	}
+	return "10g"
+}
+
+// advertisedRoutes is a gateway spoke's Advertised routes table (#2771:
+// "list ... the console (Spoke details page)", ncc-gateway/
+// create-manage-advertised-routes).
+func (p nccSpokesProvider) advertisedRoutes(ctx context.Context, spoke string) (*console.Listing, error) {
+	l := &console.Listing{Columns: []string{"IP range", "Priority", "Recipient", "State"}, NameColumn: "Name", Noun: "advertised routes",
+		Note: "Routes the gateway advertises to its hub. Google installs them in the hub's route table once an SSE gateway is active; this instance models none."}
+	resp, err := p.nc().ListGatewayAdvertisedRoutes(ctx, &ncpb.ListGatewayAdvertisedRoutesRequest{Parent: spoke, PageSize: 1000})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range resp.GetGatewayAdvertisedRoutes() {
+		recipient := "-"
+		if r.GetRecipient() == ncpb.GatewayAdvertisedRoute_ADVERTISE_TO_HUB {
+			recipient = "Advertise to hub"
+		}
+		l.Items = append(l.Items, console.Resource{Name: vpcLast(r.GetName()), Fields: map[string]string{"Name": vpcLast(r.GetName()),
+			"IP range": r.GetIpRange(), "Priority": fmt.Sprint(r.GetPriority()), "Recipient": recipient, "State": nccTitle(r.GetState())}})
+	}
+	l.Total = len(l.Items)
+	return l, nil
+}
+
+// routeNames are a gateway spoke's advertised routes' IDs.
+func (p nccSpokesProvider) routeNames(ctx context.Context, spoke string) []string {
+	var out []string
+	if resp, err := p.nc().ListGatewayAdvertisedRoutes(ctx, &ncpb.ListGatewayAdvertisedRoutesRequest{Parent: spoke, PageSize: 1000}); err == nil {
+		for _, r := range resp.GetGatewayAdvertisedRoutes() {
+			out = append(out, vpcLast(r.GetName()))
+		}
+	}
+	return out
 }
 
 // nccImports is a hybrid spoke's include_import_ranges update path, and
@@ -555,6 +631,13 @@ func (p nccSpokesProvider) Edit(ctx context.Context, project string, path []stri
 	}
 	in := &ncpb.Spoke{Name: name, Description: strings.TrimSpace(v["description"])}
 	paths := []string{"description"}
+	if cur.GetGateway() != nil && v["capacity"] != "" && v["capacity"] != nccCapacity(cur.GetGateway().GetCapacity()) {
+		in.Gateway = &ncpb.Gateway{Capacity: ncpb.Gateway_CAPACITY_10_GBPS}
+		if v["capacity"] == "1g" {
+			in.Gateway.Capacity = ncpb.Gateway_CAPACITY_1_GBPS
+		}
+		paths = append(paths, "gateway.capacity")
+	}
 	if cur.GetLinkedVpcNetwork() != nil {
 		inc, exc := nccList(v["include"]), nccList(v["exclude"])
 		in.LinkedVpcNetwork = &ncpb.LinkedVpcNetwork{IncludeExportRanges: inc, ExcludeExportRanges: exc}
@@ -607,6 +690,22 @@ func (p nccSpokesProvider) DetailActions(ctx context.Context, project string, pa
 		out = append(out, console.Action{ID: "reject", Label: "Reject spoke", Fields: []console.Field{{Name: "details", Label: "Details", Type: "text",
 			Help: "Why the spoke is rejected: its owner sees this."}}})
 	}
+	if sp.GetGateway() != nil {
+		// Google's Spoke details page: Add routes (several at once, one per
+		// line here), and Delete routes on the ones selected (#2771).
+		routes := p.routeNames(ctx, name)
+		out = append(out, console.Action{ID: "addRoutes", Label: "Add routes", Fields: []console.Field{
+			{Name: "routes", Label: "Routes", Type: "textarea", Required: true,
+				Help: "One route per line: NAME IP_RANGE [PRIORITY], for example route-1 10.10.0.0/16 100. Priority is 0 to 65335; omitted, it is 100."},
+			{Name: "advertiseToHub", Label: "Advertise to hub", Type: "checkbox", Default: "true"}}})
+		if len(routes) > 0 {
+			out = append(out, console.Action{ID: "editRoute", Label: "Edit route", Fields: []console.Field{
+				{Name: "route", Label: "Route", Type: "select", Required: true, Options: routes, Default: routes[0]},
+				{Name: "priority", Label: "Priority", Type: "number", Required: true, Help: "0 to 65335. Only the priority of an advertised route can be changed."}}},
+				console.Action{ID: "deleteRoutes", Label: "Delete routes", Destructive: true, ConfirmStyle: console.DeleteConfirmClick, Fields: []console.Field{
+					{Name: "routes", Label: "Routes", Type: "text", Required: true, Help: "The routes to delete, separated by commas: " + strings.Join(routes, ", ")}}})
+		}
+	}
 	out = append(out, console.Action{ID: "delete", Label: "Delete", Destructive: true, ConfirmStyle: console.DeleteConfirmClick, Leaves: true,
 		Confirm: "Delete spoke " + vpcLast(name) + "? Its network leaves the hub."})
 	return out
@@ -634,12 +733,63 @@ func (p nccSpokesProvider) ActAt(ctx context.Context, project string, path []str
 		_, err = nc.AcceptSpokeUpdate(ctx, &ncpb.AcceptSpokeUpdateRequest{Name: sp.GetHub(), SpokeUri: name, SpokeEtag: sp.GetEtag()})
 	case "rejectUpdate":
 		_, err = nc.RejectSpokeUpdate(ctx, &ncpb.RejectSpokeUpdateRequest{Name: sp.GetHub(), SpokeUri: name, SpokeEtag: sp.GetEtag(), Details: values["details"]})
+	case "addRoutes":
+		err = nccAddRoutes(ctx, nc, name, values["routes"], values["advertiseToHub"] == "true")
+	case "editRoute":
+		var pr int64
+		if pr, err = strconv.ParseInt(strings.TrimSpace(values["priority"]), 10, 32); err != nil {
+			return fmt.Errorf("priority %q is not a number", values["priority"])
+		}
+		_, err = nc.UpdateGatewayAdvertisedRoute(ctx, &ncpb.UpdateGatewayAdvertisedRouteRequest{
+			GatewayAdvertisedRoute: &ncpb.GatewayAdvertisedRoute{Name: name + "/gatewayAdvertisedRoutes/" + strings.TrimSpace(values["route"]), Priority: proto.Int32(int32(pr))},
+			UpdateMask:             &fieldmaskpb.FieldMask{Paths: []string{"priority"}}})
+	case "deleteRoutes":
+		for _, r := range nccList(values["routes"]) {
+			if _, err = nc.DeleteGatewayAdvertisedRoute(ctx, &ncpb.DeleteGatewayAdvertisedRouteRequest{Name: name + "/gatewayAdvertisedRoutes/" + r}); err != nil {
+				return err
+			}
+		}
 	case "delete":
 		_, err = nc.DeleteSpoke(ctx, &ncpb.DeleteSpokeRequest{Name: name})
 	default:
 		err = fmt.Errorf("%s is not available here", action)
 	}
 	return err
+}
+
+// nccAddRoutes makes the advertised routes of Add routes' lines, NAME
+// IP_RANGE [PRIORITY], stopping at the first refused.
+func nccAddRoutes(ctx context.Context, nc *networkconnectivity.Server, spoke, lines string, toHub bool) error {
+	n := 0
+	for _, line := range strings.Split(lines, "\n") {
+		f := strings.Fields(strings.ReplaceAll(line, ",", " "))
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) < 2 || len(f) > 3 {
+			return fmt.Errorf("a route is NAME IP_RANGE [PRIORITY]: %q", line)
+		}
+		r := &ncpb.GatewayAdvertisedRoute{IpRange: f[1]}
+		if len(f) == 3 {
+			pr, err := strconv.ParseInt(f[2], 10, 32)
+			if err != nil {
+				return fmt.Errorf("priority %q is not a number", f[2])
+			}
+			r.Priority = proto.Int32(int32(pr))
+		}
+		if toHub {
+			r.Recipient = ncpb.GatewayAdvertisedRoute_ADVERTISE_TO_HUB
+		}
+		if _, err := nc.CreateGatewayAdvertisedRoute(ctx, &ncpb.CreateGatewayAdvertisedRouteRequest{Parent: spoke, GatewayAdvertisedRouteId: f[0],
+			GatewayAdvertisedRoute: r}); err != nil {
+			return fmt.Errorf("route %s: %w", f[0], err)
+		}
+		n++
+	}
+	if n == 0 {
+		return errors.New("add at least one route")
+	}
+	return nil
 }
 
 func (p nccSpokesProvider) Delete(ctx context.Context, project, row string) error {
