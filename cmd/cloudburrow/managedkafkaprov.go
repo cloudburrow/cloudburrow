@@ -363,7 +363,7 @@ func (p *managedKafkaProvisioner) ProvisionConnect(ctx context.Context, spec man
 			Name: spec.Server, WorkerName: spec.WorkerName(i), Namespace: p.cfg.Cluster.Namespace, Image: img, Bootstrap: strings.Join(brokers, ","),
 			Agent: spec.Kafka.Agent, AgentSecret: spec.Kafka.AgentSecret, GroupID: spec.GroupID, TopicSuffix: spec.TopicSuffix, Config: spec.Config,
 			CAPEM: p.caPEM, MetadataHost: agentMD,
-			Aliases:     []components.HostAlias{{IP: ip, Hostnames: managedkafka.GoogleAPINames}},
+			Aliases:     relayAliases(ip),
 			SecretFiles: spec.Secrets, MemoryMiB: mem, MilliCPU: cpu,
 		}))
 	}
@@ -371,6 +371,17 @@ func (p *managedKafkaProvisioner) ProvisionConnect(ctx context.Context, spec man
 		return "", err
 	}
 	return p.tunnel(ctx, spec.Server, components.KafkaConnectPort)
+}
+
+// relayAliases are the workers' host aliases of the Google API relay at
+// ip: one per managedkafka.HostAliasGroups, so that each /etc/hosts line
+// is short enough for the image's musl to read whole (#2680).
+func relayAliases(ip string) []components.HostAlias {
+	var out []components.HostAlias
+	for _, g := range managedkafka.HostAliasGroups() {
+		out = append(out, components.HostAlias{IP: ip, Hostnames: g})
+	}
+	return out
 }
 
 // RemoveConnect deletes a Connect cluster's worker.

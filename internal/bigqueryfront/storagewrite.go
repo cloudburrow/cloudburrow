@@ -141,6 +141,9 @@ type writeStream struct {
 	typ     storagepb.WriteStream_Type
 	isDef   bool
 	created time.Time
+	// location is the location of the table's dataset (datasetLocation),
+	// read when the stream is first answered.
+	location string
 
 	mu sync.Mutex
 	// rows is the number of rows appended: the stream's next offset.
@@ -235,6 +238,21 @@ func reply(ss grpc.ServerStream, m proto.Message, err error) error {
 }
 
 // parseStreamName reads projects/{p}/datasets/{d}/tables/{t}/streams/{s}.
+// canonicalStreamName writes a table's default stream named as the
+// table's path and "/_default" (projects/P/datasets/D/tables/T/_default,
+// the name Google's Java client's JsonStreamWriter and StreamWriter give
+// it, which Google's service takes) as Google's own,
+// projects/P/datasets/D/tables/T/streams/_default (#2680: the BigQuery
+// sink connector's Storage Write API).
+func canonicalStreamName(name string) string {
+	if base, ok := strings.CutSuffix(name, "/_default"); ok && !strings.Contains(base, "/streams/") {
+		if _, ok := parseReadTable(base); ok {
+			return base + "/streams/_default"
+		}
+	}
+	return name
+}
+
 func parseStreamName(name string) (readTable, string, bool) {
 	i := strings.LastIndex(name, "/streams/")
 	if i < 0 {
@@ -292,6 +310,31 @@ func (w *storageWrite) writableFields(ctx context.Context, t readTable) ([]field
 		return nil, status.Error(codes.PermissionDenied, snapshotWriteMessage(t.project, t.dataset, t.table, "the Storage Write API"))
 	}
 	return meta.Schema.Fields, nil
+}
+
+// datasetLocation is the location of t's dataset, which a WriteStream
+// gives ("The geographic location where the stream's dataset resides",
+// stream.proto). Google's Java StreamWriter reads it with GetWriteStream
+// before it writes and refuses to write when it is empty ("The location
+// is empty for both user passed in value and looked up value", #2680's
+// BigQuery sink). tables.get gives it, else datasets.get; else it is
+// BigQuery's default location, US.
+func (w *storageWrite) datasetLocation(ctx context.Context, t readTable) string {
+	var meta struct {
+		Location string `json:"location"`
+	}
+	if code, body := w.call(ctx, http.MethodGet, t, "", nil); code == http.StatusOK && json.Unmarshal(body, &meta) == nil && meta.Location != "" {
+		return meta.Location
+	}
+	p := "/bigquery/v2/projects/" + url.PathEscape(t.project) + "/datasets/" + url.PathEscape(t.dataset)
+	if r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://bigquery"+p, nil); err == nil {
+		rec := newRecorder()
+		w.rest.ServeHTTP(rec, r)
+		if (rec.status == 0 || rec.status == http.StatusOK) && json.Unmarshal(rec.body.Bytes(), &meta) == nil && meta.Location != "" {
+			return meta.Location
+		}
+	}
+	return "US"
 }
 
 // call sends a request of the REST front for the table t (tables.get, or
@@ -393,10 +436,11 @@ func (w *storageWrite) createStream(ctx context.Context, req *storagepb.CreateWr
 		return nil, err
 	}
 	st := &writeStream{
-		name:    t.path() + "/streams/" + newStreamID(),
-		table:   t,
-		typ:     req.GetWriteStream().GetType(),
-		created: w.now(),
+		name:     t.path() + "/streams/" + newStreamID(),
+		table:    t,
+		typ:      req.GetWriteStream().GetType(),
+		created:  w.now(),
+		location: w.datasetLocation(ctx, t),
 	}
 	if err := w.saveStream(st); err != nil {
 		return nil, status.Errorf(codes.Internal, "CloudBurrow could not keep the stream: %v", err)
@@ -409,7 +453,7 @@ func (w *storageWrite) createStream(ctx context.Context, req *storagepb.CreateWr
 func (st *writeStream) resource(fields []field, full bool) *storagepb.WriteStream {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	ws := &storagepb.WriteStream{Name: st.name, Type: st.typ, WriteMode: storagepb.WriteStream_INSERT}
+	ws := &storagepb.WriteStream{Name: st.name, Type: st.typ, WriteMode: storagepb.WriteStream_INSERT, Location: st.location}
 	if !st.isDef {
 		ws.CreateTime = timestamppb.New(st.created)
 	}
@@ -451,6 +495,7 @@ func (w *storageWrite) remember(st *writeStream) {
 // stream finds the stream name: one the front made, or a table's
 // "_default" stream when the table exists.
 func (w *storageWrite) stream(ctx context.Context, name string) (*writeStream, error) {
+	name = canonicalStreamName(name)
 	t, id, ok := parseStreamName(name)
 	if !ok {
 		return nil, status.Errorf(codes.InvalidArgument, "write stream %q is not projects/{project}/datasets/{dataset}/tables/{table}/streams/{stream}", name)
@@ -482,6 +527,15 @@ func (w *storageWrite) getStream(ctx context.Context, req *storagepb.GetWriteStr
 	st, err := w.stream(ctx, req.GetName())
 	if err != nil {
 		return nil, err
+	}
+	st.mu.Lock()
+	known := st.location != ""
+	st.mu.Unlock()
+	if !known {
+		loc := w.datasetLocation(ctx, st.table)
+		st.mu.Lock()
+		st.location = loc
+		st.mu.Unlock()
 	}
 	full := req.GetView() == storagepb.WriteStreamView_FULL
 	var fields []field
