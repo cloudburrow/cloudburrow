@@ -404,6 +404,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   signature, touches the token's Secret while it is missing, and after 90 s fails with the
   controller manager's last log lines. The browser tests' `gkeIdle` now stops on a cluster in
   ERROR and names its failed operation, instead of waiting out its time (part of #2620).
+- `cloudburrow prefetch` no longer fails on an arm64 Docker (Apple silicon) when Cloud SQL for
+  MySQL is enabled (#2768). The default `mysql` on-demand group's MySQL 5.6 and 5.7 servers and
+  XtraBackup 2.4 are published for linux/amd64 only, and prefetch refused their archives as the
+  wrong platform and stopped. It now stores them for linux/amd64 under `images/linux-amd64/`, and
+  `up` imports them into the node for that platform, which runs them through Docker Desktop's
+  x86-64 emulation as it does when it pulls them, so an offline MySQL 5.6 or 5.7 instance works on
+  arm64. An on-demand node image prefetch still cannot store is left out with a one-line message
+  naming it, and the rest of the plan is stored.
 - Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
   Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
   only that wagon, which only publishing to Artifact Registry uses, so the build now removes it

@@ -696,7 +696,7 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   | Group | Stored by default | With | What |
   |---|---|---|---|
   | `postgres` | yes | `cloudsql`, `alloydb` or `datamigration` | every PostgreSQL databaseVersion and maintenance release but the default's, and the managed connection pooler (PgBouncer); about 2 GB |
-  | `mysql` | yes | `cloudsql-mysql` or `datamigration` | every MySQL databaseVersion but the default's, and XtraBackup 2.4 and 8.0 for the physical sync; about 1.5 GB |
+  | `mysql` | yes | `cloudsql-mysql` or `datamigration` | every MySQL databaseVersion but the default's, and XtraBackup 2.4 and 8.0 for the physical sync; about 1.5 GB. MySQL 5.7's and 5.6's servers and XtraBackup 2.4 are published for linux/amd64 only: the cache keeps them under `images/linux-amd64/` on any host, and an arm64 node runs them through Docker Desktop's x86-64 emulation (Rosetta or QEMU), as it does when it pulls them |
   | `gke` | yes | `gke` | the previous Kubernetes version's kind node image (loaded into Docker when a cluster, a pool or a node is made at that version) and kubeadm's kube-proxy, CoreDNS and pause of both versions; under 1 GB |
   | `dataflow` | yes | `dataflow` | Docker's: Beam's Flink job server and its Python, Java (11, 17, 21) and Go SDK harnesses, loaded when a job first runs one; about 5 GB |
   | `dataform` | yes | `dataform` | Docker's: the Node.js image Dataform core compiles a repository in, loaded on the first compilation |
@@ -708,7 +708,9 @@ What `prefetch` stores in `<state dir>/cache`, and how:
 
   `--on-demand=all` stores every group, `--on-demand=default,modelgarden` adds one to the
   default, and `--on-demand=none` stores none. Prefetch says which groups of the enabled services
-  it left out.
+  it left out. An on-demand image it cannot store (a registry's rate limit, or no build for the
+  platform) is left out, named on one line (`not storing the on-demand <image>: <why>`), and the
+  rest of the plan is still stored; a later prefetch tries it again.
 
   Google-provided Dataflow templates are built with Maven from DataflowTemplates' sources (GitHub)
   and libraries (Maven Central) on a template's first launch. `prefetch

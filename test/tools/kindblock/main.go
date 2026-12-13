@@ -151,6 +151,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/test/sampleimage"
@@ -498,8 +499,12 @@ func (n *node_) importCached(ctx context.Context, l *images.Loader, c cached, ar
 	m := n.importLock(c.ref)
 	m.Lock()
 	defer m.Unlock()
-	if err := l.ImportArchiveInto(ctx, n.name, archive, c.ref); err != nil {
-		if ctx.Err() != nil || !l.NodeHas(ctx, n.name, c.ref) {
+	// For the one platform an image is published for: MySQL 5.7's and
+	// 5.6's on an arm64 node (#2768).
+	pl := *l
+	pl.Platform = components.NodeImagePlatforms[c.ref]
+	if err := pl.ImportArchiveInto(ctx, n.name, archive, c.ref); err != nil {
+		if ctx.Err() != nil || !pl.NodeHas(ctx, n.name, c.ref) {
 			return err
 		}
 		n.w.logf("node %s: import %s failed, but the node has it (another importer's): %v", n.name, c.ref, err)

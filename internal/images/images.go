@@ -56,6 +56,12 @@ type Loader struct {
 	Runner Runner
 	// Kube runs kubectl, through internal/k8s; nil is the kubectl on PATH.
 	Kube k8s.Invoker
+	// Platform, when set, is the one platform an archive ImportArchive
+	// and ImportArchiveInto import holds, when it is not the node's: ctr
+	// imports and unpacks only the node's own platform's content unless
+	// told another, and a linux/amd64-only image (MySQL 5.6's and 5.7's
+	// servers, #2768) runs on an arm64 node through binfmt_misc.
+	Platform string
 }
 
 // kube is a Runner for the cluster at kubeconfig, in kubectl's default
@@ -323,8 +329,11 @@ func (l *Loader) importInto(ctx context.Context, node, archive, inNode string, s
 	if got := strings.TrimSpace(out); got != strconv.FormatInt(size, 10) {
 		return fmt.Errorf("copied %s into %s, but the copy holds %s bytes of its %d", archive, node, got, size)
 	}
-	imported, err := l.Runner.Run(ctx, "docker", "exec", "--privileged", node,
-		"ctr", "--namespace=k8s.io", "images", "import", "--snapshotter=overlayfs", inNode)
+	args := []string{"exec", "--privileged", node, "ctr", "--namespace=k8s.io", "images", "import", "--snapshotter=overlayfs"}
+	if l.Platform != "" {
+		args = append(args, "--platform", l.Platform)
+	}
+	imported, err := l.Runner.Run(ctx, "docker", append(args, inNode)...)
 	if err != nil {
 		return fmt.Errorf("import %s into %s: %w", archive, node, err)
 	}
