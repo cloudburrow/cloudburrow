@@ -257,8 +257,8 @@ func (g *GKE) configureNodeDNS(ctx context.Context, node, zone string, d NodeDNS
 // nodeDNSName is the DaemonSet's and its ConfigMap's name in kube-system.
 const nodeDNSName = "cloud-dns-node"
 
-// NodeDNSCorefile is the node DNS server's Corefile: every query to Cloud
-// DNS first, marked with the cluster and the asking pod, over TCP; then
+// NodeDNSCorefile is the node DNS server's Corefile: every googleapis.com
+// name NXDOMAIN (#2689), every other query to Cloud DNS first, marked with the cluster and the asking pod, over TCP; then
 // the node's resolver, when Cloud DNS answers REFUSED (forwardViewTo).
 func NodeDNSCorefile(d NodeDNS) (string, error) {
 	for _, v := range []string{d.Addr, d.View, d.Target} {
@@ -266,9 +266,15 @@ func NodeDNSCorefile(d NodeDNS) (string, error) {
 			return "", fmt.Errorf("%q cannot be a Corefile token", v)
 		}
 	}
+	// Every googleapis.com name NXDOMAIN, as the cluster's CoreDNS
+	// answers it (gkeGoogleAPIs, #2689): never to Cloud DNS, which would
+	// ask public DNS, nor to the node's resolver.
 	return fmt.Sprintf(`.:53 {
     bind %s
     errors
+    template ANY ANY googleapis.com {
+        rcode NXDOMAIN
+    }
     rewrite continue edns0 local set %s %s
     rewrite edns0 subnet set 32 128
 %s    }

@@ -241,7 +241,10 @@ func CorefileWithGoogle(corefile string) (string, error) {
 // (main run 49052439799, managedkafka 7/11: 2 metadata.google.internal
 // lookups during up, #2641); CoreDNS's Deployment was Available all along,
 // which is all WaitClusterDNS asks.
-func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig string) (bool, error) {
+//
+// googleAPIs, when set, is the Service every googleapis.com name is
+// answered with (CorefileWithGoogleAPIs, #2689).
+func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig, googleAPIs string) (bool, error) {
 	if r == nil {
 		r = execRunner{}
 	}
@@ -262,6 +265,9 @@ func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig string) (bool, error
 	}
 	next, err := CorefileWithGoogle(cur)
 	if err != nil {
+		return false, err
+	}
+	if next, err = CorefileWithGoogleAPIs(next, googleAPIs); err != nil {
 		return false, err
 	}
 	if next == cur {
@@ -364,3 +370,100 @@ ExecStart=/bin/sh ` + metadataHoldPath + `
 [Install]
 RequiredBy=containerd.service kubelet.service
 `
+
+// The Google API names (#2689): every *.googleapis.com name a pod asks the
+// cluster's DNS is answered with the instance's shared Google API relay
+// (internal/googlerelay), whose Service is target, rather than sent on to
+// the node's resolver: the relay serves each API the instance serves and
+// refuses the rest, so a client that dials one of Google's API names,
+// whatever its settings, never reaches Google, on a user's machine too,
+// which has no egress block. A pod's host aliases (Managed Kafka Connect's
+// relay, Cloud Trace's, AlloyDB Omni's) still answer first: /etc/hosts is
+// read before DNS. The two kinds of name googleTemplate answers NXDOMAIN
+// keep that answer (the rewrite runs before the template, so its regexp
+// leaves them out): gRPC's _grpclb._tcp lookups (a label with an
+// underscore) and the names under p.googleapis.com (the label before
+// googleapis.com is "p"). A zone Cloud DNS binds for the cluster
+// (CorefileWithDNS) is a server block of its own and answers its names
+// first, as the network's private zone does on Google.
+
+// googleAPIsTag ends the main block's googleAPIsRule line (and a
+// Kubernetes Engine cluster's gkeGoogleAPIs lines). It must not contain
+// googleTag, which CorefileWithDNS looks for to tell the instance's
+// Corefile from a Kubernetes Engine cluster's.
+const googleAPIsTag = "# cloudburrow-apis"
+
+// googleAPIsName is the rule's regexp: one or more labels of letters,
+// digits and hyphens, the last not "p", then googleapis.com. It has no
+// space or brace, which the Corefile's lexer would split it at.
+const googleAPIsName = `(?i)^([a-z0-9-]+\.)*([a-oq-z0-9-]|[a-z0-9-][a-z0-9-]+)\.googleapis\.com\.?$`
+
+// GoogleAPIsRule is the CoreDNS rule that answers every googleapis.com
+// name with target's address (a Service's name), the answer's name the
+// one asked.
+func GoogleAPIsRule(target string) string {
+	return `rewrite stop name regex ` + googleAPIsName + ` ` + target + ` answer auto`
+}
+
+// CorefileWithGoogleAPIs is corefile with the main block's GoogleAPIsRule
+// for target, replacing the one it has (none when target is ""). The rule
+// follows the main block's google and local lines, where neither
+// CorefileWithGoogle nor CorefileWithDNS moves it: a Corefile that has it
+// comes back unchanged.
+func CorefileWithGoogleAPIs(corefile, target string) (string, error) {
+	var b strings.Builder
+	done := target == ""
+	pending := false
+	for _, l := range strings.SplitAfter(corefile, "\n") {
+		trim := strings.TrimRight(l, "\n")
+		if strings.HasSuffix(trim, googleAPIsTag) {
+			continue
+		}
+		if pending && !strings.HasSuffix(trim, googleTag) && !strings.HasSuffix(trim, localTag) {
+			b.WriteString("    " + GoogleAPIsRule(target) + " " + googleAPIsTag + "\n")
+			pending, done = false, true
+		}
+		b.WriteString(l)
+		if !done && mainBlock.MatchString(trim) {
+			pending = true
+		}
+	}
+	if !done {
+		return "", fmt.Errorf("the Corefile has no main server block (.:53)")
+	}
+	return b.String(), nil
+}
+
+// gkeGoogleAPIs are the lines a Kubernetes Engine cluster's CoreDNS (and
+// its node DNS server, NodeDNSCorefile) answers every googleapis.com name
+// with, NXDOMAIN, before the tag (#2689). The instance's relay is the
+// instance cluster's Service, which these clusters' pods cannot reach at
+// port 443, so here the name is refused rather than served: either way
+// it never reaches Google's DNS, nor Google. A zone Cloud DNS binds for
+// the cluster is a server block of its own and answers first.
+var gkeGoogleAPIs = []string{
+	`template ANY ANY googleapis.com {`,
+	`    rcode NXDOMAIN`,
+	`}`,
+}
+
+// withGKEGoogleAPIs is corefile with gkeGoogleAPIs at the top of its main
+// block, replacing the ones it has; corefile unchanged without one.
+func withGKEGoogleAPIs(corefile string) string {
+	var b strings.Builder
+	done := false
+	for _, l := range strings.SplitAfter(corefile, "\n") {
+		trim := strings.TrimRight(l, "\n")
+		if strings.HasSuffix(trim, googleAPIsTag) {
+			continue
+		}
+		b.WriteString(l)
+		if !done && mainBlock.MatchString(trim) {
+			for _, t := range gkeGoogleAPIs {
+				b.WriteString("    " + t + " " + googleAPIsTag + "\n")
+			}
+			done = true
+		}
+	}
+	return b.String()
+}

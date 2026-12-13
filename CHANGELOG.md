@@ -28,6 +28,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- Egress (#2689): every `*.googleapis.com` name a pod of the instance's cluster asks its DNS is now
+  answered with a local relay, `cloudburrow-host-googleapis`, rather than sent to the node's resolver:
+  the relay serves each API the instance serves (HTTP/2 to the API's port as it is, HTTP/1.1 proxied)
+  and refuses every other name with `PERMISSION_DENIED`, so a client that dials one of Google's API
+  names, whatever its settings, never reaches Google, on a machine without an egress block too.
+  gRPC's `_grpclb._tcp` lookups and `p.googleapis.com` names stay NXDOMAIN, and a pod's host aliases
+  (Managed Kafka Connect's, Cloud Trace's and AlloyDB Omni's relays) still answer first. Kubernetes
+  Engine clusters' CoreDNS and their node DNS servers answer every `*.googleapis.com` name NXDOMAIN
+  instead of asking Cloud DNS (which asked public DNS) or the node's resolver; a zone Cloud DNS binds
+  for a cluster still answers first.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run

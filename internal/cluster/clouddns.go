@@ -166,6 +166,12 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 		return "", fmt.Errorf("target %q cannot be a Corefile token", f.Target)
 	}
 	out = withRoot(out, f)
+	// A Kubernetes Engine cluster's Corefile (no google rewrite lines):
+	// its pods never send a googleapis.com name to Cloud DNS, which would
+	// ask public DNS, or to the node's resolver (#2689, gkeGoogleAPIs).
+	if !strings.Contains(out, googleTag) {
+		out = withGKEGoogleAPIs(out)
+	}
 	// The main block answers the local names (CorefileWithGoogle) only
 	// without Root, and only where the google rewrite put its lines: a
 	// Kubernetes Engine cluster's Corefile has none.

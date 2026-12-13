@@ -89,13 +89,15 @@ type clusterHost struct {
 // Google's name (#2620).
 var clusterServicePort = map[string]int{"cloudsql-connector": sqladmin.ConnectorPort,
 	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaMTLSService: components.KafkaAdvertisedMTLSPort,
-	managedKafkaRelayService: 443, alloyDBOmniRelayService: 443, traceRelayService: 443}
+	managedKafkaRelayService: 443, alloyDBOmniRelayService: 443, traceRelayService: 443,
+	// Every *.googleapis.com name a pod asks the cluster's DNS (#2689).
+	googleAPIsRelayService: 443}
 
 // dedicatedHostServices are published services with a Service, and so a
 // cluster IP, of their own, cloudburrow-host-<name>: a pod's /etc/hosts
 // sends Google's names to that IP at port 443, which the cloudburrow-host
 // Service gives Managed Kafka Connect's relay (#2290).
-var dedicatedHostServices = map[string]bool{alloyDBOmniRelayService: true, traceRelayService: true}
+var dedicatedHostServices = map[string]bool{alloyDBOmniRelayService: true, traceRelayService: true, googleAPIsRelayService: true}
 
 // traceRelayService is Cloud Trace's relay for Google's name (#2620,
 // trace.GoogleRelay), which Cloud Run's Cloud Storage FUSE mounters reach
