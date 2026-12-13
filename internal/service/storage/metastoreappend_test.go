@@ -90,7 +90,7 @@ func TestOverwriteLogsOnlyTheVersionItKeeps(t *testing.T) {
 	h := httptest.NewServer(srv)
 	defer h.Close()
 	t.Setenv("STORAGE_EMULATOR_HOST", "")
-	c, err := gcs.NewClient(context.Background(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
 	}

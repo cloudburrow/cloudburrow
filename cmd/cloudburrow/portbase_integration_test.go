@@ -84,7 +84,7 @@ func TestTwoInstancesRunSideBySideWithAPortBase(t *testing.T) {
 		t.Helper()
 		// The Storage port is the default's distance from the base.
 		port := in.base + (config.Default().Endpoints.Storage - config.DefaultPortBase)
-		c, err := storage.NewClient(ctx,
+		c, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
 			option.WithEndpoint(fmt.Sprintf("http://127.0.0.1:%d/storage/v1/", port)),
 			option.WithoutAuthentication())
 		if err != nil {

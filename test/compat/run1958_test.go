@@ -231,7 +231,7 @@ func TestRunUploadSource(t *testing.T) {
 		!strings.HasSuffix(cs.Object, ".tar.gz") {
 		t.Errorf("cloudStorageSource = %+v; want services/upload-svc/... in run-sources-%s-us-central1", cs, h.Project())
 	}
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestGcloudBetaRunDeployRunUpload(t *testing.T) {
 		t.Fatalf("gcloud beta run deploy --run-upload: %v", err)
 	}
 	ctx := runWait(t)
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +524,7 @@ func TestCallEventTriggeredFunctions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

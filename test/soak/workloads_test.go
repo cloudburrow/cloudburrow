@@ -69,7 +69,7 @@ func runStorage(ctx context.Context, e *env, wg *sync.WaitGroup) (func(), error)
 	os.Setenv("STORAGE_EMULATOR_HOST", addr)
 	sc, cancel := call()
 	defer cancel()
-	c, err := storage.NewClient(sc, option.WithoutAuthentication(), option.WithEndpoint(addr+"/storage/v1/"))
+	c, err := storage.NewClient(sc, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(addr+"/storage/v1/"))
 	if err != nil {
 		return nil, err
 	}

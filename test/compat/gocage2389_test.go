@@ -103,7 +103,7 @@ func TestGoClientsBlockedAtTheNetworkLayer2389(t *testing.T) {
 	}
 	readObject := func(opts ...option.ClientOption) func(ctx context.Context) error {
 		return func(ctx context.Context) error {
-			c, err := storage.NewClient(ctx, opts...)
+			c, err := storage.NewClient(ctx, append(opts, storage.WithDisabledClientMetrics())...)
 			if err != nil {
 				return err
 			}
