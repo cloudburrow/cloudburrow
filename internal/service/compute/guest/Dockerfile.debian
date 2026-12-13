@@ -136,7 +136,18 @@ RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/l
 # Ubuntu, as Ubuntu's Compute Engine images have it), for its MDS mTLS
 # job alone (etc/default/instance_configs.cfg) behind CloudBurrow's
 # egress fence (usr/lib/cloudburrow/guest-agent-fence).
-ARG GUEST_AGENT_VERSION=1:20261021.00-g1
+#
+# Google's google-compute-engine-<codename>-stable index lists only the
+# agent's newest version: when 1:20261204.00-g1 came out (2026-12), the
+# old pin 1:20261021.00-g1 was "not found" and every debian-12 build
+# failed, so every Compute Engine VM of the Cloud SQL ephemeral nightly
+# (which builds the image in each part) stayed unbuilt (#2254, run
+# 49036253171). The pin is installed when the index still lists it;
+# when its install fails and the freshly fetched index lists another
+# version only, the build installs that one and says so in the build
+# log, naming both, so the pin gets bumped (guest-agent-units still
+# checks the agent's units at build); any other failure fails the build.
+ARG GUEST_AGENT_VERSION=1:20261204.00-g1
 RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/lists,sharing=locked \
     --mount=type=cache,id=cloudburrow-vm-apt-cache-${BASE},target=/var/cache/apt,sharing=locked \
     --mount=type=bind,source=apt-install,target=/cloudburrow/apt-install \
@@ -145,7 +156,12 @@ RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/l
  && if [ "$ID" = debian ]; then \
       curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 https://packages.cloud.google.com/apt/doc/apt-key.gpg -o /etc/apt/keyrings/google-compute-engine.asc \
       && echo "deb [signed-by=/etc/apt/keyrings/google-compute-engine.asc] https://packages.cloud.google.com/apt google-compute-engine-${VERSION_CODENAME}-stable main" > /etc/apt/sources.list.d/google-compute-engine.list \
-      && sh /cloudburrow/apt-install "google-guest-agent=${GUEST_AGENT_VERSION}"; \
+      && if ! sh /cloudburrow/apt-install "google-guest-agent=${GUEST_AGENT_VERSION}"; then \
+           listed=$(apt-cache madison google-guest-agent | awk -F'|' '{gsub(/ /, "", $2); print $2}'); \
+           { [ -n "$listed" ] && ! echo "$listed" | grep -qxF "${GUEST_AGENT_VERSION}"; } || exit 1; \
+           echo "WARNING: Google's google-compute-engine-${VERSION_CODENAME}-stable no longer lists google-guest-agent ${GUEST_AGENT_VERSION}; it lists only $(echo $listed); installing that: bump GUEST_AGENT_VERSION in internal/service/compute/guest/Dockerfile.debian" >&2; \
+           sh /cloudburrow/apt-install google-guest-agent; \
+         fi; \
     else sh /cloudburrow/apt-install google-guest-agent; fi \
  && groupadd -r cloudburrow-guestagent
 COPY root/ /

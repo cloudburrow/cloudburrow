@@ -737,6 +737,61 @@ jobs:
         with:
           group: ${{ matrix.group }}
 
+  # Compute Engine's VM images, as ci.yml's vm-images job builds them, for
+  # the sql-ephemeral parts' VMs (#2254). Before this job each part whose
+  # tests make a VM, disk or Backup and DR copy built the debian-12 image
+  # itself inside its 13 minutes, from Google's and Debian's package
+  # repositories: when Google's repository replaced the guest agent's
+  # pinned version (runs 48138406548 to 49036253171) every such build
+  # failed, and 17 sql, sqlreplicas and alloydb parts failed or timed out
+  # waiting for VMs that never started. The tar is restored by ci.yml's
+  # exact key (ci.yml saves it on main; this job never saves), and built
+  # here only on a miss.
+  vm-images:
+    name: Compute Engine VM images (${{ matrix.family }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [debian-12, ubuntu-2404-lts, rocky-linux-9]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore the saved image
+        id: vm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vm-images/${{ matrix.family }}.tar
+          key: vm-image-${{ matrix.family }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/service/compute/images.go', 'internal/service/compute/guest/**', 'internal/vmimages/**', 'tools/vmimages/**') }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.vm-cache.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      - name: Restore Go's module downloads
+        if: steps.vm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: Build the image
+        if: steps.vm-cache.outputs.cache-hit != 'true'
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/vm-images"
+          time go run ./tools/vmimages -timeout 12m30s -families "$FAMILY" -save "$RUNNER_TEMP/vm-images/$FAMILY.tar"
+          ls -l "$RUNNER_TEMP/vm-images"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-image-${{ matrix.family }}
+          path: ${{ runner.temp }}/vm-images
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   sql-ephemeral:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }}, ephemeral)
     runs-on: ubuntu-latest
@@ -751,12 +806,16 @@ jobs:
     # AlloyDB at once ("Require AlloyDB's server images"), naming it.
     # And the Cloud SQL versions' images (node-images), whatever its result:
     # a missing artifact fails the part's kindblock check, naming it.
-    needs: [matrix, build, test-binaries, alloydb-images, node-images]
+    # And Compute Engine's VM images (vm-images), as ci.yml's compat job: a
+    # failed vm-images job stops the parts whose instance serves Compute
+    # Engine ("Require Compute Engine's VM images"), naming it.
+    needs: [matrix, build, test-binaries, alloydb-images, node-images, vm-images]
     if: >-
       !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
       needs.test-binaries.result == 'success' &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
-      (needs.node-images.result == 'success' || needs.node-images.result == 'failure')
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
+      (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure')
     # actions: read, for the kindblock watch's download of the run's
     # node-images-<group> artifacts.
     permissions:
@@ -829,6 +888,11 @@ jobs:
           alloydb=false
           if compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac; then alloydb=true; fi
           echo "alloydb=$alloydb" | tee -a "$GITHUB_OUTPUT"
+          # And whether it serves Compute Engine, whose VMs run on the
+          # vm-images job's images, as ci.yml's part step decides it.
+          vm=false
+          if compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac; then vm=true; fi
+          echo "vm=$vm" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
             echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
@@ -840,6 +904,35 @@ jobs:
       - name: Load AlloyDB's server images
         if: steps.part.outputs.alloydb == 'true'
         uses: ./.github/actions/load-alloydb-images
+
+      # Compute Engine's VM images the vm-images job built, one tar a
+      # family, which the instance loads when a VM, disk or copy pod first
+      # needs one (CLOUDBURROW_VM_IMAGES, internal/vmimages) rather than
+      # build it in the part's 13 minutes, as in ci.yml's compat job.
+      - name: Require Compute Engine's VM images
+        if: steps.part.outputs.vm == 'true' && needs.vm-images.result != 'success'
+        env:
+          RESULT: ${{ needs.vm-images.result }}
+        run: |
+          echo "::error title=vm-images::the vm-images job ($RESULT) built no Compute Engine VM images, which the $SHARD parts load instead of building them; re-run vm-images (Compute Engine VM images (FAMILY)) and this part"
+          exit 1
+      - name: Download Compute Engine's VM images
+        if: steps.part.outputs.vm == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+      - name: Point the instance at Compute Engine's VM images
+        if: steps.part.outputs.vm == 'true'
+        run: |
+          # The vm-images job's matrix.family, a tar each.
+          for f in debian-12 ubuntu-2404-lts rocky-linux-9; do
+            if [ ! -s "$RUNNER_TEMP/vm-images/$f.tar" ]; then
+              echo "::error title=vm-images::no vm-image-$f artifact ($f.tar) from the vm-images job (Compute Engine VM images ($f)); this part does not build the image itself"
+              exit 1
+            fi
+          done
+          ls -l "$RUNNER_TEMP/vm-images"
+          echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
 
       - name: Install kubectl
         run: |
@@ -1650,7 +1743,7 @@ jobs:
     name: no job took longer than 15 minutes, or its budget
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, vm-images, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
