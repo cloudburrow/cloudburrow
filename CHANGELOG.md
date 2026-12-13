@@ -464,6 +464,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   release scripts' API calls (`require-ci-green.sh`, `scheduled-release.sh`), `bounded.sh`'s `gh`
   calls (release view and download, the main-broken issue) and
   `fetch-artifact.sh` share the same handling, `.github/scripts/gh-api.sh` (#2816).
+- The rest of CI's GitHub API calls that could fail a run on GitHub's rate limit wait it out
+  too, through `bounded.sh` (#2816): the Report red runs jobs' issue calls, the action
+  self-test's job and log reads, the release's attestation check, promotion and tap download,
+  the scheduled release's tag, `scripts/spanner-emulator-fetch.sh` (every CI build) and
+  `scripts/osv-mirror.sh`; and `tools/depcheck`, the Dependencies nightly, waits a refusal out
+  within `-rate-wait` (5 minutes). The coverage jobs keep `actions/download-artifact` for the
+  parts' logs, which spends none of the API limit. A `gh` "release
+  not found" (or other "not found") while `gh api rate_limit` gives a resource as spent is taken
+  for the rate limit, not an answer: main run 49109352314's build jobs failed in
+  `spanner-emulator-fetch.sh` on a release that was there.
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
   one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),

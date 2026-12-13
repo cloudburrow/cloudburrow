@@ -271,6 +271,16 @@ jobs:
     outputs:
       digest: ${{ steps.index.outputs.digest }}
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816), and no token left in
+      # the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: runtime-image-digest-*
@@ -323,10 +333,10 @@ jobs:
           DIGEST: ${{ steps.index.outputs.digest }}
         run: |
           set -eu
-          # Bounded (no checkout here, so timeout, not bounded.sh), and named
-          # if it fails (docs/ci.md, "Bounded network calls").
-          timeout 300 gh attestation verify "oci://${LOCAL_AI_IMAGE}@${DIGEST}" --repo "${GITHUB_REPOSITORY}" ||
-            { echo "::error title=gh failed::verifying the local AI image's attestation failed or took over 300 s (exit $?)"; exit 1; }
+          # Bounded, GitHub's rate limit waited out, and named if it fails
+          # (bounded.sh; docs/ci.md, "Bounded network calls").
+          .github/scripts/bounded.sh -m 300 -t 2 "the local AI image's attestation" -- gh attestation verify "oci://${LOCAL_AI_IMAGE}@${DIGEST}" --repo "${GITHUB_REPOSITORY}" ||
+            { echo "::error title=gh failed::verifying the local AI image's attestation failed (exit $?)"; exit 1; }
           {
             echo "## Local AI runtime image"
             echo
@@ -1369,14 +1379,25 @@ jobs:
     permissions:
       contents: write
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816), and no token left in
+      # the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Mark the release a full release, and latest
         env:
           GH_TOKEN: ${{ github.token }}
-        # Bounded (no checkout here, so timeout, not bounded.sh), and named
-        # if it fails (docs/ci.md, "Bounded network calls").
+        # Bounded, GitHub's rate limit waited out, and named if it fails
+        # (bounded.sh; docs/ci.md, "Bounded network calls"). The edit sets
+        # the same state each time, so it is safe to try again.
         run: |
-          timeout 120 gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease=false --latest ||
-            { echo "::error title=gh failed::marking ${RELEASE_TAG} the latest release failed or took over 120 s (exit $?)"; exit 1; }
+          .github/scripts/bounded.sh -m 120 -t 3 "marking ${RELEASE_TAG} the latest release" -- gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease=false --latest ||
+            { echo "::error title=gh failed::marking ${RELEASE_TAG} the latest release failed (exit $?)"; exit 1; }
 
   # After smoke and promote, so `brew upgrade` never delivers a release that
   # failed its smoke test or is not yet latest (#680).
@@ -1389,6 +1410,16 @@ jobs:
     permissions:
       contents: read
     steps:
+      # bounded.sh and the rate-limit waits it takes from gh-api.sh
+      # (docs/ci.md, "GitHub's rate limit"; #2816), and no token left in
+      # the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/bounded.sh
+            .github/scripts/gh-api.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # The tap is another repository, so this needs a token that can push to
       # it and to nothing else. Without one the release is still complete;
       # the formula is attached to it for a maintainer to push by hand.
@@ -1401,11 +1432,11 @@ jobs:
             echo "::notice::HOMEBREW_TAP_TOKEN is not set; the tap was not updated. cloudburrow.rb is attached to the release."
             exit 0
           fi
-          # Each network call bounded (no checkout here, so timeout, not
-          # bounded.sh), and named if it fails (docs/ci.md, "Bounded network
-          # calls").
-          timeout 120 gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern cloudburrow.rb ||
-            { echo "::error title=gh failed::downloading ${RELEASE_TAG}'s cloudburrow.rb failed or took over 120 s (exit $?)"; exit 1; }
+          # Each network call bounded and named if it fails, and the
+          # download's refusal by GitHub's rate limit waited out (bounded.sh;
+          # docs/ci.md, "Bounded network calls").
+          .github/scripts/bounded.sh -m 120 -t 3 "${RELEASE_TAG}'s cloudburrow.rb" -- gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern cloudburrow.rb --clobber ||
+            { echo "::error title=gh failed::downloading ${RELEASE_TAG}'s cloudburrow.rb failed (exit $?)"; exit 1; }
           timeout 120 git clone "https://x-access-token:${TAP_TOKEN}@github.com/cloudburrow/homebrew-tap.git" tap ||
             { echo "::error title=git failed::cloning cloudburrow/homebrew-tap failed or took over 120 s (exit $?)"; exit 1; }
           mkdir -p tap/Formula

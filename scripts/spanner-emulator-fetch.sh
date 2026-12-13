@@ -23,7 +23,12 @@
 # spanner-emulator-publish.yml and copy its release's prebuilt.json over
 # the pin); 2 a usage error; 1 anything else (no such release or archive, a
 # sum or contents that do not match). Needs gh (with GH_TOKEN in Actions),
-# jq, tar and sha256sum or shasum.
+# bash, jq, tar and sha256sum or shasum.
+#
+# The download goes through .github/scripts/bounded.sh: bounded at
+# SPANNER_FETCH_SECONDS (300) a try, tried again when it runs out of time,
+# and a refusal by GitHub's rate limit waited out (#2816; docs/ci.md,
+# "GitHub's rate limit"), not taken for a missing archive.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -73,7 +78,8 @@ archive="spanner-emulator-$version-linux-$arch.tar.gz"
 mkdir -p "$out"
 cd "$out"
 rm -f "$archive" "SHA256SUMS-$arch"
-if ! gh release download "$tag" --repo "$repo" --pattern "$archive"; then
+if ! bash "$root/.github/scripts/bounded.sh" -q -t 3 -m "${SPANNER_FETCH_SECONDS:-300}" "$archive of the release $tag" -- \
+  gh release download "$tag" --repo "$repo" --pattern "$archive" --clobber; then
   fail 1 "Spanner emulator missing" "$archive is not in the release $tag of $repo"
 fi
 echo "$sum  $archive" > "SHA256SUMS-$arch"

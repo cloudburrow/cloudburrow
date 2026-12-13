@@ -15,9 +15,19 @@
 # Everything uses gh with the workflow's own GITHUB_TOKEN (GH_TOKEN) and
 # GITHUB_REPOSITORY; nothing here needs another secret. OSV_MIRROR_EARLIER
 # is how many earlier releases stage falls back to (default 5).
+#
+# Every gh call goes through .github/scripts/bounded.sh: bounded, named in
+# an ::error when it fails, and a refusal by GitHub's rate limit waited out
+# rather than taken for an answer (#2816; docs/ci.md, "GitHub's rate
+# limit"). Reads and the --clobber upload are tried 3 times; a write that
+# could happen twice (a pull request, an issue, a comment) once.
 set -eu
 
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+# bounded [bounded.sh options] <what> -- <command>...
+bounded() { bash "$root/.github/scripts/bounded.sh" "$@"; }
 
 sha256_check() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -31,7 +41,7 @@ sha256_check() {
 # other than TAG, comma-separated: CloudBurrow's own (vX.Y.Z), not the
 # spanner-emulator-* build inputs (#2332), which hold no mirror.
 earlier_bases() {
-  gh release list --repo "$repo" --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' |
+  bounded -m 60 -t 3 "the list of releases" -- gh release list --repo "$repo" --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' |
     grep -E '^v[0-9]' | grep -vxF "$1" | head -n "${OSV_MIRROR_EARLIER:-5}" |
     sed "s|^|https://github.com/${repo}/releases/download/|" | paste -sd, -
 }
@@ -50,7 +60,7 @@ upload)
   dir="${3:?usage: osv-mirror.sh upload TAG DIR}"
   # --clobber so a re-run completes a partial upload: the names are
   # content-addressed, so a name never changes its bytes.
-  gh release upload "$tag" --repo "$repo" --clobber "$dir"/*
+  bounded -m 600 -t 3 "the mirror's upload to ${tag}" -- gh release upload "$tag" --repo "$repo" --clobber "$dir"/*
   echo "uploaded $(find "$dir" -type f | wc -l | tr -d ' ') mirror files to ${tag}"
   ;;
 propose)
@@ -92,7 +102,8 @@ propose)
     echo "Opened by .github/workflows/osv-pins.yml. A push with the workflow's token starts no CI run:"
     echo "land the branch as any other, and its CI run checks the new pins."
   } >"$body"
-  if gh pr create --repo "$repo" --base "$base" --head "$branch" --title "$title" --body-file "$body"; then
+  # -q: a refusal (Actions may not open pull requests) is an answer.
+  if bounded -q -m 60 "a pull request for ${branch}" -- gh pr create --repo "$repo" --base "$base" --head "$branch" --title "$title" --body-file "$body"; then
     exit 0
   fi
   # The repository does not let GitHub Actions create pull requests
@@ -105,12 +116,12 @@ propose)
     echo
     echo "GitHub Actions may not open pull requests in this repository, so this issue stands in for one."
   } >>"$body"
-  existing="$(gh issue list --repo "$repo" --state open --search "in:title \"OSV database pins: move to\"" --json number --jq '.[0].number // empty')"
+  existing="$(bounded -m 60 -t 3 "the open OSV pins issue" -- gh issue list --repo "$repo" --state open --search "in:title \"OSV database pins: move to\"" --json number --jq '.[0].number // empty')"
   if [ -n "$existing" ]; then
-    gh issue comment "$existing" --repo "$repo" --body-file "$body"
-    gh issue edit "$existing" --repo "$repo" --title "$title"
+    bounded -m 60 "a comment on issue #${existing}" -- gh issue comment "$existing" --repo "$repo" --body-file "$body"
+    bounded -m 60 -t 3 "issue #${existing}'s title" -- gh issue edit "$existing" --repo "$repo" --title "$title"
   else
-    gh issue create --repo "$repo" --title "$title" --body-file "$body"
+    bounded -m 60 "a new OSV pins issue" -- gh issue create --repo "$repo" --title "$title" --body-file "$body"
   fi
   ;;
 *)
