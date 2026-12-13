@@ -645,6 +645,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   into the node, and the compat tests that find where pods reach this machine use the gateway
   straight away. kind's own node entrypoint still looks the name up once at node start; the issue
   records why that cannot be pre-answered without replacing Docker's `/etc/hosts` in the node.
+- Compat test `TestGKEControlPlaneToNodesUnderTheFirewall2563` creates its cluster with Cloud
+  Monitoring off. GKE's system metrics are read from each kubelet through the API server every
+  60 s, over the API server's pooled connection to the kubelet that `kubectl logs` also uses, so
+  that connection never idled out, and under the test's deny rule `kubectl logs` kept working on
+  it (the firewall is stateful) until the check's 2 minutes ran out (main run 49154379545, gke
+  9/35; part of #2620).
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
