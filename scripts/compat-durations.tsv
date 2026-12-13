@@ -621,6 +621,8 @@ alloydbai	c	TestAlloyDBAIProxyRetraining2289	375
 alloydbai	c	TestAlloyDBAIRemainder2286	300
 alloydbai	c	TestAlloyDBAgentPlatformModels2287	450
 alloydbai	c	TestAlloyDBOmniModelRelay2290	230
+alloydbai	c	TestCloudSQLMySQLMLIntegration2428	120
+alloydbai	c	TestCloudSQLMySQLMLIntegration84_2454	150
 alloydbmetrics	c	TestAlloyDBAdvancedQueryInsights2353	400
 alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
 alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
@@ -2518,7 +2520,6 @@ sql	c	TestCloudSQLIAMDatabaseAuthentication	40
 sql	c	TestCloudSQLIAMGroupAuthentication	54
 sql	c	TestCloudSQLImportAndExport	12
 sql	c	TestCloudSQLGoogleMLIntegration2420	30
-sql	c	TestCloudSQLMySQLMLIntegration2428	120
 sql	c	TestCloudSQLGoogleMLIntegrationPostgres12_2429	150
 sql	c	TestCloudSQLMySQLVector2453	173
 sql	c	TestCloudSQLMySQLVectorIndex2460	178

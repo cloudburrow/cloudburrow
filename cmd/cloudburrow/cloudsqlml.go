@@ -189,8 +189,8 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 			return cloudSQLMLImage(ctx, g.cfg, version, true)
 		}
 	}
-	if g.pgOff(spec) {
-		// Without the setting (#2429) the image is used only once this
+	if g.pgOff(spec) || g.mysqlOff(spec) {
+		// Without the setting (#2429, MySQL's #2454) the image is used only once this
 		// instance has built it, for a server of this version that had
 		// the setting: never built for this server alone.
 		present := g.present
@@ -242,10 +242,12 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		return components.WithCloudSQLMLOff(b, img)
 	}
 	if !spec.GoogleMLIntegration() {
-		// Vector search alone (#2453): the image, with its vector
+		// Vector search alone (#2453), or neither (#2454): the image,
+		// with its vector functions as cloudsql_vector says and the ML
 		// functions, and no model gateway.
 		g.mu.Lock()
 		img := g.images[spec.DatabaseVersion]
+		g.servers[spec.ServerName()] = false
 		g.mu.Unlock()
 		if img == "" {
 			return b
@@ -322,7 +324,18 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string, bui
 // settings.enableGoogleMlIntegration, or, on MySQL, with cloudsql_vector
 // on (#2453), whose functions the same image has.
 func (g *cloudSQLML) wants(spec sqladmin.Spec) bool {
-	return spec.GoogleMLIntegration() || spec.VectorOn() || g.pgOff(spec)
+	return spec.GoogleMLIntegration() || spec.VectorOn() || g.pgOff(spec) || g.mysqlOff(spec)
+}
+
+// mysqlOff reports whether spec is a MySQL 8.0.36+ server without
+// settings.enableGoogleMlIntegration (#2454): Google's troubleshooting
+// table answers its calls "Failed to connect to remote host: Connection
+// refused." (re-read 2026-12-12), so mysql.ml_embedding and
+// mysql.ml_predict_row are there without the setting, and stay once it
+// is turned off. Such a server runs the image, without the gateway,
+// whenever this instance has built its version's, as pgOff's does.
+func (g *cloudSQLML) mysqlOff(spec sqladmin.Spec) bool {
+	return spec.MySQLMLVersion() && !spec.GoogleMLIntegration() && !spec.VectorOn()
 }
 
 // pgOff reports whether spec is a PostgreSQL server of a version with

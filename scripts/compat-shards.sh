@@ -899,7 +899,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # gkeupgrade frees go to computevms, 9 to 10 (490 s at 9 with main's rows
 # on 2026-12-07, 437 at 10), and served, 27 to 28 (482 s at 27, 465 at
 # 28): no compat part plans past 480 s.
-COMPAT_SHARD_PARTS="storage:13 served:28 gke:28 gkeupgrade:6 computevms:10 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2454 (2026-12-12): MySQL's ML tests move from sql to alloydbai, with
+# the 8.4 one added: alloydbai plans 495 s at 4 parts, 450 at 5 (each part
+# checked by compat_part_items and compat_part_seconds); sql's parts plan
+# at most 466 s without them.
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:28 gkeupgrade:6 computevms:10 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
@@ -1057,7 +1061,11 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # standing in for Omni's ML agent (no test runs Omni) on the same local
 # models: a cluster, its primary, a few calls and their series, 228 s
 # measured 2026-12-02 on Docker Desktop arm64; alloydbai went from 3 parts to 4 with it.
-COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)$'
+# And Cloud SQL for MySQL's Vertex AI integration (#2428) on MySQL 8.0 and
+# 8.4 (#2454): mysql.ml_embedding's vector checked against the official
+# PredictionClient's on the same local endpoint, which the sql shard has
+# not (there it only reached the gateway), about 120 s each.
+COMPAT_ALLOYDB_AI_TESTS='^Test(AlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)|CloudSQLMySQLMLIntegration(2428|84_2454))$'
 # And bqforecast (#2293): BigQuery's AI.FORECAST, AI.DETECT_ANOMALIES and
 # AI.EVALUATE on the instance's own TimesFM 2.5, which the first call
 # starts on its cluster (PyTorch's CPU build, timesfm and the 925 MB
@@ -1837,9 +1845,14 @@ compat_shard() {
       # gateway answers a Vertex AI URL from the local endpoint, the
       # localai shard's local models on that endpoint (an onnx build, as
       # in localai), and Cloud Monitoring as SQL_MONITORING for the
-      # node/mlintegration series.
-      SERVICES=alloydb,monitoring
-      TEST_VARS+=,LOCALAI,EMBEDDINGS,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,ALLOYDB_OMNI_RELAY,ALLOYDB_OMNI_KEYS,SQL_MONITORING
+      # node/mlintegration series. And Cloud SQL for PostgreSQL and MySQL
+      # (#2454), their Admin API and connector, for MySQL's mysql.ml_embedding
+      # against the same local endpoint; PREDICTION, the same endpoint, so
+      # gcloud-setup's aiplatform override is checked against the harness's
+      # (#2454: it names the local endpoint whenever it is served). The
+      # connector listens at the default 3307, as in the sql shard.
+      SERVICES=alloydb,monitoring,cloudsql,cloudsql-mysql
+      TEST_VARS+=,LOCALAI,EMBEDDINGS,PREDICTION,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,ALLOYDB_OMNI_RELAY,ALLOYDB_OMNI_KEYS,SQL_MONITORING,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN
       UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
       COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
       COMPAT_TIMEOUT=30m ;;
@@ -2024,7 +2037,8 @@ compat_shard() {
       elif [ "$1" = alloydbmetrics ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
-        COMPAT_SKIP="$COMPAT_SQL_REPLICA_TESTS|$COMPAT_SQL_ALLOYDB_TESTS"
+        # MySQL's ML tests run in alloydbai, with the local endpoint (#2454).
+        COMPAT_SKIP="$COMPAT_SQL_REPLICA_TESTS|$COMPAT_SQL_ALLOYDB_TESTS|$COMPAT_ALLOYDB_AI_TESTS"
         # Cloud SQL for PostgreSQL (#701): a table with a row.
         SETUP_TESTS="TestCloudSQLRestartSetup"
         PROBE_TESTS="TestCloudSQLMySQLAcrossRestart TestCloudSQLAcrossRestart"
@@ -2041,7 +2055,7 @@ compat_shard() {
   # bq's (#696) run in the emulators shard, with BigQuery, and in
   # bqforecast (#2293), and gcloud sql's in the sql shard.
   case "$1" in
-    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics|bqforecast|managedkafka) TEST_VARS+=,GCLOUD ;;
+    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics|alloydbai|bqforecast|managedkafka) TEST_VARS+=,GCLOUD ;;
   esac
 }
 

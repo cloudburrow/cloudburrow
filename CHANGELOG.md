@@ -171,6 +171,20 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Cloud SQL for MySQL's Agent Platform integration matches more of Google's documented behaviour
+  (#2454). `mysql.ml_embedding` and `mysql.ml_predict_row` stay on a MySQL 8.0.36 or later
+  server after `settings.enableGoogleMlIntegration` is turned off. A call then fails "Failed to
+  connect to remote host: Connection refused.", as Google's troubleshooting table gives it. A
+  model in another region than the instance's is refused with Google's region-mismatch message.
+  A Google base model's 1,501st call in a minute, per project, region and model, is refused
+  with Vertex AI's `online_prediction_requests_per_base_model` quota message. MySQL 8.4 is
+  tested as well as 8.0. CI now checks `mysql.ml_embedding`'s vector against the official
+  PredictionClient's in the alloydbai shard, which serves Cloud SQL and the local embedding
+  model; that shard goes from 4 parts to 5.
+- `cloudburrow gcloud-setup --name x` (and `env`, `status`) now see a running instance's local AI
+  endpoint even without `up`'s `--local-ai-model`/`--local-ai-embeddings` flags (#2454). Before,
+  gcloud's `aiplatform` override was written as unserved for an instance started with
+  `--local-ai-embeddings` and without Cloud Run. The runtime file now records both settings.
 - Memorystore for Valkey: PSC auto-created endpoints are real Compute Engine forwarding rules
   (#2543). When the consumer network has a `gcp-memorystore` service connection policy in the
   instance's region, the Network Connectivity API's service connectivity automation creates one

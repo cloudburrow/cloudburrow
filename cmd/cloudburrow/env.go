@@ -140,6 +140,10 @@ func servedConfig(cfg config.Config, info runtimeInfo, live bool) config.Config 
 		cfg.AcceptTimesFMTerms = s.AcceptTimesFMTerms
 		cfg.AcceptTabFMTerms = s.AcceptTabFMTerms
 		cfg.AlloyDB.AcceptOracleInstantClientTerms = s.AcceptOracleInstantClientTerms
+		// #2454: the local AI endpoint the instance serves, whatever this
+		// command's own --local-ai-* flags say.
+		cfg.LocalAI.ModelPath = s.LocalAIModelPath
+		cfg.LocalAI.Embeddings = s.LocalAIEmbeddings
 		return cfg
 	}
 	if info.IAMEnforcement != "" {
