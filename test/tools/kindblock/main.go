@@ -1805,12 +1805,14 @@ true`, nodeDir)
 
 // googleSuffixes are the DNS names of Google's hosts: a name that is one
 // of them, ends with one, or has one before a search domain is Google's.
+// goog is Google's own top-level domain, all of it (#2755): Cloud SQL's
+// sql.goog and sql-psc.goog names, cloud.goog, dev.goog.
 var googleSuffixes = []string{
 	"google.com", "googleapis.com", "google.internal", "gstatic.com", "googleusercontent.com",
 	"gcr.io", "pkg.dev", "appspot.com", "run.app", "cloudfunctions.net", "googlesource.com",
 	"withgoogle.com", "firebaseio.com", "firebaseapp.com", "web.app", "googleadapis.com",
 	"googletagmanager.com", "google-analytics.com", "doubleclick.net", "ggpht.com", "youtube.com",
-	"cloud.goog", "dev.goog",
+	"goog",
 }
 
 // googleAddrs are Google's addresses a client dials without a lookup: the

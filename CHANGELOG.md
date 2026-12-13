@@ -101,6 +101,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   instance's project instead of looking for Google's server. gRPC's `_grpclb._tcp.*.googleapis.com`
   lookups, and `p.googleapis.com` names that no Private Service Connect zone serves, get
   NXDOMAIN from the cluster's DNS, as they do from public DNS, without being forwarded upstream.
+- The instance's cluster DNS and Cloud DNS now answer locally the names that GCP's resolver
+  answers inside the VPC, instead of sending them upstream (#2755). Reverse lookups of the
+  cluster's pod and Service addresses get the cluster's PTR records or NXDOMAIN, as the
+  `10.in-addr.arpa.` internal DNS zone answers them on GCP. When no zone holds them, these names
+  get NXDOMAIN: names under `.internal` (a VPC's or VM's name looked up from another network, a
+  search walk into `c.PROJECT.internal`), Cloud SQL's `sql.goog` and `sql-psc.goog` names,
+  RFC 6761's `.invalid`, `.test` and `.example`, names under `example.com`, `example.net` and
+  `example.org` other than the domain and its `www`, and a Service asked as
+  `SERVICE.NAMESPACE` at the end of a search walk (Knative's
+  `net-kourier-controller.knative-serving`). Cloud DNS's private zones, response policies, public
+  zones and server policies still answer first. The test harness's egress check now counts every
+  name under Google's `.goog` domain as a Google name.
 
 ### Databases
 

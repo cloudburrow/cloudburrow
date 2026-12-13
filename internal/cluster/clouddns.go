@@ -166,6 +166,12 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 		return "", fmt.Errorf("target %q cannot be a Corefile token", f.Target)
 	}
 	out = withRoot(out, f)
+	// The main block answers the local names (CorefileWithGoogle) only
+	// without Root, and only where the google rewrite put its lines: a
+	// Kubernetes Engine cluster's Corefile has none.
+	if strings.Contains(out, googleTag) {
+		out = withLocalNames(out, !f.Root)
+	}
 	// A zone another server block of the Corefile already serves (the
 	// google.internal block, CorefileWithGoogle) gets no block here:
 	// CoreDNS refuses a Corefile that defines a zone twice ("cannot serve
@@ -204,12 +210,18 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 // write it: the zone, port 53 and the opening brace.
 var serverBlock = regexp.MustCompile(`(?m)^([A-Za-z0-9_.-]*):53\s*\{\s*$`)
 
+// serverBlocks is a server block's first line with one zone or more,
+// each with port 53 (ReverseZonesBlock's).
+var serverBlocks = regexp.MustCompile(`(?m)^((?:[A-Za-z0-9_.-]*:53\s+)*[A-Za-z0-9_.-]*:53)\s*\{\s*$`)
+
 // servedZones are the zones of corefile's server blocks, lower case and
 // absolute.
 func servedZones(corefile string) map[string]bool {
 	out := map[string]bool{}
-	for _, m := range serverBlock.FindAllStringSubmatch(corefile, -1) {
-		out[strings.ToLower(strings.TrimSuffix(m[1], "."))+"."] = true
+	for _, m := range serverBlocks.FindAllStringSubmatch(corefile, -1) {
+		for _, k := range strings.Fields(m[1]) {
+			out[strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(k, ":53"), "."))+"."] = true
+		}
 	}
 	return out
 }
