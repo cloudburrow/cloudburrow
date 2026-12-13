@@ -1023,7 +1023,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # budget is run's 360 s: at 35 parts it plans at most 356 s, past the two
 # parts that are one test each (TestCloudAsset2366Packages 480 s and
 # TestComputeImageImportFromAVirtualDiskThroughTheGoClient 455 s).
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:37 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:35 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# Landing 214 (2026-12-13): #2880's TestGKENodeLocalDNSDefault2880 (360 s)
+# takes gke's fullest part to 485 s at 37 parts: gke to 38
+# (compat_part_items and compat_part_seconds, each part checked), at
+# most 480 s (gke 6/38).
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:38 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:35 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
