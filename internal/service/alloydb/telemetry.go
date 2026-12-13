@@ -1368,11 +1368,11 @@ func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryS
 // logGapLine is the line postgres.log is given for the bytes from to to
 // of file name, passed over unread: a reader of the log sees that lines
 // are missing there, and why, rather than a silent gap (#2810).
-// UNVERIFIED: its text and severity; Google documents no
-// AlloyDB or Cloud SQL notice for a server log's lines not ingested
-// (docs.cloud.google.com/alloydb/docs/using-query-insights and
-// docs.cloud.google.com/sql/docs/postgres/logging, read 2026-12-13). The
-// caller holds st.mu.
+// UNVERIFIED (re-read 2026-12-13): its text and severity; Google
+// documents no AlloyDB or Cloud SQL notice for a server log's lines not
+// ingested (docs.cloud.google.com/alloydb/docs/using-query-insights,
+// docs.cloud.google.com/sql/docs/postgres/logging). The caller holds
+// st.mu.
 func (st *telemetryState) logGapLine(name string, from, to int64) LogLine {
 	mi := st.instance
 	now := time.Now().UTC()
