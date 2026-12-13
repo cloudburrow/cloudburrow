@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"hash/fnv"
@@ -588,6 +589,13 @@ type alloyDBEngine struct {
 	inspectKindNetwork func(ctx context.Context) (string, error)
 	kindNet            *[2]string
 	egressMu           sync.Mutex
+	// procs are where the servers' containers run, by server, which
+	// ReadServerFile reads their log from (#2810, alloydblogfile.go); mu
+	// guards them. runNode runs docker for it (nil: the docker CLI), and
+	// podsOf lists a server's pods as JSON (nil: kubectl).
+	procs   map[string]serverProc
+	runNode func(ctx context.Context, stdout, stderr *bytes.Buffer, args ...string) error
+	podsOf  func(ctx context.Context, server string) (string, error)
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {

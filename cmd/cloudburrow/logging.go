@@ -216,7 +216,7 @@ func (s *loggingService) toConsole(rec *console.Recorder) {
 	if s == nil || rec == nil {
 		return
 	}
-	s.store.Observe(func(e *loggingpb.LogEntry) { rec.Log(consoleEntry(e)) })
+	s.store.Observe(func(e *loggingpb.LogEntry) { rec.Log(consoleRecorded(e)) })
 }
 
 // consoleLogDeleter is the Logs Explorer's Delete log (#799): DeleteLog on the

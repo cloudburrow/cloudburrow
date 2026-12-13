@@ -481,6 +481,12 @@ type telemetryState struct {
 	diskWarned           bool
 	// behind is whether the last read left bytes of the log unread.
 	behind bool
+	// dataDir is the server's data directory (data_directory), read
+	// when the collector connects, where the Engine reads its log files
+	// (LogFileReader, #2810); fileReadFailed is when such a read last
+	// failed: the log is read over SQL for fileReadRetry after one.
+	dataDir        string
+	fileReadFailed time.Time
 }
 
 type latKey struct {
@@ -745,9 +751,17 @@ func (s *Server) collect(st *telemetryState) {
 			_ = c.Close(context.Background())
 			return
 		}
+		// Where the Engine reads the log's files (#2810).
+		var dataDir string
+		if _, ok := s.opts.Engine.(LogFileReader); ok {
+			if err := c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ current_setting('data_directory')`).Scan(&dataDir); err != nil {
+				dataDir = ""
+			}
+		}
 		st.mu.Lock()
 		st.conn = c
 		st.explain = explain
+		st.dataDir = dataDir
 		st.mu.Unlock()
 	}
 	fail := func(err error) {
@@ -774,7 +788,7 @@ func (s *Server) collect(st *telemetryState) {
 	} else {
 		// The log's disk bound every second, between reads: a burst
 		// writes hundreds of MB a second (#2659).
-		fail(s.boundLog(ctx, pgLogSource{conn}, st))
+		fail(s.boundLog(ctx, pgLogSource{c: conn}, st))
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -998,6 +1012,66 @@ type logSource interface {
 	truncate(ctx context.Context, name string) error
 }
 
+// LogFileReader is an Engine that reads a server's files where they are,
+// on the volume its server writes, rather than over its tunnel (#2810):
+// the collector reads the log's bytes so. A server's tunnel (the
+// Kubernetes port-forward, internal/netfwd) carried pg_read_binary_file's
+// 4 MB in 300 to 400 ms, about 9 MB/s, where a user's auto_explain flood
+// writes 70 MB/s: the collector fell more than telemetryLogDiskMax behind
+// and passed lines over. Its listing, its start, its disk bound and every
+// read that fails are still over SQL.
+type LogFileReader interface {
+	// ReadServerFile is n bytes (fewer at its end) of server's file at
+	// path, an absolute path in its server's container, from offset on.
+	ReadServerFile(ctx context.Context, server, path string, offset, n int64) ([]byte, error)
+}
+
+// The Engine's reads of the log (LogFileReader): a chunk each, and after
+// one fails, the log's reads over SQL for fileReadRetry.
+var (
+	telemetryFileChunk int64 = 32 << 20
+	fileReadRetry            = time.Minute
+)
+
+// bodyReader is a logSource with a faster way to read the log's bytes than
+// read, which the pass reads the files' bodies with: chunk bytes a call.
+type bodyReader interface {
+	readBody(ctx context.Context, name string, offset, n int64) ([]byte, error)
+	chunk() int64
+	// via says how the bodies are read, for the pass's rate line.
+	via() string
+}
+
+// fileLogSource is a log source whose files' bodies the Engine reads
+// where they are (LogFileReader), and the source itself when that fails.
+type fileLogSource struct {
+	logSource
+	// files reads server's files under dataDir. failed is called when a
+	// read fails, which the source then made.
+	files   LogFileReader
+	server  string
+	dataDir string
+	failed  func(error)
+}
+
+func (f fileLogSource) via() string  { return "from its files" }
+func (f fileLogSource) chunk() int64 { return telemetryFileChunk }
+
+// readBody reads through files, and from the source when it cannot.
+func (f fileLogSource) readBody(ctx context.Context, name string, offset, n int64) ([]byte, error) {
+	if !logFileName.MatchString(name) {
+		return nil, fmt.Errorf("log file %q: not a csvlog file name", name)
+	}
+	b, err := f.files.ReadServerFile(ctx, f.server, strings.TrimSuffix(f.dataDir, "/")+"/"+telemetryLogDir+"/"+name, offset, n)
+	if err == nil {
+		return b, nil
+	}
+	if f.failed != nil {
+		f.failed(err)
+	}
+	return f.read(ctx, name, offset, min(n, telemetryChunk))
+}
+
 // pgLogSource reads the log over the collector's connection.
 type pgLogSource struct{ c *pgx.Conn }
 
@@ -1066,7 +1140,36 @@ func quotePGLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "
 
 // readLog reads what the server's log files gained since the last read.
 func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
-	return s.readLogFrom(ctx, pgLogSource{c}, st)
+	return s.readLogFrom(ctx, s.logSourceOf(c, st), st)
+}
+
+// logSourceOf is st's server's log over c, its bytes read by the Engine
+// where it reads them (LogFileReader, #2810) but for fileReadRetry after
+// such a read failed.
+func (s *Server) logSourceOf(c *pgx.Conn, st *telemetryState) logSource {
+	return s.withFiles(pgLogSource{c: c}, st)
+}
+
+// withFiles is src with its files' bodies read by the Engine where it
+// reads them, but for fileReadRetry after such a read failed.
+func (s *Server) withFiles(src logSource, st *telemetryState) logSource {
+	files, ok := s.opts.Engine.(LogFileReader)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !ok || st.dataDir == "" || time.Since(st.fileReadFailed) < fileReadRetry {
+		return src
+	}
+	name := st.instance.Name
+	fs := fileLogSource{logSource: src, files: files, server: st.instance.Server, dataDir: st.dataDir}
+	fs.failed = func(err error) {
+		st.mu.Lock()
+		st.fileReadFailed = time.Now()
+		st.mu.Unlock()
+		if s.opts.Logf != nil {
+			s.opts.Logf("AlloyDB: %s's server log: read over SQL for %s: its files cannot be read where they are: %v", name, fileReadRetry, err)
+		}
+	}
+	return fs
 }
 
 // readLogFrom is readLog's pass over src (#2659 for its bounds):
@@ -1126,6 +1229,14 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	}
 	var pass []*passFile
 	began, passBytes := time.Now(), int64(0)
+	// The files' bodies: through the source's faster reads where it has
+	// them (LogFileReader, #2810), a chunk of its size each.
+	// Where the pass's time goes, for its rate line.
+	var readDur, parseDur, shipDur time.Duration
+	readBody, chunk, via := src.read, telemetryChunk, "over SQL"
+	if br, ok := src.(bodyReader); ok {
+		readBody, chunk, via = br.readBody, br.chunk(), br.via()
+	}
 	for _, f := range files {
 		head, err := src.read(ctx, f.name, 0, 64)
 		if err != nil {
@@ -1205,8 +1316,11 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 				p.done = true
 				continue
 			}
-			n := min(telemetryChunk, p.f.size-offset, telemetryReadMax-p.read)
-			b, err := src.read(ctx, p.f.name, offset, n)
+			n := min(chunk, p.f.size-offset, telemetryReadMax-p.read)
+			t0 := time.Now()
+			b, err := readBody(ctx, p.f.name, offset, n)
+			t1 := time.Now()
+			readDur += t1.Sub(t0)
 			if err != nil || len(b) == 0 {
 				p.done = true
 				continue
@@ -1222,6 +1336,8 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			p.audits = append(p.audits, st.audits...)
 			st.audits = nil
 			st.mu.Unlock()
+			t2 := time.Now()
+			parseDur += t2.Sub(t1)
 			p.read += int64(len(b))
 			passBytes += int64(len(b))
 			if used == 0 {
@@ -1230,9 +1346,12 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 				more = true
 			}
 			ship(false)
+			shipDur += time.Since(t2)
 		}
 	}
+	t3 := time.Now()
 	ship(true)
+	shipDur += time.Since(t3)
 	// Its own few seconds: the reads may have taken the pass's.
 	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	s.boundLogDisk(bctx, src, st, files)
@@ -1264,8 +1383,9 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	// collector keeps up with a burst.
 	if read := passBytes; (backlog > 0 || wasBehind) && read > 0 && s.opts.Logf != nil {
 		d := time.Since(began)
-		s.opts.Logf("AlloyDB: %s's server log: read %d bytes in %s (%.1f MB/s), %d bytes behind",
-			st.instance.Name, read, d.Round(time.Millisecond), float64(read)/1e6/max(d.Seconds(), 1e-3), backlog)
+		s.opts.Logf("AlloyDB: %s's server log: read %d bytes %s in %s (%.1f MB/s; reads %s, parsing %s, shipping %s), %d bytes behind",
+			st.instance.Name, read, via, d.Round(time.Millisecond), float64(read)/1e6/max(d.Seconds(), 1e-3),
+			readDur.Round(time.Millisecond), parseDur.Round(time.Millisecond), shipDur.Round(time.Millisecond), backlog)
 	}
 	return nil
 }
