@@ -119,6 +119,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   back. Each forward to the node's resolver now sets `max_fails 0`, which turns the check off.
   That resolver is the forward's only upstream, so the check never changed which server was
   asked. A failed lookup still fails over within its deadline and is still logged.
+- Kubernetes Engine: a cluster of the previous minor version (1.35) is made again. Its controller
+  manager had kept node IPAM on, refused the control plane's pod range (outside the cluster's) and
+  ran no controllers, so cluster-info was never signed and no node joined ("could not find a JWS
+  signature"). Its control plane now gets the same controller manager and scheduler settings as a
+  1.36 cluster's (node IPAM off, no leader election) and its private endpoint's certificate
+  addresses (#2794).
 
 ### Databases
 
