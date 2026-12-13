@@ -175,3 +175,37 @@ func TestTelemetryLogStreamRace2810(t *testing.T) {
 	}
 	st.end()
 }
+
+// TestTelemetryLogBurstReadsEveryTick2810: a pass that read a stream chunk
+// or more counts as behind, though it read all the server had written,
+// so the collector reads again at its next tick (a burst writes on); one
+// that read less does not.
+func TestTelemetryLogBurstReadsEveryTick2810(t *testing.T) {
+	scaleLogBounds(t, 64<<20, 64<<10, 1<<20, 1<<30)
+	scaleFileReads(t, 64<<10, 64<<20, 4)
+	log := newMemLog()
+	burstFiles(log, 1, 1000) // about 250 KB: a few chunks
+	s, st, _, _ := filesServer(t, log, nil)
+	ctx := context.Background()
+	if err := s.readLogFrom(ctx, s.withFiles(log, st), st); err != nil {
+		t.Fatal(err)
+	}
+	st.mu.Lock()
+	behind, backlog := st.behind, st.auditBacklog
+	st.mu.Unlock()
+	if !behind || backlog != 0 {
+		t.Errorf("after a pass that read a chunk or more and caught up: behind %v, %d bytes unread; want behind, none unread", behind, backlog)
+	}
+	at := time.Date(2026, 12, 13, 10, 5, 0, 0, time.UTC)
+	log.write("postgresql-30.csv", at, csvRecord(at, 100, 1, "one more line"))
+	if err := s.readLogFrom(ctx, s.withFiles(log, st), st); err != nil {
+		t.Fatal(err)
+	}
+	st.mu.Lock()
+	behind = st.behind
+	st.mu.Unlock()
+	if behind {
+		t.Error("after a pass that read one line: want not behind")
+	}
+	st.end()
+}

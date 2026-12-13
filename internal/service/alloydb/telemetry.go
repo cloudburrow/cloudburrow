@@ -480,7 +480,8 @@ type telemetryState struct {
 	// be (#2659).
 	logSkipped, logFreed int64
 	diskWarned           bool
-	// behind is whether the last read left bytes of the log unread.
+	// behind is whether the last read left bytes of the log unread, or
+	// read a stream chunk or more (a burst).
 	behind bool
 	// dataDir is the server's data directory (data_directory), read
 	// when the collector connects, where the Engine reads its log files
@@ -1421,7 +1422,12 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	}
 	st.auditBacklog = backlog
 	wasBehind := st.behind
-	st.behind = backlog > 0
+	// A pass that read a stream chunk or more is in a burst, which writes
+	// on: the next tick reads again, not logReadEvery ticks on (#2810: a
+	// pass that caught up with its listing left the collector idle for
+	// seconds while the burst wrote hundreds of MB, and the reads ahead,
+	// bounded, stopped).
+	st.behind = backlog > 0 || passBytes >= telemetryFileChunk
 	// Forget the files the server removed.
 	for name := range st.files {
 		found := false
