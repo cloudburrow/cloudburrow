@@ -479,6 +479,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the linked Secure Source Manager repository: its pull requests and comments are the ones the link
   opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
   through link.
+- `cloudburrow prefetch --on-demand=dataproc --dataproc-versions=2.2,...` stores only the Dataproc
+  runtime and image versions named (their Spark images, the node, Jupyter and kernel images Dataproc
+  builds, their connectors, Spark Connect servers and Pythons), with every optional component's
+  images and downloads (#2759). The whole group needs about 70 GB of disk while it is stored; a
+  machine short of space stores the versions it runs.
 - Offline Dataflow YAML templates and GPU nodes: `prefetch --dataflow-templates=python` (and
   `=yaml`) now also stages every Beam expansion service a YAML pipeline's Java transforms may need
   (ReadFromBigQuery, ReadFromKafka, ...), which a launch fetched from Maven Central for its own
