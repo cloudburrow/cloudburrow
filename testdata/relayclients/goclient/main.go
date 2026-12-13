@@ -1,9 +1,12 @@
 // Command goclient is the Go side of testdata/relayclients (#2689): a Cloud
-// Run service whose official Cloud Storage client is built with no options
-// at all, as on Google Cloud, and reads CB_BUCKET/CB_OBJECT at
-// storage.googleapis.com. The pod has no emulator variable (strip.sh drops
+// Run service whose official Cloud Storage client is built with no endpoint,
+// credential or TLS option, as on Google Cloud, and reads CB_BUCKET/CB_OBJECT
+// at storage.googleapis.com. The pod has no emulator variable (strip.sh drops
 // them), so the request goes by name to the shared Google API relay, and the
-// TLS handshake succeeds only through the relay CA the pod was given.
+// TLS handshake succeeds only through the relay CA the pod was given. Its one
+// option, storage.WithDisabledClientMetrics(), turns off the client's
+// built-in metrics export to Google, as every storage.NewClient in the
+// repository does (test/repo's TestOfficialClientsGoThroughLocalclient).
 package main
 
 import (
@@ -66,7 +69,7 @@ func read(ctx context.Context) (string, error) {
 	} else {
 		issuer = "error: " + err.Error()
 	}
-	c, err := storage.NewClient(ctx)
+	c, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics())
 	if err != nil {
 		return "", fmt.Errorf("NewClient: %w", err)
 	}
