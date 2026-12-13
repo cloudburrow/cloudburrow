@@ -4199,6 +4199,48 @@
         ],
         "notes": "The ASP.NET Core 8 runtime a .NET build installs: the runtime Google's builder installs during a build, which prefetch's buildpacks group stores and an offline build installs from its own registry (internal/buildpacks/offline.go, #2696)."
       },
+      "buildpacksRuntimeAspNetCore80": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/aspnetcore",
+        "version": "8.0.0",
+        "digest": "sha256:0dc8f96aaf974e5564e19d1cab22cdb42246a55caefeda5f2683e090259145d5",
+        "license": "MIT",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. The version a net8.0 project's runtimeconfig names, which the builder installs exactly; fixed while .NET 8 is the default.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "The ASP.NET Core 8.0.0 runtime a net8.0 project's build installs (the builder takes the runtimeconfig's version exactly): prefetch's buildpacks group stores it and an offline build installs it from its own registry (internal/buildpacks/offline.go, #2759)."
+      },
+      "buildpacksRuntimeNginx": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/nginx",
+        "version": "1.31.10",
+        "digest": "sha256:0d3afb77a35452bfb68de25135b35cd8592b9a9e12fb2d180daa4c55eb8d2bef",
+        "license": "BSD-2-Clause",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag matching the builder's constraint (^1.21.6) when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "nginx, which a PHP app's build installs (google.utils.nginx) to serve it with php-fpm: prefetch's buildpacks group stores it and an offline build installs it from its own registry (internal/buildpacks/offline.go, #2759)."
+      },
+      "buildpacksRuntimePid1": {
+        "image": "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/pid1",
+        "version": "1.0.9",
+        "digest": "sha256:84b989706c3e43885e174a2a4ccb91506b52a65b7fb06c624e0b8a84d7906a5a",
+        "license": "Google-published binary with no licence file in the image; pulled into the build container only, never copied into the repository or redistributed",
+        "redistribution": "pull-only",
+        "updateFeed": "gcr-tag-list",
+        "skipDiscovery": "Artifact Registry tag list; depcheck only discovers GitHub-sourced components. Re-resolve the newest tag matching the builder's constraint (^1.0.0) when the builder is re-pinned.",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Google's pid1, which a PHP app's build installs (google.utils.nginx) to start nginx and php-fpm: prefetch's buildpacks group stores it and an offline build installs it from its own registry (internal/buildpacks/offline.go, #2759)."
+      },
       "buildpacksRuntimeGo": {
         "image": "golang",
         "version": "1.27.5",

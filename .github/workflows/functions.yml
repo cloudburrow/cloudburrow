@@ -229,6 +229,7 @@ jobs:
             "TestTerraformCloudFunctionsFunction TestTerraformCloudFunctions2Function"
             "TestGcloudFunctions"
             "TestFunctionsSubmitBuildRuntimes2696"
+            "TestFunctionsSubmitBuildRuntimesMore2759"
           )
           grep -E "$TESTS" "$RUNNER_TEMP/test-binaries/compat.list" | grep '^Test' | sort > selected
           printf '%s\n' "${PARTS[@]}" | tr ' ' '\n' | sed '/^$/d' | sort > assigned
