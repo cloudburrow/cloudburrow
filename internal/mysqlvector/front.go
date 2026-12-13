@@ -78,6 +78,16 @@ type Meta interface {
 	DropTriggersFor(ctx context.Context, q string) error
 }
 
+// NearestMeta is what NEAREST..TO (#2666) reads of the server's metadata,
+// when Meta has it.
+type NearestMeta interface {
+	// NearestIndex is the distance measure and num_neighbors of the vector
+	// index of table db.tbl; found is false when it has none.
+	NearestIndex(ctx context.Context, db, tbl string) (measure string, neighbors int, found bool, err error)
+	// TablesWithColumn is which of tables have a column named col.
+	TablesWithColumn(ctx context.Context, tables []vecTable, col string) ([]vecTable, error)
+}
+
 // metaTimeout bounds each of the front's management calls.
 const metaTimeout = 15 * time.Second
 
@@ -242,75 +252,82 @@ func (f *Front) serve(raw net.Conn) error {
 	}
 	defer srv.Close()
 	client, server := newConn(raw), newConn(srv)
-	caps, ok, err := f.connect(&client, &server)
+	caps, db, ok, err := f.connect(&client, &server)
 	if err != nil || !ok {
 		return err
 	}
-	return f.commands(client, server, caps)
+	return f.commands(client, server, caps, db)
 }
 
 // connect is the connection phase: the server's greeting, TLS when the
 // client asks for it, and the authentication exchange, relayed. It
 // answers the session's capabilities (the client's that the server
-// offered), and ok once the server has signed the client in.
-func (f *Front) connect(client, server **conn) (uint32, bool, error) {
+// offered), the database it connects with, and ok once the server has
+// signed the client in.
+func (f *Front) connect(client, server **conn) (uint32, string, bool, error) {
+	caps, resp, ok, err := f.connectResp(client, server)
+	return caps, handshakeDB(resp), ok, err
+}
+
+// connectResp is connect, with the client's handshake response.
+func (f *Front) connectResp(client, server **conn) (uint32, []byte, bool, error) {
 	g, err := (*server).readPacket()
 	if err != nil {
-		return 0, false, err
+		return 0, nil, false, err
 	}
 	if _, err := (*client).Write(g.raw); err != nil {
-		return 0, false, err
+		return 0, nil, false, err
 	}
 	if len(g.payload) > 0 && g.payload[0] == 0xff {
-		return 0, false, nil
+		return 0, nil, false, nil
 	}
 	serverCaps, err := greetingCaps(g.payload)
 	if err != nil {
-		return 0, false, err
+		return 0, nil, false, err
 	}
 	resp, err := (*client).readPacket()
 	if err != nil {
-		return 0, false, err
+		return 0, nil, false, err
 	}
 	if len(resp.payload) < 4 {
-		return 0, false, errors.New("a handshake response too short")
+		return 0, nil, false, errors.New("a handshake response too short")
 	}
 	caps := binary.LittleEndian.Uint32(resp.payload)
 	if caps&capProtocol41 == 0 {
-		return 0, false, errors.New("a client of the protocol before 4.1")
+		return 0, nil, false, errors.New("a client of the protocol before 4.1")
 	}
 	if caps&capSSL != 0 && len(resp.payload) == 32 {
 		// An SSLRequest: TLS on both sides.
 		if f.TLS == nil {
-			return 0, false, errors.New("TLS asked for, and the front has no certificate")
+			return 0, nil, false, errors.New("TLS asked for, and the front has no certificate")
 		}
 		if _, err := (*server).Write(resp.raw); err != nil {
-			return 0, false, err
+			return 0, nil, false, err
 		}
 		tc := tls.Client(*server, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) //nolint:gosec // the pod's own server, over its loopback.
 		if err := tc.Handshake(); err != nil {
-			return 0, false, fmt.Errorf("TLS to the server: %w", err)
+			return 0, nil, false, fmt.Errorf("TLS to the server: %w", err)
 		}
 		*server = newConn(tc)
 		// The client's conn, not its socket: its buffer may hold the
 		// ClientHello, sent right after the SSLRequest.
 		ts := tls.Server(*client, f.TLS)
 		if err := ts.Handshake(); err != nil {
-			return 0, false, fmt.Errorf("TLS with the client: %w", err)
+			return 0, nil, false, fmt.Errorf("TLS with the client: %w", err)
 		}
 		*client = newConn(ts)
 		if resp, err = (*client).readPacket(); err != nil {
-			return 0, false, err
+			return 0, nil, false, err
 		}
 		if len(resp.payload) >= 4 {
 			caps = binary.LittleEndian.Uint32(resp.payload)
 		}
 	}
 	if _, err := (*server).Write(resp.raw); err != nil {
-		return 0, false, err
+		return 0, nil, false, err
 	}
 	ok, err := relayAuth(*client, *server)
-	return caps & serverCaps, ok, err
+	return caps & serverCaps, resp.payload, ok, err
 }
 
 // greetingCaps reads the capabilities of a server's greeting (protocol
@@ -369,7 +386,7 @@ func relayAuth(client, server *conn) (bool, error) {
 }
 
 // commands relays the command phase both ways, through the rewrite.
-func (f *Front) commands(client, server *conn, caps uint32) error {
+func (f *Front) commands(client, server *conn, caps uint32, db string) error {
 	var cr, sr io.Reader = client, server
 	var cw, sw io.Writer = client, server
 	if caps&(capCompress|capZstd) != 0 {
@@ -390,6 +407,7 @@ func (f *Front) commands(client, server *conn, caps uint32) error {
 		cw = &lockedWriter{w: client}
 	}
 	h := f.hooks()
+	h.session = &sessionDB{db: db}
 	plain := caps &^ (capCompress | capZstd)
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -439,6 +457,28 @@ func (f *Front) hooks() *hooks {
 			return err
 		})
 		return ok
+	}
+	if nm, ok := f.Meta.(NearestMeta); ok {
+		h.nearest = func(db, tbl string) nearestInfo {
+			info := nearestDefault
+			call("the vector index of "+tbl, func(ctx context.Context) error {
+				m, n, found, err := nm.NearestIndex(ctx, db, tbl)
+				if err == nil && found {
+					info = nearestInfo{Measure: m, Neighbors: n}
+				}
+				return err
+			})
+			return info
+		}
+		h.withColumn = func(tables []vecTable, col string) []vecTable {
+			var has []vecTable
+			call("the tables with column "+col, func(ctx context.Context) error {
+				var err error
+				has, err = nm.TablesWithColumn(ctx, tables, col)
+				return err
+			})
+			return has
+		}
 	}
 	h.onIndex = func() { call("the MUTATIONS triggers", f.Meta.EnsureTriggers) }
 	h.beforeRename = func(q string) {
@@ -533,6 +573,22 @@ func (m *dbMeta) HasVectorColumnNamed(ctx context.Context, schema, tbl string) (
 		return false, err
 	}
 	return HasVectorColumnNamed(ctx, db, schema, tbl)
+}
+
+func (m *dbMeta) NearestIndex(ctx context.Context, schema, tbl string) (string, int, bool, error) {
+	db, err := m.conn(ctx)
+	if err != nil {
+		return "", 0, false, err
+	}
+	return NearestIndex(ctx, db, schema, tbl)
+}
+
+func (m *dbMeta) TablesWithColumn(ctx context.Context, tables []vecTable, col string) ([]vecTable, error) {
+	db, err := m.conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return TablesWithColumn(ctx, db, tables, col)
 }
 
 func (m *dbMeta) EnsureTriggers(ctx context.Context) error {

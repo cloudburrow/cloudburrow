@@ -345,6 +345,7 @@ type tableRef struct {
 	cols            []string // a derived table's or CTE's columns, when its column list names them
 	open            int      // a derived table's ( token
 	lateral         bool     // a LATERAL derived table
+	lo, hi          int      // a base table's tokens, name to its alias and index hints (#2666)
 }
 
 // stopWords end a table list.
@@ -412,7 +413,7 @@ func tableRefs(toks []sqlTok, match, parent []int, ctes map[string][]string, i, 
 			refs = append(refs, ref)
 			continue
 		case t.nameLike():
-			ref := tableRef{name: t.word(), base: true}
+			ref := tableRef{name: t.word(), base: true, lo: i}
 			i++
 			if at(i+1) && toks[i].punct('.') && toks[i+1].nameLike() {
 				ref.db, ref.name = ref.name, toks[i+1].word()
@@ -439,6 +440,7 @@ func tableRefs(toks []sqlTok, match, parent []int, ctes map[string][]string, i, 
 					i++
 				}
 			}
+			ref.hi = i
 			refs = append(refs, ref)
 			continue
 		default:
