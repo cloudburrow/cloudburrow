@@ -62,7 +62,12 @@ import (
 //     domain and its www, and a name whose top-level domain has a hyphen
 //     (not an IDN's xn--): the root zone delegates none, and a pod's
 //     search walk ends at one (Knative's net-kourier-controller.knative-
-//     serving). Every zone Cloud DNS serves the cluster is a server block
+//     serving); or an underscore: systemd's synthetic _gateway (#2874),
+//     which a Cloud SQL for MySQL server's reverse lookup of the address
+//     a client came from (10.244.0.1, its pod's default gateway) returns
+//     from the image's nss-myhostname, and whose forward check, dns
+//     before myhostname in the image's nsswitch.conf, asked the node's
+//     resolver. Every zone Cloud DNS serves the cluster is a server block
 //     of its own (CorefileWithDNS), more specific than the main block, so
 //     it answers first. With Root (a server policy's alternative name
 //     servers take every query) the template is left out: Cloud DNS then
@@ -142,7 +147,8 @@ var googleTemplate = []string{
 // names NXDOMAIN (internal/service/dns), before the tag: the zones a
 // template answers whole, then example.com, example.net and example.org
 // but each domain and its www, then a top-level domain with a hyphen whose
-// third and fourth characters are not "--" (an IDN's xn--).
+// third and fourth characters are not "--" (an IDN's xn--), or with an
+// underscore (#2874: _gateway).
 var localTemplate = []string{
 	`template ANY ANY internal invalid test example onion home.arpa sql.goog sql-psc.goog {`,
 	`    rcode NXDOMAIN`,
@@ -155,6 +161,7 @@ var localTemplate = []string{
 	`}`,
 	`template ANY ANY . {`,
 	`    match "(?i)^([a-z0-9_-]+\.)*([a-z0-9]?-[a-z0-9-]*|[a-z0-9]{2}-[a-z0-9][a-z0-9-]*|[a-z0-9]{3,}-[a-z0-9-]*)\.$"`,
+	`    match "(?i)^([a-z0-9_-]+\.)*[a-z0-9-]*_[a-z0-9_-]*\.$"`,
 	`    rcode NXDOMAIN`,
 	`    fallthrough`,
 	`}`,

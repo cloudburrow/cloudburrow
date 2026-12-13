@@ -621,6 +621,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is
   used straight away instead. Cloud Run's VPC egress routes on the nodes now use that address too,
   rather than resolving the name on each node. Docker Desktop is unchanged. (Main run 49154379545.)
+- DNS: a lookup of systemd's `_gateway` no longer leaves the machine (#2874). The MySQL image's
+  `mysqld` checks each client's reverse name: the image's nss-myhostname names the pod's gateway
+  (where a client from the host arrives) `_gateway`, and its `nsswitch.conf` asks DNS before
+  myhostname, so the forward lookup went from the cluster's CoreDNS to the host's upstream DNS
+  server. The cluster's CoreDNS and Cloud DNS now answer a name whose top-level domain has an
+  underscore NXDOMAIN, as public DNS does (the root zone delegates none), and myhostname answers it
+  in the pod as before. (Main run 49154379545: sql 20, alloydb 4, 13 and 20.)
+- CI: the kind egress block's move of its jumps back to the top of a chain is one `iptables-restore`
+  transaction (#2876). It was a delete and then an insert, and a node's DNS lookup in between met
+  the refusal of Docker's resolver instead of the block's DNS sink (main run 49154379545: gke 9 and
+  15).
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
