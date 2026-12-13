@@ -230,6 +230,16 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 		t.Fatalf("the probe does not serve: %v", err)
 	}
 	podsBefore := gkeKubectl(t, kc, "", "-n", "upgrade", "get", "pods", "-l", "app=probe", "-o", "jsonpath={.items[*].metadata.uid}")
+	// The cluster's DNS: CoreDNS's image and its Corefile's googleapis.com
+	// lines (#2689), which kubeadm's Corefile migration cannot read (main
+	// run 49135698956, "[ERROR CoreDNSUnsupportedPlugins]").
+	coreDNSImage := func() string {
+		return gkeKubectl(t, kc, "", "-n", "kube-system", "get", "deployment", "coredns", "-o", "jsonpath={.spec.template.spec.containers[0].image}")
+	}
+	corefile := func() string {
+		return gkeKubectl(t, kc, "", "-n", "kube-system", "get", "configmap", "coredns", "-o", "jsonpath={.data.Corefile}")
+	}
+	dnsBefore, corefileBefore := coreDNSImage(), corefile()
 
 	// Nodes are never newer than the control plane.
 	_, err = g.UpdateNodePool(ctx, &containerpb.UpdateNodePoolRequest{Name: name + "/nodePools/default-pool", NodeVersion: newer, ImageType: "COS_CONTAINERD"})
@@ -273,6 +283,16 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 	if err := gkeProbeServes(kc); err != nil {
 		t.Errorf("the probe does not serve after UpdateMaster: %v", err)
 	}
+	// GKE's control-plane upgrade moves the cluster's DNS to the new
+	// version, and keeps how it answers Google's API names.
+	if img := coreDNSImage(); img == dnsBefore {
+		t.Errorf("CoreDNS still runs %s after UpdateMaster", img)
+	}
+	if after := corefile(); strings.Contains(corefileBefore, "googleapis.com") &&
+		(strings.Count(after, "template ") != strings.Count(corefileBefore, "template ") || strings.Contains(after, "cloudburrow-held")) {
+		t.Errorf("CoreDNS's Corefile after UpdateMaster:\n%s\nbefore:\n%s", after, corefileBefore)
+	}
+	gkeKubectl(t, kc, "", "-n", "kube-system", "rollout", "status", "deployment", "coredns", "--timeout=3m")
 
 	// The node pool, to N+1, surge, while the probe is asked every second.
 	var asked, failed atomic.Int32

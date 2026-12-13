@@ -288,7 +288,7 @@ func patchCorefile(ctx context.Context, r Runner, kubeconfig string, edit func(s
 		r = execRunner{}
 	}
 	kc := []string{"--kubeconfig", kubeconfig, "-n", "kube-system"}
-	out, err := r.Run(ctx, "kubectl", append(kc, "get", "configmap", "coredns", "-o", "json")...)
+	out, err := r.Run(ctx, "kubectl", append(kc, "get", "configmap", "coredns", "-o", "json", "--request-timeout=30s")...)
 	if err != nil {
 		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
 	}
