@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -235,9 +236,10 @@ func TestTelemetryLogStreamsInOrder2810(t *testing.T) {
 	scaleLogBounds(t, 64<<20, 64<<10, 1<<20, 1<<30)
 	s, st, _ := burstServer(t)
 	var batches [][]LogLine
-	reads := 0
+	// The sink runs beside the pass (its own goroutine): reads is atomic.
+	var reads atomic.Int64
 	log := newMemLog()
-	log.slow = func(context.Context, string, int64) { reads++ }
+	log.slow = func(context.Context, string, int64) { reads.Add(1) }
 	at := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 	var want []string
 	for f, name := range []string{"postgresql-26.csv", "postgresql-27.csv"} {
@@ -247,10 +249,10 @@ func TestTelemetryLogStreamsInOrder2810(t *testing.T) {
 			log.write(name, at.Add(time.Duration(f)*time.Minute), csvRecord(at, 100, i+1, msg))
 		}
 	}
-	readsAtFirst := -1
+	readsAtFirst := int64(-1)
 	s.SetLogSink(func(ls []LogLine) {
 		if readsAtFirst < 0 {
-			readsAtFirst = reads
+			readsAtFirst = reads.Load()
 		}
 		batches = append(batches, ls)
 	})
@@ -266,7 +268,7 @@ func TestTelemetryLogStreamsInOrder2810(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("shipped %d lines, want %d in the server's order", len(got), len(want))
 	}
-	if len(batches) < 2 || readsAtFirst >= reads {
-		t.Errorf("the lines went to the sink in %d batches, the first after %d of %d reads: want them as they are read", len(batches), readsAtFirst, reads)
+	if len(batches) < 2 || readsAtFirst >= reads.Load() {
+		t.Errorf("the lines went to the sink in %d batches, the first after %d of %d reads: want them as they are read", len(batches), readsAtFirst, reads.Load())
 	}
 }

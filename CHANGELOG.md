@@ -65,6 +65,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `rewrite` rules and a `hosts` block it can migrate, which answer the same (the relay's names, the
   metadata server's address for metadata.google.internal, NXDOMAIN for other Google names, never
   upstream), and they come back afterwards on the migrated Corefile, so CoreDNS moves to the new version as on GKE.
+- GKE: pods and nodes get GKE's DNS settings (#2851). A `ClusterFirst` pod's `/etc/resolv.conf` is
+  `search NAMESPACE.svc.cluster.local svc.cluster.local cluster.local c.PROJECT_ID.internal
+  google.internal` with `options ndots:5`, its name server the kube-dns Service (kube-dns clusters),
+  169.254.169.254 (Cloud DNS) or 169.254.20.10 (Cloud DNS with NodeLocal DNSCache); `dnsPolicy:
+  Default` and `hostNetwork` pods get `nameserver 169.254.169.254` and `search c.PROJECT_ID.internal
+  google.internal`; and each node's own `/etc/resolv.conf` is a Compute Engine VM's with zonal DNS.
+  Pods of kube-dns clusters had the kind node's search path, so a VM's short name did not resolve,
+  and Cloud DNS clusters' pods had the zonal domain GKE's documented examples do not show.
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
@@ -289,6 +297,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   over. A faster one, about 220 MB/s, still reaches the 1 GiB bound, and its WARNING line appears.
   The pass's rate line now splits its time into reads, parsing and shipping.
 
+- AlloyDB: the server log collector reads and ships continuously through a burst (#2810). Each
+  server now has two long-lived `docker exec` streams on its kind node, which answer the
+  collector's reads in order (`dd | pigz`, one gzip member each), instead of one `docker exec` per
+  128 MB chunk. Up to six 64 MB chunks are read ahead of the collector, between its passes too,
+  and a pass ships one chunk's lines while it parses the next. A failed stream is opened again
+  once; a second failure falls back to SQL for a minute, as before. Line order, the 256 KiB entry
+  limit, the 1 GiB bound with its WARNING line and redaction are unchanged. A pass that reads
+  64 MB or more now logs its rate line even when it keeps up.
+
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
   restored primary, with synchronous replication on, before the restore ends. A restore into a
@@ -450,6 +467,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Developer tools
 
+- **`up` loads its offline cache three images at a time (#2620).** The host images (the kind node,
+  storage and BigQuery images) and the node images `cloudburrow prefetch` cached load side by side
+  rather than one after another, which took nearly three minutes of a 4m40s start on a slow CI
+  runner. A failed import is still `up`'s error, naming its image. In CI, a push to `main` no
+  longer cancels the main run in progress, and the compat parts load the Cloud SQL ML images three
+  at a time.
 - **The kind nodes pull through a local image mirror (#2754).** Each node's containerd, the
   instance's cluster's and every Kubernetes Engine cluster's (pool nodes added later included),
   sends its pulls from Docker Hub, registry.k8s.io, ghcr.io, gcr.io (and its regional hosts),
@@ -593,6 +616,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- On Docker Engine on Linux, `up` no longer looks `host.docker.internal` up inside the kind node to find
+  the address pods reach this machine at. The name is not defined there, so Docker's embedded resolver
+  sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is
+  used straight away instead. Cloud Run's VPC egress routes on the nodes now use that address too,
+  rather than resolving the name on each node. Docker Desktop is unchanged. (Main run 49154379545.)
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
@@ -604,6 +632,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   resolver (gke 19, 23, 30, 32, 33 and served 22). The egress sink no longer asks the cluster's DNS
   about a name already under `cluster.local`, which multiplied those lines. The kind egress check
   fails a run on any such lookup (`LOCALNAME`).
+- `cloudburrow cloud move` copies two to three times faster (#2858). The helper containers that
+  read and write a moved volume, and the one that compresses an image on a direct copy, also
+  wrote everything they streamed into Docker's json-file log, line by line: that was the move's
+  bottleneck (about 14 MiB/s on CI's runners, which timed out both remotehosts walk-throughs in
+  main run 49135698956). They now run with `--log-driver none`. A direct copy also no longer
+  gzips an image saved from Docker's containerd image store (a VM's Docker 29), whose layers
+  are compressed already. On a loaded Mac a kind node image with a 1 GiB volume moved from one
+  stand-in host to another in 29 to 34 s, not 78 to 110 s, and from this machine to a host in
+  30 to 33 s, not 46 to 55 s (`TestStandInMoveSpeed`, run by hand with
+  `CLOUDBURROW_TEST_MOVE_SPEED_IMAGE`).
 - CI: every packet the kind nodes' egress block refuses now says what sent it (#2756). A packet from
   the node's own address names the process holding its source port (`process kubelet[812]`, or
   `process outside the node` for Docker's resolver), an ICMP error names the packet it answers and the
@@ -674,6 +712,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   options through helpers, local variables and pass-through wrappers, and
   `TestOfficialClientsGoThroughLocalclient` now covers `storage.NewClient` and files not yet
   committed.
+- The AlloyDB Auth Proxy in `TestAlloyDBConnectorsSendRealSQL` no longer tries
+  `monitoring.googleapis.com`. Its v1.18.0 release binary does even with
+  `--disable-built-in-telemetry` (main run 49135698956, stopped in the no-egress container): its
+  alloydbconn v1.20.0 opens a Cloud Monitoring gRPC client whatever its options. The test image
+  now builds the proxy from a pinned commit of its main branch (b6febc47bb98, checked against the
+  Go checksum database), which requires alloydbconn v1.21.0, which creates that client only when
+  telemetry is on, until a proxy release ships it (#2855); and the test fails on any attempt at Google's telemetry instead of logging it. The Java
+  probe sets `alloydbEnableBuiltinTelemetry=false`. test/repo's
+  `TestAuthProxiesAndConnectorsOptOutOfTelemetry` fails on an AlloyDB Auth Proxy run without
+  `--disable-built-in-telemetry`, and on a pin bump that turns built-in telemetry on (the Cloud SQL
+  Auth Proxy from v2.27.0, the AlloyDB Python connector from 1.16.0, the Java connector from
+  1.5.0) until each run carries its opt-out. The Cloud SQL Auth Proxy v2.19.0 that Cloud Run's
+  Cloud SQL volumes and the tests run has no built-in metrics.
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
   one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),

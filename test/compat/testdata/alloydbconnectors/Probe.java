@@ -37,6 +37,12 @@ public class Probe {
       // from the VPC network.
       p.setProperty("alloydbIpType", "PUBLIC");
       p.setProperty("sslmode", "disable");
+      // Built-in telemetry off: 1.4.1 keeps it off and reads no such
+      // property; 1.5.0 turns it on by default and reads this one
+      // (docs/configuration.md "Built-in Metrics"). test/repo's
+      // TestAuthProxiesAndConnectorsOptOutOfTelemetry asks for
+      // withEnableBuiltinTelemetry(false) on the builder too from 1.5.0.
+      p.setProperty("alloydbEnableBuiltinTelemetry", "false");
       try (Connection c = DriverManager.getConnection("jdbc:postgresql:///postgres", p); Statement s = c.createStatement()) {
         s.execute("CREATE TABLE IF NOT EXISTS connector_probe (client text)");
         s.execute("INSERT INTO connector_probe VALUES ('java')");

@@ -590,12 +590,14 @@ type alloyDBEngine struct {
 	kindNet            *[2]string
 	egressMu           sync.Mutex
 	// procs are where the servers' containers run, by server, which
-	// ReadServerFile reads their log from (#2810, alloydblogfile.go); mu
-	// guards them. runNode runs docker for it (nil: the docker CLI), and
-	// podsOf lists a server's pods as JSON (nil: kubectl).
-	procs   map[string]serverProc
-	runNode func(ctx context.Context, stdout, stderr *bytes.Buffer, args ...string) error
-	podsOf  func(ctx context.Context, server string) (string, error)
+	// StreamServerFiles reads their log from (#2810, alloydblogfile.go);
+	// mu guards them. runNode runs docker for it and startNode starts
+	// docker (nil: the docker CLI), and podsOf lists a server's pods as
+	// JSON (nil: kubectl).
+	procs     map[string]serverProc
+	runNode   func(ctx context.Context, stdout, stderr *bytes.Buffer, args ...string) error
+	startNode func(args ...string) (*nodeProc, error)
+	podsOf    func(ctx context.Context, server string) (string, error)
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {

@@ -3452,3 +3452,7 @@ storage	c	TestConsoleTerminalGcloudByNameThroughTheRelay2689	60
 # TestComputeVMGuestCurlsGoogleAPIsByName2689 took 23 s (a debian-12 VM booting and answering SSH) with compute,
 # storage, logging and monitoring behind the block; 90 allows for a slower runner booting the VM.
 computevms	c	TestComputeVMGuestCurlsGoogleAPIsByName2689	90
+# #2851 (2026-12-13, measured locally behind the kind egress block): TestGKEPodDNSKubeDNS2851 57 s and
+# TestGKEPodDNSCloudDNS2851 75 s (each a cluster, a VM and three probe pods); planned at 150 each for CI's runners.
+gke	c	TestGKEPodDNSKubeDNS2851	150
+gke	c	TestGKEPodDNSCloudDNS2851	150

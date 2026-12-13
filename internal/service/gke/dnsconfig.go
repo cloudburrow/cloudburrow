@@ -182,10 +182,10 @@ func (s *Server) updateDNSConfig(p parsed, want *containerpb.DNSConfig) (*contai
 		return nil, err
 	}
 	c := e.cluster
-	kind, autopilot := e.kind, c.GetAutopilot().GetEnabled()
+	kind, nodeLocal := e.kind, nodeLocalDNS(c)
 	return s.startSettingLocked(p, e, containerpb.Operation_UPDATE_CLUSTER, func(ctx context.Context) error {
 		// kube-dns to Cloud DNS: the nodes made from now on use it.
-		return s.setNodeDNS(ctx, kind, next, autopilot, project, false)
+		return s.setNodeDNS(ctx, kind, next, nodeLocal, project, false)
 	}, func() { c.NetworkConfig.DnsConfig = next }), nil
 }
 
@@ -252,37 +252,48 @@ func (s *Server) ClusterGet(ctx context.Context, name, path string) ([]byte, err
 	return ctl.Get(ctx, kind, path)
 }
 
-// NodeDNS is Cloud DNS for GKE's data plane on a cluster's nodes (#2350,
-// round 7): the name server its pods are given and the kubelet's cluster
-// domain.
+// NodeDNS is the DNS of a cluster's nodes: Cloud DNS for GKE's data plane
+// (#2350, round 7), or a kube-dns cluster's metadata server (#2851).
 type NodeDNS struct {
-	// Addr is the name server: the metadata server's 169.254.169.254, or
-	// NodeLocal DNSCache's 169.254.20.10 on Autopilot ("Pods must be
-	// configured to use 169.254.20.10 as the name server", re-read
-	// 2026-12-02: https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-cloud-dns).
+	// Addr is the name server ClusterFirst pods are given: the metadata
+	// server's 169.254.169.254, or NodeLocal DNSCache's 169.254.20.10
+	// ("Pods must be configured to use 169.254.20.10 as the name server",
+	// re-read 2026-12-02: https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-cloud-dns),
+	// on a Cloud DNS cluster; "" on a kube-dns cluster, whose pods keep
+	// the kube-dns Service's address with or without NodeLocal DNSCache
+	// (re-read 2026-12-13: kubernetes-engine/docs/concepts/service-discovery,
+	// "Cloud DNS disabled: the kube-dns service IP address").
 	Addr string
-	// Domain is the cluster domain: cluster.local, or VPC scope's.
+	// Domain is the cluster domain: cluster.local, or VPC scope's; ""
+	// keeps the kubelet's.
 	Domain string
-	// Project is the cluster's project.
+	// Project is the cluster's project, of the nodes' search path.
 	Project string
 }
 
-// NodeDNSer is a Backend whose nodes can be given Cloud DNS's data plane.
-// existing also moves the nodes already there (a new cluster's); without
-// it only the nodes made from then on are, as an update on Google takes
-// effect when node pools are re-created.
+// NodeDNSer is a Backend whose nodes can be given their DNS. existing
+// also moves the nodes already there (a new cluster's); without it only
+// the nodes made from then on are, as an update on Google takes effect
+// when node pools are re-created.
 type NodeDNSer interface {
 	SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing bool) error
 }
 
-// nodeDNSOf is the data plane of a cluster with dnsConfig dc, false for
-// one on kube-dns.
-func nodeDNSOf(dc *containerpb.DNSConfig, autopilot bool, project string) (NodeDNS, bool) {
+// nodeDNSOf is the node DNS of a cluster with dnsConfig dc; nodeLocal is
+// whether NodeLocal DNSCache runs (always on Autopilot, the
+// dnsCacheConfig add-on on Standard).
+//
+// A kube-dns cluster's nodes get the metadata server's DNS and the
+// kubelet's resolvConf, so its pods' search path is GKE's (#2851):
+// search NAMESPACE.svc.cluster.local svc.cluster.local cluster.local
+// c.PROJECT_ID.internal google.internal, options ndots:5
+// (kubernetes-engine/docs/concepts/kube-dns, re-read 2026-12-13).
+func nodeDNSOf(dc *containerpb.DNSConfig, nodeLocal bool, project string) (NodeDNS, bool) {
 	if dc.GetClusterDns() != containerpb.DNSConfig_CLOUD_DNS {
-		return NodeDNS{}, false
+		return NodeDNS{Project: project}, project != ""
 	}
 	d := NodeDNS{Addr: "169.254.169.254", Domain: "cluster.local", Project: project}
-	if autopilot {
+	if nodeLocal {
 		d.Addr = "169.254.20.10"
 	}
 	if dc.GetClusterDnsScope() == containerpb.DNSConfig_VPC_SCOPE && dc.GetClusterDnsDomain() != "" {
@@ -294,16 +305,23 @@ func nodeDNSOf(dc *containerpb.DNSConfig, autopilot bool, project string) (NodeD
 	return d, true
 }
 
-// setNodeDNS gives the cluster's nodes Cloud DNS's data plane, when the
-// backend can and the cluster uses Cloud DNS.
-func (s *Server) setNodeDNS(ctx context.Context, kind string, dc *containerpb.DNSConfig, autopilot bool, project string, existing bool) error {
+// nodeLocalDNS is whether cluster c runs NodeLocal DNSCache: Autopilot
+// always does ("NodeLocal DNSCache is enabled by default" on Autopilot,
+// kubernetes-engine/docs/how-to/nodelocal-dns-cache, re-read 2026-12-13),
+// a Standard cluster with the dnsCacheConfig add-on.
+func nodeLocalDNS(c *containerpb.Cluster) bool {
+	return c.GetAutopilot().GetEnabled() || c.GetAddonsConfig().GetDnsCacheConfig().GetEnabled()
+}
+
+// setNodeDNS gives the cluster's nodes their DNS, when the backend can.
+func (s *Server) setNodeDNS(ctx context.Context, kind string, dc *containerpb.DNSConfig, nodeLocal bool, project string, existing bool) error {
 	nd, ok := s.backend.(NodeDNSer)
-	d, cloud := nodeDNSOf(dc, autopilot, project)
-	if !ok || !cloud {
+	d, set := nodeDNSOf(dc, nodeLocal, project)
+	if !ok || !set {
 		return nil
 	}
 	if err := nd.SetNodeDNS(ctx, kind, d, existing); err != nil {
-		return status.Errorf(codes.Internal, "Setting up Cloud DNS on the cluster's nodes failed: %v", err)
+		return status.Errorf(codes.Internal, "Setting up DNS on the cluster's nodes failed: %v", err)
 	}
 	return nil
 }
