@@ -265,7 +265,13 @@ func alloyDBInstanceFields(t *testing.T, h *Harness, cluster string, in *alloydb
 // line between bars. On an instance address
 // of its own (Linux) it shares the host's network; else it runs on an
 // internal Docker network, with no route out, whose only peer is a relay
-// to addr's port on the host.
+// to addr on the host (loopbackNetwork). The pooler's 127.0.0.1 port is
+// its private IP's (#2574), a listener on the host's loopback alone that
+// `up` does not publish to the cluster: internalNetwork's relay dialled
+// the kind network's gateway at that port on Docker Engine, where nothing
+// listens, and its close of the accepted connection reached psql as
+// "server closed the connection unexpectedly" (main runs 49063106371,
+// 49075073682 and 49089741994).
 func alloyDBPsql(ctx context.Context, t *testing.T, addr, user, password, db string, cmds ...string) string {
 	t.Helper()
 	if exec.Command("docker", "info").Run() != nil {
@@ -274,7 +280,7 @@ func alloyDBPsql(ctx context.Context, t *testing.T, addr, user, password, db str
 	host, port, _ := net.SplitHostPort(addr)
 	args := []string{"run", "--rm", "-e", "PGPASSWORD=" + password, "-e", "PGCONNECT_TIMEOUT=20"}
 	if host == "127.0.0.1" {
-		args = append(args, "--network", internalNetwork(t, ctx, dmsPostgresImage, port))
+		args = append(args, "--network", loopbackNetwork(t, ctx, dmsPostgresImage, addr))
 		host = "host.docker.internal"
 	} else {
 		args = append(args, "--network", "host")

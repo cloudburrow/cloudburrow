@@ -41,6 +41,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   synced again every 3 s, so a forwarding rule deleted by hand came back at once; on GKE it comes
   back at the Service's next enqueue, as it now does here. Its NEGs and instance groups still follow
   the nodes (#2683).
+- Kubernetes Engine: additional pod ranges (discontiguous multi-Pod CIDR) and shared pod ranges are served
+  (#2665): `additionalPodRangesConfig` at creation and through `UpdateCluster` (gcloud's
+  `--additional-pod-ipv4-ranges` and `--remove-additional-pod-ipv4-ranges`), node pools on a named range
+  (`--pod-ipv4-range`) or one GKE makes (`--create-pod-ipv4-range`), whose nodes take their ranges of it,
+  utilization reporting, the `-all` firewall rule over every pod range, and a user-managed pod range
+  shared by several clusters (`IN_USE_SHAREABLE_POD`). Terraform's `ip_allocation_policy.additional_pod_ranges_config`
+  and `google_container_node_pool`'s `network_config.pod_range` / `create_pod_range` apply. On the console,
+  Create cluster's Networking takes Cluster Pod IPv4 ranges (additional) and each further pool a Pod
+  secondary CIDR range; Details show the additional ranges, with Edit additional Cluster Pod IPv4 ranges,
+  and the default range's utilization; Add node pool's Networking gives a pool an existing secondary range
+  or one GKE creates, and the Node pools tab shows each pool's Pod IPv4 address range and its utilization.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
@@ -152,6 +163,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   of the target's data directory, into the instance or to a new instance of the same
   `databaseVersion`. A SQL Server instance's physical backup is SQL Server's own, `BACKUP DATABASE` of
   each user database with its logins, and restores only into the same `databaseVersion`.
+
+- AlloyDB: the server log collector reads each csvlog file in order, however far behind, and no
+  longer drops the lines written before a burst (#2810). It used to read on from a file's last
+  32 MiB once it was 256 MiB behind, so an `auto_explain` plan logged just before a run of
+  `CREATE EXTENSION` never reached `postgres.log` (main run 49089741994's
+  `TestAlloyDBExtensions2311Postgres15/auto_explain`). A collector behind now reads at every tick
+  until it catches up, and if the csvlog files' 1 GiB disk bound ever forces it to pass over
+  unread bytes, `postgres.log` gets a WARNING line naming the file and the bytes. Query insights'
+  own `auto_explain` copy (`alloydb_insights_explain`) no longer logs the statements of an
+  extension's script, which are not client queries: it logged each with the whole script as its
+  query text, hundreds of MB of csvlog a minute during PostGIS's `CREATE EXTENSION`. Your own
+  `auto_explain` keeps PostgreSQL's behaviour. Removing a server now logs any step that takes 10 s
+  or more.
 
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
@@ -422,12 +446,33 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
+  durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
+  resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that
+  runs out fails with "15-minute check not run" rather than pass unchecked. The trend check, the
+  release scripts' API calls (`require-ci-green.sh`, `scheduled-release.sh`), `bounded.sh`'s `gh`
+  calls (release view and download, the main-broken issue) and
+  `fetch-artifact.sh` share the same handling, `.github/scripts/gh-api.sh` (#2816).
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
   one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),
   which it had counted only as blocked. A lookup that ends a search walk at one of the cluster's
   own names (Knative's `net-kourier-controller.knative-serving`) is answered by asking the cluster's
   DNS, so it no longer shows as a blocked line when the Service is only moments old (#2726).
+- CI: remotehosts' walk-through parts (2/6 to 4/6) ran out of time in every main run since their
+  phases took their images from the shared offline cache (#2641): the cache holds the console
+  terminal's image, which `up` imports into the instance's node in the background, so each move
+  carried about 4 GB more and the first took 4.5 to 7.5 minutes instead of 3. The walk-through
+  instance's cache now leaves that image out (the walk-through never opens the terminal), as for a
+  user who never prefetched it. Each phase's test timeout is now taken once its instance is up, so a
+  move still running fails the test with the steps it reached before the job's deadline, and the
+  test logs each move step with its time as it happens.
+- `cloudburrow prefetch` stores Cloud SQL's and AlloyDB's managed connection pooler (PgBouncer) with the
+  instance's own images, and `up` imports it into the nodes before anything starts, rather than as an
+  on-demand image of the `postgres` group: a pooled instance of the default version runs it too. Behind
+  CI's egress block a pooled instance's node otherwise had to wait for the run's node-images-postgres
+  artifact (every other PostgreSQL version's server), whose download the GitHub API refused (403) in main run 49089741994,
+  so TestCloudSQLManagedConnectionPooling's instance never started (ImagePullBackOff).
 - Cloud Run: a Direct VPC egress or connector gateway under `ALL_TRAFFIC` now names each prefix its
   network's routes carry (an on-premises site's public-looking LAN learned over a VPN tunnel among
   them) in the nodes' routing table, beside its default route. The CI kind egress block lets a pod
@@ -435,6 +480,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   metadata server), and a test lists its own site host (`to ADDR FROM UNTIL` in the block's
   expected file), so the #2443 hybrid tests' probes of 11.0.73.10 and 11.0.74.10 show as EXPECTED,
   not BLOCKED (#2787).
+- CI: the compat tests' own images (`test/compat/testdata/` `sqlpscconnectors`, Google's Java,
+  Python and Node.js Cloud SQL connectors; `alloydbconnectors`; `egress`; `envdns`) are built once
+  a run by a `test-images` job, in `ci.yml` and in `nightly-sql-ephemeral.yml`, and loaded by the
+  compat parts that run a test of one, rather than built inside each of those tests: 34 s to 1m44s
+  of a part, and in main run 49089741994's sqlreplicas 2/21 a stall after pip's downloads until the
+  build's 6 minutes. A failed build fails the run, a part without its image fails naming it, and in
+  CI a test never builds one. Every image's packages install from lockfiles with hashes:
+  `requirements.txt` with `pip --require-hashes`, `package-lock.json` with `npm ci`, and Maven's jars
+  and POMs checked by Maven 3.9's trusted checksums against `maven-checksums.sha256`
+  (`test-image.sh maven-lock` regenerates it). The tests' planned times are the tests alone (#2806).
 - CI: a compat part's setup no longer runs out of its 10 minutes on one slow download (main run
   49089741994's memorystore 13/17 and sqlreplicas 1/21). `fetch-artifact.sh` fetches 32 MB chunks
   that its 16 streams take in turn, requests a chunk again once it has been on its way 20 s with

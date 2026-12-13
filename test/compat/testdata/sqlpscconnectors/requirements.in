@@ -1,0 +1,8 @@
+# The Python connector and its drivers for TestCloudSQLConnectorsPSCJavaPythonNode*
+# (#2348). requirements.txt locks them, with hashes (#2806); after a change here:
+#   uv pip compile --universal --python-version 3.11 --generate-hashes --no-header \
+#     --emit-index-url requirements.in -o requirements.txt
+# (Python 3.11 is bookworm's python3, which the Dockerfile's venv runs.)
+cloud-sql-python-connector[pg8000,pymysql]==1.24.1
+pg8000==1.31.7
+PyMySQL==1.2.4

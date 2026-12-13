@@ -7009,7 +7009,7 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistrycli_test.go:97 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
@@ -7022,7 +7022,7 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistrycli_test.go:97 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints",
           "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
@@ -7034,7 +7034,7 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
@@ -7049,7 +7049,7 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistrycli_test.go:97 TestTerraformVertexAIEndpoint",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints",
           "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
@@ -7061,7 +7061,7 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy"
         ]
       },
       {
@@ -7080,7 +7080,7 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints",
           "test/compat/terraform_ai1578r10_test.go:242 TestTerraformAgentPlatformModelGardenDeployment"
         ]
@@ -8090,7 +8090,7 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
@@ -8099,7 +8099,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy"
         ]
       },
       {
@@ -8121,7 +8121,7 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
@@ -8166,7 +8166,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy"
         ]
       },
       {
@@ -8176,7 +8176,7 @@
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy"
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy"
         ]
       },
       {
@@ -8206,7 +8206,7 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints"
         ]
       },
@@ -8527,7 +8527,7 @@
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
-          "test/compat/modelregistrypython_test.go:124 TestPythonAIPlatformUploadAndDeploy",
+          "test/compat/modelregistrypython_test.go:128 TestPythonAIPlatformUploadAndDeploy",
           "test/compat/pipelinesgcpc2362r3_test.go:139 TestPythonGCPCModelsAndEndpoints",
           "test/compat/predictiongrpc_test.go:63 TestPredictionClientReachesACustomEndpoint"
         ]
@@ -17859,8 +17859,8 @@
           "test/compat/cloudsqlconnector_test.go:63 TestCloudSQLConnectorDialsBothServers",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:143 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:153 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
@@ -17909,8 +17909,8 @@
           "test/compat/cloudsqlconnector_test.go:63 TestCloudSQLConnectorDialsBothServers",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:143 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:153 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
@@ -18128,9 +18128,9 @@
           "test/compat/cloudsqladminverbs_test.go:137 TestCloudSQLDataAPIAndFinalBackup",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:484 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:143 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:153 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:459 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -18301,9 +18301,9 @@
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:484 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:143 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:153 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:459 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -18441,9 +18441,9 @@
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:484 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:143 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:153 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:459 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -21209,8 +21209,8 @@
         "tests": [
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:143 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:153 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
@@ -21321,8 +21321,8 @@
           "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/cloudsqlconnectorpsc2348_test.go:122 TestCloudSQLReadPoolConnectorPSCPostgres",
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:168 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:178 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:143 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:153 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
@@ -33090,7 +33090,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbconnectors_test.go:49 TestAlloyDBConnectorsSendRealSQL"
+          "test/compat/alloydbconnectors_test.go:48 TestAlloyDBConnectorsSendRealSQL"
         ]
       },
       {
@@ -33124,7 +33124,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:220 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbconnectors_test.go:49 TestAlloyDBConnectorsSendRealSQL",
+          "test/compat/alloydbconnectors_test.go:48 TestAlloyDBConnectorsSendRealSQL",
           "test/compat/alloydbprivate2448_test.go:58 TestAlloyDBPrivateIPReachableFromAVM",
           "test/compat/alloydbreplication_test.go:458 TestAlloyDBConnectionPoolingAndAddresses"
         ]
@@ -35540,6 +35540,8 @@
           "test/compat/gkel4queue2683_test.go:42 TestGKEL4SyncOnlyWhenEnqueued2683",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
+          "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
+          "test/compat/gkepodranges2665_test.go:39 TestGKEAdditionalPodRanges2665",
           "test/compat/gkeranges2546_test.go:33 TestGKEServicesAndPodRanges2546",
           "test/compat/gkeserviceevents2442_test.go:28 TestGKEServiceEventOrderAndL4LBConfig2442",
           "test/compat/gkeserviceevents2492_test.go:33 TestGKEServiceSyncEventsAndWarnings2492",
@@ -35561,6 +35563,8 @@
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
+          "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
+          "test/compat/gkepodranges2665_test.go:39 TestGKEAdditionalPodRanges2665",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
@@ -35579,6 +35583,8 @@
           "test/compat/gkeipmasq2444_test.go:38 TestGKEIPMasqAgentAndPodSecondaryRange2444",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
+          "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
+          "test/compat/gkepodranges2665_test.go:39 TestGKEAdditionalPodRanges2665",
           "test/compat/gkeranges2546_test.go:33 TestGKEServicesAndPodRanges2546",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
@@ -35590,6 +35596,7 @@
         "tests": [
           "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
+          "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -35621,6 +35628,8 @@
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/gkel4queue2683_test.go:42 TestGKEL4SyncOnlyWhenEnqueued2683",
           "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
+          "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
+          "test/compat/gkepodranges2665_test.go:39 TestGKEAdditionalPodRanges2665",
           "test/compat/gkeranges2546_test.go:33 TestGKEServicesAndPodRanges2546",
           "test/compat/gkeserviceevents2442_test.go:28 TestGKEServiceEventOrderAndL4LBConfig2442",
           "test/compat/gkeserviceevents2492_test.go:33 TestGKEServiceSyncEventsAndWarnings2492",
@@ -35645,6 +35654,8 @@
           "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
+          "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
+          "test/compat/gkepodranges2665_test.go:39 TestGKEAdditionalPodRanges2665",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -35693,6 +35704,7 @@
         "method": "google.container.v1.ClusterManager/ListUsableSubnetworks",
         "status": "Verified",
         "tests": [
+          "test/compat/gkepodranges2665_test.go:39 TestGKEAdditionalPodRanges2665",
           "test/compat/gkesettings_test.go:357 TestGcloudContainerClusterSettings",
           "test/compat/gkesettings_test.go:57 TestGKEClusterSettings"
         ]
@@ -35818,6 +35830,7 @@
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkemethods_test.go:377 TestGKERollbackSafeUpgradeRollback",
+          "test/compat/gkepodranges2665_test.go:39 TestGKEAdditionalPodRanges2665",
           "test/compat/gkeprom_test.go:47 TestGKEMetricPackagesAndManagedPrometheus"
         ]
       },

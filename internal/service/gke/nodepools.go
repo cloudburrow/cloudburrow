@@ -54,11 +54,9 @@ func (s *Server) ListNodePools(_ context.Context, req *containerpb.ListNodePools
 	if err != nil {
 		return nil, err
 	}
-	resp := &containerpb.ListNodePoolsResponse{}
-	for _, np := range e.cluster.NodePools {
-		resp.NodePools = append(resp.NodePools, proto.Clone(np).(*containerpb.NodePool))
-	}
-	return resp, nil
+	// Each pool as GetCluster returns it: its pod range and utilization
+	// (#2665).
+	return &containerpb.ListNodePoolsResponse{NodePools: view(e).GetNodePools()}, nil
 }
 
 // GetNodePool returns a node pool.
@@ -69,9 +67,16 @@ func (s *Server) GetNodePool(_ context.Context, req *containerpb.GetNodePoolRequ
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, np, err := s.poolLocked(p)
+	e, np, err := s.poolLocked(p)
 	if err != nil {
 		return nil, err
+	}
+	// The pool as GetCluster returns it: its pod range and utilization
+	// (#2665).
+	for _, v := range view(e).GetNodePools() {
+		if v.GetName() == np.GetName() {
+			return v, nil
+		}
 	}
 	return proto.Clone(np).(*containerpb.NodePool), nil
 }
@@ -115,11 +120,9 @@ func (s *Server) CreateNodePool(_ context.Context, req *containerpb.CreateNodePo
 	if err := s.checkPoolOnOldCluster(e.kind, np); err != nil {
 		return nil, err
 	}
-	if err := additionalPodRangesErr(c, np); err != nil {
-		return nil, err
-	}
-	if err := podSpaceErr(&containerpb.Cluster{ClusterIpv4Cidr: c.GetClusterIpv4Cidr(), Autopilot: c.GetAutopilot(),
-		NodePools: append(append([]*containerpb.NodePool(nil), c.NodePools...), np)}, nil); err != nil {
+	// Its pod range: its own, or one of the cluster's its nodes fit in
+	// (podranges2665.go, #2665).
+	if err := s.setPoolPodRangeLocked(c, np, p.project, resourceName(p.project, p.location, p.cluster)); err != nil {
 		return nil, err
 	}
 	if err := s.checkDisk(); err != nil {
@@ -132,8 +135,12 @@ func (s *Server) CreateNodePool(_ context.Context, req *containerpb.CreateNodePo
 	kind, image, name := e.kind, s.NodeImage(np.Version), np.Name
 	zones := append([]string(nil), np.Locations...)
 	created := proto.Clone(np).(*containerpb.NodePool)
+	subnet := relName(c.GetNetworkConfig().GetSubnetwork())
 	return s.startOpLocked(p, containerpb.Operation_CREATE_NODE_POOL, np.SelfLink, e, func(ctx context.Context) error {
 		if err := s.placePool(ctx, kind, name, zones); err != nil {
+			return err
+		}
+		if err := s.addPoolPodRanges(subnet, created); err != nil {
 			return err
 		}
 		if err := s.configurePoolOf(ctx, kind, created); err != nil {
@@ -180,11 +187,13 @@ func (s *Server) DeleteNodePool(_ context.Context, req *containerpb.DeleteNodePo
 	np.Status = containerpb.NodePool_STOPPING
 	c.Status = containerpb.Cluster_RECONCILING
 	kind, image, name := e.kind, s.NodeImage(np.Version), np.Name
+	subnet, deleted := relName(c.GetNetworkConfig().GetSubnetwork()), proto.Clone(np).(*containerpb.NodePool)
 	return s.startOpLocked(p, containerpb.Operation_DELETE_NODE_POOL, np.SelfLink, e, func(ctx context.Context) error {
 		if err := s.backend.Resize(ctx, kind, image, name, 0); err != nil {
 			return status.Errorf(codes.Internal, "Removing node pool %q's nodes failed: %v", name, err)
 		}
-		return nil
+		// The range GKE made for it goes with it (podranges2665.go).
+		return s.removePoolPodRanges(subnet, deleted)
 	}, func(err error) {
 		c.Status = containerpb.Cluster_RUNNING
 		if err != nil {

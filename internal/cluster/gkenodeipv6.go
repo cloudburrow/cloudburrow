@@ -225,10 +225,18 @@ func pickIPv4PodRangeOf(cluster, want string, used []string, bits int) (string, 
 // IPv4 range (its pool's size, #2575); v6 its /112 (the control plane's
 // of the cluster's /96), none for an IPv4 cluster. A node that already
 // has them keeps them.
-func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v4, v6 string, bits int, deadline time.Time) error {
+//
+// within, when given, is the node's pool's own range (#2665,
+// gkepodranges.go), which its range is of instead of the cluster's. The
+// ranges other clusters' nodes have of a range shared with them (one
+// user-managed range of the subnet) are taken too.
+func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v4, v6 string, bits int, within string, deadline time.Time) error {
 	v4range, _, ok := g.assignsPodRanges(kind)
 	if !ok {
 		return nil
+	}
+	if within != "" {
+		v4range = within
 	}
 	g.assignMu.Lock()
 	defer g.assignMu.Unlock()
@@ -252,6 +260,7 @@ func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v4, v6 string
 			}
 			if found {
 				if v4 == "" {
+					used = append(used, g.sharedPodCIDRs(ctx, kind, v4range)...)
 					var err error
 					if v4, err = pickIPv4PodRangeOf(v4range, g.preferV4[node], used, bits); err != nil {
 						return fmt.Errorf("Instance %s creation failed: %w", node, err)

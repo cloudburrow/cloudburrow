@@ -1,0 +1,11 @@
+{
+  "name": "cloudburrow-egress-probe",
+  "private": true,
+  "description": "Google's Node.js clients for the no-egress container (TestServedClientsSendNothingOffTheMachine, TestEnvResolvesNoGoogleName); package-lock.json locks them (#2806), and testdata/envdns has the same two files",
+  "dependencies": {
+    "@google-cloud/kms": "6.3.0",
+    "@grpc/grpc-js": "1.14.7",
+    "google-auth-library": "11.3.4",
+    "google-gax": "6.17.0"
+  }
+}

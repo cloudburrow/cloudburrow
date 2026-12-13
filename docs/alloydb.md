@@ -684,7 +684,13 @@ server's command line (#2253, #2261), which would have overridden your flags. Th
 now builds that instrument as a library of its own, `alloydb_insights_explain`: PostgreSQL's
 `contrib/auto_explain/auto_explain.c` of the server's release (14.24, 15.19, 16.15, 17.11, 18.6,
 pinned by SHA256), with its settings named `alloydb_insights_explain.*` and its log line "insights
-plan:", which the collector reads and never sends to Cloud Logging. A server older CloudBurrow
+plan:", which the collector reads and never sends to Cloud Logging. It logs nothing while a
+`CREATE EXTENSION` or `ALTER EXTENSION` runs its script (#2810): those statements run at
+auto_explain's top level, so it logged each one with the whole script as its query text (hundreds of
+MB a minute for PostGIS), and they are not client queries: `pg_stat_statements`, whose top-level
+statements Query insights groups, counts them as nested. Your own `auto_explain` keeps PostgreSQL's
+behaviour and logs them; every `auto_explain.*` flag has PostgreSQL's default ("Standard default"
+on the flags page). A server older CloudBurrow
 releases started has `auto_explain.log_min_duration` and `sample_rate` in its
 `postgresql.auto.conf`; the collector resets them once. An Omni server
 ([the engine](#the-engine-postgresql-or-alloydb-omni)) keeps Query insights on Omni's own
@@ -1438,11 +1444,15 @@ session's logging off:
   nothing added, as "Any LogEntry exceeding the size limit is dropped for jsonPayload logs and
   truncated for textPayload logs" ([About GKE logs](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-logs),
   read 2026-12-07); UNVERIFIED (re-read 2026-12-07) whether Google marks a truncated line. A record over 4 MiB is read as
-  its first 4 MiB. Each pass reads up to 32 MiB of a file; one more than 256 MiB behind (a burst
-  such as `auto_explain.log_min_duration` 0 during `CREATE EXTENSION postgis_tiger_geocoder`) is
-  read on from its last 32 MiB, the lines between passed over, so later lines arrive within
-  seconds; and the disk the csvlog files take is kept to about 1 GiB, by punching out the bytes
-  already read, oldest file first, checked every second, so no unread line is lost to it (#2659).
+  its first 4 MiB. The log is read in order, as the server wrote it, however far behind: a burst
+  (such as `auto_explain.log_min_duration` 0 during `CREATE EXTENSION postgis_tiger_geocoder`)
+  delays the lines after it but never drops the ones before it (#2810; it used to read on from a
+  file's last 32 MiB once 256 MiB behind). A pass reads up to 256 MiB of a file in the time it
+  has, and a collector behind reads at every second's tick until it has caught up. The disk the
+  csvlog files take is kept to about 1 GiB, by punching out the bytes already read, oldest file
+  first, checked every second (#2659); only if the bytes not yet read are over it alone are some
+  passed over, and then `postgres.log` gets a WARNING line saying how many bytes of which file
+  were not read (its text is CloudBurrow's), never a silent gap.
   UNVERIFIED (re-read 2026-12-07): Google documents no retention or disk bound for a managed instance's own
   log files, nor how its log shipping behaves under such a burst; AlloyDB Omni rotates at 200 MB
   and keeps archives 7 days ([log rotation](https://docs.cloud.google.com/alloydb/omni/kubernetes/current/docs/configure-log-rotation));

@@ -31,7 +31,7 @@
 # with GITHUB_STEP_SUMMARY set lists the failing ones there. With fewer
 # earlier runs than that (a new workflow or branch), no job can be over the
 # limit in all of them and the check passes. Needs gh, authenticated with
-# actions: read, jq and unzip.
+# actions: read, jq, unzip and .github/scripts/gh-api.sh.
 #
 # Few API calls, and never failing on GitHub's own trouble (#2621): this
 # run's jobs come from CI_JOB_TREND_THIS_RUN when it names a file of
@@ -68,15 +68,20 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# gh api, tried again up to 5 times (GitHub answers 502 now and then).
-api() {
-  n=0
-  until gh api "$@"; do
-    n=$((n + 1))
-    [ "$n" -lt 5 ] || { echo "ci-job-trend.sh: gh api $* failed $n times" >&2; return 1; }
-    sleep $((n * 10))
-  done
-}
+# gh api through .github/scripts/gh-api.sh: GitHub's rate limit waited
+# out, other failures (GitHub answers 502 now and then) tried 5 times, and
+# every call, wait and run's pages within CI_JOB_TREND_SECONDS (150) of the
+# start, which with the 15-minute check's 360 fits ci-green's 10 minutes
+# (#2816). A call still failing at the bound is an API error: the run is
+# left out, as before.
+# shellcheck source=/dev/null # checked on its own (ci.yml's check)
+. "$here/../.github/scripts/gh-api.sh"
+gh_api_init ci-job-trend.sh "${CI_JOB_TREND_SECONDS:-150}"
+# shellcheck disable=SC2034 # gh-api.sh's settings
+GH_API_TRIES=5
+# shellcheck disable=SC2034
+GH_API_BACKOFF=10
+api() { gh_api_gh "gh api $1" api "$@"; }
 
 # skip <why>: GitHub could not be read; the check passes, saying why.
 skip() {
@@ -92,7 +97,9 @@ run_times() {
   if [ -n "$url" ] && api "$url" >"$3.zip" && unzip -p "$3.zip" durations.tsv >"$3" && [ -s "$3" ]; then
     return 0
   fi
-  sh "$here/ci-job-durations.sh" -t "$repo" "$1" "$2" </dev/null >"$3"
+  left=$(gh_api_left)
+  [ "$left" -gt 0 ] || return 1
+  CI_JOB_DURATIONS_SECONDS=$left sh "$here/ci-job-durations.sh" -t "$repo" "$1" "$2" </dev/null >"$3"
 }
 
 api "repos/${repo}/actions/runs/${run}" --jq '[.workflow_id, .head_branch, .created_at] | @tsv' >"$tmp/run" ||

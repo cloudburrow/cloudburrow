@@ -5,9 +5,10 @@
 # google-auth-library-oauth2-http with its probe compiled. The Go probe,
 # the sink and the scripts are mounted at /egress when it runs.
 #
-# The first three steps repeat testdata/egress/Dockerfile word for word, on
-# the same base (dependencies.json's testOracles.egressProbeBase), so the
-# two images share those layers in Docker's cache; keep them in step.
+# The steps up to npm ci repeat testdata/egress/Dockerfile word for word, on
+# the same base (dependencies.json's testOracles.egressProbeBase), with the
+# same requirements.txt, package.json and package-lock.json, so the two
+# images share those layers in Docker's cache; keep them in step.
 FROM node:24.11.1-bookworm-slim@sha256:48abc13a19400ca3985071e287bd405a1d99306770eb81d61202fb6b65cf0b57
 # The Debian archive at one fixed time through snapshot.debian.org (#2258), so
 # a rebuild installs the same package versions and no build depends on a live
@@ -26,11 +27,18 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/
  && rm -f /etc/apt/sources.list
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv iptables iproute2 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
-    google-cloud-kms==3.19.0 google-auth==2.63.1 google-api-core==2.44.0
-RUN mkdir /node && cd /node && npm init -y >/dev/null \
- && npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 @google-cloud/kms@6.3.0 google-gax@6.17.0 google-auth-library@11.3.4 @grpc/grpc-js
-RUN apt-get update && apt-get install -y --no-install-recommends curl openjdk-17-jdk-headless maven \
+# The Python and Node.js packages from lockfiles with every package's hash
+# (#2806), as testdata/sqlpscconnectors installs its own: requirements.txt
+# (from requirements.in) under --require-hashes, which refuses any
+# distribution not hashed there, and package-lock.json under npm ci, which
+# installs exactly the lock and checks each package's integrity.
+COPY requirements.txt /py-requirements.txt
+RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
+      --timeout 60 --retries 5 -r /py-requirements.txt \
+ && rm /py-requirements.txt
+COPY package.json package-lock.json /node/
+RUN cd /node && npm ci --omit=dev --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 && npm cache clean --force
+RUN apt-get update && apt-get install -y --no-install-recommends curl openjdk-17-jdk-headless \
  && rm -rf /var/lib/apt/lists/*
 # The archive for this architecture, checked against dependencies.json's
 # realTools.googleCloudCli checksums.
@@ -42,21 +50,34 @@ RUN case "$(uname -m)" in \
  && curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSLo /tmp/gcloud.tar.gz "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-593.0.0-linux-$a.tar.gz" \
  && echo "$sum  /tmp/gcloud.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/gcloud.tar.gz -C /opt && rm /tmp/gcloud.tar.gz
+# Apache Maven 3.9 (#2806): bookworm's Maven 3.8 cannot check what it
+# downloads against a committed list, and 3.9's resolver can. Its release
+# archive from Maven Central, checked against the SHA-512 Apache publishes
+# and the SHA-256 every pinned download carries (testOracles.apacheMaven).
+RUN curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSLo /tmp/maven.tar.gz \
+      https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz \
+ && echo "831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6  /tmp/maven.tar.gz" | sha512sum -c - \
+ && echo "80ffca22aed9e8b9713a232f3394fd81d7f20322df75efdb2b047dbd3e3a23bb  /tmp/maven.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/maven.tar.gz -C /opt && rm /tmp/maven.tar.gz \
+ && ln -s /opt/apache-maven-3.9.16/bin/mvn /usr/local/bin/mvn
 COPY pom.xml Probe.java /java/
-# Maven 3.8 (bookworm's) downloads through Wagon, whose read timeout is the
-# maven.wagon.rto system property, 30 minutes by default: Maven 3.8's
-# resolver hands Wagon only one timeout, the larger of
-# aether.connector.connectTimeout and requestTimeout, as its connect
-# timeout, so neither bounds a download stalled on an open connection.
-# Main run 47578321699 sat silent here for six minutes (-q hid which
-# download). So a connection is given 20 s, a read stalled 30 s fails, an
-# attempt is cut at 2 minutes, and the whole resolution is retried (what it
-# fetched is kept); the transfers are logged, so a failure names the
-# artifact. The dependency plugin is pinned: the super-POM's 2.8 costs some
-# 80 more downloads, one at a time.
+COPY maven.config /java/.mvn/maven.config
+COPY maven-checksums.sha256 /java/trusted/checksums.sha256
+# Every jar and POM Maven fetches, the dependency plugin's own included, is
+# checked against maven-checksums.sha256 (SHA-256s by repository path) by
+# the resolver's trusted-checksums post-processor, which maven.config turns
+# on and makes fail on any artifact the list lacks (#2806); docs/ci.md says
+# how to regenerate the list after a change to pom.xml. Maven 3.9's native
+# HTTP transport bounds a read stalled on an open connection with
+# aether.connector.requestTimeout (Maven 3.8's Wagon did not: main run
+# 47578321699 sat silent here for six minutes). So a connection is given
+# 20 s, a read stalled 30 s fails, an attempt is cut at 2 minutes, and the
+# whole resolution is retried (what it fetched is kept, and checked again);
+# the transfers are logged, so a failure names the artifact. The dependency
+# plugin is pinned: the super-POM's costs many more downloads.
 RUN cd /java && for i in 1 2 3; do \
-      timeout 120 mvn -B -Dmaven.wagon.rto=30000 -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=20000 \
+      timeout 120 mvn -B -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=30000 \
         org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory=/java/lib && break; \
       [ "$i" = 3 ] && exit 1; sleep 5; \
     done \
- && javac -cp '/java/lib/*' -d /java Probe.java && rm -rf /root/.m2
+ && javac -cp '/java/lib/*' -d /java Probe.java && rm -rf /root/.m2 /java/.mvn /java/trusted
