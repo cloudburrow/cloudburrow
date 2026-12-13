@@ -309,8 +309,10 @@ func main() {
 func hostRelayArgs(t *testing.T, ctx context.Context) []string {
 	t.Helper()
 	cluster := strings.TrimSpace(os.Getenv("CLOUDBURROW_TEST_CLUSTER"))
-	if cluster != "" {
+	if cluster != "" && nodeMayAskHostDockerInternal(ctx) {
 		// What `up` asks: does the kind node resolve host.docker.internal?
+		// Not on Docker Engine, where the name is not defined and the
+		// lookup left for upstream DNS (#2871): the gateway is used.
 		if out, err := exec.CommandContext(ctx, "docker", "exec", cluster+"-control-plane", "getent", "ahostsv4",
 			"host.docker.internal").Output(); err == nil {
 			if f := strings.Fields(string(out)); len(f) > 0 && net.ParseIP(f[0]) != nil {

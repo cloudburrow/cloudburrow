@@ -3456,3 +3456,7 @@ computevms	c	TestComputeVMGuestCurlsGoogleAPIsByName2689	90
 # TestGKEPodDNSCloudDNS2851 75 s (each a cluster, a VM and three probe pods); planned at 150 each for CI's runners.
 gke	c	TestGKEPodDNSKubeDNS2851	150
 gke	c	TestGKEPodDNSCloudDNS2851	150
+# #2862 (2026-12-13, measured locally behind the kind egress block: KubeDNS 237 s, CloudDNS 228 s): each makes a cluster, waits out one automatic-loop pass
+# (65 s) twice and re-create the pool twice; planned at 420 each, under the 480 s part limit.
+gke	c	TestGKENodeLocalDNSUpdateKubeDNS2862	420
+gke	c	TestGKENodeLocalDNSUpdateCloudDNS2862	420

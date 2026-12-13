@@ -182,7 +182,8 @@ func (o *outboundTarget) saw(ip string) bool {
 func startOutboundTarget(ctx context.Context, t *testing.T) *outboundTarget {
 	t.Helper()
 	listen, dial := "", ""
-	if cluster := strings.TrimSpace(os.Getenv("CLOUDBURROW_TEST_CLUSTER")); cluster != "" {
+	// On Docker Engine the node is not asked (#2871): the gateway is used.
+	if cluster := strings.TrimSpace(os.Getenv("CLOUDBURROW_TEST_CLUSTER")); cluster != "" && nodeMayAskHostDockerInternal(ctx) {
 		if out, err := exec.CommandContext(ctx, "docker", "exec", cluster+"-control-plane", "getent", "ahostsv4", "host.docker.internal").Output(); err == nil {
 			if f := strings.Fields(string(out)); len(f) > 0 && net.ParseIP(f[0]) != nil {
 				listen, dial = "127.0.0.1", f[0]

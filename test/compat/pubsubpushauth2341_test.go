@@ -44,10 +44,13 @@ func podReachableEndpoint(t *testing.T) (string, <-chan pushed) {
 		t.Skip("CLOUDBURROW_TEST_CLUSTER is not set: the push endpoint needs the address the cluster reaches this machine at")
 	}
 	listen, dial := "", ""
-	if out, err := exec.CommandContext(ctx, "docker", "exec", cluster+"-control-plane", "getent", "ahostsv4",
-		"host.docker.internal").Output(); err == nil {
-		if f := strings.Fields(string(out)); len(f) > 0 && net.ParseIP(f[0]) != nil {
-			listen, dial = "127.0.0.1", f[0]
+	// On Docker Engine the node is not asked (#2871): the gateway is used.
+	if nodeMayAskHostDockerInternal(ctx) {
+		if out, err := exec.CommandContext(ctx, "docker", "exec", cluster+"-control-plane", "getent", "ahostsv4",
+			"host.docker.internal").Output(); err == nil {
+			if f := strings.Fields(string(out)); len(f) > 0 && net.ParseIP(f[0]) != nil {
+				listen, dial = "127.0.0.1", f[0]
+			}
 		}
 	}
 	if listen == "" {

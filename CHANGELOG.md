@@ -65,6 +65,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `rewrite` rules and a `hosts` block it can migrate, which answer the same (the relay's names, the
   metadata server's address for metadata.google.internal, NXDOMAIN for other Google names, never
   upstream), and they come back afterwards on the migrated Corefile, so CoreDNS moves to the new version as on GKE.
+- GKE: enabling or disabling NodeLocal DNSCache on a running Standard cluster (`gcloud container
+  clusters update --update-addons=NodeLocalDNS=ENABLED|DISABLED`) now re-creates its nodes as GKE
+  does (#2862): an `UPDATE_CLUSTER` operation records the add-on, then each node pool is re-created
+  with surge upgrades in an `UPGRADE_NODES` operation once its maintenance window and exclusions
+  allow, or at once by `gcloud container clusters upgrade --cluster-version` with the pool's own
+  version. The re-created nodes run the `kube-system/node-local-dns` DaemonSet (labelled
+  `addon.gke.io/node-local-dns-ds-ready=true`), which answers pods' queries on their own node; a
+  Cloud DNS cluster's pods move to 169.254.20.10 and back. Before, the update changed the API field
+  only.
+
 - GKE: pods and nodes get GKE's DNS settings (#2851). A `ClusterFirst` pod's `/etc/resolv.conf` is
   `search NAMESPACE.svc.cluster.local svc.cluster.local cluster.local c.PROJECT_ID.internal
   google.internal` with `options ndots:5`, its name server the kube-dns Service (kube-dns clusters),
@@ -305,6 +315,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   once; a second failure falls back to SQL for a minute, as before. Line order, the 256 KiB entry
   limit, the 1 GiB bound with its WARNING line and redaction are unchanged. A pass that reads
   64 MB or more now logs its rate line even when it keeps up.
+
+- AlloyDB: the server log collector parses a burst faster and redaction costs less (#2810). The
+  record splitter jumps between quotes and newlines instead of looking at every byte, a doubled
+  quote is passed over in one step, a line's text is built in one buffer, and the server's UTC
+  `log_time` is read without `time.Parse`. On an Apple M4 Max, a pass parses 1,500-column
+  auto_explain plans at about 1.2 GB/s, up from 580 MB/s, and short statement lines at about
+  380 MB/s, up from 250 MB/s. Redaction finds its trigger words in one pass over the message,
+  about 730 MB/s instead of 190 MB/s. What is parsed, kept or redacted does not change.
 
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
@@ -616,11 +634,57 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- AlloyDB's server log collector and Cloud Logging no longer run a machine out of memory in a
+  log burst (#2875): `TestAlloyDBExtensions2311Postgres18` took a 16 GB CI runner from 12.8 GiB free
+  to 0.1 GiB while `postgis_tiger_geocoder`'s auto_explain plans (about 9.5 GB of csvlog) were
+  read. Measured offline on a synthetic 4 GiB burst of those plans over four of the server's
+  per-minute files, through the node's streams: the collector's heap peaked at 9.1 GB (6.1 GB live),
+  as a pass held each newer file's lines (up to a gigabyte of each) until the oldest was read, with
+  six 64 MB chunks read ahead; it now reads a newer file only while 64 MB of lines wait, in 16 MB
+  chunks, at most 128 MB ahead, and peaks at 0.6 GB (0.34 GB live) at 4 or 10 GiB, at the same speed.
+  Cloud Logging kept 8.2 GB of that burst's 10,956 entries, each 256 KiB entry holding the whole
+  line it was cut from, and the line's record by its labels; a truncated entry's text, and a long
+  record's short columns, are now copies, and the store keeps at most 1 GiB of entries besides its
+  20,000 (the oldest go first, as before), so it holds 1.0 GB after any burst. No line is passed over.
 - On Docker Engine on Linux, `up` no longer looks `host.docker.internal` up inside the kind node to find
   the address pods reach this machine at. The name is not defined there, so Docker's embedded resolver
   sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is
   used straight away instead. Cloud Run's VPC egress routes on the nodes now use that address too,
   rather than resolving the name on each node. Docker Desktop is unchanged. (Main run 49154379545.)
+- On Docker Engine on Linux, the remaining `host.docker.internal` lookups are gone too (#2871): a
+  Model Garden host server's Service now names the kind network's gateway without asking the node,
+  the CI egress block takes the host's address from the resolver kind's entrypoint already wrote
+  into the node, and the compat tests that find where pods reach this machine use the gateway
+  straight away. kind's own node entrypoint still looks the name up once at node start; the issue
+  records why that cannot be pre-answered without replacing Docker's `/etc/hosts` in the node.
+- Compat test `TestGKEControlPlaneToNodesUnderTheFirewall2563` creates its cluster with Cloud
+  Monitoring off. GKE's system metrics are read from each kubelet through the API server every
+  60 s, over the API server's pooled connection to the kubelet that `kubectl logs` also uses, so
+  that connection never idled out, and under the test's deny rule `kubectl logs` kept working on
+  it (the firewall is stateful) until the check's 2 minutes ran out (main run 49154379545, gke
+  9/35; part of #2620).
+- Compat test `TestGKEDualStackCrossClusterIPv6_2483` waits for cluster b's hostNetwork pod to
+  have a name. Before the DaemonSet's pod existed, `kubectl get pods -o jsonpath` failed with
+  "array index out of bounds", and the test took that error text for the pod's name and dialled
+  through a pod of that name for its 2 minutes (main run 49154379545, gke 14/35; part of #2620).
+- CI: the `run` compat shard runs in 29 parts, not 22, each planning at most 360 s of tests
+  rather than 469. Its setup (Cloud SQL's ML images, the vulnerability scanner) and its instance's
+  start (Knative) take about twice another shard's, so a part's tests at their planned times did
+  not fit in what was left of its 13 minutes on a slow runner: parts 4 and 10 timed out in main
+  runs 49123174743 and 49135698956. Every shard's parts are now held to a budget in
+  `scripts/compat-shards.sh` (`compat_part_budget`: 480 s, `run` 360 s) by test/repo's
+  `TestCompatPartsFitTheirShardsTime`, rather than by hand at each landing (part of #2620).
+- DNS: a lookup of systemd's `_gateway` no longer leaves the machine (#2874). The MySQL image's
+  `mysqld` checks each client's reverse name: the image's nss-myhostname names the pod's gateway
+  (where a client from the host arrives) `_gateway`, and its `nsswitch.conf` asks DNS before
+  myhostname, so the forward lookup went from the cluster's CoreDNS to the host's upstream DNS
+  server. The cluster's CoreDNS and Cloud DNS now answer a name whose top-level domain has an
+  underscore NXDOMAIN, as public DNS does (the root zone delegates none), and myhostname answers it
+  in the pod as before. (Main run 49154379545: sql 20, alloydb 4, 13 and 20.)
+- CI: the kind egress block's move of its jumps back to the top of a chain is one `iptables-restore`
+  transaction (#2876). It was a delete and then an insert, and a node's DNS lookup in between met
+  the refusal of Docker's resolver instead of the block's DNS sink (main run 49154379545: gke 9 and
+  15).
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was

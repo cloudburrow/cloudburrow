@@ -338,6 +338,20 @@ func (s *Server) startPoolUpgradeLocked(p parsed, e *entry, np *containerpb.Node
 // upgrade strategy"), after running before.
 func (s *Server) startPoolReplaceLocked(p parsed, e *entry, np *containerpb.NodePool, to Version, u Upgrader, auto bool,
 	before func(ctx context.Context) error) *containerpb.Operation {
+	return s.startPoolReplaceOptsLocked(p, e, np, to, u, auto, before, replaceOpts{})
+}
+
+// replaceOpts are a node re-creation's own rules: surgeOnly re-creates
+// with surge upgrades whatever strategy the pool has (NodeLocal DNSCache,
+// #2862: "GKE uses surge upgrades ... regardless"), and after runs once
+// every node is replaced.
+type replaceOpts struct {
+	surgeOnly bool
+	after     func(ctx context.Context) error
+}
+
+func (s *Server) startPoolReplaceOptsLocked(p parsed, e *entry, np *containerpb.NodePool, to Version, u Upgrader, auto bool,
+	before func(ctx context.Context) error, o replaceOpts) *containerpb.Operation {
 	recreate := before != nil
 	c := e.cluster
 	c.Status = containerpb.Cluster_RECONCILING
@@ -345,6 +359,15 @@ func (s *Server) startPoolReplaceLocked(p parsed, e *entry, np *containerpb.Node
 	settings := proto.Clone(np.GetUpgradeSettings()).(*containerpb.NodePool_UpgradeSettings)
 	if np.GetUpgradeSettings() == nil {
 		settings = defaultUpgradeSettings()
+	}
+	if o.surgeOnly && settings.GetStrategy() != containerpb.NodePoolUpdateStrategy_SURGE {
+		// UNVERIFIED (re-read 2026-12-13): the surge settings a blue-green
+		// pool's re-creation uses are not documented; the defaults are.
+		d := defaultUpgradeSettings()
+		if settings.GetMaxSurge() != 0 || settings.GetMaxUnavailable() != 0 {
+			d.MaxSurge, d.MaxUnavailable = settings.GetMaxSurge(), settings.GetMaxUnavailable()
+		}
+		settings = d
 	}
 	zones := len(np.Locations)
 	if zones == 0 {
@@ -413,7 +436,13 @@ func (s *Server) startPoolReplaceLocked(p parsed, e *entry, np *containerpb.Node
 			// it made and starts at the phase it was paused in.
 			return s.blueGreen(ctx, u, np, kind, pool, to, old, green, resume, settings.GetBlueGreenSettings(), soak, pause, func() error { return stop(false) })
 		}
-		return s.surge(ctx, u, kind, pool, to, old, zones, int(settings.GetMaxSurge()), int(settings.GetMaxUnavailable()), func() error { return stop(true) })
+		if err := s.surge(ctx, u, kind, pool, to, old, zones, int(settings.GetMaxSurge()), int(settings.GetMaxUnavailable()), func() error { return stop(true) }); err != nil {
+			return err
+		}
+		if o.after != nil {
+			return o.after(ctx)
+		}
+		return nil
 	}, func(err error) {
 		c.Status = containerpb.Cluster_RUNNING
 		delete(e.soak, pool)
@@ -917,6 +946,8 @@ func (s *Server) AutoUpgrade() []*containerpb.Operation {
 	defer s.mu.Unlock()
 	ops := s.completeExpiredRollbacksLocked(now)
 	ops = append(ops, s.completeExpiredRotationsLocked(now)...)
+	// Node re-creations for NodeLocal DNSCache (nodelocaldns2862.go).
+	ops = append(ops, s.startNodeLocalRecreationsLocked(now, u)...)
 	for _, e := range s.clusters {
 		c := e.cluster
 		if e.busy != "" || c.Status != containerpb.Cluster_RUNNING || e.extra.RollbackSafe != nil {

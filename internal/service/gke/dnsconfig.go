@@ -269,6 +269,9 @@ type NodeDNS struct {
 	Domain string
 	// Project is the cluster's project, of the nodes' search path.
 	Project string
+	// NodeLocal is whether the nodes made from now on run NodeLocal
+	// DNSCache (nodelocaldns2862.go).
+	NodeLocal bool
 }
 
 // NodeDNSer is a Backend whose nodes can be given their DNS. existing
@@ -290,9 +293,9 @@ type NodeDNSer interface {
 // (kubernetes-engine/docs/concepts/kube-dns, re-read 2026-12-13).
 func nodeDNSOf(dc *containerpb.DNSConfig, nodeLocal bool, project string) (NodeDNS, bool) {
 	if dc.GetClusterDns() != containerpb.DNSConfig_CLOUD_DNS {
-		return NodeDNS{Project: project}, project != ""
+		return NodeDNS{Project: project, NodeLocal: nodeLocal}, project != ""
 	}
-	d := NodeDNS{Addr: "169.254.169.254", Domain: "cluster.local", Project: project}
+	d := NodeDNS{Addr: "169.254.169.254", Domain: "cluster.local", Project: project, NodeLocal: nodeLocal}
 	if nodeLocal {
 		d.Addr = "169.254.20.10"
 	}

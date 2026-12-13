@@ -995,7 +995,34 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (300 s) takes gke's fullest part to 485 s at 34 parts: gke to 35
 # (compat_part_items and compat_part_seconds, each part checked), at
 # most 477 s.
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:35 gkeupgrade:8 computevms:12 vpcvms:20 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# run from 22 parts to 29 (#2620, 2026-12-13): every part may plan its
+# shard's COMPAT_PART_SECONDS at most (below), and run's is 360 s, not 480.
+# At 22 parts run planned 467 to 469 s in every part, but run's start
+# is the slowest of any shard: setup took 171 s in the median part of main
+# runs 49123174743 and 49135698956 (up to 294 s; 111 s for every shard's
+# median), its Cloud SQL ML images and vulnerability scanner included, and
+# `up` 2 to 4.7 minutes (Knative), against about a minute elsewhere. Setup
+# plus `up` plus 469 s is past the 13 minutes the tests may run to: run
+# 4/22 (setup 291 s, `up` 280 s) and run 10/22 (setup 231 s, `up` 180 s,
+# 371 s left for 469 planned) timed out in those runs, and 5 of run's 39
+# parts there took over 12 of their 13 minutes. At 29 parts run plans at
+# most 352 s (TestDataformPipelineConfig's part 420 s, that test alone),
+# by compat_part_items and compat_part_seconds over the test lists.
+# Landing 213 (2026-12-13): #2862's TestGKENodeLocalDNSUpdateKubeDNS2862
+# and TestGKENodeLocalDNSUpdateCloudDNS2862 (420 s each) take gke's
+# fullest part to 499 s at 35 parts and 490 s at 36: gke to 37
+# (compat_part_items and compat_part_seconds, each part checked), at
+# most 480 s.
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:37 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:27 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
+# part may plan, unless one test alone plans more (it cannot be split):
+# 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
+# leaves a part about 2 minutes of its 13 for a slow runner. A shard whose
+# setup and `up` take longer has a lower figure in COMPAT_SHARD_PART_SECONDS
+# ("shard:seconds"). test/repo's TestCompatPartsFitTheirShardsTime holds
+# every ci.yml shard's parts to it, which the landings had checked by hand.
+COMPAT_PART_SECONDS=480
+COMPAT_SHARD_PART_SECONDS="run:360"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
@@ -2478,6 +2505,16 @@ compat_part_seconds() {
     }
     NF >= 2 { s += w[$1 "\t" $2] }
     END { printf "%d\n", s + 0.5 }' "$items"
+}
+
+# compat_part_budget <shard>: the most seconds of tests a part of the shard
+# may plan (COMPAT_SHARD_PART_SECONDS, else COMPAT_PART_SECONDS).
+compat_part_budget() {
+  local e
+  for e in $COMPAT_SHARD_PART_SECONDS; do
+    if [ "${e%%:*}" = "$1" ]; then echo "${e#*:}"; return 0; fi
+  done
+  echo "$COMPAT_PART_SECONDS"
 }
 
 # compat_part_vm <shard> <items>: true when a part of shard with those

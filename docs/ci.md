@@ -328,7 +328,12 @@ not fit is split:
     still stop it and check the stop. Each count keeps
     the fullest part within about 11.5 minutes: its planned seconds, at most 480, plus the 90th
     percentile of its shard's overhead past them in recent main runs (44 to 278 s a part, more in
-    a first part; #2621). The exception is a shard's longest single test where that alone is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
+    a first part; #2621). The exception is a shard's longest single test where that alone is more. The
+    most a part may plan is its shard's `compat_part_budget` (`COMPAT_PART_SECONDS`, 480 s, or
+    the shard's `COMPAT_SHARD_PART_SECONDS`): `run`'s is 360 s, since its setup (a median 171 s,
+    up to 294) and `up` (2 to 4.7 minutes, Knative) are the slowest, and at 469 s planned its
+    parts 4 and 10 of 22 timed out in main runs 49123174743 and 49135698956 (#2620).
+    `TestCompatPartsFitTheirShardsTime` (test/repo) holds every part to its budget. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
     moment the part's tools, images and models are in place and its kind nodes' egress block is up
     (`PART_DEADLINE`, set by "Start the part's clock"), and never more than 13 minutes from the
     job's first step (`JOB_DEADLINE`), so a slow download or the block's start takes nothing from
