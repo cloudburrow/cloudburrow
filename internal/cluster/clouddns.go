@@ -43,6 +43,28 @@ type DNSForward struct {
 	// alternative name servers take all of a network's queries: the main
 	// server block's forward asks Target, then the node's resolver.
 	Root bool
+	// Sealed are the zones of Zones (absolute) whose names never leave
+	// the VPC on Google (internal/service/dns, LocalNXDomain: Compute
+	// Engine's c.PROJECT.internal and google.internal, RFC 1918's reverse
+	// zones, a private zone under .internal): their blocks ask Cloud DNS
+	// alone, never the node's resolver (#2839). Cloud DNS answers every
+	// such name itself (NXDOMAIN when nothing holds it), so the node's
+	// resolver was reached only when the exchange with Cloud DNS failed:
+	// across an instance's restart, before CloudBurrow's Cloud DNS server
+	// listened again, a Compute Engine guest's search walk
+	// (cloudburrow-host.cloudburrow.svc.cluster.local.ZONE.c.PROJECT.internal)
+	// went to public DNS, whose answer the guest then dialled (main run
+	// 49123174743, computevms 1/12: 75 such lookups and 46 connections to
+	// the kind egress block's sink). On Google the metadata server answers
+	// these names itself (compute/docs/internal-dns); here a failed
+	// exchange is SERVFAIL, which a resolver's search walk goes past.
+	Sealed []string
+}
+
+// sealedForward is the forward of a Sealed zone's block, open for the
+// caller's closing brace like forwardTo's: Cloud DNS alone, over TCP.
+func sealedForward(indent, target string) string {
+	return fmt.Sprintf("%sforward . %s {\n%s    force_tcp\n%s    max_fails 0\n", indent, target, indent, indent)
 }
 
 // rootTag ends each line of the main server block that Root changes or
@@ -203,6 +225,10 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 	if len(zones) == 0 {
 		return out, nil
 	}
+	sealed := map[string]bool{}
+	for _, z := range f.Sealed {
+		sealed[strings.ToLower(z)] = true
+	}
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(out, "\n"))
 	b.WriteString("\n" + dnsBlockBegin + "\n")
@@ -212,7 +238,11 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 		}
 		fmt.Fprintf(&b, "%s:53 {\n", strings.TrimSuffix(z, "."))
 		b.WriteString(rewriteLine("    ", f, ""))
-		b.WriteString(forwardTo("    ", f.Target, "", f.View != ""))
+		if sealed[strings.ToLower(z)] {
+			b.WriteString(sealedForward("    ", f.Target))
+		} else {
+			b.WriteString(forwardTo("    ", f.Target, "", f.View != ""))
+		}
 		b.WriteString("    }\n}\n")
 	}
 	b.WriteString(dnsBlockEnd + "\n")

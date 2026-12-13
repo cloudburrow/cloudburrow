@@ -75,3 +75,47 @@ func LocalNXDomain(name string) bool {
 	tld := labels[len(labels)-1]
 	return strings.Contains(tld, "-") && !(len(tld) >= 4 && tld[2:4] == "--")
 }
+
+// Undelegated reports whether name (absolute or not, any case) is under a
+// top-level domain the root zone never delegates and the cluster does not
+// serve either, which public DNS answers NXDOMAIN (#2839). Cloud DNS
+// answers it NXDOMAIN when nothing of its own answers it, as Google's
+// resolver ends at public DNS:
+//
+//   - local: RFC 6762's special-use domain (multicast DNS), never in the
+//     root zone. Kubernetes' cluster.local is the cluster's: its CoreDNS's
+//     kubernetes plugin answers it before anything is forwarded, and Cloud
+//     DNS for GKE's cluster scope zone holds it ("a managed DNS zone ...
+//     cluster.local", kubernetes-engine/docs/concepts/about-cloud-dns,
+//     re-read 2026-12-13). A query that reaches Cloud DNS is the rest: a
+//     name a search walk built past the cluster's own domain
+//     (NAME.svc.cluster.local.svc.cluster.local), or one asked before a
+//     cluster scope zone exists. On a Cloud DNS data plane node every
+//     query went to Cloud DNS, was REFUSED, and went on to the node's
+//     resolver, off the machine (main run 49123174743: gke 19, 23, 30,
+//     32, 33 and served 22, up to 4789 lines a node).
+//   - a top-level domain of digits only: "a TLD may not be all-numeric"
+//     (RFC 3696 section 2, after RFC 1123 section 2.1); CoreDNS's loop
+//     plugin asks its upstreams for "<random>.<random>." with such a TLD.
+//
+// That Google's resolver sends such a name to public DNS at all, rather
+// than answering it from the metadata server, is UNVERIFIED (re-read
+// 2026-12-13: compute/docs/internal-dns and the Cloud DNS name resolution
+// order, dns/docs/vpc-name-res-order, do not say); the answer is NXDOMAIN
+// either way.
+func Undelegated(name string) bool {
+	n := strings.ToLower(strings.TrimSuffix(name, "."))
+	if n == "" {
+		return false
+	}
+	tld := n[strings.LastIndex(n, ".")+1:]
+	if tld == "local" {
+		return true
+	}
+	for _, c := range tld {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
