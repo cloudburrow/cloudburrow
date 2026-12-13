@@ -229,8 +229,24 @@ func TestAlloyDBInsightsExecutions2261(t *testing.T) {
 	if selectRows == 0 || selectRows%5 != 0 || insertRows == 0 || insertRows%10 != 0 {
 		t.Errorf("perquery/row_count: SELECT %d, INSERT %d; want multiples of 5 and 10", selectRows, insertRows)
 	}
+	// The Ultra Fast Cache hit rates are a rate between two samples, and
+	// Google documents both as "Sampled every 60 seconds. After sampling,
+	// data is not visible for up to 180 seconds"
+	// (docs.cloud.google.com/monitoring/api/metrics_gcp_a_b). The tagged
+	// rows can be there after the instance's first sample (#2723), so wait
+	// up to that sampling period and that delay for them (main run
+	// 49165304090 read them too early).
+	ufcFilter := fmt.Sprintf("resource.labels.cluster_id = %q", id)
+	for deadline := time.Now().Add(60*time.Second + 180*time.Second); ; {
+		inst := readType("instance/postgres/ultrafastcache_hitrate", ufcFilter)
+		node := readType("node/postgres/ultrafastcache_hitrate", ufcFilter)
+		if len(inst) > 0 && len(node) > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Second)
+	}
 	for _, m := range []string{"instance/postgres/ultrafastcache_hitrate", "node/postgres/ultrafastcache_hitrate"} {
-		ts := readType(m, fmt.Sprintf("resource.labels.cluster_id = %q", id))
+		ts := readType(m, ufcFilter)
 		if len(ts) != 1 || len(ts[0].GetPoints()) == 0 {
 			t.Errorf("%s = %v, want one series", m, ts)
 			continue
