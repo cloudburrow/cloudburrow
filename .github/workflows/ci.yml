@@ -3737,25 +3737,16 @@ jobs:
     timeout-minutes: 15
     needs: [compat, compat-b, test-binaries]
     if: always() && (needs.compat.result != 'skipped' || needs.compat-b.result != 'skipped') && needs.test-binaries.result == 'success'
-    # actions: read for fetch-artifact.sh's calls to the artifacts API.
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-binaries
           path: ${{ runner.temp }}/test-binaries
-      # Every part's compat-log-<shard>-<part>, each in its own directory
-      # under logs, as download-artifact's pattern gave them; through
-      # fetch-artifact.sh, whose API calls wait out GitHub's rate limit
-      # (docs/ci.md, "GitHub's rate limit"; #2816). A part that left no log
-      # is named by the step below, not here.
-      - name: Download the parts' logs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh --each logs 'compat-log-*'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: compat-log-*
+          path: logs
       - name: Compare the shards' logs with the package's tests
         run: |
           # shellcheck source=scripts/compat-shards.sh

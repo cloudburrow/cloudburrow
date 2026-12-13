@@ -46,16 +46,9 @@ type fakeArtifactAPI struct {
 
 func newFakeArtifact(t *testing.T, id int64, name string) *fakeArtifact {
 	t.Helper()
-	return newFakeArtifactFile(t, id, name, name+".tar")
-}
-
-// newFakeArtifactFile is an artifact holding one file, of that name, whose
-// contents name the artifact.
-func newFakeArtifactFile(t *testing.T, id int64, name, file string) *fakeArtifact {
-	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	w, err := zw.Create(file)
+	w, err := zw.Create(name + ".tar")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,11 +155,7 @@ func runFetchArtifact(t *testing.T, f *fakeArtifactAPI, args ...string) (error, 
 	t.Cleanup(srv.Close)
 	tmp := t.TempDir()
 	dest := filepath.Join(tmp, "out")
-	var flags []string
-	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
-		flags, args = append(flags, args[0]), args[1:]
-	}
-	cmd := exec.Command("bash", append(append(append([]string{script}, flags...), dest), args...)...)
+	cmd := exec.Command("bash", append([]string{script, dest}, args...)...)
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + tmp,
@@ -308,70 +297,5 @@ func TestFetchArtifactPlainNameAsksByName(t *testing.T) {
 	err, out, _ = runFetchArtifact(t, fakeRunArtifacts(t), "no-such-artifact")
 	if err == nil || !strings.Contains(out, "has no artifact no-such-artifact") {
 		t.Errorf("a missing plain name: %v\n%s", err, out)
-	}
-}
-
-// --each extracts every match into a directory of its own, named for the
-// artifact, as actions/download-artifact does with a pattern and no
-// merge-multiple: ci.yml's compat-coverage reads each part's compat.log
-// from logs/compat-log-<shard>-<part>, and every part's log has the same
-// name, so merged they would overwrite one another (#2816).
-func TestFetchArtifactEachKeepsEveryArtifactApart(t *testing.T) {
-	f := fakeRunArtifacts(t)
-	parts := []string{"compat-log-storage-1", "compat-log-storage-2", "compat-log-sql-1"}
-	for i, name := range parts {
-		f.arts = append([]*fakeArtifact{newFakeArtifactFile(t, int64(5000+i), name, "compat.log")}, f.arts...)
-	}
-	err, out, dest := runFetchArtifact(t, f, "--each", "compat-log-s*-[0-9]")
-	if err != nil {
-		t.Fatalf("fetch-artifact.sh --each: %v\n%s", err, out)
-	}
-	for _, name := range parts {
-		got, err := os.ReadFile(filepath.Join(dest, name, "compat.log"))
-		if err != nil {
-			t.Errorf("%s/compat.log was not extracted: %v\n%s", name, err, out)
-			continue
-		}
-		if want := "contents of " + name + "\n"; string(got) != want {
-			t.Errorf("%s/compat.log holds %q, want %q: the artifacts were merged", name, got, want)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(dest, "compat.log")); err == nil {
-		t.Error("--each also extracted a compat.log into the directory itself")
-	}
-	entries, _ := os.ReadDir(dest)
-	if len(entries) != len(parts) {
-		t.Errorf("--each made %d entries in the directory, want the %d matches", len(entries), len(parts))
-	}
-	if !strings.Contains(out, "all 3 matches") {
-		t.Errorf("the script did not name its three matches:\n%s", out)
-	}
-}
-
-// As download-artifact's pattern, a glob --each matches nothing with is no
-// failure: compat-coverage names each part whose log is missing, which a
-// failure here would hide. A plain name must still exist, and a match that
-// fails still fails the script.
-func TestFetchArtifactEachWithNoMatchIsNoFailure(t *testing.T) {
-	err, out, dest := runFetchArtifact(t, fakeRunArtifacts(t), "--each", "compat-log-nowhere-*")
-	if err != nil {
-		t.Fatalf("fetch-artifact.sh --each with no match: %v\n%s", err, out)
-	}
-	if entries, _ := os.ReadDir(dest); len(entries) != 0 {
-		t.Errorf("--each with no match extracted %d entries", len(entries))
-	}
-	err, out, _ = runFetchArtifact(t, fakeRunArtifacts(t), "--each", "no-such-artifact")
-	if err == nil || !strings.Contains(out, "has no artifact no-such-artifact") {
-		t.Errorf("--each with a missing plain name: %v\n%s", err, out)
-	}
-	f := fakeRunArtifacts(t)
-	for _, a := range f.arts {
-		if a.name == "alloydb-images-16" {
-			a.digest = "sha256:" + strings.Repeat("0", 64)
-		}
-	}
-	err, out, _ = runFetchArtifact(t, f, "--each", "alloydb-images-*")
-	if err == nil || !strings.Contains(out, "alloydb-images-16: digest") {
-		t.Errorf("--each exited %v with alloydb-images-16's digest wrong:\n%s", err, out)
 	}
 }
