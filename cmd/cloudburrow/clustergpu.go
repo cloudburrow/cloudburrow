@@ -47,12 +47,17 @@ type clusterGPUComponent struct {
 	host    cluster.GPUHost
 	dir     string
 	out     io.Writer
-	// setup is cluster.SetupGPU (tests replace it).
+	// setup is cluster.SetupGPU, or SetupGPUOffline under `up --offline`
+	// (#2696; tests replace it).
 	setup func(ctx context.Context, progress func(string)) ([]cluster.GPU, error)
 }
 
 func newClusterGPUComponent(c *cluster.Cluster, host cluster.GPUHost, dir string, out io.Writer) *clusterGPUComponent {
-	return &clusterGPUComponent{cluster: c, host: host, dir: dir, out: out, setup: c.SetupGPU}
+	setup := c.SetupGPU
+	if upOffline.Load() {
+		setup = c.SetupGPUOffline
+	}
+	return &clusterGPUComponent{cluster: c, host: host, dir: dir, out: out, setup: setup}
 }
 
 func (g *clusterGPUComponent) Name() string { return "cluster-gpus" }

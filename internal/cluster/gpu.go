@@ -174,13 +174,25 @@ func GPULabelValue(name string) string {
 	return v
 }
 
-// gpuNodeScript makes a kind node created with GPUDevicesMount run GPU
+// GPUNodeScript makes a kind node created with GPUDevicesMount run GPU
 // containers: nvkind's PatchProcDriverNvidia, InstallContainerToolkit
 // (pinned, the key checked) and ConfigureContainerRuntime (nvidia as
 // containerd's default, as on the host). Each step is skipped when done,
 // so a warm start only patches /proc again (a mount, lost when the node
 // restarts). It ends by listing the GPUs the node sees.
-func gpuNodeScript() string {
+//
+// Offline (`up --offline`, #2696) the toolkit cannot be downloaded: a node
+// without it refuses at once, saying why, rather than wait on apt; a node
+// that has it (a warm start) goes on, and the device plugin's image comes
+// from the offline cache through the nodes' image mirror (prefetch's gpu
+// group).
+func GPUNodeScript(offline bool) string {
+	refuse := ""
+	if offline {
+		refuse = `  echo "NVIDIA's container toolkit ` + NVIDIAToolkitVersion + ` is not installed in the node, and up --offline cannot download it from NVIDIA's apt repository: start the instance online once on this host to install it" >&2
+  exit 3
+`
+	}
 	return `set -eu
 if [ -e /proc/driver/nvidia/params ] && grep -q '^ModifyDeviceFiles: 1$' /proc/driver/nvidia/params; then
   umount -R /proc/driver/nvidia
@@ -189,7 +201,7 @@ if [ -e /proc/driver/nvidia/params ] && grep -q '^ModifyDeviceFiles: 1$' /proc/d
   mount --bind /root/gpu-params /proc/driver/nvidia/params
 fi
 if [ "$(dpkg-query -W -f='${Version}' nvidia-container-toolkit 2>/dev/null || true)" != '` + NVIDIAToolkitVersion + `' ]; then
-  export DEBIAN_FRONTEND=noninteractive
+` + refuse + `  export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y --no-install-recommends gpg curl ca-certificates
   mkdir -p /etc/apt/keyrings
@@ -265,10 +277,21 @@ const GPUSetupTimeout = 10 * time.Minute
 var ErrNoGPUMount = errors.New("the cluster's node was created without the GPU devices mount")
 
 // SetupGPU gives the cluster's nodes the host's GPUs: each node is set up
-// by gpuNodeScript, labelled with its GPU and marked ready for the device
+// by GPUNodeScript, labelled with its GPU and marked ready for the device
 // plugin, the plugin is applied, and it waits until the nodes advertise
 // nvidia.com/gpu. It returns the GPUs the cluster schedules.
 func (c *Cluster) SetupGPU(ctx context.Context, progress func(string)) ([]GPU, error) {
+	return c.setupGPU(ctx, progress, false)
+}
+
+// SetupGPUOffline is SetupGPU for `up --offline` (#2696): a node without
+// NVIDIA's container toolkit refuses rather than download it
+// (GPUNodeScript).
+func (c *Cluster) SetupGPUOffline(ctx context.Context, progress func(string)) ([]GPU, error) {
+	return c.setupGPU(ctx, progress, true)
+}
+
+func (c *Cluster) setupGPU(ctx context.Context, progress func(string), offline bool) ([]GPU, error) {
 	if progress == nil {
 		progress = func(string) {}
 	}
@@ -289,7 +312,7 @@ func (c *Cluster) SetupGPU(ctx context.Context, progress func(string)) ([]GPU, e
 			return nil, fmt.Errorf("%w (%s): delete the instance and start it again on this host to give it the GPUs", ErrNoGPUMount, node)
 		}
 		progress("Setting up NVIDIA's container toolkit in " + node)
-		out, err := c.runner.Run(ctx, "docker", "exec", node, "bash", "-c", gpuNodeScript())
+		out, err := c.runner.Run(ctx, "docker", "exec", node, "bash", "-c", GPUNodeScript(offline))
 		if err != nil {
 			return nil, fmt.Errorf("set up the GPUs in %s: %w (the host's NVIDIA runtime must accept NVIDIA_VISIBLE_DEVICES as volume mounts: "+
 				"`nvidia-ctk config --in-place --set accept-nvidia-visible-devices-as-volume-mounts=true`)", node, err)

@@ -21,7 +21,9 @@ import (
 // (MirrorHostsTOML) names the mirror. They are every registry an image
 // CloudBurrow pins, or a compat test deploys, is pulled from: Docker Hub,
 // Kubernetes', GitHub's, Google's Container Registry (its own and its
-// regional hosts), Quay and Microsoft's. Artifact Registry's
+// regional hosts and GKE's gke.gcr.io), Quay, Microsoft's and NVIDIA's
+// (nvcr.io: the GPU node's device plugin, which `up` applies before the
+// on-demand importer follows the nodes, #2696). Artifact Registry's
 // {location}-docker.pkg.dev hosts are the instance's registry's when it
 // serves one (cmd/cloudburrow's registryMirror), else the mirror's too.
 // A registry on the machine (localhost, the kind network, the host's
@@ -29,7 +31,7 @@ import (
 var MirroredRegistries = []string{
 	"docker.io", "registry.k8s.io", "k8s.gcr.io", "ghcr.io",
 	"gcr.io", "us.gcr.io", "eu.gcr.io", "asia.gcr.io", "mirror.gcr.io",
-	"quay.io", "mcr.microsoft.com",
+	"gke.gcr.io", "quay.io", "mcr.microsoft.com", "nvcr.io",
 }
 
 // MirrorHostsTOML is a containerd hosts.toml that sends a node's pulls

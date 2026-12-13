@@ -398,6 +398,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the linked Secure Source Manager repository: its pull requests and comments are the ones the link
   opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
   through link.
+- Offline Dataflow YAML templates and GPU nodes: `prefetch --dataflow-templates=python` (and
+  `=yaml`) now also stages every Beam expansion service a YAML pipeline's Java transforms may need
+  (ReadFromBigQuery, ReadFromKafka, ...), which a launch fetched from Maven Central for its own
+  pipeline; under `up --offline` a launch whose jar or launcher package is not staged is refused at
+  once, naming the prefetch flag, instead of failing on the download, and Yaml_Template's launcher
+  loads its Java and Python SDK containers from the offline cache before Docker would pull them.
+  The nodes' image mirror now also answers for nvcr.io and gke.gcr.io, so NVIDIA's device plugin
+  (`prefetch --on-demand=gpu`), which `up` applies before its on-demand importer starts, comes
+  from the cache, and a new test fails when any node image of the offline plan is from a registry
+  the mirror does not cover. A GPU node without NVIDIA's container toolkit refuses under `up
+  --offline`, saying why, rather than wait on NVIDIA's apt repository (#2696).
 - Offline runs of each on-demand group, listed: docs/install.md has a table that names, for
   every `prefetch --on-demand` group, the compat tests that passed under `up --offline` behind
   the kind egress block, from a cache `prefetch` wrote. XtraBackup 8.0 and 2.4 now run offline
