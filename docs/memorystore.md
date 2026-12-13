@@ -455,8 +455,13 @@ them off the primaries removed), as `redis-cli --cluster reshard` does; `replica
 forgets replicas; `node_type` sets each node's `maxmemory` (1.4, 6.5, 13, 26, 58 or 110 GB, every
 node type of Google's node specification, `REDIS_HIGHCPU_MEDIUM`, `REDIS_STANDARD_LARGE` and
 `REDIS_HIGHMEM_2XLARGE` included since #1524) and
-`redis_configs` are set on every running node. Shards and replicas change in separate updates,
-as Google requires. Terraform's `google_redis_cluster` works through `redis_custom_endpoint`, and
+`redis_configs` are set on every running node. A `node_type` change on its own (or with
+`redis_configs`), as `gcloud redis clusters update --node-type` sends it, replaces the nodes as a
+maintenance event does, shard by shard and create-before-destroy, since Google's vertical scaling
+is "similar to what happens with a maintenance operation" with no loss of availability: the
+cluster is UPDATING with `stateInfo.updateInfo.targetNodeType` until every node runs the new size
+(#2713). A cluster cannot be scaled down to `REDIS_SHARED_CORE_NANO`, as on Google Cloud. Shards
+and replicas change in separate updates, as Google requires. Terraform's `google_redis_cluster` works through `redis_custom_endpoint`, and
 the console has a Memorystore Redis Cluster page.
 
 **In-transit encryption** (#1549): `--transit-encryption-mode=server-authentication`

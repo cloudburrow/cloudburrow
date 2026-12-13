@@ -826,6 +826,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # TestRedisClusterTargetNodeType2458 (62 s) keep memorystore at 16 parts,
 # each planning at most 480 s (470 before them; compat_part_items and
 # compat_part_seconds, each part checked).
+# #2713 (2026-12-13): TestRedisClusterNodeTypeAlone2713 (160 s) takes
+# memorystore from 16 parts to 17: with it and #2458's tests on main the
+# fullest of 16 planned 500 s (490 without it); of 17, 473 s
+# (compat_part_items and compat_part_seconds, each part checked).
 # Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
 # over the merged compat-durations.tsv and the landing's own test lists:
 # gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,

@@ -496,6 +496,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (`net/http`, HTTP/2, `mime/multipart`, `encoding/json`), and CloudBurrow now uses
   `golang.org/x/net` v0.64.0 (GO-2026-7052, -7051) and `github.com/beevik/etree` v1.7.1, the SAML
   exchange's XML tree (GO-2026-6817). Builds with Go 1.26 should use 1.26.12 or later (#2620).
+- Memorystore for Redis Cluster: changing a cluster's node type without its shard or replica count
+  (`UpdateCluster` with `node_type`, or `gcloud redis clusters update --node-type`) now replaces
+  the nodes, as Google's "About scaling instance capacity" describes vertical scaling: like a
+  maintenance operation, with no loss of availability. The update's operation replaces every node
+  shard by shard, starting each new node of the new size before removing an old one. Until every
+  node runs the new size the cluster is `UPDATING`, with `stateInfo.updateInfo.targetNodeType`.
+  Before, the running nodes were given the new `maxmemory` and the operation finished at once. A
+  change to `REDIS_SHARED_CORE_NANO` is now refused, as Google refuses scaling a cluster down to
+  that node type (#2713).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
