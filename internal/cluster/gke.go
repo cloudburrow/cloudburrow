@@ -203,7 +203,7 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 		if !standard {
 			cp4 = ""
 		}
-		if err := g.assignNodePodRanges(ctx, kind, kind+"-control-plane", cp4, cp6, 24, time.Now().Add(2*time.Minute)); err != nil {
+		if err := g.assignNodePodRanges(ctx, kind, kind+"-control-plane", cp4, cp6, 24, "", time.Now().Add(2*time.Minute)); err != nil {
 			return GKEAccess{}, err
 		}
 	}
@@ -445,7 +445,7 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	// ten seconds (main CI 44926873355).
 	deadline = time.Now().Add(3 * time.Minute)
 	if _, _, ok := g.assignsPodRanges(kind); ok {
-		if err := g.assignNodePodRanges(ctx, kind, name, "", pods6, podBits, deadline); err != nil {
+		if err := g.assignNodePodRanges(ctx, kind, name, "", pods6, podBits, g.poolPodRange(kind, pool), deadline); err != nil {
 			// No range for it (the cluster's pod range is exhausted):
 			// GKE makes no such node, so it goes.
 			_, _ = r.Run(context.WithoutCancel(ctx), "kubectl", "--kubeconfig", g.kubeconfig(kind), "delete", "node", name, "--ignore-not-found")

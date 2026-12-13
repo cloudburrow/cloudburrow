@@ -1404,6 +1404,9 @@ func (s *Server) advertisedLocked(r obj) []string {
 		sub, ok := s.res[n.Subnetwork]
 		if ok && n.Network == network && (global || lastSeg(str(sub, "region")) == region) {
 			add(n.ClusterPodRange)
+			for _, r := range n.ExtraPodRanges {
+				add(r)
+			}
 		}
 	}
 	// A hybrid spoke's hub ranges (#2400, ncc.go).

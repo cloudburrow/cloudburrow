@@ -44,6 +44,9 @@ type poolZones struct {
 	// range size (#2575, gkemaxpods.go).
 	MaxPods int `json:"maxPods,omitempty"`
 	PodBits int `json:"podBits,omitempty"`
+	// PodRange is the pool's own pod range, its nodes' ranges' (#2665,
+	// gkepodranges.go); "" for the cluster's.
+	PodRange string `json:"podRange,omitempty"`
 }
 
 // NodeTaint is a Kubernetes taint of a pool's nodes: Effect is NoSchedule,

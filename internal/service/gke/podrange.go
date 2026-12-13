@@ -86,8 +86,10 @@ type NodeNetwork struct {
 	// names (projects/P/global/networks/N,
 	// projects/P/regions/R/subnetworks/S).
 	Project, Network, Subnetwork string
-	// PodRange is cluster_ipv4_cidr.
-	PodRange string
+	// PodRange is cluster_ipv4_cidr; ExtraPodRanges the cluster's other
+	// pod ranges, its additional ranges and its node pools' own (#2665).
+	PodRange       string
+	ExtraPodRanges []string
 	// NodeTag is the network tag GKE gives every node of the cluster:
 	// gke-CLUSTER-HASH-node.
 	NodeTag string
@@ -186,6 +188,9 @@ func (s *Server) nodeNetworksLocked(only string) []NodeNetwork {
 			IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock(), Region: regionOf(c.GetLocation()), ClusterID: c.GetId(),
 			L4Subsetting:  c.GetNetworkConfig().GetEnableL4IlbSubsetting() || subsettingByDefault(c.GetCurrentMasterVersion()),
 			MasterVersion: c.GetCurrentMasterVersion(), MasqAgentAuto: MasqAgentAuto(c)}
+		if r := s.clusterPodRangesLocked(c); len(r) > 1 {
+			nn.ExtraPodRanges = r[1:]
+		}
 		nodeRange := ""
 		if s.opts.Networks != nil {
 			if l, ok := s.opts.Networks().(SubnetLister); ok {
