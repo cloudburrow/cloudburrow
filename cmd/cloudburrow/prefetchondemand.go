@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
+	"github.com/cloudburrow/cloudburrow/internal/buildpacks"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -38,6 +39,7 @@ const (
 	onDemandDataform    = "dataform"
 	onDemandCompute     = "compute"
 	onDemandDataproc    = "dataproc"
+	onDemandBuildpacks  = "buildpacks"
 )
 
 // defaultOnDemand are the groups `prefetch` stores without --on-demand:
@@ -97,6 +99,15 @@ func onDemandGroups(cfg config.Config, arch string) (nodes, host map[string][]st
 	if enabled(config.ServiceDataform) {
 		host[onDemandDataform] = []string{dataformNodeImage}
 	}
+	// Source builds' (opt-in: Cloud Run source deploys, functions, Cloud
+	// Build's buildpacks steps): Google's builders, their run images and
+	// the lifecycle, all pinned, and the registry the build publishes to.
+	// Opt-in, since the builder downloads each language runtime during
+	// the build, which `up --offline` therefore refuses
+	// (errBuildpacksOffline): stored, a build pulls no image.
+	if enabled(config.ServiceRun) {
+		host[onDemandBuildpacks] = append([]string{buildRegistryImage}, buildpacks.Images()...)
+	}
 	// Compute Engine's public images' systemd containers, which this CLI
 	// builds from the pinned bases with packages from the distributions'
 	// mirrors: stored built, as a VM boots from one.
@@ -129,7 +140,7 @@ func onDemandGroups(cfg config.Config, arch string) (nodes, host map[string][]st
 
 // onDemandNames are every group's names, sorted.
 func onDemandNames() []string {
-	return []string{onDemandCompute, onDemandDataflow, onDemandDataform, onDemandDataproc, onDemandGKE, onDemandGPU,
+	return []string{onDemandBuildpacks, onDemandCompute, onDemandDataflow, onDemandDataform, onDemandDataproc, onDemandGKE, onDemandGPU,
 		onDemandModelGarden, onDemandMySQL, onDemandPostgres}
 }
 

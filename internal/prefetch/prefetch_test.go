@@ -768,3 +768,79 @@ func TestStoreHostBuildsOnDemand2696(t *testing.T) {
 		t.Errorf("did not save it: %v", r.calls)
 	}
 }
+
+// A node image the node cannot pull is pulled by Docker and saved; an
+// optional one that cannot be had at all is left out, not fatal (#2696).
+func TestStoreNodeImagesFallsBackToDocker2696(t *testing.T) {
+	ref := "postgres:9.6-alpine@sha256:" + strings.Repeat("a", 64)
+	gone := "postgres:18.4-alpine@sha256:" + strings.Repeat("b", 64)
+	r := &nodePullFails{fakeRunner: fakeRunner{present: map[string]bool{}, archive: []byte("archive")}, dockerFails: gone}
+	p := &Prefetcher{Cache: Cache{Dir: t.TempDir()}, Runner: r, Platform: "linux/arm64",
+		Node: func(context.Context) (string, func(), error) { return "node", func() {}, nil }}
+	arts := []Artifact{{Kind: NodeImage, Ref: ref, Optional: true, Group: "postgres"},
+		{Kind: NodeImage, Ref: gone, Optional: true, Group: "postgres"}}
+	if err := p.StoreNodeImages(context.Background(), arts); err != nil {
+		t.Fatalf("StoreNodeImages: %v", err)
+	}
+	pulled, saved := false, false
+	for _, c := range r.calls {
+		pulled = pulled || c == "docker pull --quiet --platform linux/arm64 "+ref
+		saved = saved || c == "docker save --platform linux/arm64 "+ref
+	}
+	if !pulled || !saved {
+		t.Errorf("Docker did not pull and save %s: %v", ref, r.calls)
+	}
+	arts[1].Optional = false
+	if err := p.StoreNodeImages(context.Background(), arts[1:]); err == nil {
+		t.Error("a required image that cannot be had did not fail")
+	}
+}
+
+// nodePullFails is fakeRunner whose node pulls all fail, and whose Docker
+// pull of dockerFails does too.
+type nodePullFails struct {
+	fakeRunner
+	dockerFails string
+}
+
+func (f *nodePullFails) Run(ctx context.Context, name string, args ...string) (string, error) {
+	c := name + " " + strings.Join(args, " ")
+	switch {
+	case strings.Contains(c, " ctr --namespace=k8s.io images pull "):
+		f.record(name, args)
+		return "", errors.New("429 Too Many Requests")
+	case strings.HasPrefix(c, "docker pull ") && strings.HasSuffix(c, f.dockerFails):
+		f.record(name, args)
+		return "", errors.New("429 Too Many Requests")
+	case strings.HasPrefix(c, "docker pull "):
+		f.record(name, args)
+		return "", nil
+	}
+	return f.fakeRunner.Run(ctx, name, args...)
+}
+
+// An attestation manifest beside the image is kept and left unnamed;
+// the image is named (#2696).
+func TestNameIndexSkipsAttestation2696(t *testing.T) {
+	in := `{"schemaVersion":2,"manifests":[{"digest":"sha256:a"},{"digest":"sha256:b","annotations":{"io.containerd.manifest.subject":"sha256:a"}}]}`
+	out, err := nameIndex([]byte(in), "docker.io/library/postgres:18@sha256:x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var idx struct {
+		Manifests []struct {
+			Digest      string
+			Annotations map[string]string
+		}
+	}
+	if err := json.Unmarshal(out, &idx); err != nil {
+		t.Fatal(err)
+	}
+	if len(idx.Manifests) != 2 || idx.Manifests[0].Annotations[annotationName] != "docker.io/library/postgres:18@sha256:x" ||
+		idx.Manifests[1].Annotations[annotationName] != "" {
+		t.Errorf("nameIndex = %s", out)
+	}
+	if _, err := nameIndex([]byte(`{"manifests":[{"digest":"sha256:a"},{"digest":"sha256:b"}]}`), "n"); err == nil {
+		t.Error("two images accepted")
+	}
+}

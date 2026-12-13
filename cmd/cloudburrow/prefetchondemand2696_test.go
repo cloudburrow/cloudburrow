@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -12,13 +14,16 @@ import (
 	"sync"
 	"testing"
 
+	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
+	"github.com/cloudburrow/cloudburrow/internal/buildpacks"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 )
 
 func planFor2696(t *testing.T, arch string, services ...string) prefetch.Plan {
@@ -456,5 +461,54 @@ func TestParseTemplateModules2696(t *testing.T) {
 		if _, err := parseTemplateModules(bad, true); err == nil {
 			t.Errorf("parseTemplateModules(%q) accepted", bad)
 		}
+	}
+}
+
+// Source builds' images are an opt-in group with Cloud Run, and every
+// image a build runs on is pinned (#2696).
+func TestOnDemandBuildpacks2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "run")
+	got := p.OnDemandHost[onDemandBuildpacks]
+	for _, ref := range append([]string{buildRegistryImage}, buildpacks.Images()...) {
+		if !slices.Contains(got, ref) {
+			t.Errorf("buildpacks group lacks %s", ref)
+		}
+		if !strings.Contains(ref, "@sha256:") {
+			t.Errorf("%s is not pinned by digest", ref)
+		}
+	}
+}
+
+// Dataproc's built images are in its group, under the tags its runner
+// looks for (#2696).
+func TestOnDemandDataprocBuiltImages2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "dataproc")
+	dp := p.OnDemandHost[onDemandDataproc]
+	want := []string{sparkproc.RangerTag(),
+		sparkproc.NodeTag(spark33Cluster.rImage, nodePython310.files["arm64"])}
+	for _, ref := range want {
+		if !slices.Contains(dp, ref) {
+			t.Errorf("dataproc group lacks %s", ref)
+		}
+	}
+	node := sparkproc.NodeTag(spark33Cluster.rImage, nodePython310.files["arm64"])
+	if !slices.Contains(dp, sparkproc.JupyterTag(node)) {
+		t.Errorf("dataproc group lacks the Jupyter image on %s", node)
+	}
+	if sparkproc.NodeTag("i", "/a/x.tar.gz") != sparkproc.NodeTag("i", "/b/x.tar.gz") {
+		t.Error("NodeTag depends on the cache's path")
+	}
+}
+
+// Offline, a buildpacks build is refused at once, saying why (#2696).
+func TestBuildpacksRefusedOffline2696(t *testing.T) {
+	upOffline.Store(true)
+	defer upOffline.Store(false)
+	if _, err := exec.LookPath("pack"); err != nil {
+		t.Skip("pack is checked first")
+	}
+	err := (&localImageBuilder{}).pack(context.Background(), runadapter.BuildSpec{}, t.TempDir())
+	if !errors.Is(err, errBuildpacksOffline) || !strings.Contains(err.Error(), "dl.google.com") {
+		t.Fatalf("pack offline = %v, want errBuildpacksOffline", err)
 	}
 }

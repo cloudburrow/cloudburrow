@@ -205,9 +205,9 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 			return spannerimage.Build(ctx, images.ExecRunner{}, plan.Arch, cfg.Name)
 		},
 		BuildOnDemand: newOnDemandBuilder(cfg, plan.Arch, stdout).build,
-		Node:     throwawayNode(cfg.Cluster.NodeImage),
-		Platform: "linux/" + plan.Arch,
-		Out:      stdout,
+		Node:          throwawayNode(cfg.Cluster.NodeImage),
+		Platform:      "linux/" + plan.Arch,
+		Out:           stdout,
 	}
 	stored, err := p.Run(ctx, plan)
 	if err != nil {

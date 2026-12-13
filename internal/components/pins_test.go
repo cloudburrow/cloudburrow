@@ -84,6 +84,9 @@ func TestPinsMatchTheInventory(t *testing.T) {
 		"KindVersion":             {doctor.KindVersion, inv["cluster"]["kind"].Version},
 		"BuilderImage":            {buildpacks.BuilderImage, pinned(inv["build"]["buildpacksBuilder"])},
 		"PHPFunctionBuilderImage": {buildpacks.PHPFunctionBuilderImage, pinned(inv["build"]["buildpacksPHPFunctionBuilder"])},
+		"RunImage":                {buildpacks.RunImage, pinned(inv["build"]["buildpacksRunImage"])},
+		"PHPFunctionRunImage":     {buildpacks.PHPFunctionRunImage, pinned(inv["build"]["buildpacksPHPFunctionRunImage"])},
+		"LifecycleImage":          {buildpacks.LifecycleImage, pinned(inv["build"]["buildpacksLifecycle"])},
 		"TerminalImage":           {terminal.Image, pinned(inv["consoleTerminal"]["cloudSdkImage"])},
 		// AlloyDB Omni (#2207): the tag and the index digest.
 		"AlloyDBOmni15Image": {components.AlloyDBOmni15Image, omniPin(inv["emulatorBackends"]["alloyDBOmni15"])},

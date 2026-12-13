@@ -676,7 +676,8 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   | `dataflow` | yes | `dataflow` | Docker's: Beam's Flink job server and its Python, Java (11, 17, 21) and Go SDK harnesses, loaded when a job first runs one; about 5 GB |
   | `dataform` | yes | `dataform` | Docker's: the Node.js image Dataform core compiles a repository in, loaded on the first compilation |
   | `compute` | yes | `compute` | Docker's: each public image's VM container (Debian 12, Ubuntu 24.04, Rocky Linux 9), which prefetch builds from the pinned base with packages from the distribution's mirrors, as `up` otherwise does on the first VM; loaded when a VM first boots from it |
-  | `dataproc` | no | `dataproc` | Docker's: every runtime's and image version's Spark image, the optional components' (Hive, Trino, Flink, ZooKeeper, Solr, Zeppelin, the DOCKER component's daemon) and Ranger's MySQL; over 10 GB |
+  | `buildpacks` | no | `run` | Docker's: Google's buildpacks builders (general and PHP functions), their run images and the lifecycle, all pinned by digest, and the registry a source build publishes to; loaded when a source build first runs, so it pulls no image. A buildpacks build still cannot run offline: Google's builder downloads the language runtime from `dl.google.com/runtimes` during the build, so `up --offline` refuses one at once, saying so. Deploy an image, or build from a Dockerfile |
+  | `dataproc` | no | `dataproc` | Docker's: every runtime's and image version's Spark image, the optional components' (Hive, Trino, Flink, ZooKeeper, Solr, Zeppelin, the DOCKER component's daemon) and Ranger's MySQL; the images Dataproc builds (each image version's node and Jupyter images, each runtime's kernel image, the Ranger Admin image), built; and its downloads, into the state directory (the BigQuery and Cloud Storage connectors, Spark Connect servers, the image versions' Python builds, Apache Pig, IPython, every table format's jars); over 10 GB |
   | `modelgarden` | no | always | Model Garden's engines for the nodes' architecture: Text Embeddings Inference, llama.cpp's server, vLLM's CPU build, and the Python image the PyTorch runtimes start from; several GB (the model weights are not stored: a deployment still downloads them) |
   | `gpu` | no | always | for a node with NVIDIA GPUs (bring your own cloud): NVIDIA's device plugin and the engines' CUDA builds (Text Embeddings Inference's on amd64 only); tens of GB |
 
@@ -688,10 +689,11 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   and libraries (Maven Central) on a template's first launch. `prefetch
   --dataflow-templates=MODULE,...` (or `all`) builds them ahead into the state directory, so they
   launch offline; `up --offline` refuses a template that is not built, naming the flag, rather
-  than wait on downloads. Not stored yet (#2696): Cloud Build's buildpacks builder and the run and
-  lifecycle images it names by tag, Cloud Run source deploys' registry, Dataproc's downloads (the
-  Cloud Storage connector, Python builds, connector jars) and the images it builds (node, kernel,
-  Jupyter, Ranger).
+  than wait on downloads.
+
+  An on-demand image prefetch cannot get (a registry's rate limit) is reported and left out
+  rather than failing the prefetch; a node image the throwaway node cannot pull is pulled by
+  Docker, which may be signed in, and stored from its archive. Run prefetch again to fill gaps.
   `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
   keep the list.
 

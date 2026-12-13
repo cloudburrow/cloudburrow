@@ -845,15 +845,29 @@ func nameIndex(b []byte, name string) ([]byte, error) {
 	if err := json.Unmarshal(index["manifests"], &manifests); err != nil {
 		return nil, fmt.Errorf("index.json manifests: %w", err)
 	}
-	if len(manifests) != 1 {
-		return nil, fmt.Errorf("index.json has %d images, want 1", len(manifests))
+	// An attestation manifest beside the image (`docker save --platform`
+	// of an image with provenance, #2696) names its image as its subject
+	// and is no image of its own: it is kept, unnamed.
+	image := -1
+	for i, m := range manifests {
+		ann, _ := m["annotations"].(map[string]any)
+		if _, ok := ann["io.containerd.manifest.subject"]; ok || ann["vnd.docker.reference.type"] == "attestation-manifest" {
+			continue
+		}
+		if image >= 0 {
+			return nil, fmt.Errorf("index.json has more than one image, want 1")
+		}
+		image = i
 	}
-	ann, _ := manifests[0]["annotations"].(map[string]any)
+	if image < 0 {
+		return nil, fmt.Errorf("index.json has no image, want 1")
+	}
+	ann, _ := manifests[image]["annotations"].(map[string]any)
 	if ann == nil {
 		ann = map[string]any{}
 	}
 	ann[annotationName] = name
-	manifests[0]["annotations"] = ann
+	manifests[image]["annotations"] = ann
 	m, err := json.Marshal(manifests)
 	if err != nil {
 		return nil, err
