@@ -544,8 +544,14 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
   - Google's Dataflow templates: the `dataflow-templates` jobs build Google's DataflowTemplates with
     Maven, one job per module (`beamrun.ProvidedModules`). They are cached by the pins and Maven
     commands in `internal/beamrun/provided.go`, plus `yaml.go` for the python module. The dataflow
-    parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) unpack them into the instance's state
-    directory. A module's cold build is longer than a job may take: v1's ran past 15 minutes, and a
+    parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) fetch only the builds of the modules
+    their tests launch templates from (`scripts/compat-dataflow-modules.tsv`, generated from the
+    tests' sources and checked by `test/repo`; `compat_dataflow_modules`), with
+    `.github/scripts/dataflow-part-templates.sh`, in the background while the instance starts, into
+    its state directory, and wait for them before the tests. Every part used to download and unpack
+    all 22 modules' builds (23.7 GB) before `up`: 4 to 6 minutes of its 13 in run 49036253171,
+    where 41 of 43 dataflow parts ran out of time (#2276). A part's one to three modules are 1 to
+    3 GB. A part whose instance builds a module anyway fails with an error naming it. A module's cold build is longer than a job may take: v1's ran past 15 minutes, and a
     v2 module's took 8.7 to 15, mostly Maven's downloads, one at a time (`sourcedb-to-spanner`'s
     735 s cold build took 190 s with its libraries in place). So:
     - Maven's resolver fetches 16 at a time (`mavenParallel` in `provided.go`: the dependency graph
@@ -576,8 +582,8 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     `429 Too Many Requests` (#2254). A part whose instance fetched a jar from Maven Central anyway
     names it in a warning.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
-  A part spends about 3.5 minutes before its tests (5.5 for a dataflow part that unpacks the
-  templates' builds), so the part counts leave about 6 minutes of tests each: 40 dataflow parts of
+  A part spends about 3.5 minutes before its tests (the dataflow parts about 5, the templates'
+  builds and the tools image fetched and built while the instance starts), so the part counts leave about 6 minutes of tests each: 40 dataflow parts of
   about 358 s, each held to 12 minutes (`scripts/ci-job-budgets.tsv`). The runners' disk is not cleared: a part's images fit the 81 GB free.
 - The CLI asks Maven Central again, after `Retry-After` or a doubling wait, while it answers
   `429 Too Many Requests` (or 502, 503, 504), as it did to the parallel spark parts.

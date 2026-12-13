@@ -1356,6 +1356,11 @@ jobs:
     # 12; go test's timeouts come from PART_DEADLINE, 13 minutes after the
     # part's tests are chosen.
     timeout-minutes: 15
+    # actions: read for fetch-artifact.sh, which fetches the part's
+    # modules' template builds while the instance starts (#2276).
+    permissions:
+      contents: read
+      actions: read
     needs: [matrix, build, test-binaries, dataflow-templates]
     strategy:
       fail-fast: false
@@ -1416,8 +1421,10 @@ jobs:
           cp "$d/items" part-items.tsv
           # The tests that launch Google-provided templates (Dataflow's
           # provided templates and gcloud dataflow yaml run's Yaml_Template)
-          # are given the builds.
-          echo "templates=$(grep -qE "$COMPAT_DATAFLOW_TEMPLATE_TESTS" "$d/c" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
+          # are given the builds of the modules they launch them from
+          # (scripts/compat-dataflow-modules.tsv, #2276), not every module's.
+          modules=$(compat_dataflow_modules "$d/c" | tr '\n' ' ')
+          echo "modules=$modules" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
             echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
@@ -1434,28 +1441,6 @@ jobs:
           curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
-      # Every module's build of Google's DataflowTemplates, from the
-      # dataflow-templates jobs, where the instance keeps them (its state
-      # directory's dataflow-templates): the instance reads them and builds
-      # nothing.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.part.outputs.templates == 'true'
-        with:
-          pattern: dataflow-templates-*
-          path: ${{ runner.temp }}/dataflow-templates
-          merge-multiple: true
-      - name: Put the Dataflow templates' builds in place
-        if: steps.part.outputs.templates == 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/cb/dataflow-templates"
-          for f in "$RUNNER_TEMP"/dataflow-templates/dataflow-templates-*.tar; do
-            tar -C "$RUNNER_TEMP/cb/dataflow-templates" -xf "$f"
-            rm -f "$f"
-          done
-          ls -la "$RUNNER_TEMP/cb/dataflow-templates"
-          n=$(find "$RUNNER_TEMP/cb/dataflow-templates" -mindepth 2 -maxdepth 2 -name ok | wc -l)
-          [ "$n" -ge 12 ] || { echo "only $n of the 12 modules' builds are here"; exit 1; }
-
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           install_only: true
@@ -1471,6 +1456,9 @@ jobs:
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
 
       - name: Start an instance and run the part's Dataflow tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODULES: ${{ steps.part.outputs.modules }}
         run: |
           # shellcheck source=.github/scripts/test-bin.sh
           . .github/scripts/test-bin.sh
@@ -1481,6 +1469,27 @@ jobs:
           CB=(--name ci --state-dir "$RUNNER_TEMP/cb" "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
             --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
             --services "$SERVICES")
+          # While the instance's images are fetched and it starts (about 5
+          # minutes in run 49036253171): the builds of Google's
+          # DataflowTemplates modules the part's tests launch templates
+          # from, from the dataflow-templates jobs, into the state
+          # directory's dataflow-templates, where the instance reads them
+          # (lazily, on a template's first launch) and builds nothing; all
+          # 22 modules' builds, downloaded and unpacked before the instance
+          # started, took 4 to 6 minutes of the part's 13 there (#2276).
+          # And the tools image (test/compat's toolsImage, tagged by its
+          # Dockerfile's hash), which compat.test otherwise builds after
+          # `up`, in 59 to 65 s of the part's test time, as ci.yml's
+          # compat job does.
+          templates=""
+          if [ -n "$MODULES" ]; then
+            # shellcheck disable=SC2086 # one argument a module
+            bash .github/scripts/dataflow-part-templates.sh "$RUNNER_TEMP/cb/dataflow-templates" $MODULES > templates.log 2>&1 &
+            templates=$!
+          fi
+          tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)
+          docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
+          tools_build=$!
           # Every image the instance runs, into its state directory's cache, which
           # `up` imports: behind the egress block, a node's containerd pulls
           # nothing from outside the machine (#2390, as in ci.yml's compat job).
@@ -1492,9 +1501,25 @@ jobs:
             --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "${CB[@]}")
           eval "$COMPAT_ENV"
 
+          if [ -n "$templates" ]; then
+            if ! wait "$templates"; then
+              tail -40 templates.log; echo "the templates' builds ($MODULES) are not in place"; exit 1
+            fi
+            tail -2 templates.log
+          fi
+          if ! wait "$tools_build"; then
+            tail -30 tools-build.log; echo "the tools image ($tools_image) did not build"; exit 1
+          fi
           set -o pipefail
           : > compat.log
+          echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
           test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log || true
+          # A module the part was not given is built with Maven in the
+          # part, for longer than it may run: name it, so its test's row
+          # in scripts/compat-dataflow-modules.tsv is put right.
+          if grep -h 'dataflow: building Google-provided templates' "$RUNNER_TEMP"/cb/*/up.log 2>/dev/null; then
+            echo "::error title=dataflow templates::the instance built a DataflowTemplates module the part was not given ($MODULES); fix scripts/compat-dataflow-modules.tsv"
+          fi
           echo "== compat summary (dataflow $PART/$PARTS): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped"
           ./bin/cloudburrow stop "${CB[@]}"
           # Every test of the part must have run and passed, not skipped:
