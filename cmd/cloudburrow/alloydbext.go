@@ -74,7 +74,7 @@ func (e *alloyDBEngine) ensureExt(ctx context.Context, spec alloydb.ServerSpec) 
 		build = func(ctx context.Context, version string) (string, error) {
 			if e.prebuilt {
 				tag, _, _ := components.AlloyDBExtBuild(version)
-				return tag, alloyDBPrebuilt(ctx, tag)
+				return tag, alloyDBPrebuilt(ctx, e.cfg, tag)
 			}
 			return alloyDBExtImage(ctx, e.cfg, version)
 		}
@@ -102,7 +102,7 @@ func (e *alloyDBEngine) ensureExt(ctx context.Context, spec alloydb.ServerSpec) 
 		buildGIS = func(ctx context.Context, version, base string) (string, error) {
 			if e.prebuilt {
 				tag, _, _ := components.AlloyDBPostGISBuild(version, base)
-				return tag, alloyDBPrebuilt(ctx, tag)
+				return tag, alloyDBPrebuilt(ctx, e.cfg, tag)
 			}
 			return alloyDBPostGISImage(ctx, e.cfg, version, base)
 		}
@@ -115,7 +115,7 @@ func (e *alloyDBEngine) ensureExt(ctx context.Context, spec alloydb.ServerSpec) 
 				if e.prebuilt {
 					rdkit, _ := components.AlloyDBRDKitBuild("")
 					tag, _, _ := components.AlloyDBPLV8RDKitBuild(version, base, rdkit)
-					return tag, alloyDBPrebuilt(ctx, tag)
+					return tag, alloyDBPrebuilt(ctx, e.cfg, tag)
 				}
 				return alloyDBPLV8RDKitImage(ctx, e.cfg, version, base)
 			}
@@ -179,11 +179,11 @@ func alloyDBPrebuiltFromEnv() bool {
 // alloyDBPrebuilt is nil when tag is an image in this machine's Docker,
 // and otherwise the error an instance with alloyDBPrebuiltEnv set fails a
 // server's start with.
-func alloyDBPrebuilt(ctx context.Context, tag string) error {
+func alloyDBPrebuilt(ctx context.Context, cfg config.Config, tag string) error {
 	if tag == "" {
 		return fmt.Errorf("no image for this version")
 	}
-	if alloyDBBuilt(ctx, tag) {
+	if alloyDBBuilt(ctx, cfg, tag) {
 		return nil
 	}
 	return alloyDBNotPrebuilt(tag)
