@@ -297,7 +297,17 @@ func (s *Server) GKEMasterConfig(cluster string) (string, bool) {
 		for _, c := range subnets {
 			fmt.Fprintf(&b, "route %s\n", c)
 		}
-		b.WriteString(s.gkePodRoutesLocked(self, reach))
+		b.WriteString(s.gkePodRoutesLocked(self, reach, cluster))
+		// A peering cluster's control plane reaches its own nodes from
+		// its range (#2563): its own nodes' pod ranges for what it sends
+		// (gkeMasterToNodesNFT marks it), and nothing else.
+		if m.Range != "" {
+			for _, n := range s.gkeMasterNodesLocked(m) {
+				if n.PodRange != "" {
+					fmt.Fprintf(&b, "cproute %s %s\n", n.PodRange, n.IP)
+				}
+			}
+		}
 		now := s.opts.Now()
 		for _, p := range reachable {
 			if p.rel == self.rel || !p.running || p.ip == "" {
@@ -312,6 +322,9 @@ func (s *Server) GKEMasterConfig(cluster string) (string, bool) {
 	var t strings.Builder
 	t.WriteString("table inet cloudburrow {\n")
 	gkeMasterChainsNFT(&t, m, s.gkeMasterBaseLocked(m))
+	if m.IP != "" && m.Range != "" {
+		gkeMasterToNodesNFT(&t, m, s.gkeMasterNodesLocked(m))
+	}
 	t.WriteString("  chain input {\n    type filter hook input priority filter; policy accept;\n")
 	gkeMasterGateNFT(&t, m)
 	t.WriteString("    iifname != \"vpc0\" accept\n    ct state established,related accept\n    ct state invalid drop\n")
@@ -321,6 +334,65 @@ func (s *Server) GKEMasterConfig(cluster string) (string, bool) {
 	t.WriteString("    counter drop comment \"nothing else on the network\"\n  }\n}\n")
 	b.WriteString(t.String())
 	return b.String(), true
+}
+
+// gkeMasterNodesLocked are the cluster's nodes on its network (an address
+// there and on Docker's network), sorted by name.
+func (s *Server) gkeMasterNodesLocked(m *GKEMaster) []*gkeNode {
+	var out []*gkeNode
+	for _, n := range s.gkeNodes {
+		if n.Cluster == m.Cluster && n.IP != "" && n.Underlay != "" {
+			out = append(out, n)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// GKEMasterMark is the mark (in the top 16 bits, kube-proxy's 0x4000 and
+// 0x8000 kept) of a peering control plane's packets to its nodes' pods,
+// which its rule 2563 routes through vpc0 (cproute lines).
+const GKEMasterMark = 0x25630000
+
+// gkeMasterToNodesNFT writes a peering control plane's chains to its own
+// nodes (#2563). On Google the control plane of a cluster reached over
+// VPC Network Peering opens its connections to the nodes from its /28
+// (masterIpv4CidrBlock): the kubelet on 10250 (kubectl logs, exec,
+// attach, port-forward), metrics-server on 443, and admission webhooks
+// and other ServiceReference APIs on the pods' ports, which the
+// network's firewall decides as any other ingress, GKE's -master rule
+// allowing only tcp 443 and 10250
+// (kubernetes-engine/docs/concepts/firewall-rules and
+// how-to/latest/network-isolation, "Adding firewall rules for specific
+// use cases", read 2026-12-13). Here the API server knows the nodes by
+// their addresses on Docker's network and its pods' routes go there, so
+//   - a new connection to a node's Docker address goes to the node's
+//     network address instead (DNAT, before kube-proxy's);
+//   - what it sends to its nodes' pods (after kube-proxy's DNAT of a
+//     Service's ClusterIP) is marked, and rule 2563 routes it through
+//     vpc0 to the pod's node;
+//   - and what leaves through vpc0 leaves from the private endpoint (SNAT).
+//
+// Connections the nodes and pods open to the control plane (the
+// kubelets', the kubernetes Service's) are untouched.
+func gkeMasterToNodesNFT(b *strings.Builder, m *GKEMaster, nodes []*gkeNode) {
+	if len(nodes) == 0 {
+		return
+	}
+	var pods []string
+	b.WriteString("  chain cp-dnat {\n    type nat hook output priority -101; policy accept;\n    udp dport 4789 return comment \"the VXLAN underlay\"\n")
+	for _, n := range nodes {
+		fmt.Fprintf(b, "    ip daddr %s dnat ip to %s comment \"the control plane to its node at its network address\"\n", n.Underlay, n.IP)
+		if n.PodRange != "" {
+			pods = append(pods, n.PodRange)
+		}
+	}
+	b.WriteString("  }\n")
+	if len(pods) > 0 {
+		sort.Strings(pods)
+		fmt.Fprintf(b, "  chain cp-route {\n    type route hook output priority -90; policy accept;\n    ct direction original ip daddr %s meta mark set meta mark | 0x%x comment \"the control plane to its nodes' pods, through vpc0\"\n  }\n", nftSet(dedupe(pods)), GKEMasterMark)
+	}
+	fmt.Fprintf(b, "  chain cp-snat {\n    type nat hook postrouting priority 99; policy accept;\n    oifname \"vpc0\" ip saddr != %s snat ip to %s comment \"from the control plane's range\"\n  }\n", m.IP, m.IP)
 }
 
 // gkeMasterBaseLocked are the ranges the private endpoint is reached from

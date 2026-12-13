@@ -250,7 +250,7 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			b.WriteString(s.routeViaLocked(g))
 		}
 		// Kubernetes Engine nodes' pod ranges (gkenodes.go).
-		b.WriteString(s.gkePodRoutesLocked(self, reach))
+		b.WriteString(s.gkePodRoutesLocked(self, reach, ""))
 		// Policy-based routes (#2400, ncc.go).
 		b.WriteString(s.pbrLinesLocked(self, inst))
 	}
