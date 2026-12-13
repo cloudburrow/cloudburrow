@@ -75,10 +75,24 @@ func (s *Server) InternalGlobalHost(network, fqdn string, asker InternalAsker) (
 	defer s.mu.Unlock()
 	global := false
 	askerRegion := ""
-	if asker.Name != "" {
+	// vm: the asker is a VM. A Kubernetes Engine pod's query reaches its
+	// node's metadata server, and the node is a VM of the cluster's
+	// project in its zone, under its project's setting (#2851): under
+	// zonal DNS the pod reaches the global names of the project's VMs in
+	// its region, which its search path's c.PROJECT.internal asks
+	// (kubernetes-engine/docs/concepts/kube-dns, compute/docs/internal-dns,
+	// re-read 2026-12-13; UNVERIFIED for pods: Google states the rule for
+	// instances).
+	vm := asker.Name != ""
+	switch {
+	case vm:
 		if o, ok := s.res[zoneRel(asker.Project, asker.Zone, "instances", asker.Name)]; ok {
 			global = s.globalDNSLocked(asker.Project, o)
 		}
+		askerRegion = regionOfZone(asker.Zone)
+	case asker.GKEPod && asker.Project != "" && asker.Zone != "":
+		vm = true
+		global = s.projectGlobalDNSLocked(asker.Project)
 		askerRegion = regionOfZone(asker.Zone)
 	}
 	var rels []string
@@ -94,13 +108,13 @@ func (s *Server) InternalGlobalHost(network, fqdn string, asker InternalAsker) (
 			continue
 		}
 		switch {
-		case asker.Name == "":
+		case !vm:
 			global = s.projectGlobalDNSLocked(v.project)
 		case asker.Project != v.project:
 			// Another project's global name: as its own project's setting.
 			global = global && s.projectGlobalDNSLocked(v.project)
 		}
-		if !global && (asker.Name == "" || asker.Project != v.project || regionOfZone(v.zone) != askerRegion) {
+		if !global && (!vm || asker.Project != v.project || regionOfZone(v.zone) != askerRegion) {
 			return InternalHost{}, false
 		}
 		return InternalHost{FQDN: fqdn + ".", IP: v.ip, IP6: v.ip6}, true

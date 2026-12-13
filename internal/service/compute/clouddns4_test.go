@@ -44,6 +44,16 @@ func TestGlobalInternalDNS(t *testing.T) {
 	if resolves(InternalAsker{}, "a.c.gd.internal.") {
 		t.Error("a pod of a zonal project")
 	}
+	// A Kubernetes Engine pod asks through its node, a VM of the cluster's
+	// project in its zone (#2851): the global names of its region's VMs.
+	pod := InternalAsker{Project: "gd", Zone: "us-central1-c", GKEPod: true}
+	if !resolves(pod, "a.c.gd.internal.") || !resolves(pod, "b.c.gd.internal.") || resolves(pod, "c.c.gd.internal.") {
+		t.Error("a GKE pod under zonal DNS: the global names of its region's VMs alone")
+	}
+	if resolves(InternalAsker{Project: "other", Zone: "us-central1-c", GKEPod: true}, "a.c.gd.internal.") ||
+		resolves(InternalAsker{Project: "gd", GKEPod: true}, "a.c.gd.internal.") {
+		t.Error("a GKE pod of another project, or of no zone, reached a zonal project's global name")
+	}
 	conf := func(name, zone string) string {
 		s.mu.Lock()
 		defer s.mu.Unlock()

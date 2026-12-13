@@ -3414,6 +3414,7 @@ sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
 sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	160
 # Main run 49075073682 (Landing 203), sql 32/32: TestCloudSQLIAMDatabaseAuthentication 40 to 70, TestCloudSQLPhysicalBackups2418 60 to 117 and
 # TestTerraformSQLDatabaseVersion 92 to 104, as measured (the part ran out of its time); sql's 32 parts then plan at most 469 s.
-# #2851 (2026-12-13): TestGKEPodDNSKubeDNS2851 and TestGKEPodDNSCloudDNS2851, each a cluster, a VM and three probe pods; planned at 200 until measured on CI.
-gke	c	TestGKEPodDNSKubeDNS2851	200
-gke	c	TestGKEPodDNSCloudDNS2851	200
+# #2851 (2026-12-13, measured locally behind the kind egress block): TestGKEPodDNSKubeDNS2851 57 s and
+# TestGKEPodDNSCloudDNS2851 75 s (each a cluster, a VM and three probe pods); planned at 150 each for CI's runners.
+gke	c	TestGKEPodDNSKubeDNS2851	150
+gke	c	TestGKEPodDNSCloudDNS2851	150

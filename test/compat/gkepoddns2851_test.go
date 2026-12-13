@@ -175,8 +175,14 @@ spec:
 		}
 	}
 
-	// The node's own /etc/resolv.conf: a Compute Engine VM's of zonal DNS.
-	for _, node := range strings.Fields(gkeKubectl(t, kc, "", "get", "nodes", "-o", "jsonpath={.items[*].metadata.name}")) {
+	// Each pool node's own /etc/resolv.conf: a Compute Engine VM's of
+	// zonal DNS. (The kind control plane is no GKE node: Google runs it
+	// outside the cluster.)
+	nodes := strings.Fields(gkeKubectl(t, kc, "", "get", "nodes", "-l", "cloud.google.com/gke-nodepool", "-o", "jsonpath={.items[*].metadata.name}"))
+	if len(nodes) == 0 {
+		t.Fatal("no pool node")
+	}
+	for _, node := range nodes {
 		out, err := exec.CommandContext(ctx, "docker", "exec", node, "cat", "/etc/resolv.conf").CombinedOutput()
 		if err != nil {
 			t.Fatalf("read node %s's /etc/resolv.conf: %v\n%s", node, err, out)
@@ -200,7 +206,12 @@ spec:
 			t.Errorf("a %s pod resolves metadata.google.internal to %q", pod, got)
 		}
 	}
-	// The node's resolver knows no Service: cluster.local is the cluster's.
+	// On a kube-dns cluster the node's resolver (the metadata server) knows
+	// no Service: cluster.local is kube-dns's. (On a Cloud DNS cluster the
+	// metadata server is Cloud DNS for GKE, which answers it.)
+	if kubeDNSCluster := dc.GetClusterDns() != containerpb.DNSConfig_CLOUD_DNS; !kubeDNSCluster {
+		return
+	}
 	if got := lookup("Default", "probe.upgrade.svc.cluster.local"); !strings.HasPrefix(got, "error:") {
 		t.Errorf("a dnsPolicy Default pod resolves probe.upgrade.svc.cluster.local to %q; want no answer", got)
 	}
