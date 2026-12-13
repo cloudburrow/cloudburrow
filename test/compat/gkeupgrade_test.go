@@ -288,6 +288,8 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 	if img := coreDNSImage(); img == dnsBefore {
 		t.Errorf("CoreDNS still runs %s after UpdateMaster", img)
 	}
+	t.Logf("CoreDNS %s, then %s; the Corefile's template lines %d, then %d", dnsBefore, coreDNSImage(),
+		strings.Count(corefileBefore, "template "), strings.Count(corefile(), "template "))
 	if after := corefile(); strings.Contains(corefileBefore, "googleapis.com") &&
 		(strings.Count(after, "template ") != strings.Count(corefileBefore, "template ") || strings.Contains(after, "cloudburrow-held")) {
 		t.Errorf("CoreDNS's Corefile after UpdateMaster:\n%s\nbefore:\n%s", after, corefileBefore)
