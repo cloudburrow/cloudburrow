@@ -3587,19 +3587,19 @@
       "$comment": "Official SDKs, used only to prove compatibility. Pinned by go.sum.",
       "goPubSub": {
         "module": "cloud.google.com/go/pubsub/v2",
-        "version": "v2.7.0",
+        "version": "v2.9.0",
         "license": "Apache-2.0",
         "verification": "go.sum"
       },
       "goStorage": {
         "module": "cloud.google.com/go/storage",
-        "version": "v1.70.0",
+        "version": "v1.71.0",
         "license": "Apache-2.0",
         "verification": "go.sum"
       },
       "goCloudTasks": {
         "module": "cloud.google.com/go/cloudtasks",
-        "version": "v1.20.0",
+        "version": "v1.21.1",
         "license": "Apache-2.0",
         "verification": "go.sum",
         "notes": "Generated contract types for the service CloudBurrow implements."
@@ -3651,7 +3651,7 @@
       },
       "goSecretManager": {
         "module": "cloud.google.com/go/secretmanager",
-        "version": "v1.22.0",
+        "version": "v1.25.0",
         "license": "Apache-2.0",
         "verification": "go.sum",
         "notes": "Generated contract types for the Secret Manager implementation, and the client the compatibility tests drive it with."
@@ -3696,7 +3696,7 @@
       },
       "goKMS": {
         "module": "cloud.google.com/go/kms",
-        "version": "v1.35.0",
+        "version": "v1.37.0",
         "license": "Apache-2.0",
         "verification": "go.sum",
         "notes": "Generated contract types for the Cloud KMS implementation (#309), and the client the compatibility tests drive it with. Promoted from indirect (v1.32.0) to direct. The server's crypto is Go's standard library, but SLH-DSA, which is CIRCL's (goCircl, #1946; docs/upstream-evaluation.md, Cloud KMS amendment)."
@@ -3717,7 +3717,7 @@
       },
       "goMSSQL": {
         "module": "github.com/microsoft/go-mssqldb",
-        "version": "1.10.0",
+        "version": "1.12.0",
         "license": "BSD-3-Clause",
         "verification": "go.sum",
         "notes": "Cloud SQL for SQL Server (#1916): internal/service/sqladmin reaches a SQL Server instance's server as sa, to make its sqlserver user, databases, users and flags, as pgx and go-sql-driver/mysql reach PostgreSQL and MySQL. Microsoft's own pure-Go driver; Google publishes none. Only its root package is imported (no Azure or Kerberos packages)."

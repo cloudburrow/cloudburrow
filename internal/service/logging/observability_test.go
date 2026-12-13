@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
 
@@ -79,5 +80,31 @@ func TestObservabilityScopes(t *testing.T) {
 	}
 	if s := get(); !strings.HasSuffix(s.LogScope, "/logScopes/_Default") {
 		t.Errorf("after deleting the default log scope %+v", s)
+	}
+}
+
+// TestObservabilityReportsAreUnimplemented (#2762): google.golang.org/api
+// v0.317.0's observability/v1 adds reports (create, get, list, patch,
+// delete, send); they are not built, so every one answers 501, never 404.
+func TestObservabilityReportsAreUnimplemented(t *testing.T) {
+	a := NewAdmin(store.NewMemory())
+	const base = "/v1/projects/proj-1/locations/global/reports"
+	for _, c := range []struct{ method, path, id string }{
+		{http.MethodPost, base + "?reportId=r", "create"}, {http.MethodGet, base, "list"}, {http.MethodGet, base + "/r", "get"},
+		{http.MethodPatch, base + "/r", "patch"}, {http.MethodDelete, base + "/r", "delete"}, {http.MethodPost, base + "/r:send", "send"},
+	} {
+		code, body := a.CallObservability(c.method, c.path, []byte(`{}`))
+		if code != http.StatusNotImplemented {
+			t.Errorf("%s %s = %d %s; want 501", c.method, c.path, code, body)
+		}
+		if m := "observability.projects.locations.reports." + c.id; !apierror.NamesMethod(string(body), m) {
+			t.Errorf("%s %s: %s does not name %s", c.method, c.path, body, m)
+		}
+	}
+	st := ObservabilityMethodStatuses()
+	for _, m := range []string{"create", "delete", "get", "list", "patch", "send"} {
+		if built, ok := st["observability.projects.locations.reports."+m]; !ok || built {
+			t.Errorf("reports.%s status = %v %v; want listed as not built", m, built, ok)
+		}
 	}
 }

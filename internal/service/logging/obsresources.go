@@ -205,7 +205,7 @@ func (a *Admin) serveObsResources(w http.ResponseWriter, r *http.Request) bool {
 	default:
 		return false
 	}
-	if len(parts) >= 5 && (parts[4] == "scopes" || parts[4] == "traceScopes") {
+	if len(parts) >= 5 && (parts[4] == "scopes" || parts[4] == "traceScopes" || parts[4] == "reports") {
 		return false
 	}
 	err := a.routeObs(w, r, parts)
@@ -1233,6 +1233,10 @@ func ObservabilityMethodStatuses() map[string]bool {
 		"scopes.get", "scopes.patch",
 		"traceScopes.create", "traceScopes.delete", "traceScopes.get", "traceScopes.list", "traceScopes.patch"} {
 		out[p+m] = true
+	}
+	// Reports (#2762) are refused UNIMPLEMENTED (ServeObservability).
+	for _, m := range []string{"reports.create", "reports.delete", "reports.get", "reports.list", "reports.patch", "reports.send"} {
+		out[p+m] = false
 	}
 	return out
 }

@@ -8,8 +8,10 @@ package dataform
 // re-read as the v1beta1 one. What only v1beta1 has is served here:
 // workspaces' branch management, shallow clones and original branch
 // (branches.go), workflow configs' table update triggers (triggers.go),
+// InvocationConfig's lineage emission mode (lineage.go),
 // DeleteRepositoryLongRunning, and the folder and team folder IDs a
-// create may choose.
+// create may choose. CompilationResultAction.property_graph is never set:
+// a compiled property graph is a compilation error (compile.go's errors).
 
 import (
 	"context"
@@ -223,20 +225,49 @@ func (s *Server) betaThroughV1(ctx context.Context, name string, v1m grpc.Method
 		if err != nil {
 			return nil, err
 		}
-		if tc != nil {
-			after = func(out proto.Message) error { return s.setTrigger(out.(*dfpb.WorkflowConfig).GetName(), tc) }
+		lm, err := lineageOverride(r.GetWorkflowConfig().GetInvocationConfig())
+		if err != nil {
+			return nil, err
+		}
+		after = func(out proto.Message) error {
+			name := out.(*dfpb.WorkflowConfig).GetName()
+			if tc != nil {
+				if err := s.setTrigger(name, tc); err != nil {
+					return err
+				}
+			}
+			return s.setLineage(name, lm)
+		}
+	case *b1pb.CreateWorkflowInvocationRequest:
+		lm, err := lineageOverride(r.GetWorkflowInvocation().GetInvocationConfig())
+		if err != nil {
+			return nil, err
+		}
+		if lm != 0 {
+			after = func(out proto.Message) error { return s.setLineage(out.(*dfpb.WorkflowInvocation).GetName(), lm) }
 		}
 	case *b1pb.UpdateWorkflowConfigRequest:
 		paths := r.GetUpdateMask().GetPaths()
-		trig, rest := len(paths) == 0, []string{}
+		trig, lin, rest := len(paths) == 0, len(paths) == 0, []string{}
 		for _, p := range paths {
-			if p == "workflow_trigger_config" || strings.HasPrefix(p, "workflow_trigger_config.") {
+			switch {
+			case p == "workflow_trigger_config" || strings.HasPrefix(p, "workflow_trigger_config."):
 				trig = true
-			} else {
+			case p == "invocation_config.lineage_emission_mode":
+				// v1 has no such field: only v1beta1 updates it.
+				lin = true
+			case p == "invocation_config":
+				lin = true
+				rest = append(rest, p)
+			default:
 				rest = append(rest, p)
 			}
 		}
 		name := r.GetWorkflowConfig().GetName()
+		lm, err := lineageOverride(r.GetWorkflowConfig().GetInvocationConfig())
+		if err != nil {
+			return nil, err
+		}
 		var tc *b1pb.WorkflowTriggerConfig
 		if trig {
 			m := workflowRE.FindStringSubmatch(name)
@@ -247,10 +278,22 @@ func (s *Server) betaThroughV1(ctx context.Context, name string, v1m grpc.Method
 			if tc, err = s.checkTriggerConfig(m[1], r.GetWorkflowConfig().GetWorkflowTriggerConfig()); err != nil {
 				return nil, err
 			}
-			after = func(proto.Message) error { return s.setTrigger(name, tc) }
+		}
+		if trig || lin {
+			after = func(proto.Message) error {
+				if trig {
+					if err := s.setTrigger(name, tc); err != nil {
+						return err
+					}
+				}
+				if lin {
+					return s.setLineage(name, lm)
+				}
+				return nil
+			}
 		}
 		if len(paths) > 0 && len(rest) == 0 {
-			// Only the trigger changes: v1 has nothing to update.
+			// Only v1beta1's fields change: v1 has nothing to update.
 			s.mu.Lock()
 			_, err := s.workflow(name)
 			s.mu.Unlock()
@@ -277,6 +320,11 @@ func (s *Server) betaThroughV1(ctx context.Context, name string, v1m grpc.Method
 		return nil, err
 	}
 	msg := out.(proto.Message)
+	if r, ok := in.(*b1pb.CreateWorkspaceRequest); ok && name == "CreateWorkspaceLongRunning" {
+		if msg, err = s.betaCreateWorkspaceOp(msg.(*longrunningpb.Operation), r); err != nil {
+			return nil, err
+		}
+	}
 	if after != nil {
 		if err := after(msg); err != nil {
 			return nil, err
@@ -316,6 +364,12 @@ func (s *Server) betaOut(v1 proto.Message, outT protoreflect.MessageType) (proto
 		for _, w := range o.GetWorkflowConfigs() {
 			s.decorateWorkflow(w)
 		}
+	case *b1pb.WorkflowInvocation:
+		s.decorateInvocation(o)
+	case *b1pb.ListWorkflowInvocationsResponse:
+		for _, w := range o.GetWorkflowInvocations() {
+			s.decorateInvocation(w)
+		}
 	}
 	return out, nil
 }
@@ -352,11 +406,13 @@ func (s *Server) decorateWorkspace(w *b1pb.Workspace) {
 	w.Shallow = proto.Bool(x.Depth > 0)
 }
 
-// decorateWorkflow sets a workflow config's trigger; the caller holds mu.
+// decorateWorkflow sets a workflow config's trigger and lineage override;
+// the caller holds mu.
 func (s *Server) decorateWorkflow(w *b1pb.WorkflowConfig) {
 	if t := s.triggers[w.GetName()]; t != nil && t.Config != nil {
 		w.WorkflowTriggerConfig = clone(t.Config)
 	}
+	s.decorateInvocationConfig(w.GetName(), &w.InvocationConfig, "")
 }
 
 // checkAccountConnector validates git_remote_settings.account_connector,

@@ -166,6 +166,10 @@ type Server struct {
 	// connectors are v1beta1 repositories' git_remote_settings.account_connector,
 	// by repository name (v1beta1.go).
 	connectors map[string]string
+	// lineage are v1beta1's InvocationConfig.lineage_emission_mode
+	// overrides, by workflow config or workflow invocation name
+	// (lineage.go).
+	lineage map[string]int32
 	// locks serialize git work on one repository or workspace directory.
 	locks map[string]*sync.Mutex
 	// cancels stop running invocations.
@@ -178,6 +182,8 @@ type compilation struct {
 	Actions []*dfpb.CompilationResultAction
 	// Merge are its MERGE data preparations' unique keys (mergeKeys).
 	Merge map[string][]string
+	// Lineage is the compiled project's lineage.enabled (lineage.go).
+	Lineage bool
 }
 
 type invocation struct {
@@ -220,6 +226,7 @@ func (s *Server) clear() {
 	s.sealed = map[string]cmek.Sealed{}
 	s.wsExtras = map[string]*workspaceExtra{}
 	s.connectors = map[string]string{}
+	s.lineage = map[string]int32{}
 	s.triggers = map[string]*triggerState{}
 	if s.locks == nil {
 		s.locks = map[string]*sync.Mutex{}
@@ -313,12 +320,15 @@ type stateFile struct {
 	Triggers        map[string]*triggerState   `json:"workflowTriggers,omitempty"`
 	// AccountConnectors are v1beta1 repositories' (v1beta1.go).
 	AccountConnectors map[string]string `json:"accountConnectors,omitempty"`
+	// LineageModes are v1beta1's lineage_emission_mode overrides (lineage.go).
+	LineageModes map[string]int32 `json:"lineageEmissionModes,omitempty"`
 }
 
 type storedCompilation struct {
 	Result  json.RawMessage     `json:"result"`
 	Actions []json.RawMessage   `json:"actions,omitempty"`
 	Merge   map[string][]string `json:"merge,omitempty"`
+	Lineage bool                `json:"lineageEnabled,omitempty"`
 }
 
 type storedInvocation struct {
@@ -373,6 +383,11 @@ func (s *Server) save() error {
 			delete(s.connectors, k)
 		}
 	}
+	for k := range s.lineage {
+		if _, ok := s.workflows[k]; !ok && s.invocations[k] == nil {
+			delete(s.lineage, k)
+		}
+	}
 	for k, t := range s.triggers {
 		if _, ok := s.workflows[k]; !ok {
 			delete(s.triggers, k)
@@ -387,6 +402,7 @@ func (s *Server) save() error {
 		WorkspaceExtras:   s.wsExtras,
 		Triggers:          s.triggers,
 		AccountConnectors: s.connectors,
+		LineageModes:      s.lineage,
 		Repositories:      marshalAll(s.repos),
 		Workspaces:        marshalAll(s.workspaces),
 		ReleaseConfigs:    marshalAll(s.releases),
@@ -403,7 +419,7 @@ func (s *Server) save() error {
 		if err != nil {
 			return err
 		}
-		st.Compilations = append(st.Compilations, storedCompilation{Result: b, Actions: marshalList(c.Actions), Merge: c.Merge})
+		st.Compilations = append(st.Compilations, storedCompilation{Result: b, Actions: marshalList(c.Actions), Merge: c.Merge, Lineage: c.Lineage})
 	}
 	for _, k := range sortedKeys(s.invocations) {
 		i := s.invocations[k]
@@ -449,7 +465,7 @@ func (s *Server) load() error {
 		return fmt.Errorf("dataform state %s: %w", s.opts.State, err)
 	}
 	for _, c := range st.Compilations {
-		r := &compilation{C: &dfpb.CompilationResult{}, Merge: c.Merge}
+		r := &compilation{C: &dfpb.CompilationResult{}, Merge: c.Merge, Lineage: c.Lineage}
 		if err := protojson.Unmarshal(c.Result, r.C); err != nil {
 			return err
 		}
@@ -499,6 +515,9 @@ func (s *Server) load() error {
 	}
 	if st.AccountConnectors != nil {
 		s.connectors = st.AccountConnectors
+	}
+	if st.LineageModes != nil {
+		s.lineage = st.LineageModes
 	}
 	for k, t := range st.Triggers {
 		if err := t.unmarshal(); err != nil {
