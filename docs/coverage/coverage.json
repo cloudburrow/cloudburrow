@@ -890,6 +890,7 @@
         "tests": [
           "test/compat/orgpolicycustom1895_test.go:185 TestOrgPolicyCustomConstraintsRunJobsWorkerPools",
           "test/compat/runcpuscaling_test.go:180 TestRunWorkerPoolCPUScaling",
+          "test/compat/rungcsfusemetrics2798_test.go:44 TestRunCloudStorageVolumeMetricsReachTheLocalCloudMonitoring2798",
           "test/compat/rungcsfusereplace2620_test.go:37 TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620",
           "test/compat/rungcsfusetrace2620_test.go:35 TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
@@ -36097,6 +36098,7 @@
           "test/compat/monitoring_test.go:242 TestMonitoringLogBasedMetrics",
           "test/compat/monitoring_test.go:324 TestMonitoringRequestCounts",
           "test/compat/monitoring_test.go:88 TestMonitoringCustomMetrics",
+          "test/compat/rungcsfusemetrics2798_test.go:44 TestRunCloudStorageVolumeMetricsReachTheLocalCloudMonitoring2798",
           "test/compat/rungcsfuseprojects2677_test.go:45 TestRunCloudStorageFUSETelemetryStaysInEachProject2677",
           "test/compat/tasksmetrics_test.go:30 TestTasksQueueMetricsInCloudMonitoring"
         ]

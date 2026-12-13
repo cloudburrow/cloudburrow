@@ -327,6 +327,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   directory and service claim, as each Cloud Run instance runs its own gcsfuse on Google Cloud, so
   each service's gcsfuse spans land in that service's own project. A mounter an earlier version
   shared stays in place for the workloads that use it, until they are updated or deleted (#2677).
+- Cloud Run Cloud Storage volumes: the `stackdriver-export-interval` mount option (and gcsfuse's
+  `cloud-metrics-export-interval-secs`) now writes gcsfuse's metrics, such as
+  `custom.googleapis.com/gcsfuse/fs/ops_count`, to the instance's Cloud Monitoring, in the
+  workload's own project. Before, gcsfuse's exporter could dial Google's Cloud Monitoring. Without
+  Cloud Trace's relay the option is accepted but exports nothing, and the OTLP endpoint options
+  (`experimental-otel-metrics-endpoint`, `experimental-otel-logging-endpoint`), which could name
+  any host, are refused. Existing mounters are replaced (#2798).
 - Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
   `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
   that release's server again, so its `databaseInstalledVersion` is the release's minor version

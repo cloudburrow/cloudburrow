@@ -190,3 +190,7 @@ func noGoogleTelemetryEgress(t *testing.T, since int64) {
 		}
 	}
 }
+
+// gcsFuseSpecCompat is the mounter spec version the instance renders
+// (run.gcsFuseSpec): 3 since #2798.
+const gcsFuseSpecCompat = "3"
