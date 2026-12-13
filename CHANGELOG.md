@@ -531,6 +531,8 @@ section and add its link at the bottom.
   release also publishes the Debian source of every package in the image, at the exact
   versions, as `ghcr.io/cloudburrow/litert-lm:<release tag>-source`. NOTICE says how to extract
   it, and the image's `com.cloudburrow.debian-source` label names it.
+  `deploy/litert-lm/runtime-packages.tsv` lists the image's Debian packages and marks the GPL and
+  LGPL ones; the image build and the release fail when the image holds any other package.
 - Agent Platform Pipelines run nested DAGs, `ParallelFor`, conditions, exit handlers, importers and
   caching (#2205), Google Cloud Pipeline Components and `template_uri` (#2210), with the run's
   runtime graph and Pipeline run analysis in the console.

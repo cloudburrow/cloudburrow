@@ -1,0 +1,39 @@
+# The Debian packages in the published ghcr.io/cloudburrow/litert-lm image (#2718):
+# those of its runtime base, read from that base's own package metadata
+# (/var/lib/dpkg/status.d) on linux/amd64 and linux/arm64. The licences are
+# the License fields of each package's /usr/share/doc/<package>/copyright;
+# "gpl" marks every package with any file under a GPL-family licence (GPL,
+# LGPL), whose corresponding source each release must publish.
+#
+# release.yml's runtime-image-source job publishes the source of every package
+# listed here, and fails when the published image's dpkg database lists any
+# other package or version (debian-sources.sh --expect); TestRuntimeImage* in
+# test/repo/debiansource_test.go fails when the base below is not the
+# Dockerfile's runtime stage. Regenerate both together when the base moves.
+#
+# base	gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
+#
+# package	architecture	version	source	source version	family	licences
+base-files	amd64	13.8+deb13u8	base-files	13.8+deb13u8	gpl	GPL-2+
+base-files	arm64	13.8+deb13u8	base-files	13.8+deb13u8	gpl	GPL-2+
+ca-certificates	all	20250419+deb13u1	ca-certificates	20250419+deb13u1	gpl	GPL-2+, MPL-2.0
+gcc-14-base	amd64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1, LGPL-2.1+
+gcc-14-base	arm64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1, LGPL-2.1+
+libc6	amd64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	gpl	LGPL-2.1+, GPL-2+, BSD and others
+libc6	arm64	2.41-12+deb13u6	glibc	2.41-12+deb13u6	gpl	LGPL-2.1+, GPL-2+, BSD and others
+libgcc-s1	amd64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1
+libgcc-s1	arm64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1
+libgomp1	amd64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1
+libgomp1	arm64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1
+libssl3t64	amd64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	gpl	Apache-2.0, Artistic or GPL-1+
+libssl3t64	arm64	3.5.10-1~deb13u1	openssl	3.5.10-1~deb13u1	gpl	Apache-2.0, Artistic or GPL-1+
+libstdc++6	amd64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1
+libstdc++6	arm64	14.2.0-19	gcc-14	14.2.0-19	gpl	GPL-3+ with the GCC Runtime Library Exception 3.1
+libzstd1	amd64	1.5.7+dfsg-1+deb13u1	libzstd	1.5.7+dfsg-1+deb13u1	gpl	BSD-3-clause or GPL-2, Expat, zlib
+libzstd1	arm64	1.5.7+dfsg-1+deb13u1	libzstd	1.5.7+dfsg-1+deb13u1	gpl	BSD-3-clause or GPL-2, Expat, zlib
+media-types	all	13.0.0	media-types	13.0.0	other	ad-hoc (permissive)
+netbase	all	6.5	netbase	6.5	gpl	GPL-2
+tzdata	all	2026f-0+deb13u1	tzdata	2026f-0+deb13u1	other	public-domain
+tzdata-legacy	all	2026f-0+deb13u1	tzdata	2026f-0+deb13u1	other	public-domain
+zlib1g	amd64	1:1.3.dfsg+really1.3.1-1+deb13u1	zlib	1:1.3.dfsg+really1.3.1-1+deb13u1	other	Zlib
+zlib1g	arm64	1:1.3.dfsg+really1.3.1-1+deb13u1	zlib	1:1.3.dfsg+really1.3.1-1+deb13u1	other	Zlib

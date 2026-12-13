@@ -381,7 +381,9 @@ jobs:
           done
 
       - name: Fetch and check the Debian source packages
-        run: .github/scripts/debian-sources.sh "$RUNNER_TEMP/debian-source" "$RUNNER_TEMP/dpkg/amd64" "$RUNNER_TEMP/dpkg/arm64"
+        # --expect: the image must hold exactly the packages the manifest
+        # (and so NOTICE) describes, GPL and LGPL ones marked.
+        run: .github/scripts/debian-sources.sh --expect deploy/litert-lm/runtime-packages.tsv "$RUNNER_TEMP/debian-source" "$RUNNER_TEMP/dpkg/amd64" "$RUNNER_TEMP/dpkg/arm64"
 
       - name: Push the source beside the image
         env:
