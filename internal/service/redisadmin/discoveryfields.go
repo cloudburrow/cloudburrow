@@ -384,10 +384,21 @@ func stripNestedClusterOutputs(fields map[string]json.RawMessage) bool {
 	return changed
 }
 
+// portedConnection are the connection types whose PscConnection has a
+// port.
+var portedConnection = map[string]bool{
+	"CONNECTION_TYPE_DISCOVERY": true,
+	"CONNECTION_TYPE_PRIMARY":   true,
+	"CONNECTION_TYPE_READER":    true,
+}
+
 // injectPscPorts sets each Private Service Connect connection's port
-// (#2446), which Google sets "for Primary/Reader or Discovery endpoint"
-// connections: every connection here is a discovery endpoint's, so its
-// port is the cluster's discovery endpoint's.
+// (#2446), which Google sets "only ... for Primary/Reader or Discovery
+// endpoint" connections (the discovery document's PscConnection.port): a
+// cluster's discovery connections, automatically or user registered, get
+// the discovery endpoint's port, and a user-registered connection to the
+// internal service attachment, which has no connection type, gets none
+// (#2458).
 func injectPscPorts(t map[string]any) {
 	des, _ := t["discoveryEndpoints"].([]any)
 	if len(des) == 0 {
@@ -399,7 +410,7 @@ func injectPscPorts(t map[string]any) {
 		return
 	}
 	set := func(c any) {
-		if m, ok := c.(map[string]any); ok {
+		if m, ok := c.(map[string]any); ok && portedConnection[asString(m["connectionType"])] {
 			if _, has := m["port"]; !has {
 				m["port"] = port
 			}
@@ -588,4 +599,10 @@ func clusterExtrasUpdate(e *discoveryExtras, set map[string]bool, r, next *clust
 // moment, which the maintenance loop applies at once.
 func (c *clusters) maintainNow(name string) {
 	_, _ = c.scheduleMaintenance(name, c.now().UTC())
+}
+
+// asString is v when it is a string, and "" otherwise.
+func asString(v any) string {
+	s, _ := v.(string)
+	return s
 }

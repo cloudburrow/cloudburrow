@@ -814,7 +814,13 @@ section and add its link at the bottom.
   queues them and written in order on their recorder's own queue, retried as before. A compat
   test now cuts the host off a cluster's API server and checks that the Events made during the
   outage are written once it answers, in order, each once, with the times they were made.
-
+- Memorystore for Redis Cluster: over JSON, a user-registered Private Service Connect connection to
+  the cluster's internal service attachment no longer carries a `port`. Google sets
+  `PscConnection.port` only on Primary/Reader or Discovery endpoint connections, and the discovery
+  connections keep the discovery endpoint's port. The second maintenance release's self-service
+  move is now run with a client for every `redis_version` line, and
+  `stateInfo.updateInfo.targetNodeType` and the user connections' ports are read back with Google's
+  REST client (#2458).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
