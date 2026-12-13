@@ -742,6 +742,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   change to `SHARED_CORE_NANO`, a smaller node type that cannot hold the data (naming a recommended
   node type), and a `maxclients` engine config above the node type's max client connections (also
   at create) (#2750).
+- Memorystore for Redis Cluster and Memorystore for Valkey: each node type now has the defaults
+  and limits of Google's node specification. A node's `maxmemory` is its node type's default
+  writable keyspace (for example 5.2 GB of a 6.5 GB `standard-small` node; it was the whole 6.5
+  GB), and `maxclients` and `maxmemory-clients` default to the node type's (16,000 and 7% for
+  `standard-small`; they were Valkey's 10,000 and 0). A node type change moves the settings the
+  user has not set to the new node type's defaults, as Google's does. `maxmemory` is now a config
+  of both (up to the node type's total capacity), `maxclients` is limited to the node type's
+  maximum and `maxmemory-clients` to a percentage, at create, on a configs update and on a node
+  type change. A Redis cluster now refuses what a Valkey instance does: a node type that cannot
+  hold the data (`FAILED_PRECONDITION`, naming a recommended node type) or does not accept the
+  configs (`INVALID_ARGUMENT`); and both refuse a scale-down while a key is 128 MB or more.
+  Removing `maxclients` from a Redis cluster's `redis_configs` no longer fails (#2751).
 - Memorystore for Redis Cluster and Memorystore for Valkey (`CLUSTER` mode): the discovery endpoint
   now keeps its address and port for the cluster's whole life, as Google's does ("remains unchanged
   throughout the lifecycle of the cluster instance, even during maintenance"). It used to be the

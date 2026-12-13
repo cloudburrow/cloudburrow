@@ -574,6 +574,8 @@
 # a Mac (one node type change of a one-node cluster); given twice that, 60.
 # #2750 (2026-12-13): TestValkeyNodeTypeReplacesNodes2750 ran 96 s on a Mac
 # (two Valkey instances of two nodes, each node type change replacing both); given twice that, 190.
+# #2751 (2026-12-13): TestMemorystoreNodeTypeLimits2751 ran 71 s on a Mac (a Redis cluster of one
+# node replaced twice, a Valkey instance holding 1.2 GB); given twice that, 145.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -3268,6 +3270,7 @@ served	c	TestBackupDRProjectLien	80
 sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 memorystore	c	TestValkeyNodeTypeReplacesNodes2750	190
+memorystore	c	TestMemorystoreNodeTypeLimits2751	145
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370

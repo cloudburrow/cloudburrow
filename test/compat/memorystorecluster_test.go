@@ -244,7 +244,7 @@ func TestMemorystoreRedisCluster(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if cfg["maxmemory-policy"] != "allkeys-lru" || cfg["maxmemory"] != strconv.FormatInt(int64(6.5*(1<<30)), 10) {
+		if cfg["maxmemory-policy"] != "allkeys-lru" || cfg["maxmemory"] != "5583457484" /* REDIS_STANDARD_SMALL default writable keyspace, 5.2 GB (#2751) */ {
 			return fmt.Errorf("node %s: maxmemory %s, policy %s", m.Options().Addr, cfg["maxmemory"], cfg["maxmemory-policy"])
 		}
 		return nil
