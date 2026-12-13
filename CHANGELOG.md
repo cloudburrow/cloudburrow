@@ -26,13 +26,6 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
-### Fixed
-- On Docker Engine on Linux, `up` no longer looks `host.docker.internal` up inside the kind node to find
-  the address pods reach this machine at. The name is not defined there, so Docker's embedded resolver
-  sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is
-  used straight away instead. Cloud Run's VPC egress routes on the nodes now use that address too,
-  rather than resolving the name on each node. Docker Desktop is unchanged. (Main run 49154379545.)
-
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
 
@@ -623,6 +616,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- On Docker Engine on Linux, `up` no longer looks `host.docker.internal` up inside the kind node to find
+  the address pods reach this machine at. The name is not defined there, so Docker's embedded resolver
+  sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is
+  used straight away instead. Cloud Run's VPC egress routes on the nodes now use that address too,
+  rather than resolving the name on each node. Docker Desktop is unchanged. (Main run 49154379545.)
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
