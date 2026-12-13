@@ -386,22 +386,33 @@ before, about 300 MB from releases.hashicorp.com and GitHub a part, and one down
 failed two parts of main run 49052439799. A part whose download or load fails builds it itself,
 and a failed build prints its error lines (ERROR, curl, sha256sum), not only the log's tail.
 
-**The Cloud SQL PSC connectors image, built once.** The `sqlpsc-image` job builds
-`test/compat/testdata/sqlpscconnectors` (Google's Java, Python and Node.js Cloud SQL connectors,
-which `TestCloudSQLConnectorsPSCJavaPythonNode{Postgres,MySQL}2348` run on a VM in a chroot of it)
-once a run, in up to three tries of 220 s, and uploads it as `compat-sqlpsc-image`
-(`.github/scripts/sqlpsc-image.sh`, #2806). Each part that ran one of those tests built it inside
-the test, Maven, pip and npm installs and a jlink, and main run 49089741994's sqlreplicas 2/21
+**The compat tests' own images, built once.** The `test-images` job of `ci.yml` and of
+`nightly-sql-ephemeral.yml` builds each image a compat test builds from its own Dockerfile, one
+matrix entry an image, once a run, in up to three tries of 220 s, and uploads it as
+`compat-test-image-<name>` (`.github/scripts/test-image.sh`, #2806):
+
+| Image (`test/compat/testdata/<name>`) | What it holds | Tests |
+|---|---|---|
+| `sqlpscconnectors` | Google's Java, Python and Node.js Cloud SQL connectors, run on a VM in a chroot of it | `TestCloudSQLConnectorsPSCJavaPythonNode{Postgres,MySQL}2348` |
+| `alloydbconnectors` | the AlloyDB Java and Python connectors and the Auth Proxy | `TestAlloyDBConnectorsSendRealSQL` |
+| `egress` | the no-egress container's Python and Node.js clients | `TestServedClientsSendNothingOffTheMachine`, `TestEnvResolvesNoGoogleName` |
+| `envdns` | gcloud and Java beside egress's clients | `TestEnvResolvesNoGoogleName` |
+
+Each part that ran one of those tests built its image inside the test, with Maven, pip and npm
+installs: 34 s to 1m44s in main run 49063106371, and main run 49089741994's sqlreplicas 2/21
 stalled after pip's downloads until the build's 6 minutes. Only the parts that run one of those
-tests (`COMPAT_SQLPSC_IMAGE_TESTS`, `compat_part_sqlpsc`) download and load it, in "Load the Cloud
-SQL PSC connectors image", before the part's clock starts. Unlike the tools image, nothing falls
-back: a failed build fails the job and `ci-green`, a part that needs the image fails in that step,
-naming the job, and the test itself fails rather than build it
-(`CLOUDBURROW_REQUIRE_PREBUILT_SQLPSC_IMAGE`). The image's tag is the hash of the directory's files
-that the test computes, so a change to the Dockerfile or a probe is built by the job of the same
-run. `TestSQLPSCImageIsPrebuiltAndLoaded` (test/repo) holds the job, the load, the tag and the
-list of tests to each other. Each test's planned time (`scripts/compat-durations.tsv`) is the test
-alone, 180 s.
+tests (`COMPAT_TEST_IMAGE_TESTS_<name>`, `compat_part_test_images`) download and load the images
+they need, in "Load the compat test images", before the part's clock starts. Unlike the tools
+image, nothing falls back: a failed build fails the job and `ci-green`, a part that needs a missing
+image fails in that step, naming it, and the test itself fails rather than build it
+(`CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES`, checked in `prebuiltTestImage`, the only caller of
+`buildTestImage`). An image's tag is the hash of its directory's regular files, which the test and
+the script compute alike, so a change to a Dockerfile, a lockfile or a probe is built by the job of
+the same run. The PSC connectors' Python and Node.js packages install from lockfiles with every
+package's hash: `requirements.txt` (compiled from `requirements.in`) under pip's
+`--require-hashes`, and `package-lock.json` under `npm ci`. `TestTestImagesArePrebuiltAndLoaded`
+(test/repo) holds the jobs, the loads, the tags, the lockfiles and the lists of tests to each other.
+Each test's planned time (`scripts/compat-durations.tsv`) is the test alone.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run

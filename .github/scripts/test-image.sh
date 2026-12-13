@@ -1,69 +1,91 @@
 #!/usr/bin/env bash
-# sqlpsc-image.sh: the Cloud SQL PSC connectors' test image
-# (test/compat/testdata/sqlpscconnectors, #2348: Google's Java, Python and
-# Node.js Cloud SQL connectors, which TestCloudSQLConnectorsPSCJavaPython-
-# Node{Postgres,MySQL}2348 run on a VM in a chroot of it), built once a run
-# by ci.yml's sqlpsc-image job and loaded by the compat parts that run one
-# of those tests (compat_part_sqlpsc, #2806). Each such part built it inside
-# the test before: Maven, pip and npm installs and a jlink, one to three
-# minutes on a runner, and main run 49089741994's sqlreplicas 2/21 stalled
-# after pip's downloads and was stopped at the build's 6 minutes. Its tag is
-# the one test/compat's sqlPSCConnectorsRootFS computes (the directory's
-# files, by name: "<name>\0<size>\0<bytes>", SHA-256, 12 hex digits), so
-# compat.test finds it loaded; test/repo's TestSQLPSCImageIsPrebuiltAndLoaded
-# holds the two to each other.
+# test-image.sh: the compat tests' own Docker images (test/compat/testdata/
+# <name>/Dockerfile), built once a CI run by ci.yml's (and
+# nightly-sql-ephemeral.yml's) test-images job, one matrix entry an image,
+# and loaded by the compat parts that run a test of one
+# (compat_part_test_images, #2806):
 #
-#   sqlpsc-image.sh tag
-#   sqlpsc-image.sh build [<dir>]   build it (3 tries); with <dir>, save it
-#                                   there as sqlpsc-image.tar.zst
-#   sqlpsc-image.sh load <dir>      load <dir>/sqlpsc-image.tar.zst
+#   sqlpscconnectors   Google's Java, Python and Node.js Cloud SQL
+#                      connectors, run on a VM in a chroot of it
+#                      (TestCloudSQLConnectorsPSCJavaPythonNode*2348)
+#   alloydbconnectors  the AlloyDB connectors and Auth Proxy
+#                      (TestAlloyDBConnectorsSendRealSQL)
+#   egress             the no-egress container's clients
+#                      (TestServedClientsSendNothingOffTheMachine,
+#                      TestEnvResolvesNoGoogleName)
+#   envdns             gcloud and Java beside egress's clients
+#                      (TestEnvResolvesNoGoogleName)
+#
+# Each part built them inside the test before: Maven, pip and npm installs,
+# 34 s to 3 minutes on a runner, and main run 49089741994's sqlreplicas 2/21
+# stalled after pip's downloads and was stopped at the build's 6 minutes.
+# The tag is the one test/compat's prebuiltTestImage computes
+# (cloudburrow-compat-<name>:<12 hex digits>: the directory's regular files,
+# by name, "<name>\0<size>\0<bytes>", SHA-256), so compat.test finds the
+# image loaded; test/repo's TestTestImagesArePrebuiltAndLoaded holds the two
+# to each other.
+#
+#   test-image.sh names                 the images, a line each
+#   test-image.sh tag <name>
+#   test-image.sh build <name> [<dir>]  build it (3 tries); with <dir>, save
+#                                       it there as <name>.tar.zst
+#   test-image.sh load <name> <dir>     load <dir>/<name>.tar.zst
 #
 # Nothing here falls back: a build that fails three times fails the job, and
-# a load that fails fails the part, naming the image. In CI the test does
-# not build it either (CLOUDBURROW_REQUIRE_PREBUILT_SQLPSC_IMAGE): a part
-# without the image fails at once rather than spend its minutes building.
+# a load that fails fails the part, naming the image. In CI the tests do not
+# build them either (CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES): a part
+# without its image fails at once rather than spend its minutes building.
 set -euo pipefail
 
-dir=test/compat/testdata/sqlpscconnectors
-archive=sqlpsc-image.tar.zst
+names="sqlpscconnectors alloydbconnectors egress envdns"
+
+# check <name>: fails unless name is one of names.
+check() {
+  case " $names " in
+    *" $1 "*) ;;
+    *) echo "test-image.sh: no test image $1 (one of: $names)" >&2; exit 2 ;;
+  esac
+}
 
 tag() {
-  local f
-  # Byte order, as Go's sort.Strings; dot files too, as os.ReadDir lists.
+  local f dir=test/compat/testdata/$1
+  # Byte order, as Go's sort.Strings; dot files too, as os.ReadDir lists;
+  # regular files only (the Go probes' directories are not in the image).
   (
     export LC_ALL=C
     shopt -s dotglob nullglob
     for f in "$dir"/*; do
+      [ -f "$f" ] || continue
       printf '%s\0%d\0' "${f##*/}" "$(wc -c < "$f" | tr -d ' ')"
       cat "$f"
     done
-  ) | sha256sum | cut -c1-12 | sed 's/^/cloudburrow-compat-sqlpscconnectors:/'
+  ) | sha256sum | cut -c1-12 | sed "s/^/cloudburrow-compat-$1:/"
 }
 
 # errors <log>: the lines that say why a build failed.
 errors() {
-  echo "== the PSC connectors image's build failed; its error lines:"
-  grep -nE 'ERROR|[Ee]rror:|ERR!|FAILED|BUILD FAILURE|Could not|returned a non-zero code|exit code' "$1" | tail -40 || true
+  echo "== the image's build failed; its error lines:"
+  grep -nE 'ERROR|[Ee]rror:|ERR!|FAILED|BUILD FAILURE|Could not|returned a non-zero code|exit code|THESE PACKAGES DO NOT MATCH' "$1" | tail -40 || true
   echo "== the build log's last lines:"
   tail -25 "$1"
 }
 
 build() {
   local image log n=0
-  image=$(tag)
+  image=$(tag "$1")
   log=$(mktemp)
   # Three tries of at most 220 s each: a build takes one to three minutes,
   # and a registry stalled past that is the usual failure. BuildKit keeps
   # the layers a try finished, so the next resumes after them. With the
   # sleeps, at most about 12 minutes, inside the job's 15.
-  until timeout 220 docker build --progress=plain -t "$image" "$dir" >"$log" 2>&1; do
+  until timeout 220 docker build --progress=plain -t "$image" "test/compat/testdata/$1" >"$log" 2>&1; do
     n=$((n + 1))
     errors "$log"
     if [ "$n" -ge 3 ]; then
-      echo "::error title=PSC connectors image::the Cloud SQL PSC connectors image ($image) did not build in $n tries; the error lines are above"
+      echo "::error title=$1 image::the compat test image $image did not build in $n tries; the error lines are above"
       return 1
     fi
-    echo "== $(date -u +%T) building the PSC connectors image again (try $((n + 1)) of 3)"
+    echo "== $(date -u +%T) building $image again (try $((n + 1)) of 3)"
     sleep $((n * 15))
   done
   rm -f "$log"
@@ -72,33 +94,41 @@ build() {
 
 cmd=${1:-}
 case "$cmd" in
-  tag) tag ;;
+  names) tr ' ' '\n' <<<"$names" ;;
+  tag)
+    [ $# -eq 2 ] || { echo "usage: test-image.sh tag <name>" >&2; exit 2; }
+    check "$2"
+    tag "$2"
+    ;;
   build)
-    build
-    if [ -n "${2:-}" ]; then
-      mkdir -p "$2"
-      docker save "$(tag)" | zstd -T0 -3 -q -o "$2/$archive"
-      ls -l "$2/$archive"
+    [ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: test-image.sh build <name> [<dir>]" >&2; exit 2; }
+    check "$2"
+    build "$2"
+    if [ -n "${3:-}" ]; then
+      mkdir -p "$3"
+      docker save "$(tag "$2")" | zstd -T0 -3 -q -o "$3/$2.tar.zst"
+      ls -l "$3/$2.tar.zst"
     fi
     ;;
   load)
-    [ $# -eq 2 ] || { echo "usage: sqlpsc-image.sh load <dir>" >&2; exit 2; }
-    f=$2/$archive
-    image=$(tag)
+    [ $# -eq 3 ] || { echo "usage: test-image.sh load <name> <dir>" >&2; exit 2; }
+    check "$2"
+    f=$3/$2.tar.zst
+    image=$(tag "$2")
     if [ ! -s "$f" ]; then
-      echo "::error title=PSC connectors image::no $f: the sqlpsc-image job's compat-sqlpsc-image artifact did not download; re-run that job (Cloud SQL PSC connectors image) and this part"
+      echo "::error title=$2 image::no $f: the test-images job's compat-test-image-$2 artifact did not download; re-run that job (compat test image ($2)) and this part"
       exit 1
     fi
     if ! zstd -dc -q "$f" | docker load -q; then
-      echo "::error title=PSC connectors image::$f did not load into Docker"
+      echo "::error title=$2 image::$f did not load into Docker"
       exit 1
     fi
     if ! docker image inspect "$image" >/dev/null 2>&1; then
-      echo "::error title=PSC connectors image::$f loaded, but not as $image: the sqlpsc-image job built another revision of test/compat/testdata/sqlpscconnectors"
+      echo "::error title=$2 image::$f loaded, but not as $image: the test-images job built another revision of test/compat/testdata/$2"
       exit 1
     fi
     rm -f "$f"
     echo "== $(date -u +%T) loaded $image $(docker image inspect --format '{{.Id}}' "$image")"
     ;;
-  *) echo "usage: sqlpsc-image.sh tag|build [<dir>]|load <dir>" >&2; exit 2 ;;
+  *) echo "usage: test-image.sh names|tag <name>|build <name> [<dir>]|load <name> <dir>" >&2; exit 2 ;;
 esac

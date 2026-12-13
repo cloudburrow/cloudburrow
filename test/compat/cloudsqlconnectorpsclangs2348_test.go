@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +31,9 @@ import (
 )
 
 // sqlPSCConnectorsRootFS builds testdata/sqlpscconnectors (tagged by its
-// files' hash, as .github/scripts/sqlpsc-image.sh tags it), unless it is
-// in Docker already, and exports its root filesystem, gzipped, to a file of
-// t's: what the VM runs Google's Java, Python and Node.js connectors in,
+// files' hash, prebuiltTestImage), unless it is in Docker already (CI
+// loads it from the test-images job), and exports its root filesystem,
+// gzipped, to a file of t's: what the VM runs Google's Java, Python and Node.js connectors in,
 // with chroot. The image is logged by name and ID, the only image the test
 // adds.
 func sqlPSCConnectorsRootFS(ctx context.Context, t *testing.T) string {
@@ -43,40 +41,8 @@ func sqlPSCConnectorsRootFS(ctx context.Context, t *testing.T) string {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker is not installed")
 	}
-	src, err := filepath.Abs(filepath.Join("testdata", "sqlpscconnectors"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
-	sum := sha256.New()
-	for _, n := range names {
-		b, err := os.ReadFile(filepath.Join(src, n))
-		if err != nil {
-			t.Fatal(err)
-		}
-		fmt.Fprintf(sum, "%s\x00%d\x00", n, len(b))
-		sum.Write(b)
-	}
-	image := fmt.Sprintf("cloudburrow-compat-sqlpscconnectors:%x", sum.Sum(nil))[:len("cloudburrow-compat-sqlpscconnectors:")+12]
-	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		// CI builds it once a run (ci.yml's sqlpsc-image job,
-		// .github/scripts/sqlpsc-image.sh, #2806) and the parts that run
-		// this test load it: a build here took most of a part's minutes,
-		// and main run 49089741994's stalled for 6. So in CI a missing
-		// image fails at once, naming the job, and is never built here.
-		if os.Getenv("CLOUDBURROW_REQUIRE_PREBUILT_SQLPSC_IMAGE") != "" {
-			t.Fatalf("%s is not in Docker: CI loads it from the sqlpsc-image job's compat-sqlpsc-image artifact (.github/scripts/sqlpsc-image.sh load) and never builds it in a test (CLOUDBURROW_REQUIRE_PREBUILT_SQLPSC_IMAGE); re-run that job, or check that compat_part_sqlpsc names this test", image)
-		}
-		buildTestImage(ctx, t, image, src)
-	}
+	// Built once a CI run, by the test-images job (#2806).
+	image, _ := prebuiltTestImage(ctx, t, "sqlpscconnectors")
 	id, _ := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Output()
 	t.Logf("the connectors' image: %s %s", image, strings.TrimSpace(string(id)))
 	cid, err := exec.CommandContext(ctx, "docker", "create", image, "true").Output()

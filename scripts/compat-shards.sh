@@ -1011,14 +1011,21 @@ CI_PREFETCH_ON_DEMAND=--on-demand=gke,dataflow,dataform
 # transitively through the helpers they call).
 COMPAT_VM_SIDE_SHARDS="memorystore sql sqlreplicas alloydb alloydbmetrics"
 COMPAT_VM_IMAGE_TESTS='^Test(AlloyDBPrivateIPReachableFromAVM|BackupDRComputeCMEKVaultRoundTrip|BackupDRComputeRestoresThroughThePages|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRRestoreEncryptionKeys1524|BackupDRVMRestoreHyperdiskPerf2491|CloudSQLConnectorEnforcementAndReplica1524|CloudSQLConnectorsPSCJavaPythonNodeMySQL2348|CloudSQLConnectorsPSCJavaPythonNodePostgres2348|CloudSQLMySQLVectorPrivateIPFromAVM2545|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLReadPoolConnectorPSCMySQL|CloudSQLReadPoolConnectorPSCPostgres|CloudSQLReadPoolPrivateServiceConnect|DataMigrationGenerateSshScriptRuns|GcloudBackupDRRestoreCompute|TerraformBackupDRCompute|ValkeyPscEndpointsFromAVM2543|VectorSearchPrivateEndpointsFromAVM)$'
-# The compat tests that run Google's Java, Python and Node.js Cloud SQL
-# connectors on a VM in a chroot of the PSC connectors image
-# (test/compat/testdata/sqlpscconnectors, sqlPSCConnectorsRootFS), which
-# ci.yml's sqlpsc-image job builds once a run and a part that runs one of
-# them loads (compat_part_sqlpsc, #2806); the test never builds it in CI.
-# test/repo's TestSQLPSCImageIsPrebuiltAndLoaded holds the list to the
-# tests that call sqlPSCConnectorsRootFS.
-COMPAT_SQLPSC_IMAGE_TESTS='^TestCloudSQLConnectorsPSCJavaPythonNode(MySQL|Postgres)2348$'
+# The compat tests' own images (test/compat/testdata/<name>, built from
+# their Dockerfiles with Maven, pip and npm installs), which ci.yml's and
+# nightly-sql-ephemeral.yml's test-images job builds once a run
+# (.github/scripts/test-image.sh, #2806) and a part that runs one of the
+# tests in its COMPAT_TEST_IMAGE_TESTS_<name> loads (compat_part_test_images);
+# no test builds one in CI (CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES). Each
+# part built them inside the test before, 34 s to 3 minutes of its 480 s, and
+# main run 49089741994's sqlreplicas 2/21 stalled in one for 6 minutes.
+# test/repo's TestTestImagesArePrebuiltAndLoaded holds each list to the tests
+# that call the image's helper (prebuiltTestImage's callers), transitively.
+COMPAT_TEST_IMAGES="sqlpscconnectors alloydbconnectors egress envdns"
+COMPAT_TEST_IMAGE_TESTS_sqlpscconnectors='^TestCloudSQLConnectorsPSCJavaPythonNode(MySQL|Postgres)2348$'
+COMPAT_TEST_IMAGE_TESTS_alloydbconnectors='^TestAlloyDBConnectorsSendRealSQL$'
+COMPAT_TEST_IMAGE_TESTS_egress='^(TestEnvResolvesNoGoogleName|TestServedClientsSendNothingOffTheMachine)$'
+COMPAT_TEST_IMAGE_TESTS_envdns='^TestEnvResolvesNoGoogleName$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
@@ -2452,11 +2459,17 @@ compat_part_vm() {
   esac
 }
 
-# compat_part_sqlpsc <items>: true when a part with those items
-# (compat_part_items' list) runs a test of COMPAT_SQLPSC_IMAGE_TESTS, and so
-# loads the sqlpsc-image job's Cloud SQL PSC connectors image.
-compat_part_sqlpsc() {
-  if cut -f2 "$1" | grep -Eq "$COMPAT_SQLPSC_IMAGE_TESTS"; then echo true; else echo false; fi
+# compat_part_test_images <items>: the test images (COMPAT_TEST_IMAGES) a
+# part with those items (compat_part_items' list) loads, space-separated, in
+# COMPAT_TEST_IMAGES' order: each whose COMPAT_TEST_IMAGE_TESTS_<name>
+# matches one of its tests. Empty when it runs none.
+compat_part_test_images() {
+  local n v out=""
+  for n in $COMPAT_TEST_IMAGES; do
+    v=COMPAT_TEST_IMAGE_TESTS_$n
+    if cut -f2 "$1" | grep -Eq "${!v}"; then out="$out${out:+ }$n"; fi
+  done
+  echo "$out"
 }
 
 # compat_part_alloydb_majors <items>: the PostgreSQL major versions of the

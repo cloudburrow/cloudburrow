@@ -53,10 +53,18 @@ RUN jlink --no-header-files --no-man-pages --compress=2 --output /jre \
 FROM base
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
-    cloud-sql-python-connector[pg8000,pymysql]==1.24.1 pg8000==1.31.7 PyMySQL==1.2.4
-COPY package.json /node/package.json
-RUN cd /node && npm install --omit=dev --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 && npm cache clean --force \
+# The Python and Node.js packages from lockfiles with every package's hash
+# (#2806): requirements.txt (pip-compile style, from requirements.in) under
+# --require-hashes, which refuses any distribution not hashed there, and
+# package-lock.json under npm ci, which installs exactly the lock and checks
+# each package's integrity. The same packages on every build, whatever the
+# registries publish meanwhile.
+COPY requirements.txt /py-requirements.txt
+RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
+      --timeout 60 --retries 5 -r /py-requirements.txt \
+ && rm /py-requirements.txt
+COPY package.json package-lock.json /node/
+RUN cd /node && npm ci --omit=dev --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 && npm cache clean --force \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-*
 COPY --from=java /java /java
 COPY --from=java /jre /jre

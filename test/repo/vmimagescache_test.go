@@ -190,7 +190,7 @@ func TestNightlySQLPartsLoadTheVMImages(t *testing.T) {
 	}
 	sql := nightly["sql-ephemeral"]
 	for _, want := range []string{
-		"needs: [matrix, build, test-binaries, alloydb-images, node-images, vm-images, instance-images]",
+		"needs: [matrix, build, test-binaries, alloydb-images, node-images, vm-images, instance-images, test-images]",
 		"needs.vm-images.result == 'success' || needs.vm-images.result == 'failure'",
 		`echo "vm=$vm" | tee -a "$GITHUB_OUTPUT"`,
 		"if: steps.part.outputs.vm == 'true' && needs.vm-images.result != 'success'",
