@@ -63,7 +63,9 @@ func (g *GKE) assignsPodRanges(kind string) (v4, v6 string, ok bool) {
 			v4, v6, _ = strings.Cut(strings.Trim(r, `"`), ",")
 		}
 	}
-	return v4, v6, v4 != "" && v6 != ""
+	// An IPv4 cluster's nodes take theirs from CloudBurrow too (#2575):
+	// each node a range of its pool's size (gkemaxpods.go).
+	return v4, v6, v4 != "" && !strings.Contains(v4, ":")
 }
 
 // clusterPodIPv6 is the cluster's own reserved /96 (the pod range kind
@@ -101,9 +103,22 @@ func addV6(a netip.Addr, n uint64) netip.Addr {
 // freeIPv4PodRange is the first /24 of cluster (an IPv4 range) no range
 // of used overlaps.
 func freeIPv4PodRange(cluster string, used []string) (string, error) {
+	return freeIPv4PodRangeOf(cluster, used, 24)
+}
+
+// freeIPv4PodRangeOf is the first /bits of cluster (an IPv4 range) no
+// range of used overlaps: a node's range, /bits by its pool's maximum
+// pods per node (#2575). With none free, the error is GKE's for a node
+// it cannot make: "Instance [node name] creation failed: IP space of
+// [cluster subnet] is exhausted" (kubernetes-engine/docs/concepts/
+// alias-ips, read 2026-12-07), the caller naming the node.
+func freeIPv4PodRangeOf(cluster string, used []string, bits int) (string, error) {
 	p, err := netip.ParsePrefix(cluster)
-	if err != nil || !p.Addr().Is4() || p.Bits() > 24 {
-		return "", fmt.Errorf("pod range %q holds no /24", cluster)
+	if err != nil || !p.Addr().Is4() || bits < 1 || bits > 32 {
+		return "", fmt.Errorf("pod range %q holds no /%d", cluster, bits)
+	}
+	if p.Bits() > bits {
+		return "", fmt.Errorf("IP space of %s is exhausted", p.Masked())
 	}
 	var taken []netip.Prefix
 	for _, u := range used {
@@ -112,11 +127,11 @@ func freeIPv4PodRange(cluster string, used []string) (string, error) {
 		}
 	}
 	a := p.Masked().Addr().As4()
-	n := 1 << (24 - p.Bits())
-	for i := 0; i < n; i++ {
-		v := uint32(a[0])<<24 | uint32(a[1])<<16 | uint32(a[2])<<8 | uint32(a[3])
-		v += uint32(i) << 8
-		c := netip.PrefixFrom(netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}), 24)
+	base := uint32(a[0])<<24 | uint32(a[1])<<16 | uint32(a[2])<<8 | uint32(a[3])
+	n := uint64(1) << (bits - p.Bits())
+	for i := uint64(0); i < n; i++ {
+		v := base + uint32(i<<(32-bits))
+		c := netip.PrefixFrom(netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}), bits)
 		free := true
 		for _, t := range taken {
 			if t.Overlaps(c) {
@@ -128,7 +143,7 @@ func freeIPv4PodRange(cluster string, used []string) (string, error) {
 			return c.String(), nil
 		}
 	}
-	return "", fmt.Errorf("pod range %s has no free /24", cluster)
+	return "", fmt.Errorf("IP space of %s is exhausted", p.Masked())
 }
 
 // controlPlaneIPv6PodRange is the /112 a new cluster's control plane's
@@ -181,7 +196,13 @@ func (g *GKE) preferPodRange(ctx context.Context, kind, node string) {
 // pickIPv4PodRange is want when it is a free /24 of cluster, else the
 // first free one.
 func pickIPv4PodRange(cluster, want string, used []string) (string, error) {
-	if w, err := netip.ParsePrefix(want); err == nil && w.Addr().Is4() && w.Bits() == 24 {
+	return pickIPv4PodRangeOf(cluster, want, used, 24)
+}
+
+// pickIPv4PodRangeOf is want when it is a free /bits of cluster, else the
+// first free one.
+func pickIPv4PodRangeOf(cluster, want string, used []string, bits int) (string, error) {
+	if w, err := netip.ParsePrefix(want); err == nil && w.Addr().Is4() && w.Bits() == bits {
 		if c, err := netip.ParsePrefix(cluster); err == nil && c.Contains(w.Addr()) {
 			free := true
 			for _, u := range used {
@@ -194,14 +215,17 @@ func pickIPv4PodRange(cluster, want string, used []string) (string, error) {
 			}
 		}
 	}
-	return freeIPv4PodRange(cluster, used)
+	return freeIPv4PodRangeOf(cluster, used, bits)
 }
 
 // assignNodePodRanges gives node of kind's cluster, once it has
 // registered, its podCIDRs when the cluster's nodes take theirs from
-// CloudBurrow: v6 its /112 (the control plane's of the cluster's /96).
-// A node that already has them keeps them.
-func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v6 string, deadline time.Time) error {
+// CloudBurrow: v4 when given (a Standard control plane's, outside the
+// cluster's range, gkemaxpods.go), else a free /bits of the cluster's
+// IPv4 range (its pool's size, #2575); v6 its /112 (the control plane's
+// of the cluster's /96), none for an IPv4 cluster. A node that already
+// has them keeps them.
+func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v4, v6 string, bits int, deadline time.Time) error {
 	v4range, _, ok := g.assignsPodRanges(kind)
 	if !ok {
 		return nil
@@ -227,12 +251,17 @@ func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v6 string, de
 				return nil
 			}
 			if found {
-				v4, err := pickIPv4PodRange(v4range, g.preferV4[node], used)
-				if err != nil {
-					return err
+				if v4 == "" {
+					var err error
+					if v4, err = pickIPv4PodRangeOf(v4range, g.preferV4[node], used, bits); err != nil {
+						return fmt.Errorf("Instance %s creation failed: %w", node, err)
+					}
 				}
 				delete(g.preferV4, node)
-				patch := fmt.Sprintf(`{"spec":{"podCIDR":%q,"podCIDRs":[%q,%q]}}`, v4, v4, v6)
+				patch := fmt.Sprintf(`{"spec":{"podCIDR":%q,"podCIDRs":[%q]}}`, v4, v4)
+				if v6 != "" {
+					patch = fmt.Sprintf(`{"spec":{"podCIDR":%q,"podCIDRs":[%q,%q]}}`, v4, v4, v6)
+				}
 				if _, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "patch", "node", node, "--type", "merge", "-p", patch); err != nil {
 					return fmt.Errorf("give node %s its pod ranges: %w", node, err)
 				}
@@ -256,7 +285,7 @@ func (g *GKE) assignNodePodRanges(ctx context.Context, kind, node, v6 string, de
 // Engine) it is a free /112 of the cluster's own /96, as kind's
 // controller manager would give it.
 func (g *GKE) nodeIPv6PodRange(ctx context.Context, kind, node string) (string, error) {
-	if _, _, ok := g.assignsPodRanges(kind); !ok {
+	if _, v6, ok := g.assignsPodRanges(kind); !ok || v6 == "" {
 		return "", nil
 	}
 	if g.NodeIPv6Range != nil {

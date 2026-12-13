@@ -54,6 +54,10 @@ type GKE struct {
 	// serviceV4 are clusters' Services' IPv4 ranges the next Create
 	// makes them with, by kind name (SetServiceRange, #2546).
 	serviceV4 map[string]string
+	// controlPlanePods are Standard clusters' control plane nodes' pod
+	// ranges, outside the clusters' own, by kind name
+	// (SetControlPlanePodRange, #2575).
+	controlPlanePods map[string]string
 
 	// NodeIPv6Range reserves node's own /96 of its dual-stack cluster's
 	// subnet, "" for a cluster that is not dual-stack (#2485,
@@ -153,7 +157,7 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	// A second API server port, published unused, is the address a
 	// rotation moves the endpoint to (gkerotation.go).
 	g.podMu.Lock()
-	pods, sans, svc6, svc4 := g.podRanges[kind], g.certSANs[kind], g.serviceV6[kind], g.serviceV4[kind]
+	pods, sans, svc6, svc4, cp4 := g.podRanges[kind], g.certSANs[kind], g.serviceV6[kind], g.serviceV4[kind], g.controlPlanePods[kind]
 	g.podMu.Unlock()
 	// A configuration left by an earlier attempt gives its ports back
 	// first (#2376).
@@ -163,13 +167,17 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	// /96s (gkenodeipv6.go, #2485) when Compute Engine reserves them.
 	_, pods6, dual := strings.Cut(pods, ",")
 	assign := dual && strings.Contains(pods6, ":") && g.NodeIPv6Range != nil && nodeMaskIPv6(pods6) == 112
+	assign6 := assign
+	// An IPv4 cluster's nodes take ranges sized by their pools' maximum
+	// pods per node (gkemaxpods.go, #2575).
+	assign = assign || (!dual && pods != "" && !strings.Contains(pods, ":"))
 	cfg, err := WriteConfigOptions(filepath.Join(g.Dir, kind), ConfigOptions{Mappings: []PortMapping{{HostPort: 0, NodePort: spareAPIPort}, {HostPort: 0, NodePort: internalAPIPort}},
 		PodSubnet: pods, ServiceSubnet: svc4, ServiceSubnetIPv6: svc6, NodePodRanges: assign})
 	if err != nil {
 		return GKEAccess{}, err
 	}
 	cp6 := ""
-	if assign {
+	if assign6 {
 		if err := os.WriteFile(filepath.Join(g.Dir, kind, clusterPodIPv6File), []byte(pods6+"\n"), 0o644); err != nil {
 			return GKEAccess{}, err
 		}
@@ -189,7 +197,13 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 		return GKEAccess{}, err
 	}
 	if assign {
-		if err := g.assignNodePodRanges(ctx, kind, kind+"-control-plane", cp6, time.Now().Add(2*time.Minute)); err != nil {
+		// A Standard cluster's control plane, no node of GKE's, takes no
+		// range of the cluster's (gkemaxpods.go); an Autopilot cluster's,
+		// its one node, a /24 of it.
+		if !standard {
+			cp4 = ""
+		}
+		if err := g.assignNodePodRanges(ctx, kind, kind+"-control-plane", cp4, cp6, 24, time.Now().Add(2*time.Minute)); err != nil {
 			return GKEAccess{}, err
 		}
 	}
@@ -198,6 +212,11 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 		if _, err := r.Run(ctx, "kubectl", "--kubeconfig", c.KubeconfigPath(), "taint", "node", kind+"-control-plane",
 			"node-role.kubernetes.io/control-plane=:NoSchedule", "--overwrite"); err != nil {
 			return GKEAccess{}, fmt.Errorf("taint the control plane: %w", err)
+		}
+		if assign && cp4 != "" {
+			if err := g.systemPodsOffControlPlane(ctx, kind); err != nil {
+				return GKEAccess{}, err
+			}
 		}
 	}
 	out, err := r.Run(ctx, "kubectl", "--kubeconfig", c.KubeconfigPath(), "config", "view", "--raw", "-o", "json")
@@ -367,6 +386,11 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	}
 	labels, taints := g.poolNodeConfig(kind, pool)
 	kubelet := g.poolKubelet(kind, pool)
+	// The pool's maximum pods per node, its node range's size (#2575).
+	maxPods, podBits := g.poolPodsPerNode(kind, pool)
+	if maxPods > 0 {
+		kubelet = mergeKubelet(kubelet, map[string]any{"maxPods": maxPods})
+	}
 	if machine != nil {
 		milli, mib, err := g.hostCapacity(ctx, name)
 		if err != nil {
@@ -415,9 +439,12 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	// TestTerraformContainerClusterAndNodePool's new pool in ERROR within
 	// ten seconds (main CI 44926873355).
 	deadline = time.Now().Add(3 * time.Minute)
-	if pods6 != "" {
-		if err := g.assignNodePodRanges(ctx, kind, name, pods6, deadline); err != nil {
-			return err
+	if _, _, ok := g.assignsPodRanges(kind); ok {
+		if err := g.assignNodePodRanges(ctx, kind, name, "", pods6, podBits, deadline); err != nil {
+			// No range for it (the cluster's pod range is exhausted):
+			// GKE makes no such node, so it goes.
+			_, _ = r.Run(context.WithoutCancel(ctx), "kubectl", "--kubeconfig", g.kubeconfig(kind), "delete", "node", name, "--ignore-not-found")
+			return fail(err)
 		}
 	}
 	for {

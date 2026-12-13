@@ -150,6 +150,7 @@ func (p gkeClustersProvider) servedDetail(ctx context.Context, project string, c
 	networking := console.PropertyGroup{Heading: "Networking", Properties: []console.Property{
 		{Label: "Network", Value: c.GetNetwork()}, {Label: "Subnet", Value: c.GetSubnetwork()},
 		{Label: "Cluster pod IPv4 range", Value: c.GetClusterIpv4Cidr()}, {Label: "Service IPv4 range", Value: c.GetServicesIpv4Cidr()},
+		{Label: "Default maximum pods per node", Value: gkeMaxPodsText(c.GetDefaultMaxPodsConstraint())},
 		{Label: "Network policy", Value: gkeEnabledText(enforcesNetworkPolicy(c)), Action: "netpolicy", ActionText: "Edit network policy"},
 		{Label: "Private cluster", Value: gkeEnabledText(c.GetPrivateClusterConfig().GetEnablePrivateNodes())},
 		{Label: "DNS provider", Value: gkeDNSProviderText(c.GetNetworkConfig().GetDnsConfig())},
@@ -493,6 +494,13 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 		}
 		c.NodePools = []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: int32(n),
 			Config: &containerpb.NodeConfig{MachineType: strings.TrimSpace(v["machine"])}}}
+		// default-pool's maximum pods per node is the cluster's default
+		// (#2575), which the other pools take unless they give theirs.
+		if q, err := gkeMaxPods(v["maxPods"]); err != nil {
+			return "", err
+		} else if q != nil {
+			c.DefaultMaxPodsConstraint = q
+		}
 		more, err := console.ParseGroup(v["pools"])
 		if err != nil {
 			return "", fmt.Errorf("node pools: %w", err)
@@ -506,7 +514,11 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 			if err != nil {
 				return "", fmt.Errorf("node pool %s: number of nodes %q is not a number", pool, row["nodes"])
 			}
-			c.NodePools = append(c.NodePools, &containerpb.NodePool{Name: pool, InitialNodeCount: int32(n),
+			q, err := gkeMaxPods(row["maxPods"])
+			if err != nil {
+				return "", fmt.Errorf("node pool %s: %w", pool, err)
+			}
+			c.NodePools = append(c.NodePools, &containerpb.NodePool{Name: pool, InitialNodeCount: int32(n), MaxPodsConstraint: q,
 				Config: &containerpb.NodeConfig{MachineType: strings.TrimSpace(row["machine"]), ImageType: row["image"]}})
 		}
 		if v["dns"] == "Cloud DNS" {
