@@ -37,6 +37,8 @@ import (
 //     index_type, is not for BRUTE_FORCE, and needs 100 rows a partition,
 //     the values distance_measure and index_type take, and BRUTE_FORCE
 //     the default below 10,000 rows;
+//   - a GA index (CREATE VECTOR INDEX) is listed in mysql.vector_indexes
+//     and mysql.drop_vector_index drops it;
 //   - with cloudsql_vector turned off the procedures are gone and
 //     mysql.vector_indexes keeps its entries.
 //
@@ -135,6 +137,15 @@ func TestCloudSQLMySQLVectorPreviewProcedures2666(t *testing.T) {
 		"CALL mysql.create_vector_index('i', 'dbname.books', 'embedding', NULL);",
 		"CALL mysql.alter_vector_index('dbname.i', 'index_type=TREE_AH, num_neighbors=5');",
 		dict, state,
+		// A GA index (CREATE VECTOR INDEX) is listed, and dropped by the
+		// Preview procedure.
+		"CREATE TABLE dbname.ga (id INT PRIMARY KEY, embedding VECTOR(3) USING VARBINARY);",
+		"INSERT INTO dbname.ga SELECT id, embedding FROM dbname.books;",
+		"CREATE VECTOR INDEX ga_idx ON dbname.ga(embedding) USING SCANN DISTANCE_MEASURE = L2_SQUARED;",
+		"SELECT CONCAT('GA=', INDEX_TYPE, '|', DIST_MEASURE, '|', NUM_LEAVES) FROM information_schema.innodb_vector_indexes WHERE INDEX_NAME = 'ga_idx';",
+		"SELECT CONCAT('GADICT=', index_options, '|', status) FROM mysql.vector_indexes WHERE index_name = 'dbname.ga_idx';",
+		"CALL mysql.drop_vector_index('dbname.ga_idx');",
+		"SELECT CONCAT('GADROP=', COUNT(*)) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = 'dbname' AND TABLE_NAME = 'ga' AND INDEX_NAME = 'ga_idx';",
 		"",
 	}, "\n")
 	out := client(t, script)
@@ -151,6 +162,9 @@ func TestCloudSQLMySQLVectorPreviewProcedures2666(t *testing.T) {
 		"TRIGGERS=0",
 		"DICT=dbname.i|dbname.books|embedding|index_type=TREE_AH, num_neighbors=5|ACTIVE|1",
 		"INDEX=i|TREE_AH|L2_SQUARED|10|0|0",
+		"GA=TREE_SQ|L2_SQUARED|32",
+		"GADICT=distance_measure=L2_SQUARED|ACTIVE",
+		"GADROP=0",
 	)
 	if n := strings.Count(out, "\nTRIGGERS=3\n"); n != 2 {
 		t.Errorf("%d TRIGGERS=3 lines, want 2 (after the creation and after the rebuild)", n)
