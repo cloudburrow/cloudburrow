@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -101,11 +102,11 @@ func TestParseOnDemand2696(t *testing.T) {
 		want  []string
 		err   bool
 	}{
-		{"", false, []string{"gke", "mysql", "postgres"}, false},
+		{"", false, []string{"dataflow", "dataform", "gke", "mysql", "postgres"}, false},
 		{"none", true, nil, false},
 		{"", true, nil, false},
 		{"all", true, onDemandNames(), false},
-		{"default,modelgarden", true, []string{"gke", "modelgarden", "mysql", "postgres"}, false},
+		{"default,modelgarden", true, []string{"dataflow", "dataform", "gke", "modelgarden", "mysql", "postgres"}, false},
 		{"postgres", true, []string{"postgres"}, false},
 		{" gpu , gke ", true, []string{"gke", "gpu"}, false},
 		{"postgres,nope", true, nil, true},
@@ -285,5 +286,54 @@ func TestLoadHostSkipsOnDemand2696(t *testing.T) {
 	}
 	if len(r.cmds) != 0 {
 		t.Errorf("LoadHost ran %v for on-demand images", r.cmds)
+	}
+}
+
+// Dataflow's Beam images and Dataform's compiler's are Docker's, with
+// their services only (#2696).
+func TestOnDemandDataflowAndDataformAreHostGroups2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "dataflow", "dataform")
+	flow := p.OnDemandHost[onDemandDataflow]
+	want := map[string]bool{beamrun.JobServerImage: true, beamrun.GoImage: true}
+	for _, m := range []map[string]string{beamrun.PythonImages, beamrun.JavaImages} {
+		for _, ref := range m {
+			want[ref] = true
+		}
+	}
+	if len(flow) != len(want) {
+		t.Errorf("dataflow group %v, want %d images", flow, len(want))
+	}
+	for _, ref := range flow {
+		if !want[ref] {
+			t.Errorf("dataflow group has %s, which is not a Beam image Dataflow runs", ref)
+		}
+	}
+	if got := p.OnDemandHost[onDemandDataform]; !reflect.DeepEqual(got, []string{dataformNodeImage}) {
+		t.Errorf("dataform group %v, want [%s]", got, dataformNodeImage)
+	}
+	if _, ok := p.OnDemand[onDemandDataflow]; ok {
+		t.Error("dataflow is a node group; Docker on the host runs its images")
+	}
+	if q := planFor2696(t, "arm64", "storage"); len(q.OnDemandHost) != 0 {
+		t.Errorf("storage alone: host groups %v", q.OnDemandHost)
+	}
+}
+
+// EnsureHostImages hands the running instance's load each pinned image a
+// docker command line names, and nothing else (#2696).
+func TestEnsureHostImagesHook2696(t *testing.T) {
+	var got []string
+	prefetch.SetHostEnsure(func(_ context.Context, ref string) error { got = append(got, ref); return nil })
+	defer prefetch.SetHostEnsure(nil)
+	args := []string{"run", "-d", "--name", "x", "-v", "/a:/b", "--entrypoint", "python", beamrun.PythonImages["3.12"], "/cb/py/cblaunch.py", "--x=y@sha256:no"}
+	if err := prefetch.EnsureHostImages(context.Background(), args...); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []string{beamrun.PythonImages["3.12"]}) {
+		t.Errorf("ensured %v, want the Python SDK image only", got)
+	}
+	prefetch.SetHostEnsure(nil)
+	if err := prefetch.EnsureHostImages(context.Background(), args...); err != nil {
+		t.Errorf("with no instance: %v", err)
 	}
 }

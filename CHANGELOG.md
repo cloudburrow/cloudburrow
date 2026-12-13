@@ -524,9 +524,11 @@ section and add its link at the bottom.
   them: every Cloud SQL for PostgreSQL and MySQL databaseVersion and maintenance release (with the
   managed connection pooler and XtraBackup), Kubernetes Engine's previous version (its kind node
   image and the kubeadm images of both versions) and, when asked, Model Garden's engines and an
-  NVIDIA GPU node's device plugin and CUDA builds. `--on-demand=GROUP,...` chooses them
-  (`postgres`, `mysql`, `gke`, `modelgarden`, `gpu`, or `all`, `default`, `none`); the default is
-  `postgres,mysql,gke` for the enabled services. `up` imports none of them as it starts: a node
+  NVIDIA GPU node's device plugin and CUDA builds. Dataflow's Beam job server and SDK harnesses
+  and Dataform's compiler image are stored too, and loaded into Docker when a job or a compilation
+  first runs one. `--on-demand=GROUP,...` chooses them (`postgres`, `mysql`, `gke`, `dataflow`,
+  `dataform`, `modelgarden`, `gpu`, or `all`, `default`, `none`); the default is every group but
+  `modelgarden` and `gpu`, for the enabled services. `up` imports none of them as it starts: a node
   image goes into the node whose containerd asks for it, as it asks, and the previous version's
   node image into Docker when a cluster or node is made at that version. Before, a non-default
   Cloud SQL version or a cluster at the previous version pulled from its registry, and offline

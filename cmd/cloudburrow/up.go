@@ -2472,6 +2472,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// by what makes a node from it (onDemandImports).
 	if od := newOnDemandImports(cached.cache, cached.plan, cfg.ClusterName(), cached.runner, stdout); !od.empty() {
 		onDemandCurrent.Store(od)
+		prefetch.SetHostEnsure(od.ensure)
 		go od.run(ctx)
 	}
 

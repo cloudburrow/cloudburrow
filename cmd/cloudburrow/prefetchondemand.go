@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -24,18 +25,22 @@ const (
 	onDemandGKE         = "gke"
 	onDemandModelGarden = "modelgarden"
 	onDemandGPU         = "gpu"
+	onDemandDataflow    = "dataflow"
+	onDemandDataform    = "dataform"
 )
 
 // defaultOnDemand are the groups `prefetch` stores without --on-demand:
 // what an offline user of the enabled services needs to make any resource
 // they serve (every Cloud SQL databaseVersion and maintenance release with
 // the managed connection pooler and XtraBackup, about 2 GB for PostgreSQL
-// and 1.5 GB for MySQL; Kubernetes Engine's previous version, under 1 GB).
+// and 1.5 GB for MySQL; Kubernetes Engine's previous version, under 1 GB;
+// Dataflow's Beam job server and SDK harnesses, about 5 GB; Dataform's
+// compiler's Node.js image).
 // Model Garden's engines (modelgarden) and the GPU node's images (gpu)
 // are stored only when asked for: vLLM's CPU build and Text Embeddings
 // Inference are GBs each, the CUDA builds tens of GB, and a deployment
 // also needs its model's weights, which no prefetch stores.
-var defaultOnDemand = []string{onDemandPostgres, onDemandMySQL, onDemandGKE}
+var defaultOnDemand = []string{onDemandPostgres, onDemandMySQL, onDemandGKE, onDemandDataflow, onDemandDataform}
 
 // onDemandGroups are the on-demand images of the enabled services, by
 // group: the nodes' (OnDemandNodeImages' groups but Memorystore's and
@@ -66,6 +71,21 @@ func onDemandGroups(cfg config.Config, arch string) (nodes, host map[string][]st
 			}
 		}
 	}
+	// Docker's: Dataflow's Flink job server and Beam SDK harnesses
+	// (internal/beamrun), and Dataform's compiler's Node.js image.
+	if enabled(config.ServiceDataflow) {
+		refs := []string{beamrun.JobServerImage, beamrun.GoImage}
+		for _, m := range []map[string]string{beamrun.PythonImages, beamrun.JavaImages} {
+			for _, ref := range m {
+				refs = append(refs, ref)
+			}
+		}
+		sort.Strings(refs)
+		host[onDemandDataflow] = refs
+	}
+	if enabled(config.ServiceDataform) {
+		host[onDemandDataform] = []string{dataformNodeImage}
+	}
 	// The engines' images for the nodes' architecture: Text Embeddings
 	// Inference's CPU build is amd64's only, and arm64 has its own.
 	for _, ref := range groups[onDemandModelGarden] {
@@ -84,7 +104,7 @@ func onDemandGroups(cfg config.Config, arch string) (nodes, host map[string][]st
 
 // onDemandNames are every group's names, sorted.
 func onDemandNames() []string {
-	return []string{onDemandGKE, onDemandGPU, onDemandModelGarden, onDemandMySQL, onDemandPostgres}
+	return []string{onDemandDataflow, onDemandDataform, onDemandGKE, onDemandGPU, onDemandModelGarden, onDemandMySQL, onDemandPostgres}
 }
 
 // parseOnDemand reads --on-demand's value: a comma-separated list of
