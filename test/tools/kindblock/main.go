@@ -32,6 +32,10 @@
 //     node's own filter (a Kubernetes Engine node's VPC egress firewall)
 //     judges them first, and a chain after it (docRangesScript) rejects
 //     what it lets by;
+//   - a Kubernetes Engine node's routes into its emulated VPC (vpc0), a
+//     VPN or Interconnect site's LAN that may be public-looking, are let
+//     by out of vpc0 alone (followVPCRoutes): vpc0's datagrams go to the
+//     kind network's addresses, which these rules judge;
 //   - the filter table (chain CBKBF, first in FORWARD and OUTPUT) then
 //     refuses anything that is not for those addresses, or a reply: what
 //     the nat table let by and kube-proxy then sent elsewhere (a Service
@@ -481,9 +485,21 @@ func (n *node_) importWorkloads(ctx context.Context) {
 
 // importCached imports a cached image into the node, and names it by its
 // tag too when it pins one.
+//
+// One import of ref at a time in the node; `up`'s offline cache (#2696)
+// may import the same image into it meanwhile, from a file of its own
+// (images.importPath). A failed import whose image the node then has
+// anyway, the other importer's, is no failure: the node has what the
+// import was for.
 func (n *node_) importCached(ctx context.Context, l *images.Loader, c cached, archive string) error {
+	m := n.importLock(c.ref)
+	m.Lock()
+	defer m.Unlock()
 	if err := l.ImportArchiveInto(ctx, n.name, archive, c.ref); err != nil {
-		return err
+		if ctx.Err() != nil || !l.NodeHas(ctx, n.name, c.ref) {
+			return err
+		}
+		n.w.logf("node %s: import %s failed, but the node has it (another importer's): %v", n.name, c.ref, err)
 	}
 	if c.tag == "" {
 		return nil
@@ -893,6 +909,7 @@ type node_ struct {
 	search   []string          // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
 	cluster  []string          // the cluster's pod and service ranges
 	attached map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
+	vpc      map[string]bool   // the IPv4 prefixes the node routes into the emulated VPC, vpc0 (followVPCRoutes)
 	gen      string            // this application's log file suffix
 	refused  int               // the filter table's refusals reported so far, attributed or not
 	pods     pods              // the node's pod sandboxes by address (source)
@@ -904,6 +921,28 @@ type node_ struct {
 
 	groupsMu sync.Mutex
 	groups   map[string]bool // the on-demand groups importGroup has imported
+
+	// importing holds one lock per image reference: importGroup and
+	// followPulls both import a Kubernetes Engine node's kube-proxy and
+	// CoreDNS as it starts, and the second waits for the first, then
+	// finds the image there.
+	importingMu sync.Mutex
+	importing   map[string]*sync.Mutex
+}
+
+// importLock is ref's import lock in the node.
+func (n *node_) importLock(ref string) *sync.Mutex {
+	n.importingMu.Lock()
+	defer n.importingMu.Unlock()
+	if n.importing == nil {
+		n.importing = map[string]*sync.Mutex{}
+	}
+	m := n.importing[ref]
+	if m == nil {
+		m = &sync.Mutex{}
+		n.importing[ref] = m
+	}
+	return m
 }
 
 // exec runs a shell script on the node. Its error names the node and the
@@ -962,12 +1001,29 @@ func (n *node_) alive(ctx context.Context) bool {
 // socket /run/containerd/containerd.sock" (main run 47749768980,
 // alloydbmetrics 1/8 and 4/8, once the check's pipefail stopped tee from
 // hiding it): nothing in the node can pull, or needs the image, any more.
+//
+// Only a node that is gone or stopping is excused: Docker no longer knows
+// the container, or says it is not running, or its containerd's socket is
+// gone. A node Docker cannot be asked about (an inspect that failed for
+// another reason) is not known to be gone, and its failed import is
+// reported.
 func (n *node_) importable(ctx context.Context) bool {
-	if !n.alive(ctx) {
+	s, err := docker(ctx, "inspect", "-f", "{{.State.Running}}", n.name)
+	switch {
+	case err != nil:
+		return !noSuchContainer(err)
+	case s != "true":
 		return false
 	}
-	_, err := n.exec(ctx, "test -S /run/containerd/containerd.sock")
+	_, err = n.exec(ctx, "test -S /run/containerd/containerd.sock")
 	return err == nil
+}
+
+// noSuchContainer reports whether docker's error says the container does
+// not exist (any more).
+func noSuchContainer(err error) bool {
+	e := err.Error()
+	return strings.Contains(e, "No such object") || strings.Contains(e, "No such container")
 }
 
 // apply waits for the node's entrypoint, learns its addresses and the
@@ -1513,6 +1569,7 @@ true`, nodeDir)
 		}
 		failures = 0
 		n.followAttached(ctx)
+		n.followVPCRoutes(ctx)
 		refused, stopping, down := 0, false, false
 		for _, l := range strings.Split(out, "\n") {
 			f := strings.Fields(l)
@@ -1718,6 +1775,100 @@ func (n *node_) followAttached(ctx context.Context) {
 		}
 		n.attached[c] = dev
 		n.w.logf("node %s: bridge network %s on %s, on this machine, is reachable", n.name, c, dev)
+	}
+}
+
+// vpcDevice is a Kubernetes Engine node's emulated VPC: the VXLAN device
+// internal/service/compute joins the node to (gkenodes.go), whose
+// datagrams to the machine's other kind nodes and routers the IPv4 rules
+// judge as any other packet.
+const vpcDevice = "vpc0"
+
+// vpcRoutes are the IPv4 prefixes `ip -4 -o route show dev vpc0` lists
+// that the block would otherwise refuse: a VPC's routes to a VPN tunnel's,
+// an Interconnect attachment's or a peer's ranges (routevia), which may be
+// public-looking (#2443: an on-premises site's LAN, 11.0.73.0/24, that
+// GKE's default non-masquerade ranges leave out). What a node sends out of
+// vpc0 goes, encapsulated, to an address of the kind network, which the
+// block judges; like IPv6's (-o vpc0, rules), its inner destination is
+// not egress. Not the default route, a prefix wider than a /8, one in the
+// private ranges or the documentation ranges (already let by, or judged
+// by docRangesScript), the metadata server's, or one that overlaps a
+// Google range (googleAddrs): those stay refused, wherever they route.
+func vpcRoutes(routes string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range strings.Split(routes, "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 || f[0] == "default" {
+			continue
+		}
+		dst := f[0]
+		if !strings.Contains(dst, "/") {
+			dst += "/32"
+		}
+		p, err := netip.ParsePrefix(dst)
+		if err != nil || !p.Addr().Is4() || p.Bits() < 8 {
+			continue
+		}
+		p = p.Masked()
+		c := p.String()
+		if seen[c] || inAny(p, private) || inAny(p, docRanges) || p.Contains(netip.MustParseAddr(metadataIP)) || overlapsGoogle(p) {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// overlapsGoogle reports whether p and any of googleAddrs share an address.
+func overlapsGoogle(p netip.Prefix) bool {
+	for _, g := range googleAddrs {
+		if netip.MustParsePrefix(g).Overlaps(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// followVPCRoutes lets a Kubernetes Engine node reach the prefixes it
+// routes into its VPC (vpcRoutes), out of vpc0 alone, as followAttached
+// does a bridge network: the nat chain lets the prefix by, and the filter
+// chain lets it by out of vpc0 only, so a prefix that no longer routes
+// there is refused, and its rules are then removed. A node without vpc0
+// (the instance's own) has none.
+func (n *node_) followVPCRoutes(ctx context.Context) {
+	out, err := n.exec(ctx, "[ -e /sys/class/net/"+vpcDevice+" ] || exit 0; ip -4 -o route show dev "+vpcDevice)
+	if err != nil {
+		return
+	}
+	want := map[string]bool{}
+	for _, c := range vpcRoutes(out) {
+		want[c] = true
+	}
+	if n.vpc == nil {
+		n.vpc = map[string]bool{}
+	}
+	for c := range n.vpc {
+		if want[c] {
+			continue
+		}
+		_, _ = n.exec(ctx, `iptables -t nat -D CBKB -d "$1" -j RETURN; iptables -D CBKBF -d "$1" -o "$2" -j RETURN; true`, c, vpcDevice)
+		delete(n.vpc, c)
+		n.w.logf("node %s: %s no longer routes into the VPC (%s)", n.name, c, vpcDevice)
+	}
+	for c := range want {
+		if n.vpc[c] {
+			continue
+		}
+		if o, err := n.exec(ctx, `iptables -I CBKBF 1 -d "$1" -o "$2" -j RETURN && iptables -t nat -I CBKB 1 -d "$1" -j RETURN`, c, vpcDevice); err != nil {
+			n.w.logf("ERROR node %s: let it reach %s through its VPC (%s): %v %s", n.name, c, vpcDevice, err, o)
+			continue
+		}
+		n.vpc[c] = true
+		n.w.logf("node %s: %s routes into the VPC (%s), on this machine, and is reachable", n.name, c, vpcDevice)
 	}
 }
 

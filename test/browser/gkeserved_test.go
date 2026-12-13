@@ -72,6 +72,31 @@ func gkeDetail(t *testing.T, project, name string) gkeServedDetail {
 	return d
 }
 
+// gkeErrorWhy is why a cluster is in ERROR: its failed operations'
+// messages and its page's status message, as its page shows them.
+func gkeErrorWhy(t *testing.T, project, name string) string {
+	t.Helper()
+	var why []string
+	for _, s := range gkeDetail(t, project, name).Sections {
+		for _, o := range s.Listing.Items {
+			if s.ID == "operations" && o.Status == "Error" {
+				why = append(why, fmt.Sprintf("operation %s (%s) failed: %s", o.Name, o.Fields["Type"], o.Fields["Message"]))
+			}
+		}
+		for _, g := range s.Groups {
+			for _, p := range g.Properties {
+				if strings.EqualFold(p.Label, "Status message") && p.Value != "" {
+					why = append(why, "status message: "+p.Value)
+				}
+			}
+		}
+	}
+	if len(why) == 0 {
+		return "no failed operation or status message on its page"
+	}
+	return strings.Join(why, "; ")
+}
+
 // gkeIdle waits, up to limit, for the cluster to be Running with no
 // operation still running, as a kind cluster or node takes a minute or
 // more to make.
@@ -82,6 +107,12 @@ func gkeIdle(t *testing.T, project, name string, limit time.Duration) gkeServedD
 	for time.Now().Before(deadline) {
 		st, ok := gkeServedCluster(t, project, name)
 		last = st
+		// ERROR is final: the failed operation says why (main run
+		// 49075073682, served 2/28, waited out its 8 minutes on a cluster
+		// in ERROR and said only "last status Error").
+		if ok && st == "Error" {
+			t.Fatalf("cluster %s is in ERROR: %s", name, gkeErrorWhy(t, project, name))
+		}
 		if ok && st == "Running" {
 			d := gkeDetail(t, project, name)
 			busy := false

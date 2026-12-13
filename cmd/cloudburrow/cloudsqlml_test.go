@@ -19,7 +19,7 @@ import (
 func TestCloudSQLMLWithoutTheSetting2429(t *testing.T) {
 	built := 0
 	g := &cloudSQLML{servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{}, url: "http://gw/tok",
-		build: func(context.Context, string) (string, error) { built++; return "dev.local/ml:17", nil }}
+		build: func(context.Context, string, string) (string, error) { built++; return "dev.local/ml:17", nil }}
 	off := sqladmin.Spec{Name: "a", Project: "p", DatabaseVersion: "POSTGRES_17", Tier: "db-custom-2-7680"}
 	b := components.Backend{Image: "postgres:17", Args: []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements"}}
 	g.ensure(context.Background(), off)
@@ -59,7 +59,7 @@ func TestCloudSQLMLImageBuildCutOff2545(t *testing.T) {
 	builds := 0
 	fail := true
 	g := &cloudSQLML{servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{},
-		build: func(ctx context.Context, _ string) (string, error) {
+		build: func(ctx context.Context, _, _ string) (string, error) {
 			builds++
 			if fail {
 				return "", ctx.Err()
@@ -80,7 +80,7 @@ func TestCloudSQLMLImageBuildCutOff2545(t *testing.T) {
 	}
 	other := sqladmin.Spec{Name: "w", Project: "p", DatabaseVersion: "MYSQL_8_4", Flags: spec.Flags}
 	fail = true
-	g.build = func(context.Context, string) (string, error) { builds++; return "", context.DeadlineExceeded }
+	g.build = func(context.Context, string, string) (string, error) { builds++; return "", context.DeadlineExceeded }
 	g.ensure(context.Background(), other)
 	g.ensure(context.Background(), other)
 	if builds != 3 || !g.failed["MYSQL_8_4"] {
@@ -97,7 +97,7 @@ func TestCloudSQLMLImageBuildCutOff2545(t *testing.T) {
 func TestCloudSQLMySQLMLWithoutTheSetting2454(t *testing.T) {
 	built := 0
 	g := &cloudSQLML{servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{}, url: "http://gw/tok",
-		build: func(context.Context, string) (string, error) { built++; return "dev.local/myml:8.4", nil }}
+		build: func(context.Context, string, string) (string, error) { built++; return "dev.local/myml:8.4", nil }}
 	on := sqladmin.Spec{Name: "m", Project: "p", DatabaseVersion: "MYSQL_8_4", Tier: "db-custom-2-7680",
 		Settings: map[string]any{"enableGoogleMlIntegration": true}, Flags: []sqladmin.Flag{{Name: sqladmin.MLIntegrationFlag, Value: "on"}}}
 	off := on
@@ -140,7 +140,7 @@ func TestCloudSQLMySQLMLWithoutTheSetting2454(t *testing.T) {
 func TestCloudSQLMySQLMLEveryServer2732(t *testing.T) {
 	builds := map[string]int{}
 	g := &cloudSQLML{servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{}, url: "http://gw/tok",
-		build: func(_ context.Context, v string) (string, error) { builds[v]++; return "dev.local/myml:" + v, nil }}
+		build: func(_ context.Context, v, _ string) (string, error) { builds[v]++; return "dev.local/myml:" + v, nil }}
 	for _, v := range []string{"MYSQL_8_0", "MYSQL_8_0_36", "MYSQL_8_4"} {
 		spec := sqladmin.Spec{Name: "fresh-" + strings.ToLower(v), Project: "p", DatabaseVersion: v, Tier: "db-custom-2-7680"}
 		b := components.Backend{Image: "mysql:" + v, Env: map[string]string{}}
@@ -159,6 +159,35 @@ func TestCloudSQLMySQLMLEveryServer2732(t *testing.T) {
 		g.ensure(context.Background(), spec)
 		if got := g.with(components.Backend{Image: "mysql:old"}, spec); builds[v] != 0 || got.Image != "mysql:old" {
 			t.Errorf("%s: built %d, %s", v, builds[v], got.Image)
+		}
+	}
+}
+
+// TestCloudSQLMLOlderRelease2432: a server on an older maintenance
+// version runs the integration's image of that release, not its version's
+// newest, so databaseInstalledVersion stays the release's minor version;
+// the newest release (or none) keeps the version's image.
+func TestCloudSQLMLOlderRelease2432(t *testing.T) {
+	type call struct{ v, mv string }
+	var calls []call
+	g := &cloudSQLML{servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{}, url: "http://gw/tok",
+		build: func(_ context.Context, v, mv string) (string, error) {
+			calls = append(calls, call{v, mv})
+			return "dev.local/ml:" + v + "@" + mv, nil
+		}}
+	for _, v := range []string{"POSTGRES_16", "POSTGRES_17", "POSTGRES_18", "MYSQL_8_4"} {
+		rs := components.CloudSQLMaintenanceReleases[v]
+		old, cur := rs[0].MaintenanceVersion, rs[len(rs)-1].MaintenanceVersion
+		for _, c := range []struct{ mv, want string }{{old, old}, {cur, ""}, {"", ""}} {
+			spec := sqladmin.Spec{Name: "a-" + v, Project: "p", DatabaseVersion: v, MaintenanceVersion: c.mv}
+			calls = nil
+			g.ensure(context.Background(), spec)
+			g.ensure(context.Background(), spec)
+			got := g.with(components.Backend{Image: components.CloudSQLMaintenanceImage(v, old)}, spec)
+			want := "dev.local/ml:" + v + "@" + c.want
+			if got.Image != want || len(calls) > 1 || (len(calls) == 1 && calls[0] != call{v, c.want}) {
+				t.Errorf("%s on %q: image %s, builds %v; want %s", v, c.mv, got.Image, calls, want)
+			}
 		}
 	}
 }

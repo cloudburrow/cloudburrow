@@ -57,10 +57,13 @@ type cloudSQLML struct {
 	// after the gateway starts; nil serves neither.
 	localAI func() string
 	secrets *secretsService
-	images  map[string]string
-	failed  map[string]bool
-	// build makes a version's image (cloudSQLMLImage); tests replace it.
-	build func(ctx context.Context, version string) (string, error)
+	// images and failed are keyed by mlKey: a version's, or one of its
+	// older releases' (#2432).
+	images map[string]string
+	failed map[string]bool
+	// build makes the image of a version's maintenance version mv ("" for
+	// its newest) (cloudSQLMLImage); tests replace it.
+	build func(ctx context.Context, version, mv string) (string, error)
 
 	srv  *http.Server
 	addr string
@@ -177,20 +180,21 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 	}
 	g.buildMu.Lock()
 	defer g.buildMu.Unlock()
-	v := spec.DatabaseVersion
+	v, mv := spec.DatabaseVersion, mlRelease(spec)
+	key := mlKey(spec)
 	g.mu.Lock()
-	done := g.images[v] != "" || g.failed[v]
+	done := g.images[key] != "" || g.failed[key]
 	g.mu.Unlock()
 	if done {
 		return
 	}
 	build := g.build
 	if build == nil {
-		build = func(ctx context.Context, version string) (string, error) {
-			return cloudSQLMLImage(ctx, g.cfg, version)
+		build = func(ctx context.Context, version, mv string) (string, error) {
+			return cloudSQLMLImage(ctx, g.cfg, version, mv)
 		}
 	}
-	img, err := build(ctx, v)
+	img, err := build(ctx, v, mv)
 	if err != nil {
 		if g.logw != nil {
 			fmt.Fprintf(g.logw, "cloudsql: google_ml_integration is not available on %s servers: its image: %v\n", v, err)
@@ -202,12 +206,12 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
 			return
 		}
 		g.mu.Lock()
-		g.failed[v] = true
+		g.failed[key] = true
 		g.mu.Unlock()
 		return
 	}
 	g.mu.Lock()
-	g.images[v] = img
+	g.images[key] = img
 	g.mu.Unlock()
 }
 
@@ -222,7 +226,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		// PostgreSQL without the setting (#2429): the extension stays,
 		// its calls refused for want of the gateway.
 		g.mu.Lock()
-		img := g.images[spec.DatabaseVersion]
+		img := g.images[mlKey(spec)]
 		g.servers[spec.ServerName()] = false
 		g.mu.Unlock()
 		if img == "" {
@@ -235,7 +239,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		// with its vector functions as cloudsql_vector says and the ML
 		// functions, and no model gateway.
 		g.mu.Lock()
-		img := g.images[spec.DatabaseVersion]
+		img := g.images[mlKey(spec)]
 		g.servers[spec.ServerName()] = false
 		g.mu.Unlock()
 		if img == "" {
@@ -244,7 +248,7 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 		return withVectorIterative(components.WithCloudSQLMySQLVector(b, img, spec.VectorOn(), spec.VectorMaxMemSize()), spec)
 	}
 	g.mu.Lock()
-	img := g.images[spec.DatabaseVersion]
+	img := g.images[mlKey(spec)]
 	// The gateway answers a server only while its flag is on, so a
 	// session that sets the placeholder itself is still refused.
 	g.servers[spec.ServerName()] = img != "" && spec.MLIntegrationOn()
@@ -260,15 +264,38 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 	return components.WithCloudSQLML(b, img, g.url, spec.ServerName(), spec.Project, spec.MLRegion())
 }
 
-// cloudSQLMLImage builds version's image for the cluster's nodes'
-// architecture, labelled for the instance (whose stop or delete removes
-// it, #2152), unless it is built, and loads it.
-func cloudSQLMLImage(ctx context.Context, cfg config.Config, version string) (string, error) {
-	tag, args, ok := components.CloudSQLMLBuild(version)
+// mlRelease is the maintenance version whose image spec's server runs
+// with the integration: "" for the version's newest release (the image
+// CloudSQLMLBuild builds, and CI prebuilds), else spec's older release
+// (#2432), whose server keeps its own minor version.
+func mlRelease(spec sqladmin.Spec) string {
+	mv := spec.MaintenanceVersion
+	if mv == "" || components.CloudSQLMaintenanceImage(spec.DatabaseVersion, mv) == "" ||
+		mv == components.CloudSQLLatestMaintenance(spec.DatabaseVersion) {
+		return ""
+	}
+	return mv
+}
+
+// mlKey is spec's image's key in images and failed: its version, with
+// its release when that is an older one (mlRelease).
+func mlKey(spec sqladmin.Spec) string {
+	if mv := mlRelease(spec); mv != "" {
+		return spec.DatabaseVersion + "@" + mv
+	}
+	return spec.DatabaseVersion
+}
+
+// cloudSQLMLImage builds the image of version's maintenance version mv
+// ("" for its newest) for the cluster's nodes' architecture, labelled for
+// the instance (whose stop or delete removes it, #2152), unless it is
+// built, and loads it.
+func cloudSQLMLImage(ctx context.Context, cfg config.Config, version, mv string) (string, error) {
+	tag, args, ok := components.CloudSQLMLBuildRelease(version, mv)
 	buildContext := components.CloudSQLMLContext
 	if !ok {
 		// MySQL's (#2428).
-		tag, args, ok = components.CloudSQLMySQLMLBuild(version)
+		tag, args, ok = components.CloudSQLMySQLMLBuildRelease(version, mv)
 		buildContext = components.CloudSQLMySQLMLContext
 	}
 	if !ok {

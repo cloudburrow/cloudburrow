@@ -321,6 +321,34 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
+  `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
+  that release's server again, so its `databaseInstalledVersion` is the release's minor version
+  (`POSTGRES_17_10`), as Google's is. Since every PostgreSQL 12+ and MySQL 8.0.36+ server runs
+  `google_ml_integration`'s image (#2556, #2732), that image was always built from the version's
+  newest release, and an instance put on an older one kept running the newest minor; the image is
+  now built over the instance's own release (#2432, #2416).
+- An image imported into a kind node from the offline cache (`up`'s on-demand images, #2696) is
+  copied into a file of its own import, not one named for the image alone: two imports of the same
+  image into one node at once, such as a new Kubernetes Engine node's kube-proxy and CoreDNS, could
+  remove each other's copy and fail with "no such file or directory". The test harness's egress
+  block now also lets a Kubernetes Engine node reach the prefixes its VPC routes (a VPN or
+  Interconnect site's LAN), and CI's compat parts store in their instance cache only the on-demand
+  images no other artifact brings them, and load Compute Engine's VM images rather than build them.
+- Compute Engine's `rocky-linux-9` image installs Rocky Linux's packages from one fixed minor
+  release (9.9, the base image's) on dl.rockylinux.org, falling back to its vault once that release
+  is superseded, rather than through the mirror list, whose mirror could serve a few kB/s and run
+  the build past every attempt; the build stops, naming the fix, if the base is another release.
+  `cloudburrow prefetch` now loads a VM image saved under `CLOUDBURROW_VM_IMAGES` instead of
+  building it again (part of #2620).
+- Kubernetes Engine: a node pool's node joins only once the controller manager's bootstrap signer
+  has signed `kube-public/cluster-info` with the node's bootstrap token. The signer signs only on
+  an event and does not retry a failed update, so a missed one left the token unsigned, and
+  `kubeadm join` polled for 5 minutes and failed ("could not find a JWS signature in the
+  cluster-info ConfigMap"), leaving a new 1.35 cluster in ERROR. The node now waits for the
+  signature, touches the token's Secret while it is missing, and after 90 s fails with the
+  controller manager's last log lines. The browser tests' `gkeIdle` now stops on a cluster in
+  ERROR and names its failed operation, instead of waiting out its time (part of #2620).
 - Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
   Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
   only that wagon, which only publishing to Artifact Registry uses, so the build now removes it

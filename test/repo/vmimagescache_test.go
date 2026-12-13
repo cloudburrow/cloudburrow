@@ -205,3 +205,91 @@ func TestNightlySQLPartsLoadTheVMImages(t *testing.T) {
 		t.Error("the nightly's job-durations does not wait for vm-images")
 	}
 }
+
+// ci.yml's instance-images job loads the vm-images job's tars rather than
+// build Compute Engine's VM images itself (main run 49075073682: alloydb's
+// and sqlreplicas' prefetch built rocky-linux-9 from a mirror at 3 to
+// 10 kB/s, ran out both 6-minute tries and failed the run): it needs
+// vm-images, still runs when vm-images failed (prefetch then builds), and
+// points CLOUDBURROW_VM_IMAGES at the tars before the prefetch, which
+// loads them (cmd/cloudburrow's buildOnDemand, vmimages.Load), wherever a
+// prefetch stores the compute group: remotehosts' walk-through (the
+// default groups), or a Compute Engine shard if CI_PREFETCH_ON_DEMAND
+// names compute.
+func TestInstanceImagesLoadTheVMImages(t *testing.T) {
+	_, jobs := workflowJobs(t, "ci.yml")
+	job, ok := jobs["instance-images"]
+	if !ok {
+		t.Fatal("ci.yml has no instance-images job")
+	}
+	for _, want := range []string{
+		"needs: [changes, build, build-onnx, vm-images]",
+		"(needs.vm-images.result == 'success' || needs.vm-images.result == 'failure')",
+	} {
+		if !strings.Contains(job, want) {
+			t.Errorf("ci.yml's instance-images job lacks %q", want)
+		}
+	}
+	steps := strings.Split(job, "\n      - ")
+	dl, pf := -1, -1
+	for i, st := range steps {
+		switch {
+		case strings.Contains(st, "name: Download Compute Engine's VM images"):
+			dl = i
+			for _, want := range []string{
+				"if: needs.vm-images.result == 'success'",
+				"continue-on-error: true",
+				"*,compute,*)",
+				`if [ "$SHARD" = remotehosts ]; then want=1; fi`,
+				`*,compute,*|*,default,*|*,all,*) want=1 ;;`,
+				`.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'`,
+				`echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"`,
+			} {
+				if !strings.Contains(st, want) {
+					t.Errorf("instance-images' VM image download lacks %q:\n%s", want, st)
+				}
+			}
+		case strings.Contains(st, "name: Prefetch the shard's instance images"):
+			pf = i
+		}
+	}
+	if dl < 0 || pf < 0 || dl > pf {
+		t.Errorf("instance-images does not download the VM images (step %d) before its prefetch (step %d)", dl, pf)
+	}
+}
+
+// The rocky-linux-9 image reads Rocky Linux's packages from one fixed
+// minor release on dl.rockylinux.org (pub, then vault once superseded),
+// not through the mirror list, whose mirror served CI at 3 to 10 kB/s in
+// main run 49075073682; the build fails when the base is another release.
+func TestRockyImageReadsAPinnedRelease(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "internal", "service", "compute", "guest", "Dockerfile.rocky"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(src)
+	m := regexp.MustCompile(`(?m)^ARG ROCKY_RELEASE=(9\.\d+)$`).FindStringSubmatch(s)
+	if m == nil {
+		t.Fatal("Dockerfile.rocky has no ARG ROCKY_RELEASE=9.<minor>")
+	}
+	for _, want := range []string{
+		`grep -q "release ${ROCKY_RELEASE} " /etc/rocky-release`,
+		`'s|^mirrorlist=|#mirrorlist=|'`,
+		"https://dl.rockylinux.org/pub/rocky/${ROCKY_RELEASE}/",
+		"https://dl.rockylinux.org/vault/rocky/${ROCKY_RELEASE}/",
+		"/etc/yum.repos.d/rocky*.repo",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("Dockerfile.rocky lacks %q", want)
+		}
+	}
+	// A VM's own dnf reads the base's repository files, mirror list and
+	// all, as a Compute Engine Rocky Linux VM's does.
+	save, restore := "cp -p /etc/yum.repos.d/rocky*.repo /etc/cloudburrow-rocky-repos/", "cp -p /etc/cloudburrow-rocky-repos/*.repo /etc/yum.repos.d/"
+	if i, j, k := strings.Index(s, save), strings.LastIndex(s, "dnf -y install"), strings.Index(s, restore); i < 0 || k < j || i > j {
+		t.Error("Dockerfile.rocky does not save the base's repository files before pinning them and put them back after its last dnf install")
+	}
+	if i, j := strings.Index(s, "ARG ROCKY_RELEASE="), strings.Index(s, "dnf -y install"); i < 0 || j < i {
+		t.Error("Dockerfile.rocky installs packages before it pins ROCKY_RELEASE's repositories")
+	}
+}

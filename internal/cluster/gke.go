@@ -384,6 +384,11 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	if err != nil {
 		return fail(fmt.Errorf("make a bootstrap token: %w", err))
 	}
+	// kubeadm join discovers the cluster only once the bootstrap signer
+	// has signed cluster-info with the token (gkejointoken.go).
+	if err := waitTokenSigned(ctx, r, kind, token); err != nil {
+		return fail(fmt.Errorf("join node %s: %w", name, err))
+	}
 	labels, taints := g.poolNodeConfig(kind, pool)
 	kubelet := g.poolKubelet(kind, pool)
 	// The pool's maximum pods per node, its node range's size (#2575).

@@ -1270,13 +1270,23 @@ jobs:
   # machine. Here its flags' --compute is empty (no stand-in in this job),
   # so the images are stored from this runner's Docker, of the same
   # architecture.
+  # Compute Engine's VM images are not built here: a prefetch that stores
+  # them (remotehosts' walk-through) loads the vm-images job's tars
+  # (CLOUDBURROW_VM_IMAGES, which prefetch loads rather than builds), as
+  # the parts do, so the run
+  # builds each family once, from the Actions cache when its inputs are
+  # unchanged, and this job reaches no distribution mirror (main run
+  # 49075073682: alloydb's and sqlreplicas' rocky-linux-9 builds read a
+  # mirror at 3 to 10 kB/s, took both 6-minute tries and failed the run).
+  # When vm-images failed this job builds what it lacks, as before.
   instance-images:
     name: instance images (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx]
+    needs: [changes, build, build-onnx, vm-images]
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.build-onnx.result == 'success' &&
+      (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -1296,6 +1306,36 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
+      # Compute Engine's VM images: a prefetch that stores the compute
+      # on-demand group loads them from the vm-images job's tars
+      # (CLOUDBURROW_VM_IMAGES) rather than build them from the
+      # distributions' mirrors inside its 6 minutes (main run 49075073682:
+      # sqlreplicas' and alloydb's rocky-linux-9 builds read a mirror at 3
+      # to 10 kB/s and both jobs failed). That is remotehosts' walk-through
+      # prefetch (the default groups), and a shard serving Compute Engine
+      # only if CI_PREFETCH_ON_DEMAND names compute. Missing is not an
+      # error: prefetch then builds them.
+      - name: Download Compute Engine's VM images
+        if: needs.vm-images.result == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          compat_shard "$SHARD" >/dev/null
+          want=
+          if [ "$SHARD" = remotehosts ]; then want=1; fi
+          case ",$SERVICES," in
+            *,compute,*)
+              case ",${CI_PREFETCH_ON_DEMAND#--on-demand=}," in
+                *,compute,*|*,default,*|*,all,*) want=1 ;;
+              esac ;;
+          esac
+          if [ -z "$want" ]; then echo "the $SHARD shard's prefetch stores no Compute Engine VM image"; exit 0; fi
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+          ls -l "$RUNNER_TEMP/vm-images"
+          echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
       - name: Prefetch the shard's instance images
         run: |
           if [ -f bin/cloudburrow-onnx ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
@@ -1319,7 +1359,7 @@ jobs:
           WALK=()
           if [ "$SHARD" = remotehosts ]; then WALK=(--name cbwalk --state-dir "$RUNNER_TEMP/cb" --port-base 23200); fi
           for _ in 1 2; do
-            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 &&
+            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" "$CI_PREFETCH_ON_DEMAND" > prefetch.log 2>&1 &&
               { [ ${#WALK[@]} = 0 ] || timeout 6m ./bin/cloudburrow prefetch "${WALK[@]}" >> prefetch.log 2>&1; }; then
               tail -25 prefetch.log
               exit 0
@@ -2894,7 +2934,9 @@ jobs:
           # loads the host's images into its Docker, which has no route
           # off the machine, from the cache (#2641).
           echo "== $(date -u +%T) prefetch the instance's images"
-          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+          # The groups instance-images stored (CI_PREFETCH_ON_DEMAND): the
+          # others come from node-images and vm-images.
+          ./bin/cloudburrow prefetch "${CB[@]}" "$CI_PREFETCH_ON_DEMAND" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           tail -3 prefetch.log
           # up --detach returns only once /readyz is 200, and exits non-zero
           # with the log's tail otherwise (#278). Bounded: an external
