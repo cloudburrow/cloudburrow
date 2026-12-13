@@ -1,0 +1,109 @@
+# alloydb-versions.tsv: the PostgreSQL major versions of the AlloyDB
+# servers each test starts (#2621), by kind (c compat, b browser on the
+# shard's instance, w browser on an instance of its own) and name, the
+# versions comma-separated. A test not listed starts none. ci.yml's and
+# nightly-sql-ephemeral.yml's parts whose instance serves AlloyDB load only
+# the alloydb-images-<major> artifacts their tests' versions name
+# (scripts/compat-shards.sh's compat_part_alloydb_majors, over
+# compat_part_items' list), not all five (about 1.2 GB, 22 to 39 s, and
+# 236 s on a degraded runner in main run 47749768980), and run with
+# CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES, so a server of a version its part
+# did not load fails its start, naming that variable, rather than build
+# the images or fall back to the plain PostgreSQL image.
+#
+# A server starts for each AlloyDB instance: a primary, a read pool, a
+# secondary cluster's instance, a restored cluster's primary (the source's
+# version), the new version's on an upgrade of a cluster with a primary,
+# and a Database Migration Service AlloyDB destination profile's primary.
+# A cluster without an instance starts none, nor does a refused or
+# validate-only request. A cluster created with no version is POSTGRES_18
+# (internal/service/alloydb.DefaultVersion), through the API, gcloud,
+# Terraform, Database Migration Service and the console's form alike.
+# A fourth column, when there is one, gives the versions the test's code
+# names that no part needs: clusters it starts no server of, refused or
+# validate-only requests, and branches that run only with terms CI never
+# accepts (AlloyDB Omni's, whose servers run Google's image anyway); "-"
+# in the third is a test that starts no server in CI though its code could.
+# test/repo's TestAlloyDBVersionsCoverTheTests holds every test that names
+# a version or starts an AlloyDB server to this file, and
+# TestEveryAlloyDBPartLoadsItsTestsVersions each part's versions to its
+# tests' rows.
+#
+# kind	test	versions	versions named, none started in CI
+c	TestAlloyDBAIForecast2288	18
+c	TestAlloyDBAIProxyRetraining2289	18
+c	TestAlloyDBAIRemainder2286	18
+c	TestAlloyDBAdvancedQueryInsights2353	16
+c	TestAlloyDBAgentPlatformModels2287	18
+c	TestAlloyDBAssetInventory2366	16
+c	TestAlloyDBCMEK	18
+c	TestAlloyDBCMEKReleasesLoops2519	18
+c	TestAlloyDBCMEKVolumeGrows	18
+c	TestAlloyDBConnectionPoolingAndAddresses	18
+c	TestAlloyDBConnectorsSendRealSQL	18
+c	TestAlloyDBDefaultVersion2291	18	16
+c	TestAlloyDBExportAndImport	18
+c	TestAlloyDBExtensions2311Postgres14	14
+c	TestAlloyDBExtensions2311Postgres15	15
+c	TestAlloyDBExtensions2311Postgres16	16
+c	TestAlloyDBExtensions2311Postgres17	17
+c	TestAlloyDBExtensions2311Postgres18	18
+c	TestAlloyDBExtensionsPostgres14	14
+c	TestAlloyDBExtensionsPostgres15	15
+c	TestAlloyDBExtensionsPostgres16	16
+c	TestAlloyDBExtensionsPostgres17	17
+c	TestAlloyDBExtensionsPostgres18	18
+c	TestAlloyDBInsightsExecutions2261	18
+c	TestAlloyDBOmniEngine	-	14,16,17
+c	TestAlloyDBInstanceOperations	15,16
+c	TestAlloyDBInstancesConnectorAndBackups	18
+c	TestAlloyDBMLIntegration2285	16
+c	TestAlloyDBOmniModelRelay2290	18
+c	TestAlloyDBOmniRefusedWithoutAcceptance	16
+c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	16
+c	TestAlloyDBPasswordAuthentication	18
+c	TestAlloyDBPgAudit18Default2291	18
+c	TestAlloyDBPgAudit2278	16
+c	TestAlloyDBPoolMetrics2261	18
+c	TestAlloyDBPoolerStatsConsole2386	18
+c	TestAlloyDBPrivateIPReachableFromAVM	18
+c	TestAlloyDBPublicIPAuthorizedNetworks2548	18
+c	TestAlloyDBQueryForwarding2354	17
+c	TestAlloyDBReadPoolAutoscaling2278	18
+c	TestAlloyDBReadPoolNodes2277	18
+c	TestAlloyDBReplicationMetrics2261	18
+c	TestAlloyDBResetDuringAnAutoscale	18
+c	TestAlloyDBSecondaryClusters	18
+c	TestAlloyDBTrackClientAddress2353	18
+c	TestAlloyDBUpgradePaths2291	16,17,18
+c	TestBackupDRAlloyDBCMEKVault	18
+c	TestBackupDRAlloyDBRoundTrip	18
+c	TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK	18
+c	TestDataMigrationPostgresExistingAlloyDBObjects	18
+c	TestDataMigrationPostgresToAlloyDB	18
+c	TestDataflowProvidedIcebergToAlloyDBYaml	18
+c	TestGcloudAlloyDB	18
+c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	18
+c	TestTerraformAlloyDB	18
+c	TestTerraformAlloyDBObservability2353	18
+b	TestAlloyDBAdvancedInsightsThroughThePage2353	16
+b	TestAlloyDBCMEKThroughThePage	18
+b	TestAlloyDBExtensionsListThroughThePage2311	18
+b	TestAlloyDBInsightsRound3ThroughThePage2253	16
+b	TestAlloyDBInsightsThroughThePage2251	16
+b	TestAlloyDBOmniTermsCheckboxThroughThePage	18
+b	TestAlloyDBParityThroughThePage2251	15,16
+b	TestAlloyDBPoolMetricsThroughThePage2261	16
+b	TestAlloyDBPoolerStatsUsersThroughThePage2386	16
+b	TestAlloyDBPublicIPThroughThePage2462	16
+b	TestAlloyDBQueryForwardingThroughThePage2354	18
+b	TestAlloyDBReplicationAndTransfersThroughThePage	18
+b	TestAlloyDBReplicationStatusThroughThePage2261	16
+b	TestAlloyDBSetUpConnectionThroughThePage2461	18
+b	TestAlloyDBStudioThroughThePage	18
+b	TestAlloyDBThroughThePage	18
+b	TestAlloyDBUseMyIPThroughThePage2548	16
+b	TestAlloyDBVectorSearchThroughThePage2317	17
+b	TestBackupDRAlloyDBRestoresThroughThePages	18
+b	TestDataMigrationAlloyDBSetUpConnectionThroughThePage2466	-
+b	TestDataMigrationSelectedDatabasesThroughThePage	18

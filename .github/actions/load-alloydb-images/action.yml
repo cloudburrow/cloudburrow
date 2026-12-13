@@ -1,38 +1,74 @@
 name: Load AlloyDB's server images
 description: >-
-  Downloads every alloydb-images-<major> artifact the alloydb-images job
-  uploaded and loads the images into Docker, where the instance finds them
-  and loads them into its cluster rather than building them (about 7.5
-  minutes a version on a runner, #2302, #2310, #2315). Every version's must be
-  there: a part does not build one itself, and fails here naming the
-  missing artifact. Each part whose instance serves AlloyDB runs it, in
-  ci.yml's compat job and nightly-sql-ephemeral.yml's sql-ephemeral job,
-  gated on steps.part.outputs.alloydb.
+  Downloads the alloydb-images-<major> artifacts the alloydb-images job
+  uploaded for the versions this part's tests start AlloyDB servers of (the
+  majors input, from scripts/compat-shards.sh's compat_part_alloydb_majors
+  over test/alloydb-versions.tsv) and loads their images into Docker, where
+  the instance finds them and loads them into its cluster rather than
+  building them (about 7.5 minutes a version on a runner, #2302, #2310,
+  #2315). A part does not build one itself: each named version's artifact
+  must be there, and the step fails naming the one that is not. It then
+  sets CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES for the rest of the job, so the
+  instance builds none and a server of a version this part did not load
+  fails its start, naming that variable, rather than build the images or
+  run on the plain PostgreSQL image (#2621). Each part whose instance
+  serves AlloyDB runs it, in ci.yml's compat job and
+  nightly-sql-ephemeral.yml's sql-ephemeral job, gated on
+  steps.part.outputs.alloydb.
+inputs:
+  majors:
+    description: >-
+      The PostgreSQL major versions to load, space-separated (the part
+      step's alloydb_majors output); empty when no test of the part starts
+      an AlloyDB server, which loads nothing.
+    required: true
 runs:
   using: composite
   steps:
-    # In parallel ranges (.github/scripts/fetch-artifact.sh), as every other
+    # Only the part's versions (#2621): all five were about 1.2 GB, which
+    # every part whose instance serves AlloyDB downloaded and loaded,
+    # 22 to 39 s on a runner and 236 s on a degraded one (main run
+    # 47749768980's alloydb 9/21 ran out of its setup time). Each is a
+    # plain artifact name, which fetch-artifact.sh requires to exist; in
+    # parallel ranges (.github/scripts/fetch-artifact.sh), as every other
     # artifact a part downloads: download-artifact's one stream took 3m00s
     # with 60 jobs running (PR #2456's run 47207823942, sqlreplicas 11),
     # against about 9 s on main.
-    - name: Download AlloyDB's server images
+    - name: Download and load the part's AlloyDB server images
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-      run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" 'alloydb-images-*'
-    - name: Load AlloyDB's server images
-      shell: bash
+        MAJORS: ${{ inputs.majors }}
       run: |
+        # The PostgreSQL versions the instance may start servers of only
+        # as loaded here, never built (cmd/cloudburrow's
+        # alloyDBPrebuiltEnv).
+        echo "CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES=1" >> "$GITHUB_ENV"
+        majors=()
+        for major in $MAJORS; do
+          case "$major" in
+            14|15|16|17|18) majors+=("$major") ;;
+            *) echo "::error title=alloydb-images::the part asked for AlloyDB version $major, which the alloydb-images job does not build (14 to 18; test/alloydb-versions.tsv)"; exit 1 ;;
+          esac
+        done
+        if [ "${#majors[@]}" -eq 0 ]; then
+          echo "no test of this part starts an AlloyDB server (test/alloydb-versions.tsv): no AlloyDB server image loaded"
+          exit 0
+        fi
+        echo "this part's tests start AlloyDB servers of PostgreSQL ${majors[*]} (test/alloydb-versions.tsv): loading those versions' images only"
+        names=()
+        for major in "${majors[@]}"; do names+=("alloydb-images-$major"); done
+        .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" "${names[@]}"
         # The alloydb-images job's matrix.major, a tar each.
-        for major in 14 15 16 17 18; do
+        for major in "${majors[@]}"; do
           if [ ! -s "$RUNNER_TEMP/alloydb-images/alloydb-$major.tar" ]; then
-            echo "::error title=alloydb-images::no alloydb-images-$major artifact (alloydb-$major.tar) from the alloydb-images job (AlloyDB server images (PostgreSQL $major)); this part does not build the images itself"
+            echo "::error title=alloydb-images::no alloydb-$major.tar in the alloydb-images-$major artifact from the alloydb-images job (AlloyDB server images (PostgreSQL $major)); this part does not build the images itself"
             exit 1
           fi
         done
-        shopt -s nullglob
-        for f in "$RUNNER_TEMP"/alloydb-images/*.tar; do
-          docker load -q -i "$f" && rm "$f"
+        for major in "${majors[@]}"; do
+          docker load -q -i "$RUNNER_TEMP/alloydb-images/alloydb-$major.tar"
+          rm "$RUNNER_TEMP/alloydb-images/alloydb-$major.tar"
         done
         docker image ls dev.local/cloudburrow-alloydb-postgres
         df -h /
