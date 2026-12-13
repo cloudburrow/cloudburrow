@@ -744,6 +744,7 @@
           "test/compat/hybridegress2443_test.go:253 TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443",
           "test/compat/hybridgkerun2417_test.go:210 TestRunDirectVPCEgressReachesAnOnPremSite2417",
           "test/compat/orgpolicycustom1891_test.go:523 TestOrgPolicyCustomConstraintsRun",
+          "test/compat/relayclients2689_test.go:91 TestRelayServesOfficialClientsByName2689",
           "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
           "test/compat/runcloudsqlv1_test.go:53 TestRunServiceCloudSQLMySQLVolume",
@@ -35466,6 +35467,7 @@
           "test/compat/hybridattach2443_test.go:304 TestGKEPodsOverVLANAttachments2443",
           "test/compat/hybridegress2443_test.go:38 TestGKEPodsMasqueradeToAPublicSitePrefix2443",
           "test/compat/hybridgkerun2417_test.go:83 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
+          "test/compat/relayclients2689_test.go:214 TestRelayServesOfficialClientsByNameOnGKE2689",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]

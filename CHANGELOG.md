@@ -51,7 +51,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `JAVA_TOOL_OPTIONS` and `JDK_JAVA_OPTIONS`, `PHP_INI_SCAN_DIR` and `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`,
   never over a variable the workload sets. A Compute Engine guest gets the CA in its own system store at
   each boot (the distribution's anchors directory, its bundle, a oneshot unit running
-  `update-ca-certificates` or `update-ca-trust`, and `/etc/environment`).
+  `update-ca-certificates` or `update-ca-trust`, and `/etc/environment`). The ConfigMap is applied
+  server-side: a client-side apply copied it into its annotation, past Kubernetes' 256 KiB limit, so
+  no workload got the CA. Kubernetes Engine clusters' pods get the same: a MutatingAdmissionPolicy
+  (`cloudburrow-googleapis-ca`, Kubernetes 1.36) adds the volume, mount and variables to every pod
+  outside the `kube-*` namespaces, and the ConfigMap is copied into each namespace as it appears. A
+  cluster on the 1.35 node image has no MutatingAdmissionPolicy v1: it gets the ConfigMap in each
+  namespace, and a pod trusts the relay only if it mounts the ConfigMap and sets the variables itself.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run

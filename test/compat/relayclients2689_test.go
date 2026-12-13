@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -332,5 +333,44 @@ spec:
 		if phase != "Succeeded" || !strings.HasPrefix(got, "RESULT OK "+lang+" ") || !strings.HasSuffix(got, "content="+content) {
 			t.Errorf("the official %s client on Kubernetes Engine did not read gs://%s/%s by name: %s\n%s", lang, bkt, object, phase, logs)
 		}
+	}
+}
+
+// TestConsoleTerminalGcloudByNameThroughTheRelay2689 (#2689): in the
+// console's terminal, gcloud with its Cloud Storage override removed
+// reaches storage.googleapis.com by name, so the cluster's DNS hands it to
+// the shared Google API relay, which serves this instance's Cloud Storage.
+// gcloud trusts the relay's CA only through
+// CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE, which the terminal's pod is given
+// (internal/workloadca), and reads an object the official Go client wrote.
+func TestConsoleTerminalGcloudByNameThroughTheRelay2689(t *testing.T) {
+	h := New(t)
+	addr := consoleAddr(t, h)
+	sc := storageClient(t, h)
+	bkt := bucket(t, h, sc).BucketName()
+	const object, content = "relay-terminal.txt", "gcloud-by-name-2689"
+	ctx := h.Context()
+	w := sc.Bucket(bkt).Object(object).NewWriter(ctx)
+	_, _ = io.WriteString(w, content)
+	if err := w.Close(); err != nil {
+		t.Fatalf("write %s: %v", object, err)
+	}
+	t.Cleanup(func() { _ = sc.Bucket(bkt).Object(object).Delete(context.Background()) })
+
+	term := openConsoleTerminal(t, addr, h.Project())
+	term.untilFrom(0, regexp.MustCompile(`cloudburrow \(`+regexp.QuoteMeta(h.Project())+`\):`), time.Minute)
+	if out, code := term.run(`echo "ca=$CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE"; test -s "$CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE"`, time.Minute); code != 0 ||
+		!strings.Contains(out, "ca=/etc/cloudburrow/googleapis-ca/bundle.pem") {
+		t.Fatalf("the terminal does not trust the relay's CA: exit %d", code)
+	}
+	out, code := term.run("env -u CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE gcloud storage cat gs://"+bkt+"/"+object, 3*time.Minute)
+	if code != 0 || !strings.Contains(out, content) {
+		t.Errorf("gcloud storage cat by name through the relay: exit %d; want %q", code, content)
+	}
+	// And the name is the relay's: its certificate, verified by Python's
+	// ssl through SSL_CERT_FILE.
+	out, _ = term.run(`python3 -c 'import ssl,socket; c=ssl.create_default_context().wrap_socket(socket.create_connection(("storage.googleapis.com",443)),server_hostname="storage.googleapis.com"); print("issuer="+dict(x[0] for x in c.getpeercert()["issuer"])["commonName"])'`, time.Minute)
+	if !strings.Contains(out, "issuer=CloudBurrow Google API relay CA") {
+		t.Errorf("storage.googleapis.com from the terminal is not the relay's certificate")
 	}
 }
