@@ -392,9 +392,21 @@ const (
 // those to a port other than 80. A reply is never NEW, and a connection
 // the nat chain sent on no longer has the address as its destination
 // there, so the chain stays in place once up has run.
+//
+// DNS (port 53, UDP and TCP) to the address is let through, as Google's
+// metadata server answers DNS there: a Kubernetes Engine node with Cloud
+// DNS serves its pods' resolver at the address (NodeDNS, the
+// cloud-dns-node DaemonSet, #2350). The address is on the node's
+// loopback before the chain exists, so such a packet is delivered on the
+// node and never leaves it; with no server there, the node refuses it
+// (port unreachable) as before. Main run 49135698956: #2689 ran the hold
+// on GKE nodes too, and every pod lookup of a Cloud DNS cluster was
+// refused or timed out.
 const metadataHoldScript = `set -e
 ip -4 addr show dev lo | grep -q ' ` + MetadataIP + `/32 ' || ip addr add ` + MetadataIP + `/32 dev lo
 iptables -N CLOUDBURROW-METADATA-HOLD 2>/dev/null || iptables -F CLOUDBURROW-METADATA-HOLD
+iptables -A CLOUDBURROW-METADATA-HOLD -d ` + MetadataIP + `/32 -p udp --dport 53 -j RETURN
+iptables -A CLOUDBURROW-METADATA-HOLD -d ` + MetadataIP + `/32 -p tcp --dport 53 -j RETURN
 iptables -A CLOUDBURROW-METADATA-HOLD -d ` + MetadataIP + `/32 -p tcp -m conntrack --ctstate NEW -j REJECT --reject-with tcp-reset
 iptables -A CLOUDBURROW-METADATA-HOLD -d ` + MetadataIP + `/32 -m conntrack --ctstate NEW -j REJECT
 for c in INPUT FORWARD OUTPUT; do
