@@ -126,8 +126,12 @@ func TestCloudSQLPhysicalBackups2418(t *testing.T) {
 				t.Errorf("rows after restoring the physical backup: %v, want %v", got, want)
 			}
 			if c.created {
-				// The copy's accounts are the instance's again: root signs
-				// in (above), and users.list still has it.
+				// The copy's accounts are the instance's again: root (postgres
+				// on PostgreSQL) signs in (above), and users.list still has it.
+				admin, other := "root", "postgres"
+				if strings.HasPrefix(c.version, "POSTGRES") {
+					admin, other = "postgres", "mysql"
+				}
 				us, err := svc.Users.List(project, c.instance).Do()
 				var names []string
 				if err == nil {
@@ -135,7 +139,7 @@ func TestCloudSQLPhysicalBackups2418(t *testing.T) {
 						names = append(names, u.Name)
 					}
 				}
-				if !slices.Contains(names, "root") {
+				if !slices.Contains(names, admin) {
 					t.Errorf("users after the restore: %v %v", err, names)
 				}
 				// Restored to a new instance (the Backups API's backup): the
@@ -155,11 +159,12 @@ func TestCloudSQLPhysicalBackups2418(t *testing.T) {
 				if got := sqlBackupRows(t, h, c, project+":us-central1:"+target); !reflect.DeepEqual(got, want) {
 					t.Errorf("rows in the new instance restored from the physical backup: %v, want %v", got, want)
 				}
-				// A physical backup restores only into the same version.
-				_, err = svc.Instances.RestoreBackup(project, "postgres", &sqladmin.InstancesRestoreBackupRequest{
+				// A physical backup restores only into the same version: not
+				// into the other engine's server `up` runs.
+				_, err = svc.Instances.RestoreBackup(project, other, &sqladmin.InstancesRestoreBackupRequest{
 					RestoreBackupContext: &sqladmin.RestoreBackupContext{BackupRunId: id, InstanceId: c.instance, Project: project}}).Do()
 				if err == nil || !strings.Contains(err.Error(), "400") {
-					t.Errorf("restoring a MySQL physical backup into PostgreSQL: %v, want 400", err)
+					t.Errorf("restoring a %s physical backup into %s: %v, want 400", c.version, other, err)
 				}
 			}
 		})

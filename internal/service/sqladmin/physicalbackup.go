@@ -33,6 +33,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Backup kinds, as SqlBackupKind names them.
@@ -160,6 +161,26 @@ func (s *Server) swappable(t DumpTarget) bool {
 	s.emu.RLock()
 	defer s.emu.RUnlock()
 	return len(s.replicaNamesLocked(spec.Project, t.Instance)) == 0
+}
+
+// servesAgain waits until instance's server answers through its tunnel,
+// which the swap's restart moved to a new pod.
+func (s *Server) servesAgain(ctx context.Context, instance string) error {
+	e := s.engine(instance)
+	if e == nil {
+		return nil
+	}
+	for {
+		_, err := e.InstalledVersion(ctx)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the server of instance %s does not answer through its tunnel after the restore: %w", instance, err)
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // PITRResetter is a PITRDumper that can drop a server's transaction log
