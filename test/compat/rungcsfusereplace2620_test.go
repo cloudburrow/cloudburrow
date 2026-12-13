@@ -141,11 +141,21 @@ func TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620(t *testing.T) {
 	var list struct {
 		Items []map[string]any `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list.Items) != 1 {
-		t.Fatalf("the mounters: %v, %d pods; want 1", err, len(list.Items))
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatalf("the mounters: %v", err)
 	}
-	mounter := list.Items[0]["metadata"].(map[string]any)["name"].(string)
-	old, err := olderMounter2620(list.Items[0], h.Project())
+	// This bucket's mounter: another test's may still be being collected.
+	var mine []map[string]any
+	for _, it := range list.Items {
+		if ann, _ := it["metadata"].(map[string]any)["annotations"].(map[string]any); ann["cloudburrow.dev/gcs-bucket"] == bucket {
+			mine = append(mine, it)
+		}
+	}
+	if len(mine) != 1 {
+		t.Fatalf("the mounters of %s: %d pods of %d; want 1", bucket, len(mine), len(list.Items))
+	}
+	mounter := mine[0]["metadata"].(map[string]any)["name"].(string)
+	old, err := olderMounter2620(mine[0], h.Project())
 	if err != nil {
 		t.Fatal(err)
 	}
