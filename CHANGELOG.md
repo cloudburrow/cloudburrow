@@ -65,6 +65,22 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `rewrite` rules and a `hosts` block it can migrate, which answer the same (the relay's names, the
   metadata server's address for metadata.google.internal, NXDOMAIN for other Google names, never
   upstream), and they come back afterwards on the migrated Corefile, so CoreDNS moves to the new version as on GKE.
+- GKE: NodeLocal DNSCache is now on by default for new Standard clusters created at
+  1.34.1-gke.3720000 or later, as Google's are (#2880): with no `addonsConfig.dnsCacheConfig` the
+  cluster reads back `enabled: true` and its nodes run the `node-local-dns` cache from the start, so
+  a Cloud DNS cluster's pods use 169.254.20.10. `dnsCacheConfig: {enabled: false}` at create
+  (`gcloud container clusters create --addons=NodeLocalDNS=DISABLED`) keeps it off; clusters made
+  before keep their add-on, upgrades included. Every version CloudBurrow serves is past the cutoff.
+  The console's **Enable NodeLocal DNSCache** now starts checked, and clearing it disables the
+  add-on.
+
+- Console: Kubernetes Engine's Create cluster has Google's **Enable NodeLocal DNSCache** checkbox
+  (Standard only, under Networking's Advanced networking options), which sends
+  `addonsConfig.dnsCacheConfig.enabled` (#2866). A cluster's Details show **NodeLocal DNSCache**,
+  and the DNS provider row's **Edit DNS provider** changes the DNS provider, its Cloud DNS scope
+  and NodeLocal DNSCache, as Google's console steps do; Autopilot's is shown enabled, with the edit
+  disabled and its reason.
+
 - GKE: enabling or disabling NodeLocal DNSCache on a running Standard cluster (`gcloud container
   clusters update --update-addons=NodeLocalDNS=ENABLED|DISABLED`) now re-creates its nodes as GKE
   does (#2862): an `UPDATE_CLUSTER` operation records the add-on, then each node pool is re-created
@@ -245,6 +261,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   name now goes to the node's own resolver (#2794).
 
 ### Databases
+
+- AlloyDB: `TestAlloyDBInsightsExecutions2261` now waits for the Ultra Fast Cache hit rates
+  (`instance/` and `node/postgres/ultrafastcache_hitrate`) for up to Google's documented 60 s
+  sampling period plus its 180 s visibility delay. The hit rate is a rate between two samples, but
+  a new instance's tagged rows can appear after its first sample (#2723). Main run 49165304090 read
+  the hit rates after a single sample and found no series. The emulator's emission is unchanged.
+  A unit test now covers the gap between the first and second reading.
 
 - Cloud SQL: `databaseCenterIntegrationEnabled` and `databaseCenterIntegration` are served (#2566). They
   answered 501 (`DISABLED` and `UNSPECIFIED` were taken and dropped). `instances.insert`, `patch` and
@@ -520,6 +543,21 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the linked Secure Source Manager repository: its pull requests and comments are the ones the link
   opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
   through link.
+- `cloudburrow prefetch` no longer leaves what it stores in Docker as well (#2759): each image it pulls
+  or builds is removed from Docker by its image ID once its archive is in the cache, and `up` loads it
+  from there, so a prefetch needs about half the disk (Dataproc's group fell from about 70 GB while it
+  was stored). A built image's reference tag for the instance, made by the same prefetch, goes with
+  it (that exact tag, never another). An image Docker held before the prefetch started is never removed; `--keep-images`
+  keeps them all, and a prefetch for a remote compute host keeps them in its Docker.
+- `cloudburrow prefetch --on-demand=dataproc --dataproc-versions=2.2,...` stores only the Dataproc
+  runtime and image versions named (their Spark images, the node, Jupyter and kernel images Dataproc
+  builds, their connectors, Spark Connect servers and Pythons), with every optional component's
+  images and downloads (#2759). The whole group needs about 70 GB of disk while it is stored; a
+  machine short of space stores the versions it runs.
+- `cloudburrow prefetch --on-demand=dataproc` on an arm64 machine now stores Zeppelin 0.10.1's image
+  (the ZEPPELIN component of image versions 2.1 to 2.3), which is published for linux/amd64 only: it
+  refused the archive ("is for linux/amd64, not linux/arm64"), so an offline cluster with ZEPPELIN had
+  no image (#2759). It is kept under `images/linux-amd64/` and runs under emulation, as online.
 - Offline Dataflow YAML templates and GPU nodes: `prefetch --dataflow-templates=python` (and
   `=yaml`) now also stages every Beam expansion service a YAML pipeline's Java transforms may need
   (ReadFromBigQuery, ReadFromKafka, ...), which a launch fetched from Maven Central for its own
@@ -646,6 +684,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   line it was cut from, and the line's record by its labels; a truncated entry's text, and a long
   record's short columns, are now copies, and the store keeps at most 1 GiB of entries besides its
   20,000 (the oldest go first, as before), so it holds 1.0 GB after any burst. No line is passed over.
+- On Docker Engine on Linux, `up` no longer fails "publish SERVICE to the cluster: relay
+  GATEWAY:PORT -> 127.0.0.1:PORT: ... bind: address already in use". Another relay on the kind
+  network's gateway (the metadata server's, whose port the OS chooses) could already hold the port a
+  loopback service was bound to; the service's relay now takes another port of the instance's range
+  there, which its EndpointSlice names, while the Service keeps the port pods dial. Two services on one
+  listener share one relay, and a listener on `0.0.0.0` gets none. (Main run 49165304090.)
 - On Docker Engine on Linux, `up` no longer looks `host.docker.internal` up inside the kind node to find
   the address pods reach this machine at. The name is not defined there, so Docker's embedded resolver
   sent the lookup to the host's upstream DNS server, off the machine; the kind network's gateway is
@@ -685,6 +729,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   transaction (#2876). It was a delete and then an insert, and a node's DNS lookup in between met
   the refusal of Docker's resolver instead of the block's DNS sink (main run 49154379545: gke 9 and
   15).
+- CI: the `crossservice` compat shard runs in 35 parts, not 27, at `run`'s budget of 360 s a part.
+  It starts the run shard's instance again (Knative), so its setup and `up` take as long as
+  `run`'s, and at 469 s a part its part 18 of 27 left its three browser tests 14 s in main run
+  49154379545. `TestRunDirectVPCEgressOverVLANAttachments2443`'s row there is 210 s, as measured
+  in that run, not 90 (part of #2620).
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was

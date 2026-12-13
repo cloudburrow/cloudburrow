@@ -11,7 +11,7 @@ import (
 func TestGoogleAPIsRelayServicePGA2689(t *testing.T) {
 	t.Parallel()
 	m := clusterHostManifest("cloudburrow", "demo", "192.168.65.254",
-		map[string]int{googleAPIsRelayService: 24123, traceRelayService: 24124, "run": 24125})
+		map[string]int{googleAPIsRelayService: 24123, traceRelayService: 24124, "run": 24125}, nil)
 	docs := strings.Split(m, "---\n")
 	var relay string
 	for _, d := range docs {

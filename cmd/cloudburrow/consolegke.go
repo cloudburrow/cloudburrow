@@ -1144,6 +1144,12 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 		{Name: "dnsDomain", Label: "Custom domain", Type: "text", Section: "Networking", ShowWhen: "mode=Standard&dns=Cloud DNS",
 			Pattern: `^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.?$|^$`,
 			Help:    "Required for VPC scope and additive VPC scope: the domain of the cluster's Services, unique in the network. It cannot be changed later."},
+		// Google's Networking > Advanced networking options > Enable
+		// NodeLocal DNSCache (#2866, consolegkenodelocal2866.go): Standard
+		// only, as Autopilot always runs it. Checked when the version a
+		// cluster is made on has it on by default (#2880).
+		{Name: "nodeLocal", Label: gkeNodeLocalDNSCacheLabel, Type: "checkbox", Section: "Networking", ShowWhen: "mode=Standard",
+			Subsection: "Advanced networking options", Help: gkeNodeLocalDNSCacheHelp, Default: strconv.FormatBool(p.gkeNodeLocalDefault())},
 		{Name: "nodes", Label: "Number of nodes", Type: "text", Default: "3", Section: "Node pools: default-pool", ShowWhen: "mode=Standard", Pattern: `^[0-9]+$`},
 		{Name: "machine", Label: "Machine type", Type: "text", Default: "e2-medium", Section: "Node pools: default-pool", ShowWhen: "mode=Standard"},
 		// Google's Node pools > Networking: Maximum pods per node, which

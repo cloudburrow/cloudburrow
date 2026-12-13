@@ -584,6 +584,7 @@
 # TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443 100 s (200), TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443
 # 67 s (140), TestRunDirectVPCEgressOverVLANAttachments2443 41 s (90), TestGKEPodsMasqueradeToAPublicSitePrefix2443 183 s (370),
 # TestGKEPodsOverVLANAttachments2443 83 s (170).
+# crossservice TestRunDirectVPCEgressOverVLANAttachments2443 took 206 s in main run 49154379545 (crossservice 18/27, its vpcprobe image built in the test): 210.
 # #2563 (2026-12-13, a Mac, one instance): TestGKEControlPlaneToNodesUnderTheFirewall2563 172 s, of which about 100 s is a fixed wait for the API server's idle connections to close (the firewall is stateful); the rest given about 2.5 times for CI: 300.
 # #2458 (2026-12-13): TestRedisEveryLineMaintenanceRelease2458 ran 34 s on a
 # Mac with its nine images already in the kind node (Docker Hub refused the
@@ -668,7 +669,9 @@ alloydb	c	TestGcloudAlloyDBCMEK	11
 alloydb	c	TestGcloudDatabaseMigration	90
 alloydb	c	TestTerraformAlloyDB	116
 alloydb	c	TestTerraformAlloyDBObservability2353	120
-alloydb	c	TestAlloyDBInsightsExecutions2261	71
+# #2888 (Landing 214): the Ultra Fast Cache hit-rate wait adds up to 240 s (Google's 60 s sampling plus 180 s delay)
+# to the measured 71 s; planned at the worst case.
+alloydb	c	TestAlloyDBInsightsExecutions2261	311
 alloydb	c	TestDataMigrationConversionWorkspaces	74
 alloydb	c	TestDataMigrationPostgresCloudSQLSelectedDatabases	111
 alloydbai	c	TestAlloyDBAIForecast2288	165
@@ -2209,6 +2212,7 @@ served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedPodAndServiceRanges2546	110
 served	b	TestGKEServedMaxPodsPerNode2575	150
+served	b	TestGKEServedNodeLocalDNSCacheThroughTheBrowser2866	150
 served	b	TestGKEServedPodRanges2665	295
 served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
@@ -3355,7 +3359,7 @@ sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
 crossservice	c	TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443	200
 crossservice	c	TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443	140
-crossservice	c	TestRunDirectVPCEgressOverVLANAttachments2443	90
+crossservice	c	TestRunDirectVPCEgressOverVLANAttachments2443	210
 emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
 emulators	b	TestSpannerEmulatorBuildOnTheInstancePage2392	2
@@ -3460,3 +3464,6 @@ gke	c	TestGKEPodDNSCloudDNS2851	150
 # (65 s) twice and re-create the pool twice; planned at 420 each, under the 480 s part limit.
 gke	c	TestGKENodeLocalDNSUpdateKubeDNS2862	420
 gke	c	TestGKENodeLocalDNSUpdateCloudDNS2862	420
+# #2880 (2026-12-13, not yet measured: the disk was below the instance floor): two clusters made and deleted in turn, each with a probe pod and,
+# for the default one, the node-local-dns rollout; planned at 360 from #2851's 75 s and #2862's per-step times.
+gke	c	TestGKENodeLocalDNSDefault2880	360

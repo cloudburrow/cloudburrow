@@ -1013,7 +1013,21 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # fullest part to 499 s at 35 parts and 490 s at 36: gke to 37
 # (compat_part_items and compat_part_seconds, each part checked), at
 # most 480 s.
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:37 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:27 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# crossservice from 27 parts to 35 (#2620, main run 49154379545): it is
+# the run shard's instance again, Knative and all, so its start is run's
+# too (setup 140 to 153 s, `up` 128 to 141 s in that run), and at 27 parts
+# it planned 466 to 469 s in every part, under the 480 s budget by only a
+# few seconds. Part 18/27 planned 463 s; its 8 compat tests took 462 s, as
+# TestRunDirectVPCEgressOverVLANAttachments2443 took 206 s against its 90
+# s row (now 210 s), and its three browser tests were left 14 s. Its
+# budget is run's 360 s: at 35 parts it plans at most 356 s, past the two
+# parts that are one test each (TestCloudAsset2366Packages 480 s and
+# TestComputeImageImportFromAVirtualDiskThroughTheGoClient 455 s).
+# Landing 214 (2026-12-13): #2880's TestGKENodeLocalDNSDefault2880 (360 s)
+# takes gke's fullest part to 485 s at 37 parts: gke to 38
+# (compat_part_items and compat_part_seconds, each part checked), at
+# most 480 s (gke 6/38).
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:38 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:35 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1022,7 +1036,7 @@ COMPAT_SHARD_PARTS="storage:13 served:29 gke:37 gkeupgrade:8 computevms:12 vpcvm
 # ("shard:seconds"). test/repo's TestCompatPartsFitTheirShardsTime holds
 # every ci.yml shard's parts to it, which the landings had checked by hand.
 COMPAT_PART_SECONDS=480
-COMPAT_SHARD_PART_SECONDS="run:360"
+COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes

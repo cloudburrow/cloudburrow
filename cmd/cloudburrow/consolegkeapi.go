@@ -157,11 +157,13 @@ func (p gkeClustersProvider) servedDetail(ctx context.Context, project string, c
 	networking.Properties = append(networking.Properties, []console.Property{
 		{Label: "Network policy", Value: gkeEnabledText(enforcesNetworkPolicy(c)), Action: "netpolicy", ActionText: "Edit network policy"},
 		{Label: "Private cluster", Value: gkeEnabledText(c.GetPrivateClusterConfig().GetEnablePrivateNodes())},
-		{Label: "DNS provider", Value: gkeDNSProviderText(c.GetNetworkConfig().GetDnsConfig())},
+		{Label: "DNS provider", Value: gkeDNSProviderText(c.GetNetworkConfig().GetDnsConfig()), Action: "dnsprovider", ActionText: "Edit DNS provider"},
 	}...)
 	if dc := c.GetNetworkConfig().GetDnsConfig(); dc.GetClusterDns() == containerpb.DNSConfig_CLOUD_DNS {
 		networking.Properties = append(networking.Properties, console.Property{Label: "Cloud DNS scope", Value: gkeDNSScopeText(dc)})
 	}
+	// NodeLocal DNSCache (#2866).
+	networking.Properties = append(networking.Properties, console.Property{Label: "NodeLocal DNSCache", Value: gkeEnabledText(gkeNodeLocalDNSCache(c))})
 	if pc := c.GetPrivateClusterConfig(); pc.GetEnablePrivateNodes() {
 		networking.Properties = append(networking.Properties,
 			console.Property{Label: "Control plane address range", Value: unsetAs(pc.GetMasterIpv4CidrBlock(), "—")},
@@ -334,6 +336,7 @@ func (p gkeClustersProvider) servedActions(ctx context.Context, project string, 
 		upgrade,
 		gkeMaintenanceAction(c),
 		gkeNetworkPolicyAction(c),
+		gkeDNSProviderAction(c),
 		gkeAdditionalRangesAction(c),
 		gkeAuthorizedNetworksAction(c),
 		gkeLegacyAbacAction(c),
@@ -399,6 +402,8 @@ func (p gkeClustersProvider) servedAct(ctx context.Context, project string, c *c
 		return p.moreSettingsAct(ctx, name, action, v)
 	case "netpolicy", "abac":
 		return p.settingsAct(ctx, name, c, action, v)
+	case "dnsprovider":
+		return p.dnsProviderAct(ctx, name, c, v)
 	case "podranges":
 		return p.podRangesAct(ctx, name, c, v)
 	case "authnets":
@@ -553,6 +558,11 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 			}
 			c.NetworkConfig = &containerpb.NetworkConfig{DnsConfig: dc}
 		}
+		// Enable NodeLocal DNSCache (#2866): the box as it is, so a
+		// cleared box disables the add-on that 1.34.1-gke.3720000 and
+		// later turn on by default (#2880).
+		on := v["nodeLocal"] == "true" || v["nodeLocal"] == "on"
+		c.AddonsConfig = &containerpb.AddonsConfig{DnsCacheConfig: &containerpb.DnsCacheConfig{Enabled: on}}
 	} else {
 		c.Autopilot = &containerpb.Autopilot{Enabled: true}
 	}

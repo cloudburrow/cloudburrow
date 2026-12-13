@@ -90,15 +90,17 @@ func (m *imageMirror) Start(ctx context.Context) error {
 		return fmt.Errorf("image mirror: %w", err)
 	}
 	var r *hostrelay.Relay
+	at := net.JoinHostPort(address, strconv.Itoa(port))
 	if relay {
-		r = &hostrelay.Relay{Listen: net.JoinHostPort(address, strconv.Itoa(port)), Target: ln.Addr().String()}
-		if err := r.Start(ctx); err != nil {
+		// At the mirror's port, or one of the range's where that port of
+		// the gateway is another socket's (gatewayRelay).
+		if r, at, err = gatewayRelay(ctx, address, ln.Addr().String()); err != nil {
 			_ = srv.Close()
 			return fmt.Errorf("image mirror: publish it to the nodes: %w", err)
 		}
 	}
 	m.mu.Lock()
-	m.srv, m.relay, m.addr = srv, r, net.JoinHostPort(address, strconv.Itoa(port))
+	m.srv, m.relay, m.addr = srv, r, at
 	m.mu.Unlock()
 	cluster.SetRegistryHosts(m.hosts)
 	nodes, err := instanceNodes(ctx, h.docker, m.cfg.ClusterName())
