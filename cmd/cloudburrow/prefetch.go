@@ -74,6 +74,10 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 		plan.Images[runadapter.GCSFuseImage] = append(plan.Images[runadapter.GCSFuseImage], "gcsfuse")
 	}
 	plan.Arch = daemonArch(ctx, r)
+	// The images a resource asks for (#2696): optional, stored as
+	// `prefetch --on-demand` chooses, and imported by `up` into the node
+	// (or Docker) that asks for one, as it asks (onDemandImports).
+	plan.OnDemand, plan.OnDemandHost = onDemandGroups(cfg, plan.Arch)
 	if needsStorageImage(cfg) {
 		plan.Storage = true
 		if bin, err := storageimage.Binary(plan.Arch); err == nil {
@@ -143,6 +147,14 @@ func daemonArch(ctx context.Context, r prefetch.Runner) string {
 func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	args, tensorflow := takeFlag(args, "tensorflow-converter")
 	args, scanning, ecosystems := takeScanningFlag(args)
+	onDemand, onDemandSet, args, err := splitFlag(args, "on-demand", false)
+	if err != nil {
+		return err
+	}
+	wantOnDemand, err := parseOnDemand(onDemand, onDemandSet)
+	if err != nil {
+		return err
+	}
 	cfg, err := config.Load(config.Options{Args: args, Output: stderr})
 	if err != nil {
 		return err
@@ -163,6 +175,10 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if serviceEnabled(cfg, config.ServiceSpanner) && plan.SpannerImage == "" {
 		_, why := spannerimage.TagFor(plan.Arch)
 		fmt.Fprint(stderr, spannerFallbackWarning(plan.Arch, why))
+	}
+	if skipped := chooseOnDemand(&plan, wantOnDemand); len(skipped) > 0 {
+		fmt.Fprintf(stdout, "not storing the on-demand images of %s (add --on-demand=%s to store them)\n",
+			strings.Join(skipped, ", "), strings.Join(append([]string{"default"}, skipped...), ","))
 	}
 	cache := prefetch.Cache{Dir: prefetch.CacheDir(cfg.StateDir)}
 	fmt.Fprintf(stdout, "prefetching into %s for services %s\n", cache.Dir, servicesList(cfg))

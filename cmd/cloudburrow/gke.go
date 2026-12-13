@@ -149,7 +149,12 @@ func gkeVersions(image string) []gke.Version {
 // gkeBackend adapts internal/cluster's GKE to the API's Backend.
 type gkeBackend struct{ g *cluster.GKE }
 
+// Each method that makes or moves a node of a version loads that version's
+// kind node image into Docker from the offline cache first (#2696).
 func (b gkeBackend) Create(ctx context.Context, kind, image string, standard bool) (gke.Access, error) {
+	if err := onDemandNow().ensure(ctx, image); err != nil {
+		return gke.Access{}, err
+	}
 	a, err := b.g.Create(ctx, kind, image, standard)
 	return gke.Access(a), err
 }
@@ -177,14 +182,23 @@ func (b gkeBackend) SetServiceRange(kind, cidr string) { b.g.SetServiceRange(kin
 func (b gkeBackend) SetCertSANs(kind string, sans []string) { b.g.SetCertSANs(kind, sans) }
 
 func (b gkeBackend) Resize(ctx context.Context, kind, image, pool string, n int) error {
+	if err := onDemandNow().ensure(ctx, image); err != nil {
+		return err
+	}
 	return b.g.Resize(ctx, kind, image, pool, n)
 }
 
 func (b gkeBackend) UpgradeControlPlane(ctx context.Context, kind, image string) error {
+	if err := onDemandNow().ensure(ctx, image); err != nil {
+		return err
+	}
 	return b.g.UpgradeControlPlane(ctx, kind, image)
 }
 
 func (b gkeBackend) UpgradeControlPlaneEmulating(ctx context.Context, kind, image, minor string) error {
+	if err := onDemandNow().ensure(ctx, image); err != nil {
+		return err
+	}
 	return b.g.UpgradeControlPlaneEmulating(ctx, kind, image, minor)
 }
 
@@ -198,6 +212,9 @@ func (b gkeBackend) PoolNodes(ctx context.Context, kind, pool string) ([]gke.Nod
 }
 
 func (b gkeBackend) AddNode(ctx context.Context, kind, image, pool string) (string, error) {
+	if err := onDemandNow().ensure(ctx, image); err != nil {
+		return "", err
+	}
 	return b.g.AddNode(ctx, kind, image, pool)
 }
 
@@ -234,6 +251,9 @@ func (b gkeBackend) SetNetworkPolicy(ctx context.Context, kind string, enabled b
 }
 
 func (b gkeBackend) RepairNode(ctx context.Context, kind, image, pool, name string) error {
+	if err := onDemandNow().ensure(ctx, image); err != nil {
+		return err
+	}
 	return b.g.RepairNode(ctx, kind, image, pool, name)
 }
 
@@ -272,6 +292,9 @@ func (b gkeBackend) ConfigureMachine(ctx context.Context, kind, pool string, m g
 }
 
 func (b gkeBackend) RollbackControlPlane(ctx context.Context, kind, image string) error {
+	if err := onDemandNow().ensure(ctx, image); err != nil {
+		return err
+	}
 	return b.g.RollbackControlPlane(ctx, kind, image)
 }
 

@@ -658,11 +658,28 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   built on the host from it and from the connector plugins prefetch also stores, loads it into
   Docker from the cache when Docker lacks it. With `memorystore`, the server image of every Redis
   and Valkey version and of each line's previous maintenance release: optional, imported in the
-  background once the instance is ready, or first by the server that runs one. Not stored yet
-  (#2696): Cloud SQL's non-default database versions, Model Garden's engines, Kubernetes Engine's
-  other version's kubeadm images, and the images Dataproc, Dataflow, Dataform, buildpacks and
-  Compute Engine VMs pull. `TestEveryOnDemandImageIsPrefetched2695` and
-  `TestEveryRuntimeImagePinIsPrefetchedOrListed2695` keep the list.
+  background once the instance is ready, or first by the server that runs one.
+
+- **Images a resource asks for** (#2696), in groups that `--on-demand=GROUP,...` chooses. Each
+  is optional: `up --offline` starts without it, and `up` imports none of them as it starts. A
+  node image goes into the node whose containerd is asked to pull it, as it is asked (the pod waits
+  in `ImagePullBackOff` for a few seconds, then starts), on the instance's cluster and on every
+  Kubernetes Engine cluster's nodes; a Docker image is loaded when what runs it is made.
+
+  | Group | Stored by default | With | What |
+  |---|---|---|---|
+  | `postgres` | yes | `cloudsql`, `alloydb` or `datamigration` | every PostgreSQL databaseVersion and maintenance release but the default's, and the managed connection pooler (PgBouncer); about 2 GB |
+  | `mysql` | yes | `cloudsql-mysql` or `datamigration` | every MySQL databaseVersion but the default's, and XtraBackup 2.4 and 8.0 for the physical sync; about 1.5 GB |
+  | `gke` | yes | `gke` | the previous Kubernetes version's kind node image (loaded into Docker when a cluster, a pool or a node is made at that version) and kubeadm's kube-proxy, CoreDNS and pause of both versions; under 1 GB |
+  | `modelgarden` | no | always | Model Garden's engines for the nodes' architecture: Text Embeddings Inference, llama.cpp's server, vLLM's CPU build, and the Python image the PyTorch runtimes start from; several GB (the model weights are not stored: a deployment still downloads them) |
+  | `gpu` | no | always | for a node with NVIDIA GPUs (bring your own cloud): NVIDIA's device plugin and the engines' CUDA builds (Text Embeddings Inference's on amd64 only); tens of GB |
+
+  `--on-demand=all` stores every group, `--on-demand=default,modelgarden` adds one to the
+  default, and `--on-demand=none` stores none. Prefetch says which groups of the enabled services
+  it left out. Not stored yet (#2696): the images Dataproc, Dataflow, Dataform, Cloud Build's
+  buildpacks, Cloud Run's source deploys and Compute Engine VMs pull or build from.
+  `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
+  keep the list.
 
 - **Vulnerability scanning** (#1912), only with `--vulnerability-scanning` (which needs `run`):
   Google's OSV-Scanner v2.7.1 for this machine (about 56 MB, from its GitHub release) and the OSV

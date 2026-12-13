@@ -3,6 +3,7 @@ package modelgarden
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -157,4 +158,18 @@ func (m *Manager) ClusterGPUs(ctx context.Context) ClusterGPUs { return m.cluste
 // CUDAEngine says the engine has a CUDA build (on an amd64 node, for TEI).
 func CUDAEngine(name string) bool {
 	return name == EngineVLLM || name == EngineLlamaCpp || name == EngineTEI
+}
+
+// CUDAImages are every engine's CUDA builds a node of arch can run, for
+// `cloudburrow prefetch --on-demand=gpu` (#2696): vLLM's and llama.cpp's,
+// and on amd64 Text Embeddings Inference's for each compute capability.
+func CUDAImages(arch string) []string {
+	out := []string{VLLMCUDAImage, LlamaCppCUDAImage}
+	if arch == "amd64" {
+		for _, ref := range teiCUDAImages {
+			out = append(out, ref)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

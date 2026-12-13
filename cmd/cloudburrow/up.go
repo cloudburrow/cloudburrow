@@ -2467,6 +2467,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
+	// The images a resource asks for (#2696), when prefetched: each
+	// imported into the node that asks for it as it asks, or into Docker
+	// by what makes a node from it (onDemandImports).
+	if od := newOnDemandImports(cached.cache, cached.plan, cfg.ClusterName(), cached.runner, stdout); !od.empty() {
+		onDemandCurrent.Store(od)
+		go od.run(ctx)
+	}
+
 	// The Memorystore lines' previous releases' images, when prefetched,
 	// likewise (#2446): only a resource put on that release runs one.
 	// A server put on one of them waits for its import, or imports it

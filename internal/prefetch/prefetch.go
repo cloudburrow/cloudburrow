@@ -83,6 +83,9 @@ type Artifact struct {
 	// It is prefetched and, when cached, imported by `up` in the
 	// background rather than before anything starts.
 	Optional bool
+	// Group is an on-demand image's group (#2696): the name
+	// `cloudburrow prefetch --on-demand` chooses it by.
+	Group string
 }
 
 // ErrMissing means an artifact `up --offline` needs is not in the cache.
@@ -194,6 +197,17 @@ type Plan struct {
 	// maintenance release (#2446, #2695), which only a resource put on
 	// that version or release runs.
 	Releases []string
+	// OnDemand are the optional images a resource asks for, by group
+	// (#2696): the kind nodes' (components.OnDemandNodeImages' Cloud SQL
+	// versions, Kubernetes Engine's kubeadm images, Model Garden's
+	// engines), imported into the node that asks for one as it asks, and
+	// OnDemandHost's, which Docker runs. `cloudburrow prefetch --on-demand`
+	// chooses which groups it stores; `up` imports what the cache holds.
+	OnDemand map[string][]string
+	// OnDemandHost are the optional images Docker runs, by group (#2696):
+	// a Kubernetes Engine cluster's kind node image of the previous
+	// version, loaded into Docker when a cluster or node asks for it.
+	OnDemandHost map[string][]string
 }
 
 // ReleaseWhat is how a Memorystore version's or previous maintenance
@@ -205,6 +219,29 @@ func ReleaseArtifacts(p Plan) []Artifact {
 	var out []Artifact
 	for _, ref := range p.Releases {
 		out = append(out, Artifact{Kind: NodeImage, What: ReleaseWhat, Ref: ref, Optional: true})
+	}
+	return out
+}
+
+// OnDemandArtifacts are the plan's optional on-demand images (#2696),
+// by group name, then reference.
+func OnDemandArtifacts(p Plan) []Artifact {
+	var out []Artifact
+	for _, set := range []struct {
+		kind   Kind
+		groups map[string][]string
+	}{{NodeImage, p.OnDemand}, {HostImage, p.OnDemandHost}} {
+		names := make([]string, 0, len(set.groups))
+		for g := range set.groups {
+			names = append(names, g)
+		}
+		sort.Strings(names)
+		for _, g := range names {
+			for _, ref := range set.groups[g] {
+				out = append(out, Artifact{Kind: set.kind, Ref: ref, Optional: true, Group: g,
+					What: "on-demand image of the " + g + " group (optional; imported when a resource asks for it)"})
+			}
+		}
 	}
 	return out
 }
@@ -274,6 +311,7 @@ func (c Cache) Artifacts(p Plan) []Artifact {
 			Unpinned: !strings.Contains(ref, "@sha256:")})
 	}
 	out = append(out, ReleaseArtifacts(p)...)
+	out = append(out, OnDemandArtifacts(p)...)
 	if p.Terminal != "" {
 		out = append(out, TerminalArtifact(p.Terminal))
 	}
