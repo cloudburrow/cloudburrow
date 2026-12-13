@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
@@ -74,7 +76,9 @@ func (m *imageMirror) Start(ctx context.Context) error {
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = os.WriteFile(m.portFile(), []byte(strconv.Itoa(port)+"\n"), 0o644)
 	mirror := &prefetch.Mirror{Cache: m.cache, LocalOnly: m.localOnly, Out: m.out}
-	srv := &http.Server{Handler: mirror}
+	// Behind the Host and Origin checks like every listener (ADR-0004):
+	// containerd names the address it dials, an IP, which passes.
+	srv := &http.Server{Handler: hostguard.Wrap(mirror), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	// The address the nodes reach this machine at, as the cluster host
 	// finds it: Docker Desktop's host.docker.internal, or the kind
@@ -111,7 +115,7 @@ func (m *imageMirror) Start(ctx context.Context) error {
 	if m.localOnly {
 		mode = "only: a pull it cannot answer fails, logged UNPREFETCHED"
 	}
-	fmt.Fprintf(m.out, "  image mirror: http://%s, the nodes' registry for %s (%d images cached) %s\n",
+	fmt.Fprintf(m.out, "  image mirror: http://%s, the nodes' registry for %s (%d tagged images cached) %s\n",
 		m.addr, strings.Join(prefetch.MirroredRegistries, ", "), len(mirror.Held()), mode)
 	return nil
 }
