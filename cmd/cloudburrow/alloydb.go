@@ -22,6 +22,7 @@ import (
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 	ltype "google.golang.org/genproto/googleapis/logging/type"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/cloudburrow/cloudburrow/internal/cmek"
@@ -407,36 +408,74 @@ func (s *alloyDBService) serveConnector(api *alloydb.Server, host string) *alloy
 // Cloud SQL for PostgreSQL's log_line_prefix. Docs re-read 2026-11-25,
 // still unanswered ("The PostgreSQL database logs", no payload format):
 // https://docs.cloud.google.com/logging/docs/api/platform-logs.
-func alloyDBLogWriter(api func() *logging.Server) func(alloydb.LogLine) {
-	return func(l alloydb.LogLine) {
+//
+// The collector hands it its lines a batch at a time, and they go in as
+// few writes as Cloud Logging's request limits allow (#2810: a write a
+// line held a burst of short lines to about 80,000 a second), each with
+// partial_success, so an entry the API refuses keeps none of the others
+// out, as one write each did.
+func alloyDBLogWriter(api func() *logging.Server) func([]alloydb.LogLine) {
+	return func(lines []alloydb.LogLine) {
 		srv := api()
 		if srv == nil {
 			return
 		}
-		sev := ltype.LogSeverity(ltype.LogSeverity_value[l.Severity])
-		labels := map[string]string{}
-		for _, k := range []string{"process_id", "session_id", "session_line_num", "sql_state_code", "command_tag", "application_name", "backend_type"} {
-			if v := l.Fields[k]; v != "" {
-				labels[k] = v
+		var batch []*loggingpb.LogEntry
+		size := 0
+		flush := func() {
+			if len(batch) == 0 {
+				return
 			}
+			req := &loggingpb.WriteLogEntriesRequest{Entries: batch, PartialSuccess: true}
+			if _, err := srv.WriteLogEntries(context.Background(), req); err != nil {
+				log.Printf("alloydb: writing %d server log lines: %v", len(batch), err)
+			}
+			batch, size = nil, 0
 		}
-		h := fnv.New64a()
-		fmt.Fprint(h, l.Instance, l.Fields["session_id"], l.Fields["session_line_num"], l.At.UnixNano())
-		e := &loggingpb.LogEntry{
-			LogName: "projects/" + l.Project + "/logs/alloydb.googleapis.com%2Fpostgres.log",
-			Resource: &monitoredres.MonitoredResource{Type: "alloydb.googleapis.com/Instance", Labels: map[string]string{
-				"resource_container": l.Project, "location": l.Location, "cluster_id": l.Cluster, "instance_id": l.InstanceID}},
-			Payload:   &loggingpb.LogEntry_TextPayload{TextPayload: l.Text},
-			Timestamp: timestamppb.New(l.At), Severity: sev, Labels: labels, InsertId: fmt.Sprintf("%016x", h.Sum64()),
+		for _, l := range lines {
+			e := alloyDBLogEntry(l)
+			n := proto.Size(e) + 8 // the entry's own tag and length
+			if len(batch) >= alloyDBLogBatchEntries || size+n > alloyDBLogBatchBytes {
+				flush()
+			}
+			batch = append(batch, e)
+			size += n
 		}
-		// A line over Cloud Logging's 256 KiB entry (auto_explain's plan of
-		// a statement in a 1 MB extension script) is truncated to fit, as
-		// Google's agents truncate an over-limit text entry (#2659).
-		logging.FitEntry(e)
-		if _, err := srv.WriteLogEntries(context.Background(), &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{e}}); err != nil {
-			log.Printf("alloydb: writing a server log line: %v", err)
+		flush()
+	}
+}
+
+// The most entries, and bytes, in one of alloyDBLogWriter's writes: the
+// Logging client libraries' default bundle (1,000 entries), and well
+// within Cloud Logging's 10 MB request (logging.MaxRequestBytes).
+const (
+	alloyDBLogBatchEntries = 1000
+	alloyDBLogBatchBytes   = logging.MaxRequestBytes - 1<<20
+)
+
+// alloyDBLogEntry is a server log line's postgres.log entry.
+func alloyDBLogEntry(l alloydb.LogLine) *loggingpb.LogEntry {
+	sev := ltype.LogSeverity(ltype.LogSeverity_value[l.Severity])
+	labels := map[string]string{}
+	for _, k := range []string{"process_id", "session_id", "session_line_num", "sql_state_code", "command_tag", "application_name", "backend_type"} {
+		if v := l.Fields[k]; v != "" {
+			labels[k] = v
 		}
 	}
+	h := fnv.New64a()
+	fmt.Fprint(h, l.Instance, l.Fields["session_id"], l.Fields["session_line_num"], l.At.UnixNano())
+	e := &loggingpb.LogEntry{
+		LogName: "projects/" + l.Project + "/logs/alloydb.googleapis.com%2Fpostgres.log",
+		Resource: &monitoredres.MonitoredResource{Type: "alloydb.googleapis.com/Instance", Labels: map[string]string{
+			"resource_container": l.Project, "location": l.Location, "cluster_id": l.Cluster, "instance_id": l.InstanceID}},
+		Payload:   &loggingpb.LogEntry_TextPayload{TextPayload: l.Text},
+		Timestamp: timestamppb.New(l.At), Severity: sev, Labels: labels, InsertId: fmt.Sprintf("%016x", h.Sum64()),
+	}
+	// A line over Cloud Logging's 256 KiB entry (auto_explain's plan of
+	// a statement in a 1 MB extension script) is truncated to fit, as
+	// Google's agents truncate an over-limit text entry (#2659).
+	logging.FitEntry(e)
+	return e
 }
 
 func (s *alloyDBService) Stop(ctx context.Context) error {
