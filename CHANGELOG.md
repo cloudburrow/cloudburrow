@@ -651,6 +651,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   that connection never idled out, and under the test's deny rule `kubectl logs` kept working on
   it (the firewall is stateful) until the check's 2 minutes ran out (main run 49154379545, gke
   9/35; part of #2620).
+- Compat test `TestGKEDualStackCrossClusterIPv6_2483` waits for cluster b's hostNetwork pod to
+  have a name. Before the DaemonSet's pod existed, `kubectl get pods -o jsonpath` failed with
+  "array index out of bounds", and the test took that error text for the pod's name and dialled
+  through a pod of that name for its 2 minutes (main run 49154379545, gke 14/35; part of #2620).
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
