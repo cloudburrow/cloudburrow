@@ -30,6 +30,16 @@
 #   test-image.sh build <name> [<dir>]  build it (3 tries); with <dir>, save
 #                                       it there as <name>.tar.zst
 #   test-image.sh load <name> <dir>     load <dir>/<name>.tar.zst
+#   test-image.sh maven-lock <name>     rewrite <name>'s maven-checksums.sha256
+#
+# The images' Maven jars are checked against testdata/<name>/
+# maven-checksums.sha256 by Maven itself (#2806): maven.config turns on the
+# resolver's trusted-checksums post-processor and makes it fail on an
+# artifact the list lacks. maven-lock regenerates the list after a change to
+# pom.xml: it resolves the pom from nothing, with the Maven and JDK the
+# images build with (sqlpscconnectors' javatools stage), recording each
+# artifact's SHA-256 as it downloads it; it prints the tools image's ID, for
+# removal. Nothing of the jars runs.
 #
 # Nothing here falls back: a build that fails three times fails the job, and
 # a load that fails fails the part, naming the image. In CI the tests do not
@@ -92,6 +102,29 @@ build() {
   echo "== $(date -u +%T) built $image $(docker image inspect --format '{{.Id}}' "$image")"
 }
 
+maven_lock() {
+  local dir=test/compat/testdata/$1 tools
+  if [ ! -f "$dir/maven.config" ]; then
+    echo "test-image.sh: $1 has no maven.config, so no Maven lock" >&2
+    exit 2
+  fi
+  tools=$(docker build -q --target javatools test/compat/testdata/sqlpscconnectors)
+  echo "== tools image $tools" >&2
+  # The pom on stdin; Maven's log on stderr; the recorded list on stdout.
+  # shellcheck disable=SC2016 # expanded in the container
+  docker run --rm -i "$tools" sh -c 'mkdir /java && cd /java && cat > pom.xml \
+    && mvn -B -Daether.artifactResolver.postProcessor.trustedChecksums=true \
+      -Daether.artifactResolver.postProcessor.trustedChecksums.checksumAlgorithms=SHA-256 \
+      -Daether.artifactResolver.postProcessor.trustedChecksums.record=true \
+      -Daether.trustedChecksumsSource.summaryFile=true \
+      -Daether.trustedChecksumsSource.summaryFile.basedir=/java/trusted \
+      -Daether.trustedChecksumsSource.summaryFile.originAware=false \
+      org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory=/tmp/lib >&2 \
+    && cat trusted/checksums.sha256' <"$dir/pom.xml" >"$dir/maven-checksums.sha256.new"
+  mv "$dir/maven-checksums.sha256.new" "$dir/maven-checksums.sha256"
+  echo "== $dir/maven-checksums.sha256: $(wc -l <"$dir/maven-checksums.sha256" | tr -d ' ') artifacts" >&2
+}
+
 cmd=${1:-}
 case "$cmd" in
   names) tr ' ' '\n' <<<"$names" ;;
@@ -130,5 +163,10 @@ case "$cmd" in
     rm -f "$f"
     echo "== $(date -u +%T) loaded $image $(docker image inspect --format '{{.Id}}' "$image")"
     ;;
-  *) echo "usage: test-image.sh names|tag <name>|build <name> [<dir>]|load <name> <dir>" >&2; exit 2 ;;
+  maven-lock)
+    [ $# -eq 2 ] || { echo "usage: test-image.sh maven-lock <name>" >&2; exit 2; }
+    check "$2"
+    maven_lock "$2"
+    ;;
+  *) echo "usage: test-image.sh names|tag <name>|build <name> [<dir>]|load <name> <dir>|maven-lock <name>" >&2; exit 2 ;;
 esac

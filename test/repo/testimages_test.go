@@ -364,12 +364,25 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 // testImageLocks is what each test image installs from a package
 // registry; each is locked with hashes (#2806). Debian's packages come from
 // the snapshot.debian.org pin (#2258), Go modules are checked against
-// go.sum, and the downloaded binaries against their published SHA-256.
-var testImageLocks = map[string]struct{ pip, npm bool }{
-	"sqlpscconnectors":  {pip: true, npm: true},
-	"alloydbconnectors": {pip: true},
+// go.sum, and the downloaded binaries against their published checksums.
+var testImageLocks = map[string]struct{ pip, npm, maven bool }{
+	"sqlpscconnectors":  {pip: true, npm: true, maven: true},
+	"alloydbconnectors": {pip: true, maven: true},
 	"egress":            {pip: true, npm: true},
-	"envdns":            {pip: true, npm: true},
+	"envdns":            {pip: true, npm: true, maven: true},
+}
+
+// testImageMavenConfig is each Maven image's maven.config: the resolver's
+// trusted-checksums post-processor on, SHA-256, failing on any artifact
+// that /java/trusted/checksums.sha256 (the image's maven-checksums.sha256)
+// lacks.
+var testImageMavenConfig = []string{
+	"-Daether.artifactResolver.postProcessor.trustedChecksums=true",
+	"-Daether.artifactResolver.postProcessor.trustedChecksums.checksumAlgorithms=SHA-256",
+	"-Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true",
+	"-Daether.trustedChecksumsSource.summaryFile=true",
+	"-Daether.trustedChecksumsSource.summaryFile.basedir=/java/trusted",
+	"-Daether.trustedChecksumsSource.summaryFile.originAware=false",
 }
 
 // checkTestImageLocks: each image in names installs its Python packages
@@ -430,6 +443,7 @@ func checkTestImageLocks(t *testing.T, testdata string, names []string) {
 		} else if strings.Contains(dockerfile, "pip install") {
 			t.Errorf("%s's Dockerfile installs Python packages; testImageLocks says it does not", name)
 		}
+		checkTestImageMavenLock(t, dir, name, dockerfile, want.maven)
 		if !want.npm {
 			if strings.Contains(dockerfile, "npm ") {
 				t.Errorf("%s's Dockerfile runs npm; testImageLocks says it does not", name)
@@ -481,6 +495,80 @@ func checkTestImageLocks(t *testing.T, testdata string, names []string) {
 		b, errB := os.ReadFile(filepath.Join(testdata, "envdns", f))
 		if errA != nil || errB != nil || string(a) != string(b) {
 			t.Errorf("egress/%s and envdns/%s differ (or are missing: %v, %v); keep them the same", f, f, errA, errB)
+		}
+	}
+}
+
+// checkTestImageMavenLock: an image that runs Maven runs Apache Maven 3.9,
+// checked against Apache's SHA-512 (bookworm's Maven 3.8 cannot check
+// against a list), only after maven.config and maven-checksums.sha256 are
+// in place; maven.config is testImageMavenConfig; and maven-checksums.sha256
+// has a SHA-256 for every dependency in pom.xml and for the dependency
+// plugin.
+func checkTestImageMavenLock(t *testing.T, dir, name, dockerfile string, want bool) {
+	t.Helper()
+	mvn := strings.Index(dockerfile, "mvn -B")
+	if !want {
+		if mvn >= 0 || strings.Contains(dockerfile, "maven") {
+			t.Errorf("%s's Dockerfile runs Maven; testImageLocks says it does not", name)
+		}
+		return
+	}
+	aptMaven := regexp.MustCompile(`apt-get install[^\n]*(\\\n[^\n]*)*\bmaven\b`)
+	if aptMaven.MatchString(dockerfile) {
+		t.Errorf("%s's Dockerfile installs bookworm's maven package (3.8, which has no trusted checksums)", name)
+	}
+	fetch := regexp.MustCompile(`https://repo\.maven\.apache\.org/maven2/org/apache/maven/apache-maven/(3\.9\.[0-9]+)/apache-maven-3\.9\.[0-9]+-bin\.tar\.gz \\\n && echo "[0-9a-f]{128}  /tmp/maven\.tar\.gz" \| sha512sum -c - \\\n`)
+	if !fetch.MatchString(dockerfile) {
+		t.Errorf("%s's Dockerfile does not fetch Apache Maven 3.9 and check its SHA-512", name)
+	}
+	copies := []string{
+		"COPY maven.config /java/.mvn/maven.config\n",
+		"COPY maven-checksums.sha256 /java/trusted/checksums.sha256\n",
+	}
+	for _, c := range copies {
+		if i := strings.Index(dockerfile, c); i < 0 || mvn < 0 || i > mvn {
+			t.Errorf("%s's Dockerfile does not %q before it runs Maven", name, strings.TrimSpace(c))
+		}
+	}
+	if len(regexp.MustCompile(`\bmvn\s+-`).FindAllString(dockerfile, -1)) != 1 || !strings.Contains(dockerfile, "RUN cd /java && for i in 1 2 3; do \\\n      timeout 120 mvn -B ") {
+		t.Errorf("%s's Dockerfile runs Maven other than once, in /java (where .mvn/maven.config is)", name)
+	}
+	conf, err := os.ReadFile(filepath.Join(dir, "maven.config"))
+	if err != nil {
+		t.Errorf("%s: %v", name, err)
+	} else if got := strings.Fields(string(conf)); !slices.Equal(got, testImageMavenConfig) {
+		t.Errorf("%s/maven.config = %q; want %q", name, got, testImageMavenConfig)
+	}
+	sums, err := os.ReadFile(filepath.Join(dir, "maven-checksums.sha256"))
+	if err != nil {
+		t.Errorf("%s: %v", name, err)
+		return
+	}
+	line := regexp.MustCompile(`^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$`)
+	listed := map[string]bool{}
+	for _, l := range strings.Split(strings.TrimRight(string(sums), "\n"), "\n") {
+		m := line.FindStringSubmatch(l)
+		if m == nil {
+			t.Errorf("%s/maven-checksums.sha256: line %q is not <sha256>  <repository path>", name, l)
+			continue
+		}
+		listed[m[2]] = true
+	}
+	pom, err := os.ReadFile(filepath.Join(dir, "pom.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := regexp.MustCompile(`(?s)<dependency>\s*<groupId>([^<]+)</groupId>\s*<artifactId>([^<]+)</artifactId>\s*<version>([^<]+)</version>`)
+	jars := [][]string{{"", "org.apache.maven.plugins", "maven-dependency-plugin", "3.8.1"}}
+	jars = append(jars, dep.FindAllStringSubmatch(string(pom), -1)...)
+	if len(jars) < 2 {
+		t.Errorf("%s/pom.xml: no dependency found", name)
+	}
+	for _, j := range jars {
+		p := fmt.Sprintf("%s/%s/%s/%s-%s.jar", strings.ReplaceAll(j[1], ".", "/"), j[2], j[3], j[2], j[3])
+		if !listed[p] || !listed[strings.TrimSuffix(p, ".jar")+".pom"] {
+			t.Errorf("%s/maven-checksums.sha256 lacks %s or its POM", name, p)
 		}
 	}
 }

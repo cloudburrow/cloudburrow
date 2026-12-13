@@ -408,16 +408,21 @@ image fails in that step, naming it, and the test itself fails rather than build
 (`CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES`, checked in `prebuiltTestImage`, the only caller of
 `buildTestImage`). An image's tag is the hash of its directory's regular files, which the test and
 the script compute alike, so a change to a Dockerfile, a lockfile or a probe is built by the job of
-the same run. The images' Python and Node.js packages install from lockfiles with every package's
-hash:
+the same run. Every package the images install from a registry is locked with its hash:
 
 - Python: `requirements.txt`, compiled from `requirements.in` (the command is in its header), under
   `pip install --require-hashes --no-deps --only-binary=:all:`, in all four;
 - Node.js: `package-lock.json` under `npm ci`, in `sqlpscconnectors`, `egress` and `envdns`
   (`egress` and `envdns` share their lockfiles byte for byte, and so their first layers);
+- Java: Apache Maven 3.9 (checked against Apache's SHA-512), whose resolver checks every jar and
+  POM it fetches, the dependency plugin's own included, against `maven-checksums.sha256`;
+  `maven.config` turns the trusted-checksums post-processor on and makes it fail on any artifact
+  the list lacks. Bookworm's Maven 3.8 cannot. After a change to a `pom.xml`, run
+  `.github/scripts/test-image.sh maven-lock <name>`, which resolves the pom from nothing with the
+  images' own Maven and JDK and records each artifact's SHA-256 (then remove the tools image it
+  names);
 - Debian packages come from the snapshot.debian.org pin (#2258), Go modules are checked against
-  `go.sum`, and the downloaded binaries (the Auth Proxy, gcloud) against published checksums. The
-  Maven jars are pinned by version in each `pom.xml` but not yet checked against hashes.
+  `go.sum`, and the downloaded binaries (the Auth Proxy, gcloud, Maven) against published checksums.
 
 `TestTestImagesArePrebuiltAndLoaded` (test/repo) holds the jobs, the loads, the tags, the lockfiles
 and the lists of tests to each other.
