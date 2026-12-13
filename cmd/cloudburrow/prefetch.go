@@ -266,6 +266,9 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		// them: they are loaded back into its Docker below.
 		DropImages: !keepImages && compute == nil,
 		DropLast:   dataprocBaseImages(keepVersions),
+		// The instance whose reference tags (dockergc.RefTag) this run's
+		// builds make: the one each made is removed with its image.
+		RefInstance: cfg.Name,
 	}
 	stored, err := p.Run(ctx, plan)
 	if err != nil {

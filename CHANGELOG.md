@@ -482,7 +482,8 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - `cloudburrow prefetch` no longer leaves what it stores in Docker as well (#2759): each image it pulls
   or builds is removed from Docker by its image ID once its archive is in the cache, and `up` loads it
   from there, so a prefetch needs about half the disk (Dataproc's group fell from about 70 GB while it
-  was stored). An image Docker held before the prefetch started is never removed; `--keep-images`
+  was stored). A built image's reference tag for the instance, made by the same prefetch, goes with
+  it (that exact tag, never another). An image Docker held before the prefetch started is never removed; `--keep-images`
   keeps them all, and a prefetch for a remote compute host keeps them in its Docker.
 - `cloudburrow prefetch --on-demand=dataproc --dataproc-versions=2.2,...` stores only the Dataproc
   runtime and image versions named (their Spark images, the node, Jupyter and kernel images Dataproc

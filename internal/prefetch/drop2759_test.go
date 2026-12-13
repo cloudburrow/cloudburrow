@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
 // dropRunner is a Docker that holds images by ID: a pull or build gives a
@@ -19,6 +21,9 @@ type dropRunner struct {
 	named   map[string]bool   // references Docker can find
 	archive []byte
 	loadAs  map[string]string // cache path -> reference a load gives
+	// tags are each image ID's names (RepoTags); a build or a reference
+	// adds one.
+	tags map[string][]string
 }
 
 func (d *dropRunner) Run(_ context.Context, name string, args ...string) (string, error) {
@@ -34,6 +39,30 @@ func (d *dropRunner) Run(_ context.Context, name string, args ...string) (string
 			out = append(out, id)
 		}
 		return strings.Join(out, "\n"), nil
+	case strings.HasPrefix(c, "docker image ls --format {{.Repository}}:{{.Tag}} "):
+		var out []string
+		for _, ts := range d.tags {
+			for _, t := range ts {
+				if strings.HasPrefix(t, ref+":") {
+					out = append(out, t)
+				}
+			}
+		}
+		return strings.Join(out, "\n"), nil
+	case strings.HasPrefix(c, "docker image inspect --format {{range .RepoTags}}"):
+		if !d.held[ref] {
+			return "", errors.New("No such image")
+		}
+		var b strings.Builder
+		for _, t := range d.tags[ref] {
+			b.WriteString(t + "\n")
+		}
+		return b.String(), nil
+	case strings.HasPrefix(c, "docker image inspect --format {{.Id}} sha256:"):
+		if !d.held[ref] {
+			return "", errors.New("No such image")
+		}
+		return ref + "\n", nil
 	case strings.HasPrefix(c, "docker image inspect --format {{.Id}} "):
 		if !d.named[ref] {
 			return "", errors.New("No such image")
@@ -49,7 +78,22 @@ func (d *dropRunner) Run(_ context.Context, name string, args ...string) (string
 		return "", nil
 	case strings.HasPrefix(c, "docker image rm "):
 		if !strings.HasPrefix(ref, "sha256:") {
-			return "", errors.New("removed by a name: " + ref)
+			// Untagging one name: the image goes with its last.
+			for id, ts := range d.tags {
+				for i, t := range ts {
+					if t == ref {
+						d.tags[id] = append(ts[:i:i], ts[i+1:]...)
+						if len(d.tags[id]) == 0 {
+							delete(d.held, id)
+						}
+						return "", nil
+					}
+				}
+			}
+			return "", errors.New("No such image: " + ref)
+		}
+		if len(d.tags[ref]) > 1 {
+			return "", errors.New("conflict: unable to delete (must be forced) - image is referenced in multiple repositories")
 		}
 		delete(d.held, ref)
 		for r, id := range d.ids {
@@ -247,5 +291,117 @@ func TestDroppedImageLoadsFromTheCache2759(t *testing.T) {
 	calls := strings.Join(r.calls, "\n")
 	if !strings.Contains(calls, "docker load --quiet --input "+c.Path(a)) || strings.Contains(calls, "docker pull") {
 		t.Errorf("want a load from the cache and no pull:\n%s", calls)
+	}
+}
+
+// rmArgs are every docker image rm argument the run gave.
+func (d *dropRunner) rmArgs() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []string
+	for _, c := range d.calls {
+		if a, ok := strings.CutPrefix(c, "docker image rm "); ok {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// refRun runs a prefetch of refBuilt whose build tags it with names
+// (beside its own tag, refBuilt), Docker holding beforeTags beforehand.
+func refRun(t *testing.T, names []string, setup func(*dropRunner, *Prefetcher)) *dropRunner {
+	t.Helper()
+	r := &dropRunner{held: map[string]bool{idNode: true}, named: map[string]bool{refNode: true}, archive: archive(t, true),
+		ids: map[string]string{refBuilt: idBuilt, refNode: idNode}, loadAs: map[string]string{}, tags: map[string][]string{}}
+	p := &Prefetcher{Cache: Cache{Dir: t.TempDir()}, Runner: r, DropImages: true, RefInstance: "w1",
+		BuildOnDemand: func(_ context.Context, ref string) (bool, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.named[refBuilt], r.held[idBuilt] = true, true
+			r.tags[idBuilt] = append([]string{refBuilt}, names...)
+			return true, nil
+		}}
+	if setup != nil {
+		setup(r, p)
+	}
+	plan := Plan{NodeImage: refNode, OnDemandHost: map[string][]string{"g": {refBuilt}}}
+	if _, err := p.Run(context.Background(), plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range r.rmArgs() {
+		if !strings.HasPrefix(a, "sha256:") && a != dockergc.RefTag("w1", idBuilt) {
+			t.Errorf("removed %q: neither an image ID nor this run's own reference tag", a)
+		}
+	}
+	return r
+}
+
+// The reference tag this run's build made for its instance is removed,
+// that exact tag, and then the image (#2759).
+func TestPrefetchRemovesItsOwnNewReferenceTag2759(t *testing.T) {
+	own := dockergc.RefTag("w1", idBuilt)
+	r := refRun(t, []string{own}, nil)
+	if r.held[idBuilt] {
+		t.Errorf("the built image is still in Docker: rm %v", r.rmArgs())
+	}
+	if got := r.rmArgs(); len(got) == 0 || got[0] != own {
+		t.Errorf("rm %v; want %s first", got, own)
+	}
+}
+
+// Another instance's reference keeps the image, and nothing is untagged.
+func TestPrefetchNeverUntagsAnotherInstancesReference2759(t *testing.T) {
+	own, other := dockergc.RefTag("w1", idBuilt), dockergc.RefTag("w2", idBuilt)
+	r := refRun(t, []string{own, other}, nil)
+	if !r.held[idBuilt] || len(r.tags[idBuilt]) != 3 {
+		t.Errorf("tags %v, held %v; want all three kept", r.tags[idBuilt], r.held[idBuilt])
+	}
+	for _, a := range r.rmArgs() {
+		if !strings.HasPrefix(a, "sha256:") {
+			t.Errorf("untagged %s", a)
+		}
+	}
+}
+
+// Any other name (a user's tag on the same image) keeps it, untagged
+// nothing; a tag is never matched by a pattern.
+func TestPrefetchNeverUntagsAnotherName2759(t *testing.T) {
+	own := dockergc.RefTag("w1", idBuilt)
+	for _, extra := range []string{"user/mine:latest", dockergc.RefRepository + "/w1x:" + strings.TrimPrefix(idBuilt, "sha256:"),
+		dockergc.RefRepository + "/w1:other"} {
+		r := refRun(t, []string{own, extra}, nil)
+		if !r.held[idBuilt] || len(r.tags[idBuilt]) != 3 {
+			t.Errorf("with %s: tags %v; want all kept", extra, r.tags[idBuilt])
+		}
+		for _, a := range r.rmArgs() {
+			if !strings.HasPrefix(a, "sha256:") {
+				t.Errorf("with %s: untagged %s", extra, a)
+			}
+		}
+	}
+}
+
+// A reference tag there before the run is never removed, though the run
+// added the image's other name.
+func TestPrefetchNeverUntagsAReferenceFromBeforeTheRun2759(t *testing.T) {
+	own := dockergc.RefTag("w1", idBuilt)
+	r := &dropRunner{held: map[string]bool{idBuilt: true}, named: map[string]bool{refBuilt: true},
+		ids: map[string]string{refBuilt: idBuilt}, tags: map[string][]string{idBuilt: {refBuilt, own}}}
+	p := &Prefetcher{Runner: r, RefInstance: "w1", before: map[string]bool{}, beforeRefs: map[string]bool{own: true}}
+	p.drop(context.Background(), refBuilt)
+	if !r.held[idBuilt] || len(r.tags[idBuilt]) != 2 {
+		t.Errorf("tags %v, held %v; want both kept", r.tags[idBuilt], r.held[idBuilt])
+	}
+	for _, a := range r.rmArgs() {
+		if a == own {
+			t.Errorf("untagged %s, which was there before the run", own)
+		}
+	}
+	// What refTags read at the start is what drop keeps.
+	r2 := &dropRunner{held: map[string]bool{idBuilt: true}, tags: map[string][]string{idBuilt: {own, "user/x:1"}}}
+	p2 := &Prefetcher{Runner: r2, RefInstance: "w1"}
+	got, err := p2.refTags(context.Background())
+	if err != nil || !got[own] || got["user/x:1"] || len(got) != 1 {
+		t.Errorf("refTags = %v, %v; want only %s", got, err, own)
 	}
 }

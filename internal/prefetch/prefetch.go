@@ -31,6 +31,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
 // Kind is where an artifact is used.
@@ -684,9 +686,19 @@ type Prefetcher struct {
 	// run, with DropImages: the images this run's builds start from
 	// (Dataproc's Spark images), which would be pulled again otherwise.
 	DropLast map[string]bool
+	// RefInstance is the instance whose reference tags
+	// (dockergc.RefTag) this run's builds make, with DropImages (#2759):
+	// an image a build made carries one, and Docker removes no image two
+	// names point at. The one tag RefTag(RefInstance, the image's ID) is
+	// removed first, when this run made it (it was not there when the
+	// run started) and the image has no other name but the reference it
+	// was stored by; no other tag is ever removed.
+	RefInstance string
 	// before is the image IDs Docker held when the run started, with
 	// DropImages; nil when no image is to be removed.
 	before map[string]bool
+	// beforeRefs are RefInstance's reference tags when the run started.
+	beforeRefs map[string]bool
 	// last are the references DropLast held back.
 	last []string
 }
@@ -715,15 +727,19 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 	if err := p.Cache.Migrate(p.Out); err != nil {
 		return nil, fmt.Errorf("the offline cache's images: %w", err)
 	}
-	p.before, p.last = nil, nil
+	p.before, p.beforeRefs, p.last = nil, nil, nil
 	if p.DropImages {
 		// Recorded before anything is pulled or built, so what was there
 		// is told from what this run added.
 		before, err := p.imageIDs(ctx)
+		var refs map[string]bool
+		if err == nil {
+			refs, err = p.refTags(ctx)
+		}
 		if err != nil {
 			p.logf("  keeping every image in Docker: cannot list its images: %v\n", err)
 		} else {
-			p.before = before
+			p.before, p.beforeRefs = before, refs
 		}
 	}
 	had := map[string]bool{}
@@ -852,6 +868,44 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	return nil
 }
 
+// dropOwnRef removes the reference tag this run's build made on the
+// image id (RefInstance's, dockergc.RefTag), and only that exact tag:
+// when the run made it, and when the image's only other name is ref, the
+// one it was stored by (a build's tag; an image pulled by digest has
+// none). Another instance's reference, a
+// reference there before the run, or any other name keeps the image, and
+// nothing is untagged.
+func (p *Prefetcher) dropOwnRef(ctx context.Context, ref, id string) {
+	if p.RefInstance == "" {
+		return
+	}
+	own := dockergc.RefTag(p.RefInstance, id)
+	if p.beforeRefs[own] {
+		return
+	}
+	out, err := p.Runner.Run(ctx, "docker", "image", "inspect", "--format", "{{range .RepoTags}}{{println .}}{{end}}", id)
+	if err != nil {
+		return
+	}
+	has := false
+	for _, t := range strings.Fields(out) {
+		switch t {
+		case own:
+			has = true
+		case ref:
+			// The name it was stored by: a build's tag.
+		default:
+			return // another name: kept, and nothing untagged
+		}
+	}
+	if !has {
+		return
+	}
+	if _, err := p.Runner.Run(ctx, "docker", "image", "rm", own); err != nil {
+		p.logf("  keeping %s's reference %s: %v\n", ref, own, err)
+	}
+}
+
 // imageIDs are the IDs of every image Docker holds.
 func (p *Prefetcher) imageIDs(ctx context.Context) (map[string]bool, error) {
 	out, err := p.Runner.Run(ctx, "docker", "image", "ls", "--all", "--quiet", "--no-trunc")
@@ -863,6 +917,23 @@ func (p *Prefetcher) imageIDs(ctx context.Context) (map[string]bool, error) {
 		ids[id] = true
 	}
 	return ids, nil
+}
+
+// refTags are RefInstance's reference tags in Docker (none without one).
+func (p *Prefetcher) refTags(ctx context.Context) (map[string]bool, error) {
+	tags := map[string]bool{}
+	if p.RefInstance == "" {
+		return tags, nil
+	}
+	repo := dockergc.RefRepository + "/" + p.RefInstance
+	out, err := p.Runner.Run(ctx, "docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range strings.Fields(out) {
+		tags[t] = true
+	}
+	return tags, nil
 }
 
 // dropImage removes ref's image from Docker, with DropImages, once its
@@ -892,6 +963,12 @@ func (p *Prefetcher) drop(ctx context.Context, ref string) {
 		return
 	}
 	if p.before[id] {
+		return
+	}
+	p.dropOwnRef(ctx, ref, id)
+	if _, err := p.Runner.Run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", id); err != nil {
+		// The reference was its last name besides ref's.
+		p.logf("  removed %s from Docker (%s); up loads it from the cache\n", ref, strings.TrimPrefix(id, "sha256:")[:12])
 		return
 	}
 	if _, err := p.Runner.Run(ctx, "docker", "image", "rm", id); err != nil {

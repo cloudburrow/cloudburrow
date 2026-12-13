@@ -732,7 +732,9 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   image store as well: `up` loads it from the cache when it needs it (the node and storage images as
   it starts, an on-demand one when a resource asks). An image whose ID Docker held before prefetch
   started is never removed, even when a pull comes back to it, and nor is one a container uses or
-  that another name points at. `--keep-images` keeps them all, as does a prefetch for a remote
+  that another name points at. The instance's reference tag a build made during the prefetch
+  (`cloudburrow.local/ref/<name>:<image ID>`) is removed with its image, that exact tag only, when
+  it was not there before the prefetch and the image has no other name. `--keep-images` keeps them all, as does a prefetch for a remote
   compute host (`--compute`), whose Docker is meant to hold them.
   `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
   keep the list.
