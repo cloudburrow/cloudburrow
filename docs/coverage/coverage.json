@@ -19627,7 +19627,7 @@
         "method": "compute.diskTypes.aggregatedList",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -21015,7 +21015,7 @@
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance"
         ]
@@ -21072,6 +21072,7 @@
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
+          "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
@@ -21282,6 +21283,7 @@
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computediskencryption_test.go:224 TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient",
           "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient",
+          "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21291,7 +21293,8 @@
         "tests": [
           "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
-          "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient"
+          "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient",
+          "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572"
         ]
       },
       {
@@ -22242,7 +22245,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22250,21 +22253,21 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.addResourcePolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.bulkInsert",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22272,7 +22275,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22280,7 +22283,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22291,14 +22294,14 @@
           "test/compat/backupdrupserthyperdisk2413_test.go:115 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.getIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/terraform_compute1578r9_test.go:464 TestTerraformComputeResourceIAM"
         ]
       },
@@ -22310,7 +22313,7 @@
           "test/compat/backupdrupserthyperdisk2413_test.go:115 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
           "test/compat/computediskcmek_test.go:77 TestComputeDiskCMEKThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22318,14 +22321,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.removeResourcePolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22333,14 +22336,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.setIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/terraform_compute1578r9_test.go:464 TestTerraformComputeResourceIAM"
         ]
       },
@@ -22349,35 +22352,35 @@
         "status": "Verified",
         "tests": [
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.startAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.stopAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.stopGroupAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionDisks.testIamPermissions",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -22927,7 +22930,7 @@
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:264 TestComputeRegionalDisksThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -23283,7 +23286,7 @@
         "method": "compute.resourcePolicies.aggregatedList",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -23291,7 +23294,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -23300,7 +23303,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -23316,7 +23319,7 @@
           "test/compat/computediskcmek_test.go:161 TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient",
           "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
           "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient",
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -23324,7 +23327,7 @@
         "method": "compute.resourcePolicies.list",
         "status": "Verified",
         "tests": [
-          "test/compat/computeregiondisks_test.go:88 TestComputeRegionalDisksHAThroughTheGoClient"
+          "test/compat/computeregiondisks_test.go:96 TestComputeRegionalDisksHAThroughTheGoClient"
         ]
       },
       {
@@ -24690,6 +24693,7 @@
         "method": "compute.zoneOperations.list",
         "status": "Verified",
         "tests": [
+          "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
           "test/compat/surface2623compute4_test.go:1408 TestComputeNetworksOperationsAndNamedSetsSurface2623"
         ]
       },

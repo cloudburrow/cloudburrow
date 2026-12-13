@@ -304,7 +304,8 @@ func sizeGb(v any) (int64, bool, error) {
 // diskSpecLocked is a stored disk as the backend sees it.
 func (s *Server) diskSpecLocked(d obj) DiskSpec {
 	n, _, _ := sizeGb(d["sizeGb"])
-	sp := DiskSpec{Key: vmKey("disk", d), SizeGb: n, Type: lastSeg(str(d, "type")), rel: str(d, "selfLink"), DataKey: s.specKeyLocked(d)}
+	sp := DiskSpec{Key: vmKey("disk", d), SizeGb: n, Type: lastSeg(str(d, "type")), rel: str(d, "selfLink"), DataKey: s.specKeyLocked(d),
+		Crypt: hasCrypt(d)}
 	if si := str(d, "sourceImage"); si != "" {
 		if img, err := LookupImage(si); err == nil {
 			sp.Image = &img

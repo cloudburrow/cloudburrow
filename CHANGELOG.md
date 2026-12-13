@@ -654,6 +654,19 @@ section and add its link at the bottom.
   reads up to 32 MiB of each file every 5 seconds and, more than 256 MiB behind on one, reads on
   from its last 32 MiB; and the disk a server's csvlog files take is kept to about 1 GiB, by
   freeing the bytes the collector has read, oldest first, checked every second, so no unread line is lost to it.
+- Compute Engine: a VM that was running or suspended with a disk encrypted with a Cloud KMS key or a
+  customer-supplied key now comes back with its disks after `cloudburrow stop` and `up`, or after a
+  crash. Before, nothing opened its encrypted disks again, so the guest found an empty directory where
+  each disk should be. `up` now handles the restart as Compute Engine handles a host event. A VM whose
+  guest still runs with its disks open, because only the CloudBurrow process was killed, is left
+  running. Any other VM is restarted with its disks opened again, recorded as a
+  `compute.instances.automaticRestart` operation. The keys come from Cloud KMS, or, for a
+  customer-supplied key, from the wrapped copy kept while a VM with automatic restart runs, as
+  Google keeps one. When a key is not available, the VM is left `TERMINATED` with its disks sealed,
+  recorded as a `compute.instances.hostError` operation: a Cloud KMS key version that is disabled or
+  scheduled for destruction, Cloud KMS not served, or a customer-supplied key on a VM whose
+  `scheduling.automaticRestart` is off. Starting it then needs the key again, through
+  `instances.startWithEncryptionKey` or an enabled key version (#2572).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
