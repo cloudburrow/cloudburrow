@@ -302,6 +302,12 @@ section and add its link at the bottom.
   `sts`), the mTLS endpoints, Cloud Storage's metrics exporter and DirectPath. A connector or
   Connect cluster configuration that names any other Google host is refused with
   `INVALID_ARGUMENT`.
+- BigQuery Storage Write API: a table's default stream named as Google's Java client names it
+  (`projects/P/datasets/D/tables/T/_default`) is the same stream as `.../streams/_default`, and
+  every `WriteStream` now gives its dataset's `location`, without which the Java `StreamWriter`
+  refuses to write (#2680, the BigQuery sink's `useStorageWriteApi=true`). The Kafka Connect
+  workers no longer load gRPC's glibc OpenSSL library, which crashed their JVM on the first TLS
+  connection the Storage Write API opened.
 - Managed Service for Apache Kafka: the Kafka Connect worker image's plugins are now downloaded
   by CloudBurrow, retried on a failed or wrong download, checked against their pinned sha256 and
   cached in the state directory, and `cloudburrow prefetch` fetches them for offline use. A

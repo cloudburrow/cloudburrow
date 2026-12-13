@@ -53,6 +53,9 @@ func (f *fakeTables) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && len(parts) == 9 {
 		meta := map[string]any{"schema": map[string]any{"fields": json.RawMessage(schema)}}
+		if name == "ds.t" {
+			meta["location"] = "europe-west2"
+		}
 		if f.snapshots[name] {
 			meta["type"] = "SNAPSHOT"
 			meta["snapshotDefinition"] = map[string]any{"baseTableReference": map[string]any{"tableId": "base"}}
@@ -303,6 +306,34 @@ func TestStorageWriteStreamsKeepTheirRows(t *testing.T) {
 	if ws, err := c.GetWriteStream(ctx, &storagepb.GetWriteStreamRequest{Name: def, View: storagepb.WriteStreamView_FULL}); err != nil ||
 		len(ws.GetTableSchema().GetFields()) != 4 {
 		t.Errorf("GetWriteStream of the default stream (FULL): %v, %v", ws, err)
+	}
+	// The table's path and "/_default", as Google's Java client names the
+	// default stream (JsonStreamWriter; #2680's BigQuery sink): the same
+	// stream.
+	alias := "projects/p-1/datasets/ds/tables/t/_default"
+	if ws, err := c.GetWriteStream(ctx, &storagepb.GetWriteStreamRequest{Name: alias, View: storagepb.WriteStreamView_FULL}); err != nil ||
+		ws.GetName() != def || len(ws.GetTableSchema().GetFields()) != 4 {
+		t.Errorf("GetWriteStream of %s: %v, %v", alias, ws, err)
+	}
+	// Every stream gives its dataset's location, which Google's Java
+	// StreamWriter needs before it writes (#2680): t's from tables.get,
+	// u's (none given, no dataset) BigQuery's default, US.
+	if ws, err := c.GetWriteStream(ctx, &storagepb.GetWriteStreamRequest{Name: alias}); err != nil || ws.GetLocation() != "europe-west2" {
+		t.Errorf("GetWriteStream of %s: location %q, %v (want europe-west2)", alias, ws.GetLocation(), err)
+	}
+	if su.GetLocation() != "US" || st.GetLocation() != "europe-west2" {
+		t.Errorf("CreateWriteStream: locations %q, %q (want europe-west2, US)", st.GetLocation(), su.GetLocation())
+	}
+	// AppendRows finds it the same way (storageWrite.stream): an offset
+	// is refused there as on the default stream.
+	ca := openAppend(t, ctx, c)
+	resp, err = ca.send(rowsReq(alias, true, wrapperspb.Int64(0), testRow(t, 9, nil)))
+	msg := resp.GetError().GetMessage()
+	if err != nil {
+		msg = err.Error()
+	}
+	if respCode(resp, err) != codes.InvalidArgument || strings.Contains(msg, "is not projects/") {
+		t.Errorf("append with an offset to %s: %v, %v (want the default stream's refusal of an offset)", alias, resp, err)
 	}
 
 	// PENDING: nothing until the commit; a commit with a stream not
