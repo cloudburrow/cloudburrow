@@ -128,12 +128,13 @@ standin() {
   printf '%s\n' "$out"
 }
 
-# all_passed <log> <tags> <pattern> <package> [<test binary>]: every test
-# of the package that the pattern selects passed (go test exits 0 on a
-# skip), listed by the package's compiled test binary when one is given.
-# A list that fails or selects no test fails.
+# all_passed <log> <tags> <pattern> <package> [<test binary> [<skip>]]:
+# every test of the package that the pattern selects, less those the skip
+# pattern names, passed (go test exits 0 on a skip), listed by the
+# package's compiled test binary when one is given. A list that fails or
+# selects no test fails.
 all_passed() {
-  local log=$1 tags=$2 pattern=$3 pkg=$4 bin=${5:-} list t bad=
+  local log=$1 tags=$2 pattern=$3 pkg=$4 bin=${5:-} skip=${6:-} list t bad=
   if [ -n "$bin" ]; then
     list=$(cd "$root/$pkg" && "$bin" -test.list "$pattern" | grep '^Test') ||
       { echo "$bin -test.list '$pattern' listed no tests" >&2; return 1; }
@@ -141,6 +142,7 @@ all_passed() {
     list=$(cd "$root" && go test ${tags:+-tags="$tags"} -list "$pattern" "$pkg" | grep '^Test') ||
       { echo "go test -list '$pattern' $pkg listed no tests" >&2; return 1; }
   fi
+  [ -z "$skip" ] || list=$(grep -vE -- "$skip" <<< "$list")
   for t in $list; do
     grep -q -- "^--- PASS: $t (" "$log" ||
       { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" "$log" || echo 'no result')" >&2; bad=1; }
@@ -316,18 +318,26 @@ walk_timeout() {
   echo "${s}s"
 }
 
-# pkg_test <binary or empty> <package> <timeout> <pattern>: the package's
-# tests that the pattern selects, -v, from its compiled test binary when
-# one is given (in the package's directory, as go test runs it), else
-# built and run by go test.
+# pkg_test <binary or empty> <package> <timeout> <pattern> [<skip>]: the
+# package's tests that the pattern selects and the skip pattern does not,
+# -v, from its compiled test binary when one is given (in the package's
+# directory, as go test runs it), else built and run by go test.
 pkg_test() {
-  local bin=$1 pkg=$2 timeout=$3 pattern=$4
+  local bin=$1 pkg=$2 timeout=$3 pattern=$4 skip=${5:-}
   if [ -n "$bin" ]; then
-    (cd "$root/$pkg" && "$bin" -test.count=1 -test.timeout "$timeout" -test.v -test.run "$pattern")
+    (cd "$root/$pkg" && "$bin" -test.count=1 -test.timeout "$timeout" -test.v -test.run "$pattern" ${skip:+-test.skip "$skip"})
   else
-    (cd "$root" && go test -count=1 -timeout "$timeout" -v -run "$pattern" "$pkg")
+    (cd "$root" && go test -count=1 -timeout "$timeout" -v -run "$pattern" ${skip:+-skip "$skip"} "$pkg")
   fi
 }
+
+# standin_by_hand are the stand-in tests run by hand only, which the
+# stand-in step neither runs nor requires: TestStandInMoveSpeed times a
+# move of a few GiB (#2858) and skips without
+# CLOUDBURROW_TEST_MOVE_SPEED_IMAGE, which CI does not set (main run
+# 49165304090: remotehosts 5/6 failed on its SKIP). test/repo's
+# TestStandInTestsRunOrAreByHand keeps this list and the tests in step.
+standin_by_hand='^TestStandInMoveSpeed$'
 
 # standin_tests <log>: the stand-in tests against two stand-ins, every one
 # of which must pass; the stand-ins are removed after. Each phase's
@@ -350,11 +360,11 @@ standin_tests() {
   echo "== stand-in tests: busybox loaded into them from the cache in $((SECONDS - t0)) s" >&2; t0=$SECONDS
   eval "$(grep '^export ' <<< "$a")"
   export CLOUDBURROW_TEST_REMOTE_HOST_2=ssh://cb@127.0.0.1:23023 CLOUDBURROW_TEST_REMOTE_IMAGE="$image"
-  pkg_test "$rbin" ./internal/remotecompute/ 30m 'StandIn|Provisioned|SessionManagerTunnel' > "$log" 2>&1 || rc=1
+  pkg_test "$rbin" ./internal/remotecompute/ 30m 'StandIn|Provisioned|SessionManagerTunnel' "$standin_by_hand" > "$log" 2>&1 || rc=1
   echo "== stand-in tests: internal/remotecompute ${rbin:+(prebuilt) }in $((SECONDS - t0)) s" >&2; t0=$SECONDS
   pkg_test "$cbin" ./cmd/cloudburrow/ 10m '^TestProvisionedCompute' >> "$log" 2>&1 || rc=1
   echo "== stand-in tests: cmd/cloudburrow ${cbin:+(prebuilt) }in $((SECONDS - t0)) s" >&2; t0=$SECONDS
-  all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ "$rbin" || rc=1
+  all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ "$rbin" "$standin_by_hand" || rc=1
   all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ "$cbin" || rc=1
   echo "== stand-in tests: $(grep -c -- '^--- PASS' "$log") passed, $(grep -c -- '^--- FAIL' "$log") failed, $(grep -c -- '^--- SKIP' "$log") skipped" >&2
   # The block's verdict, before the stand-ins go.
