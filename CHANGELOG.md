@@ -179,6 +179,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `innodb_vector_indexes_memory` follows them; an invisible vector index and a table the optimizer
   estimates at no more rows than the `LIMIT` fall back to KNN with a warning; the vector tests now
   run on `MYSQL_8_4` too.
+- Cloud SQL for MySQL vector search (#2716): an `ALTER TABLE ... MODIFY` or `CHANGE` of a vector
+  column that drops its `COMMENT` or changes its type is refused (1235) and leaves the table as it
+  was, with or without a vector index, as Google's "You can't modify or delete the comment or
+  constraint" says; a restatement of the column as it is, and changes to other columns, still
+  run. A search in a transaction whose snapshot was taken before the vector index was built falls
+  back to KNN with the warning "the vector index is invisible to the current transaction" and
+  counts in `Cloudsql_vector_knn_fallback`.
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a created PostgreSQL or MySQL instance's lone
   server now swaps the server's data directory for the copy (stop, replace, start), instead of
   loading its databases from a scratch server; a restore into an existing instance now deletes its
