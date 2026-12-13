@@ -441,14 +441,16 @@ type Plan struct {
 	// Terminal is the console terminal's image when the console is
 	// enabled (#824): internal/terminal's pinned Cloud SDK image.
 	Terminal string
-	// Releases are optional node images nothing `up` starts runs: each
-	// Memorystore line's previous maintenance release (#2446), which only
-	// a resource put on that release runs.
+	// Releases are optional node images nothing `up` starts runs: the
+	// Memorystore servers of each version and each line's previous
+	// maintenance release (#2446, #2695), which only a resource put on
+	// that version or release runs.
 	Releases []string
 }
 
-// ReleaseWhat is how a previous maintenance release's image is described.
-const ReleaseWhat = "Memorystore previous maintenance release image (optional)"
+// ReleaseWhat is how a Memorystore version's or previous maintenance
+// release's image is described.
+const ReleaseWhat = "Memorystore server image of a version or previous maintenance release (optional)"
 
 // ReleaseArtifacts are the plan's optional release images.
 func ReleaseArtifacts(p Plan) []Artifact {

@@ -141,15 +141,15 @@ func TestUpOfflineNeverPullsOrDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	arts := fillCache(t, cfg)
-	// The previous maintenance releases' images (#2446) are optional, as
-	// the terminal's is, between them.
-	rels := len(components.MemorystorePreviousImages)
+	// The other versions' and previous maintenance releases' images
+	// (#2446, #2695) are optional, as the terminal's is, between them.
+	rels := len(components.OnDemandNodeImages()["memorystore"])
 	if len(arts) != 3+rels || arts[len(arts)-1].Ref != terminal.Image || !arts[len(arts)-1].Optional || arts[1].Optional {
 		t.Fatalf("artifacts = %+v, want the node image, the Memorystore image, the optional release images and the optional terminal image", arts)
 	}
 	for _, a := range arts[2 : 2+rels] {
 		if !a.Optional || a.What != prefetch.ReleaseWhat {
-			t.Fatalf("artifact %+v, want an optional previous release image", a)
+			t.Fatalf("artifact %+v, want an optional version or previous release image", a)
 		}
 	}
 

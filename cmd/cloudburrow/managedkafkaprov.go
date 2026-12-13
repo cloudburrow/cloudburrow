@@ -270,8 +270,9 @@ func (p *managedKafkaProvisioner) connectImage(ctx context.Context) (string, err
 	// The plugins are kept in the prefetch cache, where `cloudburrow
 	// prefetch` stores them too.
 	tag, err := kafkaconnectimage.Build(ctx, images.ExecRunner{}, arch, kafkaconnectimage.BuildOptions{
-		Cache: kafkaconnectimage.CacheDir(prefetch.CacheDir(p.cfg.StateDir)),
-		Fetch: kafkaconnectimage.FetchOptions{Options: httpfetch.Options{Logf: log.Printf}},
+		Cache:       kafkaconnectimage.CacheDir(prefetch.CacheDir(p.cfg.StateDir)),
+		Fetch:       kafkaconnectimage.FetchOptions{Options: httpfetch.Options{Logf: log.Printf}},
+		BaseArchive: connectBaseArchive(p.cfg.StateDir, arch),
 	})
 	if err != nil {
 		return "", err
