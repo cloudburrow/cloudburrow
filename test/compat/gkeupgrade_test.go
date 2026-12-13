@@ -337,7 +337,7 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 	// operation: the metadata server's name always its address, a Google
 	// API's always an address, never NXDOMAIN, also while kubeadm reads
 	// the Corefile with the lines held (cloudburrow-held in it).
-	stopDNS := gkeResolveThroughout(t, kc, strings.Contains(corefileBefore, "metadata.google.internal"))
+	stopDNS := gkeResolveThroughout(t, kc, strings.Contains(corefileBefore, "template IN A google.internal"))
 	op, err = g.UpdateMaster(ctx, &containerpb.UpdateMasterRequest{Name: name, MasterVersion: newer})
 	if err != nil {
 		t.Fatalf("UpdateMaster: %v", err)
