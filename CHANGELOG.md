@@ -235,6 +235,10 @@ section and add its link at the bottom.
   there resets every connection, from an authorized network too. The pooler is reached at the
   private IP's 6432, which the console's Port 6432 (connection pooling) now shows, and through
   the connectors.
+- AlloyDB outbound public IP is the instance's way out (#2573): without it, a server's own
+  connections (`dblink`, `postgres_fdw`, a subscription) reach only its network and Google's
+  services as this machine serves them, and a connection to anywhere else times out; with it they
+  reach any address. Turning it on or off changes the running servers without a restart.
 - AlloyDB Studio and Cloud SQL Studio retry a connection that drops before it reaches the database,
   so a single dropped connection no longer fails the database list.
 - Spanner fine-grained access control is enforced in both dialects (#2343): a session's database

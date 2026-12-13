@@ -69,6 +69,9 @@
 # 40 (9 s there, its cluster and primary with the images built).
 # #2574's TestAlloyDBPoolingNotOverPublicIP2574 (alloydb) is an estimate,
 # 60: one cluster and pooling primary, as the #2548 test's.
+# #2573's TestAlloyDBOutboundPublicIP2573 (alloydb) 60 (32 s on an M-series Mac, images built):
+# one cluster and primary, two updates, and two blocked dblink tries that
+# wait out a 10-second statement_timeout.
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -587,6 +590,7 @@ alloydb	c	TestAlloyDBInstancesConnectorAndBackups	126
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	63
 alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	48
 alloydb	c	TestAlloyDBPasswordAuthentication	70
+alloydb	c	TestAlloyDBOutboundPublicIP2573	60
 alloydb	c	TestAlloyDBPublicIPAuthorizedNetworks2548	40
 alloydb	c	TestAlloyDBPoolingNotOverPublicIP2574	60
 alloydb	c	TestAlloyDBReadPoolNodes2277	91

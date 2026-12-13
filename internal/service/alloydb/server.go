@@ -107,11 +107,24 @@ type ServerSpec struct {
 	// its volume in the clear.
 	Encrypted bool
 	DataKey   []byte
+	// OutboundPublicIP is whether the server's own connections (dblink,
+	// postgres_fdw, a subscription) may leave for any address: its
+	// instance has outbound public IP (#2573, outbound.go). Without it they
+	// reach only the cluster's network and Google's services.
+	OutboundPublicIP bool
 	// ActivityQuerySize, when not 0, is the server's
 	// track_activity_query_size: advanced query insights' query length
 	// (#2353), how much of each connection's query pg_stat_activity
 	// keeps for the Active queries view.
 	ActivityQuerySize int
+}
+
+// Egress is an Engine that sets a running server's own outbound
+// connections apart from Start (#2573): open when its instance has
+// outbound public IP, as ServerSpec.OutboundPublicIP; Start applies the
+// spec's too.
+type Egress interface {
+	SetOutbound(ctx context.Context, server string, open bool) error
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take
