@@ -174,7 +174,30 @@ func TestSessionsServeTheGoClient(t *testing.T) {
 	if err != nil || len(r["f"]) != 1 || string(r["f"][0].Value) != "v2" {
 		t.Errorf("ReadRow with a filter = %v, %v", r, err)
 	}
-	if n := classicCalls(f, seq, data+"ReadRows", name) + classicCalls(f, seq, data+"MutateRow", name); n != 0 {
+	// v1.59.0 diverts a conditional Apply (CheckAndMutateRow) and
+	// ApplyReadModifyWrite (ReadModifyWriteRow) too (#2762).
+	var matched bool
+	cond := bigtable.NewCondMutation(bigtable.ColumnFilter("q2"), m2("q3", "yes"), m2("q3", "no"))
+	if err := sessionCall(t, ctx, "Apply (conditional)", func(cctx context.Context) error {
+		return tbl.Apply(cctx, "r1", cond, bigtable.GetCondMutationResult(&matched))
+	}); err != nil || !matched {
+		t.Errorf("conditional Apply = matched %v, %v; want the predicate matched", matched, err)
+	}
+	r, err = readRow("r1", bigtable.RowFilter(bigtable.ColumnFilter("q3")))
+	if err != nil || len(r["f"]) != 1 || string(r["f"][0].Value) != "yes" {
+		t.Errorf("after the conditional Apply, ReadRow = %v, %v; want q3 yes", r, err)
+	}
+	rmw := bigtable.NewReadModifyWrite()
+	rmw.Increment("f", "n", 5)
+	var got bigtable.Row
+	if err := sessionCall(t, ctx, "ApplyReadModifyWrite", func(cctx context.Context) (err error) {
+		got, err = tbl.ApplyReadModifyWrite(cctx, "r2", rmw)
+		return err
+	}); err != nil || len(got["f"]) != 1 || len(got["f"][0].Value) != 8 || got["f"][0].Value[7] != 5 {
+		t.Errorf("ApplyReadModifyWrite = %v, %v; want f:n 5", got, err)
+	}
+	if n := classicCalls(f, seq, data+"ReadRows", name) + classicCalls(f, seq, data+"MutateRow", name) +
+		classicCalls(f, seq, data+"CheckAndMutateRow", name) + classicCalls(f, seq, data+"ReadModifyWriteRow", name); n != 0 {
 		t.Errorf("%d classic calls after session routing, want none", n)
 	}
 	_ = c.Close()
@@ -186,6 +209,13 @@ func TestSessionsServeTheGoClient(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// m2 is a mutation setting f:q to v.
+func m2(q, v string) *bigtable.Mutation {
+	m := bigtable.NewMutation()
+	m.Set("f", q, bigtable.Timestamp(3000), []byte(v))
+	return m
 }
 
 // TestSessionsDefaultClientStaysClassic (#1824): a client without
@@ -304,8 +334,9 @@ func TestSessionsProtocol(t *testing.T) {
 		b, _ := proto.Marshal(tc.flags)
 		mctx := metadata.AppendToOutgoingContext(ctx, featureFlagsHeader, base64.URLEncoding.EncodeToString(b))
 		cfg, err := d.GetClientConfiguration(mctx, &bigtablepb.GetClientConfigurationRequest{InstanceName: "projects/p/instances/i"})
-		if err != nil || cfg.GetSessionConfiguration().GetSessionLoad() != tc.want {
-			t.Errorf("GetClientConfiguration with %v = %v, %v, want session_load %v", tc.flags, cfg, err, tc.want)
+		if err != nil || cfg.GetSessionConfiguration().GetSessionLoad() != tc.want ||
+			cfg.GetSessionConfiguration().GetSessionDiversionConfiguration().GetGlobalDiversion().GetSessionLoad() != tc.want {
+			t.Errorf("GetClientConfiguration with %v = %v, %v, want session_load and the global diversion's %v", tc.flags, cfg, err, tc.want)
 		}
 	}
 	if _, err := d.GetClientConfiguration(ctx, &bigtablepb.GetClientConfigurationRequest{InstanceName: "p/i"}); status.Code(err) != codes.InvalidArgument {
@@ -368,6 +399,36 @@ func TestSessionsProtocol(t *testing.T) {
 	row := tr.GetReadRow().GetRow()
 	if string(row.GetKey()) != "k" || len(row.GetFamilies()) != 1 || string(row.GetFamilies()[0].GetColumns()[0].GetCells()[0].GetValue()) != "v" {
 		t.Errorf("ReadRow vRPC = %v", row)
+	}
+
+	// CheckAndMutateRow and ReadModifyWriteRow (#2762) need READ_WRITE.
+	cam := &bigtablepb.TableRequest{Payload: &bigtablepb.TableRequest_CheckAndMutateRow{CheckAndMutateRow: &bigtablepb.SessionCheckAndMutateRowRequest{
+		Key: []byte("k"), PredicateFilter: &bigtablepb.RowFilter{Filter: &bigtablepb.RowFilter_ValueRegexFilter{ValueRegexFilter: []byte("v")}},
+		TrueMutations: []*bigtablepb.Mutation{{Mutation: &bigtablepb.Mutation_SetCell_{SetCell: &bigtablepb.Mutation_SetCell{FamilyName: "f", ColumnQualifier: []byte("c"), TimestampMicros: 1000, Value: []byte("t")}}}}}}}
+	inc := &bigtablepb.TableRequest{Payload: &bigtablepb.TableRequest_ReadModifyWriteRow{ReadModifyWriteRow: &bigtablepb.SessionReadModifyWriteRowRequest{
+		Key: []byte("k"), Rules: []*bigtablepb.ReadModifyWriteRule{{FamilyName: "f", ColumnQualifier: []byte("n"), Rule: &bigtablepb.ReadModifyWriteRule_IncrementAmount{IncrementAmount: 2}}}}}}
+	for i, req := range []*bigtablepb.TableRequest{cam, inc} {
+		if r := vrpc(rd, int64(10+i), req); r.GetError().GetStatus().GetCode() != int32(codes.PermissionDenied) {
+			t.Errorf("%v on a read session = %v, want PERMISSION_DENIED", req, r)
+		}
+	}
+	rw := open(bigtablepb.OpenTableRequest_PERMISSION_READ_WRITE)
+	r = vrpc(rw, 1, cam)
+	if err := proto.Unmarshal(r.GetVirtualRpc().GetPayload(), &tr); err != nil || !tr.GetCheckAndMutateRow().GetPredicateMatched() {
+		t.Errorf("CheckAndMutateRow vRPC = %v, %v; want the predicate matched", r, err)
+	}
+	r = vrpc(rw, 2, inc)
+	if err := proto.Unmarshal(r.GetVirtualRpc().GetPayload(), &tr); err != nil {
+		t.Fatal(err)
+	}
+	if fams := tr.GetReadModifyWriteRow().GetRow().GetFamilies(); len(fams) != 1 || string(fams[0].GetColumns()[0].GetQualifier()) != "n" ||
+		fams[0].GetColumns()[0].GetCells()[0].GetValue()[7] != 2 {
+		t.Errorf("ReadModifyWriteRow vRPC = %v", r)
+	}
+	r = vrpc(rw, 3, &bigtablepb.TableRequest{Payload: &bigtablepb.TableRequest_ReadRow{ReadRow: &bigtablepb.SessionReadRowRequest{Key: []byte("k"),
+		Filter: &bigtablepb.RowFilter{Filter: &bigtablepb.RowFilter_ColumnQualifierRegexFilter{ColumnQualifierRegexFilter: []byte("c")}}}}})
+	if err := proto.Unmarshal(r.GetVirtualRpc().GetPayload(), &tr); err != nil || len(tr.GetReadRow().GetRow().GetFamilies()) != 1 {
+		t.Errorf("after CheckAndMutateRow, ReadRow of f:c = %v, %v; want the true mutation's cell", r, err)
 	}
 
 	mv, err := d.OpenMaterializedView(ctx)

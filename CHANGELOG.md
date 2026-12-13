@@ -365,6 +365,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   permissive licence (`go run ./tools/clilicences -check`). The README's coverage total now
   matches the coverage pages (3,708 of 4,009 methods Verified across 80 API surfaces; it had
   kept v0.6.0's numbers), and a test keeps it so.
+- Dependencies (#2762): the Google Go SDK group Dependabot had open (#2711, 36 modules, among
+  them `cloud.google.com/go/bigtable` 1.59.0, `storage` 1.71.0, `firestore` 1.29.2, `pubsub/v2`
+  2.9.0, `dataform` 1.10.0 and `google.golang.org/api` 0.317.0), and `firebase` 13.4.0 in the Node
+  compatibility suite (#2166). What the new clients changed is served: Bigtable 1.59.0 reads only
+  `session_diversion_configuration` and sends `CheckAndMutateRow` and `ReadModifyWriteRow` through
+  sessions too, which the front now answers and serves; Secure Source Manager webhooks'
+  `serviceAccountAuth` can be turned off again by an update (1.14.0 made it a field of its own);
+  Cloud Storage ignores the new output-only `zonalAvailabilityInfo` in a request body instead of
+  refusing it; Dataform v1beta1 keeps `lineage_emission_mode` and reports
+  `effective_lineage_emission_mode`, serves `CreateWorkspaceLongRunning`, and refuses a property
+  graph at compilation rather than dropping it. The APIs' new Developer Connect pull request and
+  commit methods, Network Connectivity gateway advertised routes and Observability reports answer
+  501 (the reports had answered 404).
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which

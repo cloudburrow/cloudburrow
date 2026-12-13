@@ -1,7 +1,7 @@
 // The Write stream of the Firebase Web SDK over WebChannel (#1744). In a
 // browser the SDK opens Firestore's Write stream over WebChannel, plain
 // HTTP requests on /google.firestore.v1.Firestore/Write/channel, not gRPC.
-// This loads the SDK's browser build (`firebase` 13.2.0's
+// This loads the SDK's browser build (`firebase` 13.4.0's
 // @firebase/firestore index.esm.js), which Node runs on its fetch (the
 // useFetchStreams setting, the browser's Fetch API transport), and expects
 // the refusals the gRPC stream gets (firestore-edition.test.mjs): on

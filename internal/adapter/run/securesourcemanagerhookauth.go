@@ -13,9 +13,10 @@ import (
 // Manager's discovery document publishes Hook.serviceAccountAuth ("Determines
 // if the hook uses the Repository Service Account to generate an OIDC ID
 // Token for webhook authentication"), and hashicorp/google's
-// google_secure_source_manager_hook sends it on every update; the published
-// securesourcemanagerpb has no such field, so the JSON API decoded no update
-// of a hook Terraform made. The field is served through a rest.Overlay, as
+// google_secure_source_manager_hook sends it on every update; securesourcemanagerpb
+// before v1.14.0 had no such field, so the JSON API decoded no update of a
+// hook Terraform made (v1.14.0 has it as field 11, and the overlay then adds
+// nothing). The field is served through a rest.Overlay, as
 // Cloud Run's worker pool scaling is (#1788), and is the same setting the
 // console's "Enable service account authentication" sets (ssmExtra.HookAuth).
 
@@ -73,6 +74,16 @@ func setHookAuthLocked(hook string, on bool) error {
 func withHookAuthLocked(out *ssmpb.Hook) *ssmpb.Hook {
 	if ssmExtra.HookAuth[out.GetName()] {
 		_ = ssmOverlay.Set(out, fieldHookServiceAccountAuth, protoreflect.ValueOfBool(true))
+	} else {
+		clearHookAuth(out)
 	}
 	return out
+}
+
+// clearHookAuth takes serviceAccountAuth off h. securesourcemanagerpb
+// v1.14.0 has Hook.service_account_auth (field 11) of its own, so a request's
+// value now lands in the hook proto rather than in its unknown fields
+// (#2762); the stored hook must not keep it.
+func clearHookAuth(h *ssmpb.Hook) {
+	_ = ssmOverlay.Set(h, fieldHookServiceAccountAuth, protoreflect.Value{})
 }

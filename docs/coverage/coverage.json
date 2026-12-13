@@ -2164,10 +2164,20 @@
     "Key": "developerconnect",
     "Title": "Developer Connect",
     "counts": {
-      "Unimplemented": 1,
+      "Unimplemented": 11,
       "Verified": 25
     },
     "rows": [
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/AddGitRepositoryLinkPullRequestComment",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/AddGitRepositoryLinkPullRequestReviewComment",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/CreateAccountConnector",
         "status": "Verified",
@@ -2232,6 +2242,11 @@
         ]
       },
       {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/DiffGitRepositoryLinkCommit",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchAccessToken",
         "status": "Verified",
         "tests": [
@@ -2250,6 +2265,31 @@
           "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/developerconnect_test.go:47 TestDeveloperConnectSourceManagerTrigger"
         ]
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkCommit",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkCommitList",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkFileBlame",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkPullRequest",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkPullRequestList",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchLinkableGitRepositories",
@@ -2340,6 +2380,16 @@
         "tests": [
           "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
         ]
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/ModifyGitRepositoryLinkPullRequest",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/OpenGitRepositoryLinkPullRequest",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/StartOAuth",
@@ -15094,7 +15144,7 @@
         "method": "google.bigtable.v2.Bigtable/GetClientConfiguration",
         "status": "Verified",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ]
       },
       {
@@ -15117,14 +15167,14 @@
         "method": "google.bigtable.v2.Bigtable/OpenAuthorizedView",
         "status": "Verified",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ]
       },
       {
         "method": "google.bigtable.v2.Bigtable/OpenMaterializedView",
         "status": "Refused",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ],
         "note": "an official-SDK test proves it is refused"
       },
@@ -15132,7 +15182,7 @@
         "method": "google.bigtable.v2.Bigtable/OpenTable",
         "status": "Verified",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ]
       },
       {
@@ -24795,7 +24845,7 @@
     "Key": "networkconnectivity",
     "Title": "Network Connectivity API (v1)",
     "counts": {
-      "Unimplemented": 12,
+      "Unimplemented": 17,
       "Verified": 50
     },
     "rows": [
@@ -25012,6 +25062,11 @@
         ]
       },
       {
+        "method": "google.cloud.networkconnectivity.v1.HubService/CreateGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "google.cloud.networkconnectivity.v1.HubService/CreateHub",
         "status": "Verified",
         "tests": [
@@ -25036,6 +25091,11 @@
         ]
       },
       {
+        "method": "google.cloud.networkconnectivity.v1.HubService/DeleteGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "google.cloud.networkconnectivity.v1.HubService/DeleteHub",
         "status": "Verified",
         "tests": [
@@ -25053,6 +25113,11 @@
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
           "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
+      },
+      {
+        "method": "google.cloud.networkconnectivity.v1.HubService/GetGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetGroup",
@@ -25094,6 +25159,11 @@
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400"
         ]
+      },
+      {
+        "method": "google.cloud.networkconnectivity.v1.HubService/ListGatewayAdvertisedRoutes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListGroups",
@@ -25162,6 +25232,11 @@
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
         ]
+      },
+      {
+        "method": "google.cloud.networkconnectivity.v1.HubService/UpdateGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/UpdateGroup",
@@ -27282,6 +27357,7 @@
     "Key": "observability",
     "Title": "Observability API (v1)",
     "counts": {
+      "Unimplemented": 6,
       "Verified": 45
     },
     "rows": [
@@ -27577,6 +27653,36 @@
           "test/compat/observability2117_test.go:81 TestObservabilitySettings2117",
           "test/compat/observabilitygrpc2117_test.go:53 TestObservabilityGRPC2117"
         ]
+      },
+      {
+        "method": "observability.projects.locations.reports.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.send",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "observability.projects.locations.scopes.get",
@@ -29514,7 +29620,7 @@
     "Key": "dataform",
     "Title": "Dataform (v1)",
     "counts": {
-      "Verified": 74
+      "Verified": 75
     },
     "rows": [
       {
@@ -29638,6 +29744,13 @@
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke",
           "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
+        ]
+      },
+      {
+        "method": "google.cloud.dataform.v1.Dataform/CreateWorkspaceLongRunning",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataform2762_test.go:25 TestDataformCreateWorkspaceLongRunning2762"
         ]
       },
       {
@@ -30155,7 +30268,7 @@
     "Key": "dataformv1beta1",
     "Title": "Dataform (v1beta1)",
     "counts": {
-      "Verified": 81
+      "Verified": 82
     },
     "rows": [
       {
@@ -30254,6 +30367,13 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_beta_test.go:103 TestDataformV1beta1WorkspacesAndBranches"
+        ]
+      },
+      {
+        "method": "google.cloud.dataform.v1beta1.Dataform/CreateWorkspaceLongRunning",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataform2762_test.go:25 TestDataformCreateWorkspaceLongRunning2762"
         ]
       },
       {
