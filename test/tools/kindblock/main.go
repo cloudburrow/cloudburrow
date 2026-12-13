@@ -425,16 +425,19 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 			return
 		}
 		if len(w.images) > 0 {
-			w.wg.Add(2)
+			w.wg.Add(1)
 			go func() {
 				defer w.wg.Done()
 				n.importWorkloads(nctx)
 			}()
-			go func() {
-				defer w.wg.Done()
-				n.followPulls(nctx)
-			}()
 		}
+		// Without caches too: a pull the instance's image mirror cannot
+		// answer is named UNPREFETCHED (#2754).
+		w.wg.Add(1)
+		go func() {
+			defer w.wg.Done()
+			n.followPulls(nctx)
+		}()
 		n.keep(nctx)
 	}()
 }
@@ -1158,7 +1161,10 @@ func (n *node_) waitSystemd(ctx context.Context) error {
 // startSink copies the sink to the node and runs it in the node's network
 // namespace, its lines in a log of this application's own.
 func (n *node_) startSink(ctx context.Context) error {
-	if _, err := n.exec(ctx, `mkdir -p "$1" && if [ -s "$1/pid" ]; then kill "$(cat "$1/pid")" 2>/dev/null; rm -f "$1/pid"; fi; rm -f "$1/ready"`, nodeDir); err != nil {
+	// unpullableRegistry is in the names file from the sink's start, not
+	// only from the first refresh (clusterNames).
+	if _, err := n.exec(ctx, `mkdir -p "$1" && if [ -s "$1/pid" ]; then kill "$(cat "$1/pid")" 2>/dev/null; rm -f "$1/pid"; fi; rm -f "$1/ready"
+grep -qx "$2" "$1/cluster-names" 2>/dev/null || echo "$2" >> "$1/cluster-names"`, nodeDir, unpullableRegistry); err != nil {
 		return err
 	}
 	if _, err := docker(ctx, "cp", n.w.sink, n.name+":"+nodeDir+"/sink"); err != nil {
