@@ -340,11 +340,13 @@ func runEgressScript(pods []runPod, podGW map[string]string, gws []compute.Gatew
 		}
 		if g.AllTraffic {
 			fmt.Fprintf(&b, "ip route replace default via %s dev $d table %d onlink\n", g.Pod, t)
-			// This machine and the node's own network stay direct: Cloud
-			// Run's local APIs are there.
-			b.WriteString("for c in $(ip -4 -o addr show dev eth0 | awk '{print $4}'); do ip route replace throw $c table " + fmt.Sprint(t) + "; done\n")
-			b.WriteString("h=$(getent ahostsv4 host.docker.internal | awk 'NR==1{print $1}'); [ -n \"$h\" ] && ip route replace throw $h/32 table " + fmt.Sprint(t) + " || true\n")
 		}
+		// This machine and the node's own network stay direct: Cloud Run's
+		// local APIs are there. Under ALL_TRAFFIC the default route, and
+		// under PRIVATE_RANGES_ONLY RFC 1918's ranges (#2443), would take
+		// them to the gateway.
+		b.WriteString("for c in $(ip -4 -o route show dev eth0 scope link proto kernel | awk '{print $1}'); do ip route replace throw $c table " + fmt.Sprint(t) + "; done\n")
+		b.WriteString("h=$(getent ahostsv4 host.docker.internal | awk 'NR==1{print $1}'); [ -n \"$h\" ] && ip route replace throw $h/32 table " + fmt.Sprint(t) + " || true\n")
 	}
 	for _, p := range pods {
 		if t, ok := tables[podGW[p.ip]]; ok {
