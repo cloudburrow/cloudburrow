@@ -652,6 +652,26 @@ section and add its link at the bottom.
 
 ### Fixed
 
+
+- `cloudburrow prefetch` now stores Managed Service for Apache Kafka's broker image (the pinned
+  `apache/kafka`), so `up --offline --services managedkafka`, or an instance whose nodes cannot
+  reach a registry, starts a cluster's brokers. Before, every cluster's nodes pulled the image
+  from Docker Hub and the cluster never became ready offline. The first Managed Kafka Connect
+  cluster's image build loads the same image into Docker from the cache instead of pulling it.
+  Prefetch also stores every Memorystore Redis and Valkey version's server image (before, only the
+  previous maintenance releases'). New tests fail when a runtime image is in neither the offline
+  plan nor an exemption list, which names its follow-up (#2696) (#2695).
+- `cloudburrow prefetch` now stores the images a resource asks for, so `up --offline` can make
+  them: every Cloud SQL for PostgreSQL and MySQL databaseVersion and maintenance release (with the
+  managed connection pooler and XtraBackup), Kubernetes Engine's previous version (its kind node
+  image and the kubeadm images of both versions) and, when asked, Model Garden's engines and an
+  NVIDIA GPU node's device plugin and CUDA builds. `--on-demand=GROUP,...` chooses them
+  (`postgres`, `mysql`, `gke`, `modelgarden`, `gpu`, or `all`, `default`, `none`); the default is
+  `postgres,mysql,gke` for the enabled services. `up` imports none of them as it starts: a node
+  image goes into the node whose containerd asks for it, as it asks, and the previous version's
+  node image into Docker when a cluster or node is made at that version. Before, a non-default
+  Cloud SQL version or a cluster at the previous version pulled from its registry, and offline
+  never started (#2696).
 - Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
   options are reached with the arrow keys while it is open and are never Tab stops, and the menu
   closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which
@@ -781,6 +801,7 @@ section and add its link at the bottom.
   queues them and written in order on their recorder's own queue, retried as before. A compat
   test now cuts the host off a cluster's API server and checks that the Events made during the
   outage are written once it answers, in order, each once, with the times they were made.
+
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
