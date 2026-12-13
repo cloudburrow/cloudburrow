@@ -278,6 +278,13 @@
 # networks and an internal Application Load Balancer);
 # TestFirewallPolicyRuleFieldsThroughTheGoClient2359 0.1 s and
 # TestIAMEnforcementFirewallPolicies2359 0.3 s are left out.
+# #2561 (2026-12-13, a Mac, twice carried): TestFirewallPolicyFQDNObjectsOnVMs2561
+# 86 s (three VMs, a private zone, a record change waited out past its 30 s TTL),
+# carries 180; TestFirewallPolicyFQDNsThroughTheBrowser2561 carries 20. Re-time
+# them from the first run.
+# #2561 GKE (2026-12-13, a Mac): TestGKEFirewallPolicyFQDNObjects2561 77 s (a cluster, a VM,
+# a private zone, two records changed and waited out past their 30 s TTL) carries 200, about
+# 2.5 times, as the other GKE rows do. Re-time it from the first run.
 # TestGKEFirewallPoliciesOnNodesAndPods2365 (#2365, gke) took 61 s on a Mac
 # (2026-12-01, the VM image loaded); it carries 160, about the 2.5 times the
 # VM tests carry. Re-time it from the first run.
@@ -337,6 +344,8 @@
 # #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
 # #2460/#2463 (2026-12-12): TestCloudSQLMySQLVectorOn84_2460 (sql) twice its measured time on a Mac with the MySQL 8.4 image built, 55 (27.3 s, an instance restart included); until a CI run gives its own.
 # #2716 (2026-12-13): TestCloudSQLMySQLVectorModifyAndSnapshot2716 (sql) twice its measured time on a Mac with the MySQL 8.4 image built, 44 (22.0 s); until a CI run gives its own.
+# #2666 (2026-12-13): TestCloudSQLMySQLVectorPreviewProcedures2666 (sql) twice its longer measured time on a Mac with the MySQL image built, 103 (51.3 s and 31.5 s, a flag change's restart included); until a CI run gives its own.
+# #2666 (2026-12-13): TestCloudSQLMySQLVectorNearestTo2666 (sql) twice its longer measured time on a Mac with the MySQL image built, 78 (38.65 s alone and 17.04 s in a run of the vector tests); until a CI run gives its own.
 # #2545 (2026-12-07): each twice its measured time on a Mac with the MySQL image built, until a CI run gives its own: TestCloudSQLMySQLVectorPrivateIPFromAVM2545 (sqlreplicas, c) 104 (51.7 s, the VM included), TestCloudSQLMySQLVectorMySQLClient2545 (sql, c) 133 (66.3 s), TestCloudSQLMySQLVectorStudioThroughThePage2545 (sql, b) 53 (26.3 s), TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545 (sql, b) 35 (17.4 s).
 # #2513 (2026-12-05): TestValkeyPscIPVersion2505 lost its IPV6 refusals (33 s on a Mac, carried as 66) to TestValkeyPscIPv6_2513 (memorystore, c, 64 s, carried as 128).
 # #2543 (2026-12-07): TestValkeyPscEndpointsFromAVM2543 (memorystore, c, 82 s on a Mac, one run) carries twice its time, until a CI run gives its own.
@@ -1160,6 +1169,7 @@ emulators	b	TestSpannerQueryPlanView	3
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	5
 emulators	b	TestSpannerStudioGraphInNamedSchema	3
 emulators	b	TestSpannerStudioDatabaseRole2343	3
+emulators	b	TestSpannerStudioFGACGaps2694	3
 emulators	b	TestSpannerPostgreSQLRolesConsole2343	4
 emulators	b	TestSpannerStudioGraphQueryPlans	3
 emulators	b	TestSpannerStudioNamedSchemaObjects	8
@@ -1465,6 +1475,7 @@ gke	c	TestGKEFilestoreCSIDriverProvisionsThroughTheServedAPI	212
 gke	c	TestGKEFilestoreDeleteTheInstanceBeforeThePodAndTheCluster	130
 gke	c	TestGKEFilestoreMountFromAPod	239
 gke	c	TestGKEFirewallPoliciesOnNodesAndPods2365	160
+gke	c	TestGKEFirewallPolicyFQDNObjects2561	200
 gke	c	TestGKEFilestoreMultishareClass	171
 gke	c	TestGKELoggingAndMonitoring	286
 gke	c	TestGKELogsAcrossRestart	8
@@ -2604,6 +2615,8 @@ sql	c	TestCloudSQLMySQLVectorLookupCost2540	98
 sql	c	TestCloudSQLMySQLVectorIndexDDL2464	106
 sql	c	TestCloudSQLMySQLVectorOn84_2460	55
 sql	c	TestCloudSQLMySQLVectorModifyAndSnapshot2716	44
+sql	c	TestCloudSQLMySQLVectorPreviewProcedures2666	103
+sql	c	TestCloudSQLMySQLVectorNearestTo2666	78
 sql	c	TestCloudSQLInstanceWrites	78
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	260
@@ -3111,6 +3124,7 @@ vpcvms	b	TestHAVPNOverInterconnectWizardThroughTheBrowser2465	110
 vpcvms	b	TestInterconnectSiteThroughTheBrowser2383	60
 vpcvms	b	TestNCCMeetsWCAG2400	30
 vpcvms	b	TestNCCThroughTheBrowser2400	30
+vpcvms	b	TestPacketMirroringThroughTheBrowser2562	2
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
 vpcvms	b	TestServiceDirectoryQuotasThroughTheBrowser2357	4
@@ -3182,6 +3196,8 @@ vpcvms	c	TestInterconnectAttachmentMTUsThroughTheGoClient2423	200
 vpcvms	c	TestHAVPNOverInterconnectThroughTheGoClient2419	178
 vpcvms	c	TestGcloudHAVPNOverInterconnect2419	60
 vpcvms	c	TestHAVPNOverPartnerInterconnectThroughTheGoClient2451	178
+vpcvms	c	TestPacketMirroringToACollectorVM2562	58
+vpcvms	c	TestPacketMirroringGKENodes2562	70
 vpcvms	c	TestTerraformHAVPNOverInterconnect2451	94
 vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
@@ -3252,6 +3268,7 @@ storage	b	TestStorageManagedFolderPermissionsThroughTheTab	2
 storage	b	TestStorageRequesterPaysAndWebsiteThroughTheBrowser1868	14
 storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	9
+vpcvms	b	TestFirewallPolicyFQDNsThroughTheBrowser2561	20
 served	c	TestZonalCloudDNS2350	5
 sql	c	TestCloudSQLPhysicalBackups2418	117
 sql	c	TestCloudSQLPhysicalBackupsMySQL56_2667	150
@@ -3278,6 +3295,7 @@ served	c	TestBackupDRManagementServerNeedsTheConnection2488	2
 # was the run's first test, paying the AlloyDB start); their rows stay:
 vpcvms	c	TestServiceNetworkingProducerDNSZoneFromVM2502	94
 vpcvms	c	TestExternalIPv6SubnetHalves2557	225
+vpcvms	c	TestFirewallPolicyFQDNObjectsOnVMs2561	180
 sql	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 # #2500, #2501 (2026-12-03, a local instance with backupdr, compute, filestore, gke, cloudsql, cloudsql-mysql, kms, logging):

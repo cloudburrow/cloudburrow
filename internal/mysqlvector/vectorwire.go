@@ -31,6 +31,7 @@ import (
 // page_protocol_binary_resultset.html for the values' encodings).
 
 const (
+	myComInitDB          = 0x02
 	myComChangeUser      = 0x11
 	myComStmtExecute     = 0x17
 	myComStmtClose       = 0x19
@@ -50,6 +51,54 @@ type hooks struct {
 	vecCol        func(db, tbl string) bool
 	onIndex       func()
 	stmts         *preparedArms
+	// nearest and withColumn read the server's metadata for NEAREST..TO
+	// (#2666); session is the session's database.
+	nearest    func(db, tbl string) nearestInfo
+	withColumn func(tables []vecTable, col string) []vecTable
+	session    *sessionDB
+}
+
+// sessionDB is a session's current database, as the front follows it
+// (#2666): the handshake's, then each COM_INIT_DB's, USE's or
+// COM_CHANGE_USER's, once the server answers it OK.
+type sessionDB struct {
+	mu         sync.Mutex
+	db         string
+	pending    string
+	hasPending bool
+}
+
+func (s *sessionDB) get() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.db
+}
+
+// change is a command that sets the database to db when it succeeds.
+func (s *sessionDB) change(db string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending, s.hasPending = db, true
+}
+
+// reply is the first packet of a command's answer: an OK makes a pending
+// change the database.
+func (s *sessionDB) reply(ok bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hasPending && ok {
+		s.db = s.pending
+	}
+	s.hasPending = false
 }
 
 // stmtArm is what a prepared statement does when it runs: it arms the
@@ -157,9 +206,20 @@ func armOf(q, out string) *stmtArm {
 // a table with a vector index, or modifies a column of a table with a
 // vector embedding column (#2716), checked (guardVectorDDL).
 func (h *hooks) rewriteStatement(q string) (out string, changed bool, err *VectorError) {
-	out, changed, err = RewriteVectorSQL(q)
+	src := q
+	nq, near, nerr := rewriteNearest(q, nearestLookup{sessionDB: h.session.get(), info: h.nearest, withColumn: h.withColumn})
+	if nerr != nil {
+		return q, false, nerr
+	}
+	if near {
+		src = nq
+	}
+	out, changed, err = RewriteVectorSQL(src)
 	if err != nil {
 		return q, false, err
+	}
+	if near {
+		return out, true, nil
 	}
 	if !changed && (h.has != nil || h.vecCol != nil) {
 		if g, ok := guardVectorDDL(q, h.guarded(q)); ok {
@@ -240,9 +300,17 @@ func (h *hooks) command(body []byte, caps uint32) ([]byte, *VectorError) {
 			h.stmts.closeStmt(binary.LittleEndian.Uint32(body[1:]))
 		}
 		return body, nil
+	case myComInitDB:
+		h.session.change(string(body[1:]))
+		return body, nil
 	case myComResetConnection, myComChangeUser:
 		if h.stmts != nil {
 			h.stmts.reset()
+		}
+		if body[0] == myComChangeUser {
+			if db, ok := changeUserDB(body, caps); ok {
+				h.session.change(db)
+			}
 		}
 		return body, nil
 	default:
@@ -257,6 +325,11 @@ func (h *hooks) command(body []byte, caps uint32) ([]byte, *VectorError) {
 		}
 	}
 	q := string(body[off:])
+	if body[0] == myComQuery {
+		if db, ok := useDB(q); ok {
+			h.session.change(db)
+		}
+	}
 	out, changed, refuse := h.rewriteStatement(q)
 	if refuse != nil {
 		return nil, refuse
@@ -330,6 +403,7 @@ func copyReplies(toClient io.Writer, up io.Reader, caps uint32, h *hooks) error 
 			return err
 		}
 		if hdr[3] == 1 {
+			h.session.reply(n > 0 && pkt[4] == 0x00)
 			ok := h.armed != nil && h.armed.Swap(false) && n > 0 && pkt[4] == 0x00
 			anyReply := h.always != nil && h.always.Swap(false)
 			if (ok || anyReply) && h.onIndex != nil {

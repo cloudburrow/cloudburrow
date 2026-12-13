@@ -22,9 +22,10 @@ package spannerfront
 //   - CHANGE_STREAM_PRIVILEGES and ROUTINE_PRIVILEGES: those granted to it;
 //   - the ROLE_*_GRANTS views: those granted to it and to the roles it is a
 //     member of, not public.
-// ROLE_COLUMN_GRANTS lists the privileges granted on columns; the page's
-// "includes the privileges that the column inherits from the table" is not
-// done (a gap in docs/gaps.md).
+// ROLE_COLUMN_GRANTS lists the privileges granted on columns and, as the
+// page says since #2694, "the SELECT, INSERT, and UPDATE privileges that
+// the column inherits from the table or view": one row for each column of
+// a table a role holds one of them on.
 
 import (
 	"context"
@@ -79,13 +80,21 @@ func (s *Instances) fgacInfoView(ctx context.Context, session, view string, pg b
 		return "", false
 	}
 	database := databaseOfSession(session)
-	rows := s.fgacInfoRows(database, s.sessionRole(session), view, pg)
+	var columnsOf func(string) []string
+	if view == "role_column_grants" {
+		if c := s.roleCatalogOn(ctx, session, pg); c != nil {
+			columnsOf = func(t string) []string { return c.columns[t] }
+		}
+	}
+	rows := s.fgacInfoRows(database, s.sessionRole(session), view, pg, columnsOf)
 	return fgacRowsSQL(cols, rows, pg), true
 }
 
 // fgacInfoRows are view's rows in database as role (none: every row) sees
-// them; a missing column is NULL.
-func (s *Instances) fgacInfoRows(database, role, view string, pg bool) []map[string]any {
+// them; a missing column is NULL. columnsOf (nil: none known) is a table's
+// or view's columns, by its name as the database keeps it, for
+// ROLE_COLUMN_GRANTS' inherited privileges.
+func (s *Instances) fgacInfoRows(database, role, view string, pg bool, columnsOf func(string) []string) []map[string]any {
 	key := func(r string) string {
 		if pg {
 			return r
@@ -183,7 +192,27 @@ func (s *Instances) fgacInfoRows(database, role, view string, pg bool) []map[str
 	case "table_privileges", "column_privileges", "role_table_grants", "role_column_grants":
 		column := strings.HasPrefix(view, "column") || strings.HasPrefix(view, "role_column")
 		roleView := strings.HasPrefix(view, "role_")
-		for _, g := range grants {
+		list := grants
+		if view == "role_column_grants" && columnsOf != nil {
+			// the privileges a column inherits from its table or view
+			seen := map[fgacFact]bool{}
+			for _, g := range grants {
+				seen[g] = true
+			}
+			for _, g := range grants {
+				if g.kind != "TABLE" || g.col != "" || (g.priv != "SELECT" && g.priv != "INSERT" && g.priv != "UPDATE") {
+					continue
+				}
+				for _, c := range columnsOf(normalName(g.object, pg)) {
+					f := fgacFact{g.priv, g.kind, g.object, c, g.grantee}
+					if !seen[f] {
+						seen[f] = true
+						list = append(list, f)
+					}
+				}
+			}
+		}
+		for _, g := range list {
 			if g.kind != "TABLE" || (g.col != "") != column || !tablePrivilege(g.priv, column) {
 				continue
 			}

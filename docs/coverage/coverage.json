@@ -15397,6 +15397,7 @@
           "test/compat/gcloudspannerplacements2346_test.go:225 TestTerraformSpannerRootPlacementTable2346",
           "test/compat/iamenforcementalone2393_test.go:68 TestIAMEnforcementSpannerAlone2393",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
+          "test/compat/spannerfgacgaps2694_test.go:60 TestSpannerFGACGaps2694",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerpgplacements2346_test.go:181 TestSpannerPlacementRoutingMetadataAndKeys",
@@ -15547,6 +15548,7 @@
           "test/compat/gcloudspannerplacements2346_test.go:34 TestGcloudSpannerPlacements2346",
           "test/compat/spanneradmin_test.go:231 TestSpannerDatabaseAdminSchemaListAndDrop",
           "test/compat/spannereditions1949_test.go:78 TestSpannerEditionsAutoscalingAndSchedules",
+          "test/compat/spannerfgacgaps2694_test.go:60 TestSpannerFGACGaps2694",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerpgplacements2346_test.go:77 TestSpannerPostgreSQLPlacements",
@@ -15867,6 +15869,8 @@
           "test/compat/spannerfgac2343n_test.go:338 TestSpannerPostgreSQLFineGrainedAccessControl",
           "test/compat/spannerfgac2343n_test.go:455 TestGcloudSpannerDatabaseRoles",
           "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl",
+          "test/compat/spannerfgacgaps2694_test.go:194 TestSpannerPostgreSQLFGACGaps2694",
+          "test/compat/spannerfgacgaps2694_test.go:60 TestSpannerFGACGaps2694",
           "test/compat/spannergraph2029c_test.go:140 TestSpannerGraphQueryPlansOfEveryStatement",
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
@@ -17878,6 +17882,8 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlvectorclient2545_test.go:39 TestCloudSQLMySQLVectorMySQLClient2545",
+          "test/compat/cloudsqlmysqlvectornearest2666_test.go:41 TestCloudSQLMySQLVectorNearestTo2666",
+          "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
           "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
@@ -17927,6 +17933,8 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlvectorclient2545_test.go:39 TestCloudSQLMySQLVectorMySQLClient2545",
+          "test/compat/cloudsqlmysqlvectornearest2666_test.go:41 TestCloudSQLMySQLVectorNearestTo2666",
+          "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
           "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
@@ -18180,8 +18188,10 @@
           "test/compat/cloudsqlmysqlvectorjoins2515_test.go:29 TestCloudSQLMySQLVectorJoins2515",
           "test/compat/cloudsqlmysqlvectorlookupcost2540_test.go:26 TestCloudSQLMySQLVectorLookupCost2540",
           "test/compat/cloudsqlmysqlvectormodify2716_test.go:38 TestCloudSQLMySQLVectorModifyAndSnapshot2716",
+          "test/compat/cloudsqlmysqlvectornearest2666_test.go:41 TestCloudSQLMySQLVectorNearestTo2666",
           "test/compat/cloudsqlmysqlvectorouterrefs2520_test.go:31 TestCloudSQLMySQLVectorOuterRefs2520",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
+          "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
           "test/compat/cloudsqlmysqlvectorrename2506_test.go:35 TestCloudSQLMySQLVectorRename2506",
           "test/compat/cloudsqlmysqlvectorv1_2460_test.go:37 TestCloudSQLMySQLVectorOn84_2460",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
@@ -18358,8 +18368,10 @@
           "test/compat/cloudsqlmysqlvectorjoins2515_test.go:29 TestCloudSQLMySQLVectorJoins2515",
           "test/compat/cloudsqlmysqlvectorlookupcost2540_test.go:26 TestCloudSQLMySQLVectorLookupCost2540",
           "test/compat/cloudsqlmysqlvectormodify2716_test.go:38 TestCloudSQLMySQLVectorModifyAndSnapshot2716",
+          "test/compat/cloudsqlmysqlvectornearest2666_test.go:41 TestCloudSQLMySQLVectorNearestTo2666",
           "test/compat/cloudsqlmysqlvectorouterrefs2520_test.go:31 TestCloudSQLMySQLVectorOuterRefs2520",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
+          "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
           "test/compat/cloudsqlmysqlvectorrename2506_test.go:35 TestCloudSQLMySQLVectorRename2506",
           "test/compat/cloudsqlmysqlvectorv1_2460_test.go:37 TestCloudSQLMySQLVectorOn84_2460",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
@@ -18501,8 +18513,10 @@
           "test/compat/cloudsqlmysqlvectorjoins2515_test.go:29 TestCloudSQLMySQLVectorJoins2515",
           "test/compat/cloudsqlmysqlvectorlookupcost2540_test.go:26 TestCloudSQLMySQLVectorLookupCost2540",
           "test/compat/cloudsqlmysqlvectormodify2716_test.go:38 TestCloudSQLMySQLVectorModifyAndSnapshot2716",
+          "test/compat/cloudsqlmysqlvectornearest2666_test.go:41 TestCloudSQLMySQLVectorNearestTo2666",
           "test/compat/cloudsqlmysqlvectorouterrefs2520_test.go:31 TestCloudSQLMySQLVectorOuterRefs2520",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
+          "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
           "test/compat/cloudsqlmysqlvectorrename2506_test.go:35 TestCloudSQLMySQLVectorRename2506",
           "test/compat/cloudsqlmysqlvectorv1_2460_test.go:37 TestCloudSQLMySQLVectorOn84_2460",
           "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
@@ -18633,6 +18647,7 @@
           "test/compat/cloudsqlmysqlpooling2141_test.go:37 TestCloudSQLMySQLManagedConnectionPooling",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/cloudsqlmysqlvector2453_test.go:37 TestCloudSQLMySQLVector2453",
+          "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
           "test/compat/cloudsqlparallel_test.go:267 TestCloudSQLUpgradeWithReplicas",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlpitrstore2478_test.go:108 TestCloudSQLPITRFromStoreLegacy2550",
@@ -19429,7 +19444,7 @@
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
       "Unimplemented": 70,
-      "Verified": 638
+      "Verified": 645
     },
     "rows": [
       {
@@ -21954,6 +21969,7 @@
           "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359",
           "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
+          "test/compat/gkefwfqdn2561_test.go:42 TestGKEFirewallPolicyFQDNObjects2561",
           "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
       },
@@ -22190,6 +22206,56 @@
         "status": "Verified",
         "tests": [
           "test/compat/terraform_vpc1578_test.go:77 TestTerraformComputeFirewallRouteAndPeering"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562",
+          "test/compat/packetmirroringgke2562_test.go:31 TestPacketMirroringGKENodes2562"
+        ]
+      },
+      {
+        "method": "compute.packetMirrorings.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
         ]
       },
       {
@@ -28157,7 +28223,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
-          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
+          "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient",
+          "test/compat/gkefwfqdn2561_test.go:42 TestGKEFirewallPolicyFQDNObjects2561"
         ]
       },
       {
@@ -35542,6 +35609,7 @@
           "test/compat/gkeeventqueue2542_test.go:40 TestGKEEventWriteQueueOutage2542",
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
           "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/gkefwfqdn2561_test.go:42 TestGKEFirewallPolicyFQDNObjects2561",
           "test/compat/gkeipmasq2444_test.go:38 TestGKEIPMasqAgentAndPodSecondaryRange2444",
           "test/compat/gkel4queue2683_test.go:42 TestGKEL4SyncOnlyWhenEnqueued2683",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",

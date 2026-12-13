@@ -366,7 +366,10 @@ func fpLogDetails(self vmNet, st fwStage, rule obj, dir string) map[string]any {
 		details["ip_port_info"] = ipPorts
 	}
 	for k, f := range map[string]string{"source_range": "srcIpRanges", "destination_range": "destIpRanges",
-		"source_address_groups": "srcAddressGroups", "destination_address_groups": "destAddressGroups"} {
+		"source_address_groups": "srcAddressGroups", "destination_address_groups": "destAddressGroups",
+		// "List of all the source (destination) domain names that the
+		// firewall rule applies to" (firewall-rules-logging, #2561).
+		"source_fqdn": "srcFqdns", "destination_fqdn": "destFqdns"} {
 		if l := strsAny(m[f]); len(l) > 0 {
 			details[k] = anyList(l)
 		}

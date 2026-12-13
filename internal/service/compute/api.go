@@ -431,6 +431,9 @@ func (s *Server) doLocked(c call) (obj, error) {
 			return s.networkAttachments(c, region)
 		case "resourcePolicies":
 			return s.resourcePolicies(c, region)
+		case "packetMirrorings":
+			// Packet Mirroring (#2562, packetmirroring.go).
+			return s.packetMirrorings(c, region)
 		case "disks":
 			if s.opts.VMs == nil {
 				return nil, noVMs()
@@ -603,6 +606,8 @@ func (s *Server) aggregated(c call, coll string) (obj, error) {
 		m, kind = s.res, "compute#serviceAttachmentAggregatedList"
 	case "networkAttachments":
 		m, kind = s.res, "compute#networkAttachmentAggregatedList"
+	case "packetMirrorings":
+		m, kind = s.res, "compute#packetMirroringAggregatedList"
 	case "firewallPolicies":
 		// Network firewall policies, global and regional (#2359).
 		m, kind = s.res, "compute#networkFirewallPolicyAggregatedList"

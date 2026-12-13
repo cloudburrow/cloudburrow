@@ -28,6 +28,24 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- Firewall policy rules' FQDN objects (`srcFqdns` in ingress, `destFqdns` in egress rules of
+  hierarchical, global and regional network policies) are served (#2561); they answered 501. Names
+  are checked as Google's FQDN objects page states (two or more labels, no wildcard, 255 bytes, IDNs
+  to Punycode, no equivalent names in a rule; 100 a rule, 64 rule attributes each, 1,000 a network),
+  the "Firewall rule FQDNs per region per VPC network" quota of regional policies is enforced, and associating a hierarchical policy with a folder or organization checks every network under it; names are resolved by this instance's Cloud DNS in the target network's resolution order (private zones bound
+  to the network included) from the target's region, programmed as their first 32 IPv4 and 32 IPv6
+  addresses, and refreshed when their TTL ends; a name with no answer is ignored. They are enforced on
+  VMs and GKE nodes like the other matchers, logged as `source_fqdn`/`destination_fqdn`, and the
+  console's rule form has Source FQDNs and Destination FQDNs. A console detail address with fewer
+  segments than its page needs (a network firewall policy's scope alone) answers that it has no such
+  level instead of dropping the connection.
+- Packet Mirroring (#2562): `packetMirrorings` (insert, get, list, aggregatedList, patch, delete,
+  testIamPermissions) with Google's fields and limits (5 subnets, 50 instances, 5 tags, 30 filters,
+  a collector forwarding rule with `isMirroringCollector`), and real mirroring: the selected VMs'
+  guests copy matching packets, original headers intact, to the collector load balancer's backend VMs.
+  IPv6 traffic is mirrored for a filter's IPv6 ranges, and Kubernetes Engine nodes (and their pods'
+  traffic) are selected by tag, subnet or instance. Console: VPC network > Packet mirroring.
+  Firewall policies' packet mirroring rules remain 501 (#2832); second interfaces are not mirrored (#2838).
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
@@ -200,6 +218,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `--clear-database-center-integration` work. The console has **Enable Database Center integration**
   on Create instance (Flags) and Edit, and **Database Center integration** on the Overview; their
   labels are UNVERIFIED (re-read 2026-12-13), as Google's pages give none.
+- Spanner fine-grained access control closes its gaps after #2343 (#2694), in both dialects. A graph
+  query (`GRAPH`, `GRAPH_TABLE`) as a database role runs with the privileges on the columns of the
+  element tables it reads, instead of being refused `UNIMPLEMENTED`. `INFORMATION_SCHEMA`'s tables,
+  columns, indexes, views, change streams, routines, property graphs and sequences list only what a
+  role's privileges reach, unless it is a `spanner_info_reader` member. `ROLE_COLUMN_GRANTS` lists the
+  privileges a column inherits from its table. `GRANT ... ON ALL TABLES IN SCHEMA` is a one-time
+  grant, a `GRANT` on a missing change stream, sequence, read function, schema or model is refused
+  `NOT_FOUND`, and a GoogleSQL database's `GetDatabaseDdl` prints the privileges as they stand.
 - Cloud SQL (#2667): `backupRuns.insert` with `backupKind` `PHYSICAL` is served on MySQL 5.6 and 5.7
   and on SQL Server (it was 501). A MySQL 5.6 or 5.7 instance's copy is taken by Percona XtraBackup
   2.4 (the official linux/amd64 `percona/percona-xtrabackup:2.4` image, emulated on arm64) in an
@@ -303,6 +329,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   run. A search in a transaction whose snapshot was taken before the vector index was built falls
   back to KNN with the warning "the vector index is invisible to the current transaction" and
   counts in `Cloudsql_vector_knn_fallback`.
+- Cloud SQL for MySQL vector search (#2666): Google's Preview procedures are served with
+  `cloudsql_vector` on: `CALL mysql.create_vector_index('INDEX_NAME', 'DB_NAME.TABLE_NAME',
+  'COLUMN_NAME', 'PARAMETERS')`, `mysql.alter_vector_index` (a rebuild with new parameters, or with
+  those it was created with) and `mysql.drop_vector_index`, with Google's parameters (`index_type`
+  `BRUTE_FORCE`, `TREE_SQ` or `TREE_AH`, `distance_measure`, `num_neighbors`, `num_partitions`),
+  defaults and documented rules, and the `mysql.vector_indexes` dictionary, which keeps its
+  entries with the flag off. A Preview index is a vector index like a GA one: `SHOW INDEX`,
+  `information_schema.innodb_vector_indexes`, its counters and `approx_distance` see it.
+  `NEAREST(column) TO (vector[, 'num_neighbors=N,num_partitions=P'])` works in a `SELECT`'s `WHERE`,
+  with Google's options and defaults (the index's `num_neighbors` and distance measure), scalar
+  predicates applied after it, and the ANN search counted in `QUERIES` (or the KNN fallback's
+  warning); other statements and subqueries with it are refused. MySQL 9.7 remains open
+  (`MYSQL_9_7` is not served yet).
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a created PostgreSQL or MySQL instance's lone
   server now swaps the server's data directory for the copy (stop, replace, start), instead of
   loading its databases from a scratch server; a restore into an existing instance now deletes its

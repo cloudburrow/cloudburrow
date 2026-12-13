@@ -393,6 +393,11 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 	b.WriteString("nft\n")
 	in, eg := gkeLogged(s.fwStagesLocked(self, "INGRESS", members)), gkeLogged(s.fwStagesLocked(self, "EGRESS", members))
 	b.WriteString(strings.TrimSuffix(gkeNodeNFT(self, members, in, eg, n.PodRange, podRangesNFT(append([]string{n.ClusterPodRange}, n.ExtraPodRanges...)), x), "}\n") + relayNFT + "}\n")
+	// Packet Mirroring (#2562, packetmirroring.go): a node is a VM of its
+	// network, which a policy selects by its instance, network tags or
+	// subnet, and its own and its pods' packets on vpc0 are mirrored as a
+	// VM's are.
+	b.WriteString(s.mirrorNFTLocked(self, s.gkeNodeObjLocked(n)))
 	return b.String(), true
 }
 

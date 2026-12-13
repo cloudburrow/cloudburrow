@@ -865,6 +865,10 @@ const ROUTES = [
     pageTabs: VPC_NETWORK_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
   { path: "/networking/subnets/list", service: "vpc-subnets", icon: "vpc", title: "VPC networks", tabTitle: "Subnets in current project", kind: "Subnet",
     navHidden: true, navAs: "/networking/networks/list", pageTabs: VPC_NETWORK_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
+  // Packet mirroring (#2562, vpc/docs/using-packet-mirroring: "In the
+  // Google Cloud console, go to the Packet mirroring page").
+  { path: "/networking/packetmirroring/list", service: "vpc-packet-mirroring", icon: "vpc", title: "Packet mirroring", kind: "Packet mirroring policy",
+    section: "Networking", product: "vpc", productTitle: "VPC network" },
   // Firewall policies' tables (#2359, firewall/docs/use-network-firewall-policies,
   // read 2026-12-01): VPC firewall rules, network firewall policies and
   // hierarchical firewall policies, drawn here as the page's tabs (Google

@@ -178,9 +178,22 @@ func myRows(ctx context.Context, db *sql.DB, scan func(*sql.Rows) error, query s
 }
 
 // isVectorIndexCall reports whether a rewritten statement is the server's
-// vector index creation.
+// vector index creation, or a call of one of the Preview procedures that
+// create, rebuild or drop a vector index (#2666).
 func isVectorIndexCall(q string) bool {
-	return strings.HasPrefix(q, "CALL mysql.cloudsql_vector_create_index(")
+	return strings.HasPrefix(q, "CALL mysql.cloudsql_vector_create_index(") || isPreviewIndexCall(q)
+}
+
+// previewIndexCall matches CALL mysql.create_vector_index,
+// mysql.alter_vector_index and mysql.drop_vector_index (#2666), in any
+// case, with or without backquotes, after blankComments.
+var previewIndexCall = regexp.MustCompile("(?is)^[\\s(]*CALL\\s+`?mysql`?\\s*\\.\\s*`?(?:create|alter|drop)_vector_index`?\\s*\\(")
+
+// isPreviewIndexCall reports whether q calls one of the Preview vector
+// index procedures, whose OK has the MUTATIONS triggers follow the
+// indexes, as a CREATE VECTOR INDEX's or DROP INDEX's does.
+func isPreviewIndexCall(q string) bool {
+	return previewIndexCall.MatchString(blankComments(q))
 }
 
 // vectorTriggersChange matches the statements after whose OK the

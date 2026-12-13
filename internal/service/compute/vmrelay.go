@@ -233,6 +233,12 @@ func (s *Server) pscProducerRuleLocked(endpoint obj) (obj, bool) {
 // a load-balancing forwarding rule: an internal one on its own (or a
 // peered) network, an external one from any.
 func (s *Server) ruleReachableLocked(o obj, reach map[string]bool) bool {
+	if o["isMirroringCollector"] == true {
+		// A packet mirroring collector (#2562) takes mirrored traffic
+		// only: "Any non-mirrored traffic that is sent to the load
+		// balancer is dropped" (packet-mirroring).
+		return false
+	}
 	if !strings.HasPrefix(str(o, "loadBalancingScheme"), "INTERNAL") {
 		return true
 	}

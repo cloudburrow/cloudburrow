@@ -57,21 +57,27 @@ func init() {
 // with the privileges it still gives (split per object and grantee when a
 // REVOKE took part of it), in the order they were run, so that the
 // statements run again make the same roles.
-func pgRoleDDL(kept []string) []string {
-	live := liveFacts(kept, true)
+func pgRoleDDL(kept []string) []string { return roleDDLAsItStands(kept, true, nil) }
+
+// roleDDLAsItStands is pgRoleDDL in either dialect (GoogleSQL's since
+// #2694, fgacgaps2694.go); isView says whether a GoogleSQL object is a view,
+// printed ON VIEW (nil: none is).
+func roleDDLAsItStands(kept []string, pg bool, isView func(string) bool) []string {
+	pr := rolePrinter{pg: pg, isView: isView}
+	live := liveFacts(kept, pg)
 	printed := map[string]bool{}
 	var out []string
 	for _, st := range kept {
 		if m := roleStmt.FindStringSubmatch(st); m != nil && strings.EqualFold(m[1], "CREATE") {
-			_, role := normalRole(st, true)
-			out = append(out, "CREATE ROLE "+pgQuote(role))
+			_, role := normalRole(st, pg)
+			out = append(out, "CREATE ROLE "+pr.quote(role))
 		}
 	}
 	for _, st := range kept {
 		if roleStmt.MatchString(st) {
 			continue
 		}
-		facts, _, grant, ok := grantFacts(st, true)
+		facts, _, grant, ok := grantFacts(st, pg)
 		if !ok || !grant {
 			continue
 		}
@@ -82,7 +88,7 @@ func pgRoleDDL(kept []string) []string {
 				left = append(left, f)
 			}
 		}
-		out = append(out, pgGrants(left)...)
+		out = append(out, pr.grants(left)...)
 	}
 	return out
 }
@@ -103,10 +109,34 @@ func parseFact(f string) grantFact {
 	return grantFact{priv: parts[0], kind: kind, object: object, grantee: parts[2]}
 }
 
-// pgGrants prints facts, all from one GRANT statement: one statement when
+// rolePrinter prints role statements in one dialect.
+type rolePrinter struct {
+	pg     bool
+	isView func(string) bool
+}
+
+func (pr rolePrinter) quote(name string) string {
+	if pr.pg {
+		return pgQuote(name)
+	}
+	return gsqlQuote(name)
+}
+
+// grantees is a GRANT's TO list: GoogleSQL's names ROLE first.
+func (pr rolePrinter) grantees(gs []string) string {
+	if pr.pg {
+		return " TO " + strings.Join(gs, ", ")
+	}
+	return " TO ROLE " + strings.Join(gs, ", ")
+}
+
+// pgGrants prints facts, all from one GRANT statement, in PostgreSQL's form.
+func pgGrants(facts []string) []string { return rolePrinter{pg: true}.grants(facts) }
+
+// grants prints facts, all from one GRANT statement: one statement when
 // they are every privilege on every object to every grantee, else one per
 // object and grantee (memberships: per grantee).
-func pgGrants(facts []string) []string {
+func (pr rolePrinter) grants(facts []string) []string {
 	if len(facts) == 0 {
 		return nil
 	}
@@ -122,7 +152,7 @@ func pgGrants(facts []string) []string {
 		return len(a)*len(b)*len(c) == len(fs)
 	}
 	if whole(fs) {
-		return []string{pgGrant(fs)}
+		return []string{pr.grant(fs)}
 	}
 	var order []string
 	groups := map[string][]grantFact{}
@@ -135,14 +165,14 @@ func pgGrants(facts []string) []string {
 	}
 	var out []string
 	for _, k := range order {
-		out = append(out, pgGrant(groups[k]))
+		out = append(out, pr.grant(groups[k]))
 	}
 	return out
 }
 
-// pgGrant prints fs, every privilege (or membership) on every object to
+// grant prints fs, every privilege (or membership) on every object to
 // every grantee, as one GRANT.
-func pgGrant(fs []grantFact) string {
+func (pr rolePrinter) grant(fs []grantFact) string {
 	var privs, objects, grantees []string
 	seen := map[string]bool{}
 	add := func(list *[]string, kind, v string) {
@@ -153,23 +183,30 @@ func pgGrant(fs []grantFact) string {
 	}
 	for _, f := range fs {
 		if f.member != "" {
-			add(&privs, "p", pgQuote(f.member))
+			add(&privs, "p", pr.quote(f.member))
 		} else {
 			add(&privs, "p", f.priv)
-			add(&objects, "o", pgQuote(f.object))
+			add(&objects, "o", pr.quote(f.object))
 		}
-		add(&grantees, "g", pgQuote(f.grantee))
+		add(&grantees, "g", pr.quote(f.grantee))
 	}
-	to := " TO " + strings.Join(grantees, ", ")
+	to := pr.grantees(grantees)
 	if fs[0].member != "" {
-		return "GRANT " + strings.Join(privs, ", ") + to
+		if pr.pg {
+			return "GRANT " + strings.Join(privs, ", ") + to
+		}
+		return "GRANT ROLE " + strings.Join(privs, ", ") + to
 	}
-	return "GRANT " + strings.Join(pgPrivileges(privs), ", ") + " ON " + fs[0].kind + " " + strings.Join(objects, ", ") + to
+	kind := fs[0].kind
+	if !pr.pg && kind == "TABLE" && pr.isView != nil && pr.isView(fs[0].object) {
+		kind = "VIEW"
+	}
+	return "GRANT " + strings.Join(pr.privileges(privs), ", ") + " ON " + kind + " " + strings.Join(objects, ", ") + to
 }
 
-// pgPrivileges joins the column privileges of one privilege: SELECT(a)
+// privileges joins the column privileges of one privilege: SELECT(a)
 // and SELECT(b) are printed SELECT(a, b), at the first one's place.
-func pgPrivileges(privs []string) []string {
+func (pr rolePrinter) privileges(privs []string) []string {
 	var out []string
 	at := map[string]int{}
 	for _, p := range privs {
@@ -178,7 +215,7 @@ func pgPrivileges(privs []string) []string {
 			out = append(out, p)
 			continue
 		}
-		col = pgQuote(strings.TrimSuffix(col, ")"))
+		col = pr.quote(strings.TrimSuffix(col, ")"))
 		if i, ok := at[name]; ok {
 			out[i] = strings.TrimSuffix(out[i], ")") + ", " + col + ")"
 			continue
