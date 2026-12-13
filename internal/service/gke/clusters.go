@@ -268,6 +268,9 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := checkCreateSettings(c); err != nil {
 		return nil, err
 	}
+	// NodeLocal DNSCache, on by default from 1.34.1-gke.3720000
+	// (nodelocaldefault2880.go, #2880).
+	defaultDNSCache(c, version.GKE)
 	if c.MaintenancePolicy != nil {
 		if err := s.checkMaintenancePolicy(c.MaintenancePolicy); err != nil {
 			return nil, err

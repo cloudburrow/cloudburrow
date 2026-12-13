@@ -3423,3 +3423,6 @@ gke	c	TestGKEPodDNSCloudDNS2851	150
 # (65 s) twice and re-create the pool twice; planned at 420 each, under the 480 s part limit.
 gke	c	TestGKENodeLocalDNSUpdateKubeDNS2862	420
 gke	c	TestGKENodeLocalDNSUpdateCloudDNS2862	420
+# #2880 (2026-12-13, not yet measured: the disk was below the instance floor): two clusters made and deleted in turn, each with a probe pod and,
+# for the default one, the node-local-dns rollout; planned at 360 from #2851's 75 s and #2862's per-step times.
+gke	c	TestGKENodeLocalDNSDefault2880	360

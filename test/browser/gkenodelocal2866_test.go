@@ -12,8 +12,9 @@ import (
 
 // TestGKEServedNodeLocalDNSCacheThroughTheBrowser2866 (#2866): Kubernetes
 // Engine's Create cluster has Enable NodeLocal DNSCache under Networking's
-// Advanced networking options for a Standard cluster only. A Standard
-// cluster made there with it checked has addonsConfig.dnsCacheConfig
+// Advanced networking options for a Standard cluster only, checked as the
+// instance's versions run it by default (#2880). A Standard cluster made
+// there with it checked has addonsConfig.dnsCacheConfig
 // enabled in the API, and its details page shows NodeLocal DNSCache
 // Enabled; Edit DNS provider on the DNS provider row turns it off, which
 // the API and the details page then show.
@@ -77,19 +78,19 @@ func TestGKEServedNodeLocalDNSCacheThroughTheBrowser2866(t *testing.T) {
 	}
 	var checked bool
 	p.eval(`document.querySelector("#f-nodeLocal").checked`, &checked)
-	if checked {
-		t.Error("Enable NodeLocal DNSCache starts checked")
+	// Checked: the instance's versions run it by default (#2880).
+	if !checked {
+		t.Error("Enable NodeLocal DNSCache starts unchecked")
 	}
 	p.eval(`(() => { document.querySelector("#view input[type=radio][name=f-locationType-choice][value=Zonal]").click(); return true; })()`, nil)
 	p.waitFor(`document.querySelector("#f-zone") !== null && document.querySelector("#f-zone").getClientRects().length > 0`)
 	p.setField("#f-name", name)
 	p.setField("#f-zone", zone)
 	p.setField("#f-nodes", "1")
-	p.eval(`(() => { document.querySelector("#f-nodeLocal").click(); return true; })()`, nil)
 	auditScreens(t, []a11yPage{{"Create cluster, Standard, NodeLocal DNSCache", "/kubernetes/clusters/create?project=" + project,
 		`document.querySelector("#view form.create-page") !== null`,
 		`document.querySelector("#view input[type=radio][name=f-mode-choice][value=Standard]").click();
-		 document.querySelector("#f-nodeLocal").click()`}})
+		 document.querySelector("#f-nodeLocal").focus()`}})
 	p.eval(`(() => { [...document.querySelectorAll("#view form.create-page button")].find((b) => b.textContent.trim() === "Create").click(); return true; })()`, nil)
 	p.waitFor(`location.pathname !== "/kubernetes/clusters/create"`)
 

@@ -168,7 +168,10 @@ func TestGKECloudDNSClusterScope2350(t *testing.T) {
 	op, err := g.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: parent, Cluster: &containerpb.Cluster{
 		Name: cluster, MaintenancePolicy: gkeNoAutoUpgrade(),
 		MasterAuth: &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}},
-		NodePools:  []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: 1}},
+		// Without NodeLocal DNSCache, on by default from
+		// 1.34.1-gke.3720000 (#2880): this test is the cache-less path.
+		AddonsConfig: &containerpb.AddonsConfig{DnsCacheConfig: &containerpb.DnsCacheConfig{Enabled: false}},
+		NodePools:    []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: 1}},
 		NetworkConfig: &containerpb.NetworkConfig{DnsConfig: &containerpb.DNSConfig{ClusterDns: containerpb.DNSConfig_CLOUD_DNS,
 			ClusterDnsScope: containerpb.DNSConfig_CLUSTER_SCOPE}}}})
 	if err != nil {

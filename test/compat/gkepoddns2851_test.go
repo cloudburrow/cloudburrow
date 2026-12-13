@@ -80,7 +80,10 @@ func gkePodDNS(t *testing.T, cluster string, dc *containerpb.DNSConfig, podNS st
 	})
 	op, err := g.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: parent, Cluster: &containerpb.Cluster{
 		Name: cluster, MaintenancePolicy: gkeNoAutoUpgrade(),
-		MasterAuth:    &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}},
+		MasterAuth: &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}},
+		// Without NodeLocal DNSCache, on by default from
+		// 1.34.1-gke.3720000 (#2880): this test is the cache-less path.
+		AddonsConfig:  &containerpb.AddonsConfig{DnsCacheConfig: &containerpb.DnsCacheConfig{Enabled: false}},
 		NodePools:     []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: 1}},
 		NetworkConfig: &containerpb.NetworkConfig{DnsConfig: dc}}})
 	if err != nil {

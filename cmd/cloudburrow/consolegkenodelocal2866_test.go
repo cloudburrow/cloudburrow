@@ -34,7 +34,7 @@ func TestGKENodeLocalDNSCacheOnTheConsole2866(t *testing.T) {
 		}
 	}
 	if box == nil || box.Label != "Enable NodeLocal DNSCache" || box.Type != "checkbox" || box.Section != "Networking" ||
-		box.Subsection != "Advanced networking options" || box.ShowWhen != "mode=Standard" || box.Default == "true" {
+		box.Subsection != "Advanced networking options" || box.ShowWhen != "mode=Standard" || box.Default != "true" {
 		t.Fatalf("Create cluster's NodeLocal DNSCache field: %+v", box)
 	}
 
@@ -132,11 +132,12 @@ func TestGKENodeLocalDNSCacheOnTheConsole2866(t *testing.T) {
 		t.Errorf("an unchanged save: %v", err)
 	}
 
-	// Standard, unchecked: no add-on.
+	// Standard, unchecked: the add-on disabled, although 1.36.4-gke.0
+	// enables it by default (#2880).
 	if _, err := p.Create(ctx, "pc", map[string]string{"mode": "Standard", "name": "nl-2", "locationType": "Zonal", "zone": "us-central1-a", "nodes": "1"}); err != nil {
 		t.Fatal(err)
 	}
-	if c := wait("projects/pc/locations/us-central1-a/clusters/nl-2"); c.GetAddonsConfig().GetDnsCacheConfig().GetEnabled() {
+	if c := wait("projects/pc/locations/us-central1-a/clusters/nl-2"); c.GetAddonsConfig().GetDnsCacheConfig() == nil || c.GetAddonsConfig().GetDnsCacheConfig().GetEnabled() {
 		t.Errorf("the unchecked box's cluster: addonsConfig %v", c.GetAddonsConfig())
 	}
 	if got := row("nl-2"); got != "Disabled" {
