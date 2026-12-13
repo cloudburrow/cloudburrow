@@ -701,6 +701,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   transaction (#2876). It was a delete and then an insert, and a node's DNS lookup in between met
   the refusal of Docker's resolver instead of the block's DNS sink (main run 49154379545: gke 9 and
   15).
+- CI: the `crossservice` compat shard runs in 35 parts, not 27, at `run`'s budget of 360 s a part.
+  It starts the run shard's instance again (Knative), so its setup and `up` take as long as
+  `run`'s, and at 469 s a part its part 18 of 27 left its three browser tests 14 s in main run
+  49154379545. `TestRunDirectVPCEgressOverVLANAttachments2443`'s row there is 210 s, as measured
+  in that run, not 90 (part of #2620).
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was

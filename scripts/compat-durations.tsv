@@ -584,6 +584,7 @@
 # TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443 100 s (200), TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443
 # 67 s (140), TestRunDirectVPCEgressOverVLANAttachments2443 41 s (90), TestGKEPodsMasqueradeToAPublicSitePrefix2443 183 s (370),
 # TestGKEPodsOverVLANAttachments2443 83 s (170).
+# crossservice TestRunDirectVPCEgressOverVLANAttachments2443 took 206 s in main run 49154379545 (crossservice 18/27, its vpcprobe image built in the test): 210.
 # #2563 (2026-12-13, a Mac, one instance): TestGKEControlPlaneToNodesUnderTheFirewall2563 172 s, of which about 100 s is a fixed wait for the API server's idle connections to close (the firewall is stateful); the rest given about 2.5 times for CI: 300.
 # #2458 (2026-12-13): TestRedisEveryLineMaintenanceRelease2458 ran 34 s on a
 # Mac with its nine images already in the kind node (Docker Hub refused the
@@ -3356,7 +3357,7 @@ sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
 crossservice	c	TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443	200
 crossservice	c	TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443	140
-crossservice	c	TestRunDirectVPCEgressOverVLANAttachments2443	90
+crossservice	c	TestRunDirectVPCEgressOverVLANAttachments2443	210
 emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
 emulators	b	TestSpannerEmulatorBuildOnTheInstancePage2392	2

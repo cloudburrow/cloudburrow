@@ -510,6 +510,12 @@ done`
 	if budgets["run"] == 0 || budgets["run"] >= budgets["storage"] {
 		t.Errorf("compat_part_budget: run %d s, storage %d s: run's parts must plan less", budgets["run"], budgets["storage"])
 	}
+	// crossservice starts the run shard's instance again (Knative and
+	// all), so its parts plan no more than run's: at 480 s its part 18/27
+	// left its browser tests 14 s (main run 49154379545).
+	if budgets["crossservice"] == 0 || budgets["crossservice"] > budgets["run"] {
+		t.Errorf("compat_part_budget: crossservice %d s, run %d s: crossservice starts run's instance, so its parts must plan no more than run's", budgets["crossservice"], budgets["run"])
+	}
 }
 
 // No shard is named as another ci.yml job is, by its id or the first word
