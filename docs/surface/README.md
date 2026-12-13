@@ -141,6 +141,7 @@ method they alone claim is not tested.
 | `TestFunctionsRubyBuiltWithBuildpacks` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsSecretsBuildsAndMounts` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsSubmitBuildBuildpacks` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
+| `TestFunctionsSubmitBuildPHPFunction2775` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsSubmitBuildRuntimes2696` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsSubmitBuildRuntimesMore2759` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsV1BuildsAndServes` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |

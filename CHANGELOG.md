@@ -303,6 +303,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   Word_Count template, with no request to Google and no image pulled. Still online-only: a Ruby
   app with a Gemfile.lock (the builder fetches RubyGems, #2776) and a PHP function (the functions
   builder fetches Composer, #2775) (#2759).
+- Offline source builds of Ruby apps with a Gemfile.lock and of PHP functions (#2775, #2776).
+  Google's Ruby buildpacks download RubyGems 3.3.15 from rubygems.org and then the lockfile's gems
+  (and its Bundler); the PHP functions builder downloads Composer from getcomposer.org and the
+  Functions Framework's packages from GitHub. Those URLs are fixed in the builder, so `prefetch
+  --on-demand=buildpacks` now builds a download mirror image (nginx, pinned) holding those files,
+  each pinned by sha256: RubyGems 3.3.15, Bundler 2.6.9, Rack 3.2.8, Composer 2.2.24 and its
+  installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
+  or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
+  made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
 - CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
   are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
   two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI
