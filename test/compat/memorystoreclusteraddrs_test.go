@@ -107,12 +107,19 @@ func TestMemorystoreRedisClusterHostAndPodClients(t *testing.T) {
 	if first == "" {
 		t.Fatalf("no Service of the cluster's first node among %s", svcs)
 	}
+	// The node's own port: the discovery endpoint is a host address of
+	// the cluster's own (#2746), not the first node's.
+	nodePort, err := kubectl("get", "service", first, "-o", "jsonpath={.spec.ports[0].port}")
+	if err != nil || strings.TrimSpace(nodePort) == "" {
+		t.Fatalf("the port of the Service %s: %q, %v", first, nodePort, err)
+	}
+	nodePort = strings.TrimSpace(nodePort)
 	var script strings.Builder
-	fmt.Fprintf(&script, "set -e; c() { valkey-cli -c -h %s -p %s \"$@\"; }; ", first, port)
+	fmt.Fprintf(&script, "set -e; c() { valkey-cli -c -h %s -p %s \"$@\"; }; ", first, nodePort)
 	for i := 0; i < 30; i++ {
 		fmt.Fprintf(&script, "echo \"host-%d=$(c GET host-%d)\"; c SET pod-%d %d >/dev/null; ", i, i, i, i)
 	}
-	fmt.Fprintf(&script, "valkey-cli -h %s -p %s CLUSTER SLOTS", first, port)
+	fmt.Fprintf(&script, "valkey-cli -h %s -p %s CLUSTER SLOTS", first, nodePort)
 	pod := "compat-ca-client-" + strconv.FormatInt(time.Now().UnixNano()%1e8, 10)
 	if _, err := kubectl("run", pod, "--image="+components.MemorystoreImage, "--image-pull-policy=IfNotPresent", "--restart=Never",
 		"--command", "--", "sh", "-c", script.String()); err != nil {

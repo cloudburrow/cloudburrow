@@ -76,9 +76,11 @@ func TestImageBuildsReachTheCagesRelay(t *testing.T) {
 // images. In ci.yml and nightly-sql-ephemeral.yml:
 //
 //   - the node-images job's matrix is exactly the groups the parts need
-//     (every group in ci.yml; the Cloud SQL groups in the nightly);
-//   - every job that starts the block (in the nightly, sql-ephemeral's)
-//     needs node-images (tolerating its failure, as
+//     (every group in ci.yml but dataprocgke, whose Dataproc on GKE tests
+//     only the nightly's spark job runs; the Cloud SQL groups and
+//     dataprocgke in the nightly);
+//   - every job that starts the block (in the nightly, sql-ephemeral's
+//     and spark's) needs node-images (tolerating its failure, as
 //     vm-images), may read the run's artifacts (actions: read) and starts
 //     the block with KINDBLOCK_FETCH_NODE_IMAGES and GH_TOKEN.
 func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
@@ -91,7 +93,17 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 		all = append(all, g)
 	}
 	sort.Strings(all)
-	ciGroups := append(append([]string{}, all...), sampleimage.TestOnlyGroups()...)
+	// The groups only the nightly's parts need: dataprocgke, the Spark
+	// image a Dataproc on GKE driver runs on a Kubernetes Engine node
+	// (TestDataprocOnGKEThroughThePage), whose tests ci.yml's compat job
+	// leaves to the nightly's spark job (COMPAT_SPARK_TESTS).
+	nightlyOnly := []string{"dataprocgke"}
+	var ciGroups []string
+	for _, g := range append(append([]string{}, all...), sampleimage.TestOnlyGroups()...) {
+		if !slices.Contains(nightlyOnly, g) {
+			ciGroups = append(ciGroups, g)
+		}
+	}
 	sort.Strings(ciGroups)
 
 	type step struct {
@@ -123,7 +135,9 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 		// POSTGRES_17, dataflowprovidedmodules2255_test.go's MYSQL_8_4),
 		// which `cloudburrow prefetch` stores; a node that asked for any
 		// other would be named UNPREFETCHED by the check.
-		{"nightly-sql-ephemeral.yml", []string{"mysql", "postgres"}, []string{"sql-ephemeral"}},
+		// The spark job's TestDataprocOnGKEThroughThePage runs a driver pod
+		// on a Kubernetes Engine node (dataprocgke).
+		{"nightly-sql-ephemeral.yml", []string{"dataprocgke", "mysql", "postgres"}, []string{"sql-ephemeral", "spark"}},
 	} {
 		var wf struct {
 			Jobs map[string]job `yaml:"jobs"`

@@ -862,6 +862,20 @@ other attempt, and every outside DNS query, is logged and refused on the node, a
 a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
 are in the part's `compat-log-*` artifact, under `kindblock-logs/` (`kindblock-check.log` at its root).
 
+What the filter table refuses (ICMP, other protocols, and what kube-proxy sent off the machine
+after the nat table let it by) is named too (#2756). An NFLOG rule before each of its REJECTs, and
+before `cbkbdoc`'s, copies the packet's headers to group 2390, which the node's sink reads and
+logs once a second for each flow: `EGRESS refused-tcp 142.250.80.10:443 packets 3 pod
+default/probe container probe from 10.244.0.5`. The pod, its namespace and container (all of
+them, for a pod of several, which share its address) come from the node's containerd as the
+watch copies the line; the node's own address is `the node`, and `pod ?` an address no sandbox
+holds any more. When the sink's relay answered the address for a name (the only way a client
+learns an outside address from the block's DNS), `dns NAME` follows the packet count. check
+prints these as it prints the sink's other lines, BLOCKED or GOOGLE, and a refusal of a Google
+address, or of a Google name's, fails the job. The rules' counters are still read: refusals that no
+line named within two reads (a lost NFLOG message) are reported as `EGRESS refused N packets
+(the filter table: no refused line named them)`.
+
 RFC 5737's documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), which the
 tests use as "an address outside", are ordered rather than allowed. Nothing to them leaves the node
 either, but they are not sent to the sink ahead of the node's own filter. The nat and filter chains
@@ -874,7 +888,7 @@ reply to a VM's connection through Cloud NAT is forwarded to one once the node's
 undone (PR #2456's run 47228442488, vpcvms 6 and 8: every reply from
 `TestCloudNATTranslatesVMTraffic2140`'s echo target was refused). A new connection to these ranges is
 still refused. Its
-count is added to the node's refused packets (`EGRESS refused`). A lookup sent to such an address
+packets are logged as the filter table's are (`EGRESS refused-*`, below), and counted. A lookup sent to such an address
 is still the sink's. Sent to the sink at nat's PREROUTING, a pod's connection to 203.0.113.10:443
 was the sink's before the forward hook: the egress deny never saw it
 (`TestGKEAutomaticFirewallRulesAndLogging2365`, PR #2456's run 47197909045, gke 8/18). No test
@@ -982,10 +996,20 @@ REFUSED line naming it.
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
 `test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
 older=v0.1.0` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
-from each release the test's `CIReleases` names, today `v0.16.0`, `v0.15.0` and `v0.14.0`, and
-runs each part its `CIParts` names (`core`, `infra`), one job a release and part, side by side
-(`upgrade from v0.15.0 (core)`, `upgrade from v0.15.0 (infra)`, ...; `fail-fast` off, so one job's
-failure does not hide the others' results). The build job reads both lists from the test, and each
+from the newest published release and each release the test's `CIReleases` names (the releases
+the upgrade promise covers, today `v0.16.0`, `v0.15.0` and `v0.14.0`), and runs each part its
+`CIParts` names (`core`, `infra`), one job a release and part, side by side (`upgrade from v0.15.0
+(core)`, `upgrade from v0.15.0 (infra)`, ...; `fail-fast` off, so one job's failure does not hide
+the others' results). The build job reads the parts from the test and makes the release list with
+`.github/scripts/upgrade-releases.sh`, from the test's `CIReleases` and the repository's published
+releases (`gh release list`, drafts and prereleases left out), so it only ever names a release
+whose archive exists (#2624): a tag, a CHANGELOG section or a prerelease is not one. Run
+49055763289 failed in every job downloading `v0.16.0`, tagged but never published. A `CIReleases`
+entry newer than the newest published release (`v0.16.0` until it is published) is left out with a
+warning until it is published; an older unpublished one, or an `older` input that is not
+published, fails the run. A newly published release is upgraded from the next night without a
+change here, and its job fails with "add it to olderReleases" until the test has its
+expectations. Each
 upgrade job downloads its release from this repository's GitHub release with `gh release
 download` and the run's token, checks the archive against the release's `checksums.txt` before
 unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a

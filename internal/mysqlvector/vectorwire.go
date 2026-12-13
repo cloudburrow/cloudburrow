@@ -47,6 +47,7 @@ type hooks struct {
 	armed, always *atomic.Bool
 	beforeRename  func(string)
 	has           func(db, tbl string) bool
+	vecCol        func(db, tbl string) bool
 	onIndex       func()
 	stmts         *preparedArms
 }
@@ -153,18 +154,32 @@ func armOf(q, out string) *stmtArm {
 }
 
 // rewriteStatement is q rewritten (RewriteVectorSQL) and, when it alters
-// a table with a vector index, checked (guardVectorDDL).
+// a table with a vector index, or modifies a column of a table with a
+// vector embedding column (#2716), checked (guardVectorDDL).
 func (h *hooks) rewriteStatement(q string) (out string, changed bool, err *VectorError) {
 	out, changed, err = RewriteVectorSQL(q)
 	if err != nil {
 		return q, false, err
 	}
-	if !changed && h.has != nil {
-		if g, ok := guardVectorDDL(q, h.has); ok {
+	if !changed && (h.has != nil || h.vecCol != nil) {
+		if g, ok := guardVectorDDL(q, h.guarded(q)); ok {
 			return g, true, nil
 		}
 	}
 	return out, changed, nil
+}
+
+// guarded is whether statement q, altering table tbl (db "" when
+// unqualified), goes through the server's check: the table's name has a
+// vector index (has), or q modifies or changes a column and the table's
+// name has a vector embedding column (vecCol, #2716).
+func (h *hooks) guarded(q string) func(db, tbl string) bool {
+	return func(db, tbl string) bool {
+		if h.has != nil && h.has(db, tbl) {
+			return true
+		}
+		return h.vecCol != nil && changesColumn(q) && h.vecCol(db, tbl)
+	}
 }
 
 // copyCommands copies a MySQL client's packets from client to up,

@@ -556,6 +556,11 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 		}
 		return res
 	}
+	// Names that never leave the VPC, or that public DNS answers
+	// NXDOMAIN (localnames.go, #2755).
+	if LocalNXDomain(lname) {
+		return resolution{handled: true, rcode: mdns.RcodeNameError}
+	}
 	return resolution{}
 }
 

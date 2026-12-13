@@ -66,19 +66,19 @@ type Snapshot struct {
 }
 
 // SnapshotDate is when the pinned generations were published.
-const SnapshotDate = "2026-12-05"
+const SnapshotDate = "2026-12-12"
 
 // Snapshots are the ecosystems Artifact Analysis scans that the pin
 // covers: the OS packages of Alpine, Debian and Ubuntu images, and Go,
 // Java (Maven), Node.js (npm) and Python (PyPI) packages.
 var Snapshots = []Snapshot{
-	{"Alpine", "1796463218914778", "cbcab28a5d842f48fac94412b2538cb05cfaab85e833e503f12d61d0ddd54c6c", 10218049},
-	{"Debian", "1796457821594923", "e144c46d149911e47a55317e7e0b86eb5bd13911bc1ce50eb57ba6387a1f2516", 90352707},
-	{"Go", "1796444324240188", "91ce9223b666048bf3714d5841189295c029f6b56424bf1a9b0342ac075c19eb", 13154387},
-	{"Maven", "1796465925066005", "229f0670f533ce5f3c5ff998208ff450cc35a09b24e2f7ca9ace7fc3c8cc080e", 10586445},
-	{"PyPI", "1796471295124527", "b14093f559d3b9315efb8d02bec6716ede3bb9a32297bc40d03d9ad81af061a7", 38470553},
-	{"npm", "1796465928928968", "fcbba5266e723f6a842076e954416dd2994909a1a3617ebbba63eff39616dea4", 223354081},
-	{"Ubuntu", "1796465934739157", "5a401c6a351d37f3d846fc7ff217336e902144b18dfc6d56b624cb1921e36e04", 931887431},
+	{"Alpine", "1797096823424634", "c282f30140d67f80b2bfe738ac7ee5854d2107ef19c3b517b2a8be0995baceb8", 10317776},
+	{"Debian", "1797109413407479", "fa23ca39632300ed9821472734cd14976301aea962674e15c70f863cdb7af4e8", 91961741},
+	{"Go", "1797029316438620", "0eb4fdaa70505f5175d5ad945a04bf4e5fe827fb249e33ecf12acf15d477f924", 13356624},
+	{"Maven", "1797036525851212", "1788e86db3bd567c8c0bf7498d5ea5018653732ac62cecfbe09bc9bdfc9586bd", 10681900},
+	{"PyPI", "1797092315769605", "465c2bcd46e4e8f90b41d8d6e23f218394f82796c547f1fcf9db156948964faa", 38684800},
+	{"npm", "1797104022369596", "e653fde58fc01459a30f99cdeea8401a1969043b6ee5ed903ff1dfdf35aeca52", 224261542},
+	{"Ubuntu", "1797050936952600", "9b5afc88a2618d2aa3311004d7519535521ebe2499d57bb43227e2c0d162e23b", 954527818},
 }
 
 // SnapshotURL is the OSV data dump's archive of one ecosystem at the pinned

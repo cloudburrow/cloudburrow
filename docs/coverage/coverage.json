@@ -487,7 +487,8 @@
         "tests": [
           "test/compat/functionsfields_test.go:62 TestFunctionsFields",
           "test/compat/runbuilds_test.go:138 TestRunSubmitBuildDockerDeploys",
-          "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks"
+          "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks",
+          "test/compat/runbuildsruntimes2696_test.go:74 TestFunctionsSubmitBuildRuntimes2696"
         ]
       },
       {
@@ -1014,7 +1015,7 @@
           "test/compat/artifactregistrygo_test.go:147 TestArtifactRegistryKfpRepository",
           "test/compat/artifactregistrygo_test.go:59 TestArtifactRegistryGoRepository",
           "test/compat/artifactregistryvirtualdocker_test.go:24 TestArtifactRegistryVirtualDockerRepository",
-          "test/compat/bigquerysparkprocs3_2104_test.go:210 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
           "test/compat/gclouddeploysource_test.go:89 TestSourceDeployArtifactRegistryAndCloudBuild",
           "test/compat/orgpolicycustom1895_artifactregistry_test.go:22 TestOrgPolicyCustomConstraintsArtifactRegistry",
           "test/compat/terraform_batch11_run_test.go:37 TestTerraformArtifactRegistryProjectConfigAndRepositories",
@@ -10604,7 +10605,7 @@
           "test/compat/memorystore2019_test.go:191 TestMemorystoreValkeyUpgrade90To91",
           "test/compat/memorystore2019_test.go:250 TestMemorystoreValkeyUpgrade80To91",
           "test/compat/memorystore2019_test.go:80 TestMemorystoreValkey91",
-          "test/compat/memorystoreclusterfailover1910_test.go:172 TestValkeyClusterModeAutomaticFailover",
+          "test/compat/memorystoreclusterfailover1910_test.go:210 TestValkeyClusterModeAutomaticFailover",
           "test/compat/memorystoreclustertls_test.go:130 TestMemorystoreValkeyInTransitEncryption",
           "test/compat/memorystorecmekdisk2113_test.go:262 TestMemorystoreValkeyCMEKFilesOnDisk",
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
@@ -10752,8 +10753,8 @@
           "test/compat/memorystore1614_test.go:60 TestMemorystoreValkeyReaderAndFailover",
           "test/compat/memorystore1657_test.go:59 TestMemorystoreValkeyAutomaticFailover",
           "test/compat/memorystore2019_test.go:80 TestMemorystoreValkey91",
-          "test/compat/memorystoreclusterfailover1910_test.go:172 TestValkeyClusterModeAutomaticFailover",
-          "test/compat/memorystoreclustermaintenance_test.go:194 TestValkeyRescheduleMaintenance",
+          "test/compat/memorystoreclusterfailover1910_test.go:210 TestValkeyClusterModeAutomaticFailover",
+          "test/compat/memorystoreclustermaintenance_test.go:191 TestValkeyRescheduleMaintenance",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
           "test/compat/memorystorevalkey_test.go:85 TestMemorystoreValkeyInstance",
           "test/compat/memorystorevalkeyca1918_test.go:47 TestMemorystoreValkeyServerCA",
@@ -10841,7 +10842,7 @@
         "method": "google.cloud.memorystore.v1.Memorystore/RescheduleMaintenance",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclustermaintenance_test.go:194 TestValkeyRescheduleMaintenance"
+          "test/compat/memorystoreclustermaintenance_test.go:191 TestValkeyRescheduleMaintenance"
         ]
       },
       {
@@ -10943,7 +10944,7 @@
           "test/compat/memorystorecluster_test.go:266 TestMemorystoreRedisClusterRefusals",
           "test/compat/memorystoreclusteraddrs_test.go:35 TestMemorystoreRedisClusterHostAndPodClients",
           "test/compat/memorystoreclusterca1907_test.go:46 TestRedisClusterServerCAModes",
-          "test/compat/memorystoreclusterfailover1910_test.go:131 TestRedisClusterAutomaticFailover",
+          "test/compat/memorystoreclusterfailover1910_test.go:168 TestRedisClusterAutomaticFailover",
           "test/compat/memorystoreclustertls_test.go:49 TestMemorystoreRedisClusterInTransitEncryption",
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
           "test/compat/memorystorenodetypes1524_test.go:109 TestMemorystoreRedisClusterNodeTypes1524",
@@ -10951,6 +10952,8 @@
           "test/compat/memorystorewindows1909_test.go:52 TestMemorystoreMaintenanceWindowSchedules",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/rediscluster_autoendpoints1578_test.go:36 TestRedisClusterAutoAndUserEndpoints1578",
+          "test/compat/redisdiscoveryendpoint2746_test.go:34 TestRedisClusterDiscoveryEndpointFixed2746",
+          "test/compat/redisnodetype2713_test.go:60 TestRedisClusterNodeTypeAlone2713",
           "test/compat/redisreleaselines2458_test.go:188 TestRedisClusterTargetNodeType2458",
           "test/compat/terraform_memorystore1557_test.go:26 TestTerraformMemorystore1557",
           "test/compat/terraform_memorystorebackups_test.go:22 TestTerraformMemorystoreAutomatedBackups",
@@ -10992,6 +10995,8 @@
           "test/compat/memorystorecluster_test.go:136 TestMemorystoreRedisCluster",
           "test/compat/memorystoreclusteraddrs_test.go:35 TestMemorystoreRedisClusterHostAndPodClients",
           "test/compat/rediscluster_autoendpoints1578_test.go:36 TestRedisClusterAutoAndUserEndpoints1578",
+          "test/compat/redisdiscoveryendpoint2746_test.go:34 TestRedisClusterDiscoveryEndpointFixed2746",
+          "test/compat/redisnodetype2713_test.go:60 TestRedisClusterNodeTypeAlone2713",
           "test/compat/redisreleaselines2458_test.go:188 TestRedisClusterTargetNodeType2458",
           "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
           "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
@@ -11059,10 +11064,12 @@
           "test/compat/memorystore1577_test.go:241 TestRedisClusterCrossClusterReplication",
           "test/compat/memorystorecluster_test.go:136 TestMemorystoreRedisCluster",
           "test/compat/memorystoreclusterca1907_test.go:46 TestRedisClusterServerCAModes",
-          "test/compat/memorystoreclusterfailover1910_test.go:131 TestRedisClusterAutomaticFailover",
-          "test/compat/memorystoreclustermaintenance_test.go:74 TestRedisClusterRescheduleMaintenance",
+          "test/compat/memorystoreclusterfailover1910_test.go:168 TestRedisClusterAutomaticFailover",
+          "test/compat/memorystoreclustermaintenance_test.go:77 TestRedisClusterRescheduleMaintenance",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
           "test/compat/rediscluster_autoendpoints1578_test.go:36 TestRedisClusterAutoAndUserEndpoints1578",
+          "test/compat/redisdiscoveryendpoint2746_test.go:34 TestRedisClusterDiscoveryEndpointFixed2746",
+          "test/compat/redisnodetype2713_test.go:60 TestRedisClusterNodeTypeAlone2713",
           "test/compat/redisreleaselines2458_test.go:188 TestRedisClusterTargetNodeType2458",
           "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
@@ -11150,7 +11157,7 @@
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/RescheduleClusterMaintenance",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclustermaintenance_test.go:74 TestRedisClusterRescheduleMaintenance"
+          "test/compat/memorystoreclustermaintenance_test.go:77 TestRedisClusterRescheduleMaintenance"
         ]
       },
       {
@@ -11175,6 +11182,8 @@
           "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/rediscluster_autoendpoints1578_test.go:36 TestRedisClusterAutoAndUserEndpoints1578",
+          "test/compat/redisdiscoveryendpoint2746_test.go:34 TestRedisClusterDiscoveryEndpointFixed2746",
+          "test/compat/redisnodetype2713_test.go:60 TestRedisClusterNodeTypeAlone2713",
           "test/compat/redisreleaselines2458_test.go:188 TestRedisClusterTargetNodeType2458",
           "test/compat/redissecondrelease2458_test.go:77 TestRedisSecondMaintenanceRelease2458",
           "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
@@ -11191,7 +11200,7 @@
           "test/compat/gcloudredis_test.go:143 TestGcloudRedisCustomerManagedKey",
           "test/compat/gcloudredis_test.go:24 TestGcloudRedis",
           "test/compat/memorystoreautofailover_test.go:29 TestMemorystoreAutomaticFailover",
-          "test/compat/memorystoreclusterfailover1910_test.go:213 TestMemorystoreAutomaticFailoverReadEndpoint",
+          "test/compat/memorystoreclusterfailover1910_test.go:251 TestMemorystoreAutomaticFailoverReadEndpoint",
           "test/compat/memorystorecmek_test.go:48 TestMemorystoreCustomerManagedKey",
           "test/compat/memorystorecmekdisk2113_test.go:49 TestMemorystoreCMEKFilesOnDisk",
           "test/compat/memorystorecreate_test.go:197 TestMemorystoreCreatedAcrossRestart",
@@ -11272,7 +11281,7 @@
           "test/compat/gcloudredis_test.go:24 TestGcloudRedis",
           "test/compat/memorystoreadmin_test.go:40 TestMemorystoreAdminDescribesTheServer",
           "test/compat/memorystoreautofailover_test.go:29 TestMemorystoreAutomaticFailover",
-          "test/compat/memorystoreclusterfailover1910_test.go:213 TestMemorystoreAutomaticFailoverReadEndpoint",
+          "test/compat/memorystoreclusterfailover1910_test.go:251 TestMemorystoreAutomaticFailoverReadEndpoint",
           "test/compat/memorystorecmek_test.go:48 TestMemorystoreCustomerManagedKey",
           "test/compat/memorystorecmekdisk2113_test.go:49 TestMemorystoreCMEKFilesOnDisk",
           "test/compat/memorystorecreate_test.go:197 TestMemorystoreCreatedAcrossRestart",
@@ -15987,7 +15996,7 @@
         "tests": [
           "test/compat/bigquerymethods_test.go:177 TestBigQueryDatasetUpdatesAreSaved",
           "test/compat/bigqueryobjectprivileges_test.go:26 TestBigQueryObjectPrivilegesAndSchemataLinks",
-          "test/compat/bigquerysparkprocs3_2104_test.go:313 TestBigQuerySparkProcedureInvoker"
+          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker"
         ]
       },
       {
@@ -16319,9 +16328,9 @@
           "test/compat/bigqueryscriptpartition1512_test.go:29 TestBigQueryScriptCreateTableKeepsPartitioning",
           "test/compat/bigquerysilent_test.go:511 TestBigQueryExecuteImmediateInTurn",
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
-          "test/compat/bigquerysparkprocs3_2104_test.go:210 TestBigQuerySparkProcedureContainerImage",
-          "test/compat/bigquerysparkprocs3_2104_test.go:313 TestBigQuerySparkProcedureInvoker",
-          "test/compat/bigquerysparkprocs3_2104_test.go:87 TestBigQuerySparkProcedureRuntimesAndTypes",
+          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker",
+          "test/compat/bigquerysparkprocs3_2104_test.go:89 TestBigQuerySparkProcedureRuntimesAndTypes",
           "test/compat/bigquerysparkstaging2104_test.go:45 TestBigQuerySparkProcedureStagingAndCMEK",
           "test/compat/bigquerystoragebytes_test.go:30 TestBigQueryPartitionsBytesAndWriteTimes",
           "test/compat/bigquerystoragephysical_test.go:30 TestBigQueryTableStoragePhysicalAndJobColumns",
@@ -16643,9 +16652,9 @@
           "test/compat/bigqueryscriptpartition1512_test.go:29 TestBigQueryScriptCreateTableKeepsPartitioning",
           "test/compat/bigquerysilent_test.go:511 TestBigQueryExecuteImmediateInTurn",
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
-          "test/compat/bigquerysparkprocs3_2104_test.go:210 TestBigQuerySparkProcedureContainerImage",
-          "test/compat/bigquerysparkprocs3_2104_test.go:313 TestBigQuerySparkProcedureInvoker",
-          "test/compat/bigquerysparkprocs3_2104_test.go:87 TestBigQuerySparkProcedureRuntimesAndTypes",
+          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker",
+          "test/compat/bigquerysparkprocs3_2104_test.go:89 TestBigQuerySparkProcedureRuntimesAndTypes",
           "test/compat/bigquerysparkstaging2104_test.go:45 TestBigQuerySparkProcedureStagingAndCMEK",
           "test/compat/bigquerystoragebytes_test.go:30 TestBigQueryPartitionsBytesAndWriteTimes",
           "test/compat/bigquerystoragephysical_test.go:30 TestBigQueryTableStoragePhysicalAndJobColumns",
@@ -16810,9 +16819,9 @@
           "test/compat/bigqueryroutines_test.go:144 TestConsoleBigQueryRoutines",
           "test/compat/bigqueryroutines_test.go:29 TestBigQueryRoutinesListGetDelete",
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
-          "test/compat/bigquerysparkprocs3_2104_test.go:210 TestBigQuerySparkProcedureContainerImage",
-          "test/compat/bigquerysparkprocs3_2104_test.go:313 TestBigQuerySparkProcedureInvoker",
-          "test/compat/bigquerysparkprocs3_2104_test.go:87 TestBigQuerySparkProcedureRuntimesAndTypes",
+          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker",
+          "test/compat/bigquerysparkprocs3_2104_test.go:89 TestBigQuerySparkProcedureRuntimesAndTypes",
           "test/compat/bigquerytimes_test.go:22 TestBigQueryResourceTimesInMilliseconds",
           "test/compat/bigquerytvftables2120_test.go:269 TestBqTableFunctionTableParameter",
           "test/compat/bigquerytvftables2120_test.go:41 TestBigQueryTableFunctionTableParameters",
@@ -17782,6 +17791,7 @@
           "test/compat/cloudsqlreadpools2345b_test.go:398 TestCloudSQLServerReadPool",
           "test/compat/cloudsqlregionalreplica1524_test.go:133 TestCloudSQLSwitchoverRegionalPrimary1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:27 TestCloudSQLRegionalReadReplicaFailover1524",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -17830,6 +17840,7 @@
           "test/compat/cloudsqlreadpools2345b_test.go:398 TestCloudSQLServerReadPool",
           "test/compat/cloudsqlregionalreplica1524_test.go:133 TestCloudSQLSwitchoverRegionalPrimary1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:27 TestCloudSQLRegionalReadReplicaFailover1524",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -18069,6 +18080,7 @@
           "test/compat/cloudsqlmysqlvectorindexddl2464_test.go:28 TestCloudSQLMySQLVectorIndexDDL2464",
           "test/compat/cloudsqlmysqlvectorjoins2515_test.go:29 TestCloudSQLMySQLVectorJoins2515",
           "test/compat/cloudsqlmysqlvectorlookupcost2540_test.go:26 TestCloudSQLMySQLVectorLookupCost2540",
+          "test/compat/cloudsqlmysqlvectormodify2716_test.go:38 TestCloudSQLMySQLVectorModifyAndSnapshot2716",
           "test/compat/cloudsqlmysqlvectorouterrefs2520_test.go:31 TestCloudSQLMySQLVectorOuterRefs2520",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
           "test/compat/cloudsqlmysqlvectorrename2506_test.go:35 TestCloudSQLMySQLVectorRename2506",
@@ -18243,6 +18255,7 @@
           "test/compat/cloudsqlmysqlvectorindexddl2464_test.go:28 TestCloudSQLMySQLVectorIndexDDL2464",
           "test/compat/cloudsqlmysqlvectorjoins2515_test.go:29 TestCloudSQLMySQLVectorJoins2515",
           "test/compat/cloudsqlmysqlvectorlookupcost2540_test.go:26 TestCloudSQLMySQLVectorLookupCost2540",
+          "test/compat/cloudsqlmysqlvectormodify2716_test.go:38 TestCloudSQLMySQLVectorModifyAndSnapshot2716",
           "test/compat/cloudsqlmysqlvectorouterrefs2520_test.go:31 TestCloudSQLMySQLVectorOuterRefs2520",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
           "test/compat/cloudsqlmysqlvectorrename2506_test.go:35 TestCloudSQLMySQLVectorRename2506",
@@ -18382,6 +18395,7 @@
           "test/compat/cloudsqlmysqlvectorindexddl2464_test.go:28 TestCloudSQLMySQLVectorIndexDDL2464",
           "test/compat/cloudsqlmysqlvectorjoins2515_test.go:29 TestCloudSQLMySQLVectorJoins2515",
           "test/compat/cloudsqlmysqlvectorlookupcost2540_test.go:26 TestCloudSQLMySQLVectorLookupCost2540",
+          "test/compat/cloudsqlmysqlvectormodify2716_test.go:38 TestCloudSQLMySQLVectorModifyAndSnapshot2716",
           "test/compat/cloudsqlmysqlvectorouterrefs2520_test.go:31 TestCloudSQLMySQLVectorOuterRefs2520",
           "test/compat/cloudsqlmysqlvectorpaths2545_test.go:66 TestCloudSQLMySQLVectorPrivateIPFromAVM2545",
           "test/compat/cloudsqlmysqlvectorrename2506_test.go:35 TestCloudSQLMySQLVectorRename2506",
@@ -18417,6 +18431,7 @@
           "test/compat/cloudsqlregionalreplica1524_test.go:27 TestCloudSQLRegionalReadReplicaFailover1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:270 TestGcloudSQLRegionalReplica1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:309 TestTerraformSQLRegionalReplica1524",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlreplicas_test.go:204 TestCloudSQLReplicaOfUpsServer",
           "test/compat/cloudsqlreplicas_test.go:270 TestGcloudSQLReadReplica",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
@@ -18623,6 +18638,7 @@
           "test/compat/cloudsqlmysqlvectorv1_2460_test.go:37 TestCloudSQLMySQLVectorOn84_2460",
           "test/compat/cloudsqlreadpools1524_test.go:115 TestCloudSQLReadPools",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlstopstart_test.go:30 TestCloudSQLStopAndStart"
         ]
       },

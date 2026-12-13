@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,9 +28,19 @@ type packet struct {
 // verdict evaluates chain's rules among lines, as iptables would for a new
 // outbound packet that is not on the loopback interface and is not a reply,
 // and returns the first matching rule's target ("RETURN", "ACCEPT",
-// "REJECT", or "DNAT ip:port"), or "" when none matches.
+// "REJECT", or "DNAT ip:port"), or "" when none matches. An NFLOG rule
+// does not end the chain (verdictLogged).
 func verdict(t *testing.T, lines []string, chain string, p packet) string {
 	t.Helper()
+	v, _ := verdictLogged(t, lines, chain, p)
+	return v
+}
+
+// verdictLogged is verdict, and whether an NFLOG rule of nflogGroup
+// matched the packet before it.
+func verdictLogged(t *testing.T, lines []string, chain string, p packet) (string, bool) {
+	t.Helper()
+	logged := false
 	host, port, err := net.SplitHostPort(p.dst)
 	if err != nil {
 		t.Fatal(err)
@@ -95,15 +106,24 @@ func verdict(t *testing.T, lines []string, chain string, p packet) string {
 			case "--to-destination":
 				j++
 				target += " " + f[j]
-			case "--reject-with":
+			case "--reject-with", "--nflog-prefix", "--nflog-size":
 				j++
+			case "--nflog-group":
+				j++
+				if f[j] != strconv.Itoa(nflogGroup) {
+					t.Errorf("%q: NFLOG group %s, want %d", l, f[j], nflogGroup)
+				}
 			}
 		}
+		if match && target == "NFLOG" {
+			logged = true
+			continue
+		}
 		if match {
-			return target
+			return target, logged
 		}
 	}
-	return ""
+	return "", logged
 }
 
 // The instance's own ports on the host's gateway and the cluster's
@@ -164,8 +184,14 @@ func TestRulesPassTheInstanceAndSinkTheRest(t *testing.T) {
 		if c.filt == "" {
 			continue // DNAT'd to the node's own sink: INPUT, not FORWARD or OUTPUT
 		}
-		if got := verdict(t, lines, "CBKBF", c.p); got != c.filt {
+		got, logged := verdictLogged(t, lines, "CBKBF", c.p)
+		if got != c.filt {
 			t.Errorf("%s (%s %s): the filter table's verdict = %q, want %q", c.name, c.p.proto, c.p.dst, got, c.filt)
+		}
+		// Every refusal is copied to the sink first (#2756), and nothing
+		// the table lets by is.
+		if logged != (got == "REJECT") {
+			t.Errorf("%s (%s %s): NFLOG before the verdict %q = %v, want %v", c.name, c.p.proto, c.p.dst, got, logged, got == "REJECT")
 		}
 	}
 }

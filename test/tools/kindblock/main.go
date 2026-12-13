@@ -35,8 +35,11 @@
 //   - the filter table (chain CBKBF, first in FORWARD and OUTPUT) then
 //     refuses anything that is not for those addresses, or a reply: what
 //     the nat table let by and kube-proxy then sent elsewhere (a Service
-//     with an outside endpoint), ICMP and every other protocol. Its
-//     refusals are counted from the rules' counters ("EGRESS refused");
+//     with an outside endpoint), ICMP and every other protocol. An NFLOG
+//     rule before each REJECT has the sink log each refusal's protocol,
+//     destination and source, to which tail adds the pod (refused.go,
+//     #2756); the rules' counters report what no such line named
+//     ("EGRESS refused");
 //   - Docker's resolver (127.0.0.11) answers only the sink's marked
 //     queries, and IPv6 is refused but for the loopback and the link
 //     (link-local and multicast, and neighbour and router discovery,
@@ -140,6 +143,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -890,7 +894,13 @@ type node_ struct {
 	cluster  []string          // the cluster's pod and service ranges
 	attached map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
 	gen      string            // this application's log file suffix
-	refused  int               // the filter table's refusals counted so far
+	refused  int               // the filter table's refusals reported so far, attributed or not
+	pods     pods              // the node's pod sandboxes by address (source)
+	// attributed is the packets the sink's refused-* lines have named
+	// (tail), and seen the counters' totals of keep's last reads, oldest
+	// first: a refusal is named a second or two after its counter moves.
+	attributed atomic.Int64
+	seen       []int
 
 	groupsMu sync.Mutex
 	groups   map[string]bool // the on-demand groups importGroup has imported
@@ -1112,9 +1122,9 @@ func (n *node_) startSink(ctx context.Context) error {
 	if _, err := docker(ctx, "exec", "-d", n.name, "sh", "-c",
 		`echo $$ > "$0/pid"; exec "$0/sink" -log "$0/egress-$1.log" -ready "$0/ready" -log-from -dns-listen "$2:$3" -dns-tcp `+
 			`-tcp-listen "$2:$4" -udp-listen "$2:$5" -dns-upstream "$6:53" -dns-upstream-suffixes docker.internal -mark "$7" `+
-			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" -dns-nxdomain-tlds "$9" > "$0/sink.out" 2>&1`,
+			`-dns-nxdomain-under "$8" -dns-nxdomain-names-file "$0/cluster-names" -dns-nxdomain-tlds "$9" -nflog-group "${10}" > "$0/sink.out" 2>&1`,
 		nodeDir, n.gen, ip, strconv.Itoa(dnsPort), strconv.Itoa(tcpPort), strconv.Itoa(udpPort), n.resolver, strconv.Itoa(mark),
-		strings.Join(n.search, ","), undelegatedTLDs); err != nil {
+		strings.Join(n.search, ","), undelegatedTLDs, strconv.Itoa(nflogGroup)); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -1133,7 +1143,8 @@ func (n *node_) startSink(ctx context.Context) error {
 	return nil
 }
 
-// tail copies the sink's lines to the host as they come.
+// tail copies the sink's lines to the host as they come, a refusal's
+// with the pod that sent it (attribute).
 func (n *node_) tail(ctx context.Context) {
 	cmd := exec.CommandContext(ctx, "docker", "exec", n.name, "tail", "-n", "+1", "-F", nodeDir+"/egress-"+n.gen+".log")
 	out, err := cmd.StdoutPipe()
@@ -1146,6 +1157,8 @@ func (n *node_) tail(ctx context.Context) {
 	sc := bufio.NewScanner(out)
 	for sc.Scan() {
 		if l := strings.TrimSpace(sc.Text()); strings.HasPrefix(l, "EGRESS ") {
+			l, packets := attribute(l, func(ip string) string { return n.source(ctx, ip) })
+			n.attributed.Add(int64(packets))
 			n.w.egress(n.name, l)
 		}
 	}
@@ -1242,6 +1255,7 @@ if [ -e /proc/net/if_inet6 ]; then
   for t in router-solicitation router-advertisement neighbour-solicitation neighbour-advertisement; do
     ip6tables -A CBKBF6 -p ipv6-icmp --icmpv6-type $t -m hl --hl-eq 255 -j RETURN
   done
+  ` + nflogRule("ip6tables", "CBKBF6", "") + `
   ip6tables -A CBKBF6 -p tcp -j REJECT --reject-with tcp-reset
   ip6tables -A CBKBF6 -j REJECT
   for c in FORWARD OUTPUT; do ip6tables -C $c -j CBKBF6 2>/dev/null || ip6tables -I $c 1 -j CBKBF6; done
@@ -1341,6 +1355,7 @@ func (n *node_) ruleLines() []string {
 	toSink("")
 
 	add("iptables -N CBKBF 2>/dev/null || iptables -F CBKBF")
+	add("%s", nflogRule("iptables", "CBKBF", "-d 127.0.0.11/32 -m mark ! --mark "+m+" "))
 	add("iptables -A CBKBF -d 127.0.0.11/32 -m mark ! --mark %s -j REJECT", m)
 	// What the block lets by goes on (RETURN) to the rest of FORWARD and
 	// OUTPUT, as without it: ACCEPT here ended those chains before
@@ -1356,6 +1371,7 @@ func (n *node_) ruleLines() []string {
 		if dst != "" {
 			d = "-d " + dst + " "
 		}
+		add("%s", nflogRule("iptables", "CBKBF", d))
 		add("iptables -A CBKBF %s-p tcp -j REJECT --reject-with tcp-reset", d)
 		add("iptables -A CBKBF %s-j REJECT", d)
 	}
@@ -1412,7 +1428,7 @@ var docRanges = []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"}
 // 6 and 8: "refused 1 to 3 packets" every 3 seconds, rc=1). A reply exists
 // only for a connection whose first packet the node let out, so nothing
 // new reaches these ranges by it.
-const docRangesScript = `nft list chain ip cbkbdoc forward 2>/dev/null | grep -q 'ct direction reply' || { nft delete table ip cbkbdoc 2>/dev/null || true; nft -f - <<'NFT'
+const docRangesScript = `nft list chain ip cbkbdoc forward 2>/dev/null | grep -q 'log prefix "cbkbdoc" group 2390' || { nft delete table ip cbkbdoc 2>/dev/null || true; nft -f - <<'NFT'
 table ip cbkbdoc {
 	set doc {
 		type ipv4_addr
@@ -1424,12 +1440,14 @@ table ip cbkbdoc {
 	chain forward {
 		type filter hook forward priority filter + 10; policy accept;
 		ct direction reply return
+		ip daddr @doc log prefix "cbkbdoc" group 2390 snaplen 128
 		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
 		ip daddr @doc counter name "docrefused" reject
 	}
 	chain output {
 		type filter hook output priority filter + 10; policy accept;
 		ct direction reply return
+		ip daddr @doc log prefix "cbkbdoc" group 2390 snaplen 128
 		ip daddr @doc meta l4proto tcp counter name "docrefused" reject with tcp reset
 		ip daddr @doc counter name "docrefused" reject
 	}
@@ -1508,9 +1526,8 @@ true`, nodeDir)
 				refused += v
 			}
 		}
-		if refused > n.refused {
-			n.w.egress(n.name, fmt.Sprintf("EGRESS refused %d packets (the filter table: no sink saw them)", refused-n.refused))
-			n.refused = refused
+		if l := n.unnamed(refused); l != "" {
+			n.w.egress(n.name, l)
 		}
 		if stopping {
 			return // the node is being stopped; a start is a new event
@@ -1519,6 +1536,36 @@ true`, nodeDir)
 			n.w.logf("ERROR node %s: its sink is not running (for %s)", n.name, sinkGrace)
 		}
 	}
+}
+
+// namedLag is how many of keep's reads (3 s apart) a refusal's counter may
+// run ahead of the sink's line naming it.
+const namedLag = 2
+
+// unnamed is keep's line for the refusals the counters saw (refused, their
+// total now) that no line of the sink named within namedLag reads, or "".
+// The counters stay the whole count: a refusal whose NFLOG message was
+// lost, or a sink that could not bind its group, is still reported.
+func (n *node_) unnamed(refused int) string {
+	n.seen = append(n.seen, refused)
+	if len(n.seen) <= namedLag {
+		return ""
+	}
+	due := n.seen[0]
+	n.seen = n.seen[1:]
+	named := int(n.attributed.Load())
+	if named > due {
+		due = named
+	}
+	if due <= n.refused {
+		return ""
+	}
+	l := ""
+	if u := due - max(n.refused, named); u > 0 {
+		l = fmt.Sprintf("EGRESS refused %d packets (the filter table: no refused line named them)", u)
+	}
+	n.refused = due
+	return l
 }
 
 // sinkGrace is how long a node's sink may be down before keep reports it:
@@ -1758,12 +1805,14 @@ true`, nodeDir)
 
 // googleSuffixes are the DNS names of Google's hosts: a name that is one
 // of them, ends with one, or has one before a search domain is Google's.
+// goog is Google's own top-level domain, all of it (#2755): Cloud SQL's
+// sql.goog and sql-psc.goog names, cloud.goog, dev.goog.
 var googleSuffixes = []string{
 	"google.com", "googleapis.com", "google.internal", "gstatic.com", "googleusercontent.com",
 	"gcr.io", "pkg.dev", "appspot.com", "run.app", "cloudfunctions.net", "googlesource.com",
 	"withgoogle.com", "firebaseio.com", "firebaseapp.com", "web.app", "googleadapis.com",
 	"googletagmanager.com", "google-analytics.com", "doubleclick.net", "ggpht.com", "youtube.com",
-	"cloud.goog", "dev.goog",
+	"goog",
 }
 
 // googleAddrs are Google's addresses a client dials without a lookup: the
@@ -1792,14 +1841,21 @@ func isGoogle(line string) bool {
 	if len(f) < 3 || f[0] != "EGRESS" {
 		return false
 	}
-	switch f[1] {
-	case "dns":
-		name := "." + strings.ToLower(strings.TrimSuffix(f[2], ".")) + "."
-		for _, s := range googleSuffixes {
-			if strings.Contains(name, "."+s+".") {
+	kind := f[1]
+	if strings.HasPrefix(kind, "refused-") {
+		// The filter table's refusal of a packet to an address, which
+		// names its destination as a tcp line does (#2756), and the name
+		// the sink's relay answered with it, if any ("dns NAME").
+		kind = "tcp"
+		for i := 3; i+1 < len(f); i++ {
+			if f[i] == "dns" && googleName(f[i+1]) {
 				return true
 			}
 		}
+	}
+	switch kind {
+	case "dns":
+		return googleName(f[2])
 	case "tcp", "dns-tcp":
 		var a netip.Addr
 		if ap, err := netip.ParseAddrPort(f[2]); err == nil {
@@ -1812,6 +1868,17 @@ func isGoogle(line string) bool {
 			if netip.MustParsePrefix(p).Contains(a) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// googleName reports whether a DNS name is a Google host's.
+func googleName(n string) bool {
+	name := "." + strings.ToLower(strings.TrimSuffix(n, ".")) + "."
+	for _, s := range googleSuffixes {
+		if strings.Contains(name, "."+s+".") {
+			return true
 		}
 	}
 	return false

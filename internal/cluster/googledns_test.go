@@ -199,6 +199,13 @@ func TestSetGoogleDNS(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, joined)
 		}
 	}
+	// It returns only once the restart has rolled out, the old pods (which
+	// forward metadata.google.internal upstream) gone from the Service
+	// (#2641): the last call is the wait, after the restart.
+	if n := len(r.calls); n < 2 || !strings.Contains(r.calls[n-2], "rollout restart deployment coredns") ||
+		!strings.Contains(r.calls[n-1], "rollout status deployment coredns --timeout=") {
+		t.Errorf("SetGoogleDNS does not wait for CoreDNS's restart to roll out:\n%s", joined)
+	}
 	done, _ := CorefileWithGoogle(kindCorefile136)
 	r2 := &recordRunner{corefile: done}
 	if changed, err := SetGoogleDNS(context.Background(), r2, "/kc"); err != nil || changed || len(r2.calls) != 1 {
